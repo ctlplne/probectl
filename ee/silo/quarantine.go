@@ -537,7 +537,7 @@ func quarantineRemedy(reason tenancy.QuarantineReason, plane string) string {
 	case tenancy.QuarantineReaderCredentialMissing:
 		return fmt.Sprintf("add %s=/abs/path/reader-credential.json (the reader login's credential on that plane) to PROBECTL_DATAPLANE_READER_BASIC_AUTH_FILES and roll the control plane (a configuration fault clears only with a rolling restart)", plane)
 	case tenancy.QuarantineReaderScopeUnproven:
-		return fmt.Sprintf("on %s's ClickHouse grant the control login SELECT ON *.* WITH GRANT OPTION and keep the reader a SQL-created, SELECT-only login (docs/lifecycle.md, 0.6.6); the supervisor re-installs and re-proves the scope and releases the tenant without a restart", planeLabel(plane))
+		return fmt.Sprintf("on %s's ClickHouse grant the control login SELECT ON *.* WITH GRANT OPTION and keep the reader a SQL-created, SELECT-only login (docs/upgrade-notes.md, 0.6.6); the supervisor re-installs and re-proves the scope and releases the tenant without a restart", planeLabel(plane))
 	case tenancy.QuarantineResidencyUnaccounted:
 		return fmt.Sprintf("pin the store to %s (PROBECTL_DATAPLANE_OBJECTSTORE_DIRS for objects) or, if the deployment's shared service runs in that plane's region, declare it in PROBECTL_DATAPLANE_IN_REGION (for example %s=postgres,bus,metrics), then roll the control plane (a configuration fault clears only with a rolling restart)", planeLabel(plane), plane)
 	case tenancy.QuarantineSchemaCatchUpFailed:

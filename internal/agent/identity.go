@@ -557,7 +557,7 @@ func ValidateDistinctIdentityDirs(evidenceCertFile, ordinaryCertFile string) err
 	return nil
 }
 
-// RotationLoop rotates the identity at ~2/3 of its remaining lifetime,
+// RotationLoop rotates the identity once 2/3 of its lifetime has passed,
 // checking every interval (default 1m). It never gives up: a failed rotation
 // retries on the next tick while the current SVID is still valid, and logs
 // loudly once past the rotation point.

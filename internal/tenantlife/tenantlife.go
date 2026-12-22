@@ -584,7 +584,7 @@ func (e *Engine) erase(ctx context.Context, tenantID, slug, actor string, prospe
 		case err == nil:
 			att.Stores = append(att.Stores, StoreResult{Store: "tsdb", Deleted: int64(n), VerifiedZero: true})
 		case errors.Is(err, tsdb.ErrAdminAPIDisabled):
-			fail("tsdb", "MANUAL STEP REQUIRED: prometheus admin API disabled — delete series via the admin delete_series API or retention expiry (see docs/runbooks/tenant-offboarding.md)")
+			fail("tsdb", "MANUAL STEP REQUIRED: prometheus admin API disabled — enable it (--web.enable-admin-api) and run the erase again; waiting for retention does not finish it (see docs/runbooks/tenant-offboarding.md)")
 		default:
 			fail("tsdb", "delete failed: "+err.Error())
 		}
@@ -975,8 +975,8 @@ func (a Attestation) hash() string {
 
 // appendOnlyTables are tenant-owned tables the APP ROLE may not delete by
 // design. Raw audit events and their hash-only subject-erasure projection are
-// durable evidence; the erase engine removes them via the routed PROVIDER
-// maintenance role only during verified full-tenant erasure.
+// durable evidence; only verified full-tenant erasure removes them, through the
+// probectl_erase_tenant_audit function.
 var appendOnlyTables = map[string]bool{
 	"audit_events":           true,
 	"audit_subject_erasures": true,

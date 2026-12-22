@@ -10,7 +10,7 @@
 // synthetic scale and captures baseline numbers (ingest throughput, query
 // p50/p95) plus a pooled multi-tenant smoke that asserts tenant-scoped queries
 // stay correct AND bounded under mixed-tenant load. The point is a cheap,
-// repeatable early-warning baseline checked in at GA (M6): a regression guard,
+// repeatable early-warning baseline: a regression guard,
 // not a soak test. The full L/XL/XXL scale gate (S48) and the per-tenant fairness
 // gate (S-T7) reuse and extend these drivers.
 //
@@ -24,8 +24,8 @@
 //     leak or a scoping bug shows up as a wrong count). This is where a pooled
 //     cardinality or RLS-cost problem surfaces first (docs/guardrails.md G7-1).
 //
-// Baseline holds the floors/ceilings the smoke asserts against; the recorded GA
-// numbers and run instructions live in docs/perf-baseline.md. The smoke tests
+// Baseline holds the floors/ceilings the smoke asserts against; the recorded
+// smoke numbers and run instructions live in docs/perf-baseline.md. The smoke tests
 // are the harness's own use: internal/perf/perf_test.go (no DB, always runs) and
 // internal/perf/pooled_integration_test.go (the `integration` build tag, against
 // the Postgres service).

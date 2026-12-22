@@ -15,7 +15,7 @@ import (
 // smoke asserts against. The values are deliberately generous (a smoke, not a
 // soak) so they catch order-of-magnitude regressions — a pooled-tenancy
 // cardinality or RLS-cost blow-up — not ordinary CI jitter. See
-// docs/perf-baseline.md for the recorded GA (M6) numbers behind them.
+// docs/perf-baseline.md for the recorded smoke numbers behind them.
 type Baseline struct {
 	// MinIngestThroughput is the floor for end-to-end results/sec on the
 	// lightweight ingest path (publish → confirmed in the TSDB).
@@ -25,7 +25,7 @@ type Baseline struct {
 	MaxPooledQueryP95 time.Duration
 }
 
-// m6Baseline is the GA (M6) regression-guard baseline the perf smoke asserts
+// m6Baseline is the regression-guard baseline the perf smoke asserts
 // against. The floors/ceilings are calibrated from the recorded CI numbers in
 // docs/perf-baseline.md with generous headroom, so the smoke catches an
 // order-of-magnitude regression (a pooled-cardinality or RLS-cost blow-up), not

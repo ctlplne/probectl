@@ -72,14 +72,14 @@ type HotPathSLO struct {
 }
 
 // HotPathCatalog returns the GA hot-path SLO denominator. These are deliberately
-// conservative GA service objectives, not reference-hardware proof rows: PERF-001
-// owns L/XL/XXL validation, while this catalog makes every served path's target and
+// conservative service objectives, not reference-hardware proof rows: the scale
+// gate owns L/XL/XXL validation, while this catalog makes every served path's target and
 // receipt explicit enough for CI/review to guard.
 func HotPathCatalog() []HotPathSLO {
 	controlTrace := HotPathMeasurement{
 		Kind:    MeasurementTrace,
-		Command: `journalctl -u probectl-control | grep 'duration_ms'`,
-		Receipt: "control access log duration_ms, grouped by method+path",
+		Command: `docker compose logs control | grep duration_ms`, // or kubectl logs deploy/probectl-control
+		Receipt: "control access log duration_ms, grouped by method and raw request path",
 		Source:  "internal/control/middleware.go:accessLog",
 	}
 	return []HotPathSLO{
@@ -364,6 +364,7 @@ func topologyRebuildHotPath() HotPathSLO {
 		Surfaces: []HotPathSurface{
 			{Kind: SurfaceTopology, Method: "replay", Pattern: "topology observations -> IndexedStore"},
 		},
+		// P99 holds the ceiling for the whole rebuild, replay and snapshot together.
 		Targets: HotPathTargets{P50: 500 * time.Millisecond, P95: topologyRebuildTierLReplayP95, P99: topologyRebuildTierLTotal, MinThroughputPerSecond: 3200},
 		Measurements: []HotPathMeasurement{
 			{

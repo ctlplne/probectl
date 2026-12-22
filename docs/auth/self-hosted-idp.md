@@ -261,7 +261,7 @@ tests and demos, not for a production directory.
 | --- | --- |
 | [`deploy/compose/dex-demo.yml`](../../deploy/compose/dex-demo.yml) | The Compose overlay for the quickstart stack. Dex shares the control container's network namespace, so the browser and the control plane both reach `https://localhost:5556/dex`. |
 | [`deploy/compose/dex-demo.yaml`](../../deploy/compose/dex-demo.yaml) | The Dex server configuration template, rendered by gomplate at start. It sets the issuer, sqlite storage, the TLS certificate paths, the static client `probectl-demo` and one static password user ([lines 1-47](../../deploy/compose/dex-demo.yaml)). |
-| [`deploy/compose/eval-sso.yml`](../../deploy/compose/eval-sso.yml) | The overlay for the evaluation stack. Besides Dex it turns dev auth off, sets `PROBECTL_AUTH_MODE=session`, requires `PROBECTL_SESSION_HMAC_KEY` and `PROBECTL_EVAL_ENVELOPE_KEY`, and publishes the UI and Dex ports on `127.0.0.1` only. `PROBECTL_EVAL_UI_PORT` and `PROBECTL_EVAL_DEX_PORT` change the ports ([lines 54-115](../../deploy/compose/eval-sso.yml)). |
+| [`deploy/compose/eval-sso.yml`](../../deploy/compose/eval-sso.yml) | The overlay for the evaluation stack. Besides Dex it turns dev auth off, sets `PROBECTL_AUTH_MODE=session`, requires `PROBECTL_SESSION_HMAC_KEY`, takes an envelope key from `PROBECTL_EVAL_ENVELOPE_KEY` when you set one, and publishes the UI and Dex ports on `127.0.0.1` only. `PROBECTL_EVAL_UI_PORT` and `PROBECTL_EVAL_DEX_PORT` change the ports ([lines 54-115](../../deploy/compose/eval-sso.yml)). |
 | [`scripts/ci_dex.sh`](../../scripts/ci_dex.sh) | Starts Dex under a throwaway CA for the integration tests. |
 
 The Compose README has the walkthrough

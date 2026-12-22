@@ -249,7 +249,7 @@ the agent can see. It does not set `hostNetwork` or `hostIPC`
 namespace.
 
 The agent never needs `CAP_NET_ADMIN` or root, and the unit says so
-(`probectl-ebpf-agent.service:12-14`; the unit also names `CAP_SYS_PTRACE` as never needed). The capability probe and the enrichment
+(`probectl-ebpf-agent.service:12-14`; the unit does not need `CAP_SYS_PTRACE` either, because it does not support L7 capture). The capability probe and the enrichment
 lookups are read-only and need no privileges (`capability_linux.go:29-30`).
 
 **`CAP_SYS_ADMIN` is not a workaround for an old kernel.** Do not grant it for a

@@ -3,10 +3,9 @@
 #
 # soak.sh — SCALE-020 long-running soak harness.
 #
-# Runs a reduced-L load against a real stack for a configurable duration
-# (default 24h) and samples the leak/health signals on an interval, writing a
-# CSV the perf baseline is built from. It does NOT fabricate results — it
-# produces the rows that docs/perf-baseline.md's soak table is filled from.
+# Samples the leak and health signals of a stack that something else is loading,
+# on an interval, for a configurable duration (default 24h), and writes a CSV.
+# It sends no load itself. The soak table in docs/scale-gate.md is filled from it.
 #
 # Requires a brought-up stack (real Kafka + ClickHouse + Postgres + TSDB) and
 # the control plane running; intended for reference hardware / the nightly soak
@@ -96,4 +95,4 @@ while [ "$(date +%s)" -lt "$end" ]; do
   sleep "$INTERVAL"
 done
 
-echo "soak complete: $OUT (commit the summarized row into docs/perf-baseline.md)" >&2
+echo "soak complete: $OUT (put the summarized row into docs/scale-gate.md)" >&2

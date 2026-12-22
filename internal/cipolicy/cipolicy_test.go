@@ -611,7 +611,7 @@ func TestArm64EBPFKernelMatrixRequiresLiveKVM(t *testing.T) {
 		"no /dev/kvm",
 		"exit 1",
 		"go test -tags ebpf -exec",
-		"ebpf-kernel-matrix must live-load/attach on every architecture, including arm64",
+		"ebpf-kernel-matrix must live-load and attach; compiling is not a substitute",
 	} {
 		if !strings.Contains(ci, want) {
 			t.Errorf("ci.yml no longer enforces arm64 eBPF live-load/KVM requirement %q (EBPF-003/TEST-005)", want)

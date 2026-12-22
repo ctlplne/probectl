@@ -13715,7 +13715,7 @@
         "tags": [
           "slo"
         ],
-        "description": "The loaded SLO definitions as an OpenSLO v1 YAML stream (multi-document). Lossless: documents round-trip unchanged between probectl and other OpenSLO tooling. Definitions are deployment-level configuration (PROBECTL_SLO_DIR); statuses are tenant-scoped.",
+        "description": "The loaded SLO definitions as an OpenSLO v1 YAML stream (multi-document). Lossless: documents round-trip unchanged between probectl and other OpenSLO tooling. It holds the definitions the calling tenant sees: its own, and the deployment-wide ones from PROBECTL_SLO_DIR.",
         "parameters": [
           {
             "$ref": "#/components/parameters/TenantHeader"

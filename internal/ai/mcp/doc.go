@@ -5,7 +5,7 @@
 // each version converts to the Mozilla Public License 2.0.
 
 // Package mcp is probectl's Model Context Protocol server (S25, F14): an AI-native,
-// composable interface that exposes probectl's read tools to MCP clients (e.g.
+// composable interface that exposes probectl's tools to MCP clients (e.g.
 // Claude Desktop) over two transports — stdio (local) and HTTP (network, TLS +
 // bearer-authenticated).
 //
@@ -17,8 +17,10 @@
 // query layer + stores) — so a tool can never return another tenant's data or
 // data outside the caller's scope.
 //
-// The tools here are READ-ONLY (docs/guardrails.md G7-8 — no action tools);
-// write/remediation tools are deferred to S-EE5 as proposal-only. Tool calls are
+// Most tools read. Others write probectl's own records (alert rules, tags, a
+// capacity agreement), apply an approved tag change in NetBox, or propose a
+// remediation that a person must approve. Each write needs its own permission,
+// and none changes the network (docs/guardrails.md G7-8). Tool calls are
 // rate-limited per tenant. The catalog + JSON schemas + auth model are the stable
 // contract other sprints append tools to.
 package mcp

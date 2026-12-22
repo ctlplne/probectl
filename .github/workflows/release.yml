@@ -1,7 +1,7 @@
 name: release
 
-# Cut a release by pushing a semver tag: `git tag -a v0.1.0 -m "Phase 1 GA" &&
-# git push origin v0.1.0`. This builds + publishes multi-arch images (cosign
+# Cut a release by pushing a signed semver tag: `git tag -s v0.1.0 -m "probectl
+# v0.1.0" && git push origin v0.1.0`. This builds + publishes multi-arch images (cosign
 # signed by digest, with SLSA provenance + SBOM attestations), cross-compiled
 # binaries + SHA-256 checksums, and a GitHub release. See docs/releasing.md.
 on:
@@ -131,7 +131,7 @@ jobs:
   completeness-release-gate:
     permissions:
       contents: read
-    name: capability ledger 100% complete
+    name: capability ledger verdict
     needs: require-green-ci
     runs-on: ubuntu-latest
     timeout-minutes: 15

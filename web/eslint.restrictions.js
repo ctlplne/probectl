@@ -24,7 +24,7 @@ export const restrictedSyntax = [
     message:
       'apiFetch path must be relative to API_BASE — drop the /v1 prefix (it is prepended). Use publicFetch for off-/v1 surfaces. (UX-006)',
   },
-  // WEB-27 (docs/guardrails.md G2 no phone-home / G12 outbound): a hardcoded
+  // WEB-27 (docs/guardrails.md G7-2 no phone-home / G7-12 outbound): a hardcoded
   // absolute http(s):// fetch target is an exfiltration risk — same-origin API
   // traffic goes through apiFetch/publicFetch. Ban the literal and
   // template-literal forms at lint time.

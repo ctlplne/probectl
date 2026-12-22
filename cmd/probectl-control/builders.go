@@ -1011,8 +1011,8 @@ func setupSecretsAndEnvelope(cfg *config.Config) (*secrets.Resolver, bool, error
 		// KEYS-001/TENANT-106: fail closed — refuse to start rather than
 		// silently write tenant secrets in plaintext. Local keyless runs must
 		// opt into the red-tagged dev mode by name.
-		return nil, false, fmt.Errorf("no envelope key is resolvable (set PROBECTL_ENVELOPE_KEY, " +
-			"PROBECTL_ENVELOPE_KEY_FILE, or the licensed per-tenant keyring; for throwaway local dev only set " +
+		return nil, false, fmt.Errorf("no envelope key is resolvable (set PROBECTL_ENVELOPE_KEY or " +
+			"PROBECTL_ENVELOPE_KEY_FILE; for throwaway local dev only set " +
 			"PROBECTL_ALLOW_KEYLESS_DEV=true) — refusing to start with plaintext at-rest storage")
 	}
 	return resolver, envelopeGenerated, nil

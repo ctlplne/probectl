@@ -184,8 +184,8 @@ func auditorAuditChainEvidence(coverage audit.TenantVerificationCoverage, verr e
 }
 
 // auditorRetentionSection carries the tenant's retention policy and the status
-// the lifecycle engine reports against it — the receipt that a policy is not
-// merely configured but being applied.
+// the lifecycle engine reports against it. Verified means both were read, not
+// that a sweep has pruned anything.
 func (s *Server) auditorRetentionSection(ctx context.Context, tid string) compliance.SectionInput {
 	e, err := s.lifecycleEngine()
 	if err != nil {

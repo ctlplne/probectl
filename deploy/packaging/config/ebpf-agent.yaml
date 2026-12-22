@@ -13,7 +13,7 @@ tenant_id: ""                 # REQUIRED: binds every flow and edge to one tenan
 agent_id: ""                  # the collector id this tenant registered for the host; empty falls back to the hostname (single-node lightweight mode only)
 # host: defaults to the OS hostname
 bus:
-  mode: kafka                 # memory | kafka
+  mode: kafka                 # memory | kafka | nats
   brokers: ["BROKER-HOST:9093"]
   namespace: ""               # siloed bus lane for this tenant; empty = pooled
 proc_root: /proc              # procfs root used for process/cgroup enrichment

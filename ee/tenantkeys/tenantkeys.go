@@ -24,10 +24,11 @@
 //     WRAPPED under the deployment master (PROBECTL_ENVELOPE_KEY) — never
 //     plaintext at rest.
 //   - byok: the tenant KEK lives in the CUSTOMER's secret system; probectl
-//     stores only the S41 secret REFERENCE (vault:/aws:/azure:/gcp:/
-//     cyberark:) and resolves the key material at use time. The customer can
+//     stores only the S41 secret REFERENCE and resolves the key material at use time. The customer can
 //     revoke probectl's access — or destroy the key — at any moment, which
 //     is the point AND the lockout risk (docs/byok.md states the model).
+//     Only vault: is proven against a real backend; docs/secrets.md says what
+//     that means for aws:, azure:, gcp: and cyberark:.
 //   - hyok: the key never leaves the CUSTOMER's KMS. Each value is sealed
 //     with a fresh data key that the KMS wraps and unwraps on every use
 //     (hyok.go); probectl stores the KMS key URL and the reference of the

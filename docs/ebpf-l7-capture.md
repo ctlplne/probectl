@@ -564,8 +564,8 @@ repository fixture shows them)*. The agent therefore has a second attach path, t
 3. The code comment says the performance-monitoring-unit (PMU) uprobe path of `cilium/ebpf` refuses `CAP_BPF` plus `CAP_PERFMON` and demands
    `CAP_SYS_ADMIN`, and that the tracefs path attached to a `0644` Debian libssl under `CAP_PERFMON` alone
    ([`source_live_l7_linux.go:187-200`](../internal/ebpf/source_live_l7_linux.go),
-   [`uprobe_tracefs_linux.go:28-40`](../internal/ebpf/uprobe_tracefs_linux.go)). The comment names the evidence file
-   `uprobe-privilege-matrix.log`; that file is not in this repository, so the measurement cannot be checked from here *(unverified)*.
+   [`uprobe_tracefs_linux.go:28-40`](../internal/ebpf/uprobe_tracefs_linux.go)). The record of that measurement is not in this repository
+   *(unverified)*.
 
 The tracefs attach registers the probe by writing the node's `uprobe_events` file, so the chart mounts the node's tracefs writable, only when
 `l7Capture.enabled` ([`daemonset.yaml:307-318,384-392`](../deploy/helm/probectl-agent/templates/daemonset.yaml)). A probe registered this way

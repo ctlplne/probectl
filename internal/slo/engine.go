@@ -18,7 +18,7 @@ package slo
 //	ticket (warning): burn ≥ 1   over 3d AND 6h   — budget exactly on empty
 //
 // Cold start (the other watch-out): an SLO with fewer than MinEvents total
-// events in its long alert window never alerts and reports cold_start=true —
+// events in its own window never alerts and reports cold_start=true —
 // an empty baseline is not an outage.
 
 import (
@@ -30,8 +30,8 @@ import (
 	"github.com/ctlplne/probectl/internal/incident"
 )
 
-// MinEvents is the cold-start floor: below this many events in the longest
-// alert window, burn alerts stay quiet and the status says so.
+// MinEvents is the cold-start floor: below this many events in the SLO's
+// window, burn alerts stay quiet and the status says so.
 const MinEvents = 50
 
 // burnWindow pairs a long and short window with a threshold and severity.

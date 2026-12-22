@@ -109,7 +109,7 @@ type Config struct {
 	// allowed). Region is THIS replica's region; Regions is the full set.
 	Region          string
 	Regions         []string
-	Residency       string  // default data-residency region (governance)
+	Residency       string  // default data-residency region, shown by /readyz
 	ReplicationMode string  // sync | async (descriptive; sets achievable RPO)
 	RPOSeconds      float64 // provisional target (human sign-off)
 	RTOSeconds      float64 // provisional target (human sign-off)
@@ -174,13 +174,14 @@ type Config struct {
 	HYOKTimeout       time.Duration
 	// PublicTLS (SEC-009) asserts the DEPLOYMENT EDGE serves TLS even when
 	// this process's own listener is plaintext (TLS-terminating ingress) —
-	// it drives the Secure attribute on cookies. The Helm chart sets it.
+	// it drives the Secure attribute on cookies. The Helm chart sets it from
+	// publicTLS.
 	PublicTLS bool
 	// AllowPlaintextHTTP (WIRE-004) is the explicit, loud, non-default opt-in
 	// for a plaintext control-API listener — REQUIRED to start without TLS
-	// unless the listener binds loopback. The Helm chart sets it (plaintext
-	// in-cluster listener behind the TLS-terminating ingress); everything
-	// else should serve TLS (the compose recipe does).
+	// unless the listener binds loopback. The Helm chart sets it only when
+	// control.tls.enabled is false and allowPlaintextHTTP is true; its default,
+	// like the compose recipe's, serves TLS.
 	AllowPlaintextHTTP bool
 	// BusWorkers parallelizes each bus subscription's consume path
 	// (SCALE-001): poll batches dispatch across this many key-sharded

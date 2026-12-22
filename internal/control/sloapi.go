@@ -101,7 +101,7 @@ func (s *Server) handleSLOs(w http.ResponseWriter, r *http.Request) error {
 
 // handleSLOExport serves GET /v1/slos/openslo — the loaded definitions as an
 // OpenSLO v1 YAML stream (lossless round-trip with other OpenSLO tooling).
-// Definitions are deployment-level configuration; statuses are tenant-scoped.
+// It holds the caller's tenant's definitions and the deployment-wide ones.
 func (s *Server) handleSLOExport(w http.ResponseWriter, r *http.Request) error {
 	tid, err := s.principalTenant(r)
 	if err != nil {

@@ -69,7 +69,7 @@ probectl_probe_ca_dir: ""              # allowlisted directory for HTTP canary c
 # for every non-mTLS collector; otherwise the runtime fails closed.
 probectl_tenant_id: ""
 probectl_agent_id: "{{ inventory_hostname }}"
-probectl_bus_mode: kafka              # memory | kafka
+probectl_bus_mode: kafka              # memory | kafka | nats
 probectl_bus_brokers: []              # e.g. ["kafka-1:9093", "kafka-2:9093"]
 probectl_bus_namespace: ""            # siloed tenant bus lane; empty = pooled
 probectl_bus_secret_source: env        # env | vault | external-secret; never render secret values into YAML

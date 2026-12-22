@@ -7,7 +7,7 @@ apiVersion: probectl.io/flow-agent/v1
 tenant_id: ""                 # REQUIRED: binds every flow record to one tenant (F50)
 agent_id: ""                  # defaults to the OS hostname
 bus:
-  mode: kafka                 # memory | kafka
+  mode: kafka                 # memory | kafka | nats
   brokers: ["BROKER-HOST:9093"]
   namespace: ""               # siloed bus lane for this tenant; empty = pooled
 # Exporter listeners — enable the protocols your network devices send. Bind

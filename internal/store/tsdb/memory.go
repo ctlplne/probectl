@@ -298,8 +298,7 @@ func (m *Memory) ExportSubject(_ context.Context, tenantID, subject string, w io
 
 // DeleteTenant removes every retained series labeled with the tenant and
 // returns how many points were removed (S-T5 verifiable deletion). The
-// prometheus-mode Writer does not implement this — series deletion there is
-// the documented manual step (admin delete_series API / retention).
+// prometheus-mode Writer does the same through the admin API, when it is on.
 func (m *Memory) DeleteTenant(_ context.Context, tenantID string) (int, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()

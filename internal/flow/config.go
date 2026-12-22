@@ -92,9 +92,10 @@ type Config struct {
 	APIVersion    string `yaml:"apiVersion"`
 	SchemaVersion int    `yaml:"schema_version,omitempty"`
 
-	// TenantID binds every emitted record to one tenant (F50) — required. In
-	// production the agent derives identity from its SPIFFE client cert (like
-	// the canary agent); the explicit field supports the lightweight deploy.
+	// TenantID binds every emitted record to one tenant (F50) — required. It
+	// comes from this file, not from a certificate: the control plane checks the
+	// (tenant, agent) pair of every batch against its registry, and an evidence
+	// certificate must name the same tenant.
 	TenantID string `yaml:"tenant_id"`
 
 	ProspectCollectionEndsAt configschema.ProspectCollectionEnd `yaml:"prospect_collection_ends_at,omitempty"`

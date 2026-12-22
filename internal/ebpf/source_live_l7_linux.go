@@ -223,8 +223,7 @@ func (s *liveL7Source) attachTLSLibrary(lib tlsProbeLibrary) (retErr error) {
 	//     when the PMU is MISSING, never when creating it is refused — and the
 	//     PMU refuses CAP_BPF+CAP_PERFMON, demanding CAP_SYS_ADMIN (DPR-126).
 	//
-	// Measured on a 0644 Debian libssl (evidence uprobe-privilege-matrix.log):
-	// the tracefs path attaches under CAP_PERFMON alone, so the capability
+	// Measured on a 0644 Debian libssl: the tracefs path attaches under CAP_PERFMON alone, so the capability
 	// needs no privilege the agent does not already document.
 	ex, exErr := link.OpenExecutable(lib.path)
 	attach := func(sym string, prog *cebpf.Program, ret bool) error {

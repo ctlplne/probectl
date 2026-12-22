@@ -181,7 +181,7 @@ jobs:
         run: make lint-go
       - name: No time-bomb dates in tests (TEST-002)
         run: ./scripts/check-test-clocks.sh
-      - name: Docs/claims drift gate (DOCS-S01..S15, SEC-004)
+      - name: Docs/claims drift gate (every DOCS-S check, SEC-004)
         run: ./scripts/check_docs_claims.sh SELFTEST && ./scripts/check_docs_claims.sh
       - name: PROTECT strength-controls gate
         run: make strength-gate
@@ -1225,11 +1225,11 @@ jobs:
         run: |
           set -euo pipefail
           CGO_ENABLED=0 go install lmb.io/vimto@v0.4.0   # vimto re-execs itself as the VM init — must be static
-          # The live boot needs KVM (/dev/kvm) for usable speed and for honest
-          # arm64 coverage. Missing KVM is a release-blocking infrastructure
-          # failure, not a successful compile-only substitute.
+          # The live boot needs KVM (/dev/kvm) for usable speed. Missing KVM is a
+          # release-blocking infrastructure failure, not a successful
+          # compile-only substitute.
           if [ ! -e /dev/kvm ]; then
-            echo "::error::no /dev/kvm on $(uname -m) runner — ebpf-kernel-matrix must live-load/attach on every architecture, including arm64"
+            echo "::error::no /dev/kvm on $(uname -m) runner — ebpf-kernel-matrix must live-load and attach; compiling is not a substitute"
             exit 1
           fi
           sudo chmod 0666 /dev/kvm || true
@@ -2751,7 +2751,7 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
       # DPR-236: 3 seconds, before anything else, because a lock that cannot
       # install takes down eleven jobs at once (this one, web-rendered-a11y,
-      # image-scan and all eight build-images, since the Dockerfile's web stage
+      # image-scan and every build-images leg, since the Dockerfile's web stage
       # runs npm ci too) and each of them reports it as its own mysterious
       # failure. This says it once, in plain words, and proves the check works.
       - name: Lockfile installs under the pinned npm (SUPPLY-007)
@@ -3211,7 +3211,7 @@ jobs:
   # DATAROOM-003: generate + retain a CycloneDX SBOM of the Go module graph as a
   # data-room receipt (90d), alongside the scan receipts. cyclonedx-gomod is
   # installed pinned + sumdb-verified (no third-party action to pin).
-  # Informational — not a merge gate.
+  # verify-all needs it, so a failure here blocks a merge.
   sbom:
     needs: action-pins
     name: sbom

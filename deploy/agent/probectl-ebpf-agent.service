@@ -11,7 +11,8 @@
 #                  confirm BTF + BPF ring-buffer support and the platform
 #                  cannot grant the split CAP_BPF/CAP_PERFMON pair.
 # The agent is observe-only either way (the CI gate forbids enforcing
-# program types); it never needs CAP_NET_ADMIN, CAP_SYS_PTRACE or root.
+# program types); it never needs CAP_NET_ADMIN or root. Under this unit it does
+# not need CAP_SYS_PTRACE either; the Helm chart adds that for consented L7.
 [Unit]
 Description=probectl eBPF host agent (observe-only)
 Documentation=https://github.com/ctlplne/probectl/blob/main/docs/ebpf-agent.md

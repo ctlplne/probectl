@@ -31,7 +31,7 @@ func WithIncidentVerdictBackend(backend IncidentVerdictBackend, schemas NativeFl
 		if backend == nil || admit == nil || !json.Valid(schema) {
 			return
 		}
-		tool := Tool{Name: "incident_verdict", Description: "Preview cited fault-domain hypotheses for an incident's explicit observation window. Original local interface states and independently corroborated verified primary HTTPS errors supply initial rules; carrier and wider-internet coverage remain unavailable. Thin or conflicting evidence remains unknown. Complete domain and lab qualification is pending.", InputSchema: append(json.RawMessage(nil), schema...), Permission: "incident.read", ExtraPermissions: []string{"entities.read", "metrics.read", "events.read", "test.read"}, Native: true, RequiresUser: true, Query: true, Admit: admit,
+		tool := Tool{Name: "incident_verdict", Description: "Preview cited fault-domain hypotheses for an incident's explicit observation window: your network, a carrier, the wider internet or the remote service. The rules use original local interface states, carrier hand-off failures, externally confirmed routing errors and independently corroborated verified primary HTTPS errors. Thin or conflicting evidence remains unknown. Complete domain and lab qualification is pending.", InputSchema: append(json.RawMessage(nil), schema...), Permission: "incident.read", ExtraPermissions: []string{"entities.read", "metrics.read", "events.read", "test.read"}, Native: true, RequiresUser: true, Query: true, Admit: admit,
 			Invoke: func(ctx context.Context, actor *auth.Principal, raw json.RawMessage) (any, error) {
 				var command IncidentVerdictCommand
 				if err := decodeBoundedNativeArgs(raw, &command, s.nativeRequestBytes()); err != nil {

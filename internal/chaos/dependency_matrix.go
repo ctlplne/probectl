@@ -23,15 +23,15 @@ type DependencyScenario struct {
 	Evidence          []ScenarioEvidence
 }
 
-// ScenarioEvidence points at a concrete test or runbook gate that proves part
-// of a scenario. TestPattern is the -run regular expression used by the make
-// gate when the evidence is a Go test.
+// ScenarioEvidence points at a concrete test that proves part of a scenario.
+// TestPattern is the -run expression that selects it; a unit test checks that
+// every cited test exists.
 type ScenarioEvidence struct {
 	Package     string
 	TestPattern string
 }
 
-// dependencyChaosMatrix returns the release-gated dependency-chaos contract.
+// dependencyChaosScenarios returns a copy of the dependency-chaos contract.
 func dependencyChaosScenarios() []DependencyScenario {
 	out := make([]DependencyScenario, len(dependencyChaosMatrix))
 	for i, s := range dependencyChaosMatrix {

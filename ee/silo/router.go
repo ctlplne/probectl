@@ -323,8 +323,9 @@ func (r *Router) NamespaceResidencies(ctx context.Context) (map[string]string, e
 	return out, nil
 }
 
-// BusNamespaceTenants maps every active siloed/hybrid tenant's bus namespace
-// to its tenant id (TENANT-101: the lane is the consumer's authoritative
+// BusNamespaceTenants maps the bus namespace of every tenant that is not
+// offboarding, deleted or quarantined, pooled tenants included, to its tenant
+// id (TENANT-101: the lane is the consumer's authoritative
 // tenant source for agent-published planes).
 func (r *Router) BusNamespaceTenants(ctx context.Context) (map[string]string, error) {
 	reg, err := r.load(ctx)
@@ -344,8 +345,8 @@ func (r *Router) BusNamespaceTenants(ctx context.Context) (map[string]string, er
 	return out, nil
 }
 
-// BusNamespaces lists the namespaced lanes of every non-offboarded siloed or
-// hybrid tenant (consumer fan-out at startup).
+// BusNamespaces lists the lanes of the same tenants (consumer fan-out at
+// startup).
 func (r *Router) BusNamespaces(ctx context.Context) ([]string, error) {
 	reg, err := r.load(ctx)
 	if err != nil {
