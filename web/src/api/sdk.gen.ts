@@ -1842,6 +1842,27 @@ export interface DeepHealth {
   status: HealthStatus
 }
 
+export interface DetectionMute {
+  created_at: string
+  created_by: string
+  expires_at?: string
+  id: string
+  kind?: string
+  reason: string
+  target?: string
+}
+
+export interface DetectionMuteList {
+  items: DetectionMute[]
+}
+
+export interface DetectionMuteRequest {
+  expires_at?: string
+  kind?: string
+  reason: string
+  target?: string
+}
+
 export interface DeviceCollectionOutcome {
   agent_id: string
   configured_target: string
@@ -8257,6 +8278,23 @@ export interface GetThreatIntelStatusRequest {
 
 export type GetThreatIntelStatusResponse = JsonObject
 
+export interface ListDetectionMutesRequest {
+}
+
+export type ListDetectionMutesResponse = DetectionMuteList
+
+export interface MuteDetectionsRequest {
+  body: DetectionMuteRequest
+}
+
+export type MuteDetectionsResponse = DetectionMute
+
+export interface UnmuteDetectionsRequest {
+  id: string
+}
+
+export type UnmuteDetectionsResponse = void
+
 export interface ListThreatRulesRequest {
 }
 
@@ -11021,6 +11059,25 @@ export class ProbectlSDKClient {
     let path = "/v1/threat/intel/status"
     const query = new URLSearchParams()
     return this.requestJSON<GetThreatIntelStatusResponse>("GET", path, query, undefined)
+  }
+
+  async listDetectionMutes(): Promise<ListDetectionMutesResponse> {
+    let path = "/v1/threat/mutes"
+    const query = new URLSearchParams()
+    return this.requestJSON<ListDetectionMutesResponse>("GET", path, query, undefined)
+  }
+
+  async muteDetections(request: MuteDetectionsRequest): Promise<MuteDetectionsResponse> {
+    let path = "/v1/threat/mutes"
+    const query = new URLSearchParams()
+    return this.requestJSON<MuteDetectionsResponse>("POST", path, query, request.body)
+  }
+
+  async unmuteDetections(request: UnmuteDetectionsRequest): Promise<UnmuteDetectionsResponse> {
+    let path = "/v1/threat/mutes/{id}"
+    path = path.replace("{id}", encodeURIComponent(String(request.id)))
+    const query = new URLSearchParams()
+    await this.request("DELETE", path, query, undefined)
   }
 
   async listThreatRules(): Promise<ListThreatRulesResponse> {

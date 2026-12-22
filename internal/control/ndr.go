@@ -69,6 +69,7 @@ type NDRConsumer struct {
 	correlator *incident.Correlator
 	detections *threat.DetectionStore
 	siem       SIEMSink
+	muted      DetectionMuted
 	log        *slog.Logger
 	rejections *rejectionLogger // DPR-074: fail-closed rejections, loud once per window
 
@@ -199,6 +200,12 @@ func (cs *NDRConsumer) withDetections(ds *threat.DetectionStore) *NDRConsumer {
 // WithSIEM forwards each detection to the SIEM (S32). nil disables it.
 func (cs *NDRConsumer) WithSIEM(fw SIEMSink) *NDRConsumer {
 	cs.siem = fw
+	return cs
+}
+
+// WithMutes keeps what a tenant muted out of its incidents and the SIEM.
+func (cs *NDRConsumer) WithMutes(muted DetectionMuted) *NDRConsumer {
+	cs.muted = muted
 	return cs
 }
 
@@ -423,25 +430,11 @@ func dnsFeaturesOf(f *ebpfv1.DNSFeatures) *threat.DNSFeatures {
 // export routes each raised detection through the shared outputs: incident
 // correlation, the triage store, and the SIEM — exactly the IOC-match path.
 func (cs *NDRConsumer) export(ctx context.Context, sigs []incident.Signal) {
+	outputs := detectionOutputs{cs.correlator, cs.detections, cs.siem, cs.muted, cs.log}
 	for _, sig := range sigs {
-		incID := ""
-		if cs.correlator != nil {
-			inc, err := cs.correlator.Ingest(ctx, sig)
-			if err != nil {
-				cs.log.Warn("ndr: correlate detection into incident failed", "error", err)
-			} else if inc != nil {
-				incID = inc.ID
-			}
-		}
-		if cs.detections != nil {
-			if d, ok := threat.DetectionFromSignal(sig, incID); ok {
-				cs.detections.Record(sig.TenantID, d)
-			}
-		}
-		if cs.siem != nil {
-			if err := cs.siem.Enqueue(ctx, signalToSIEM(sig)); err != nil {
-				cs.log.Warn("ndr: forward detection to siem failed", "error", err)
-			}
+		incID, raised := outputs.raise(ctx, sig)
+		if !raised {
+			continue
 		}
 		cs.log.Info("ndr detection raised",
 			"tenant_id", sig.TenantID, "kind", sig.Kind, "entity", sig.Target,

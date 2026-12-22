@@ -386,7 +386,7 @@ describe('threat/IOC triage surface (S-FE3)', () => {
     renderApp('/security')
     expect(await screen.findByText(/threat detection reader is not wired/)).toBeDefined()
     expect(
-      screen.getByText(/every detection is a confidence-scored, suppressible signal/i),
+      screen.getByText(/every detection is a confidence-scored signal that you can mute/i),
     ).toBeDefined()
     expect(screen.getByRole('link', { name: 'Inspect threat evidence contract' })).toHaveAttribute(
       'href',

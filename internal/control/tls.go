@@ -50,6 +50,7 @@ type TLSPostureConsumer struct {
 	correlator *incident.Correlator
 	analyzer   *threat.Analyzer
 	siem       SIEMSink
+	muted      DetectionMuted
 	log        *slog.Logger
 	nsTenants  map[string]string
 	repeats    *findingRepeats
@@ -74,6 +75,12 @@ func (cs *TLSPostureConsumer) WithPostureStore(ps *threat.PostureStore) *TLSPost
 
 func (cs *TLSPostureConsumer) WithSIEM(fw SIEMSink) *TLSPostureConsumer {
 	cs.siem = fw
+	return cs
+}
+
+// WithMutes keeps what a tenant muted out of its incidents and the SIEM.
+func (cs *TLSPostureConsumer) WithMutes(muted DetectionMuted) *TLSPostureConsumer {
+	cs.muted = muted
 	return cs
 }
 
@@ -102,6 +109,7 @@ func (cs *TLSPostureConsumer) SinkPosture(ctx context.Context, r *resultv1.Resul
 
 // SinkResult analyzes one DECODED result (shared immutable — never mutated).
 func (cs *TLSPostureConsumer) SinkResult(ctx context.Context, r *resultv1.Result) error {
+	outputs := detectionOutputs{cs.correlator, cs.detections, cs.siem, cs.muted, cs.log}
 	for _, sig := range cs.analyzeAndRecord(ctx, r) {
 		// Every HTTPS result re-observes the same certificate. An unchanged
 		// finding on the same target is one signal an hour, not one per probe
@@ -109,24 +117,7 @@ func (cs *TLSPostureConsumer) SinkResult(ctx context.Context, r *resultv1.Result
 		if cs.repeats != nil && !cs.repeats.admit(sig.TenantID+"\x00"+sig.Target+"\x00"+sig.Kind, time.Now()) {
 			continue
 		}
-		inc, err := cs.correlator.Ingest(ctx, sig)
-		if err != nil {
-			cs.log.Warn("correlate tls posture into incident failed", "error", err)
-		}
-		if cs.detections != nil {
-			incID := ""
-			if inc != nil {
-				incID = inc.ID
-			}
-			if d, ok := threat.DetectionFromSignal(sig, incID); ok {
-				cs.detections.Record(sig.TenantID, d)
-			}
-		}
-		if cs.siem != nil {
-			if err := cs.siem.Enqueue(ctx, signalToSIEM(sig)); err != nil {
-				cs.log.Warn("forward tls posture to siem failed", "error", err)
-			}
-		}
+		outputs.raise(ctx, sig)
 	}
 	return nil
 }

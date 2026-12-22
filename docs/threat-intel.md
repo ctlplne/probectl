@@ -53,9 +53,40 @@ What you can tune today:
   ([`siem.go:154-178`](../internal/control/siem.go);
   [The triage surface](#the-triage-surface)).
 
-The IOC matcher has no per-indicator allow list and no suppression window of
-its own. The behavioral rules in [`ndr.md`](ndr.md) do have a suppression
-window.
+- **What you hear about.** [Mute](#mute-what-you-already-know) a kind of
+  detection, a target, or one kind on one target.
+
+### Mute what you already know
+
+Some detections are true and still not news: your own mail relay on a spam list, a
+backup job that calls out on a clock. Press **Mute** beside a detection on the
+Security page, choose what to mute and for how long, and give a reason. The same
+works from the command line:
+
+```sh
+probectl threat mute --body '{"kind":"ndr.beaconing","target":"192.0.2.10","reason":"nightly backup"}'
+probectl threat mutes
+probectl threat unmute MUTE_ID
+```
+
+| Field | Meaning |
+| --- | --- |
+| `kind` | A detection kind, such as `ioc.spam`, `ndr.beaconing` or `tls.cert_self_signed`. Leave it out to mute every kind on the target. |
+| `target` | The address or host name the detection names, or the feed entry it matched, such as `198.51.100.0/24`. Leave it out to mute the kind everywhere. |
+| `reason` | Required, at most 300 characters. |
+| `expires_at` | When the mute ends by itself. Leave it out to keep it until someone ends it. |
+
+A mute covers all three sources of detections: this feature, the behavioral rules
+in [`ndr.md`](ndr.md) and the certificate findings in
+[TLS observability](tls-observability.md). A muted detection raises no incident,
+is not listed and is not sent to your SIEM. Incidents that are already open stay
+open. `probectl_detections_muted_total` counts what was muted, so you can tell
+quiet from broken. If the mutes cannot be read, the detection is raised.
+
+Mutes belong to one [tenant](glossary.md#tenant), at most 500 of them. Reading
+them needs `threat.read`; muting and unmuting need `alert.write`, and both are
+audited (`threat.mute`, `threat.unmute`). The behavioral rules also have a
+suppression window of their own, which only holds back repeats.
 
 ## Status: off by default
 

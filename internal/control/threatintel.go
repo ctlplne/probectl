@@ -58,6 +58,7 @@ type IOCConsumer struct {
 	correlator *incident.Correlator
 	store      *opendata.IOCStore
 	siem       SIEMSink
+	muted      DetectionMuted
 	log        *slog.Logger
 	nsTenants  map[string]string
 }
@@ -73,6 +74,12 @@ func NewIOCConsumer(b bus.Bus, c *incident.Correlator, store *opendata.IOCStore,
 
 func (cs *IOCConsumer) WithSIEM(fw SIEMSink) *IOCConsumer {
 	cs.siem = fw
+	return cs
+}
+
+// WithMutes keeps what a tenant muted out of its incidents and the SIEM.
+func (cs *IOCConsumer) WithMutes(muted DetectionMuted) *IOCConsumer {
+	cs.muted = muted
 	return cs
 }
 
@@ -93,25 +100,9 @@ func (cs *IOCConsumer) run(ctx context.Context) error {
 
 // SinkResult scores one DECODED result (shared immutable — never mutated).
 func (cs *IOCConsumer) SinkResult(ctx context.Context, r *resultv1.Result) error {
+	outputs := detectionOutputs{cs.correlator, cs.detections, cs.siem, cs.muted, cs.log}
 	for _, sig := range cs.signals(r) {
-		inc, err := cs.correlator.Ingest(ctx, sig)
-		if err != nil {
-			cs.log.Warn("correlate ioc match into incident failed", "error", err)
-		}
-		if cs.detections != nil {
-			incID := ""
-			if inc != nil {
-				incID = inc.ID
-			}
-			if d, ok := threat.DetectionFromSignal(sig, incID); ok {
-				cs.detections.Record(sig.TenantID, d)
-			}
-		}
-		if cs.siem != nil {
-			if err := cs.siem.Enqueue(ctx, signalToSIEM(sig)); err != nil {
-				cs.log.Warn("forward ioc match to siem failed", "error", err)
-			}
-		}
+		outputs.raise(ctx, sig)
 	}
 	return nil
 }

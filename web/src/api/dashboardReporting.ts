@@ -278,18 +278,21 @@ export function useUpdateReportSchedule() {
   })
 }
 
-const reportingPaths = {
-  dashboard: 'dashboards',
-  schedule: 'dashboard-report-schedules',
-  report: 'dashboard-report-artifacts',
+const deleteReporting = {
+  dashboard: (id: string) =>
+    apiFetch<void>(`/dashboards/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  schedule: (id: string) =>
+    apiFetch<void>(`/dashboard-report-schedules/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  report: (id: string) =>
+    apiFetch<void>(`/dashboard-report-artifacts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 }
-export type ReportingItemKind = keyof typeof reportingPaths
+export type ReportingItemKind = keyof typeof deleteReporting
 
 export function useDeleteReportingItem() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: ({ kind, id }: { kind: ReportingItemKind; id: string }) =>
-      apiFetch<void>(`/${reportingPaths[kind]}/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+      deleteReporting[kind](id),
     // A dashboard takes its schedules and reports with it.
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['dashboards'] }),
   })

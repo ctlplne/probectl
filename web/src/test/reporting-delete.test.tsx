@@ -38,18 +38,21 @@ const report = (id: string, dashboard: string, by: string) => ({
   download_url: `/v1/dashboard-report-artifacts/${id}`,
 })
 
+const weekly = {
+  id: 'weekly',
+  name: 'Weekly board',
+  format: 'csv',
+  cadence: 'weekly',
+  enabled: true,
+  next_run_at: '2026-12-09T00:00:00Z',
+}
+
 // Serves the lists from arrays and removes what a DELETE names.
 function serve() {
   const fallback = defaultFetch()
   const lists: Record<string, Array<{ id: string }>> = {
     '/v1/dashboards': [view('mine', 'u_test', true), view('theirs', 'u_other', true)],
-    '/v1/dashboard-report-schedules': [
-      {
-        id: 'weekly',
-        ...{ name: 'Weekly board', format: 'csv', cadence: 'weekly', enabled: true },
-        ...{ next_run_at: '2026-12-09T00:00:00Z' },
-      } as { id: string },
-    ],
+    '/v1/dashboard-report-schedules': [weekly],
     '/v1/dashboard-report-artifacts': [
       report('from-mine', 'mine', 'scheduler'),
       report('from-theirs', 'theirs', 'scheduler'),

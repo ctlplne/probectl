@@ -672,6 +672,9 @@ var surfaceCommands = map[string]surfaceCommand{
 		"detections":   {Method: http.MethodGet, Path: "/v1/threat/detections"},
 		"intel-status": {Method: http.MethodGet, Path: "/v1/threat/intel/status"},
 		"rules":        {Method: http.MethodGet, Path: "/v1/threat/rules", Description: "the live NDR rule set (embedded defaults merged with the detection-as-code overlay)"},
+		"mutes":        {Method: http.MethodGet, Path: "/v1/threat/mutes", Columns: []string{"id", "kind", "target", "reason", "expires_at"}, Description: "what this tenant has muted"},
+		"mute":         {Method: http.MethodPost, Path: "/v1/threat/mutes", Description: "mute a kind, a target or both (--body '{\"kind\":\"ndr.beaconing\",\"target\":\"192.0.2.10\",\"reason\":\"backup job\"}'); optional expires_at"},
+		"unmute":       {Method: http.MethodDelete, Path: "/v1/threat/mutes/{id}", ArgName: "id", Description: "end a mute; the next detection is raised again"},
 	}},
 	"opendata": {Name: "opendata", Summary: "open-data enrichment lookup", Ops: map[string]apiOp{
 		"enrich": {Method: http.MethodGet, Path: "/v1/opendata/enrichment", Description: "open-data context for one IP (--query ip=<addr>)"},

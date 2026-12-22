@@ -57,6 +57,7 @@ detection on a host inside it join. Unrelated signals open separate incidents.
 | --- | --- | --- |
 | List detections, read certificate posture | `GET /v1/threat/detections`, `GET /v1/tls/posture` | `threat.read` |
 | Read the live detection rules, read SIEM posture | `GET /v1/threat/rules`, `GET /v1/siem/status` | `diagnostics.read` |
+| Mute a detection you already know about | `POST /v1/threat/mutes`, `DELETE /v1/threat/mutes/{id}` | `alert.write` |
 | Open an incident | `GET /v1/incidents/{id}` | `incident.read` |
 | Read the segmentation evidence | `GET /v1/compliance/evidence` | `audit.read` |
 | List, file, reject proposals | `GET`/`POST /v1/remediation/proposals`, `.../{id}/reject` | `remediation.propose`, `remediation.approve` (reject) |
@@ -97,7 +98,10 @@ threat — threat detections and intel status
 Subcommands:
   detections         GET /v1/threat/detections
   intel-status       GET /v1/threat/intel/status
+  mute               POST /v1/threat/mutes
+  mutes              GET /v1/threat/mutes
   rules              GET /v1/threat/rules
+  unmute <id>        DELETE /v1/threat/mutes/{id}
 
 Flags: --query k=v (repeatable), --body JSON, global --json
 ```
@@ -350,7 +354,7 @@ are in [Compliance](../compliance.md).
 | No `ioc.*` detections ever | `PROBECTL_THREATINTEL_ENABLED` is not `true`. | Enable it knowing it makes outbound feed fetches; see [Threat-intel](../threat-intel.md#status-off-by-default). |
 | Certificate finding missing from the detection list | Only findings with feed provenance enter the list. | Read `probectl tls posture`. |
 | Tuned rule not firing as expected | The directory is read once at startup, or a file there has a duplicate rule ID and startup failed. | Restart, then read `probectl threat rules` for the new `version`. |
-| A detection stops repeating | The rule's suppression window is open for that entity. | Read `suppress` in `probectl threat rules`. |
+| A detection stops repeating | The rule's suppression window is open for that entity, or someone muted it. | Read `suppress` in `probectl threat rules`, and `probectl threat mutes`. |
 | `siem status` shows `reason: disabled` | `PROBECTL_SIEM_ENABLED` is not `true`. | Set it with an HTTPS endpoint. |
 | The remediation routes answer 404 | The Enterprise `remediation` feature is not licensed. | See [Editions](../editions.md). |
 | Approve answers `403` | A bearer token, or you filed the proposal. | Approve from the web UI as a different administrator. |

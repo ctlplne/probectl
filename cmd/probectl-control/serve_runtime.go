@@ -1026,7 +1026,8 @@ func (rt *serveRuntime) startThreatIntel() {
 	}
 	rt.g.Go(func() error { return rt.iocRefresher.Run(rt.gctx) })
 	ioc := control.NewIOCConsumer(rt.resultBus, rt.correlator, rt.iocStore, rt.log).
-		WithSIEM(rt.siemSink)
+		WithSIEM(rt.siemSink).
+		WithMutes(store.NewDetectionMuted(rt.db.Pool()))
 	rt.resultSinks = append(rt.resultSinks, control.ResultSink{Name: "threat-intel-ip", Fn: ioc.SinkResult})
 	rt.log.Info("threat-intel enrichment enabled", "refresh", rt.cfg.ThreatIntelRefresh)
 }
@@ -1050,7 +1051,8 @@ func (rt *serveRuntime) startNDR() error {
 		WithStrictTenantLanes(rt.cfg.IngestStrictTenantLanes).
 		WithFairness(rt.fairGate).
 		WithL7IngestStrip(rt.l7IngestStrip()).
-		WithSIEM(rt.siemSink)
+		WithSIEM(rt.siemSink).
+		WithMutes(store.NewDetectionMuted(rt.db.Pool()))
 	rt.resultSinks = append(rt.resultSinks, control.ResultSink{Name: "ndr-dns", Fn: ndrc.SinkResult})
 	rt.srv.WithResolverLookupSink(ndrc.ObserveResolverLookups) // FX-48 (F37): resolver lookups over mTLS
 	rt.g.Go(func() error {
@@ -1066,8 +1068,10 @@ func (rt *serveRuntime) startTLSPostureSinks() {
 	if rt.iocStore != nil {
 		tlsAnalyzer.WithIntel(rt.iocStore)
 	}
+	control.RegisterDetectionMetrics(rt.srv.Metrics())
 	tlsc := control.NewTLSPostureConsumer(rt.resultBus, rt.correlator, tlsAnalyzer, rt.log).
-		WithSIEM(rt.siemSink)
+		WithSIEM(rt.siemSink).
+		WithMutes(store.NewDetectionMuted(rt.db.Pool()))
 	rt.resultSinks = append(rt.resultSinks, control.ResultSink{Name: "tls-posture", Fn: tlsc.SinkResult})
 	tlsView := control.NewTLSPostureConsumer(rt.resultBus, nil, tlsAnalyzer, rt.log).
 		WithPostureStore(rt.tlsPostures)

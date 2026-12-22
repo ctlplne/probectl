@@ -202,6 +202,7 @@ const FIXTURE_REQUESTS: readonly FixtureContractRequest[] = [
   },
   { method: 'GET', path: '/v1/threat/detections' },
   { method: 'GET', path: '/v1/threat/intel/status' },
+  { method: 'GET', path: '/v1/threat/mutes' },
   { method: 'GET', path: '/v1/threat/rules' },
   { method: 'GET', path: '/v1/tls/posture' },
   { method: 'GET', path: '/v1/topology' },

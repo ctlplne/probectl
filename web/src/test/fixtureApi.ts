@@ -2314,6 +2314,19 @@ export function fixtureFetch(
         ],
       })
     if (path === '/v1/threat/intel/status') return jsonResponse(sampleIntelStatus)
+    if (path === '/v1/threat/mutes')
+      return jsonResponse({
+        items: [
+          {
+            id: '30000000-0000-4000-8000-0000000000a1',
+            kind: 'ndr.beaconing',
+            target: '192.0.2.10',
+            reason: 'nightly backup',
+            created_by: 'u_test',
+            created_at: '2026-06-04T12:00:00Z',
+          },
+        ],
+      })
     if (path === '/v1/threat/detections')
       return jsonResponse({
         items: [

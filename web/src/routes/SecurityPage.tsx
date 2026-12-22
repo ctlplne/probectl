@@ -43,7 +43,9 @@ import {
   useRemediations,
   type CreateProposalInput,
 } from '../api/remediation'
+import { useAuth } from '../auth/useAuth'
 import { DateTime } from '../time/DateTime'
+import { DetectionMutesCard, MuteDetectionDialog } from './DetectionMutes'
 import { pivotHref } from './pivotContext'
 import { isApiStatus } from '../api/client'
 import { useI18n } from '../i18n/useI18n'
@@ -442,6 +444,8 @@ function DetectionsCard() {
   const [sourceFilter, setSourceFilter] = useState('all')
   const [needle, setNeedle] = useState('')
   const [detailID, setDetailID] = useState<string | null>(null)
+  const [muting, setMuting] = useState<Detection | null>(null)
+  const canMute = useAuth().permissions.includes('alert.write')
 
   const items = useMemo(() => detections.data?.items ?? [], [detections.data])
   const sources = useMemo(
@@ -516,6 +520,16 @@ function DetectionsCard() {
               Propose response
             </Button>
           ) : null}
+          {canMute ? (
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label={`Mute ${d.title}`}
+              onClick={() => setMuting(d)}
+            >
+              Mute
+            </Button>
+          ) : null}
           <Button size="sm" variant="ghost" onClick={() => setDetailID(d.id)}>
             Details
           </Button>
@@ -579,9 +593,9 @@ function DetectionsCard() {
               </p>
             ) : null}
             <p className={styles.notice}>
-              Every detection is a confidence-scored, suppressible signal. Source-rule tuning is
-              reversible; probectl never blocks traffic. When configured, SIEM export forwards the
-              signal without turning probectl into a SIEM.{' '}
+              Every detection is a confidence-scored signal that you can mute. probectl never blocks
+              traffic. When configured, SIEM export forwards the signal without turning probectl
+              into a SIEM.{' '}
               <Link to="/docs/api?filter=threat">Inspect threat evidence contract</Link>
               {' · '}
               <Link to="/docs/api?filter=siem">Inspect SIEM export posture</Link>
@@ -610,6 +624,7 @@ function DetectionsCard() {
           onClose={() => setDetailID(null)}
         />
       ) : null}
+      {muting ? <MuteDetectionDialog detection={muting} onClose={() => setMuting(null)} /> : null}
     </Card>
   )
 }
@@ -791,6 +806,7 @@ export function SecurityPage() {
         <ThreatIntelStatusCard />
         <DetectionRulesCard />
         <DetectionsCard />
+        <DetectionMutesCard />
         <Card>
           <CardHeader title={`Expiring soon (${worklist.length})`} />
           <CardBody>

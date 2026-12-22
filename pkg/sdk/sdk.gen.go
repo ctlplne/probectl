@@ -1955,6 +1955,27 @@ type DeepHealth struct {
 	Status      HealthStatus        `json:"status"`
 }
 
+type DetectionMute struct {
+	CreatedAt string `json:"created_at"`
+	CreatedBy string `json:"created_by"`
+	ExpiresAt string `json:"expires_at,omitempty"`
+	Id        string `json:"id"`
+	Kind      string `json:"kind,omitempty"`
+	Reason    string `json:"reason"`
+	Target    string `json:"target,omitempty"`
+}
+
+type DetectionMuteList struct {
+	Items []DetectionMute `json:"items"`
+}
+
+type DetectionMuteRequest struct {
+	ExpiresAt string `json:"expires_at,omitempty"`
+	Kind      string `json:"kind,omitempty"`
+	Reason    string `json:"reason"`
+	Target    string `json:"target,omitempty"`
+}
+
 type DeviceCollectionOutcome struct {
 	AgentId          string                       `json:"agent_id"`
 	ConfiguredTarget string                       `json:"configured_target"`
@@ -13132,6 +13153,50 @@ func (c *Client) GetThreatIntelStatus(ctx context.Context, req GetThreatIntelSta
 		return nil, err
 	}
 	return out, nil
+}
+
+// List what this tenant has muted
+type ListDetectionMutesRequest struct {
+}
+
+func (c *Client) ListDetectionMutes(ctx context.Context, req ListDetectionMutesRequest) (*DetectionMuteList, error) {
+	path := "/v1/threat/mutes"
+	query := url.Values{}
+	var out DetectionMuteList
+	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Mute a kind of detection, a target, or both
+type MuteDetectionsRequest struct {
+	Body *DetectionMuteRequest `json:"-"`
+}
+
+func (c *Client) MuteDetections(ctx context.Context, req MuteDetectionsRequest) (*DetectionMute, error) {
+	path := "/v1/threat/mutes"
+	query := url.Values{}
+	var out DetectionMute
+	if err := c.doJSON(ctx, http.MethodPost, path, query, req.Body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// End a mute
+type UnmuteDetectionsRequest struct {
+	Id string `json:"-"`
+}
+
+func (c *Client) UnmuteDetections(ctx context.Context, req UnmuteDetectionsRequest) error {
+	path := "/v1/threat/mutes/{id}"
+	if req.Id == "" {
+		return fmt.Errorf("id is required")
+	}
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(req.Id))
+	query := url.Values{}
+	return c.doJSON(ctx, http.MethodDelete, path, query, nil, nil)
 }
 
 // The live NDR detection rule set: embedded defaults merged with the detection-as-code overlay

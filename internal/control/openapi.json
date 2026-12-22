@@ -15470,6 +15470,142 @@
         }
       }
     },
+    "/v1/threat/mutes": {
+      "get": {
+        "x-required-permission": "threat.read",
+        "operationId": "listDetectionMutes",
+        "x-probectl-pagination": {
+          "mode": "bounded",
+          "max_items": 500,
+          "reason": "A tenant may hold at most 500 mutes, so the whole list is returned."
+        },
+        "summary": "List what this tenant has muted",
+        "description": "The detections this tenant does not want to hear about: a kind, a target, or a kind on a target. A muted detection raises no incident and is not sent to the SIEM. Expired mutes are left out. Requires threat.read.",
+        "tags": [
+          "threat"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The mutes in force, newest first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetectionMuteList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "503": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      },
+      "post": {
+        "x-required-permission": "alert.write",
+        "operationId": "muteDetections",
+        "summary": "Mute a kind of detection, a target, or both",
+        "description": "Applies to indicator, behavioral and certificate detections that arrive from now on. It does not change incidents that are already open. A target matches the detection's own target or the indicator it matched, without regard to case. A second mute for the same kind and target replaces the first. The change is audited in the same transaction. Requires alert.write.",
+        "tags": [
+          "threat"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DetectionMuteRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The mute in force.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DetectionMute"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "422": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "503": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
+    "/v1/threat/mutes/{id}": {
+      "delete": {
+        "x-required-permission": "alert.write",
+        "operationId": "unmuteDetections",
+        "summary": "End a mute",
+        "description": "The next matching detection is raised again. The change is audited in the same transaction. Requires alert.write.",
+        "tags": [
+          "threat"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Mute id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The mute has ended."
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "503": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
     "/v1/threat/rules": {
       "get": {
         "x-required-permission": "diagnostics.read",
@@ -33269,6 +33405,100 @@
             "description": "Why the service provider URLs cannot be computed on this host."
           }
         }
+      },
+      "DetectionMute": {
+        "type": "object",
+        "required": [
+          "id",
+          "reason",
+          "created_by",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "Detection kind, such as ndr.beaconing or ioc.botnet. Absent: every kind."
+          },
+          "target": {
+            "type": "string",
+            "description": "The address, host name or indicator. Absent: every target."
+          },
+          "reason": {
+            "type": "string"
+          },
+          "created_by": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Absent: until someone ends it."
+          }
+        }
+      },
+      "DetectionMuteList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DetectionMute"
+            }
+          }
+        }
+      },
+      "DetectionMuteRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "maxLength": 80,
+            "pattern": "^[a-z0-9_.-]*$",
+            "description": "Detection kind. Leave it out to mute every kind on the target."
+          },
+          "target": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "Address, host name or indicator. Leave it out to mute the kind on every target."
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the mute ends by itself. Leave it out to keep it until someone ends it."
+          }
+        },
+        "anyOf": [
+          {
+            "required": [
+              "kind"
+            ]
+          },
+          {
+            "required": [
+              "target"
+            ]
+          }
+        ]
       },
       "EgressAllowlist": {
         "type": "object",

@@ -218,6 +218,8 @@ All routes are tenant-scoped and versioned under `/v1`
 | Certificate posture per target | `GET /v1/tls/posture` | `threat.read` |
 | NDR and threat-intel detections | `GET /v1/threat/detections` | `threat.read` |
 | The live NDR rule set | `GET /v1/threat/rules` | `diagnostics.read` |
+| What the tenant has muted | `GET /v1/threat/mutes` | `threat.read` |
+| Mute a detection, end a mute | `POST /v1/threat/mutes`, `DELETE /v1/threat/mutes/{id}` | `alert.write` |
 | Segmentation verdicts | `GET /v1/compliance` | `threat.read` |
 | Signed segmentation evidence | `GET /v1/compliance/evidence` | `audit.read` |
 | Remediation proposals | `GET /v1/remediation/proposals` | `remediation.propose` |

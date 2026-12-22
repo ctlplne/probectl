@@ -42,7 +42,7 @@ management system). Here is where the code establishes each property.
 | --- | --- |
 | Confidence-scored | `signal` writes `detector.confidence`, clamped to 0 to 100, on every signal ([`ndr.go`](../internal/threat/ndr.go) lines 294 to 326). |
 | Tunable | A rule carries its thresholds, base confidence, severity and suppression window as fields ([`rules.go`](../internal/threat/rules.go) lines 56 to 79). |
-| Suppressible | A re-fire window per rule, [tenant](glossary.md#tenant) and entity ([`ndr.go`](../internal/threat/ndr.go) lines 275 to 290). A rule you switch off with `enabled: false` never runs (lines 128 to 132). |
+| Suppressible | Per-tenant [mutes](threat-intel.md#mute-what-you-already-know), and a re-fire window per rule, [tenant](glossary.md#tenant) and entity ([`ndr.go`](../internal/threat/ndr.go) lines 275 to 290). A rule you switch off with `enabled: false` never runs (lines 128 to 132). |
 | Exported to a SIEM | `NDRConsumer.export` hands every signal to the SIEM forwarder when one is configured ([`control/ndr.go`](../internal/control/ndr.go) lines 397 to 401). [SIEM export](siem.md) owns the format and the transports. |
 | Cannot block or act | See the next list. |
 
@@ -176,7 +176,9 @@ Raising a detection is not the hard part. Raising it without burying the analyst
    detector keeps watching and fires again if the behaviour continues. The entity is a source for `dns_dga`, `egress_volume` and `lateral`, a source
    and registered domain for `dns_exfil`, a source, destination and port for `beaconing`, and a source and destination for `egress_intel`
    (lines 387, 447, 515, 585, 635 and 709). A `suppress` of zero turns suppression off, because the window ends the instant it opens.
-4. **Detection as code.** Rules are versioned YAML (a plain-text data format), in the Sigma style. You override any rule by id, switch one off, or add a new one. The next section shows how.
+4. **Mutes.** A tenant can silence a kind, a target, or a kind on a target, for a while or until someone ends it
+   ([Mute what you already know](threat-intel.md#mute-what-you-already-know)). Rules are the same for every tenant; mutes belong to one.
+5. **Detection as code.** Rules are versioned YAML (a plain-text data format), in the Sigma style. You override any rule by id, switch one off, or add a new one. The next section shows how.
 
 ## Detection-as-code
 

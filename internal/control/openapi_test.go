@@ -557,6 +557,7 @@ var collectionPaginationContracts = map[string]string{
 	"/v1/audit":                                        "cursor",
 	"/v1/alerts":                                       "bounded",
 	"/v1/egress-allowlist":                             "bounded",
+	"/v1/threat/mutes":                                 "bounded",
 	"/v1/device-discovery/jobs":                        "bounded",
 	"/v1/slos/definitions":                             "bounded",
 	"/v1/device-discovery/collectors":                  "bounded",
