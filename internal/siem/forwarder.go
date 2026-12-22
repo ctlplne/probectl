@@ -44,8 +44,8 @@ type Stats struct {
 // under backpressure (S32). Two entry points share one retrying delivery path:
 //   - Deliver (synchronous, retry-until-success) — the audit poller uses it so a
 //     durable cursor only advances past delivered events (no drops across restarts).
-//   - Enqueue (async, blocks when the buffer is full) — the threat/security path
-//     uses it; Run drains the buffer.
+//   - Enqueue (async, blocks when the buffer is full) — for a security event the
+//     tenant's stored queue could not take; Run drains the buffer.
 type Forwarder struct {
 	fmt    Formatter
 	sender Sender
@@ -55,7 +55,6 @@ type Forwarder struct {
 
 	delivered atomic.Int64
 	retried   atomic.Int64
-	running   atomic.Bool
 }
 
 // NewForwarder builds a forwarder over a formatter + sender.
@@ -150,10 +149,8 @@ func (fw *Forwarder) Enqueue(ctx context.Context, e Event) error {
 }
 
 // Run drains the async buffer, delivering each event (with retry) until ctx is
-// canceled. The threat/security path enqueues; the audit path calls Deliver.
+// canceled.
 func (fw *Forwarder) Run(ctx context.Context) error {
-	fw.running.Store(true)
-	defer fw.running.Store(false)
 	for {
 		select {
 		case <-ctx.Done():
@@ -163,10 +160,6 @@ func (fw *Forwarder) Run(ctx context.Context) error {
 		}
 	}
 }
-
-// Running reports whether the async threat worker is currently draining its
-// buffer. It is a liveness signal, not a receipt that the SIEM accepted events.
-func (fw *Forwarder) Running() bool { return fw.running.Load() }
 
 // Stats returns the current delivery counters.
 func (fw *Forwarder) Stats() Stats {

@@ -110,9 +110,9 @@ func TestSIEMStatusTracksLiveThreatWorker(t *testing.T) {
 	if !ok {
 		t.Fatal("CEF formatter unavailable")
 	}
-	fw := siem.NewForwarder(formatter, &capSender{}, siem.Config{}, testLog())
+	queue := NewSIEMQueue(nil, siem.NewForwarder(formatter, &capSender{}, siem.Config{}, testLog()), 1, testLog())
 	cfg := &config.Config{AuthMode: "dev", SIEMEnabled: true, SIEMEndpoint: "https://siem.example.test/ingest"}
-	srv := New(cfg, logging.New(io.Discard, "error", "json"), fakePinger{}, nil, nil, nil).WithSIEMRunningProbe(fw.Running)
+	srv := New(cfg, logging.New(io.Discard, "error", "json"), fakePinger{}, nil, nil, nil).WithSIEMRunningProbe(queue.Running)
 	read := func() siemStatus {
 		t.Helper()
 		rec := do(srv, http.MethodGet, "/v1/siem/status")
@@ -131,9 +131,9 @@ func TestSIEMStatusTracksLiveThreatWorker(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- fw.Run(ctx) }()
+	go func() { done <- queue.Run(ctx) }()
 	deadline := time.Now().Add(time.Second)
-	for !fw.Running() && time.Now().Before(deadline) {
+	for !queue.Running() && time.Now().Before(deadline) {
 		time.Sleep(time.Millisecond)
 	}
 	if got := read(); !got.SIEMRunning {
