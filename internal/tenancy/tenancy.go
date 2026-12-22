@@ -47,6 +47,14 @@ func WithAuditMaintenance(ctx context.Context) context.Context {
 	return context.WithValue(ctx, auditMaintenanceKey{}, true)
 }
 
+// WithoutAuditMaintenance undoes WithAuditMaintenance for a lookup that the
+// clean-up depends on but its role may not read, such as where a tenant's data
+// lives. The caller names what it reads; nothing of it reaches the clean-up's own
+// transactions.
+func WithoutAuditMaintenance(ctx context.Context) context.Context {
+	return context.WithValue(ctx, auditMaintenanceKey{}, false)
+}
+
 func roleFor(ctx context.Context, role string) string {
 	if on, _ := ctx.Value(auditMaintenanceKey{}).(bool); on {
 		return AuditMaintenanceRole

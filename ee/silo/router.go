@@ -189,10 +189,11 @@ func (r *Router) load(ctx context.Context) (map[string]registryRow, error) {
 	}
 }
 
-// fetchRegistry reads the tenant registry as the least-privilege provider role.
+// fetchRegistry reads the tenant registry as the least-privilege provider role,
+// whoever asks for a route: the audit clean-up's role cannot read it.
 func (r *Router) fetchRegistry(ctx context.Context) (map[string]registryRow, error) {
 	fresh := map[string]registryRow{}
-	err := tenancy.InProvider(ctx, r.pool, func(ctx context.Context, q tenancy.Querier) error {
+	err := tenancy.InProvider(tenancy.WithoutAuditMaintenance(ctx), r.pool, func(ctx context.Context, q tenancy.Querier) error {
 		rows, err := q.Query(ctx, `SELECT id::text, slug, status, isolation_model, residency FROM tenants`)
 		if err != nil {
 			return err
