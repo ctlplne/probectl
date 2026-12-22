@@ -118,6 +118,9 @@ nothing to edit:
 ./scripts/trial.sh
 ```
 
+The trial is evaluation-only: the console listens on `127.0.0.1` and is never
+published to your network.
+
 The first run builds probectl from this checkout, which can take 10 minutes or
 more. Later runs reuse the build. The script waits until each part is ready, then
 prints where to go:
