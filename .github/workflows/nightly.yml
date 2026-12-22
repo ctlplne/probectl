@@ -134,6 +134,29 @@ jobs:
           path: fuzz-crashers/
           if-no-files-found: ignore
 
+  upgrade-rollback:
+    name: upgrade and rollback drill (v0.5.0 and the last release)
+    # docs/lifecycle.md: upgrade, roll the old binary back onto the new schema and
+    # roll forward again, on a real PostgreSQL with two tenants' data.
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          fetch-depth: 0 # the drill builds the old release from its tag
+          persist-credentials: false
+      - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: From v0.5.0
+        run: make upgrade-rollback-drill-isolated
+      - name: From the last release
+        run: |
+          set -euo pipefail
+          last="$(git describe --tags --abbrev=0 --match 'v*' HEAD^)"
+          echo "from ${last}"
+          PROBECTL_UPGRADE_SOURCE_REF="$last" make upgrade-rollback-drill-isolated
+
   ingest-bench:
     name: ingest-bench (Sprint 14 — feeds the Sprint 17 scale baseline)
     runs-on: ubuntu-latest

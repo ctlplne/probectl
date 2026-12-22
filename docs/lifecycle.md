@@ -121,7 +121,7 @@ The time varies per run. On a violation the test fails with `shipped migrations 
 
 ### Executed v0.5.0 rollback boundary
 
-`make upgrade-rollback-drill-isolated` rehearses the contract against a real database. It runs [`scripts/upgrade_rollback_drill.sh`](../scripts/upgrade_rollback_drill.sh) inside a disposable Compose project ([`run_isolated_integration.sh`](../scripts/run_isolated_integration.sh)). It needs Docker and `git`, and no workflow under `.github/workflows` runs it, so you run it yourself.
+`make upgrade-rollback-drill-isolated` rehearses the contract against a real database. It runs [`scripts/upgrade_rollback_drill.sh`](../scripts/upgrade_rollback_drill.sh) inside a disposable Compose project ([`run_isolated_integration.sh`](../scripts/run_isolated_integration.sh)). It needs Docker and `git`. [`nightly.yml`](../.github/workflows/nightly.yml) runs it every night, once from `v0.5.0` and once from the last release.
 
 The script builds the source release from `git archive` of `PROBECTL_UPGRADE_SOURCE_REF` (default `v0.5.0`) and the current checkout, then:
 

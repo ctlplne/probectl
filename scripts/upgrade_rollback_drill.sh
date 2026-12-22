@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: BUSL-1.1
 #
-# Real v0.5.0 -> current -> v0.5.0 -> current lifecycle rehearsal against one
-# disposable PostgreSQL database. It builds the historical binary from the
-# signed repository tag, serves HTTPS at every stage, and checks a two-tenant
-# data/key/audit fingerprint plus forced-RLS visibility after every transition.
+# Real old -> current -> old -> current lifecycle rehearsal against one
+# disposable PostgreSQL database. It builds the old binary from its signed tag
+# (v0.5.0, or PROBECTL_UPGRADE_SOURCE_REF), serves HTTPS at every stage, and
+# checks a two-tenant data/key/audit fingerprint plus forced-RLS visibility after
+# every transition.
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -80,13 +81,16 @@ mkdir "$DRILL_DIR/source" "$DRILL_DIR/certs"
 git archive --format=tar "$SOURCE_REF" | tar -x -C "$DRILL_DIR/source"
 
 step "build exact historical and current binaries"
-(cd "$DRILL_DIR/source" && GOCACHE=/private/tmp/probectl-gocache go build -trimpath \
-  -ldflags "-X github.com/imfeelingtheagi/probectl/internal/version.Version=0.5.0 -X github.com/imfeelingtheagi/probectl/internal/version.Commit=${SOURCE_SHA} -X github.com/imfeelingtheagi/probectl/internal/version.Date=${RUN_AT}" \
+# The module moved after v0.5.0, so read its path from the source.
+SOURCE_MODULE="$(sed -n 's/^module //p' "$DRILL_DIR/source/go.mod")"
+SOURCE_VERSION="${SOURCE_REF#v}"
+(cd "$DRILL_DIR/source" && go build -trimpath \
+  -ldflags "-X ${SOURCE_MODULE}/internal/version.Version=${SOURCE_VERSION} -X ${SOURCE_MODULE}/internal/version.Commit=${SOURCE_SHA} -X ${SOURCE_MODULE}/internal/version.Date=${RUN_AT}" \
   -o "$DRILL_DIR/probectl-control-old" ./cmd/probectl-control)
-GOCACHE=/private/tmp/probectl-gocache go build -trimpath \
+go build -trimpath \
   -ldflags "-X github.com/ctlplne/probectl/internal/version.Version=${CURRENT_VERSION} -X github.com/ctlplne/probectl/internal/version.Commit=${CURRENT_SHA} -X github.com/ctlplne/probectl/internal/version.Date=${RUN_AT}" \
   -o "$DRILL_DIR/probectl-control-current" ./cmd/probectl-control
-GOCACHE=/private/tmp/probectl-gocache go build -trimpath \
+go build -trimpath \
   -o "$DRILL_DIR/probectl-upgrade-fixture" ./test/drill/upgradefixture
 "$DRILL_DIR/probectl-control-old" version
 "$DRILL_DIR/probectl-control-current" version
@@ -142,7 +146,7 @@ serve_and_probe() {
   echo "${label}: HTTPS ready, graceful stop passed"
 }
 
-step "install v0.5.0 schema and plant two-tenant sentinels"
+step "install the ${SOURCE_REF} schema and plant two-tenant sentinels"
 "$DRILL_DIR/probectl-control-old" migrate
 seed_line="$("$DRILL_DIR/probectl-upgrade-fixture" -mode seed)"
 echo "$seed_line"
@@ -151,7 +155,7 @@ if [ -z "$fixture_digest" ]; then
   echo "upgrade drill: could not parse seed digest" >&2
   exit 1
 fi
-serve_and_probe "$DRILL_DIR/probectl-control-old" "source-v0.5.0"
+serve_and_probe "$DRILL_DIR/probectl-control-old" "source-${SOURCE_VERSION}"
 
 step "inject a refused migration connection before the irreversible boundary"
 if PROBECTL_DATABASE_URL="postgres://probectl:probectl@127.0.0.1:1/probectl?sslmode=disable&connect_timeout=1" \
@@ -166,10 +170,10 @@ step "upgrade to current migrations and binary"
 "$DRILL_DIR/probectl-upgrade-fixture" -mode verify -expected "$fixture_digest"
 serve_and_probe "$DRILL_DIR/probectl-control-current" "target-current"
 
-step "roll back the binary to v0.5.0 on the additive current schema"
+step "roll back the binary to ${SOURCE_REF} on the additive current schema"
 "$DRILL_DIR/probectl-control-old" migrate
 "$DRILL_DIR/probectl-upgrade-fixture" -mode verify -expected "$fixture_digest"
-serve_and_probe "$DRILL_DIR/probectl-control-old" "rollback-v0.5.0"
+serve_and_probe "$DRILL_DIR/probectl-control-old" "rollback-${SOURCE_VERSION}"
 
 step "roll forward again after rollback"
 "$DRILL_DIR/probectl-control-current" migrate

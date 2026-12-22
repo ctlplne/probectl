@@ -65,7 +65,7 @@ care about.
 | `codeql.yml` | push to `main`, pull request to `main`, weekly (Mondays 03:27 UTC), manual | CodeQL analysis of Go, JavaScript/TypeScript, Python and GitHub Actions. The language list lives in the file, so dropping a language is a reviewable change. |
 | `security-scan.yml` | push to `main`, weekly (Mondays 05:17 UTC), manual | Checks that CodeQL really analysed the product languages, then `govulncheck`, `npm audit` and a Trivy filesystem scan, with every scanner's raw output kept as an artifact. |
 | `endpoint-package-standins.yml` | push or pull request that touches endpoint packaging paths, manual | Native macOS and Windows endpoint package stand-ins (see [Deploy and packaging](#6-deploy-and-packaging)). |
-| `nightly.yml` | daily 03:17 UTC, manual | The black-box end-to-end run, the sharded fuzz run, the ingest benchmark and the M-profile scale gate. |
+| `nightly.yml` | daily 03:17 UTC, manual | The black-box end-to-end run, the sharded fuzz run, the upgrade and rollback drill, the ingest benchmark and the M-profile scale gate. |
 | `release.yml` | push of a `v*` tag, manual dispatch against a tag | Release build, signing, the [eBPF](glossary.md#ebpf) agent integrity proof (`scripts/release_ebpf_integrity.sh`) and publication. See [Release gates](#release-gates). |
 | `replay-release-install.yml` | manual only | Downloads a published release, verifies the deployment bundle, and runs the bundle's own installer on a Linux runner, then repeats the install from the offline bundle on a network with no route out. |
 | `routing-transfer.yml` | manual only | Stock routing-transfer qualification, or a focused diagnostic. |
