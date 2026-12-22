@@ -346,7 +346,7 @@ func TestUnattachableLibraryErrorNamesTheModeProblem(t *testing.T) {
 	if err == nil {
 		t.Fatal("want an error when the only library present is unattachable")
 	}
-	for _, frag := range []string{"not attachable", "execute bit", debian, "DPR-125"} {
+	for _, frag := range []string{"not attachable", "execute bit", debian} {
 		if !strings.Contains(err.Error(), frag) {
 			t.Errorf("error should mention %q: %v", frag, err)
 		}

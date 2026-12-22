@@ -56,7 +56,7 @@ func buildCost(cfg *config.Config, log *slog.Logger, clock func() time.Time) (*c
 	// deployment-wide and stays allowed.
 	if cfg.DeploymentProfile == "multi-tenant" || cfg.DeploymentProfile == "regulated" {
 		if set := untenantedCostMaps(cfg); len(set) > 0 {
-			return nil, false, fmt.Errorf("cost: PROBECTL_DEPLOYMENT_PROFILE=%s refuses deployment-wide cost attribution config (%s): these maps are shared across every tenant, so two tenants sharing a prefix would be cross-attributed/cross-alerted (guardrail 7.1, AI-09, fail closed). They carry no per-tenant binding and are single-tenant-only — unset them in this profile (cost then runs per-tenant in volume-only mode); see docs/configuration.md", cfg.DeploymentProfile, strings.Join(set, ", "))
+			return nil, false, fmt.Errorf("cost: PROBECTL_DEPLOYMENT_PROFILE=%s refuses deployment-wide cost attribution config (%s): these maps are shared across every tenant, so two tenants sharing a prefix would be cross-attributed/cross-alerted (guardrail 7.1, fail closed). They carry no per-tenant binding and are single-tenant-only — unset them in this profile (cost then runs per-tenant in volume-only mode); see docs/configuration.md", cfg.DeploymentProfile, strings.Join(set, ", "))
 		}
 	}
 	zones, err := cost.ParseZoneRules(cfg.CostZones)
@@ -241,7 +241,7 @@ func (cc *CostConsumer) handleLane(ctx context.Context, msg bus.Message, laneTen
 		// shared pooled lane is refused in strict mode so a forged registered
 		// pair cannot write another tenant's cost/ESG accounting.
 		if _, _, err := pipeline.VerifyBatchTenantStrict(ctx, cc.binding, laneTenant, cc.strictLane, ids); err != nil {
-			cc.rejections.Log(cc.log, "REJECTED batch: tenant verification failed (TENANT-101, fail closed)",
+			cc.rejections.Log(cc.log, "REJECTED batch: tenant verification failed (fail closed)",
 				[]string{"cost", "flow", ids[0].Tenant, ids[0].Agent, err.Error()},
 				"view", "cost", "claimed_tenant", ids[0].Tenant, "agent_id", ids[0].Agent,
 				"lane_tenant", laneTenant, "error", err.Error())

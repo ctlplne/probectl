@@ -176,7 +176,7 @@ Switching the bus to `kafka` without TLS is refused:
 
 ```text
 $ PROBECTL_FLOW_BUS_MODE=kafka PROBECTL_FLOW_BUS_BROKERS=198.51.100.10:9092 ... probectl-flow-agent
-probectl-flow-agent: bus: a networked bus without TLS is refused (U-010) — enable TLS (BUS_TLS_ENABLED=true, optionally BUS_TLS_CA_FILE / client cert + credentials) or set the explicit dev-only BUS_ALLOW_PLAINTEXT=true flag
+probectl-flow-agent: bus: a networked bus without TLS is refused — enable TLS (BUS_TLS_ENABLED=true, optionally BUS_TLS_CA_FILE / client cert + credentials) or set the explicit dev-only BUS_ALLOW_PLAINTEXT=true flag
 ```
 
 The unlisted-source behavior comes from a focused test, not from a hand-run

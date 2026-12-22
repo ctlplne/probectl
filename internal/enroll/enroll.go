@@ -241,7 +241,7 @@ func sealCAKey(ctx context.Context, interKey []byte) (string, error) {
 		return "", fmt.Errorf("enroll: seal intermediate key: %w", err)
 	}
 	if !tenantcrypto.HasScheme(sealed) {
-		return "", errors.New("enroll: refusing to persist the agent-CA intermediate key as plaintext — configure an envelope key (PROBECTL_ENVELOPE_KEY / BYOK) before `agent-ca init` (KEYS-003)")
+		return "", errors.New("enroll: refusing to persist the agent-CA intermediate key as plaintext — configure an envelope key (PROBECTL_ENVELOPE_KEY / BYOK) before `agent-ca init`")
 	}
 	return sealed, nil
 }

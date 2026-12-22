@@ -1660,8 +1660,8 @@ func TestOTLPTokenStrengthFloor(t *testing.T) {
 	// RED pre-fix: a short token (< 32 chars) was accepted; now rejected.
 	if _, err := Load(envFunc(withTokens("shorttok=tenant-a"))); err == nil ||
 		!strings.Contains(err.Error(), "PROBECTL_OTLP_TOKENS") ||
-		!strings.Contains(err.Error(), "AUTHZ-27") {
-		t.Errorf("a short static OTLP token must be rejected with a tokens/AUTHZ-27 error, got %v", err)
+		!strings.Contains(err.Error(), "guardrail 7.12") {
+		t.Errorf("a short static OTLP token must be rejected with an error that names the setting, got %v", err)
 	}
 
 	// The rejection must not echo the secret value (guardrail 7.6).

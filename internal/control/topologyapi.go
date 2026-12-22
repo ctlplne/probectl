@@ -473,7 +473,7 @@ func (tc *TopologyConsumer) rejectBatch(ctx context.Context, plane, laneTenant s
 		return false
 	}
 	if _, _, err := pipeline.VerifyBatchTenantStrict(ctx, tc.binding, laneTenant, tc.strictLane, ids); err != nil {
-		tc.rejections.Log(tc.log, "REJECTED batch: tenant verification failed (TENANT-101, fail closed)",
+		tc.rejections.Log(tc.log, "REJECTED batch: tenant verification failed (fail closed)",
 			[]string{"topology", plane, ids[0].Tenant, ids[0].Agent, err.Error()},
 			"view", "topology", "plane", plane, "claimed_tenant", ids[0].Tenant,
 			"agent_id", ids[0].Agent, "error", err.Error())
@@ -552,7 +552,7 @@ func (tc *TopologyConsumer) handleEBPFLane(ctx context.Context, msg bus.Message,
 	if tc.binding != nil && len(ids) == 0 && len(batch.GetEdges()) > 0 {
 		tc.rejectTenant("ebpf")
 		claimed := batch.GetEdges()[0].GetTenantId()
-		tc.rejections.Log(tc.log, "REJECTED batch: service edges name no agent to verify, upgrade the eBPF agent that sent them (TENANT-006, fail closed)",
+		tc.rejections.Log(tc.log, "REJECTED batch: service edges name no agent to verify, upgrade the eBPF agent that sent them (fail closed)",
 			[]string{"topology", "ebpf", "edges-only", claimed},
 			"view", "topology", "plane", "ebpf", "edges", len(batch.GetEdges()), "claimed_tenant", claimed)
 		return nil
@@ -561,7 +561,7 @@ func (tc *TopologyConsumer) handleEBPFLane(ctx context.Context, msg bus.Message,
 		for _, e := range batch.GetEdges() {
 			if e.GetTenantId() != "" && e.GetTenantId() != ids[0].Tenant {
 				tc.rejectTenant("ebpf")
-				tc.log.Error("REJECTED batch: edge tenant differs from the batch's verified tenant (TENANT-101, fail closed)",
+				tc.log.Error("REJECTED batch: edge tenant differs from the batch's verified tenant (fail closed)",
 					"view", "topology", "batch_tenant", ids[0].Tenant, "edge_tenant", e.GetTenantId())
 				return nil
 			}
@@ -644,7 +644,7 @@ func (tc *TopologyConsumer) handleBGPLane(_ context.Context, msg bus.Message, la
 		} else {
 			tc.rejectTenant("bgp")
 		}
-		tc.log.Error("topology: rejecting bgp event tenant envelope (RED-005/AUTHZ-11, fail closed)",
+		tc.log.Error("topology: rejecting bgp event tenant envelope (fail closed)",
 			"key_tenant", string(msg.Key), "lane_tenant", laneTenant, "payload_tenant", ev.GetTenantId(), "error", err.Error())
 		return nil
 	}

@@ -166,7 +166,7 @@ func discoverSharedLibrary(goarch string, names []string, candidates []string, l
 	// message: the operator has the library, just not in a form the uprobe
 	// loader accepts (DPR-125).
 	if len(present) > 0 {
-		return "", fmt.Errorf("%s found but not attachable for %s: %s carries no execute bit, and the uprobe loader refuses a non-executable target. Debian/Ubuntu package shared libraries 0644 (RHEL-family ships 0755), so OpenSSL uprobes cannot attach to a Debian-packaged %s — see docs/ebpf-agent.md#tls-library-uprobe-coverage (DPR-125)",
+		return "", fmt.Errorf("%s found but not attachable for %s: %s carries no execute bit, and the uprobe loader refuses a non-executable target. Debian/Ubuntu package shared libraries 0644 (RHEL-family ships 0755), so OpenSSL uprobes cannot attach to a Debian-packaged %s — see docs/ebpf-agent.md#tls-library-uprobe-coverage",
 			label, goarch, strings.Join(present, ", "), label)
 	}
 
@@ -174,7 +174,7 @@ func discoverSharedLibrary(goarch string, names []string, candidates []string, l
 	if root := strings.TrimRight(strings.TrimSpace(hostRoot), "/"); root != "" {
 		where += fmt.Sprintf(" (searched under host root %s — is the node library mount present?)", root)
 	} else {
-		where += " (searched the agent's OWN mount namespace; a containerized agent needs l7_capture_host_root pointing at a read-only mount of the node library tree — DPR-124)"
+		where += " (searched the agent's OWN mount namespace; a containerized agent needs l7_capture_host_root pointing at a read-only mount of the node library tree)"
 	}
 	msg := fmt.Sprintf("%s not found for %s (%s)", label, goarch, where)
 	if hint != "" {

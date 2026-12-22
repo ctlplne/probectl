@@ -390,7 +390,7 @@ func (p *Provisioner) distinctReaders(base string) []ReaderScope {
 func (p *Provisioner) CatchUpReaderScope(ctx context.Context, tenantID, residency string) error {
 	if !p.ValidResidency(residency) {
 		p.log.Warn("silo reader-scope catch-up: tenant residency is not a configured data plane; scoping the plane the router uses",
-			"tenant", tenantID, "residency", residency, "dpr", "DPR-323")
+			"tenant", tenantID, "residency", residency)
 	}
 	for _, step := range p.readerSteps(tenantID, residency) {
 		if err := step.ensure(ctx); err != nil {

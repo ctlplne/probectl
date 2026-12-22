@@ -133,7 +133,7 @@ func backupKeyProvider(keyFile, keyID string) (crypto.KeyProvider, error) {
 		}
 		return crypto.NewStaticKeyProviderFromBase64Keyring(keyID, b64, openerKeys)
 	}
-	return nil, fmt.Errorf("no envelope key: set PROBECTL_ENVELOPE_KEY or --key-file (OPS-002 — backups are never written unencrypted)")
+	return nil, fmt.Errorf("no envelope key: set PROBECTL_ENVELOPE_KEY or --key-file (backups are never written unencrypted)")
 }
 
 func parseEnvelopeOpenerKeys(spec string) (map[string]string, error) {

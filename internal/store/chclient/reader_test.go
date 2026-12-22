@@ -174,7 +174,7 @@ func TestVerifyReader(t *testing.T) {
 		{name: "a reader the policy does not bind refuses", mutate: func(f *fakeServer) { f.readerSeesRows = true }, wantErr: "does not bind it"},
 		{name: "an empty table has nothing to leak yet", mutate: func(f *fakeServer) { f.controlHasRows = false; f.readerSeesRows = true }},
 		// DPR-328: grants broader than the proof can vouch for.
-		{name: "a global SELECT refuses", mutate: func(f *fakeServer) { f.grants = []string{"GRANT SELECT ON *.* TO probectl_reader"} }, wantErr: "DPR-328"},
+		{name: "a global SELECT refuses", mutate: func(f *fakeServer) { f.grants = []string{"GRANT SELECT ON *.* TO probectl_reader"} }, wantErr: "a tenant reader may hold only SELECT"},
 		{name: "a database-wide grant on a per-tenant database refuses", mutate: func(f *fakeServer) {
 			f.grants = []string{"GRANT SELECT ON default.* TO probectl_reader", "GRANT SELECT ON probectl_t_ab.* TO probectl_reader"}
 		}, wantErr: "database-wide grant"},
@@ -183,14 +183,14 @@ func TestVerifyReader(t *testing.T) {
 		}, wantErr: "database-wide grant"},
 		{name: "a grant option refuses", mutate: func(f *fakeServer) {
 			f.grants = []string{"GRANT SELECT ON default.* TO probectl_reader WITH GRANT OPTION"}
-		}, wantErr: "DPR-328"},
-		{name: "another privilege refuses", mutate: func(f *fakeServer) { f.grants = []string{"GRANT SELECT, INSERT ON default.* TO probectl_reader"} }, wantErr: "DPR-328"},
+		}, wantErr: "a tenant reader may hold only SELECT"},
+		{name: "another privilege refuses", mutate: func(f *fakeServer) { f.grants = []string{"GRANT SELECT, INSERT ON default.* TO probectl_reader"} }, wantErr: "a tenant reader may hold only SELECT"},
 		{name: "a role refuses", mutate: func(f *fakeServer) {
 			f.grants = []string{"GRANT SELECT ON default.* TO probectl_reader", "GRANT analysts TO probectl_reader"}
-		}, wantErr: "DPR-328"},
+		}, wantErr: "a tenant reader may hold only SELECT"},
 		{name: "a partial revoke refuses", mutate: func(f *fakeServer) {
 			f.grants = []string{"GRANT SELECT ON *.* TO probectl_reader", "REVOKE SELECT ON system.* FROM probectl_reader"}
-		}, wantErr: "DPR-328"},
+		}, wantErr: "a tenant reader may hold only SELECT"},
 		{name: "per-table and column grants pass", mutate: func(f *fakeServer) {
 			f.grants = []string{"GRANT SELECT ON default.* TO probectl_reader", "GRANT SELECT ON probectl_t_ab.probectl_flows TO probectl_reader", "GRANT SELECT(tenant_id, ts) ON probectl_t_ab.probectl_otel_spans TO probectl_reader"}
 		}},

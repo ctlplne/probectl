@@ -237,7 +237,6 @@ func TestAgentCapabilityPostureAdmissionAuditsLegacyAndExtraCaps(t *testing.T) {
 	for _, want := range []string{
 		"apiVersion: policies.kyverno.io/v1",
 		"kind: ValidatingPolicy",
-		"probectl.dev/finding: EBPF-007",
 		`{{ ternary "Deny" "Audit" (eq $policy.failureAction "Enforce") }}`,
 		"enabled: {{ $policy.background }}",
 		"SYS_ADMIN is legacy break-glass",
@@ -274,7 +273,6 @@ func TestAgentCapabilityPostureAdmissionAuditsLegacyAndExtraCaps(t *testing.T) {
 	} {
 		for _, want := range []string{
 			"probectl-agent-capability-posture",
-			"EBPF-007",
 			"policy reports",
 		} {
 			if !strings.Contains(doc.body, want) {

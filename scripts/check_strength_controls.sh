@@ -359,7 +359,7 @@ need_pattern EBPF-006 internal/ebpf/runtime_test.go 'TestAgentRunReportsDrops|Te
 need_pattern EBPF-006 internal/ebpf/l7/manager_bounds_test.go 'Evicted|SetBounds|N>>cap'
 need_pattern EBPF-006 internal/ebpf/bench_test.go 'TestAgentOverheadReport'
 need_pattern EBPF-007 deploy/helm/probectl-agent/values.yaml 'capabilityPosture:|probectl-agent-capability-posture|failureAction: Audit|background: true'
-need_pattern EBPF-007 deploy/helm/probectl-agent/templates/capability-posture-policy.yaml 'probectl.dev/finding: EBPF-007|AnyNotIn|SYS_ADMIN is legacy break-glass|BPF|PERFMON'
+need_pattern EBPF-007 deploy/helm/probectl-agent/templates/capability-posture-policy.yaml 'SYS_ADMIN is legacy break-glass|BPF|PERFMON'
 need_pattern EBPF-007 scripts/check_helm_hardening.sh 'capability posture ClusterPolicy missing|acknowledged legacy mode lost capability posture audit policy|SYS_ADMIN is legacy break-glass'
 need_pattern EBPF-007 internal/ebpf/deploy_contract_test.go 'TestAgentCapabilityPostureAdmissionAuditsLegacyAndExtraCaps|policy reports|probectl-agent-capability-posture'
 need_pattern EBPF-007 docs/ebpf-agent.md 'probectl-agent-capability-posture|policy reports|EBPF-007'

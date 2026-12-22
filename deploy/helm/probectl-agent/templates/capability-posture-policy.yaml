@@ -1,6 +1,6 @@
 {{- $policy := .Values.admission.capabilityPosture -}}
 {{- if hasKey $policy "validationFailureAction" -}}
-{{- fail "admission.capabilityPosture.validationFailureAction was renamed to admission.capabilityPosture.failureAction (RTO-12): Kyverno's spec-level validationFailureAction is deprecated, so the chart maps failureAction onto the ValidatingPolicy validationActions" -}}
+{{- fail "admission.capabilityPosture.validationFailureAction was renamed to admission.capabilityPosture.failureAction: Kyverno's spec-level validationFailureAction is deprecated, so the chart maps failureAction onto the ValidatingPolicy validationActions" -}}
 {{- end -}}
 {{- if not (has $policy.failureAction (list "Enforce" "Audit")) -}}
 {{- fail "admission.capabilityPosture.failureAction must be Enforce or Audit" -}}
@@ -25,7 +25,6 @@ metadata:
     policies.kyverno.io/title: Audit probectl eBPF agent capability posture
     policies.kyverno.io/category: Pod Security
     policies.kyverno.io/severity: medium
-    probectl.dev/finding: EBPF-007
 spec:
   validationActions:
     - {{ ternary "Deny" "Audit" (eq $policy.failureAction "Enforce") }}
@@ -56,5 +55,5 @@ spec:
       message: >-
         probectl eBPF agent pods must drop ALL and add only BPF+PERFMON.
         SYS_ADMIN is legacy break-glass, and any extra capability must surface
-        as an EBPF-007 capability-posture policy report.
+        as a capability-posture policy report.
 {{- end }}

@@ -126,7 +126,7 @@ func newLiveL7Source(cfg *Config, log *slog.Logger) (L7Source, error) {
 		return nil, err
 	}
 	if len(scope) == 0 {
-		return nil, fmt.Errorf("ebpf: l7_capture_scope is empty — TLS capture requires an explicit workload allowlist (EBPF-001)")
+		return nil, fmt.Errorf("ebpf: l7_capture_scope is empty — TLS capture requires an explicit workload allowlist")
 	}
 	if err := checkScopePrivilege(scope, effectiveCaps().has(capSysPtrace)); err != nil {
 		return nil, err

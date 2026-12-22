@@ -63,7 +63,7 @@ type Security struct {
 // rule, DPR-119).
 func (s Security) Validate() error {
 	if !s.TLSEnabled && !s.AllowPlaintext {
-		return errors.New("bus: a networked bus without TLS is refused (U-010) — enable TLS " +
+		return errors.New("bus: a networked bus without TLS is refused — enable TLS " +
 			"(BUS_TLS_ENABLED=true, optionally BUS_TLS_CA_FILE / client cert + credentials) " +
 			"or set the explicit dev-only BUS_ALLOW_PLAINTEXT=true flag")
 	}

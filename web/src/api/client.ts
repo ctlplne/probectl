@@ -46,7 +46,7 @@ export class ApiError extends Error {
 export function apiURL(path: string): string {
   if (path.startsWith('/v1/') || path === '/v1') {
     throw new Error(
-      `API path must be relative to API_BASE (got ${path}); drop the /v1 prefix — API_BASE already provides it (UX-001/UX-006)`,
+      `API path must be relative to API_BASE (got ${path}); drop the /v1 prefix — API_BASE already provides it`,
     )
   }
   return `${API_BASE}${path}`

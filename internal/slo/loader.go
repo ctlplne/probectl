@@ -52,7 +52,7 @@ func LoadDir(dir string, requireTenant bool) ([]SLO, error) {
 				return nil, fmt.Errorf("slo: %s: %w", name, err)
 			}
 			if requireTenant && s.TenantID == "" {
-				return nil, fmt.Errorf("slo: %s: %q has no metadata.labels.tenant — every definition must belong to one tenant in the multi-tenant and regulated profiles (DPR-068)", name, s.Name)
+				return nil, fmt.Errorf("slo: %s: %q has no metadata.labels.tenant — every definition must belong to one tenant in the multi-tenant and regulated profiles", name, s.Name)
 			}
 			key := s.TenantID + "/" + s.Name
 			if seen[key] {

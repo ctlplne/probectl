@@ -173,7 +173,7 @@ func (cs *NDRConsumer) rejectFlows(ctx context.Context, plane, laneTenant string
 		return false
 	}
 	if _, _, err := pipeline.VerifyBatchTenantStrict(ctx, cs.binding, laneTenant, cs.strictLane, ids); err != nil {
-		cs.rejections.Log(cs.log, "REJECTED batch: tenant verification failed (TENANT-101/ARCH-012, fail closed)",
+		cs.rejections.Log(cs.log, "REJECTED batch: tenant verification failed (fail closed)",
 			[]string{"ndr", plane, ids[0].Tenant, ids[0].Agent, err.Error()},
 			"view", "ndr", "plane", plane, "claimed_tenant", ids[0].Tenant,
 			"agent_id", ids[0].Agent, "lane_tenant", laneTenant, "error", err.Error())

@@ -236,7 +236,7 @@ type Agent struct {
 	TenantId         string                `json:"tenant_id"`
 }
 
-// The L7 capture posture an eBPF agent last reported over its mTLS channel (D-43). Absent for agents that never reported one. Every string came from the agent and was validated by the transport; consent_tenant is kept only when it equals the agent's own tenant (consent_mismatch records that it did not). The first consented report and every later mode change are in the tenant's audit chain as agent.l7_capture.posture.
+// The L7 capture posture an eBPF agent last reported over its mTLS channel. Absent for agents that never reported one. Every string came from the agent and was validated by the transport; consent_tenant is kept only when it equals the agent's own tenant (consent_mismatch records that it did not). The first consented report and every later mode change are in the tenant's audit chain as agent.l7_capture.posture.
 type AgentL7CapturePosture struct {
 	Active          bool     `json:"active"`
 	ConsentMismatch *bool    `json:"consent_mismatch,omitempty"`
@@ -4288,7 +4288,7 @@ type KubernetesInventorySourceInput struct {
 	Namespace        string `json:"namespace"`
 }
 
-// A tenant's L7 capture redaction floor (D-43).
+// A tenant's L7 capture redaction floor.
 type L7CapturePolicy struct {
 	DeploymentProfile string `json:"deployment_profile"`
 	EffectiveFloor    string `json:"effective_floor"`
@@ -6408,7 +6408,7 @@ func (c *Client) AgentCi(ctx context.Context, req AgentCiRequest) (map[string]an
 	return out, nil
 }
 
-// Revoke a registered agent or BMP-router identity (WIRE-003): persists, blocks re-enrollment/rotation, and refuses its mTLS handshakes from the next connection
+// Revoke a registered agent or BMP-router identity: persists, blocks re-enrollment/rotation, and refuses its mTLS handshakes from the next connection
 type RevokeAgentRequest struct {
 	Id string `json:"-"`
 }
@@ -7127,7 +7127,7 @@ func (c *Client) GetV1ApiTokens(ctx context.Context, req GetV1ApiTokensRequest) 
 	return &out, nil
 }
 
-// Mint an API bearer token for the calling user (INV-03/RT-02): mandatory bounded expiry (<=365d) and an optional scope subset; the token value is returned exactly once after the credential and audit event commit atomically.
+// Mint an API bearer token for the calling user: mandatory bounded expiry (<=365d) and an optional scope subset; the token value is returned exactly once after the credential and audit event commit atomically.
 type PostV1ApiTokensRequest struct {
 	Body *CreateAPITokenRequest `json:"-"`
 }
@@ -7142,7 +7142,7 @@ func (c *Client) PostV1ApiTokens(ctx context.Context, req PostV1ApiTokensRequest
 	return &out, nil
 }
 
-// Revoke exactly one API token by id, leaving the user's other tokens working (INV-03/RT-02). The revocation and audit event commit atomically.
+// Revoke exactly one API token by id, leaving the user's other tokens working. The revocation and audit event commit atomically.
 type DeleteV1ApiTokensIdRequest struct {
 	Id string `json:"-"`
 }
@@ -7471,7 +7471,7 @@ func (c *Client) GetBgprpkiPosture(ctx context.Context, req GetBgprpkiPostureReq
 	return &out, nil
 }
 
-// Network energy/carbon estimate (S48)
+// Network energy/carbon estimate
 type GetCarbonRequest struct {
 }
 
@@ -7579,7 +7579,7 @@ func (c *Client) RegisterCollector(ctx context.Context, req RegisterCollectorReq
 	return &out, nil
 }
 
-// Segmentation validation results (S46)
+// Segmentation validation results
 type ListComplianceResultsRequest struct {
 }
 
@@ -7607,7 +7607,7 @@ func (c *Client) ExportAuditorBundle(ctx context.Context, req ExportAuditorBundl
 	return out, nil
 }
 
-// Audit-grade compliance evidence export (S46)
+// Audit-grade compliance evidence export
 type ExportComplianceEvidenceRequest struct {
 }
 
@@ -7650,7 +7650,7 @@ func (c *Client) PutCostMaps(ctx context.Context, req PutCostMapsRequest) (*Tena
 	return &out, nil
 }
 
-// FinOps egress-cost summary (S44)
+// FinOps egress-cost summary
 type GetCostSummaryRequest struct {
 }
 
@@ -8505,7 +8505,7 @@ func (c *Client) ListDevices(ctx context.Context, req ListDevicesRequest) (*Devi
 	return &out, nil
 }
 
-// Native local self-observability (S-EE4): redacted per-component health, process metrics, and build identity with deterministic findings and safe local next actions — admin diagnostics.read; no tenant telemetry
+// Native local self-observability: redacted per-component health, process metrics, and build identity with deterministic findings and safe local next actions — admin diagnostics.read; no tenant telemetry
 type GetV1DiagnosticsRequest struct {
 }
 
@@ -8519,7 +8519,7 @@ func (c *Client) GetV1Diagnostics(ctx context.Context, req GetV1DiagnosticsReque
 	return &out, nil
 }
 
-// Secret-stripped support bundle (S-EE4): tar.gz of versions, redacted config, deep health, self-metrics, anonymized topology, runtime — NO secrets/PII (guardrail 6); admin diagnostics.read
+// Secret-stripped support bundle: tar.gz of versions, redacted config, deep health, self-metrics, anonymized topology, runtime — NO secrets/PII (guardrail 6); admin diagnostics.read
 type GetV1DiagnosticsBundleRequest struct {
 }
 
@@ -8664,7 +8664,7 @@ func (c *Client) UnbindDirectoryRole(ctx context.Context, req UnbindDirectoryRol
 	return c.doJSON(ctx, http.MethodDelete, path, query, nil, nil)
 }
 
-// The calling tenant's L7 capture redaction floor (D-43; a core setting on every edition, D-64)
+// The calling tenant's L7 capture redaction floor (a core setting on every edition)
 type GetL7CapturePolicyRequest struct {
 }
 
@@ -8678,7 +8678,7 @@ func (c *Client) GetL7CapturePolicy(ctx context.Context, req GetL7CapturePolicyR
 	return &out, nil
 }
 
-// Set the calling tenant's L7 capture redaction floor (D-43; core, D-64)
+// Set the calling tenant's L7 capture redaction floor (core)
 type SetL7CapturePolicyRequest struct {
 	Body *map[string]any `json:"-"`
 }
@@ -8723,7 +8723,7 @@ func (c *Client) ListEbpfServiceMap(ctx context.Context, req ListEbpfServiceMapR
 	return &out, nil
 }
 
-// Editions / license state (S-T0)
+// Editions / license state
 type GetEditionsRequest struct {
 }
 
@@ -9913,7 +9913,7 @@ func (c *Client) GetExplorerSchema(ctx context.Context, req GetExplorerSchemaReq
 	return &out, nil
 }
 
-// The tenant's own fairness view (S-T7): the bounds it runs under (policy) + admitted/shed/rejected accounting — debugging a fairness dispute never requires the provider's word
+// The tenant's own fairness view: the bounds it runs under (policy) + admitted/shed/rejected accounting — debugging a fairness dispute never requires the provider's word
 type GetV1FairnessRequest struct {
 }
 
@@ -10291,7 +10291,7 @@ func (c *Client) FlowTopTalkers(ctx context.Context, req FlowTopTalkersRequest) 
 	return &out, nil
 }
 
-// The calling tenant's own data-governance policy (AUD-12; Enterprise `governance` feature — 404 when unlicensed): the remote-AI egress consent (ai_remote_egress), the redaction policy, and the effective classification of every category. Tenant-scoped at the storage layer (RLS); governance.read.
+// The calling tenant's own data-governance policy (Enterprise `governance` feature — 404 when unlicensed): the remote-AI egress consent (ai_remote_egress), the redaction policy, and the effective classification of every category. Tenant-scoped at the storage layer (RLS); governance.read.
 type GetV1GovernancePolicyRequest struct {
 }
 
@@ -10301,7 +10301,7 @@ func (c *Client) GetV1GovernancePolicy(ctx context.Context, req GetV1GovernanceP
 	return c.doJSON(ctx, http.MethodGet, path, query, nil, nil)
 }
 
-// Set the calling tenant's own data-governance policy (AUD-12; Enterprise `governance` feature — 404 when unlicensed): classification overrides, the redaction floor (redact_from), redact_export, and the remote-AI egress consent (ai_remote_egress). A field you leave out stays as it is; a field you send replaces that field, and an empty object clears it. A category sent at its built-in class is not an override, so sending back what GET returned changes nothing. Tenant comes from the authenticated principal, never the body; audited atomically in the tenant chain (governance.policy_set); governance.write. A management surface for the existing consent, not a relaxation — the AI egress gate still fails closed and redacts. A license past grace denies edits with license_read_only while the policy stays readable; withdrawing ai_remote_egress (and changing nothing else) is always accepted.
+// Set the calling tenant's own data-governance policy (Enterprise `governance` feature — 404 when unlicensed): classification overrides, the redaction floor (redact_from), redact_export, and the remote-AI egress consent (ai_remote_egress). A field you leave out stays as it is; a field you send replaces that field, and an empty object clears it. A category sent at its built-in class is not an override, so sending back what GET returned changes nothing. Tenant comes from the authenticated principal, never the body; audited atomically in the tenant chain (governance.policy_set); governance.write. A management surface for the existing consent, not a relaxation — the AI egress gate still fails closed and redacts. A license past grace denies edits with license_read_only while the policy stays readable; withdrawing ai_remote_egress (and changing nothing else) is always accepted.
 type PutV1GovernancePolicyRequest struct {
 	Body *map[string]any `json:"-"`
 }
@@ -11097,7 +11097,7 @@ func (c *Client) PostV1LifecycleErase(ctx context.Context, req PostV1LifecycleEr
 	return c.doJSON(ctx, http.MethodPost, path, query, req.Body, nil)
 }
 
-// Download the tenant's portability bundle (tar.gz: manifest + postgres/<table>.jsonl + one JSONL file per telemetry plane: flows, endpoint events, OTLP spans and logs, eBPF edges, path hops and links, topology; S-T5 — export is a compliance right, core)
+// Download the tenant's portability bundle (tar.gz: manifest + postgres/<table>.jsonl + one JSONL file per telemetry plane: flows, endpoint events, OTLP spans and logs, eBPF edges, path hops and links, topology). Export is a compliance right in every edition
 type GetV1LifecycleExportRequest struct {
 }
 
@@ -11889,7 +11889,7 @@ func (c *Client) ProposeFlowSpecReview(ctx context.Context, req ProposeFlowSpecR
 	return &out, nil
 }
 
-// List guarded-remediation proposals (S-EE5). Hidden 404 when the remediation feature is unlicensed
+// List guarded-remediation proposals. Hidden 404 when the remediation feature is unlicensed
 type ListRemediationProposalsRequest struct {
 }
 
@@ -12316,7 +12316,7 @@ func (c *Client) ListLatestResults(ctx context.Context, req ListLatestResultsReq
 	return out, nil
 }
 
-// List staged rollouts (OPS-002)
+// List staged rollouts
 type ListRolloutsRequest struct {
 }
 
@@ -12456,7 +12456,7 @@ func (c *Client) GetRum(ctx context.Context, req GetRumRequest) (map[string]any,
 	return out, nil
 }
 
-// Secret-backend health (S41)
+// Secret-backend health
 type GetSecretsHealthRequest struct {
 }
 
@@ -12470,7 +12470,7 @@ func (c *Client) GetSecretsHealth(ctx context.Context, req GetSecretsHealthReque
 	return out, nil
 }
 
-// The tenant's at-rest key chain (S-T6: versions, mode, state — key MATERIAL never crosses; hidden 404 when byok is not licensed)
+// The tenant's at-rest key chain (versions, mode, state — key MATERIAL never crosses; hidden 404 when byok is not licensed)
 type GetV1SecurityKeysRequest struct {
 }
 
@@ -12509,7 +12509,7 @@ func (c *Client) GetSiemStatus(ctx context.Context, req GetSiemStatusRequest) (*
 	return &out, nil
 }
 
-// SLO statuses (S45)
+// SLO statuses
 type ListSlOsRequest struct {
 }
 
@@ -12606,7 +12606,7 @@ func (c *Client) DeleteSloDefinition(ctx context.Context, req DeleteSloDefinitio
 	return c.doJSON(ctx, http.MethodDelete, path, query, nil, nil)
 }
 
-// OpenSLO export (S45)
+// OpenSLO export
 type ExportOpenSloRequest struct {
 }
 
@@ -13098,7 +13098,7 @@ func (c *Client) ListTlsPosture(ctx context.Context, req ListTlsPostureRequest) 
 	return out, nil
 }
 
-// Topology dependency graph (S43)
+// Topology dependency graph
 type GetTopologyRequest struct {
 	At                *string `json:"-"`
 	ContextId         *string `json:"-"`
@@ -13128,7 +13128,7 @@ func (c *Client) GetTopology(ctx context.Context, req GetTopologyRequest) (map[s
 	return out, nil
 }
 
-// What-if / impact simulation (S43)
+// What-if / impact simulation
 type SimulateWhatIfRequest struct {
 	Body *map[string]any `json:"-"`
 }

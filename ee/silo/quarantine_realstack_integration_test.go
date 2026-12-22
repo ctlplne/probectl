@@ -244,7 +244,7 @@ func TestTenantQuarantineRealStack(t *testing.T) {
 	st.Subcommand(t, "bootstrap-admin", "-tenant", X, "-email", "late@acme.example")
 	if raw, err := os.ReadFile(st.Log); err == nil {
 		for _, line := range strings.Split(string(raw), "\n") {
-			if strings.Contains(line, "silo quarantine") || strings.Contains(line, "D-62 quarantine mode") {
+			if strings.Contains(line, "silo quarantine") || strings.Contains(line, "(quarantine mode)") {
 				t.Logf("RECEIPT control log: %s", line)
 			}
 		}

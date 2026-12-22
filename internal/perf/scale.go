@@ -200,7 +200,7 @@ func (r *ScaleReport) evaluate() {
 	if slo.MaxNoisyInflation > 0 && r.Noisy.Ran {
 		if !r.Noisy.QuietCorrect {
 			r.Violations = append(r.Violations, fmt.Sprintf(
-				"%s: NOISY-NEIGHBOR CORRECTNESS BROKEN — the quiet tenant saw wrong results under load (F57)",
+				"%s: NOISY-NEIGHBOR CORRECTNESS BROKEN — the quiet tenant saw wrong results under load",
 				r.Profile.Tier))
 		}
 		// SCALE-004: the TIMING-INDEPENDENT isolation assertion that ALWAYS runs
@@ -214,18 +214,18 @@ func (r *ScaleReport) evaluate() {
 		if r.Noisy.FairnessOn {
 			if r.Noisy.NoisyPublished == 0 {
 				r.Violations = append(r.Violations, fmt.Sprintf(
-					"%s: noisy-neighbor harness published no flood — the scenario did not exercise the fairness gate (SCALE-004)",
+					"%s: noisy-neighbor harness published no flood — the scenario did not exercise the fairness gate",
 					r.Profile.Tier))
 			} else if r.Noisy.NoisyAdmitFrac > maxNoisyAdmitFrac {
 				r.Violations = append(r.Violations, fmt.Sprintf(
-					"%s: fairness gate did NOT shed the flooding neighbor — admitted %.0f%% of %d flood results (want <= %.0f%%); the noisy-neighbor gate is not actually installed (SCALE-004 / F57)",
+					"%s: fairness gate did NOT shed the flooding neighbor — admitted %.0f%% of %d flood results (want <= %.0f%%); the noisy-neighbor gate is not actually installed",
 					r.Profile.Tier, r.Noisy.NoisyAdmitFrac*100, r.Noisy.NoisyPublished, maxNoisyAdmitFrac*100))
 			}
 		}
 		timingOnly := !r.Noisy.FairnessOn
 		if timingOnly && r.Noisy.Inflation > slo.MaxNoisyInflation && r.Noisy.NoisyP95 >= noisyMaterialityFloor {
 			r.Violations = append(r.Violations, fmt.Sprintf(
-				"%s: noisy-neighbor p95 inflation %.2fx (at %s) above the %.1fx ceiling (F57; PROVISIONAL SLO)",
+				"%s: noisy-neighbor p95 inflation %.2fx (at %s) above the %.1fx ceiling (PROVISIONAL SLO)",
 				r.Profile.Tier, r.Noisy.Inflation, r.Noisy.NoisyP95, slo.MaxNoisyInflation))
 		}
 	}

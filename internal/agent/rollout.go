@@ -164,7 +164,7 @@ func (a VerifiedArtifact) Validate() error {
 	case a.Version == "":
 		return fmt.Errorf("agent: rollout artifact needs a version")
 	case a.Digest == "":
-		return fmt.Errorf("agent: rollout artifact needs the exact digest being deployed (U-006)")
+		return fmt.Errorf("agent: rollout artifact needs the exact digest being deployed")
 	case !digestRE.MatchString(a.Digest):
 		return fmt.Errorf("agent: rollout artifact digest must be sha256:<64 hex> (got %q)", a.Digest)
 	case a.Method == "":

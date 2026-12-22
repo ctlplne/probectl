@@ -3,7 +3,7 @@
 {{- fail "bus.brokers is required for kafka mode" -}}
 {{- end -}}
 {{- if and (eq .Values.bus.mode "kafka") (not .Values.bus.tls.enabled) (not .Values.bus.allowPlaintext) -}}
-{{- fail "plaintext kafka refused (U-010): enable bus.tls (bus.tls.existingSecret) or set the explicit dev-only bus.allowPlaintext=true" -}}
+{{- fail "plaintext kafka refused: enable bus.tls (bus.tls.existingSecret) or set the explicit dev-only bus.allowPlaintext=true" -}}
 {{- end -}}
 {{- $imageTag := (.Values.image.tag | default .Chart.AppVersion) -}}
 {{- if and (not .Values.image.allowTagOnly) (not (regexMatch "@sha256:[a-fA-F0-9]{64}$" $imageTag)) -}}
@@ -20,7 +20,7 @@
 {{- end -}}
 {{- $agentID := include "probectl-agent.agentID" . -}}
 {{- if hasKey .Values.seccomp "installerImage" -}}
-{{- fail "seccomp.installerImage was removed (RTO-12): the seccomp profile installer now runs the agent image itself (install-seccomp-profile), which the image-integrity policy verifies; a separate image (the former busybox has no cosign signature) would run unverified in the privileged DaemonSet" -}}
+{{- fail "seccomp.installerImage was removed: the seccomp profile installer now runs the agent image itself (install-seccomp-profile), which the image-integrity policy verifies; a separate image (the former busybox has no cosign signature) would run unverified in the privileged DaemonSet" -}}
 {{- end -}}
 {{- if not (regexMatch "^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$" .Values.seccomp.localhostProfile) -}}
 {{- fail "seccomp.localhostProfile must be a relative path under the kubelet seccomp root (letters, digits, . _ - and /)" -}}

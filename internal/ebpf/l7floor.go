@@ -181,7 +181,7 @@ func decideL7Floor(local, floor string, floorErr error) l7FloorDecision {
 	}
 	if l7redact.Looser(local, floor) {
 		return l7FloorDecision{floor: floor, refuse: fmt.Sprintf(
-			"l7_capture_redaction %q is looser than this tenant's redaction floor %q — capture refused (D-43); set l7_capture_redaction to %q or stricter, or have a tenant admin opt the tenant into %q",
+			"l7_capture_redaction %q is looser than this tenant's redaction floor %q — capture refused; set l7_capture_redaction to %q or stricter, or have a tenant admin opt the tenant into %q",
 			local, floor, floor, local)}
 	}
 	return l7FloorDecision{mode: local, floor: floor}
@@ -293,7 +293,7 @@ func (a *Agent) refreshL7Floor(ctx context.Context) (stop bool) {
 	}
 	d := decideL7Floor(a.cfg.L7CaptureRedaction, floor, nil)
 	if d.refuse != "" || l7redact.Looser(running.mode, floor) {
-		a.log.Error("ebpf L7 capture STOPPED: the tenant's redaction floor tightened past the running mode (D-43)",
+		a.log.Error("ebpf L7 capture STOPPED: the tenant's redaction floor tightened past the running mode",
 			"running_mode", running.mode, "floor", floor)
 		a.setL7State(postureState{state: l7StateRefusedFloor, floor: floor})
 		a.l7mode = ""

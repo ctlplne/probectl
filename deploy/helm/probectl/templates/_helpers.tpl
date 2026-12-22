@@ -232,48 +232,48 @@ untouched. See deploy/helm/probectl/values-strict.yaml and docs/hardening.md.
 {{- $missing = append $missing "--set ingress.backendTLS.serverName=<name>  (a SAN in the control listener certificate; CRYPTO-bced5da5)" -}}
 {{- end -}}
 {{- if not .Values.control.trustedProxies -}}
-{{- $missing = append $missing "--set 'control.trustedProxies={<ingress CIDR>}'  (the forwarded-client trust for the auth throttle; AUTHZ-04)" -}}
+{{- $missing = append $missing "--set 'control.trustedProxies={<ingress CIDR>}'  (the forwarded-client trust for the auth throttle)" -}}
 {{- end -}}
 {{- end -}}
 {{- if not (trim (printf "%v" (default "" $secrets.existingSecret))) -}}
-{{- $missing = append $missing "--set secrets.existingSecret=<secret>  (the operator-managed runtime Secret holding PROBECTL_DATABASE_URL with sslmode=verify-full, PROBECTL_ENVELOPE_KEY, PROBECTL_SESSION_HMAC_KEY and PROBECTL_WORM_SIGNING_KEY; WIRE-001/PRIVACY-001)" -}}
+{{- $missing = append $missing "--set secrets.existingSecret=<secret>  (the operator-managed runtime Secret holding PROBECTL_DATABASE_URL with sslmode=verify-full, PROBECTL_ENVELOPE_KEY, PROBECTL_SESSION_HMAC_KEY and PROBECTL_WORM_SIGNING_KEY)" -}}
 {{- end -}}
 {{- if not $worm.enabled -}}
-{{- $missing = append $missing "--set audit.worm.enabled=true  (signed WORM audit export watermark; PRIVACY-001)" -}}
+{{- $missing = append $missing "--set audit.worm.enabled=true  (signed WORM audit export watermark)" -}}
 {{- end -}}
 {{- if not (trim (printf "%v" (default "" $worm.existingClaim))) -}}
-{{- $missing = append $missing "--set-string audit.worm.existingClaim=<claim>  (a WORM/object-lock PVC for the signed audit segments; DPR-116)" -}}
+{{- $missing = append $missing "--set-string audit.worm.existingClaim=<claim>  (a WORM/object-lock PVC for the signed audit segments)" -}}
 {{- end -}}
 {{- if ne (printf "%v" (default "" (get $extraEnv "PROBECTL_SIEM_ENABLED"))) "true" -}}
-{{- $missing = append $missing "--set-string control.extraEnv.PROBECTL_SIEM_ENABLED=true  (tenant audit rows prune only below the SIEM watermark; PRIVACY-001)" -}}
+{{- $missing = append $missing "--set-string control.extraEnv.PROBECTL_SIEM_ENABLED=true  (tenant audit rows prune only below the SIEM watermark)" -}}
 {{- end -}}
 {{- if not (trim (printf "%v" (default "" (get $extraEnv "PROBECTL_SIEM_ENDPOINT")))) -}}
-{{- $missing = append $missing "--set-string control.extraEnv.PROBECTL_SIEM_ENDPOINT=https://<siem>/ingest  (the SIEM export endpoint; PRIVACY-001)" -}}
+{{- $missing = append $missing "--set-string control.extraEnv.PROBECTL_SIEM_ENDPOINT=https://<siem>/ingest  (the SIEM export endpoint)" -}}
 {{- end -}}
 {{- $busMode := printf "%v" (default "memory" (get $extraEnv "PROBECTL_BUS_MODE")) -}}
 {{- if not (or (eq $busMode "kafka") (eq $busMode "nats")) -}}
-{{- $missing = append $missing "--set-string control.extraEnv.PROBECTL_BUS_MODE=kafka|nats  (a durable shared bus; an in-memory bus is refused for this profile; PLAT-02/DPR-029)" -}}
+{{- $missing = append $missing "--set-string control.extraEnv.PROBECTL_BUS_MODE=kafka|nats  (a durable shared bus; an in-memory bus is refused for this profile)" -}}
 {{- end -}}
 {{- if not (trim (printf "%v" (default "" (get $extraEnv "PROBECTL_BUS_BROKERS")))) -}}
-{{- $missing = append $missing "--set-string control.extraEnv.PROBECTL_BUS_BROKERS=<host:port[,...]>  (the shared bus endpoints; PLAT-02)" -}}
+{{- $missing = append $missing "--set-string control.extraEnv.PROBECTL_BUS_BROKERS=<host:port[,...]>  (the shared bus endpoints)" -}}
 {{- end -}}
 {{- if ne (printf "%v" (default "" (get $extraEnv "PROBECTL_BUS_TLS_ENABLED"))) "true" -}}
-{{- $missing = append $missing "--set-string control.extraEnv.PROBECTL_BUS_TLS_ENABLED=true  (a networked bus without TLS is refused; U-010)" -}}
+{{- $missing = append $missing "--set-string control.extraEnv.PROBECTL_BUS_TLS_ENABLED=true  (a networked bus without TLS is refused)" -}}
 {{- end -}}
 {{- if ne (printf "%v" (default "memory" (get $extraEnv "PROBECTL_TSDB_MODE"))) "prometheus" -}}
-{{- $missing = append $missing "--set-string control.extraEnv.PROBECTL_TSDB_MODE=prometheus  (a durable shared TSDB; an in-memory TSDB is refused; PLAT-02)" -}}
+{{- $missing = append $missing "--set-string control.extraEnv.PROBECTL_TSDB_MODE=prometheus  (a durable shared TSDB; an in-memory TSDB is refused)" -}}
 {{- end -}}
 {{- if not (trim (printf "%v" (default "" (get $extraEnv "PROBECTL_TSDB_URL")))) -}}
-{{- $missing = append $missing "--set-string control.extraEnv.PROBECTL_TSDB_URL=https://<prometheus>  (the shared TSDB remote-write/query endpoint; PLAT-02)" -}}
+{{- $missing = append $missing "--set-string control.extraEnv.PROBECTL_TSDB_URL=https://<prometheus>  (the shared TSDB remote-write/query endpoint)" -}}
 {{- end -}}
 {{- range $se := list "PROBECTL_PATHSTORE" "PROBECTL_FLOWSTORE" "PROBECTL_OTELSTORE" "PROBECTL_EBPFSTORE" "PROBECTL_ENDPOINTSTORE" -}}
 {{- $modeKey := printf "%s_MODE" $se -}}
 {{- $urlKey := printf "%s_URL" $se -}}
 {{- if ne (printf "%v" (default "memory" (get $extraEnv $modeKey))) "clickhouse" -}}
-{{- $missing = append $missing (printf "--set-string control.extraEnv.%s=clickhouse  (a durable shared store per plane; an in-memory store is refused; PLAT-02)" $modeKey) -}}
+{{- $missing = append $missing (printf "--set-string control.extraEnv.%s=clickhouse  (a durable shared store per plane; an in-memory store is refused)" $modeKey) -}}
 {{- end -}}
 {{- if not (trim (printf "%v" (default "" (get $extraEnv $urlKey)))) -}}
-{{- $missing = append $missing (printf "--set-string control.extraEnv.%s=https://<clickhouse>:8443  (the shared ClickHouse endpoint; PLAT-02)" $urlKey) -}}
+{{- $missing = append $missing (printf "--set-string control.extraEnv.%s=https://<clickhouse>:8443  (the shared ClickHouse endpoint)" $urlKey) -}}
 {{- end -}}
 {{- end -}}
 {{- if gt (len $missing) 0 -}}

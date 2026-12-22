@@ -409,10 +409,10 @@ func (e *Engine) coverageLocked(tenant string) Coverage {
 			e.handover.UTC().Format(time.RFC3339), int(restoreLookback/(24*time.Hour))))
 	}
 	if !ts.flowSeen {
-		c.Notes = append(c.Notes, "no flow-plane (S38) records observed — device-path traffic is invisible")
+		c.Notes = append(c.Notes, "no flow-plane records observed — device-path traffic is invisible")
 	}
 	if !ts.ebpfSeen {
-		c.Notes = append(c.Notes, "no eBPF-plane (S20) flows observed — host-level traffic is invisible")
+		c.Notes = append(c.Notes, "no eBPF-plane flows observed — host-level traffic is invisible")
 	}
 	if zonesSeen < zonesTotal {
 		c.Notes = append(c.Notes, fmt.Sprintf("%d of %d declared zones have observed endpoints — quiet zones are NOT proven isolated", zonesSeen, zonesTotal))

@@ -343,17 +343,17 @@ func normalizeHeaderFragments(frags []string) []string {
 // opted-in workloads. Host-wide capture is not expressible.
 func l7CaptureAuthorized(cfg *Config) (bool, string) {
 	if !cfg.L7CaptureEnabled {
-		return false, "TLS-plaintext capture is OFF by default (set l7_capture_enabled + per-tenant consent + l7_capture_scope; U-003)"
+		return false, "TLS-plaintext capture is OFF by default (set l7_capture_enabled + per-tenant consent + l7_capture_scope)"
 	}
 	if cfg.L7CaptureConsentTenant == "" {
-		return false, "l7_capture_enabled without l7_capture_consent_tenant — consent must name the tenant explicitly (U-003)"
+		return false, "l7_capture_enabled without l7_capture_consent_tenant — consent must name the tenant explicitly"
 	}
 	if cfg.L7CaptureConsentTenant != cfg.TenantID {
-		return false, fmt.Sprintf("l7_capture_consent_tenant %q does not match this agent's tenant %q — capture stays off (U-003)",
+		return false, fmt.Sprintf("l7_capture_consent_tenant %q does not match this agent's tenant %q — capture stays off",
 			cfg.L7CaptureConsentTenant, cfg.TenantID)
 	}
 	if len(cfg.L7CaptureScope) == 0 {
-		return false, "l7_capture_enabled without l7_capture_scope — capture must name the opted-in workloads (pid:/exe:/cgroup:), never the whole host (EBPF-001)"
+		return false, "l7_capture_enabled without l7_capture_scope — capture must name the opted-in workloads (pid:/exe:/cgroup:), never the whole host"
 	}
 	return true, ""
 }

@@ -140,7 +140,7 @@ func scopeMCPPathReads(cfg *config.Config, log *slog.Logger, control *crypto.Bas
 		return fmt.Errorf("mcp path store reader credentials: %w", err)
 	}
 	return installCHReaderPolicy(chReaderSpec{scopingOn: cfg.PathCHTenantScoping, readerUser: cfg.PathCHReaderUser,
-		storeURL: cfg.PathStoreURL, plane: "pathstore", finding: "TENANT-004", readerAuth: readerAuth}, log,
+		storeURL: cfg.PathStoreURL, plane: "pathstore", readerAuth: readerAuth}, log,
 		func(reader *http.Client) (chReaderLane, bool) {
 			ch, ok := store.(*pathstore.ClickHouse)
 			if !ok {

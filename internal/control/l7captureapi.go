@@ -73,7 +73,7 @@ func validL7CaptureRedaction(mode string, regulated bool) error {
 		return apierror.Validation("redaction must be one of: length, metadata, headers, full")
 	}
 	if regulated && l7redact.Looser(mode, l7redact.ModeMetadata) {
-		return apierror.Validation("redaction " + mode + " is refused under the regulated deployment profile (D-43): only metadata or length")
+		return apierror.Validation("redaction " + mode + " is refused under the regulated deployment profile: only metadata or length")
 	}
 	return nil
 }

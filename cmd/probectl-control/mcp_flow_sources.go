@@ -35,7 +35,7 @@ func scopeConfiguredFlowReads(cfg *config.Config, log *slog.Logger, readerAuth *
 		return err
 	}
 	if err := installCHReaderPolicy(chReaderSpec{scopingOn: cfg.FlowCHTenantScoping, readerUser: cfg.FlowCHReaderUser,
-		storeURL: cfg.FlowStoreURL, plane: "flowstore", finding: "TENANT-102", readerAuth: readerAuth}, log,
+		storeURL: cfg.FlowStoreURL, plane: "flowstore", readerAuth: readerAuth}, log,
 		func(reader *http.Client) (chReaderLane, bool) {
 			ch, ok := flowStore.(*flowstore.ClickHouse)
 			if !ok {

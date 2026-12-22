@@ -161,7 +161,7 @@ func guardQuarantined(group string, handler LaneHandler) LaneHandler {
 
 func noteQuarantineDrop(group, tenant string) {
 	if n := quarantineDropped.Add(1); n == 1 || n%1000 == 0 {
-		slog.Default().Warn("pipeline: acknowledged a quarantined tenant's record without processing it (D-62)",
+		slog.Default().Warn("pipeline: acknowledged a quarantined tenant's record without processing it",
 			"group", group, "tenant_id", tenant, "dropped_total", n)
 	}
 }

@@ -360,7 +360,7 @@ func TopicFor(namespace, base string) (string, error) {
 		return base, nil
 	}
 	if !namespaceRe.MatchString(namespace) {
-		return "", fmt.Errorf("bus: invalid topic namespace %q (must match %s) — refusing shared-lane fallback (RED-006)", namespace, namespaceRe.String())
+		return "", fmt.Errorf("bus: invalid topic namespace %q (must match %s) — refusing shared-lane fallback", namespace, namespaceRe.String())
 	}
 	rest, ok := strings.CutPrefix(base, "probectl.")
 	if !ok {
@@ -466,8 +466,7 @@ func CheckStandalone(log *slog.Logger, component, mode string) error {
 		if log != nil {
 			log.Warn("bus mode is the VOLATILE in-process memory bus: telemetry is DROPPED unless a consumer runs in THIS process — a standalone collector delivers nothing. Set a durable bus (PROBECTL_*_BUS_MODE=nats|kafka with brokers) for anything but an embedded single-process or test run.",
 				"component", component,
-				"bus_mode", "memory",
-				"finding", "ING-19")
+				"bus_mode", "memory")
 		}
 	}
 	return nil

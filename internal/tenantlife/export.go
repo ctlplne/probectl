@@ -135,7 +135,7 @@ func (e *Engine) exportBundle(ctx context.Context, tenantID string, w io.Writer,
 	}
 	if redact {
 		man.Notes = append(man.Notes,
-			"This export is REDACTED (S-EE3): PII-class values (IP addresses, emails, geo, …) are masked per the tenant's data-classification policy.")
+			"This export is REDACTED: PII-class values (IP addresses, emails, geo, …) are masked per the tenant's data-classification policy.")
 	}
 
 	gz := gzip.NewWriter(w)

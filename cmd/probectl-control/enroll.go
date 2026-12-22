@@ -406,7 +406,7 @@ func runRegisterCollector(ctx context.Context, cfg *config.Config, db *store.DB,
 		fmt.Println("it may call only SubmitEntityEvidence, and the bus identity remains unchanged.")
 	default:
 		fmt.Println("stamp agent_id on every record the collector publishes to the bus;")
-		fmt.Println("the control plane verifies it against this registry row (TENANT-101).")
+		fmt.Println("the control plane verifies it against this registry row.")
 	}
 	return nil
 }

@@ -246,7 +246,7 @@ func explainBPFLoadError(err error) error {
 		return nil
 	}
 	if lockdownBlocksBPF(lockdownMode()) {
-		return fmt.Errorf("ebpf: kernel lockdown is in CONFIDENTIALITY mode, which blocks bpf() even with CAP_BPF — the eBPF agent cannot load programs here; boot without lockdown=confidentiality or use integrity mode (U-075): %w", err)
+		return fmt.Errorf("ebpf: kernel lockdown is in CONFIDENTIALITY mode, which blocks bpf() even with CAP_BPF — the eBPF agent cannot load programs here; boot without lockdown=confidentiality or use integrity mode: %w", err)
 	}
 	return err
 }

@@ -69,7 +69,7 @@ UNVERIFIED_ACK_VALUE="allow-unsigned-cap-bpf-code"
 IDENTITY_OVERRIDE_ACK_VALUE="allow-custom-cosign-identity"
 if [ "${VERIFY}" = "1" ] && { [ "${COSIGN_ISSUER}" != "${DEFAULT_COSIGN_ISSUER}" ] || [ -n "${PROBECTL_COSIGN_IDENTITY_REGEXP:-}" ]; }; then
   if [ "${PROBECTL_COSIGN_IDENTITY_OVERRIDE_ACK:-}" != "${IDENTITY_OVERRIDE_ACK_VALUE}" ]; then
-    echo "install.sh: overriding the pinned cosign signer identity/issuer moves the trust anchor (SUPPLY-002)." >&2
+    echo "install.sh: overriding the pinned cosign signer identity/issuer moves the trust anchor." >&2
     echo "install.sh: for break-glass set PROBECTL_COSIGN_IDENTITY_OVERRIDE_ACK=${IDENTITY_OVERRIDE_ACK_VALUE} to acknowledge." >&2
     exit 1
   fi
@@ -90,7 +90,7 @@ VERIFIED_SRC="${STAGE}"
 
 if [ "${VERIFY}" = "1" ]; then
   command -v cosign >/dev/null 2>&1 || {
-    echo "install.sh: --verify requires cosign on PATH (https://docs.sigstore.dev) — refusing to install unverified (SUPPLY-002)" >&2
+    echo "install.sh: --verify requires cosign on PATH (https://docs.sigstore.dev) — refusing to install unverified" >&2
     exit 1
   }
   SIG="${PROBECTL_COSIGN_SIG:-${BIN}.sig}"
@@ -104,13 +104,13 @@ if [ "${VERIFY}" = "1" ]; then
     --certificate-oidc-issuer "${COSIGN_ISSUER}" \
     "${COSIGN_IDENTITY_FLAGS[@]}" \
     "${VERIFIED_SRC}" || {
-      echo "install.sh: COSIGN VERIFICATION FAILED for ${BIN} — refusing to install (SUPPLY-002, fail closed)" >&2
+      echo "install.sh: COSIGN VERIFICATION FAILED for ${BIN} — refusing to install (fail closed)" >&2
       exit 1
     }
   echo "install.sh: cosign verification OK"
 else
   if [ "${PROBECTL_UNVERIFIED_INSTALL_ACK:-}" != "${UNVERIFIED_ACK_VALUE}" ]; then
-    echo "install.sh: refusing unverified privileged install (SUPPLY-002)." >&2
+    echo "install.sh: refusing unverified privileged install." >&2
     echo "install.sh: verification is default; provide <binary>.sig + <binary>.pem, or for break-glass set:" >&2
     echo "install.sh:   PROBECTL_UNVERIFIED_INSTALL_ACK=${UNVERIFIED_ACK_VALUE} ./install.sh --no-verify ..." >&2
     exit 1

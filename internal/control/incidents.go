@@ -593,7 +593,7 @@ func (cs *BGPIncidentConsumer) handleLane(ctx context.Context, msg bus.Message, 
 		return nil
 	}
 	if _, err := bindBGPEventAuthenticatedTenant(&ev, msg, laneTenant, cs.strictLane); err != nil {
-		cs.log.Error("REJECTED bgp event: tenant envelope rejected (RED-005/AUTHZ-11, fail closed)",
+		cs.log.Error("REJECTED bgp event: tenant envelope rejected (fail closed)",
 			"key_tenant", string(msg.Key), "lane_tenant", laneTenant, "payload_tenant", ev.GetTenantId(), "error", err.Error())
 		return nil
 	}

@@ -193,7 +193,7 @@ func revocationGuard(rl *RevocationList, base func([][]byte, [][]*x509.Certifica
 			id = sid.String()
 		}
 		if rl.IsRevoked(serial, id) {
-			return fmt.Errorf("crypto: client certificate REVOKED (serial %s) — refused at handshake (U-038)", serial)
+			return fmt.Errorf("crypto: client certificate REVOKED (serial %s) — refused at handshake", serial)
 		}
 		return nil
 	}

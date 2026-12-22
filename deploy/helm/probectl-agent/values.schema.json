@@ -151,7 +151,7 @@
     },
     "agentID": {
       "type": "string",
-      "description": "The registered collector identity (agent_id) every record carries (DPR-051). Required: rendering fails closed without it."
+      "description": "The registered collector identity (agent_id) every record carries. Required: rendering fails closed without it."
     },
     "bus": {
       "type": "object",
@@ -174,7 +174,7 @@
         "namespace": {
           "type": "string",
           "pattern": "^[a-z0-9]([a-z0-9-]{0,62})?$|^$",
-          "description": "The tenant's bus lane, t-<tenant-slug> (DPR-049)."
+          "description": "The tenant's bus lane, t-<tenant-slug>."
         },
         "tls": {
           "type": "object",
@@ -222,14 +222,14 @@
     },
     "controlPlane": {
       "type": "object",
-      "description": "D-43 mTLS policy channel: the tenant's L7 capture redaction floor in, the capture posture out.",
+      "description": "mTLS policy channel: the tenant's L7 capture redaction floor in, the capture posture out.",
       "properties": {
         "grpcAddr": {
           "type": "string"
         },
         "apiURL": {
           "type": "string",
-          "description": "The control plane's https:// API base URL; the agent renews its channel certificate at /enroll/agent/rotate (D-43 R2). Required with grpcAddr.",
+          "description": "The control plane's https:// API base URL; the agent renews its channel certificate at /enroll/agent/rotate. Required with grpcAddr.",
           "pattern": "^(|https://.+)$"
         },
         "serverName": {

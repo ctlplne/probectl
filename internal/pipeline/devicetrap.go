@@ -188,7 +188,7 @@ func (c *DeviceTrapConsumer) verifyBatch(ctx context.Context, events []*devicev1
 	if err != nil {
 		c.ledger.addTenantRejected(1)
 		noteTenantRejection()
-		c.log.Error("REJECTED device trap batch: tenant verification failed (TENANT-101, fail closed)",
+		c.log.Error("REJECTED device trap batch: tenant verification failed (fail closed)",
 			"claimed_tenant", first.GetTenantId(), "agent_id", first.GetAgentId(),
 			"lane_tenant", laneTenant, "error", err.Error())
 		return "", false

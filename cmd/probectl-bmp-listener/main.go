@@ -60,9 +60,9 @@ func run() error {
 	collector := fs.String("collector", envOr("PROBECTL_BMP_COLLECTOR", "bmp"), "collector id written on BGP events")
 	busMode := fs.String("bus-mode", envOr("PROBECTL_BMP_BUS_MODE", ""), "result bus mode, required: kafka|nats, or memory to try the listener without sending anything")
 	busBrokers := fs.String("bus-brokers", os.Getenv("PROBECTL_BMP_BUS_BROKERS"), "comma-separated Kafka or NATS brokers")
-	agentID := fs.String("agent-id", os.Getenv("PROBECTL_BMP_AGENT_ID"), "this listener's registered collector id (DPR-084): with -tenant-id, the listener heartbeats its own fleet entry so the fleet view can say online/offline about it; empty = no heartbeat")
-	tenantID := fs.String("tenant-id", os.Getenv("PROBECTL_BMP_TENANT_ID"), "the tenant that registered this listener as a collector (DPR-084); required with -agent-id")
-	busNamespace := fs.String("bus-namespace", os.Getenv("PROBECTL_BMP_BUS_NAMESPACE"), "publish on this tenant's own lane (probectl.<ns>.bgp.events, printed by collector registration) and serve only -tenant-id's routers; required where strict tenant lanes are on (DPR-049, WIRE-001)")
+	agentID := fs.String("agent-id", os.Getenv("PROBECTL_BMP_AGENT_ID"), "this listener's registered collector id: with -tenant-id, the listener heartbeats its own fleet entry so the fleet view can say online/offline about it; empty = no heartbeat")
+	tenantID := fs.String("tenant-id", os.Getenv("PROBECTL_BMP_TENANT_ID"), "the tenant that registered this listener as a collector; required with -agent-id")
+	busNamespace := fs.String("bus-namespace", os.Getenv("PROBECTL_BMP_BUS_NAMESPACE"), "publish on this tenant's own lane (probectl.<ns>.bgp.events, printed by collector registration) and serve only -tenant-id's routers; required where strict tenant lanes are on")
 	evidenceAddr := fs.String("evidence-control-addr", os.Getenv("PROBECTL_BMP_EVIDENCE_CONTROL_ADDR"), "restricted entity evidence mTLS listener")
 	evidenceCert := fs.String("evidence-cert", os.Getenv("PROBECTL_BMP_EVIDENCE_CERT_FILE"), "entity-plane client certificate")
 	evidenceKey := fs.String("evidence-key", os.Getenv("PROBECTL_BMP_EVIDENCE_KEY_FILE"), "matching entity-plane private key")
@@ -305,7 +305,7 @@ func announceBMPHeartbeat(log *slog.Logger, agentID, tenantID string) error {
 		return fmt.Errorf("bgp bmp: -agent-id and -tenant-id must be set together")
 	}
 	if agentID != "" {
-		log.Info("bmp listener heartbeat enabled (DPR-084)", "agent_id", agentID, "tenant_id", tenantID, "interval", bmpHeartbeatInterval.String())
+		log.Info("bmp listener heartbeat enabled", "agent_id", agentID, "tenant_id", tenantID, "interval", bmpHeartbeatInterval.String())
 	}
 	return nil
 }

@@ -10,7 +10,7 @@ services:
     environment:
       # OPS-003: no embedded credential — the drill reuses the operator-set
       # password from .env (same var the primary stack requires).
-      PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env (OPS-003)}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
     entrypoint: ["/bin/bash", "-ec"]
     command:
       - |

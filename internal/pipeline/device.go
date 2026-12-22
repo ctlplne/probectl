@@ -230,7 +230,7 @@ func (c *DeviceConsumer) handleLane(ctx context.Context, msg bus.Message, laneTo
 		c.rejected.Add(1)
 		c.ledger.addTenantRejected(1)
 		noteTenantRejection()
-		c.log.Error("REJECTED device batch: tenant verification failed (TENANT-101, fail closed)",
+		c.log.Error("REJECTED device batch: tenant verification failed (fail closed)",
 			"claimed_tenant", ids[0].Tenant, "agent_id", ids[0].Agent, "lane_tenant", laneTenant,
 			"metrics", len(batch.Metrics), "rejected_total", c.rejected.Load(), "error", verr.Error())
 		return nil

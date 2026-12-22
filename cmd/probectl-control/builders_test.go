@@ -83,7 +83,7 @@ func readerFactory(t *testing.T, username string) *crypto.BasicAuthClientFactory
 func scopedSpec(t *testing.T, readerUser string) chReaderSpec {
 	return chReaderSpec{
 		scopingOn: true, readerUser: readerUser, storeURL: "https://clickhouse.example:8443",
-		plane: "otelstore", finding: "RED-001", readerAuth: readerFactory(t, "probectl_reader"),
+		plane: "otelstore", readerAuth: readerFactory(t, "probectl_reader"),
 	}
 }
 
@@ -97,7 +97,7 @@ func TestInstallCHReaderPolicyRequiresReaderUser(t *testing.T) {
 	if err == nil {
 		t.Fatal("blank reader user should fail closed")
 	}
-	if !strings.Contains(err.Error(), "reader user is unset") || !strings.Contains(err.Error(), "RED-001") {
+	if !strings.Contains(err.Error(), "reader user is unset") || !strings.Contains(err.Error(), "refusing to start") {
 		t.Fatalf("error %q missing fail-closed context", err)
 	}
 	if !enableCalled {
@@ -108,7 +108,7 @@ func TestInstallCHReaderPolicyRequiresReaderUser(t *testing.T) {
 func TestInstallCHReaderPolicySkipsNonClickHouseStore(t *testing.T) {
 	// A memory lane with scoping on needs neither a reader user nor a reader
 	// credential: there is no ClickHouse read to scope.
-	spec := chReaderSpec{scopingOn: true, plane: "pathstore", finding: "RED-001"}
+	spec := chReaderSpec{scopingOn: true, plane: "pathstore"}
 	if err := installCHReaderPolicy(spec, discardLog(), func(*http.Client) (chReaderLane, bool) {
 		return nil, false
 	}); err != nil {

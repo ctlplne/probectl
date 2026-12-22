@@ -1,7 +1,7 @@
 apiVersion: v2
 name: probectl-agent
 description: >-
-  probectl eBPF host agent DaemonSet (U-016): observe-only L3/L4 flow capture
+  probectl eBPF host agent DaemonSet: observe-only L3/L4 flow capture
   with an explicit, minimal privilege contract — exact capabilities
   (CAP_BPF+CAP_PERFMON; fenced CAP_SYS_ADMIN break-glass only after runtime
   ring-buffer support is confirmed), a seccomp profile, a read-only root

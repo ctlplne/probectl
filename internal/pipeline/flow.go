@@ -254,7 +254,7 @@ func (c *FlowConsumer) handleLane(ctx context.Context, msg bus.Message, laneTopi
 		c.rejected.Add(1)
 		c.ledger.addTenantRejected(1)
 		noteTenantRejection()
-		c.log.Error("REJECTED flow batch: tenant verification failed (TENANT-101, fail closed)",
+		c.log.Error("REJECTED flow batch: tenant verification failed (fail closed)",
 			"claimed_tenant", ids[0].Tenant, "agent_id", ids[0].Agent,
 			"lane_tenant", laneTenant, "rows", len(batch.Flows),
 			"rejected_total", c.rejected.Load(), "error", verr.Error())

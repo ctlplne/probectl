@@ -26,7 +26,7 @@ import (
 // tenant label, so a caller that forgets ForceTenant gets a refusal, never a
 // cross-tenant read.
 var ErrUnscopedUpstreamQuery = errors.New(
-	"promapi: refusing to forward a selector without a single tenant_id pin (U-025)")
+	"promapi: refusing to forward a selector without a single tenant_id pin")
 
 // requireScoped validates every selector before anything reaches the wire.
 func requireScoped(sels ...Selector) error {

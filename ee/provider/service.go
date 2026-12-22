@@ -825,7 +825,7 @@ func (s *Service) assertDeploymentProfileAllowsAnotherTenant(ctx context.Context
 			"and the bus strict-lane OFF, so this deployment may serve only 1 tenant (%d already active) — "+
 			"set PROBECTL_DEPLOYMENT_PROFILE=multi-tenant (or regulated), or enable every "+
 			"PROBECTL_*STORE_TENANT_SCOPING plane plus PROBECTL_INGEST_STRICT_TENANT_LANES=true, "+
-			"before provisioning another (TEN-04/VER-02, fail closed)", ErrSingleProfileTenantCap, n)
+			"before provisioning another (fail closed)", ErrSingleProfileTenantCap, n)
 	}
 	return nil
 }

@@ -183,7 +183,7 @@ func NewWormExporter(source WormSource, objects objectstore.Store, privPEM, pubP
 	}
 	if len(privPEM) == 0 || len(pubPEM) == 0 {
 		return nil, fmt.Errorf("audit: worm export requires a persisted Ed25519 signing key " +
-			"(resolve it via ResolveWormSigningKey; refusing to mint an ephemeral per-boot key — KEYS-004)")
+			"(resolve it via ResolveWormSigningKey; refusing to mint an ephemeral per-boot key)")
 	}
 	if int64(len(pubPEM)) > maxWORMPublicKeyBytes {
 		return nil, fmt.Errorf("audit: WORM signing public key exceeds %d-byte limit", maxWORMPublicKeyBytes)
@@ -290,7 +290,7 @@ func ResolveWormSigningKey(envKeyB64, keyFile string, regulated bool) (privPEM, 
 		return nil, nil, false, fmt.Errorf(
 			"audit: WORM export is enabled but no signing key is configured%s — set PROBECTL_WORM_SIGNING_KEY_FILE "+
 				"(generated + persisted on first boot) or PROBECTL_WORM_SIGNING_KEY; refusing to mint an ephemeral "+
-				"per-boot key, which would break cross-restart chain verification (KEYS-002)", reg)
+				"per-boot key, which would break cross-restart chain verification", reg)
 	}
 }
 

@@ -124,7 +124,7 @@ func (svc *service) authenticatePlane(ctx context.Context, parse func(*x509.Cert
 	}
 	if rl.IsRevoked(leaf.SerialNumber.Text(16), sid) {
 		return crypto.SPIFFEID{}, fmt.Errorf(
-			"agent certificate REVOKED (serial %s) — refused mid-stream; re-enroll with a join token after remediation (CRY-01)",
+			"agent certificate REVOKED (serial %s) — refused mid-stream; re-enroll with a join token after remediation",
 			leaf.SerialNumber.Text(16))
 	}
 	return id, nil

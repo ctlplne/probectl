@@ -7,10 +7,10 @@
 {{- end -}}
 {{- /* RTO-12: renamed keys fail loudly instead of being ignored. */ -}}
 {{- if hasKey $policy "validationFailureAction" -}}
-{{- fail "admission.imageIntegrity.validationFailureAction was renamed to admission.imageIntegrity.failureAction (RTO-12): Kyverno's spec-level validationFailureAction is deprecated, so the chart maps failureAction onto the ImageValidatingPolicy validationActions" -}}
+{{- fail "admission.imageIntegrity.validationFailureAction was renamed to admission.imageIntegrity.failureAction: Kyverno's spec-level validationFailureAction is deprecated, so the chart maps failureAction onto the ImageValidatingPolicy validationActions" -}}
 {{- end -}}
 {{- if hasKey $policy "imageReferences" -}}
-{{- fail "admission.imageIntegrity.imageReferences was removed (RTO-12): the policy now derives its image reference from image.repository, so a mirrored repository is verified too; put any extra patterns in admission.imageIntegrity.additionalImageReferences" -}}
+{{- fail "admission.imageIntegrity.imageReferences was removed: the policy now derives its image reference from image.repository, so a mirrored repository is verified too; put any extra patterns in admission.imageIntegrity.additionalImageReferences" -}}
 {{- end -}}
 {{- if not (has $policy.failureAction (list "Enforce" "Audit")) -}}
 {{- fail "admission.imageIntegrity.failureAction must be Enforce or Audit" -}}
@@ -28,7 +28,7 @@ pattern and would be admitted unverified. Refuse it, and refuse wildcard or
 tag/digest characters that would widen or break the pattern.
 */ -}}
 {{- if not (regexMatch "^(localhost|[a-z0-9-]+(\\.[a-z0-9-]+)+|[a-z0-9-]+:[0-9]+|[a-z0-9-]+(\\.[a-z0-9-]+)+:[0-9]+)(/[a-z0-9]+(([._]|__|-+)[a-z0-9]+)*)+$" $repo) -}}
-{{- fail (printf "image.repository %q must be a lowercase repository with an explicit registry host (e.g. ghcr.io/ctlplne/probectl-ebpf-agent or registry.corp.example:5443/mirror/probectl-ebpf-agent) and no tag, digest or wildcard: the image-integrity policy derives its imageReferences from it (RTO-12)" $repo) -}}
+{{- fail (printf "image.repository %q must be a lowercase repository with an explicit registry host (e.g. ghcr.io/ctlplne/probectl-ebpf-agent or registry.corp.example:5443/mirror/probectl-ebpf-agent) and no tag, digest or wildcard: the image-integrity policy derives its imageReferences from it" $repo) -}}
 {{- end -}}
 {{- if and $policy.ignoreTlog (not $policy.publicKey) -}}
 {{- fail "admission.imageIntegrity.ignoreTlog is only valid with admission.imageIntegrity.publicKey: a keyless signature is only verifiable through the transparency log" -}}
@@ -52,7 +52,7 @@ ImageValidatingPolicy is too old: refuse instead of rendering a kind it cannot
 enforce.
 */ -}}
 {{- if and (.Capabilities.APIVersions.Has "kyverno.io/v1/ClusterPolicy") (not (.Capabilities.APIVersions.Has "policies.kyverno.io/v1/ImageValidatingPolicy")) -}}
-{{- fail "this cluster's Kyverno serves kyverno.io/v1 ClusterPolicy but not policies.kyverno.io/v1 ImageValidatingPolicy: the agent's image-integrity policy needs Kyverno 1.17 or later (RTO-12); upgrade Kyverno before installing the agent" -}}
+{{- fail "this cluster's Kyverno serves kyverno.io/v1 ClusterPolicy but not policies.kyverno.io/v1 ImageValidatingPolicy: the agent's image-integrity policy needs Kyverno 1.17 or later; upgrade Kyverno before installing the agent" -}}
 {{- end -}}
 {{- /*
 RTO-12 ordering gate. Helm creates kinds it does not know (ImageValidatingPolicy)
@@ -66,7 +66,7 @@ unaffected.
 */ -}}
 {{- if and (eq $policy.readinessGate "lookup") (.Capabilities.APIVersions.Has "policies.kyverno.io/v1/ImageValidatingPolicy") -}}
 {{- $live := lookup "policies.kyverno.io/v1" "ImageValidatingPolicy" "" $policy.policyName -}}
-{{- $step1 := printf "apply it first and wait for Ready: helm template %s <chart> -n %s <same values> --show-only templates/image-integrity-policy.yaml | kubectl apply --server-side --force-conflicts --field-manager=helm -f - && kubectl wait --for=jsonpath='{.status.conditionStatus.ready}'=true imagevalidatingpolicy/%s (RTO-12)" .Release.Name .Release.Namespace $policy.policyName -}}
+{{- $step1 := printf "apply it first and wait for Ready: helm template %s <chart> -n %s <same values> --show-only templates/image-integrity-policy.yaml | kubectl apply --server-side --force-conflicts --field-manager=helm -f - && kubectl wait --for=jsonpath='{.status.conditionStatus.ready}'=true imagevalidatingpolicy/%s" .Release.Name .Release.Namespace $policy.policyName -}}
 {{- if not $live -}}
 {{- fail (printf "image-integrity ImageValidatingPolicy %s is not in the cluster, so the agent's first pods would be admitted unverified; %s" $policy.policyName $step1) -}}
 {{- end -}}
@@ -106,7 +106,7 @@ path names THIS policy.
 {{- end -}}
 {{- end -}}
 {{- if not $failClosed -}}
-{{- fail (printf "Kyverno's ValidatingWebhookConfiguration %s has no failurePolicy=Fail webhook serving ImageValidatingPolicy %s, so admission is not verifying images (Kyverno removes its webhooks when its admission controller is scaled to zero); restore Kyverno (kubectl -n <kyverno-namespace> get deploy) before installing the agent (RTO-12)" $cfgName $policy.policyName) -}}
+{{- fail (printf "Kyverno's ValidatingWebhookConfiguration %s has no failurePolicy=Fail webhook serving ImageValidatingPolicy %s, so admission is not verifying images (Kyverno removes its webhooks when its admission controller is scaled to zero); restore Kyverno (kubectl -n <kyverno-namespace> get deploy) before installing the agent" $cfgName $policy.policyName) -}}
 {{- end -}}
 {{- end }}
 apiVersion: policies.kyverno.io/v1
@@ -119,7 +119,6 @@ metadata:
     policies.kyverno.io/title: Verify probectl eBPF agent image signatures
     policies.kyverno.io/category: Supply Chain Security
     policies.kyverno.io/severity: high
-    probectl.dev/finding: SUPPLY-001
     # RTO-12: the readiness gate compares this with the live policy.
     probectl.dev/policy-sha256: {{ $sum | quote }}
     # RTO-12: step 1 applies this object before `helm install`; these let the

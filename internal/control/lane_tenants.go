@@ -41,7 +41,7 @@ func bindResultTenant(r *resultv1.Result, msg bus.Message, laneTenant string) bo
 
 // logUnboundResult records a result bindResultTenant refused.
 func logUnboundResult(log *slog.Logger, consumer string, r *resultv1.Result, msg bus.Message) {
-	log.Error("REJECTED result: payload tenant disagrees with the bus key on the shared lane (ING-03, fail closed)",
+	log.Error("REJECTED result: payload tenant disagrees with the bus key on the shared lane (fail closed)",
 		"consumer", consumer, "claimed_tenant", r.GetTenantId(), "key_tenant", bus.TenantFromKey(msg.Key), "topic", msg.Topic)
 }
 

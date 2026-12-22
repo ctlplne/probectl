@@ -85,7 +85,7 @@ const TOPOLOGY_LIVE_RECEIPT: SurfaceLiveReceipt = {
     'ci:.github/workflows/ci.yml:make test-integration',
     'test:internal/topology/realstack_integration_test.go:TestTopologyGraphRealStack',
   ],
-  note: 'The integration lane builds two tenants’ graphs on the same address from real SNMP/LLDP (shipped device agent against net-snmp), control-plane path discovery and the shipped BGP analyzer, and proves through the API, CLI and Topology page that each graph, what-if blast radius and RCA topology walk is the tenant’s own, and that a moved LLDP neighbor updates the live graph. No eBPF input (ING-24).',
+  note: 'The integration lane builds two tenants’ graphs on the same address from real SNMP/LLDP (shipped device agent against net-snmp), control-plane path discovery and the shipped BGP analyzer, and proves through the API, CLI and Topology page that each graph, what-if blast radius and RCA topology walk is the tenant’s own, and that a moved LLDP neighbor updates the live graph. No eBPF input.',
 }
 
 const SLO_AUTHORING_RECEIPT: SurfaceLiveReceipt = {

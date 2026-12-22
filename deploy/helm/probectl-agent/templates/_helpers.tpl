@@ -25,7 +25,7 @@ plane rejects every batch (TENANT-101), so rendering refuses instead of
 shipping a DaemonSet that can never deliver data.
 */}}
 {{- define "probectl-agent.agentID" -}}
-{{- required "agentID is required: the collector id this tenant registered for these nodes (register-collector -plane ebpf, POST /v1/collectors/register, or Admin & Settings > Agents > Register collector). The control plane verifies every batch's (tenant, agent_id) pair against the tenant's registry (TENANT-101) and rejects unregistered identities." .Values.agentID -}}
+{{- required "agentID is required: the collector id this tenant registered for these nodes (register-collector -plane ebpf, POST /v1/collectors/register, or Admin & Settings > Agents > Register collector). The control plane verifies every batch's (tenant, agent_id) pair against the tenant's registry and rejects unregistered identities." .Values.agentID -}}
 {{- end -}}
 
 {{/*
@@ -116,7 +116,7 @@ validations:
   - expression: >-
       (images.containers + images.initContainers + images.ephemeralContainers).all(i, verifyImageSignatures(i, [attestors.probectl]) > 0)
     messageExpression: >-
-      'probectl agent image signature not verified by the configured attestor (SUPPLY-001): ' + (images.containers + images.initContainers + images.ephemeralContainers).filter(i, verifyImageSignatures(i, [attestors.probectl]) == 0).join(', ')
+      'probectl agent image signature not verified by the configured attestor: ' + (images.containers + images.initContainers + images.ephemeralContainers).filter(i, verifyImageSignatures(i, [attestors.probectl]) == 0).join(', ')
 {{- end -}}
 
 {{/*

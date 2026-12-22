@@ -314,18 +314,18 @@ func openChannel(cfg *Config, log *slog.Logger) (L7PolicyClient, *identityRotato
 	}
 	policy, err := dialL7Policy(cp)
 	if err != nil {
-		log.Error("ebpf L7 capture REFUSED: the control-plane channel identity cannot be loaded (D-43); the flow plane runs on", "error", err.Error())
+		log.Error("ebpf L7 capture REFUSED: the control-plane channel identity cannot be loaded; the flow plane runs on", "error", err.Error())
 		return nil, nil
 	}
 	if ierr := checkChannelIdentity(cfg); ierr != nil {
 		// D-43 S3: never use another agent's channel.
-		log.Error("ebpf L7 capture REFUSED: the control-plane channel's identity is not this agent's (D-43)", "error", ierr.Error())
+		log.Error("ebpf L7 capture REFUSED: the control-plane channel's identity is not this agent's", "error", ierr.Error())
 		_ = policy.Close()
 		return nil, nil
 	}
 	rotator, err := newIdentityRotator(cp, log)
 	if err != nil {
-		log.Error("ebpf L7 capture REFUSED: the channel certificate cannot be renewed (D-43 R2)", "error", err.Error())
+		log.Error("ebpf L7 capture REFUSED: the channel certificate cannot be renewed", "error", err.Error())
 		_ = policy.Close()
 		return nil, nil
 	}
@@ -441,7 +441,7 @@ func (a *Agent) setupL7(ctx context.Context, floor string, floorErr error) (L7So
 			return nil, postureState{state: state, floor: floor}, nil
 		}
 		if a.policy == nil {
-			a.log.Error("ebpf L7 capture REFUSED: consented live capture requires the control-plane channel (D-43) — set control_plane.grpc_addr, cert_file, key_file and ca_file so the tenant's redaction floor applies and the capture posture reaches the tenant's audit chain")
+			a.log.Error("ebpf L7 capture REFUSED: consented live capture requires the control-plane channel — set control_plane.grpc_addr, cert_file, key_file and ca_file so the tenant's redaction floor applies and the capture posture reaches the tenant's audit chain")
 			return nil, postureState{state: l7StateRefusedChannel}, nil
 		}
 	}
@@ -452,7 +452,7 @@ func (a *Agent) setupL7(ctx context.Context, floor string, floorErr error) (L7So
 		return nil, postureState{state: l7StateRefusedFloor, floor: d.floor}, nil
 	}
 	if d.clamped {
-		a.log.Warn("ebpf L7 capture: no redaction floor received from the control plane — applying metadata (D-43)",
+		a.log.Warn("ebpf L7 capture: no redaction floor received from the control plane — applying metadata",
 			"local_redaction", l7redact.Normalize(cfg.L7CaptureRedaction), "applied", d.mode, "reason", errString(floorErr))
 	}
 	if cfg.L7FixturePath != "" {
@@ -481,7 +481,7 @@ func (a *Agent) setupL7(ctx context.Context, floor string, floorErr error) (L7So
 	// captured. If it cannot, capture waits; the next policy check retries.
 	intent := postureState{state: l7StateCapturing, mode: liveMode, floor: d.floor}
 	if err := a.reportState(ctx, intent); err != nil {
-		a.log.Error("ebpf L7 capture NOT started: the control plane did not record the capture posture (D-43) — retried on the next policy check",
+		a.log.Error("ebpf L7 capture NOT started: the control plane did not record the capture posture — retried on the next policy check",
 			"error", err.Error())
 		return nil, postureState{state: l7StateRefusedChannel, floor: d.floor}, nil
 	}
@@ -529,7 +529,7 @@ func (a *Agent) retryDeferredL7(ctx context.Context) <-chan L7Event {
 	a.l7mode = st.mode
 	a.setL7State(st)
 	a.reportPosture(ctx)
-	a.log.Info("ebpf L7 capture attached after the control plane recorded its posture (D-43)", "mode", st.mode)
+	a.log.Info("ebpf L7 capture attached after the control plane recorded its posture", "mode", st.mode)
 	return events
 }
 

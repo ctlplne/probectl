@@ -496,7 +496,7 @@
     },
     "license": {
       "type": "object",
-      "description": "Enterprise/MSP license file (DPR-006): name of a pre-created Secret and the key that carries the offline-signed file.",
+      "description": "Enterprise/MSP license file: name of a pre-created Secret and the key that carries the offline-signed file.",
       "additionalProperties": false,
       "properties": {
         "existingSecret": { "type": "string" },

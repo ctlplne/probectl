@@ -44,7 +44,7 @@ func ObserveBus(inner bus.Bus, metrics *Runtime) bus.Bus {
 	// broker does not implement the capability, so the gauge is absent there.
 	if r, ok := inner.(bus.NoSubscriberReporter); ok {
 		metrics.WatchGauge("probectl_agent_bus_no_subscriber_total",
-			"Records this agent dropped because the in-process (memory) bus had NO subscriber at publish time. In a standalone collector this is every batch: memory mode only delivers to a co-located consumer (ING-19).",
+			"Records this agent dropped because the in-process (memory) bus had NO subscriber at publish time. In a standalone collector this is every batch: memory mode only delivers to a co-located consumer.",
 			func() float64 { return float64(r.NoSubscriberDrops()) })
 	}
 	return &observedBus{Bus: inner, metrics: metrics}

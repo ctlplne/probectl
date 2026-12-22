@@ -292,7 +292,7 @@ non-zero on any warning, so regulated profiles and CI can gate on it. To reprodu
 macOS laptop with no envelope key and no stores, it prints:
 
 ```text
-[WARN] envelope-key                             PROBECTL_REQUIRE_AT_REST_ENCRYPTION is set and no key resolves — the control plane will REFUSE to start (TENANT-106 fail-closed)
+[WARN] envelope-key                             PROBECTL_REQUIRE_AT_REST_ENCRYPTION is set and no key resolves — the control plane will REFUSE to start (fail-closed)
 [WARN] storage-encryption                       cannot read /proc/self/mounts (open /proc/self/mounts: no such file or directory) — assess volume encryption manually (docs/hardening.md)
 probectl-control: preflight: warnings present and --strict set (operator duties: docs/hardening.md)
 ```

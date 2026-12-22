@@ -42,7 +42,7 @@ func liveHolders(ctx context.Context, q tenancy.Querier, tenantID string, live t
 func providerData(replica string, e tenancy.QuarantineEntry, extra map[string]any) map[string]any {
 	data := map[string]any{
 		"reason": string(e.Reason), "plane": e.Plane, "detail": e.Detail, "remedy": e.Remedy,
-		"replica": replica, "since": e.Since.UTC().Format(time.RFC3339), "decision": "D-62",
+		"replica": replica, "since": e.Since.UTC().Format(time.RFC3339),
 	}
 	for k, v := range extra {
 		data[k] = v

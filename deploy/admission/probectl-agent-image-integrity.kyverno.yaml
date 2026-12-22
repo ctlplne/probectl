@@ -25,7 +25,6 @@ metadata:
     policies.kyverno.io/title: Verify probectl eBPF agent image signatures
     policies.kyverno.io/category: Supply Chain Security
     policies.kyverno.io/severity: high
-    probectl.dev/finding: SUPPLY-001
 spec:
   # Deny = enforce: a pod whose agent image fails verification is refused.
   validationActions:
@@ -75,4 +74,4 @@ spec:
     - expression: >-
         (images.containers + images.initContainers + images.ephemeralContainers).all(i, verifyImageSignatures(i, [attestors.probectl]) > 0)
       messageExpression: >-
-        'probectl agent image signature not verified by the configured attestor (SUPPLY-001): ' + (images.containers + images.initContainers + images.ephemeralContainers).filter(i, verifyImageSignatures(i, [attestors.probectl]) == 0).join(', ')
+        'probectl agent image signature not verified by the configured attestor: ' + (images.containers + images.initContainers + images.ephemeralContainers).filter(i, verifyImageSignatures(i, [attestors.probectl]) == 0).join(', ')

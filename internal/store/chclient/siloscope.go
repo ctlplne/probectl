@@ -47,7 +47,7 @@ var siloUserRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,62}$`)
 // ErrSiloScopeUnbound refuses a per-tenant reader scope whose reader lane or
 // login is not configured: the reader would hold no grant there, so a
 // tenant's reads of its own database could only fail.
-var ErrSiloScopeUnbound = errors.New("chclient: per-tenant database reader scope refused: tenant scoping is on but the reader lane or reader login is not bound (DPR-323)")
+var ErrSiloScopeUnbound = errors.New("chclient: per-tenant database reader scope refused: tenant scoping is on but the reader lane or reader login is not bound")
 
 // SiloTable is one table of a per-tenant database, as the catalog reports it.
 type SiloTable struct {
@@ -218,7 +218,7 @@ func (s SiloScope) run(ctx context.Context, ctl ReadLane, database string, stmts
 		if status/100 != 2 {
 			hint := ""
 			if code == accessDeniedCode && (strings.HasPrefix(stmt, "GRANT") || strings.HasPrefix(stmt, "REVOKE")) {
-				hint = "; the control login needs SELECT ON *.* WITH GRANT OPTION to grant the reader its per-tenant tables (docs/isolation.md, DPR-323)"
+				hint = "; the control login needs SELECT ON *.* WITH GRANT OPTION to grant the reader its per-tenant tables (docs/isolation.md)"
 			}
 			return fmt.Errorf("%s: per-tenant database %s reader scope: %q: status %d: %s%s", s.Plane, database, firstWords(stmt), status, snippet(body), hint)
 		}

@@ -7,7 +7,7 @@
        few failures by anyone. Refuse to render unless the operator declares the
        proxy addresses whose forwarded client address the limiter may trust. */ -}}
 {{- if and .Values.ingress.enabled (not .Values.control.trustedProxies) -}}
-{{- fail "control.trustedProxies must be set when ingress.enabled=true (the ingress controller's pod CIDR, e.g. --set 'control.trustedProxies={10.244.0.0/16}'); otherwise the per-IP auth throttle keys every user on the ingress IP and one client can lock out all logins (AUTHZ-04)" -}}
+{{- fail "control.trustedProxies must be set when ingress.enabled=true (the ingress controller's pod CIDR, e.g. --set 'control.trustedProxies={10.244.0.0/16}'); otherwise the per-IP auth throttle keys every user on the ingress IP and one client can lock out all logins" -}}
 {{- end -}}
 {{- $extraEnv := .Values.control.extraEnv | default dict -}}
 {{- $reservedControlEnv := list
@@ -78,7 +78,7 @@
 {{- $lk := lower $k -}}
 {{- if not (or (hasSuffix "_FILE" $k) (hasSuffix "_DIR" $k) (hasSuffix "_ID" $k)) -}}
 {{- if or (contains "token" $lk) (contains "password" $lk) (contains "passwd" $lk) (contains "secret" $lk) (regexMatch "(^|_)key(_|$)" $lk) -}}
-{{- fail (printf "control.extraEnv.%s looks like a secret (its name matches token/password/secret/key): control.extraEnv is written verbatim into a plaintext ConfigMap, so the value would sit unencrypted at rest. Inject it through secrets.existingSecret (a Secret projected as env), or pass a *_FILE path to a mounted Secret, instead of control.extraEnv (AUTHZ-27, guardrail 7.6)" $k) -}}
+{{- fail (printf "control.extraEnv.%s looks like a secret (its name matches token/password/secret/key): control.extraEnv is written verbatim into a plaintext ConfigMap, so the value would sit unencrypted at rest. Inject it through secrets.existingSecret (a Secret projected as env), or pass a *_FILE path to a mounted Secret, instead of control.extraEnv (guardrail 7.6)" $k) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -98,7 +98,7 @@
 {{- fail "secrets.testSyncSigningKey is ignored when secrets.existingSecret is set: put PROBECTL_TESTSYNC_SIGNING_KEY in that Secret instead (G9)" -}}
 {{- end -}}
 {{- if get $extraEnv "PROBECTL_AUDIT_WORM_DIR" -}}
-{{- fail "control.extraEnv.PROBECTL_AUDIT_WORM_DIR is reserved; set audit.worm.enabled=true with audit.worm.existingClaim (DPR-116) — signed audit segments have their own object-lock volume and no longer ride on the tenant artifact store" -}}
+{{- fail "control.extraEnv.PROBECTL_AUDIT_WORM_DIR is reserved; set audit.worm.enabled=true with audit.worm.existingClaim — signed audit segments have their own object-lock volume and no longer ride on the tenant artifact store" -}}
 {{- end -}}
 {{- $worm := (.Values.audit | default dict).worm | default dict -}}
 {{- if $worm.enabled -}}
@@ -138,25 +138,25 @@
 {{- if $ha -}}
 {{- $busMode := printf "%v" (default "memory" (get $extraEnv "PROBECTL_BUS_MODE")) -}}
 {{- if not (or (eq $busMode "nats") (eq $busMode "kafka")) -}}
-{{- fail (printf "multi-replica HA (replicaCount=%v) requires a SHARED durable bus: set control.extraEnv.PROBECTL_BUS_MODE to nats or kafka with PROBECTL_BUS_BROKERS. An in-process memory bus gives each replica only its own slice of the stream, so /v1/results/latest, topology, TLS and endpoint views diverge pod-to-pod (PLAT-02; ARCH-003 per-replica fan-in needs a real broker)." (int .Values.replicaCount)) -}}
+{{- fail (printf "multi-replica HA (replicaCount=%v) requires a SHARED durable bus: set control.extraEnv.PROBECTL_BUS_MODE to nats or kafka with PROBECTL_BUS_BROKERS. An in-process memory bus gives each replica only its own slice of the stream, so /v1/results/latest, topology, TLS and endpoint views diverge pod-to-pod (per-replica fan-in needs a real broker)." (int .Values.replicaCount)) -}}
 {{- end -}}
 {{- if not (trim (printf "%v" (default "" (get $extraEnv "PROBECTL_BUS_BROKERS")))) -}}
-{{- fail "multi-replica HA requires control.extraEnv.PROBECTL_BUS_BROKERS (the shared bus endpoints) (PLAT-02)" -}}
+{{- fail "multi-replica HA requires control.extraEnv.PROBECTL_BUS_BROKERS (the shared bus endpoints)" -}}
 {{- end -}}
 {{- if ne (printf "%v" (default "memory" (get $extraEnv "PROBECTL_TSDB_MODE"))) "prometheus" -}}
-{{- fail "multi-replica HA requires a SHARED TSDB: set control.extraEnv.PROBECTL_TSDB_MODE=prometheus with PROBECTL_TSDB_URL; an in-memory TSDB holds only what each replica ingested, so metric queries diverge pod-to-pod (PLAT-02)" -}}
+{{- fail "multi-replica HA requires a SHARED TSDB: set control.extraEnv.PROBECTL_TSDB_MODE=prometheus with PROBECTL_TSDB_URL; an in-memory TSDB holds only what each replica ingested, so metric queries diverge pod-to-pod" -}}
 {{- end -}}
 {{- if not (trim (printf "%v" (default "" (get $extraEnv "PROBECTL_TSDB_URL")))) -}}
-{{- fail "multi-replica HA requires control.extraEnv.PROBECTL_TSDB_URL (the shared Prometheus/VictoriaMetrics remote-write endpoint) (PLAT-02)" -}}
+{{- fail "multi-replica HA requires control.extraEnv.PROBECTL_TSDB_URL (the shared Prometheus/VictoriaMetrics remote-write endpoint)" -}}
 {{- end -}}
 {{- range $se := list "PROBECTL_PATHSTORE" "PROBECTL_FLOWSTORE" "PROBECTL_OTELSTORE" "PROBECTL_EBPFSTORE" "PROBECTL_ENDPOINTSTORE" -}}
 {{- $modeKey := printf "%s_MODE" $se -}}
 {{- $urlKey := printf "%s_URL" $se -}}
 {{- if ne (printf "%v" (default "memory" (get $extraEnv $modeKey))) "clickhouse" -}}
-{{- fail (printf "multi-replica HA requires a SHARED store for every plane: set control.extraEnv.%s=clickhouse with %s; an in-memory store diverges pod-to-pod (PLAT-02)" $modeKey $urlKey) -}}
+{{- fail (printf "multi-replica HA requires a SHARED store for every plane: set control.extraEnv.%s=clickhouse with %s; an in-memory store diverges pod-to-pod" $modeKey $urlKey) -}}
 {{- end -}}
 {{- if not (trim (printf "%v" (default "" (get $extraEnv $urlKey)))) -}}
-{{- fail (printf "multi-replica HA requires control.extraEnv.%s (the shared ClickHouse endpoint) (PLAT-02)" $urlKey) -}}
+{{- fail (printf "multi-replica HA requires control.extraEnv.%s (the shared ClickHouse endpoint)" $urlKey) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
@@ -179,7 +179,7 @@
        cannot read a Secret's contents, so the DSN's sslmode is validated at
        startup (internal/config validateDatastoreTLS) instead. */ -}}
 {{- if and (not .Values.secrets.existingSecret) (not (and (regexMatch "[?&]sslmode=verify-full(&|$)" $databaseURL) (eq (len (regexFindAll "[?&]sslmode=" $databaseURL -1)) 1) (not (regexMatch "[?&]ssl=" $databaseURL)) (regexMatch "[?&]sslrootcert=[^&]+(&|$)" $databaseURL) (eq (len (regexFindAll "[?&]sslrootcert=" $databaseURL -1)) 1))) -}}
-{{- fail (printf "PROBECTL_DEPLOYMENT_PROFILE=%s requires database.url with PostgreSQL TLS sslmode=verify-full and a nonempty sslrootcert (WIRE-001)" $profile) -}}
+{{- fail (printf "PROBECTL_DEPLOYMENT_PROFILE=%s requires database.url with PostgreSQL TLS sslmode=verify-full and a nonempty sslrootcert" $profile) -}}
 {{- end -}}
 {{- /* Replica DSNs carry credentials. They enter only through the runtime
        Secret and are validated at startup (G7-6, G7-12), never this ConfigMap. */ -}}
@@ -187,33 +187,33 @@
 {{- with (get $extraEnv $envName) -}}
 {{- $chURL := printf "%v" . -}}
 {{- if and $chURL (not (regexMatch "^https://" $chURL)) -}}
-{{- fail (printf "PROBECTL_DEPLOYMENT_PROFILE=%s requires %s to be an https:// ClickHouse endpoint (WIRE-001)" $profile $envName) -}}
+{{- fail (printf "PROBECTL_DEPLOYMENT_PROFILE=%s requires %s to be an https:// ClickHouse endpoint" $profile $envName) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}
 {{- with (get $extraEnv "PROBECTL_DATAPLANES") -}}
 {{- $dataPlanes := printf "%v" . -}}
 {{- if regexMatch "(^|[=;])http://" $dataPlanes -}}
-{{- fail (printf "PROBECTL_DEPLOYMENT_PROFILE=%s requires PROBECTL_DATAPLANES entries to use https:// ClickHouse endpoints (WIRE-001)" $profile) -}}
+{{- fail (printf "PROBECTL_DEPLOYMENT_PROFILE=%s requires PROBECTL_DATAPLANES entries to use https:// ClickHouse endpoints" $profile) -}}
 {{- end -}}
 {{- end -}}
 {{- if eq (printf "%v" (get $extraEnv "PROBECTL_AUDIT_RETENTION")) "0" -}}
-{{- fail (printf "PROBECTL_DEPLOYMENT_PROFILE=%s requires finite PROBECTL_AUDIT_RETENTION; omit it for the 8760h default or set a positive duration (PRIVACY-001)" $profile) -}}
+{{- fail (printf "PROBECTL_DEPLOYMENT_PROFILE=%s requires finite PROBECTL_AUDIT_RETENTION; omit it for the 8760h default or set a positive duration" $profile) -}}
 {{- end -}}
 {{- if not .Values.audit.maintenance.enabled -}}
 {{- fail (printf "PROBECTL_DEPLOYMENT_PROFILE=%s requires audit.maintenance.enabled=true with a separate maintenance login" $profile) -}}
 {{- end -}}
 {{- if not ((.Values.audit | default dict).worm | default dict).enabled -}}
-{{- fail (printf "PROBECTL_DEPLOYMENT_PROFILE=%s requires audit.worm.enabled=true (with audit.worm.existingClaim) so provider audit retention has a WORM export watermark (PRIVACY-001)" $profile) -}}
+{{- fail (printf "PROBECTL_DEPLOYMENT_PROFILE=%s requires audit.worm.enabled=true (with audit.worm.existingClaim) so provider audit retention has a WORM export watermark" $profile) -}}
 {{- end -}}
 {{- if and (not (get $extraEnv "PROBECTL_WORM_SIGNING_KEY_FILE")) (not .Values.secrets.existingSecret) -}}
-{{- fail (printf "PROBECTL_DEPLOYMENT_PROFILE=%s requires PROBECTL_WORM_SIGNING_KEY_FILE or a secrets.existingSecret containing PROBECTL_WORM_SIGNING_KEY for stable WORM watermarks (PRIVACY-001)" $profile) -}}
+{{- fail (printf "PROBECTL_DEPLOYMENT_PROFILE=%s requires PROBECTL_WORM_SIGNING_KEY_FILE or a secrets.existingSecret containing PROBECTL_WORM_SIGNING_KEY for stable WORM watermarks" $profile) -}}
 {{- end -}}
 {{- if ne (printf "%v" (get $extraEnv "PROBECTL_SIEM_ENABLED")) "true" -}}
-{{- fail (printf "PROBECTL_DEPLOYMENT_PROFILE=%s requires PROBECTL_SIEM_ENABLED=true so tenant audit retention has SIEM delivery watermarks (PRIVACY-001)" $profile) -}}
+{{- fail (printf "PROBECTL_DEPLOYMENT_PROFILE=%s requires PROBECTL_SIEM_ENABLED=true so tenant audit retention has SIEM delivery watermarks" $profile) -}}
 {{- end -}}
 {{- if not (get $extraEnv "PROBECTL_SIEM_ENDPOINT") -}}
-{{- fail (printf "PROBECTL_DEPLOYMENT_PROFILE=%s requires PROBECTL_SIEM_ENDPOINT so tenant audit retention has SIEM delivery watermarks (PRIVACY-001)" $profile) -}}
+{{- fail (printf "PROBECTL_DEPLOYMENT_PROFILE=%s requires PROBECTL_SIEM_ENDPOINT so tenant audit retention has SIEM delivery watermarks" $profile) -}}
 {{- end -}}
 {{- end -}}
 {{- if .Values.audit.maintenance.enabled -}}
@@ -294,7 +294,7 @@ data:
   PROBECTL_AUTH_MODE: {{ .Values.control.authMode | quote }}
   {{- if .Values.control.agentListener.enabled }}
   {{- if not .Values.control.tls.enabled }}
-  {{- fail "control.agentListener.enabled requires control.tls.enabled: the agent gRPC/mTLS listener serves the control plane's own certificate (DPR-046)" }}
+  {{- fail "control.agentListener.enabled requires control.tls.enabled: the agent gRPC/mTLS listener serves the control plane's own certificate" }}
   {{- end }}
   # DPR-046: agent gRPC/mTLS listener — same server certificate as the API,
   # agents verified against the deployment's agent CA trust bundle.

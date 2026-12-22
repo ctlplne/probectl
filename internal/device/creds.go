@@ -80,7 +80,7 @@ func (e *EnvCredentials) Resolve(name string) (Credential, error) {
 		Password:  e.getenv(pfx + "PASSWORD"),
 	}
 	if c == (Credential{}) {
-		return Credential{}, fmt.Errorf("device: credential %q not found (set %s* env vars, or wire a secrets backend — S41)", name, pfx)
+		return Credential{}, fmt.Errorf("device: credential %q not found (set %s* env vars, or wire a secrets backend)", name, pfx)
 	}
 	return c, nil
 }

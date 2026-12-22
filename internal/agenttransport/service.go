@@ -496,7 +496,7 @@ func (svc *service) recordTestRefusals(ctx context.Context, tenantID, agentID st
 // signed-push ADR, never a quiet handler change.
 func (svc *service) StreamConfig(_ *agentv1.StreamConfigRequest, _ grpc.ServerStreamingServer[agentv1.StreamConfigResponse]) error {
 	return status.Error(codes.Unimplemented,
-		"config push is not a capability; see docs/adr/config-push.md (U-044)")
+		"config push is not a capability; see docs/adr/config-push.md")
 }
 
 // StreamResults accepts a stream of results, publishes each to the result bus,
@@ -514,7 +514,7 @@ func (svc *service) StreamResults(stream grpc.ClientStreamingServer[agentv1.Stre
 	// stale open is refused before any result is read (fail closed).
 	if svc.freshness != nil {
 		if ferr := svc.freshness.check(md, id.TenantID+"/"+id.AgentID); ferr != nil {
-			svc.log.Warn("REFUSED results stream: freshness/replay check failed (WIRE-006)",
+			svc.log.Warn("REFUSED results stream: freshness/replay check failed",
 				"tenant", id.TenantID, "agent", id.AgentID, "error", ferr.Error())
 			return status.Error(codes.Unauthenticated, "stream envelope rejected: "+ferr.Error())
 		}
@@ -547,7 +547,7 @@ func (svc *service) StreamResults(stream grpc.ClientStreamingServer[agentv1.Stre
 				err := f.Flush(fctx)
 				cancel()
 				if err != nil {
-					svc.log.Error("REFUSING to ack result batch: broker flush failed (CORRECT-004, fail closed)",
+					svc.log.Error("REFUSING to ack result batch: broker flush failed (fail closed)",
 						"tenant", id.TenantID, "agent", id.AgentID, "accepted", accepted, "error", err.Error())
 					return status.Error(codes.Unavailable, "publish not durable")
 				}
@@ -651,13 +651,13 @@ func (svc *service) publishResult(ctx context.Context, id crypto.SPIFFEID, r *re
 	// retries cover the blip.
 	t, rerr := tenancy.CurrentRouter().TargetsFor(ctx, id.TenantID)
 	if rerr != nil {
-		svc.log.Error("DROPPING result: isolation routing unavailable (RED-006, fail closed)",
+		svc.log.Error("DROPPING result: isolation routing unavailable (fail closed)",
 			"tenant", id.TenantID, "agent", id.AgentID, "error", rerr.Error())
 		return fmt.Errorf("isolation routing unavailable: %w", rerr)
 	}
 	topic, terr := bus.TopicFor(t.BusNamespace, bus.NetworkResultsTopic)
 	if terr != nil {
-		svc.log.Error("DROPPING result: invalid bus namespace (RED-006, fail closed)",
+		svc.log.Error("DROPPING result: invalid bus namespace (fail closed)",
 			"tenant", id.TenantID, "namespace", t.BusNamespace, "error", terr.Error())
 		return terr
 	}

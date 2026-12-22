@@ -167,7 +167,7 @@ func (cc *CarbonConsumer) handleLane(ctx context.Context, msg bus.Message, laneT
 		}
 		if _, _, err := pipeline.VerifyBatchTenantStrict(ctx, cc.binding, laneTenant, cc.strictLane, ids); err != nil {
 			cc.rejected.Add(1)
-			cc.rejections.Log(cc.log, "REJECTED batch: tenant verification failed (TENANT-101, fail closed)",
+			cc.rejections.Log(cc.log, "REJECTED batch: tenant verification failed (fail closed)",
 				[]string{"carbon", "flow", ids[0].Tenant, ids[0].Agent, err.Error()},
 				"view", "carbon", "claimed_tenant", ids[0].Tenant, "agent_id", ids[0].Agent,
 				"lane_tenant", laneTenant, "rejected_total", cc.rejected.Load(), "error", err.Error())

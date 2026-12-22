@@ -91,7 +91,7 @@ func checkScopePrivilege(entries []ScopeEntry, canPtrace bool) error {
 	}
 	for _, e := range entries {
 		if e.Kind == scopeExe {
-			return fmt.Errorf("ebpf: l7_capture_scope entry exe:%s needs CAP_SYS_PTRACE to resolve other users' processes, which this agent does not have (the non-root unit grants only CAP_BPF + CAP_PERFMON) — scope L7 with pid:<n> or cgroup:/abs/path instead (D-63)", e.Path)
+			return fmt.Errorf("ebpf: l7_capture_scope entry exe:%s needs CAP_SYS_PTRACE to resolve other users' processes, which this agent does not have (the non-root unit grants only CAP_BPF + CAP_PERFMON) — scope L7 with pid:<n> or cgroup:/abs/path instead", e.Path)
 		}
 	}
 	return nil

@@ -118,7 +118,7 @@ func buildResultPipelineConsumer(
 // the binary itself, so it has exactly one wording wherever it is raised.
 func errDevAuthNotCompiled() error {
 	return errors.New("PROBECTL_AUTH_MODE=dev refused: dev auth is not compiled into this binary (release build). " +
-		"For local evaluation build with -tags devauth (make build-devauth); production uses the default \"session\" mode (RED-001)")
+		"For local evaluation build with -tags devauth (make build-devauth); production uses the default \"session\" mode")
 }
 
 // refuseDevAuthOnReleaseBuild answers the dev-auth lock that needs NO
@@ -325,7 +325,7 @@ func buildServeStores(cfg *config.Config, log *slog.Logger) (*serveStores, func(
 	// TENANT-004: DB-level reader scoping on the path plane (applied before the
 	// batching wrapper). Defaults ON under multi-tenant/regulated.
 	if err := installCHReaderPolicy(chReaderSpec{scopingOn: cfg.PathCHTenantScoping, readerUser: cfg.PathCHReaderUser,
-		storeURL: cfg.PathStoreURL, plane: "pathstore", finding: "TENANT-004", readerAuth: readerAuth}, log,
+		storeURL: cfg.PathStoreURL, plane: "pathstore", readerAuth: readerAuth}, log,
 		func(reader *http.Client) (chReaderLane, bool) {
 			if pathCH == nil {
 				return nil, false
@@ -361,7 +361,7 @@ func buildServeStores(cfg *config.Config, log *slog.Logger) (*serveStores, func(
 	// setting-scoped policy on the reader user so the query path cannot cross
 	// tenants even if the WHERE is bypassed.
 	if err := installCHReaderPolicy(chReaderSpec{scopingOn: cfg.OTelCHTenantScoping, readerUser: cfg.OTelCHReaderUser,
-		storeURL: cfg.OTelStoreURL, plane: "otelstore", finding: "TENANT-003", readerAuth: readerAuth}, log,
+		storeURL: cfg.OTelStoreURL, plane: "otelstore", readerAuth: readerAuth}, log,
 		func(reader *http.Client) (chReaderLane, bool) {
 			ch, ok := otelStore.(*otelstore.ClickHouse)
 			if !ok {
@@ -412,7 +412,7 @@ func buildServeStores(cfg *config.Config, log *slog.Logger) (*serveStores, func(
 	// TENANT-004: DB-level reader scoping on the eBPF L7 edge plane. Defaults ON
 	// under multi-tenant/regulated.
 	if err := installCHReaderPolicy(chReaderSpec{scopingOn: cfg.EBPFCHTenantScoping, readerUser: cfg.EBPFCHReaderUser,
-		storeURL: cfg.EBPFStoreURL, plane: "ebpfstore", finding: "TENANT-004", readerAuth: readerAuth}, log,
+		storeURL: cfg.EBPFStoreURL, plane: "ebpfstore", readerAuth: readerAuth}, log,
 		func(reader *http.Client) (chReaderLane, bool) {
 			ch, ok := ebpfStore.(*ebpfstore.ClickHouse)
 			if !ok {
@@ -437,7 +437,7 @@ func buildServeStores(cfg *config.Config, log *slog.Logger) (*serveStores, func(
 	s.endpointStore = endpointStore
 	closers = append(closers, func() { _ = endpointStore.Close() })
 	if err := installCHReaderPolicy(chReaderSpec{scopingOn: cfg.EndpointCHTenantScoping, readerUser: cfg.EndpointCHReaderUser,
-		storeURL: cfg.EndpointStoreURL, plane: "endpointstore", finding: "TENANT-004", readerAuth: readerAuth}, log,
+		storeURL: cfg.EndpointStoreURL, plane: "endpointstore", readerAuth: readerAuth}, log,
 		func(reader *http.Client) (chReaderLane, bool) {
 			ch, ok := endpointStore.(*endpointstore.ClickHouse)
 			if !ok {
@@ -684,8 +684,8 @@ type chReaderLane interface {
 
 // chReaderSpec is one telemetry plane's reader-scoping configuration.
 type chReaderSpec struct {
-	scopingOn                            bool
-	readerUser, storeURL, plane, finding string
+	scopingOn                   bool
+	readerUser, storeURL, plane string
 	// readerAuth is the reader login's credential snapshot
 	// (PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE, DPR-285).
 	readerAuth *crypto.BasicAuthClientFactory
@@ -719,10 +719,10 @@ func installCHReaderPolicy(spec chReaderSpec, log *slog.Logger, enable func(read
 	}
 	readerUser := strings.TrimSpace(spec.readerUser)
 	if readerUser == "" {
-		return fmt.Errorf("%s reader policy: tenant scoping is on but reader user is unset (refusing to start; %s)", spec.plane, spec.finding)
+		return fmt.Errorf("%s reader policy: tenant scoping is on but reader user is unset (refusing to start)", spec.plane)
 	}
 	if spec.readerAuth != nil && spec.readerAuth.Username() != readerUser {
-		return fmt.Errorf("%s reader policy: PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE authenticates as %q but the row policy binds %q; they must name the same ClickHouse user (refusing to start; DPR-285)",
+		return fmt.Errorf("%s reader policy: PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE authenticates as %q but the row policy binds %q; they must name the same ClickHouse user (refusing to start)",
 			spec.plane, spec.readerAuth.Username(), readerUser)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -731,9 +731,9 @@ func installCHReaderPolicy(spec chReaderSpec, log *slog.Logger, enable func(read
 		return fmt.Errorf("%s reader policy: %w", spec.plane, err)
 	}
 	if err := lane.VerifyReaderIsolation(ctx, readerUser); err != nil {
-		return fmt.Errorf("%s reader isolation (refusing to start; DPR-285): %w", spec.plane, err)
+		return fmt.Errorf("%s reader isolation (refusing to start): %w", spec.plane, err)
 	}
-	log.Info(spec.plane+": ClickHouse tenant reads run as the policy-bound reader login", "finding", spec.finding, "dpr", "DPR-285", "reader_user", readerUser)
+	log.Info(spec.plane+": ClickHouse tenant reads run as the policy-bound reader login", "reader_user", readerUser)
 	return nil
 }
 
@@ -750,7 +750,7 @@ func clickHouseReaderFactory(cfg *config.Config, control *crypto.BasicAuthClient
 		return nil, err
 	}
 	if control != nil && control.Username() == reader.Username() {
-		return nil, fmt.Errorf("PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE authenticates as the control login %q; the reader must be a separate least-privilege login (DPR-285)", reader.Username())
+		return nil, fmt.Errorf("PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE authenticates as the control login %q; the reader must be a separate least-privilege login", reader.Username())
 	}
 	if err := attachDataPlaneReaderCredentials(reader, control, cfg.DataPlanes, cfg.DataPlaneReaderBasicAuthFiles); err != nil {
 		return nil, err
@@ -778,10 +778,10 @@ func attachDataPlaneReaderCredentials(reader, control *crypto.BasicAuthClientFac
 			continue // the pooled origin: the reader's own credential applies
 		}
 		if user != reader.Username() {
-			return fmt.Errorf("data plane %q reader credential authenticates as %q but the reader row policy binds %q; every plane's reader must be the same login (DPR-323)", name, user, reader.Username())
+			return fmt.Errorf("data plane %q reader credential authenticates as %q but the reader row policy binds %q; every plane's reader must be the same login", name, user, reader.Username())
 		}
 		if controlUser, ok := control.OriginUsername(endpoint, ""); ok && controlUser == user {
-			return fmt.Errorf("data plane %q reader credential is that plane's control login %q; the reader must be a separate least-privilege login (DPR-323)", name, user)
+			return fmt.Errorf("data plane %q reader credential is that plane's control login %q; the reader must be a separate least-privilege login", name, user)
 		}
 	}
 	return nil
@@ -1445,7 +1445,7 @@ func startHAAndTenantLifecycle(
 		srv.WithCluster(clusterMgr)
 		g.Go(func() error { clusterMgr.Run(ctx, 5*time.Second); return nil })
 		g.Go(func() error { cluster.RunMetrics(ctx, tsdbWriter, clusterMgr, 30*time.Second, log); return nil })
-		log.Info("multi-region HA active (S-EE2)", "region", cfg.Region,
+		log.Info("multi-region HA active", "region", cfg.Region,
 			"regions", cfg.Regions, "replication", cfg.ReplicationMode, "read_replica", readProbe != nil)
 	}
 
@@ -1573,7 +1573,7 @@ func buildIngestWriter(cfg *config.Config, tsdbWriter tsdb.Writer) (tsdb.Writer,
 // invisible until a customer notices missing data. Safe to call once at boot.
 func registerLossGauges(m *metrics.Registry, resultBus bus.Bus, tsdbWriter tsdb.Writer) {
 	m.Gauge("probectl_pipeline_future_clamped",
-		"Samples clamped because their timestamp was implausibly far in the future (agent clock skew, CORRECT-012).",
+		"Samples clamped because their timestamp was implausibly far in the future (agent clock skew).",
 		func() float64 { return float64(pipeline.FutureClamped()) })
 	m.Gauge("probectl_pipeline_span_start_normalized_total",
 		"OTLP spans whose missing or unusable start timestamp was normalized to ingest time.",
@@ -1588,14 +1588,14 @@ func registerLossGauges(m *metrics.Registry, resultBus bus.Bus, tsdbWriter tsdb.
 	// verification across every bus-published plane — surfaced so the
 	// tenant-isolation dashboard can alert on it instead of it hiding in logs.
 	m.Gauge("probectl_pipeline_tenant_rejected_total",
-		"Records dropped fail-closed by tenant verification (cross-tenant injection attempts / shared-lane refusals, WIRE-001).",
+		"Records dropped fail-closed by tenant verification (cross-tenant injection attempts / shared-lane refusals).",
 		func() float64 { return float64(pipeline.TenantRejectedTotal()) })
 	m.CounterFunc("probectl_coverage_evidence_retry_total",
 		"Exact-test coverage records kept pending for broker redelivery after a tenant-binding or PostgreSQL failure.",
 		func() float64 { return float64(control.CoverageEvidenceRetryTotal()) })
 	registerQuarantineGauges(m)
 	m.CounterFunc("probectl_pipeline_quarantine_dropped_total",
-		"Shared-lane records of quarantined tenants acknowledged without being processed (D-62); their own lanes are left unconsumed instead.",
+		"Shared-lane records of quarantined tenants acknowledged without being processed; their own lanes are left unconsumed instead.",
 		func() float64 { return float64(pipeline.QuarantineDroppedTotal()) })
 	// Every transport that can report its counters reports them, not just
 	// Kafka: an operator who moves to the durable lightweight bus keeps the
@@ -1607,15 +1607,15 @@ func registerLossGauges(m *metrics.Registry, resultBus bus.Bus, tsdbWriter tsdb.
 			func() float64 { return float64(sb.Stats().Failed) })
 		m.CounterFunc("probectl_bus_shed", "Records shed at the full in-flight buffer (broker degraded backpressure drop).",
 			func() float64 { return float64(sb.Stats().Shed) })
-		m.CounterFunc("probectl_bus_handler_errors", "Consumed records whose handler errored, leaving the record unacknowledged for redelivery (SCALE-007/CODE-007).",
+		m.CounterFunc("probectl_bus_handler_errors", "Consumed records whose handler errored, leaving the record unacknowledged for redelivery.",
 			func() float64 { return float64(sb.Stats().HandlerErrors) })
-		m.CounterFunc("probectl_bus_ack_confirmation_errors_total", "JetStream ACK confirmation attempts that failed after a handler succeeded (DPR-507); zero for other transports.",
+		m.CounterFunc("probectl_bus_ack_confirmation_errors_total", "JetStream ACK confirmation attempts that failed after a handler succeeded; zero for other transports.",
 			func() float64 { return float64(sb.Stats().AckErrors) })
-		m.CounterFunc("probectl_bus_ack_unconfirmed_total", "Processed JetStream messages left for durable redelivery after bounded ACK confirmation retries, cumulative even after recovery (DPR-507); zero for other transports.",
+		m.CounterFunc("probectl_bus_ack_unconfirmed_total", "Processed JetStream messages left for durable redelivery after bounded ACK confirmation retries, cumulative even after recovery; zero for other transports.",
 			func() float64 { return float64(sb.Stats().AckUnconfirmed) })
-		m.CounterFunc("probectl_bus_nak_errors_total", "JetStream negative-acknowledgement sends that failed after a handler error (DPR-507); zero for other transports.",
+		m.CounterFunc("probectl_bus_nak_errors_total", "JetStream negative-acknowledgement sends that failed after a handler error; zero for other transports.",
 			func() float64 { return float64(sb.Stats().NakErrors) })
-		m.CounterFunc("probectl_bus_nak_unconfirmed_total", "Handler-error JetStream messages left for AckWait after bounded NAK send retries, cumulative even after recovery (DPR-507); zero for other transports.",
+		m.CounterFunc("probectl_bus_nak_unconfirmed_total", "Handler-error JetStream messages left for AckWait after bounded NAK send retries, cumulative even after recovery; zero for other transports.",
 			func() float64 { return float64(sb.Stats().NakUnconfirmed) })
 		m.Gauge("probectl_bus_buffered", "Records currently buffered in the async producer (in flight).",
 			func() float64 { return float64(sb.Stats().Buffered) })
@@ -1643,7 +1643,7 @@ func registerLossGauges(m *metrics.Registry, resultBus bus.Bus, tsdbWriter tsdb.
 			})
 	} else {
 		m.Gauge("probectl_bus_consumer_lag_unavailable",
-			"1 because this transport cannot report consumer lag at all (DPR-141).",
+			"1 because this transport cannot report consumer lag at all.",
 			func() float64 { return 1 })
 	}
 	// RESIL-002: the lightweight in-memory bus defaults to backpressure. If an
@@ -1651,15 +1651,15 @@ func registerLossGauges(m *metrics.Registry, resultBus bus.Bus, tsdbWriter tsdb.
 	// returns an error so upstream agent ACKs fail closed rather than deleting
 	// buffered frames.
 	if mb, ok := resultBus.(*bus.Memory); ok {
-		m.CounterFunc("probectl_bus_memory_dropped", "Messages dropped by the explicit in-memory bus drop policy when a subscriber buffer was full (RESIL-002). Nonzero also means Publish returned an error.",
+		m.CounterFunc("probectl_bus_memory_dropped", "Messages dropped by the explicit in-memory bus drop policy when a subscriber buffer was full. Nonzero also means Publish returned an error.",
 			func() float64 { return float64(mb.Dropped()) })
-		m.CounterFunc("probectl_bus_memory_handler_lost", "Records dropped after the in-memory bus exhausted its redelivery budget (a permanently-failing handler, CORRECT-007).",
+		m.CounterFunc("probectl_bus_memory_handler_lost", "Records dropped after the in-memory bus exhausted its redelivery budget (a permanently-failing handler).",
 			func() float64 { return float64(mb.HandlerLost()) })
-		m.CounterFunc("probectl_bus_memory_handler_errors", "Consumed records whose handler returned an error on the in-memory bus (CORRECT-007).",
+		m.CounterFunc("probectl_bus_memory_handler_errors", "Consumed records whose handler returned an error on the in-memory bus.",
 			func() float64 { return float64(mb.HandlerErrors()) })
-		m.CounterFunc("probectl_bus_memory_handler_panics", "Consumed records whose handler PANICKED and was recovered on the in-memory bus — counted and routed through redelivery, never a process crash (ING-40).",
+		m.CounterFunc("probectl_bus_memory_handler_panics", "Consumed records whose handler PANICKED and was recovered on the in-memory bus — counted and routed through redelivery, never a process crash.",
 			func() float64 { return float64(mb.HandlerPanics()) })
-		m.CounterFunc("probectl_bus_memory_no_subscriber", "Records the in-memory bus discarded because the topic had NO subscriber at publish time — a live pub/sub has no backlog, so this is real telemetry loss, not a silent success (ING-19).",
+		m.CounterFunc("probectl_bus_memory_no_subscriber", "Records the in-memory bus discarded because the topic had NO subscriber at publish time — a live pub/sub has no backlog, so this is real telemetry loss, not a silent success.",
 			func() float64 { return float64(mb.NoSubscriberDrops()) })
 	}
 	var rejected func() uint64
@@ -1670,7 +1670,7 @@ func registerLossGauges(m *metrics.Registry, resultBus bus.Bus, tsdbWriter tsdb.
 		rejected = p.RejectedPermanent // the residency-routed writer sums every plane's TSDB (FX-48, F34)
 	}
 	if rejected != nil {
-		m.Gauge("probectl_tsdb_remote_write_rejected", "Samples permanently rejected by the remote-write upstream with a 4xx (out-of-order/too-old, CORRECT-003).",
+		m.Gauge("probectl_tsdb_remote_write_rejected", "Samples permanently rejected by the remote-write upstream with a 4xx (out-of-order/too-old).",
 			func() float64 { return float64(rejected()) })
 	}
 }
@@ -1794,17 +1794,17 @@ func registerQuarantineGauges(m *metrics.Registry) {
 		reasons = append(reasons, string(r))
 	}
 	m.LabeledGauge("probectl_tenant_quarantined",
-		"Tenants this replica holds quarantined (every read and write refused) because an isolation precondition failed, by reason (D-62).",
+		"Tenants this replica holds quarantined (every read and write refused) because an isolation precondition failed, by reason.",
 		"reason", reasons, func(reason string) float64 {
 			return float64(tenancy.CurrentQuarantine().CountByReason()[tenancy.QuarantineReason(reason)])
 		})
 	m.CounterFunc("probectl_tenant_quarantine_entered_total",
-		"Tenants this replica has quarantined since it started (D-62).",
+		"Tenants this replica has quarantined since it started.",
 		func() float64 { entered, _ := tenancy.CurrentQuarantine().Transitions(); return float64(entered) })
 	m.CounterFunc("probectl_tenant_quarantine_notices_dropped_total",
-		"Tenant-chain quarantine receipts given up after their bounded retries and recorded on the provider stream only (D-62, DPR-381).",
+		"Tenant-chain quarantine receipts given up after their bounded retries and recorded on the provider stream only.",
 		func() float64 { return float64(tenancy.CurrentQuarantine().NoticesDropped()) })
 	m.CounterFunc("probectl_tenant_quarantine_released_total",
-		"Tenants this replica has released from quarantine since it started, once their checks passed again (D-62).",
+		"Tenants this replica has released from quarantine since it started, once their checks passed again.",
 		func() float64 { _, released := tenancy.CurrentQuarantine().Transitions(); return float64(released) })
 }

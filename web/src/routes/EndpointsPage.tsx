@@ -407,7 +407,7 @@ export function EndpointsPage() {
               {endpoints.data && !endpoints.data.collector_running ? (
                 <p role="status" className={styles.notice}>
                   <Badge tone="warning">collector off</Badge> The endpoint-view consumer is not
-                  wired — deploy endpoint agents (S37) to populate the fleet.
+                  wired — deploy endpoint agents to populate the fleet.
                 </p>
               ) : null}
               <Table

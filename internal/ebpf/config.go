@@ -493,10 +493,10 @@ func (c *Config) validate() error {
 		return fmt.Errorf("ebpf: l7_capture_redaction %q (want %s)", c.L7CaptureRedaction, strings.Join(l7redact.Modes(), "|"))
 	}
 	if c.L7CaptureEnabled && c.L7CaptureConsentTenant == "" {
-		return fmt.Errorf("ebpf: l7_capture_enabled requires l7_capture_consent_tenant (the EXPLICIT per-tenant consent, U-003)")
+		return fmt.Errorf("ebpf: l7_capture_enabled requires l7_capture_consent_tenant (the EXPLICIT per-tenant consent)")
 	}
 	if c.L7CaptureEnabled && len(c.L7CaptureScope) == 0 {
-		return fmt.Errorf("ebpf: l7_capture_enabled requires l7_capture_scope — name the opted-in workloads (pid:<n>|exe:/path|cgroup:/path); host-wide capture is not expressible (EBPF-001)")
+		return fmt.Errorf("ebpf: l7_capture_enabled requires l7_capture_scope — name the opted-in workloads (pid:<n>|exe:/path|cgroup:/path); host-wide capture is not expressible")
 	}
 	if _, err := ParseScopeEntries(c.L7CaptureScope); err != nil {
 		return err

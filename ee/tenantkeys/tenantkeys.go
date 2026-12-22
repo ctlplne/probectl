@@ -797,7 +797,7 @@ func (k *Keyring) logBYOKReject(tenantID, reason string) {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	logger.Warn("byok reference rejected (AUTHZ-10)", "tenant_id", tenantID, "reason", reason)
+	logger.Warn("byok reference rejected", "tenant_id", tenantID, "reason", reason)
 }
 
 // DestroyKeys implements tenantcrypto.Destroyer: cryptographic offboarding.

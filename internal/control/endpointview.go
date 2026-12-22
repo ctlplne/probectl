@@ -173,7 +173,7 @@ func requireEndpointBinding(binding pipeline.TenantBinding) error {
 	if binding == nil {
 		return fmt.Errorf("control: refusing to consume %s without a tenant binding: "+
 			"the endpoint lane verifies agent-published results against the registry, and without a "+
-			"binding the payload's tenant claim would be authoritative (INV-08 / TENANT-101, fail closed)",
+			"binding the payload's tenant claim would be authoritative (fail closed)",
 			bus.EndpointResultsTopic)
 	}
 	return nil

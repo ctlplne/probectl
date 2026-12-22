@@ -42,7 +42,7 @@ func recoverHandler(ctx context.Context, handler Handler, msg Message, panics *a
 			if panics != nil {
 				panics.Add(1)
 			}
-			slog.Default().Error("bus: recovered panic in subscriber handler — record failed, process preserved (ING-40)",
+			slog.Default().Error("bus: recovered panic in subscriber handler — record failed, process preserved",
 				"topic", msg.Topic)
 			err = errors.New("bus: subscriber handler panicked")
 		}

@@ -138,7 +138,7 @@ func runImages(paths []string, stdout, stderr io.Writer) int {
 		}
 		findings = append(findings, scriptFindings...)
 		for _, finding := range findings {
-			fmt.Fprintln(stdout, "MUTABLE workflow image (container/service/matrix/docker run/pull must use a literal @sha256 digest; SUPPLY-002/SUPPLY-4ca4490d):")
+			fmt.Fprintln(stdout, "MUTABLE workflow image (container/service/matrix/docker run/pull must use a literal @sha256 digest):")
 			source := path
 			if finding.source != "" {
 				source = finding.source

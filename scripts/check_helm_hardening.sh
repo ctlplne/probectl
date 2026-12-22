@@ -1280,7 +1280,6 @@ agent_kyverno_checks() {
   grep -Fq -- '- glob: "ghcr.io/ctlplne/probectl-ebpf-agent*"' <<<"$ivp" || { echo "agent: matchImageReferences not derived from image.repository (RTO-12)"; return 1; }
   grep -Fq 'release\\.yml@refs/tags' <<<"$ivp" || { echo "agent: release workflow OIDC subject is not pinned (SUPPLY-001)"; return 1; }
   grep -q "probectl-agent-capability-posture" <<<"$vp" || { echo "agent: capability posture ValidatingPolicy missing (EBPF-007)"; return 1; }
-  grep -q "probectl.dev/finding: EBPF-007" <<<"$vp" || { echo "agent: capability posture policy is not tied to EBPF-007"; return 1; }
   [ "$(grep -A1 -x "  validationActions:" <<<"$vp" | tail -1)" = "    - Audit" ] || { echo "agent: capability posture policy must report, not hide, legacy/extra capabilities (EBPF-007)"; return 1; }
   [ "$(grep -A2 -x "  evaluation:" <<<"$vp" | tail -1)" = "      enabled: true" ] || { echo "agent: capability posture policy must scan existing pods (EBPF-007)"; return 1; }
   grep -Fq "'ALL' in caps.?drop.orValue([])" <<<"$vp" && grep -Fq "caps.?add.orValue([]).all(k, k in ['BPF', 'PERFMON'])" <<<"$vp" \

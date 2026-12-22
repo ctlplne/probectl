@@ -129,17 +129,17 @@ func run(args []string) error {
 	// nothing on the metrics endpoint: an operator could not alert on "this
 	// agent says it is emitting while the bus is rejecting every record".
 	metricsRuntime.WatchGauge("probectl_ebpf_publish_failures_total",
-		"eBPF records the bus reported undelivered, plus flushes never acknowledged (DPR-071).",
+		"eBPF records the bus reported undelivered, plus flushes never acknowledged.",
 		func() float64 { return float64(agent.PublishFailures()) })
 	// FX-48 (F11): shutdown flushes kept on disk for the next start.
 	metricsRuntime.WatchGauge("probectl_ebpf_flush_spooled_total",
-		"Undelivered eBPF shutdown flushes kept in spool_dir for the next start (F11).",
+		"Undelivered eBPF shutdown flushes kept in spool_dir for the next start.",
 		func() float64 { spooled, _, _ := agent.FlushSpoolStats(); return float64(spooled) })
 	metricsRuntime.WatchGauge("probectl_ebpf_flush_spool_replayed_total",
-		"Spooled eBPF flushes delivered after a restart (F11).",
+		"Spooled eBPF flushes delivered after a restart.",
 		func() float64 { _, replayed, _ := agent.FlushSpoolStats(); return float64(replayed) })
 	metricsRuntime.WatchGauge("probectl_ebpf_flush_spool_dropped_total",
-		"eBPF shutdown flushes the spool could not keep, or spooled batches refused on replay (F11).",
+		"eBPF shutdown flushes the spool could not keep, or spooled batches refused on replay.",
 		func() float64 { _, _, dropped := agent.FlushSpoolStats(); return float64(dropped) })
 	metricsRuntime.WatchGauge("probectl_ebpf_publish_degraded",
 		"1 while the most recent eBPF flush failed to deliver; the agent's readiness follows it.",
@@ -174,7 +174,7 @@ func run(args []string) error {
 	// than the tenant's floor (or a tightened floor stopped it). requested == 1
 	// with active == 0 already alerts; this says why.
 	metricsRuntime.WatchGauge("probectl_ebpf_l7_capture_floor_refused",
-		"1 while consented L7 capture is refused because l7_capture_redaction is looser than the tenant's redaction floor (D-43).",
+		"1 while consented L7 capture is refused because l7_capture_redaction is looser than the tenant's redaction floor.",
 		func() float64 {
 			if agent.L7CaptureRefusedByFloor() {
 				return 1
@@ -182,13 +182,13 @@ func run(args []string) error {
 			return 0
 		})
 	metricsRuntime.WatchGauge("probectl_ebpf_control_plane_cert_not_after_unix_seconds",
-		"Expiry of the policy channel's certificate (unix seconds; 0 = no channel). The agent renews it at two thirds of its lifetime (D-43).",
+		"Expiry of the policy channel's certificate (unix seconds; 0 = no channel). The agent renews it at two thirds of its lifetime.",
 		func() float64 { return float64(agent.ChannelCertNotAfter()) })
 	metricsRuntime.WatchGauge("probectl_ebpf_control_plane_cert_rotation_failures_total",
-		"Failed renewals of the policy channel's short-lived certificate (D-43); new policy-channel handshakes may fail after expiry.",
+		"Failed renewals of the policy channel's short-lived certificate; new policy-channel handshakes may fail after expiry.",
 		func() float64 { return float64(agent.CertRotationFailures()) })
 	metricsRuntime.WatchGauge("probectl_ebpf_l7_capture_channel_refused",
-		"1 while consented L7 capture is refused because the control-plane channel is missing, cannot record the capture posture, or presents another identity (D-43).",
+		"1 while consented L7 capture is refused because the control-plane channel is missing, cannot record the capture posture, or presents another identity.",
 		func() float64 {
 			if agent.L7CaptureChannelRefused() {
 				return 1
@@ -196,7 +196,7 @@ func run(args []string) error {
 			return 0
 		})
 	metricsRuntime.WatchGauge("probectl_ebpf_l7_attach_failures_total",
-		"TLS-uprobe attach failures (U-015): an encrypted-traffic visibility gap, never a silent no-op.",
+		"TLS-uprobe attach failures: an encrypted-traffic visibility gap, never a silent no-op.",
 		func() float64 { return float64(agent.L7AttachFailures()) })
 	metricsRuntime.WatchGauge("probectl_ebpf_l7_payload_suppressed",
 		"1 while requested live payload capture runs at effective length because framing is unverified or the tenant floor was unavailable; no parsed L7 calls are available.",

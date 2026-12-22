@@ -54,7 +54,7 @@ func BuildCompliance(cfg *config.Config, log *slog.Logger) (*compliance.Engine, 
 	// DPR-068).
 	if (cfg.DeploymentProfile == "multi-tenant" || cfg.DeploymentProfile == "regulated") &&
 		strings.TrimSpace(cfg.CompliancePolicyDir) != "" {
-		return nil, false, fmt.Errorf("compliance: PROBECTL_DEPLOYMENT_PROFILE=%s refuses a deployment-wide segmentation policy directory (PROBECTL_COMPLIANCE_POLICY_DIR): its zone CIDRs are applied to every tenant, so two tenants sharing a prefix would be cross-validated/cross-alerted off one tenant's zones (guardrail 7.1, AI-09, fail closed). The policies carry no per-tenant binding and are single-tenant-only — unset the directory in this profile; see docs/configuration.md", cfg.DeploymentProfile)
+		return nil, false, fmt.Errorf("compliance: PROBECTL_DEPLOYMENT_PROFILE=%s refuses a deployment-wide segmentation policy directory (PROBECTL_COMPLIANCE_POLICY_DIR): its zone CIDRs are applied to every tenant, so two tenants sharing a prefix would be cross-validated/cross-alerted off one tenant's zones (guardrail 7.1, fail closed). The policies carry no per-tenant binding and are single-tenant-only — unset the directory in this profile; see docs/configuration.md", cfg.DeploymentProfile)
 	}
 	policies, err := compliance.LoadDir(cfg.CompliancePolicyDir)
 	if err != nil {
@@ -291,7 +291,7 @@ func (cc *ComplianceConsumer) rejectFlows(ctx context.Context, plane, laneTenant
 		return false
 	}
 	if _, _, err := pipeline.VerifyBatchTenantStrict(ctx, cc.binding, laneTenant, cc.strictLane, ids); err != nil {
-		cc.rejections.Log(cc.log, "REJECTED batch: tenant verification failed (TENANT-101, fail closed)",
+		cc.rejections.Log(cc.log, "REJECTED batch: tenant verification failed (fail closed)",
 			[]string{"compliance", plane, ids[0].Tenant, ids[0].Agent, err.Error()},
 			"view", "compliance", "plane", plane, "claimed_tenant", ids[0].Tenant,
 			"agent_id", ids[0].Agent, "lane_tenant", laneTenant, "error", err.Error())

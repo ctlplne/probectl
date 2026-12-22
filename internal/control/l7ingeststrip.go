@@ -125,7 +125,7 @@ func (s *L7IngestStrip) WithTenantBinding(b pipeline.TenantBinding) *L7IngestStr
 func (s *L7IngestStrip) WithMetrics(reg *metrics.Registry) *L7IngestStrip {
 	if s != nil && reg != nil {
 		s.counters = reg.LabeledCounter(L7StripMetric,
-			"L7 record fields the control-plane ingest strip removed before anything persisted, by kind (D-43).",
+			"L7 record fields the control-plane ingest strip removed before anything persisted, by kind.",
 			"field", append(l7redact.StripFields(), stripUnknownField, stripCallDropped))
 	}
 	return s

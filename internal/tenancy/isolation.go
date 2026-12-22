@@ -157,7 +157,7 @@ func BusNamespaceFor(slug string) string { return "t-" + slug }
 // control plane that has no migration login: the serve login is
 // least-privilege (TEN-01) and cannot create the silo schema. An operator-
 // fixable deployment precondition, not an internal failure.
-var ErrDDLLoginRequired = errors.New("siloed isolation runs its Postgres DDL as the migration login: set PROBECTL_MIGRATE_DATABASE_URL on the control plane (TEN-01)")
+var ErrDDLLoginRequired = errors.New("siloed isolation runs its Postgres DDL as the migration login: set PROBECTL_MIGRATE_DATABASE_URL on the control plane")
 
 // SiloObjectPrefix is the one definition of a siloed or hybrid tenant's
 // object-store key namespace, silo/<tenant-id> (a pooled tenant keeps the

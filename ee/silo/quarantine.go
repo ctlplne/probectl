@@ -301,7 +301,7 @@ func (s *QuarantineSupervisor) Boot(ctx context.Context) ([]tenancy.QuarantineEn
 	}
 	held := s.registry.List()
 	if len(held) > 0 {
-		s.log.Warn("silo quarantine: tenants quarantined at startup; every other tenant starts normally (D-62)",
+		s.log.Warn("silo quarantine: tenants quarantined at startup; every other tenant starts normally",
 			"quarantined", len(held), "isolated_tenants", len(tenants))
 	}
 	return held, nil
@@ -322,7 +322,7 @@ func (s *QuarantineSupervisor) enter(e tenancy.QuarantineEntry) {
 		s.log.Debug("silo quarantine: tenant still fails its check", "tenant", stored.TenantID, "reason", string(stored.Reason))
 		return
 	}
-	s.log.Warn("silo quarantine: tenant quarantined — its reads and writes are refused until the check passes (D-62)",
+	s.log.Warn("silo quarantine: tenant quarantined — its reads and writes are refused until the check passes",
 		"tenant", stored.TenantID, "reason", string(stored.Reason), "plane", stored.Plane,
 		"detail", stored.Detail, "fix", stored.Remedy, "cause_changed", !fresh, "replica", s.replica)
 }
@@ -332,7 +332,7 @@ func (s *QuarantineSupervisor) release(e tenancy.QuarantineEntry, why string, pr
 	if !ok {
 		return
 	}
-	s.log.Info("silo quarantine: tenant released — its checks pass again (D-62)",
+	s.log.Info("silo quarantine: tenant released — its checks pass again",
 		"tenant", released.TenantID, "reason", string(released.Reason), "plane", released.Plane, "why", why,
 		"quarantined_for", time.Since(released.Since).Round(time.Second).String(), "replica", s.replica)
 	s.mu.Lock()
@@ -378,13 +378,13 @@ func (s *QuarantineSupervisor) evaluate(ctx context.Context, t IsolatedTenant, d
 	}
 	if t.Residency != "" && !s.checks.ValidResidency(t.Residency) {
 		return entry(tenancy.QuarantinePlaneMissing, fmt.Sprintf(
-			"the tenant is pinned to data plane %q, which PROBECTL_DATAPLANES does not name (configured: %s); routing it would send its telemetry to the default plane (DPR-324)",
+			"the tenant is pinned to data plane %q, which PROBECTL_DATAPLANES does not name (configured: %s); routing it would send its telemetry to the default plane",
 			t.Residency, planeList(s.planes)), "")
 	}
 	if t.Residency != "" {
 		if gaps := s.checks.ResidencyGaps(t.Residency); len(gaps) > 0 {
 			return entry(tenancy.QuarantineResidencyUnaccounted, fmt.Sprintf(
-				"the tenant is pinned to data plane %q, which neither pins nor declares in-region its %s; serving it would keep that data outside its residency (F34)",
+				"the tenant is pinned to data plane %q, which neither pins nor declares in-region its %s; serving it would keep that data outside its residency",
 				t.Residency, strings.Join(gaps, ", ")), "")
 		}
 	}
@@ -473,7 +473,7 @@ func incompleteEntry(t IsolatedTenant, missing []string) *tenancy.QuarantineEntr
 		return nil
 	}
 	return &tenancy.QuarantineEntry{TenantID: t.ID, Reason: tenancy.QuarantineSchemaIncomplete, Plane: t.Residency,
-		Detail: fmt.Sprintf("silo schema %s lacks the tenant-owned table(s) %s, which every silo must carry; without the guard they would resolve to the pooled public tables (DPR-385)",
+		Detail: fmt.Sprintf("silo schema %s lacks the tenant-owned table(s) %s, which every silo must carry; without the guard they would resolve to the pooled public tables",
 			SchemaName(t.ID), strings.Join(missing, ", ")),
 		Remedy: incompleteRemedy(t.ID, missing)}
 }
@@ -531,15 +531,15 @@ func planeLabel(plane string) string {
 func quarantineRemedy(reason tenancy.QuarantineReason, plane string) string {
 	switch reason {
 	case tenancy.QuarantinePlaneMissing:
-		return fmt.Sprintf("add %s=https://<clickhouse-host>:<port> back to PROBECTL_DATAPLANES (with its PROBECTL_DATAPLANE_BASIC_AUTH_FILES and PROBECTL_DATAPLANE_READER_BASIC_AUTH_FILES entries) and roll the control plane (a configuration fault clears only with a rolling restart, D-66); the tenant is released on each replica that starts with the plane configured", plane)
+		return fmt.Sprintf("add %s=https://<clickhouse-host>:<port> back to PROBECTL_DATAPLANES (with its PROBECTL_DATAPLANE_BASIC_AUTH_FILES and PROBECTL_DATAPLANE_READER_BASIC_AUTH_FILES entries) and roll the control plane (a configuration fault clears only with a rolling restart); the tenant is released on each replica that starts with the plane configured", plane)
 	case tenancy.QuarantinePlaneUnreachable:
 		return fmt.Sprintf("restore connectivity from the control plane to %s's ClickHouse (DNS, TLS trust, firewall, server health); the supervisor re-proves the reader scope every recheck interval and releases the tenant without a restart", planeLabel(plane))
 	case tenancy.QuarantineReaderCredentialMissing:
-		return fmt.Sprintf("add %s=/abs/path/reader-credential.json (the reader login's credential on that plane) to PROBECTL_DATAPLANE_READER_BASIC_AUTH_FILES and roll the control plane (a configuration fault clears only with a rolling restart, D-66; DPR-327)", plane)
+		return fmt.Sprintf("add %s=/abs/path/reader-credential.json (the reader login's credential on that plane) to PROBECTL_DATAPLANE_READER_BASIC_AUTH_FILES and roll the control plane (a configuration fault clears only with a rolling restart)", plane)
 	case tenancy.QuarantineReaderScopeUnproven:
 		return fmt.Sprintf("on %s's ClickHouse grant the control login SELECT ON *.* WITH GRANT OPTION and keep the reader a SQL-created, SELECT-only login (docs/lifecycle.md, 0.6.6); the supervisor re-installs and re-proves the scope and releases the tenant without a restart", planeLabel(plane))
 	case tenancy.QuarantineResidencyUnaccounted:
-		return fmt.Sprintf("pin the store to %s (PROBECTL_DATAPLANE_OBJECTSTORE_DIRS for objects) or, if the deployment's shared service runs in that plane's region, declare it in PROBECTL_DATAPLANE_IN_REGION (for example %s=postgres,bus,metrics), then roll the control plane (a configuration fault clears only with a rolling restart, D-66)", planeLabel(plane), plane)
+		return fmt.Sprintf("pin the store to %s (PROBECTL_DATAPLANE_OBJECTSTORE_DIRS for objects) or, if the deployment's shared service runs in that plane's region, declare it in PROBECTL_DATAPLANE_IN_REGION (for example %s=postgres,bus,metrics), then roll the control plane (a configuration fault clears only with a rolling restart)", planeLabel(plane), plane)
 	case tenancy.QuarantineSchemaCatchUpFailed:
 		return "fix the precondition the catch-up statement names (usually PROBECTL_MIGRATE_DATABASE_URL, the migration login's privileges, or a hand-edited or missing silo schema); the supervisor retries the catch-up and releases the tenant without a restart"
 	default:
@@ -758,7 +758,7 @@ func (s *QuarantineSupervisor) flushNotices(ctx context.Context) {
 		}
 		if err := s.store.record(ctx, AuditQuarantineNoticeProviderOnly, n.entry.TenantID, map[string]any{
 			"transition": n.action(), "reason": string(n.entry.Reason), "plane": n.entry.Plane,
-			"replica": s.replica, "why": why, "decision": "D-62",
+			"replica": s.replica, "why": why,
 		}); err != nil {
 			keep = append(keep, n)
 			continue
@@ -780,8 +780,7 @@ func (s *QuarantineSupervisor) appendTenantNotice(ctx context.Context, n tenantN
 	e := n.entry
 	// No replica identity: host and pod names are deployment detail the
 	// tenant's own chain must not carry (DPR-388); the provider stream has it.
-	data := map[string]any{"reason": string(e.Reason), "plane": e.Plane, "since": e.Since.UTC().Format(time.RFC3339),
-		"decision": "D-62"}
+	data := map[string]any{"reason": string(e.Reason), "plane": e.Plane, "since": e.Since.UTC().Format(time.RFC3339)}
 	tctx := tenancy.WithTenant(ctx, tenancy.ID(e.TenantID))
 	return tenancy.InTenantQuarantineNotice(tctx, s.pool, func(ctx context.Context, sc tenancy.Scope) error {
 		_, err := audit.TenantAppend(ctx, sc, QuarantineActor, n.action(), e.TenantID, data)

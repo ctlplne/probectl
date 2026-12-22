@@ -113,7 +113,7 @@ func (c *OTLPExportConsumer) handleLane(ctx context.Context, msg bus.Message, la
 	exp, ok := c.resolveExporter(tenant)
 	if !ok {
 		c.dropped.Add(1)
-		c.log.Warn("otlp-export: dropping metrics for a tenant with no per-tenant export endpoint (fail closed; RTP-06)", "tenant_id", tenant)
+		c.log.Warn("otlp-export: dropping metrics for a tenant with no per-tenant export endpoint (fail closed)", "tenant_id", tenant)
 		return nil
 	}
 	// RTP-06: apply the storage-equivalent redaction before egress so a secret /
@@ -215,7 +215,7 @@ func (c *OTLPTraceExportConsumer) handleLane(ctx context.Context, msg bus.Messag
 	exp, ok := c.resolveExporter(tenant)
 	if !ok {
 		c.dropped.Add(1)
-		c.log.Warn("otlp-export: dropping traces for a tenant with no per-tenant export endpoint (fail closed; RTP-06)", "tenant_id", tenant)
+		c.log.Warn("otlp-export: dropping traces for a tenant with no per-tenant export endpoint (fail closed)", "tenant_id", tenant)
 		return nil
 	}
 	redactTracesForExport(ctx, &req, tenant)
@@ -303,7 +303,7 @@ func (c *OTLPLogExportConsumer) handleLane(ctx context.Context, msg bus.Message,
 	exp, ok := c.resolveExporter(tenant)
 	if !ok {
 		c.dropped.Add(1)
-		c.log.Warn("otlp-export: dropping logs for a tenant with no per-tenant export endpoint (fail closed; RTP-06)", "tenant_id", tenant)
+		c.log.Warn("otlp-export: dropping logs for a tenant with no per-tenant export endpoint (fail closed)", "tenant_id", tenant)
 		return nil
 	}
 	redactLogsForExport(ctx, &req, tenant)

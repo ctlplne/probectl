@@ -515,7 +515,7 @@ func TestOpenAPIAgentPaginationContract(t *testing.T) {
 	if !ok {
 		t.Fatal("AgentList is missing next_cursor (UX-003)")
 	}
-	if next.Type != "string" || !strings.Contains(next.Description, "SCALE-010") {
+	if next.Type != "string" || !strings.Contains(next.Description, "Cursor for the next page") {
 		t.Fatalf("AgentList.next_cursor drifted: %+v", next)
 	}
 }

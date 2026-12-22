@@ -90,7 +90,7 @@ var (
 	// construction + broker-ACL isolated), which a payload tenant_id cannot
 	// forge. Closes the residual shared-lane forgery surface in
 	// multi-tenant/regulated deployments. Fail closed.
-	ErrSharedLaneForbidden = errors.New("pipeline: shared pooled lane is forbidden for agent-published planes in strict-lane mode — publish on a tenant-namespaced lane (WIRE-001, fail closed)")
+	ErrSharedLaneForbidden = errors.New("pipeline: shared pooled lane is forbidden for agent-published planes in strict-lane mode — publish on a tenant-namespaced lane (fail closed)")
 )
 
 // TenantBinding answers "is this agent registered to this tenant?".

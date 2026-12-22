@@ -150,7 +150,7 @@ func (cs *EBPFTLSPostureConsumer) handleLane(ctx context.Context, msg bus.Messag
 		// even with no binding), so a producer-asserted tenant cannot project a
 		// posture row under a victim tenant; non-strict keeps the registry check.
 		if _, _, err := pipeline.VerifyBatchTenantStrict(ctx, cs.binding, laneTenant, cs.strictLane, ids); err != nil {
-			cs.log.Error("REJECTED eBPF TLS posture batch: tenant verification failed (WIRE-001/AUTHZ-11, fail closed)",
+			cs.log.Error("REJECTED eBPF TLS posture batch: tenant verification failed (fail closed)",
 				"claimed_tenant", calls[0].GetTenantId(), "agent_id", calls[0].GetAgentId(),
 				"lane_tenant", laneTenant, "error", err.Error())
 			return nil

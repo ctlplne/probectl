@@ -40,7 +40,7 @@ func ResolveCAFile(p string) (string, error) {
 	dir := caDir
 	caDirMu.RUnlock()
 	if dir == "" {
-		return "", fmt.Errorf("canary: ca_file is disabled on this agent (set tls.canary_ca_dir to allowlist a CA directory — RED-008)")
+		return "", fmt.Errorf("canary: ca_file is disabled on this agent (set tls.canary_ca_dir to allowlist a CA directory)")
 	}
 	dirAbs, err := filepath.Abs(dir)
 	if err != nil {
@@ -62,7 +62,7 @@ func ResolveCAFile(p string) (string, error) {
 		return "", fmt.Errorf("canary: ca_file %q: %v", p, err)
 	}
 	if resolved != dirAbs && !strings.HasPrefix(resolved, dirAbs+string(filepath.Separator)) {
-		return "", fmt.Errorf("canary: ca_file %q escapes the allowlisted CA directory (RED-008)", p)
+		return "", fmt.Errorf("canary: ca_file %q escapes the allowlisted CA directory", p)
 	}
 	return resolved, nil
 }

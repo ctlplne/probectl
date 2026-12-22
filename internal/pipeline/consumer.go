@@ -242,9 +242,9 @@ func (c *Consumer) WithMetrics(reg *metrics.Registry) *Consumer {
 	c.writeQueueSaturationMetric = reg.Counter("probectl_pipeline_results_write_queue_saturated_total",
 		"Times the result write-stage queue was observed full before enqueue; backpressure was applied to the bus consumer.")
 	c.terminallyRejectedMetric = reg.Counter("probectl_pipeline_results_terminally_rejected_total",
-		"Results the store permanently rejected (4xx remote-write: out-of-order/too-old/malformed) and dropped terminally — counted once per record, never re-queued to the replayable dead-letter topic (RTO-17).")
+		"Results the store permanently rejected (4xx remote-write: out-of-order/too-old/malformed) and dropped terminally — counted once per record, never re-queued to the replayable dead-letter topic.")
 	c.writeStagePanicMetric = reg.Counter("probectl_pipeline_results_write_stage_panics_total",
-		"Panics recovered in the result write-stage workers; the record was failed (offset left uncommitted → redelivered) and the process preserved rather than crashed (ING-40).")
+		"Panics recovered in the result write-stage workers; the record was failed (offset left uncommitted → redelivered) and the process preserved rather than crashed.")
 	reg.Gauge("probectl_pipeline_results_write_queue_depth",
 		"Current result write-stage queued records waiting for TSDB writes.", func() float64 {
 			return float64(c.WriteChDepth())
@@ -323,7 +323,7 @@ func (c *Consumer) Run(ctx context.Context) error {
 			if s.verify {
 				return fmt.Errorf("pipeline: refusing to consume %s without a tenant binding: "+
 					"the lane verifies agent-published results against the registry, and without a "+
-					"binding the payload's tenant claim would be authoritative (TENANT-101, fail closed)", s.topic)
+					"binding the payload's tenant claim would be authoritative (fail closed)", s.topic)
 			}
 		}
 	}
@@ -426,7 +426,7 @@ func (c *Consumer) writeOneRecovered(ctx context.Context, it writeItem) (err err
 			if c.writeStagePanicMetric != nil {
 				c.writeStagePanicMetric.Inc()
 			}
-			c.log.Error("result write stage recovered a panic — record failed, process preserved (ING-40)",
+			c.log.Error("result write stage recovered a panic — record failed, process preserved",
 				"lane", it.sourceTopic, "panic", fmt.Sprint(r))
 			err = fmt.Errorf("pipeline: write-stage panic: %v", r)
 		}
@@ -540,7 +540,7 @@ func (c *Consumer) handleLane(ctx context.Context, msg bus.Message, lane topicGr
 			c.rejectedTenant.Add(1)
 			c.ledger.addTenantRejected(1)
 			noteTenantRejection()
-			c.log.Error("REJECTED result: tenant verification failed (TENANT-101, fail closed)",
+			c.log.Error("REJECTED result: tenant verification failed (fail closed)",
 				"claimed_tenant", r.GetTenantId(), "agent_id", r.GetAgentId(),
 				"lane_tenant", lane.laneTenant, "topic", lane.topic,
 				"rejected_total", c.rejectedTenant.Load(), "error", verr.Error())
@@ -572,7 +572,7 @@ func (c *Consumer) handleLane(ctx context.Context, msg bus.Message, lane topicGr
 			c.rejectedTenant.Add(1)
 			c.ledger.addTenantRejected(1)
 			noteTenantRejection()
-			c.log.Error("REJECTED result: payload tenant disagrees with the bus key on a pooled lane (ING-03, fail closed)",
+			c.log.Error("REJECTED result: payload tenant disagrees with the bus key on a pooled lane (fail closed)",
 				"claimed_tenant", r.GetTenantId(), "key_tenant", keyTenant, "topic", lane.topic,
 				"rejected_total", c.rejectedTenant.Load())
 			return nil

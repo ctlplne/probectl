@@ -1,6 +1,6 @@
 {{- if .Values.networkPolicy.enabled }}
 {{- if empty .Values.networkPolicy.ingressFrom }}
-{{- fail "networkPolicy.ingressFrom must name at least one ingress-controller source when networkPolicy.enabled=true (WIRE-002: do not expose the in-cluster API broadly)" }}
+{{- fail "networkPolicy.ingressFrom must name at least one ingress-controller source when networkPolicy.enabled=true (do not expose the in-cluster API broadly)" }}
 {{- end }}
 {{- if empty .Values.networkPolicy.egressTo }}
 {{- fail "networkPolicy.egressTo must name at least one explicit destination when networkPolicy.enabled=true; configure datastore, bus, IdP and feed peers for this deployment" }}
@@ -93,7 +93,7 @@ spec:
     {{- end }}
     {{- if eq (include "probectl.otlp.enabled" .) "true" }}
     {{- if empty .Values.control.otlp.ingressFrom }}
-    {{- fail "control.otlp.ingressFrom must name at least one collector source when the OTLP receiver is enabled with networkPolicy.enabled=true — the ingest surface is not the API and its sources are named deliberately (DPR-117)" }}
+    {{- fail "control.otlp.ingressFrom must name at least one collector source when the OTLP receiver is enabled with networkPolicy.enabled=true — the ingest surface is not the API and its sources are named deliberately" }}
     {{- end }}
     # DPR-117: OTLP ingest from the named collectors only. The per-tenant token
     # is the authentication; this is the network boundary around it.

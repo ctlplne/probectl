@@ -201,7 +201,7 @@ func TestSiloScopeEnsureAndVerify(t *testing.T) {
 		{name: "a database-wide grant on the silo refuses (DPR-328)", mutate: func(f *siloFake) {
 			f.grants = []string{"GRANT SELECT ON default.* TO probectl_reader", "GRANT SELECT ON " + siloDB + ".* TO probectl_reader"}
 		}, wantErr: "database-wide grant"},
-		{name: "a global grant refuses (DPR-328)", mutate: func(f *siloFake) { f.grants = []string{"GRANT SELECT ON *.* TO probectl_reader"} }, wantErr: "DPR-328"},
+		{name: "a global grant refuses", mutate: func(f *siloFake) { f.grants = []string{"GRANT SELECT ON *.* TO probectl_reader"} }, wantErr: "a tenant reader may hold only SELECT"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := good(t)

@@ -82,9 +82,9 @@ func (c *Capabilities) decide() {
 	case !c.CapBPF:
 		c.Mode, c.Reason = ModeUnavailable, "process lacks CAP_BPF / CAP_SYS_ADMIN to LOAD eBPF programs (grant the CAP_BPF + CAP_PERFMON pair, e.g. AmbientCapabilities in the shipped unit)"
 	case !c.CapPerfmon:
-		c.Mode, c.Reason = ModeUnavailable, "process lacks CAP_PERFMON / CAP_SYS_ADMIN to ATTACH tracepoints/uprobes (perf_event_open) — programs would load and then fail at attach; grant CAP_PERFMON alongside CAP_BPF (EBPF-005)"
+		c.Mode, c.Reason = ModeUnavailable, "process lacks CAP_PERFMON / CAP_SYS_ADMIN to ATTACH tracepoints/uprobes (perf_event_open) — programs would load and then fail at attach; grant CAP_PERFMON alongside CAP_BPF"
 	case lockdownBlocksBPF(c.Lockdown):
-		c.Mode, c.Reason = ModeUnavailable, "kernel lockdown is in CONFIDENTIALITY mode — bpf() is blocked even with CAP_BPF; boot without lockdown=confidentiality (or use integrity mode) to run the eBPF agent (U-075)"
+		c.Mode, c.Reason = ModeUnavailable, "kernel lockdown is in CONFIDENTIALITY mode — bpf() is blocked even with CAP_BPF; boot without lockdown=confidentiality (or use integrity mode) to run the eBPF agent"
 	default:
 		c.Mode, c.Reason = ModeLive, "ready"
 	}

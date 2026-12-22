@@ -37,7 +37,7 @@ import (
 // ErrReaderRequired is returned when tenant scoping is on and a tenant read
 // has no reader lane. The read fails rather than falling back to the control
 // login (fail closed).
-var ErrReaderRequired = errors.New("chclient: tenant-scoped ClickHouse read refused: tenant scoping is on but no reader connection is attached (PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE); tenant reads never run as the control login (DPR-285)")
+var ErrReaderRequired = errors.New("chclient: tenant-scoped ClickHouse read refused: tenant scoping is on but no reader connection is attached (PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE); tenant reads never run as the control login")
 
 // ErrReaderTenantRequired refuses a tenant-scoped read that names no tenant.
 var ErrReaderTenantRequired = errors.New("chclient: tenant-scoped ClickHouse read refused: no tenant to scope it to")
@@ -192,7 +192,7 @@ func verifyReaderIdentity(ctx context.Context, ctl, rdr ReadLane, check ReaderCh
 		return "", err
 	}
 	if readerDB != controlDB {
-		return "", unsafeReader("%s: the reader resolves database %q but the store's tables live in %q; give the reader that default database (DPR-285)", check.Plane, readerDB, controlDB)
+		return "", unsafeReader("%s: the reader resolves database %q but the store's tables live in %q; give the reader that default database", check.Plane, readerDB, controlDB)
 	}
 	return readerDB, nil
 }
@@ -237,9 +237,9 @@ func verifyReaderGrants(ctx context.Context, rdr ReadLane, check ReaderCheck, db
 		m := readerGrantRe.FindStringSubmatch(line)
 		switch {
 		case m == nil:
-			return unsafeReader("%s: the reader login %q holds %q; a tenant reader may hold only SELECT on the pooled database and on individual per-tenant tables (DPR-328)", check.Plane, check.ReaderUser, line)
+			return unsafeReader("%s: the reader login %q holds %q; a tenant reader may hold only SELECT on the pooled database and on individual per-tenant tables", check.Plane, check.ReaderUser, line)
 		case m[3] == "*" && (m[2] != dbWide || strings.HasPrefix(m[2], siloDatabasePrefix)):
-			return unsafeReader("%s: the reader login %q holds %q: a database-wide grant outside its pooled database %q would let it read tables no row policy covers yet (DPR-328)", check.Plane, check.ReaderUser, line, dbWide)
+			return unsafeReader("%s: the reader login %q holds %q: a database-wide grant outside its pooled database %q would let it read tables no row policy covers yet", check.Plane, check.ReaderUser, line, dbWide)
 		}
 	}
 	return nil
@@ -263,9 +263,9 @@ func verifyReaderLogin(ctx context.Context, ctl, rdr ReadLane, check ReaderCheck
 	readerUser, controlUser := String(readerRows[0]["u"]), String(controlRows[0]["u"])
 	switch {
 	case readerUser != check.ReaderUser:
-		return "", "", unsafeReader("%s: the reader credential authenticates as ClickHouse user %q, but the row policy binds %q (DPR-285)", check.Plane, readerUser, check.ReaderUser)
+		return "", "", unsafeReader("%s: the reader credential authenticates as ClickHouse user %q, but the row policy binds %q", check.Plane, readerUser, check.ReaderUser)
 	case readerUser == controlUser:
-		return "", "", unsafeReader("%s: the reader credential is the control login %q; tenant reads need a separate least-privilege reader (DPR-285)", check.Plane, controlUser)
+		return "", "", unsafeReader("%s: the reader credential is the control login %q; tenant reads need a separate least-privilege reader", check.Plane, controlUser)
 	}
 	return String(readerRows[0]["db"]), String(controlRows[0]["db"]), nil
 }
@@ -291,7 +291,7 @@ func verifyReaderCannotWrite(ctx context.Context, rdr ReadLane, check ReaderChec
 		case status/100 == 2 || code == probe.pastPrivilege:
 			// It ran, or ClickHouse got past the privilege check to the error
 			// only a privileged login sees: the login holds the privilege.
-			return unsafeReader("%s: the reader login %q is not least-privilege: %s on %s was not refused with ACCESS_DENIED (status %d, code %q: %s) (DPR-285)",
+			return unsafeReader("%s: the reader login %q is not least-privilege: %s on %s was not refused with ACCESS_DENIED (status %d, code %q: %s)",
 				check.Plane, check.ReaderUser, probe.what, table, status, code, snippet(body))
 		default:
 			// Any other answer proves nothing either way: ClickHouse checks
@@ -322,7 +322,7 @@ func verifyReaderSeesNoForeignRows(ctx context.Context, ctl, rdr ReadLane, check
 			return fmt.Errorf("%s: reader self-check (reader count of %s): %w", check.Plane, table, err)
 		}
 		if Count(seen) != 0 {
-			return unsafeReader("%s: the reader login %q reads rows of %s that belong to no tenant it was scoped to: the setting-scoped row policy does not bind it, so ClickHouse would not enforce tenant isolation (DPR-285)",
+			return unsafeReader("%s: the reader login %q reads rows of %s that belong to no tenant it was scoped to: the setting-scoped row policy does not bind it, so ClickHouse would not enforce tenant isolation",
 				check.Plane, check.ReaderUser, table)
 		}
 	}

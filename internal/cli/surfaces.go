@@ -229,7 +229,7 @@ var surfaceCommands = map[string]surfaceCommand{
 	}},
 	"ebpf": {Name: "ebpf", Summary: "eBPF host/L7 service map", Ops: map[string]apiOp{
 		"service-map":   {Method: http.MethodGet, Path: "/v1/ebpf/service-map", Description: "list tenant eBPF service edges"},
-		"l7-policy":     {Method: http.MethodGet, Path: "/v1/ebpf/l7-capture-policy", Description: "read the tenant's L7 capture redaction floor (D-43; core)"},
+		"l7-policy":     {Method: http.MethodGet, Path: "/v1/ebpf/l7-capture-policy", Description: "read the tenant's L7 capture redaction floor (core)"},
 		"set-l7-policy": {Method: http.MethodPut, Path: "/v1/ebpf/l7-capture-policy", Description: "set the tenant's L7 capture redaction floor: metadata (default), length, or the audited opt-ins headers/full (refused under regulated); body {\"redaction\":\"headers\"}"},
 	}},
 	"entities": {Name: "entities", Summary: "tenant and routing-context entity identity", Ops: map[string]apiOp{
@@ -423,8 +423,8 @@ var surfaceCommands = map[string]surfaceCommand{
 		"anomalies": {Method: http.MethodGet, Path: "/v1/flows/anomalies", Columns: []string{"ts", "exporter", "iface", "current_bps", "baseline_bps", "sigma", "model"}},
 	}},
 	"governance": {Name: "governance", Summary: "data-governance policy (tenant self-service + provider)", Ops: map[string]apiOp{
-		"policy":     {Method: http.MethodGet, Path: "/v1/governance/policy", Description: "read the calling tenant's own governance policy incl ai_remote_egress (Enterprise governance feature; AUD-12)"},
-		"set-policy": {Method: http.MethodPut, Path: "/v1/governance/policy", Description: "set the calling tenant's own governance policy incl ai_remote_egress; audited in the tenant chain (AUD-12)"},
+		"policy":     {Method: http.MethodGet, Path: "/v1/governance/policy", Description: "read the calling tenant's own governance policy incl ai_remote_egress (Enterprise governance feature)"},
+		"set-policy": {Method: http.MethodPut, Path: "/v1/governance/policy", Description: "set the calling tenant's own governance policy incl ai_remote_egress; audited in the tenant chain"},
 		"tenant":     {Method: http.MethodGet, Path: "/provider/v1/tenants/{id}/governance", ArgName: "id"},
 		"set-tenant": {Method: http.MethodPut, Path: "/provider/v1/tenants/{id}/governance", ArgName: "id"},
 	}},
@@ -580,7 +580,7 @@ var surfaceCommands = map[string]surfaceCommand{
 		"compliance-report-progress": {Method: http.MethodGet, Path: "/provider/v1/tenants/{id}/compliance-reports/{request_id}", ArgName: "id,request_id", Description: "read compliance report operation counts"},
 		"provisioning":               {Method: http.MethodGet, Path: "/provider/v1/tenants/provisioning", Description: "list stranded tenant provisioning attempts"},
 		"abandon-provision":          {Method: http.MethodPost, Path: "/provider/v1/tenants/provisioning/{id}/abandon", ArgName: "id", Description: "tear down and abandon one stranded tenant provisioning attempt"},
-		"quarantine":                 {Method: http.MethodGet, Path: "/provider/v1/tenants/quarantine", Description: "list the tenants control-plane replicas hold quarantined (D-62): the failed isolation check, plane, cause, fix, replica and when it was last re-checked"},
+		"quarantine":                 {Method: http.MethodGet, Path: "/provider/v1/tenants/quarantine", Description: "list the tenants control-plane replicas hold quarantined: the failed isolation check, plane, cause, fix, replica and when it was last re-checked"},
 		"breakglass":                 {Method: http.MethodGet, Path: "/provider/v1/breakglass"},
 		"request-breakglass":         {Method: http.MethodPost, Path: "/provider/v1/breakglass"},
 		"revoke-breakglass":          {Method: http.MethodPost, Path: "/provider/v1/breakglass/{id}/revoke", ArgName: "id"},

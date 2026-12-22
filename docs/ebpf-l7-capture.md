@@ -458,10 +458,10 @@ a snippet that sets only the four `l7_capture_*` keys, as earlier docs showed it
 | Config | What the agent does |
 |---|---|
 | The four `l7_capture_*` keys alone | `probectl-ebpf-agent: parse ebpf config: ebpf config: apiVersion is required (want "probectl.io/ebpf-agent/v1"; schema_version: 1 is accepted as a compatibility alias)` |
-| Enabled, no consent tenant | `probectl-ebpf-agent: ebpf: l7_capture_enabled requires l7_capture_consent_tenant (the EXPLICIT per-tenant consent, U-003)` |
-| Enabled, consent, no scope | `probectl-ebpf-agent: ebpf: l7_capture_enabled requires l7_capture_scope — name the opted-in workloads (pid:<n>\|exe:/path\|cgroup:/path); host-wide capture is not expressible (EBPF-001)` |
-| Consent names `…0002`, agent's tenant is `…0001` | `"level":"INFO","msg":"ebpf L7 TLS capture off","reason":"l7_capture_consent_tenant \"00000000-0000-0000-0000-000000000002\" does not match this agent's tenant \"00000000-0000-0000-0000-000000000001\" — capture stays off (U-003)"`, then `ebpf agent starting … "l7":false` and flows keep emitting |
-| All three, no `control_plane` | `"level":"ERROR","msg":"ebpf L7 capture REFUSED: consented live capture requires the control-plane channel (D-43) — set control_plane.grpc_addr, cert_file, key_file and ca_file so the tenant's redaction floor applies and the capture posture reaches the tenant's audit chain"`, then `"l7":false` |
+| Enabled, no consent tenant | `probectl-ebpf-agent: ebpf: l7_capture_enabled requires l7_capture_consent_tenant (the EXPLICIT per-tenant consent)` |
+| Enabled, consent, no scope | `probectl-ebpf-agent: ebpf: l7_capture_enabled requires l7_capture_scope — name the opted-in workloads (pid:<n>\|exe:/path\|cgroup:/path); host-wide capture is not expressible` |
+| Consent names `…0002`, agent's tenant is `…0001` | `"level":"INFO","msg":"ebpf L7 TLS capture off","reason":"l7_capture_consent_tenant \"00000000-0000-0000-0000-000000000002\" does not match this agent's tenant \"00000000-0000-0000-0000-000000000001\" — capture stays off"`, then `ebpf agent starting … "l7":false` and flows keep emitting |
+| All three, no `control_plane` | `"level":"ERROR","msg":"ebpf L7 capture REFUSED: consented live capture requires the control-plane channel — set control_plane.grpc_addr, cert_file, key_file and ca_file so the tenant's redaction floor applies and the capture posture reaches the tenant's audit chain"`, then `"l7":false` |
 
 A config file must carry `apiVersion` and a `tenant_id`, which that snippet omitted. The first row is the real result of running it.
 
@@ -471,7 +471,7 @@ The recorded L7 fixture ([`testdata/l7.json`](../internal/ebpf/testdata/l7.json)
 crosses the redaction boundary. Set `l7_capture_redaction: headers` with no channel and the agent logs:
 
 ```text
-"level":"WARN","msg":"ebpf L7 capture: no redaction floor received from the control plane — applying metadata (D-43)","local_redaction":"headers","applied":"metadata","reason":"no L7 redaction floor received"
+"level":"WARN","msg":"ebpf L7 capture: no redaction floor received from the control plane — applying metadata","local_redaction":"headers","applied":"metadata","reason":"no L7 redaction floor received"
 ```
 
 and then `ebpf L7 fixture replay reduced to length-only`, followed by `ebpf agent starting … "l7":true` and no parsed L7 calls. With

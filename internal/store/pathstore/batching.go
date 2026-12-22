@@ -208,7 +208,7 @@ func (b *BatchingSaver) flush(ctx context.Context) {
 			dropped := partial.Refused + fencedItems
 			b.saved.Add(uint64(len(batch) - dropped))
 			b.lost.Add(uint64(dropped))
-			b.log.Warn("PATH BATCH PARTIAL: refused the paths of tenants the router or the write fence refuses (e.g. quarantined, D-62) and stored the rest",
+			b.log.Warn("PATH BATCH PARTIAL: refused the paths of tenants the router or the write fence refuses (e.g. quarantined) and stored the rest",
 				"refused", partial.Refused, "fenced", fencedItems, "stored", len(batch)-dropped, "error", err.Error())
 			return
 		}
@@ -251,7 +251,7 @@ func (b *BatchingSaver) flush(ctx context.Context) {
 				// DPR-362: only the refused tenants' paths are lost.
 				b.saved.Add(uint64(len(batch) - partial.Refused))
 				b.lost.Add(uint64(partial.Refused))
-				b.log.Warn("PATH BATCH PARTIAL: refused the paths of tenants the router refuses (e.g. quarantined, D-62) and stored the rest",
+				b.log.Warn("PATH BATCH PARTIAL: refused the paths of tenants the router refuses (e.g. quarantined) and stored the rest",
 					"refused", partial.Refused, "stored", len(batch)-partial.Refused, "error", err.Error())
 				return
 			}

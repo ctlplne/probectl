@@ -473,7 +473,7 @@ var providerManagedTables = map[string]string{
 	"tenant_quotas":      "MSP quota configuration, provider-owned by definition",
 	"tenant_retention":   "retention policy the provider administers per tenant",
 	"usage_records":      "consumption metering: the MSP's own billing input, aggregated across tenants",
-	"break_glass_grants": "the provider plane's own break-glass ledger: who was granted time-bounded access to which tenant, which the provider console issues, displays and expires. It records the audited cross-tenant capability rather than any tenant telemetry (DPR-122 — it was invisible to this guard until the catalog query replaced the privilege-filtered one)",
+	"break_glass_grants": "the provider plane's own break-glass ledger: who was granted time-bounded access to which tenant, which the provider console issues, displays and expires. It records the audited cross-tenant capability rather than any tenant telemetry (it was invisible to this guard until the catalog query replaced the privilege-filtered one)",
 }
 
 // assertProviderPoliciesAreScoped refuses to start when the PROVIDER role
@@ -700,7 +700,7 @@ func assertAppRoleWriteFence(ctx context.Context, q postureQuerier) error {
 	}
 	if len(offenders) > 0 {
 		return fmt.Errorf("isolation posture: the tenant app role %q holds write (INSERT/UPDATE/DELETE) on provider-owned config table(s): %s — "+
-			"these are provider-plane settings the probectl_provider role writes; REVOKE INSERT, UPDATE, DELETE ON <table> FROM probectl_app (keep SELECT for the self-view), the way migrations 0111/0075/0109 do (refusing to start; TEN-02, guardrail 1, fail closed)",
+			"these are provider-plane settings the probectl_provider role writes; REVOKE INSERT, UPDATE, DELETE ON <table> FROM probectl_app (keep SELECT for the self-view), the way migrations 0111/0075/0109 do (refusing to start; guardrail 1, fail closed)",
 			AppRole, strings.Join(offenders, ", "))
 	}
 	return nil
@@ -751,7 +751,7 @@ var providerDomainNoAppAccessTables = map[string]string{
 	"provider_sessions":   "MSP provider-operator session roster; operators are the privilege domain above tenants, so the app role gets no read or write",
 	"tenant_provisioning": "resumable tenant-provisioning ledger the provider console and reaper drive; not tenant-readable",
 	"provider_branding":   "the provider master-brand singleton; provider-plane configuration with no tenant self-view",
-	"tenant_quarantine":   "the replicas' per-tenant quarantine view (D-62, migration 0130) the provider console lists; the quarantined tenant is refused everything, so it has no self-view",
+	"tenant_quarantine":   "the replicas' per-tenant quarantine view (migration 0130) the provider console lists; the quarantined tenant is refused everything, so it has no self-view",
 }
 
 func providerDomainNoAppAccessTableNames() []string {
@@ -804,7 +804,7 @@ func assertProviderDomainTablesNoAppAccess(ctx context.Context, q postureQuerier
 	}
 	if len(offenders) > 0 {
 		return fmt.Errorf("isolation posture: the tenant app role %q holds privilege on provider-domain table(s): %s — "+
-			"these are the provider plane's own state (operator sessions / provisioning ledger / provider brand), reached only by the probectl_provider role; REVOKE ALL PRIVILEGES ON <table> FROM probectl_app the way migration 0112 does (refusing to start; GAP-03, guardrail 1, fail closed)",
+			"these are the provider plane's own state (operator sessions / provisioning ledger / provider brand), reached only by the probectl_provider role; REVOKE ALL PRIVILEGES ON <table> FROM probectl_app the way migration 0112 does (refusing to start; guardrail 1, fail closed)",
 			AppRole, strings.Join(offenders, ", "))
 	}
 	return nil
@@ -913,7 +913,7 @@ func AssertDeploymentProfilePosture(ctx context.Context, q profileCountQuerier, 
 		return fmt.Errorf("deployment posture: PROBECTL_DEPLOYMENT_PROFILE=single leaves ClickHouse "+
 			"row-policies and the bus strict-lane OFF, but Postgres holds %d tenants — set "+
 			"PROBECTL_DEPLOYMENT_PROFILE=multi-tenant (or regulated), or enable PROBECTL_*_TENANT_SCOPING, "+
-			"before serving multiple tenants (refusing to start; RED-001, fail closed)", n)
+			"before serving multiple tenants (refusing to start; fail closed)", n)
 	}
 	return nil
 }

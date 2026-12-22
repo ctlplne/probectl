@@ -33,7 +33,7 @@
     },
     {
       "name": "changes",
-      "description": "Change intelligence: the change timeline + change-to-incident correlation (S29)."
+      "description": "Change intelligence: the change timeline + change-to-incident correlation."
     },
     {
       "name": "bgp",
@@ -69,7 +69,7 @@
     },
     {
       "name": "abac",
-      "description": "Attribute-based access control policies over RBAC (S31)."
+      "description": "Attribute-based access control policies over RBAC."
     },
     {
       "name": "dashboards",
@@ -1667,7 +1667,7 @@
             "name": "after",
             "in": "query",
             "required": false,
-            "description": "Cursor: return tests with id greater than this value (the previous page's next_cursor). SCALE-002 pagination.",
+            "description": "Cursor: return tests with id greater than this value (the previous page's next_cursor).",
             "schema": {
               "type": "string"
             }
@@ -1676,7 +1676,7 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Maximum tests to return in one page (SCALE-002).",
+            "description": "Maximum tests to return in one page.",
             "schema": {
               "type": "integer",
               "minimum": 1,
@@ -2428,7 +2428,7 @@
             "name": "after",
             "in": "query",
             "required": false,
-            "description": "Cursor: return agents with id greater than this value (the previous page's next_cursor). SCALE-010 pagination.",
+            "description": "Cursor: return agents with id greater than this value (the previous page's next_cursor).",
             "schema": {
               "type": "string"
             }
@@ -2437,7 +2437,7 @@
             "name": "limit",
             "in": "query",
             "required": false,
-            "description": "Maximum agents to return in one page (SCALE-010).",
+            "description": "Maximum agents to return in one page.",
             "schema": {
               "type": "integer",
               "minimum": 1,
@@ -2522,7 +2522,7 @@
         ],
         "responses": {
           "200": {
-            "description": "The agent, with the same derived fleet health the list returns: heartbeat verdict, version policy, identity lifetime and rollout state (DPR-176).",
+            "description": "The agent, with the same derived fleet health the list returns: heartbeat verdict, version policy, identity lifetime and rollout state.",
             "content": {
               "application/json": {
                 "schema": {
@@ -10995,7 +10995,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Every user of the caller's tenant with the role slugs bound at tenant scope (DPR-027).",
+            "description": "Every user of the caller's tenant with the role slugs bound at tenant scope.",
             "content": {
               "application/json": {
                 "schema": {
@@ -11588,7 +11588,7 @@
             }
           }
         },
-        "description": "Prometheus-compatible (S40). The expression must be a plain series selector (metric{label=\"value\",...}); PromQL functions/operators are rejected. The tenant_id matcher is always overwritten with the caller's tenant."
+        "description": "Prometheus-compatible. The expression must be a plain series selector (metric{label=\"value\",...}); PromQL functions/operators are rejected. The tenant_id matcher is always overwritten with the caller's tenant."
       },
       "post": {
         "x-required-permission": "metrics.read",
@@ -11614,7 +11614,7 @@
             }
           }
         },
-        "description": "Prometheus-compatible (S40). The expression must be a plain series selector (metric{label=\"value\",...}); PromQL functions/operators are rejected. The tenant_id matcher is always overwritten with the caller's tenant.",
+        "description": "Prometheus-compatible. The expression must be a plain series selector (metric{label=\"value\",...}); PromQL functions/operators are rejected. The tenant_id matcher is always overwritten with the caller's tenant.",
         "requestBody": {
           "required": false,
           "content": {
@@ -11688,7 +11688,7 @@
             }
           }
         },
-        "description": "Prometheus-compatible (S40). The expression must be a plain series selector (metric{label=\"value\",...}); PromQL functions/operators are rejected. The tenant_id matcher is always overwritten with the caller's tenant."
+        "description": "Prometheus-compatible. The expression must be a plain series selector (metric{label=\"value\",...}); PromQL functions/operators are rejected. The tenant_id matcher is always overwritten with the caller's tenant."
       },
       "post": {
         "x-required-permission": "metrics.read",
@@ -11714,7 +11714,7 @@
             }
           }
         },
-        "description": "Prometheus-compatible (S40). The expression must be a plain series selector (metric{label=\"value\",...}); PromQL functions/operators are rejected. The tenant_id matcher is always overwritten with the caller's tenant.",
+        "description": "Prometheus-compatible. The expression must be a plain series selector (metric{label=\"value\",...}); PromQL functions/operators are rejected. The tenant_id matcher is always overwritten with the caller's tenant.",
         "requestBody": {
           "required": false,
           "content": {
@@ -11779,7 +11779,7 @@
             }
           }
         },
-        "description": "Prometheus-compatible (S40). The expression must be a plain series selector (metric{label=\"value\",...}); PromQL functions/operators are rejected. The tenant_id matcher is always overwritten with the caller's tenant."
+        "description": "Prometheus-compatible. The expression must be a plain series selector (metric{label=\"value\",...}); PromQL functions/operators are rejected. The tenant_id matcher is always overwritten with the caller's tenant."
       },
       "post": {
         "x-required-permission": "metrics.read",
@@ -11805,7 +11805,7 @@
             }
           }
         },
-        "description": "Prometheus-compatible (S40). The expression must be a plain series selector (metric{label=\"value\",...}); PromQL functions/operators are rejected. The tenant_id matcher is always overwritten with the caller's tenant.",
+        "description": "Prometheus-compatible. The expression must be a plain series selector (metric{label=\"value\",...}); PromQL functions/operators are rejected. The tenant_id matcher is always overwritten with the caller's tenant.",
         "requestBody": {
           "required": false,
           "content": {
@@ -11870,7 +11870,7 @@
             }
           }
         },
-        "description": "Prometheus-compatible (S40). The expression must be a plain series selector (metric{label=\"value\",...}); PromQL functions/operators are rejected. The tenant_id matcher is always overwritten with the caller's tenant."
+        "description": "Prometheus-compatible. The expression must be a plain series selector (metric{label=\"value\",...}); PromQL functions/operators are rejected. The tenant_id matcher is always overwritten with the caller's tenant."
       },
       "post": {
         "x-required-permission": "metrics.read",
@@ -11896,7 +11896,7 @@
             }
           }
         },
-        "description": "Prometheus-compatible (S40). The expression must be a plain series selector (metric{label=\"value\",...}); PromQL functions/operators are rejected. The tenant_id matcher is always overwritten with the caller's tenant.",
+        "description": "Prometheus-compatible. The expression must be a plain series selector (metric{label=\"value\",...}); PromQL functions/operators are rejected. The tenant_id matcher is always overwritten with the caller's tenant.",
         "requestBody": {
           "required": false,
           "content": {
@@ -11970,7 +11970,7 @@
             }
           }
         },
-        "description": "Prometheus-compatible (S40). The expression must be a plain series selector (metric{label=\"value\",...}); PromQL functions/operators are rejected. The tenant_id matcher is always overwritten with the caller's tenant."
+        "description": "Prometheus-compatible. The expression must be a plain series selector (metric{label=\"value\",...}); PromQL functions/operators are rejected. The tenant_id matcher is always overwritten with the caller's tenant."
       }
     },
     "/v1/grafana/api/v1/status/buildinfo": {
@@ -12069,7 +12069,7 @@
             }
           }
         },
-        "description": "Prometheus-compatible (S40). The expression must be a plain series selector (metric{label=\"value\",...}); PromQL functions/operators are rejected. The tenant_id matcher is always overwritten with the caller's tenant."
+        "description": "Prometheus-compatible. The expression must be a plain series selector (metric{label=\"value\",...}); PromQL functions/operators are rejected. The tenant_id matcher is always overwritten with the caller's tenant."
       }
     },
     "/v1/prometheus/write": {
@@ -12148,11 +12148,11 @@
       "get": {
         "x-required-permission": "diagnostics.read",
         "operationId": "getSecretsHealth",
-        "summary": "Secret-backend health (S41)",
+        "summary": "Secret-backend health",
         "tags": [
           "secrets"
         ],
-        "description": "Per-backend operational health of the S41 secrets resolver: configured schemes (env/vault/cyberark/aws/azure/gcp), resolve/failure counters, live (unexpired) lease counts, last success time, and the last REDACTED error. Never contains secret material or reference fragments. resolver_running=false distinguishes an unwired resolver from a healthy-but-idle one. Requires directory read (admin surface).",
+        "description": "Per-backend operational health of the secrets resolver: configured schemes (env/vault/cyberark/aws/azure/gcp), resolve/failure counters, live (unexpired) lease counts, last success time, and the last REDACTED error. Never contains secret material or reference fragments. resolver_running=false distinguishes an unwired resolver from a healthy-but-idle one. Requires directory read (admin surface).",
         "parameters": [
           {
             "$ref": "#/components/parameters/TenantHeader"
@@ -12216,7 +12216,7 @@
       "get": {
         "x-required-permission": "diagnostics.read",
         "operationId": "getEditions",
-        "summary": "Editions / license state (S-T0)",
+        "summary": "Editions / license state",
         "tags": [
           "editions"
         ],
@@ -12278,7 +12278,7 @@
                     },
                     "trust_anchors": {
                       "type": "integer",
-                      "description": "How many license trust anchors (Ed25519 public keys) this build carries. 0 is a keyless build: Community works and every license file is refused at startup (DPR-001)."
+                      "description": "How many license trust anchors (Ed25519 public keys) this build carries. 0 is a keyless build: Community works and every license file is refused at startup."
                     },
                     "meters": {
                       "type": "array",
@@ -12330,7 +12330,7 @@
         "x-additional-permissions": ["entities.read when context_id is set", "source-specific evidence read for canonical candidates"],
         "x-probectl-mcp-tools": ["topology_cloud"],
         "operationId": "getTopology",
-        "summary": "Topology dependency graph (S43)",
+        "summary": "Topology dependency graph",
         "tags": [
           "topology"
         ],
@@ -12486,11 +12486,11 @@
       "post": {
         "x-required-permission": "topology.read",
         "operationId": "simulateWhatIf",
-        "summary": "What-if / impact simulation (S43)",
+        "summary": "What-if / impact simulation",
         "tags": [
           "topology"
         ],
-        "description": "Simulates the failure of one node (e.g. hop:10.0.0.1, service:api, as:64500) or edge (from|kind|to) at a point in time and returns the predicted impact: broken vs rerouted agent→target paths (with the surviving route), affected path tests identified by agent+target, transitively impacted services, impacted prefixes, newly disconnected nodes, and SLO impact when the S45 engine is wired. READ-ONLY: the simulation runs on a copy; probectl never acts on or prevents failures from predictions (S-EE5 is human-gated). Confidence is a coverage score, not a probability. The coverage block reports completeness honestly. Unknown targets are a 404, never an empty 'no impact'. Add context_id, traffic_from, traffic_to and maximum_poll_gap for a live traffic projection. This uses original flow and counter observations and current post-policy routing evidence. The actor and originating credential need topology.read, flow.read, entities.read, metrics.read and events.read for the scoped sources. Unmapped routes and incomplete counter coverage remain explicit. A historical graph request retains the graph result and reports unavailable traffic eligibility.",
+        "description": "Simulates the failure of one node (e.g. hop:10.0.0.1, service:api, as:64500) or edge (from|kind|to) at a point in time and returns the predicted impact: broken vs rerouted agent→target paths (with the surviving route), affected path tests identified by agent+target, transitively impacted services, impacted prefixes, newly disconnected nodes, and SLO impact when the SLO engine is running. READ-ONLY: the simulation runs on a copy; probectl never acts on or prevents failures from predictions (is human-gated). Confidence is a coverage score, not a probability. The coverage block reports completeness honestly. Unknown targets are a 404, never an empty 'no impact'. Add context_id, traffic_from, traffic_to and maximum_poll_gap for a live traffic projection. This uses original flow and counter observations and current post-policy routing evidence. The actor and originating credential need topology.read, flow.read, entities.read, metrics.read and events.read for the scoped sources. Unmapped routes and incomplete counter coverage remain explicit. A historical graph request retains the graph result and reports unavailable traffic eligibility.",
         "parameters": [
           {
             "$ref": "#/components/parameters/TenantHeader"
@@ -13028,7 +13028,7 @@
       "get": {
         "x-required-permission": "metrics.read",
         "operationId": "getCostSummary",
-        "summary": "FinOps egress-cost summary (S44)",
+        "summary": "FinOps egress-cost summary",
         "tags": [
           "cost"
         ],
@@ -13121,7 +13121,7 @@
         "tags": [
           "cost"
         ],
-        "description": "A tenant's own cost maps (FX-48): zone rules (cidr=zone[/region], comma-separated), owner rules (cidr=service:team) and monthly budgets (team:payments=500 or service:checkout=120), in the formats of PROBECTL_COST_ZONES, PROBECTL_COST_SERVICES and PROBECTL_COST_BUDGETS. Bound to one tenant, they price and attribute only that tenant's flows, so every deployment profile accepts them; when a tenant has any, they replace the deployment's maps for that tenant. Empty maps at revision 0 mean the tenant has none. Requires metrics.read.",
+        "description": "A tenant's own cost maps: zone rules (cidr=zone[/region], comma-separated), owner rules (cidr=service:team) and monthly budgets (team:payments=500 or service:checkout=120), in the formats of PROBECTL_COST_ZONES, PROBECTL_COST_SERVICES and PROBECTL_COST_BUDGETS. Bound to one tenant, they price and attribute only that tenant's flows, so every deployment profile accepts them; when a tenant has any, they replace the deployment's maps for that tenant. Empty maps at revision 0 mean the tenant has none. Requires metrics.read.",
         "parameters": [
           {
             "$ref": "#/components/parameters/TenantHeader"
@@ -13153,7 +13153,7 @@
         "tags": [
           "cost"
         ],
-        "description": "A tenant's own cost maps (FX-48): zone rules (cidr=zone[/region], comma-separated), owner rules (cidr=service:team) and monthly budgets (team:payments=500 or service:checkout=120), in the formats of PROBECTL_COST_ZONES, PROBECTL_COST_SERVICES and PROBECTL_COST_BUDGETS. Bound to one tenant, they price and attribute only that tenant's flows, so every deployment profile accepts them; when a tenant has any, they replace the deployment's maps for that tenant. Send the revision you read (0 when the tenant has none): an older revision is refused with 409, so two edits never overwrite each other. A malformed rule is refused with 422. All three empty returns the tenant to the deployment's maps. The engine applies them at once on this replica and within 30 seconds on every other; totals already counted keep their earlier attribution. Audited (cost.maps_update). Requires tenant.write.",
+        "description": "A tenant's own cost maps: zone rules (cidr=zone[/region], comma-separated), owner rules (cidr=service:team) and monthly budgets (team:payments=500 or service:checkout=120), in the formats of PROBECTL_COST_ZONES, PROBECTL_COST_SERVICES and PROBECTL_COST_BUDGETS. Bound to one tenant, they price and attribute only that tenant's flows, so every deployment profile accepts them; when a tenant has any, they replace the deployment's maps for that tenant. Send the revision you read (0 when the tenant has none): an older revision is refused with 409, so two edits never overwrite each other. A malformed rule is refused with 422. All three empty returns the tenant to the deployment's maps. The engine applies them at once on this replica and within 30 seconds on every other; totals already counted keep their earlier attribution. Audited (cost.maps_update). Requires tenant.write.",
         "parameters": [
           {
             "$ref": "#/components/parameters/TenantHeader"
@@ -13440,7 +13440,7 @@
       "get": {
         "x-required-permission": "metrics.read",
         "operationId": "getCarbon",
-        "summary": "Network energy/carbon estimate (S48)",
+        "summary": "Network energy/carbon estimate",
         "tags": [
           "carbon"
         ],
@@ -13573,7 +13573,7 @@
       "get": {
         "x-required-permission": "metrics.read",
         "operationId": "listSLOs",
-        "summary": "SLO statuses (S45)",
+        "summary": "SLO statuses",
         "tags": [
           "slo"
         ],
@@ -13711,7 +13711,7 @@
       "get": {
         "x-required-permission": "metrics.read",
         "operationId": "exportOpenSLO",
-        "summary": "OpenSLO export (S45)",
+        "summary": "OpenSLO export",
         "tags": [
           "slo"
         ],
@@ -13743,7 +13743,7 @@
         "tags": [
           "slo"
         ],
-        "description": "Tenant-authored SLOs (FX-48): a tenant creates, reads, edits and deletes its own OpenSLO v1 definitions; the engine evaluates them beside the deployment's PROBECTL_SLO_DIR definitions, whose names they cannot reuse. The document is the same OpenSLO subset the definitions directory accepts, in YAML or JSON; metadata.labels.tenant must be empty or the caller's tenant and is set to it. An indicator reads the tenant's synthetic results (metricSource type probectl) or counters in its own metric store (type prometheus, ratioMetric.counter true, good or bad and total each one series selector with an exact metric name and no tenant_id matcher; every read is forced to the caller's tenant). Lists the caller's tenant's definitions with their canonical documents and revisions. Requires metrics.read.",
+        "description": "Tenant-authored SLOs: a tenant creates, reads, edits and deletes its own OpenSLO v1 definitions; the engine evaluates them beside the deployment's PROBECTL_SLO_DIR definitions, whose names they cannot reuse. The document is the same OpenSLO subset the definitions directory accepts, in YAML or JSON; metadata.labels.tenant must be empty or the caller's tenant and is set to it. An indicator reads the tenant's synthetic results (metricSource type probectl) or counters in its own metric store (type prometheus, ratioMetric.counter true, good or bad and total each one series selector with an exact metric name and no tenant_id matcher; every read is forced to the caller's tenant). Lists the caller's tenant's definitions with their canonical documents and revisions. Requires metrics.read.",
         "parameters": [
           {
             "$ref": "#/components/parameters/TenantHeader"
@@ -13780,7 +13780,7 @@
         "tags": [
           "slo"
         ],
-        "description": "Tenant-authored SLOs (FX-48): a tenant creates, reads, edits and deletes its own OpenSLO v1 definitions; the engine evaluates them beside the deployment's PROBECTL_SLO_DIR definitions, whose names they cannot reuse. The document is the same OpenSLO subset the definitions directory accepts, in YAML or JSON; metadata.labels.tenant must be empty or the caller's tenant and is set to it. The engine evaluates it at once on this replica and within 30 seconds on every other. Audited (slo.create). Requires alert.write: a definition raises burn-rate alerts.",
+        "description": "Tenant-authored SLOs: a tenant creates, reads, edits and deletes its own OpenSLO v1 definitions; the engine evaluates them beside the deployment's PROBECTL_SLO_DIR definitions, whose names they cannot reuse. The document is the same OpenSLO subset the definitions directory accepts, in YAML or JSON; metadata.labels.tenant must be empty or the caller's tenant and is set to it. The engine evaluates it at once on this replica and within 30 seconds on every other. Audited (slo.create). Requires alert.write: a definition raises burn-rate alerts.",
         "parameters": [
           {
             "$ref": "#/components/parameters/TenantHeader"
@@ -13830,7 +13830,7 @@
         "tags": [
           "slo"
         ],
-        "description": "Tenant-authored SLOs (FX-48): a tenant creates, reads, edits and deletes its own OpenSLO v1 definitions; the engine evaluates them beside the deployment's PROBECTL_SLO_DIR definitions, whose names they cannot reuse. The document is the same OpenSLO subset the definitions directory accepts, in YAML or JSON; metadata.labels.tenant must be empty or the caller's tenant and is set to it. Requires metrics.read.",
+        "description": "Tenant-authored SLOs: a tenant creates, reads, edits and deletes its own OpenSLO v1 definitions; the engine evaluates them beside the deployment's PROBECTL_SLO_DIR definitions, whose names they cannot reuse. The document is the same OpenSLO subset the definitions directory accepts, in YAML or JSON; metadata.labels.tenant must be empty or the caller's tenant and is set to it. Requires metrics.read.",
         "parameters": [
           {
             "$ref": "#/components/parameters/TenantHeader"
@@ -13875,7 +13875,7 @@
         "tags": [
           "slo"
         ],
-        "description": "Tenant-authored SLOs (FX-48): a tenant creates, reads, edits and deletes its own OpenSLO v1 definitions; the engine evaluates them beside the deployment's PROBECTL_SLO_DIR definitions, whose names they cannot reuse. The document is the same OpenSLO subset the definitions directory accepts, in YAML or JSON; metadata.labels.tenant must be empty or the caller's tenant and is set to it. Send the revision you read: an edit of an older revision is refused with 409, so two edits never overwrite each other. metadata.name must stay the path's name. An edit that keeps the selector keeps the SLO's events and re-arms its burn-rate alerts; one that changes it starts afresh. Audited (slo.update). Requires alert.write.",
+        "description": "Tenant-authored SLOs: a tenant creates, reads, edits and deletes its own OpenSLO v1 definitions; the engine evaluates them beside the deployment's PROBECTL_SLO_DIR definitions, whose names they cannot reuse. The document is the same OpenSLO subset the definitions directory accepts, in YAML or JSON; metadata.labels.tenant must be empty or the caller's tenant and is set to it. Send the revision you read: an edit of an older revision is refused with 409, so two edits never overwrite each other. metadata.name must stay the path's name. An edit that keeps the selector keeps the SLO's events and re-arms its burn-rate alerts; one that changes it starts afresh. Audited (slo.update). Requires alert.write.",
         "parameters": [
           {
             "$ref": "#/components/parameters/TenantHeader"
@@ -13936,7 +13936,7 @@
         "tags": [
           "slo"
         ],
-        "description": "Tenant-authored SLOs (FX-48): a tenant creates, reads, edits and deletes its own OpenSLO v1 definitions; the engine evaluates them beside the deployment's PROBECTL_SLO_DIR definitions, whose names they cannot reuse. The document is the same OpenSLO subset the definitions directory accepts, in YAML or JSON; metadata.labels.tenant must be empty or the caller's tenant and is set to it. The engine stops evaluating it and drops its state. Audited (slo.delete). Requires alert.write.",
+        "description": "Tenant-authored SLOs: a tenant creates, reads, edits and deletes its own OpenSLO v1 definitions; the engine evaluates them beside the deployment's PROBECTL_SLO_DIR definitions, whose names they cannot reuse. The document is the same OpenSLO subset the definitions directory accepts, in YAML or JSON; metadata.labels.tenant must be empty or the caller's tenant and is set to it. The engine stops evaluating it and drops its state. Audited (slo.delete). Requires alert.write.",
         "parameters": [
           {
             "$ref": "#/components/parameters/TenantHeader"
@@ -14403,7 +14403,7 @@
       "get": {
         "x-required-permission": "threat.read",
         "operationId": "listComplianceResults",
-        "summary": "Segmentation validation results (S46)",
+        "summary": "Segmentation validation results",
         "tags": [
           "compliance"
         ],
@@ -14450,7 +14450,7 @@
       "get": {
         "x-required-permission": "audit.read",
         "operationId": "exportComplianceEvidence",
-        "summary": "Audit-grade compliance evidence export (S46)",
+        "summary": "Audit-grade compliance evidence export",
         "tags": [
           "compliance"
         ],
@@ -15296,7 +15296,7 @@
         "tags": [
           "tls"
         ],
-        "description": "The caller's tenant's certificate inventory from the S27 posture pipeline: HTTPS synthetic and privacy-minimized eBPF handshake/certificate metadata, per-target source/state/visibility/freshness/confidence, leaf certificate, protocol/cipher, weakness/CT/threat-intel findings, severity, and the verbatim trustctl handoff payload. Unknown encrypted/sidecar visibility is never promoted into an observed conclusion. collector_running=false distinguishes an unwired collector from an empty fleet.",
+        "description": "The caller's tenant's certificate inventory: HTTPS synthetic and privacy-minimized eBPF handshake/certificate metadata, per-target source/state/visibility/freshness/confidence, leaf certificate, protocol/cipher, weakness/CT/threat-intel findings, severity, and the verbatim trustctl handoff payload. Unknown encrypted/sidecar visibility is never promoted into an observed conclusion. collector_running=false distinguishes an unwired collector from an empty fleet.",
         "parameters": [
           {
             "$ref": "#/components/parameters/TenantHeader"
@@ -15903,7 +15903,7 @@
         "tags": [
           "endpoints"
         ],
-        "description": "The caller's tenant's endpoint fleet (S37 DEM): per-endpoint latest WiFi link, gateway/local-network, last-mile segments, browser sessions, and the attribution verdict (wifi/local/isp/network/none) with confidence — impaired endpoints first. Privacy-minimized fields the agent withheld are absent, never re-derived. The bounded latest-view cache is hydrated from tenant-partitioned durable endpoint events after a control-plane restart; the query never loads another tenant. collector_running=false distinguishes an unwired consumer from an empty fleet.",
+        "description": "The caller's tenant's endpoint fleet (DEM): per-endpoint latest WiFi link, gateway/local-network, last-mile segments, browser sessions, and the attribution verdict (wifi/local/isp/network/none) with confidence — impaired endpoints first. Privacy-minimized fields the agent withheld are absent, never re-derived. The bounded latest-view cache is hydrated from tenant-partitioned durable endpoint events after a control-plane restart; the query never loads another tenant. collector_running=false distinguishes an unwired consumer from an empty fleet.",
         "parameters": [
           {
             "$ref": "#/components/parameters/TenantHeader"
@@ -16212,7 +16212,7 @@
         "tags": [
           "tests"
         ],
-        "description": "The caller's tenant's recent synthetic results observed inside the trailing window (default 1h), oldest first and plot-ready, from the same bounded in-memory read model as /v1/results/latest — the series behind real-time-axis latency/duration trends (S11). collector_running=false distinguishes an unwired consumer from a quiet window.",
+        "description": "The caller's tenant's recent synthetic results observed inside the trailing window (default 1h), oldest first and plot-ready, from the same bounded in-memory read model as /v1/results/latest — the series behind real-time-axis latency/duration trends. collector_running=false distinguishes an unwired consumer from a quiet window.",
         "parameters": [
           {
             "$ref": "#/components/parameters/TenantHeader"
@@ -16299,7 +16299,7 @@
     "/v1/lifecycle/export": {
       "get": {
         "x-required-permission": "lifecycle.export",
-        "summary": "Download the tenant's portability bundle (tar.gz: manifest + postgres/<table>.jsonl + one JSONL file per telemetry plane: flows, endpoint events, OTLP spans and logs, eBPF edges, path hops and links, topology; S-T5 — export is a compliance right, core)",
+        "summary": "Download the tenant's portability bundle (tar.gz: manifest + postgres/<table>.jsonl + one JSONL file per telemetry plane: flows, endpoint events, OTLP spans and logs, eBPF edges, path hops and links, topology). Export is a compliance right in every edition",
         "responses": {
           "200": {
             "description": "Completed gzip tar portability bundle; transport completion is required."
@@ -16757,7 +16757,7 @@
     "/v1/security/keys": {
       "get": {
         "x-required-permission": "security.keys",
-        "summary": "The tenant's at-rest key chain (S-T6: versions, mode, state — key MATERIAL never crosses; hidden 404 when byok is not licensed)",
+        "summary": "The tenant's at-rest key chain (versions, mode, state — key MATERIAL never crosses; hidden 404 when byok is not licensed)",
         "responses": {
           "200": {
             "description": "The tenant's public key-version state; key material never crosses this API.",
@@ -16778,7 +16778,7 @@
     "/v1/api-tokens": {
       "post": {
         "x-required-permission": "security.keys",
-        "summary": "Mint an API bearer token for the calling user (INV-03/RT-02): mandatory bounded expiry (<=365d) and an optional scope subset; the token value is returned exactly once after the credential and audit event commit atomically.",
+        "summary": "Mint an API bearer token for the calling user: mandatory bounded expiry (<=365d) and an optional scope subset; the token value is returned exactly once after the credential and audit event commit atomically.",
         "requestBody": {
           "required": true,
           "content": {
@@ -16842,7 +16842,7 @@
       ],
       "delete": {
         "x-required-permission": "security.keys",
-        "summary": "Revoke exactly one API token by id, leaving the user's other tokens working (INV-03/RT-02). The revocation and audit event commit atomically.",
+        "summary": "Revoke exactly one API token by id, leaving the user's other tokens working. The revocation and audit event commit atomically.",
         "responses": {
           "200": {
             "description": "The token was revoked."
@@ -16895,7 +16895,7 @@
     "/v1/fairness": {
       "get": {
         "x-required-permission": "fairness.read",
-        "summary": "The tenant's own fairness view (S-T7): the bounds it runs under (policy) + admitted/shed/rejected accounting — debugging a fairness dispute never requires the provider's word",
+        "summary": "The tenant's own fairness view: the bounds it runs under (policy) + admitted/shed/rejected accounting — debugging a fairness dispute never requires the provider's word",
         "responses": {
           "200": {
             "description": "OK"
@@ -16907,7 +16907,7 @@
     "/v1/governance/policy": {
       "get": {
         "x-required-permission": "governance.read",
-        "summary": "The calling tenant's own data-governance policy (AUD-12; Enterprise `governance` feature — 404 when unlicensed): the remote-AI egress consent (ai_remote_egress), the redaction policy, and the effective classification of every category. Tenant-scoped at the storage layer (RLS); governance.read.",
+        "summary": "The calling tenant's own data-governance policy (Enterprise `governance` feature — 404 when unlicensed): the remote-AI egress consent (ai_remote_egress), the redaction policy, and the effective classification of every category. Tenant-scoped at the storage layer (RLS); governance.read.",
         "responses": {
           "200": {
             "description": "OK"
@@ -16916,7 +16916,7 @@
       },
       "put": {
         "x-required-permission": "governance.write",
-        "summary": "Set the calling tenant's own data-governance policy (AUD-12; Enterprise `governance` feature — 404 when unlicensed): classification overrides, the redaction floor (redact_from), redact_export, and the remote-AI egress consent (ai_remote_egress). A field you leave out stays as it is; a field you send replaces that field, and an empty object clears it. A category sent at its built-in class is not an override, so sending back what GET returned changes nothing. Tenant comes from the authenticated principal, never the body; audited atomically in the tenant chain (governance.policy_set); governance.write. A management surface for the existing consent, not a relaxation — the AI egress gate still fails closed and redacts. A license past grace denies edits with license_read_only while the policy stays readable; withdrawing ai_remote_egress (and changing nothing else) is always accepted.",
+        "summary": "Set the calling tenant's own data-governance policy (Enterprise `governance` feature — 404 when unlicensed): classification overrides, the redaction floor (redact_from), redact_export, and the remote-AI egress consent (ai_remote_egress). A field you leave out stays as it is; a field you send replaces that field, and an empty object clears it. A category sent at its built-in class is not an override, so sending back what GET returned changes nothing. Tenant comes from the authenticated principal, never the body; audited atomically in the tenant chain (governance.policy_set); governance.write. A management surface for the existing consent, not a relaxation — the AI egress gate still fails closed and redacts. A license past grace denies edits with license_read_only while the policy stays readable; withdrawing ai_remote_egress (and changing nothing else) is always accepted.",
         "requestBody": {
           "required": true,
           "content": {
@@ -16972,7 +16972,7 @@
       "get": {
         "x-required-permission": "governance.read",
         "operationId": "getL7CapturePolicy",
-        "summary": "The calling tenant's L7 capture redaction floor (D-43; a core setting on every edition, D-64)",
+        "summary": "The calling tenant's L7 capture redaction floor (a core setting on every edition)",
         "description": "The loosest L7 redaction mode this tenant's eBPF agents may capture under, delivered to them over the mTLS agent channel, and the level the control plane strips L7 records to at ingest. redaction is the tenant's statement (metadata when none was made); effective_floor is what applies — never looser than metadata under the regulated deployment profile.",
         "tags": [
           "ebpf"
@@ -16998,7 +16998,7 @@
       "put": {
         "x-required-permission": "governance.write",
         "operationId": "setL7CapturePolicy",
-        "summary": "Set the calling tenant's L7 capture redaction floor (D-43; core, D-64)",
+        "summary": "Set the calling tenant's L7 capture redaction floor (core)",
         "description": "Sets the loosest L7 redaction mode the tenant's eBPF agents may capture under: metadata (the default) or length; headers and full are explicit opt-ins, both refused under the regulated deployment profile. redaction is required — an update never resets an opt-in by omission. The tenant comes from the authenticated principal, never the body; the change is audited OLD/NEW atomically on the tenant's hash-chained audit stream (ebpf.l7_capture_policy_set). Agents apply it on their next policy check; the ingest strip within its floor-cache window. Works without any licence; the provider plane cannot write it.",
         "tags": [
           "ebpf"
@@ -17056,7 +17056,7 @@
     "/v1/diagnostics": {
       "get": {
         "x-required-permission": "diagnostics.read",
-        "summary": "Native local self-observability (S-EE4): redacted per-component health, process metrics, and build identity with deterministic findings and safe local next actions — admin diagnostics.read; no tenant telemetry",
+        "summary": "Native local self-observability: redacted per-component health, process metrics, and build identity with deterministic findings and safe local next actions — admin diagnostics.read; no tenant telemetry",
         "responses": {
           "200": {
             "description": "The current deep-health and deployment-local process report. During a rolling upgrade, self_metrics or build may be absent; clients must report that state as unavailable rather than infer health.",
@@ -17074,7 +17074,7 @@
     "/v1/diagnostics/bundle": {
       "get": {
         "x-required-permission": "diagnostics.read",
-        "summary": "Secret-stripped support bundle (S-EE4): tar.gz of versions, redacted config, deep health, self-metrics, anonymized topology, runtime — NO secrets/PII (guardrail 6); admin diagnostics.read",
+        "summary": "Secret-stripped support bundle: tar.gz of versions, redacted config, deep health, self-metrics, anonymized topology, runtime — NO secrets/PII (guardrail 6); admin diagnostics.read",
         "responses": {
           "200": {
             "description": "OK"
@@ -17190,7 +17190,7 @@
       "get": {
         "x-required-permission": "remediation.propose",
         "operationId": "listRemediationProposals",
-        "summary": "List guarded-remediation proposals (S-EE5). Hidden 404 when the remediation feature is unlicensed",
+        "summary": "List guarded-remediation proposals. Hidden 404 when the remediation feature is unlicensed",
         "tags": [
           "remediation"
         ],
@@ -18873,7 +18873,7 @@
       "post": {
         "x-required-permission": "agent.write",
         "operationId": "revokeAgent",
-        "summary": "Revoke a registered agent or BMP-router identity (WIRE-003): persists, blocks re-enrollment/rotation, and refuses its mTLS handshakes from the next connection",
+        "summary": "Revoke a registered agent or BMP-router identity: persists, blocks re-enrollment/rotation, and refuses its mTLS handshakes from the next connection",
         "tags": [
           "agents"
         ],
@@ -19217,7 +19217,7 @@
         "x-required-permission": "agent.write",
         "operationId": "startA2ASession",
         "summary": "Start a brokered agent-to-agent measurement session",
-        "description": "Brokers a session between two of the caller's tenant's agents (ARCH-009). The tenant is taken from the authenticated principal, never the body; requires agent:write.",
+        "description": "Brokers a session between two of the caller's tenant's agents. The tenant is taken from the authenticated principal, never the body; requires agent:write.",
         "tags": [
           "agents"
         ],
@@ -19507,7 +19507,7 @@
       "get": {
         "x-required-permission": "agent.read",
         "operationId": "listRollouts",
-        "summary": "List staged rollouts (OPS-002)",
+        "summary": "List staged rollouts",
         "tags": [
           "rollouts"
         ],
@@ -21250,7 +21250,7 @@
         "x-required-permission": "agent.write",
         "operationId": "registerCollector",
         "summary": "Register a collector or issue its additional evidence certificate from a one-time enrollment token",
-        "description": "Consumes a tenant-scoped one-time token inside the caller tenant. Bus-collector planes receive a registry identity to stamp on records; plane=bmp requires csr_pem and returns a /bmp/ SVID for router mTLS. plane=ebpf accepts an optional csr_pem and returns an /ebpf/ SVID for L7 policy calls (D-43). plane=entity requires a CSR and a one-time token pinned to an existing agent_id; it issues an additional evidence-only /entity/ SVID for SubmitEntityEvidence, without creating a new bus collector or changing the existing registry identity. Every private key stays on its collector host.",
+        "description": "Consumes a tenant-scoped one-time token inside the caller tenant. Bus-collector planes receive a registry identity to stamp on records; plane=bmp requires csr_pem and returns a /bmp/ SVID for router mTLS. plane=ebpf accepts an optional csr_pem and returns an /ebpf/ SVID for L7 policy calls. plane=entity requires a CSR and a one-time token pinned to an existing agent_id; it issues an additional evidence-only /entity/ SVID for SubmitEntityEvidence, without creating a new bus collector or changing the existing registry identity. Every private key stays on its collector host.",
         "tags": [
           "agents"
         ],
@@ -29686,7 +29686,7 @@
           "enabled": {"type": "boolean"},
           "config": {
             "type": "object",
-            "description": "The receipt for the enrolled agent (DPR-065): the exact canaries: entry to add to the agent config, in the agent's own keys, including this definition's test_id.",
+            "description": "The receipt for the enrolled agent: the exact canaries: entry to add to the agent config, in the agent's own keys, including this definition's test_id.",
             "properties": {
               "canary": {
                 "type": "object",
@@ -29764,7 +29764,7 @@
           },
           "next_cursor": {
             "type": "string",
-            "description": "Cursor for the next page; absent when the last page was returned (SCALE-002)."
+            "description": "Cursor for the next page; absent when the last page was returned."
           }
         },
         "required": [
@@ -29851,7 +29851,7 @@
       "L7CapturePolicy": {
         "type": "object",
         "additionalProperties": false,
-        "description": "A tenant's L7 capture redaction floor (D-43).",
+        "description": "A tenant's L7 capture redaction floor.",
         "properties": {
           "redaction": {
             "type": "string",
@@ -29885,7 +29885,7 @@
       },
       "AgentL7CapturePosture": {
         "type": "object",
-        "description": "The L7 capture posture an eBPF agent last reported over its mTLS channel (D-43). Absent for agents that never reported one. Every string came from the agent and was validated by the transport; consent_tenant is kept only when it equals the agent's own tenant (consent_mismatch records that it did not). The first consented report and every later mode change are in the tenant's audit chain as agent.l7_capture.posture.",
+        "description": "The L7 capture posture an eBPF agent last reported over its mTLS channel. Absent for agents that never reported one. Every string came from the agent and was validated by the transport; consent_tenant is kept only when it equals the agent's own tenant (consent_mismatch records that it did not). The first consented report and every later mode change are in the tenant's audit chain as agent.l7_capture.posture.",
         "properties": {
           "enabled": {
             "type": "boolean"
@@ -30060,7 +30060,7 @@
                   "expired",
                   "unknown"
                 ],
-                "description": "Credential lifetime, not liveness: an agent keeps working on the identity it holds and then stops for good, so a failing rotation is invisible in the heartbeat until it is already too late (DPR-176). renewal_overdue is past 75% of the identity's own lifetime with no rotation recorded; unknown means no issuance is recorded and the lifetime cannot be read — never that it is healthy."
+                "description": "Credential lifetime, not liveness: an agent keeps working on the identity it holds and then stops for good, so a failing rotation is invisible in the heartbeat until it is already too late. renewal_overdue is past 75% of the identity's own lifetime with no rotation recorded; unknown means no issuance is recorded and the lifetime cannot be read — never that it is healthy."
               },
               "identity_reason": {
                 "type": "string"
@@ -30171,7 +30171,7 @@
           },
           "next_cursor": {
             "type": "string",
-            "description": "Cursor for the next page; absent when the last page was returned (SCALE-010)."
+            "description": "Cursor for the next page; absent when the last page was returned."
           },
           "control_version": {
             "type": "string",
@@ -41569,7 +41569,7 @@
             "type": "object",
             "description": "Keys and values to put in the collector's YAML config.",
             "additionalProperties": {
-              "description": "A string value, or a nested mapping of strings and string lists when the collector reads the key nested (for example bus: {namespace: t-<slug>}, with brokers: [...] when the tenant is pinned to a residency plane that has its own brokers); render it as-is into the collector YAML (DPR-053)."
+              "description": "A string value, or a nested mapping of strings and string lists when the collector reads the key nested (for example bus: {namespace: t-<slug>}, with brokers: [...] when the tenant is pinned to a residency plane that has its own brokers); render it as-is into the collector YAML."
             }
           },
           "startup_command": {

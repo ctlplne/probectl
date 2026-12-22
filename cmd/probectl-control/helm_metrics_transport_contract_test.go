@@ -328,7 +328,6 @@ func TestHelmDatastoreTLSContracts(t *testing.T) {
 			name: "ConfigMap datastore TLS validators",
 			body: configMap,
 			want: []string{
-				"WIRE-001",
 				`PROBECTL_DEPLOYMENT_PROFILE`,
 				`sslmode=verify-full`,
 				`sslrootcert=[^&]+`,

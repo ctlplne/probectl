@@ -90,7 +90,7 @@ func attachMetering(ctx context.Context, cfg *config.Config, lic *license.Manage
 	}
 	usage.SetRecorder(recorder)
 	go collector.Run(ctx, 15*time.Minute)
-	log.Info("per-tenant metering attached (S-T3)", "counter_write", "durable_event", "snapshot", "15m", "export_signing", "ed25519")
+	log.Info("per-tenant metering attached", "counter_write", "durable_event", "snapshot", "15m", "export_signing", "ed25519")
 	return &provider.Metering{Store: bstore, Quotas: checker, SignKey: signKey}, nil
 }
 
@@ -280,7 +280,7 @@ func attachEE(ctx context.Context, srv *control.Server, cfg *config.Config, log 
 			keyPool.Close()
 		}()
 		if cfg.BYOKRefPrefix == "" {
-			log.Warn("byok licensed but PROBECTL_BYOK_REF_PREFIX is unset: tenant BYOK references are refused (fail closed); set the allowed per-tenant reference namespace to enable BYOK (docs/configuration.md, AUTHZ-10)")
+			log.Warn("byok licensed but PROBECTL_BYOK_REF_PREFIX is unset: tenant BYOK references are refused (fail closed); set the allowed per-tenant reference namespace to enable BYOK (docs/configuration.md)")
 		}
 		// FX-48 (F34): hold your own key ships under the BYOK entitlement. A
 		// tenant's KMS must resolve inside the approved CIDRs; none = hyok
@@ -295,7 +295,7 @@ func attachEE(ctx context.Context, srv *control.Server, cfg *config.Config, log 
 		}
 		tenantcrypto.SetPrimary(ring) // dv1 opener stays registered (main)
 		srv.WithKeyManager(tenantcrypto.GateKeyManagerWrites(tenantkeys.NewManager(ring), writeCapability))
-		log.Info("per-tenant key isolation attached (S-T6)", "scheme", "tk1", "modes", modes)
+		log.Info("per-tenant key isolation attached", "scheme", "tk1", "modes", modes)
 	}
 
 	// Advanced data governance (S-EE3). The governance feature installs the
@@ -317,7 +317,7 @@ func attachEE(ctx context.Context, srv *control.Server, cfg *config.Config, log 
 		// surface on — unlicensed/core builds never reach here, so it 404s.
 		// Read-only license degrade, shared with keys/remediation (govern.GatePolicyWrites).
 		srv.WithGovernance(govern.GatePolicyWrites(govern.NewPolicyStore(pool), writeCapability))
-		log.Info("advanced data governance attached (S-EE3; tenant policy management AUD-12)")
+		log.Info("advanced data governance attached (tenant policy management)")
 	}
 
 	// Guarded agentic remediation (S-EE5, F44 — guardrail-critical). The AI
@@ -334,7 +334,7 @@ func attachEE(ctx context.Context, srv *control.Server, cfg *config.Config, log 
 			PrefixImpact:     srv,
 		})
 		srv.WithRemediation(remediation.GateServiceWrites(remed, writeCapability))
-		log.Info("guarded remediation attached (S-EE5)",
+		log.Info("guarded remediation attached",
 			"approvals_enabled", cfg.RemediationApprovalsEnabled,
 			"max_blast_radius", cfg.RemediationMaxBlastRadius)
 	}
@@ -404,7 +404,7 @@ func attachEE(ctx context.Context, srv *control.Server, cfg *config.Config, log 
 			return err
 		}
 		srv.WithProviderPlane(h)
-		log.Info("provider plane attached (S-T1)",
+		log.Info("provider plane attached",
 			"tier", lic.Tier(), "state", lic.State(), "tenant_band", lic.TenantBand())
 		return nil
 	}
@@ -557,7 +557,7 @@ func attachSiloIsolation(ctx context.Context, cfg *config.Config, log *slog.Logg
 	if supervisor != nil {
 		supervisor.Start(ctx) // audits the quarantines, re-checks, releases
 	}
-	log.Info("siloed/hybrid isolation attached (S-T2; TENANT-001 all planes)",
+	log.Info("siloed/hybrid isolation attached (all planes)",
 		"data_planes", silo.PlaneNames(planes),
 		"flow_routed", flowCH != nil, "path_routed", pathCH != nil,
 		"ebpf_routed", ebpfCH != nil, "otel_routed", otelCH != nil, "endpoint_routed", endpointCH != nil,
@@ -629,7 +629,7 @@ func siloSchemasComplete(ctx context.Context, pool *pgxpool.Pool, v siloSchemaVe
 			parts = append(parts, fmt.Sprintf("tenant %s lacks %s", id, strings.Join(m, ", ")))
 		}
 	}
-	return fmt.Errorf("%d siloed tenant schema(s) are incomplete: %s; a missing table would resolve to the pooled public one. Restore the tables (for example from backup) or let the catch-up recreate them (DPR-385)",
+	return fmt.Errorf("%d siloed tenant schema(s) are incomplete: %s; a missing table would resolve to the pooled public one. Restore the tables (for example from backup) or let the catch-up recreate them",
 		len(parts), strings.Join(parts, "; "))
 }
 
@@ -649,7 +649,7 @@ func bootSiloQuarantine(ctx context.Context, cfg *config.Config, pool *pgxpool.P
 	if err != nil {
 		return nil, err
 	}
-	log.Info("silo isolation preconditions evaluated per tenant (D-62 quarantine mode)",
+	log.Info("silo isolation preconditions evaluated per tenant (quarantine mode)",
 		"quarantined", len(held), "replica", sup.Replica(), "recheck", cfg.SiloQuarantineRecheck.String())
 	return sup, nil
 }
@@ -818,7 +818,7 @@ func siloResidencyPreflight(ctx context.Context, pool *pgxpool.Pool, planes []st
 		return fmt.Errorf("silo residency preflight: %w", err)
 	}
 	if len(missing) > 0 {
-		return fmt.Errorf("silo residency preflight: %d siloed/hybrid tenant(s) are pinned to a data plane that PROBECTL_DATAPLANES no longer names: %s; restore each plane (configured: %s) or move the tenants before starting (DPR-324)",
+		return fmt.Errorf("silo residency preflight: %d siloed/hybrid tenant(s) are pinned to a data plane that PROBECTL_DATAPLANES no longer names: %s; restore each plane (configured: %s) or move the tenants before starting",
 			len(missing), strings.Join(missing, ", "), strings.Join(planes, ", "))
 	}
 	return nil
@@ -870,12 +870,12 @@ func siloReaderCatchUpAll(ctx context.Context, pool *pgxpool.Pool, prov siloRead
 	var errs []error
 	for _, t := range tenants {
 		if err := prov.CatchUpReaderScope(ctx, t.id, t.residency); err != nil {
-			log.Warn("silo reader-scope catch-up failed for tenant", "tenant", t.id, "error", err.Error(), "dpr", "DPR-323")
+			log.Warn("silo reader-scope catch-up failed for tenant", "tenant", t.id, "error", err.Error())
 			errs = append(errs, fmt.Errorf("tenant %s: %w", t.id, err))
 		}
 	}
 	if len(tenants) > 0 && len(errs) == 0 {
-		log.Info("per-tenant ClickHouse databases are read as the policy-bound reader login", "tenants", len(tenants), "dpr", "DPR-323")
+		log.Info("per-tenant ClickHouse databases are read as the policy-bound reader login", "tenants", len(tenants))
 	}
 	return errors.Join(errs...)
 }

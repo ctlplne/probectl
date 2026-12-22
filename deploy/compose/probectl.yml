@@ -26,7 +26,7 @@ services:
       POSTGRES_USER: probectl
       # SEC-006: REQUIRED — compose refuses to start without an operator-set
       # password (no shipped default). Set it in .env (openssl rand -base64 24).
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env (no default ships — SEC-006)}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env (no default ships)}
       POSTGRES_DB: probectl
     # TLS on the Postgres listener (U-039): reuse the certgen-provisioned cert,
     # which carries a `postgres` SAN so the control plane connects with
@@ -118,7 +118,7 @@ services:
       # SUP-12: verify-full — encrypt AND verify the DB server certificate (CA +
       # hostname) against the certgen CA, so a man-in-the-middle on the compose
       # network cannot impersonate Postgres. The cert carries a `postgres` SAN.
-      PROBECTL_DATABASE_URL: postgres://probectl:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env (no default ships — SEC-006)}@postgres:5432/probectl?sslmode=verify-full&sslrootcert=/certs/ca.crt
+      PROBECTL_DATABASE_URL: postgres://probectl:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env (no default ships)}@postgres:5432/probectl?sslmode=verify-full&sslrootcert=/certs/ca.crt
       PROBECTL_LOG_FORMAT: json
       # `migrate` runs the control binary's configured path, which validates the
       # whole configuration: under the default session auth mode it refuses to
@@ -162,11 +162,11 @@ services:
       migrate:
         condition: service_completed_successfully
     environment:
-      PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env (no default ships — SEC-006)}
+      PGPASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env (no default ships)}
       # The least-privilege runtime DB login's password (TEN-01). Passed to psql
       # as a client variable and safe-quoted by :'app_password' in the SQL file,
       # so it is never interpolated into the SQL text.
-      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:?POSTGRES_APP_PASSWORD must be set in .env (openssl rand -hex 24, URL-safe) — the least-privilege runtime DB login (TEN-01)}
+      POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:?POSTGRES_APP_PASSWORD must be set in .env (openssl rand -hex 24, URL-safe) — the least-privilege runtime DB login}
     entrypoint:
       - bash
       - -c
@@ -243,7 +243,7 @@ services:
       # owner in the `migrate` one-shot, so the control plane does not migrate on
       # boot. SUP-12: sslmode=verify-full — encrypt AND verify the DB server cert
       # (CA + `postgres` hostname) against the certgen CA, not just encrypt.
-      PROBECTL_DATABASE_URL: postgres://probectl_runtime:${POSTGRES_APP_PASSWORD:?POSTGRES_APP_PASSWORD must be set in .env (openssl rand -hex 24, URL-safe) — the least-privilege runtime DB login (TEN-01)}@postgres:5432/probectl?sslmode=verify-full&sslrootcert=/certs/ca.crt
+      PROBECTL_DATABASE_URL: postgres://probectl_runtime:${POSTGRES_APP_PASSWORD:?POSTGRES_APP_PASSWORD must be set in .env (openssl rand -hex 24, URL-safe) — the least-privilege runtime DB login}@postgres:5432/probectl?sslmode=verify-full&sslrootcert=/certs/ca.crt
       PROBECTL_KEY_DATABASE_URL: postgres://probectl_key_online_login@postgres:5432/probectl?sslmode=verify-full&sslrootcert=/certs/ca.crt
       PROBECTL_KEY_DATABASE_PASSWORD: ${POSTGRES_KEY_PASSWORD:?POSTGRES_KEY_PASSWORD must be set in .env for the online tenant-key login}
       PROBECTL_MIGRATE_ON_BOOT: "false"

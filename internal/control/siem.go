@@ -352,13 +352,13 @@ func (p *SIEMAuditPoller) RegisterMetrics(m *metrics.Registry) {
 		return
 	}
 	m.Gauge("probectl_siem_export_backlog_events",
-		"Audit events pending SIEM delivery, summed across all tenants (AUD-16).",
+		"Audit events pending SIEM delivery, summed across all tenants.",
 		func() float64 { s, _, _ := p.backlogStats(); return float64(s) })
 	m.Gauge("probectl_siem_export_backlog_max_events",
-		"Largest single-tenant SIEM export backlog, so one slow or large tenant is visible without a per-tenant series (AUD-16, OPS-005).",
+		"Largest single-tenant SIEM export backlog, so one slow or large tenant is visible without a per-tenant series.",
 		func() float64 { _, mx, _ := p.backlogStats(); return float64(mx) })
 	m.Gauge("probectl_siem_export_backlog_tenants",
-		"Number of tenants currently behind on SIEM export (AUD-16).",
+		"Number of tenants currently behind on SIEM export.",
 		func() float64 { _, _, b := p.backlogStats(); return float64(b) })
 }
 

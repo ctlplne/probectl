@@ -1,10 +1,10 @@
 probectl eBPF agent deployed as a DaemonSet (tenant: {{ .Values.tenantID }}).
 
-Identity on the bus (DPR-051): agent_id {{ include "probectl-agent.agentID" . }} — the collector this
-tenant registered; the control plane verifies it on every batch (TENANT-101).
+Identity on the bus: agent_id {{ include "probectl-agent.agentID" . }} — the collector this
+tenant registered; the control plane verifies it on every batch.
 Bus lane: {{ if .Values.bus.namespace }}{{ .Values.bus.namespace }} (probectl.{{ .Values.bus.namespace }}.ebpf.flows){{ else }}shared (probectl.ebpf.flows) — refused where the control plane requires per-tenant lanes; set bus.namespace to the lane the registration printed{{ end }}.
 
-Privilege contract on every node (U-016 / U-052):
+Privilege contract on every node:
   capabilities : drop ALL, add {{ if eq .Values.capabilityMode "legacy" }}SYS_ADMIN (explicit legacy break-glass; runtime must still confirm BTF + BPF ring buffer){{ else }}BPF + PERFMON (kernels >= 5.8 minimal pair){{ end }}
   seccomp      : {{ .Values.seccomp.type }}{{ if eq .Values.seccomp.type "Localhost" }} ({{ .Values.seccomp.localhostProfile }}{{ if .Values.seccomp.installProfile }}, auto-installed per node{{ end }}){{ end }}
   filesystem   : read-only root; /sys/kernel/btf/vmlinux and {{ .Values.tracefs.hostPath }} (tracefs) mounted read-only
@@ -21,7 +21,7 @@ agent the hardened default is the strict Localhost profile (set seccomp.type=Loc
 {{- end }}
 
 {{- if .Values.admission.imageIntegrity.enabled }}
-Image integrity (RTO-12): ImageValidatingPolicy {{ .Values.admission.imageIntegrity.policyName }} ({{ .Values.admission.imageIntegrity.failureAction }}; Kyverno 1.17+)
+Image integrity: ImageValidatingPolicy {{ .Values.admission.imageIntegrity.policyName }} ({{ .Values.admission.imageIntegrity.failureAction }}; Kyverno 1.17+)
   admits only digest-pinned, signed images matching {{ .Values.image.repository }}*. Before an
   upgrade that changes image.repository or the attestor, re-apply the policy first
   (helm template ... --show-only templates/image-integrity-policy.yaml | kubectl apply
@@ -36,10 +36,10 @@ Agent logs:      kubectl logs ds/{{ include "probectl-agent.fullname" . }} -f
 Kernel matrix + the strict Localhost seccomp profile: deploy/agent/README.md.
 {{- if .Values.bus.allowPlaintext }}
 
-WARNING: bus.allowPlaintext=true — dev-only; production kafka requires TLS (U-010).
+WARNING: bus.allowPlaintext=true — dev-only; production kafka requires TLS.
 {{- end }}
 
-Namespace Pod Security Admission (SUP-20):
+Namespace Pod Security Admission:
   This DaemonSet mounts hostPath and runs with elevated eBPF capabilities, so its
   namespace MUST enforce the PRIVILEGED Pod Security level. A `restricted` or
   `baseline` namespace rejects the pods. Label the namespace before installing:
@@ -48,7 +48,7 @@ Namespace Pod Security Admission (SUP-20):
       pod-security.kubernetes.io/enforce-version=latest
 {{- if .Values.controlPlane.grpcAddr }}
 
-Policy-channel identity (D-43 R2/R3):
+Policy-channel identity:
   Each node keeps the rotated channel identity (a private key and its
   certificate) under {{ .Values.controlPlane.identity.stateHostPath }}/{{ .Release.Namespace }}/{{ include "probectl-agent.fullname" . }}.
   `helm uninstall` does not remove it; the certificate stays usable until it

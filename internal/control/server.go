@@ -947,7 +947,7 @@ func plaintextAllowed(addr string, optIn bool) error {
 	}
 	return fmt.Errorf("refusing to serve the control API over PLAINTEXT on %q: configure TLS "+
 		"(PROBECTL_TLS_CERT_FILE/KEY_FILE), bind loopback, or set PROBECTL_ALLOW_PLAINTEXT_HTTP=true "+
-		"ONLY behind a TLS-terminating ingress (WIRE-004)", addr)
+		"ONLY behind a TLS-terminating ingress", addr)
 }
 
 // loopbackAddr reports whether addr binds only the loopback interface.

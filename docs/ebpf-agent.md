@@ -594,9 +594,9 @@ decision, confirms L7 capture is off, and then emits (output trimmed to the
 lines that matter, one JSON object per line in the real log):
 
 ```text
-{"level":"WARN","msg":"bus mode is the VOLATILE in-process memory bus: telemetry is DROPPED unless a consumer runs in THIS process ...","bus_mode":"memory","finding":"ING-19"}
+{"level":"WARN","msg":"bus mode is the VOLATILE in-process memory bus: telemetry is DROPPED unless a consumer runs in THIS process ...","bus_mode":"memory"}
 {"level":"INFO","msg":"ebpf capability probe","mode":"unavailable","btf":false,"ringbuf":false,"cap_bpf":false,"cap_perfmon":false,"tracefs":false,"compiled":false,"kernel":"","reason":"eBPF is Linux-only (run the agent inside a Linux VM on darwin)"}
-{"level":"INFO","msg":"ebpf L7 TLS capture off","reason":"TLS-plaintext capture is OFF by default (set l7_capture_enabled + per-tenant consent + l7_capture_scope; U-003)"}
+{"level":"INFO","msg":"ebpf L7 TLS capture off","reason":"TLS-plaintext capture is OFF by default (set l7_capture_enabled + per-tenant consent + l7_capture_scope)"}
 {"level":"INFO","msg":"ebpf agent starting","tenant":"00000000-0000-0000-0000-000000000001","agent_id":"00000000-0000-0000-0000-000000000101","host":"node-1","flush":"1s","topic":"probectl.ebpf.flows","l7":false}
 {"level":"INFO","msg":"ebpf flows emitted","tenant_id":"00000000-0000-0000-0000-000000000001","flows":3,"edges":2,"l7_calls":0,"observed_total":3,"l7_total":0,"dropped_total":0, ... ,"publish_batches_total":1,"publish_failures_total":0,"publish_degraded":false}
 ```
@@ -744,7 +744,7 @@ cluster uses a replacement admission controller, set
 `admission.imageIntegrity.acceptedRisk` note.
 
 **Capability posture.** The chart renders `probectl-agent-capability-posture`
-(control `EBPF-007` in [`deploy/helm/README.md`](../deploy/helm/README.md)), a Kyverno background and audit policy for capability drift. In
+(see [`deploy/helm/README.md`](../deploy/helm/README.md)), a Kyverno background and audit policy for capability drift. In
 plain terms: the DaemonSet may carry the `BPF` and `PERFMON` keys, and the policy
 reports when a pod drops the `ALL` baseline, runs the explicit legacy
 `SYS_ADMIN` [break-glass](glossary.md#break-glass) path, or gains any extra key such as `NET_ADMIN`. Those

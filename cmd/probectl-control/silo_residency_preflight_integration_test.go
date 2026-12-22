@@ -56,7 +56,7 @@ func TestSiloResidencyPreflightRefusesAMissingPlane(t *testing.T) {
 			t.Fatalf("tenant %s cannot be misrouted and must not block startup: %v", id, missing)
 		}
 	}
-	if err := siloResidencyPreflight(ctx, db.Pool(), planes); err == nil || !strings.Contains(err.Error(), pinned) || !strings.Contains(err.Error(), "DPR-324") {
+	if err := siloResidencyPreflight(ctx, db.Pool(), planes); err == nil || !strings.Contains(err.Error(), pinned) || !strings.Contains(err.Error(), "restore each plane") {
 		t.Fatalf("preflight = %v, want startup refused naming the tenant", err)
 	}
 	planes = append(planes, "mars-"+stamp)

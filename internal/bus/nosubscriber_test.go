@@ -78,7 +78,7 @@ func TestCheckStandaloneRefusesNoBusAndWarnsOnMemory(t *testing.T) {
 	if err != nil {
 		t.Fatalf("memory chosen by name was refused: %v", err)
 	}
-	for _, want := range []string{"level=WARN", "finding=ING-19", "bus_mode=memory", "component=probectl-test"} {
+	for _, want := range []string{"level=WARN", "bus_mode=memory", "component=probectl-test"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("the warning must contain %q; got %q", want, out)
 		}

@@ -110,7 +110,7 @@ func (e *QuarantinedError) Error() string {
 	if plane == "" {
 		plane = "default"
 	}
-	return fmt.Sprintf("tenancy: tenant %s is quarantined (%s, data plane %q): %s; fix: %s (D-62)",
+	return fmt.Sprintf("tenancy: tenant %s is quarantined (%s, data plane %q): %s; fix: %s",
 		e.Entry.TenantID, e.Entry.Reason, plane, e.Entry.Detail, e.Entry.Remedy)
 }
 

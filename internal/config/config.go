@@ -1852,7 +1852,7 @@ func validateConfig(l *loader, cfg *Config) {
 	validateClickHouseTenantReaders(l, cfg)
 	validateClickHouseReaderCredential(l, cfg)
 	if cfg.DeploymentProfile != "single" && !cfg.IngestStrictTenantLanes {
-		l.errf("PROBECTL_DEPLOYMENT_PROFILE=%s requires PROBECTL_INGEST_STRICT_TENANT_LANES=true; production-like profiles must refuse shared pooled collector lanes (WIRE-001, guardrail 7.1)", cfg.DeploymentProfile)
+		l.errf("PROBECTL_DEPLOYMENT_PROFILE=%s requires PROBECTL_INGEST_STRICT_TENANT_LANES=true; production-like profiles must refuse shared pooled collector lanes (guardrail 7.1)", cfg.DeploymentProfile)
 	}
 	if volatile := volatileProductionModes(cfg); len(volatile) > 0 {
 		l.errf("PROBECTL_DEPLOYMENT_PROFILE=%s requires durable bus/store modes; volatile lightweight modes are not allowed: %s", cfg.DeploymentProfile, strings.Join(volatile, ", "))
@@ -1981,12 +1981,12 @@ const (
 func validateOTLPTokenStrength(l *loader, cfg *Config) {
 	for tok := range cfg.OTLPTokens {
 		if n := len(tok); n < otlpStaticTokenMinChars {
-			l.errf("PROBECTL_OTLP_TOKENS contains a token that is too weak: each static OTLP ingest token must be at least %d characters (a random secret, e.g. `openssl rand -hex 32`); got one of %d characters — static ingest tokens never expire, so a short one is brute-forceable (AUTHZ-27, guardrail 7.12, fail closed); prefer DB-backed tokens from /v1/otlp-tokens",
+			l.errf("PROBECTL_OTLP_TOKENS contains a token that is too weak: each static OTLP ingest token must be at least %d characters (a random secret, e.g. `openssl rand -hex 32`); got one of %d characters — static ingest tokens never expire, so a short one is brute-forceable (guardrail 7.12, fail closed); prefer DB-backed tokens from /v1/otlp-tokens",
 				otlpStaticTokenMinChars, n)
 			continue
 		}
 		if bits := shannonEntropyBits(tok); bits < otlpStaticTokenMinEntropyBits {
-			l.errf("PROBECTL_OTLP_TOKENS contains a token that is too weak: one token is %d characters but only ~%.0f bits of entropy (a repetitive or low-variety value); use a random secret such as `openssl rand -hex 32` (AUTHZ-27, guardrail 7.12, fail closed)",
+			l.errf("PROBECTL_OTLP_TOKENS contains a token that is too weak: one token is %d characters but only ~%.0f bits of entropy (a repetitive or low-variety value); use a random secret such as `openssl rand -hex 32` (guardrail 7.12, fail closed)",
 				len(tok), bits)
 		}
 	}
@@ -2245,10 +2245,10 @@ func validateOTLPExport(l *loader, cfg *Config) {
 		l.errf("PROBECTL_OTLP_EXPORT_CA_FILE cannot be combined with PROBECTL_OTLP_EXPORT_INSECURE")
 	}
 	if cfg.OTLPExportEndpoint != "" && len(cfg.OTLPExportTenantEndpoints) > 0 {
-		l.errf("PROBECTL_OTLP_EXPORT_ENDPOINT (shared) and PROBECTL_OTLP_EXPORT_TENANT_ENDPOINTS (per-tenant) are mutually exclusive; set exactly one (RTP-06)")
+		l.errf("PROBECTL_OTLP_EXPORT_ENDPOINT (shared) and PROBECTL_OTLP_EXPORT_TENANT_ENDPOINTS (per-tenant) are mutually exclusive; set exactly one")
 	}
 	if cfg.OTLPExportEndpoint != "" && cfg.DeploymentProfile != "single" {
-		l.errf("PROBECTL_OTLP_EXPORT_ENDPOINT is a SHARED export endpoint and is refused under PROBECTL_DEPLOYMENT_PROFILE=%s: it would re-export every tenant's telemetry to one collector, crossing tenants (guardrail 7.1 / RTP-06). Configure per-tenant, tenant-scoped endpoints via PROBECTL_OTLP_EXPORT_TENANT_ENDPOINTS instead.", cfg.DeploymentProfile)
+		l.errf("PROBECTL_OTLP_EXPORT_ENDPOINT is a SHARED export endpoint and is refused under PROBECTL_DEPLOYMENT_PROFILE=%s: it would re-export every tenant's telemetry to one collector, crossing tenants (guardrail 7.1). Configure per-tenant, tenant-scoped endpoints via PROBECTL_OTLP_EXPORT_TENANT_ENDPOINTS instead.", cfg.DeploymentProfile)
 	}
 	if cfg.OTLPExportEndpoint != "" {
 		validateOTLPExportEndpoint(l, "PROBECTL_OTLP_EXPORT_ENDPOINT", "PROBECTL_OTLP_EXPORT_INSECURE", cfg.OTLPExportEndpoint, cfg.OTLPExportProtocol, cfg.OTLPExportInsecure)
@@ -2501,11 +2501,11 @@ func validateClickHouseReaderCredential(l *loader, c *Config) {
 	}
 	switch {
 	case scoped != "" && file == "":
-		l.errf("%s=true requires PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE: tenant-scoped ClickHouse reads run only as the reader login the row policy binds, never as the control login (DPR-285)", scoped)
+		l.errf("%s=true requires PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE: tenant-scoped ClickHouse reads run only as the reader login the row policy binds, never as the control login", scoped)
 	case file != "" && scoped == "":
 		l.errf("PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE requires a ClickHouse-backed store with *_TENANT_SCOPING=true")
 	case file != "" && strings.TrimSpace(c.ClickHouseBasicAuthFile) != "" && filepath.Clean(file) == filepath.Clean(c.ClickHouseBasicAuthFile):
-		l.errf("PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE must not be PROBECTL_CLICKHOUSE_BASIC_AUTH_FILE: the reader is a separate least-privilege login (DPR-285)")
+		l.errf("PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE must not be PROBECTL_CLICKHOUSE_BASIC_AUTH_FILE: the reader is a separate least-privilege login")
 	}
 }
 
@@ -3654,7 +3654,7 @@ func validateDataPlaneReaderCredentials(l *loader, cfg *Config) {
 		case onPooled && filepath.Clean(file) != filepath.Clean(readerFile):
 			l.errf("PROBECTL_DATAPLANES plane %q shares the pooled ClickHouse origin, so its reader credential file must be PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE (%s), not %s", name, readerFile, file)
 		case sameFile(file, cfg.DataPlaneBasicAuthFiles[name]) || sameFile(file, cfg.ClickHouseBasicAuthFile):
-			l.errf("PROBECTL_DATAPLANE_READER_BASIC_AUTH_FILES entry %q names a control credential file; the reader is a separate least-privilege login (DPR-323)", name)
+			l.errf("PROBECTL_DATAPLANE_READER_BASIC_AUTH_FILES entry %q names a control credential file; the reader is a separate least-privilege login", name)
 		}
 	}
 }
@@ -3716,7 +3716,7 @@ func (c *Config) DataPlaneReaderGap(name string) error {
 		}
 		su, err := url.Parse(strings.TrimSpace(lane.url))
 		if err != nil || strings.ToLower(su.Scheme)+"://"+strings.ToLower(su.Host) != origin {
-			return fmt.Errorf("a siloed or hybrid tenant lives on data plane %q, whose reads run as the reader login, but the reader has no credential there: add %s=/path/to/reader-credential.json to PROBECTL_DATAPLANE_READER_BASIC_AUTH_FILES (the %s store's reader reaches only its own origin and pinned planes; DPR-327)", name, name, lane.env)
+			return fmt.Errorf("a siloed or hybrid tenant lives on data plane %q, whose reads run as the reader login, but the reader has no credential there: add %s=/path/to/reader-credential.json to PROBECTL_DATAPLANE_READER_BASIC_AUTH_FILES (the %s store's reader reaches only its own origin and pinned planes)", name, name, lane.env)
 		}
 	}
 	return nil

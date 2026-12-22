@@ -313,7 +313,7 @@ func chMigrationsFor(hopsV1, linksV1, hopsV2, linksV2 string) []chmigrate.Migrat
 			"DROP TABLE IF EXISTS " + linksV1,
 		},
 			Destructive:   true,
-			Justification: "PARTITION BY is immutable in ClickHouse; path-discovery snapshots are a re-discoverable cache (continuously re-probed), not durable telemetry — the day-partition re-partition discards only cache that is rebuilt over time (SCHEMA-002)",
+			Justification: "PARTITION BY is immutable in ClickHouse; path-discovery snapshots are a re-discoverable cache (continuously re-probed), not durable telemetry — the day-partition re-partition discards only cache that is rebuilt over time",
 		},
 		{Version: 3, Name: "hourly_path_rollups", Statements: []string{
 			createHopsRollupsFor(hopsRollup),

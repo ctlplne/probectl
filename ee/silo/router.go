@@ -175,7 +175,7 @@ func (r *Router) load(ctx context.Context) (map[string]registryRow, error) {
 				r.staleServes++
 				snapshot := r.byID
 				r.mu.Unlock()
-				slog.Warn("silo: tenant registry unavailable — serving STALE snapshot (U-090)",
+				slog.Warn("silo: tenant registry unavailable — serving STALE snapshot",
 					"age", age, "stale_cap", 2*r.ttl, "error", fetchErr)
 				return snapshot, nil
 			}

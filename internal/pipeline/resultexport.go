@@ -123,7 +123,7 @@ func (c *ResultOTLPExportConsumer) handleLane(ctx context.Context, msg bus.Messa
 	exp, ok := c.resolveExporter(tenant)
 	if !ok {
 		c.dropped.Add(1)
-		c.log.Warn("result-otlp-export: dropping probe metrics for a tenant with no per-tenant export endpoint (fail closed; RTP-06)", "tenant_id", tenant)
+		c.log.Warn("result-otlp-export: dropping probe metrics for a tenant with no per-tenant export endpoint (fail closed)", "tenant_id", tenant)
 		return nil
 	}
 	if err := exp.ExportMetrics(ctx, otlp.MetricsForResult(&r)); err != nil {

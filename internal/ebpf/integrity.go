@@ -57,11 +57,11 @@ func ObjectDigest(obj []byte) string {
 func verifyObjectDigest(name string, obj []byte, wantHex string) error {
 	if wantHex == "" {
 		return errObjectTampered{fmt.Sprintf(
-			"ebpf: no build-time digest for BPF object %q — refusing to load (regenerate with `make ebpf-agent`; U-014)", name)}
+			"ebpf: no build-time digest for BPF object %q — refusing to load (regenerate with `make ebpf-agent`)", name)}
 	}
 	if got := ObjectDigest(obj); got != wantHex {
 		return errObjectTampered{fmt.Sprintf(
-			"ebpf: BPF object %q digest mismatch (got %s, manifest %s) — object tampered or stale; refusing kernel load (U-014)",
+			"ebpf: BPF object %q digest mismatch (got %s, manifest %s) — object tampered or stale; refusing kernel load",
 			name, got, wantHex)}
 	}
 	return nil

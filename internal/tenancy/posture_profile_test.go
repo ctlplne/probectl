@@ -74,8 +74,8 @@ func TestAssertDeploymentProfilePosture(t *testing.T) {
 			if q.called != tc.wantQueried {
 				t.Fatalf("tenant count queried = %v, want %v", q.called, tc.wantQueried)
 			}
-			if tc.wantErr && !strings.Contains(err.Error(), "RED-001") {
-				t.Errorf("refusal must cite RED-001 for traceability, got: %v", err)
+			if tc.wantErr && !strings.Contains(err.Error(), "refusing to start") {
+				t.Errorf("the refusal must say the control plane does not start, got: %v", err)
 			}
 		})
 	}

@@ -1219,7 +1219,7 @@ function GovernanceCard({
     <Card>
       <CardHeader
         title="Data governance"
-        description="Per-tenant data classification + redaction, composed with residency (S-T2), retention (S-T5) and BYOK (S-T6). IPs are PII by default; a redacted export masks PII-class values."
+        description="Per-tenant data classification + redaction, composed with residency, retention and BYOK. IPs are PII by default; a redacted export masks PII-class values."
       />
       <CardBody>
         <form

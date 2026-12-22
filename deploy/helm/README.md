@@ -658,9 +658,9 @@ serving Secret or its `tls.key`. With PodMonitor
 off, annotation discovery needs equivalent CA and server-name verification in
 the operator's Prometheus configuration; never disable TLS verification.
 
-The chart renders two Kyverno ClusterPolicies by default. The image-integrity
+The chart renders two Kyverno policies by default. The image-integrity
 policy enforces digest + keyless signature admission, and
-`probectl-agent-capability-posture` (EBPF-007) runs in background Audit mode so
+`probectl-agent-capability-posture` runs in background Audit mode so
 legacy `SYS_ADMIN` or any extra capability creates policy reports. In other
 words, the documented break-glass path stays available, but it cannot be
 invisible.
