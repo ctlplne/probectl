@@ -4,7 +4,8 @@
 -- in the LICENSE file at the root of this repository; on its Change Date
 -- each version converts to the Mozilla Public License 2.0.
 
--- Read-only preflight for migration 0281's legacy rows. Run as the migration
+-- Read-only preflight: the tags that migration 0309 will rename, because their
+-- key became a native flow field after they were made. Run as the migration
 -- login, which can inspect both pooled and physical-silo tenant tables. The
 -- checked expression comes from the installed constraint, so this inventory
 -- cannot drift from the exact vocabulary PostgreSQL enforces on new writes.
