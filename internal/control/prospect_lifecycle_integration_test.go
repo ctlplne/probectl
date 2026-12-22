@@ -385,7 +385,7 @@ func TestProspectAssessmentWorkerFilesOneExactScopedArtifact(t *testing.T) {
 		if int64(len(raw)) != bodySize || !bytes.HasPrefix(raw, []byte("%PDF-")) || hex.EncodeToString(crypto.Hash(raw)) != bodySHA {
 			t.Fatal("the released assessment did not match its own sealed bytes")
 		}
-		callSeasonalAPI(t, socket, f.tokens[f.tenants[1-lane]], http.MethodGet, path, nil, http.StatusNoContent)
+		callSeasonalAPI(t, socket, f.tokens[f.tenants[1-lane]], http.MethodGet, path, nil, http.StatusNotFound)
 		readDelivery(callComplianceControlReport(t, socket, sessions[tenant], http.MethodGet, engagementPath, nil, http.StatusOK), tenant, "pending")
 		if tenant == owner {
 			ownerEngagement, ownerSHA, ownerSize = item, bodySHA, bodySize
