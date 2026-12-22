@@ -1,0 +1,8 @@
+﻿SubscriptionId,Date,ResourceLocation,ProductName,MeterCategory,MeterSubCategory,MeterName,Quantity,UnitOfMeasure,CostInBillingCurrency,BillingCurrencyCode,ChargeType,PricingModel
+11111111-2222-3333-4444-555555555555,2026-11-01,westeurope,Bandwidth,Bandwidth,Routing Preference: Microsoft Global Network,Standard Data Transfer Out,100,1 GB,8.70,USD,Usage,OnDemand
+11111111-2222-3333-4444-555555555555,2026-11-01,westeurope,Bandwidth,Bandwidth,Routing Preference: Microsoft Global Network,Standard Data Transfer Out,200,1 GB,17.40,USD,Usage,OnDemand
+11111111-2222-3333-4444-555555555555,2026-11-01,westeurope,Bandwidth,Bandwidth,Routing Preference: Microsoft Global Network,Standard Inter-Availability Zone Data Transfer Out,500,1 GB,5.00,USD,Usage,OnDemand
+11111111-2222-3333-4444-555555555555,2026-11-01,westeurope,Bandwidth,Bandwidth,Inter-Region,Intra Continent Data Transfer Out,50,1 GB,1.00,USD,Usage,OnDemand
+11111111-2222-3333-4444-555555555555,2026-11-01,westeurope,Bandwidth,Bandwidth,Routing Preference: Microsoft Global Network,Standard Data Transfer In,300,1 GB,0.00,USD,Usage,OnDemand
+11111111-2222-3333-4444-555555555555,2026-11-01,westeurope,Virtual Machines Dsv5 Series,Virtual Machines,Dsv5 Series,D2s v5,24,1 Hour,2.40,USD,Usage,OnDemand
+11111111-2222-3333-4444-555555555555,2026-11-01,westeurope,Virtual Machines Dsv5 Series,Virtual Machines,Dsv5 Series,D2s v5,-24,1 Hour,-2.40,USD,Refund,OnDemand

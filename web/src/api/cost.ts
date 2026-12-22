@@ -108,6 +108,58 @@ export function useSaveCostMaps() {
   })
 }
 
+/** One kind of traffic, billed and measured. */
+export interface CostBillClass {
+  class: 'internet_egress' | 'inter_region' | 'inter_az'
+  billed_gb: number
+  billed_cost: number
+  measured_gb: number
+  /** At the price table's rate; absent without one. */
+  measured_cost?: number
+  difference_gb: number
+  /** Only for a bill in US dollars. */
+  difference_cost?: number
+  billed_per_gb?: number
+  list_per_gb?: number
+  both_ends_billed?: boolean
+}
+
+export interface CostBillLine {
+  name: string
+  gb: number
+  cost: number
+}
+
+/** A cloud provider's bill beside the tenant's stored flows of its month. */
+export interface CostBillCheck {
+  provider: 'aws' | 'azure' | 'gcp'
+  month: string
+  currency: string
+  lines: number
+  network_lines: number
+  other_month_lines: number
+  measured_from?: string
+  measured_until?: string
+  zones_mapped: boolean
+  pricing_source?: string
+  classes: CostBillClass[]
+  unmatched: CostBillLine[]
+}
+
+/** useBillCheck compares the bill that read returns. */
+export function useBillCheck() {
+  return useMutation({
+    mutationFn: async (read: () => Promise<string>) => {
+      const bill = await read()
+      return apiFetch<CostBillCheck>('/cost/bill-check', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ bill }),
+      })
+    },
+  })
+}
+
 /** gib renders bytes as GiB with sensible precision. */
 export function gib(bytes: number, locale?: string): string {
   return formatGibibytes(bytes, locale)

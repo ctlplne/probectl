@@ -13163,6 +13163,73 @@
         }
       }
     },
+    "/v1/cost/bill-check": {
+      "post": {
+        "x-required-permission": "metrics.read",
+        "operationId": "checkCostBill",
+        "summary": "Compare a cloud bill with the tenant's measured traffic",
+        "tags": [
+          "cost"
+        ],
+        "description": "Sets what a cloud provider billed for network traffic in one month beside what the tenant's own stored flows carried in it, per traffic class. Send the text of an AWS Cost and Usage Report (either column style), an Azure Cost Management export (EA or MCA) or Google Cloud's BigQuery billing export as one JSON object per line; the provider is told from the columns. The bill's month is the one most of its lines belong to, and lines of another month are counted and left out. Taxes, credits, refunds, fees and free inbound traffic are not compared, and network lines of a kind the engine does not price are listed. The month of stored flows is read newest first within a few seconds, so measured_from says how far back the measured side reaches. The bill is read in memory and never stored, logged or audited. Requires metrics.read.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "bill"
+                ],
+                "properties": {
+                  "bill": {
+                    "type": "string",
+                    "maxLength": 33554432,
+                    "description": "The export's text."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Billed and measured traffic, side by side.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CostBillCheck"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "409": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "422": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "429": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "503": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
     "/v1/cost/maps": {
       "get": {
         "x-required-permission": "metrics.read",
@@ -22634,6 +22701,147 @@
       }
     },
     "schemas": {
+      "CostBillCheck": {
+        "type": "object",
+        "required": [
+          "provider",
+          "month",
+          "currency",
+          "lines",
+          "network_lines",
+          "other_month_lines",
+          "classes",
+          "unmatched",
+          "zones_mapped"
+        ],
+        "properties": {
+          "provider": {
+            "type": "string",
+            "enum": [
+              "aws",
+              "azure",
+              "gcp"
+            ]
+          },
+          "month": {
+            "type": "string",
+            "description": "The UTC month compared, YYYY-MM."
+          },
+          "currency": {
+            "type": "string"
+          },
+          "lines": {
+            "type": "integer",
+            "description": "Usage lines of that month."
+          },
+          "network_lines": {
+            "type": "integer"
+          },
+          "other_month_lines": {
+            "type": "integer",
+            "description": "Usage lines of another month, left out."
+          },
+          "measured_from": {
+            "type": "string",
+            "format": "date-time",
+            "description": "First hour of stored flows behind the measured side; absent when there is none."
+          },
+          "measured_until": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "zones_mapped": {
+            "type": "boolean",
+            "description": "Whether any address range is mapped to a zone. Without one, no traffic can be classed."
+          },
+          "pricing_source": {
+            "type": "string"
+          },
+          "classes": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "class",
+                "billed_gb",
+                "billed_cost",
+                "measured_gb",
+                "difference_gb"
+              ],
+              "properties": {
+                "class": {
+                  "type": "string",
+                  "enum": [
+                    "internet_egress",
+                    "inter_region",
+                    "inter_az"
+                  ]
+                },
+                "billed_gb": {
+                  "type": "number",
+                  "description": "As the provider states it."
+                },
+                "billed_cost": {
+                  "type": "number",
+                  "description": "In the bill's currency, before taxes and credits."
+                },
+                "measured_gb": {
+                  "type": "number",
+                  "description": "In units of 2^30 bytes."
+                },
+                "measured_cost": {
+                  "type": "number",
+                  "description": "Measured traffic at the price table's rate, in US dollars; absent without a price table."
+                },
+                "difference_gb": {
+                  "type": "number",
+                  "description": "Billed minus measured."
+                },
+                "difference_cost": {
+                  "type": "number",
+                  "description": "Billed minus measured; only for a bill in US dollars."
+                },
+                "billed_per_gb": {
+                  "type": "number",
+                  "description": "What the bill comes to per GB."
+                },
+                "list_per_gb": {
+                  "type": "number",
+                  "description": "The price table's rate."
+                },
+                "both_ends_billed": {
+                  "type": "boolean",
+                  "description": "The provider bills each transfer at both ends, so billed_gb is twice the traffic."
+                }
+              }
+            }
+          },
+          "unmatched": {
+            "type": "array",
+            "maxItems": 20,
+            "description": "The costliest network lines of a kind the engine does not price, such as a CDN or a private circuit, by the provider's name.",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "gb",
+                "cost"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string"
+                },
+                "gb": {
+                  "type": "number"
+                },
+                "cost": {
+                  "type": "number"
+                }
+              }
+            }
+          }
+        }
+      },
       "TenantCostMaps": {
         "type": "object",
         "required": [

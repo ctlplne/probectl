@@ -11,7 +11,7 @@
 
 Five words recur on this page. A **flow record** is one observed network conversation: source and destination address, byte count and time ([`FlowSample`](../internal/cost/engine.go)). The **flow stream** is the sequence of flow records the control plane receives on the [message bus](glossary.md#message-bus). A **signal** is a typed event that the engine hands to the [incident](glossary.md#incident) pipeline. A **replica** is one running copy of the control plane. A **consumer group** is a named subscription on the bus: each group receives every message on the topic ([`viewgroup.go`](../internal/control/viewgroup.go) lines 17 to 24). Costs are in USD (United States dollars). Volumes are in GiB (gibibytes, 2^30 bytes) and MiB (mebibytes, 2^20 bytes). UTC is Coordinated Universal Time. JSON is JavaScript Object Notation.
 
-Think of the engine as a taxi meter. It prices the distance it watched itself, at the published tariff. It can tell you who rode where while the ride happens. It cannot tell you what your bank statement says. The result is attribution and detection, not a reconciliation of your actual invoice.
+Think of the engine as a taxi meter. It prices the distance it watched itself, at the published tariff. It can tell you who rode where while the ride happens. It does not read your bank statement on its own. The result is attribution and detection, not your invoice.
 
 The engine does three things with each flow record:
 
@@ -21,7 +21,7 @@ The engine does three things with each flow record:
 
 Three ground rules shape the feature.
 
-- **Volume times list price, not billing.** The engine reads no cloud billing data. Its only price input is a table of per-class rates (the built-in table, or the one you supply). The package comment says full billing reconciliation is out of scope ([`internal/cost/cost.go`](../internal/cost/cost.go) lines 15 to 17), and the configuration reference describes the engine as volume times public pricing with no billing-API calls ([Configuration](configuration.md#finops--egress-cost)). The engine therefore prices what probectl observed, not what the provider billed.
+- **Volume times list price, not billing.** The engine calls no billing API and fetches no bill. Its only price input is a table of per-class rates (the built-in table, or the one you supply). It therefore prices what probectl observed, not what the provider billed. When you hand it a bill, it shows the two side by side ([Check against a cloud bill](#check-against-a-cloud-bill)).
 - **Degrade, do not guess.** With no price table the engine runs in **volume-only mode**: bytes are still attributed, dollars stay zero, and `priced: false` is returned. With no zone rules every flow lands in class `unknown`, which has no rate ([`engine.go`](../internal/cost/engine.go), `Summary`, and [`TestDegradationWithoutPricing`](../internal/cost/cost_test.go)).
 - **Pricing freshness is visible.** Every price table carries a source, an as-of date and a license note. The summary returns the source and the as-of date, and the **Cost** page shows them ([`pricing.go`](../internal/cost/pricing.go) lines 32 to 35, [`CostPage.tsx`](../web/src/routes/CostPage.tsx)).
 
@@ -94,6 +94,68 @@ To use your own rates, point `PROBECTL_COST_PRICES_FILE` at a JSON file in the `
 
 The keys, defaults and the setting for each are in [Configuration](configuration.md#finops--egress-cost).
 
+## Check against a cloud bill
+
+A list price is a guess about your contract, and flows cover only the traffic that something exported. A **bill check** shows how far both are from what your provider charged. You hand over one month's cost export. probectl adds up its network lines per traffic class and puts your own stored flows of the same month beside them.
+
+1. Export one month from your provider.
+
+   | Provider | What to export | Format |
+   | --- | --- | --- |
+   | AWS | the Cost and Usage Report, in either column style | CSV |
+   | Azure | a Cost Management export of the cost and usage details | CSV |
+   | Google Cloud | the standard usage cost table, extracted from BigQuery as `NEWLINE_DELIMITED_JSON` | one JSON object per line; CSV cannot hold its nested columns |
+
+2. Cut a large export down to its network lines. The check reads 32 MiB, and a whole report can be far larger. For a CSV, keep its header:
+
+   ```sh
+   { head -n 1 report.csv; grep -iE 'DataTransfer|AWS-(In|Out)|Bandwidth|data transfer' report.csv; } > network.csv
+   ```
+
+   For Google Cloud, `grep -iE 'data transfer|egress' billing.jsonl > network.jsonl` does the same.
+
+3. Compare it, here or in the **Check against a cloud bill** card on the Cost page. A `.gz` file is unpacked first.
+
+   ```sh
+   probectl cost bill-check network.csv
+   ```
+
+This is the output for the made-up AWS sample in [`internal/cost/testdata/bills`](../internal/cost/testdata/bills/aws-cur.csv), beside flows of 291, 51 and 248 GiB:
+
+```text
+AWS bill for 2026-11: 8 usage lines, 5 for network traffic
+Measured from stored flows between 2026-11-01 00:00 and 2026-11-30 23:00 UTC
+          TRAFFIC  BILLED GB  MEASURED GB  DIFFERENCE  BILLED USD  MEASURED USD  DIFFERENCE
+  internet_egress      300.0        291.0        +9.0       27.00         26.19       +0.81
+     inter_region       50.0         51.0        -1.0        5.00          1.02       +3.98
+         inter_az      500.0        248.0      +252.0        5.00          2.48       +2.52
+AWS bills a transfer between zones at both ends, so its GB are twice the traffic.
+Not compared: AmazonCloudFront EU-DataTransfer-Out-Bytes, 40.0 GB, 3.40 USD
+```
+
+The provider is told from the column names, and the month is the one most lines belong to. Each network line is sorted by the provider's own name for it ([`bill.go`](../internal/cost/bill.go)):
+
+| Class | AWS usage type | Azure meter | Google Cloud SKU (product code) |
+| --- | --- | --- | --- |
+| `internet_egress` | `<region>-DataTransfer-Out-Bytes` | ends in `Data Transfer Out` | `... to Internet ...` or `Network Internet ...` |
+| `inter_region` | `<region>-<region>-AWS-Out-Bytes` | holds `Intra Continent`, `Inter Continent` or `Inter Region` | `Network Inter Region ...` |
+| `inter_az` | `<region>-DataTransfer-Regional-Bytes` | holds `Inter-Availability Zone` | `Network Inter Zone ...` |
+
+Inbound traffic is free at all three, so its lines are left out, as are taxes, credits, refunds and fees. A network line of another kind, such as a content delivery network or a private circuit, is listed below the table instead of being forced into a class.
+
+Expect a difference, and read it with these in mind:
+
+- **AWS bills a zone crossing at both ends.** Its gigabytes are twice the traffic. The built-in `inter_az` rate is the price of one end, so a [price table](#price-table-override) made for AWS holds twice that rate.
+- **The flows may cover less than the month.** The second line of the output says from when. The month is read newest first and for a few seconds only, so a very large month can start later than its first day.
+- **Traffic that no exporter saw is not in the flows,** and traffic from an address without a zone rule has no class.
+- **Your contract is not the list price.** `BILLED` holds your discounts; `MEASURED` holds the price table's rate.
+- **A GB is not the same everywhere.** probectl counts in units of 2^30 bytes, as Google Cloud bills. AWS and Azure do not say which they use for traffic. If it is 10^9 bytes, their gigabytes read 7 percent higher for the same traffic.
+- **Another currency** compares in gigabytes only.
+
+The export is held in memory for the comparison and then dropped. It is not stored, logged or sent anywhere ([`cost_bill.go`](../internal/control/cost_bill.go)). An export that cannot be read is refused with the line at fault, never with the line's content.
+
+The reader is built from the column names and usage names that the three providers publish, and tested on made-up files in those formats. It has not yet read a customer's real invoice.
+
 ## Worked example: the checkout service
 
 The engine's own unit tests use one fixture ([`cost_test.go`](../internal/cost/cost_test.go) lines 20 to 36). This page follows it from rules to dollars.
@@ -152,6 +214,7 @@ This page shows no sample response, because the repository holds no recorded res
   When the engine is off, the route returns only `{"cost_running": false}`.
 - **Chatty pairs.** A pair of zones for one service is flagged `chatty` once it has moved at least 1 GiB of paid traffic. Only `inter_az` and `inter_region` flows count. Same-zone and internet traffic never do, because the point is to find money leaking across internal boundaries ([`engine.go`](../internal/cost/engine.go), `DefaultChattyThresholdBytes` and `Observe`, and [`TestChattyCrossAZDetection`](../internal/cost/cost_test.go)).
 - **Budget [alerts](glossary.md#alert).** Crossing a budget raises a `cost.budget_exceeded` signal on plane `cost`, severity warning, into the [incident](glossary.md#incident) pipeline for a person to review. probectl never throttles traffic ([`engine.go`](../internal/cost/engine.go) lines 29 to 31; [`costapi.go`](../internal/control/costapi.go) lines 12 to 13). A budget covers the current UTC calendar month and starts at zero when the month changes. A flow whose timestamp falls outside the current month still counts toward volume and the trend, but not toward the budget ([`TestBudgetUsesCurrentUTCMonthDespiteLateObservations`](../internal/cost/cost_test.go)). Each budget raises at most one signal per tenant per month. The next section explains how that holds across replicas.
+- **Bill check.** `POST /v1/cost/bill-check` also needs `metrics.read`. It takes the text of a cost export and returns the billed and the measured traffic of its month ([Check against a cloud bill](#check-against-a-cloud-bill)).
 - **CLI.** `probectl cost summary` calls the same route ([`internal/cli/surfaces.go`](../internal/cli/surfaces.go) line 336). Running `probectl cost` with no subcommand lists it.
 - **Cost page** (`/cost`). It shows totals with pricing provenance, team showback (egress, cost and effective dollars per GiB), a window selector over the retained trend, chatty conversations, budget status, and notices for volume-only mode and unmapped zones ([`CostPage.tsx`](../web/src/routes/CostPage.tsx); route in [`AppRoutes.tsx`](../web/src/routes/AppRoutes.tsx) line 177). It also holds a carbon card, which [Carbon](carbon.md) describes ([`CostPage.tsx`](../web/src/routes/CostPage.tsx) imports `useCarbon`). **Dashboards** (`/dashboards`) and **Explorer** (`/explore`) give the wider cross-plane views ([`AppRoutes.tsx`](../web/src/routes/AppRoutes.tsx) lines 174 and 175).
 

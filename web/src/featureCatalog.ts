@@ -265,7 +265,7 @@ export const REQUIRED_FEATURES: RequiredFeature[] = [
   {
     id: 'F41',
     name: 'FinOps/egress cost',
-    status: 'partial',
+    status: 'delivered',
     source: 'contract:features',
   },
   {

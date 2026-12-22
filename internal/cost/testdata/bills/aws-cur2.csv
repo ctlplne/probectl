@@ -1,0 +1,9 @@
+line_item_usage_account_id,line_item_line_item_type,line_item_usage_start_date,line_item_usage_end_date,line_item_product_code,line_item_usage_type,line_item_operation,line_item_usage_amount,pricing_unit,line_item_currency_code,line_item_unblended_cost
+111122223333,Usage,2026-11-01T00:00:00Z,2026-11-01T01:00:00Z,AmazonEC2,DataTransfer-Out-Bytes,PublicIP-Out,100,GB,USD,9.00
+111122223333,Usage,2026-11-01T00:00:00Z,2026-11-01T01:00:00Z,AmazonEC2,EUC1-DataTransfer-Out-Bytes,PublicIP-Out,200,GB,USD,18.00
+111122223333,Usage,2026-11-01T00:00:00Z,2026-11-01T01:00:00Z,AmazonEC2,EUC1-DataTransfer-Regional-Bytes,InterZone-Out,500,GB,USD,5.00
+111122223333,Usage,2026-11-01T00:00:00Z,2026-11-01T01:00:00Z,AmazonEC2,USE2-APS3-AWS-Out-Bytes,InterRegion-Out,50,GB,USD,5.00
+111122223333,Usage,2026-11-01T00:00:00Z,2026-11-01T01:00:00Z,AmazonEC2,DataTransfer-In-Bytes,PublicIP-In,300,GB,USD,0.00
+111122223333,Usage,2026-11-01T00:00:00Z,2026-11-01T01:00:00Z,AmazonEC2,BoxUsage:m5.large,RunInstances,1,Hrs,USD,0.10
+111122223333,Tax,2026-11-01T00:00:00Z,2026-12-01T00:00:00Z,AmazonEC2,,,0,,USD,3.70
+111122223333,Credit,2026-11-01T00:00:00Z,2026-12-01T00:00:00Z,AmazonEC2,,,0,,USD,-2.00

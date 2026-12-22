@@ -13,8 +13,11 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -98,6 +101,23 @@ func TestShippedCostEngineFromCollectedFlows(t *testing.T) {
 			renderShippedCostShot(t, stack, &lanes[0], theme, "FX-48-F41-cost-after-restart",
 				"Accumulation opened", "restart rebuilds this month from the stored flows")
 		}
+
+		// Two tenants with the same addresses check the same bill: each reads its
+		// own stored flows, and none is sorted before the tenant maps its zones.
+		bill := shippedAWSBill(t, stack, sent[0], 1.25)
+		for i := range lanes {
+			lane := &lanes[i]
+			if unmapped := checkShippedBill(t, stack, lane, bill); unmapped.ZonesMapped || unmapped.Classes[2].MeasuredGB != 0 || unmapped.MeasuredFrom.IsZero() {
+				t.Fatalf("%s's check without zone rules: %+v", lane.name, unmapped)
+			}
+			lane.do(t, stack, http.MethodPut, "/v1/cost/maps", map[string]any{
+				"zones": "10.190.30.0/24=us-east-1a,10.190.1.0/24=us-east-1b", "services": "", "budgets": "", "revision": 0}, nil, http.StatusOK)
+			check := checkShippedBill(t, stack, lane, bill)
+			zones, own := check.Classes[2], float64(amounts[i]*10)/(1<<30)
+			if !check.ZonesMapped || zones.MeasuredGB != own || zones.DifferenceGB != 1.25-own || zones.MeasuredCost != nil || check.PricingSource != "" {
+				t.Fatalf("%s's bill was not compared with its own %v GiB: %+v", lane.name, own, check)
+			}
+		}
 	})
 
 	t.Run("sovereign-pricing", func(t *testing.T) {
@@ -142,7 +162,56 @@ func TestShippedCostEngineFromCollectedFlows(t *testing.T) {
 		for _, theme := range []string{"light", "dark"} {
 			renderShippedCost(t, stack, &lane, theme, "checkout", "payments", "chatty", "exceeded", "Accumulation opened")
 		}
+
+		// AWS bills a zone crossing at both ends: twice the 3.75 GiB, at its rate.
+		bill := shippedAWSBill(t, stack, firstAt, 7.5)
+		check := checkShippedBill(t, stack, &lane, bill)
+		zones := check.Classes[2]
+		if check.Provider != "aws" || check.MonthName != firstAt.Format("2006-01") || check.NetworkLines != 2 || zones.Class != cost.ClassInterAZ ||
+			zones.BilledGB != 7.5 || zones.MeasuredGB != 3.75 || zones.DifferenceGB != 3.75 || !zones.BothEndsBilled ||
+			zones.MeasuredCost == nil || !exactUSD(*zones.MeasuredCost) || zones.DifferenceCost == nil || !exactUSD(*zones.DifferenceCost) ||
+			check.MeasuredFrom.After(firstAt) || check.MeasuredUntil.After(secondAt) || check.PricingSource == "" {
+			t.Fatalf("the bill check lost the billed or the measured traffic: %+v", check)
+		}
+		for _, theme := range []string{"light", "dark"} {
+			testsupport.RenderUI(t, testsupport.RenderSpec{
+				URL: stack.BaseURL + "/ui/cost", Theme: theme, Accessibility: true,
+				Cookies:        []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: lane.cookie}},
+				TrustCertFiles: stack.TrustCerts(), CAFile: stack.CAFile,
+				Expect: []string{"Check against a cloud bill"},
+				Steps: []testsupport.RenderStep{{Upload: `input[type="file"]`, Value: bill},
+					{Click: "Compare", Expect: []string{"AWS bill for " + check.MonthName, "bills a transfer between zones at both ends", "+$0.04"}}},
+				ScreenshotName: "FX-41-F41-bill-check-" + theme, ScreenshotAt: `div:has(> form input[type="file"])`,
+			})
+		}
 	})
+}
+
+// shippedAWSBill writes a Cost and Usage Report of one month: what AWS charges for
+// this much traffic between zones, and a compute line that is none of it.
+func shippedAWSBill(t *testing.T, stack *shipped.Stack, at time.Time, gb float64) string {
+	t.Helper()
+	day := at.UTC().Format("2006-01-02T00:00:00Z")
+	lines := []string{"lineItem/UsageAccountId,lineItem/LineItemType,lineItem/UsageStartDate,lineItem/ProductCode,lineItem/UsageType,lineItem/Operation,lineItem/UsageAmount,lineItem/CurrencyCode,lineItem/UnblendedCost",
+		"111122223333,Usage," + day + ",AmazonEC2,BoxUsage:t3.medium,RunInstances,24,USD,0.9984"}
+	for _, end := range []string{"InterZone-In", "InterZone-Out"} {
+		lines = append(lines, fmt.Sprintf("111122223333,Usage,%s,AmazonEC2,DataTransfer-Regional-Bytes,%s,%v,USD,%v", day, end, gb/2, gb/200))
+	}
+	path := filepath.Join(stack.Dir, "aws-"+strconv.FormatFloat(gb, 'f', -1, 64)+".csv")
+	if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func checkShippedBill(t *testing.T, stack *shipped.Stack, lane *nativeLane, bill string) cost.BillCheck {
+	t.Helper()
+	var check cost.BillCheck
+	stack.MustCLI(t, map[string]string{"PROBECTL_API_TOKEN": lane.apiToken}, &check, "cost", "bill-check", bill)
+	if len(check.Classes) != 3 {
+		t.Fatalf("the bill check of %s lost a traffic class: %+v", lane.name, check)
+	}
+	return check
 }
 
 func writeShippedCostObservation(t *testing.T, lane *nativeLane, sequence int, amount uint64) time.Time {

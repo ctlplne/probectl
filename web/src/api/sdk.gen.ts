@@ -1537,6 +1537,21 @@ export interface ConfigChangeReference {
   previous_version: number
 }
 
+export interface CostBillCheck {
+  classes: JsonObject[]
+  currency: string
+  lines: number
+  measured_from?: string
+  measured_until?: string
+  month: string
+  network_lines: number
+  other_month_lines: number
+  pricing_source?: string
+  provider: "aws" | "azure" | "gcp"
+  unmatched: JsonObject[]
+  zones_mapped: boolean
+}
+
 export interface CoverageDebtAction {
   href: "/targets" | "/topology"
   kind: "navigate"
@@ -6371,6 +6386,12 @@ export interface ExportComplianceEvidenceRequest {
 
 export type ExportComplianceEvidenceResponse = JsonObject
 
+export interface CheckCostBillRequest {
+  body: JsonObject
+}
+
+export type CheckCostBillResponse = CostBillCheck
+
 export interface GetCostMapsRequest {
 }
 
@@ -8986,6 +9007,12 @@ export class ProbectlSDKClient {
     let path = "/v1/compliance/evidence"
     const query = new URLSearchParams()
     return this.requestJSON<ExportComplianceEvidenceResponse>("GET", path, query, undefined)
+  }
+
+  async checkCostBill(request: CheckCostBillRequest): Promise<CheckCostBillResponse> {
+    let path = "/v1/cost/bill-check"
+    const query = new URLSearchParams()
+    return this.requestJSON<CheckCostBillResponse>("POST", path, query, request.body)
   }
 
   async getCostMaps(): Promise<GetCostMapsResponse> {

@@ -21,6 +21,7 @@
 //                "gone": true, "vanish": "another control's name"},
 //               {"fill": "#css-selector", "value": "typed text"},
 //               {"select": "css-selector of a <select>", "value": "option value"},
+//               {"upload": "css-selector of a file input", "value": "/path/to/file"},
 //               {"click": "Export", "role": "link", "download": "/path/to/save"},
 //               {"click": "Erase", "within": "[role=dialog]"}],
 //     "controls": [{"role": "button", "name": "accessible name"}],
@@ -35,7 +36,8 @@
 // action a confirm dialog completes). A "fill" step types into the ONE
 // element its CSS selector matches (a
 // third-party form such as an IdP login page); a "select" step chooses the
-// option with that value in the ONE <select> its selector matches. A click
+// option with that value in the ONE <select> its selector matches; an
+// "upload" step gives the ONE file input its selector matches a file. A click
 // step with "download" expects the click to start a download and saves the
 // file at that path; "within" looks for the control only inside the ONE
 // element its CSS selector matches (a dialog whose submit button shares the
@@ -170,6 +172,15 @@ async function main() {
           await page.locator(step.fill).fill(step.value ?? "", { timeout: remaining() });
         } catch (err) {
           result.missing.push(`fill "${step.fill}": ${String(err).split("\n")[0]}`);
+          break;
+        }
+        continue;
+      }
+      if (step.upload) {
+        try {
+          await page.locator(step.upload).setInputFiles(step.value, { timeout: remaining() });
+        } catch (err) {
+          result.missing.push(`upload "${step.upload}": ${String(err).split("\n")[0]}`);
           break;
         }
         continue;

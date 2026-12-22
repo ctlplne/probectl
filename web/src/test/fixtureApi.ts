@@ -13,6 +13,57 @@ export function jsonResponse(body: unknown, status = 200): Response {
   })
 }
 
+/** An AWS bill beside the flows a tenant measured in the same month. */
+export const costBillCheck = {
+  provider: 'aws',
+  month: '2026-05',
+  currency: 'USD',
+  lines: 1240,
+  network_lines: 312,
+  other_month_lines: 3,
+  measured_from: '2026-05-01T00:00:00Z',
+  measured_until: '2026-05-31T23:00:00Z',
+  zones_mapped: true,
+  pricing_source: 'public cloud pricing pages (representative list rates)',
+  classes: [
+    {
+      class: 'internet_egress',
+      billed_gb: 300,
+      billed_cost: 27,
+      measured_gb: 291.4,
+      measured_cost: 26.23,
+      difference_gb: 8.6,
+      difference_cost: 0.77,
+      billed_per_gb: 0.09,
+      list_per_gb: 0.09,
+    },
+    {
+      class: 'inter_region',
+      billed_gb: 50,
+      billed_cost: 1,
+      measured_gb: 52.5,
+      measured_cost: 1.05,
+      difference_gb: -2.5,
+      difference_cost: -0.05,
+      billed_per_gb: 0.02,
+      list_per_gb: 0.02,
+    },
+    {
+      class: 'inter_az',
+      billed_gb: 500,
+      billed_cost: 5,
+      measured_gb: 248,
+      measured_cost: 2.48,
+      difference_gb: 252,
+      difference_cost: 2.52,
+      billed_per_gb: 0.01,
+      list_per_gb: 0.01,
+      both_ends_billed: true,
+    },
+  ],
+  unmatched: [{ name: 'AmazonCloudFront EU-DataTransfer-Out-Bytes', gb: 40, cost: 3.4 }],
+}
+
 const TENANT_ID = '00000000-0000-4000-8000-000000000001'
 const EDGE_DNS_TEST_ID = '10000000-0000-4000-8000-000000000001'
 const API_GATEWAY_TEST_ID = '10000000-0000-4000-8000-000000000002'
@@ -1737,6 +1788,7 @@ export function fixtureFetch(
       if (method === 'GET') return jsonResponse(maps)
       if (method === 'PUT') return jsonResponse({ ...maps, revision: 4 })
     }
+    if (path === '/v1/cost/bill-check' && method === 'POST') return jsonResponse(costBillCheck)
     if (path === '/v1/slos/definitions' && method === 'GET')
       return jsonResponse({ items: [sloDefinition] })
     if (path === '/v1/slos/definitions' && method === 'POST')

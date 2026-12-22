@@ -1647,6 +1647,21 @@ type ConfigChangeReference struct {
 	PreviousVersion int                         `json:"previous_version"`
 }
 
+type CostBillCheck struct {
+	Classes         []map[string]any `json:"classes"`
+	Currency        string           `json:"currency"`
+	Lines           int              `json:"lines"`
+	MeasuredFrom    string           `json:"measured_from,omitempty"`
+	MeasuredUntil   string           `json:"measured_until,omitempty"`
+	Month           string           `json:"month"`
+	NetworkLines    int              `json:"network_lines"`
+	OtherMonthLines int              `json:"other_month_lines"`
+	PricingSource   string           `json:"pricing_source,omitempty"`
+	Provider        string           `json:"provider"`
+	Unmatched       []map[string]any `json:"unmatched"`
+	ZonesMapped     bool             `json:"zones_mapped"`
+}
+
 type CoverageDebtAction struct {
 	Href  string `json:"href"`
 	Kind  string `json:"kind"`
@@ -7643,6 +7658,21 @@ func (c *Client) ExportComplianceEvidence(ctx context.Context, req ExportComplia
 		return nil, err
 	}
 	return out, nil
+}
+
+// Compare a cloud bill with the tenant's measured traffic
+type CheckCostBillRequest struct {
+	Body *map[string]any `json:"-"`
+}
+
+func (c *Client) CheckCostBill(ctx context.Context, req CheckCostBillRequest) (*CostBillCheck, error) {
+	path := "/v1/cost/bill-check"
+	query := url.Values{}
+	var out CostBillCheck
+	if err := c.doJSON(ctx, http.MethodPost, path, query, req.Body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // Read the tenant's own cost maps

@@ -10,6 +10,7 @@ import userEvent from '@testing-library/user-event'
 import axe from 'axe-core'
 import { renderApp } from './renderApp'
 import { jsonResponse } from './fetchStub'
+import { costBillCheck } from './fixtureApi'
 import type { CostResponse } from '../api/cost'
 
 /** S44 surface: the FinOps cost summary — showback, chatty pairs, budgets. */
@@ -98,6 +99,74 @@ const carbonFixture = {
 }
 
 describe('cost / FinOps summary (S44)', () => {
+  test('sets a cloud bill beside the measured traffic', async () => {
+    const sent: unknown[] = []
+    const base = stubWith(summaryFixture())
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).endsWith('/v1/cost/bill-check')) {
+        sent.push(JSON.parse(String(init?.body)))
+        return jsonResponse(costBillCheck)
+      }
+      return base(input, init)
+    })
+    renderApp('/cost')
+    const user = userEvent.setup()
+    const compare = await screen.findByRole('button', { name: 'Compare' })
+    expect(compare).toBeDisabled()
+    await user.upload(
+      screen.getByLabelText('Cost export'),
+      new File(['lineItem/UsageType\nDataTransfer-Out-Bytes\n'], 'aws.csv', { type: 'text/csv' }),
+    )
+    await user.click(compare)
+    const table = await screen.findByRole('table', { name: 'Billed and measured network traffic' })
+    expect(sent).toEqual([{ bill: 'lineItem/UsageType\nDataTransfer-Out-Bytes\n' }])
+    const zones = within(table).getByRole('row', { name: /Between zones/ })
+    expect(zones).toHaveTextContent('500.0')
+    expect(zones).toHaveTextContent('+252.0')
+    expect(zones).toHaveTextContent('+$2.52')
+    expect(within(table).getByRole('row', { name: /Between regions/ })).toHaveTextContent('-$0.05')
+    expect(screen.getByText(/AWS bill for 2026-05/)).toHaveTextContent('3 lines of another month')
+    expect(screen.getByText(/bills a transfer between zones at both ends/)).toBeInTheDocument()
+    expect(
+      screen.getByRole('table', { name: 'Network lines that are not compared' }),
+    ).toHaveTextContent('$3.40')
+  })
+
+  test('says why a bill was not compared, and what the measured side lacks', async () => {
+    const base = stubWith(summaryFixture())
+    let answer = jsonResponse(
+      {
+        error: { code: 'validation_failed', message: 'cost: not a bill export: line 2 is not CSV' },
+      },
+      422,
+    )
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).endsWith('/v1/cost/bill-check') ? answer : base(input, init),
+    )
+    renderApp('/cost')
+    const user = userEvent.setup()
+    const field = await screen.findByLabelText('Cost export')
+    await user.upload(field, new File(['x'], 'bill.csv'))
+    await user.click(screen.getByRole('button', { name: 'Compare' }))
+    expect(await screen.findByText(/line 2 is not CSV/)).toBeInTheDocument()
+
+    answer = jsonResponse({
+      ...costBillCheck,
+      currency: 'EUR',
+      zones_mapped: false,
+      measured_from: undefined,
+      measured_until: undefined,
+      classes: costBillCheck.classes.map((row) => ({ ...row, difference_cost: undefined })),
+      unmatched: [],
+    })
+    await user.click(screen.getByRole('button', { name: 'Compare' }))
+    expect(await screen.findByRole('note', { name: 'bill zones unmapped' })).toBeInTheDocument()
+    expect(screen.getByText(/No flows of that month are stored/)).toBeInTheDocument()
+    const table = screen.getByRole('table', { name: 'Billed and measured network traffic' })
+    expect(table).toHaveTextContent('€27.00')
+    expect(table).toHaveTextContent('—')
+  })
+
   test('setup guidance points every tenant at its own cost maps', async () => {
     const data = summaryFixture()
     data.summary!.zones_mapped = false

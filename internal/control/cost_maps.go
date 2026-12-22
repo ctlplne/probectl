@@ -42,6 +42,7 @@ func (s *Server) costMapsRoutes() []apiRoute {
 	return []apiRoute{
 		{http.MethodGet, "/v1/cost/maps", s.handleGetCostMaps, ai.PermMetricsRead},
 		{http.MethodPut, "/v1/cost/maps", s.handlePutCostMaps, permTenantWrite},
+		{http.MethodPost, "/v1/cost/bill-check", s.handleCostBillCheck, ai.PermMetricsRead},
 	}
 }
 

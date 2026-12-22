@@ -80,7 +80,8 @@ type RenderControl struct {
 // fails the render instead of clicking a guess. A Fill step instead types
 // Value into the one element the CSS selector Fill matches (a third-party
 // form, such as an IdP login page), and a Select step chooses the option
-// whose value is Value in the one <select> the CSS selector Select matches.
+// whose value is Value in the one <select> the CSS selector Select matches. An
+// Upload step gives the one file input that selector matches the file at Value.
 // A click step with Download set expects the click to start a download (a
 // link with the download attribute) and saves the file at that path; Within
 // looks for the control only inside the one element that CSS selector matches
@@ -101,6 +102,7 @@ type RenderStep struct {
 	Vanish       string   `json:"vanish,omitempty"`
 	Fill         string   `json:"fill,omitempty"`
 	Select       string   `json:"select,omitempty"`
+	Upload       string   `json:"upload,omitempty"`
 	Value        string   `json:"value,omitempty"`
 	Download     string   `json:"download,omitempty"`
 }

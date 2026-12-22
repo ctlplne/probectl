@@ -8,6 +8,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import styles from './cost.module.css'
 import { Page } from './RoutePage'
+import { CostBillCard } from './CostBillCard'
 import { CostMapsCard } from './CostMapsCard'
 import {
   Badge,
@@ -348,6 +349,7 @@ export function CostPage() {
         </>
       )}
 
+      {data?.cost_running ? <CostBillCard /> : null}
       <CarbonCard />
     </Page>
   )

@@ -751,6 +751,13 @@ export const API_CALL_CONTRACTS = [
     generated: 'PutCostMapsResponse',
   },
   {
+    file: 'api/cost.ts',
+    method: 'POST',
+    path: '/cost/bill-check',
+    response: 'CostBillCheck',
+    generated: 'CheckCostBillResponse',
+  },
+  {
     file: 'api/dashboardReporting.ts',
     method: 'GET',
     path: '/dashboards',

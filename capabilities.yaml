@@ -705,8 +705,8 @@ capabilities:
     owner: performance/product
     engine: {refs: ["file:internal/cost"]}
     binary: {refs: ["file:cmd/probectl-control/serve_runtime.go#control.BuildCost("]}
-    api: {refs: ["api:GET /v1/cost/summary"]}
-    cli: {refs: ["cli:probectl cost summary"]}
+    api: {refs: ["api:GET /v1/cost/summary", "api:POST /v1/cost/bill-check"]}
+    cli: {refs: ["cli:probectl cost summary", "cli:probectl cost bill-check"]}
     ui: {refs: ["ui:F41@/cost"]}
     docs: {refs: ["file:docs/finops.md#FinOps / egress cost observability"]}
     config_keys: {refs: ["config:PROBECTL_COST_ENABLED", "config:PROBECTL_COST_PRICES_FILE"]}

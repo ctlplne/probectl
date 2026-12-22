@@ -26,7 +26,7 @@ Chaos testing belongs to the same family of "does the platform do its job" quest
 
 None of these features acts on the network. Cost never throttles traffic, an SLO never blocks anything, and the carbon view changes nothing. Each output is a signal or a number that a person reads ([`engine.go`](../../internal/cost/engine.go) says a budget breach never throttles or blocks traffic).
 
-The [product contract](../contract/product-contract.json) records the delivery state of the four numbered features: [FinOps](../glossary.md#finops) (F41) is `partial`; SLO (F42), chaos (F47) and carbon (F48) are `delivered`.
+The [product contract](../contract/product-contract.json) records the delivery state of the four numbered features: [FinOps](../glossary.md#finops) (F41), SLO (F42), chaos (F47) and carbon (F48) are all `delivered`.
 
 ## How it works
 
@@ -34,7 +34,7 @@ The [product contract](../contract/product-contract.json) records the delivery s
 
 The cost engine reads the flow stream, resolves each end of a flow to a zone or region using rules you write, gives the flow a **traffic class** (a label for how far the bytes travelled, such as same zone or across regions), prices it and attributes it to a service and team ([`cost.go`](../../internal/cost/cost.go), [`engine.go`](../../internal/cost/engine.go)).
 
-Cloud providers bill for **egress**, which is traffic that leaves a boundary such as a zone or region, so where a byte travels matters more than how many bytes there are. The engine prices observed volume at list rates and does not reconcile your cloud invoice. [FinOps](../finops.md) holds the classes, rates, rule syntax, budgets and unpriced behavior, and [Configuration](../configuration.md) holds the defaults.
+Cloud providers bill for **egress**, which is traffic that leaves a boundary such as a zone or region, so where a byte travels matters more than how many bytes there are. The engine prices observed volume at list rates. Hand it a cost export from your provider and it shows the bill beside that volume ([bill check](../finops.md#check-against-a-cloud-bill)). [FinOps](../finops.md) holds the classes, rates, rule syntax, budgets and unpriced behavior, and [Configuration](../configuration.md) holds the defaults.
 
 ### SLO: a budget you can spend
 

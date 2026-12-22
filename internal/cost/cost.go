@@ -13,8 +13,9 @@
 // Design constraints (the S44 watch-outs):
 //
 //   - Volume × public pricing FIRST. Cloud billing APIs vary and lag, so the
-//     engine prices observed egress volume against list rates; full billing
-//     reconciliation is explicitly out of scope.
+//     engine prices observed egress volume against list rates. A bill that an
+//     operator hands over is set beside that volume (ParseBill, BillCheck);
+//     nothing is fetched from a billing API.
 //   - Degrade gracefully without pricing: no price table → volume-only
 //     accounting (bytes attributed, dollars zero, priced=false surfaced
 //     honestly) — never a refusal, never an invented rate.
