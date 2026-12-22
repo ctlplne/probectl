@@ -238,6 +238,12 @@ func (b *RegistryBinding) Verify(ctx context.Context, tenantID, agentID string) 
 			return nil
 		})
 	if err != nil {
+		// A tenant that is gone cannot be looked up, and waiting will not bring
+		// it back: its leftover records are refused, or they would hold up the
+		// lane for everyone behind them.
+		if gone := b.gateTenantLifecycle(ctx, tenantID); gone != nil {
+			return gone
+		}
 		// Lookup failure ≠ "not bound", but both REJECT: fail closed. The
 		// distinction is what an operator acts on — "unavailable" sends them to
 		// the database — so only a real lookup failure can reach here (DPR-114).

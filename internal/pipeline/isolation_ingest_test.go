@@ -21,6 +21,7 @@ package pipeline
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"sync"
@@ -134,6 +135,34 @@ func TestRegistryBindingLookupIsTenantScoped(t *testing.T) {
 	// returns nothing → fail closed, even though agent-1 exists globally.
 	if err := binding.Verify(ctx, b, ag); err == nil {
 		t.Fatal("CROSS-TENANT: agent-1 verified under tenant B (RLS lookup leaked)")
+	}
+}
+
+// unknownTenantRouter answers as the registry-backed router does about a tenant
+// that is no longer in the registry.
+type unknownTenantRouter struct{ tenancy.PooledRouter }
+
+func (unknownTenantRouter) TargetsFor(context.Context, string) (tenancy.Targets, error) {
+	return tenancy.Targets{}, errors.New("tenant is not present in the registry")
+}
+
+// A tenant's records can outlive it on the bus. They are refused, so the lane
+// moves on; taken for an outage they were retried forever, and held up every
+// tenant behind them. A tenant that still exists keeps its records waiting.
+func TestRecordsOfATenantThatIsGoneAreRefusedNotRetried(t *testing.T) {
+	ctx := context.Background()
+	pool := pgPool(ctx, t)
+	defer pool.Close()
+	a, _, ag := twoTenantsOneAgent(ctx, t, pool)
+	tenancy.SetRouter(unknownTenantRouter{})
+	t.Cleanup(func() { tenancy.SetRouter(nil) })
+
+	const erased = "a0a0a0a0-0000-4000-8000-000000000001"
+	if err := NewRegistryBinding(pool).Verify(ctx, erased, ag); !errors.Is(err, ErrTenantOffboarded) || errors.Is(err, ErrBindingUnavailable) {
+		t.Errorf("a record of an erased tenant: %v, want a refusal", err)
+	}
+	if err := NewRegistryBinding(pool).Verify(ctx, a, ag); !errors.Is(err, ErrBindingUnavailable) {
+		t.Errorf("a record of a tenant that exists, during an outage: %v, want it kept", err)
 	}
 }
 
