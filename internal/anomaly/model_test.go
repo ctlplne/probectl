@@ -9,6 +9,7 @@ package anomaly
 import (
 	"context"
 	"errors"
+	"math"
 	"testing"
 	"time"
 )
@@ -120,6 +121,21 @@ func TestLocalModelFlagsCollapseToZero(t *testing.T) {
 		}
 		if got := findings[0]; got.Direction != "down" {
 			t.Fatalf("direction = %q, want \"down\"", got.Direction)
+		}
+	})
+
+	t.Run("a value that is not a number does not hide a later spike", func(t *testing.T) {
+		for _, bad := range []float64{math.NaN(), math.Inf(1), math.Inf(-1)} {
+			findings := eval(t, series(1000, bad, 1010, 990, 1005, 50000))
+			if len(findings) != 1 || findings[0].Direction != "up" || math.IsNaN(findings[0].Baseline) || findings[0].TrainingWindow.Samples != 4 {
+				t.Fatalf("after %v: %+v", bad, findings)
+			}
+			if findings := eval(t, series(1000, 1010, 990, 1005, bad)); len(findings) != 0 {
+				t.Fatalf("%v itself was scored: %+v", bad, findings)
+			}
+			if findings := eval(t, series(1000, bad, 990, 50000)); len(findings) != 0 {
+				t.Fatalf("two good samples are no baseline: %+v", findings)
+			}
 		}
 	})
 

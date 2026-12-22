@@ -26,6 +26,10 @@ import { IncidentRoutingProposal } from './IncidentRoutingProposal'
 import styles from './incidentDDoSReceipt.module.css'
 import { DateTime } from '../time/DateTime'
 
+// The proposal re-reads the finding's traffic over the finding's own period, and
+// the control plane reads these. Faster rules exist; they cannot size a proposal.
+const proposalWindows = [60, 120, 300]
+
 const mitigationLabels = new Map([
   ['rtbh_review', 'RTBH'],
   ['flowspec_review', 'FlowSpec'],
@@ -85,6 +89,9 @@ function DDoSReceipt({
   })
   const result = receipt.isSuccess && !receipt.isFetching ? receipt.data : undefined
   const matched = result?.incident_id === incidentID && result.episode_id === episode
+  const windowSeconds = result
+    ? (Date.parse(result.current.after.to) - Date.parse(result.current.after.from)) / 1000
+    : 0
   const report = useQuery({
     queryKey: [
       'incident-ddos-report',
@@ -164,16 +171,18 @@ function DDoSReceipt({
               </>
             ) : null}
             {allowRoutingReview && result.current.direction === 'ingress' ? (
-              reviewing ? (
+              !proposalWindows.includes(windowSeconds) ? (
+                <p>
+                  A routing proposal needs a finding measured over 1, 2 or 5 minutes. This one
+                  covers {windowSeconds} seconds, so prepare it from a rule with a longer period.
+                </p>
+              ) : reviewing ? (
                 <IncidentRoutingProposal
                   key={`${tenant.id}:${user.id}:${episode}`}
                   rule={rule}
                   receipt={fingerprint}
                   prefix={result.current.prefix}
-                  windowSeconds={
-                    (Date.parse(result.current.after.to) - Date.parse(result.current.after.from)) /
-                    1000
-                  }
+                  windowSeconds={windowSeconds}
                 />
               ) : (
                 <Button variant="secondary" onClick={() => setReviewing(true)}>

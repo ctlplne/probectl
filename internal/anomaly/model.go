@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"time"
 )
@@ -132,12 +133,11 @@ func (m LocalZScoreModel) Evaluate(ctx context.Context, features []Feature, q Qu
 	var out []Finding
 	for _, pts := range series {
 		sort.Slice(pts, func(i, j int) bool { return pts[i].TS.Before(pts[j].TS) })
-		if len(pts) < 4 {
-			continue
-		}
-		base := pts[:len(pts)-1]
 		cur := pts[len(pts)-1]
-		if cur.Value < q.MinValue {
+		// One value that is not a number makes the whole baseline not a number,
+		// and then nothing ever stands out from it.
+		base := slices.DeleteFunc(slices.Clone(pts[:len(pts)-1]), notFinite)
+		if len(base) < 3 || notFinite(cur) || cur.Value < q.MinValue {
 			continue
 		}
 		mean, std := meanStddev(base)
@@ -223,6 +223,8 @@ func latestSubjectVectors(features []Feature, tenantID string) map[string]map[st
 func subjectVectorKey(tenantID, subject string, ts time.Time) string {
 	return tenantID + "\x00" + subject + "\x00" + ts.Format(time.RFC3339Nano)
 }
+
+func notFinite(f Feature) bool { return math.IsNaN(f.Value) || math.IsInf(f.Value, 0) }
 
 func meanStddev(base []Feature) (float64, float64) {
 	var sum float64

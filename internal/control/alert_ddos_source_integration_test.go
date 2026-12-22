@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -301,7 +302,15 @@ func prepareOriginalPrefixImpact(t *testing.T, f *roleExplanationAPIFixture, row
 		Transport: "tcp", Sampling: 1, Bytes: 1234, BytesScaled: 1234, Packets: 7, PacketsScaled: 7}
 	otherVRF := benignRow
 	otherVRF.AgentID, otherVRF.Bytes, otherVRF.BytesScaled = "other-rtbh-source", 50000000000000000, 50000000000000000
-	if err := rows.Insert(ctx, []flowstore.Row{benignRow, otherVRF}); err != nil {
+	batch := []flowstore.Row{benignRow, otherVRF}
+	// An attack comes from many networks at once.
+	for i := range 100 {
+		source := benignRow
+		source.SrcAddr = fmt.Sprintf("198.18.%d.9", i)
+		source.Bytes, source.BytesScaled, source.Packets, source.PacketsScaled = 10, 10, 1, 1
+		batch = append(batch, source)
+	}
+	if err := rows.Insert(ctx, batch); err != nil {
 		t.Fatal(err)
 	}
 	return input, otherContext
@@ -337,9 +346,9 @@ func assertOwnedPrefixImpact(t *testing.T, raw []byte, at time.Time) {
 	var got remediation.RTBHPreview
 	if err := json.Unmarshal(raw, &got); err != nil || got.Announcement.Prefix != "192.0.2.0/24" || got.Announcement.Family != "ipv4" ||
 		got.Announcement.Community != "64512:100" || !got.Impact.From.Equal(at) || !got.Impact.To.Equal(at.Add(5*time.Minute)) || !got.Impact.Sampled ||
-		got.Impact.Matched.Bytes != "21007199254742234" || got.Impact.Matched.Packets != "8007" || got.Impact.ObservedAddresses != 2 || got.Impact.ObservedRecords != 3 ||
+		got.Impact.Matched.Bytes != "21007199254743234" || got.Impact.Matched.Packets != "8107" || got.Impact.ObservedAddresses != 2 || got.Impact.ObservedRecords != 103 ||
 		got.Impact.KnownBenign.Bytes != "1234" || got.Impact.KnownBenign.Packets != "7" ||
-		got.Impact.Unclassified.Bytes != "21007199254741000" || got.Impact.Unclassified.Packets != "8000" ||
+		got.Impact.Unclassified.Bytes != "21007199254742000" || got.Impact.Unclassified.Packets != "8100" ||
 		bytes.Contains(raw, []byte("198.51.101.42")) {
 		t.Fatal("the review lost exact total, benign subset or protected source scope", got, err)
 	}

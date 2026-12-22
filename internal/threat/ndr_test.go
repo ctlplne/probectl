@@ -8,6 +8,7 @@ package threat
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -197,6 +198,41 @@ func TestBeaconingDetectionAndIntelBoost(t *testing.T) {
 				t.Fatalf("missing intel evidence: %+v", s.Attributes)
 			}
 		}
+	}
+}
+
+// A second rule of a kind watches beside the first. The two used to share one
+// history, so each observation counted twice: the heartbeat looked irregular
+// and neither rule fired, while a name flood fired at half its threshold.
+func TestTwoRulesOfOneKindKeepTheirOwnCount(t *testing.T) {
+	rules := mustRules(t)
+	for _, r := range slices.Clone(rules) {
+		if r.Kind == KindBeaconing || r.Kind == KindDNSExfil {
+			r.ID += "-second"
+			rules = append(rules, r)
+		}
+	}
+	engine := NewEngine(rules, nil, nil)
+	start := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	fired := map[string]int{}
+	count := func(signals []incident.Signal) {
+		for _, s := range signals {
+			fired[s.Attributes["detector.rule"]]++
+		}
+	}
+	for i := range 12 {
+		count(engine.ObserveFlow("t1", FlowObservation{Src: "10.0.0.5", Dst: "203.0.113.9", DstPort: 443, Bytes: 200, At: start.Add(time.Duration(i) * time.Minute)}))
+	}
+	if fired["ndr-beaconing-default"] != 1 || fired["ndr-beaconing-default-second"] != 1 {
+		t.Fatalf("a heartbeat under two rules fired %v, want once each", fired)
+	}
+	// 20 queries of over 200 bytes each: enough bytes, but short of 30 queries.
+	for i := range 20 {
+		name := strings.Repeat("a", 60) + "." + strings.Repeat("b", 60) + "." + strings.Repeat("c", 60) + fmt.Sprintf(".q%02d.example.com", i)
+		count(engine.ObserveDNS("t1", DNSObservation{Source: "10.0.0.5", QName: name, At: start.Add(time.Duration(i) * time.Second)}))
+	}
+	if n := fired["ndr-dns-exfil-default"] + fired["ndr-dns-exfil-default-second"]; n != 0 {
+		t.Fatalf("20 queries passed a threshold of 30 (%d signals)", n)
 	}
 }
 

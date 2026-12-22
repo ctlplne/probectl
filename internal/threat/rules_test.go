@@ -9,6 +9,7 @@ package threat
 import (
 	"bytes"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -86,6 +87,54 @@ func TestLoadRulesOverrideTunesThreshold(t *testing.T) {
 	if beacon == nil || beacon.Version != 2 || beacon.Threshold("min_samples", 0) != 4 ||
 		beacon.Suppress != 4*time.Hour {
 		t.Fatalf("override not applied: %+v", beacon)
+	}
+}
+
+// Changing one number used to reset the rest: suppression went to zero, so the
+// rule raised a signal per observation, and a missing port list meant every
+// port.
+func TestOverrideKeepsWhatItLeavesOut(t *testing.T) {
+	builtin, err := LoadRules("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	load := func(content string) map[string]DetectionRule {
+		t.Helper()
+		dir := t.TempDir()
+		if err := writeFile(dir+"/tune.yaml", content); err != nil {
+			t.Fatal(err)
+		}
+		rules, err := LoadRules(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		byID := map[string]DetectionRule{}
+		for _, r := range rules {
+			byID[r.ID] = r
+		}
+		return byID
+	}
+	got := load("rules:\n  - {id: ndr-lateral-default, version: 2, thresholds: {fanout: 25}}\n")
+	for _, want := range builtin {
+		if want.ID == "ndr-lateral-default" {
+			want.Version = 2
+			want.Thresholds = map[string]float64{"fanout": 25, "window_s": 300}
+		}
+		if !reflect.DeepEqual(got[want.ID], want) {
+			t.Fatalf("%s = %+v, want %+v", want.ID, got[want.ID], want)
+		}
+	}
+
+	got = load(`rules:
+  - {id: ndr-lateral-default, version: 2, suppress: 0s, lists: {ports: []}}
+  - {id: mine, version: 1, kind: lateral, severity: info, base_confidence: 10}
+`)
+	loud, mine := got["ndr-lateral-default"], got["mine"]
+	if loud.Suppress != 0 || len(loud.Lists["ports"]) != 0 || loud.Thresholds["fanout"] != 10 {
+		t.Fatalf("explicit zero suppression and every port = %+v", loud)
+	}
+	if mine.Suppress != time.Hour || mine.Name != "mine" {
+		t.Fatalf("a short new rule = %+v, want an hour of suppression and its id as the title", mine)
 	}
 }
 

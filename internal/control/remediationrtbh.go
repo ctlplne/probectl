@@ -115,9 +115,15 @@ type prefixImpactInventory struct {
 	origins   []store.PrefixImpactFlowBinding
 }
 
+// maxPrefixImpactGroups bounds the groups one preview reads. An attack has many
+// sources, so sources are grouped at the known-benign prefix's own width: that
+// still says exactly which traffic is benign.
+const maxPrefixImpactGroups = 100_000
+
 type prefixImpactCapture struct {
 	view      reportFlowSourceRef
 	prefix    netip.Prefix
+	benign    netip.Prefix
 	width     time.Duration
 	origins   []store.PrefixImpactFlowBinding
 	transport *remediation.FlowSpecTransport
@@ -133,7 +139,12 @@ func (c prefixImpactCapture) preparePlan(plan *flow.QueryPlan) error {
 	plan.Filter = &flow.QueryFilterGroup{Conditions: []flow.QueryPredicate{{Field: "dst_addr", Op: flow.QueryCIDR, Values: []string{c.prefix.String()}}},
 		Groups: []flow.QueryFilterGroup{prefixImpactSenderGroup(c.origins)}}
 	plan.View, plan.DataSeries = "table", "raw"
-	plan.GroupBy, plan.MatrixWith = []string{"agent_id", "exporter", "dst_addr", "src_addr", "sampling"}, nil
+	plan.GroupBy, plan.MatrixWith = []string{"agent_id", "exporter", "dst_addr", "src_prefix", "sampling"}, nil
+	if width := c.benign.Bits(); c.benign.Addr().Is4() {
+		plan.IPv4PrefixLength = &width
+	} else {
+		plan.IPv6PrefixLength = &width
+	}
 	if c.transport != nil {
 		plan.GroupBy = append(plan.GroupBy, "transport")
 		if c.transport.SourcePort != nil {
@@ -145,7 +156,7 @@ func (c prefixImpactCapture) preparePlan(plan *flow.QueryPlan) error {
 	}
 	plan.Metrics = []flow.QueryMetric{{Measure: "bytes", Calculation: "total", Role: "primary"},
 		{Measure: "packets", Calculation: "total", Role: "additional"}, {Measure: "flows", Calculation: "total", Role: "additional"}}
-	plan.RowLimit, plan.PageSize = 25, 25
+	plan.RowLimit, plan.PageSize = maxPrefixImpactGroups, flow.MaxPlanPageRows
 	return nil
 }
 
@@ -239,10 +250,10 @@ func (s *Server) prepareRoutingImpact(ctx context.Context, tenantID string, inpu
 		return empty, apierror.Conflict("the configured protected prefix must match the cited ingress finding")
 	}
 	benign, err := netip.ParsePrefix(inventory.benign.NetworkPrefix)
-	if err != nil || benign.Bits() < 1 || benign.Addr().BitLen() != protected.Addr().BitLen() {
+	if err != nil || benign.Bits() < 1 || benign != benign.Masked() || benign.Addr().BitLen() != protected.Addr().BitLen() {
 		return empty, apierror.Validation("the known benign prefix must use the protected prefix address family")
 	}
-	settings := prefixImpactCapture{view: reportFlowSourceRef{ID: input.WholeViewID, Version: input.WholeViewVersion}, prefix: protected, width: width,
+	settings := prefixImpactCapture{view: reportFlowSourceRef{ID: input.WholeViewID, Version: input.WholeViewVersion}, prefix: protected, benign: benign, width: width,
 		origins: inventory.origins, transport: transport}
 	capture, err := s.captureFlowSourcesWithOptions(ctx, actor, []reportFlowSourceRef{settings.view}, true, false, reportFlowCaptureOptions{
 		SeasonalPeriodEnds: []time.Time{observedTo}, CombineSeasonal: true, PrefixImpact: &settings, ReservedMemoryBytes: budget.MemoryBytes / 4,
@@ -482,19 +493,19 @@ func (totals *prefixImpactTotals) impact(prefix netip.Prefix, from, to time.Time
 }
 
 func (totals *prefixImpactTotals) add(row flowstore.PlanRow, protected, benign netip.Prefix) error {
-	source, srcErr := netip.ParseAddr(row.Group["src_addr"])
+	source, srcErr := netip.ParsePrefix(row.Group["src_prefix"])
 	destination, dstErr := netip.ParseAddr(row.Group["dst_addr"])
 	sampling, sampleErr := strconv.ParseUint(row.Group["sampling"], 10, 64)
 	records, countErr := strconv.Atoi(row.Metrics["flows:total"])
 	amount, byteOK := ddosWindowCounter(row.Metrics["bytes:total"])
 	packets, packetOK := ddosWindowCounter(row.Metrics["packets:total"])
-	if row.Other || srcErr != nil || dstErr != nil || !protected.Contains(destination) || sampleErr != nil || sampling == 0 ||
+	if row.Other || srcErr != nil || source.Bits() != benign.Bits() || dstErr != nil || !protected.Contains(destination) || sampleErr != nil || sampling == 0 ||
 		countErr != nil || records < 1 || records > math.MaxInt-totals.records || !byteOK || !packetOK {
 		return anomaly.ErrDDoSCoverage
 	}
 	totals.bytes.Add(&totals.bytes, amount)
 	totals.packets.Add(&totals.packets, packets)
-	if benign.Contains(source) {
+	if source == benign {
 		totals.benignBytes.Add(&totals.benignBytes, amount)
 		totals.benignPackets.Add(&totals.benignPackets, packets)
 	}

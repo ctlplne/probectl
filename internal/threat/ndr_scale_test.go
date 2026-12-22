@@ -76,7 +76,7 @@ func TestLateralFiredCounterIsConstantWork(t *testing.T) {
 		t.Fatalf("want exactly 1 lateral detection, got %d", hits)
 	}
 
-	st := e.tenants["t1"].lateral[src]
+	st := e.tenants["t1"].lateral[entityKey(rules[0], src)]
 	if st == nil {
 		t.Fatal("no lateral state for the scanning source")
 	}
@@ -120,7 +120,7 @@ func TestLateralMapCapBoundsGrowth(t *testing.T) {
 			}
 		}
 	}
-	st := e.tenants["t1"].lateral[src]
+	st := e.tenants["t1"].lateral[entityKey(rule, src)]
 	if st == nil {
 		t.Fatal("no lateral state for the source")
 	}

@@ -19,6 +19,7 @@ import (
 	"embed"
 	"fmt"
 	"io"
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -97,9 +98,9 @@ type ruleFile struct {
 var builtinRules embed.FS
 
 // LoadRules returns the effective ruleset: the embedded defaults, overlaid
-// with any *.yaml/*.yml files in dir (override matches by rule ID and
-// REPLACES the default — including enabled: false to switch one off; new IDs
-// add detections). dir "" means defaults only. Validation fails closed: a
+// with any *.yaml/*.yml files in dir. A rule with a known ID changes the keys
+// it names, including enabled: false to switch one off; a new ID adds a
+// detection. dir "" means defaults only. Validation fails closed: a
 // malformed rules directory is a startup error, not a silently-empty engine.
 func LoadRules(dir string) ([]DetectionRule, error) {
 	rules, err := loadFS()
@@ -124,12 +125,18 @@ func LoadRules(dir string) ([]DetectionRule, error) {
 			if err != nil {
 				return nil, fmt.Errorf("threat: read rule file %s: %w", name, err)
 			}
-			var f ruleFile
+			var f struct {
+				Rules []yaml.Node `yaml:"rules"`
+			}
 			if err := yaml.Unmarshal(raw, &f); err != nil {
 				return nil, fmt.Errorf("threat: parse rule file %s: %w", name, err)
 			}
 			inFile := map[string]bool{}
-			for _, r := range f.Rules {
+			for i := range f.Rules {
+				r, err := overlayRule(&f.Rules[i], rules, byID)
+				if err != nil {
+					return nil, fmt.Errorf("threat: parse rule file %s: %w", name, err)
+				}
 				if inFile[r.ID] {
 					// Two rules with one ID in one file is an operator mistake,
 					// not an override — fail closed rather than guess.
@@ -137,7 +144,7 @@ func LoadRules(dir string) ([]DetectionRule, error) {
 				}
 				inFile[r.ID] = true
 				if i, ok := byID[r.ID]; ok {
-					rules[i] = r // operator override replaces the default
+					rules[i] = r
 				} else {
 					byID[r.ID] = len(rules)
 					rules = append(rules, r)
@@ -150,6 +157,35 @@ func LoadRules(dir string) ([]DetectionRule, error) {
 	}
 	sort.Slice(rules, func(i, j int) bool { return rules[i].ID < rules[j].ID })
 	return rules, nil
+}
+
+// defaultSuppress is how long a new rule stays quiet after it fires when its
+// file does not say. Leaving the line out must not mean a signal per packet.
+const defaultSuppress = time.Hour
+
+// overlayRule reads one operator rule. A rule with a known id starts from the
+// rule it overrides, so a key left out keeps its value and a file can change
+// one threshold. `suppress: 0s` and `ports: []` still say "never quiet" and
+// "every port".
+func overlayRule(node *yaml.Node, rules []DetectionRule, byID map[string]int) (DetectionRule, error) {
+	var named struct {
+		ID string `yaml:"id"`
+	}
+	if err := node.Decode(&named); err != nil {
+		return DetectionRule{}, err
+	}
+	r := DetectionRule{Suppress: defaultSuppress}
+	if i, ok := byID[named.ID]; ok {
+		r = rules[i]
+		r.Thresholds, r.Lists = maps.Clone(r.Thresholds), maps.Clone(r.Lists)
+	}
+	if err := node.Decode(&r); err != nil {
+		return DetectionRule{}, err
+	}
+	if r.Name == "" {
+		r.Name = r.ID // the title of every signal it raises
+	}
+	return r, nil
 }
 
 func readRuleFile(path string) ([]byte, error) {

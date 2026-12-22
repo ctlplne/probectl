@@ -110,7 +110,7 @@ type Engine struct {
 	tenants map[string]*tenantState
 	clock   func() time.Time
 
-	// maxEntities bounds each detector's per-tenant entity map.
+	// maxEntities bounds each rule's per-tenant entities.
 	maxEntities int
 }
 
@@ -203,14 +203,22 @@ type tenantState struct {
 	// mu serializes this tenant's detector state ONLY; a different tenant's
 	// state has its own mu, so cross-tenant ObserveFlow/ObserveDNS never
 	// contend (ING-18, docs/guardrails.md G7-1).
-	mu       sync.Mutex
-	dga      map[string]*dnsState    // by source
-	exfil    map[string]*exfilState  // by source|registered-domain
-	beacon   map[string]*beaconState // by src|dst:port
-	egress   map[string]*ewmaState   // by src
-	lateral  map[string]*lateralState
-	suppress map[string]time.Time // rule|entity -> quiet-until
+	mu sync.Mutex
+	// Each rule keeps its own history: two rules of one kind may watch
+	// different windows, and each must count an observation once.
+	dga      map[string]*dnsState     // by rule|source
+	exfil    map[string]*exfilState   // by rule|source|registered-domain
+	beacon   map[string]*beaconState  // by rule|src|dst:port
+	egress   map[string]*ewmaState    // by rule|src
+	lateral  map[string]*lateralState // by rule|src
+	suppress map[string]time.Time     // rule|entity -> quiet-until
 }
+
+// entityKey names one entity's history under one rule.
+func entityKey(rule DetectionRule, entity string) string { return rule.ID + "|" + entity }
+
+// entityCap is how many entities all rules of a kind may track together.
+func (e *Engine) entityCap(kind RuleKind) int { return e.maxEntities * len(e.rules[kind]) }
 
 const beaconRing = 32
 const maxWindowEntries = 512
@@ -258,14 +266,14 @@ func evictStalest[V any](m map[string]V, capacity int, touched func(V) time.Time
 // "already fired" marker, so a detector can cheaply skip re-evaluating an
 // entity that cannot fire again yet (ING-18).
 func (ts *tenantState) quiet(rule DetectionRule, entity string, at time.Time) bool {
-	until, ok := ts.suppress[rule.ID+"|"+entity]
+	until, ok := ts.suppress[entityKey(rule, entity)]
 	return ok && at.Before(until)
 }
 
 // suppressed reports (and records) the per-(rule, entity) re-fire window.
 // The first call for a quiet pair arms the window and returns false.
 func (ts *tenantState) suppressed(rule DetectionRule, entity string, at time.Time) bool {
-	key := rule.ID + "|" + entity
+	key := entityKey(rule, entity)
 	if until, ok := ts.suppress[key]; ok && at.Before(until) {
 		return true
 	}
@@ -337,11 +345,12 @@ func (e *Engine) observeDGA(tenant string, ts *tenantState, obs DNSObservation) 
 	var out []incident.Signal
 	for _, rule := range e.rules[KindDNSDGA] {
 		window := time.Duration(rule.Threshold("window_s", 600)) * time.Second
-		st, ok := ts.dga[obs.Source]
+		id := entityKey(rule, obs.Source)
+		st, ok := ts.dga[id]
 		if !ok {
 			st = &dnsState{}
-			ts.dga[obs.Source] = st
-			evictStalest(ts.dga, e.maxEntities, func(v *dnsState) time.Time { return v.touched })
+			ts.dga[id] = st
+			evictStalest(ts.dga, e.entityCap(KindDNSDGA), func(v *dnsState) time.Time { return v.touched })
 		}
 		st.touched = obs.At
 		entropy, labelLen, key := shannonEntropy(firstLabel(obs.QName)), len(firstLabel(obs.QName)), obs.QName
@@ -409,12 +418,12 @@ func (e *Engine) observeExfil(tenant string, ts *tenantState, obs DNSObservation
 	}
 	for _, rule := range e.rules[KindDNSExfil] {
 		window := time.Duration(rule.Threshold("window_s", 600)) * time.Second
-		key := obs.Source + "|" + domain
+		key := entityKey(rule, obs.Source+"|"+domain)
 		st, ok := ts.exfil[key]
 		if !ok {
 			st = &exfilState{}
 			ts.exfil[key] = st
-			evictStalest(ts.exfil, e.maxEntities, func(v *exfilState) time.Time { return v.touched })
+			evictStalest(ts.exfil, e.entityCap(KindDNSExfil), func(v *exfilState) time.Time { return v.touched })
 		}
 		st.touched = obs.At
 		st.entries = appendPruned(st.entries, exfilEntry{at: obs.At, sub: sub, bytes: qbytes},
@@ -479,11 +488,12 @@ func (e *Engine) observeBeacon(tenant string, ts *tenantState, obs FlowObservati
 	var out []incident.Signal
 	key := obs.Src + "→" + obs.Dst + ":" + strconv.Itoa(int(obs.DstPort))
 	for _, rule := range e.rules[KindBeaconing] {
-		st, ok := ts.beacon[key]
+		id := entityKey(rule, key)
+		st, ok := ts.beacon[id]
 		if !ok {
 			st = &beaconState{}
-			ts.beacon[key] = st
-			evictStalest(ts.beacon, e.maxEntities, func(v *beaconState) time.Time { return v.touched })
+			ts.beacon[id] = st
+			evictStalest(ts.beacon, e.entityCap(KindBeaconing), func(v *beaconState) time.Time { return v.touched })
 		}
 		st.touched = obs.At
 		st.arrivals = append(st.arrivals, obs.At)
@@ -543,11 +553,12 @@ func (e *Engine) observeEgressVolume(tenant string, ts *tenantState, obs FlowObs
 		return nil
 	}
 	for _, rule := range e.rules[KindEgressVolume] {
-		st, ok := ts.egress[obs.Src]
+		id := entityKey(rule, obs.Src)
+		st, ok := ts.egress[id]
 		if !ok {
 			st = &ewmaState{}
-			ts.egress[obs.Src] = st
-			evictStalest(ts.egress, e.maxEntities, func(v *ewmaState) time.Time { return v.touched })
+			ts.egress[id] = st
+			evictStalest(ts.egress, e.entityCap(KindEgressVolume), func(v *ewmaState) time.Time { return v.touched })
 		}
 		st.touched = obs.At
 		baseline := st.ewma
@@ -641,11 +652,12 @@ func (e *Engine) observeLateral(tenant string, ts *tenantState, obs FlowObservat
 			continue
 		}
 		window := time.Duration(rule.Threshold("window_s", 300)) * time.Second
-		st, ok := ts.lateral[obs.Src]
+		id := entityKey(rule, obs.Src)
+		st, ok := ts.lateral[id]
 		if !ok {
 			st = &lateralState{dsts: map[string]time.Time{}}
-			ts.lateral[obs.Src] = st
-			evictStalest(ts.lateral, e.maxEntities, func(v *lateralState) time.Time { return v.touched })
+			ts.lateral[id] = st
+			evictStalest(ts.lateral, e.entityCap(KindLateral), func(v *lateralState) time.Time { return v.touched })
 		}
 		st.touched = obs.At
 

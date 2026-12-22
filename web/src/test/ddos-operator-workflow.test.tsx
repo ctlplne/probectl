@@ -237,6 +237,56 @@ test('subscriber usage binds the exact receipt, renders reduced evidence and dow
   expect(screen.queryByText('Observed usage for alpha')).not.toBeInTheDocument()
 })
 
+test.each([
+  ['2026-11-20T01:00:05Z', false],
+  ['2026-11-20T01:01:00Z', true],
+])('a finding that ends at %s offers a routing proposal: %s', async (end, offered) => {
+  const window = {
+    from,
+    to: end,
+    source: 'raw',
+    resolution_seconds: 1,
+    bytes: '600000',
+    packets: '6000',
+    observed_records: 210,
+    observed_addresses: 1,
+    sampled: false,
+    citation: 'retained-window',
+  }
+  const assessment = {
+    view_id: 'view-red',
+    version: '7',
+    prefix: '192.0.2.0/24',
+    direction: 'ingress',
+    before: window,
+    after: window,
+    detection: {
+      class: 'udp_reflection_suspected',
+      service: 'dns',
+      confidence: 'corroborated',
+      contributing_packets: '5100',
+    },
+  }
+  apiFixture(() =>
+    jsonResponse({
+      incident_id: redIncident.id,
+      episode_id: episode,
+      previous: assessment,
+      current: assessment,
+    }),
+  )
+  mount(<IncidentDDoSReceipt signal={redSignal} incidentID="incident-red" allowRoutingReview />, [
+    'alert.read',
+    'ai.query',
+    'flow.read',
+  ])
+  click('Show original traffic evidence')
+  await screen.findByText('Second qualifying window')
+  const button = screen.queryByRole('button', { name: 'Prepare routing proposal' })
+  const reason = screen.queryByText(/This one\s+covers 5 seconds/)
+  expect([Boolean(button), Boolean(reason)]).toEqual([offered, !offered])
+})
+
 test('incident report accepts only its exact receipt and saves a private dashboard definition', async () => {
   let saved: unknown
   let receiptReads = 0

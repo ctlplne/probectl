@@ -257,7 +257,7 @@ func (supervisor *BGPVisibilitySupervisor) targets(ctx context.Context) (map[net
 	if err != nil {
 		return nil, err
 	}
-	targets := map[netip.Prefix][]bgpVisibilityTarget{}
+	var watches []tenantWatches
 	var failed error
 	for _, tenant := range tenants {
 		if tenant.Status != "active" {
@@ -269,22 +269,57 @@ func (supervisor *BGPVisibilitySupervisor) targets(ctx context.Context) (map[net
 			if err != nil {
 				return err
 			}
-			for _, monitor := range monitors {
-				targets[monitor.Prefix] = append(targets[monitor.Prefix], bgpVisibilityTarget{tenant: bound, id: monitor.ID})
+			if len(monitors) > 0 {
+				watches = append(watches, tenantWatches{tenant: bound, monitors: monitors})
 			}
 			return nil
 		})
 		if err != nil {
 			failed = errors.Join(failed, fmt.Errorf("tenant %s: %w", bound, err))
 		}
-		if len(targets) > maxSharedWatchPrefixes {
-			return nil, store.ErrBGPVisibilityInput
+	}
+	targets, left := shareWatchList(watches, maxSharedWatchPrefixes)
+	for tenant, count := range left {
+		supervisor.server.log.Warn("BGP visibility: the shared watch list is full, so some of this tenant's prefixes are not watched",
+			"tenant_id", tenant.String(), "prefixes_not_watched", count, "shared_limit", maxSharedWatchPrefixes)
+	}
+	return targets, failed
+}
+
+type tenantWatches struct {
+	tenant   tenancy.ID
+	monitors []store.BGPVisibilityMonitor
+}
+
+// shareWatchList fills the deployment's one watch list fairly. Tenants take
+// turns adding a prefix until it is full, so a tenant with many cannot push out
+// one with few; a prefix somebody already watches costs nothing to share. It
+// also counts, per tenant, the prefixes that did not fit. The order depends only
+// on the tenants and their monitors, so the list is the same at every refresh.
+func shareWatchList(watches []tenantWatches, limit int) (map[netip.Prefix][]bgpVisibilityTarget, map[tenancy.ID]int) {
+	watches = slices.Clone(watches)
+	slices.SortFunc(watches, func(a, b tenantWatches) int { return strings.Compare(a.tenant.String(), b.tenant.String()) })
+	targets := map[netip.Prefix][]bgpVisibilityTarget{}
+	left := map[tenancy.ID]int{}
+	for turn, more := 0, true; more; turn++ {
+		more = false
+		for _, w := range watches {
+			if turn >= len(w.monitors) {
+				continue
+			}
+			more = true
+			monitor := w.monitors[turn]
+			if _, watched := targets[monitor.Prefix]; !watched && len(targets) >= limit {
+				left[w.tenant]++
+				continue
+			}
+			targets[monitor.Prefix] = append(targets[monitor.Prefix], bgpVisibilityTarget{tenant: w.tenant, id: monitor.ID})
 		}
 	}
 	for _, monitors := range targets {
 		slices.SortFunc(monitors, func(a, b bgpVisibilityTarget) int { return strings.Compare(a.tenant.String(), b.tenant.String()) })
 	}
-	return targets, failed
+	return targets, left
 }
 
 func (supervisor *BGPVisibilitySupervisor) publish(ctx context.Context, point bgp.PublicVisibilityCollectorPoint,
