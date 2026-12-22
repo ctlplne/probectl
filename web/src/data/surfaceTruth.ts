@@ -157,7 +157,7 @@ export const NATIVE_DATA_SURFACE_TRUTH: readonly NativeDataTruthContract[] = [
     '/cost',
     'cost and carbon engines',
     'cost_running and carbon_running',
-    'pricing_as_of or carbon observation time',
+    'latest hour of the cost trend or carbon observation time',
     'pricing, zone mapping, and carbon-factor coverage',
     'configure or retry the affected engine',
   ),

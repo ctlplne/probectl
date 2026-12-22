@@ -167,6 +167,9 @@ export function PlanesPage() {
     b.ts.localeCompare(a.ts),
   )[0]
   const impairedEndpoints = endpointItems.filter((e) => e.slow).length
+  // A source can report a hijack before any route of it is on the map.
+  const routingAnomalies = bgpEvents.data?.items.length ?? 0
+  const onlyAnomalies = routingEdges.length === 0 && routingAnomalies > 0
   const requestConfigComparison = useCallback(
     (currentID: string, previousID: string) => {
       const next = new URLSearchParams(params)
@@ -222,12 +225,16 @@ export function PlanesPage() {
         <div className={styles.overview} data-plane-overview>
           <PlaneStat
             title={t('planes.stat.bgp.title')}
-            value={routingEdges.length}
-            detail={t('planes.stat.bgp.detail', {
-              prefixes: compact(prefixNodes.length, locale),
-              ases: compact(asNodes.length, locale),
-            })}
-            tone={toneForCount(routingEdges.length)}
+            value={routingEdges.length || routingAnomalies}
+            detail={
+              onlyAnomalies
+                ? t('planes.stat.bgp.anomalies')
+                : t('planes.stat.bgp.detail', {
+                    prefixes: compact(prefixNodes.length, locale),
+                    ases: compact(asNodes.length, locale),
+                  })
+            }
+            tone={onlyAnomalies ? 'warning' : toneForCount(routingEdges.length)}
             onOpen={() => setActive('bgp')}
             locale={locale}
           />

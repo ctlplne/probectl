@@ -244,7 +244,7 @@ describe('i18n catalog', () => {
       'BGP routing graph',
       'BGP routing edges',
       'Origin AS to prefix evidence folded into the tenant graph.',
-      'BGP events appear here after the analyzer publishes tenant-scoped routing events.',
+      'This map draws the routes your BGP sources report. Hijacks and other anomalies are listed under Routing anomalies.',
       'Top talkers',
       'Observed by',
       'Sampling-corrected flow contributors from the tenant flow store.',

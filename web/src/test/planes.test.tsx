@@ -667,6 +667,21 @@ describe('plane workspaces', () => {
     expect(change.getByText('Unknown')).toBeInTheDocument()
   })
 
+  test('an anomaly without a route on the map counts as observed', async () => {
+    const cold = coldFetch()
+    const warm = defaultFetch()
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+      pathOf(input) === '/v1/bgp/events' ? warm(input, init) : cold(input, init),
+    )
+    renderApp('/planes/bgp')
+
+    expect(await screen.findByText('Possible hijack')).toBeInTheDocument()
+    const stat = screen.getByText('routing anomalies, newest first in the BGP tab').parentElement
+    expect(stat).toHaveTextContent(/^2/)
+    expect(stat).toHaveTextContent('observed')
+    expect(screen.getByText('No routes on the map yet')).toBeInTheDocument()
+  })
+
   test('a tenant with no routing anomalies is told so', async () => {
     vi.stubGlobal('fetch', coldFetch())
     renderApp('/planes/bgp')

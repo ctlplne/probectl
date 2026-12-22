@@ -562,7 +562,7 @@ export function DashboardsPage() {
                       ? 'Ready; no trend samples were returned'
                       : 'Server reports cost_running=false'
                   }
-                  lastSuccessfulIngest={costSummary?.pricing_as_of ?? null}
+                  lastSuccessfulIngest={costSummary?.trend.at(-1)?.hour ?? null}
                   coverageLimitation="A cost trend requires attributed flow records and current local pricing data."
                   action={
                     <Button variant="secondary" onClick={() => void navigate('/cost')}>

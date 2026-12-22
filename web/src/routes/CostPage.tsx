@@ -255,7 +255,7 @@ export function CostPage() {
                   <EmptyState
                     icon="cost"
                     title="No attributed traffic yet"
-                    description="Map service CIDRs with PROBECTL_COST_SERVICES to attribute spend."
+                    description="Spend appears here once flows arrive. Name the owner of an address range in Cost maps below to see it by team."
                   />
                 }
               />
