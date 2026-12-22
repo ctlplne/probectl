@@ -22,8 +22,11 @@ The Debian, Rocky and controller Dockerfiles pin their base images by digest.
 `lab.sh images` selects the Debian and Rocky stages explicitly; change a pin
 only after reviewing the new image and running the supply-pins gate. Dependabot
 proposes base-image updates under `test/install-lab/`. Package installs inside
-those images still use the current Debian and Rocky repositories, so the
-container builds are not fully reproducible from the base digests alone.
+those images use the current Debian and Rocky repositories, as a customer's host
+does, so the base digests alone do not reproduce a build. `lab.sh images`
+writes the package versions it got to `packages-debian.txt`,
+`packages-rocky.txt` and `packages-controller.txt` in the lab folder: keep them
+with a failing run.
 
 ## Run it
 

@@ -39,8 +39,9 @@ package hashes for Darwin ARM64 and Linux AMD64/ARM64; reusable child modules
 do not own a lock. The `provider-data-sources` and `trap-alert-rules` examples
 use a locally mirrored probectl provider whose `ctlplne/probectl` registry
 entry is not published yet; they cannot obtain a registry lock at present.
-Use only the signed provider binary from the matching release as described
-below. Pinning that local mirror remains a separate release-provenance gap.
+Use only the signed provider binary from the matching release, and write the
+lock from it yourself, as [Install and pin the provider](#install-and-pin-the-provider)
+shows.
 
 ## Quickstart
 
@@ -286,11 +287,27 @@ The bundle replaces system roots for that provider; an empty setting uses the
 system trust store. Missing or malformed bundles fail during configuration.
 Certificate and hostname verification remain enabled, including on localhost.
 
-Air-gapped and pre-registry installs use Terraform's normal filesystem mirror or
-`dev_overrides` flow: place the signed release binary as
-`terraform-provider-probectl_v<version>` under the provider mirror path for
-`registry.terraform.io/ctlplne/probectl/<version>/<os>_<arch>/`, or point
-development overrides at a local `bin/` directory.
+### Install and pin the provider
+
+The provider is not in a registry, so Terraform reads it from a filesystem
+mirror. Download the binary for your machine from the release and verify its
+signature first ([Verify artifacts](../../docs/ops/verify-artifacts.md)). Then put
+it in the mirror and write the lock from it:
+
+```bash
+version=0.7.10; platform=linux_amd64; mirror="$HOME/probectl-tf-mirror"
+dir="$mirror/registry.terraform.io/ctlplne/probectl/$version/$platform"
+mkdir -p "$dir"
+install -m 755 "terraform-provider-probectl_v${version}_${platform}" "$dir/terraform-provider-probectl_v${version}"
+terraform providers lock -fs-mirror="$mirror" -platform="$platform" ctlplne/probectl
+terraform init -lockfile=readonly -plugin-dir="$mirror"
+```
+
+Commit the `.terraform.lock.hcl` that this writes. It holds the hash of the
+binary you verified, so from then on `init` refuses a provider whose bytes
+differ. On an upgrade, verify the new binary and run the `lock` line again. With
+OpenTofu, name the first folder `registry.opentofu.org`. For development, point
+`dev_overrides` at a local `bin/` directory instead.
 
 Resources:
 

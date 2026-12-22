@@ -78,9 +78,10 @@ lockdown set to integrity, all x86_64; arm64 is compile-verified only)
 `TestAgentOverheadFloor` pins the boundary: 19,999 fails and 20,000 passes
 ([`bench_test.go:66-73`](../internal/ebpf/bench_test.go)).
 
-The floor is deliberately loose, about 44 times below the recorded 881k
-events/s, because CI runners are shared and noisy. It is a smoke alarm, not a
-thermometer. It catches a regression of tens of times, not a few percent. Run
+The floor is deliberately loose, less than a third of the run recorded below,
+which itself shared its machine with other work. CI runners are shared and noisy
+too. It is a smoke alarm, not a thermometer: it catches an agent that has become
+several times heavier, not a few percent. Run
 alone and without `-race`, a healthy pipeline passes it with room to spare, and
 a commit that makes the agent much heavier cannot land unnoticed.
 
@@ -91,47 +92,30 @@ about speed.
 
 ## Measured numbers
 
-> These are a recorded run on **one** machine (Go 1.26, arm64 dev container,
-> 4 vCPU, plain build). They are reproducible with the script above, but they are
-> **hardware-specific** — treat them as a representative data point, not a
-> guaranteed spec. The dated table below is the record; rerun on your own
-> hardware to get your own row.
+> This is **one** recorded run, with its raw output below. It is
+> **hardware-specific**: a data point from a busy machine, not a guaranteed
+> spec. Run the script above on your own hardware to get your own row.
 
-| Metric | Value |
-|---|---|
-| Pipeline throughput (wall) | **881k events/s** |
-| CPU per event (user+sys) | **1.75 µs** → ~**0.18% of one core at 1k flows/s** |
-| `Observe` (map + queue) | 827 ns/op, 2 allocs |
-| `Observe→Drain→Emit` (full cycle) | 1.21 µs/op, 3 allocs |
-| [L7](glossary.md#l4-and-l7) redaction (`RedactHeaders`, ~1.1 KiB) | 73 ns/op, 0 allocs |
-| Heap in use after 200k events | 3.6 MiB (Go `Sys` 17 MiB) |
-| Process max RSS during run | 29 MiB |
-
-**How to read this:** at the flow rates a host actually sees (hundreds to a few
-thousand flows/s), the agent's *userspace* cost is a low single-digit percentage
-of one core and tens of MiB of memory. For comparison, the shipped [Helm](glossary.md#helm) chart's
-default limits are 500m CPU and 256Mi memory — an order of magnitude of headroom
-above these measured figures.
-
-| Date | Host | Profile | Pipeline events/s | CPU/event | Max RSS | Live ring-buffer events/s |
+| Commit | Host | Profile | Pipeline events/s | CPU/event | Max RSS | Live ring-buffer events/s |
 |---|---|---|---|---|---|---|
-| 2026-06-07 | dev container, 4 vCPU arm64 | synthetic 50×8 | 881k | 1.75 µs | 29 MiB | n/a (no kernel) |
+| `e4aa2d0` | shared Apple M1 Max Mac, macOS arm64, other work running | synthetic 50×8 | 69k | 2.97 µs | 38.7 MiB | n/a (no kernel) |
 | _continuous_ | CI runner (`make test-performance`, uninstrumented and isolated) | synthetic 50×8 | see job log (floor 20k) | see job log | see job log | n/a |
 | _pending_ | reference host | iperf3 + wrk defined mix | — | — | — | — |
 
+**How to read this:** at the flow rates a host actually sees (hundreds to a few
+thousand flows/s), the agent's *userspace* cost is a low single-digit percentage
+of one core and tens of MiB of memory. The eBPF agent chart's default limits are
+500m CPU and 256Mi memory
+([`deploy/helm/probectl-agent/values.yaml:295-297`](../deploy/helm/probectl-agent/values.yaml)),
+which leaves several times that much headroom.
+
 The reference-host row is intentionally left for a human to fill: run the script
-on real hardware with live traffic and paste the row. That is also the only way to
-populate the **live ring-buffer** column the synthetic table marks `n/a`. The live
-test below produces that row.
+on real hardware with live traffic and paste the row and its raw output. That is
+also the only way to populate the **live ring-buffer** column. The live test
+below produces that row. The table is a record, not a gate; only the 20,000
+events/s floor is enforced.
 
-### Re-run at the current commit
-
-The 2026-06-07 row above predates the current benchmark code, so a re-run does
-not reproduce its per-operation figures (see [Source of the recorded
-figures](#source-of-the-recorded-figures)). This is a real run of the same test
-and benchmarks at commit `e4aa2d0`, on a shared Apple M1 Max Mac (macOS,
-arm64) with other work running on it. Treat it as a second data point on a noisy
-host, not as a replacement row.
+### Raw output
 
 ```sh
 go test -count=1 -run '^TestAgentOverheadReport$' -v ./internal/ebpf/
@@ -150,22 +134,7 @@ BenchmarkRedactPayloadHeaders-10        200000     5707 ns/op  198.19 MB/s   0 B
 At that commit, the `maxrss=40566784 KiB` output mislabeled a macOS byte
 count: it is 39,616 KiB, about 38.7 MiB. The current
 [`bench_test.go`](../internal/ebpf/bench_test.go) converts Darwin bytes to KiB
-before printing; Linux `Getrusage` already reports KiB. The historical run
-passed the 20,000 events/s floor.
-
-### Source of the recorded figures
-
-The 2026-06-07 row has no raw output committed in the repository: no results
-file from `agent_overhead.sh` exists, and the figures appear only on this page.
-Treat them as a dated
-claim *(unverified: no committed run output)*. The three benchmarks have changed
-since: they now call `Record` and `ObserveEdge` together and the first one
-allocates 4 times per operation, not the 2 recorded. The hand-pasted table is
-not a gate, and only the 20,000 events/s floor is enforced.
-
-The "500m CPU and 256Mi memory" limits in that block are the eBPF agent chart's
-defaults ([`deploy/helm/probectl-agent/values.yaml:295-297`](../deploy/helm/probectl-agent/values.yaml)),
-not the control-plane chart's.
+before printing; Linux `Getrusage` already reports KiB.
 
 **Audit status:** until a supported Linux host with [BTF](glossary.md#btf) plus `CAP_BPF` and
 `CAP_PERFMON` produces an `OVERHEAD ROW`, the live ring-buffer reference result

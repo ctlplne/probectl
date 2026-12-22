@@ -140,6 +140,11 @@ cmd_images() {
   docker build -q -t probectl-install-lab-site:debian --target debian -f "$here/site.Dockerfile" "$here"
   docker build -q -t probectl-install-lab-site:rocky --target rocky -f "$here/site.Dockerfile" "$here"
   docker build -q -t probectl-install-lab-controller -f "$here/controller.Dockerfile" "$here"
+  # The packages come from the distributions' current repositories, as on a
+  # customer's host. Say which ones this run got.
+  docker run --rm --entrypoint dpkg-query probectl-install-lab-site:debian -W > "$LAB/packages-debian.txt"
+  docker run --rm --entrypoint rpm probectl-install-lab-site:rocky -qa > "$LAB/packages-rocky.txt"
+  docker run --rm --entrypoint dpkg-query probectl-install-lab-controller -W > "$LAB/packages-controller.txt"
 }
 
 cmd_sites() {
