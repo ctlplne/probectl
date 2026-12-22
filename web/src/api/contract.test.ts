@@ -89,6 +89,7 @@ const FIXTURE_REQUESTS: readonly FixtureContractRequest[] = [
   { method: 'GET', path: '/v1/device-discovery/devices' },
   { method: 'GET', path: '/v1/flow-senders' },
   { method: 'GET', path: '/v1/api-tokens' },
+  { method: 'GET', path: '/v1/device/interface-outlook' },
   { method: 'GET', path: '/v1/device-discovery/jobs' },
   { method: 'GET', path: '/v1/endpoints' },
   { method: 'GET', path: '/v1/entity-contexts' },

@@ -3006,6 +3006,38 @@ export function fixtureFetch(
         ],
       })
     if (path === '/v1/api-tokens') return jsonResponse({ items: [] })
+    if (path === '/v1/device/interface-outlook')
+      return jsonResponse({
+        items: [
+          {
+            agent_id: 'device-1',
+            device: '192.0.2.10',
+            device_name: 'edge-r1',
+            if_index: '3',
+            if_name: 'xe-0/0/0',
+            state: 'filling',
+            busy_percent: 71.5,
+            percent_per_week: 3.2,
+            days: 28,
+            reaches_at: '2026-06-23T12:00:00Z',
+          },
+          {
+            agent_id: 'device-1',
+            device: '192.0.2.10',
+            device_name: 'edge-r1',
+            if_index: '4',
+            if_name: 'xe-0/0/1',
+            state: 'steady',
+            busy_percent: 12,
+            percent_per_week: 0,
+            days: 28,
+          },
+        ],
+        metrics_running: true,
+        threshold_percent: 80,
+        history_days: 28,
+        need_days: 4,
+      })
     if (path === '/v1/flows/capacity')
       return jsonResponse({
         items: [

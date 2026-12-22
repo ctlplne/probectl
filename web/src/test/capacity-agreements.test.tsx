@@ -11,6 +11,7 @@ import { axe } from 'jest-axe'
 import { expect, test, vi } from 'vitest'
 import { Providers } from '../App'
 import { AuthContext } from '../auth/AuthProvider'
+import { TimeProvider } from '../time/TimeProvider'
 import type {
   CapacityAgreement,
   CarrierSLAStatement,
@@ -109,7 +110,9 @@ function Harness({
           Switch financial tenant
         </button>
         <button onClick={() => setAllowed(false)}>Withdraw financial permission</button>
-        <CapacityAgreementsPage />
+        <TimeProvider>
+          <CapacityAgreementsPage />
+        </TimeProvider>
       </main>
     </AuthContext.Provider>
   )

@@ -9291,6 +9291,65 @@
         }
       }
     },
+    "/v1/device/interface-outlook": {
+      "get": {
+        "x-required-permission": "metrics.read",
+        "operationId": "interfaceOutlook",
+        "summary": "Which interfaces fill up, and when",
+        "description": "For every interface whose speed is known: the use of its busy hours (what it passes for only 5% of a day), how much of its speed a week adds, and the day its busy hours pass the threshold. The straight line runs through the last 28 days; it takes four to say anything, and says nothing where the days do not agree. The most urgent come first. An estimate for planning, never an action. Requires metrics.read.",
+        "tags": [
+          "devices"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          },
+          {
+            "name": "threshold",
+            "in": "query",
+            "required": false,
+            "description": "Percent of an interface's speed (default 80).",
+            "schema": {
+              "type": "number",
+              "minimum": 1,
+              "maximum": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The interfaces, the most urgent first.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InterfaceOutlookList"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "429": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "503": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        },
+        "x-probectl-pagination": {
+          "mode": "bounded",
+          "max_items": 5000,
+          "reason": "The metrics store answers for at most 5000 series per tenant query."
+        }
+      }
+    },
     "/v1/device/metrics": {
       "get": {
         "x-required-permission": "metrics.read",
@@ -42222,6 +42281,97 @@
                 "gnmi"
               ]
             }
+          }
+        }
+      },
+      "InterfaceOutlook": {
+        "type": "object",
+        "required": [
+          "device",
+          "state",
+          "busy_percent",
+          "percent_per_week",
+          "days"
+        ],
+        "properties": {
+          "agent_id": {
+            "type": "string"
+          },
+          "device": {
+            "type": "string"
+          },
+          "device_name": {
+            "type": "string"
+          },
+          "if_index": {
+            "type": "string"
+          },
+          "if_name": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "reached",
+              "filling",
+              "steady",
+              "young"
+            ],
+            "description": "reached: over the threshold now. filling: gets there within a year. steady: does not. young: too few days to say."
+          },
+          "busy_percent": {
+            "type": "number",
+            "description": "Use of the latest day's busy hours, in percent of the speed."
+          },
+          "percent_per_week": {
+            "type": "number",
+            "description": "Points of use that a week adds; 0 when the days do not agree on a direction."
+          },
+          "days": {
+            "type": "integer",
+            "description": "Days of history seen."
+          },
+          "reaches_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the busy hours pass the threshold."
+          }
+        }
+      },
+      "InterfaceOutlookList": {
+        "type": "object",
+        "required": [
+          "items",
+          "metrics_running",
+          "threshold_percent",
+          "history_days",
+          "need_days"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InterfaceOutlook"
+            }
+          },
+          "metrics_running": {
+            "type": "boolean",
+            "description": "False: this deployment keeps no metrics, so an empty list says nothing."
+          },
+          "threshold_percent": {
+            "type": "number"
+          },
+          "history_days": {
+            "type": "integer",
+            "description": "How many days the line looks back."
+          },
+          "need_days": {
+            "type": "integer",
+            "description": "How many days it takes to say anything."
+          },
+          "kept_hours": {
+            "type": "number",
+            "description": "Present when the control plane keeps its metrics in memory: for how many hours. Less than need_days means that no interface ever gets a date."
           }
         }
       },

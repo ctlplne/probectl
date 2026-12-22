@@ -145,7 +145,7 @@ What is running:
 | The control plane | The API and the console, on this computer only |
 | Two test agents, `hq` and `branch` | They sit at two made-up sites joined by two routers, and measure each other and `example.com` |
 | A sample eBPF sensor | It replays recorded connections, so the service map has something to draw. That is sample data, not your traffic |
-| Postgres, [Kafka](glossary.md#kafka) and Dex | The database, the message bus and the sign-in service |
+| Postgres, [Prometheus](glossary.md#prometheus), [Kafka](glossary.md#kafka) and Dex | The database, the measurements of the last 30 days, the message bus and the sign-in service |
 
 **Fill the other pages.** Flow, devices, laptops, cost and page visits stay empty
 until something sends them. To see them at work, add the samples:

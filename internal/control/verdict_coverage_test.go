@@ -67,6 +67,7 @@ var verdictSurfaceKinds = map[string]string{
 	"GET /v1/device/configs":             verdictSurface,
 	"GET /v1/device/identity-conflicts":  verdictSurface,
 	"GET /v1/device/metrics":             verdictSurface,
+	"GET /v1/device/interface-outlook":   verdictSurface,
 	"GET /v1/device/neighbors":           verdictSurface,
 	"GET /v1/device/physical-inventory":  verdictSurface,
 	"GET /v1/device/syslog":              verdictSurface,

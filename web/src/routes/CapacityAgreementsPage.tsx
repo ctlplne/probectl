@@ -30,6 +30,7 @@ import { CapacitySLAClaim } from './CapacitySLAClaim'
 import { CapacitySLAEditor, CapacitySLATermsView } from './CapacitySLATerms'
 import { CapacityForecastCheck } from './CapacityForecastCheck'
 import { CapacityRoutingTransfer } from './CapacityRoutingTransfer'
+import { LinksOutlookCard } from './LinksOutlookCard'
 import styles from './flowExplorer.module.css'
 
 const base = '/flows/capacity/agreements'
@@ -61,9 +62,19 @@ export function CapacityAgreementsPage() {
   return (
     <Page
       title="Capacity planning"
-      subtitle="Forecast observed traffic and compare measured bills with separately recorded commercial terms."
+      subtitle="See which links fill up and when, and check carrier bills against what you measured."
     >
-      {permissions.includes('flow.read') && <CapacityForecastCheck key={`forecast/${identity}`} />}
+      {permissions.includes('metrics.read') ? <LinksOutlookCard key={`links/${identity}`} /> : null}
+      {permissions.includes('flow.read') ? (
+        <details>
+          <summary className="cursor-pointer text-data font-semibold">
+            Forecast one link from exact counters
+          </summary>
+          <div className="mt-4">
+            <CapacityForecastCheck key={`forecast/${identity}`} />
+          </div>
+        </details>
+      ) : null}
       {permissions.includes('flow.agreements.read') ? (
         <AgreementWorkspace
           key={identity}

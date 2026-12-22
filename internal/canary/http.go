@@ -279,17 +279,17 @@ func (c *httpCanary) Run(ctx context.Context) (Result, error) {
 	res.Attributes["network.protocol.version"] = resp.Proto
 
 	res.Duration = time.Since(start)
-	res.Success = c.statusOK(resp.StatusCode)
-	if !res.Success {
+	switch {
+	case !c.statusOK(resp.StatusCode):
 		res.Error = fmt.Sprintf("unexpected HTTP status %d (want %s)", resp.StatusCode, describeExpect(c.expect))
-	} else if bodyErr != nil {
+	case bodyErr != nil:
 		// FX-48 (F47): a reply that stops partway (a reset, a body shorter than
 		// its declared length, the timeout) is a failed transfer, not a success.
-		res.Success = false
 		res.Error = fmt.Sprintf("response body ended early after %d bytes: %v", n, bodyErr)
-	} else if !page.found() {
-		res.Success = false
+	case !page.found():
 		res.Error = fmt.Sprintf("the page does not contain %q (%d bytes read)", c.contains, n)
+	default:
+		res.Success = true
 	}
 	return res, nil
 }

@@ -351,6 +351,7 @@ func (s *Server) deviceRoutes() []apiRoute {
 	return []apiRoute{
 		{http.MethodGet, "/v1/devices", s.handleListDevices, ai.PermMetricsRead},
 		{http.MethodGet, "/v1/device/metrics", s.handleDeviceMetrics, ai.PermMetricsRead},
+		{http.MethodGet, "/v1/device/interface-outlook", s.handleInterfaceOutlook, ai.PermMetricsRead},
 		{http.MethodGet, "/v1/device/physical-inventory", s.handleDevicePhysicalInventory, ai.PermMetricsRead},
 		{http.MethodGet, "/v1/device/neighbors", s.handleDeviceNeighbors, ai.PermTopologyRead},
 		{http.MethodGet, "/v1/device/collection-outcomes", s.handleDeviceCollectionOutcomes, ai.PermTopologyRead},

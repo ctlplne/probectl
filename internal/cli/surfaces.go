@@ -213,6 +213,7 @@ var surfaceCommands = map[string]surfaceCommand{
 	"device": {Name: "device", Summary: "device inventory and telemetry", Ops: map[string]apiOp{
 		"list":                     {Method: http.MethodGet, Path: "/v1/devices", Columns: []string{"id", "name", "address", "first_seen", "last_seen"}},
 		"metrics":                  {Method: http.MethodGet, Path: "/v1/device/metrics", Description: "latest tenant device metric summaries"},
+		"outlook":                  {Method: http.MethodGet, Path: "/v1/device/interface-outlook", Columns: []string{"device_name", "device", "if_name", "state", "busy_percent", "percent_per_week", "reaches_at"}, Description: "which interfaces fill up, and when; --query threshold=80 (percent of the interface's speed)"},
 		"neighbors":                {Method: http.MethodGet, Path: "/v1/device/neighbors", Columns: []string{"local_device_name", "local_port_id", "remote_device_name", "remote_port_id", "protocol", "freshness", "observed_at"}, Description: "list bounded tenant LLDP/CDP physical adjacency evidence"},
 		"outcomes":                 {Method: http.MethodGet, Path: "/v1/device/collection-outcomes", Description: "list bounded per-target LLDP/CDP collection outcome receipts"},
 		"conflicts":                {Method: http.MethodGet, Path: "/v1/device/identity-conflicts", Columns: []string{"kind", "subject", "claims", "status", "confidence", "last_seen"}, Description: "list bounded read-only cross-source device identity conflicts"},

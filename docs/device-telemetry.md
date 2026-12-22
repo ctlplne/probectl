@@ -279,6 +279,27 @@ rates. FCS/alignment are separate categories and are not added to IF-MIB total
 errors or octet billing. The Device screen displays each category separately;
 API, command-line interface (CLI) and native path health retain the original full-width decimal words.
 
+### Which links fill up, and when
+
+**Capacity → Links that fill up** lists the interfaces whose speed is known, the most
+urgent first: how busy each is in its busiest hours, how much a week adds, and the day
+it is full. You choose what counts as full, 80% of the speed at first. The same is at
+`GET /v1/device/interface-outlook?threshold=80` and in `probectl device outlook`.
+
+- **Busiest hours** are what the interface passes for only 5% of a day (the 95th
+  percentile of `probectl.device.if.utilization`), so one short peak does not count.
+- **The pace** is the straight line through those days, over the last 28 of them. It
+  takes four days to say anything. A line that explains less than two fifths of what
+  the days did, or that moves less than two points in all, counts as steady.
+- **The date** is where the line passes the threshold, if that is within a year.
+
+It is an estimate for planning and starts nothing
+([`outlook.go`](../internal/device/outlook.go),
+[`device_outlook.go`](../internal/control/device_outlook.go)). A control plane that
+keeps its metrics in memory forgets them within hours and can give no date; the page
+says so. [Alerting](alerting.md) can watch the same metric. The page's older check of
+one link reads its [exact counters](#exact-counter-history) instead.
+
 ### Local error-rate baseline assessments (preview)
 
 Path health also returns `error_trends` for each error/discard category. The

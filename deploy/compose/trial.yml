@@ -57,8 +57,30 @@ services:
       # The sample shop of trial-samples.yml, which reports page visits and changes.
       PROBECTL_RUM_ENABLED: "true"
       PROBECTL_RUM_APPS: "pk_sample_shop=00000000-0000-0000-0000-000000000001/sample-shop;origins=https://shop.sample.example;hosts=shop.sample.example"
+      # Measurements outlive a restart: see metrics below.
+      PROBECTL_TSDB_MODE: prometheus
+      PROBECTL_TSDB_URL: http://127.0.0.1:9090
       PROBECTL_CHANGE_WEBHOOKS: "sample-shop:00000000-0000-0000-0000-000000000001:generic:${PROBECTL_TRIAL_CHANGE_SECRET:?run ./scripts/trial.sh, which makes this secret}"
     ports: ["127.0.0.1:${PROBECTL_EVAL_OTLP_PORT:-4318}:4318"]
+
+  # Keeps the measurements for 30 days, so that charts and trends survive a restart.
+  # It shares the control plane's network and listens on its loopback address alone,
+  # so nothing else can reach it.
+  metrics:
+    image: prom/prometheus:v3.1.0@sha256:6559acbd5d770b15bb3c954629ce190ac3cbbdb2b7f1c30f0385c4e05104e218
+    network_mode: "service:control"
+    depends_on: [control]
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=30d
+      - --web.listen-address=127.0.0.1:9090
+      - --web.enable-remote-write-receiver
+      - --web.enable-admin-api # a tenant's erasure deletes its series
+    volumes: ["metrics:/prometheus"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
 
   router-hq:
     <<: *site
@@ -138,6 +160,7 @@ networks:
   trial-wan: { ipam: { config: [{ subnet: 198.18.0.0/24 }] } }
 
 volumes:
+  metrics: {}
   agent-hq: {}
   agent-branch: {}
   agent-browser: {}

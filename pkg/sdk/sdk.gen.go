@@ -4229,6 +4229,28 @@ type InstantTestSelection struct {
 	Tag      InstantTestAgentTag `json:"tag,omitzero"`
 }
 
+type InterfaceOutlook struct {
+	AgentId        string  `json:"agent_id,omitempty"`
+	BusyPercent    float64 `json:"busy_percent"`
+	Days           int     `json:"days"`
+	Device         string  `json:"device"`
+	DeviceName     string  `json:"device_name,omitempty"`
+	IfIndex        string  `json:"if_index,omitempty"`
+	IfName         string  `json:"if_name,omitempty"`
+	PercentPerWeek float64 `json:"percent_per_week"`
+	ReachesAt      string  `json:"reaches_at,omitempty"`
+	State          string  `json:"state"`
+}
+
+type InterfaceOutlookList struct {
+	HistoryDays      int                `json:"history_days"`
+	Items            []InterfaceOutlook `json:"items"`
+	KeptHours        float64            `json:"kept_hours,omitempty"`
+	MetricsRunning   bool               `json:"metrics_running"`
+	NeedDays         int                `json:"need_days"`
+	ThresholdPercent float64            `json:"threshold_percent"`
+}
+
 type InterfaceRole string
 
 type InterfaceRoleDescriptionRule struct {
@@ -8604,6 +8626,24 @@ func (c *Client) ListDeviceIdentityConflicts(ctx context.Context, req ListDevice
 		query.Set("limit", formatQueryValue(*req.Limit))
 	}
 	var out DeviceIdentityConflictResponse
+	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Which interfaces fill up, and when
+type InterfaceOutlookRequest struct {
+	Threshold *float64 `json:"-"`
+}
+
+func (c *Client) InterfaceOutlook(ctx context.Context, req InterfaceOutlookRequest) (*InterfaceOutlookList, error) {
+	path := "/v1/device/interface-outlook"
+	query := url.Values{}
+	if req.Threshold != nil {
+		query.Set("threshold", formatQueryValue(*req.Threshold))
+	}
+	var out InterfaceOutlookList
 	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {
 		return nil, err
 	}

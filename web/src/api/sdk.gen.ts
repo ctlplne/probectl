@@ -4061,6 +4061,28 @@ export interface InstantTestSelection {
   tag?: InstantTestAgentTag
 }
 
+export interface InterfaceOutlook {
+  agent_id?: string
+  busy_percent: number
+  days: number
+  device: string
+  device_name?: string
+  if_index?: string
+  if_name?: string
+  percent_per_week: number
+  reaches_at?: string
+  state: "reached" | "filling" | "steady" | "young"
+}
+
+export interface InterfaceOutlookList {
+  history_days: number
+  items: InterfaceOutlook[]
+  kept_hours?: number
+  metrics_running: boolean
+  need_days: number
+  threshold_percent: number
+}
+
 export type InterfaceRole = "transit" | "ix_peering" | "private_peering" | "customer" | "backbone" | "other"
 
 export interface InterfaceRoleDescriptionRule {
@@ -6780,6 +6802,12 @@ export interface ListDeviceIdentityConflictsRequest {
 }
 
 export type ListDeviceIdentityConflictsResponse = DeviceIdentityConflictResponse
+
+export interface InterfaceOutlookRequest {
+  threshold?: number
+}
+
+export type InterfaceOutlookResponse = InterfaceOutlookList
 
 export interface ListDeviceMetricSummariesRequest {
   device?: string
@@ -9505,6 +9533,13 @@ export class ProbectlSDKClient {
     if (request.status !== undefined) query.set("status", String(request.status))
     if (request.limit !== undefined) query.set("limit", String(request.limit))
     return this.requestJSON<ListDeviceIdentityConflictsResponse>("GET", path, query, undefined)
+  }
+
+  async interfaceOutlook(request: InterfaceOutlookRequest = {}): Promise<InterfaceOutlookResponse> {
+    let path = "/v1/device/interface-outlook"
+    const query = new URLSearchParams()
+    if (request.threshold !== undefined) query.set("threshold", String(request.threshold))
+    return this.requestJSON<InterfaceOutlookResponse>("GET", path, query, undefined)
   }
 
   async listDeviceMetricSummaries(request: ListDeviceMetricSummariesRequest = {}): Promise<ListDeviceMetricSummariesResponse> {

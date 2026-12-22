@@ -88,6 +88,9 @@ func sampleKey(s Series) string {
 	return strconv.FormatInt(s.TimeMillis, 10) + "|" + SeriesIdentity(s.Metric, s.Labels)
 }
 
+// Retention is how long a sample stays, unless the byte wall takes it sooner.
+func (m *Memory) Retention() time.Duration { return m.retention }
+
 // Write retains tenant-owned series, then enforces retention + the byte wall.
 func (m *Memory) Write(ctx context.Context, series []Series) error {
 	if err := ValidateTenantSeries(series); err != nil {

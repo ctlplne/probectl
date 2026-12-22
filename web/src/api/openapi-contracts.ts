@@ -1723,6 +1723,13 @@ export const API_CALL_CONTRACTS = [
     generated: 'ListTestPathHistoryResponse',
   },
   {
+    file: 'api/interfaceOutlook.ts',
+    method: 'GET',
+    path: '`/device/interface-outlook?threshold=${threshold}`',
+    response: 'InterfaceOutlookList',
+    generated: 'InterfaceOutlookResponse',
+  },
+  {
     file: 'api/flowSenders.ts',
     method: 'GET',
     path: '/flow-senders',
