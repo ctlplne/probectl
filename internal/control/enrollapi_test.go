@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/ctlplne/probectl/internal/enroll"
+	"github.com/ctlplne/probectl/internal/tenancy"
 )
 
 type forensicEnrollmentService struct {
@@ -56,23 +57,38 @@ func TestEnrollmentTokenTTLSecondsRefusesOverflowAndOverlongWindow(t *testing.T)
 	}
 }
 
-func (f forensicEnrollmentService) Enroll(context.Context, enroll.Request) (*enroll.Identity, error) {
-	return f.identity, f.enrollErr
+func (f forensicEnrollmentService) Enroll(ctx context.Context, _ enroll.Request, audit enroll.AuditFunc) (*enroll.Identity, error) {
+	return f.issue(ctx, f.enrollErr, audit)
 }
 
-func (forensicEnrollmentService) MintToken(context.Context, string, string, string, string, time.Duration) (string, string, error) {
+// issue writes the audit record the way the service does: when it cannot, there
+// is no identity.
+func (f forensicEnrollmentService) issue(ctx context.Context, refusal error, audit enroll.AuditFunc) (*enroll.Identity, error) {
+	if refusal != nil || f.identity == nil {
+		return nil, refusal
+	}
+	if err := audit(ctx, tenancy.Scope{}, enroll.Issued{
+		TenantID: f.identity.TenantID, AgentID: f.identity.AgentID, Plane: f.identity.Plane,
+		SPIFFEID: f.identity.SPIFFEID, Serial: f.identity.Serial, NotAfter: f.identity.NotAfter,
+	}); err != nil {
+		return nil, fmt.Errorf("%w: %w", enroll.ErrAuditFailed, err)
+	}
+	return f.identity, nil
+}
+
+func (forensicEnrollmentService) MintTokenScoped(context.Context, tenancy.Scope, string, string, string, time.Duration) (string, string, error) {
 	return "", "", nil
 }
 
-func (f forensicEnrollmentService) RegisterCollectorForTenant(context.Context, string, string, string, string, string) (*enroll.CollectorIdentity, error) {
+func (f forensicEnrollmentService) RegisterCollectorForTenant(context.Context, string, string, string, string, string, enroll.AuditFunc) (*enroll.CollectorIdentity, error) {
 	if f.collectorErr != nil {
 		return nil, f.collectorErr
 	}
 	return nil, nil
 }
 
-func (f forensicEnrollmentService) Rotate(context.Context, enroll.RotateRequest) (*enroll.Identity, error) {
-	return f.identity, f.rotateErr
+func (f forensicEnrollmentService) Rotate(ctx context.Context, _ enroll.RotateRequest, audit enroll.AuditFunc) (*enroll.Identity, error) {
+	return f.issue(ctx, f.rotateErr, audit)
 }
 
 // DPR-177: the issuing intermediate's window. This double reports a healthy
@@ -82,7 +98,7 @@ func (forensicEnrollmentService) IssuingWindow() (time.Time, time.Time) {
 	return now.Add(-24 * time.Hour), now.Add(364 * 24 * time.Hour)
 }
 
-func (forensicEnrollmentService) Revoke(context.Context, string, string, string) ([]string, string, error) {
+func (forensicEnrollmentService) RevokeWithAudit(context.Context, string, string, string, func(context.Context, tenancy.Scope, []string, string) error) ([]string, string, error) {
 	return nil, "", nil
 }
 
@@ -384,8 +400,8 @@ func TestBGPCollectorHintsCarryTheTenantLane(t *testing.T) {
 // agent's SVID twice and the tenant audit stream showed nothing — only token
 // minting and collector registration were audited. A first SVID and every
 // rotation now land in the agent's tenant stream, attributed to the agent,
-// with the serial and expiry an investigator needs; a failed append never
-// turns into a rotation failure.
+// with the serial and expiry an investigator needs; when the record cannot be
+// written, no identity is issued.
 func TestSuccessfulIssuanceAndRotationAreAudited(t *testing.T) {
 	identity := &enroll.Identity{
 		SPIFFEID: "spiffe://probectl/tenant/11111111-1111-4111-8111-111111111111/agent/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
@@ -406,12 +422,12 @@ func TestSuccessfulIssuanceAndRotationAreAudited(t *testing.T) {
 			srv := testServer(nil)
 			srv.enrollSvc = forensicEnrollmentService{identity: identity}
 			type call struct {
-				tenant, agent, action string
+				actor, action, target string
 				data                  map[string]any
 			}
 			var calls []call
-			srv.identityAudit = func(_ context.Context, tenantID, agentID, action string, data map[string]any) error {
-				calls = append(calls, call{tenantID, agentID, action, data})
+			srv.identityAudit = func(_ context.Context, _ tenancy.Scope, actor, action, target string, data map[string]any) error {
+				calls = append(calls, call{actor, action, target, data})
 				return nil
 			}
 			req := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(tc.body))
@@ -424,8 +440,8 @@ func TestSuccessfulIssuanceAndRotationAreAudited(t *testing.T) {
 				t.Fatalf("audit calls = %d, want 1", len(calls))
 			}
 			c := calls[0]
-			if c.tenant != identity.TenantID || c.agent != identity.AgentID || c.action != tc.wantAction {
-				t.Fatalf("audited %+v, want %s for %s/%s", c, tc.wantAction, identity.TenantID, identity.AgentID)
+			if c.actor != "agent:"+identity.AgentID || c.target != identity.AgentID || c.action != tc.wantAction {
+				t.Fatalf("audited %+v, want %s for %s", c, tc.wantAction, identity.AgentID)
 			}
 			if c.data["serial"] != identity.Serial || c.data["not_after"] != "2026-09-18T06:11:26Z" || c.data["spiffe_id"] != identity.SPIFFEID {
 				t.Fatalf("audit data must carry serial, expiry and identity: %v", c.data)
@@ -434,14 +450,15 @@ func TestSuccessfulIssuanceAndRotationAreAudited(t *testing.T) {
 				t.Fatal("audit data must never carry key material or the CSR")
 			}
 
-			// The append failing must not fail the issuance.
-			srv.identityAudit = func(context.Context, string, string, string, map[string]any) error {
+			// Without its record there is no identity, and the caller can retry.
+			srv.identityAudit = func(context.Context, tenancy.Scope, string, string, string, map[string]any) error {
 				return errors.New("audit store down")
 			}
 			rec = httptest.NewRecorder()
 			srv.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(tc.body)))
-			if rec.Code != http.StatusOK {
-				t.Fatalf("a failed audit append must not fail the issuance: %d", rec.Code)
+			if rec.Code != http.StatusServiceUnavailable || strings.Contains(rec.Body.String(), identity.Serial) ||
+				strings.Contains(rec.Body.String(), "audit store down") {
+				t.Fatalf("an issuance without its audit record answered %d: %s", rec.Code, rec.Body.String())
 			}
 		})
 	}

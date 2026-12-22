@@ -449,6 +449,15 @@ func TestPreTenantAuthFunctionsRemainNarrow(t *testing.T) {
 	}
 
 	enroll := store.NewEnrollTokens(pool)
+	spendToken := func(hash []byte, usedBy string) (string, error) {
+		tenantID, _, err := enroll.Lookup(ctx, hash, "")
+		if err != nil {
+			return "", err
+		}
+		return tenantID, tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenantID)), pool, func(ctx context.Context, sc tenancy.Scope) error {
+			return enroll.SpendScoped(ctx, sc, hash, usedBy)
+		})
+	}
 	for _, tc := range []struct {
 		hash       []byte
 		usedBy     string
@@ -457,7 +466,7 @@ func TestPreTenantAuthFunctionsRemainNarrow(t *testing.T) {
 		{f.enrollHashA, "agent-a", f.tenantA},
 		{f.enrollHashB, "agent-b", f.tenantB},
 	} {
-		gotTenant, _, err := enroll.Consume(ctx, tc.hash, tc.usedBy)
+		gotTenant, err := spendToken(tc.hash, tc.usedBy)
 		if err != nil || gotTenant != tc.wantTenant {
 			t.Fatalf("enrollment pre-tenant consume = (%q,%v), want (%q,nil)", gotTenant, err, tc.wantTenant)
 		}

@@ -581,12 +581,21 @@ func TestPreTenantCredentialsRouteIntoSilos(t *testing.T) {
 	}
 
 	enroll := store.NewEnrollTokens(pool)
+	spendToken := func(hash []byte, usedBy string) (string, error) {
+		tenantID, _, err := enroll.Lookup(ctx, hash, "")
+		if err != nil {
+			return "", err
+		}
+		return tenantID, tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenantID)), pool, func(ctx context.Context, sc tenancy.Scope) error {
+			return enroll.SpendScoped(ctx, sc, hash, usedBy)
+		})
+	}
 	for tenantID := range map[string]bool{pooledID: true, siloedID: true} {
 		hash := tokenHash("enroll-consume", tenantID)
 		if _, err := enroll.Create(ctx, tenantID, "", "integration", "test", hash, time.Hour); err != nil {
 			t.Fatalf("create enroll token for %s: %v", tenantID, err)
 		}
-		if got, _, err := enroll.Consume(ctx, hash, "agent-"+stamp); err != nil || got != tenantID {
+		if got, err := spendToken(hash, "agent-"+stamp); err != nil || got != tenantID {
 			t.Errorf("consume enroll token for %s = (%s, %v)", tenantID, got, err)
 		}
 	}
@@ -600,7 +609,7 @@ func TestPreTenantCredentialsRouteIntoSilos(t *testing.T) {
 	if revoked, err := enroll.Revoke(ctx, revokedEnrollID); err != nil || !revoked {
 		t.Errorf("revoke silo enroll token: revoked=%t err=%v", revoked, err)
 	}
-	if _, _, err := enroll.Consume(ctx, revokedEnrollHash, "agent-"+stamp); !errors.Is(err, store.ErrEnrollTokenInvalid) {
+	if _, err := spendToken(revokedEnrollHash, "agent-"+stamp); !errors.Is(err, store.ErrEnrollTokenInvalid) {
 		t.Errorf("consume revoked silo enroll token = %v, want ErrEnrollTokenInvalid", err)
 	}
 

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/ctlplne/probectl/internal/apierror"
 	"github.com/ctlplne/probectl/internal/audit"
 	"github.com/ctlplne/probectl/internal/auth"
 	"github.com/ctlplne/probectl/internal/enroll"
@@ -151,38 +152,32 @@ const (
 	agentIdentityRotatedAuditAction = "agent.identity.rotated"
 )
 
-// recordIdentityAudit appends a successful issuance/rotation to the tenant's
-// audit stream. Best effort with a bounded deadline: the SVID has already been
-// issued, so a failed append is logged, never surfaced as a rotation failure.
-func (s *Server) recordIdentityAudit(r *http.Request, action string, id *enroll.Identity, extra map[string]any) {
-	if s.identityAudit == nil || id == nil || id.TenantID == "" || id.AgentID == "" {
-		return
-	}
-	data := map[string]any{
-		"spiffe_id": id.SPIFFEID,
-		"serial":    id.Serial,
-		"not_after": id.NotAfter.UTC().Format(time.RFC3339),
-		"plane":     id.Plane,
-	}
-	for k, v := range extra {
-		data[k] = v
-	}
-	auditCtx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), enrollmentFailureAuditTimeout)
-	defer cancel()
-	if err := s.identityAudit(auditCtx, id.TenantID, id.AgentID, action, data); err != nil {
-		s.log.Warn("failed to persist agent identity audit", "action", action, "agent_id", id.AgentID, "error", err.Error())
+// auditIssuance is the audit record of a first SVID or a rotation. It is
+// written in the transaction that records the identity, so an agent gets one
+// only when the tenant's audit stream says so (docs/guardrails.md G7-7). The
+// agent is the actor.
+func (s *Server) auditIssuance(action string) enroll.AuditFunc {
+	return func(ctx context.Context, sc tenancy.Scope, issued enroll.Issued) error {
+		return s.identityAudit(ctx, sc, "agent:"+issued.AgentID, action, issued.AgentID, map[string]any{
+			"spiffe_id": issued.SPIFFEID,
+			"serial":    issued.Serial,
+			"not_after": issued.NotAfter.UTC().Format(time.RFC3339),
+			"plane":     issued.Plane,
+		})
 	}
 }
 
-// persistIdentityAudit is the shipping identityAudit: the agent is the actor.
-func (s *Server) persistIdentityAudit(ctx context.Context, tenantID, agentID, action string, data map[string]any) error {
-	if s.pool == nil {
-		return nil
-	}
-	return s.inTenantID(ctx, tenantID, func(ctx context.Context, sc tenancy.Scope) error {
-		_, err := audit.TenantAppend(ctx, sc, "agent:"+agentID, action, agentID, data)
-		return err
-	})
+// issuanceNotAudited refuses an issuance whose audit record could not be
+// written. Nothing was issued and the join token is still good, so the agent
+// tries again.
+func (s *Server) issuanceNotAudited(err error) error {
+	s.log.Error("identity not issued: its audit record could not be written", "error", err.Error())
+	return apierror.Unavailable("the audit record could not be saved, so nothing was issued; try again")
+}
+
+func appendTenantAudit(ctx context.Context, sc tenancy.Scope, actor, action, target string, data map[string]any) error {
+	_, err := audit.TenantAppend(ctx, sc, actor, action, target, data)
+	return err
 }
 
 func (s *Server) persistEnrollmentFailure(ctx context.Context, event enrollmentFailureEvent) error {

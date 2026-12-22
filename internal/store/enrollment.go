@@ -83,18 +83,12 @@ func (e EnrollTokens) CreateScoped(ctx context.Context, sc tenancy.Scope, agentI
 	return id, nil
 }
 
-// Consume atomically burns the token: exactly one caller can ever win the
-// row (used_at IS NULL guard), and a consumed/expired/revoked/unknown token
-// is indistinguishable to the caller. Returns the token's tenant and any
-// pinned agent id.
-func (e EnrollTokens) Consume(ctx context.Context, tokenHash []byte, usedByAgent string) (tenantID, pinnedAgentID string, err error) {
-	return e.ConsumeExpected(ctx, tokenHash, usedByAgent, "")
-}
-
-// ConsumeExpected can refuse an otherwise valid credential before consuming
-// it. The token locator selects the tenant and the expected value can only
-// veto that selection.
-func (e EnrollTokens) ConsumeExpected(ctx context.Context, tokenHash []byte, usedByAgent, expectedTenant string) (tenantID, pinnedAgentID string, err error) {
+// Lookup reads whose an unspent token is, without using it up. The caller
+// spends it with SpendScoped in the transaction that makes use of it, so a
+// failure there leaves the token usable. An unknown, used, expired or revoked
+// token is indistinguishable to the caller, and so is one for another tenant
+// than expectedTenant, which can only veto what the token locator resolved.
+func (e EnrollTokens) Lookup(ctx context.Context, tokenHash []byte, expectedTenant string) (tenantID, pinnedAgentID string, err error) {
 	tenantID, err = resolveCredential(ctx, e.pool, credentialAgentEnroll, tokenHash)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", "", ErrEnrollTokenInvalid
@@ -105,68 +99,56 @@ func (e EnrollTokens) ConsumeExpected(ctx context.Context, tokenHash []byte, use
 	if expectedTenant != "" && expectedTenant != tenantID {
 		return "", "", ErrEnrollTokenInvalid
 	}
-	err = tenancy.InTenant(
-		tenancy.WithTenant(ctx, tenancy.ID(tenantID)),
-		e.pool,
-		func(ctx context.Context, sc tenancy.Scope) error {
-			if err := sc.Q.QueryRow(ctx,
-				`UPDATE agent_enroll_tokens
-				    SET used_at = now(), used_by_agent = $2
-				  WHERE token_hash = $1
-				    AND tenant_id = $3
-				    AND used_at IS NULL
-				    AND revoked_at IS NULL
-				    AND expires_at > now()
-				 RETURNING COALESCE(agent_id, '')`,
-				tokenHash, usedByAgent, tenantID,
-			).Scan(&pinnedAgentID); err != nil {
-				return err
-			}
-			return consumeCredential(
-				ctx, sc, credentialAgentEnroll, tokenHash,
-			)
-		},
-	)
-	if errors.Is(err, pgx.ErrNoRows) ||
-		errors.Is(err, errCredentialStateChanged) {
-		return "", "", ErrEnrollTokenInvalid
-	}
+	pinnedAgentID, err = e.LookupForTenant(ctx, tenantID, tokenHash)
 	if err != nil {
 		return "", "", err
 	}
 	return tenantID, pinnedAgentID, nil
 }
 
-// ConsumeForTenant atomically burns a token that MUST belong to tenantID. This
-// is the tenant-admin API path: unlike the pre-identity /enroll bootstrap, the
-// caller already has an authenticated tenant, so RLS must be part of the token
-// consume boundary. A foreign-tenant token returns the same uninformative
-// ErrEnrollTokenInvalid and is not consumed.
-func (e EnrollTokens) ConsumeForTenant(ctx context.Context, tenantID string, tokenHash []byte, usedByAgent string) (pinnedAgentID string, err error) {
+// LookupForTenant is Lookup for a caller that already has an authenticated
+// tenant: RLS is the boundary, so another tenant's token is simply invalid.
+func (e EnrollTokens) LookupForTenant(ctx context.Context, tenantID string, tokenHash []byte) (pinnedAgentID string, err error) {
 	err = tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenantID)), e.pool, func(ctx context.Context, sc tenancy.Scope) error {
-		if err := sc.Q.QueryRow(ctx,
-			`UPDATE agent_enroll_tokens
-			    SET used_at = now(), used_by_agent = $3
+		return sc.Q.QueryRow(ctx,
+			`SELECT COALESCE(agent_id, '') FROM agent_enroll_tokens
 			  WHERE token_hash = $1
 			    AND tenant_id = $2
 			    AND used_at IS NULL
 			    AND revoked_at IS NULL
-			    AND expires_at > now()
-			 RETURNING COALESCE(agent_id, '')`,
-			tokenHash, tenantID, usedByAgent,
-		).Scan(&pinnedAgentID); err != nil {
-			return err
-		}
-		return consumeCredential(ctx, sc, credentialAgentEnroll, tokenHash)
+			    AND expires_at > now()`,
+			tokenHash, tenantID,
+		).Scan(&pinnedAgentID)
 	})
-	if errors.Is(err, pgx.ErrNoRows) ||
-		errors.Is(err, errCredentialStateChanged) {
+	if errors.Is(err, pgx.ErrNoRows) {
 		return "", ErrEnrollTokenInvalid
 	}
-	if err != nil {
-		return "", err
+	return pinnedAgentID, err
+}
+
+// SpendScoped burns the token in the caller's tenant transaction: exactly one
+// caller can ever win the row (used_at IS NULL guard), and the token stays
+// unspent when that transaction does not commit.
+func (e EnrollTokens) SpendScoped(ctx context.Context, sc tenancy.Scope, tokenHash []byte, usedByAgent string) error {
+	var id string
+	err := sc.Q.QueryRow(ctx,
+		`UPDATE agent_enroll_tokens
+		    SET used_at = now(), used_by_agent = $3
+		  WHERE token_hash = $1
+		    AND tenant_id = $2
+		    AND used_at IS NULL
+		    AND revoked_at IS NULL
+		    AND expires_at > now()
+		 RETURNING id::text`,
+		tokenHash, sc.Tenant.String(), usedByAgent,
+	).Scan(&id)
+	if err == nil {
+		err = consumeCredential(ctx, sc, credentialAgentEnroll, tokenHash)
 	}
-	return pinnedAgentID, nil
+	if errors.Is(err, pgx.ErrNoRows) || errors.Is(err, errCredentialStateChanged) {
+		return ErrEnrollTokenInvalid
+	}
+	return err
 }
 
 // Revoke voids an UNUSED token (operator path; a used token is already inert).

@@ -93,7 +93,7 @@ func TestEBPFCollectorRotatesAgainstTheRealEnrollmentService(t *testing.T) {
 	// The registration the handler serves (/v1/collectors/register) — called
 	// on the service here, since the dev principal exists only in control's
 	// test binary; the rotation below goes through the real HTTP route.
-	reg, err := svc.RegisterCollectorForTenant(ctx, tn.ID, token, "ebpf-node", "ebpf", string(csr))
+	reg, err := svc.RegisterCollectorForTenant(ctx, tn.ID, token, "ebpf-node", "ebpf", string(csr), nil)
 	if err != nil || reg.SVID == nil {
 		t.Fatalf("register: %v", err)
 	}

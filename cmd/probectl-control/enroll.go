@@ -358,17 +358,13 @@ func runRegisterCollector(ctx context.Context, cfg *config.Config, db *store.DB,
 	} else {
 		log.Warn("register-collector: license unavailable, quota not enforced", "error", lerr.Error())
 	}
-	id, err := svc.RegisterCollector(ctx, token, *hostname, *plane, csrPEM)
-	if err != nil {
-		return err
-	}
 	// AUD-09: audit the registration (agent id, never any key material) in the
 	// tenant and provider streams, matching the register-collector API route.
-	action := "collector.registered"
-	if id.Plane == "entity" {
-		action = "collector.evidence_svid_issued"
-	}
-	if err := auditCredentialOneShot(ctx, db.Pool(), id.TenantID, action, id.AgentID, map[string]any{"plane": id.Plane, "hostname": *hostname}); err != nil {
+	// The spent token, the registry row and both receipts are saved together.
+	id, err := svc.RegisterCollector(ctx, token, *hostname, *plane, csrPEM, func(ctx context.Context, sc tenancy.Scope, issued enroll.Issued) error {
+		return auditCredentialInTenantTx(ctx, sc, enroll.CollectorAuditAction(issued.Plane), issued.AgentID, map[string]any{"plane": issued.Plane, "hostname": *hostname})
+	})
+	if err != nil {
 		return err
 	}
 	if id.Plane == "entity" {

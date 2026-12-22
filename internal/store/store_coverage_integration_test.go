@@ -10,6 +10,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sync"
 	"testing"
@@ -561,13 +562,35 @@ func TestEnrollmentStore(t *testing.T) {
 	if _, err := et.Create(ctx, tn.ID, "", "join-a", "operator", consumeHash, time.Hour); err != nil {
 		t.Fatalf("enroll token create: %v", err)
 	}
-	gotTenant, pinned, err := et.Consume(ctx, consumeHash, "agent-x")
-	if err != nil || gotTenant != tn.ID || pinned != "" {
-		t.Fatalf("consume: %v / %s / %q", err, gotTenant, pinned)
+	spend := func(after error) error {
+		return tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tn.ID)), pool, func(ctx context.Context, sc tenancy.Scope) error {
+			if err := et.SpendScoped(ctx, sc, consumeHash, "agent-x"); err != nil {
+				return err
+			}
+			return after
+		})
 	}
-	// A re-consume of a burnt token is indistinguishable from any bad token.
-	if _, _, err := et.Consume(ctx, consumeHash, "agent-x"); err == nil {
-		t.Fatal("re-consume of a used token should fail")
+	// A token is spent only when the transaction that uses it commits.
+	rollback := errors.New("the audit record could not be written")
+	if err := spend(rollback); !errors.Is(err, rollback) {
+		t.Fatalf("spend and roll back: %v", err)
+	}
+	gotTenant, pinned, err := et.Lookup(ctx, consumeHash, "")
+	if err != nil || gotTenant != tn.ID || pinned != "" {
+		t.Fatalf("lookup after a rollback: %v / %s / %q", err, gotTenant, pinned)
+	}
+	if _, _, err := et.Lookup(ctx, consumeHash, covUUID(t)); !errors.Is(err, ErrEnrollTokenInvalid) {
+		t.Fatalf("lookup for another tenant = %v, want an invalid token", err)
+	}
+	if err := spend(nil); err != nil {
+		t.Fatalf("spend: %v", err)
+	}
+	// A burnt token is indistinguishable from any bad token.
+	if err := spend(nil); !errors.Is(err, ErrEnrollTokenInvalid) {
+		t.Fatalf("second spend = %v, want an invalid token", err)
+	}
+	if _, _, err := et.Lookup(ctx, consumeHash, ""); !errors.Is(err, ErrEnrollTokenInvalid) {
+		t.Fatalf("lookup of a used token = %v, want an invalid token", err)
 	}
 	revHash := crypto.Hash([]byte("join-rev-" + sfx))
 	revID, err := et.Create(ctx, tn.ID, "", "join-b", "operator", revHash, time.Hour)

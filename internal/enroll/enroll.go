@@ -532,11 +532,51 @@ type Identity struct {
 	TestSyncPublicKey string `json:"testsync_public_key,omitempty"`
 }
 
+// Issued is one issuance as its audit record sees it. SPIFFEID, Serial and
+// NotAfter are empty for a collector registered without a certificate.
+type Issued struct {
+	TenantID, AgentID, Plane string
+	SPIFFEID, Serial         string
+	NotAfter                 time.Time
+}
+
+// AuditFunc writes an issuance's audit record inside the transaction that
+// makes the issuance real, so the spent token, the identity and the record are
+// saved together or not at all. Only tests pass nil.
+type AuditFunc func(ctx context.Context, sc tenancy.Scope, issued Issued) error
+
+// ErrAuditFailed means the audit record could not be written, so nothing was
+// issued and the join token is still good.
+var ErrAuditFailed = errors.New("enroll: the audit record could not be written")
+
+func (f AuditFunc) record(ctx context.Context, sc tenancy.Scope, issued Issued) error {
+	if f == nil {
+		return nil
+	}
+	if err := f(ctx, sc, issued); err != nil {
+		return fmt.Errorf("%w: %w", ErrAuditFailed, err)
+	}
+	return nil
+}
+
+// spendFunc uses up the join token inside the issuing transaction.
+type spendFunc func(ctx context.Context, sc tenancy.Scope) error
+
+func (s *Service) spendToken(token, hostname string) spendFunc {
+	return func(ctx context.Context, sc tenancy.Scope) error {
+		err := store.NewEnrollTokens(s.pool).SpendScoped(ctx, sc, crypto.Hash([]byte(token)), hostname)
+		if errors.Is(err, store.ErrEnrollTokenInvalid) {
+			return ErrInvalidToken
+		}
+		return err
+	}
+}
+
 // Enroll consumes a join token and issues the first SVID. The tenant comes
 // ONLY from the token; the agent id comes from the token's pin or is
 // assigned here. The agent is registered in the tenant's registry, so the
 // Sprint 4 binding immediately vouches for the pair.
-func (s *Service) Enroll(ctx context.Context, req Request) (*Identity, error) {
+func (s *Service) Enroll(ctx context.Context, req Request, audit AuditFunc) (*Identity, error) {
 	switch req.Attestor {
 	case "", "join-token":
 		if req.ExpectedTenant != "" {
@@ -554,7 +594,7 @@ func (s *Service) Enroll(ctx context.Context, req Request) (*Identity, error) {
 	}
 	hostname := strings.TrimSpace(req.Hostname)
 
-	tenantID, pinned, err := store.NewEnrollTokens(s.pool).ConsumeExpected(ctx, crypto.Hash([]byte(req.Token)), hostname, req.ExpectedTenant)
+	tenantID, pinned, err := store.NewEnrollTokens(s.pool).Lookup(ctx, crypto.Hash([]byte(req.Token)), req.ExpectedTenant)
 	if err != nil {
 		if errors.Is(err, store.ErrEnrollTokenInvalid) {
 			return nil, ErrInvalidToken
@@ -572,7 +612,11 @@ func (s *Service) Enroll(ctx context.Context, req Request) (*Identity, error) {
 	} else if revoked {
 		return nil, refuseTenant(tenantID, ErrRevoked) // a revoked identity cannot be re-enrolled (WIRE-003)
 	}
-	return s.issue(ctx, tenantID, agentID, hostname, req.Version, req.CSRPEM, "agent", nil, "" /* first issuance */)
+	return s.issue(ctx, issuance{
+		tenantID: tenantID, agentID: agentID, hostname: hostname, version: req.Version,
+		csrPEM: req.CSRPEM, plane: "agent",
+		spend: s.spendToken(req.Token, hostname), audit: audit,
+	})
 }
 
 // CollectorIdentity is what a bus collector gets from registration: a UUID
@@ -591,7 +635,7 @@ type CollectorIdentity struct {
 // and CSR to add a restricted evidence SVID to an existing collector. It
 // consumes a one-time tenant-bound token. Bus planes mint an agent registry ID
 // to stamp on raw records; BMP/eBPF can also receive their own plane SVID.
-func (s *Service) RegisterCollector(ctx context.Context, token, hostname, plane, csrPEM string) (*CollectorIdentity, error) {
+func (s *Service) RegisterCollector(ctx context.Context, token, hostname, plane, csrPEM string, audit AuditFunc) (*CollectorIdentity, error) {
 	if !strings.HasPrefix(token, "pjt_") {
 		return nil, ErrInvalidToken
 	}
@@ -603,21 +647,24 @@ func (s *Service) RegisterCollector(ctx context.Context, token, hostname, plane,
 	if (plane == "bmp" || plane == "entity") && strings.TrimSpace(csrPEM) == "" {
 		return nil, ErrBadCSR
 	}
-	tenantID, pinned, err := store.NewEnrollTokens(s.pool).Consume(ctx, crypto.Hash([]byte(token)), hostname)
+	tenantID, pinned, err := store.NewEnrollTokens(s.pool).Lookup(ctx, crypto.Hash([]byte(token)), "")
 	if err != nil {
 		if errors.Is(err, store.ErrEnrollTokenInvalid) {
 			return nil, ErrInvalidToken
 		}
 		return nil, err
 	}
-	return s.registerCollector(ctx, tenantID, pinned, hostname, plane, csrPEM)
+	return s.registerCollector(ctx, collectorRequest{
+		tenantID: tenantID, pinned: pinned, hostname: hostname, plane: plane, csrPEM: csrPEM,
+		spend: s.spendToken(token, hostname), audit: audit,
+	})
 }
 
 // RegisterCollectorForTenant is the authenticated tenant-admin path. The
-// expectedTenantID comes from the caller's principal, not from the token. Token
-// consumption runs through ConsumeForTenant so a stolen token from another
-// tenant cannot be burned or used to create a foreign registry row.
-func (s *Service) RegisterCollectorForTenant(ctx context.Context, expectedTenantID, token, hostname, plane, csrPEM string) (*CollectorIdentity, error) {
+// expectedTenantID comes from the caller's principal, not from the token. The
+// token is read and spent in that tenant's scope, so a stolen token from
+// another tenant cannot be burned or used to create a foreign registry row.
+func (s *Service) RegisterCollectorForTenant(ctx context.Context, expectedTenantID, token, hostname, plane, csrPEM string, audit AuditFunc) (*CollectorIdentity, error) {
 	if !strings.HasPrefix(token, "pjt_") {
 		return nil, ErrInvalidToken
 	}
@@ -633,14 +680,26 @@ func (s *Service) RegisterCollectorForTenant(ctx context.Context, expectedTenant
 	if (plane == "bmp" || plane == "entity") && strings.TrimSpace(csrPEM) == "" {
 		return nil, ErrBadCSR
 	}
-	pinned, err := store.NewEnrollTokens(s.pool).ConsumeForTenant(ctx, expectedTenantID, crypto.Hash([]byte(token)), hostname)
+	pinned, err := store.NewEnrollTokens(s.pool).LookupForTenant(ctx, expectedTenantID, crypto.Hash([]byte(token)))
 	if err != nil {
 		if errors.Is(err, store.ErrEnrollTokenInvalid) {
 			return nil, ErrInvalidToken
 		}
 		return nil, err
 	}
-	return s.registerCollector(ctx, expectedTenantID, pinned, hostname, plane, csrPEM)
+	return s.registerCollector(ctx, collectorRequest{
+		tenantID: expectedTenantID, pinned: pinned, hostname: hostname, plane: plane, csrPEM: csrPEM,
+		spend: s.spendToken(token, hostname), audit: audit,
+	})
+}
+
+// CollectorAuditAction names what a collector registration did: an evidence
+// certificate is an extra credential for an agent that already exists.
+func CollectorAuditAction(plane string) string {
+	if plane == "entity" {
+		return "collector.evidence_svid_issued"
+	}
+	return "collector.registered"
 }
 
 // NormalizeCollectorPlane returns the canonical bus-collector plane name.
@@ -654,7 +713,15 @@ func NormalizeCollectorPlane(plane string) (string, error) {
 	}
 }
 
-func (s *Service) registerCollector(ctx context.Context, tenantID, pinned, hostname, plane, csrPEM string) (*CollectorIdentity, error) {
+// collectorRequest is one collector registration after its token was read.
+type collectorRequest struct {
+	tenantID, pinned, hostname, plane, csrPEM string
+	spend                                     spendFunc
+	audit                                     AuditFunc
+}
+
+func (s *Service) registerCollector(ctx context.Context, req collectorRequest) (*CollectorIdentity, error) {
+	tenantID, pinned, hostname, plane := req.tenantID, req.pinned, req.hostname, req.plane
 	if plane == "entity" {
 		// This is an ADDITIONAL credential for an already enrolled collector or
 		// path agent. Requiring a pinned one-use token keeps it on the original
@@ -678,7 +745,10 @@ func (s *Service) registerCollector(ctx context.Context, tenantID, pinned, hostn
 		} else if revoked || agent.Status == "revoked" {
 			return nil, refuseTenant(tenantID, ErrRevoked)
 		}
-		svid, err := s.issue(ctx, tenantID, pinned, hostname, "", csrPEM, "entity", nil, "")
+		svid, err := s.issue(ctx, issuance{
+			tenantID: tenantID, agentID: pinned, hostname: hostname, csrPEM: req.csrPEM, plane: "entity",
+			spend: req.spend, audit: req.audit,
+		})
 		if err != nil {
 			return nil, err
 		}
@@ -702,7 +772,7 @@ func (s *Service) registerCollector(ctx context.Context, tenantID, pinned, hostn
 		if err := s.checkCollectorQuota(ctx, tenantID, pinned); err != nil {
 			return nil, err
 		}
-		svid, err := s.issueCollector(ctx, tenantID, agentID, hostname, csrPEM, "bmp")
+		svid, err := s.issueCollector(ctx, req, agentID)
 		if err != nil {
 			return nil, err
 		}
@@ -715,8 +785,8 @@ func (s *Service) registerCollector(ctx context.Context, tenantID, pinned, hostn
 			SVID:     svid,
 		}, nil
 	}
-	if plane == "ebpf" && strings.TrimSpace(csrPEM) != "" {
-		return s.registerEBPFCollectorWithSVID(ctx, tenantID, agentID, pinned, hostname, csrPEM)
+	if plane == "ebpf" && strings.TrimSpace(req.csrPEM) != "" {
+		return s.registerEBPFCollectorWithSVID(ctx, req, agentID)
 	}
 	spiffe := crypto.AgentSPIFFEID(tenantID, agentID)
 	name := hostname
@@ -732,10 +802,16 @@ func (s *Service) registerCollector(ctx context.Context, tenantID, pinned, hostn
 	}
 	err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenantID)), s.pool,
 		func(ctx context.Context, sc tenancy.Scope) error {
+			if e := req.spend(ctx, sc); e != nil {
+				return e
+			}
 			if _, e := (store.Agents{}).Register(ctx, sc, agentID, name, hostname, "", spiffe, caps); e != nil {
 				return e
 			}
-			return (store.Agents{}).MarkCollector(ctx, sc, agentID, plane)
+			if e := (store.Agents{}).MarkCollector(ctx, sc, agentID, plane); e != nil {
+				return e
+			}
+			return req.audit.record(ctx, sc, Issued{TenantID: tenantID, AgentID: agentID, Plane: plane})
 		})
 	if err != nil {
 		return nil, err
@@ -746,21 +822,13 @@ func (s *Service) registerCollector(ctx context.Context, tenantID, pinned, hostn
 }
 
 // issueCollector issues a collector-plane SVID and records the plane on the
-// registry row issue reserved. If the mark fails the registration fails, and
-// the unmarked row stays a rollout member (fail closed).
-func (s *Service) issueCollector(ctx context.Context, tenantID, agentID, hostname, csrPEM, plane string) (*Identity, error) {
-	svid, err := s.issue(ctx, tenantID, agentID, hostname, "", csrPEM, plane, []string{"collector", plane}, "")
-	if err != nil {
-		return nil, err
-	}
-	err = tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenantID)), s.pool,
-		func(ctx context.Context, sc tenancy.Scope) error {
-			return (store.Agents{}).MarkCollector(ctx, sc, agentID, plane)
-		})
-	if err != nil {
-		return nil, err
-	}
-	return svid, nil
+// registry row in the same transaction.
+func (s *Service) issueCollector(ctx context.Context, req collectorRequest, agentID string) (*Identity, error) {
+	return s.issue(ctx, issuance{
+		tenantID: req.tenantID, agentID: agentID, hostname: req.hostname, csrPEM: req.csrPEM,
+		plane: req.plane, capabilities: []string{"collector", req.plane}, collector: true,
+		spend: req.spend, audit: req.audit,
+	})
 }
 
 // registerEBPFCollectorWithSVID registers an eBPF collector that also wants
@@ -770,17 +838,17 @@ func (s *Service) issueCollector(ctx context.Context, tenantID, agentID, hostnam
 // own agent_id, so the records it publishes and the policy it fetches name the
 // same registry row; the private key never leaves the collector host (the CSR
 // is signed, the key is not sent). Metered like every collector (DPR-081).
-func (s *Service) registerEBPFCollectorWithSVID(ctx context.Context, tenantID, agentID, pinned, hostname, csrPEM string) (*CollectorIdentity, error) {
-	if err := s.checkCollectorQuota(ctx, tenantID, pinned); err != nil {
+func (s *Service) registerEBPFCollectorWithSVID(ctx context.Context, req collectorRequest, agentID string) (*CollectorIdentity, error) {
+	if err := s.checkCollectorQuota(ctx, req.tenantID, req.pinned); err != nil {
 		return nil, err
 	}
-	svid, err := s.issueCollector(ctx, tenantID, agentID, hostname, csrPEM, "ebpf")
+	svid, err := s.issueCollector(ctx, req, agentID)
 	if err != nil {
 		return nil, err
 	}
 	s.log.Info("ebpf collector registered with an agent-channel SVID",
-		"tenant_id", tenantID, "agent_id", agentID, "hostname", hostname)
-	return &CollectorIdentity{TenantID: tenantID, AgentID: agentID, Plane: "ebpf", SVID: svid}, nil
+		"tenant_id", req.tenantID, "agent_id", agentID, "hostname", req.hostname)
+	return &CollectorIdentity{TenantID: req.tenantID, AgentID: agentID, Plane: "ebpf", SVID: svid}, nil
 }
 
 // checkCollectorQuota charges only a new collector row. A pinned token can
@@ -843,8 +911,10 @@ type RotateRequest struct {
 	ProofHex string `json:"proof"`    // hex ECDSA sig over CSRPEM by the CURRENT key
 }
 
-// Rotate verifies the current identity and issues a fresh SVID for it.
-func (s *Service) Rotate(ctx context.Context, req RotateRequest) (*Identity, error) {
+// Rotate verifies the current identity and issues a fresh SVID for it. When the
+// audit record cannot be written the rotation fails and the current identity
+// stays good, so the agent simply tries again.
+func (s *Service) Rotate(ctx context.Context, req RotateRequest, audit AuditFunc) (*Identity, error) {
 	block, _ := pem.Decode([]byte(req.CertPEM))
 	if block == nil || block.Type != "CERTIFICATE" {
 		return nil, ErrNotOurs
@@ -915,14 +985,29 @@ func (s *Service) Rotate(ctx context.Context, req RotateRequest) (*Identity, err
 	if used {
 		return nil, refuseTenant(id.TenantID, ErrRotationUsed)
 	}
-	return s.issue(ctx, id.TenantID, id.AgentID, cert.Subject.CommonName, "", req.CSRPEM, id.Plane, nil, oldSerial)
+	return s.issue(ctx, issuance{
+		tenantID: id.TenantID, agentID: id.AgentID, hostname: cert.Subject.CommonName,
+		csrPEM: req.CSRPEM, plane: id.Plane, rotatedFrom: oldSerial, audit: audit,
+	})
 }
 
-// issue signs the CSR for (tenant, agent), records the identity, and (on first
-// issuance) reserves the agent so the Sprint 4 binding vouches for it. Reserve
+// issuance is one SVID to issue.
+type issuance struct {
+	tenantID, agentID, hostname, version, csrPEM, plane string
+	capabilities                                        []string
+	rotatedFrom                                         string // the serial this one replaces
+	collector                                           bool   // mark the registry row as a collector of plane
+	spend                                               spendFunc
+	audit                                               AuditFunc
+}
+
+// issue signs the CSR for (tenant, agent) and, in one transaction, spends the
+// join token, records the identity, reserves the agent on first issuance so the
+// Sprint 4 binding vouches for it, and writes the audit record. Reserve
 // deliberately does not claim an operational connection; the authenticated
 // mTLS Register RPC owns that transition.
-func (s *Service) issue(ctx context.Context, tenantID, agentID, hostname, version, csrPEM, plane string, capabilities []string, rotatedFrom string) (*Identity, error) {
+func (s *Service) issue(ctx context.Context, in issuance) (*Identity, error) {
+	tenantID, agentID, plane, rotatedFrom := in.tenantID, in.agentID, in.plane, in.rotatedFrom
 	var spiffe string
 	switch plane {
 	case "", "agent":
@@ -945,7 +1030,7 @@ func (s *Service) issue(ctx context.Context, tenantID, agentID, hostname, versio
 	// returned beside it must all come from the SAME chain, or an agent can be
 	// handed a leaf whose issuer is missing from its own bundle.
 	issuingCA, _, _ := s.issuing()
-	leafPEM, serial, err := issuingCA.SignCSR([]byte(csrPEM), spiffe, s.leafTTL)
+	leafPEM, serial, err := issuingCA.SignCSR([]byte(in.csrPEM), spiffe, s.leafTTL)
 	if err != nil {
 		return nil, refuseTenant(tenantID, fmt.Errorf("%w: %v", ErrBadCSR, err))
 	}
@@ -954,6 +1039,11 @@ func (s *Service) issue(ctx context.Context, tenantID, agentID, hostname, versio
 
 	err = tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenantID)), s.pool,
 		func(ctx context.Context, sc tenancy.Scope) error {
+			if in.spend != nil {
+				if err := in.spend(ctx, sc); err != nil {
+					return err
+				}
+			}
 			if rotatedFrom != "" {
 				available, err := store.NewAgentIdentities(s.pool).LockRotationSource(ctx, sc, tenantID, agentID, rotatedFrom)
 				if err != nil {
@@ -985,26 +1075,14 @@ func (s *Service) issue(ctx context.Context, tenantID, agentID, hostname, versio
 				return err
 			}
 			if rotatedFrom == "" && plane != "entity" {
-				name := hostname
-				if name == "" {
-					name = agentID
-				}
-				if _, err := (store.Agents{}).Reserve(ctx, sc, agentID, name, hostname, version, spiffe, capabilities); err != nil {
-					// CRY-09: distinct agents may enroll from hosts that share a
-					// hostname, so the default (hostname) name can collide. On a
-					// name conflict, disambiguate with a short agent-id suffix and
-					// retry once; ON CONFLICT(id) keeps a same-agent re-enroll
-					// idempotent, and the savepoint in Reserve kept the tx alive.
-					domainErr, ok := apierror.As(err)
-					if !ok || domainErr.Kind != apierror.KindConflict {
-						return err
-					}
-					if _, err := (store.Agents{}).Reserve(ctx, sc, agentID, store.DisambiguateAgentName(name, agentID), hostname, version, spiffe, capabilities); err != nil {
-						return err
-					}
+				if err := s.reserve(ctx, sc, in, spiffe); err != nil {
+					return err
 				}
 			}
-			return nil
+			return in.audit.record(ctx, sc, Issued{
+				TenantID: tenantID, AgentID: agentID, Plane: plane,
+				SPIFFEID: spiffe, Serial: serialHex, NotAfter: notAfter,
+			})
 		})
 	if err != nil {
 		if errors.Is(err, ErrRotationUsed) {
@@ -1028,26 +1106,32 @@ func (s *Service) issue(ctx context.Context, tenantID, agentID, hostname, versio
 	}, nil
 }
 
-// Revoke stamps every identity of (tenant, agent) revoked, returns the
-// material for the LIVE handshake deny-list, and blocks future issuance for
-// the id (Sprint 12, WIRE-003 residual). Callers audit and feed the list.
-func (s *Service) Revoke(ctx context.Context, tenantID, agentID, revokedBy string) (serials []string, spiffeID string, err error) {
-	return s.revoke(ctx, tenantID, agentID, revokedBy, nil)
-}
-
-// RevokeWithAudit lets a one-shot operator command append both receipts
-// before the identity revocation commits.
-func (s *Service) RevokeWithAudit(ctx context.Context, tenantID, agentID, revokedBy string, appendAudit func(context.Context, tenancy.Scope, []string, string) error) (serials []string, spiffeID string, err error) {
-	return s.revoke(ctx, tenantID, agentID, revokedBy, appendAudit)
-}
-
-func (s *Service) revoke(ctx context.Context, tenantID, agentID, revokedBy string, appendAudit func(context.Context, tenancy.Scope, []string, string) error) (serials []string, spiffeID string, err error) {
-	identities := store.NewAgentIdentities(s.pool)
-	if appendAudit == nil {
-		serials, spiffeID, err = identities.RevokeAgent(ctx, tenantID, agentID, revokedBy)
-	} else {
-		serials, spiffeID, err = identities.RevokeAgentWithAudit(ctx, tenantID, agentID, revokedBy, appendAudit)
+// reserve gives a first issuance its registry row, and a collector its plane.
+func (s *Service) reserve(ctx context.Context, sc tenancy.Scope, in issuance, spiffe string) error {
+	name := in.hostname
+	if name == "" {
+		name = in.agentID
 	}
+	_, err := (store.Agents{}).Reserve(ctx, sc, in.agentID, name, in.hostname, in.version, spiffe, in.capabilities)
+	if domainErr, ok := apierror.As(err); ok && domainErr.Kind == apierror.KindConflict {
+		// CRY-09: distinct agents may enroll from hosts that share a hostname, so
+		// the default (hostname) name can collide. Disambiguate with a short
+		// agent-id suffix and retry once; ON CONFLICT(id) keeps a same-agent
+		// re-enroll idempotent, and the savepoint in Reserve kept the tx alive.
+		_, err = (store.Agents{}).Reserve(ctx, sc, in.agentID, store.DisambiguateAgentName(name, in.agentID), in.hostname, in.version, spiffe, in.capabilities)
+	}
+	if err != nil || !in.collector {
+		return err
+	}
+	return (store.Agents{}).MarkCollector(ctx, sc, in.agentID, in.plane)
+}
+
+// RevokeWithAudit stamps every identity of (tenant, agent) revoked, returns the
+// material for the LIVE handshake deny-list, and blocks future issuance for
+// the id (Sprint 12, WIRE-003 residual). The caller's audit receipts are
+// appended before the revocation commits; the caller feeds the live list.
+func (s *Service) RevokeWithAudit(ctx context.Context, tenantID, agentID, revokedBy string, appendAudit func(context.Context, tenancy.Scope, []string, string) error) (serials []string, spiffeID string, err error) {
+	serials, spiffeID, err = store.NewAgentIdentities(s.pool).RevokeAgentWithAudit(ctx, tenantID, agentID, revokedBy, appendAudit)
 	if err != nil {
 		return nil, "", err
 	}

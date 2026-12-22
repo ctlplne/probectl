@@ -114,11 +114,12 @@ type Server struct {
 	// event. New wires the tamper-evident tenant/provider audit implementation;
 	// the seam keeps rejection behavior unit-testable without a database.
 	enrollmentFailureAudit func(context.Context, enrollmentFailureEvent) error
-	// identityAudit records a successful SVID issuance or rotation in the
-	// tenant's audit stream (DPR-098): credentials being minted for an agent
-	// is exactly the kind of event guardrail 7 wants tamper-evident. Tests
-	// inject a recorder; shipping wiring appends to the tenant chain.
-	identityAudit func(ctx context.Context, tenantID, agentID, action string, data map[string]any) error
+	// identityAudit records an SVID issuance or rotation in the tenant's audit
+	// stream (DPR-098), inside the transaction that issues it: credentials
+	// being minted for an agent is exactly the kind of event guardrail 7 wants
+	// tamper-evident. Tests inject a recorder; shipping wiring appends to the
+	// tenant chain.
+	identityAudit func(ctx context.Context, sc tenancy.Scope, actor, action, target string, data map[string]any) error
 	// routeAudit / routeAuditReplay are the wrapped-route audit seams (DPR-101):
 	// nil = the tenant chain; tests inject recorders. deferredAudit holds the
 	// sensitive-read events that could not be appended during a failover.
@@ -615,7 +616,7 @@ func New(cfg *config.Config, log *slog.Logger, pinger store.Pinger, pool *pgxpoo
 	s.registerSelfObservabilityMetrics()
 	s.registerFlowQueryMetrics()
 	s.enrollmentFailureAudit = s.persistEnrollmentFailure
-	s.identityAudit = s.persistIdentityAudit
+	s.identityAudit = appendTenantAudit
 
 	// Identity & access (S18). The SSO provider factory is always present; the
 	// session manager + authenticator need a DB (nil in operational-only tests).

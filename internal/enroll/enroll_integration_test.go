@@ -129,7 +129,7 @@ func TestEnrollHappyPathIssuesTenantBoundSVID(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id, err := svc.Enroll(ctx, enroll.Request{Token: display, CSRPEM: string(csr), Hostname: "host-a", Version: "v1"})
+	id, err := svc.Enroll(ctx, enroll.Request{Token: display, CSRPEM: string(csr), Hostname: "host-a", Version: "v1"}, nil)
 	if err != nil {
 		t.Fatalf("enroll: %v", err)
 	}
@@ -218,17 +218,111 @@ func TestEnrollTokenReplayRejected(t *testing.T) {
 		t.Fatal(err)
 	}
 	csr, _, _ := crypto.CreateCSR("host-b")
-	if _, err := svc.Enroll(ctx, enroll.Request{Token: display, CSRPEM: string(csr)}); err != nil {
+	if _, err := svc.Enroll(ctx, enroll.Request{Token: display, CSRPEM: string(csr)}, nil); err != nil {
 		t.Fatalf("first use: %v", err)
 	}
 	// REPLAY: the same token a second time must be refused, uninformatively.
 	csr2, _, _ := crypto.CreateCSR("host-c")
-	if _, err := svc.Enroll(ctx, enroll.Request{Token: display, CSRPEM: string(csr2)}); err == nil {
+	if _, err := svc.Enroll(ctx, enroll.Request{Token: display, CSRPEM: string(csr2)}, nil); err == nil {
 		t.Fatal("token replay was accepted (single-use violated)")
 	}
 	// Unknown/garbage tokens are equally refused.
-	if _, err := svc.Enroll(ctx, enroll.Request{Token: "pjt_deadbeef", CSRPEM: string(csr2)}); err == nil {
+	if _, err := svc.Enroll(ctx, enroll.Request{Token: "pjt_deadbeef", CSRPEM: string(csr2)}, nil); err == nil {
 		t.Fatal("unknown token accepted")
+	}
+}
+
+// The token, the identity and the audit record are saved together or not at
+// all. An agent used to get a working identity even when its record was lost.
+func TestNothingIsIssuedWithoutItsAuditRecord(t *testing.T) {
+	ctx := context.Background()
+	pool, svc, tenantID := setup(ctx, t)
+	auditDown := errors.New("audit stream is down")
+	refuse := func(context.Context, tenancy.Scope, enroll.Issued) error { return auditDown }
+	var recorded []enroll.Issued
+	record := func(_ context.Context, sc tenancy.Scope, issued enroll.Issued) error {
+		if sc.Tenant.String() != tenantID {
+			t.Errorf("audited in tenant %s, want %s", sc.Tenant, tenantID)
+		}
+		recorded = append(recorded, issued)
+		return nil
+	}
+	counts := func() (identities, agents int) {
+		t.Helper()
+		err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenantID)), pool, func(ctx context.Context, sc tenancy.Scope) error {
+			return sc.Q.QueryRow(ctx, `SELECT (SELECT count(*) FROM agent_identities), (SELECT count(*) FROM agents)`).Scan(&identities, &agents)
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return identities, agents
+	}
+	mint := func() string {
+		t.Helper()
+		token, _, err := svc.MintToken(ctx, tenantID, "", "", "test", time.Hour)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return token
+	}
+
+	csr, key, err := crypto.CreateCSR("host-audit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	token := mint()
+	req := enroll.Request{Token: token, CSRPEM: string(csr), Hostname: "host-audit"}
+	if id, err := svc.Enroll(ctx, req, refuse); id != nil || !errors.Is(err, enroll.ErrAuditFailed) || !errors.Is(err, auditDown) {
+		t.Fatalf("enroll without an audit record = (%v, %v)", id, err)
+	}
+	if identities, agents := counts(); identities != 0 || agents != 0 {
+		t.Fatalf("a refused enrollment left %d identities and %d agents", identities, agents)
+	}
+	id, err := svc.Enroll(ctx, req, record) // the token was not used up
+	if err != nil {
+		t.Fatalf("enroll once the audit stream is back: %v", err)
+	}
+	if len(recorded) != 1 || recorded[0].Serial != id.Serial || recorded[0].SPIFFEID != id.SPIFFEID || recorded[0].AgentID != id.AgentID {
+		t.Fatalf("recorded %+v for %+v", recorded, id)
+	}
+
+	csr2, _, err := crypto.CreateCSR("host-audit")
+	if err != nil {
+		t.Fatal(err)
+	}
+	proof, err := crypto.ECDSASignPEM(key, csr2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rotation := enroll.RotateRequest{CertPEM: leafOnly(id.CertPEM), CSRPEM: string(csr2), ProofHex: fmt.Sprintf("%x", proof)}
+	if _, err := svc.Rotate(ctx, rotation, refuse); !errors.Is(err, enroll.ErrAuditFailed) {
+		t.Fatalf("rotate without an audit record = %v", err)
+	}
+	if identities, _ := counts(); identities != 1 {
+		t.Fatalf("a refused rotation left %d identities, want the first one only", identities)
+	}
+	if _, err := svc.Rotate(ctx, rotation, record); err != nil { // the old identity still rotates
+		t.Fatalf("rotate once the audit stream is back: %v", err)
+	}
+
+	for _, plane := range []string{"flow", "bmp"} {
+		_, before := counts()
+		token, csrPEM := mint(), ""
+		if plane == "bmp" {
+			csrPEM = string(csr)
+		}
+		if _, err := svc.RegisterCollectorForTenant(ctx, tenantID, token, plane+"-1", plane, csrPEM, refuse); !errors.Is(err, enroll.ErrAuditFailed) {
+			t.Fatalf("%s collector without an audit record = %v", plane, err)
+		}
+		if _, after := counts(); after != before {
+			t.Fatalf("a refused %s collector left %d agents, want %d", plane, after, before)
+		}
+		if _, err := svc.RegisterCollector(ctx, token, plane+"-1", plane, csrPEM, record); err != nil {
+			t.Fatalf("%s collector once the audit stream is back: %v", plane, err)
+		}
+		if last := recorded[len(recorded)-1]; last.Plane != plane || (last.Serial != "") != (plane == "bmp") {
+			t.Fatalf("%s collector recorded as %+v", plane, last)
+		}
 	}
 }
 
@@ -300,7 +394,7 @@ func TestEnrollTokenRevokeBlocksRedeem(t *testing.T) {
 		t.Fatal("revoke reported false for a fresh unredeemed token")
 	}
 	csr, _, _ := crypto.CreateCSR("host-revoked")
-	if _, err := svc.Enroll(ctx, enroll.Request{Token: display, CSRPEM: string(csr)}); err == nil {
+	if _, err := svc.Enroll(ctx, enroll.Request{Token: display, CSRPEM: string(csr)}, nil); err == nil {
 		t.Fatal("revoked token was redeemed (revocation not enforced)")
 	}
 	// Idempotence honesty: a second revoke changed nothing and says so.
@@ -321,7 +415,7 @@ func TestRotationKeepsIdentityAndRecordsNewSerial(t *testing.T) {
 		t.Fatal(err)
 	}
 	csr1, key1, _ := crypto.CreateCSR("host-r")
-	first, err := svc.Enroll(ctx, enroll.Request{Token: display, CSRPEM: string(csr1)})
+	first, err := svc.Enroll(ctx, enroll.Request{Token: display, CSRPEM: string(csr1)}, nil)
 	if err != nil {
 		t.Fatalf("enroll: %v", err)
 	}
@@ -333,7 +427,7 @@ func TestRotationKeepsIdentityAndRecordsNewSerial(t *testing.T) {
 		t.Fatal(err)
 	}
 	second, err := svc.Rotate(ctx, enroll.RotateRequest{
-		CertPEM: leafOnly(first.CertPEM), CSRPEM: string(csr2), ProofHex: fmt.Sprintf("%x", proof)})
+		CertPEM: leafOnly(first.CertPEM), CSRPEM: string(csr2), ProofHex: fmt.Sprintf("%x", proof)}, nil)
 	if err != nil {
 		t.Fatalf("rotate: %v", err)
 	}
@@ -346,7 +440,7 @@ func TestRotationKeepsIdentityAndRecordsNewSerial(t *testing.T) {
 	// A signed rotation request is not a reusable enrollment credential.
 	if replay, err := svc.Rotate(ctx, enroll.RotateRequest{
 		CertPEM: leafOnly(first.CertPEM), CSRPEM: string(csr2), ProofHex: fmt.Sprintf("%x", proof),
-	}); err == nil {
+	}, nil); err == nil {
 		t.Fatalf("replayed rotation minted another serial %q", replay.Serial)
 	}
 	other, err := store.NewTenants(pool).Create(ctx, fmt.Sprintf("enr-isolation-%d", time.Now().UnixNano()), "Other")
@@ -370,7 +464,7 @@ func TestRotationKeepsIdentityAndRecordsNewSerial(t *testing.T) {
 	}
 	results := make(chan error, 2)
 	for range 2 {
-		go func() { _, err := svc.Rotate(ctx, concurrentRequest); results <- err }()
+		go func() { _, err := svc.Rotate(ctx, concurrentRequest, nil); results <- err }()
 	}
 	successes, replays := 0, 0
 	for range 2 {
@@ -398,14 +492,14 @@ func TestRotationKeepsIdentityAndRecordsNewSerial(t *testing.T) {
 	fcsr2, _, _ := crypto.CreateCSR("evil2")
 	fproof, _ := crypto.ECDSASignPEM(fkey, fcsr2)
 	if _, err := svc.Rotate(ctx, enroll.RotateRequest{
-		CertPEM: string(fleaf), CSRPEM: string(fcsr2), ProofHex: fmt.Sprintf("%x", fproof)}); err == nil {
+		CertPEM: string(fleaf), CSRPEM: string(fcsr2), ProofHex: fmt.Sprintf("%x", fproof)}, nil); err == nil {
 		t.Fatal("rotation accepted a certificate from a FOREIGN CA")
 	}
 
 	// A bad possession proof must be refused even with OUR cert.
 	csr3, _, _ := crypto.CreateCSR("host-r")
 	if _, err := svc.Rotate(ctx, enroll.RotateRequest{
-		CertPEM: leafOnly(second.CertPEM), CSRPEM: string(csr3), ProofHex: "deadbeef"}); err == nil {
+		CertPEM: leafOnly(second.CertPEM), CSRPEM: string(csr3), ProofHex: "deadbeef"}, nil); err == nil {
 		t.Fatal("rotation accepted a bad possession proof")
 	}
 }
@@ -426,7 +520,7 @@ func TestWrongTenantCannotBeRequested(t *testing.T) {
 			w.WriteHeader(http.StatusBadRequest)
 			return
 		}
-		id, err := svc.Enroll(r.Context(), req)
+		id, err := svc.Enroll(r.Context(), req, nil)
 		if errors.Is(err, enroll.ErrInvalidToken) {
 			w.WriteHeader(http.StatusUnauthorized)
 			return
@@ -520,12 +614,12 @@ func TestRevokeAgentPersistsAndBlocksReissuance(t *testing.T) {
 		t.Fatal(err)
 	}
 	csr1, key1, _ := crypto.CreateCSR("host-rev")
-	id, err := svc.Enroll(ctx, enroll.Request{Token: display, CSRPEM: string(csr1)})
+	id, err := svc.Enroll(ctx, enroll.Request{Token: display, CSRPEM: string(csr1)}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	serials, spiffeID, err := svc.Revoke(ctx, tenantID, agentID, "test")
+	serials, spiffeID, err := svc.RevokeWithAudit(ctx, tenantID, agentID, "test", nil)
 	if err != nil {
 		t.Fatalf("revoke: %v", err)
 	}
@@ -546,7 +640,7 @@ func TestRevokeAgentPersistsAndBlocksReissuance(t *testing.T) {
 	csr2, _, _ := crypto.CreateCSR("host-rev")
 	proof, _ := crypto.ECDSASignPEM(key1, csr2)
 	if _, err := svc.Rotate(ctx, enroll.RotateRequest{
-		CertPEM: leafOnly(id.CertPEM), CSRPEM: string(csr2), ProofHex: fmt.Sprintf("%x", proof)}); !errors.Is(err, enroll.ErrRevoked) {
+		CertPEM: leafOnly(id.CertPEM), CSRPEM: string(csr2), ProofHex: fmt.Sprintf("%x", proof)}, nil); !errors.Is(err, enroll.ErrRevoked) {
 		t.Fatalf("rotation of a revoked identity must refuse with ErrRevoked, got %v", err)
 	}
 	// ...and so does re-enrollment with a fresh token PINNED to the same id.
@@ -555,7 +649,7 @@ func TestRevokeAgentPersistsAndBlocksReissuance(t *testing.T) {
 		t.Fatal(err)
 	}
 	csr3, _, _ := crypto.CreateCSR("host-rev")
-	if _, err := svc.Enroll(ctx, enroll.Request{Token: display2, CSRPEM: string(csr3)}); !errors.Is(err, enroll.ErrRevoked) {
+	if _, err := svc.Enroll(ctx, enroll.Request{Token: display2, CSRPEM: string(csr3)}, nil); !errors.Is(err, enroll.ErrRevoked) {
 		t.Fatalf("re-enrollment of a revoked identity must refuse with ErrRevoked, got %v", err)
 	}
 }
@@ -589,7 +683,7 @@ func TestBMPRouterEnrollIssueRotateRevokeTwoTenant(t *testing.T) {
 		tokenA,
 		"router-a",
 		"bmp",
-		string(csrA),
+		string(csrA), nil,
 	); !errors.Is(err, enroll.ErrInvalidToken) {
 		t.Fatalf("tenant B consumed tenant A's BMP token: %v", err)
 	}
@@ -599,7 +693,7 @@ func TestBMPRouterEnrollIssueRotateRevokeTwoTenant(t *testing.T) {
 		tokenA,
 		"router-a",
 		"bmp",
-		string(csrA),
+		string(csrA), nil,
 	)
 	if err != nil {
 		t.Fatalf("register BMP router A: %v", err)
@@ -659,7 +753,7 @@ func TestBMPRouterEnrollIssueRotateRevokeTwoTenant(t *testing.T) {
 		CertPEM:  leafOnly(regA.SVID.CertPEM),
 		CSRPEM:   string(csrA2),
 		ProofHex: fmt.Sprintf("%x", proofA),
-	})
+	}, nil)
 	if err != nil {
 		t.Fatalf("rotate BMP router A: %v", err)
 	}
@@ -706,13 +800,13 @@ func TestBMPRouterEnrollIssueRotateRevokeTwoTenant(t *testing.T) {
 		tokenB,
 		"router-b",
 		"bmp",
-		string(csrB),
+		string(csrB), nil,
 	)
 	if err != nil {
 		t.Fatalf("register BMP router B: %v", err)
 	}
 
-	serials, spiffeID, err := svc.Revoke(ctx, tenantA, routerA, "test")
+	serials, spiffeID, err := svc.RevokeWithAudit(ctx, tenantA, routerA, "test", nil)
 	if err != nil {
 		t.Fatalf("revoke BMP router A: %v", err)
 	}
@@ -793,7 +887,7 @@ func TestCollectorRegistrationHonoursTheAgentQuota(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := svc.RegisterCollectorForTenant(ctx, tn.ID, token, tc.plane+"-1", tc.plane, csr); !errors.Is(err, enroll.ErrQuotaExceeded) {
+			if _, err := svc.RegisterCollectorForTenant(ctx, tn.ID, token, tc.plane+"-1", tc.plane, csr, nil); !errors.Is(err, enroll.ErrQuotaExceeded) {
 				t.Fatalf("%s registration at the cap must be refused with ErrQuotaExceeded, got %v", tc.plane, err)
 			}
 			usage.SetQuotaChecker(denyAgentQuota{allow: true})
@@ -801,7 +895,7 @@ func TestCollectorRegistrationHonoursTheAgentQuota(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := svc.RegisterCollectorForTenant(ctx, tn.ID, token2, tc.plane+"-1", tc.plane, csr); err != nil {
+			if _, err := svc.RegisterCollectorForTenant(ctx, tn.ID, token2, tc.plane+"-1", tc.plane, csr, nil); err != nil {
 				t.Fatalf("%s registration under the cap must succeed: %v", tc.plane, err)
 			}
 		})
@@ -841,7 +935,7 @@ func TestCollectorPinnedRenewalAtQuotaKeepsTenantBoundary(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			initial, err := svc.RegisterCollectorForTenant(ctx, tenantA.ID, initialToken, tc.plane+"-renew", tc.plane, csr)
+			initial, err := svc.RegisterCollectorForTenant(ctx, tenantA.ID, initialToken, tc.plane+"-renew", tc.plane, csr, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -850,7 +944,7 @@ func TestCollectorPinnedRenewalAtQuotaKeepsTenantBoundary(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			renewed, err := svc.RegisterCollectorForTenant(ctx, tenantA.ID, renewToken, tc.plane+"-renew", tc.plane, csr)
+			renewed, err := svc.RegisterCollectorForTenant(ctx, tenantA.ID, renewToken, tc.plane+"-renew", tc.plane, csr, nil)
 			if err != nil || renewed.AgentID != initial.AgentID {
 				t.Fatalf("same-tenant pinned renewal at cap = (%+v, %v)", renewed, err)
 			}
@@ -858,7 +952,7 @@ func TestCollectorPinnedRenewalAtQuotaKeepsTenantBoundary(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := svc.RegisterCollectorForTenant(ctx, tenantB.ID, foreignToken, tc.plane+"-foreign", tc.plane, csr); !errors.Is(err, enroll.ErrQuotaExceeded) {
+			if _, err := svc.RegisterCollectorForTenant(ctx, tenantB.ID, foreignToken, tc.plane+"-foreign", tc.plane, csr, nil); !errors.Is(err, enroll.ErrQuotaExceeded) {
 				t.Fatalf("foreign tenant pinned ID bypassed quota: %v", err)
 			}
 			for _, scope := range []struct {
@@ -884,7 +978,7 @@ func TestCollectorPinnedRenewalAtQuotaKeepsTenantBoundary(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := svc.RegisterCollectorForTenant(ctx, tenantA.ID, freshToken, tc.plane+"-fresh", tc.plane, csr); !errors.Is(err, enroll.ErrQuotaExceeded) {
+			if _, err := svc.RegisterCollectorForTenant(ctx, tenantA.ID, freshToken, tc.plane+"-fresh", tc.plane, csr, nil); !errors.Is(err, enroll.ErrQuotaExceeded) {
 				t.Fatalf("new collector bypassed quota: %v", err)
 			}
 		})
@@ -981,7 +1075,7 @@ func TestEnrollSameHostnameDistinctAgentsBothSucceed(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		id, err := svc.Enroll(ctx, enroll.Request{Token: display, CSRPEM: string(csr), Hostname: "host-shared", Version: "v1"})
+		id, err := svc.Enroll(ctx, enroll.Request{Token: display, CSRPEM: string(csr), Hostname: "host-shared", Version: "v1"}, nil)
 		if err != nil {
 			t.Fatalf("enroll %s from shared hostname: %v", subject, err)
 		}

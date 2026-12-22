@@ -19,6 +19,7 @@ import (
 
 	"github.com/ctlplne/probectl/internal/crypto"
 	"github.com/ctlplne/probectl/internal/enroll"
+	"github.com/ctlplne/probectl/internal/tenancy"
 	"github.com/ctlplne/probectl/internal/testsync"
 )
 
@@ -55,7 +56,7 @@ func TestEnrollmentAndRotationDeliverTheTestBundleKey(t *testing.T) {
 				TenantID: "11111111-1111-4111-8111-111111111111", AgentID: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
 				NotAfter: time.Now().Add(time.Hour),
 			}}
-			srv.identityAudit = func(context.Context, string, string, string, map[string]any) error { return nil }
+			srv.identityAudit = func(context.Context, tenancy.Scope, string, string, string, map[string]any) error { return nil }
 			if on {
 				srv.WithTestSync(src)
 			}

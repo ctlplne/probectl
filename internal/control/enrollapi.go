@@ -30,11 +30,11 @@ import (
 // happens before the token/proof check.
 
 type enrollmentService interface {
-	Enroll(context.Context, enroll.Request) (*enroll.Identity, error)
-	MintToken(context.Context, string, string, string, string, time.Duration) (string, string, error)
-	RegisterCollectorForTenant(context.Context, string, string, string, string, string) (*enroll.CollectorIdentity, error)
-	Rotate(context.Context, enroll.RotateRequest) (*enroll.Identity, error)
-	Revoke(context.Context, string, string, string) ([]string, string, error)
+	Enroll(context.Context, enroll.Request, enroll.AuditFunc) (*enroll.Identity, error)
+	MintTokenScoped(context.Context, tenancy.Scope, string, string, string, time.Duration) (string, string, error)
+	RegisterCollectorForTenant(context.Context, string, string, string, string, string, enroll.AuditFunc) (*enroll.CollectorIdentity, error)
+	Rotate(context.Context, enroll.RotateRequest, enroll.AuditFunc) (*enroll.Identity, error)
+	RevokeWithAudit(context.Context, string, string, string, func(context.Context, tenancy.Scope, []string, string) error) ([]string, string, error)
 	// IssuingWindow is the lifetime of the intermediate that signs every SVID
 	// this deployment issues (DPR-177).
 	IssuingWindow() (time.Time, time.Time)
@@ -66,29 +66,29 @@ func (s *Server) handleRevokeAgent(w http.ResponseWriter, r *http.Request) error
 	if s.enrollSvc == nil {
 		return apierror.Unavailable("agent enrollment is not configured (run: probectl-control agent-ca init)")
 	}
-	agentID := r.PathValue("id")
-	var out struct {
-		AgentID     string `json:"agent_id"`
-		SPIFFEID    string `json:"spiffe_id"`
-		LiveSerials int    `json:"live_serials_revoked"`
-	}
-	err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
-		serials, spiffeID, err := s.enrollSvc.Revoke(ctx, sc.Tenant.String(), agentID, auditActor(r))
-		if err != nil {
-			return err
-		}
-		out.AgentID, out.SPIFFEID, out.LiveSerials = agentID, spiffeID, len(serials)
-		if s.revokePush != nil {
-			s.revokePush(serials, []string{spiffeID})
-		}
-		return s.recordAudit(ctx, sc, r, "agent.revoked", agentID, map[string]any{
-			"spiffe_id": spiffeID, "live_serials": len(serials),
-		})
-	})
+	tenantID, err := s.principalTenant(r)
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, out)
+	agentID := r.PathValue("id")
+	// The revocation and its audit record are saved together or not at all.
+	serials, spiffeID, err := s.enrollSvc.RevokeWithAudit(r.Context(), tenantID, agentID, auditActor(r),
+		func(ctx context.Context, sc tenancy.Scope, serials []string, spiffeID string) error {
+			return s.recordAudit(ctx, sc, r, "agent.revoked", agentID, map[string]any{
+				"spiffe_id": spiffeID, "live_serials": len(serials),
+			})
+		})
+	if err != nil {
+		return err
+	}
+	if s.revokePush != nil {
+		s.revokePush(serials, []string{spiffeID})
+	}
+	writeJSON(w, http.StatusOK, struct {
+		AgentID     string `json:"agent_id"`
+		SPIFFEID    string `json:"spiffe_id"`
+		LiveSerials int    `json:"live_serials_revoked"`
+	}{agentID, spiffeID, len(serials)})
 	return nil
 }
 
@@ -100,10 +100,12 @@ func (s *Server) handleAgentEnroll(w http.ResponseWriter, r *http.Request) error
 	if err := decodeJSONLimit(r, 64<<10, &req); err != nil {
 		return err
 	}
-	id, err := s.enrollSvc.Enroll(r.Context(), req)
+	id, err := s.enrollSvc.Enroll(r.Context(), req, s.auditIssuance(agentEnrolledAuditAction))
 	if err != nil {
 		tenantID, _ := enroll.RefusalTenant(err)
 		switch {
+		case errors.Is(err, enroll.ErrAuditFailed):
+			return s.issuanceNotAudited(err)
 		case errors.Is(err, enroll.ErrInvalidToken):
 			// Count the failure against the caller's IP dimension and refuse
 			// uninformatively (replay / expiry / unknown look identical).
@@ -121,7 +123,6 @@ func (s *Server) handleAgentEnroll(w http.ResponseWriter, r *http.Request) error
 		s.log.Error("agent enrollment failed", "error", err.Error())
 		return apierror.Internal("enrollment failed")
 	}
-	s.recordIdentityAudit(r, agentEnrolledAuditAction, id, nil)
 	s.attachTestSyncKey(id)
 	writeJSON(w, http.StatusOK, id)
 	return nil
@@ -155,7 +156,7 @@ func (s *Server) handleMintEnrollToken(w http.ResponseWriter, r *http.Request) e
 	}
 	err = s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
 		tenantID := sc.Tenant.String()
-		display, id, err := s.enrollSvc.MintToken(ctx, tenantID, req.AgentID, req.Name, auditActor(r), ttl)
+		display, id, err := s.enrollSvc.MintTokenScoped(ctx, sc, req.AgentID, req.Name, auditActor(r), ttl)
 		if err != nil {
 			return err
 		}
@@ -231,44 +232,20 @@ func (s *Server) handleRegisterCollector(w http.ResponseWriter, r *http.Request)
 	if err != nil {
 		return apierror.BadRequest(err.Error())
 	}
-	var out collectorRegistrationResponse
-	var tenantID string
-	err = s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
-		tenantID = sc.Tenant.String()
-		id, err := s.enrollSvc.RegisterCollectorForTenant(ctx, sc.Tenant.String(), req.Token, hostname, req.Plane, req.CSRPEM)
-		if err != nil {
-			return err
-		}
-		busNamespace, _ := store.NewTenants(s.pool).BusNamespace(ctx, id.TenantID)
-		config := collectorConfig(id.Plane, id.TenantID, id.AgentID, collectionProfile, busNamespace)
-		if busNamespace != "" {
-			// FX-48 (F34): a pinned tenant's collector publishes to its
-			// residency plane's brokers. A lane its plane cannot carry gets
-			// no hint; the control plane refuses that tenant's lanes.
-			if _, brokers, err := bus.LaneBrokers(ctx, busNamespace); err == nil {
-				config = config.withPlaneBrokers(id.Plane, brokers)
-			}
-		}
-		out = collectorRegistrationResponse{
-			TenantID:     id.TenantID,
-			AgentID:      id.AgentID,
-			Plane:        id.Plane,
-			Hostname:     hostname,
-			Capabilities: []string{"collector", id.Plane},
-			Config:       config,
-			SVID:         id.SVID,
-		}
-		action := "collector.registered"
-		if id.Plane == "entity" {
-			action = "collector.evidence_svid_issued"
-			out.Capabilities = []string{"evidence"}
-		}
-		return s.recordAudit(ctx, sc, r, action, id.AgentID, map[string]any{
-			"plane": id.Plane, "hostname": hostname, "collection_profile": collectionProfile,
+	tenantID, err := s.principalTenant(r)
+	if err != nil {
+		return err
+	}
+	id, err := s.enrollSvc.RegisterCollectorForTenant(r.Context(), tenantID, req.Token, hostname, req.Plane, req.CSRPEM,
+		func(ctx context.Context, sc tenancy.Scope, issued enroll.Issued) error {
+			return s.recordAudit(ctx, sc, r, enroll.CollectorAuditAction(issued.Plane), issued.AgentID, map[string]any{
+				"plane": issued.Plane, "hostname": hostname, "collection_profile": collectionProfile,
+			})
 		})
-	})
 	if err != nil {
 		switch {
+		case errors.Is(err, enroll.ErrAuditFailed):
+			return s.issuanceNotAudited(err)
 		case errors.Is(err, enroll.ErrInvalidToken):
 			s.authLimiter.Fail("ip:" + s.clientIP(r))
 			s.recordEnrollmentFailure(r, enrollmentFailureInvalidToken, enrollmentSurfaceCollector, tenantID)
@@ -298,8 +275,35 @@ func (s *Server) handleRegisterCollector(w http.ResponseWriter, r *http.Request)
 		s.log.Error("collector registration failed", "error", err.Error())
 		return apierror.Internal("collector registration failed")
 	}
-	writeJSON(w, http.StatusCreated, out)
+	writeJSON(w, http.StatusCreated, s.collectorRegistration(r.Context(), id, hostname, collectionProfile))
 	return nil
+}
+
+// collectorRegistration is what an operator needs to start the collector.
+func (s *Server) collectorRegistration(ctx context.Context, id *enroll.CollectorIdentity, hostname, collectionProfile string) collectorRegistrationResponse {
+	busNamespace, _ := store.NewTenants(s.pool).BusNamespace(ctx, id.TenantID)
+	config := collectorConfig(id.Plane, id.TenantID, id.AgentID, collectionProfile, busNamespace)
+	if busNamespace != "" {
+		// FX-48 (F34): a pinned tenant's collector publishes to its
+		// residency plane's brokers. A lane its plane cannot carry gets
+		// no hint; the control plane refuses that tenant's lanes.
+		if _, brokers, err := bus.LaneBrokers(ctx, busNamespace); err == nil {
+			config = config.withPlaneBrokers(id.Plane, brokers)
+		}
+	}
+	out := collectorRegistrationResponse{
+		TenantID:     id.TenantID,
+		AgentID:      id.AgentID,
+		Plane:        id.Plane,
+		Hostname:     hostname,
+		Capabilities: []string{"collector", id.Plane},
+		Config:       config,
+		SVID:         id.SVID,
+	}
+	if id.Plane == "entity" {
+		out.Capabilities = []string{"evidence"}
+	}
+	return out
 }
 
 // withPlaneBrokers names the brokers a pinned tenant's lanes run on (FX-48,
@@ -433,10 +437,12 @@ func (s *Server) handleAgentRotate(w http.ResponseWriter, r *http.Request) error
 	if err := decodeJSONLimit(r, 64<<10, &req); err != nil {
 		return err
 	}
-	id, err := s.enrollSvc.Rotate(r.Context(), req)
+	id, err := s.enrollSvc.Rotate(r.Context(), req, s.auditIssuance(agentIdentityRotatedAuditAction))
 	if err != nil {
 		tenantID, _ := enroll.RefusalTenant(err)
 		switch {
+		case errors.Is(err, enroll.ErrAuditFailed):
+			return s.issuanceNotAudited(err)
 		case errors.Is(err, enroll.ErrInvalidProof), errors.Is(err, enroll.ErrRotationUsed):
 			s.authLimiter.Fail("ip:" + s.clientIP(r))
 			s.recordEnrollmentFailure(r, enrollmentFailureInvalidRotationProof, enrollmentSurfaceRotation, tenantID)
@@ -457,7 +463,6 @@ func (s *Server) handleAgentRotate(w http.ResponseWriter, r *http.Request) error
 		s.log.Error("agent rotation failed", "error", err.Error())
 		return apierror.Internal("rotation failed")
 	}
-	s.recordIdentityAudit(r, agentIdentityRotatedAuditAction, id, nil)
 	// G9: rotation delivers the key too, so an agent enrolled before central
 	// test distribution was on (or before this release) gets it at its next
 	// renewal instead of needing a manual copy.

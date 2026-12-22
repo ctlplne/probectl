@@ -33,7 +33,7 @@ func TestEvidenceSVIDRequiresExistingPinnedCollector(t *testing.T) {
 		t.Fatal(err)
 	}
 	base, err := svc.RegisterCollectorForTenant(ctx, tenantID, baseToken,
-		"flow-source", "flow", "")
+		"flow-source", "flow", "", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestEvidenceSVIDRequiresExistingPinnedCollector(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, err := svc.RegisterCollectorForTenant(ctx, tenantID, unpinned,
-		"unbound-evidence", "entity", string(csr)); !errors.Is(err, enroll.ErrEvidencePinRequired) {
+		"unbound-evidence", "entity", string(csr), nil); !errors.Is(err, enroll.ErrEvidencePinRequired) {
 		t.Fatalf("unpinned evidence token issued an SVID: %v", err)
 	}
 	pinned, _, err := svc.MintToken(ctx, tenantID, base.AgentID, "flow-source", "test", time.Hour)
@@ -65,7 +65,7 @@ func TestEvidenceSVIDRequiresExistingPinnedCollector(t *testing.T) {
 		t.Fatal(err)
 	}
 	identity, err := svc.RegisterCollectorForTenant(ctx, tenantID, pinned,
-		"flow-source", "entity", string(csr))
+		"flow-source", "entity", string(csr), nil)
 	if err != nil || identity.SVID == nil || identity.AgentID != base.AgentID ||
 		identity.SVID.SPIFFEID != crypto.EntitySPIFFEID(tenantID, base.AgentID) {
 		t.Fatalf("evidence SVID = %+v, err=%v", identity, err)
@@ -95,7 +95,7 @@ func TestEvidenceSVIDRequiresExistingPinnedCollector(t *testing.T) {
 	rotated, err := svc.Rotate(ctx, enroll.RotateRequest{
 		CertPEM: leafOnly(identity.SVID.CertPEM), CSRPEM: string(csr2),
 		ProofHex: fmt.Sprintf("%x", proof),
-	})
+	}, nil)
 	if err != nil || rotated.Plane != "entity" || rotated.AgentID != base.AgentID ||
 		rotated.Serial == identity.SVID.Serial {
 		t.Fatalf("evidence rotation = %+v, err=%v", rotated, err)
