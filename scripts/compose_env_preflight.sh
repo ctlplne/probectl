@@ -57,14 +57,19 @@ check_env() { # check_env <file> -> 0 ok, 2 on any failure; messages on stderr
     return 2
   fi
 
-  v="$(env_value "$file" POSTGRES_PASSWORD)"
-  if [ -z "$v" ]; then
-    echo "compose env preflight: POSTGRES_PASSWORD is empty (openssl rand -hex 24)" >&2; fail=1
-  elif ! printf '%s' "$v" | grep -Eq '^[A-Za-z0-9._~-]+$'; then
-    echo "compose env preflight: POSTGRES_PASSWORD contains characters that are not URL-safe; it is spliced into PROBECTL_DATABASE_URL, so a '/', '+', '=', '@', ':', '?', '#', '%' or space would make the control plane refuse to start. Use only letters, digits, '.', '_', '~', '-' (openssl rand -hex 24)." >&2; fail=1
-  fi
+  # Both are spliced into a database URL.
+  local name
+  for name in POSTGRES_PASSWORD POSTGRES_APP_PASSWORD; do
+    v="$(env_value "$file" "$name")"
+    if [ -z "$v" ]; then
+      echo "compose env preflight: $name is empty (openssl rand -hex 24)" >&2; fail=1
+    elif ! grep -Eq '^[A-Za-z0-9._~-]+$' <<<"$v"; then
+      echo "compose env preflight: $name contains characters that are not URL-safe; it is spliced into PROBECTL_DATABASE_URL, so a '/', '+', '=', '@', ':', '?', '#', '%' or space would make the control plane refuse to start. Use only letters, digits, '.', '_', '~', '-' (openssl rand -hex 24)." >&2; fail=1
+    fi
+  done
 
-  local owner_password="$v" key_password app_password
+  local owner_password key_password app_password
+  owner_password="$(env_value "$file" POSTGRES_PASSWORD)"
   key_password="$(env_value "$file" POSTGRES_KEY_PASSWORD)"
   app_password="$(env_value "$file" POSTGRES_APP_PASSWORD)"
   if [ -z "$key_password" ]; then
@@ -95,7 +100,7 @@ check_env() { # check_env <file> -> 0 ok, 2 on any failure; messages on stderr
     local ack
     ack="$(env_value "$file" PROBECTL_ALLOW_GENERATED_ENVELOPE_KEY)"
     if [ "$ack" != "true" ]; then
-      echo "compose env preflight: PROBECTL_ENVELOPE_KEY is empty — the production stack will not generate a KEK beside the data (SUP-12). Set it to a base64 32-byte key from your KMS / secret manager (openssl rand -base64 32), or set PROBECTL_ALLOW_GENERATED_ENVELOPE_KEY=true for a THROWAWAY evaluation that mints one on first boot." >&2; fail=1
+      echo "compose env preflight: PROBECTL_ENVELOPE_KEY is empty — the production stack will not generate a KEK beside the data. Set it to a base64 32-byte key from your KMS / secret manager (openssl rand -base64 32), or set PROBECTL_ALLOW_GENERATED_ENVELOPE_KEY=true for a THROWAWAY evaluation that mints one on first boot." >&2; fail=1
     fi
   fi
 
@@ -179,6 +184,8 @@ GOOD
   expect_fail base64-password 's|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=abc/def+ghi=|'
   expect_fail at-in-password 's|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=p@ss|'
   expect_fail empty-password 's|^POSTGRES_PASSWORD=.*|POSTGRES_PASSWORD=|'
+  expect_fail empty-app-password 's|^POSTGRES_APP_PASSWORD=.*|POSTGRES_APP_PASSWORD=|'
+  expect_fail base64-app-password 's|^POSTGRES_APP_PASSWORD=.*|POSTGRES_APP_PASSWORD=abc/def+ghi=|'
   expect_fail empty-key-password 's|^POSTGRES_KEY_PASSWORD=.*|POSTGRES_KEY_PASSWORD=|'
   expect_fail reused-key-password 's|^POSTGRES_KEY_PASSWORD=.*|POSTGRES_KEY_PASSWORD=selftest-app-secret|'
   expect_fail short-hmac 's|^PROBECTL_SESSION_HMAC_KEY=.*|PROBECTL_SESSION_HMAC_KEY=0123abcd|'
