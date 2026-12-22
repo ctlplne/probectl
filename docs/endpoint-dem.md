@@ -140,7 +140,7 @@ explains the rule. A bus-route agent can open a TLS metrics listener on loopback
 | --- | --- | --- |
 | **Wi-Fi** | received signal strength (RSSI, in dBm), signal percentage, noise, link rate, band, channel | `nmcli`, then `/proc/net/wireless` (Linux); CoreWLAN (macOS); `netsh wlan show interfaces` (Windows) |
 | **Gateway** | reachable, RTT, loss | the first private hop of the path trace |
-| **Last mile** | per-hop RTT and loss, and three derived segments: local, provider edge, beyond | `traceroute -n` (Unix), `tracert -d` (Windows) |
+| **Last mile** | per-hop RTT and loss, and three derived segments: local, provider edge, beyond | `traceroute -n` (Unix), or the agent's own tracer where that command is missing; `tracert -d` (Windows) |
 | **Session** | DNS, connect, TLS, first byte (TTFB) and total time to each target | Go's `httptrace` hooks on a certificate-validating HTTP client |
 
 Sources: [`wifi_linux.go`](../internal/endpoint/wifi_linux.go),
@@ -154,7 +154,10 @@ Sources: [`wifi_linux.go`](../internal/endpoint/wifi_linux.go),
 framework that reads the wireless interface. RSSI is the received signal strength in decibels relative to one milliwatt.
 The values are negative, and closer to zero is stronger: -50 is excellent and
 -80 is weak. `traceroute` and `tracert` are the operating system's own
-path-mapping tools. Each asks every router along the way for a reply, hop by
+path-mapping tools. A Linux system without `traceroute`, such as the agent's
+container image, is traced by the agent itself, which needs the `CAP_NET_RAW`
+capability that the packaged service has
+([`netprobe_unix.go`](../internal/endpoint/netprobe_unix.go)). Each asks every router along the way for a reply, hop by
 hop. A hop that never answers (`* * *`) counts as silence, not as 100% loss at
 the provider edge: the provider segment is the first public hop that answered,
 or it is unmeasured ([`endpoint.go`](../internal/endpoint/endpoint.go), `classify`).
@@ -410,7 +413,7 @@ treat as sensitive:
 | Capability | Linux | macOS | Windows | Fallback |
 | --- | --- | --- | --- | --- |
 | Wi-Fi RSSI, SSID, band | `nmcli`, then `/proc/net/wireless` | CoreWLAN | `netsh wlan` (signal percentage converted to dBm) | no Wi-Fi result (wired device) |
-| Last-mile path | `traceroute -n` | `traceroute -n` | `tracert -d` | unmeasured |
+| Last-mile path | `traceroute -n`, or the agent's own tracer without it | `traceroute -n` | `tracert -d` | unmeasured |
 | Session timings | `httptrace` | `httptrace` | `httptrace` | always available |
 
 The per-OS readers are **build-tag gated**. A build tag is Go's compile-time
@@ -790,7 +793,7 @@ session targets and attribution labels. Both are in
 | `endpoint: enroll the device before starting its control transport` | `control.address` is set but the identity directory holds no certificate | Run `probectl-endpoint enroll` |
 | `endpoint: enrolled identity does not match the configured tenant` | the certificate's tenant differs from `tenant_id` | Fix `tenant_id`, or enroll again in the right tenant |
 | `endpoint: control plane did not accept enrolled endpoint results for this identity` | the `Register` reply named another tenant or agent, or did not advertise the endpoint-results capability (an older control plane) | Check the control-plane version and the agent identity |
-| every sample says `none` with confidence 0.5 | layers are unmeasured: no `targets`, `traceroute` missing, or the trace never left the LAN | Read `endpoint.unmeasured` and `endpoint.unavailable`; set `targets` |
+| every sample says `none` with confidence 0.5 | layers are unmeasured: no `targets`, neither a `traceroute` command nor the `CAP_NET_RAW` capability, or the trace never left the LAN | Read `endpoint.unmeasured` and `endpoint.unavailable`; set `targets` |
 | no Wi-Fi result from a laptop | a wired device, no `nmcli` and no `/proc/net/wireless`, or a macOS build without cgo | Expected on a wired device; on macOS use a cgo build |
 | the endpoint list is empty and `collector_running` is `false` | the control plane has no endpoint consumer wired | Check the control plane's configuration |
 | the endpoint list is empty and `collector_running` is `true` | no device has sent a result that passed the registry check | Look for `REJECTED endpoint result` in the control-plane log |

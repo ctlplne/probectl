@@ -62,7 +62,7 @@ The agent does not need root. The packaged Linux unit runs it as the
 `probectl-endpoint` user with only the `CAP_NET_RAW` [Linux capability](glossary.md#linux-capability)
 ([`probectl-endpoint.service`](../deploy/packaging/systemd/probectl-endpoint.service)).
 It runs the operating system's own
-`traceroute` (or `tracert` on Windows) and reads Wi-Fi state through
+`traceroute` (or `tracert` on Windows), or traces by itself where Linux has no such command, and reads Wi-Fi state through
 `nmcli`, `/proc/net/wireless`, CoreWLAN or `netsh`
 ([`netprobe_unix.go`](../internal/endpoint/netprobe_unix.go),
 [`wifi_linux.go`](../internal/endpoint/wifi_linux.go)).
