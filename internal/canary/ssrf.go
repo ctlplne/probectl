@@ -12,6 +12,8 @@ import (
 	"net/netip"
 	"strings"
 	"syscall"
+
+	"github.com/ctlplne/probectl/internal/crypto"
 )
 
 // SSRF target guard (U-002): probe/canary targets are operator- and
@@ -58,7 +60,7 @@ func (g *TargetGuard) CheckIP(ip netip.Addr) error {
 	if g.allowPrivate {
 		return nil
 	}
-	a := ip.Unmap() // ::ffff:10.0.0.1 is 10.0.0.1
+	a := crypto.ReachedAddr(ip) // ::ffff:10.0.0.1 and 64:ff9b::a00:1 are 10.0.0.1
 	switch {
 	case !a.IsValid():
 		return fmt.Errorf("canary: invalid target address")

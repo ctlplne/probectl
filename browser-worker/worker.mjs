@@ -15,6 +15,7 @@ import { unlinkSync } from "node:fs";
 import { domTimings } from "./timings.mjs";
 import { installWebVitals } from "./web-vitals.mjs";
 import { checkedAddresses } from "./address-policy.mjs";
+import { BoundedInput } from "./bounded-input.mjs";
 
 const STEP_TIMEOUT_MS = Number(process.env.PROBECTL_BROWSER_STEP_TIMEOUT_MS || 15000);
 const ALLOW_PRIVATE_TARGETS = process.env.PROBECTL_BROWSER_ALLOW_PRIVATE_TARGETS === "true";
@@ -85,9 +86,9 @@ async function fetchGuarded(route, allowPrivate) {
 }
 
 async function readStdin() {
-  const chunks = [];
-  for await (const c of process.stdin) chunks.push(c);
-  return Buffer.concat(chunks).toString("utf8");
+  const input = new BoundedInput();
+  for await (const c of process.stdin) input.push(c);
+  return input.text();
 }
 
 function targetFor(step, current) {
@@ -315,12 +316,22 @@ function serveSocket(socketPath) {
   // below would write to a closing socket and the agent would read an empty
   // result. Keeping the write side open lets us reply after the request ends.
   const server = createServer({ allowHalfOpen: true }, (conn) => {
-    const chunks = [];
-    conn.on("data", (c) => chunks.push(c));
+    const input = new BoundedInput();
+    let refused = false;
+    conn.on("data", (c) => {
+      if (refused) return;
+      try {
+        input.push(c);
+      } catch (e) {
+        refused = true;
+        conn.end(JSON.stringify(errorResult(e)), () => conn.destroy());
+      }
+    });
     conn.on("end", async () => {
+      if (refused) return;
       let result;
       try {
-        const req = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        const req = JSON.parse(input.text());
         // The agent sends an envelope {script, step_timeout_ms,
         // allow_private_targets}; tolerate a bare Script for compatibility.
         const envelope = req && typeof req === "object" && "script" in req;

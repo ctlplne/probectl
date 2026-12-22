@@ -40,13 +40,17 @@ func TestTargetGuardDeniesInternalClasses(t *testing.T) {
 		{"fe80::1", "v6 link-local"}, {"fc00::1", "ULA"}, {"fd12::1", "ULA"}, {"ff02::1", "v6 multicast"},
 		{"::ffff:10.0.0.1", "v4-mapped rfc1918"}, {"::ffff:169.254.169.254", "v4-mapped metadata"},
 		{"::ffff:0.1.2.3", "v4-mapped this-network"},
+		{"::127.0.0.1", "v4-compatible loopback"}, {"::10.0.0.1", "v4-compatible rfc1918"},
+		{"64:ff9b::7f00:1", "NAT64 loopback"}, {"64:ff9b::a9fe:a9fe", "NAT64 metadata"}, {"64:ff9b::a00:1", "NAT64 rfc1918"},
+		{"2002:7f00:1::", "6to4 loopback"}, {"2002:c0a8:101::1", "6to4 rfc1918"},
 	}
 	for _, tc := range denied {
 		if err := g.CheckIP(netip.MustParseAddr(tc.ip)); err == nil {
 			t.Errorf("CheckIP(%s) [%s]: want denied", tc.ip, tc.class)
 		}
 	}
-	allowed := []string{"8.8.8.8", "1.1.1.1", "93.184.216.34", "2606:4700::1111"}
+	// 64:ff9b::808:808 is 8.8.8.8 as an IPv6-only network with NAT64 reaches it.
+	allowed := []string{"8.8.8.8", "1.1.1.1", "93.184.216.34", "2606:4700::1111", "64:ff9b::808:808"}
 	for _, ip := range allowed {
 		if err := g.CheckIP(netip.MustParseAddr(ip)); err != nil {
 			t.Errorf("CheckIP(%s): want allowed, got %v", ip, err)

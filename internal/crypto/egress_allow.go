@@ -59,7 +59,7 @@ var (
 
 // alwaysForbidden reports an address no internal-destination approval admits.
 func alwaysForbidden(a netip.Addr) bool {
-	a = a.Unmap()
+	a = ReachedAddr(a)
 	for _, p := range forbiddenRanges {
 		if p.Contains(a) {
 			return true
@@ -71,7 +71,7 @@ func alwaysForbidden(a netip.Addr) bool {
 // internalAddr reports an address the guard refuses by default but an
 // approval may admit: RFC 1918, unique-local IPv6 and carrier-grade NAT.
 func internalAddr(a netip.Addr) bool {
-	a = a.Unmap()
+	a = ReachedAddr(a)
 	return reservedAddr(a) != nil && !alwaysForbidden(a)
 }
 
@@ -172,7 +172,7 @@ func (ds InternalDestinations) hostApproved(host string) bool {
 }
 
 func (ds InternalDestinations) addrApproved(a netip.Addr) bool {
-	a = a.Unmap()
+	a = ReachedAddr(a)
 	if !internalAddr(a) {
 		return false
 	}

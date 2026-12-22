@@ -91,7 +91,8 @@ func TestInternalClientDialStaysGuarded(t *testing.T) {
 		t.Fatal(err)
 	}
 	dial := c.Transport.(*http.Transport).DialContext
-	for _, addr := range []string{"10.20.31.9:443", "127.0.0.1:443", "169.254.169.254:443", "[::1]:443"} {
+	for _, addr := range []string{"10.20.31.9:443", "127.0.0.1:443", "169.254.169.254:443", "[::1]:443",
+		"[::127.0.0.1]:443", "[64:ff9b::a9fe:a9fe]:443", "[64:ff9b::a14:1f09]:443", "[2002:7f00:1::]:443"} {
 		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 		_, err := dial(ctx, "tcp", addr)
 		cancel()

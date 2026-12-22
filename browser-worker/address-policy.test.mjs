@@ -17,3 +17,19 @@ test("browser worker rejects internally routable special-use IPv4", async () => 
   assert.equal(targetDenied("::ffff:198.18.0.1", 6, false), true);
   assert.equal(targetDenied("93.184.216.34", 4, false), false);
 });
+
+test("browser worker judges the IPv4 address an IPv6 one carries", async () => {
+  for (const address of [
+    "::ffff:127.0.0.1", "::ffff:a9fe:a9fe", "0:0:0:0:0:ffff:10.0.0.1",
+    "::127.0.0.1", "::7f00:1", "::10.0.0.1",
+    "64:ff9b::127.0.0.1", "64:ff9b::7f00:1", "64:ff9b::a9fe:a9fe", "64:FF9B::A00:1",
+    "2002:7f00:1::", "2002:c0a8:101::1",
+    "::1", "::", "fe80::1%eth0", "fd12::1",
+  ]) {
+    assert.equal(targetDenied(address, 6, false), true, address);
+  }
+  await assert.rejects(checkedAddresses("[64:ff9b::7f00:1]", false), /SSRF guard denied/);
+  for (const address of ["2606:4700::1111", "64:ff9b::808:808", "::ffff:8.8.8.8", "2001:db8::1:2:3"]) {
+    assert.equal(targetDenied(address, 6, false), false, address);
+  }
+});

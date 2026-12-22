@@ -254,7 +254,7 @@ func checkRedirectURL(u *url.URL) error {
 	if err != nil {
 		return nil
 	}
-	addr = addr.Unmap()
+	addr = ReachedAddr(addr)
 	switch {
 	case !addr.IsValid(),
 		addr.IsLoopback(),
@@ -271,12 +271,37 @@ func checkRedirectURL(u *url.URL) error {
 	return nil
 }
 
+// ReachedAddr is the address a packet sent to addr ends up at. Some IPv6
+// addresses only carry an IPv4 one: ::ffff:10.0.0.1, the old ::10.0.0.1, NAT64's
+// 64:ff9b::a00:1 and 6to4's 2002:a00:1::. A guard that looks at the outside of
+// those would let an internal address through in disguise.
+func ReachedAddr(addr netip.Addr) netip.Addr {
+	addr = addr.Unmap()
+	if !addr.Is6() || addr.IsLoopback() || addr.IsUnspecified() {
+		return addr
+	}
+	b := addr.As16()
+	switch {
+	case compatibleV4.Contains(addr), nat64.Contains(addr):
+		return netip.AddrFrom4([4]byte(b[12:16]))
+	case sixToFour.Contains(addr):
+		return netip.AddrFrom4([4]byte(b[2:6]))
+	}
+	return addr
+}
+
+var (
+	compatibleV4 = netip.MustParsePrefix("::/96")
+	nat64        = netip.MustParsePrefix("64:ff9b::/96") // RFC 6052 well-known prefix
+	sixToFour    = netip.MustParsePrefix("2002::/16")
+)
+
 // reservedAddr returns a non-nil error when addr is in a loopback, link-local
 // (incl. 169.254.169.254 cloud metadata), multicast, private (RFC1918/ULA),
 // unspecified, CGNAT, this-network (0.0.0.0/8) or broadcast range — the ranges
 // a request to a caller-supplied destination must never reach (SSRF guard).
 func reservedAddr(addr netip.Addr) error {
-	addr = addr.Unmap()
+	addr = ReachedAddr(addr)
 	switch {
 	case !addr.IsValid(),
 		addr.IsLoopback(),
@@ -346,7 +371,7 @@ func guardedHTTPClient(timeout time.Duration, tlsCfg *tls.Config, proxyAddrs map
 				return fmt.Errorf("crypto: unparseable dial address %q", address)
 			}
 			err = reservedAddr(a)
-			if err != nil && permit != nil && !alwaysForbidden(a) && permit(a.Unmap()) {
+			if err != nil && permit != nil && !alwaysForbidden(a) && permit(ReachedAddr(a)) {
 				return nil
 			}
 			return err
