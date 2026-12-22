@@ -708,7 +708,14 @@ type FlowBatch struct {
 	Edges   []*ServiceEdge         `protobuf:"bytes,2,rep,name=edges,proto3" json:"edges,omitempty"`
 	L7Calls []*L7Call              `protobuf:"bytes,3,rep,name=l7_calls,json=l7Calls,proto3" json:"l7_calls,omitempty"`
 	// The agent's build version (DPR-093); additive, empty = unreported.
-	AgentVersion  string `protobuf:"bytes,4,opt,name=agent_version,json=agentVersion,proto3" json:"agent_version,omitempty"`
+	AgentVersion string `protobuf:"bytes,4,opt,name=agent_version,json=agentVersion,proto3" json:"agent_version,omitempty"`
+	// The tenant and agent that observed everything in this record (DPR-1104).
+	// A service edge names no agent, and one flush can be split into several
+	// records, so without these a record holding only edges named nobody and was
+	// refused. The control plane verifies the pair as it verifies a flow's.
+	// Additive: empty means an older agent.
+	TenantId      string `protobuf:"bytes,5,opt,name=tenant_id,json=tenantId,proto3" json:"tenant_id,omitempty"`
+	AgentId       string `protobuf:"bytes,6,opt,name=agent_id,json=agentId,proto3" json:"agent_id,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -767,6 +774,20 @@ func (x *FlowBatch) GetL7Calls() []*L7Call {
 func (x *FlowBatch) GetAgentVersion() string {
 	if x != nil {
 		return x.AgentVersion
+	}
+	return ""
+}
+
+func (x *FlowBatch) GetTenantId() string {
+	if x != nil {
+		return x.TenantId
+	}
+	return ""
+}
+
+func (x *FlowBatch) GetAgentId() string {
+	if x != nil {
+		return x.AgentId
 	}
 	return ""
 }
@@ -851,12 +872,14 @@ const file_probectl_ebpf_v1_ebpf_proto_rawDesc = "" +
 	"qnameBytes\x12\x1d\n" +
 	"\n" +
 	"name_token\x18\x04 \x01(\fR\tnameToken\x12'\n" +
-	"\x0fsubdomain_token\x18\x05 \x01(\fR\x0esubdomainToken\"\xc8\x01\n" +
+	"\x0fsubdomain_token\x18\x05 \x01(\fR\x0esubdomainToken\"\x80\x02\n" +
 	"\tFlowBatch\x12,\n" +
 	"\x05flows\x18\x01 \x03(\v2\x16.probectl.ebpf.v1.FlowR\x05flows\x123\n" +
 	"\x05edges\x18\x02 \x03(\v2\x1d.probectl.ebpf.v1.ServiceEdgeR\x05edges\x123\n" +
 	"\bl7_calls\x18\x03 \x03(\v2\x18.probectl.ebpf.v1.L7CallR\al7Calls\x12#\n" +
-	"\ragent_version\x18\x04 \x01(\tR\fagentVersionBBZ@github.com/ctlplne/probectl/internal/gen/probectl/ebpf/v1;ebpfv1b\x06proto3"
+	"\ragent_version\x18\x04 \x01(\tR\fagentVersion\x12\x1b\n" +
+	"\ttenant_id\x18\x05 \x01(\tR\btenantId\x12\x19\n" +
+	"\bagent_id\x18\x06 \x01(\tR\aagentIdBBZ@github.com/ctlplne/probectl/internal/gen/probectl/ebpf/v1;ebpfv1b\x06proto3"
 
 var (
 	file_probectl_ebpf_v1_ebpf_proto_rawDescOnce sync.Once

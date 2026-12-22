@@ -113,8 +113,13 @@ unit tests may omit the binding, but cannot start the bus consumer that way
 ([`topologyapi.go`](../internal/control/topologyapi.go),
 [`topology_ingest_isolation_test.go`](../internal/control/topology_ingest_isolation_test.go)).
 Unverifiable batches are rejected, and records without a tenant are counted as
-unscoped. `TestEdgesOnlyEBPFBatchRejectedFailClosed` covers the edges-only
-injection case. This is guardrail 1 in [Guardrails](guardrails.md).
+unscoped. An eBPF record names the agent that sent it, so a record that holds
+only service edges is verified like any other. One that names no agent, or an
+agent registered to another tenant, is refused
+(`TestEdgesOnlyBatchIsVerifiedByTheAgentItNames`). An eBPF agent older than
+v0.7.11 names itself only on its flows, so upgrade it: until then the control
+plane logs `service edges name no agent to verify` and drops those edges. This
+is guardrail 1 in [Guardrails](guardrails.md).
 
 ### LLDP and CDP neighbor snapshots
 
@@ -127,7 +132,7 @@ Bounded LLDP/CDP snapshots arrive on `probectl.device.neighbors`. The consumer v
 
 ### Device to hop links
 
-A device node links to the hops it carries only when its telemetry exposes interface addresses. [SNMP](glossary.md#snmp) (Simple Network Management Protocol) collection reads them from the IP-MIB `ipAddressIfIndex` table (RFC 4293), which covers IPv4 and IPv6 and zone-scoped addresses. It falls back to the legacy IPv4 `ipAddrTable` when the device lacks that table ([`snmp.go:296-321`](../internal/device/snmp.go), [`snmp_interface_addresses.go:24-26`](../internal/device/snmp_interface_addresses.go), [`snmp_interface_addresses.go:193-212`](../internal/device/snmp_interface_addresses.go)). Every non-empty address becomes a `hop:<ip>` linked to the device ([`builder.go:168-173`](../internal/topology/builder.go)). Telemetry without interface addresses, such as [gNMI](glossary.md#gnmi) telemetry, still creates the device node but no links. The consumer says so in its code ([`topologyapi.go:689-691`](../internal/control/topologyapi.go)), and the what-if result reports the gap as a coverage note. The graph never treats a device without links as complete.
+A device node links to the hops it carries only when its telemetry exposes interface addresses. [SNMP](glossary.md#snmp) (Simple Network Management Protocol) collection reads them from the IP-MIB `ipAddressIfIndex` table (RFC 4293), which covers IPv4 and IPv6 and zone-scoped addresses. It falls back to the legacy IPv4 `ipAddrTable` when the device lacks that table ([`snmp.go:296-321`](../internal/device/snmp.go), [`snmp_interface_addresses.go:24-26`](../internal/device/snmp_interface_addresses.go), [`snmp_interface_addresses.go:193-212`](../internal/device/snmp_interface_addresses.go)). Every non-empty address becomes a `hop:<ip>` linked to the device ([`builder.go:168-173`](../internal/topology/builder.go)). Telemetry without interface addresses, such as [gNMI](glossary.md#gnmi) telemetry, still creates the device node but no links. The consumer says so in its code ([`topologyapi.go:692-694`](../internal/control/topologyapi.go)), and the what-if result reports the gap as a coverage note. The graph never treats a device without links as complete.
 
 ### Identity conflicts
 
@@ -155,7 +160,7 @@ Four rules keep the result honest.
 
 1. **An unknown target is an error.** It is never an empty "no impact", so a typo cannot look like a clean result. The API answers `404` ([`whatif.go:213`](../internal/topology/whatif.go), [`topologyapi.go:350-352`](../internal/control/topologyapi.go)).
 2. **Every result carries a coverage block.** It holds per-plane edge counts, physical edges included, and notes for missing planes. One note reads "no flow-plane (eBPF) edges — service impact may be incomplete". When no SLO source is configured, the result says "SLO impact unavailable: no SLO source is configured — paths/services only" ([`whatif.go:345-348`](../internal/topology/whatif.go)). Read the block like the station count on a weather forecast: trust the prediction in proportion to how many stations reported.
-3. **The simulation is bounded.** The served routes run under an explicit budget. When the budget runs out, the traversal stops and the result is marked partial, with a note that the impact is a lower bound ([`whatif.go:189-190`](../internal/topology/whatif.go), [`whatif.go:331-337`](../internal/topology/whatif.go), [`topologyapi.go:346-350`](../internal/control/topologyapi.go), [`topologyapi.go:936-945`](../internal/control/topologyapi.go)).
+3. **The simulation is bounded.** The served routes run under an explicit budget. When the budget runs out, the traversal stops and the result is marked partial, with a note that the impact is a lower bound ([`whatif.go:189-190`](../internal/topology/whatif.go), [`whatif.go:331-337`](../internal/topology/whatif.go), [`topologyapi.go:346-350`](../internal/control/topologyapi.go), [`topologyapi.go:939-948`](../internal/control/topologyapi.go)).
 4. **The simulation is observe-only and read-only.** It runs on a copy and never changes the graph. Acting on a prediction is a separate, human-gated capability ([Remediation](remediation.md)). probectl predicts and a person decides.
 
 ## Visualization
@@ -174,12 +179,12 @@ All routes need the permission shown. Every route is tenant-scoped: the tenant c
 | --- | --- | --- |
 | `GET /v1/topology[?at=RFC3339]` | `topology.read` | the caller's tenant graph, live or as it was at `at`, in the layout-agnostic shape, plus the coverage block. When the graph is off on a deployment it returns `topology_running: false` with empty node and edge lists ([`topologyapi.go:67-72`](../internal/control/topologyapi.go)). |
 | `POST /v1/topology/whatif {target, at?}` | `topology.read` | the simulated impact of failing one node or edge. The response names affected path tests by agent and target, and lists broken and rerouted routes, services, prefixes, disconnected nodes, known SLO impact, coverage gaps and a coverage-derived confidence score. The score counts how many of five evidence sources have data. It is not a probability. |
-| `GET /v1/topology/whatif/export?target=…&at=…` | `topology.read` | reruns the same tenant-scoped, read-only calculation and downloads its JSON. The route is recorded as an export in the tenant audit trail ([`audit_policy.go:528`](../internal/control/audit_policy.go)). |
+| `GET /v1/topology/whatif/export?target=…&at=…` | `topology.read` | reruns the same tenant-scoped, read-only calculation and downloads its JSON. The route is recorded as an export in the tenant audit trail ([`audit_policy.go:530`](../internal/control/audit_policy.go)). |
 | `GET /v1/device/identity-conflicts` | `topology.read` | bounded conflict and provenance rows with exact affected-correlation pivots. Every successful read is tenant-audited. The same review-only card is in the Topology and Device workflows. `topology_running:false`, truncation, and clean or filtered-empty states are distinct. |
 | `GET /v1/device/neighbors` | `topology.read` | bounded current and stale LLDP/CDP rows with direct device and port provenance, freshness and confidence. Reads are tenant-audited. The data also appears in **Planes → Device** and in `probectl device neighbors`. |
 | `GET /v1/device/collection-outcomes` | `topology.read` | the bounded current receipt per configured target and protocol: rows, successful empty, unsupported, failed or never observed. Reads are tenant-audited. The receipt is stored independently, so a failed attempt never clears the last-known-good physical edges. The same contract appears in Device, Admin, the generated SDKs and `probectl device outcomes`. |
 
-The routes are registered in [`v1.go:168`](../internal/control/v1.go), [`v1.go:207-208`](../internal/control/v1.go) and [`v1.go:292-294`](../internal/control/v1.go). The audit facet of each is in [`audit_policy.go`](../internal/control/audit_policy.go) (lines 384-386, 466 and 527-528). The CLI commands are `probectl topology show` and `probectl topology whatif` ([`surfaces.go:634-637`](../internal/cli/surfaces.go)).
+The routes are registered in [`v1.go:166`](../internal/control/v1.go), [`v1.go:204-204`](../internal/control/v1.go) and [`v1.go:289-302`](../internal/control/v1.go). The audit facet of each is in [`audit_policy.go`](../internal/control/audit_policy.go) (lines 384-386, 466 and 529-530). The CLI commands are `probectl topology show` and `probectl topology whatif` ([`surfaces.go:636-639`](../internal/cli/surfaces.go)).
 
 ### Canonical entity annotation
 

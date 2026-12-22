@@ -386,7 +386,7 @@ overwritten with the collector's own (`runtime.go:582-590`). The bus topic is
 consumer groups: topology (`topologyapi.go:489`), segmentation validation
 (`complianceapi.go:250`), network detection and response ([NDR](glossary.md#ndr)) detection (`ndr.go:214`) and
 TLS posture (`ebpftls.go:117`). Each decodes the batch through one door
-(`l7ingeststrip.go:470-482`) that unmarshals it, stamps the tenant of the lane
+(`l7ingeststrip.go:473-485`) that unmarshals it, stamps the tenant of the lane
 the message arrived on, and only then applies the L7 redaction floor. Each then
 verifies the claimed identity. `VerifyBatchTenantStrict`
 (`internal/pipeline/tenantverify.go:379-420`) rejects a batch with no tenant, a
@@ -455,9 +455,12 @@ the bus, and every downstream view went quietly blind. Two changes close that
 (`emit.go:30-39`, `runtime.go:773-806`):
 
 - A flush larger than `max_batch_bytes` is split into several `FlowBatch`
-  records that together carry exactly the flush. Edges are packed first, and
-  flows are dealt across those records so none is edges-only, because the
-  topology view cannot tenant-verify an edges-only batch (`emit.go:127-130`).
+  records that together carry exactly the flush. A service edge names no agent,
+  so every record names the tenant and the agent that sent it, and the control
+  plane verifies each record on its own. Edges are packed first, and flows are
+  dealt across those records as well, for a control plane older than v0.7.11,
+  which reads the agent from the flows and refuses a record without any
+  (`chunkFlowBatches` in `emit.go`).
 - After every emit the agent flushes the producer and reads its failure counters
   before it says "emitted".
 

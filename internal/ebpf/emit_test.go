@@ -239,7 +239,8 @@ func TestChunkFlowBatchesDealsFlowsAcrossEveryEdgeRecord(t *testing.T) {
 	for i := range edges {
 		pe = append(pe, edges[i].toProto())
 	}
-	chunks := chunkFlowBatches(pf, pe, nil, 4096, "0.6.1-test")
+	head := &ebpfv1.FlowBatch{AgentVersion: "0.6.1-test"}
+	chunks := chunkFlowBatches(pf, pe, nil, 4096, head)
 	if len(chunks) < 4 {
 		t.Fatalf("got %d chunks, want several under a 4 KiB bound", len(chunks))
 	}
@@ -253,12 +254,49 @@ func TestChunkFlowBatchesDealsFlowsAcrossEveryEdgeRecord(t *testing.T) {
 	}
 	// A limit smaller than a single element still yields one element per
 	// record rather than an infinite loop or a dropped element.
-	tiny := chunkFlowBatches(pf[:3], pe[:3], nil, 8, "0.6.1-test")
+	tiny := chunkFlowBatches(pf[:3], pe[:3], nil, 8, head)
 	var n int
 	for _, c := range tiny {
 		n += len(c.Flows) + len(c.Edges)
 	}
 	if n != 6 {
 		t.Errorf("tiny limit lost elements: carried %d of 6", n)
+	}
+}
+
+// DPR-1104: a busy host's service map is cut into many records while few or no
+// new flows are left to go with them. Each record names its tenant and agent,
+// so the control plane can verify every one; before, records holding only edges
+// were refused and their links were lost.
+func TestBusEmitterNamesItsAgentOnEveryRecord(t *testing.T) {
+	const bound = 4096
+	for _, nFlows := range []int{0, 1} {
+		rb := &recordingBus{}
+		flows, edges, _ := syntheticFlush(nFlows, 600, 0)
+		if err := NewBusEmitter(rb, "t1").WithMaxBatchBytes(bound).WithAgentID("agent-1").Emit(context.Background(), flows, edges, nil); err != nil {
+			t.Fatal(err)
+		}
+		var carried, edgesOnly int
+		for i, b := range decodeRecords(t, rb.values) {
+			if b.GetTenantId() != "t1" || b.GetAgentId() != "agent-1" {
+				t.Fatalf("%d flows: record %d names %q/%q, want t1/agent-1", nFlows, i, b.GetTenantId(), b.GetAgentId())
+			}
+			if len(rb.values[i]) > bound {
+				t.Errorf("%d flows: record %d is %d bytes, above the bound", nFlows, i, len(rb.values[i]))
+			}
+			carried += len(b.Edges)
+			if len(b.Flows) == 0 {
+				edgesOnly++
+			}
+		}
+		if carried != 600 || edgesOnly < 3 {
+			t.Fatalf("%d flows: %d edges in all, %d records without a flow; want 600 and several", nFlows, carried, edgesOnly)
+		}
+	}
+
+	rb := &recordingBus{}
+	flows, _, _ := syntheticFlush(1, 0, 0)
+	if err := NewBusEmitter(rb, "t1").WithAgentID("agent-2").Emit(context.Background(), flows, nil, nil); err == nil || len(rb.values) != 0 {
+		t.Fatalf("a flow from another agent left under this one's name: err=%v, records=%d", err, len(rb.values))
 	}
 }

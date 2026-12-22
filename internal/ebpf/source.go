@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"os"
 	"time"
 )
@@ -41,11 +42,23 @@ type FixtureSource struct {
 	replay time.Duration
 }
 
-// WithReplay makes the source replay its recording every interval (see
+// WithReplay makes the source replay its recording about every interval (see
 // Config.FixtureReplay); an interval of 0 keeps the single pass.
 func (s *FixtureSource) WithReplay(every time.Duration) *FixtureSource {
 	s.replay = every
 	return s
+}
+
+// replayWait is the wait after a pass: short, then long, averaging every. A
+// recording repeated on the dot is what a C2 heartbeat looks like, so the
+// evaluation stack's own sample raised a beaconing alert (DPR-1103).
+// Alternating keeps the timing uneven however the random parts fall.
+func replayWait(every time.Duration, pass int) time.Duration {
+	wait := every/4 + time.Duration(rand.Int64N(int64(every)/2+1))
+	if pass%2 == 1 {
+		wait += every
+	}
+	return wait
 }
 
 // fixtureFlow is the flat, human-editable JSON shape of a recorded flow.
@@ -117,7 +130,7 @@ func (s *FixtureSource) Flows(ctx context.Context) (<-chan Flow, error) {
 	ch := make(chan Flow)
 	go func() {
 		defer close(ch)
-		for {
+		for pass := 0; ; pass++ {
 			for _, f := range s.flows {
 				select {
 				case <-ctx.Done():
@@ -131,7 +144,7 @@ func (s *FixtureSource) Flows(ctx context.Context) (<-chan Flow, error) {
 			select {
 			case <-ctx.Done():
 				return
-			case <-time.After(s.replay):
+			case <-time.After(replayWait(s.replay, pass)):
 			}
 		}
 	}()

@@ -42,6 +42,7 @@ const DefaultMaxBatchBytes = 768 * 1024
 type BusEmitter struct {
 	bus      bus.Bus
 	tenant   string
+	agent    string // the registered collector every record names ("" = tests only)
 	topic    string // shared, or the tenant's namespaced lane (TENANT-107)
 	maxBytes int    // per-record bound; 0 = one record per flush (unbounded)
 }
@@ -54,6 +55,13 @@ func (e *BusEmitter) WithMaxBatchBytes(n int) *BusEmitter {
 		n = 0
 	}
 	e.maxBytes = n
+	return e
+}
+
+// WithAgentID names the registered collector on every published record, so a
+// record that carries only service edges can still be verified (DPR-1104).
+func (e *BusEmitter) WithAgentID(id string) *BusEmitter {
+	e.agent = id
 	return e
 }
 
@@ -90,6 +98,9 @@ func (e *BusEmitter) Emit(ctx context.Context, flows []Flow, edges []ServiceEdge
 		if flows[i].TenantID != e.tenant {
 			return fmt.Errorf("ebpf: flow %d tenant differs from the emitter tenant", i)
 		}
+		if e.agent != "" && flows[i].AgentID != e.agent {
+			return fmt.Errorf("ebpf: flow %d names another agent than the emitter", i)
+		}
 	}
 	for i := range edges {
 		if edges[i].TenantID != e.tenant {
@@ -99,6 +110,9 @@ func (e *BusEmitter) Emit(ctx context.Context, flows []Flow, edges []ServiceEdge
 	for i := range l7calls {
 		if l7calls[i].TenantID != e.tenant {
 			return fmt.Errorf("ebpf: L7 call %d tenant differs from the emitter tenant", i)
+		}
+		if e.agent != "" && l7calls[i].AgentID != e.agent {
+			return fmt.Errorf("ebpf: L7 call %d names another agent than the emitter", i)
 		}
 	}
 	pflows := make([]*ebpfv1.Flow, 0, len(flows))
@@ -113,14 +127,19 @@ func (e *BusEmitter) Emit(ctx context.Context, flows []Flow, edges []ServiceEdge
 	for i := range l7calls {
 		pl7 = append(pl7, l7calls[i].toProto())
 	}
-	entropy := ""
-	if len(flows) > 0 {
+	entropy := e.agent
+	if entropy == "" && len(flows) > 0 {
 		entropy = flows[0].AgentID
 	}
 	key := bus.TenantKey(e.tenant, entropy)
-	// DPR-093: every record names the agent's build version so the fleet view
-	// and staged rollouts learn it from the batches themselves.
-	chunks := chunkFlowBatches(pflows, pedges, pl7, e.maxBytes, version.Get().Version)
+	// Every record names the agent's build version, so the fleet view and
+	// staged rollouts learn it from the batches themselves (DPR-093), and the
+	// tenant and agent that observed its contents (DPR-1104).
+	head := &ebpfv1.FlowBatch{AgentVersion: version.Get().Version}
+	if e.agent != "" {
+		head.TenantId, head.AgentId = e.tenant, e.agent
+	}
+	chunks := chunkFlowBatches(pflows, pedges, pl7, e.maxBytes, head)
 	for i, batch := range chunks {
 		value, err := proto.Marshal(batch)
 		if err != nil {
@@ -141,23 +160,24 @@ func encodedSize(m proto.Message) int {
 }
 
 // chunkFlowBatches splits one flush into FlowBatch records of at most limit
-// encoded bytes (limit <= 0: a single record). Edges are packed first; flows
-// and L7 calls are then dealt round-robin across those records so every record
-// that carries edges also carries flows whenever the flush has enough of them —
-// the topology view verifies a batch's tenant through its flows and rejects an
-// edges-only batch under strict binding (TENANT-006), so an edges-only record
-// must never be manufactured by the split. Elements that do not fit alongside
-// the edges spill into additional records.
-func chunkFlowBatches(flows []*ebpfv1.Flow, edges []*ebpfv1.ServiceEdge, l7 []*ebpfv1.L7Call, limit int, agentVersion string) []*ebpfv1.FlowBatch {
+// encoded bytes (limit <= 0: a single record). Every record repeats head, which
+// names the agent version, tenant and agent, so each one can be verified alone
+// however the flush was cut. Edges are packed first; flows and L7 calls are
+// then dealt round-robin across those records, because a control plane older
+// than DPR-1104 reads the agent from the flows only and refuses a record
+// without any (TENANT-006). Elements that do not fit alongside the edges spill
+// into additional records.
+func chunkFlowBatches(flows []*ebpfv1.Flow, edges []*ebpfv1.ServiceEdge, l7 []*ebpfv1.L7Call, limit int, head *ebpfv1.FlowBatch) []*ebpfv1.FlowBatch {
+	newBatch := func() *ebpfv1.FlowBatch {
+		return &ebpfv1.FlowBatch{AgentVersion: head.GetAgentVersion(), TenantId: head.GetTenantId(), AgentId: head.GetAgentId()}
+	}
 	if limit <= 0 {
-		return []*ebpfv1.FlowBatch{{Flows: flows, Edges: edges, L7Calls: l7, AgentVersion: agentVersion}}
+		b := newBatch()
+		b.Flows, b.Edges, b.L7Calls = flows, edges, l7
+		return []*ebpfv1.FlowBatch{b}
 	}
-	// DPR-093: every record carries the agent's build version; its wire bytes
-	// count against the bound like any other field.
-	overhead := 0
-	if agentVersion != "" {
-		overhead = 1 + protowire.SizeVarint(uint64(len(agentVersion))) + len(agentVersion)
-	}
+	// The head's own bytes count against the bound like any other field.
+	overhead := proto.Size(head)
 	// Reserve room in every edge record for at least one flow and one L7 call.
 	reserve := 0
 	for _, f := range flows {
@@ -182,7 +202,7 @@ func chunkFlowBatches(flows []*ebpfv1.Flow, edges []*ebpfv1.ServiceEdge, l7 []*e
 	}
 	var chunks []*chunk
 	newChunk := func() *chunk {
-		c := &chunk{batch: &ebpfv1.FlowBatch{AgentVersion: agentVersion}, size: overhead}
+		c := &chunk{batch: newBatch(), size: overhead}
 		chunks = append(chunks, c)
 		return c
 	}

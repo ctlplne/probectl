@@ -127,4 +127,11 @@ message FlowBatch {
   repeated L7Call l7_calls = 3;
   // The agent's build version (DPR-093); additive, empty = unreported.
   string agent_version = 4;
+  // The tenant and agent that observed everything in this record (DPR-1104).
+  // A service edge names no agent, and one flush can be split into several
+  // records, so without these a record holding only edges named nobody and was
+  // refused. The control plane verifies the pair as it verifies a flow's.
+  // Additive: empty means an older agent.
+  string tenant_id = 5;
+  string agent_id = 6;
 }

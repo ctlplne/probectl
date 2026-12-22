@@ -67,8 +67,9 @@ type Config struct {
 	// the no-kernel path used by CI, macOS, and unprivileged containers.
 	FixturePath string `yaml:"fixture_path"`
 
-	// FixtureReplay, when > 0, replays the fixture_path recording again every
-	// interval instead of once, so a sample producer (the evaluation stack's)
+	// FixtureReplay, when > 0, replays the fixture_path recording again about
+	// every interval (each wait varies, so a sample does not tick like a
+	// beacon) instead of once, so a sample producer (the evaluation stack's)
 	// keeps reporting like a live agent and does not read as offline. 0 (the
 	// default) replays once and exits, as CI expects.
 	FixtureReplay time.Duration `yaml:"fixture_replay"`

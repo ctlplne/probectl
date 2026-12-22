@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/ctlplne/probectl/internal/threat"
 )
 
 // The evaluation stack's sample eBPF agent replayed its recording once and
@@ -81,5 +83,46 @@ func TestFixtureReplayNeedsAFixtureAndAFlushInterval(t *testing.T) {
 				t.Fatalf("Load accepted %q with fixture %q: %v", tc.replay, tc.fixture, err)
 			}
 		})
+	}
+}
+
+// DPR-1103: the sample stack raised a C2 alert against its own recording,
+// because it repeated on the dot every 60 seconds. A day of replays must stay
+// quiet, while the same day on the dot still fires, so the detector is awake.
+func TestFixtureReplayDoesNotLookLikeABeacon(t *testing.T) {
+	rules, err := threat.LoadRules("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := func(wait func(pass int) time.Duration) (fired int) {
+		engine, at := threat.NewEngine(rules, nil, nil), time.Date(2026, 12, 21, 0, 0, 0, 0, time.UTC)
+		for pass, end := 0, at.Add(24*time.Hour); at.Before(end); pass++ {
+			at = at.Add(wait(pass))
+			for _, s := range engine.ObserveFlow("t1", threat.FlowObservation{Src: "10.0.1.5", Dst: "10.0.3.3", DstPort: 5432, Bytes: 8192, At: at}) {
+				if s.Kind == "ndr.beaconing" {
+					fired++
+				}
+			}
+		}
+		return fired
+	}
+	if on := day(func(int) time.Duration { return time.Minute }); on == 0 {
+		t.Fatal("an exact minute raised nothing; the check has stopped seeing beacons")
+	}
+	for run := range 50 {
+		if n := day(func(pass int) time.Duration { return replayWait(time.Minute, pass) }); n != 0 {
+			t.Fatalf("run %d: the varied replay raised %d beaconing signals", run, n)
+		}
+	}
+	var total time.Duration
+	for pass := range 1000 {
+		w := replayWait(time.Minute, pass)
+		if w < 15*time.Second || w > 105*time.Second {
+			t.Fatalf("waited %s, outside a quarter to one and three quarters of a minute", w)
+		}
+		total += w
+	}
+	if mean := total / 1000; mean < 55*time.Second || mean > 65*time.Second {
+		t.Fatalf("the waits average %s, want about a minute", mean)
 	}
 }

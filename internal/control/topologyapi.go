@@ -529,45 +529,48 @@ func (tc *TopologyConsumer) handleEBPFLane(ctx context.Context, msg bus.Message,
 		tc.log.Warn("topology: skipping malformed ebpf batch", "error", err)
 		return nil
 	}
-	// Identity comes from the FLOWS (edges carry tenant only); every edge must
-	// share the flows' tenant — a mixed batch is rejected as an injection
-	// vector. An edges-only batch (no agent to verify) passes homogeneity
-	// only; emitters always batch flows alongside edges in practice.
-	ids := make([]pipeline.Identity, 0, len(batch.GetFlows()))
+	// Edges carry a tenant but no agent, so the batch names its own observer
+	// (DPR-1104) and every flow must agree with it. A batch from an older agent
+	// names none, and its flows alone say who sent it. Whoever is named is
+	// verified against the registry below; a mixed batch is an injection vector.
+	ids := make([]pipeline.Identity, 0, len(batch.GetFlows())+1)
+	if batch.GetAgentId() != "" {
+		ids = append(ids, pipeline.Identity{Tenant: batch.GetTenantId(), Agent: batch.GetAgentId(), Version: batch.GetAgentVersion()})
+	}
 	for _, f := range batch.GetFlows() {
 		ids = append(ids, pipeline.Identity{Tenant: f.GetTenantId(), Agent: f.GetAgentId(), Version: batch.GetAgentVersion()})
 	}
 	if tc.rejectBatch(ctx, "ebpf", laneTenant, ids) {
 		return nil
 	}
-	// TENANT-006: an edges-only batch carries no agent id, so its tenant claim
-	// is UNVERIFIABLE against the registry — a credential holder could forge a
-	// foreign tenant on edges alone (the residual pooled-lane injection vector).
-	// When registry verification is active (production), an edges-only batch
-	// FAILS CLOSED. Emitters always batch flows alongside edges in practice, so
-	// this rejects only the spoof shape, not legitimate traffic. (Unit tests
-	// run with no binding and keep the prior in-RAM behavior.)
+	// TENANT-006: a batch of edges that names no agent has a tenant claim nobody
+	// can verify — a credential holder could forge a foreign tenant on edges
+	// alone (the residual pooled-lane injection vector). With registry
+	// verification active (production) it FAILS CLOSED. Only an agent older than
+	// DPR-1104 sends one, when a flush holds no flows. (Unit tests run with no
+	// binding and keep the prior in-RAM behavior.)
 	if tc.binding != nil && len(ids) == 0 && len(batch.GetEdges()) > 0 {
 		tc.rejectTenant("ebpf")
-		tc.log.Error("REJECTED batch: edges-only eBPF batch has no agent identity to verify (TENANT-006, fail closed)",
-			"view", "topology", "plane", "ebpf", "edges", len(batch.GetEdges()),
-			"claimed_tenant", batch.GetEdges()[0].GetTenantId())
+		claimed := batch.GetEdges()[0].GetTenantId()
+		tc.rejections.Log(tc.log, "REJECTED batch: service edges name no agent to verify, upgrade the eBPF agent that sent them (TENANT-006, fail closed)",
+			[]string{"topology", "ebpf", "edges-only", claimed},
+			"view", "topology", "plane", "ebpf", "edges", len(batch.GetEdges()), "claimed_tenant", claimed)
 		return nil
 	}
 	if len(ids) > 0 {
 		for _, e := range batch.GetEdges() {
 			if e.GetTenantId() != "" && e.GetTenantId() != ids[0].Tenant {
 				tc.rejectTenant("ebpf")
-				tc.log.Error("REJECTED batch: edge tenant differs from flow tenant (TENANT-101, fail closed)",
-					"view", "topology", "flow_tenant", ids[0].Tenant, "edge_tenant", e.GetTenantId())
+				tc.log.Error("REJECTED batch: edge tenant differs from the batch's verified tenant (TENANT-101, fail closed)",
+					"view", "topology", "batch_tenant", ids[0].Tenant, "edge_tenant", e.GetTenantId())
 				return nil
 			}
 		}
 	}
 	receivedAt := tc.receivedAt()
-	// Edges carry no agent of their own: the batch's flows name the one agent
-	// that observed them (rejectBatch refused a mixed batch above). An
-	// edges-only batch, accepted only without a registry, names none.
+	// Edges carry no agent of their own: the batch names the one agent that
+	// observed them (rejectBatch refused a mixed batch above). A batch that
+	// names none, accepted only without a registry, leaves it empty.
 	observer := ""
 	if len(ids) > 0 {
 		observer = ids[0].Agent

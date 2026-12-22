@@ -17,6 +17,7 @@ import (
 
 	"github.com/ctlplne/probectl/internal/bus"
 	ebpfv1 "github.com/ctlplne/probectl/internal/gen/probectl/ebpf/v1"
+	"github.com/ctlplne/probectl/internal/pipeline"
 	"github.com/ctlplne/probectl/internal/store/ebpfstore"
 	"github.com/ctlplne/probectl/internal/topology"
 )
@@ -92,5 +93,66 @@ func TestEdgesOnlyEBPFBatchRejectedFailClosed(t *testing.T) {
 	// workload at the edge's source.
 	if got[0].AgentID != "agent-1" || got[0].SrcWorkload != "a" {
 		t.Fatalf("stored edge agent=%q source=%q, want the observing agent agent-1 and source a", got[0].AgentID, got[0].SrcWorkload)
+	}
+}
+
+// oneAgentBinding knows a single registered agent, like the real registry.
+type oneAgentBinding struct{ tenant, agent string }
+
+func (b oneAgentBinding) Verify(_ context.Context, tenant, agent string) error {
+	if tenant != b.tenant || agent != b.agent {
+		return pipeline.ErrTenantNotBound
+	}
+	return nil
+}
+
+// DPR-1104: a record that holds only service edges is stored when it names a
+// registered agent of its tenant, and refused in every other case.
+func TestEdgesOnlyBatchIsVerifiedByTheAgentItNames(t *testing.T) {
+	edge := func(tenant string) []*ebpfv1.ServiceEdge {
+		return []*ebpfv1.ServiceEdge{{TenantId: tenant, Source: "api", Destination: "db", DestinationPort: 5432}}
+	}
+	for name, tc := range map[string]struct {
+		batch  *ebpfv1.FlowBatch
+		lane   string
+		stored string // the tenant that ends up with the edge, "" = nobody
+	}{
+		"registered agent":            {batch: &ebpfv1.FlowBatch{TenantId: "tenant-a", AgentId: "agent-1", Edges: edge("tenant-a")}, stored: "tenant-a"},
+		"another tenant's agent":      {batch: &ebpfv1.FlowBatch{TenantId: "tenant-b", AgentId: "agent-1", Edges: edge("tenant-b")}},
+		"unregistered agent":          {batch: &ebpfv1.FlowBatch{TenantId: "tenant-a", AgentId: "agent-9", Edges: edge("tenant-a")}},
+		"edges for a foreign tenant":  {batch: &ebpfv1.FlowBatch{TenantId: "tenant-a", AgentId: "agent-1", Edges: edge("tenant-b")}},
+		"no tenant named":             {batch: &ebpfv1.FlowBatch{AgentId: "agent-1", Edges: edge("tenant-a")}},
+		"no agent named":              {batch: &ebpfv1.FlowBatch{TenantId: "tenant-a", Edges: edge("tenant-a")}},
+		"flow names another agent":    {batch: &ebpfv1.FlowBatch{TenantId: "tenant-a", AgentId: "agent-1", Edges: edge("tenant-a"), Flows: []*ebpfv1.Flow{{TenantId: "tenant-a", AgentId: "agent-2"}}}},
+		"own lane, claims another":    {batch: &ebpfv1.FlowBatch{TenantId: "tenant-b", AgentId: "agent-1", Edges: edge("tenant-b")}, lane: "tenant-a", stored: "tenant-a"},
+		"own lane, no agent named":    {batch: &ebpfv1.FlowBatch{Edges: edge("tenant-a")}, lane: "tenant-a"},
+		"own lane, a foreign agent":   {batch: &ebpfv1.FlowBatch{TenantId: "tenant-b", AgentId: "agent-1", Edges: edge("tenant-b")}, lane: "tenant-b"},
+		"older agent, flow and edges": {batch: &ebpfv1.FlowBatch{Edges: edge("tenant-a"), Flows: []*ebpfv1.Flow{{TenantId: "tenant-a", AgentId: "agent-1"}}}, stored: "tenant-a"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			store := ebpfstore.NewMemory()
+			consumer := NewTopologyConsumer(nil, topology.NewMemoryStore(), t6Log()).WithEBPFStore(store).
+				WithTenantBinding(oneAgentBinding{tenant: "tenant-a", agent: "agent-1"})
+			raw, err := proto.Marshal(tc.batch)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := consumer.handleEBPFLane(t.Context(), bus.Message{Value: raw}, tc.lane); err != nil {
+				t.Fatal(err)
+			}
+			for _, tenant := range []string{"tenant-a", "tenant-b"} {
+				got, err := store.TopEdges(t.Context(), tenant, ebpfstore.EdgeQuery{})
+				if err != nil {
+					t.Fatal(err)
+				}
+				want := 0
+				if tenant == tc.stored {
+					want = 1
+				}
+				if len(got) != want || (want == 1 && got[0].AgentID != "agent-1") {
+					t.Fatalf("%s holds %+v, want %d edge(s) from agent-1", tenant, got, want)
+				}
+			}
+		})
 	}
 }

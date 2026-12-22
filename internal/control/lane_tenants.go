@@ -58,6 +58,7 @@ func stampEBPFBatchLaneTenant(batch *ebpfv1.FlowBatch, tenant string) {
 	if tenant == "" || batch == nil {
 		return
 	}
+	batch.TenantId = tenant
 	for _, f := range batch.GetFlows() {
 		f.TenantId = tenant
 	}

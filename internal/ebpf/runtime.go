@@ -340,7 +340,8 @@ func newAgent(cfg *Config, b bus.Bus, log *slog.Logger, src Source, policy L7Pol
 		}
 		return nil, eerr // RED-006: malformed silo namespace refuses start
 	}
-	emitter.WithMaxBatchBytes(cfg.MaxBatchBytes) // DPR-071: bounded records
+	// DPR-071: bounded records. DPR-1104: each one names this collector.
+	emitter.WithMaxBatchBytes(cfg.MaxBatchBytes).WithAgentID(cfg.identity())
 	// EBPF-001/SCALE-003/FUZZ-001: wire the bounded maps into the LIVE runtime.
 	// The bounded service map and the L7 connection caps existed but nothing in
 	// the production path enabled them — so the default agent now sets them.

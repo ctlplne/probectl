@@ -322,6 +322,9 @@ func (s *L7IngestStrip) batchTenant(ctx context.Context, laneTenant string, batc
 		}
 		return t == tenant
 	}
+	if !note(batch.GetTenantId(), batch.GetAgentId()) {
+		return ""
+	}
 	for _, f := range batch.GetFlows() {
 		if !note(f.GetTenantId(), f.GetAgentId()) {
 			return ""
