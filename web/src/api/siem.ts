@@ -45,7 +45,7 @@ export interface SIEMStatus {
   buffer_size: number
   redact_key_count: number
   tls_required: boolean
-  /** In-process backpressure; the threat buffer is volatile on restart. */
+  /** Both streams wait in Postgres until the SIEM accepts them. */
   no_drop_delivery: boolean
   streams: SIEMStream[]
 }

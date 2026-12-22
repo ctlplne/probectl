@@ -42,8 +42,7 @@ type secretsHealthResponse struct {
 
 // handleSecretsHealth serves GET /v1/secrets/health. Health snapshots are
 // deployment-scoped operational metadata. Tenant-owned resolution is excluded
-// before publication. The route requires an authenticated principal with
-// directory read (the admin-surface permission).
+// before publication. The route needs diagnostics.read.
 func (s *Server) handleSecretsHealth(w http.ResponseWriter, r *http.Request) error {
 	if _, err := s.principalTenant(r); err != nil {
 		return err

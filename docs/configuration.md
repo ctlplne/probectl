@@ -50,7 +50,7 @@ How to read the tables:
   *envelope key*) encrypts all the data keys. These fields accept a
   *secret reference* such as `vault:…` or `env:NAME` instead of the raw value:
   `PROBECTL_OIDC_CLIENT_SECRET`, `PROBECTL_CMDB_SECRET`, `PROBECTL_AI_MODEL_TOKEN`,
-  `PROBECTL_SIEM_TOKEN`, `PROBECTL_BUS_SASL_PASSWORD`,
+  `PROBECTL_SIEM_TOKEN`, `PROBECTL_SIEM_PROVIDER_TOKEN`, `PROBECTL_BUS_SASL_PASSWORD`,
   `PROBECTL_OUTAGE_RADAR_TOKEN`, `PROBECTL_OBJECTSTORE_S3_SECRET_KEY`,
   `PROBECTL_OBJECTSTORE_S3_SESSION_TOKEN`, `PROBECTL_ALERT_SMTP_PASSWORD`, and
   the secrets of notify connectors, change webhooks and inbound notify
@@ -2575,13 +2575,14 @@ policy language.
 An operator with `directory.write` mints a per-tenant SCIM token for the identity
 provider in **Admin & Settings → Identity administration**, with
 `POST /v1/directory/scim-tokens`, or with the control-plane command below. The
-token prints once ([mint a token](scim-abac.md#mint-a-token)). ABAC policies are
+token prints once ([mint a token](scim-abac.md#mint-a-token)). With `--roles` it
+manages only the roles you name. ABAC policies are
 managed in the same Admin surface or at `/v1/abac/policies`. The directory-admin
 APIs need `directory.read` or `directory.write`, and `/scim/v2/*` answers `401`
 without a valid SCIM token.
 
 ```sh
-probectl-control scim-token --tenant <tenant-uuid> --name okta --expires-at 2027-01-01T00:00:00Z
+probectl-control scim-token --tenant <tenant-uuid> --name okta --roles viewer,editor --expires-at 2027-01-01T00:00:00Z
 ```
 
 SCIM provisioning is bounded per tenant by built-in constants, because it has no
@@ -2635,7 +2636,11 @@ guarantees and their limits, and per-SIEM setup.
 | `PROBECTL_SIEM_CA_FILE` | (system trust roots) | Path inside the control-plane container to a readable PEM bundle for a privately issued SIEM certificate. A nonempty bundle replaces system roots; hostname verification stays on. A missing or invalid bundle, one set without enabled SIEM export, or one paired with an `http` endpoint refuses startup. Mount the public CA through Helm `control.extraVolumes`/`control.extraVolumeMounts` or a Compose volume override and set this key to the mounted path. |
 | `PROBECTL_SIEM_AUTH_SCHEME` | (preset) | Pins the `Authorization` scheme: `apikey`, `bearer`, `basic` (the token is `user:password`, encoded for you), `splunk` or `none`. OpenSearch takes Basic where Elasticsearch takes ApiKey, so `PROBECTL_SIEM_PRESET=elastic` with this key set to `basic` is the OpenSearch combination. |
 | `PROBECTL_SIEM_POLL_INTERVAL` | `30s` | How often the audit-stream poller wakes. |
-| `PROBECTL_SIEM_BUFFER` | `1024` | Threat-signal buffer size, 1 to 1,000,000. When full, producers wait instead of dropping events. The buffer is in memory, so a restart loses what it holds ([threat stream](siem.md#threat-stream-a-bounded-buffer)). |
+| `PROBECTL_SIEM_BUFFER` | `100000` | How many security events one tenant may have waiting for the SIEM, 1 to 1,000,000. They wait in Postgres, so a restart loses none. At the limit new ones wait for room instead of being dropped ([threat stream](siem.md#threat-stream-a-queue-per-tenant)). |
+| `PROBECTL_SIEM_PROVIDER_ENDPOINT` | (none) | HTTPS ingest URL of a SIEM that only the provider reads. It receives the provider's own audit stream, [break-glass](glossary.md#break-glass) included, and no tenant's. It works without `PROBECTL_SIEM_ENABLED` and must differ from `PROBECTL_SIEM_ENDPOINT` ([the provider's own stream](siem.md#the-providers-own-stream)). |
+| `PROBECTL_SIEM_PROVIDER_TOKEN` | (none) | Its ingest credential, sent the way its preset sends it. Accepts a [secret reference](secrets.md). |
+| `PROBECTL_SIEM_PROVIDER_PRESET` | `generic` | `generic`, `splunk`, `sentinel`, `elastic` or `chronicle`. Sets its authorization scheme and format. |
+| `PROBECTL_SIEM_PROVIDER_CA_FILE` | (system trust roots) | PEM bundle for its certificate when a private CA issued it. |
 | `PROBECTL_SIEM_REDACT_KEYS` | (none) | Extra audit `data` keys to scrub, on top of the built-in secret and personal-data key list. |
 | `PROBECTL_SIEM_AUDIT_IDENTITY` | `clear` | `clear` or `pseudonymize`. `clear` sends the real actor, because the SIEM is your own security team's system and must say who did what. `pseudonymize` masks actor identities in the SIEM copy. |
 | `PROBECTL_SIEM_AUDIT_PRUNE_MASKED` | `false` | With `pseudonymize`, local audit rows are not pruned past the SIEM delivery cursor, because the masked copy cannot replace them. `true` prunes anyway. |
@@ -3244,7 +3249,7 @@ reference forms, the resolver, the cache and the failure modes.
 
 The control plane resolves these settings once, at startup:
 `PROBECTL_OIDC_CLIENT_SECRET`, `PROBECTL_CMDB_SECRET`,
-`PROBECTL_AI_MODEL_TOKEN`, `PROBECTL_SIEM_TOKEN`, `PROBECTL_BUS_SASL_PASSWORD`,
+`PROBECTL_AI_MODEL_TOKEN`, `PROBECTL_SIEM_TOKEN`, `PROBECTL_SIEM_PROVIDER_TOKEN`, `PROBECTL_BUS_SASL_PASSWORD`,
 `PROBECTL_OUTAGE_RADAR_TOKEN`, `PROBECTL_OBJECTSTORE_S3_SECRET_KEY`,
 `PROBECTL_OBJECTSTORE_S3_SESSION_TOKEN`, and the secret part of each
 `PROBECTL_CHANGE_WEBHOOKS`, `PROBECTL_NOTIFY_CONNECTORS` and

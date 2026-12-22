@@ -67,27 +67,31 @@ func BuildSIEM(cfg *config.Config, log *slog.Logger) (*siem.Forwarder, bool) {
 			return nil, false
 		}
 	}
-	preset, ok := siem.ParsePreset(cfg.SIEMPreset)
+	fw, err := siemForwarder(cfg.SIEMPreset, cfg.SIEMFormat, cfg.SIEMEndpoint, cfg.SIEMToken, cfg.SIEMAuthScheme, cfg.SIEMCAFile, log)
+	if err != nil {
+		log.Warn("siem: export disabled", "error", err)
+		return nil, false
+	}
+	return fw, true
+}
+
+func siemForwarder(presetName, format, endpoint, token, authScheme, caFile string, log *slog.Logger) (*siem.Forwarder, error) {
+	preset, ok := siem.ParsePreset(presetName)
 	if !ok {
 		preset = siem.PresetGeneric
 	}
-	format := cfg.SIEMFormat
 	if format == "" {
 		format = preset.DefaultFormat()
 	}
 	formatter, ok := siem.NewFormatter(format)
 	if !ok {
-		log.Warn("siem: unknown format; export disabled", "format", format)
-		return nil, false
+		return nil, fmt.Errorf("unknown format %q", format)
 	}
-	client, err := crypto.HardenedHTTPClientWithCAFile(15*time.Second, cfg.SIEMCAFile)
+	client, err := crypto.HardenedHTTPClientWithCAFile(15*time.Second, caFile)
 	if err != nil {
-		log.Warn("siem: PROBECTL_SIEM_CA_FILE is unusable; export disabled", "error", err)
-		return nil, false
+		return nil, fmt.Errorf("the CA file is unusable: %w", err)
 	}
-	sender := siem.NewHTTPSender(preset, cfg.SIEMEndpoint, cfg.SIEMToken, cfg.SIEMAuthScheme, formatter.ContentType(), client)
-	fw := siem.NewForwarder(formatter, sender, siem.Config{BufferSize: cfg.SIEMBufferSize}, log)
-	return fw, true
+	return siem.NewForwarder(formatter, siem.NewHTTPSender(preset, endpoint, token, authScheme, formatter.ContentType(), client), siem.Config{}, log), nil
 }
 
 // redactionSet merges the built-in denylist with operator-configured keys.
@@ -292,6 +296,7 @@ type SIEMAuditPoller struct {
 	lease         time.Duration
 	postTimeout   time.Duration
 	log           *slog.Logger
+	queue         *SIEMQueue // the tenants' waiting security events; nil without one
 
 	mu      sync.Mutex
 	backlog map[string]int64 // per-tenant pending events (headSeq-cursor), sampled each tick
@@ -328,6 +333,13 @@ func NewSIEMAuditPoller(pool *pgxpool.Pool, fw *siem.Forwarder, redact []string,
 		log:           log,
 		backlog:       map[string]int64{},
 	}
+}
+
+// WithQueue also delivers, each round, the security events a tenant still has
+// waiting: ones another replica queued, and ones the SIEM refused before.
+func (p *SIEMAuditPoller) WithQueue(q *SIEMQueue) *SIEMAuditPoller {
+	p.queue = q
+	return p
 }
 
 // RegisterMetrics publishes the SIEM export backlog on /metrics. Per OPS-005 and
@@ -401,6 +413,12 @@ func (p *SIEMAuditPoller) tick(ctx context.Context) error {
 				if err := p.drainTenant(ctx, id); err != nil {
 					// One tenant's failure must not stop the others.
 					p.log.Warn("siem drain tenant failed", "tenant", id, "error", err)
+				}
+				if p.queue != nil {
+					p.queue.deliver(ctx, id)
+					if err := p.queue.sample(ctx, id); err != nil && ctx.Err() == nil {
+						p.log.Warn("siem queue count failed", "tenant", id, "error", err)
+					}
 				}
 			}
 		}()

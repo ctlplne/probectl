@@ -138,7 +138,7 @@ function postureRows(status: SIEMStatus): PostureRow[] {
       meaning:
         status.streams.length === 0
           ? 'No stream is configured for export from this deployment.'
-          : 'The audit stream has a tenant-scoped durable cursor; threat signals use a volatile buffer. This status does not prove receipt.',
+          : 'Both streams wait in the database, per tenant, until the SIEM accepts them. This status does not prove receipt.',
     },
     {
       id: 'preset',
@@ -190,17 +190,17 @@ function postureRows(status: SIEMStatus): PostureRow[] {
       id: 'no-drop',
       setting: 'Back-pressure policy',
       value: status.no_drop_delivery ? (
-        <StatusDot tone="success" label="Backpressure while running" />
+        <StatusDot tone="success" label="Events wait, none are dropped" />
       ) : (
         <StatusDot tone="warning" label="Drop oldest when full" />
       ),
       meaning: status.no_drop_delivery
-        ? 'The threat buffer blocks producers instead of dropping while this process runs, but queued threat events are lost on restart. Audit export resumes from its durable cursor.'
+        ? 'When the SIEM is away, events wait in the database and go out when it is back. A restart loses none.'
         : `The ${status.buffer_size}-event buffer discards the oldest record when the destination cannot keep up, so the SIEM's copy can be incomplete.`,
     },
     {
       id: 'cadence',
-      setting: 'Poll cadence and buffer',
+      setting: 'Poll cadence and queue limit',
       value: (
         <span>
           <code>{status.audit_poll_interval}</code> · {status.buffer_size} events

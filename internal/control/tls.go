@@ -16,7 +16,6 @@ import (
 	resultv1 "github.com/ctlplne/probectl/internal/gen/probectl/result/v1"
 	"github.com/ctlplne/probectl/internal/incident"
 	"github.com/ctlplne/probectl/internal/metrics"
-	"github.com/ctlplne/probectl/internal/siem"
 	"github.com/ctlplne/probectl/internal/threat"
 )
 
@@ -50,7 +49,7 @@ type TLSPostureConsumer struct {
 	bus        bus.Bus
 	correlator *incident.Correlator
 	analyzer   *threat.Analyzer
-	siem       *siem.Forwarder
+	siem       SIEMSink
 	log        *slog.Logger
 	nsTenants  map[string]string
 	repeats    *findingRepeats
@@ -73,7 +72,7 @@ func (cs *TLSPostureConsumer) WithPostureStore(ps *threat.PostureStore) *TLSPost
 	return cs
 }
 
-func (cs *TLSPostureConsumer) WithSIEM(fw *siem.Forwarder) *TLSPostureConsumer {
+func (cs *TLSPostureConsumer) WithSIEM(fw SIEMSink) *TLSPostureConsumer {
 	cs.siem = fw
 	return cs
 }

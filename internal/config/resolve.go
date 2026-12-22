@@ -25,6 +25,8 @@ import (
 //	PROBECTL_CMDB_SECRET             → CMDBSecret
 //	PROBECTL_AI_MODEL_TOKEN          → AIModelToken
 //	PROBECTL_SIEM_TOKEN              → SIEMToken
+//	PROBECTL_SIEM_PROVIDER_TOKEN     → SIEMProviderToken
+//	PROBECTL_BUS_SASL_PASSWORD       → BusSASLPassword
 //	PROBECTL_OUTAGE_RADAR_TOKEN      → OutageRadarToken
 //	PROBECTL_CHANGE_WEBHOOKS         → ChangeWebhooks[].Secret
 //	PROBECTL_NOTIFY_CONNECTORS       → NotifyConnectors[].Secret
@@ -49,6 +51,7 @@ func (c *Config) ResolveSecretRefs(ctx context.Context, resolve func(context.Con
 		{"PROBECTL_CMDB_SECRET", &c.CMDBSecret},
 		{"PROBECTL_AI_MODEL_TOKEN", &c.AIModelToken},
 		{"PROBECTL_SIEM_TOKEN", &c.SIEMToken},
+		{"PROBECTL_SIEM_PROVIDER_TOKEN", &c.SIEMProviderToken},
 		{"PROBECTL_BUS_SASL_PASSWORD", &c.BusSASLPassword},
 		{"PROBECTL_OUTAGE_RADAR_TOKEN", &c.OutageRadarToken},
 		{"PROBECTL_OBJECTSTORE_S3_SECRET_KEY", &c.ObjectStoreS3SecretKey},

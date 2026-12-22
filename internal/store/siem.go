@@ -158,3 +158,83 @@ func (SIEMDelivery) ReleaseClaim(ctx context.Context, s tenancy.Scope, owner str
 		s.Tenant.String(), owner)
 	return err
 }
+
+// SIEMQueue holds a tenant's security events until the SIEM has accepted them.
+// Row security confines every row to the caller's tenant.
+type SIEMQueue struct{}
+
+// QueuedSIEMEvent is one event taken from the queue for delivery.
+type QueuedSIEMEvent struct {
+	Digest, Event []byte
+	Attempts      int
+	QueuedAt      time.Time
+}
+
+// Add queues an event unless limit events already wait, and reports whether
+// there was room. An event that is already waiting is not queued twice.
+func (SIEMQueue) Add(ctx context.Context, s tenancy.Scope, digest, event []byte, limit int) (room bool, err error) {
+	err = s.Q.QueryRow(ctx, `
+		WITH waiting AS (SELECT count(*) AS n FROM (SELECT 1 FROM siem_queue WHERE tenant_id = $1 LIMIT $4) q),
+		     added AS (INSERT INTO siem_queue (tenant_id, digest, event)
+		               SELECT $1, $2, $3 FROM waiting WHERE n < $4 ON CONFLICT DO NOTHING)
+		SELECT n < $4 FROM waiting`, s.Tenant.String(), digest, event, limit).Scan(&room)
+	return room, err
+}
+
+// Claim takes up to n due events, oldest first, and holds them for lease: until
+// then no other replica takes them. A caller that dies gives them back.
+func (SIEMQueue) Claim(ctx context.Context, s tenancy.Scope, n int, lease time.Duration) ([]QueuedSIEMEvent, error) {
+	rows, err := s.Q.Query(ctx, `
+		WITH due AS (SELECT digest FROM siem_queue WHERE tenant_id = $1 AND next_try_at <= now()
+		              ORDER BY queued_at, digest LIMIT $2 FOR UPDATE SKIP LOCKED),
+		     taken AS (UPDATE siem_queue q SET attempts = attempts + 1, next_try_at = now() + $3::interval
+		                 FROM due WHERE q.tenant_id = $1 AND q.digest = due.digest
+		            RETURNING q.digest, q.event, q.attempts, q.queued_at)
+		SELECT digest, event, attempts, queued_at FROM taken ORDER BY queued_at, digest`,
+		s.Tenant.String(), n, lease)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (e QueuedSIEMEvent, err error) {
+		return e, row.Scan(&e.Digest, &e.Event, &e.Attempts, &e.QueuedAt)
+	})
+}
+
+// Done removes events the SIEM accepted.
+func (SIEMQueue) Done(ctx context.Context, s tenancy.Scope, digests [][]byte) error {
+	_, err := s.Q.Exec(ctx, `DELETE FROM siem_queue WHERE tenant_id = $1 AND digest = ANY($2)`, s.Tenant.String(), digests)
+	return err
+}
+
+// Retry gives claimed events back, to be tried again after wait.
+func (SIEMQueue) Retry(ctx context.Context, s tenancy.Scope, digests [][]byte, wait time.Duration) error {
+	_, err := s.Q.Exec(ctx, `UPDATE siem_queue SET next_try_at = now() + $3::interval WHERE tenant_id = $1 AND digest = ANY($2)`,
+		s.Tenant.String(), digests, wait)
+	return err
+}
+
+// Waiting reports how many events wait and how long the oldest has.
+func (SIEMQueue) Waiting(ctx context.Context, s tenancy.Scope) (n int64, oldest time.Duration, err error) {
+	var seconds float64
+	err = s.Q.QueryRow(ctx, `SELECT count(*), coalesce(extract(epoch FROM now() - min(queued_at)), 0) FROM siem_queue WHERE tenant_id = $1`,
+		s.Tenant.String()).Scan(&n, &seconds)
+	return n, time.Duration(seconds * float64(time.Second)), err
+}
+
+// ProviderSIEMCursor returns the last provider audit sequence the provider's
+// own SIEM accepted. It runs in a provider-scoped transaction.
+func ProviderSIEMCursor(ctx context.Context, q tenancy.Querier) (int64, error) {
+	var seq int64
+	err := q.QueryRow(ctx, `SELECT last_seq FROM provider_siem_delivery WHERE singleton`).Scan(&seq)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil
+	}
+	return seq, err
+}
+
+// AdvanceProviderSIEMCursor moves the cursor forward, never back.
+func AdvanceProviderSIEMCursor(ctx context.Context, q tenancy.Querier, seq int64) error {
+	_, err := q.Exec(ctx, `INSERT INTO provider_siem_delivery (last_seq) VALUES ($1)
+		ON CONFLICT (singleton) DO UPDATE SET last_seq = greatest(provider_siem_delivery.last_seq, excluded.last_seq), updated_at = now()`, seq)
+	return err
+}

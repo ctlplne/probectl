@@ -1072,8 +1072,14 @@ type Config struct {
 	// Elasticsearch takes ApiKey. Empty keeps the preset's own.
 	SIEMAuthScheme   string
 	SIEMPollInterval time.Duration
-	SIEMBufferSize   int
+	SIEMBufferSize   int // security events one tenant may have waiting for the SIEM
 	SIEMRedactKeys   []string
+	// The provider's own audit stream, break-glass included, goes only to a
+	// destination of its own (docs/guardrails.md G7-7). Empty exports none.
+	SIEMProviderEndpoint string
+	SIEMProviderToken    string
+	SIEMProviderPreset   string
+	SIEMProviderCAFile   string
 	// SIEMAuditIdentity controls how actor/target identity is rendered in the
 	// SIEM copy of the audit stream (AUD-06). "clear" (default) forwards the real
 	// actor identity so the operator's own SOC can attribute actions; secret
@@ -1707,7 +1713,12 @@ func loadOpsEditionConfig(l *loader, cfg *Config) {
 		siem.AuthSchemeDefault, siem.AuthSchemeAPIKey, siem.AuthSchemeBearer,
 		siem.AuthSchemeBasic, siem.AuthSchemeSplunk, siem.AuthSchemeNone)
 	cfg.SIEMPollInterval = l.dur("PROBECTL_SIEM_POLL_INTERVAL", 30*time.Second)
-	cfg.SIEMBufferSize = l.intRange("PROBECTL_SIEM_BUFFER", 1024, 1, 1_000_000)
+	cfg.SIEMBufferSize = l.intRange("PROBECTL_SIEM_BUFFER", 100_000, 1, 1_000_000)
+	cfg.SIEMProviderEndpoint = strings.TrimSpace(l.str("PROBECTL_SIEM_PROVIDER_ENDPOINT", ""))
+	cfg.SIEMProviderToken = l.str("PROBECTL_SIEM_PROVIDER_TOKEN", "")
+	cfg.SIEMProviderPreset = l.enum("PROBECTL_SIEM_PROVIDER_PRESET", "generic", "generic", "splunk", "sentinel", "elastic", "chronicle")
+	cfg.SIEMProviderCAFile = strings.TrimSpace(l.str("PROBECTL_SIEM_PROVIDER_CA_FILE", ""))
+	validateProviderSIEM(l, cfg)
 	cfg.SIEMRedactKeys = l.list("PROBECTL_SIEM_REDACT_KEYS")
 	// AUD-06: default "clear" — the SIEM is the OPERATOR'S own SOC, which needs
 	// real actor identities to attribute actions; a lossy pseudonymized copy left
@@ -1865,6 +1876,28 @@ func validateConfig(l *loader, cfg *Config) {
 	if strings.TrimSpace(cfg.DatabaseReadURL) != "" {
 		if _, err := parseDatabaseURL(cfg.DatabaseReadURL); err != nil {
 			l.errf("PROBECTL_DATABASE_READ_URL must be a postgres:// or postgresql:// URL")
+		}
+	}
+}
+
+// validateProviderSIEM holds the provider's audit export to a destination of its
+// own over a trusted channel.
+func validateProviderSIEM(l *loader, cfg *Config) {
+	if cfg.SIEMProviderEndpoint == "" {
+		if cfg.SIEMProviderToken != "" || cfg.SIEMProviderCAFile != "" {
+			l.errf("PROBECTL_SIEM_PROVIDER_TOKEN and PROBECTL_SIEM_PROVIDER_CA_FILE need PROBECTL_SIEM_PROVIDER_ENDPOINT")
+		}
+		return
+	}
+	if err := validateHTTPSOrLoopbackHTTP(cfg.SIEMProviderEndpoint, "PROBECTL_SIEM_PROVIDER_ENDPOINT"); err != nil {
+		l.errf("%v", err)
+	}
+	if strings.EqualFold(strings.TrimRight(cfg.SIEMProviderEndpoint, "/"), strings.TrimRight(strings.TrimSpace(cfg.SIEMEndpoint), "/")) {
+		l.errf("PROBECTL_SIEM_PROVIDER_ENDPOINT must not be PROBECTL_SIEM_ENDPOINT: the provider's audit stream never goes where tenant events go")
+	}
+	if cfg.SIEMProviderCAFile != "" {
+		if _, err := crypto.HardenedClientTLSConfigWithCAFile(cfg.SIEMProviderCAFile); err != nil {
+			l.errf("PROBECTL_SIEM_PROVIDER_CA_FILE must be a readable PEM bundle with at least one certificate: %v", err)
 		}
 	}
 }
@@ -2835,7 +2868,7 @@ func (c *Config) SupportBundleSecretValues() []string {
 		c.ObjectStoreS3AccessKey, c.ObjectStoreS3SecretKey, c.ObjectStoreS3SessionToken,
 		c.TestSyncSigningKey, c.EvidenceSigningKey, c.AlertSMTPPassword,
 		c.OIDCClientSecret, c.CMDBSecret, c.OTLPExportToken, c.AIModelToken,
-		c.OutageRadarToken, c.ProviderBootstrapToken, c.SIEMToken,
+		c.OutageRadarToken, c.ProviderBootstrapToken, c.SIEMToken, c.SIEMProviderToken,
 	}
 	candidates = append(candidates, c.DatabaseCredentialValues()...)
 	for _, key := range [][]byte{c.SessionHMACKey, c.OTLPFreshnessHMACKey} {

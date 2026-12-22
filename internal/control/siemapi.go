@@ -19,7 +19,7 @@ import (
 
 const (
 	defaultSIEMAuditPollInterval = 30 * time.Second
-	defaultSIEMBufferSize        = 1024
+	defaultSIEMBufferSize        = 100_000
 )
 
 type siemStatus struct {

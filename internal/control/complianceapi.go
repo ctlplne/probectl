@@ -32,7 +32,6 @@ import (
 	flowv1 "github.com/ctlplne/probectl/internal/gen/probectl/flow/v1"
 	"github.com/ctlplne/probectl/internal/incident"
 	"github.com/ctlplne/probectl/internal/pipeline"
-	"github.com/ctlplne/probectl/internal/siem"
 	"github.com/ctlplne/probectl/internal/store"
 	"github.com/ctlplne/probectl/internal/tenancy"
 )
@@ -162,7 +161,7 @@ type ComplianceConsumer struct {
 	engine     *compliance.Engine
 	bus        bus.Bus
 	correlator *incident.Correlator
-	siem       *siem.Forwarder
+	siem       SIEMSink
 	gate       ComplianceAlertGate // DPR-073: cluster-wide once-only export of a violation
 	log        *slog.Logger
 	rejections *rejectionLogger       // DPR-074: fail-closed rejections, loud once per window
@@ -245,7 +244,7 @@ func NewPGComplianceGate(pool *pgxpool.Pool, window time.Duration) ComplianceAle
 }
 
 // WithSIEM forwards violation signals to the SIEM (S32). nil disables it.
-func (cc *ComplianceConsumer) WithSIEM(fw *siem.Forwarder) *ComplianceConsumer {
+func (cc *ComplianceConsumer) WithSIEM(fw SIEMSink) *ComplianceConsumer {
 	cc.siem = fw
 	return cc
 }

@@ -40,7 +40,7 @@ flowchart LR
   subgraph control[Control plane]
     A[Audit log<br/>one stream per tenant] -->|read a page| P[Audit poller]
     C[(siem_delivery<br/>one cursor per tenant)] <-->|advance after the SIEM accepts| P
-    T[Threat consumers<br/>BGP, IOC, NDR, TLS, compliance] -->|Enqueue| B[(bounded buffer)]
+    T[Threat consumers<br/>BGP, IOC, NDR, TLS, compliance] -->|Enqueue| B[(siem_queue<br/>one queue per tenant)]
     P -->|DeliverBatch| F[Forwarder<br/>format + retry]
     B --> F
   end
@@ -51,17 +51,14 @@ flowchart LR
 | --- | --- | --- |
 | What it carries | Every audit event of every tenant | Signals from five consumers (see [What is forwarded](#what-is-forwarded)) |
 | How it starts | A poller wakes on a timer and reads each tenant's audit log after that tenant's saved cursor | A consumer builds a signal and calls `Enqueue` |
-| Where it waits | In the database: the cursor stays behind until the SIEM accepts | In an in-memory buffer of fixed size |
-| Retry | The whole page is re-sent until it succeeds or the 30-second budget ends; the next timer tick resumes | The event is re-sent until it succeeds |
-| After a restart | Resumes from the saved cursor | Events still in the buffer are lost |
-| Code | [`siem.go`](../internal/control/siem.go) lines 232 to 492 | [`forwarder.go`](../internal/siem/forwarder.go) lines 142 to 163 |
+| Where it waits | In the database: the cursor stays behind until the SIEM accepts | In the database: a row per event until the SIEM accepts |
+| Retry | The whole page is re-sent until it succeeds or the 30-second budget ends; the next timer tick resumes | The same, for the tenant's waiting events |
+| After a restart | Resumes from the saved cursor | Sends what still waits |
+| Code | [`siem.go`](../internal/control/siem.go) `SIEMAuditPoller` | [`siem_queue.go`](../internal/control/siem_queue.go) `SIEMQueue` |
 
 For a [BGP](glossary.md#bgp) routing anomaly, the tenant's
 [incident](glossary.md#incident) is recorded before the
-signal enters the threat export buffer. If that buffer is full, the current
-incident is already available, but the BGP consumer still waits before it can
-process its next event. The threat buffer remains in memory and is not a
-durable delivery guarantee.
+signal enters the queue, so export never delays an incident.
 
 The [control plane](glossary.md#control-plane) builds the sender once, when it
 starts. Three checks guard it:
@@ -122,8 +119,8 @@ Four rules narrow this table:
   ([`siem.go`](../internal/control/siem.go) lines 180 to 185). No wired consumer
   emits that plane today.
 
-The provider and [break-glass](glossary.md#break-glass) audit stream is not forwarded. The poller lists
-tenants only ([`siem.go`](../internal/control/siem.go) lines 347 to 356).
+The provider and [break-glass](glossary.md#break-glass) audit stream never goes to this SIEM. It has
+[a destination of its own](#the-providers-own-stream), off until you name one.
 
 Compliance violations pass a re-alert gate first. Across all replicas, a
 violation is claimed once per policy and rule for each re-alert window, so a
@@ -287,31 +284,46 @@ delivery. A crash after the SIEM accepted a page and before the cursor moved
 re-sends that page after the restart. Your SIEM should de-duplicate on the pair
 `(tenant, audit.seq)`.
 
-### Threat stream: a bounded buffer
+### Threat stream: a queue per tenant
 
-A consumer calls `Enqueue`, which puts the event in a buffer. A single worker
-takes events from the buffer and sends them one by one. When the buffer is
-full, `Enqueue` **blocks** until there is room, so the pipeline slows down and
-does not throw events away. A failed send is retried with exponential backoff:
-the wait starts at one second, doubles after each failure and stops growing at
-30 seconds. The worker retries until the send succeeds
-([`forwarder.go`](../internal/siem/forwarder.go) lines 20 to 33 and 72 to 97).
-The key `PROBECTL_SIEM_BUFFER` sets the buffer size.
+A consumer hands each security event to `Enqueue`, which stores it in the table
+`siem_queue`, in the tenant's own rows, and returns. The consumer does not wait
+for the SIEM, so a stalled SIEM holds up neither the detections behind it nor
+another tenant's events ([`siem_queue.go`](../internal/control/siem_queue.go)).
+A worker sends the tenant's events in one request as soon as they are stored, and
+deletes them once the SIEM has accepted them. When a send fails for 30 seconds,
+that tenant's events wait 30 seconds and go again; the audit poller also looks
+for waiting events on each round, so another replica's events are not forgotten.
+`TestSIEMQueueStallsOnlyTheTenantItConcerns` covers all of this with two tenants.
 
-Two limits follow from an in-memory buffer:
+- **A restart loses nothing.** The events are in Postgres. An event sent right
+  before a crash is sent again, so de-duplicate on its time, tenant, action and
+  target.
+- **One event is queued once.** A bus message that is delivered twice adds one row.
+- **The queue is bounded.** `PROBECTL_SIEM_BUFFER` is how many events one tenant
+  may have waiting. At the limit new ones wait for room, which slows that lane,
+  because dropping them would be worse. The metrics below show it long before.
+- **If Postgres refuses the event**, it is kept in memory and sent from there.
 
-- **A restart loses what the buffer holds.** There is no disk copy. Events
-  waiting in the buffer, and the one being retried, are lost when the control
-  plane stops.
-- **A long SIEM outage slows consumers.** Once the buffer is full, `Enqueue`
-  waits until there is room or the context is cancelled
-  ([`forwarder.go`](../internal/siem/forwarder.go) lines 142 to 149). The IOC
-  and TLS sinks run one after another in the result fan-out, so a full buffer
-  stalls every sink on that result lane
-  ([`resultfan.go`](../internal/control/resultfan.go) lines 106 to 110). The BGP consumer enqueues before it correlates
-  the signal into an incident, so a full buffer also delays BGP incident
-  creation ([`incidents.go`](../internal/control/incidents.go) lines 569 to 577).
-  The other consumers enqueue after correlation.
+### The provider's own stream
+
+What operators do, [break-glass](glossary.md#break-glass) included, is in a
+separate audit stream that no tenant can read. Your tenants' SIEM never receives
+it. To have it in a SIEM as well, name a destination that belongs to you and
+nobody else:
+
+```sh
+PROBECTL_SIEM_PROVIDER_ENDPOINT=https://soc.provider.example/ingest
+PROBECTL_SIEM_PROVIDER_TOKEN=env:PROVIDER_SIEM_TOKEN_REF
+```
+
+It works without `PROBECTL_SIEM_ENABLED`, has its own cursor, and marks each event
+with `audit.stream` set to `provider`. The control plane refuses to start when the
+two endpoints are the same ([`siem_provider.go`](../internal/control/siem_provider.go),
+`TestProviderAuditStreamGoesOnlyToTheProvidersOwnSIEM`). The signed [write-once
+export](audit.md) stays the record of proof: retention may prune an event from
+the database before a SIEM that has been down for that long received it, and the
+export starts after what was already pruned.
 
 ### There is no dead-letter queue
 
@@ -521,10 +533,10 @@ path or query. The handler is [`siemapi.go`](../internal/control/siemapi.go).
 | `preset`, `format` | the resolved preset and wire format |
 | `endpoint_configured`, `endpoint_tls_configured`, `endpoint_host` | whether an endpoint is set, whether it actually uses HTTPS, and its `host:port`; loopback HTTP is allowed but reports TLS as false |
 | `token_configured` | whether a token is set |
-| `audit_poll_interval`, `buffer_size` | the drain cadence and the threat buffer size |
+| `audit_poll_interval`, `buffer_size` | the drain cadence, and how many security events one tenant may have waiting |
 | `redact_key_count` | the number of redaction keys in effect, built-in plus yours |
 | `streams` | always `["audit","threat"]` |
-| `tls_required`, `no_drop_delivery` | TLS is required for remote endpoints, with a loopback HTTP exception. `no_drop_delivery` names the in-process blocking-buffer policy, not durable threat delivery; queued threat events are lost on restart |
+| `tls_required`, `no_drop_delivery` | TLS is required for remote endpoints, with a loopback HTTP exception. `no_drop_delivery` says that both streams wait in Postgres and are never dropped |
 
 The reply carries no counters. It cannot tell you that the SIEM rejected
 events. For that, read the backlog gauges on `/metrics`, which the poller
@@ -536,6 +548,9 @@ registers, as totals and never per tenant
 | `probectl_siem_export_backlog_events` | audit events waiting for delivery, summed over tenants |
 | `probectl_siem_export_backlog_max_events` | the largest single-tenant backlog |
 | `probectl_siem_export_backlog_tenants` | how many tenants are behind |
+| `probectl_siem_queue_events` | security events waiting, summed over tenants |
+| `probectl_siem_queue_oldest_seconds` | how long the oldest of them has waited |
+| `probectl_siem_provider_backlog_events` | provider audit events the provider's own SIEM has not accepted yet |
 
 ## Configuration keys
 
@@ -551,7 +566,8 @@ The key table, with each default, lives in
 | `PROBECTL_SIEM_TOKEN` | the ingest credential, as a secret reference |
 | `PROBECTL_SIEM_AUTH_SCHEME` | an override for the header scheme |
 | `PROBECTL_SIEM_POLL_INTERVAL` | how often the audit poller wakes |
-| `PROBECTL_SIEM_BUFFER` | the threat buffer size |
+| `PROBECTL_SIEM_BUFFER` | how many security events one tenant may have waiting |
+| `PROBECTL_SIEM_PROVIDER_ENDPOINT`, `PROBECTL_SIEM_PROVIDER_TOKEN`, `PROBECTL_SIEM_PROVIDER_PRESET`, `PROBECTL_SIEM_PROVIDER_CA_FILE` | the provider's own destination for its audit stream |
 | `PROBECTL_SIEM_REDACT_KEYS` | extra audit keys to scrub |
 | `PROBECTL_SIEM_AUDIT_IDENTITY` | clear or masked actor identity |
 | `PROBECTL_SIEM_AUDIT_PRUNE_MASKED` | prune local rows after a masked export |
@@ -571,10 +587,10 @@ only up to the SIEM cursor
 | The control plane does not start and names `PROBECTL_SIEM_ENDPOINT`, `_FORMAT` or `_PRESET` | Config load rejected a remote `http` endpoint or an unknown format or preset | Use an `https` URL and a listed value. |
 | `insecure_endpoint`, `invalid_format` | A second check in the builder and status handler. Config load rejects these values first, so environment settings do not normally reach it | Fix the setting. |
 | Log `siem batch paused; resumes next tick`, backlog gauges rise | The SIEM is down, slow or answering with an error status | Fix the SIEM. The audit stream resumes from the cursor. |
-| Log `siem delivery failed; retrying` | A threat event failed to send | The worker retries on its own. |
+| Log `siem: the queue pauses for this tenant`, `probectl_siem_queue_events` rises | The SIEM refuses or does not answer that tenant's security events | Fix the SIEM. The events wait in Postgres and go out on their own. |
+| Log `siem: the tenant's queue is full, waiting for room` | The SIEM has been away for a long time and the tenant has reached `PROBECTL_SIEM_BUFFER` | Fix the SIEM. Raise the limit if the outage must last. |
 | Delivery fails with a certificate error | The SIEM's certificate is not signed by a trusted CA or its hostname does not match | Set `PROBECTL_SIEM_CA_FILE` to a mounted public PEM bundle for its issuer, or add that CA to the system trust store; keep hostname verification on. |
 | Events appear twice in the SIEM | A page was re-sent after a failure or crash | De-duplicate on `(tenant, audit.seq)`. |
-| Events are missing after a restart, threat stream only | They were in the in-memory buffer | Expected. See [Threat stream](#threat-stream-a-bounded-buffer). |
 | No `bgp.*` event for a route you saw | It was a plain observation | Expected. See [What is forwarded](#what-is-forwarded). |
 | Elastic reports success but items are absent | A bulk receipt listed a rejected item | probectl retries the page. Check the index permissions. |
 

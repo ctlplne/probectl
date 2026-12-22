@@ -67,8 +67,8 @@ describe('SIEM delivery posture card', () => {
     expect(table).toHaveTextContent('threat')
     expect(table).toHaveTextContent('splunk-hec')
     expect(table).toHaveTextContent('siem.probectl.test:8088')
-    expect(table).toHaveTextContent('Backpressure while running')
-    expect(table).toHaveTextContent(/queued threat events are lost on restart/i)
+    expect(table).toHaveTextContent('Events wait, none are dropped')
+    expect(table).toHaveTextContent(/a restart loses none/i)
   })
 
   test('configured destination does not imply a running threat worker', async () => {

@@ -594,6 +594,7 @@ var subjectPostgresTablePolicies = map[string]subjectTablePolicy{
 		plane: "postgres:sessions", disposition: subjectTableDeleteMatches,
 		exact: []string{"id", "user_id", "email"},
 	},
+	"siem_queue":    {plane: "postgres:siem_queue", disposition: subjectTableDeleteMatches, contains: []string{"event"}},
 	"siem_delivery": {plane: "postgres:siem_delivery", disposition: subjectTableNoSubject},
 	// FX-48: the tenant's own OpenSLO definitions (selectors, objectives,
 	// windows); who changed them is in the audit stream, not this table.

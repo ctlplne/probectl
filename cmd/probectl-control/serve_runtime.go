@@ -51,7 +51,6 @@ import (
 	"github.com/ctlplne/probectl/internal/promapi"
 	"github.com/ctlplne/probectl/internal/rum"
 	"github.com/ctlplne/probectl/internal/secrets"
-	"github.com/ctlplne/probectl/internal/siem"
 	"github.com/ctlplne/probectl/internal/slo"
 	"github.com/ctlplne/probectl/internal/store"
 	"github.com/ctlplne/probectl/internal/store/ebpfstore"
@@ -144,7 +143,7 @@ type serveRuntime struct {
 	lifeEngine      *tenantlife.Engine
 	resultSinks     []control.ResultSink
 	resultViewSinks []control.ResultSink
-	siemFwd         *siem.Forwarder
+	siemSink        control.SIEMSink // nil without SIEM export
 	iocStore        *opendata.IOCStore
 	iocRefresher    *opendata.IntelRefresher
 	threatIntelOn   bool
@@ -838,7 +837,7 @@ func (rt *serveRuntime) startSLOAndComplianceConsumers() {
 		rt.g.Go(func() error {
 			return superviseBusLaneRestart(rt.gctx, "compliance-consumer", rt.log, func(ctx context.Context, snap busLaneSnapshot) error {
 				cc := control.NewComplianceConsumer(rt.resultBus, rt.complianceEngine, rt.correlator, rt.log).
-					WithSIEM(rt.siemFwd).
+					WithSIEM(rt.siemSink).
 					WithTenantBinding(rt.tenantBinding).
 					WithStrictTenantLanes(rt.cfg.IngestStrictTenantLanes).
 					WithL7IngestStrip(rt.l7IngestStrip()).
@@ -918,7 +917,7 @@ func (rt *serveRuntime) startBGPIncidentConsumer() {
 	rt.g.Go(func() error {
 		return superviseBusLaneRestart(rt.gctx, "bgp-incident-consumer", rt.log, func(ctx context.Context, snap busLaneSnapshot) error {
 			return control.NewBGPIncidentConsumer(rt.resultBus, rt.correlator, rt.log).
-				WithSIEM(rt.siemFwd). // DPR-079
+				WithSIEM(rt.siemSink). // DPR-079
 				WithNamespaceTenants(snap.tenants).
 				WithStrictTenantLanes(rt.cfg.IngestStrictTenantLanes).
 				Run(ctx)
@@ -982,14 +981,21 @@ func (rt *serveRuntime) startBGPVisibility() error {
 }
 
 func (rt *serveRuntime) startSIEM() error {
-	var siemOn bool
-	rt.siemFwd, siemOn = control.BuildSIEM(rt.cfg, rt.log)
+	if err := rt.startProviderSIEM(); err != nil {
+		return err
+	}
+	fwd, siemOn := control.BuildSIEM(rt.cfg, rt.log)
 	if !siemOn {
 		return nil
 	}
-	rt.srv.WithSIEMRunningProbe(rt.siemFwd.Running)
-	rt.g.Go(func() error { return rt.siemFwd.Run(rt.gctx) })
-	poller := control.NewSIEMAuditPoller(rt.db.Pool(), rt.siemFwd, rt.cfg.SIEMRedactKeys, rt.cfg.SIEMAuditIdentity != "pseudonymize", rt.cfg.SIEMPollInterval, rt.log)
+	queue := control.NewSIEMQueue(rt.db.Pool(), fwd, rt.cfg.SIEMBufferSize, rt.log)
+	queue.RegisterMetrics(rt.srv.Metrics())
+	rt.siemSink = queue
+	rt.srv.WithSIEMRunningProbe(queue.Running)
+	rt.g.Go(func() error { return fwd.Run(rt.gctx) }) // events the database could not take
+	rt.g.Go(func() error { return queue.Run(rt.gctx) })
+	poller := control.NewSIEMAuditPoller(rt.db.Pool(), fwd, rt.cfg.SIEMRedactKeys, rt.cfg.SIEMAuditIdentity != "pseudonymize", rt.cfg.SIEMPollInterval, rt.log).
+		WithQueue(queue)
 	poller.RegisterMetrics(rt.srv.Metrics()) // AUD-16: per-tenant export backlog (aggregate, OPS-005).
 	if err := rt.singletons.Register("siem-audit-poller", func(ctx context.Context, _ cluster.LeaseToken) error {
 		return poller.Run(ctx)
@@ -1000,13 +1006,27 @@ func (rt *serveRuntime) startSIEM() error {
 	return nil
 }
 
+// startProviderSIEM exports the provider's own audit stream when the operator
+// named a destination for it.
+func (rt *serveRuntime) startProviderSIEM() error {
+	poller, err := control.BuildProviderSIEM(rt.cfg, rt.db.Pool(), rt.log)
+	if err != nil || poller == nil {
+		return err
+	}
+	poller.RegisterMetrics(rt.srv.Metrics())
+	rt.log.Info("provider audit export enabled", "preset", rt.cfg.SIEMProviderPreset, "poll", rt.cfg.SIEMPollInterval)
+	return rt.singletons.Register("siem-provider-poller", func(ctx context.Context, _ cluster.LeaseToken) error {
+		return poller.Run(ctx)
+	})
+}
+
 func (rt *serveRuntime) startThreatIntel() {
 	if !rt.threatIntelOn {
 		return
 	}
 	rt.g.Go(func() error { return rt.iocRefresher.Run(rt.gctx) })
 	ioc := control.NewIOCConsumer(rt.resultBus, rt.correlator, rt.iocStore, rt.log).
-		WithSIEM(rt.siemFwd)
+		WithSIEM(rt.siemSink)
 	rt.resultSinks = append(rt.resultSinks, control.ResultSink{Name: "threat-intel-ip", Fn: ioc.SinkResult})
 	rt.log.Info("threat-intel enrichment enabled", "refresh", rt.cfg.ThreatIntelRefresh)
 }
@@ -1030,7 +1050,7 @@ func (rt *serveRuntime) startNDR() error {
 		WithStrictTenantLanes(rt.cfg.IngestStrictTenantLanes).
 		WithFairness(rt.fairGate).
 		WithL7IngestStrip(rt.l7IngestStrip()).
-		WithSIEM(rt.siemFwd)
+		WithSIEM(rt.siemSink)
 	rt.resultSinks = append(rt.resultSinks, control.ResultSink{Name: "ndr-dns", Fn: ndrc.SinkResult})
 	rt.srv.WithResolverLookupSink(ndrc.ObserveResolverLookups) // FX-48 (F37): resolver lookups over mTLS
 	rt.g.Go(func() error {
@@ -1047,7 +1067,7 @@ func (rt *serveRuntime) startTLSPostureSinks() {
 		tlsAnalyzer.WithIntel(rt.iocStore)
 	}
 	tlsc := control.NewTLSPostureConsumer(rt.resultBus, rt.correlator, tlsAnalyzer, rt.log).
-		WithSIEM(rt.siemFwd)
+		WithSIEM(rt.siemSink)
 	rt.resultSinks = append(rt.resultSinks, control.ResultSink{Name: "tls-posture", Fn: tlsc.SinkResult})
 	tlsView := control.NewTLSPostureConsumer(rt.resultBus, nil, tlsAnalyzer, rt.log).
 		WithPostureStore(rt.tlsPostures)

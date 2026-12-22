@@ -33,7 +33,6 @@ import (
 	resultv1 "github.com/ctlplne/probectl/internal/gen/probectl/result/v1"
 	"github.com/ctlplne/probectl/internal/incident"
 	"github.com/ctlplne/probectl/internal/pipeline"
-	"github.com/ctlplne/probectl/internal/siem"
 	"github.com/ctlplne/probectl/internal/threat"
 )
 
@@ -69,7 +68,7 @@ type NDRConsumer struct {
 	bus        bus.Bus
 	correlator *incident.Correlator
 	detections *threat.DetectionStore
-	siem       *siem.Forwarder
+	siem       SIEMSink
 	log        *slog.Logger
 	rejections *rejectionLogger // DPR-074: fail-closed rejections, loud once per window
 
@@ -198,7 +197,7 @@ func (cs *NDRConsumer) withDetections(ds *threat.DetectionStore) *NDRConsumer {
 }
 
 // WithSIEM forwards each detection to the SIEM (S32). nil disables it.
-func (cs *NDRConsumer) WithSIEM(fw *siem.Forwarder) *NDRConsumer {
+func (cs *NDRConsumer) WithSIEM(fw SIEMSink) *NDRConsumer {
 	cs.siem = fw
 	return cs
 }

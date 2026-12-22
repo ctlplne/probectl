@@ -5255,18 +5255,21 @@ export interface SCIMToken {
   last_used_at?: string
   name: string
   revoked_at?: string
+  roles?: string[]
   tenant_id: string
 }
 
 export interface SCIMTokenCreate {
   expires_at?: string
   name?: string
+  roles?: string[]
 }
 
 export interface SCIMTokenCreated {
   expires_at?: string
   id: string
   name: string
+  roles?: string[]
   token: string
 }
 

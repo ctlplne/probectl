@@ -5439,26 +5439,29 @@ type RoutingTransferWithdrawalInput struct {
 
 // A SCIM bearer-token metadata row. The token hash and plaintext token are never returned from list/get responses.
 type SCIMToken struct {
-	CreatedAt  string `json:"created_at"`
-	ExpiresAt  string `json:"expires_at,omitempty"`
-	Id         string `json:"id"`
-	LastUsedAt string `json:"last_used_at,omitempty"`
-	Name       string `json:"name"`
-	RevokedAt  string `json:"revoked_at,omitempty"`
-	TenantId   string `json:"tenant_id"`
+	CreatedAt  string   `json:"created_at"`
+	ExpiresAt  string   `json:"expires_at,omitempty"`
+	Id         string   `json:"id"`
+	LastUsedAt string   `json:"last_used_at,omitempty"`
+	Name       string   `json:"name"`
+	RevokedAt  string   `json:"revoked_at,omitempty"`
+	Roles      []string `json:"roles,omitempty"`
+	TenantId   string   `json:"tenant_id"`
 }
 
 type SCIMTokenCreate struct {
-	ExpiresAt string `json:"expires_at,omitempty"`
-	Name      string `json:"name,omitempty"`
+	ExpiresAt string   `json:"expires_at,omitempty"`
+	Name      string   `json:"name,omitempty"`
+	Roles     []string `json:"roles,omitempty"`
 }
 
 // The one-time SCIM bearer token response. The token value is never retrievable again.
 type SCIMTokenCreated struct {
-	ExpiresAt string `json:"expires_at,omitempty"`
-	Id        string `json:"id"`
-	Name      string `json:"name"`
-	Token     string `json:"token"`
+	ExpiresAt string   `json:"expires_at,omitempty"`
+	Id        string   `json:"id"`
+	Name      string   `json:"name"`
+	Roles     []string `json:"roles,omitempty"`
+	Token     string   `json:"token"`
 }
 
 type SCIMTokenList struct {

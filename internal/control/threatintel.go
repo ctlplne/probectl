@@ -21,7 +21,6 @@ import (
 	resultv1 "github.com/ctlplne/probectl/internal/gen/probectl/result/v1"
 	"github.com/ctlplne/probectl/internal/incident"
 	"github.com/ctlplne/probectl/internal/opendata"
-	"github.com/ctlplne/probectl/internal/siem"
 	"github.com/ctlplne/probectl/internal/threat"
 )
 
@@ -58,7 +57,7 @@ type IOCConsumer struct {
 	bus        bus.Bus
 	correlator *incident.Correlator
 	store      *opendata.IOCStore
-	siem       *siem.Forwarder
+	siem       SIEMSink
 	log        *slog.Logger
 	nsTenants  map[string]string
 }
@@ -72,7 +71,7 @@ func NewIOCConsumer(b bus.Bus, c *incident.Correlator, store *opendata.IOCStore,
 	return &IOCConsumer{bus: b, correlator: c, store: store, log: log}
 }
 
-func (cs *IOCConsumer) WithSIEM(fw *siem.Forwarder) *IOCConsumer {
+func (cs *IOCConsumer) WithSIEM(fw SIEMSink) *IOCConsumer {
 	cs.siem = fw
 	return cs
 }

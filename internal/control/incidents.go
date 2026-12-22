@@ -30,7 +30,6 @@ import (
 	"github.com/ctlplne/probectl/internal/incident"
 	"github.com/ctlplne/probectl/internal/path"
 	"github.com/ctlplne/probectl/internal/pipeline"
-	"github.com/ctlplne/probectl/internal/siem"
 	"github.com/ctlplne/probectl/internal/store"
 	"github.com/ctlplne/probectl/internal/tenancy"
 )
@@ -539,7 +538,7 @@ func bgpSeverity(s bgpv1.Severity) incident.Severity {
 type BGPIncidentConsumer struct {
 	bus        bus.Bus
 	correlator *incident.Correlator
-	siem       *siem.Forwarder // DPR-079: routing signals are exported like every other threat-plane signal
+	siem       SIEMSink // DPR-079: routing signals are exported like every other threat-plane signal
 	log        *slog.Logger
 	nsTenants  map[string]string
 	// strictLane (RTP-02, WIRE-001, AUTHZ-11): refuse BGP events on the shared
@@ -562,7 +561,7 @@ func NewBGPIncidentConsumer(b bus.Bus, c *incident.Correlator, log *slog.Logger)
 // "export the incident to your SIEM" held for NDR, IOC, TLS and segmentation
 // signals but a BGP hijack — the headline routing threat — never left the
 // incident timeline. nil disables it.
-func (cs *BGPIncidentConsumer) WithSIEM(fw *siem.Forwarder) *BGPIncidentConsumer {
+func (cs *BGPIncidentConsumer) WithSIEM(fw SIEMSink) *BGPIncidentConsumer {
 	cs.siem = fw
 	return cs
 }
@@ -607,9 +606,8 @@ func (cs *BGPIncidentConsumer) handleLane(ctx context.Context, msg bus.Message, 
 		return nil
 	}
 	sig := signalFromBGPEvent(&ev)
-	// Record the tenant's incident before any external export backpressure. A
-	// full SIEM buffer may block Enqueue until shutdown, but it must not delay
-	// correlation of a routing anomaly (docs/guardrails.md G7-1).
+	// Record the tenant's incident first: a full SIEM queue may hold Enqueue
+	// back, and that must not delay the correlation of a routing anomaly.
 	if _, err := cs.correlator.Ingest(ctx, sig); err != nil {
 		cs.log.Warn("correlate bgp event into incident failed", "error", err)
 		return fmt.Errorf("bgp incident correlation: %w", err)
