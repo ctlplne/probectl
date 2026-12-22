@@ -343,7 +343,7 @@ ok  	github.com/ctlplne/probectl/internal/secrets	<time>
 `resolves`, `failures`, `last_ok`, `last_error`, `last_error_at` and
 `cached_leases` ([`secretshealth.go:38-61`](../internal/control/secretshealth.go)).
 The route needs the `diagnostics.read` permission
-([`v1.go:165`](../internal/control/v1.go)). The Admin page shows it as the
+([`v1.go:166`](../internal/control/v1.go)). The Admin page shows it as the
 **Secret backends** card. `resolver_running: false` means no resolver was wired. That is
 different from a resolver that is configured and idle. The counters are
 per process, and they cover deployment lookups only.

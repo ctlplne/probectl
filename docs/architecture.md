@@ -56,7 +56,7 @@ The five kinds of measurement, called [telemetry planes](glossary.md#telemetry-p
 
 ### Producers and consumers: why no sensors means no data
 
-The sensors are the producers. The control plane is the consumer. It does not probe, sniff or poll the networks you monitor. It starts path discovery itself when an operator asks for it ([Path discovery](path-discovery.md), [`v1.go:56`](../internal/control/v1.go)). Public routing data arrives through a separate sidecar process, `probectl-control bgp-analyzer`, which runs one analyzer per tenant and publishes to the bus like a sensor ([`builders.go:792`](../cmd/probectl-control/builders.go), [`bgp_analyzer.go:38-41`](../cmd/probectl-control/bgp_analyzer.go)). A new control plane with no sensors attached therefore starts, passes its health checks, serves the UI and shows no network data. That is by design. When a fresh install shows nothing, ask what is producing.
+The sensors are the producers. The control plane is the consumer. It does not probe, sniff or poll the networks you monitor. It starts path discovery itself when an operator asks for it ([Path discovery](path-discovery.md), [`v1.go:57`](../internal/control/v1.go)). Public routing data arrives through a separate sidecar process, `probectl-control bgp-analyzer`, which runs one analyzer per tenant and publishes to the bus like a sensor ([`builders.go:792`](../cmd/probectl-control/builders.go), [`bgp_analyzer.go:38-41`](../cmd/probectl-control/bgp_analyzer.go)). A new control plane with no sensors attached therefore starts, passes its health checks, serves the UI and shows no network data. That is by design. When a fresh install shows nothing, ask what is producing.
 
 Public feeds (route collectors, geo data, threat intelligence) are context for what sensors observe. They are not measurements of your network, so they do not change this rule.
 
@@ -68,7 +68,7 @@ Sensors reach the control plane in three ways. The code decides which, not a set
 | `probectl-flow-agent` | [NetFlow](glossary.md#netflow), IPFIX and sFlow datagrams | publishes `probectl.flow.events` and `probectl.flow.ingest-quality` to the bus ([`bus.go:55`](../internal/bus/bus.go), [`internal/flow/emit.go`](../internal/flow/emit.go)) |
 | `probectl-device-agent` | [SNMP](glossary.md#snmp) and [gNMI](glossary.md#gnmi) metrics, optional neighbor discovery | publishes `probectl.device.metrics`, `probectl.device.neighbors` and further device topics such as counters and trap events ([`bus.go:67-81`](../internal/bus/bus.go), [`internal/device/emit.go`](../internal/device/emit.go)) |
 | `probectl-ebpf-agent` | host flows and the service map, using [eBPF](glossary.md#ebpf) | publishes `probectl.ebpf.flows` ([`internal/ebpf/emit.go`](../internal/ebpf/emit.go)) |
-| `probectl-endpoint` | last-mile experience on a user device | enrolled: gRPC `StreamResults` with the endpoint capability. Not enrolled: publishes `probectl.endpoint.results` ([`main.go:119-124`](../cmd/probectl-endpoint/main.go)) |
+| `probectl-endpoint` | last-mile experience on a user device | enrolled: gRPC `StreamResults` with the endpoint capability. Not enrolled: publishes `probectl.endpoint.results` ([`main.go:119-127`](../cmd/probectl-endpoint/main.go)) |
 | `probectl-cloud-metrics` | exported cloud metrics | [HTTP](glossary.md#http) POST to `/v1/prometheus/write` ([`main.go:115`](../cmd/probectl-cloud-metrics/main.go)) |
 
 [Deploying agents](deploying-agents.md) covers how to place them. The topic constants are in [`internal/bus/bus.go`](../internal/bus/bus.go).
@@ -211,7 +211,7 @@ There are two append-only, hash-chained logs: the tenant stream (`audit_events`,
 
 The AI layer and the [MCP](glossary.md#mcp) server read the same stores through one query layer, [`internal/ai`](../internal/ai/doc.go). A `Query` has no tenant field. The tenant comes from the authenticated principal, so a query cannot name another tenant ([`query.go:31`](../internal/ai/query.go)). The layer applies the tenant first and the caller's RBAC second, then tenant ABAC deny policies, and does not rely on a model to censor itself. The MCP server follows the same order, lists only the tools the caller may use, and exposes read tools ([`internal/ai/mcp/doc.go:13-23`](../internal/ai/mcp/doc.go)).
 
-The model provider is `builtin` (deterministic, inside the control plane), `ollama`, `openai` or `anthropic` ([`config.go:1437`](../internal/config/config.go)). A remote model needs the tenant's consent before data leaves, and the call is audited ([`internal/ai/egress.go:81`](../internal/ai/egress.go)). A root-cause answer carries validated citations to the evidence it used ([`internal/ai/rca.go:37`](../internal/ai/rca.go)). See [AI query](ai-query.md), [AI root cause](ai-rca.md), [AI egress](ai-egress.md) and [MCP](mcp.md).
+The model provider is `builtin` (deterministic, inside the control plane), `ollama`, `openai` or `anthropic` ([`config.go:1437`](../internal/config/config.go)). A remote model needs the tenant's consent before data leaves, and the call is audited ([`internal/ai/egress.go:81`](../internal/ai/egress.go)). A root-cause answer carries validated citations to the evidence it used ([`internal/ai/rca.go:38`](../internal/ai/rca.go)). See [AI query](ai-query.md), [AI root cause](ai-rca.md), [AI egress](ai-egress.md) and [MCP](mcp.md).
 
 ## Failure modes
 

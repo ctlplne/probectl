@@ -59,7 +59,7 @@ The journey has six steps. Each leaves a state you can check.
 | 6. Decide | Resolve the incident, or propose a remediation for review. | `status: resolved`, or a stored proposal. | `incident.write` |
 
 The permission names come from the route table in
-[`v1.go`](../../internal/control/v1.go) (lines 66 to 80, 166, 210 and 322 to 325).
+[`v1.go`](../../internal/control/v1.go) (lines 67 to 81, 167, 211 and 323 to 326).
 A caller needs each one to reach its step. The permission model is in
 [Authentication and access](../features/identity-and-access.md).
 
@@ -223,7 +223,7 @@ probectl ai ask --body '{"question":"why is checkout slow for the EU region?","s
 ```
 
 This is `POST /v1/ai/ask` (permission `ai.query`). Inside, the handler
-([`ai.go`](../../internal/control/ai.go) line 383):
+([`ai.go`](../../internal/control/ai.go) line 373):
 
 1. Validates the question and rejects subject keys that try to choose the
    tenant or the evidence. The tenant comes only from your credential.
@@ -246,12 +246,12 @@ it with these rules, each enforced in [`rca.go`](../../internal/ai/rca.go):
 - A citation is an `evidence_id`. Match it to an entry in `evidence`. The
   citation is real only if it appears there.
 - The code drops any finding whose citations do not resolve to evidence it
-  gathered (`groundFindings`, line 520).
+  gathered (`groundFindings`, line 541).
 - It also drops a root-cause headline that is uncited, cites unknown evidence,
   or shares no content with the evidence it cites. The answer then falls back to
-  a grounded statement and `confidence` becomes `low` (lines 284 to 310).
+  a grounded statement and `confidence` becomes `low` (lines 305 to 331).
 - `insufficient_evidence: true` means nothing grounded survived, or evidence
-  exists but none of it is a fault candidate (lines 276 to 281). Treat that as
+  exists but none of it is a fault candidate (lines 297 to 302). Treat that as
   "the data does not say", not as a failure.
 - Check `investigation_plan`. Each step has a `status` of `queried`, `skipped`
   or `blocked`, with a `reason`. A `blocked` step means your role cannot read

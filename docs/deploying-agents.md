@@ -329,7 +329,7 @@ This example places one flow collector, `edge-flow-1`, for the tenant `11111111-
 
    The package creates the `probectl-flow-agent` account and the files in the table above, and leaves the service stopped.
 
-3. **Edit `/etc/probectl/flow-agent.yaml`.** Keep `apiVersion`. Set the identity and the bus, and narrow `allowed_sources` to your exporters. Disable a listener you do not run.
+3. **Edit `/etc/probectl/flow-agent.yaml`.** Keep `apiVersion`. Set the identity and the bus, and name your routers and switches in `allowed_sources`: the packaged file holds only the example address `192.0.2.10`. Disable a listener you do not run. A router you forgot shows as **Refused** under Planes > Flow, with the address to add.
 
    ```yaml
    apiVersion: probectl.io/flow-agent/v1

@@ -79,7 +79,7 @@ Sending both `version` and `at` is a validation error ([`capacity_agreements.go`
 | `flow.agreements.read` | List, get, list revisions, bill check, SLA calculation, SLA claim draft. | Administrator system role |
 | `flow.agreements.write` | Create, update and delete. A write also needs `flow.agreements.read`. | Administrator system role |
 
-Evidence: the route table ([`v1.go`](../internal/control/v1.go) lines 392-400), the permission keys ([`auth.go`](../internal/control/auth.go) lines 60-61), and the check that adds the read permission to every write ([`capacity_agreements.go`](../internal/control/capacity_agreements.go) lines 39-44). Migration [`0192`](../migrations/0192_capacity_agreement_permissions.sql) creates the two keys, grants them to the administrator system role and removes them from the system `viewer` and `editor` roles.
+Evidence: the route table ([`v1.go`](../internal/control/v1.go) lines 393-401), the permission keys ([`auth.go`](../internal/control/auth.go) lines 60-61), and the check that adds the read permission to every write ([`capacity_agreements.go`](../internal/control/capacity_agreements.go) lines 39-44). Migration [`0192`](../migrations/0192_capacity_agreement_permissions.sql) creates the two keys, grants them to the administrator system role and removes them from the system `viewer` and `editor` roles.
 
 These permissions are independent of `flow.read`. The code comment reads: a terms reader cannot query counters, and a telemetry reader cannot see prices ([`capacity_agreements.go`](../internal/control/capacity_agreements.go) lines 25-26). Custom roles can be given either permission. See [SCIM and ABAC](scim-abac.md) for delegation.
 
@@ -114,7 +114,7 @@ A save body is `{"version": "...", "definition": {...}}`. A create body has no `
 
 | Status | Cause |
 | --- | --- |
-| 400 | The body fails the strict JSON decode (`decodeJSONLimit`, `v1.go` lines 875-888). |
+| 400 | The body fails the strict JSON decode (`decodeJSONLimit`, `v1.go` lines 876-889). |
 | 415 | The `Content-Type` is a form type. OpenAPI does not list 415 for these routes. |
 | 401 | No valid credential. OpenAPI declares 401 on all six routes. |
 | 403 | No current tenant user, inactive tenant, MFA unmet, or a missing permission. |
@@ -226,7 +226,7 @@ This feature is **preview**:
 - The product contract lists it under feature F17 (Flow analytics, status `delivered`) and says capacity measurement and carrier SLA terms are preview ([`product-contract.json`](contract/product-contract.json), feature F17 `evidence`).
 - The web surface record says the screens are "implemented in preview" and that complete current-source service, browser and accessibility proofs plus original [SNMP](glossary.md#snmp), lifecycle and exact-main acceptance remain required ([`surfaces.ts`](../web/src/surfaces.ts) lines 445-470). Its own note reads: "implementation is not completed qualification." A test with modeled counter history is not proof against a real [SNMP](glossary.md#snmp) device. See [Limitations](limitations.md#built-not-yet-served-edges) for the standing list of built-but-not-yet-served edges.
 
-No edition gate exists for these operations: none is a feature in `tierFeatures` ([`license.go`](../internal/license/license.go) lines 108-123), and the route table names only permissions ([`v1.go`](../internal/control/v1.go) lines 392-400).
+No edition gate exists for these operations: none is a feature in `tierFeatures` ([`license.go`](../internal/license/license.go) lines 108-123), and the route table names only permissions ([`v1.go`](../internal/control/v1.go) lines 393-401).
 
 What a recorded agreement does not do:
 
@@ -248,7 +248,7 @@ All of these are `POST` operations that change nothing in the agreement table.
 | Monthly SLA | `/v1/flows/capacity/agreements/{id}/sla` | `flow.agreements.read`, plus `metrics.read`, `entities.read` and `test.read`; a circuit also needs `tags.read` | `capacity-agreements sla` | `capacity_agreement_sla` |
 | SLA claim draft | `/v1/flows/capacity/sla-claims` | `flow.agreements.read`, plus the same source permissions per selection; a circuit also needs `tags.read` | `capacity sla-claim` | `capacity_sla_claim` |
 
-Evidence: routes ([`v1.go`](../internal/control/v1.go) lines 391-400); source permissions ([`capacity_bill_plan.go`](../internal/control/capacity_bill_plan.go) lines 163 and 214, [`client_report_capture.go`](../internal/control/client_report_capture.go) line 291, [`carrier_sla_service.go`](../internal/control/carrier_sla_service.go) lines 113-135, [`carrier_sla_claim_authority.go`](../internal/control/carrier_sla_claim_authority.go) line 49); CLI names ([`surfaces.go`](../internal/cli/surfaces.go) lines 86-98); MCP names ([`mcp.md`](mcp.md#capacity-peering-and-routing-transfer)). A caller holding `flow.agreements.read` alone cannot run a bill check: the source permissions are checked separately and a missing one fails the request.
+Evidence: routes ([`v1.go`](../internal/control/v1.go) lines 392-401); source permissions ([`capacity_bill_plan.go`](../internal/control/capacity_bill_plan.go) lines 163 and 214, [`client_report_capture.go`](../internal/control/client_report_capture.go) line 291, [`carrier_sla_service.go`](../internal/control/carrier_sla_service.go) lines 113-135, [`carrier_sla_claim_authority.go`](../internal/control/carrier_sla_claim_authority.go) line 49); CLI names ([`surfaces.go`](../internal/cli/surfaces.go) lines 86-98); MCP names ([`mcp.md`](mcp.md#capacity-peering-and-routing-transfer)). A caller holding `flow.agreements.read` alone cannot run a bill check: the source permissions are checked separately and a missing one fails the request.
 
 ### Bill check (preview)
 

@@ -184,7 +184,7 @@ All routes need the permission shown. Every route is tenant-scoped: the tenant c
 | `GET /v1/device/neighbors` | `topology.read` | bounded current and stale LLDP/CDP rows with direct device and port provenance, freshness and confidence. Reads are tenant-audited. The data also appears in **Planes → Device** and in `probectl device neighbors`. |
 | `GET /v1/device/collection-outcomes` | `topology.read` | the bounded current receipt per configured target and protocol: rows, successful empty, unsupported, failed or never observed. Reads are tenant-audited. The receipt is stored independently, so a failed attempt never clears the last-known-good physical edges. The same contract appears in Device, Admin, the generated SDKs and `probectl device outcomes`. |
 
-The routes are registered in [`v1.go:166`](../internal/control/v1.go), [`v1.go:204-204`](../internal/control/v1.go) and [`v1.go:289-302`](../internal/control/v1.go). The audit facet of each is in [`audit_policy.go`](../internal/control/audit_policy.go) (lines 384-386, 466 and 529-530). The CLI commands are `probectl topology show` and `probectl topology whatif` ([`surfaces.go:636-639`](../internal/cli/surfaces.go)).
+The routes are registered in [`v1.go:167`](../internal/control/v1.go), [`v1.go:205-205`](../internal/control/v1.go) and [`v1.go:290-303`](../internal/control/v1.go). The audit facet of each is in [`audit_policy.go`](../internal/control/audit_policy.go) (lines 384-386, 466 and 529-530). The CLI commands are `probectl topology show` and `probectl topology whatif` ([`surfaces.go:637-640`](../internal/cli/surfaces.go)).
 
 ### Canonical entity annotation
 

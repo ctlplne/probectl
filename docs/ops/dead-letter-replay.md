@@ -299,7 +299,7 @@ When Prometheus answers a result or device write with a 4xx status other than
 retry path because the receiver can clear the rate limit. The usual permanent
 cause is a sample that is out of order or older
 than the receiver's out-of-order window
-([`prometheus.go`](../../internal/store/tsdb/prometheus.go) lines 363-375). The
+([`prometheus.go`](../../internal/store/tsdb/prometheus.go) lines 391-403). The
 result and device consumers do not retry it or dead-letter it. They count it on
 `probectl_pipeline_results_terminally_rejected_total` or
 `probectl_pipeline_device_terminally_rejected_total`, log the tenant and source
@@ -332,7 +332,7 @@ rejects a foreign tenant before any store or DLQ write
 | The summary says `replayed 0 record(s)` on the default memory bus. | `PROBECTL_BUS_MODE` defaults to `memory`, an in-process bus. Dead letters live in the server process, and a separate command cannot see them. | Set the same bus mode and brokers as the server. See [Configuration](../configuration.md). |
 | `refused re-verification` is greater than 0. | The shared results topic holds records with a permanently unverifiable or unbound tenant/agent identity. | Read the `REFUSED dead-letter replay` log lines. These records were consumed but never entered a trusted source lane. |
 | The command exits with `tenant registry unavailable`. | Re-verification could not reach the registry. The DLQ offset stays pending; no record is counted as refused for this attempt. | Restore the registry and rerun with the same group. The command exits nonzero so automation can retry. |
-| Records are gone from the dead-letter topic before you replay. | The bus expired them. On the [NATS](../glossary.md#nats) bus every stream keeps records for `PROBECTL_BUS_STREAM_MAX_AGE` ([Configuration](../configuration.md) has the default) ([`nats.go`](../../internal/bus/nats.go) lines 103 and 199-209). On Kafka, probectl sets no retention when it creates a topic ([`kafka.go`](../../internal/bus/kafka.go) lines 264-300), so the broker default applies. | Replay within the retention window. Size retention for the longest outage you plan to recover from. |
+| Records are gone from the dead-letter topic before you replay. | The bus expired them. On the [NATS](../glossary.md#nats) bus every stream keeps records for `PROBECTL_BUS_STREAM_MAX_AGE` ([Configuration](../configuration.md) has the default) ([`nats.go`](../../internal/bus/nats.go) lines 99 and 195-205). On Kafka, probectl sets no retention when it creates a topic ([`kafka.go`](../../internal/bus/kafka.go) lines 260-296), so the broker default applies. | Replay within the retention window. Size retention for the longest outage you plan to recover from. |
 | The topic is not accepted. | It is not in the table above, or it is the BGP topic. | Pass a topic from the table. |
 | A publish or flush error stops the run. | The bus refused or could not confirm a re-publish. The record stays on the dead-letter topic ([`replay_test.go`](../../internal/pipeline/replay_test.go) lines 115-205). | Fix the bus and run the command again. |
 

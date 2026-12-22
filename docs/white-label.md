@@ -117,7 +117,7 @@ role ([`handler.go`](../ee/provider/handler.go)). Reading also writes an audit e
 | 415 | unsupported media type | The request uses a form content type |
 | 404 | tenant unavailable | `PUT`: the tenant does not exist, or is neither active nor suspended. `GET`: the tenant row does not exist |
 
-Codes and statuses come from [`handler.go`](../ee/provider/handler.go) lines 938 to 945 and from
+Codes and statuses come from [`handler.go`](../ee/provider/handler.go) lines 948 to 955 and from
 [`customer_brand_test.go`](../ee/provider/customer_brand_test.go). Writes also fail with a
 read-only error when the license is past its grace period
 ([`service.go`](../ee/provider/service.go), `writable`). The license check runs before the `If-Match` check, so a read-only license refuses a write before any version comparison. The request body is limited to 1 MiB.

@@ -54,10 +54,10 @@ sizing target, not a guarantee.
 
 | Column | What the repository establishes | Evidence |
 | --- | --- | --- |
-| Max tenants | The profile for each tier drives this many tenants: 1, 8, 32, 64 and 100. | [`scale.go`](../internal/perf/scale.go) lines 94, 103, 112, 121 and 130 |
+| Max tenants | The profile for each tier drives this many tenants: 1, 8, 32, 64 and 100. | [`scale.go`](../internal/perf/scale.go) lines 100, 109, 118, 127 and 136 |
 | Max agents | Tenants times agents per tenant: 1 x 25, 8 x 40, 32 x 100, 64 x 300 and 100 x 1,000. | the same lines; asserted by [`capacity_test.go`](capacity_test.go) |
-| Result ingest floor | The minimum end-to-end results per second the gate arms at full scale. These are engineering estimates, not measured results. | [`scale.go`](../internal/perf/scale.go) lines 97, 106, 115, 124 and 133; [Scale gate: load shapes and SLOs](scale-gate.md#the-load-shapes-and-the-numeric-slos) |
-| All-plane event budget | **Not established.** No harness, test or recorded run in the repository measures an all-plane event rate. The one event-rate floor in the repository is per agent, not per tier: the eBPF agent's userspace pipeline must sustain 20,000 events/s ([`bench_test.go`](../internal/ebpf/bench_test.go) lines 62-64; see [`agent-overhead.md`](agent-overhead.md)). The nearest evidence is that the flow-plane test sends four times the tier's result count as flow records ([`flowplane.go`](../internal/perf/flowplane.go) line 53). That is a test volume, not a budget. The data-plane page carries the same event numbers ([Sizing by tier](ops/data-plane.md#sizing-by-tier)). | read |
+| Result ingest floor | The minimum end-to-end results per second the gate arms at full scale. These are engineering estimates, not measured results. | [`scale.go`](../internal/perf/scale.go) lines 103, 112, 121, 130 and 139; [Scale gate: load shapes and SLOs](scale-gate.md#the-load-shapes-and-the-numeric-slos) |
+| All-plane event budget | **Not established.** No harness, test or recorded run in the repository measures an all-plane event rate. The one event-rate floor in the repository is per agent, not per tier: the eBPF agent's userspace pipeline must sustain 20,000 events/s ([`bench_test.go`](../internal/ebpf/bench_test.go) lines 62-64; see [`agent-overhead.md`](agent-overhead.md)). The nearest evidence is that the flow-plane test sends four times the tier's result count as flow records ([`flowplane.go`](../internal/perf/flowplane.go) `flowRecordsPerResult`). That is a test volume, not a budget. The data-plane page carries the same event numbers ([Sizing by tier](ops/data-plane.md#sizing-by-tier)). | read |
 | Full-stack receipt state | The L, XL and XXL receipt rows in the scale-gate page are all `_pending_`. | [Scale gate: receipts](scale-gate.md#receipts) |
 
 Three things follow.
@@ -100,7 +100,7 @@ These are control-plane pod requests only. The data stores are sized on the
 [data-plane page](ops/data-plane.md). The large profile sets a 65% target for
 the horizontal pod autoscaler (HPA), which adds or removes replicas by CPU use.
 The base chart's default HPA target is 70%, and the HPA is off by default
-([`values.yaml`](../deploy/helm/probectl/values.yaml) lines 445-449).
+([`values.yaml`](../deploy/helm/probectl/values.yaml) lines 456-460).
 The control-plane row in [Scale-Out Triggers](#scale-out-triggers) uses the
 chart's 70% default as its CPU figure.
 
@@ -214,7 +214,7 @@ The running example sizes a deployment at tier M. Every input comes from a cited
 row above.
 
 1. **Tenants and agents.** The M row gives 8 tenants and 320 agents. That is
-   8 x 40 ([`scale.go`](../internal/perf/scale.go) line 103).
+   8 x 40 ([`scale.go`](../internal/perf/scale.go) line 109).
 2. **Worst-case ingest.** The gate's result floor is 3,000 results/s. If ingest
    ran at that floor all day, one day holds 3,000 x 86,400 = 259,200,000
    results.
@@ -243,7 +243,7 @@ The table marks which thresholds the repository does define.
 | ClickHouse flow/eBPF | Part pressure or query tail | `active_parts` grows wave over wave, insert p95 or flow query p95 exceeds 2s, or disk is above 70% *(unverified)*. Add shards before raising retention. The 2s ceilings are set in [`fullstack_flow.go`](../internal/perf/fullstack_flow.go) lines 35-36. |
 | TSDB | Remote-write or query tail | Remote-write rejects rise, query p95 exceeds the hot-path target, or cardinality-index memory exceeds 10% of control-plane RSS *(unverified)*. Add storage and select shards, and check the cardinality worksheet before adding replicas. |
 | Postgres | Row-filter ([RLS](glossary.md#rls)) query tail | Pooled tenant query p95 exceeds 250ms in `perf-smoke` (ceiling set in [`baseline.go`](../internal/perf/baseline.go) line 37), lock waits rise, or CPU stays above 70% *(unverified)*. Check query plans and writer capacity first. |
-| Control plane | CPU, RSS, goroutines | CPU stays above 70% (the chart's default HPA target, [`values.yaml`](../deploy/helm/probectl/values.yaml) line 449), RSS climbs like a staircase during a soak, or goroutines and open file descriptors do not return to baseline. Add stateless replicas and check backpressure first. |
+| Control plane | CPU, RSS, goroutines | CPU stays above 70% (the chart's default HPA target, [`values.yaml`](../deploy/helm/probectl/values.yaml) line 460), RSS climbs like a staircase during a soak, or goroutines and open file descriptors do not return to baseline. Add stateless replicas and check backpressure first. |
 
 Postgres here is the pooled mode, where every tenant shares tables and the
 database's per-tenant row filter ([RLS](glossary.md#rls)) scopes each query.

@@ -75,12 +75,7 @@ rate ([`fairness.go:171`](../internal/fairness/fairness.go)):
 | `ndr_flow_events` | Flow records the secondary detection consumer reads | `flow_events_per_sec` |
 | `device_metrics` | Device samples from Simple Network Management Protocol ([SNMP](glossary.md#snmp)) and [gRPC](glossary.md#grpc) Network Management Interface ([gNMI](glossary.md#gnmi)). Bounded here, not a billing meter | `device_metrics_per_sec` |
 | `otlp_series` | Series, spans and log records received over OTLP. Also charged for Prometheus-compatible write series ([`prometheus.go:475`](../internal/control/prometheus.go)) | `otlp_series_per_sec` |
-| `instant_test_agents` | One unit per agent in an on-demand test run | none per tenant: deployment-wide only |
-
-The `instant_test_agents` meter takes its rate from the deployment key
-`PROBECTL_FAIRNESS_INSTANT_TEST_AGENTS_PER_SEC`. The override store has no column for it,
-so a provider cannot set it per tenant
-([`internal/fairness/store.go:30`](../internal/fairness/store.go)).
+| `instant_test_agents` | One unit per agent in an on-demand test run | `instant_test_agents_per_sec` |
 
 Where the charge happens matters, because it decides what a flood can cost:
 
@@ -117,7 +112,7 @@ Where the charge happens matters, because it decides what a flood can cost:
 `flow_events` and `ndr_flow_events` use the same configured rate but separate buckets. The
 second consumer's read of a bus record does not spend the storage consumer's tokens again
 ([`fairness.go:76`](../internal/fairness/fairness.go),
-[`internal/control/openapi.json:15911`](../internal/control/openapi.json)).
+[`internal/control/openapi.json:15931`](../internal/control/openapi.json)).
 `ndr_flow_events` is processing accounting, not a usage meter that is billed.
 
 A bucket that is short of tokens still admits one batch larger than its capacity, as long
@@ -140,7 +135,7 @@ The guards add a per-tenant dimension on top of the deployment-wide row and time
 ([`fairnessapi.go:51`](../internal/control/fairnessapi.go)); the
 `PROBECTL_AI_MAX_CONCURRENT` cap is described as a backstop beneath this gate
 ([configuration](configuration.md)). The guards sit in front of the expensive tenant query surfaces. These include `/v1/ai/ask`
-([`internal/control/ai.go:426`](../internal/control/ai.go)), the Grafana-compatible
+([`internal/control/ai.go:416`](../internal/control/ai.go)), the Grafana-compatible
 [Prometheus](glossary.md#prometheus) Query Language (PromQL) proxy ([`prometheus.go:127`](../internal/control/prometheus.go)),
 the flow explorer ([`explorer.go:169`](../internal/control/explorer.go)) and the
 Model Context Protocol ([MCP](glossary.md#mcp)) tools ([`mcp.go:384`](../internal/control/mcp.go)). The list in the
@@ -169,7 +164,7 @@ next message builds fresh state with the deployment defaults
 `GET /v1/fairness` exists so a tenant can check its own accounting without relying on the
 provider's word ([`fairnessapi.go:18`](../internal/control/fairnessapi.go)). The provider
 console has a Fairness section
-([`web/src/i18n/messages.ts:1783`](../web/src/i18n/messages.ts),
+([`web/src/i18n/messages.ts:1788`](../web/src/i18n/messages.ts),
 [`web/src/test/provider-console.test.tsx:432`](../web/src/test/provider-console.test.tsx)).
 
 The same counters surface three ways: `GET /v1/fairness`, the provider console's fairness
@@ -188,6 +183,7 @@ A **policy** is the set of bounds in this table. The deployment defaults come fr
 | `ingest_bytes_per_sec` | Result payload bytes admitted per second | `fairness.go:111` |
 | `device_metrics_per_sec` | Device samples admitted per second | `fairness.go:113` |
 | `otlp_series_per_sec` | OTLP series admitted per second | `fairness.go:117` |
+| `instant_test_agents_per_sec` | Agents an on-demand test run may use per second | `fairness.go:119` |
 | `burst_seconds` | Bucket capacity is the rate times this value | `fairness.go:122` |
 | `query_concurrency` | Maximum queries in flight | `fairness.go:125` |
 | `queries_per_min` | Per-minute query budget | `fairness.go:126` |
@@ -242,15 +238,15 @@ Overrides live in the `tenant_fairness` table, one row per tenant, keyed by `ten
 ([`migrations/0031_fairness.sql:15`](../migrations/0031_fairness.sql)). Migration `0031`
 created it with the ingest, query and weight columns. Migration `0053` added the
 `device_metrics_per_sec` and `otlp_series_per_sec` override columns
-([`migrations/0053_fairness_device_otlp_overrides.sql`](../migrations/0053_fairness_device_otlp_overrides.sql)).
+([`migrations/0053_fairness_device_otlp_overrides.sql`](../migrations/0053_fairness_device_otlp_overrides.sql)),
+and migration `0301` added `instant_test_agents_per_sec`.
 A null column means "inherit the deployment default". The store writes `0` as null
 ([`store.go`](../internal/fairness/store.go)).
 
 A provider operator with the admin role sets an override with
-`PUT /provider/v1/tenants/{id}/fairness`. **The PUT replaces the whole row.** The upsert
-writes every column from the request, so a field you omit from a later PUT goes back to
-inheriting the default ([`store.go`](../internal/fairness/store.go)). Send every bound
-you want to keep. The handler rejects negative values and refuses the
+`PUT /provider/v1/tenants/{id}/fairness`. Send only the bounds you want to change: a
+field you leave out keeps its value, and `0` goes back to inheriting the default
+([`provider/fairness.go`](../ee/provider/fairness.go)). The handler rejects negative values and refuses the
 write when the license is read-only. It commits the row and its
 `provider.fairness_set` audit record in one Postgres transaction, then
 invalidates the tenant's cached policy. A failed audit rolls the policy back
@@ -263,7 +259,7 @@ No other tenant can spend or see a tenant's budget. The provider plane is the ex
 visibility: a provider operator sees every tenant through `SnapshotAll` and
 `GET /provider/v1/fairness`
 ([`fairness.go:606`](../internal/fairness/fairness.go),
-[`ee/provider/fairness.go:35`](../ee/provider/fairness.go)). The evidence, layer by layer:
+[`ee/provider/fairness.go:36`](../ee/provider/fairness.go)). The evidence, layer by layer:
 
 - **Memory.** The gate keys every bucket, counter and cached policy by tenant ID. A tenant
   always maps to one of 32 shards by a hash of its ID. Tenants share a shard lock, but each
@@ -372,10 +368,10 @@ usage: GET /v1/fairness [--query k=v] [--body JSON | --body-file <0600-file|->]
 | `GET /provider/v1/fairness`, CLI `probectl provider fairness` | Provider plane | Provider operator | `items`: live accounting and effective policy for every tenant the gate has seen. `overrides`: every stored override row. |
 | `PUT /provider/v1/tenants/{id}/fairness`, CLI `probectl provider set-fairness` | Provider plane | Provider operator, admin role | Replaces one tenant's override row. Applies once the tenant's next policy fetch lands (see [How the gate reads an override](#how-the-gate-reads-an-override-without-slowing-ingest)). |
 
-Sources: [`internal/control/v1.go:195`](../internal/control/v1.go),
+Sources: [`internal/control/v1.go:196`](../internal/control/v1.go),
 [`internal/cli/surfaces.go:390`](../internal/cli/surfaces.go),
 [`internal/cli/surfaces.go:557`](../internal/cli/surfaces.go),
-[`ee/provider/fairness.go:30`](../ee/provider/fairness.go), the
+[`ee/provider/fairness.go:31`](../ee/provider/fairness.go), the
 [core API spec](../internal/control/openapi.json) and the
 [provider API spec](../ee/provider/openapi.json). The `provider` subcommand names are in
 `internal/cli/surfaces.go`; run `go run ./cmd/probectl provider -h` for the live list.
@@ -383,9 +379,9 @@ Sources: [`internal/control/v1.go:195`](../internal/control/v1.go),
 `fairness.read` reaches the admin role two ways: migration 0031 seeds the default tenant's
 admin role ([`migrations/0031_fairness.sql:57`](../migrations/0031_fairness.sql)), and the
 role seeding for every other tenant gives its admin every permission except the
-separation-of-duty keys ([`internal/store/rbac.go:467`](../internal/store/rbac.go)). The viewer and editor
+separation-of-duty keys ([`internal/store/rbac.go:468`](../internal/store/rbac.go)). The viewer and editor
 system roles are excluded from it
-([`internal/store/rbac.go:502`](../internal/store/rbac.go)).
+([`internal/store/rbac.go:503`](../internal/store/rbac.go)).
 
 ### The `{"enforcing": false}` state
 
@@ -425,8 +421,8 @@ Source: [`internal/fairness/metrics.go:41`](../internal/fairness/metrics.go), te
 | A tenant goes idle for the idle time-to-live | Its in-memory state and counters are dropped and rebuilt on the next message | [`fairness.go:282`](../internal/fairness/fairness.go) |
 | Control-plane process restarts | Counters and buckets start empty | [`metrics.go:17`](../internal/fairness/metrics.go) |
 | Several control-plane processes run | Each keeps its own buckets and counters | [`fairness.go:294`](../internal/fairness/fairness.go) |
-| A provider write while the license is read-only | The write is refused | [`ee/provider/fairness.go:56`](../ee/provider/fairness.go) |
-| A bound is set to a negative number in a stored override | The handler rejects the request | [`ee/provider/fairness.go:63`](../ee/provider/fairness.go) |
+| A provider write while the license is read-only | The write is refused | [`ee/provider/fairness.go:57`](../ee/provider/fairness.go) |
+| A bound is set to a negative number in a stored override | The handler rejects the request | [`ee/provider/fairness.go:69`](../ee/provider/fairness.go) |
 
 ## Where the code lives
 

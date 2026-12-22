@@ -270,8 +270,8 @@ this commit (`go test ./internal/topology -run 'AWS|Azure|GCP|Cloud'`).
 | Sources per tenant | At most 8. A ninth source is refused with a conflict. | [`cloud_topology.go:20,48`](../internal/store/cloud_topology.go) |
 | Snapshot size | At most 1 MiB as written, 2 MiB in the table check. | [`cloud_topology.go:21,35`](../internal/store/cloud_topology.go), migration 0267 |
 | Audit | Each refresh appends `cloud_topology.refresh` to the tenant audit stream, from the actor `deployment:cloud-inventory`, with provider, account, location and counts. | [`cloud_topology.go:74-76`](../cmd/probectl-control/cloud_topology.go) |
-| Pruning | The tenant lifecycle engine deletes rows older than the derived-identity retention window, even when live topology collection is off (read from the code, no test covers it), and records a `lifecycle.retention_sweep` receipt under the store name `cloud_topology_inventories`. | [`tenantlife.go:1710-1722,1864-1895,1920-1958`](../internal/tenantlife/tenantlife.go) |
-| Tenant deletion | Tenant deletion cascades to the rows, in the pooled table and in a siloed tenant's own table. | [migration 0267](../migrations/0267_cloud_topology_inventory.sql), [`planner.go:613-623`](../ee/silo/planner.go) |
+| Pruning | The tenant lifecycle engine deletes rows older than the derived-identity retention window, even when live topology collection is off (read from the code, no test covers it), and records a `lifecycle.retention_sweep` receipt under the store name `cloud_topology_inventories`. | [`tenantlife.go:1710-1722,1864-1900,1925-1963`](../internal/tenantlife/tenantlife.go) |
+| Tenant deletion | Tenant deletion cascades to the rows, in the pooled table and in a siloed tenant's own table. | [migration 0267](../migrations/0267_cloud_topology_inventory.sql), [`planner.go:614-624`](../ee/silo/planner.go) |
 
 The retention window defaults to 90 days from
 `PROBECTL_DERIVED_IDENTITY_RETENTION_DAYS`
@@ -305,8 +305,8 @@ to stay visible.
 Sources: [`TopologyPage.tsx:336-350`](../web/src/routes/TopologyPage.tsx),
 [`messages.ts:223`](../web/src/i18n/messages.ts),
 [`topologyapi.go:121-129`](../internal/control/topologyapi.go),
-[`v1.go:166`](../internal/control/v1.go),
-[`surfaces.go:637`](../internal/cli/surfaces.go),
+[`v1.go:167`](../internal/control/v1.go),
+[`surfaces.go:638`](../internal/cli/surfaces.go),
 [`mcp/cloud_topology.go:26-32`](../internal/ai/mcp/cloud_topology.go),
 [`mcp_cloud_topology.go:22-48`](../internal/control/mcp_cloud_topology.go).
 The `History & filters` label is asserted by

@@ -47,20 +47,20 @@ The agent runs this loop until you stop it
    `tenant_id` ([`config.go`](../internal/endpoint/config.go), `Load` and
    `validate`). It then picks a delivery route: if `control.address` is set it
    runs the enrolled route, otherwise it publishes to the [message bus](glossary.md#message-bus)
-   ([`main.go`](../cmd/probectl-endpoint/main.go), lines 104 and 121-124).
+   ([`main.go`](../cmd/probectl-endpoint/main.go), lines 104 and 121-127).
 2. **Disclose.** It logs one line per data class it collects, then logs that it
    is starting ([`runtime.go`](../internal/endpoint/runtime.go), lines 57-62 and
    90-96).
 3. **Collect, at once and then every `interval`.** The collector reads Wi-Fi,
    traces the path to the host of the first target, derives the gateway from
    the first private hop, and times a session to every target
-   ([`collect.go`](../internal/endpoint/collect.go), `Collect`, lines 76-112).
+   ([`collect.go`](../internal/endpoint/collect.go), `Collect`, lines 77-113).
    Each reader is best effort. A reader that fails is recorded in the sample's
    `unavailable` list, and the rest of the sample still forms.
 4. **Attribute.** The attribution engine reads the full, unredacted sample
-   ([`collect.go`](../internal/endpoint/collect.go), line 114).
+   ([`collect.go`](../internal/endpoint/collect.go), line 115).
 5. **Redact.** The privacy policy clears the identifiers you did not allow
-   ([`collect.go`](../internal/endpoint/collect.go), line 115). Redaction runs after attribution so the verdict sees the
+   ([`collect.go`](../internal/endpoint/collect.go), line 116). Redaction runs after attribution so the verdict sees the
    whole path, and before the sample is mapped, so a cleared field never leaves
    the device.
 6. **Emit.** The sample becomes one result per signal and goes to the control
@@ -100,6 +100,8 @@ apiVersion: probectl.io/endpoint/v1
 tenant_id: 11111111-1111-4111-8111-111111111111
 agent_id: laptop-001
 interval: 60s
+bus:
+  mode: memory # try it out: nothing leaves the machine
 ```
 
 The log below is real output from a development build (`go build ./cmd/probectl-endpoint`)
@@ -110,9 +112,9 @@ disclosure, start and sample lines come from code that every platform shares
 
 ```text
 time=2026-12-05T22:20:59.972+05:30 level=WARN msg="bus mode is the VOLATILE in-process memory bus: telemetry is DROPPED unless a consumer runs in THIS process — a standalone collector delivers nothing. Set a durable bus (PROBECTL_*_BUS_MODE=nats|kafka with brokers) for anything but an embedded single-process or test run." component=probectl-endpoint bus_mode=memory finding=ING-19
-time=2026-12-05T22:20:59.973+05:30 level=INFO msg="endpoint data-collection disclosure" collects="WiFi/cellular signal quality (RSSI/RSRP/RSRQ/SINR/link-rate) — no identity"
+time=2026-12-05T22:20:59.973+05:30 level=INFO msg="endpoint data-collection disclosure" collects="WiFi signal quality (RSSI, signal, noise, link rate, channel) — no identity"
 time=2026-12-05T22:20:59.974+05:30 level=INFO msg="endpoint data-collection disclosure" collects="local gateway + last-mile RTT and packet loss per segment — no identity"
-time=2026-12-05T22:20:59.974+05:30 level=INFO msg="endpoint data-collection disclosure" collects="browser-session timings (DNS/connect/TLS/TTFB/total) to the configured targets"
+time=2026-12-05T22:20:59.974+05:30 level=INFO msg="endpoint data-collection disclosure" collects="browser-session timings (DNS/connect/TLS/TTFB/total) to the configured targets, whose addresses are reported without their query"
 time=2026-12-05T22:20:59.974+05:30 level=INFO msg="endpoint data-collection disclosure" collects="WiFi network name (SSID): collected"
 time=2026-12-05T22:20:59.974+05:30 level=INFO msg="endpoint data-collection disclosure" collects="access-point MAC (BSSID): NOT collected"
 time=2026-12-05T22:20:59.974+05:30 level=INFO msg="endpoint data-collection disclosure" collects="default-gateway address: collected"
@@ -162,24 +164,18 @@ Three details decide how to read a number:
 - **Absent is not zero.** A `Have` flag travels with each Wi-Fi metric, so the
   system can tell "the device did not report this" from "it reported zero". A
   device with no Wi-Fi interface reports no Wi-Fi result at all
-  ([`map.go`](../internal/endpoint/map.go), lines 66-93).
+  ([`map.go`](../internal/endpoint/map.go), lines 66-90).
 - **Windows and `nmcli` report a percentage, not dBm.** The agent derives an
   approximate RSSI as `percent / 2 - 100` so attribution uses one scale
   ([`wifi_parse.go`](../internal/endpoint/wifi_parse.go), line 210).
-- **No reader fills the cellular fields.** The schema carries RSRP, RSRQ and
-  SINR (cellular signal measures), but no collector sets them, so no result
-  carries them today ([`map.go`](../internal/endpoint/map.go), line 80, and
-  [`wifi_linux.go`](../internal/endpoint/wifi_linux.go),
-  [`wifi_darwin.go`](../internal/endpoint/wifi_darwin.go),
-  [`wifi_windows.go`](../internal/endpoint/wifi_windows.go)).
 
 The session probe is one HTTP `GET` with the user agent `probectl-endpoint-dem`.
 It reads at most 1 MiB of the response and throws the body away, so no page
-content is kept ([`collect.go`](../internal/endpoint/collect.go), lines 158 and
-190). It dials afresh every sample so the DNS, connect and TLS times are real
-(line 182). A target must be a full URL such as `https://app.example.com`: a
+content is kept ([`collect.go`](../internal/endpoint/collect.go), lines 176 and
+208). It dials afresh every sample so the DNS, connect and TLS times are real
+(line 200). A target must be a full URL such as `https://app.example.com`: a
 target the HTTP client cannot parse becomes a failed session with the error
-text, not a collector fault (lines 153-157 and 183-187).
+text, not a collector fault (lines 171-175 and 201-205).
 
 ## Attribution — is it Wi-Fi, ISP or the network?
 
@@ -312,7 +308,7 @@ path never looks healthy.
 
 The sample also carries the reasons in `endpoint.unavailable`, for example
 `last_mile: traceroute: exit status 2` ([`collect.go`](../internal/endpoint/collect.go),
-lines 87, 99 and 102). The two attributes differ. `unmeasured` names the
+lines 88, 100 and 103). The two attributes differ. `unmeasured` names the
 layers. `unavailable` holds the error from a reader that failed. A device with
 no target configured has unmeasured layers and an empty `unavailable`, as the
 log above shows. The agent logs a warning when the set of unavailable signals
@@ -326,16 +322,16 @@ host would make every freshly installed agent send traffic out on every
 interval with no operator intent. That contradicts the no-phone-home rule
 ([guardrail G7-2](guardrails.md)) and the sovereign, air-gap deployment
 posture. Targets are operator input
-([`config.go`](../internal/endpoint/config.go), lines 78-86 and 228-231). An
+([`config.go`](../internal/endpoint/config.go), lines 78-86 and 227-230). An
 agent with no `targets` still reads the local Wi-Fi link. It runs no path trace
 and no session probe, and the gateway reading comes from the trace, so the
 gateway is unmeasured too (the log above shows `local, isp, sessions`). Set
 `targets:` in the file or `PROBECTL_ENDPOINT_TARGETS`
-([`config.go`](../internal/endpoint/config.go), line 183) to your own key
+([`config.go`](../internal/endpoint/config.go), line 182) to your own key
 destinations as absolute HTTPS URLs (at most 32, each at most 2048 bytes;
 credentials and URL fragments are refused). The first target drives the path trace, reduced to its host (`https://portal.example.com` becomes `portal.example.com`); every
 target gets a session probe ([`collect.go`](../internal/endpoint/collect.go),
-lines 60-69 and 119-133).
+lines 61-70 and 120-134).
 
 ### Tuning the thresholds
 
@@ -377,7 +373,7 @@ Two properties make this trustworthy:
 - **Drop on collect.** The collector clears a gated field after attribution
   and before the sample is mapped, sent or logged, so it never leaves the
   device, not even in a log line ([`collect.go`](../internal/endpoint/collect.go),
-  lines 114-115; [`privacy.go`](../internal/endpoint/privacy.go), `Apply`). The
+  lines 115-116; [`privacy.go`](../internal/endpoint/privacy.go), `Apply`). The
   macOS reader goes further and does not ask CoreWLAN for an SSID or BSSID you
   did not allow ([`wifi_darwin.go`](../internal/endpoint/wifi_darwin.go),
   line 33). The Linux and Windows readers receive the BSSID from the OS tool
@@ -385,8 +381,7 @@ Two properties make this trustworthy:
 - **Disclosure at startup.** The agent logs exactly what it collects every time
   it starts (the log in the example above). That is the transparency a user
   expects from software on their machine
-  ([`runtime.go`](../internal/endpoint/runtime.go), lines 90-96). The banner
-  also lists cellular signal quality, which no reader reports today.
+  ([`runtime.go`](../internal/endpoint/runtime.go), lines 90-96).
 
 The switches cover four fields. They do not cover everything an operator may
 treat as sensitive:
@@ -394,14 +389,12 @@ treat as sensitive:
 - A result's **target** is copied to the wire and is not redacted. For the
   Wi-Fi result the target is the SSID, for the gateway result it is the gateway
   IP address, and for a session or attribution result it is your configured
-  target URL ([`map.go`](../internal/endpoint/map.go), lines 44, 87, 98, 107
-  and 120). The SSID and the gateway address are blank only when you turn their
+  target URL without its query, which may hold a token ([`map.go`](../internal/endpoint/map.go), lines 44, 84, 95, 104
+  and 117). The SSID and the gateway address are blank only when you turn their
   switches off.
-- A failed session carries the HTTP client's own error string in
-  `error_message` ([`collect.go`](../internal/endpoint/collect.go), lines 155
-  and 185). The privacy policy does not scrub it
-  ([`privacy.go`](../internal/endpoint/privacy.go), `Apply`, lines 49-66).
-  Keep targets free of credentials and of per-user paths.
+- A failed session carries the HTTP client's reason in `error_message`, without
+  the URL ([`collect.go`](../internal/endpoint/collect.go), `reportedError`).
+  The path of a target is reported, so keep targets free of per-user paths.
 - The control plane turns a result's target into the `server_address` label of
   its time series. The pipeline promotes five attributes to labels: `tenant_id`,
   `agent_id`, `canary_type`, `server_address` and `test_id`
@@ -505,7 +498,7 @@ The control plane must decide which tenant a result belongs to before it stores
 anything. The agent has two routes to the control plane, and they offer
 different proof. You choose the route in the configuration file, and the file
 can hold only one: a `control:` block together with any `bus:` setting is
-refused ([`config.go`](../internal/endpoint/config.go), lines 202-216).
+refused ([`config.go`](../internal/endpoint/config.go), lines 201-215).
 
 | | Enrolled route | Direct-bus route |
 | --- | --- | --- |
@@ -726,7 +719,7 @@ never loads another tenant's rows to do so.
 | `/endpoints` in the console | a fleet list and a per-endpoint detail view | `agent.read` |
 | `GET` and `POST /v1/inventory/views` | saved filter sets for the list | `agent.read`, and `agent.write` to create |
 
-Sources: [`v1.go`](../internal/control/v1.go), lines 154-157;
+Sources: [`v1.go`](../internal/control/v1.go), lines 155-158;
 [`endpointview.go`](../internal/control/endpointview.go), lines 255-285;
 [`surfaces.go`](../internal/cli/surfaces.go), line 386. A saved view stores
 filters, not endpoint rows, so opening one always re-queries the caller's own
@@ -755,13 +748,13 @@ session targets and attribution labels. Both are in
 [Configuration](configuration.md), and the retention model is in
 [Data retention](data-retention.md). Each sweep that deletes entries leaves a
 `lifecycle.retention_sweep` receipt
-([`tenantlife.go`](../internal/tenantlife/tenantlife.go), line 2013).
+([`tenantlife.go`](../internal/tenantlife/tenantlife.go), line 2018).
 
 ## Limits and design notes
 
 - **The gateway is derived, not pinged.** Its health comes from the first
   private hop of the path trace, so the agent needs no raw socket of its own
-  ([`endpoint.go`](../internal/endpoint/endpoint.go), lines 147-156). A
+  ([`endpoint.go`](../internal/endpoint/endpoint.go), lines 141-150). A
   dedicated gateway probe is a possible refinement. Without a target there is
   no trace, so there is no gateway reading.
 - **It is not real user monitoring and not packet capture.** Visitors'
@@ -773,16 +766,17 @@ session targets and attribution labels. Both are in
   connections from the device: the enrolled route dials the control plane's
   agent listener ([`enrolled.go`](../cmd/probectl-endpoint/enrolled.go), line
   45), and the direct-bus route publishes to the brokers
-  ([`main.go`](../cmd/probectl-endpoint/main.go), line 124). The enrolled route
+  ([`main.go`](../cmd/probectl-endpoint/main.go), line 127). The enrolled route
   is the one that sends results over the tenant-bound mTLS stream instead of
   the bus.
-- **The cellular fields are empty.** See [What it measures](#what-it-measures).
+- **It does not measure cellular links.** A laptop on 5G reports its gateway,
+  path and session timings, but no radio signal.
 
 ## Failure modes
 
 | You see | Why | What to do |
 | --- | --- | --- |
-| `endpoint: tenant_id is required` at start | `tenant_id` is missing from the file and from `PROBECTL_ENDPOINT_TENANT_ID` | Set it ([`config.go`](../internal/endpoint/config.go), line 200) |
+| `endpoint: tenant_id is required` at start | `tenant_id` is missing from the file and from `PROBECTL_ENDPOINT_TENANT_ID` | Set it ([`config.go`](../internal/endpoint/config.go), line 199) |
 | `endpoint: control transport requires identity_dir and no direct bus configuration` | the file mixes a `control:` block with `bus:` settings | Keep one route |
 | `endpoint: enroll the device before starting its control transport` | `control.address` is set but the identity directory holds no certificate | Run `probectl-endpoint enroll` |
 | `endpoint: enrolled identity does not match the configured tenant` | the certificate's tenant differs from `tenant_id` | Fix `tenant_id`, or enroll again in the right tenant |

@@ -140,7 +140,7 @@ modes below ([`DashboardDefinition`](../internal/reporting/contracts.go)).
 | Carrier claim | `carrier_claim` | See [Signed carrier SLA claim reports](#signed-carrier-sla-claim-reports-preview). |
 | DDoS and compliance | `ddos_report`, `compliance_control`, `compliance_flow` | Owned by [Compliance](compliance.md) and [Regional ISP usage](regional-isp-usage.md). This page covers only the shared storage and delivery path. |
 
-Validation limits ([`dashboardreporting.go`](../internal/control/dashboardreporting.go) lines 118-190):
+Validation limits ([`dashboardreporting.go`](../internal/control/dashboardreporting.go) lines 119-191):
 the name is 1 to 120 characters; the preset is `operator` or `executive`; a
 screen snapshot needs `absolute_from` before `absolute_to` and at most 366
 days between them; `redaction_state` is 1 to 120 characters; `provenance` and
@@ -243,9 +243,9 @@ cause.
 ## API
 
 Every route sits behind authentication. The handler takes the tenant from the
-authenticated principal ([`v1.go`](../internal/control/v1.go) lines 410-417),
+authenticated principal ([`v1.go`](../internal/control/v1.go) lines 411-418),
 and the route table sets the permission
-([`v1.go`](../internal/control/v1.go) lines 258-272).
+([`v1.go`](../internal/control/v1.go) lines 259-273).
 
 | Route | Permission | Purpose |
 | --- | --- | --- |
@@ -276,11 +276,11 @@ grants nothing.
 
 | Code | When | Evidence |
 | --- | --- | --- |
-| `400` | Malformed JSON, an unknown field or trailing data | [`v1.go`](../internal/control/v1.go) lines 875-887 |
-| `413` | A body above its cap; a manifest above 64 KiB | [`dashboardreporting.go`](../internal/control/dashboardreporting.go) lines 35 and 540 |
+| `400` | Malformed JSON, an unknown field or trailing data | [`v1.go`](../internal/control/v1.go) lines 876-888 |
+| `413` | A body above its cap; a manifest above 64 KiB | [`dashboardreporting.go`](../internal/control/dashboardreporting.go) lines 36 and 541 |
 | `422` | A validation failure: bounds, duplicate names, kinds, versions, missing destination | [`errors.go`](../internal/control/errors.go) line 45 |
 | `404` | The object is missing, private or in another tenant. All three look the same | [`dashboard_report_download.go`](../internal/control/dashboard_report_download.go) lines 222 and 236 |
-| `409` | The recipe changed during generation, a lifecycle change is in progress, or the artifact changed during verification | [`dashboardreporting.go`](../internal/control/dashboardreporting.go) line 978 |
+| `409` | The recipe changed during generation, a lifecycle change is in progress, or the artifact changed during verification | [`dashboardreporting.go`](../internal/control/dashboardreporting.go) line 979 |
 | `429` | The report exceeds an output, memory or time budget, or tenant fairness refuses it | [`dashboard_report_generate.go`](../internal/control/dashboard_report_generate.go) lines 321-333 |
 
 ## Tenant isolation
@@ -326,8 +326,8 @@ Isolation is enforced in the database, not only in handlers.
   lines 7-20, tested in `dashboardreports_test.go` lines 41-65).
 
 Each route carries a permission
-([`v1.go`](../internal/control/v1.go) lines 258-272), and the handler takes the
-tenant from the authenticated principal when it opens its tenant transaction ([`v1.go`](../internal/control/v1.go) lines 408-417).
+([`v1.go`](../internal/control/v1.go) lines 259-273), and the handler takes the
+tenant from the authenticated principal when it opens its tenant transaction ([`v1.go`](../internal/control/v1.go) lines 409-418).
 The permission and source checks above
 run against that principal. See
 [Tenant isolation](security/tenant-isolation.md) for the general model.
@@ -474,7 +474,7 @@ bytes. [What a subject erase reports](data-retention.md#what-a-subject-erase-rep
 A schedule has a format (`pdf` or `csv`), a cadence (`daily`, `weekly` or
 `monthly`), a destination and a first run time that is not in the past
 ([`dashboardreporting.go`](../internal/control/dashboardreporting.go) lines
-614-632). The report supervisor in the control plane scans active tenants
+615-633). The report supervisor in the control plane scans active tenants
 once a minute ([`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go)
 line 653; [`dashboardreportsupervisor.go`](../internal/control/dashboardreportsupervisor.go)
 lines 49-53 and 100). For a due schedule it:
@@ -495,7 +495,7 @@ publication and discards its rows. Pausing grants no source read, and switching 
 needs none either: the server demands source authority only when the update
 enables a schedule, selects another destination or turns on provider
 triggering ([`dashboardreporting.go`](../internal/control/dashboardreporting.go)
-lines 729-748). Screen
+lines 730-749). Screen
 snapshots deliver their stored observation. Saved-source recipes run their
 pinned queries at every delivery.
 
@@ -505,7 +505,7 @@ There are two destination kinds. Only one sends anything out.
 
 | Destination | Kind | Sent outside the deployment? | Evidence |
 | --- | --- | --- | --- |
-| `tenant-report-inbox` | local | No. The artifact stays in the tenant's tables. | `Kind: "local"` ([`report_email_destinations.go`](../internal/control/report_email_destinations.go) line 53); `outbound_default: false` ([`dashboardreporting.go`](../internal/control/dashboardreporting.go) line 807) |
+| `tenant-report-inbox` | local | No. The artifact stays in the tenant's tables. | `Kind: "local"` ([`report_email_destinations.go`](../internal/control/report_email_destinations.go) line 53); `outbound_default: false` ([`dashboardreporting.go`](../internal/control/dashboardreporting.go) line 808) |
 | Configured email destination | email | Yes, over SMTP (Simple Mail Transfer Protocol) | `Kind: "email"`, `Outbound: true` ([`report_email_destinations.go`](../internal/control/report_email_destinations.go) line 60) |
 
 Migration `0061_dashboard_reporting.sql` describes the original local-only
@@ -591,7 +591,7 @@ A manifest (`probectl.io/dashboard/v1`, kind `Dashboard`) carries the name,
 preset, tenant-local sharing and the redacted disclosure notes. It never
 carries query, tenant, owner or dashboard IDs, credentials or storage
 locations ([`dashboardreporting.go`](../internal/control/dashboardreporting.go)
-lines 32-34). A saved-source recipe exports ordered slots, `flow-1`,
+lines 33-35). A saved-source recipe exports ordered slots, `flow-1`,
 `flow-2` and so on ([`dashboard_report_native_sources.go`](../internal/control/dashboard_report_native_sources.go)
 lines 23-45).
 
@@ -612,7 +612,7 @@ call returns a normalized preview and creates no dashboard. With `confirm`, it
 validates again and creates the dashboard with the tenant and owner taken from
 authentication (`201` and a `Location` header)
 ([`dashboardreporting.go`](../internal/control/dashboardreporting.go) lines
-536-606). CLI forms:
+537-607). CLI forms:
 
 ```sh
 probectl dashboard list
@@ -736,9 +736,9 @@ save, then generate or schedule.
 line 774). The server accepts it only when provider triggering is enabled and
 the schedule is a monthly client, DDoS or compliance schedule
 ([`dashboardreporting.go`](../internal/control/dashboardreporting.go) lines
-648-665). Granting it needs the same current source permissions as running the pack,
+649-666). Granting it needs the same current source permissions as running the pack,
 and a write-only token cannot delegate them, because background authority is
-read-only (`dashboardreporting.go` lines 746-748;
+read-only (`dashboardreporting.go` lines 747-749;
 [`current_user_authority.go`](../internal/control/current_user_authority.go)
 lines 125-135). A provider operator can request a run and sees only
 operational counts (eligible, queued, pending, delivered and inactive, plus a
@@ -769,7 +769,7 @@ and 187; the card sits on the Capacity planning page,
 lines 63 and 449). The saved view opens in Dashboards (the component links to
 `/dashboards`, `CapacitySLAClaim.tsx` line 157) for PDF or CSV generation and
 monthly scheduling through the normal inbox and delivery. Saving is `POST /v1/dashboards`, which needs `metrics.write`
-([`v1.go`](../internal/control/v1.go) line 260), and the save path
+([`v1.go`](../internal/control/v1.go) line 261), and the save path
 checks `flow.agreements.read` for the selected agreements
 ([`capacity_agreements.go`](../internal/control/capacity_agreements.go) lines
 27-48; [`carrier_sla_report_definition.go`](../internal/control/carrier_sla_report_definition.go)

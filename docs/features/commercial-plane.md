@@ -104,7 +104,7 @@ result with `srv.WithProviderPlane`
 ([`ee_attach.go:267`](../../cmd/probectl-control/ee_attach.go),
 [`ee_attach.go:354`](../../cmd/probectl-control/ee_attach.go)). Provider
 actions go to their own audit stream, separate from the tenant streams
-([`handler.go:713-716`](../../ee/provider/handler.go),
+([`handler.go:723-726`](../../ee/provider/handler.go),
 [`provider-plane.md`](../provider-plane.md)). The console is a separate
 web app under `/provider` whose source lives in `ee/web/provider`
 ([`provider-console.md`](../provider-console.md)). The plane refuses to
@@ -120,7 +120,7 @@ Details: [Provider plane](../provider-plane.md),
 Metering counts each tenant's usage so an MSP can bill its own customers.
 Usage leaves probectl only as an export that the provider pulls from
 `GET /provider/v1/usage/export`
-([`handler.go:217`](../../ee/provider/handler.go)). The MSP imports the file
+([`handler.go:219`](../../ee/provider/handler.go)). The MSP imports the file
 into its own billing system. probectl sends the numbers nowhere.
 
 `attachMetering` returns nothing unless `metering` is licensed. When it is,

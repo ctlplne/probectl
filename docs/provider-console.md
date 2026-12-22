@@ -115,7 +115,7 @@ What to know about each card:
   defines online and stale.
 - **Quarantined tenants.** A replica quarantines a siloed or hybrid tenant whose isolation it could not prove at
   startup; see [Quarantine: one tenant fails, the rest run](isolation.md#quarantine-one-tenant-fails-the-rest-run).
-  The route is at [`openapi.json`](../ee/provider/openapi.json) line 727 and the
+  The route is at [`openapi.json`](../ee/provider/openapi.json) line 754 and the
   `PROBECTL_SILO_FAILURE_MODE` key is in [Configuration](configuration.md). Each
   read writes a `provider.quarantine_read` audit entry.
 - **Tenants.** Suspension blocks the tenant's users at the API. **Offboard…**
@@ -334,7 +334,7 @@ Scheduled-erasure consent has stricter rules. It needs:
 - an interactive session (a bearer token is refused);
 - the `lifecycle.export` permission, as the API states, on top of
   `lifecycle.erase`, which every prospect route requires
-  ([`v1.go`](../internal/control/v1.go), lines 185-190);
+  ([`v1.go`](../internal/control/v1.go), lines 186-191);
 - a configured durable delivery destination for that tenant. The tenant report
   inbox is not accepted, because erasure deletes it.
 
@@ -411,7 +411,7 @@ in **Admin → Prospect engagement**. The store accepts a grant only from the
 owner; a withdrawal needs no owner check
 ([`prospect_provider.go`](../internal/store/prospect_provider.go), line 66).
 Both need an interactive session and the `lifecycle.erase` permission
-([`v1.go`](../internal/control/v1.go), lines 189-190). The grant binds the exact
+([`v1.go`](../internal/control/v1.go), lines 190-191). The grant binds the exact
 engagement revision. It lets the provider see the phase and request a retry of
 the due assessment. A conversion or a new engagement revision expires the grant.
 The report, evidence, owner and destination still need tenant authorization. The

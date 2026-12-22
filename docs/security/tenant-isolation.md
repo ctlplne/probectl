@@ -73,7 +73,7 @@ The table is not exhaustive: [Provider plane](../provider-plane.md#the-database-
 holds the full grant list, including `SELECT` and `INSERT` on
 `ir_attribution_records` ([`0079:150`](../../migrations/0079_ir_attribution_sidecar.sql))
 and, in each silo, the provider grants on `audit_subject_erasures`
-([`planner.go:496-501`](../../ee/silo/planner.go)).
+([`planner.go:497-502`](../../ee/silo/planner.go)).
 
 | Residual reach | Guardrail | Owner |
 | --- | --- | --- |
@@ -105,10 +105,10 @@ the keys are in [Configuration](../configuration.md). The review points are:
   The repository ships no installer for a per-tenant ClickHouse login.
 - Values in flow and path store queries are server-bound parameters, so a tenant
   id such as `x' OR '1'='1` arrives as data. The CI check `no-stringbuilt-sql`
-  scans value interpolation only in `flowstore`, `pathstore` and `chmigrate`
-  ([`check_stringbuilt_sql.sh:25`](../../scripts/check_stringbuilt_sql.sh)).
-  Repository-wide it bans only the old `chStr`, `chTime` and `sqlStr` helpers
-  (`:31-33`). The [OTLP](../glossary.md#otlp) ([OpenTelemetry](../glossary.md#opentelemetry) protocol), [eBPF](../glossary.md#ebpf) (extended Berkeley Packet Filter), endpoint and silo code are not scanned.
+  fails when code that speaks ClickHouse builds a value into its SQL text. It
+  finds that code itself, so a new store is covered from its first commit
+  ([`check_stringbuilt_sql.sh`](../../scripts/check_stringbuilt_sql.sh)). It also
+  bans the old `chStr`, `chTime` and `sqlStr` helpers everywhere.
 - Names that SQL cannot bind are matched against a strict pattern first: reader
   and service user names in the stores (`chUserRe`, for example
   [`flowstore/clickhouse.go:678`](../../internal/store/flowstore/clickhouse.go))

@@ -50,7 +50,7 @@ set; only the supervisor reads them
 | --- | --- | --- | --- |
 | 1. Fetch | `probectl-control public-mrt-fetch`, run by you | Downloads one archive over [HTTPS](glossary.md#tls) ([HTTP](glossary.md#http) over [TLS](glossary.md#tls)) from `archive.routeviews.org`, hashes the compressed bytes while writing them, and seals the file and a `receipt.json` in the cache directory. A file already in the cache is verified and reused. | [`public_mrt.go:20-45`](../cmd/probectl-control/public_mrt.go), [`public_mrt_cache.go:53-111`](../internal/opendata/public_mrt_cache.go) |
 | 2. Read | The visibility supervisor inside `probectl-control serve` | Wakes every minute, collects the exact prefixes that every active tenant monitors, and reads each sealed archive once for that whole set. | [`bgp_visibility_supervisor.go:95-113`](../internal/control/bgp_visibility_supervisor.go), `:255-288` |
-| 3. Publish | The same supervisor | Writes each result to each monitoring tenant in that tenant's own database transaction, under a [Postgres](glossary.md#postgres) row policy ([RLS](glossary.md#rls)) keyed on `tenant_id`. An exact retry changes nothing. | `bgp_visibility_supervisor.go:290-304`, [`bgp_visibility_publish.go:24-88`](../internal/control/bgp_visibility_publish.go) |
+| 3. Publish | The same supervisor | Writes each result to each monitoring tenant in that tenant's own database transaction, under a [Postgres](glossary.md#postgres) row policy ([RLS](glossary.md#rls)) keyed on `tenant_id`. An exact retry changes nothing. | `bgp_visibility_supervisor.go:325-339`, [`bgp_visibility_publish.go:24-88`](../internal/control/bgp_visibility_publish.go) |
 | 4. Alert | The same transaction | Compares the new point with the previous one and opens or joins an [incident](glossary.md#incident) when visibility fell. | `bgp_visibility_publish.go:54-87` |
 
 The request URL carries only the collector name and the archive clock. It has
@@ -157,8 +157,10 @@ Saving the same prefix again updates its rules. A tenant holds at most 128
 monitors, and the control plane serves at most 2048 distinct prefixes across
 all tenants together
 ([`bgp_visibility.go:23`](../internal/store/bgp_visibility.go) and `:93-110`,
-`bgp_visibility_supervisor.go:30`, `:280-282`). Past the 2048 limit the whole
-supervisor stops publishing and logs a warning. The Planes page, under BGP,
+`shareWatchList` in `bgp_visibility_supervisor.go`). When that list is full,
+tenants take turns adding a prefix, so one tenant with many cannot push out
+another with few; the prefixes that did not fit are not watched, and the log
+names the tenant and how many. A prefix two tenants watch counts once. The Planes page, under BGP,
 holds the same controls in its **Public prefix visibility** card
 ([`BGPVisibilityPanel.tsx`](../web/src/routes/BGPVisibilityPanel.tsx)).
 Delete a monitor with `probectl bgp visibility-remove MONITOR_ID`
@@ -190,7 +192,7 @@ watches gets points without waiting for the next baseline
 
 The operations are `preview` in the OpenAPI lifecycle
 ([`openapi.json`](../internal/control/openapi.json), line 7144 onward). The
-routes are registered in [`v1.go:125-131`](../internal/control/v1.go).
+routes are registered in [`v1.go:126-132`](../internal/control/v1.go).
 
 | Route | CLI | Permission | Notes |
 | --- | --- | --- | --- |
@@ -249,7 +251,7 @@ available. A point with no count is never read as zero.
 
 A point opens or joins an incident only when all of these hold
 ([`bgp_visibility_publish.go:54-105`](../internal/control/bgp_visibility_publish.go),
-[`bgp_visibility_supervisor.go:295`](../internal/control/bgp_visibility_supervisor.go)):
+[`bgp_visibility_supervisor.go:330`](../internal/control/bgp_visibility_supervisor.go)):
 
 - the point is new, so a replay of an accepted clock changes nothing;
 - the point ended within the last 30 minutes, so replaying old archives fills

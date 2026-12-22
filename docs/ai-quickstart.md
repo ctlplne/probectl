@@ -15,24 +15,24 @@ that the person asking is allowed to read. This is the air-gapped assistant
 path: the default engine runs inside the control plane and contacts no
 language model
 ([`buildModel`](../internal/control/ai.go) returns the built-in engine when the
-provider is `builtin`, lines 245 to 247). The assistant never acts: it
+provider is `builtin`, lines 247 to 249). The assistant never acts: it
 explains, and through MCP it can at most file a human-gated proposal that a
 person approves ([`tools.go`](../internal/ai/mcp/tools.go) lines 160 to 162).
 
 One question takes this path ([`rca.go`](../internal/ai/rca.go) `Analyze`,
-lines 183 to 345):
+lines 190 to 366):
 
 1. **Tenant first.** `Analyze` refuses a caller with no tenant. The tenant
    comes from the authenticated principal, never from the question.
 2. **Plan.** Probectl code, not a model, turns the question into typed
-   read queries (lines 196 to 197).
+   read queries (lines 203 to 204).
 3. **Gather, then check permission.** Each read goes through the shared query
    engine, which checks the tenant, then [RBAC](glossary.md#rbac-and-abac)
    (role-based access control), then the tenant's
    [ABAC](glossary.md#rbac-and-abac) (attribute-based access control) deny
    rules ([`engine.go`](../internal/ai/engine.go) lines 93 to 112). A plane the
    caller may not read is skipped and recorded as blocked. A plane with no
-   configured source is recorded as skipped (`rca.go` lines 217 to 224).
+   configured source is recorded as skipped (`rca.go` lines 226 to 233).
 4. **Check egress.** A loopback or built-in model needs no check. A remote model
    needs the tenant's consent first
    ([`egress.go`](../internal/ai/egress.go) lines 122 to 165).
@@ -42,7 +42,7 @@ lines 183 to 345):
 6. **Ground.** Probectl drops any finding whose citation does not resolve.
    It replaces a root cause that cites nothing real, or cites evidence that
    does not mention the claim, with a fallback and sets confidence to `low`
-   (`rca.go` lines 274 to 310).
+   (`rca.go` lines 295 to 331).
 
 [AI root cause](ai-rca.md) explains each step. [AI query](ai-query.md#two-level-scoping-tenant-first-then-rbac)
 explains the tenant-then-RBAC check.
@@ -101,7 +101,7 @@ request an all-permissions principal on the default tenant unless the request se
 ([`devauth.go`](../internal/control/devauth.go) lines 33 to 40), so the examples
 send no token ([`devauth.go`](../internal/control/devauth.go)). A production
 control plane authenticates the same call with a bearer token whose user holds
-the `ai.query` permission ([`v1.go`](../internal/control/v1.go) line 210).
+the `ai.query` permission ([`v1.go`](../internal/control/v1.go) line 211).
 
 ### Step 1: ask the first question
 
@@ -116,16 +116,16 @@ curl -sS --cacert ./certs/ca.crt -H 'Content-Type: application/json' \
 ```
 
 What happens inside ([`ai.go`](../internal/control/ai.go) `handleAIAsk`, lines
-383 to 463):
+373 to 453):
 
 1. The handler decodes the body. The body has `question` (required) and two
    optional fields: `subject`, an object of string pairs that focuses the
    evidence search, and `range`, whose `start` and `end` are
-   [RFC 3339](https://www.rfc-editor.org/rfc/rfc3339) timestamps (lines 371 to 378).
+   [RFC 3339](https://www.rfc-editor.org/rfc/rfc3339) timestamps (lines 361 to 368).
 2. It refuses a request with no authenticated tenant (`401`), a question that is
    empty or longer than 2,000 bytes (the error text says characters), a `subject` key named `tenant`,
    `tenant_id` or `evidence_id`, and a `range` whose start is after its end
-   (each `422`, lines 391 to 414; the status mapping is in
+   (each `422`, lines 381 to 404; the status mapping is in
    [`errors.go`](../internal/control/errors.go) lines 45 to 46).
 3. It runs the pipeline above, then writes an `ai.ask` audit record. A failure
    to write that record is logged and does not block the answer (lines 455 to 463).
@@ -150,10 +150,10 @@ exit status 2
 ```
 
 What you should see: a JSON document, the `Answer` type
-([`rca.go`](../internal/ai/rca.go) lines 32 to 60). On a fresh install with
+([`rca.go`](../internal/ai/rca.go) lines 33 to 61). On a fresh install with
 no producers there is no evidence to cite. The root cause is then
 `Insufficient evidence: no signals were found for this question within your scope.`
-and `insufficient_evidence` is `true` (`rca.go` lines 403 to 406). Attach a
+and `insufficient_evidence` is `true` (`rca.go` lines 424 to 427). Attach a
 [sensor](glossary.md#sensor) first ([Getting started](getting-started.md)).
 
 Every status the endpoint can return, with its cause, is in
@@ -166,9 +166,9 @@ Read `root_cause` first, then `confidence`, then the `findings` and the
 [AI root cause: API](ai-rca.md#api).
 
 When `insufficient_evidence` is `true`, the answer lowers confidence to `low`,
-discards the model's headline and writes its own (`rca.go` lines 299 to 305). A
+discards the model's headline and writes its own (`rca.go` lines 320 to 326). A
 rejected headline gets a fallback sentence, and the grounded findings stand
-on their own (lines 306 to 310 and 393 to 399).
+on their own (lines 327 to 331 and 414 to 420).
 
 When `degraded` is `true`, the root cause starts with a partial-result banner
 ([`model_resilient.go`](../internal/ai/model_resilient.go) lines 139 to 161).
@@ -176,7 +176,7 @@ The control plane wraps every configured model, local or remote, in a circuit
 breaker (after repeated failures it stops calling the model for a while), a
 timeout and a response cache, and falls back to the built-in engine
 when the model is slow or down
-([`ai.go`](../internal/control/ai.go) lines 268 to 271). [AI egress](ai-egress.md#remote-provider-resilience) lists the limits.
+([`ai.go`](../internal/control/ai.go) lines 270 to 273). [AI egress](ai-egress.md#remote-provider-resilience) lists the limits.
 
 ### Step 3: add a model on your own hardware
 
@@ -248,10 +248,10 @@ Until both are in place, a remote call is refused and nothing is sent. The
 answer is a `403` that says where to allow it. When a call is allowed, the control plane first appends
 `ai.remote_egress` to the tenant's [tamper-evident](ai-egress.md#the-three-gates)
 audit stream, before it dispatches ([`rca.go`](../internal/ai/rca.go) lines
-254 to 260). The row records the endpoint, the model, the evidence count and
+275 to 281). The row records the endpoint, the model, the evidence count and
 the data categories, never the content
-([`ai.go`](../internal/control/ai.go) lines 231 to 238). A refused call appends
-`ai.remote_egress_denied` (lines 205 to 209). The call then carries the
+([`ai.go`](../internal/control/ai.go) lines 233 to 240). A refused call appends
+`ai.remote_egress_denied` (lines 207 to 211). The call then carries the
 prompt with sensitive values masked: the adapter redacts on its remote path, and
 never on a loopback endpoint ([`model_http.go`](../internal/ai/model_http.go)
 lines 66 to 67 and 97 to 99). The other surfaces draw one shared gate that
@@ -304,10 +304,10 @@ the app and the tools appear.
 - **It does not act.** It explains. The only write path is a proposal that a
   person approves (`tools.go` lines 160 to 162).
 - **It does not read across tenants.** The tenant comes from the principal, and
-  a `subject` may not name one (`ai.go` lines 399 to 403).
+  a `subject` may not name one (`ai.go` lines 389 to 393).
 - **It does not send data without both decisions.** Step 4 describes them.
 - **It does not store answers unless you opt in.** `PROBECTL_AI_PERSIST_ANSWERS`
-  turns persistence on ([Configuration](configuration.md#ai-assistant)) (`config.go` line 1445, `ai.go` lines 493 to 495).
+  turns persistence on ([Configuration](configuration.md#ai-assistant)) (`config.go` line 1445, `ai.go` lines 483 to 485).
 - **It does not show an ungrounded claim.** Step 2 describes the replacement.
 
 ## See also

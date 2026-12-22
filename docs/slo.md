@@ -42,7 +42,7 @@ all of the following:
 
 | Rule | What the code requires |
 | --- | --- |
-| Strict fields | The YAML (YAML Ain't Markup Language) decoder runs with `KnownFields(true)`, so an unknown field in the document structure is an error. Strictness stops at the `metricSource.spec` map: the loader reads only `outcome`, `target`, `test_id` and `canary_type` from it, and an unknown or misspelled key there (for example `canary_typ`) is silently ignored. |
+| Strict fields | The YAML (YAML Ain't Markup Language) decoder runs with `KnownFields(true)`, so an unknown field in the document structure is an error. So is a key `metricSource.spec` does not take, such as a misspelled `canary_typ`: `good` takes `outcome`, `target`, `test_id` and `canary_type`, and `total` takes the last three. |
 | Indicator | A `ratioMetric` with a `good` and a `total` metric source, both `type: probectl`; or a metric indicator, `counter: true` with a `good` or a `bad` source and a `total` source, all `type: prometheus` ([Metric sources](#metric-sources-your-own-counters)). Other types are rejected. |
 | Budgeting method | `Occurrences` only. `Timeslices` is rejected. |
 | Window | Exactly one `timeWindow`, and `isRolling` must be `true`. |

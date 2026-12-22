@@ -78,7 +78,7 @@ refuses `memory` when `replicaCount` is above 1 or when autoscaling is on with
 ## Sizing by tier
 
 The tiers `S`, `M`, `L`, `XL` and `XXL` are the load shapes of the scale gate
-([`scale.go`](../../internal/perf/scale.go) lines 94-135; [Scale gate](../scale-gate.md)).
+([`scale.go`](../../internal/perf/scale.go) lines 100-141; [Scale gate](../scale-gate.md)).
 A sizing tier is not a license tier. The tables below are starting points.
 **Agents** is enrolled agents and **Events/s** is sustained bus throughput
 across all planes.
@@ -147,7 +147,7 @@ file storage. The compose files pin NATS 2.11
 figures, and they carry no date.)*
 
 The bus code explains what grows. Each consumer group is one durable consumer
-on a topic's stream ([`nats.go`](../../internal/bus/nats.go) lines 386-402), so
+on a topic's stream ([`nats.go`](../../internal/bus/nats.go) `Subscribe`), so
 the count rises with the number of groups. Each control-plane replica names
 its own view groups, one per lane ([High availability](../ha.md#read-views-every-replica-holds-a-full-copy)),
 and a siloed or hybrid tenant adds a lane of its own for each topic
@@ -203,25 +203,25 @@ They carry no tenant label.
 | `probectl_coverage_evidence_retry_total` | Exact-test coverage records kept pending after a tenant-binding or PostgreSQL failure. The durable coverage consumer never acknowledges a failed write. | Kafka, NATS |
 | `probectl_bus_ack_confirmation_errors_total`, `probectl_bus_ack_unconfirmed_total` | JetStream acknowledgements that failed after a handler succeeded, and messages left for redelivery after the retries. They stay raised after recovery. | NATS only (zero on Kafka) |
 | `probectl_bus_nak_errors_total`, `probectl_bus_nak_unconfirmed_total` | The same two counts for the negative acknowledgements sent after a handler error. | NATS only (zero on Kafka) |
-| `probectl_bus_consumer_lag_max` | The most records not yet consumed across this process's assignments. | All |
-| `probectl_bus_consumer_lag_assignments` | How many assignments that lag covers. Zero means nothing was measured. | All |
-| `probectl_bus_consumer_lag_unavailable` | 1 while the transport cannot report lag. | All |
+| `probectl_bus_consumer_lag_max` | The largest backlog of any consumer in this process, as the broker counts it. | All |
+| `probectl_bus_consumer_lag_assignments` | How many partitions or durable consumers that lag covers. Zero means nothing was measured. | All |
+| `probectl_bus_consumer_lag_unavailable` | 1 while the broker has not said how far behind one of the consumers is. | All |
 | `probectl_bus_memory_dropped`, `_handler_lost`, `_handler_errors`, `_handler_panics`, `_no_subscriber` | The in-process bus's own loss and error counts. | `memory` only |
 
-The lag number comes from the transport itself: Kafka's high watermark,
-JetStream's pending count, or the depth of the in-process channel
-([`kafka.go`](../../internal/bus/kafka.go) lines 553-585,
-[`nats.go`](../../internal/bus/nats.go) lines 345-351,
-[`memory.go`](../../internal/bus/memory.go) lines 152-175).
+The lag number comes from the broker, which every consumer asks once in 30
+seconds: Kafka's committed offset against the end of each partition, or
+JetStream's pending and unacknowledged counts
+([`lag.go`](../../internal/bus/lag.go)). The in-process bus reports the depth of
+its channel ([`memory.go`](../../internal/bus/memory.go)). Asking does not depend
+on receiving anything, so a consumer that hangs shows.
 
 **Alert on lag, not on throughput.** Every other counter describes records a
 consumer already received, so a consumer that stopped reading makes all of them
 go flat, and a flat counter looks like a quiet system. A lag of zero over zero
 assignments says nothing, which is why the assignments and unavailable gauges
-exist. The shipped Helm alert pack contains no rule on
-`probectl_bus_consumer_lag_max`
-([`prometheusrule.yaml`](../../deploy/helm/probectl/templates/prometheusrule.yaml)),
-so add one in your own Prometheus rules.
+exist. The Helm alert pack fires
+[`ProbectlBusConsumerLag`](../runbooks/probectl-self-alerts.md#probectlbusconsumerlag)
+on a backlog that stays, and on a broker that stops answering.
 
 An unconfirmed JetStream acknowledgement does not by itself mean data loss. The
 unacknowledged message is redelivered, up to the NATS limit of 5 deliveries. Before you call it loss, compare the
@@ -241,7 +241,7 @@ which also sums the `probectl_bus_memory_*` drop, lost and error series. The
 ClickHouse breaker series feed `ProbectlClickHouseWriteOrBreakerFailures`,
 which also counts the `*_insert_errors_total` series
 ([`prometheusrule.yaml`](../../deploy/helm/probectl/templates/prometheusrule.yaml)
-lines 78-111). The [alert runbook](../runbooks/probectl-self-alerts.md) describes the first
+lines 78-124). The [alert runbook](../runbooks/probectl-self-alerts.md) describes the first
 response to each alert.
 
 ClickHouse breakers are kept per endpoint, so one siloed tenant's outage does
@@ -292,8 +292,8 @@ data tier on plaintext outside a single-node development machine.
 | Symptom | Cause | What to do |
 | --- | --- | --- |
 | The control plane refuses to start on a bus with no TLS. | `kafka` or `nats` mode with TLS off and no development flag. | Turn on bus TLS, or set the development flag only on a development machine. |
-| A standalone collector publishes, and nothing reaches the stores. | The collector runs the default `memory` bus, which delivers only inside its own process. [Agent self-metrics](../configuration.md#agent-self-metrics) explains the `probectl_agent_bus_no_subscriber_total` loss counter. | Point the collector at a `nats` or `kafka` bus ([Configuration](../configuration.md)). |
-| `probectl_bus_consumer_lag_unavailable` stays at 1. | The consumer has not read anything yet, or the transport cannot report lag. | Treat a missing lag as unknown, not as healthy. |
+| A standalone collector publishes, and nothing reaches the stores. | The collector was told to use the `memory` bus, which delivers only inside its own process. [Agent self-metrics](../configuration.md#agent-self-metrics) explains the `probectl_agent_bus_no_subscriber_total` loss counter. | Point the collector at a `nats` or `kafka` bus ([Configuration](../configuration.md)). |
+| `probectl_bus_consumer_lag_unavailable` stays at 1. | The broker does not answer how far behind a consumer is: it is unreachable, or the login may not read the group's offsets. | Treat a missing lag as unknown, not as healthy. Check the broker and the login's rights. |
 | Counters flatline and nothing alerts. | A consumer stopped. Throughput counters cannot show that. | Alert on `probectl_bus_consumer_lag_max`. |
 | Flow top-talker totals look doubled. | A query reads the flow table without `FINAL`. | Restore `FINAL` in the aggregation. |
 | Results are rejected as too old after a long agent outage. | The TSDB's out-of-order window is narrower than the agent's buffered backlog. | Widen the window. [Dead-letter replay](dead-letter-replay.md#permanent-rejects-are-not-replayable) explains why replay cannot land them. |

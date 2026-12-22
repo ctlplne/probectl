@@ -130,7 +130,7 @@ token. Roles arrive in one of three ways:
    revocation succeeds, the user's next request fails.
 2. **A tenant administrator** grants a role in the product: **Admin → Identity
    → People & roles**, `/v1/directory/users`, or `probectl directory`
-   ([`v1.go:242-246`](../../internal/control/v1.go)). The last active administrator of a
+   ([`v1.go:243-247`](../../internal/control/v1.go)). The last active administrator of a
    tenant cannot be removed through the directory or SCIM user/group routes
    ([`directoryapi.go`](../../internal/control/directoryapi.go),
    [`scim.go`](../../internal/control/scim.go)).
@@ -143,7 +143,7 @@ Each tenant has the system roles `admin`, `editor` and `viewer`. [Admin](../admi
 
 `POST`, `GET` and `DELETE /v1/api-tokens` mint, list and revoke bearer tokens.
 They need the `security.keys` permission
-([`v1.go:192-194`](../../internal/control/v1.go)). The command-line form is
+([`v1.go:193-195`](../../internal/control/v1.go)). The command-line form is
 `probectl api-tokens create`:
 
 ```sh
@@ -194,7 +194,7 @@ holding **projects**. This page is the home of that structure.
 | --- | --- |
 | UI | **Admin → Organizations, teams and projects** ([`HierarchyCard.tsx:146`](../../web/src/routes/admin/HierarchyCard.tsx)) |
 | CLI | `probectl hierarchy show`, `create-org`, `create-team`, `create-project` ([`surfaces.go:404-409`](../../internal/cli/surfaces.go)) |
-| API | `GET /v1/hierarchy`, `POST /v1/hierarchy/orgs`, `POST /v1/hierarchy/orgs/{id}/teams`, `POST /v1/hierarchy/teams/{id}/projects` ([`v1.go:83-86`](../../internal/control/v1.go)) |
+| API | `GET /v1/hierarchy`, `POST /v1/hierarchy/orgs`, `POST /v1/hierarchy/orgs/{id}/teams`, `POST /v1/hierarchy/teams/{id}/projects` ([`v1.go:84-87`](../../internal/control/v1.go)) |
 
 - **Reading** needs `org.read`. **Creating** an organization needs `org.write`
   tenant-wide. Creating a team or project needs `org.write` that covers its
@@ -211,7 +211,7 @@ holding **projects**. This page is the home of that structure.
   `POST /v1/hierarchy/teams/{id}/projects` accept a scoped grant
   ([`hierarchyapi.go:45-49`](../../internal/control/hierarchyapi.go)).
   `POST /v1/hierarchy/orgs` and every other route need the permission tenant-wide
-  ([`server.go:768-771`](../../internal/control/server.go)). The scope must
+  ([`server.go:769-772`](../../internal/control/server.go)). The scope must
   exist in the caller's tenant ([`directoryapi.go:310`](../../internal/control/directoryapi.go)).
 - Creations are audited as `directory.hierarchy_org_create`,
   `directory.hierarchy_team_create` and `directory.hierarchy_project_create`
@@ -227,7 +227,7 @@ routes and commands; no output below was captured from a live server.
    `permissions` list, and every scoped route answers 403.
 2. **An administrator grants `viewer`.** The administrator lists people with
    `probectl directory users`, then runs `probectl directory grant <user-id>
-   --body '{"role":"viewer"}'` ([`surfaces.go:605-611`](../../internal/cli/surfaces.go)).
+   --body '{"role":"viewer"}'` ([`surfaces.go:606-612`](../../internal/cli/surfaces.go)).
    The grant changes Ana's permission fingerprint, so her session is replaced on
    her next request, and `permissions` now lists the `.read` keys
    ([`ResolveAndRotateForTenant`](../../internal/auth/middleware.go)).

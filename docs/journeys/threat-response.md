@@ -186,7 +186,8 @@ Cold-start guards (a minimum number of samples or names before a rule may judge)
 are in [NDR-lite](../ndr.md#false-positive-management-is-the-product).
 
 **Tune a rule.** Put a YAML file in the directory named by `PROBECTL_NDR_RULES_DIR`.
-A rule with the same `id` as a default replaces it, and a new `id` adds a rule.
+A rule with the same `id` as a default changes the keys it names, and a new `id`
+adds a rule.
 The control plane reads the directory once at startup
 ([`BuildNDR`](../../internal/control/ndr.go)), so restart it after a change. A
 malformed directory stops startup instead of silently dropping your tuning. The

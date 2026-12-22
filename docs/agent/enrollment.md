@@ -52,8 +52,8 @@ Enrollment has five moments. Each row names the code that does the work.
 | 1. Set up the CA, once | `agent-ca init` creates a root certificate (10 years) and an issuing intermediate (1 year). It prints the root key once and never stores it. It seals the intermediate key with the deployment's envelope key and stores it in the `agent_ca` table. | [`enroll.go`](../../internal/enroll/enroll.go) `InitCA` |
 | 2. Mint a token | The control plane draws 32 random bytes, shows `pjt_` plus their hexadecimal form once, and stores only the [SHA-256](../glossary.md#sha-256) hash of it in `agent_enroll_tokens`, with the tenant, an expiry and an optional agent pin. | `MintToken`; [`enrollment.go`](../../internal/store/enrollment.go) `Create` |
 | 3. Redeem it | The agent makes an ECDSA (Elliptic Curve Digital Signature Algorithm) P-256 key pair on its own host and builds a [CSR](../glossary.md#csr) (certificate signing request) that carries only the public key. It sends the token and the CSR to `POST /enroll/agent` over HTTPS. | [`identity.go`](../../internal/agent/identity.go) `Enroll`; [`agentca.go`](../../internal/crypto/agentca.go) `CreateCSR` |
-| 4. Sign | The control plane hashes the token, resolves the token's tenant with a pre-tenant lookup, then runs one transaction that makes a guarded `UPDATE` and burns the token, builds the SPIFFE name from the token's tenant, and signs. It takes the public key and the subject common name (the hostname) out of the CSR. It sets the SPIFFE URI, the client-authentication-only key usage and the 24-hour lifetime itself, and it records the serial number. | `Enroll`, `issue`; `ConsumeExpected`; `SignCSR` |
-| 5. Renew or revoke | At two thirds of its lifetime the agent proves it still holds the old key and receives a new certificate with the same name. An operator can revoke the identity at any time. | `Rotate`, `Revoke` |
+| 4. Sign | The control plane hashes the token, resolves the token's tenant with a pre-tenant lookup, builds the SPIFFE name from the token's tenant, and signs. It takes the public key and the subject common name (the hostname) out of the CSR. It sets the SPIFFE URI, the client-authentication-only key usage and the 24-hour lifetime itself. One transaction then burns the token with a guarded `UPDATE`, records the serial number and writes the audit entry. If any of the three fails, no certificate is returned and the token stays good. | `Enroll`, `issue`; `SpendScoped`; `SignCSR` |
+| 5. Renew or revoke | At two thirds of its lifetime the agent proves it still holds the old key and receives a new certificate with the same name. An operator can revoke the identity at any time. | `Rotate`, `RevokeWithAudit` |
 
 The signed certificate comes back with the trust bundle, and the agent writes
 both to disk as one unit ([Identity files on disk](#identity-files-on-disk)).
@@ -111,7 +111,7 @@ flow, device and BGP collectors, and the [API](../glossary.md#api) plane named `
 `POST /v1/collectors/register`, register with a token too, but they
 receive a registry ID to stamp on records and no certificate: they publish to
 the [message bus](../glossary.md#message-bus) under the bus's own credentials
-([`enroll.go`](../../internal/enroll/enroll.go) lines 683-710). The
+([`enroll.go`](../../internal/enroll/enroll.go) lines 753-780). The
 `probectl-endpoint enroll` program is different: it calls the same
 `agent.Enroll` and receives an agent-plane certificate
 ([`enroll.go`](../../cmd/probectl-endpoint/enroll.go) lines 75-82).
@@ -209,7 +209,7 @@ curl --fail --cacert ca.pem -H "Authorization: Bearer $PROBECTL_API_TOKEN" \
 Both ways show the token once. The command-line interface (CLI) prints the token, the token's ID (you
 need it to revoke an unused token) and the expiry. The API answers `201` with
 `token`, `id`, `tenant_id` and `expires_at`
-([`enrollapi.go`](../../internal/control/enrollapi.go) lines 129-178).
+([`enrollapi.go`](../../internal/control/enrollapi.go) lines 130-179).
 
 Both ways add the server certificate pin to the output, but only when
 `PROBECTL_TLS_CERT_FILE` points at the certificate the control plane serves
@@ -227,11 +227,11 @@ use-once rules.
 | Shown once | The database stores the SHA-256 hash only (`token_hash`, unique). A database read cannot recover a usable token. | `MintToken`; migration `0041` |
 | Names the tenant | The tenant is a column of the token row. The API mints into the caller's tenant. The CLI requires `-tenant`. | `Create`; `handleMintEnrollToken`; `runEnrollToken` |
 | Lifetime | Default 1 hour; maximum 24 hours. `-ttl` (a duration) on the CLI and `ttl_seconds` in the API change it. Zero or negative selects the default. Longer values are refused before the token is generated or stored. The API checks seconds before converting to a duration, so an oversized integer cannot wrap into a shorter lifetime. | `DefaultTokenTTL`; `MaxTokenTTL`; `MintToken` |
-| Single use | Redemption is one `UPDATE ... WHERE used_at IS NULL AND revoked_at IS NULL AND expires_at > now()`. Of two simultaneous redemptions, one wins. | `ConsumeExpected` |
+| Single use | Redemption is one `UPDATE ... WHERE used_at IS NULL AND revoked_at IS NULL AND expires_at > now()`. Of two simultaneous redemptions, one wins. It commits with the identity and the audit entry, so a failed redemption leaves the token unused. | `SpendScoped` |
 | Optional pin | `-agent` (CLI) or `agent_id` (API) fixes the agent ID the token will create. Without it, the control plane assigns a random version 4 UUID. A pinned ID that was revoked cannot enroll. | `Enroll`; `newAgentID` |
 | One refusal for every failure | An unknown, used, expired, revoked or wrong-tenant token all return `401 invalid enrollment token`. The caller cannot tell which check failed. | `ErrEnrollTokenInvalid`; `handleAgentEnroll` |
 | Void early | `probectl-control revoke-enroll-token -id <token-id>` ends an unused token. A redeemed token cannot be revoked; revoke its agent instead. No API route does this. | `RevokeReturningTenant` |
-| Audited | The mint writes `agent.enroll_token_minted`, in the tenant's audit stream and, for the CLI, the provider stream too. A redemption writes `agent.enrolled`. | `handleMintEnrollToken`; `runEnrollToken`; `enrollforensics.go` |
+| Audited | The mint writes `agent.enroll_token_minted`, in the tenant's audit stream and, for the CLI, the provider stream too. A redemption writes `agent.enrolled`; if that entry cannot be saved, nothing is issued. | `handleMintEnrollToken`; `runEnrollToken`; `enrollforensics.go` |
 
 The token authenticates exactly one enrollment, and the CLI mint records
 `cli` as the creator on the row.
@@ -415,7 +415,7 @@ and `entity`, a CSR made on the device. An `entity` registration needs a token
 pinned to an existing agent, so it adds a credential to that agent and cannot
 make a new one. A `bmp` or `ebpf` registration counts against the tenant's
 agent quota
-([`enrollapi.go`](../../internal/control/enrollapi.go) lines 203-282).
+([`enrollapi.go`](../../internal/control/enrollapi.go) lines 204-259).
 
 ## Identity files on disk
 
@@ -472,7 +472,7 @@ builds the new name from the proven one. A failed check or a bad CSR returns
 `401 rotation refused`; a database or internal error returns `500 rotation
 failed`; malformed JSON returns 400, a throttled caller 429 and an unconfigured
 CA 503
-([`enrollapi.go`](../../internal/control/enrollapi.go) lines 387-426).
+([`enrollapi.go`](../../internal/control/enrollapi.go) lines 391-430).
 
 The mTLS client checks the certificate file at most every 10 seconds (the
 only place this page gives that figure), at a handshake, and loads a changed pair, so there is no restart and no gap in
@@ -526,7 +526,7 @@ The failure is quiet, so the product shows it in three places:
 | `probectl agent list` and `probectl agent get` | An `IDENTITY` column and an `identity:` line |
 
 `identity_state` takes one of four values
-([`agentfleet.go`](../../internal/control/agentfleet.go) lines 291-314):
+([`agentfleet.go`](../../internal/control/agentfleet.go) lines 292-315):
 
 | Value | Meaning |
 | --- | --- |
@@ -645,7 +645,7 @@ revoked or unknown.
 
 | Property | Mechanism | Evidence |
 | --- | --- | --- |
-| Replay-proof bootstrap | A single-use token consumed by a guarded update inside one transaction; only a hash stored; one hour by default; an unused token can be voided | `ConsumeExpected`; migration `0041` |
+| Replay-proof bootstrap | A single-use token consumed by a guarded update inside one transaction; only a hash stored; one hour by default; an unused token can be voided | `SpendScoped`; migration `0041` |
 | Tenant binding | The SPIFFE name is written by the server from the token's tenant; the CSR cannot name one; the transport reads the tenant from the certificate | `SignCSR`; `service.go` |
 | Tenant isolation in storage | The token and identity tables carry table-level tenant policies, enabled and forced for the table owner too, on `tenant_id` (migration `0041` lines 34-35 and 60-61) with tenant policies (migration `0070`); every write with a known tenant runs inside a tenant transaction | migrations `0041`, `0070`; `store/enrollment.go` |
 | Key custody | Agent keys are made on the agent; the root key is offline; the intermediate key is sealed at rest, and `agent-ca init` refuses to store it unsealed | `CreateCSR`; `sealCAKey` |

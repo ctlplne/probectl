@@ -147,7 +147,7 @@ audit record ([`egress.go`](../internal/ai/egress.go) lines 42 to 46):
 | Native flow plan proposals | `flow_question` | the question and the planner's redacted context | [Explorer](explorer.md#stateless-flow-questions) |
 
 One constructor in the control plane builds the gate
-([`ai.go`](../internal/control/ai.go) lines 123 to 129), so every door draws
+([`ai.go`](../internal/control/ai.go) lines 124 to 130), so every door draws
 the same consent source (`tenant_governance.ai_remote_egress`), the same
 redaction policy and the same audit sink. No door carries its own copy that
 could drift. Two checks keep a new door from routing around the gate:
@@ -262,7 +262,7 @@ no policy is wired, the read fails, or the bit is false
 ([`egress.go`](../internal/ai/egress.go) lines 152 to 163;
 [`egressgate.go`](../internal/ai/egressgate.go) lines 41 to 56). A missing
 row counts as no consent
-([`ai.go`](../internal/control/ai.go) lines 178 to 196). A database outage can
+([`ai.go`](../internal/control/ai.go) lines 180 to 198). A database outage can
 therefore never turn into a data export.
 
 The builtin and loopback paths are exempt on the RCA, authoring and flow doors:
@@ -279,13 +279,13 @@ detectable. Each allowed remote call appends
 `ai.remote_egress` to the tenant's tamper-evident audit stream. The row holds
 the endpoint (as the target), the model, the surface, the evidence count and
 the **planes** that left, plus `allowed` and `denial_reason`. It never holds the
-content ([`ai.go`](../internal/control/ai.go) lines 231 to 238). An audit trail
+content ([`ai.go`](../internal/control/ai.go) lines 233 to 240). An audit trail
 that copied the payload would be a second copy of the sensitive data: the
 customs manifest lists the crates, not their contents.
 
 A refused call appends `ai.remote_egress_denied` with `allowed` false and one
 bounded reason: `policy_unavailable`, `policy_error` or `consent_missing`
-([`ai.go`](../internal/control/ai.go) lines 205 to 209;
+([`ai.go`](../internal/control/ai.go) lines 207 to 211;
 [`egressgate.go`](../internal/ai/egressgate.go) lines 41 to 56). The record
 never copies the policy error, the prompt or telemetry. An attempt with no
 authenticated tenant is refused with no row, because there is no tenant stream
@@ -316,7 +316,7 @@ audit row do not occur in the same order everywhere.
 1. `checkEgress` reads consent. A refusal writes `ai.remote_egress_denied` and
    stops ([`egress.go`](../internal/ai/egress.go) lines 122 to 164).
 2. The analyzer writes `ai.remote_egress` before dispatch
-   ([`rca.go`](../internal/ai/rca.go) lines 254 to 260).
+   ([`rca.go`](../internal/ai/rca.go) lines 275 to 281).
 3. `Synthesize` runs. Inside the model adapter, a remote endpoint masks the
    input; a loopback endpoint does not
    ([`model_http.go`](../internal/ai/model_http.go) lines 180 to 188).
@@ -430,11 +430,11 @@ transaction, so consent cannot change without a record
 
 A provider operator can see a hosted tenant's consent but cannot change it: the
 provider route refuses any `ai_remote_egress` change with `403`
-([`governance.go`](../ee/provider/governance.go) lines 126 to 160).
+([`governance.go`](../ee/provider/governance.go) `handlePutGovernance`).
 
 With the Enterprise `governance` feature the same answer is also a field of the
-full policy, `PUT /v1/governance/policy`. That route replaces the whole policy,
-so leaving `ai_remote_egress` out withdraws consent
+full policy, `PUT /v1/governance/policy`. An edit there that leaves
+`ai_remote_egress` out does not change the answer; send `false` to withdraw it
 ([Governance](governance.md#tenant-self-service-management)).
 
 In a single-tenant deployment that is one tenant. In a multi-tenant deployment,
@@ -458,7 +458,7 @@ The MCP message is the text of `ErrEgressDenied`
 > consent
 
 If the audit store is down, RCA answers `503` "the AI assistant is temporarily
-unavailable" ([`ai.go`](../internal/control/ai.go) lines 446 to 447), and an MCP
+unavailable" ([`ai.go`](../internal/control/ai.go) lines 436 to 437), and an MCP
 call returns an audit-unavailable error.
 
 ### Watching the redaction
@@ -519,7 +519,7 @@ When a model is configured, probectl wraps it so a slow or failing provider
 degrades the answer instead of stopping it. The wrapper is `ResilientModel`
 ([`model_resilient.go`](../internal/ai/model_resilient.go)). It wraps **every**
 configured model, a loopback Ollama included; only the builtin is left unwrapped
-([`ai.go`](../internal/control/ai.go) lines 268 to 271). It does five things:
+([`ai.go`](../internal/control/ai.go) lines 270 to 273). It does five things:
 
 The breaker thresholds, the cache size and age, and the 1 MiB body limit are
 compile-time constants, not configuration keys. `PROBECTL_AI_MODEL_TIMEOUT`
@@ -557,18 +557,18 @@ The fallback has limits, and you should plan for them:
 
 - If the fallback also fails, the wrapper returns the original provider error,
   and the API answers `503` "the AI assistant is temporarily unavailable"
-  (lines 140 to 143; [`ai.go`](../internal/control/ai.go) lines 446 to 447).
+  (lines 140 to 143; [`ai.go`](../internal/control/ai.go) lines 436 to 437).
   The wrapper makes a failed provider much less likely to take RCA down; it does
   not make that impossible.
 - A caller that cancels, or whose own deadline passes, gets that error back with
   no cached answer and no fallback, and the breaker's health is left as it was
-  (lines 107 to 117, 131 to 133 and 218 to 229). The wrapper's own timeout still
+  (lines 108 to 118, 132 to 134 and 220 to 231). The wrapper's own timeout still
   counts as a provider failure.
 - A model refusal or an output-size limit marks the provider healthy, because a
   server answered, but the answer is not cached and the builtin serves the
-  request, labelled with its reason (lines 151 to 154 and 225 to 227).
+  request, labelled with its reason (lines 152 to 155 and 227 to 229).
 - The authoring and flow doors share the breaker but have no cache and no
-  builtin fallback, so a provider outage there is an error (lines 165 to 216).
+  builtin fallback, so a provider outage there is an error (lines 166 to 218).
 
 **Consent applies to cached and fallback answers.** The wrapper reports the
 inner adapter's remote status, so a remote-configured deployment needs the

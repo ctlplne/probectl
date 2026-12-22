@@ -69,7 +69,7 @@ Detection quality depends on tuning, because a behavioral detector on a public
 network will sometimes be wrong. That is the reason probectl flags instead of
 blocking. Weigh the confidence score and the evidence, tune or suppress a noisy
 rule, and remember that suppression is a snooze, not a dismissal: the behavior is
-still watched ([`ndr.go:267-272`](../../internal/threat/ndr.go)).
+still watched ([`ndr.go:275-280`](../../internal/threat/ndr.go)).
 
 ## How the pieces fit
 
@@ -210,8 +210,8 @@ formats, presets and delivery behavior.
 ## Where to read the signals
 
 All routes are tenant-scoped and versioned under `/v1`
-([`v1.go:158-173`](../../internal/control/v1.go),
-[`v1.go:357-381`](../../internal/control/v1.go)).
+([`v1.go:159-174`](../../internal/control/v1.go),
+[`v1.go:358-382`](../../internal/control/v1.go)).
 
 | What you read | Route | Permission |
 | --- | --- | --- |
@@ -225,7 +225,7 @@ All routes are tenant-scoped and versioned under `/v1`
 
 The `probectl threat` and `probectl compliance` commands wrap the same routes
 ([`surfaces.go:325-326`](../../internal/cli/surfaces.go),
-[`surfaces.go:626-634`](../../internal/cli/surfaces.go)). In the web interface the
+[`surfaces.go:627-635`](../../internal/cli/surfaces.go)). In the web interface the
 **Security** page at `/security` shows threat-intel status, the detection rules,
 the detections, an expiring-soon worklist and the certificate inventory
 ([`SecurityPage.tsx:771-800`](../../web/src/routes/SecurityPage.tsx)). A

@@ -226,7 +226,7 @@ ok  	github.com/ctlplne/probectl/internal/control	0.765s
 ### API
 
 `GET /v1/carbon` returns the calling tenant's estimate. It needs the
-`metrics.read` permission ([`v1.go`](../internal/control/v1.go) line 177). The
+`metrics.read` permission ([`v1.go`](../internal/control/v1.go) line 178). The
 tenant comes from the caller's identity, never from the request
 ([`carbonapi.go`](../internal/control/carbonapi.go) lines 65 to 69). The audit
 policy records the read as a sensitive read
@@ -320,7 +320,7 @@ private CIDRs cannot carry one tenant's labels into another tenant's summary.
 | A multi-tenant or regulated profile sets a deployment-wide zone or service map | The control plane refuses to start. The [CIDR](glossary.md#prefix) map has no tenant binding, so overlapping addresses could disclose a service/team label or skew a carbon class. | `TestBuildCarbonRejectsSharedAttributionMapsInMultiTenant`; [`carbonapi.go`](../internal/control/carbonapi.go) |
 | No zone rules are set | Every flow is class `unknown` at 0.01 kWh per GB, so the numbers are a single mid-band guess, not a locality split. | [`cost.go`](../internal/cost/cost.go) line 177; [`carbon.go`](../internal/carbon/carbon.go) line 54 |
 | A flow batch fails tenant verification | The batch is dropped and counted; no tenant's totals change. | [`carbonapi.go`](../internal/control/carbonapi.go) lines 147 to 164 |
-| The control plane restarts | The totals live in memory, so the engine starts empty. With a unique per-process consumer group, a restarted process is a new group, and on [Kafka](glossary.md#kafka) a new group reads the topic from its start, so it rebuilds from whatever the broker still retains. Whether a deployment sets that unique group, and what [NATS](glossary.md#nats) does, is *(unverified: not traced)*. | [`carbon.go`](../internal/carbon/carbon.go) lines 101 to 114; [`viewgroup.go`](../internal/control/viewgroup.go) lines 20 to 60; [`kafka.go`](../internal/bus/kafka.go) lines 442 to 457 |
+| The control plane restarts | The totals live in memory, so the engine starts empty. With a unique per-process consumer group, a restarted process is a new group, and on [Kafka](glossary.md#kafka) a new group reads the topic from its start, so it rebuilds from whatever the broker still retains. Whether a deployment sets that unique group, and what [NATS](glossary.md#nats) does, is *(unverified: not traced)*. | [`carbon.go`](../internal/carbon/carbon.go) lines 101 to 114; [`viewgroup.go`](../internal/control/viewgroup.go) lines 20 to 60; [`kafka.go`](../internal/bus/kafka.go) lines 438 to 453 |
 | The grid setting is out of range | The loader reports an error; see Configuration for the range. | [`config.go`](../internal/config/config.go) lines 1520 and 2741 to 2757 |
 
 Not built, by design of the current code:

@@ -301,7 +301,7 @@ lines 194-242).
    Select **Show original traffic evidence**. The button appears only when you
    hold `alert.read`, `ai.query` and `flow.read`
    ([`IncidentDDoSReceipt.tsx`](../web/src/routes/IncidentDDoSReceipt.tsx)
-   lines 67-69 and 98). The incident comes from a signal of kind
+   lines 71-73 and 105). The incident comes from a signal of kind
    `alert.ddos_assessment` on the `flow` plane
    ([`alert_ddos_source.go`](../internal/control/alert_ddos_source.go) line
    167; [Incident evidence](incident-evidence.md#what-raises-a-signal)).
@@ -311,7 +311,7 @@ lines 194-242).
    addresses. The same report is available from the command-line interface (CLI):
    `probectl incident ddos-report ID --query rule_id=RULE --query fingerprint=HANDLE`.
    The route needs `incident.read` ([`v1.go`](../internal/control/v1.go) line
-   69; [Alerting](alerting.md#scheduled-ddos-pressure)). Keep the export with the
+   70; [Alerting](alerting.md#scheduled-ddos-pressure)). Keep the export with the
    customer's case.
 3. Check source coverage and sampling before you compare rates with device
    counters. A window-average rate divides the counters of the reports that
@@ -331,7 +331,7 @@ the confidence, the two 5-second windows, and the largest source addresses.
 Routing proposals are available only on an ingress receipt, to a user who holds
 `remediation.propose`
 ([`IncidentDDoSReceipt.tsx`](../web/src/routes/IncidentDDoSReceipt.tsx) line
-156; [`IncidentRoom.tsx`](../web/src/routes/IncidentRoom.tsx) lines 304 and 734). The
+163; [`IncidentRoom.tsx`](../web/src/routes/IncidentRoom.tsx) lines 304 and 734). The
 facts about previews, review expiry and FlowSpec profiles live in
 [DDoS mitigation evidence](ddos-mitigation.md#file-and-approve-a-routing-review).
 A routing proposal needs a receipt from a rule with a 1, 2 or 5 minute window.
@@ -368,7 +368,7 @@ The steps for the responder are:
    [Remediation](remediation.md#approval-checks). Rejecting needs
    `remediation.approve` but not an interactive session: only approval refuses a
    bearer token ([`remediationapi.go`](../internal/control/remediationapi.go)
-   lines 143-149; [`v1.go`](../internal/control/v1.go) lines 381-382). The RTBH approval request
+   lines 143-149; [`v1.go`](../internal/control/v1.go) lines 382-383). The RTBH approval request
    carries the reviewed `review_fingerprint`, and the service rechecks the
    current evidence before it records the decision
    ([`remediationapi.go`](../internal/control/remediationapi.go) lines 162-171;
@@ -430,8 +430,8 @@ template can propagate to peers and other upstreams (same file, lines 31-53).
 
 Run `probectl remediation rtbh-templates` to read the catalog from the
 authorized control plane. The route needs `remediation.propose`
-([`v1.go`](../internal/control/v1.go) line 359; [`surfaces.go`](../internal/cli/surfaces.go)
-line 563). Use the exact community and `upstream_template_id` from its response
+([`v1.go`](../internal/control/v1.go) line 360; [`surfaces.go`](../internal/cli/surfaces.go)
+line 564). Use the exact community and `upstream_template_id` from its response
 in the preview call. When no published template matches your agreement, use the
 community from your verified routing policy. The community must be two numbers
 from 0 to 65535 with no leading zeros, joined by a colon
@@ -455,7 +455,7 @@ button appears for a user who holds `metrics.write`. It creates a private
 (unshared) dashboard report definition that names the incident, the rule and the
 receipt fingerprint
 ([`IncidentDDoSReceipt.tsx`](../web/src/routes/IncidentDDoSReceipt.tsx) lines
-123-149). Open that definition in Dashboards, and select **Generate CSV** (comma-separated values) or
+130-156). Open that definition in Dashboards, and select **Generate CSV** (comma-separated values) or
 **Generate PDF** (portable document format) for an immediate pack
 ([`DashboardReportingCard.tsx`](../web/src/routes/DashboardReportingCard.tsx)
 line 786). The service checks current access to the underlying receipt again at
@@ -484,9 +484,9 @@ schedule** ([`DashboardReportingCard.tsx`](../web/src/routes/DashboardReportingC
 lines 756-777). The checkbox appears only when the control plane reports
 `provider_trigger_available`, which it does when the provider service is
 attached ([`dashboardreporting.go`](../internal/control/dashboardreporting.go)
-line 808). The tenant can clear that consent on its schedule
+line 809). The tenant can clear that consent on its schedule
 ([`dashboardreporting.go`](../internal/control/dashboardreporting.go) lines
-706-718). A schedule
+707-719). A schedule
 qualifies when it is enabled, allows provider triggers, and uses a dashboard
 that has a DDoS report definition and is owned by the schedule owner or shared
 ([`provider_report_queue.go`](../internal/control/provider_report_queue.go)
@@ -498,7 +498,7 @@ select the tenant or tenants and choose **Queue DDoS reports**
 63-67). The same call is a `POST` to
 `/provider/v1/tenants/{id}/ddos-reports` with a `request_id` in the body, and
 `GET /provider/v1/tenants/{id}/ddos-reports/{request_id}` reads the counts
-([`handler.go`](../ee/provider/handler.go) lines 189-190). Both identifiers must
+([`handler.go`](../ee/provider/handler.go) lines 191-192). Both identifiers must
 be canonical UUIDs (universally unique identifiers) ([`monthly_reports.go`](../ee/provider/monthly_reports.go)
 lines 64-110).
 
@@ -523,7 +523,7 @@ lines 91-176; [`monthly_reports.go`](../ee/provider/monthly_reports.go) lines
 
 1. For a queue request, the provider handler refuses the call when the
    [provider plane](glossary.md#provider-plane) is not fully licensed (read-only
-   mode, [`service.go`](../ee/provider/service.go) lines 336-341;
+   mode, [`service.go`](../ee/provider/service.go) lines 337-342;
    [`monthly_reports.go`](../ee/provider/monthly_reports.go) lines 64-66). A
    progress read has no such check (same file, lines 127-143). Both then record
    the operator's access in the provider stream with the action
@@ -556,11 +556,11 @@ replay corpus, alert outcomes and measurement limits.
 
 | Action | Permission or role | Evidence |
 | --- | --- | --- |
-| Read the original traffic receipt (API) | `alert.read` | [`v1.go`](../internal/control/v1.go) line 336 |
-| Read the DDoS incident report | `incident.read` | [`v1.go`](../internal/control/v1.go) line 69 |
-| Run an ad-hoc assessment | `ai.query` | [`v1.go`](../internal/control/v1.go) line 220 |
+| Read the original traffic receipt (API) | `alert.read` | [`v1.go`](../internal/control/v1.go) line 337 |
+| Read the DDoS incident report | `incident.read` | [`v1.go`](../internal/control/v1.go) line 70 |
+| Run an ad-hoc assessment | `ai.query` | [`v1.go`](../internal/control/v1.go) line 221 |
 | Read application evidence | `metrics.read` | [`flow_ddos_application.go`](../internal/control/flow_ddos_application.go) line 84 |
-| Queue provider DDoS reports | provider operator role | [`handler.go`](../ee/provider/handler.go) lines 189-190 |
+| Queue provider DDoS reports | provider operator role | [`handler.go`](../ee/provider/handler.go) lines 191-192 |
 
 | Audit action | Written when | Evidence |
 | --- | --- | --- |

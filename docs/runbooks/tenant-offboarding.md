@@ -28,7 +28,7 @@ Export and verifiable deletion are core features, available in every edition
 ([`lifecycleapi.go`](../../internal/control/lifecycleapi.go), lines 22-27). An [MSP](../glossary.md#msp) (managed
 service provider) operator has no route that exports a tenant's data bundle:
 the provider console routes are in
-[`handler.go`](../../ee/provider/handler.go) lines 99-143. The export is a tenant
+[`handler.go`](../../ee/provider/handler.go) lines 99-144. The export is a tenant
 action. An operator reads tenant telemetry only through
 [break-glass](../provider-plane.md#break-glass-the-only-path-to-tenant-telemetry).
 
@@ -51,11 +51,11 @@ Work through this checklist. Each item names what goes wrong if you skip it.
    irreversible, and nothing in the engine checks who the requester is beyond
    the permission and the typed slug.
 2. **Hold the right permission.** Export needs `lifecycle.export` and erase needs
-   `lifecycle.erase` ([`v1.go`](../../internal/control/v1.go), lines 179 and 184). The
+   `lifecycle.erase` ([`v1.go`](../../internal/control/v1.go), lines 180 and 185). The
    system role `admin` holds every catalog permission except the separation-of-duty
-   keys ([`rbac.go`](../../internal/store/rbac.go), lines 447-480). The provider
+   keys ([`rbac.go`](../../internal/store/rbac.go), `EnsureSystemRoles`). The provider
    erase route needs a provider operator with the `admin` role
-   ([`handler.go`](../../ee/provider/handler.go), line 223).
+   ([`handler.go`](../../ee/provider/handler.go), line 225).
 3. **Export before you suspend or offboard.** Once the tenant is `suspended` or
    `offboarding`, every permission-gated tenant route answers `403` with `tenant_suspended` or
    `tenant_offboarded`, including the export
@@ -87,10 +87,10 @@ Work through this checklist. Each item names what goes wrong if you skip it.
    collectors run on the tenant's hosts. Decommission the agents, or revoke their
    object-store credentials, before the erase. See [Erase](#3-erase-irreversible-verifiable).
 8. **[Prometheus](../glossary.md#prometheus) only: enable the admin [API](../glossary.md#api) (application programming interface).** With a Prometheus series store the engine
-   deletes series through the admin API. If that API is off, the erase can never report
-   `complete: true` (see [the defect below](#a-tenant-with-metric-series-and-a-disabled-admin-api-cannot-finish)).
+   deletes series through the admin API. If that API is off, you remove the series by hand
+   and run the erase again (see [below](#prometheus-with-its-admin-api-off)).
    Start Prometheus with `--web.enable-admin-api`
-   ([`prometheus.go`](../../internal/store/tsdb/prometheus.go), lines 107-137).
+   ([`prometheus.go`](../../internal/store/tsdb/prometheus.go), lines 107-140).
 9. **Provider plane only: mount the IR key directory.** With the provider plane
    composed, the erase first signs a plan to destroy the tenant's IR attribution key. A
    missing key capability fails the erase before anything is deleted
@@ -122,7 +122,7 @@ redaction on, and an unreadable policy forces it on too
 
 1. The handler extends the write deadline to 15 minutes, resolves the caller's tenant,
    and starts streaming ([`lifecycleapi.go`](../../internal/control/lifecycleapi.go),
-   lines 75-91; [`server.go`](../../internal/control/server.go), line 662).
+   lines 75-91; [`server.go`](../../internal/control/server.go), line 663).
 2. The engine reads each tenant-owned [Postgres](../glossary.md#postgres) table inside the tenant's own scope, so it
    cannot see another tenant's rows. Each table is buffered in memory, then written to the
    archive ([`export.go`](../../internal/tenantlife/export.go), lines 142-194). For the
@@ -210,7 +210,7 @@ when each plane finishes ([`export.go`](../../internal/tenantlife/export.go), li
 | The engine produced no bytes | `500`, `export produced no bundle` | [`lifecycle_export_http.go`](../../internal/control/lifecycle_export_http.go), line 45 |
 
 **Limit:** an export has a 15-minute write budget, and the CLI download timeout defaults to the same 15 minutes
-([`server.go`](../../internal/control/server.go), line 662; [`cli.go`](../../internal/cli/cli.go), line 184).
+([`server.go`](../../internal/control/server.go), line 663; [`cli.go`](../../internal/cli/cli.go), line 184).
 Size the transfer for that.
 
 [Data retention: export and download failures](../data-retention.md#export-and-download-failures)
@@ -236,7 +236,7 @@ Erasure uses `POST /v1/lifecycle/subjects/erase` (permission `lifecycle.erase`) 
 `{"subject":"alice@example.com","confirm":"alice@example.com","reason":"dsar"}`. The
 `confirm` value must equal `subject` after trimming spaces, and an empty subject is
 rejected with `422` ([`lifecycleapi.go`](../../internal/control/lifecycleapi.go), lines
-336-366).
+344-374).
 
 ```sh
 probectl lifecycle subject-erase --subject alice@example.com --confirm alice@example.com --reason dsar
@@ -282,8 +282,8 @@ licensed slot freed while you wait.
 - `probectl tenant resume <id>`: `suspended` to `active`.
 - `probectl tenant offboard <id>`: `active` or `suspended` to `offboarding`; the licensed slot frees.
 
-Source: [`service.go`](../../ee/provider/service.go), lines 846-865;
-[`surfaces.go`](../../internal/cli/surfaces.go), lines 639-647. The provider console has
+Source: [`service.go`](../../ee/provider/service.go), lines 873-892;
+[`surfaces.go`](../../internal/cli/surfaces.go), lines 640-648. The provider console has
 **Suspend**, **Resume** and **Offboard…** buttons, and no erase button
 ([`TenantsCard.tsx`](../../ee/web/provider/TenantsCard.tsx), line 41). A disallowed move
 answers `409 conflict`. The state machine, the 15-second status cache and what users see in
@@ -297,7 +297,7 @@ probectl tenant offboard 22222222-2222-4222-8222-222222222222
 
 Offboard changes status only. It does not delete data or reclaim a siloed tenant's
 container, so the encrypted IR sidecar and its signed chain stay available to the erase
-plan ([`service.go`](../../ee/provider/service.go), lines 856-862). Never drop a siloed
+plan ([`service.go`](../../ee/provider/service.go), lines 883-889). Never drop a siloed
 tenant's schema by hand: that would erase the retained IR evidence along with the plan
 that proves its key was shredded. The provider CLI needs a
 provider operator token; see
@@ -318,7 +318,7 @@ probectl tenant erase 22222222-2222-4222-8222-222222222222 --body '{"confirm":"e
 ```
 
 The slug is compared after trimming spaces and ignoring case
-([`lifecycleapi.go`](../../internal/control/lifecycleapi.go), line 314;
+([`lifecycleapi.go`](../../internal/control/lifecycleapi.go), line 322;
 [`erase.go`](../../ee/provider/erase.go), line 89). A wrong value answers `422` with code
 `validation` on the tenant route and `400` with code `bad_request` on the provider route.
 The provider route also answers `404 not_found` for an unknown tenant and `409 conflict`
@@ -378,7 +378,7 @@ models](../isolation.md) explains the model.
 | Device counters | The counter store's own tenant delete | `remaining=` in the notes ([`device_counters.go`](../../internal/tenantlife/device_counters.go), lines 30-38) |
 | Endpoint events | Pooled: a synchronous tenant-filtered delete. Siloed: the tenant's database is dropped | `remaining=` in the notes ([`clickhouse.go`](../../internal/store/endpointstore/clickhouse.go), lines 229 and 441) |
 | Object store | `DeletePrefix` on the tenant's namespace and its `silo/<tenant id>` namespace | The same prefixes are listed again and must be empty ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 536-575) |
-| Metric series | In-memory: delete in place ([`memory.go`](../../internal/store/tsdb/memory.go), line 303). Prometheus: the admin API `delete_series` | In-memory: recorded from the delete's own result (line 585). Prometheus: a verification query, `count({tenant_id="<id>"})` ([`prometheus.go`](../../internal/store/tsdb/prometheus.go), lines 117-170) |
+| Metric series | In-memory: delete in place ([`memory.go`](../../internal/store/tsdb/memory.go), line 303). Prometheus: the admin API `delete_series` | In-memory: recorded from the delete's own result (line 585). Prometheus: a query over the whole history, `count(last_over_time({tenant_id="<id>"}[36500d]))` ([`prometheus.go`](../../internal/store/tsdb/prometheus.go), `tenantSeriesRemain`) |
 | Paths | Pooled: a synchronous tenant-filtered delete. Siloed: the tenant's database is dropped | `remaining=` in the notes ([`clickhouse.go`](../../internal/store/pathstore/clickhouse.go), lines 275 and 723) |
 | Topology graph | The graph store's tenant delete | Not re-read: `verified_zero: true` comes from the delete's own result ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 613-617) |
 | OTLP spans and logs | The store's own tenant erase | `remaining=` in the notes ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 624-638) |
@@ -421,7 +421,7 @@ for the mechanics.
 - A siloed tenant's schema stays after the erase, holding the encrypted IR evidence.
   Reclaiming it is a separate, tombstone-aware maintenance procedure, and a raw schema drop
   would destroy that evidence ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go),
-  lines 469-472; [`service.go`](../../ee/provider/service.go), lines 856-862).
+  lines 469-472; [`service.go`](../../ee/provider/service.go), lines 883-889).
 
 ### What you see
 
@@ -446,7 +446,7 @@ An erase that fails after the fence leaves it `offboarding`, with the fence perm
 
 | Failure | What you see | Tenant state | What to do |
 | --- | --- | --- | --- |
-| Tenant quarantined | Provider route: `409 tenant_quarantined`. Nothing was touched | Unchanged | Fix the quarantine cause, then retry ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), line 487; [`handler.go`](../../ee/provider/handler.go), lines 927-930) |
+| Tenant quarantined | Provider route: `409 tenant_quarantined`. Nothing was touched | Unchanged | Fix the quarantine cause, then retry ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), line 487; [`handler.go`](../../ee/provider/handler.go), lines 937-940) |
 | IR plan cannot be made (key directory unmounted, coverage incomplete), or retained IR evidence without a lifecycle | `500`, code `internal`. The cause is in the server log | Unchanged | Mount `PROBECTL_IR_PRIVATE_KEY_DIR` and retry ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 722-760) |
 | The fence cannot be set | `500`; the status change and its audit event are one transaction | Unchanged | Retry ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 820-898) |
 | A store call fails | `200`, `complete: false`. The store's entry has `deleted: -1` and a note such as `delete failed: …`; `provider_rows` and `tenant_registry` read `not attempted` | `offboarding` | Fix the cause, then run the provider route again ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 496-499, 713-714). [`TestPrometheusAdminDisabledRecordsManualStep`](../../internal/tenantlife/offboard_test.go) shows this shape |
@@ -457,24 +457,23 @@ An erase that fails after the fence leaves it `offboarding`, with the fence perm
 | The final transaction fails | `500`; the attestation is not returned. Provider rows, tombstone and attestation roll back together | `offboarding` | Retry ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 700-712) |
 | Erase again after success | Provider route: the engine refuses with `tenant is deleted and not eligible for erasure`, and the API reports `500` with the cause only in the server log ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), line 854; [`erase.go`](../../ee/provider/erase.go), lines 92-95). Tenant route: the lifecycle gate refuses first with `403 tenant_offboarded` ([`tenantstatus.go`](../../internal/control/tenantstatus.go), lines 168-172) | `deleted` | None needed |
 | No lifecycle engine on the deployment | Tenant route: `503 unavailable`. Provider route: `503 not_configured` | Unchanged | Run the erase on a deployment with a database ([`lifecycleapi.go`](../../internal/control/lifecycleapi.go), lines 48-53; [`erase.go`](../../ee/provider/erase.go), lines 56-58) |
-| License degraded to read-only (provider route) | `403`, code `license_read_only` | Unchanged | Restore the license ([`erase.go`](../../ee/provider/erase.go), line 59; [`handler.go`](../../ee/provider/handler.go), lines 919-920) |
+| License degraded to read-only (provider route) | `403`, code `license_read_only` | Unchanged | Restore the license ([`erase.go`](../../ee/provider/erase.go), line 59; [`handler.go`](../../ee/provider/handler.go), lines 929-930) |
 
 When the engine returns an error, both routes discard the report they built: the tenant
 route answers `apierror.Internal("erasure failed")` and the provider route answers
 `internal`. The report's digest is on the provider audit stream with `complete: false`
-([`lifecycleapi.go`](../../internal/control/lifecycleapi.go), lines 322-327;
+([`lifecycleapi.go`](../../internal/control/lifecycleapi.go), lines 330-335;
 [`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 716-719).
 
-#### A tenant with metric series and a disabled admin API cannot finish
+#### Prometheus with its admin API off
 
-If Prometheus rejects the admin call (`404`, `405`, `401` or `403`), the engine marks the
-`tsdb` store `MANUAL STEP REQUIRED` and `complete` stays false
-([`prometheus.go`](../../internal/store/tsdb/prometheus.go), lines 133-138;
-[`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 580-598). Deleting the
-series by hand does not clear it: the next run calls the same admin API, gets the same
-refusal and records the same step. The engine has no way to accept a manual deletion.
-Enable the admin API before the first run. A [TSDB](../glossary.md#tsdb) mode with no delete capability
-behaves the same way (line 594).
+If Prometheus rejects the admin call (`404`, `405`, `401` or `403`), the engine looks for
+the tenant's samples over the store's whole history. None left counts as deleted. While
+some remain, it marks the `tsdb` store `MANUAL STEP REQUIRED` and `complete` stays false
+([`prometheus.go`](../../internal/store/tsdb/prometheus.go), `DeleteTenant`). Remove the
+series, by turning the admin API on for one delete or by waiting for the store's retention,
+then run the erase again: it finds nothing left and finishes. A [TSDB](../glossary.md#tsdb)
+mode with no delete capability records the same manual step and does not check.
 
 ## 4. The attestation
 
@@ -505,7 +504,7 @@ JSON exists nowhere else. Hand the JSON to the customer; the digest on the provi
 edited. A tenant admin who erases from **Admin → Data lifecycle** is signed out by the
 erase, because it removes the tenant's users and sessions. The dialog keeps the receipt
 on screen with **Download receipt (JSON)**, and **Done** goes to the login page
-([`LifecycleCards.tsx`](../../web/src/routes/admin/LifecycleCards.tsx), lines 267-291).
+([`LifecycleCards.tsx`](../../web/src/routes/admin/LifecycleCards.tsx), lines 268-292).
 
 The provider route appends `provider.tenant_erase_requested` before calling the engine.
 If that audit write fails, the engine does not run. On success, the engine commits

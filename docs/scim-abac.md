@@ -51,7 +51,7 @@ fills the rate-limit map ([`scim.go`](../internal/control/scim.go) lines 87-96;
 test `TestSCIMRateLimitNotResetByUnknownTokensAUTHZ08`). The bucket is per
 tenant, not per token: two tokens in one tenant share it. It lives in the memory
 of one [control plane](glossary.md#control-plane) replica ([`rumapi.go`](../internal/control/rumapi.go) lines
-399-424; [`server.go`](../internal/control/server.go) line 578), so each replica
+399-424; [`server.go`](../internal/control/server.go) line 579), so each replica
 keeps its own count and the effective limit is the configured rate per tenant
 per replica.
 
@@ -151,7 +151,7 @@ token once:
 | Console | **Admin & Settings → Identity administration** | Needs `directory.write`; the optional expiry field uses your browser's local time zone. |
 | API | `POST /v1/directory/scim-tokens` with `{"name":"okta","expires_at":"2027-01-01T00:00:00Z"}` | `expires_at` is optional but must be a future RFC3339 timestamp when present. Returns `id`, `name`, `token`, and the expiry when set. Writes audit event `directory.scim_token_create`. |
 | Control-plane command | `probectl-control scim-token --tenant <tenant-uuid> --name okta --expires-at 2027-01-01T00:00:00Z` | `--expires-at` is optional. Prints only the token to standard output; structured logs go to standard error. Default tenant is the default tenant id. The token and its tenant/provider audit receipts commit in one database transaction; any audit error rolls back the mint ([`scim.go`](../cmd/probectl-control/scim.go)). |
-| CLI | `probectl scim create-token`, `probectl scim tokens`, `probectl scim revoke-token <id>` | Calls the same `/v1` routes ([`surfaces.go`](../internal/cli/surfaces.go) lines 612-616). |
+| CLI | `probectl scim create-token`, `probectl scim tokens`, `probectl scim revoke-token <id>` | Calls the same `/v1` routes ([`surfaces.go`](../internal/cli/surfaces.go) lines 613-617). |
 
 `GET /v1/directory/scim-tokens` lists metadata only: `id`, `tenant_id`,
 `name`, `created_at`, `last_used_at`, `revoked_at`, and optional `expires_at`. It never returns the
@@ -185,7 +185,7 @@ A token created without an expiry lives until you revoke it.
 The SCIM routes share the control plane listener with `/v1`, so the [TLS](glossary.md#tls) rule for
 that listener ([G7-12](guardrails.md#g7-12--tls-everywhere-fail-closed)) covers
 them. Twelve routes are mounted in
-[`server.go`](../internal/control/server.go) lines 745-756. They are not in
+[`server.go`](../internal/control/server.go) lines 746-757. They are not in
 the OpenAPI document, which covers `/v1` only. Responses use the media type
 `application/scim+json`.
 
@@ -608,7 +608,7 @@ and grants both to the default tenant's `admin` role. Migration `0094` and
 role holds every permission except separation-of-duty keys, and the Viewer and
 Editor roles hold **every `*.read` permission except `ir.investigate`,
 `diagnostics.read`, `fairness.read` and `flow.agreements.read`**
-([`rbac.go`](../internal/store/rbac.go) lines 452-503). That includes
+([`rbac.go`](../internal/store/rbac.go) lines 453-504). That includes
 `directory.read` *(read from the seed SQL; not run against a database)*. See
 [Known limits](#known-limits).
 
@@ -625,7 +625,7 @@ lines 100-141).
 
 Both permissions are honored tenant-wide only. The directory routes use the
 tenant-wide check, so a role delegated to one org, team or project never
-satisfies them ([`server.go`](../internal/control/server.go) lines 767-774;
+satisfies them ([`server.go`](../internal/control/server.go) lines 768-775;
 `Principal.Has` in [`auth.go`](../internal/auth/auth.go) lines 145-158).
 
 The console's Identity administration card is readable with `directory.read`.
@@ -646,7 +646,7 @@ instead of an error that suggests the service is down
 ([`AdminQueryError.tsx`](../web/src/routes/admin/AdminQueryError.tsx) lines 19-26).
 
 Registering a collector and minting an [enrollment token](glossary.md#enrollment-token) need a tenant-wide
-`agent.write` ([`v1.go`](../internal/control/v1.go) lines 60-61). Only three
+`agent.write` ([`v1.go`](../internal/control/v1.go) lines 61-62). Only three
 hierarchy routes accept a scoped grant at the route edge: `GET /v1/hierarchy`
 and the two child-creation routes
 ([`hierarchyapi.go`](../internal/control/hierarchyapi.go) lines 45-55).

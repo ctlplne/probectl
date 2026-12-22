@@ -23,7 +23,7 @@ in separate privilege domains.
 | Signs in with | Email, password and a [TOTP](../glossary.md#totp) (time-based one-time password) code, on the provider plane | The customer's identity provider, or a token the tenant mints |
 | Session | Its own cookie, `probectl_provider_session` | The tenant session |
 | Can do | Create, rename, suspend, resume and offboard tenants; set fairness, quotas and brand; export usage | Everything inside one tenant that its roles allow |
-| Can read the tenant's telemetry | Only through a tenant-approved, time-bounded [break-glass](../glossary.md#break-glass) grant ([`service.go`](../../ee/provider/service.go) lines 1275 to 1315) | Yes |
+| Can read the tenant's telemetry | Only through a tenant-approved, time-bounded [break-glass](../glossary.md#break-glass) grant ([`service.go`](../../ee/provider/service.go) lines 1302 to 1342) | Yes |
 
 Sources: [`sessions.go`](../../ee/provider/sessions.go) for the cookie and
 [`handler.go`](../../ee/provider/handler.go) for the routes. Operator sign-in
@@ -70,13 +70,13 @@ period.
   lane has tenant scoping on (flow, [OpenTelemetry](../glossary.md#opentelemetry), [eBPF](../glossary.md#ebpf), path and endpoint) and
   `PROBECTL_INGEST_STRICT_TENANT_LANES` is true
   ([`config.go`](../../internal/config/config.go) lines 2321 to 2325,
-  [`service.go`](../../ee/provider/service.go) lines 751 to 767). The simpler fix is
+  [`service.go`](../../ee/provider/service.go) lines 778 to 794). The simpler fix is
   `PROBECTL_DEPLOYMENT_PROFILE=multi-tenant`, which turns those on. The keys are in
   [Configuration](../configuration.md#cli-environment) under the deployment profile and
   `*_TENANT_SCOPING` rows.
 - For a `siloed` tenant, the migration login `PROBECTL_MIGRATE_DATABASE_URL`.
   Without it siloed provisioning answers `409 silo_ddl_login_required`
-  ([`handler.go`](../../ee/provider/handler.go) line 926, [Isolation](../isolation.md#lifecycle)).
+  ([`handler.go`](../../ee/provider/handler.go) line 936, [Isolation](../isolation.md#lifecycle)).
 - A provider operator account, enrolled with a TOTP code. The enrolment flow is
   in [Provider plane](../provider-plane.md#bootstrap--enrollment--login).
 - The control plane's certificate authority ([CA](../glossary.md#ca)) file,
@@ -103,7 +103,7 @@ probectl --json provider login --body-file login.json
 
 `POST /provider/v1/auth/login` checks the password and TOTP code, slows repeated
 failures per address and per account, and returns the operator and a `token`
-([`handler.go`](../../ee/provider/handler.go) lines 488 to 526). Export the token
+([`handler.go`](../../ee/provider/handler.go) lines 490 to 528). Export the token
 as `PROBECTL_API_TOKEN` so it stays out of the process list. Delete `login.json`
 afterwards. A wrong password, a wrong code and an unknown email all give the same
 answer ([Provider plane](../provider-plane.md#bootstrap--enrollment--login)).
@@ -127,11 +127,11 @@ The table is a summary. [Isolation](../isolation.md) owns the definitions, the
 residency pin and the per-tenant stores. [Editions](../editions.md#tiers-and-the-featuretier-table) lists which tiers
 grant `siloed_isolation`. Choosing
 `siloed` or `hybrid` without the feature is refused
-([`service.go`](../../ee/provider/service.go) lines 586 to 589). The slug must be
+([`service.go`](../../ee/provider/service.go) lines 613 to 616). The slug must be
 lowercase letters, digits and hyphens, 2 to 63 characters, starting with a letter or digit
-([`store.go`](../../ee/provider/store.go) line 248). A `residency` is
+([`store.go`](../../ee/provider/store.go) line 256). A `residency` is
 accepted only on a siloed or hybrid tenant, and only if it names a configured
-data plane ([`service.go`](../../ee/provider/service.go) lines 576 to 595).
+data plane ([`service.go`](../../ee/provider/service.go) lines 603 to 622).
 
 ```sh
 probectl --json provider create-tenant \
@@ -139,7 +139,7 @@ probectl --json provider create-tenant \
 ```
 
 What happens inside, in the order of `Provision`
-([`service.go`](../../ee/provider/service.go) lines 572 to 700):
+([`service.go`](../../ee/provider/service.go) lines 599 to 727):
 
 1. The control plane validates the slug, the model and the residency.
 2. It counts active and suspended tenants against the licence's `tenant_band`.
@@ -174,7 +174,7 @@ Many tenants share one pipeline, so a noisy tenant could slow the others. Fairne
 bounds each tenant's ingest and query rates. [Fairness](../fairness.md) owns the
 policy fields and the shedding rules. The operator reads the live view across all
 tenants, then replaces one tenant's policy. The write needs the provider `admin`
-role ([`handler.go`](../../ee/provider/handler.go) line 213):
+role ([`handler.go`](../../ee/provider/handler.go) line 215):
 
 ```sh
 probectl --json provider fairness
@@ -182,9 +182,9 @@ probectl --json provider set-fairness "$TENANT_ID" \
   --body '{"results_per_sec":5000,"queries_per_min":200}'
 ```
 
-`$TENANT_ID` is the `id` from step 2. The write replaces the whole policy, so a
-field you omit returns to `0`, which means the deployment default
-([`fairness.go`](../../ee/provider/fairness.go) lines 52 to 79). The control plane
+`$TENANT_ID` is the `id` from step 2. A field you leave out keeps its value, and `0`
+goes back to the deployment default
+([`fairness.go`](../../ee/provider/fairness.go), `handlePutFairness`). The control plane
 rejects a negative value, drops its cached policy so the next admission uses the
 new one, and writes a provider audit event. You see the policy echoed back. In the
 read view, each tenant's `ingest` map carries `admitted_calls`, `admitted_units`,
@@ -198,7 +198,7 @@ White-label branding is part of the provider plane, so it needs the same MSP
 licence. [MSP customer branding](../white-label.md) owns what a brand may contain,
 the host and certificate set-up, and the fixed **Powered by probectl**
 attribution. The operator needs the provider `admin` role
-([`handler.go`](../../ee/provider/handler.go) lines 182 and 183). Brand changes
+([`handler.go`](../../ee/provider/handler.go) lines 184 and 185). Brand changes
 use a revision so two operators cannot overwrite each other:
 
 ```sh
@@ -213,7 +213,7 @@ document with that revision as `If-Match`, a request header that makes the write
 control plane refuses a missing revision with 428 `brand_revision_required`, a
 stale one with 409 `brand_revision_conflict`, and a host another tenant already
 holds with 409 `brand_domain_in_use`
-([`handler.go`](../../ee/provider/handler.go) lines 941 to 946). It validates the
+([`handler.go`](../../ee/provider/handler.go) lines 951 to 956). It validates the
 name, logo, colours and host, writes the brand and a provider audit event in one
 transaction, and returns the new revision in the `ETag` header, a response header that names the current version of the stored brand. The console's
 **Brand** action does the same.
@@ -326,22 +326,22 @@ without reading any of its telemetry. These are the operator's views:
 | Provider audit | `GET /provider/v1/audit` (admin) | The plane's own activity |
 
 Reads of the fleet, tenant list and export are themselves recorded in the audit
-stream ([`handler.go`](../../ee/provider/handler.go) lines 179, 195, 217 and 313 to 326).
+stream ([`handler.go`](../../ee/provider/handler.go) lines 181, 197, 219 and 315 to 328).
 
 To read a tenant's latest results during an emergency, an operator needs a
 break-glass grant. The grant is explicit and time-bounded. The tenant, not the
 operator, approves it, and only for the requesting operator
-([`service.go`](../../ee/provider/service.go) lines 913 to 1010 and 1062 to 1130).
+([`service.go`](../../ee/provider/service.go) lines 940 to 1037 and 1089 to 1157).
 An approval by a provider operator is refused as a separation-of-duties
 violation, and the tenant can revoke the grant at any time
 ([Provider plane](../provider-plane.md#break-glass-the-only-path-to-tenant-telemetry)).
 Each read increments the grant's use count and appends an access record in the
 same transaction, so an access that cannot be recorded does not happen
-([`service.go`](../../ee/provider/service.go) lines 1280 to 1320). A request is
+([`service.go`](../../ee/provider/service.go) lines 1307 to 1347). A request is
 refused until the tenant's incident-response public key is installed
 (`409 ir_key_unavailable`). Installing that key is a separate step after publication, not part of the
 provision call, and break-glass stays unavailable until it is done
-([`service.go`](../../ee/provider/service.go) lines 905 to 908,
+([`service.go`](../../ee/provider/service.go) lines 932 to 935,
 [Provider plane](../provider-plane.md#tenant-lifecycle)).
 
 ## Failure modes
@@ -349,7 +349,7 @@ provision call, and break-glass stays unavailable until it is done
 | You see | Why | What to do |
 | --- | --- | --- |
 | 404 on every `/provider/*` route | The licence does not grant `provider_plane`, or the build is core-only | Load an MSP licence ([Editions](../editions.md)) |
-| `409 single_profile_tenant_cap` | The profile is `single`, tenant scoping is not on for every lane, and a tenant is already active ([`service.go`](../../ee/provider/service.go) lines 751 to 767) | Set `PROBECTL_DEPLOYMENT_PROFILE=multi-tenant` (or `regulated`), or turn on every lane's tenant scoping plus strict tenant lanes (see Prerequisites) |
+| `409 single_profile_tenant_cap` | The profile is `single`, tenant scoping is not on for every lane, and a tenant is already active ([`service.go`](../../ee/provider/service.go) lines 778 to 794) | Set `PROBECTL_DEPLOYMENT_PROFILE=multi-tenant` (or `regulated`), or turn on every lane's tenant scoping plus strict tenant lanes (see Prerequisites) |
 | `403 tenant_band_exhausted` | The licensed tenant count is used | Offboard a tenant or raise the band |
 | Siloed or hybrid refused with a licence error | No `siloed_isolation` feature | Check the licence ([Editions](../editions.md)) |
 | `409 silo_ddl_login_required` | No `PROBECTL_MIGRATE_DATABASE_URL` | Set it ([Isolation](../isolation.md#lifecycle)) |

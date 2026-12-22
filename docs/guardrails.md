@@ -105,7 +105,7 @@ the [control plane](glossary.md#control-plane) checks its own login role at star
 | Login role at startup | The control plane refuses to start when its Postgres login is a superuser or has the `BYPASSRLS` attribute. | [`posture.go`](../internal/tenancy/posture.go), lines 59-82 |
 | Standing suite | `make test-isolation` runs every test tagged `isolation` with the race detector. The CI job `cross-tenant-isolation` runs it. `TestCrossTenantIsolation` proves that a raw query with no tenant predicate still returns only the caller's rows. | [`Makefile`](../Makefile), lines 177-179; [ci.yml](../.github/workflows/ci.yml), lines 1363 (job), 1472-1477 (run step); [`isolation_gate_test.go`](../internal/tenancy/isolation_gate_test.go), line 68 |
 | AI and MCP order | The query engine takes the tenant from the signed-in principal, never from the query, then checks RBAC, then the ABAC deny rules. The MCP server answers a request with no tenant with an error and learns nothing more. | [`engine.go`](../internal/ai/engine.go), lines 94-110, 174-182 (ABAC override); [`server.go`](../internal/ai/mcp/server.go), lines 160-182 |
-| Break-glass | `RequestBreakGlass` opens a pending grant that a tenant admin must consent to, with a capped time to live. `BreakGlassResults` is the only telemetry read path for a provider operator, and it writes a provider audit record before it returns data. | [`service.go`](../ee/provider/service.go), lines 896-897 (consent and capped time to live), 913 (`RequestBreakGlass`), 1275-1283 (`BreakGlassResults`) |
+| Break-glass | `RequestBreakGlass` opens a pending grant that a tenant admin must consent to, with a capped time to live. `BreakGlassResults` is the only telemetry read path for a provider operator, and it writes a provider audit record before it returns data. | [`service.go`](../ee/provider/service.go), lines 923-924 (consent and capped time to live), 913 (`RequestBreakGlass`), 1275-1283 (`BreakGlassResults`) |
 
 Mechanics, the three isolation models and the test inventory live in
 [Tenant isolation](isolation.md). The provider grants and the break-glass
@@ -371,7 +371,7 @@ second chain that they cannot edit through the tenant API closes that gap.
 | --- | --- | --- |
 | Tenant chain | `TenantAppend` adds an entry that holds the previous hash. `TenantVerify` recomputes the chain. | [`audit.go`](../internal/audit/audit.go), lines 224-292 |
 | Provider chain | `ProviderAppend` and `ProviderAppendBreakGlass` write to the fixed stream named `provider`. | [`audit.go`](../internal/audit/audit.go), lines 36, 343-405 |
-| Break-glass records | `RequestBreakGlass`, `Consent`, `Revoke`, `TenantRevoke` and `BreakGlassResults` each write a provider-stream entry. The read writes it before data returns. | [`service.go`](../ee/provider/service.go), lines 945, 1106, 1138, 1190, 1298 |
+| Break-glass records | `RequestBreakGlass`, `Consent`, `Revoke`, `TenantRevoke` and `BreakGlassResults` each write a provider-stream entry. The read writes it before data returns. | [`service.go`](../ee/provider/service.go), lines 972, 1133, 1165, 1217, 1325 |
 | Append-only for the application role | The application role holds `SELECT` and `INSERT` on `audit_events` and no policy for update or delete. | [Audit: who can read and change the audit rows](audit.md#who-can-read-and-change-the-audit-rows) |
 
 [Audit log](audit.md) covers the chain, the signed head, the [WORM](glossary.md#worm) (write once,
@@ -417,7 +417,7 @@ accountable for it ([`remediation.go`](../ee/remediation/remediation.go), lines 
 | No executor | `DOCS-S04` fails the claims gate when Go source under `internal`, `ee` or `cmd` defines an apply, enact or push remediation function, dials [SSH](glossary.md#ssh), or commits over NETCONF (a protocol for changing device configuration). | [check_docs_claims.sh](../scripts/check_docs_claims.sh), lines 71-78 |
 | Propose never approves | `Propose` files the proposal in state `proposed`, runs the read-only dry run, and marks an unknown blast radius as unknown. | [`remediation.go`](../ee/remediation/remediation.go), lines 103-157 |
 | Approval gates | `Approve` refuses when approvals are off, when the proposal is not in state `proposed`, when the approver is the proposer, when the blast radius is unknown or above the limit, and for the routing-review kinds, which must be approved from their exact review (lines 184-186). A refusal for self-approval, an unavailable proposer identity, an unknown blast radius or an over-limit blast radius writes an `approve_blocked` audit entry. | [`remediation.go`](../ee/remediation/remediation.go), lines 173-225 |
-| eBPF programs observe only | `TestBPFProgramsAreObserveOnly` parses the C sources and fails when a program attaches a non-observation hook or calls a traffic-altering helper. | [`observeonly_test.go`](../internal/ebpf/observeonly_test.go), lines 22-86 |
+| eBPF programs observe only | `TestBPFProgramsAreObserveOnly` parses the C sources and fails when a program attaches a non-observation hook or calls a traffic-altering helper. | [`observeonly_test.go`](../internal/ebpf/observeonly_test.go), lines 22-77 |
 
 The workflow, the policy and the audit events are in [Guarded remediation](remediation.md).
 
@@ -454,7 +454,7 @@ surface ([`ndr.go`](../internal/threat/ndr.go), lines 17-18).
 | Check | What it does | Where |
 | --- | --- | --- |
 | Signals only | The detection engine emits `incident.Signal` values. The package has no enforcement surface. | [`ndr.go`](../internal/threat/ndr.go), lines 15-26 |
-| Confidence and suppression | Each detector scores a confidence from a base value and its evidence, and keeps a per-rule, per-entity suppression window. | [`ndr.go`](../internal/threat/ndr.go), lines 272, 286, 381 |
+| Confidence and suppression | Each detector scores a confidence from a base value and its evidence, and keeps a per-rule, per-entity suppression window. | [`ndr.go`](../internal/threat/ndr.go), lines 280, 294, 390 |
 | Claims gate | `DOCS-S07` fails unless the docs keep the confidence-scored signals wording and the code keeps the `detector.confidence` attribute and a `Confidence` field. | [check_docs_claims.sh](../scripts/check_docs_claims.sh), lines 97-102 |
 | Non-goal stays visible | `DOCS-S08` fails unless the limitations page keeps the inline IPS and firewall non-goal. | [check_docs_claims.sh](../scripts/check_docs_claims.sh), lines 104-111 |
 
@@ -599,7 +599,7 @@ otherwise. [Hardening](hardening.md) is the home of the full TLS posture.
 
 | Check | What it does | Where |
 | --- | --- | --- |
-| HTTPS by default | A control-plane listener with no TLS configuration starts only when it binds to loopback or the operator sets `PROBECTL_ALLOW_PLAINTEXT_HTTP`, and it logs a warning when it does. | [`server.go`](../internal/control/server.go), lines 813-825, 911-918 |
+| HTTPS by default | A control-plane listener with no TLS configuration starts only when it binds to loopback or the operator sets `PROBECTL_ALLOW_PLAINTEXT_HTTP`, and it logs a warning when it does. | [`server.go`](../internal/control/server.go), lines 814-826, 912-919 |
 | Security headers | The control plane sets HSTS when enabled, a Content Security Policy, `X-Frame-Options: DENY` and `Referrer-Policy: no-referrer`. Cookies are secure when TLS is on or `PROBECTL_PUBLIC_TLS` says a TLS ingress fronts it. | [`middleware.go`](../internal/control/middleware.go), lines 39-86; [`config.go`](../internal/config/config.go), line 2311 |
 | OTLP receiver | The receiver refuses to build without a TLS configuration. | [`server.go`](../internal/otel/otlp/server.go), lines 53-68 |
 | Agent channel | The agent listener requires mTLS (G7-4 above). | [`server.go`](../internal/agenttransport/server.go), lines 131, 168 |
@@ -616,12 +616,13 @@ narrow, and the rule text above is unchanged.
 
 | Exception | What the code does | Where |
 | --- | --- | --- |
-| Control plane on loopback, or behind a TLS ingress | Serves plain HTTP when it binds loopback, or when `PROBECTL_ALLOW_PLAINTEXT_HTTP` is set. The opt-in is for a TLS-terminating ingress in front of the process. | [`server.go`](../internal/control/server.go), lines 813-825, 911-932 |
+| Control plane on loopback, or behind a TLS ingress | Serves plain HTTP when it binds loopback, or when `PROBECTL_ALLOW_PLAINTEXT_HTTP` is set. The opt-in is for a TLS-terminating ingress in front of the process. | [`server.go`](../internal/control/server.go), lines 814-826, 912-933 |
 | OTLP export to a local collector | The export client may be plaintext only for a loopback endpoint. A remote endpoint with the insecure flag is refused. | [`otlpexport.go`](../cmd/probectl-control/otlpexport.go), lines 26-29, 55-58 |
 | TLS posture probe | The probe that observes a server's TLS settings offers old versions and does not trust the chain, because it records what the server offers. It is an observation, not a request that carries data. | [`http.go`](../internal/canary/http.go), lines 378-386 |
 | HTTP canary certificate capture | The HTTP canary sets the standard check aside and verifies the chain itself, so it can record an invalid chain. An invalid chain still fails the probe. | [`http.go`](../internal/canary/http.go), lines 336-346 |
 | Enrollment pin | The enrollment client may check a pinned certificate digest instead of a chain, and refuses a mismatch. | [`identity.go`](../internal/agent/identity.go), lines 707-731 |
-| Flow collectors | [NetFlow](glossary.md#netflow), IPFIX and sFlow (flow export protocols) arrive over [UDP](glossary.md#tcp-and-udp) and cannot carry a certificate. The collector sets the tenant from its own configuration and ignores any tenant in a datagram. It checks each datagram's source address against the listener's `allowed_sources` list, and an empty list admits every sender. A non-loopback listener must have the list or startup is refused, so only a loopback listener can run with an empty list and accept any local sender. | [`collector.go`](../internal/flow/collector.go), lines 312, 334, 504-519; [`config.go`](../internal/flow/config.go), lines 336-337; [Flow: trust and tenant binding](flow.md#trust-and-tenant-binding) |
+| Flow collectors | [NetFlow](glossary.md#netflow), IPFIX and sFlow (flow export protocols) arrive over [UDP](glossary.md#tcp-and-udp) and cannot carry a certificate. The collector sets the tenant from its own configuration and ignores any tenant in a datagram. It checks each datagram's source address against the listener's `allowed_sources` list, and an empty list admits every sender. A non-loopback listener must have the list or startup is refused, so only a loopback listener can run with an empty list and accept any local sender. | [`collector.go`](../internal/flow/collector.go), lines 315, 336, 506-521; [`config.go`](../internal/flow/config.go), lines 335-336; [Flow: trust and tenant binding](flow.md#trust-and-tenant-binding) |
+| [SNMP](glossary.md#snmp) trap listener | A trap is a [UDP](glossary.md#tcp-and-udp) datagram and cannot carry a certificate. The listener is off unless `traps.enabled` is set, and it refuses to start without at least one named source. An SNMPv3 trap must carry a verified signature; an SNMPv2c trap must match the source's address and community, which cross the network readable, so the agent logs a warning for each such source. The tenant comes from the agent's own configuration. | [`trap.go`](../internal/device/trap.go); [SNMP trap authentication](device-telemetry.md#snmp-trap-authentication) |
 
 **Known limits**
 

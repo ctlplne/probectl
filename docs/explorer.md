@@ -30,7 +30,7 @@ in-memory partition or opening a [PostgreSQL](glossary.md#postgres) `FORCE RLS` 
 contradictory tenant context is refused as an unavailable saved item
 ([`query_storage_scope.go`](../internal/flow/query_storage_scope.go)).
 
-The routes live in [`v1.go`](../internal/control/v1.go) (lines 211-229) and the CLI wraps every one of them:
+The routes live in [`v1.go`](../internal/control/v1.go) (lines 212-230) and the CLI wraps every one of them:
 
 ```sh
 go run ./cmd/probectl explorer -h
@@ -192,7 +192,7 @@ The stores enforce the boundary below the handler. For flow, the ClickHouse tabl
 
 Value suggestions come from the rows the caller was already allowed to read, so no global index can leak another tenant's site, endpoint, service or certificate name. Tests prove it: `TestExplorerQuerySuggestionsAndExecutionReceiptAreTenantScoped` and `TestExplorerComparisonRowsSuggestionsAndExecutionReceiptsAreTenantScoped` insert distinguishable rows for two tenants and check the table, aligned values, suggestions and receipt counts ([`explorer_test.go`](../internal/control/explorer_test.go), lines 23 and 89). `TestExplorerSemanticTenantFilterFailsClosed` checks that `tenant`, `tenant_id` and `tenant.name` filters return `422` (line 304), and `TestExplorerSavedViewTenantIsolation` covers saved views (line 451).
 
-A legacy saved view lives at `/v1/inventory/views` and needs `agent.read` to read and `agent.write` to write ([`v1.go`](../internal/control/v1.go), lines 155-157). The Postgres store reads a view with the tenant (through the tenant-scoped transaction) and the owner ID in the `WHERE` clause ([`views_pg.go`](../internal/inventory/views_pg.go), lines 113-128). It holds up to 12 filters ([`inventory/views.go`](../internal/inventory/views.go), line 180) and the grammar choices only. Opening it runs a fresh query. A view ID from another owner or tenant returns `404 saved view not found` ([`inventoryviews.go`](../internal/control/inventoryviews.go), line 108). A comparison view stores both previous-window dates in the same filter fields. Native flow uses the [complete saved queries](#complete-saved-queries) instead.
+A legacy saved view lives at `/v1/inventory/views` and needs `agent.read` to read and `agent.write` to write ([`v1.go`](../internal/control/v1.go), lines 156-158). The Postgres store reads a view with the tenant (through the tenant-scoped transaction) and the owner ID in the `WHERE` clause ([`views_pg.go`](../internal/inventory/views_pg.go), lines 113-128). It holds up to 12 filters ([`inventory/views.go`](../internal/inventory/views.go), line 180) and the grammar choices only. Opening it runs a fresh query. A view ID from another owner or tenant returns `404 saved view not found` ([`inventoryviews.go`](../internal/control/inventoryviews.go), line 108). A comparison view stores both previous-window dates in the same filter fields. Native flow uses the [complete saved queries](#complete-saved-queries) instead.
 
 ## Native flow Explorer (preview)
 
@@ -349,7 +349,7 @@ A create or update body holds `definition` and, for an update, the observed `ver
 
 ([`query_views.go`](../internal/flow/query_views.go), lines 216-310.) Relative bounds are fixed from one server clock at run time. A run takes no overrides and goes through the normal query or comparison service, with the current permissions rechecked ([`explorer_flow_views.go`](../internal/control/explorer_flow_views.go)).
 
-Permissions: reading and running need `ai.query`, `flow.read` and any joined-field permission, including those inside saved filters. Create, update and delete also need `flow.views.write` ([`v1.go`](../internal/control/v1.go), lines 212-221). Only the creator may update or delete. The migration seeds `flow.views.write` to the system `admin` role of each active or suspended tenant ([`0134_flow_query_views.sql`](../migrations/0134_flow_query_views.sql), lines 48-55). A `tenant` view lets other readers run it, and the creator still owns it. Favorites and recent-open state are private to each reader. The preference body is `{"favorite":true}` or `false`, and a successful run records the reader's recent-open state.
+Permissions: reading and running need `ai.query`, `flow.read` and any joined-field permission, including those inside saved filters. Create, update and delete also need `flow.views.write` ([`v1.go`](../internal/control/v1.go), lines 213-222). Only the creator may update or delete. The migration seeds `flow.views.write` to the system `admin` role of each active or suspended tenant ([`0134_flow_query_views.sql`](../migrations/0134_flow_query_views.sql), lines 48-55). A `tenant` view lets other readers run it, and the creator still owns it. Favorites and recent-open state are private to each reader. The preference body is `{"favorite":true}` or `false`, and a successful run records the reader's recent-open state.
 
 A saved query that uses `tag.<key>` fields needs `tags.read`. The server writes each referenced tag's immutable definition ID into `tag_ids`, including tags reached through saved filters. A renamed, deleted or replaced tag, or a saved filter that adds another tag, makes the view stale, and a run refuses with a conflict. Create a refreshed view after you review the new definition.
 
@@ -457,7 +457,7 @@ The control plane counts and times every native flow operation under `/metrics`.
 | `probectl_flow_explorer_<op>_duration_seconds` | histogram | none |
 | `probectl_flow_explorer_<op>_active` | gauge | none |
 
-The labels carry no tenant and no query text ([`explorer_flow_metrics.go`](../internal/control/explorer_flow_metrics.go), lines 30-48). These metrics are registered at server start and are not a no-op ([`server.go`](../internal/control/server.go), line 587). `TestNativeFlowMetricsSharedServicesStayTenantFreeAndCountOnce` passes at this commit and checks the counter and histogram values after real calls ([`explorer_flow_metrics_test.go`](../internal/control/explorer_flow_metrics_test.go), lines 149-158). An operation name outside the fixed list returns a no-op closer, which only protects against a typo in code ([`explorer_flow_metrics.go`](../internal/control/explorer_flow_metrics.go), lines 50-54).
+The labels carry no tenant and no query text ([`explorer_flow_metrics.go`](../internal/control/explorer_flow_metrics.go), lines 30-48). These metrics are registered at server start and are not a no-op ([`server.go`](../internal/control/server.go), line 588). `TestNativeFlowMetricsSharedServicesStayTenantFreeAndCountOnce` passes at this commit and checks the counter and histogram values after real calls ([`explorer_flow_metrics_test.go`](../internal/control/explorer_flow_metrics_test.go), lines 149-158). An operation name outside the fixed list returns a no-op closer, which only protects against a typo in code ([`explorer_flow_metrics.go`](../internal/control/explorer_flow_metrics.go), lines 50-54).
 
 ## Failure modes
 

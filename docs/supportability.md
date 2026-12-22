@@ -44,7 +44,7 @@ The ten files, in the order `Generate` writes them ([`bundle.go`](../internal/su
 | `self-metrics.json` | `goroutines`, `mem_alloc_bytes`, `mem_sys_bytes`, `num_gc` (garbage collections), `uptime_seconds`, `max_procs` | the running server's values | values for the short-lived command, so uptime is near zero |
 | `topology-summary.json` | counts for the calling tenant: `tenants`, `agents`, `isolation_models`; deployment `region` is provider-only | counted from the database; tenant bundle omits `region` | `partial: true` with `offline_topology_unavailable`; zero counts are placeholders because the command does not query tenants |
 | `device-collection.json` | readiness receipts for device collection ([LLDP](glossary.md#lldp-and-cdp), the Link Layer Discovery Protocol, and CDP, the Cisco Discovery Protocol), with `agent-NNNN` and `target-NNNN` references | the calling tenant's receipts, at most 500 (`MaxCollectionOutcomeRead`, [`collection_outcomes.go`](../internal/device/collection_outcomes.go) line 43); `truncated` is set past that | an empty list |
-| `flow-ingest-quality.json` | flow-ingest counters and states, with `agent-NNNN` and `exporter-NNNN` references | the calling tenant's receipts, at most 500 (`MaxQualityReceiptRead`, [`quality.go`](../internal/flow/quality.go) line 57); `truncated` is set past that | an empty list |
+| `flow-ingest-quality.json` | flow-ingest counters and states, with `agent-NNNN` and `exporter-NNNN` references | the calling tenant's receipts, at most 500 (`MaxQualityReceiptRead`, [`quality.go`](../internal/flow/quality.go) line 62); `truncated` is set past that | an empty list |
 | `l7-capture.json` | the tenant's [L7](glossary.md#l4-and-l7) capture redaction floor, strip counters for that tenant, and each [eBPF](glossary.md#ebpf) agent's capture state under `agent-NNNN` references | the calling tenant's posture, for at most 200 agents (`maxSupportL7Agents`, `diagnostics.go` line 347); `truncated` is set past that, and `error` holds `tenant-scoped L7 redaction floor read unavailable` or `tenant-scoped agent L7 capture posture read unavailable` (lines 378, 388) | the floor and an empty agent list |
 | `runtime.json` | Go version, OS, architecture, goroutines, allocated memory, GC count, uptime | the running server | the short-lived command |
 | `manifest.json` | `format_version` (1), `generated_at`, `probectl_version`, the file list, and notes | same | same, plus a note that the bundle came from the offline command |
@@ -85,7 +85,7 @@ Proof: `TestBundleHasNoSecrets` and `TestScrubberCoversJSONEscapedSecret` ([`sup
 
 | Method | Needs | What you get |
 | --- | --- | --- |
-| `GET /v1/diagnostics/bundle` | the `diagnostics.read` permission | the live bundle as a download named `probectl-support-bundle.tar.gz`. The Admin page, Support & diagnostics, has a download link ([`LifecycleCards.tsx`](../web/src/routes/admin/LifecycleCards.tsx) line 442). |
+| `GET /v1/diagnostics/bundle` | the `diagnostics.read` permission | the live bundle as a download named `probectl-support-bundle.tar.gz`. The Admin page, Support & diagnostics, has a download link ([`LifecycleCards.tsx`](../web/src/routes/admin/LifecycleCards.tsx) line 443). |
 | `probectl diagnostics bundle` | the same permission, through `PROBECTL_API_URL` and `PROBECTL_API_TOKEN` | the same bytes written to standard output, so redirect them to a file |
 | `GET /v1/diagnostics` and `probectl diagnostics status` | the same permission | the deep-health report as JSON, plus `self_metrics` and `build` |
 | `probectl-control support-bundle [-o file]` | shell access to the control-plane host and its environment | the offline bundle, with no running server |
@@ -94,7 +94,7 @@ The CLI prints a download exactly as the server sent it ([`generic.go`](../inter
 
 The offline `probectl-control support-bundle -o file` creates a private `0600` file and refuses an existing path or symlink. Choose a new filename for each capture; the archive still contains operational details after secret redaction.
 
-**Who holds `diagnostics.read`.** The permission is registered by migration [`0034_diagnostics.sql`](../migrations/0034_diagnostics.sql). The system `admin` role holds every permission ([`0094`](../migrations/0094_system_roles_every_tenant.sql)). Migration [`0103`](../migrations/0103_system_role_operator_key_exclusions.sql) removed it from the `viewer` and `editor` roles, and `EnsureSystemRoles` ([`rbac.go`](../internal/store/rbac.go) lines 502-503) keeps it out of new tenants. The routes are declared with this permission in [`v1.go`](../internal/control/v1.go) lines 202-203.
+**Who holds `diagnostics.read`.** The permission is registered by migration [`0034_diagnostics.sql`](../migrations/0034_diagnostics.sql). The system `admin` role holds every permission ([`0094`](../migrations/0094_system_roles_every_tenant.sql)). Migration [`0103`](../migrations/0103_system_role_operator_key_exclusions.sql) removed it from the `viewer` and `editor` roles, and `EnsureSystemRoles` ([`rbac.go`](../internal/store/rbac.go) lines 503-504) keeps it out of new tenants. The routes are declared with this permission in [`v1.go`](../internal/control/v1.go) lines 203-204.
 
 The report and the bundle routes are in the generated Go client ([`pkg/sdk/sdk.gen.go`](../pkg/sdk/sdk.gen.go), `GetV1Diagnostics`) and the generated TypeScript client ([`web/src/api/sdk.gen.ts`](../web/src/api/sdk.gen.ts)).
 
@@ -294,7 +294,7 @@ Alert rules ship in two [Helm](glossary.md#helm) charts as `PrometheusRule` obje
 The [self-alerts runbook](runbooks/probectl-self-alerts.md) lists each alert and the first response. What the repository proves about them:
 
 - `scripts/check_helm_hardening.sh` renders both charts, requires the rules when the switch is on, and refuses a default render that includes them.
-- `TestRunOpsPrometheusRuleMetricsAreRegistered` ([`prometheusrule_contract_test.go`](../cmd/probectl-control/prometheusrule_contract_test.go) line 144) fails when one of the eight run-operations alerts names a series the control plane never registers.
+- `TestRunOpsPrometheusRuleMetricsAreRegistered` ([`prometheusrule_contract_test.go`](../cmd/probectl-control/prometheusrule_contract_test.go) line 156) fails when one of the eight run-operations alerts names a series the control plane never registers.
 - Two `promtool` (Prometheus's rule-testing command) fixtures ([control plane](../deploy/helm/probectl/tests/prometheusrule-runops.promtool.yaml), [agent](../deploy/helm/probectl-agent/tests/prometheusrule.promtool.yaml)) describe firing and clear cases. The Helm CI job runs both against the rendered rules through [`check_prometheus_rules.sh`](../scripts/check_prometheus_rules.sh) in a pinned, network-isolated Prometheus image.
 
 ## Failure modes and limits

@@ -19,6 +19,12 @@ v0.6.6 was never published ([Verifying release artifacts](ops/verify-artifacts.m
 
 | First published in | Entry | Applies when | Required by |
 | --- | --- | --- | --- |
+| v0.7.11 | [Flow collectors installed by a playbook name their exporters](#0711-ansible-flow-collectors-name-their-exporters) | You install flow collectors with the `probectl_agents` [Ansible](glossary.md#ansible) role and never set its `allowed_sources` variables | [`main.yml`](../deploy/ansible/roles/probectl_agents/tasks/main.yml) |
+| v0.7.11 | [A collector without a bus refuses to start](#0711-a-collector-without-a-bus-refuses-to-start) | You run a flow, device, [eBPF](glossary.md#ebpf) or endpoint collector, or the [BMP](glossary.md#bmp) listener, and never set its bus mode | [`bus.go`](../internal/bus/bus.go) |
+| v0.7.11 | [A governance edit keeps what it leaves out](#0711-a-governance-edit-keeps-what-it-leaves-out) | You change the governance policy through the [API](glossary.md#api), the CLI or the provider console's API, and rely on a missing field being reset | [`edit.go`](../internal/govern/edit.go) |
+| v0.7.11 | [A fairness edit keeps what it leaves out](#0711-a-fairness-edit-keeps-what-it-leaves-out) | Your scripts set per-tenant fairness bounds through the provider API and rely on a missing bound being reset | [`fairness.go`](../ee/provider/fairness.go) |
+| v0.7.11 | [Viewer and Editor read the same in every tenant](#0711-viewer-and-editor-read-the-same-in-every-tenant) | You have [tenants](glossary.md#tenant) besides the default one, or people who hold the Viewer or Editor role in them | [`0300`](../migrations/0300_system_roles_match_in_every_tenant.sql) |
+| v0.7.11 | [A detection override keeps what it leaves out](#0711-a-detection-override-keeps-what-it-leaves-out) | You have rule files in `PROBECTL_NDR_RULES_DIR` that change a shipped rule | [`rules.go`](../internal/threat/rules.go) |
 | v0.7.0 | [Historical audit records](#historical-audit-records-during-upgrade) | Upgrading from v0.6.5 | [`audit.go`](../internal/audit/audit.go) |
 | v0.7.0 | [Per-tenant quarantine by default](#070-per-tenant-quarantine-by-default) | `siloed_isolation` license with a siloed or hybrid [tenant](glossary.md#tenant) | [`config.go`](../internal/config/config.go), [`0130_tenant_quarantine.sql`](../migrations/0130_tenant_quarantine.sql) |
 | v0.7.0 | [Per-tenant ClickHouse databases](#066-first-published-in-070-per-tenant-clickhouse-databases-are-read-as-the-reader-too) | Scoping on, and a siloed or hybrid tenant | [`config.go`](../internal/config/config.go), [`siloscope.go`](../internal/store/chclient/siloscope.go) |
@@ -27,6 +33,68 @@ v0.6.6 was never published ([Verifying release artifacts](ops/verify-artifacts.m
 | v0.5.0 | [Path-discovery history](#path-discovery-history) | You cross the path-store v1 to v2 boundary | [`clickhouse.go`](../internal/store/pathstore/clickhouse.go) |
 
 Four terms recur below. A **siloed** or **hybrid** tenant keeps its data in its own database rather than in the shared pooled one ([Isolation](isolation.md#how-you-choose-a-model)). A **residency plane** is a ClickHouse server that holds data in one region ([Isolation](isolation.md#residency)). The **control login** is the ClickHouse account the [control plane](glossary.md#control-plane) uses to write and to manage schema. The **reader login** is a second, SELECT-only account. A **row policy** is a ClickHouse rule that filters every query by the tenant named in the session setting, so the reader sees only that tenant's rows.
+
+### 0.7.11: Ansible flow collectors name their exporters
+
+**Release:** v0.7.11. Evidence: [`tasks/main.yml`](../deploy/ansible/roles/probectl_agents/tasks/main.yml) (the assertion that every flow listener names its exporters).
+
+**Who this affects:** you install flow collectors with the `probectl_agents` Ansible role and rely on its default `allowed_sources`, which used to be every private address (`10.0.0.0/8`, `172.16.0.0/12` and `192.168.0.0/16`).
+
+**What changed:** [NetFlow](glossary.md#netflow), IPFIX and sFlow have no sign-in, so the exporter list is the only thing between a listener and a stranger on the same network. The role now has no default list. A play that names no exporters stops before it changes the host, and the collector already running there keeps running with the configuration it has.
+
+**Before the next run:** set `probectl_flow_netflow_allowed_sources`, `probectl_flow_ipfix_allowed_sources` and `probectl_flow_sflow_allowed_sources` to your routers' addresses, or set `probectl_flow_<protocol>_enabled: false` for a listener you do not use. To keep the old behaviour, set the three private ranges yourself.
+
+**After the upgrade:** a sender you did not list shows as **Refused** under Planes > Flow and in the collector's log, with the address to add ([Flow](flow.md#failure-modes)). The packaged deb and rpm configuration files name one example address for a new install; a file you already edited is not touched.
+
+### 0.7.11: a collector without a bus refuses to start
+
+**Release:** v0.7.11. Evidence: [`bus.go`](../internal/bus/bus.go) (`CheckStandalone`).
+
+**Who this affects:** a flow, device, eBPF or endpoint collector, or the BMP listener, whose configuration names no bus mode. The packages, the [Helm](glossary.md#helm) chart and the Ansible role all name one.
+
+**What changed:** such a collector used to start on an in-process bus, report itself ready and deliver nothing. It now stops with a message that says what to set.
+
+**Before upgrading:** set `bus.mode` to `nats` or `kafka` and list `bus.brokers`. To try a collector without sending anything, set `bus.mode: memory`.
+
+### 0.7.11: a governance edit keeps what it leaves out
+
+**Release:** v0.7.11. Evidence: [`edit.go`](../internal/govern/edit.go) (`PolicyEdit`).
+
+**Who this affects:** scripts that call `PUT /v1/governance/policy`, `probectl governance set-policy` or the provider's `PUT /provider/v1/tenants/{id}/governance` with only some of the fields.
+
+**What changed:** a missing field used to be reset, so `{"ai_remote_egress": true}` also turned export redaction off. A missing field now stays as it is, a field you send replaces that field, and an empty object clears `classifications` or `strategies`. A category probectl does not know is refused instead of stored and ignored.
+
+**Before upgrading:** if a script withdraws AI consent by leaving `ai_remote_egress` out, send `false`. Scripts that send every field behave as before.
+
+### 0.7.11: a fairness edit keeps what it leaves out
+
+**Release:** v0.7.11. Evidence: [`fairness.go`](../ee/provider/fairness.go) (`handlePutFairness`).
+
+**Who this affects:** scripts that call `PUT /provider/v1/tenants/{id}/fairness` with only some of the bounds.
+
+**What changed:** a missing bound used to go back to the deployment default. It now keeps the value it has, and `0` goes back to the default.
+
+**Before upgrading:** if a script resets a bound by leaving it out, send `0`.
+
+### 0.7.11: Viewer and Editor read the same in every tenant
+
+**Release:** v0.7.11. Evidence: [`0300_system_roles_match_in_every_tenant.sql`](../migrations/0300_system_roles_match_in_every_tenant.sql).
+
+**Who this affects:** deployments with more than the default tenant. The built-in roles had drifted: outside the default tenant, a Viewer or an Editor could not use the assistant or the traffic explorer (`ai.query`), an Editor could not change metric settings (`metrics.write`), and an administrator could not change the governance policy (`governance.write`).
+
+**What changed:** the upgrade gives each built-in role the same permissions in every tenant. It takes nothing away and does not touch roles you made yourself. [Admin](admin.md) lists what each role holds.
+
+**Before upgrading:** if someone in another tenant must not use the assistant or the explorer, give them a role of your own instead of Viewer or Editor. Sending data to a remote AI model still needs that tenant's own consent ([AI egress](ai-egress.md)).
+
+### 0.7.11: a detection override keeps what it leaves out
+
+**Release:** v0.7.11. Evidence: [`rules.go`](../internal/threat/rules.go) (`overlayRule`).
+
+**Who this affects:** installs with rule files in `PROBECTL_NDR_RULES_DIR` that reuse the `id` of a shipped rule and leave some keys out.
+
+**What changed:** a key you left out used to be reset. A missing `suppress` became zero, so the rule raised a signal for every observation, and a missing `ports` list made `ndr-lateral-default` watch every port. A key you leave out now keeps the shipped value. Two rules of one kind also keep separate histories; they used to count each observation twice.
+
+**Before upgrading:** if you left `ports` out so that every port is watched, write `ports: []`. If you left `suppress` out on purpose, write `suppress: 0s`. `GET /v1/threat/rules` shows the values in force.
 
 ### Historical audit records during upgrade
 
@@ -93,7 +161,7 @@ The Helm README states that under its default rolling update the old pods keep s
 
 **Before upgrading:**
 
-1. Create the reader in ClickHouse and grant it `SELECT` on the control login's default database only: `CREATE USER probectl_reader IDENTIFIED WITH sha256_password BY '…'`, then `GRANT SELECT ON <database>.* TO probectl_reader`.
+1. Create the reader in ClickHouse and grant it `SELECT` on the control login's default database only: `CREATE USER probectl_reader IDENTIFIED WITH sha256_password BY '…' SETTINGS readonly = 2`, then `GRANT SELECT ON <database>.* TO probectl_reader`.
 2. Stage its owner-only (`0600`) credential file, `{"username":"probectl_reader","password":"…"}`. In Helm, add it to the `control.credentialFiles` Secret.
 3. Set `PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE` to that file's path. Its username must equal every scoped lane's `PROBECTL_*STORE_READER_USER`.
 

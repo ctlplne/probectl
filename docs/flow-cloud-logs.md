@@ -40,7 +40,7 @@ or a GCP subnetwork label) and sets `flow_protocol` to the provider name
 
 1. The agent loads its YAML and environment, then validates `cloud_import`. A remote
    import (object or queue) needs a `kafka` or `nats` bus
-   ([`config.go`](../internal/flow/config.go) line 312). The `memory` bus is refused.
+   ([`config.go`](../internal/flow/config.go) line 311). The `memory` bus is refused.
 2. The agent opens the bus and builds an emitter bound to the one `tenant_id` in its
    configuration ([`main.go`](../cmd/probectl-flow-agent/main.go) line 100).
 3. For an object or queue source, the agent creates a secrets resolver from its
@@ -193,7 +193,7 @@ The rules that hold for all three providers:
   The S3 read applies the same rule ([`s3.go`](../internal/objectstore/s3.go) line 197).
 - **The tenant comes from the collector, never the payload.** `tenant_id` is required
   in the collector configuration ([`config.go`](../internal/flow/config.go) lines 98,
-  286-287). Every parser stamps that value onto the record and ignores any tenant field
+  285-286). Every parser stamps that value onto the record and ignores any tenant field
   in the log ([`cloudflow.go`](../internal/flow/cloudflow/cloudflow.go) lines 94-97,
   345, 504, 597). The bus emitter keys each message with the same tenant
   ([`emit.go`](../internal/flow/emit.go) line 67). `TestEmitPublishesTenantBoundCloudRecords`

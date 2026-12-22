@@ -930,9 +930,9 @@ The memory bus is also a live, in-process-only publish and subscribe. It
 delivers only to a consumer in the *same* process and keeps no backlog. The
 standalone collectors (`probectl-flow-agent`, `probectl-device-agent`,
 `probectl-ebpf-agent`, `probectl-endpoint` and `probectl-bmp-listener`) have no
-such consumer. A collector left on `memory`, the shipped default, therefore
-discards **every** batch it publishes. Each collector logs a loud `WARN` at boot
-when its `PROBECTL_*_BUS_MODE` is `memory` or unset. A batch dropped for want of
+such consumer, so on `memory` one discards **every** batch it publishes. A
+collector with no `PROBECTL_*_BUS_MODE` therefore refuses to start and says what
+to set. One told to use `memory` starts, to try it out, and logs a loud `WARN`. A batch dropped for want of
 a subscriber is counted at `probectl_agent_bus_no_subscriber_total` and, on the
 control plane's own in-process bus, at `probectl_bus_memory_no_subscriber`,
 instead of reading as a silent publish success. Memory mode stays valid for the
@@ -1327,7 +1327,7 @@ Whole Peer Up decoding costs 128 bytes of memory admission per wire byte against
 | `PROBECTL_BMP_MAX_PREAUTH_HANDSHAKES` | `64` | concurrent unauthenticated mTLS handshakes; kept smaller than `PROBECTL_BMP_MAX_SESSIONS` so idle or slow-dripping sockets that never authenticate occupy at most this many slots (for at most the handshake timeout) and never consume a post-authentication session slot; must be positive |
 | `PROBECTL_BMP_MAX_SESSIONS_PER_SOURCE` | `32` | concurrent connections (pre-authentication plus admitted) allowed from one remote IP, so one noisy source cannot monopolize the pools; must be positive |
 | `PROBECTL_BMP_MAX_SESSIONS_PER_IDENTITY` | `4` | concurrent admitted sessions allowed for one registered router identity, so one compromised credential cannot monopolize the post-authentication pool; must be positive |
-| `PROBECTL_BMP_BUS_MODE` | `memory` | `memory` (volatile, dev only) \| `nats` (durable lightweight) \| `kafka` |
+| `PROBECTL_BMP_BUS_MODE` | *(required)* | `nats` (durable lightweight) \| `kafka`, or `memory` to try the listener without sending anything. Without a mode the listener refuses to start |
 | `PROBECTL_BMP_BUS_BROKERS` | (none) | comma-separated Kafka brokers (required for kafka mode) |
 | `PROBECTL_BMP_BUS_TLS_ENABLED` | `false` | TLS to Kafka brokers; required in kafka mode unless the explicit dev-only plaintext flag is set |
 | `PROBECTL_BMP_BUS_TLS_CA_FILE` | (none) | private CA bundle for Kafka |
@@ -1585,7 +1585,7 @@ The central idea in the keys below: **capture of [L7](glossary.md#l4-and-l7) (ap
 | `PROBECTL_EBPF_TENANT_ID`      | (required)  | the tenant the agent stamps on every flow. The agent refuses to start without it |
 | `PROBECTL_EBPF_HOST`           | OS hostname | observing host name, carried as each record's `host`. Also the `agent_id` fallback when no collector identity is set (single-node lightweight mode only) |
 | `PROBECTL_EBPF_AGENT_ID`       | (none)      | the registered collector identity every record carries as `agent_id`: the ID minted by `register-collector -plane ebpf` or `POST /v1/collectors/register`. The control plane checks the (tenant, `agent_id`) pair against the tenant's registry before it accepts a batch, so the control plane rejects every batch from an unregistered identity ([Tenant binding](ebpf-agent.md#tenant-binding-and-the-path-to-the-control-plane)). Printable, no whitespace, at most 128 bytes. Required with `PROBECTL_EBPF_CONTROL_PLANE_GRPC_ADDR` |
-| `PROBECTL_EBPF_BUS_MODE`       | `memory`    | `memory` (volatile, dev only) \| `nats` \| `kafka`, as for the flow, device and endpoint agents. The agent refuses any other value at startup ([`config.go`](../internal/ebpf/config.go)). NATS and Kafka modes need brokers. |
+| `PROBECTL_EBPF_BUS_MODE`       | *(required)* | `nats` \| `kafka`, or `memory` to try the agent without sending anything, as for the flow, device and endpoint agents. The agent refuses to start without a mode, or with any other value ([`config.go`](../internal/ebpf/config.go)). NATS and Kafka modes need brokers. |
 | `PROBECTL_EBPF_BUS_BROKERS`    | (none)      | comma-separated Kafka brokers (kafka mode)                     |
 | `PROBECTL_EBPF_BUS_NAMESPACE`  | (none)      | publish on this tenant's siloed bus lane (`probectl.<ns>.ebpf.flows`) instead of the shared topic; for per-tenant-namespaced (siloed) deployments. A malformed value refuses agent start |
 | `PROBECTL_EBPF_CONTROL_PLANE_GRPC_ADDR` | (none) | the control plane's agent gRPC listener (`host:port`): the agent's mTLS **policy channel**. Over it the agent fetches its tenant's L7 capture redaction floor and reports its capture posture. It carries policy only; flows still go to the bus. **Required for consented live L7 capture.** When it is unset, the agent refuses consented live capture (`probectl_ebpf_l7_capture_channel_refused` = 1), and the chart refuses `l7Capture.enabled` without `controlPlane.grpcAddr`. Setting it also requires `AGENT_ID`, `ROTATE_URL`, `CERT_FILE`, `KEY_FILE` and `CA_FILE`, or the agent refuses to start. The recorded fixture replay needs no channel |
@@ -1616,7 +1616,7 @@ The central idea in the keys below: **capture of [L7](glossary.md#l4-and-l7) (ap
 | `PROBECTL_EBPF_MAX_BATCH_BYTES` | `786432` | per-record bound for one published `FlowBatch`. The service map is a cumulative snapshot that travels with every flush, so an unbounded record outgrows the bus's per-message limit on a busy host. A code comment gives the Kafka limits as 1,000,012 bytes client-side and 1 MiB at the broker *(unverified here: no test proves them)*, after which the bus rejects every flush asynchronously. A flush above the bound splits into several records that together carry exactly the flush. `0` = unbounded (lightweight and test only). The agent logs undelivered records at ERROR (`ebpf publish FAILED`, with the bus's reason) and counts them in `publish_failures_total`. They also take the readiness probe down until a flush delivers cleanly |
 | `PROBECTL_EBPF_MAX_L7_CONNS`   | `8192`      | cap on live L7 per-connection trackers; the agent evicts the oldest-seen connection past the cap. `0` = unbounded |
 | `PROBECTL_EBPF_L7_CONN_IDLE_TTL` | `5m`      | the agent abandons a connection or edge idle longer than this on the flush ticker. Connection IDs have no socket-close signal yet, so this sweep bounds the maps |
-| `PROBECTL_EBPF_SPOOL_DIR` | (none) | absolute directory (YAML `spool_dir`). A shutdown flush the bus did not take (the bus is down as the agent stops) is written there as an owner-only file with an fsync. The next start, and every later flush until the bus takes it, delivers it before new data. It goes through the same tenant check, record bound and publish verification, and L7 calls are minimized again under the capture mode current at replay. A batch naming another tenant is kept as `.rejected` and never published. The service map in a batch replays only before the new process has published its own. Delivery is at-least-once: a batch whose bus flush timed out after some records landed may arrive twice. The spool holds at most 64 MiB. The packaged config and the agent chart (`flushSpool.*`, an `emptyDir` that survives a container restart) set it. Empty counts the undelivered flush in `publish_failures_total` and loses it |
+| `PROBECTL_EBPF_SPOOL_DIR` | (none) | absolute directory (YAML `spool_dir`). A flush the bus did not take, during an outage or as the agent stops, is written there as an owner-only file with an fsync. Every later flush, and the next start, delivers it before new data until the bus takes it. It goes through the same tenant check, record bound and publish verification, and L7 calls are minimized again under the capture mode current at replay. A batch naming another tenant is kept as `.rejected` and never published. The service map in a batch replays only before the new process has published its own. Delivery is at-least-once: a batch whose bus flush timed out after some records landed may arrive twice. The spool holds at most 64 MiB. The packaged config and the agent chart (`flushSpool.*`, an `emptyDir` that survives a container restart) set it. Empty holds undelivered flushes in memory instead, up to 8,192 flows and 4,096 L7 calls, and loses them when the agent stops; `publish_failures_total` counts each failed flush |
 | `PROBECTL_EBPF_HEALTH_STATE_DIR` | (none)    | write `live.json` and `ready.json` health state files for exec probes. The Helm [DaemonSet](glossary.md#daemonset) sets this from `health.stateDir` by default, so probes work without opening a plaintext listener. Each state file is limited to 16 KiB, and the agent fails closed on an oversized file before decoding |
 | `PROBECTL_EBPF_HEALTH_ADDR`    | (none)      | legacy plaintext health listener setting. Any nonempty value now refuses agent startup; migrate to `PROBECTL_EBPF_HEALTH_STATE_DIR` and the exec `healthcheck` probes. Helm refuses `health.mode=http` even with the old plaintext acknowledgment |
 | `PROBECTL_EBPF_LOG_LEVEL`      | `info`      | `debug` \| `info` \| `warn` \| `error`                         |
@@ -1683,7 +1683,7 @@ The policy fails closed. A `kafka` or `nats` bus without TLS refuses to start un
 | `PROBECTL_ENDPOINT_CONFIG`              | (none)         | path to the YAML config (`-config` flag overrides)               |
 | `PROBECTL_ENDPOINT_TENANT_ID`           | (required)     | the tenant the agent stamps on every result. The agent refuses to start without it |
 | `PROBECTL_ENDPOINT_AGENT_ID`            | OS hostname    | device identifier in the fleet                                   |
-| `PROBECTL_ENDPOINT_BUS_MODE`            | `memory`       | `memory` (volatile, dev only) \| `nats` (durable lightweight) \| `kafka`. A `nats` or `kafka` bus needs brokers                                              |
+| `PROBECTL_ENDPOINT_BUS_MODE`            | *(required without a control channel)* | `nats` (durable lightweight) \| `kafka`, or `memory` to try the agent without sending anything. A `nats` or `kafka` bus needs brokers                                              |
 | `PROBECTL_ENDPOINT_BUS_BROKERS`         | (none)         | comma-separated brokers (`nats` and `kafka` modes)               |
 | `PROBECTL_ENDPOINT_BUS_NAMESPACE`       | (none)         | publish on this tenant's siloed bus lane instead of the shared topic (siloed deployments). A malformed value refuses start |
 | `PROBECTL_ENDPOINT_CONTROL_ADDR`         | (none)         | `control.address`, the operator's mTLS agent listener as `host:port` |
@@ -1717,7 +1717,7 @@ The collector reads a YAML file and then applies the `PROBECTL_FLOW_*` environme
 | `PROBECTL_FLOW_TENANT_ID` | (required) | The [tenant](glossary.md#tenant) every record is stamped with. The collector refuses to start without it. Same name as the other agents use; the older `PROBECTL_FLOW_TENANT` still works, and `PROBECTL_FLOW_TENANT_ID` wins when both are set. |
 | `PROBECTL_FLOW_BUS_NAMESPACE` | (none) | Publish this agent's batches on its tenant's own bus lane, `probectl.<namespace>.flow.events`, instead of the shared topic. The collector refuses to start on a malformed value. The device, eBPF and endpoint agents have the same key: `PROBECTL_DEVICE_BUS_NAMESPACE`, `PROBECTL_EBPF_BUS_NAMESPACE`, `PROBECTL_ENDPOINT_BUS_NAMESPACE`. |
 | `PROBECTL_FLOW_AGENT_ID` | OS hostname | Collector identifier. It must be non-blank and at most 128 bytes. |
-| `PROBECTL_FLOW_BUS_MODE` | `memory` | `memory` (volatile, development only), `nats` (durable) or `kafka`. Any other value refuses start. |
+| `PROBECTL_FLOW_BUS_MODE` | *(required)* | `nats` (durable) or `kafka`, or `memory` to try the collector without sending anything. No value, or any other value, refuses start. |
 | `PROBECTL_FLOW_BUS_BROKERS` | (none) | Comma-separated brokers. `nats` and `kafka` modes refuse to start without them. |
 | `PROBECTL_FLOW_NETFLOW_ENABLED` | `true` | Serve NetFlow v5 and v9 on one socket. |
 | `PROBECTL_FLOW_NETFLOW_LISTEN` | `127.0.0.1:2055` | NetFlow UDP listen address, `host:port`. Bind a non-loopback address only with an explicit exporter source list. |
@@ -1951,13 +1951,13 @@ behaviour: protocols, bus lanes, tenant binding, traps, neighbor evidence,
 discovery and limits. This section lists the keys.
 
 The agent reads a YAML file and then applies the `PROBECTL_DEVICE_*` variables
-over it ([`config.go`](../internal/device/config.go) lines 189-205 and 259-363). The
+over it ([`config.go`](../internal/device/config.go) lines 190-206 and 260-364). The
 file may not exceed 1 MiB, and the agent refuses a larger file before it decodes
-the YAML (`config.go` lines 25, 212-213 and 229-238). The device list and the trap
+the YAML (`config.go` lines 25, 213-214 and 230-239). The device list and the trap
 listener exist only in YAML ([`probectl-device-agent.example.yml`](../deploy/agent/probectl-device-agent.example.yml)).
 The variables below supply the tenant, the agent identity, the bus and one
 **quick-start device** for trying a single device fast
-(`config.go` lines 307-363).
+(`config.go` lines 308-364).
 
 The agent has these subcommands: `discover` (see [Discovery jobs](#discovery-jobs)),
 `config-check` and `version` ([`main.go`](../cmd/probectl-device-agent/main.go)
@@ -1972,7 +1972,7 @@ Set the top-level `collection_profile` to `minimal`, `standard` or
 `topology-rich`. [Built-in evidence-budget profiles](device-telemetry.md#built-in-evidence-budget-profiles)
 describes each profile and the `collection_overrides` block. A profile combined
 with the legacy top-level `interval`, `sensors`, `neighbors`,
-`gnmi.sample_interval` or `gnmi.paths` is refused (`config.go` lines 419-436).
+`gnmi.sample_interval` or `gnmi.paths` is refused (`config.go` lines 420-437).
 The override bounds are:
 
 | Override | Range | Error when outside |
@@ -1981,9 +1981,9 @@ The override bounds are:
 | `collection_overrides.gnmi_sample_interval` | 5 s to 1 h | `collection_overrides.gnmi_sample_interval must be between 5s and 1h` |
 | `collection_overrides.gnmi_paths` | at most the two compiled paths, no duplicates | `unsupported profile gNMI path` or `duplicate profile gNMI path` |
 
-(`config.go` lines 533-591.) Without a profile, an SNMP target polls every 60 s
+(`config.go` lines 534-592.) Without a profile, an SNMP target polls every 60 s
 on port 161, and a gNMI target samples every 30 s on port 9339
-(`config.go` lines 441-465).
+(`config.go` lines 442-466).
 
 `probectl nms-import config-export` can write a complete single-target
 `probectl.io/device-agent/v1` file from a reviewed Zabbix proposal. It introduces
@@ -1997,7 +1997,7 @@ observations to the control plane over a second, evidence-only identity. Setting
 any of its fields requires `control_addr`, `rotate_url`, `cert_file`, `key_file`
 and `ca_file` together; the agent refuses to start with `device: evidence
 requires control_addr, rotate_url, cert_file, key_file and ca_file together`
-(`config.go` lines 127-139). [How a record reaches the right tenant](device-telemetry.md#how-a-record-reaches-the-right-tenant)
+(`config.go` lines 128-140). [How a record reaches the right tenant](device-telemetry.md#how-a-record-reaches-the-right-tenant)
 explains the channel.
 
 `cert.pem`, `key.pem` and `server-ca.pem` must sit in one dedicated writable
@@ -2048,7 +2048,7 @@ counter_work_units must be positive` (`config.go` lines 370-377 and 180-182;
 | `PROBECTL_DEVICE_EVIDENCE_KEY_FILE` | (none) | evidence private key file; it stays on the collector |
 | `PROBECTL_DEVICE_EVIDENCE_CA_FILE` | (none) | CA bundle that verifies the control plane for the evidence connection |
 | `PROBECTL_DEVICE_EVIDENCE_SERVER_NAME` | (address host) | TLS server-name override; certificate verification stays required |
-| `PROBECTL_DEVICE_BUS_MODE`       | `memory`    | `memory` (volatile, development only) \| `nats` \| `kafka`; any other value is refused |
+| `PROBECTL_DEVICE_BUS_MODE`       | *(required)* | `nats` \| `kafka`, or `memory` to try the agent without sending anything; no value, or any other value, is refused |
 | `PROBECTL_DEVICE_BUS_BROKERS`    | (none)      | comma-separated broker list (`nats` and `kafka`)                  |
 | `PROBECTL_DEVICE_BUS_NAMESPACE`  | (none)      | publish on this tenant's siloed bus lane instead of the shared topic; a malformed value refuses start |
 | `PROBECTL_DEVICE_PROFILE`        | (none)      | `minimal` \| `standard` \| `topology-rich`; empty keeps the legacy explicit config |
@@ -2129,7 +2129,7 @@ authNoPriv traps from that source are refused instead of silently downgrading
 the configured privacy policy. SNMPv2c traps remain plaintext on UDP; use
 SNMPv3 authPriv for sensitive varbinds. The sender
 rules are in [SNMP trap authentication](device-telemetry.md#snmp-trap-authentication)
-([`trap.go`](../internal/device/trap.go) lines 258-285 and 368).
+([`trap.go`](../internal/device/trap.go) lines 266-293 and 376).
 
 #### gNMI transport
 
@@ -3362,8 +3362,9 @@ verify against it while public roots stay trusted for the OIDC provider and the
 SIEM *(unverified: the code path that merges the roots was not read)*.
 
 The overlay leaves the Prometheus admin API off, so tenant erasure reports
-`MANUAL STEP REQUIRED` for metric series and `complete` stays false. See [Tenant
-offboarding](runbooks/tenant-offboarding.md#a-tenant-with-metric-series-and-a-disabled-admin-api-cannot-finish).
+`MANUAL STEP REQUIRED` while the tenant still has metric series, and finishes once
+they are gone. See [Tenant
+offboarding](runbooks/tenant-offboarding.md#prometheus-with-its-admin-api-off).
 
 The one-shots `secrets-init` and `clickhouse-init`, the five required overlay
 passwords (Compose variables, not control-plane keys) and the certificate

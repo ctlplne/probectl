@@ -591,7 +591,7 @@ Missing or stale references leave the affected coverage unknown. The
 control plane keeps model and firmware matching local.
 
 The read needs the `metrics.read` and `entities.read` permissions for the selected source
-([`v1.go`](../internal/control/v1.go) line 288; [`device_config_policy.go`](../internal/control/device_config_policy.go)
+([`v1.go`](../internal/control/v1.go) line 289; [`device_config_policy.go`](../internal/control/device_config_policy.go)
 line 204). The selection is four canonical values: `context_id` (the routing context),
 `device_entity_id`, `agent_id` and `source_ref`
 ([`device_physical_inventory.go`](../internal/control/device_physical_inventory.go) lines 58-67).
@@ -975,19 +975,21 @@ References already resolve through the configured secret backends; [Secrets](sec
 ## SNMP trap authentication
 
 The trap listener accepts a trap only from a configured source
-([`trap.go`](../internal/device/trap.go) lines 242-286):
+([`trap.go`](../internal/device/trap.go) lines 250-294):
 
 - **SNMPv2c.** The packet's community must equal the community of a configured
-  `snmpv2c` source, and the sender's address must match that source.
+  `snmpv2c` source, and the sender's address must match that source. Both cross
+  the network readable, so use SNMPv3 where the device supports it. The agent
+  logs a warning for every SNMPv2c source.
 - **SNMPv3.** The agent refuses a trap that does not carry the authentication
   flag, that uses a security model other than the user-based security model
   (USM), or that has an empty username or engine ID. The username must then
   equal the username of a configured `snmpv3` source whose address matches. A
-  source needs both `USERNAME` and `AUTH_PASS` (line 368).
+  source needs both `USERNAME` and `AUTH_PASS` (line 376).
   If that source also has `PRIV_PASS`, the trap must carry authPriv; an
   authenticated but plaintext authNoPriv packet is refused.
 - **Address.** A source `address` is one exact IP address. An empty `address`
-  accepts any sender, so set it where the sender is fixed (lines 567-575).
+  accepts any sender, so set it where the sender is fixed (lines 575-583).
 
 Any other trap is refused and counted, and nothing is published.
 

@@ -41,7 +41,7 @@ Run these before any alert-specific step. They separate "probectl is unhealthy" 
 
 ## The alerts
 
-The numbers in parentheses are the default values of the named Helm keys, from [`values.yaml`](../../deploy/helm/probectl/values.yaml) lines 551-579 (agent chart: [`values.yaml`](../../deploy/helm/probectl-agent/values.yaml) lines 344-345). Keys ending in `For` set the `for:` duration.
+The numbers in parentheses are the default values of the named Helm keys, from [`values.yaml`](../../deploy/helm/probectl/values.yaml) lines 562-590 (agent chart: [`values.yaml`](../../deploy/helm/probectl-agent/values.yaml) lines 344-345). Keys ending in `For` set the `for:` duration.
 
 | Alert | Severity | Component | Fires when | Thresholds (default) |
 | --- | --- | --- | --- | --- |
@@ -52,11 +52,13 @@ The numbers in parentheses are the default values of the named Helm keys, from [
 | [`ProbectlReplicaLagHigh`](#probectlreplicalaghigh) | warning | `cluster` | `max(probectl_cluster_replica_lag_seconds)` above the limit | `replicaLagSeconds` (`30`), `replicaLagFor` (`5m`) |
 | [`ProbectlDLQGrowth`](#probectldlqgrowth) | critical | `ingest` | dead-letter counters grew by more than the limit in the window | `dlqGrowthWindow` (`5m`), `dlqGrowthEvents` (`0`), `dlqGrowthFor` (`2m`) |
 | [`ProbectlBusShedOrHandlerErrors`](#probectlbusshedorhandlererrors) | critical | `bus` | bus shed, handler-error or in-memory loss counters grew by more than the limit | `busErrorWindow` (`5m`), `busErrorEvents` (`0`), `busErrorFor` (`2m`) |
+| [`ProbectlBusConsumerLag`](#probectlbusconsumerlag) | critical | `bus` | a consumer's backlog stays above the limit, or the broker does not say how large it is | `busConsumerLagRecords` (`50000`), `busConsumerLagFor` (`15m`) |
 | [`ProbectlClickHouseWriteOrBreakerFailures`](#probectlclickhousewriteorbreakerfailures) | critical | `clickhouse` | span or log insert errors or breaker trips grew, or a breaker is open | `clickhouseFailureWindow` (`5m`), `clickhouseFailureEvents` (`0`), `clickhouseFailureFor` (`2m`) |
 | [`ProbectlAgentDarkFleet`](#probectlagentdarkfleet) | warning | `agents` | registered agents exist and the stale-heartbeat fraction is above the limit | `agentDarkFleetFraction` (`0.25`), `agentDarkFleetFor` (`10m`) |
 | [`ProbectlFairnessShedOrRejected`](#probectlfairnessshedorrejected) | warning | `fairness` | shed units or rejected queries grew by more than the limit | `fairnessWindow` (`5m`), `fairnessEvents` (`0`), `fairnessFor` (`5m`) |
 | [`ProbectlWORMExportGap`](#probectlwormexportgap) | critical | `audit` | seconds since the last successful audit export above the limit | `wormExportGapSeconds` (`7200`), `wormExportGapFor` (`10m`) |
-| [`ProbectlWORMSignatureFailures`](#probectlwormsignaturefailures) | critical | `audit` | signature or chain failures grew by more than the limit | `wormVerifyFailureWindow` (`5m`), `wormVerifyFailures` (`0`), `wormVerifyFailureFor` (`2m`) |
+| [`ProbectlWORMExportFailures`](#probectlwormexportfailures) | warning | `audit` | an audit export cycle failed inside the window | `wormExportFailureWindow` (`2h`), `wormExportFailures` (`0`), `wormExportFailureFor` (`2m`) |
+| [`ProbectlWORMSignatureFailures`](#probectlwormsignaturefailures) | critical | `audit` | verification failures grew by more than the limit | `wormVerifyFailureWindow` (`5m`), `wormVerifyFailures` (`0`), `wormVerifyFailureFor` (`2m`) |
 | [`ProbectlTenantQuarantined`](#probectltenantquarantined) | critical | `isolation` | any tenant is quarantined on any replica | `tenantQuarantinedFor` (`1m`) |
 | [`ProbectlEBPFChannelCertExpiring`](#probectlebpfchannelcertexpiring) | warning | `ebpf-agent` | an agent's channel certificate has less than the limit left | `channelCertExpirySeconds` (`21600`), `channelCertExpiryFor` (`10m`), in the agent chart |
 
@@ -128,6 +130,14 @@ Until this alert clears, every other probectl alert is blind: they read the same
 
 **What to check.** Meanings of each counter, and what to do when each rises, are in [The bus counters](../ops/data-plane.md#the-bus-counters) and [What to do when a counter rises](../ops/data-plane.md#what-to-do-when-a-counter-rises). Treat the alert as delivery pressure until producers retry cleanly: confirm producers retry, consumers run, and no broker or backpressure setting discards data. The series `probectl_bus_consumer_lag_max` exists, but no rule in the pack reads it; add your own rule if you need one ([The bus counters](../ops/data-plane.md#the-bus-counters)).
 
+### ProbectlBusConsumerLag
+
+**What it means.** Records wait on the bus because a consumer in the control plane is too slow or has stopped, or the broker did not answer how many wait. The rule is true when `probectl_bus_consumer_lag_max` is above `busConsumerLagRecords`, or `probectl_bus_consumer_lag_unavailable` is `1`, for `busConsumerLagFor`.
+
+**What happens inside.** Every 30 seconds each consumer asks its broker for its own backlog: [Kafka](../glossary.md#kafka)'s committed offset against the end of each partition, or JetStream's pending and unacknowledged counts ([`lag.go`](../../internal/bus/lag.go)). The question does not depend on the consumer receiving anything, so one that hangs shows. The gauge is the largest backlog of any consumer in the process.
+
+**What to check.** The console shows older data than it seems until the backlog drains. Look for store errors first ([`ProbectlClickHouseWriteOrBreakerFailures`](#probectlclickhousewriteorbreakerfailures)), then for a handler that keeps failing (`probectl_bus_handler_errors`), then for a control plane that is short of CPU. On Kafka, a record whose handler failed also holds back the committed offset behind it. Restarting a hung replica makes the broker hand its records to another. Records older than the broker's retention are deleted whether or not they were read.
+
 ### ProbectlClickHouseWriteOrBreakerFailures
 
 **What it means.** [ClickHouse](../glossary.md#clickhouse) writes failed, or a ClickHouse circuit breaker (a guard that stops calls to a failing service for a while) tripped or is open. The rule is true when either part holds:
@@ -163,13 +173,21 @@ Until this alert clears, every other probectl alert is blind: they read the same
 
 The exporter exists only when `PROBECTL_AUDIT_WORM_DIR` is set ([`builders.go`](../../cmd/probectl-control/builders.go) lines 1397-1404). If it is unset, the series is absent and `ProbectlWORMExportGap` can never fire. When it is set, the exporter runs only on the replica that holds the singleton lease, the cluster-wide lock that lets one replica run each background job ([`builders.go`](../../cmd/probectl-control/builders.go) lines 1404-1410; [High availability](../ha.md#leased-singleton-background-loops)). Every replica of that deployment registers the gauge, and a replica that has never exported reports `0` ([`worm.go`](../../internal/audit/worm.go) lines 244-246). The expression then evaluates to the current Unix time, which is above the threshold. In a multi-replica deployment, check which replica is firing before you investigate: the exporting replica is the one where `probectl_cluster_singleton_lease_holder` is `1`.
 
-**What to check.** Check object-store or volume reachability and free space, the volume's retention and object-lock posture, `PROBECTL_AUDIT_WORM_INTERVAL`, and access to the persisted signing key. A signing public key that does not match the configured one also stops the export: the exporter refuses to start a cycle, which raises `probectl_audit_worm_export_failures_total` and so reaches you only through this alert, eventually ([`worm.go`](../../internal/audit/worm.go) lines 485 and 573-580). Do not prune any audit rows from the database until the export is current. How the export works and what a full volume does: [Audit log](../audit.md#when-the-worm-volume-cannot-be-written).
+**What to check.** Check object-store or volume reachability and free space, the volume's retention and object-lock posture, `PROBECTL_AUDIT_WORM_INTERVAL`, and access to the persisted signing key. A signing public key that does not match the configured one also stops the export: the exporter refuses to start a cycle, which raises `probectl_audit_worm_export_failures_total` and [`ProbectlWORMExportFailures`](#probectlwormexportfailures) first ([`worm.go`](../../internal/audit/worm.go) lines 485 and 573-580). Do not prune any audit rows from the database until the export is current. How the export works and what a full volume does: [Audit log](../audit.md#when-the-worm-volume-cannot-be-written).
+
+### ProbectlWORMExportFailures
+
+**What it means.** An export cycle of the provider audit trail ended in an error inside `wormExportFailureWindow`. The window covers two default cycles, so the alert stays on until one succeeds. If none does, [`ProbectlWORMExportGap`](#probectlwormexportgap) follows.
+
+**What happens inside.** A cycle that cannot read the source, write a segment or start with the configured key raises `probectl_audit_worm_export_failures_total` and leaves the cursor where it was, so the next cycle exports the same events ([`worm.go`](../../internal/audit/worm.go)). Nothing is lost while the rows stay in the database.
+
+**What to check.** The control-plane log names the error. The usual causes are a full or read-only volume, storage that refuses the write, and a signing key that does not match the archive. Do not prune audit rows until a cycle succeeds.
 
 ### ProbectlWORMSignatureFailures
 
-**What it means.** Verification of the signed WORM segments or of the provider SQL chain failed. The rule adds the `increase()` of `probectl_audit_worm_signature_failures_total` and `probectl_audit_worm_chain_failures_total` over `wormVerifyFailureWindow`.
+**What it means.** Verification of the signed WORM segments or of the provider SQL chain failed. The rule takes the `increase()` of `probectl_audit_worm_chain_failures_total`, which counts every failed verification once, over `wormVerifyFailureWindow`.
 
-**What happens inside.** Each cycle verifies the signed segments, then re-verifies the retained SQL chain ([`worm.go`](../../internal/audit/worm.go) lines 316-372). Either failure calls `recordVerifyFailure`, which always raises `chain_failures_total`, and also raises `signature_failures_total` when the error text contains "signature" ([`worm.go`](../../internal/audit/worm.go) lines 429-437). A signature failure therefore raises both counters, and the rule's sum counts it twice. The counters are registered at [`worm.go`](../../internal/audit/worm.go) lines 236-239.
+**What happens inside.** Each cycle verifies the signed segments, then re-verifies the retained SQL chain ([`worm.go`](../../internal/audit/worm.go) lines 316-372). Either failure calls `recordVerifyFailure`, which always raises `chain_failures_total`, and also raises `signature_failures_total` when the error text contains "signature" ([`worm.go`](../../internal/audit/worm.go) lines 429-437). So the signature counter tells you which of the failures were bad signatures. The counters are registered at [`worm.go`](../../internal/audit/worm.go) lines 236-239.
 
 **What to check.** Treat it as possible tampering, a missing object or a rewritten SQL row until you explain it. Preserve the object-store contents before you change anything, verify with the persisted public key, and treat missing or corrupt segments as audit-integrity incidents. Restarting does not clear a chain failure. Follow [Incident response: preserve evidence](../security/incident-response.md#preserve-evidence-before-you-remediate).
 
@@ -207,7 +225,7 @@ This alert comes from the agent chart, not the control-plane chart, and it reads
 
 **What to check.** Read the agent log for the failure text. Typical causes are a control-plane API (`controlPlane.apiURL`) that the agent cannot reach or whose certificate does not chain to `server-ca.pem`, a revoked identity, and an identity directory the agent cannot write *(the last two are unverified here: no test or code comment names them as causes)* ([`values.yaml`](../../deploy/helm/probectl-agent/values.yaml) lines 160-180).
 
-**After expiry.** A new mTLS handshake may fail; an existing connection can continue until it reconnects. When the policy channel fails, a capture that starts afterward cannot record its posture, so consented layer 7 ([L7](../glossary.md#l4-and-l7)) capture is refused and `probectl_ebpf_l7_capture_channel_refused` is `1` ([`runtime.go`](../../internal/ebpf/runtime.go) lines 386-431). A running headers or full capture detaches after three consecutive failed policy checks, while metadata or length capture may continue ([`l7floor.go`](../../internal/ebpf/l7floor.go) lines 257-299). Layer 4 flows continue. If renewal cannot recover after expiry, re-register the collector with `POST /v1/collectors/register` and `plane=ebpf`, then update the identity Secret. [eBPF L7 capture](../ebpf-l7-capture.md) describes the channel.
+**After expiry.** A new mTLS handshake may fail; an existing connection can continue until it reconnects. When the policy channel fails, a capture that starts afterward cannot record its posture, so consented layer 7 ([L7](../glossary.md#l4-and-l7)) capture is refused and `probectl_ebpf_l7_capture_channel_refused` is `1` ([`runtime.go`](../../internal/ebpf/runtime.go) lines 390-435). A running headers or full capture detaches after three consecutive failed policy checks, while metadata or length capture may continue ([`l7floor.go`](../../internal/ebpf/l7floor.go) lines 257-299). Layer 4 flows continue. If renewal cannot recover after expiry, re-register the collector with `POST /v1/collectors/register` and `plane=ebpf`, then update the identity Secret. [eBPF L7 capture](../ebpf-l7-capture.md) describes the channel.
 
 ## Tuning
 

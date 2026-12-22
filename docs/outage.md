@@ -282,7 +282,7 @@ For this feature:
 - The handler takes the tenant from the authenticated principal, not from the
   request ([`outageapi.go:121-124`](../internal/control/outageapi.go)).
 - The route needs the `metrics.read` permission, and the handler is audited as
-  a sensitive read ([`v1.go:175`](../internal/control/v1.go),
+  a sensitive read ([`v1.go:176`](../internal/control/v1.go),
   [`audit_policy.go:473`](../internal/control/audit_policy.go)). probectl checks the tenant before
   permissions ([Glossary](glossary.md#tenant)), then applies
   [RBAC](glossary.md#rbac-and-abac) (role-based access control).
@@ -308,7 +308,7 @@ Two tests prove the isolation: `TestSnapshotAffectedTestsAndTenantIsolation`
 
 The command-line interface (CLI) equivalent is `probectl outage list`
 ([`surfaces.go:504-506`](../internal/cli/surfaces.go)). The page in the console is
-**Internet outages** at `/outages` ([`messages.ts:870`](../web/src/i18n/messages.ts),
+**Internet outages** at `/outages` ([`messages.ts:875`](../web/src/i18n/messages.ts),
 [`surfaces.ts:768-773`](../web/src/surfaces.ts)).
 
 ### Degraded modes

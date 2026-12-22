@@ -157,8 +157,8 @@ The signed claims are ([`license.go:173-181`](../internal/license/license.go)):
 
 `tenant_band` is enforced when the provider plane creates a tenant: past the
 band, creation fails with `tenant_band_exhausted`
-([`service.go:596-604`](../ee/provider/service.go),
-[`handler.go:921-922`](../ee/provider/handler.go)). It never stops telemetry
+([`service.go:623-631`](../ee/provider/service.go),
+[`handler.go:931-932`](../ee/provider/handler.go)). It never stops telemetry
 that is already running.
 
 Verification rejects the file when any of these hold
@@ -245,7 +245,7 @@ overlay, which mounts the file and sets `PROBECTL_LICENSE_FILE`
 ([`license.yml:20-22`](../deploy/compose/license.yml)). Helm takes
 `license.existingSecret`, a Secret holding the license file, and sets the
 variable from `license.mountPath` and `license.key`
-([`deployment.yaml:180-183`](../deploy/helm/probectl/templates/deployment.yaml)).
+([`deployment.yaml:184-187`](../deploy/helm/probectl/templates/deployment.yaml)).
 
 The state comes from `expires_at` and the clock
 ([`license.go:458-472`](../internal/license/license.go)):
@@ -279,10 +279,10 @@ paths return it:
 | Path | Returned from | Response to the caller |
 | --- | --- | --- |
 | Tenant key rotation and BYOK activation | [`writegate.go:36-37`](../internal/tenantcrypto/writegate.go) | `403` ([`keysapi.go:87`](../internal/control/keysapi.go)) |
-| Data-governance policy edits (except withdrawing remote-AI consent) | [`writegate.go:50-54`](../internal/govern/writegate.go) | [`governanceapi.go:164`](../internal/control/governanceapi.go) |
+| Data-governance policy edits (except withdrawing remote-AI consent) | [`writegate.go:50-56`](../internal/govern/writegate.go) | [`governanceapi.go:154-158`](../internal/control/governanceapi.go) |
 | Remediation proposals, approvals, FlowSpec, diversion, routing-transfer review | [`writegate.go`](../internal/remediation/writegate.go) and its siblings | `403`, code `license_read_only` ([`remediationapi.go:196-197`](../internal/control/remediationapi.go)) |
 | Inventory discovery from a network management system | [`sync.go:115-128`](../ee/rmm/sync.go), [`nmsimportapi.go:185-186`](../internal/control/nmsimportapi.go) | `403`, code `license_read_only` |
-| Provider plane: new tenants and config | `ErrReadOnly` in [`service.go:334-341`](../ee/provider/service.go) | `403`, `license_read_only` ([`handler.go:919-920`](../ee/provider/handler.go)) |
+| Provider plane: new tenants and config | `ErrReadOnly` in [`service.go:335-342`](../ee/provider/service.go) | `403`, `license_read_only` ([`handler.go:929-930`](../ee/provider/handler.go)) |
 
 Reads, decryption and telemetry never use `ErrReadOnly`
 ([`license.go:217-219`](../internal/license/license.go)). Admin → Encryption
@@ -333,11 +333,11 @@ behavior, not gating.
 
 Commercial features are **hidden** when unlicensed. There is no locked
 feature and no upgrade prompt. The one exception is **Admin → Editions**,
-served by `GET /v1/editions` ([`v1.go:178`](../internal/control/v1.go),
+served by `GET /v1/editions` ([`v1.go:179`](../internal/control/v1.go),
 [`editionsapi.go:71-87`](../internal/control/editionsapi.go)). The
 `EditionsCard` renders the license state and the whole feature table, with
 "Not licensed" for what the file does not grant
-([`LifecycleCards.tsx:642-690`](../web/src/routes/admin/LifecycleCards.tsx)).
+([`LifecycleCards.tsx:643-691`](../web/src/routes/admin/LifecycleCards.tsx)).
 These places carry the hiding:
 
 - the API answers `404` for an unattached feature (above);

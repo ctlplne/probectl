@@ -34,7 +34,7 @@ probectl keeps two chains:
 
 Source: the hash binding is `chainEventHash` and `providerStream` in
 [`audit.go`](../internal/audit/audit.go); the provider read route is in
-[`ee/provider/handler.go`](../ee/provider/handler.go) line 208.
+[`ee/provider/handler.go`](../ee/provider/handler.go) line 210.
 
 The provider stream is a separate privilege domain. How operators sign in, what
 the provider database role may touch and how a break-glass grant works are in
@@ -280,11 +280,14 @@ Four limits matter to an auditor:
   operational actions always wait for a writable database and answer
   `503 writer_unavailable`. A replica that stops with a non-empty queue loses
   those entries.
-- **Some entries are best effort.** `auth.login_failed`,
-  `security.enrollment_rejected`, `agent.enrolled` and `agent.identity.rotated`
-  record something that has already happened or been refused. If their append
-  fails, probectl logs a warning and carries on. `auth.login_failed` is also
-  skipped when no tenant can be resolved for the attempt.
+- **Some entries are best effort.** `auth.login_failed` and
+  `security.enrollment_rejected` record something that has already been refused.
+  If their append fails, probectl logs a warning and carries on.
+  `auth.login_failed` is also skipped when no tenant can be resolved for the
+  attempt. An identity is the opposite: `agent.enrolled`,
+  `agent.identity.rotated`, `agent.revoked` and `collector.registered` are saved
+  in the transaction that makes the change, so if the entry cannot be written,
+  nothing is issued or revoked and the caller gets `503`.
 - **An entry says a request was authorized, not that it finished.** The
   route-level event is written before the handler runs and carries
   `outcome: authorized`. An action that then fails still has its entry.
@@ -337,7 +340,7 @@ a permanent retention barrier, and the redaction outlives the entry
 
 | Question | Answer | Evidence |
 | --- | --- | --- |
-| Who can read a tenant's stream through the API? | A principal with `audit.read`, one of the [RBAC](glossary.md#rbac-and-abac) permissions. The system roles `viewer` and `editor` hold it, because they hold every permission ending in `.read` except `diagnostics.read`, `fairness.read` and `flow.agreements.read`. `admin` holds it too. | [`rbac.go`](../internal/store/rbac.go) lines 476-491 (viewer and editor seeds), 500-503; [`0094`](../migrations/0094_system_roles_every_tenant.sql) |
+| Who can read a tenant's stream through the API? | A principal with `audit.read`, one of the [RBAC](glossary.md#rbac-and-abac) permissions. The system roles `viewer` and `editor` hold it, because they hold every permission ending in `.read` except `diagnostics.read`, `fairness.read` and `flow.agreements.read`. `admin` holds it too. | [`rbac.go`](../internal/store/rbac.go) lines 477-492 (viewer and editor seeds), 500-503; [`0094`](../migrations/0094_system_roles_every_tenant.sql) |
 | Who can reveal break-glass attribution? | Only a principal with `ir.investigate` and a multi-factor session. Migration 0081 grants it to the system role `ir-investigator` in every existing tenant; migration 0103 removed it from `admin`, `editor` and `viewer`, so `ir-investigator` is the only system role that holds it. | [Reveal](#reveal-an-attribution) |
 | Can the application role change or delete an entry? | No. It holds `SELECT` and `INSERT` on `audit_events`. Row policies `audit_select` and `audit_insert` allow reads and inserts for the current tenant only, and no `UPDATE` or `DELETE` policy exists. | [`0007`](../migrations/0007_app_role.sql) line 30; [`0005`](../migrations/0005_audit.sql) lines 40-47 |
 | What else gates an insert? | A restrictive insert policy, `tenant_audit_write_eligibility`, and a trigger, `tenant_audit_write_fence`, that fires even where triggers are disabled for a session (`ENABLE ALWAYS`). | [`0083`](../migrations/0083_tenant_audit_write_fence.sql) lines 146-174; [`0075`](../migrations/0075_audit_stream_heads.sql) lines 89-92; [`0045`](../migrations/0045_audit_provider_least_privilege.sql) lines 34-35 |

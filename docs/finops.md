@@ -143,7 +143,7 @@ This page shows no sample response, because the repository holds no recorded res
 
 ## Outputs
 
-- `GET /v1/cost/summary` needs the permission `metrics.read` ([`v1.go`](../internal/control/v1.go) line 167). The audit log records the read as a sensitive read ([`audit_policy.go`](../internal/control/audit_policy.go) line 467). The tenant comes from the caller's credential ([`costapi.go`](../internal/control/costapi.go), `handleCostSummary`). The body is `cost_running` plus a `summary` object with:
+- `GET /v1/cost/summary` needs the permission `metrics.read` ([`v1.go`](../internal/control/v1.go) line 168). The audit log records the read as a sensitive read ([`audit_policy.go`](../internal/control/audit_policy.go) line 467). The tenant comes from the caller's credential ([`costapi.go`](../internal/control/costapi.go), `handleCostSummary`). The body is `cost_running` plus a `summary` object with:
   - the totals (`total_bytes`, `total_usd`) and the breakdowns `by_class`, `by_service` and `by_team`;
   - `chatty_pairs`, the 50 zone-pair conversations with the most bytes;
   - `trend`, hourly buckets for the last 168 hours;

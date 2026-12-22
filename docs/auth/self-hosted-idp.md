@@ -171,7 +171,7 @@ Two kinds of IdP exist, and they are reached differently on purpose.
 | Used when | No enabled tenant row exists | An enabled tenant row exists; it wins for that tenant |
 | Address it may have | In-cluster [DNS](../glossary.md#dns), RFC1918 (private), or loopback | A public address only |
 | Outbound client | `DeploymentIDPClient`: verified TLS, optional [CA](../glossary.md#ca) bundle ([`oidc.go:63-65`](../../internal/auth/oidc.go)) | `GuardedHTTPClient`: verified TLS plus a dialer that refuses reserved addresses ([`oidc.go:39`](../../internal/auth/oidc.go)) |
-| Permission | Not applicable | `directory.read` to read, `directory.write` to write ([`v1.go:236-237`](../../internal/control/v1.go)) |
+| Permission | Not applicable | `directory.read` to read, `directory.write` to write ([`v1.go:237-238`](../../internal/control/v1.go)) |
 
 The tenant IdP is tenant input, so every call to it (discovery, keys, code
 exchange) goes through the guarded client. The guard blocks server-side request
@@ -292,7 +292,7 @@ PROBECTL_OIDC_REDIRECT_URL=https://localhost:8443/auth/callback
 
 For a [Kubernetes](../glossary.md#kubernetes) install, set the chart's `oidc.issuer`, `oidc.clientId`,
 `oidc.clientSecret` and `oidc.redirectUrl`
-([`values.yaml:221-226`](../../deploy/helm/probectl/values.yaml)). The chart stores
+([`values.yaml:224-229`](../../deploy/helm/probectl/values.yaml)). The chart stores
 the secret in its Secret ([`secret.yaml:51-52`](../../deploy/helm/probectl/templates/secret.yaml)).
 The repository holds no production Dex manifest and no setup for any other IdP.
 Dex's own documentation covers its connectors and storage.

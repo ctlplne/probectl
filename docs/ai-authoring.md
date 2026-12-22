@@ -22,7 +22,7 @@ Every proposal passes the same steps, in this order.
 
 | Step | What happens inside | Where |
 | --- | --- | --- |
-| 1. Check the caller | The route requires the `test.write` permission, after the [tenant](glossary.md#tenant) boundary. | [`v1.go:231-232`](../internal/control/v1.go) |
+| 1. Check the caller | The route requires the `test.write` permission, after the [tenant](glossary.md#tenant) boundary. | [`v1.go:232-233`](../internal/control/v1.go) |
 | 2. Propose | An **author** turns the prompt into a candidate configuration. Discovery turns observations into candidates. | [`author.go:55-65`](../internal/ai/author/author.go), [`discovery.go:59-98`](../internal/ai/author/discovery.go) |
 | 3. Clean | `testspec.Clean` normalizes the candidate, then validates it. | [`spec.go:141-147`](../internal/testspec/spec.go) |
 | 4. Return | Only a candidate that passed step 3 is returned. | [`author.go:60-64`](../internal/ai/author/author.go), [`discovery.go:80-83`](../internal/ai/author/discovery.go) |
@@ -48,10 +48,10 @@ The defaults are the constants in [`spec.go:47-48`](../internal/testspec/spec.go
 
 | Author | When it runs | What it does |
 | --- | --- | --- |
-| `heuristic` | The model provider is the default built-in one ([Configuration](configuration.md#ai-assistant)), or the model adapter could not be built | A fixed set of rules, no model and no network call ([`authoring.go:27-40`](../internal/control/authoring.go), [`model_builtin.go:29`](../internal/ai/model_builtin.go)) |
+| `heuristic` | The model provider is the default built-in one ([Configuration](configuration.md#ai-assistant)), or the model adapter could not be built | A fixed set of rules, no model and no network call ([`authoring.go:28-41`](../internal/control/authoring.go), [`model_builtin.go:29`](../internal/ai/model_builtin.go)) |
 | the model's name | `PROBECTL_AI_MODEL_PROVIDER` selects a model | Asks the [LLM](glossary.md#llm) (large language model) for strict JSON (JavaScript Object Notation) ([`author.go:207-236`](../internal/ai/author/author.go)) |
 
-The `source` field of the proposal names the author. The provider keys are in [Configuration](configuration.md#ai-assistant). If the adapter cannot be built, the [control plane](glossary.md#control-plane) logs a warning and falls back to the heuristic ([`ai.go:264-267`](../internal/control/ai.go)).
+The `source` field of the proposal names the author. The provider keys are in [Configuration](configuration.md#ai-assistant). If the adapter cannot be built, the [control plane](glossary.md#control-plane) logs a warning and falls back to the heuristic ([`ai.go:266-269`](../internal/control/ai.go)).
 
 **The heuristic author** is deterministic and works with no network, so it is air-gapped by construction. It tries four rules in a fixed order and uses the first that matches ([`author.go:104-137`](../internal/ai/author/author.go)):
 
@@ -76,18 +76,18 @@ The proof is [`TestShippedModelAuthoringThroughAStandInModel`](../internal/ai/mo
 
 | Source | Permission needed besides `test.write` | What is read |
 | --- | --- | --- |
-| [Incident](glossary.md#incident) targets | `incident.read` | The 500 most recent incidents, minus outage-scope incidents ([`authoring.go:114-118`](../internal/control/authoring.go), [`incidents.go:78`](../internal/store/incidents.go), [`incidents.go:103-120`](../internal/store/incidents.go)) |
-| Flow destinations | `flow.read` | The top 20 destination addresses of the last hour ([`authoring.go:84-88`](../internal/control/authoring.go), [`authoring.go:159-170`](../internal/control/authoring.go)) |
+| [Incident](glossary.md#incident) targets | `incident.read` | The 500 most recent incidents, minus outage-scope incidents ([`authoring.go:115-119`](../internal/control/authoring.go), [`incidents.go:78`](../internal/store/incidents.go), [`incidents.go:125-142`](../internal/store/incidents.go)) |
+| Flow destinations | `flow.read` | The top 20 destination addresses of the last hour ([`authoring.go:85-89`](../internal/control/authoring.go), [`authoring.go:160-171`](../internal/control/authoring.go)) |
 | Service map | `topology.read` | The busiest [eBPF](glossary.md#ebpf) service-map destinations of the last hour (`discoverServiceObservations` in [`authoring.go`](../internal/control/authoring.go)) |
 | Resolver names | `threat.read` | The 20 registered domains your bound resolvers answered most over the kept days, each with at least 2 lookups (`discoverDNSObservations` in [`resolver_dns_names.go`](../internal/control/resolver_dns_names.go)); see [Resolver names](#resolver-names) |
 
-For each source, [RBAC and ABAC](glossary.md#rbac-and-abac) both apply: an attribute-based deny overrides the role grant, and a caller who lacks one source still gets proposals from the others ([`authoring.go:109-118`](../internal/control/authoring.go), `discoverPermittedSources` in [`authoring.go`](../internal/control/authoring.go)). A caller with none of the extra permissions gets an empty list. The tenant comes from the authenticated principal, never from the request, and the flow-store query carries it again ([`authoring.go:105-108`](../internal/control/authoring.go), [`authoring.go:163-168`](../internal/control/authoring.go)).
+For each source, [RBAC and ABAC](glossary.md#rbac-and-abac) both apply: an attribute-based deny overrides the role grant, and a caller who lacks one source still gets proposals from the others ([`authoring.go:110-119`](../internal/control/authoring.go), `discoverPermittedSources` in [`authoring.go`](../internal/control/authoring.go)). A caller with none of the extra permissions gets an empty list. The tenant comes from the authenticated principal, never from the request, and the flow-store query carries it again ([`authoring.go:106-109`](../internal/control/authoring.go), [`authoring.go:164-169`](../internal/control/authoring.go)).
 
 Discovery then runs these rules ([`discovery.go:59-98`](../internal/ai/author/discovery.go)):
 
 | Rule | Behaviour |
 | --- | --- |
-| Threshold | The library defaults are a minimum count of 2 and a cap of 20 ([`discovery.go:46-51`](../internal/ai/author/discovery.go)); the route overrides the minimum to 1 for incidents ([`authoring.go:196`](../internal/control/authoring.go)). An incident target counts from one sighting. A flow destination needs at least 2 stored flow records in the window, and a resolver name at least 2 lookups over the kept days ([`authoring.go:87`](../internal/control/authoring.go), [`authoring.go:173-175`](../internal/control/authoring.go), [`resolver_dns_names.go`](../internal/control/resolver_dns_names.go)). |
+| Threshold | The library defaults are a minimum count of 2 and a cap of 20 ([`discovery.go:46-51`](../internal/ai/author/discovery.go)); the route overrides the minimum to 1 for incidents ([`authoring.go:197`](../internal/control/authoring.go)). An incident target counts from one sighting. A flow destination needs at least 2 stored flow records in the window, and a resolver name at least 2 lookups over the kept days ([`authoring.go:88`](../internal/control/authoring.go), [`authoring.go:174-176`](../internal/control/authoring.go), [`resolver_dns_names.go`](../internal/control/resolver_dns_names.go)). |
 | Skip prefixes | A bare [CIDR](glossary.md#prefix) range such as `192.0.2.0/24` is never proposed: a prefix is watched by routing monitoring, not probed. Discovery proposes hosts only ([`discovery.go:103-106`](../internal/ai/author/discovery.go)). |
 | Skip labels | An incident is also raised about a pair of hosts, a device policy or a service level. Its target is then a label, not an address, so it is never proposed. An incident target must be an IP address, a dotted name, a name with a port, or a web address (`Addressable` in [`target.go`](../internal/testspec/target.go)). |
 | Choose a type | A target that starts with `http` stays `http`. Otherwise the observation's port decides: 443 gives `http` on `https://<host>`, 80 gives `http`, 53 gives `dns`, any other port gives `tcp`, or `udp` when the traffic was [UDP](glossary.md#tcp-and-udp). With no port, a bare IP gives `icmp` and anything else gives an `https://<host>` check. An incident target such as `host:443` has its port stripped and becomes `https://host` ([`discovery.go:107`](../internal/ai/author/discovery.go), [`discovery.go:113-132`](../internal/ai/author/discovery.go)). |
@@ -99,7 +99,7 @@ A flow destination carries the service its traffic used. For the destinations th
 
 The thresholds, the one-hour window and the caps of 20 are constants in the code. They have no configuration key, so this page is their only home. How long resolver names are kept is the one exception: `PROBECTL_DNSTAP_NAME_DAYS`.
 
-Two failures behave on purpose. If the flow store fails, the route returns HTTP 503 "flow-derived discovery is temporarily unavailable" rather than an empty list that looks like "nothing to suggest"; a failed resolver-name read returns 503 "resolver-name discovery is temporarily unavailable" the same way ([`authoring.go:169-171`](../internal/control/authoring.go), [`authoring_test.go:285-297`](../internal/control/authoring_test.go)). Incident targets that are aggregate outage scopes (an [ASN](glossary.md#asn), a country or a region code) are filtered out, but an outage that names a real test endpoint stays eligible ([`incidents.go:103-120`](../internal/store/incidents.go)).
+Two failures behave on purpose. If the flow store fails, the route returns HTTP 503 "flow-derived discovery is temporarily unavailable" rather than an empty list that looks like "nothing to suggest"; a failed resolver-name read returns 503 "resolver-name discovery is temporarily unavailable" the same way ([`authoring.go:170-172`](../internal/control/authoring.go), [`authoring_test.go:285-297`](../internal/control/authoring_test.go)). Incident targets that are aggregate outage scopes (an [ASN](glossary.md#asn), a country or a region code) are filtered out, but an outage that names a real test endpoint stays eligible ([`incidents.go:125-142`](../internal/store/incidents.go)).
 
 The [eBPF](glossary.md#ebpf) service map feeds discovery too, for a caller with
 `topology.read` (`discoverServiceObservations` in [`authoring.go`](../internal/control/authoring.go)).
@@ -151,14 +151,14 @@ control-plane restart.
 
 | Route | Permission | Body | Success | Errors |
 | --- | --- | --- | --- | --- |
-| `POST /v1/ai/author` | `test.write` | `{"prompt": "..."}`, 1 to 2000 bytes after trimming | 200 with `spec`, `rationale`, `source` | 422 empty or oversized prompt, or no valid configuration; 503 model unavailable ([`authoring.go:51-82`](../internal/control/authoring.go)) |
+| `POST /v1/ai/author` | `test.write` | `{"prompt": "..."}`, 1 to 2000 characters after trimming | 200 with `spec`, `rationale`, `source` | 422 empty or oversized prompt, or no valid configuration; 503 model unavailable ([`authoring.go:52-83`](../internal/control/authoring.go)) |
 | `POST /v1/ai/discover` | `test.write`, plus `incident.read`, `flow.read`, `topology.read` and `threat.read` for their sources | none | 200 with `proposals` | 503 flow, service-map or resolver-name store unavailable; 401 no tenant ([`authoring.go`](../internal/control/authoring.go)) |
 
-The route table is [`v1.go:231-232`](../internal/control/v1.go), and the contract is `/v1/ai/author` and `/v1/ai/discover` in [`openapi.json`](../internal/control/openapi.json).
+The route table is [`v1.go:232-233`](../internal/control/v1.go), and the contract is `/v1/ai/author` and `/v1/ai/discover` in [`openapi.json`](../internal/control/openapi.json).
 
 ### Audit
 
-Each successful authoring call writes an `ai.author` audit event holding the proposed type and target, not the prompt ([`authoring.go:73-79`](../internal/control/authoring.go)). The event goes into the tenant's tamper-evident audit stream, and the route audit policy marks it a sensitive read ([`audit_policy.go:207`](../internal/control/audit_policy.go), [`audit_policy.go:535`](../internal/control/audit_policy.go)). Discovery is recorded as an operational route ([`audit_policy.go:219`](../internal/control/audit_policy.go), [`audit_policy.go:536`](../internal/control/audit_policy.go)). The write happens only when the control plane has a database pool ([`authoring.go:73`](../internal/control/authoring.go)). If the write fails, the control plane logs a warning and still returns the proposal ([`authoring.go:76-78`](../internal/control/authoring.go)).
+Each successful authoring call writes an `ai.author` audit event holding the proposed type and target, not the prompt ([`authoring.go:74-80`](../internal/control/authoring.go)). The event goes into the tenant's tamper-evident audit stream, and the route audit policy marks it a sensitive read ([`audit_policy.go:207`](../internal/control/audit_policy.go), [`audit_policy.go:535`](../internal/control/audit_policy.go)). Discovery is recorded as an operational route ([`audit_policy.go:219`](../internal/control/audit_policy.go), [`audit_policy.go:536`](../internal/control/audit_policy.go)). The write happens only when the control plane has a database pool ([`authoring.go:74`](../internal/control/authoring.go)). If the write fails, the control plane logs a warning and still returns the proposal ([`authoring.go:77-79`](../internal/control/authoring.go)).
 
 ### Surfaces
 
@@ -175,7 +175,7 @@ A proposal can name a private or loopback address. Creating a test against one n
 2. The operator ticks the checkbox for that one proposal. It starts unticked, and the page deletes any `allow_private_targets` the proposal carried ([`AuthoringPanel.tsx:76-79`](../web/src/routes/AuthoringPanel.tsx)).
 3. The receiving agent sets `test_sync.allow_private_targets: true` ([`config.go:98-101`](../internal/agent/config.go)).
 
-The control plane enforces the permission again when the test is created (`guardAllowPrivate`, [`v1.go:642`](../internal/control/v1.go), called at [`v1.go:550`](../internal/control/v1.go) and [`v1.go:606`](../internal/control/v1.go)).
+The control plane enforces the permission again when the test is created (`guardAllowPrivate`, [`v1.go:643`](../internal/control/v1.go), called at [`v1.go:551`](../internal/control/v1.go) and [`v1.go:607`](../internal/control/v1.go)).
 
 ## Worked example
 
@@ -263,7 +263,7 @@ ok  	github.com/ctlplne/probectl/internal/control
 
 | You see | Cause | What to do |
 | --- | --- | --- |
-| 422 "prompt is required (1–2000 characters)" | Empty prompt, or more than 2000 bytes after trimming. The limit counts bytes, so non-ASCII text hits it sooner ([`authoring.go:56-59`](../internal/control/authoring.go)). | Shorten the prompt. |
+| 422 "prompt is required (1–2000 characters)" | Empty prompt, or more than 2000 characters after trimming ([`authoring.go:57-60`](../internal/control/authoring.go)). | Shorten the prompt. |
 | 422 "could not derive a test from the request" | The heuristic found no URL, IP, hostname or known service ([`author.go:135`](../internal/ai/author/author.go)). | Name a target, or configure a model. |
 | 422 "the authored config was invalid" | A model answered with a configuration that fails the schema, with the rule it broke ([`author.go:60-63`](../internal/ai/author/author.go)). | Rephrase the request. |
 | 403 "remote AI model egress is disabled for this tenant" | The configured model is remote and your tenant has not consented to sending it data. Nothing was sent, and the refusal is in your audit chain (`handleAIAuthor` in [`authoring.go`](../internal/control/authoring.go)). | Record consent ([AI egress](ai-egress.md#turning-it-on)), or use the built-in heuristic or a loopback model. |

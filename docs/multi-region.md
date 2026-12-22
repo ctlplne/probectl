@@ -188,11 +188,11 @@ section describe the metadata database only. The telemetry store has a different
 RPO ([below](#metadata-vs-telemetry-the-rpo-asymmetry)).
 
 Replica lag is visible as `cluster.reader.lag_seconds` on `/readyz` and as the
-metric `probectl_cluster_replica_lag_seconds{region=…}`. The prober computes it
-as `now() - pg_last_xact_replay_timestamp()` on the replica
-([`pgprober.go`](../internal/cluster/pgprober.go)), so on an idle primary the
-value grows even when the replica is fully caught up. Read it together with write
-activity.
+metric `probectl_cluster_replica_lag_seconds{region=…}`. It is `0` while the
+replica is connected to the primary and has replayed everything it received, so a
+quiet primary does not look like a lagging replica. Otherwise it is the age of the
+last transaction the replica replayed
+([`pgprober.go`](../internal/cluster/pgprober.go)).
 
 ## Split-brain fencing (the safety core)
 

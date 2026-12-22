@@ -39,7 +39,7 @@ encoded in the schema name **and** the tenant bound for the transaction.
 `tenant_isolation` is recreated with that test, and a second policy,
 `tenant_schema_isolation`, is `RESTRICTIVE` with the same test, so an extra
 permissive policy cannot open the table
-([`planner.go:583-612`](../ee/silo/planner.go);
+([`planner.go:584-613`](../ee/silo/planner.go);
 [`silo_test.go:474-506`](../ee/silo/silo_test.go)). If routing ever sent a
 query to the wrong silo, the query would match no row.
 
@@ -55,7 +55,7 @@ license feature. `tierFeatures` grants it to **both** the Enterprise and the
 ([`license.go:112-123`](../internal/license/license.go): Enterprise at line
 116, MSP at line 120). The Core tier has none. Without it, a siloed or hybrid
 request fails with `siloed/hybrid isolation requires the siloed_isolation
-license feature` ([`service.go:586-589`](../ee/provider/service.go)).
+license feature` ([`service.go:613-616`](../ee/provider/service.go)).
 
 Both tiers create these tenants through the same provisioning code
 ([`service.go`](../ee/provider/service.go) `Provision`, writing
@@ -74,12 +74,12 @@ admin, reduced to operators and the tenant lifecycle
 `pooled` ([`0025_tenant_isolation.sql`](../migrations/0025_tenant_isolation.sql)).
 You set it when you create the tenant: `POST /provider/v1/tenants` takes
 `isolation_model` and `residency`
-([`handler.go:591-604`](../ee/provider/handler.go)). The call builds the
+([`handler.go:601-614`](../ee/provider/handler.go)). The call builds the
 isolated stores before it returns, so a siloed tenant never exists without its
-silo ([`service.go:569-571`](../ee/provider/service.go)). The model never
+silo ([`service.go:596-598`](../ee/provider/service.go)). The model never
 changes afterwards: `PATCH /provider/v1/tenants/{id}`, which the
 command-line interface (CLI) calls `isolation set-tenant`, renames the tenant
-and nothing else ([`service.go:825-842`](../ee/provider/service.go)).
+and nothing else ([`service.go:852-869`](../ee/provider/service.go)).
 
 **Per deployment.** Two settings shape the whole deployment. Their values and
 defaults live in [Configuration](configuration.md):
@@ -169,7 +169,7 @@ from the live catalog (public tables with `tenant_id`, minus the
 provider-owned ones), creates each with `CREATE TABLE ... (LIKE
 public.<table> INCLUDING ALL)`, then re-applies the boundary: `ENABLE` and
 `FORCE` the policy mechanism, and recreate both policies described above
-([`planner.go:92-118, 466-475, 597-612`](../ee/silo/planner.go)). `LIKE` does
+([`planner.go:92-118, 467-476, 598-613`](../ee/silo/planner.go)). `LIKE` does
 not copy policies, which is why the plan rebuilds them.
 
 **Startup check.** Before the server accepts traffic, the control plane runs
@@ -210,7 +210,7 @@ rationale is in [Tenant isolation at the storage layer](security/tenant-isolatio
 | Mechanism | Policy | Keyed on | Planes that define it | Who installs it |
 | --- | --- | --- | --- | --- |
 | Reader scope | `probectl_reader_scope` | the per-request setting `SQL_probectl_tenant`, bound to the reader login | flow, path, OTLP, eBPF, endpoint: each has `EnsureReaderRowPolicy` | the control plane at every start, when that plane's `*_TENANT_SCOPING` is on: `installCHReaderPolicy` calls `EnsureReaderRowPolicy` ([`builders.go:324, 360, 411, 436, 646-672`](../cmd/probectl-control/builders.go); also [`mcp_flow_sources.go:38`](../cmd/probectl-control/mcp_flow_sources.go) and [`mcp.go:142`](../cmd/probectl-control/mcp.go)) |
-| Per-tenant credential | `probectl_tenant_isolation` | `tenant_id = currentUser()`, for a ClickHouse user named exactly the tenant id | flow ([`flowstore/clickhouse.go:655-664`](../internal/store/flowstore/clickhouse.go)), path ([`pathstore/clickhouse.go:542-551`](../internal/store/pathstore/clickhouse.go)), OTLP ([`otelstore/clickhouse.go:1077-1086`](../internal/store/otelstore/clickhouse.go)); not eBPF or endpoint | nothing in production. `ensureRowPolicies` is unexported and its only callers are test files ([`pathstore/clickhouse_fake_test.go:244`](../internal/store/pathstore/clickhouse_fake_test.go), [`flowstore/query_scoping_isolation_test.go:89`](../internal/store/flowstore/query_scoping_isolation_test.go), [`flowstore/isolation_clickhouse_test.go:340`](../internal/store/flowstore/isolation_clickhouse_test.go), [`otelstore/query_scoping_isolation_test.go:96`](../internal/store/otelstore/query_scoping_isolation_test.go)) |
+| Per-tenant credential | `probectl_tenant_isolation` | `tenant_id = currentUser()`, for a ClickHouse user named exactly the tenant id | flow ([`flowstore/clickhouse.go:655-664`](../internal/store/flowstore/clickhouse.go)), path ([`pathstore/clickhouse.go:542-551`](../internal/store/pathstore/clickhouse.go)), OTLP ([`otelstore/clickhouse.go:1121-1130`](../internal/store/otelstore/clickhouse.go)); not eBPF or endpoint | nothing in production. `ensureRowPolicies` is unexported and its only callers are test files ([`pathstore/clickhouse_fake_test.go:244`](../internal/store/pathstore/clickhouse_fake_test.go), [`flowstore/query_scoping_isolation_test.go:89`](../internal/store/flowstore/query_scoping_isolation_test.go), [`flowstore/isolation_clickhouse_test.go:340`](../internal/store/flowstore/isolation_clickhouse_test.go), [`otelstore/query_scoping_isolation_test.go:96`](../internal/store/otelstore/query_scoping_isolation_test.go)) |
 
 In a running control plane, the reader-scope policy is the one that scopes
 reads. With scoping on, each read carries the `SQL_probectl_tenant` setting
@@ -476,9 +476,9 @@ closed for that tenant alone. The API answers `503` with code
 `tenant_quarantined` ([`errors.go:138`](../internal/control/errors.go)). The
 [alert](glossary.md#alert) `ProbectlTenantQuarantined` fires on the gauge
 `probectl_tenant_quarantined{reason}`
-([`prometheusrule.yaml:165`](../deploy/helm/probectl/templates/prometheusrule.yaml)),
+([`prometheusrule.yaml:186`](../deploy/helm/probectl/templates/prometheusrule.yaml)),
 and `GET /provider/v1/tenants/quarantine` lists each one
-([`openapi.json:730`](../ee/provider/openapi.json)). Quarantine is per
+([`openapi.json:757`](../ee/provider/openapi.json)). Quarantine is per
 replica: each replica proves the tenant for itself.
 
 **Browser sign-in.** A browser that sends `GET /auth/login` with
@@ -499,7 +499,7 @@ lane, a record in flight after a runtime quarantine is left unacknowledged
 ([`misrouted.go:64-100`](../internal/pipeline/misrouted.go)). The metrics store
 has no storage-level quarantine check. The [Kafka](glossary.md#kafka) offset window that bounds how
 long a quarantine can last is broker behaviour: the code only sets the reset
-offset ([`kafka.go:442-456`](../internal/bus/kafka.go)). The recovery window is
+offset ([`kafka.go:438-452`](../internal/bus/kafka.go)). The recovery window is
 in the [runbook](runbooks/probectl-self-alerts.md#probectltenantquarantined).
 
 **Audit mechanics.** The trail records transitions, not restarts
@@ -535,8 +535,8 @@ Offboarding is status-only for every model.
 
 **Catch-up.** Migrations are written against `public`, so each silo must catch
 up. `CatchUpPlan` creates missing tables and columns
-([`planner.go:641`](../ee/silo/planner.go)), and `DiffDrift` reports how far a
-silo lags ([`planner.go:717-728`](../ee/silo/planner.go)). Catch-up runs at
+([`planner.go:642`](../ee/silo/planner.go)), and `DiffDrift` reports how far a
+silo lags ([`planner.go:718-730`](../ee/silo/planner.go)). Catch-up runs at
 startup before the router is published, and it also covers offboarding
 silos, schema only, with no row changed
 ([`ee_attach.go:488, 652-680`](../cmd/probectl-control/ee_attach.go)). After
@@ -547,7 +547,7 @@ backup, or restart the control plane so its catch-up recreates the table empty
 ([`quarantine.go:476`](../ee/silo/quarantine.go)). Catch-up only covers
 expand-style changes; the contract phases (drops and renames) are run by the
 operator across silos
-([`planner.go:635-640`](../ee/silo/planner.go); [Lifecycle](lifecycle.md)).
+([`planner.go:636-641`](../ee/silo/planner.go); [Lifecycle](lifecycle.md)).
 
 **One-shot commands.** `bootstrap-admin`, the token commands and the other
 database commands install the same tenancy router the serving process uses,
@@ -670,5 +670,5 @@ the separate integration lane.
 | Lane or namespace unresolved on publish | the result is dropped with an error; the agent retries | [`service.go:585-602`](../internal/agenttransport/service.go) |
 | Shared-lane batch in strict mode | rejected and counted | [`tenantverify.go:410-412`](../internal/pipeline/tenantverify.go) |
 | Scoped ClickHouse read with no reader credential | the read fails; no fallback to the control login | [`reader.go:119-138`](../internal/store/chclient/reader.go) |
-| Siloed request without the license | refused with a license error | [`service.go:586-589`](../ee/provider/service.go) |
+| Siloed request without the license | refused with a license error | [`service.go:613-616`](../ee/provider/service.go) |
 | No migration login for a siloed tenant | provisioning refused | [`isolation.go:157`](../internal/tenancy/isolation.go) |

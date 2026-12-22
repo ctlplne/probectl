@@ -236,14 +236,14 @@ How a license is checked and what happens when it lapses:
   [`license.go:512-521`](../../internal/license/license.go)), and commercial
   write paths check it and return `ErrReadOnly`
   ([`license.go:217-220`](../../internal/license/license.go)). Two consumers: the provider plane's `writable()` refuses mutations
-  ([`service.go:335-339`](../../ee/provider/service.go)), and the remote monitoring and management ([RMM](../glossary.md#rmm)) inventory
+  ([`service.go:336-340`](../../ee/provider/service.go)), and the remote monitoring and management ([RMM](../glossary.md#rmm)) inventory
   sync does the same ([`sync.go:116`](../../ee/rmm/sync.go)). Telemetry paths do
   not use the error.
 - **Hidden, not locked.** An unlicensed commercial feature does not appear in
   the interface. Admin → Editions (`GET /v1/editions`) is the one place that
   lists what exists and what your file grants
   ([`editions.md`](../editions.md#unlicensed-ux),
-  [`v1.go:178`](../../internal/control/v1.go)).
+  [`v1.go:179`](../../internal/control/v1.go)).
 
 ## Provider plane, console and break-glass
 
@@ -266,12 +266,12 @@ It keeps management grants on non-telemetry tables such as `usage_records`,
 `tenant_quotas`, `tenant_keys` and `tenant_governance`. The full table of
 grants is on the [provider plane](../provider-plane.md#the-database-role-holds-no-grant-on-telemetry) page.
 `TestProviderRoleCannotReadTelemetry` proves the role is denied
-([`pgstore_integration_test.go:1025`](../../ee/provider/pgstore_integration_test.go)).
+([`pgstore_integration_test.go:1073`](../../ee/provider/pgstore_integration_test.go)).
 
 The one way in is [break-glass](../glossary.md#break-glass). A grant names an
 operator, a tenant, a reason and a scope, and it carries an
 `expires_at` that must be later than `granted_at`
-([`0004_provider.sql:19-30`](../../migrations/0004_provider.sql)). The schema allows the scope `read` or `write`, but the only code that creates a grant, `RequestBreakGlass`, hard-codes `read` ([`service.go:935`](../../ee/provider/service.go)); no path issues a write grant. The tenant
+([`0004_provider.sql:19-30`](../../migrations/0004_provider.sql)). The schema allows the scope `read` or `write`, but the only code that creates a grant, `RequestBreakGlass`, hard-codes `read` ([`service.go:962`](../../ee/provider/service.go)); no path issues a write grant. The tenant
 consents to it, and each access is written to the provider audit stream before
 data is returned ([`provider.go:21-23`](../../ee/provider/provider.go)). The
 maximum lifetime is `PROBECTL_PROVIDER_BREAKGLASS_MAX_TTL_MINUTES`

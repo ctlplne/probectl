@@ -21,7 +21,7 @@ Three in-memory engines read streams the control plane already receives. None of
 | Cost | the flow stream | `GET /v1/cost/summary`, `probectl cost summary`, the **Cost** page | [FinOps](../finops.md) |
 | Carbon | the same flow stream, with the same zone and owner rules as cost | `GET /v1/carbon`, `probectl carbon summary`, a card on the **Cost** page | [Carbon](../carbon.md) |
 
-All three keep their accumulators in memory and rebuild from the live stream after a restart ([`slo.md`](../slo.md#surfaces), [`finops.md`](../finops.md#mechanics)). Each answers with a flag that says whether the engine is running: `slo_running`, `cost_running` or `carbon_running` is `false` when it is off ([`sloapi.go`](../../internal/control/sloapi.go), [`costapi.go`](../../internal/control/costapi.go), [`carbonapi.go`](../../internal/control/carbonapi.go)). The three routes need the `metrics.read` permission ([`v1.go`](../../internal/control/v1.go) lines 167 to 177). The tenant comes from your credential, never from a query parameter.
+All three keep their accumulators in memory and rebuild from the live stream after a restart ([`slo.md`](../slo.md#surfaces), [`finops.md`](../finops.md#mechanics)). Each answers with a flag that says whether the engine is running: `slo_running`, `cost_running` or `carbon_running` is `false` when it is off ([`sloapi.go`](../../internal/control/sloapi.go), [`costapi.go`](../../internal/control/costapi.go), [`carbonapi.go`](../../internal/control/carbonapi.go)). The three routes need the `metrics.read` permission ([`v1.go`](../../internal/control/v1.go) lines 168 to 178). The tenant comes from your credential, never from a query parameter.
 
 Step 4 is different. Retention and export belong to the tenant lifecycle, not to these engines, and they do not govern the engines' memory (see [Step 4](#step-4-set-retention-take-a-redacted-export-and-know-the-erase-control)).
 
@@ -45,7 +45,7 @@ The [product contract](../contract/product-contract.json) marks F41 (FinOps/egre
 ## What you need
 
 - A running control plane with at least one [sensor](../glossary.md#sensor) producing results ([Onboarding](onboarding.md)). SLO status needs synthetic results. Cost and carbon need flow records ([Flow analytics](../flow.md)).
-- An [API](../glossary.md#api) token with `metrics.read` for steps 1 to 3 and 5, `lifecycle.erase` for the retention call and `lifecycle.export` for the export ([`v1.go`](../../internal/control/v1.go) lines 179 and 182 to 183).
+- An [API](../glossary.md#api) token with `metrics.read` for steps 1 to 3 and 5, `lifecycle.erase` for the retention call and `lifecycle.export` for the export ([`v1.go`](../../internal/control/v1.go) lines 180 and 183 to 184).
 - Operator access to the control plane's environment and directory. SLO definitions, zone rules, budgets and grid intensity are control-plane settings, not API calls.
 
 The running example uses tenant `00000000-0000-0000-0000-000000000001`, the API at `https://control.example:8443`, and the CLI environment from [Onboarding](onboarding.md#step-3-grant-the-first-admin-and-mint-an-api-token): `PROBECTL_API_URL`, `PROBECTL_API_TOKEN`, `PROBECTL_TENANT` and `PROBECTL_CA_FILE` ([Configuration](../configuration.md#cli-environment)). The page shows commands without sample output where this repository has no recorded output to link.
@@ -186,7 +186,7 @@ The CLI calls `GET /v1/lifecycle/export?redact=true` (permission `lifecycle.expo
 
 **What you should see.** A gzipped archive whose `manifest.json` has `"redacted": true` ([`export.go`](../../internal/tenantlife/export.go) line 77). The archive is a portability bundle of raw tenant records: it has no cost or carbon summary, and it does not include metric series ([`export.go`](../../internal/tenantlife/export.go) lines 22 to 50). The default masking rules are in [Advanced data governance](../governance.md).
 
-Erasure is the last lifecycle control, and it cannot be undone. The **Erase tenant data** button on the same card, or `probectl lifecycle erase --body '{"confirm":"<tenant-slug>"}'`, calls `POST /v1/lifecycle/erase` (permission `lifecycle.erase`). The control plane refuses the call unless `confirm` matches the tenant slug after trimming surrounding spaces and ignoring case, then erases the tenant's data across its stores and returns an attestation ([`lifecycleapi.go`](../../internal/control/lifecycleapi.go) lines 293 to 326). Do not run it as part of this journey unless you mean to retire the tenant. [Data retention](../data-retention.md) describes what erasure removes.
+Erasure is the last lifecycle control, and it cannot be undone. The **Erase tenant data** button on the same card, or `probectl lifecycle erase --body '{"confirm":"<tenant-slug>"}'`, calls `POST /v1/lifecycle/erase` (permission `lifecycle.erase`). The control plane refuses the call unless `confirm` matches the tenant slug after trimming surrounding spaces and ignoring case, then erases the tenant's data across its stores and returns an attestation ([`lifecycleapi.go`](../../internal/control/lifecycleapi.go) lines 301 to 334). Do not run it as part of this journey unless you mean to retire the tenant. [Data retention](../data-retention.md) describes what erasure removes.
 
 ## Step 5: hand the numbers to finance
 

@@ -20,7 +20,7 @@ lists `provider_plane` and `metering` under the MSP tier only
 `if lic.Has(license.FeatureProviderPlane)`
 ([`ee_attach.go`](../cmd/probectl-control/ee_attach.go), line 267). Without it,
 every `/provider/` path answers a plain `404`, the same as any unknown path
-([`server.go`](../internal/control/server.go), lines 785-796). The feature is
+([`server.go`](../internal/control/server.go), lines 786-797). The feature is
 hidden, not locked. [Editions](editions.md) is the home for tiers and license
 states.
 
@@ -158,7 +158,7 @@ export directory are defined in [Audit](audit.md#encrypted-incident-response-att
 A siloed tenant's schema mirrors this: the provider holds no grant on its
 `audit_events`, and `SELECT, INSERT, DELETE` on `audit_subject_erasures` and
 `SELECT, INSERT` on `ir_attribution_records`
-([`planner.go`](../ee/silo/planner.go), lines 484-512).
+([`planner.go`](../ee/silo/planner.go), lines 485-513).
 
 The role may also `EXECUTE` these functions, which run with their owner's
 rights, take the tenant or target as an argument, and enforce their own
@@ -182,7 +182,7 @@ The integration test `TestProviderRoleCannotReadTelemetry` proves the denial:
 reads of `results`, `tests` and `agents` fail for the role, and the two fleet
 views still work
 ([`pgstore_integration_test.go`](../ee/provider/pgstore_integration_test.go),
-line 1025). It needs a real Postgres and was not run for this page; read it.
+line 1073). It needs a real Postgres and was not run for this page; read it.
 
 ## Bootstrap → enrollment → login
 
@@ -198,13 +198,15 @@ deployment and how every later operator enrolls.
    - The route is throttled per source address before the token is checked, and
      only failed attempts count; a throttled attempt gets `429 rate_limited`
      ([`handler.go`](../ee/provider/handler.go), `handleBootstrap`).
-   - Bootstrap works only while the operator roster is empty. A database
-     advisory lock serializes the empty-roster check, the first insert and the
+   - Bootstrap works until an operator has enrolled, except while a first admin
+     still holds a live enrollment token. So if the first admin lets that token
+     run out, bootstrap again: the pending admin is replaced. A database
+     advisory lock serializes the check, the insert and the
      mandatory `provider.bootstrap` audit event in one transaction
      ([`pgstore.go`](../ee/provider/pgstore.go), `BootstrapOperator`).
-   - Two concurrent attempts that both saw an empty roster: one wins, the
+   - Two concurrent attempts that both saw bootstrap open: one wins, the
      other gets `409 conflict` and creates nothing.
-   - Any attempt after an operator exists gets `403 forbidden`, whether the
+   - Any attempt while bootstrap is closed gets `403 forbidden`, whether the
      token is right or wrong. The identical answer means the response cannot
      confirm the token ([`service.go`](../ee/provider/service.go), `Bootstrap`;
      test `TestBootstrapClosedResponseIsUniform`).
@@ -242,10 +244,14 @@ deployment and how every later operator enrolls.
    ingress (the reverse proxy or load balancer in front of the control plane), set `PROBECTL_TRUSTED_PROXIES` so the limiter keys on the real
    client address; see [Configuration](configuration.md).
 
-An operator whose token expired has no self-service way back: the roster has no
-re-issue route, and creating the same email again returns `409 conflict`
-because `provider_operators.email` is unique
-([`0004_provider.sql`](../migrations/0004_provider.sql), line 11).
+An operator who did not enroll in time gets a new token from an admin: **New
+token** beside their name in the console,
+`probectl provider reissue-enrollment <operator-id>`, or
+`POST /provider/v1/operators/{id}/enrollment`. The old token stops working, an
+authenticator already bound with it is forgotten, and the provider audit stream
+records `provider.operator_enrollment_reissue`. For an operator who has enrolled
+the answer is `409 conflict`
+([`service.go`](../ee/provider/service.go), `ReissueEnrollment`).
 
 ### The command line
 
@@ -379,12 +385,12 @@ the console in both themes ([`enterprise_isolation_realstack_integration_test.go
 
 Only the provider plane's provisioning code writes a tenant's isolation model:
 `isolation_model` is set in the three `INSERT` statements at
-[`pgstore.go`](../ee/provider/pgstore.go) lines 388, 416 and 455, and the core
+[`pgstore.go`](../ee/provider/pgstore.go) lines 425, 453 and 492, and the core
 tenant store inserts only a slug and a name, so it always gets the default
 `pooled` ([`tenants.go`](../internal/store/tenants.go), line 41). A siloed or
 hybrid tenant can therefore be created only here, with `isolation_model` and an
 optional `residency` in the request body. It needs the `siloed_isolation`
-license feature ([`service.go`](../ee/provider/service.go), lines 586-589) and
+license feature ([`service.go`](../ee/provider/service.go), lines 613-616) and
 a configured migration login, or the plane answers `409 silo_ddl_login_required`
 and names `PROBECTL_MIGRATE_DATABASE_URL`
 ([`isolation.go`](../internal/tenancy/isolation.go), line 157). How each model
@@ -421,9 +427,9 @@ land on the provider stream and the tenant's own chain
 On the provider side, a quarantined tenant is refused `409 tenant_quarantined` for:
 
 - a break-glass request
-  ([`service.go`](../ee/provider/service.go), line 926);
+  ([`service.go`](../ee/provider/service.go), line 953);
 - a break-glass read
-  ([`service.go`](../ee/provider/service.go), line 1295);
+  ([`service.go`](../ee/provider/service.go), line 1322);
 - erasure
   ([`tenantlife.go`](../internal/tenantlife/tenantlife.go), line 487).
 
@@ -460,7 +466,7 @@ lines 21-23).
 A grant has a `scope`. The database allows `read` or `write`
 ([`0004_provider.sql`](../migrations/0004_provider.sql), line 24), but the
 service always creates `read` ([`service.go`](../ee/provider/service.go), line
-935). The table also requires `expires_at > granted_at`
+962). The table also requires `expires_at > granted_at`
 ([`0004_provider.sql`](../migrations/0004_provider.sql), line 30).
 
 ### The five steps
@@ -682,7 +688,7 @@ A role of "any" means any active operator. "Admin" means `admin` only.
 | monthly, compliance and DDoS (distributed denial of service) report requests, prospect report | operator | [Provider console](provider-console.md) |
 | `GET audit` | admin | see below |
 
-Paths are in [`handler.go`](../ee/provider/handler.go) lines 167-230.
+Paths are in [`handler.go`](../ee/provider/handler.go) lines 168-232.
 
 `GET /provider/v1/audit` pages the provider audit stream: `?after=<seq>`
 oldest first, or `?order=desc&before=<seq>` newest first, with `actor`,

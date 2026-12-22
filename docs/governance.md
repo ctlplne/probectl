@@ -171,15 +171,14 @@ rules do not recognize falls through to a text scan that masks secrets, URLs
 and it recurses into nested maps and arrays
 ([`redact.go:179-201`](../internal/govern/redact.go),
 [`redact.go:419-420`](../internal/govern/redact.go),
-[`redact.go:453-468`](../internal/govern/redact.go)).
+[`redact.go:479-494`](../internal/govern/redact.go)).
 
 A tenant policy may **re-classify** any category, for example `hostname` to
 `pii` ([`govern.go:155-163`](../internal/govern/govern.go);
 `TestPolicyClassificationAndStrategy` in
-[`govern_test.go:63-88`](../internal/govern/govern_test.go) asserts it). Either
+[`govern_test.go:64-89`](../internal/govern/govern_test.go) asserts it). Either
 API route accepts any category name as a key and checks only the class value
-([`governanceapi.go:130-139`](../internal/control/governanceapi.go),
-[`ee/provider/governance.go:141-150`](../ee/provider/governance.go)).
+([`edit.go`](../internal/govern/edit.go) `Apply`).
 
 ## Redaction
 
@@ -210,7 +209,7 @@ export paths call the same `TelemetryPIIPolicy` function
 `partial` depends on the category
 ([`redact.go:75-88`](../internal/govern/redact.go),
 [`redact.go:91-134`](../internal/govern/redact.go),
-[`redact.go:433-439`](../internal/govern/redact.go)):
+[`redact.go:436-465`](../internal/govern/redact.go)):
 
 | Category | `partial` result |
 | --- | --- |
@@ -223,7 +222,7 @@ export paths call the same `TelemetryPIIPolicy` function
 | every other category | the first two characters, then up to six `*` |
 
 The unit tests assert these examples
-([`govern_test.go:18-61`](../internal/govern/govern_test.go)): `TestIPsAsPII`,
+([`govern_test.go:19-62`](../internal/govern/govern_test.go)): `TestIPsAsPII`,
 `TestRedactionStrategies`, `TestPolicyClassificationAndStrategy`,
 `TestRedactRowAndJSONL` and `TestColumnCategory` all pass under
 `go test ./internal/govern`.
@@ -353,7 +352,7 @@ An operator of a managed service provider ([MSP](glossary.md#msp)) uses the
 card.
 
 - `GET /provider/v1/tenants/{id}/governance` returns the **composed view**
-  for any operator role ([`handler.go:214`](../ee/provider/handler.go)):
+  for any operator role ([`handler.go:216`](../ee/provider/handler.go)):
   the effective class of every category, `redact_from`, `redact_export`,
   `ai_remote_egress`, the tenant's `residency` and `isolation_model`, its flow
   retention in days (`retention_days`, flow only), `byok` (`managed`,
@@ -361,22 +360,20 @@ card.
   capture redaction (`length`, `metadata`, `headers` or `full`; `metadata` when
   the tenant stated none) ([`ee/provider/governance.go`](../ee/provider/governance.go)).
 - `PUT /provider/v1/tenants/{id}/governance` needs the admin role
-  ([`handler.go:215`](../ee/provider/handler.go)). It sets `classifications`,
-  `redact_from` and `redact_export`. The `classifications` field is kept when
-  omitted and cleared by an empty object. `redact_from` and `redact_export`
-  reset to their defaults when omitted
-  ([`ee/provider/governance.go:137-165`](../ee/provider/governance.go)).
-  It returns `{"ok": true}`.
+  ([`handler.go:217`](../ee/provider/handler.go)). It sets `classifications`,
+  `strategies`, `redact_from` and `redact_export`, with the same rules as the
+  tenant's own route: a field you leave out stays as it is
+  ([`edit.go`](../internal/govern/edit.go) `Apply`). It returns `{"ok": true}`.
 
 An operator cannot change the tenant's consent. A request whose
 `ai_remote_egress` differs from the stored value returns `403` with code
 `forbidden_tenant_consent`
-([`ee/provider/governance.go:154-158`](../ee/provider/governance.go),
-[`handler.go:898-901`](../ee/provider/handler.go)). The check runs against the
+([`ee/provider/governance.go`](../ee/provider/governance.go) `handlePutGovernance`,
+[`handler.go:908-911`](../ee/provider/handler.go)). The check runs against the
 row locked inside the write transaction, so a tenant's concurrent withdrawal
 survives. The write is refused with `license_read_only` once the license is
-read-only ([`governance.go:119-121`](../ee/provider/governance.go),
-[`handler.go:919-920`](../ee/provider/handler.go)). A successful change is
+read-only (`CheckWritable` in the same handler,
+[`handler.go:929-930`](../ee/provider/handler.go)). A successful change is
 appended to the separate provider audit stream as `provider.governance_set`,
 inside the same transaction as the write
 ([`service.go:252-262`](../ee/provider/service.go)). That stream is
@@ -393,62 +390,56 @@ A tenant administrator manages its own policy from the core tenant
   `ai_remote_egress`, `redact_export`, `redact_from` (the effective value, `pii`
   when unset) and `classifications` (the effective class of every category)
   ([`governanceapi.go:66-106`](../internal/control/governanceapi.go),
-  [`v1.go:200`](../internal/control/v1.go)).
-- `PUT /v1/governance/policy` needs `governance.write`. It sets
-  `classifications`, `redact_from`, `redact_export` and `ai_remote_egress`,
-  and returns the same view. An invalid `redact_from` or class returns `422`
-  ([`governanceapi.go:127-137`](../internal/control/governanceapi.go),
-  [`errors.go:45-46`](../internal/control/errors.go);
-  [`governanceapi.go:108-173`](../internal/control/governanceapi.go),
   [`v1.go:201`](../internal/control/v1.go)).
+- `PUT /v1/governance/policy` needs `governance.write`. It sets
+  `classifications`, `strategies`, `redact_from`, `redact_export` and
+  `ai_remote_egress`, and returns the same view. An invalid `redact_from`, class
+  or strategy, or a category probectl does not know, returns `422` and changes
+  nothing ([`edit.go`](../internal/govern/edit.go) `Apply`).
 
 The command line has matching subcommands: `probectl governance policy` and
 `probectl governance set-policy --body '<json>'`
 ([`surfaces.go:398-403`](../internal/cli/surfaces.go)).
 
-The tenant `PUT` **replaces the whole policy**. Any field you omit goes to
-its zero value: `classifications` is cleared, `redact_from` is empty (the
-`pii` default), `redact_export` is false and `ai_remote_egress` is false
-([`governanceapi.go:117-139`](../internal/control/governanceapi.go)). Read the
-policy first and send every field back. The provider `PUT` keeps omitted
-`classifications`, so the two routes treat that field differently.
+Send only what you want to change. On this route and on the provider's, a field
+you leave out stays as it is, a field you send replaces that field, and an empty
+object clears `classifications` or `strategies`. So `{"ai_remote_egress": true}`
+allows remote AI and leaves export redaction alone; to take consent back, send
+`false`. A category sent at its built-in class does not count as an override, so
+sending back what `GET` returned changes nothing. The edit is applied to the
+stored policy under its row lock, so two people editing different fields at once
+both get what they asked for ([`edit.go`](../internal/govern/edit.go)
+`ChangePolicyTx`).
 
-Permissions: migration 0033 seeds `governance.read` and migration 0116 seeds
-`governance.write` for the `admin` role of the default tenant
-([`0033:47-56`](../migrations/0033_governance.sql),
-[`0116:25-34`](../migrations/0116_governance_write_permission.sql)). When a tenant is published,
-`EnsureSystemRoles` gives `admin` every catalog permission except the
-separation-of-duty keys, such as `ir.investigate`, and `viewer` and
-`editor` every `.read` permission except a short exclusion list, which does not
-name `governance.read`
-([`rbac.go:468-477`](../internal/store/rbac.go),
-[`rbac.go:495-503`](../internal/store/rbac.go)). So `admin` holds both
-governance permissions, and `viewer` and `editor` hold `governance.read`.
+Permissions: in every tenant `admin` holds both governance permissions, and
+`viewer` and `editor` hold `governance.read`
+([`rbac.go`](../internal/store/rbac.go) `EnsureSystemRoles`,
+[`0300`](../migrations/0300_system_roles_match_in_every_tenant.sql);
+[Admin](admin.md) lists what each role holds).
 
 Audit: a `GET` is recorded as a sensitive read, and a `PUT` appends
 `governance.policy_set` to the tenant chain, with the old and new
-`ai_remote_egress` (`ai_remote_egress`, `prior_ai_remote_egress`,
-`prior_policy_existed`) and the new `redact_export` and effective `redact_from`
-only
+`ai_remote_egress`, `redact_export`, effective `redact_from` and `strategies`,
+and whether a policy existed before (`prior_policy_existed`)
 ([`audit_policy.go:494-495`](../internal/control/audit_policy.go),
-[`governanceapi.go:152-159`](../internal/control/governanceapi.go)).
+[`governanceapi.go`](../internal/control/governanceapi.go) `handleGovernancePolicyPut`).
 
 **Read-only license.** The `PUT` goes through `GatePolicyWrites`. Past the
 license grace period the policy stays readable, but an edit returns
 `403 license_read_only` before it reaches the store
 ([`ee_attach.go:244`](../cmd/probectl-control/ee_attach.go),
 [`writegate.go:23-57`](../internal/govern/writegate.go),
-[`governanceapi.go:164-168`](../internal/control/governanceapi.go)). One edit
+[`governanceapi.go:154-158`](../internal/control/governanceapi.go)). One edit
 always goes through: withdrawing consent (`ai_remote_egress` from true to
 false) with every other field unchanged ([`writegate.go:59-80`](../internal/govern/writegate.go)).
 Refusing it would keep telemetry flowing to a remote model the tenant no
 longer consents to. `closesOnly` compares effective values: `redact_export`, the effective
 redaction floor, and each category's effective class and strategy. A
-withdrawal that omits a stored value equal to the default therefore still
-passes. Only a real effective change, such as dropping a stored override or a
-non-default floor, is refused. The test
+withdrawal that also sends a value equal to the one in force therefore still
+passes. Only a real change, such as clearing a stored override or a non-default
+floor, is refused. The test
 `TestGatePolicyWritesDegradesClosedOnAReadOnlyLicense` covers each case
-([`writegate_test.go:39`](../internal/govern/writegate_test.go)).
+([`writegate_test.go:43`](../internal/govern/writegate_test.go)).
 
 ### One running example
 
@@ -476,7 +467,7 @@ exercise the paths against a real stack.
 **remote** AI model. It defaults to false. The AI egress gate reads the column
 under the tenant's own scope; no row, no database, or a read error all mean
 denied, and the gate fails closed
-([`ai.go:174-196`](../internal/control/ai.go)). The gate reads the table
+([`ai.go:176-198`](../internal/control/ai.go)). The gate reads the table
 directly, so it applies whether or not the `governance` feature is licensed.
 Every edition can set it, through `PUT /v1/ai/consent` or the console
 ([Remote AI egress](ai-egress.md#turning-it-on)); this policy writes the same
@@ -515,11 +506,11 @@ one home.
 | Masking is not anonymization | `partial` keeps a network prefix and `hash` is unsalted, so a masked value can still link records. Use erasure when a value must go. | [`redact.go:91-105`](../internal/govern/redact.go), [`redact.go:70-73`](../internal/govern/redact.go) |
 | Policy store unreadable during an export | A tenant export masks at the default floor; a subject export returns an error | [`export.go:107-115`](../internal/tenantlife/export.go), [`subject.go:588-591`](../internal/tenantlife/subject.go) |
 | Policy store unreadable during telemetry ingest or provider viewing | Telemetry uses a restrictive redaction fallback; the provider governance view returns an error | [`redact.go:141-153`](../internal/govern/redact.go), [`governance.go:62-65`](../ee/provider/governance.go) |
-| Tenant `PUT` omits a field | The field resets; omitting `ai_remote_egress` withdraws consent | [`governanceapi.go:117-126`](../internal/control/governanceapi.go) |
-| Operator sets `ai_remote_egress` | `403 forbidden_tenant_consent` | [`handler.go:898-901`](../ee/provider/handler.go) |
+| A `PUT` leaves a field out | The field stays as it is; send `false`, an empty object or a new value to change it | [`edit.go`](../internal/govern/edit.go) |
+| Operator sets `ai_remote_egress` | `403 forbidden_tenant_consent` | [`handler.go:908-911`](../ee/provider/handler.go) |
 | License is read-only | Edits return `403 license_read_only`, except a bare consent withdrawal | [`writegate.go:46-57`](../internal/govern/writegate.go) |
 | Feature not licensed | Both routes return `404`, and the stored policy is not applied to exports | [`governanceapi.go:59-64`](../internal/control/governanceapi.go), [`ee_attach.go:231-245`](../cmd/probectl-control/ee_attach.go) |
 | App role regains a write grant | The control plane refuses to start | [`posture.go:686-690`](../internal/tenancy/posture.go) |
 | Export column classified by name resolves to `none` | The value is returned untouched, with no secret scan | [`redact.go:413-418`](../internal/govern/redact.go) |
-| Export line that is not a JSON object | Passes through unmasked, including valid JSON arrays and scalars | [`redact.go:507-511`](../internal/govern/redact.go) |
+| Export line that is not a JSON object | Passes through unmasked, including valid JSON arrays and scalars | [`redact.go:533-537`](../internal/govern/redact.go) |
 | Backups | A governed deletion clears live stores; backups expire on the operator's schedule | [Data retention](data-retention.md) |

@@ -104,7 +104,7 @@ probectl me show
 ```
 
 You should see your tenant ID, user ID and permission keys. `me show` calls
-`GET /v1/me` ([`v1.go`](../../internal/control/v1.go) line 273).
+`GET /v1/me` ([`v1.go`](../../internal/control/v1.go) line 274).
 
 ## Step 4: enroll the first sensor
 
@@ -125,7 +125,7 @@ probectl agent enroll-token --body '{"name":"first-sensor","ttl_seconds":3600}'
 ```
 
 The command calls `POST /v1/agents/enroll-tokens` (permission `agent.write`,
-[`v1.go`](../../internal/control/v1.go) line 60).
+[`v1.go`](../../internal/control/v1.go) line 61).
 
 The token lifetime, the flags of `probectl-agent enroll`, the files it writes
 and the sensor configuration file are in
@@ -189,7 +189,7 @@ probectl --json result latest
 ```
 
 `GET /v1/results/latest` (permission `test.read`) returns it
-([`v1.go`](../../internal/control/v1.go) line 152) from an in-memory view of the
+([`v1.go`](../../internal/control/v1.go) line 153) from an in-memory view of the
 latest result per series ([`resultview.go`](../../internal/control/resultview.go) lines 141 to 166). A successful HTTP check
 shows `"success": true`. A failed probe is also a result, with `"success":
 false`. The fields are listed in
@@ -198,7 +198,7 @@ false`. The fields are listed in
 The First-run setup page shows the same progress from server-side state.
 `probectl onboarding progress` calls the same route,
 `GET /v1/onboarding/progress` (permission `agent.read`,
-[`v1.go`](../../internal/control/v1.go) line 59). The page counts four
+[`v1.go`](../../internal/control/v1.go) line 60). The page counts four
 readiness steps, and the count ignores token and test creation; the minted
 token shows in its own Setup (not counted) group
 ([`onboardingapi.go`](../../internal/control/onboardingapi.go) lines 261 to
@@ -224,7 +224,7 @@ lines 168 to 216). The **Token minted (setup only)** line is not one of the four
 ## Optional: see the map and add a second plane
 
 The same result feeds the service map. Read it with `probectl topology show`
-(`GET /v1/topology`, [`v1.go`](../../internal/control/v1.go) line 166), and read
+(`GET /v1/topology`, [`v1.go`](../../internal/control/v1.go) line 167), and read
 [Topology and change](../features/topology-and-change.md) for how the graph is
 built. To add real host connections next to synthetic results, deploy the
 [eBPF](../glossary.md#ebpf) (extended Berkeley Packet Filter) sensor from

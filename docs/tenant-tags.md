@@ -119,7 +119,7 @@ bypass for that source
 ### Which roles hold the permissions
 
 `store.Roles.EnsureSystemRoles` seeds the `admin`, `editor` and `viewer` system
-roles of a new tenant ([`rbac.go`](../internal/store/rbac.go) lines 452–493). It
+roles of a new tenant ([`rbac.go`](../internal/store/rbac.go) lines 453–494). It
 does not name the tag keys. It selects from the whole `permissions` catalog:
 
 - `admin` receives every permission except `ir.investigate`, so it receives

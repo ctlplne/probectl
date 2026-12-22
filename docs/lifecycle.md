@@ -205,7 +205,7 @@ To roll back, run the `helm upgrade` again with the previous release's image dig
 | --- | --- | --- |
 | New pod stuck in its `migrate` init container | A migration failed, or the privileged login lacks rights | Read the init container's log for `apply migrations:`. Fix the cause, then re-run |
 | New pods fail configuration validation at start and never become ready | The release needs an operator step | See [Upgrade notes by release](upgrade-notes.md) |
-| A drain ends before a probe sees `503` | The grace is shorter than the chart's 10-second probe period (inference from the default `PROBECTL_DRAIN_GRACE` and [`deployment.yaml`](../deploy/helm/probectl/templates/deployment.yaml)) | Raise `PROBECTL_SHUTDOWN_TIMEOUT` as well as `PROBECTL_DRAIN_GRACE`. The cap is half the timeout, so with the defaults of a 5-second grace and a 15-second timeout, raising only the grace tops out at 7.5 seconds, still below the 10-second probe period |
+| Requests fail for a moment while a pod stops | Kubernetes removes a stopping pod from the Service at once, but an ingress or an outside load balancer may take longer than `PROBECTL_DRAIN_GRACE` to notice | Raise `PROBECTL_DRAIN_GRACE` above that delay, and `PROBECTL_SHUTDOWN_TIMEOUT` with it, because the grace is capped at half the timeout. Keep the chart's `control.terminationGracePeriodSeconds` above the two added together |
 | Agents on an old version stop registering | Their minor is outside the window, or below `PROBECTL_AGENT_MIN_VERSION` | Upgrade them, or widen the window |
 | `make upgrade-rollback-drill-isolated` exits 66 | Dirty working tree | Commit, or set `PROBECTL_UPGRADE_ALLOW_DIRTY=1` for a rehearsal that is not release evidence |
 

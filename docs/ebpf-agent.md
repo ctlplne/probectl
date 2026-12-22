@@ -112,7 +112,7 @@ The agent logs how it seeded pre-existing listeners at start. `ebpf pre-existing
 listeners seeded` carries `method="bpf task_file iterator"` and the per-stage
 counts `files_visited`, `socket_files`, `tcp_listeners` and `owners_recorded`.
 `ebpf pre-existing listeners NOT seeded` is a WARN with `method=none` and the
-`reason` (`runtime.go:877-881`, `listener_seed.go:17,69-75`). The reason is a
+`reason` (`runtime.go:995-999`, `listener_seed.go:17,69-75`). The reason is a
 kernel that refuses the iterator (it needs `bpf_sock_from_file`, kernel 5.11 or
 later), an iterator that failed, or one that read to the end without ever being
 handed a file. Only an iterator that walked open files counts as seeded. When
@@ -152,18 +152,20 @@ is off by default and
 process's memory, send a signal, or change a socket's state. It is not an inline IPS.
 The observe-only guarantee is enforced in code, not by convention: a test
 checks it in the default build, with no kernel and no `clang`
-(`internal/ebpf/observeonly_test.go:22-86`):
+(`internal/ebpf/observeonly_test.go:22-77`):
 
 - It parses every `internal/ebpf/bpf/*.bpf.c` source and fails when a program
   uses a section other than `tracepoint/`, `kprobe/`, `kretprobe/`, `uprobe/`,
   `uretprobe/`, `raw_tracepoint/`, `fentry/`, `fexit/`, `iter/`, `license` or
   `.maps` (line 36).
-- It fails when a source calls a forbidden helper: the redirect family
-  (`bpf_redirect`, `bpf_clone_redirect`, `bpf_sk_redirect_map`, `bpf_msg_redirect`
-  and similar), `bpf_override_return`, `bpf_send_signal`, `bpf_probe_write_user`,
-  `bpf_setsockopt`, the packet-rewrite helpers (`bpf_skb_store_bytes`,
-  `bpf_l3_csum_replace`, `bpf_skb_adjust_room` and similar) and the XDP
-  head-adjust helpers (lines 42-58).
+- It fails when a source calls a helper that is not on a short, closed list: map
+  access, the ring buffer, the current process and control group, the clock, and
+  reads of kernel or process memory. Nothing on the list changes traffic, a
+  process or memory.
+- The step that seals the compiled programs applies the same rule to every
+  instruction, and writes no digest for one that breaks it
+  ([`gendigests`](../internal/ebpf/gendigests/observeonly.go)). The agent loads
+  no program without a digest.
 
 The shipped programs use only `raw_tracepoint/inet_sock_set_state`,
 `iter/task_file`, and the three TLS uprobes `uprobe/SSL_write`,
@@ -235,9 +237,9 @@ capabilities](glossary.md#linux-capability), on kernels 5.8 and later:
 
 | Capability | Why | Where it is granted |
 |---|---|---|
-| `CAP_BPF` | Load programs and maps. | [systemd](glossary.md#systemd) unit `AmbientCapabilities=CAP_BPF CAP_PERFMON` (`deploy/agent/probectl-ebpf-agent.service:29`); [Helm](glossary.md#helm) `add: ["BPF", "PERFMON"]` (`templates/daemonset.yaml:238`) |
+| `CAP_BPF` | Load programs and maps. | [systemd](glossary.md#systemd) unit `AmbientCapabilities=CAP_BPF CAP_PERFMON` (`deploy/agent/probectl-ebpf-agent.service:29`); [Helm](glossary.md#helm) `add: ["BPF", "PERFMON"]` (`templates/daemonset.yaml:239`) |
 | `CAP_PERFMON` | Attach tracepoints and uprobes, which go through the kernel's performance-monitoring interface (`capability_linux.go:43-48`). | same lines |
-| `CAP_SYS_PTRACE` | Only on the consented L7 path in Kubernetes, so the agent can open a scoped workload's own TLS library (`daemonset.yaml:215-236`). | Helm, only when `l7Capture.enabled` |
+| `CAP_SYS_PTRACE` | Only on the consented L7 path in Kubernetes, so the agent can open a scoped workload's own TLS library (`daemonset.yaml:216-237`). | Helm, only when `l7Capture.enabled` |
 | `CAP_SYS_ADMIN` | A legacy exception only. See below. | Helm `capabilityMode: legacy` with the acknowledgment |
 
 Not a capability, but part of the privilege picture: when `l7Capture.enabled`,
@@ -256,7 +258,7 @@ where the probe can still confirm BTF and ring-buffer support but the platform
 cannot grant the split pair. In Helm, `capabilityMode: legacy` renders
 `CAP_SYS_ADMIN` only with `legacyKernelRingBufferAck` set to
 `i-confirm-runtime-ring-buffer-support`, and otherwise refuses to template
-(`daemonset.yaml:209-213`).
+(`daemonset.yaml:210-214`).
 
 **The L4 flow plane runs non-root and needs no tracefs.** The shipped
 systemd unit runs the agent as the user `probectl-ebpf-agent` with
@@ -288,7 +290,7 @@ parts are settled:
   (`probectl-ebpf-agent.service:9`). The Helm chart mounts the node's tracefs
   (`tracefs.hostPath`), writable, only when `l7Capture.enabled`, for the TLS
   uprobe registration; an agent with capture off gets no tracefs mount
-  (`values.yaml:187-192`).
+  (`values.yaml:189-194`).
 
 When capture stops, the agent attempts every ring, link, tracefs probe and
 object close. It returns cleanup errors from `Run` so the supervisor can
@@ -298,9 +300,11 @@ still needs operator inspection and removal before another capture attempt.
 The Linux tracefs retry test uses a temporary ordinary file and never writes
 to the host's tracefs. A failed final bus flush is counted and marks the
 agent degraded. With `spool_dir` set, which the packaged config and the agent
-chart do, the agent also keeps that flush as an owner-only file. The next start
-delivers it before anything new, and keeps retrying on every flush while the bus
-is away ([`flushspool.go`](../internal/ebpf/flushspool.go)). Replay applies the
+chart do, the agent keeps every flush the bus did not take as an owner-only
+file, up to 64 MiB. Later flushes, and the next start, deliver it before anything
+new, and keep retrying while the bus is away. Without a spool the agent holds
+undelivered flows and calls in memory, up to 8,192 and 4,096, and a restart
+loses them ([`flushspool.go`](../internal/ebpf/flushspool.go)). Replay applies the
 current L7 capture mode, refuses a batch that names another tenant, and drops
 its service map once the new process has published a newer one. The proof runs
 the shipped binary twice: first against a broker that is not there, then
@@ -370,15 +374,15 @@ agent [gRPC](glossary.md#grpc) channel that the synthetic [canary](glossary.md#c
 - The [tenant](glossary.md#tenant) comes from the agent's deployment
   configuration (`tenant_id`, rendered by Helm from the tenant-bound
   registration), not from a [SPIFFE](glossary.md#spiffe) (Secure Production Identity Framework for Everyone) client certificate.
-  The agent refuses to start without it (`config.go:445-447`).
+  The agent refuses to start without it (`config.go:467-472`).
 - The [control plane](glossary.md#control-plane) therefore does not trust the payload. It re-verifies the
   tenant on every batch.
 
 **On the agent.** Every flow is stamped with the agent's own tenant and its own
 registered `agent_id`. A flow whose source asserts a *foreign* tenant is
 refused, never forwarded and never silently rewritten, and the agent logs an
-error and drops it (`runtime.go:591-598`). A source-supplied `agent_id` is
-overwritten with the collector's own (`runtime.go:582-590`). The bus topic is
+error and drops it (`runtime.go:659-666`). A source-supplied `agent_id` is
+overwritten with the collector's own (`runtime.go:650-658`). The bus topic is
 `probectl.ebpf.flows`, or the tenant's siloed lane when `bus.namespace` is set
 (`emit.go:66-74`). The record key is the tenant key (`emit.go:100`).
 
@@ -426,13 +430,13 @@ in, the agent's capture posture out. Flows still go to the bus
 (`config.go:56-61`). The agent's client certificate is its registered identity:
 its SPIFFE id names the tenant and the collector `agent_id`, and the control
 plane reads the tenant from the certificate, never from a request
-(`config.go:162-166`). The certificate is short-lived, so the agent renews it at
-two thirds of its lifetime (`rotate.go:91-97`, `config.go:172-176`). The renewal proves possession of the current key over a certificate signing request for a new key generated on the host. The agent installs the new certificate and key, with the reply's CA bundle kept beside them as `ca.pem`, into a versioned, fsynced directory behind one atomically swapped `current` link, so a kill, a power loss or a full disk leaves the previous pair or the new one (`rotate.go:177-187`). It refuses a renewed certificate that names a different identity (`rotate.go:173-176`). The agent
+(`config.go:172-176`). The certificate is short-lived, so the agent renews it at
+two thirds of its lifetime (`rotate.go:91-97`, `config.go:182-186`). The renewal proves possession of the current key over a certificate signing request for a new key generated on the host. The agent installs the new certificate and key, with the reply's CA bundle kept beside them as `ca.pem`, into a versioned, fsynced directory behind one atomically swapped `current` link, so a kill, a power loss or a full disk leaves the previous pair or the new one (`rotate.go:177-187`). It refuses a renewed certificate that names a different identity (`rotate.go:173-176`). The agent
 rejects a half-configured channel at start: a missing `agent_id`, a missing or
 non-`https://` `rotate_url`, a missing certificate, key or certificate authority
 (CA) file, a certificate and key in different directories (or
 with the same name), and a `policy_interval` between 0 and 30 s
-(`config.go:413-427`). [eBPF L7 capture](ebpf-l7-capture.md#the-tenants-redaction-floor)
+(`config.go:432-446`). [eBPF L7 capture](ebpf-l7-capture.md#the-tenants-redaction-floor)
 owns what the floor is and how consent works.
 
 ### The `probectl.ebpf.flows` record
@@ -452,7 +456,7 @@ limit (the broker's `message.max.bytes` defaults to 1 MiB), and it does so
 asynchronously, after `Publish` has already returned nil. Without a guard, the
 agent logged `ebpf flows emitted` with `dropped_total=0` while nothing reached
 the bus, and every downstream view went quietly blind. Two changes close that
-(`emit.go:30-39`, `runtime.go:773-806`):
+(`emit.go:30-39`, `runtime.go:888-921`):
 
 - A flush larger than `max_batch_bytes` is split into several `FlowBatch`
   records that together carry exactly the flush. A service edge names no agent,
@@ -476,12 +480,12 @@ measured CPU, memory and throughput figures live in
 
 | Resource | Bound | Evidence |
 |---|---|---|
-| L4 ring buffer | `ring_buffer_bytes`; rounding, cap and default are in [Configuration](configuration.md#ebpf-host-agent). The ring is unswappable kernel memory pinned per agent. | `lockdown.go:28-52`, `config.go:488-493` |
-| L7 chunk ring | `l7_ring_buffer_bytes`; same rounding and cap (see [Configuration](configuration.md#ebpf-host-agent)), tuned independently of the L4 ring. | `config.go:109-115,494-496` |
-| Service-map edges | `max_service_edges`; least-recently-seen edges are evicted past the cap. | `config.go:81-88` |
-| L7 connection trackers | `max_l7_conns`, and `l7_conn_idle_ttl` abandons an idle connection. | `config.go:86-88` |
+| L4 ring buffer | `ring_buffer_bytes`; rounding, cap and default are in [Configuration](configuration.md#ebpf-host-agent). The ring is unswappable kernel memory pinned per agent. | `lockdown.go:28-52`, `config.go:518-523` |
+| L7 chunk ring | `l7_ring_buffer_bytes`; same rounding and cap (see [Configuration](configuration.md#ebpf-host-agent)), tuned independently of the L4 ring. | `config.go:120-126,524-526` |
+| Service-map edges | `max_service_edges`; least-recently-seen edges are evicted past the cap. | `config.go:88-95` |
+| L7 connection trackers | `max_l7_conns`, and `l7_conn_idle_ttl` abandons an idle connection. | `config.go:93-95` |
 | Pending raw observations | At most 8,192 flows and 4,096 L7 calls await emission. The agent flushes on reaching either cap, even before `flush_interval`; concurrent overflow is dropped and counted separately from kernel-ring loss. Service-edge aggregation still sees every accepted observation. | `aggregate.go`, `runtime.go`, `TestAggregatorBoundsPendingObservationsAndKeepsTenantEdges`, `TestAgentFlushesFullRawQueueBeforeLosingSourceFlows` |
-| One published record | `max_batch_bytes` (default in [Configuration](configuration.md#ebpf-host-agent)); larger flushes split. | `config.go:90-95`, `emit.go:39` |
+| One published record | `max_batch_bytes` (default in [Configuration](configuration.md#ebpf-host-agent)); larger flushes split. | `config.go:97-102`, `emit.go:39` |
 | In-kernel maps | `conn_roles` holds 65,536 entries; `listeners` is an LRU hash of 16,384; the TLS scope and cgroup maps hold 4,096 each; `active_reads` holds 8,192. | `conn_role.h:30`, `l4flow.bpf.c:111`, `sslsniff.bpf.c:66,74,110` |
 | Locked memory | The loader removes the memlock rlimit; the unit sets `LimitMEMLOCK=infinity`. | `source_live_linux.go:146`, `probectl-ebpf-agent.service:33` |
 | systemd unit | `CPUQuota=100%`, `MemoryHigh=384M`, `MemoryMax=512M`, `TasksMax=128`. Deliberately looser, whole-unit ceilings for bare-metal hosts. | `probectl-ebpf-agent.service:40-45` |
@@ -505,7 +509,7 @@ sources sum those counters on flush and fold them into `dropped_total`
 (`l4flow.bpf.c:164`, `source_live_linux.go:253-260`).
 
 The flush log carries the roll-up and the reason labels
-(`runtime.go:806-830`): `dropped_total`, `drop_decode_failures_total`,
+(`runtime.go:921-947`): `dropped_total`, `drop_decode_failures_total`,
 `drop_l4_ring_buffer_full_total`, `drop_l7_ring_buffer_full_total`,
 `drop_l7_active_read_failures_total`, `drop_flow_queue_full_total`,
 `drop_l7_queue_full_total`, `drop_other_total`, plus `observed_total`,
@@ -513,19 +517,19 @@ The flush log carries the roll-up and the reason labels
 `l7_evicted_total`, `service_map_evicted_total`, `l7_manager_evicted_total` and
 `filtered_non_ipv4_total`. When only counters changed and there is no batch, the
 agent still logs `ebpf counters updated`, so an all-dropped window is visible
-(`runtime.go:749-753`).
+(`runtime.go:837-841`).
 
 **Delivery is observed the same way.** Every `ebpf flows emitted`
 line carries `publish_batches_total` (flushes the bus acknowledged),
 `publish_failures_total` (records the bus reported undelivered, plus flushes it
 never acknowledged within the bounded wait: half the flush interval, at most
-5 s, `runtime.go:195-200`) and `publish_degraded` (the latest flush did not
+5 s, `runtime.go:229-234`) and `publish_degraded` (the latest flush did not
 deliver). A failure logs
 at ERROR with the bus's own reason, for example `ebpf publish FAILED` with
 `MESSAGE_TOO_LARGE`, or `ebpf publish NOT acknowledged` with `context deadline
 exceeded`. The readiness probe reports not-ready until a later flush delivers,
 so `kubectl get pods` shows `0/1 READY` on a host whose flows are not arriving
-(`runtime.go:100-111`).
+(`runtime.go:112-123`).
 
 ### The metrics endpoint
 
@@ -564,7 +568,7 @@ probectl_ebpf_l7_capture_active == 0`.** That is a consented, scoped capture
 delivering nothing, the state every attach limit lands in. Before this gauge existed, it
 was visible only as one WARN at startup, with the pod Ready and L4 flows
 emitting normally. A fixture replay never sets `_active`: recorded L7 is not
-encrypted-traffic visibility (`main.go:144-163`).
+encrypted-traffic visibility (`main.go:153-172`).
 
 ## Try it without a kernel: the fixture replay
 
@@ -578,13 +582,14 @@ for four seconds:
 PROBECTL_EBPF_TENANT_ID=00000000-0000-0000-0000-000000000001 \
 PROBECTL_EBPF_AGENT_ID=00000000-0000-0000-0000-000000000101 \
 PROBECTL_EBPF_HOST=node-1 \
+PROBECTL_EBPF_BUS_MODE=memory \
 PROBECTL_EBPF_FIXTURE_PATH=internal/ebpf/testdata/flows.json \
 PROBECTL_EBPF_FLUSH_INTERVAL=1s \
 probectl-ebpf-agent
 ```
 
-The agent warns that the default bus is the in-process memory bus (nothing
-consumes it in a standalone process), logs the capability probe and its
+The agent warns that the in-process memory bus sends nothing (no consumer runs
+in a standalone process), logs the capability probe and its
 decision, confirms L7 capture is off, and then emits (output trimmed to the
 lines that matter, one JSON object per line in the real log):
 
@@ -671,8 +676,8 @@ The `deploy/helm/probectl-agent` chart deploys the agent as a
 [DaemonSet](glossary.md#daemonset), one pod per node, because host-level capture
 needs an agent on every host. The manifest declares the privilege contract: it
 drops all capabilities and adds back only `BPF` and `PERFMON`
-(`templates/daemonset.yaml:208,238`). In Kubernetes the container runs as uid 0
-(`daemonset.yaml:199`) with everything dropped except that pair, because
+(`templates/daemonset.yaml:209,239`). In Kubernetes the container runs as uid 0
+(`daemonset.yaml:200`) with everything dropped except that pair, because
 Kubernetes grants added capabilities to root only and has no ambient-capability
 support. The VM unit below runs fully non-root through ambient capabilities.
 
@@ -680,7 +685,7 @@ The chart also declares:
 
 - a [seccomp](#seccomp-profile-and-its-installer) profile, a kernel syscall
   filter that lets the process call only the listed system calls;
-- a read-only root filesystem (`daemonset.yaml:200`) and the BTF host mount;
+- a read-only root filesystem (`daemonset.yaml:201`) and the BTF host mount;
 - the tracefs mount (`tracefs.hostPath`), for consented L7 only;
 - the read-only node library mounts that consented L7 capture needs to attach at
   all (`l7Capture.hostRoot`, `l7Capture.hostLibraryPaths`), present
@@ -717,7 +722,7 @@ message names (`daemonset.yaml:10`). Running the command needs a cluster.
 **Health probes are listenerless by default.** The agent writes `live.json` and
 `ready.json` under `health.stateDir`, and the DaemonSet uses exec probes that run
 `/usr/local/bin/app healthcheck --live|--ready` inside the container
-(`main.go:269-286`, `daemonset.yaml:178-188`). The old plaintext
+(`main.go:292-309`, `daemonset.yaml:179-189`). The old plaintext
 [HTTP](glossary.md#http) health mode and its `/healthz` and `/readyz` listener
 are removed; `health.mode=http` fails chart validation and a nonempty
 `health_addr` fails agent startup ([`config.go`](../internal/ebpf/config.go)).
@@ -733,7 +738,7 @@ goes in before the agent, a two-step install the chart enforces. A mirrored
 Kyverno deletes its own webhooks when it is scaled to zero, so the chart also
 ships a read-only CronJob that runs `/usr/local/bin/app admission-check` from
 the same agent image and fails when the policy or its webhook is gone
-(`admission.imageIntegrity.webhookCheck`, `main.go:339-367`). If a development
+(`admission.imageIntegrity.webhookCheck`, `main.go:352-380`). If a development
 cluster uses a replacement admission controller, set
 `admission.imageIntegrity.enabled=false` only with a non-empty
 `admission.imageIntegrity.acceptedRisk` note.
@@ -755,11 +760,11 @@ The seccomp profile is declared on the agent container. The
 pod-level `Localhost` profile would have governed the installer too, and a fresh
 node that did not have the profile yet could never start the pod.
 Use `seccomp.type: Localhost` for the installed default-deny profile, or
-`RuntimeDefault` for the portable baseline (`values.yaml:265-275`). The
+`RuntimeDefault` for the portable baseline (`values.yaml:266-276`). The
 installer runs the agent image itself
 (`/usr/local/bin/app install-seccomp-profile`, which writes the profile
 atomically and refuses anything that is not a seccomp profile;
-`main.go:320-337`), not a separate busybox. busybox publishes
+`main.go:333-350`), not a separate busybox. busybox publishes
 no cosign signature, so the image-integrity policy could never verify it, and an
 unverified image does not belong in a privileged DaemonSet. Every
 container the chart renders is the one signed, digest-pinned agent image.

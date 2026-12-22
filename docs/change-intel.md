@@ -69,7 +69,7 @@ tenant isolation outermost, and guardrail
 
 | Check | What the code does | Evidence |
 | --- | --- | --- |
-| Route is not session-authenticated | The route is mounted outside `/v1`. Cookie sessions and application programming interface ([API](glossary.md#api)) bearer tokens do not authorize it. Each delivery authenticates itself. | [`openapi.json`](../internal/control/openapi.json) line 1294; [`server.go`](../internal/control/server.go) lines 721-726; OpenAPI description of `/ingest/changes/{provider}/{id}` |
+| Route is not session-authenticated | The route is mounted outside `/v1`. Cookie sessions and application programming interface ([API](glossary.md#api)) bearer tokens do not authorize it. Each delivery authenticates itself. | [`openapi.json`](../internal/control/openapi.json) line 1294; [`server.go`](../internal/control/server.go) lines 722-727; OpenAPI description of `/ingest/changes/{provider}/{id}` |
 | Rate limit | A per-client-IP key and a per-credential-ID key throttle the route. A rejected authentication counts against both keys. A throttled request gets `429` with `Retry-After`. | [`authlimit.go`](../internal/control/authlimit.go) lines 112-150 |
 | Credential lookup | `{id}` must be a configured credential and `{provider}` must match its provider. | [`change.go`](../internal/control/change.go) |
 | One identical `401` | An unknown ID, a provider mismatch, an unknown provider, a bad or missing signature and a missing delivery ID all return the same `401` with the same message, `webhook authentication failed`. The response cannot tell a valid ID from an invalid one, including when its tenant is suspended. | [`change.go`](../internal/control/change.go), [`webhook_lifecycle_oracle_test.go`](../internal/control/webhook_lifecycle_oracle_test.go) |
@@ -332,7 +332,7 @@ pending full real-router qualification
 ## Reading the timeline
 
 `GET /v1/changes` returns the tenant's change timeline. It needs the
-`change.read` permission ([`v1.go`](../internal/control/v1.go) line 88). It merges
+`change.read` permission ([`v1.go`](../internal/control/v1.go) line 89). It merges
 stored change events with read-time, content-free projections of device
 configuration changes, newest first, with ties broken by ID
 ([`change_timeline.go`](../internal/store/change_timeline.go) lines 26-56).
@@ -442,7 +442,7 @@ projections and ranking them. Later changes cannot use up the stored candidate
 limit for an earlier incident
 ([`change.go`](../internal/control/change.go) lines 177-226;
 [`changes.go`](../internal/store/changes.go) lines 160-166). The route needs
-`incident.read` ([`v1.go`](../internal/control/v1.go) line 71). Candidates bound
+`incident.read` ([`v1.go`](../internal/control/v1.go) line 72). Candidates bound
 to configuration or routing evidence also need the current grants for that
 evidence, including `change.read`, `metrics.read` and `entities.read`
 ([`config_event_authority.go`](../internal/control/config_event_authority.go) lines
@@ -490,7 +490,7 @@ change landed?" and get an answer built only from original measurements.
 
 | Part | Detail |
 | --- | --- |
-| Route | `GET /v1/changes/{id}/effects` ([`v1.go`](../internal/control/v1.go) line 89) |
+| Route | `GET /v1/changes/{id}/effects` ([`v1.go`](../internal/control/v1.go) line 90) |
 | `from`, `to` | Required RFC 3339 timestamps (for example `2026-06-22T14:00:00Z`). Missing or malformed values get `400`. The window must contain the change's own time strictly between them, or the call fails validation ([`change_effects_api.go`](../internal/control/change_effects_api.go) lines 20-26; [`change_effects_service.go`](../internal/control/change_effects_service.go) lines 105-107). |
 | `dataseries` | Optional: `auto` (default), `raw` or `rollup` ([`query_plan.go`](../internal/flow/query_plan.go) lines 108-112). |
 | Permissions | `change.read`, `flow.read`, `entities.read`, `metrics.read`, `events.read` and `test.read`, all required ([`change_effects_service.go`](../internal/control/change_effects_service.go) lines 56-63). |
@@ -630,7 +630,7 @@ The download is disabled while a request runs, after an error and after
 The change timeline is wired in as the AI engine's events evidence source. The
 planner sends questions about changes, deploys, releases, rollouts, configuration,
 commits or pushes to the events domain
-([`planner.go`](../internal/ai/planner.go) lines 257-259), so the RCA retrieves the
+([`planner.go`](../internal/ai/planner.go) lines 262-264), so the RCA retrieves the
 relevant changes for the question's subject and cites them. The rules for which
 changes it keeps, and the permissions it needs, are in
 [Two readers use the change timeline](#two-readers-use-the-change-timeline).

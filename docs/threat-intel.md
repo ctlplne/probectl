@@ -145,7 +145,7 @@ where a match lands. Each signal carries the tenant of the result that
 produced it ([`threatintel.go:162-163`](../internal/control/threatintel.go)),
 and the control plane reads detections back inside a tenant-scoped
 transaction ([`tlsposture.go:117-125`](../internal/control/tlsposture.go),
-[`store/incidents.go:411-446`](../internal/store/incidents.go)).
+[`store/incidents.go:433-468`](../internal/store/incidents.go)).
 The test `TestSharedFeedsIngestOnceAndBGPIngestsPerTenantRealStack` shows it:
 one refresh fills one store, two tenants see the same feed status, and each
 tenant sees only its own matches
@@ -218,11 +218,11 @@ control plane attaches the store to the analyzer only when threat-intel is on
 
 **Behavioral rules.** The NDR engine looks up a destination in the same store
 for two rules. The beaconing rule adds 20 to its confidence on a hit
-([`ndr.go:528`](../internal/threat/ndr.go)). For the egress-intel rule a hit is
+([`ndr.go:538`](../internal/threat/ndr.go)). For the egress-intel rule a hit is
 a trigger: it fires when the match's confidence reaches the rule's
 `min_confidence` threshold, and the signal's confidence is the rule's base plus
 a third of the match's. A destination in the rule's bad-ASN list is the other
-trigger ([`ndr.go:604-619`](../internal/threat/ndr.go)). [NDR-lite](ndr.md)
+trigger ([`ndr.go:615-630`](../internal/threat/ndr.go)). [NDR-lite](ndr.md)
 owns the rules and the threshold's default.
 
 The `urlhaus` feed loads URL indicators into the store, but no scorer looks
@@ -303,7 +303,7 @@ ok  	github.com/ctlplne/probectl/internal/control	0.666s
 
 On a running control plane, read the same facts through the [API](glossary.md#api) (application programming interface) or the CLI (command-line interface).
 Both need the `threat.read` permission
-([`v1.go:160-161`](../internal/control/v1.go)). The commands print JSON, and
+([`v1.go:161-162`](../internal/control/v1.go)). The commands print JSON, and
 this page has no recorded output for them.
 
 ```sh
@@ -412,10 +412,10 @@ threat-intel off, the route still lists the built-in descriptors with status
 
 Matches reach analysts as tenant-scoped **detections**, newest first.
 `GET /v1/threat/detections` serves them to callers with the `threat.read`
-permission ([`v1.go:160`](../internal/control/v1.go)). The control plane reads
+permission ([`v1.go:161`](../internal/control/v1.go)). The control plane reads
 them back from the durable incident signal timeline, at most 1,000 per tenant
 ([`detections.go:98-99`](../internal/threat/detections.go),
-[`store/incidents.go:411-446`](../internal/store/incidents.go)). One
+[`store/incidents.go:433-468`](../internal/store/incidents.go)). One
 recognizer, `DetectionFromSignal`, accepts any threat-plane signal that
 carries `intel.*` provenance or an NDR rule, so [NDR-lite](ndr.md) detections
 share the same list ([`detections.go:45-96`](../internal/threat/detections.go)).
@@ -437,7 +437,7 @@ view states that feeds can list benign infrastructure and that probectl never
 blocks traffic ([`SecurityPage.tsx:269-272`](../web/src/routes/SecurityPage.tsx)).
 Its "Open incident timeline" link opens `/incidents` with the incident ID in a
 `ctx_incident` query field
-([`pivotContext.ts:230-231`](../web/src/routes/pivotContext.ts)). The older
+([`pivotContext.ts:233-234`](../web/src/routes/pivotContext.ts)). The older
 `?incident=<id>` form still works
 ([`IncidentsPage.tsx:87`](../web/src/routes/IncidentsPage.tsx)).
 

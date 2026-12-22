@@ -54,18 +54,23 @@ tier means as a deployment, and the tier sizing numbers, read
 [Capacity planning](capacity.md#capacity-by-tier) and
 [Sizing by tier](ops/data-plane.md#sizing-by-tier).
 
-| Tier | Shape (full scale) | Ingest floor | Publish p95 ceiling | Noisy-neighbor inflation ceiling |
-|---|---|---|---|---|
-| S  | 1 tenant × 25 agents | 1,500 results/s | 50 ms | n/a (single-tenant) |
-| M  | 8 tenants × 40 agents | 3,000 results/s | 50 ms | ≤ 2× |
-| L  | 32 tenants × 100 agents | 10,000 results/s | 100 ms | ≤ 2× |
-| XL | 64 tenants × 300 agents | 25,000 results/s | 200 ms | ≤ 2× |
-| XXL | 100 tenants × 1000 agents | 100,000 results/s | 250 ms | ≤ 2× |
+| Tier | Shape (full scale) | Ingest floor | Flow floor | Publish p95 ceiling | Tenant query p95 ceiling | Noisy-neighbor inflation ceiling |
+|---|---|---|---|---|---|---|
+| S  | 1 tenant × 25 agents | 1,500 results/s | 6,000 records/s | 50 ms | 1 s | n/a (single-tenant) |
+| M  | 8 tenants × 40 agents | 3,000 results/s | 12,000 records/s | 50 ms | 1 s | ≤ 2× |
+| L  | 32 tenants × 100 agents | 10,000 results/s | 40,000 records/s | 100 ms | 2 s | ≤ 2× |
+| XL | 64 tenants × 300 agents | 25,000 results/s | 100,000 records/s | 200 ms | 2 s | ≤ 2× |
+| XXL | 100 tenants × 1000 agents | 100,000 results/s | 400,000 records/s | 250 ms | 2 s | ≤ 2× |
 
 Read the columns this way:
 
 - **Ingest floor** is results published divided by the time until the store
   holds them all, in results per second.
+- **Flow floor** is flow records stored divided by the same kind of time, in the
+  full-stack flow gate. It is four times the ingest floor, because the flow drive
+  carries four records for each result.
+- **Tenant query p95 ceiling** is the 95th-percentile time of one tenant's query
+  against the real store in the full-stack result gate.
 - **Publish p95 ceiling** is the 95th-percentile time for a producer's publish
   call to return. **p95** means 95 of every 100 calls finish at or under it. It
   is the producer-side latency, not the time to reach the store.

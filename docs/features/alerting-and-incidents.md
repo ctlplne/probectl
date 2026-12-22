@@ -67,7 +67,7 @@ The preview extensions of alerting have their own sections in [Alerting](../aler
 
 ### Path-error alerts (preview)
 
-A path-error alert fires when an original interface error or discard counter climbs on a current owned path. You bind a rule to one owned test, one canonical interface and one counter category. An untrained, missing, stale, reset or unauthorized source holds the episode and never counts as a healthy zero. The routes are `POST /v1/alerts` with a `path_health_source` field, and `GET|PUT|DELETE /v1/alerts/rules/{id}/path-health-source` ([`v1.go`](../../internal/control/v1.go) lines 340-342; [`alerts.go`](../../internal/control/alerts.go) line 69). The command-line interface (CLI) verbs are `probectl alert path-health-source`, `path-health-source-set` and `path-health-source-clear` ([`surfaces.go`](../../internal/cli/surfaces.go) lines 159-161). The native tools are `alert_path_health_create`, `_get`, `_set` and `_clear` ([`alert_path_health.go`](../../internal/ai/mcp/alert_path_health.go) line 82). Physical-sender, native, lifecycle and exact-main qualification remain open.
+A path-error alert fires when an original interface error or discard counter climbs on a current owned path. You bind a rule to one owned test, one canonical interface and one counter category. An untrained, missing, stale, reset or unauthorized source holds the episode and never counts as a healthy zero. The routes are `POST /v1/alerts` with a `path_health_source` field, and `GET|PUT|DELETE /v1/alerts/rules/{id}/path-health-source` ([`v1.go`](../../internal/control/v1.go) lines 341-343; [`alerts.go`](../../internal/control/alerts.go) line 69). The command-line interface (CLI) verbs are `probectl alert path-health-source`, `path-health-source-set` and `path-health-source-clear` ([`surfaces.go`](../../internal/cli/surfaces.go) lines 159-161). The native tools are `alert_path_health_create`, `_get`, `_set` and `_clear` ([`alert_path_health.go`](../../internal/ai/mcp/alert_path_health.go) line 82). Physical-sender, native, lifecycle and exact-main qualification remain open.
 
 ## Incidents
 
@@ -82,11 +82,11 @@ The bus delivers events at least once, and the [BGP](../glossary.md#bgp) analyze
 
 ### The incident room
 
-The web **Incidents** view opens one workbench for an incident. It groups evidence into five plane groups (synthetic and path, BGP and routing, flow, device telemetry, and [eBPF](../glossary.md#ebpf) host and Layer 7 ([L7](../glossary.md#l4-and-l7))), plus an "other correlated evidence" group and a changes lane ([`IncidentRoom.tsx`](../../web/src/routes/IncidentRoom.tsx) lines 77 and 237-239; [`messages.ts`](../../web/src/i18n/messages.ts) lines 1391-1396). A group that produced no evidence is named a coverage gap, never "zero" or "healthy" ([`incidents.test.tsx`](../../web/src/test/incidents.test.tsx) line 100). [BGP](../glossary.md#bgp) is Border Gateway Protocol routing, and eBPF is the extended Berkeley Packet Filter.
+The web **Incidents** view opens one workbench for an incident. It groups evidence into five plane groups (synthetic and path, BGP and routing, flow, device telemetry, and [eBPF](../glossary.md#ebpf) host and Layer 7 ([L7](../glossary.md#l4-and-l7))), plus an "other correlated evidence" group and a changes lane ([`IncidentRoom.tsx`](../../web/src/routes/IncidentRoom.tsx) lines 77 and 237-239; [`messages.ts`](../../web/src/i18n/messages.ts) lines 1396-1401). A group that produced no evidence is named a coverage gap, never "zero" or "healthy" ([`incidents.test.tsx`](../../web/src/test/incidents.test.tsx) line 100). [BGP](../glossary.md#bgp) is Border Gateway Protocol routing, and eBPF is the extended Berkeley Packet Filter.
 
 One incident read is bounded, and `signal_count`, `signals_truncated` and `signals_limit` say when the evidence list was cut ([Incident evidence](../incident-evidence.md)). Compare them before you conclude that coverage is whole.
 
-The room's **Explain this view** action asks the AI for a cited explanation of what you are looking at ([`ExplainView.tsx`](../../web/src/routes/ExplainView.tsx) lines 82-115; [`IncidentRoom.tsx`](../../web/src/routes/IncidentRoom.tsx) line 537). It calls the AI ask route and needs the `ai.query` permission ([`v1.go`](../../internal/control/v1.go) line 210). The server-built question from the incident's target or prefix belongs to the evidence export and share creation ([`incidentevidence.go`](../../internal/control/incidentevidence.go) lines 71-75; [`incidentshare.go`](../../internal/control/incidentshare.go) line 112). [AI root-cause analysis](../ai-rca.md) describes the pipeline and its citations.
+The room's **Explain this view** action asks the AI for a cited explanation of what you are looking at ([`ExplainView.tsx`](../../web/src/routes/ExplainView.tsx) lines 82-115; [`IncidentRoom.tsx`](../../web/src/routes/IncidentRoom.tsx) line 537). It calls the AI ask route and needs the `ai.query` permission ([`v1.go`](../../internal/control/v1.go) line 211). The server-built question from the incident's target or prefix belongs to the evidence export and share creation ([`incidentevidence.go`](../../internal/control/incidentevidence.go) lines 71-75; [`incidentshare.go`](../../internal/control/incidentshare.go) line 112). [AI root-cause analysis](../ai-rca.md) describes the pipeline and its citations.
 
 ### What the RCA reads
 
@@ -102,7 +102,7 @@ Change events are evidence for correlation and RCA. The change ingest route neve
 
 The room holds two tenant-scoped records that no other page describes in full:
 
-- **Investigation journal.** A human note, or a checkpoint that cites one exact evidence item of a live share. `GET /v1/incidents/{id}/journal` needs `incident.read` and `POST` needs `incident.write` ([`v1.go`](../../internal/control/v1.go) lines 72-73). The text is inert plain text: a model never reads it and nothing executes it ([AI root-cause analysis](../ai-rca.md)).
+- **Investigation journal.** A human note, or a checkpoint that cites one exact evidence item of a live share. `GET /v1/incidents/{id}/journal` needs `incident.read` and `POST` needs `incident.write` ([`v1.go`](../../internal/control/v1.go) lines 73-74). The text is inert plain text: a model never reads it and nothing executes it ([AI root-cause analysis](../ai-rca.md)).
 - **Cited share.** `POST /v1/incidents/{id}/shares` makes one fixed, redacted evidence snapshot, `GET /v1/incident-shares/{id}` replays it for an authenticated user, and `DELETE /v1/incident-shares/{id}` revokes it for a tenant incident writer. It is not a public link.
 
 Limits, audit events and expiry of both records are in [Data retention](../data-retention.md) and [AI root-cause analysis](../ai-rca.md). These two records are planned to move into [Incident evidence](../incident-evidence.md).
@@ -127,7 +127,7 @@ Detection is a signal, never an [IPS](../glossary.md#ips) (intrusion prevention 
 | Read or append the journal | `GET`, `POST /v1/incidents/{id}/journal` | `incident.read`, `incident.write` | [Incident evidence](../incident-evidence.md) (planned home; kept here for now) |
 | Create, replay or revoke a cited share | `POST /v1/incidents/{id}/shares`, `GET` or `DELETE /v1/incident-shares/{id}` | `incident.read` (and `ai.query` to create); `incident.write` to revoke | [Incident evidence](../incident-evidence.md) |
 
-Routes and permissions come from [`v1.go`](../../internal/control/v1.go) lines 66-80 and 319-351. The CLI mirrors them as `probectl alert ...` and `probectl incident ...` ([Configuration](../configuration.md)).
+Routes and permissions come from [`v1.go`](../../internal/control/v1.go) lines 67-81 and 320-352. The CLI mirrors them as `probectl alert ...` and `probectl incident ...` ([Configuration](../configuration.md)).
 
 ## A first incident drill
 

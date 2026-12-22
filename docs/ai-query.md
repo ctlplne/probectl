@@ -34,7 +34,7 @@ what may it read" before any store is touched.
 
 Two production code paths call `Engine.Query`: the analyzer, once for each
 query its planner produces, until the evidence cap is reached
-([`rca.go:211-216`](../internal/ai/rca.go)), and the MCP events tool
+([`rca.go:220-225`](../internal/ai/rca.go)), and the MCP events tool
 ([`mcp.go:599`](../internal/control/mcp.go)).
 
 ## The core idea: the query has no tenant field
@@ -84,11 +84,11 @@ access control) can still deny what RBAC allowed.
 | 6. Dispatch | The engine calls the domain's source with `p.TenantID`. | `ErrNoSource` if no source is registered | [`engine.go:184-209`](../internal/ai/engine.go) |
 
 The control plane adds the ABAC authorizer only when it has a policy loader
-([`ai.go:73-84`](../internal/control/ai.go)). The authorizer loads the tenant's
+([`ai.go:74-85`](../internal/control/ai.go)). The authorizer loads the tenant's
 policies and calls `auth.Authorize`. The [API](glossary.md#api) server's loader is nil when the
-server has no ABAC store ([`ai.go:116-121`](../internal/control/ai.go)), and
+server has no ABAC store ([`ai.go:117-122`](../internal/control/ai.go)), and
 that store exists only when there is a database pool
-([`server.go:600`](../internal/control/server.go)). Without a database there
+([`server.go:601`](../internal/control/server.go)). Without a database there
 is no ABAC policy to apply, so the API path enforces RBAC only. The MCP server
 always sets a loader. Without a pool its loader refuses every read with "MCP
 ABAC policy store is unavailable" ([`mcp.go:89-97`](../internal/control/mcp.go)).
@@ -114,7 +114,7 @@ in depth). The topology adapter binds a tenant-keyed graph with
 `ForTenant(tenant)` ([`source.go:49`](../internal/ai/source.go)). The
 Postgres-backed sources run inside `tenancy.InTenant`, which opens a
 transaction for that tenant so [RLS](glossary.md#rls) filters every row in the
-database itself ([`ai.go:283`](../internal/control/ai.go),
+database itself ([`ai.go:285`](../internal/control/ai.go),
 [`change.go:246`](../internal/control/change.go)). The metrics source forces the
 tenant label into every time-series selector with `promapi.ForceTenant`
 ([`ai_sources.go:110`](../internal/control/ai_sources.go)). Path-health reads
@@ -124,10 +124,10 @@ equal the engine's tenant and otherwise return `ErrForbidden`
 [`path_health_rca.go:117-121`](../internal/control/path_health_rca.go)).
 
 The [HTTP](glossary.md#http) layer maps `ErrNoTenant` to a 401 "authentication required" response
-([`ai.go:434`](../internal/control/ai.go)). The analyzer treats `ErrForbidden`
+([`ai.go:424`](../internal/control/ai.go)). The analyzer treats `ErrForbidden`
 as a blocked read and `ErrNoSource` or `ErrUnknownDomain` as a skipped read, so
 the answer uses only what the caller may see
-([`rca.go:217-227`](../internal/ai/rca.go)). The
+([`rca.go:226-243`](../internal/ai/rca.go)). The
 [AI assistant overview](features/ai-assistant.md#silent-planes) explains how a
 skipped plane shows up in a verdict.
 
@@ -156,7 +156,7 @@ model, or a careless caller, can ask for a lot.
 
 | Guard | What it does | Where the value comes from |
 | --- | --- | --- |
-| Row cap | `capLimit` replaces a `Limit` that is zero, negative or above the cap with the cap ([`engine.go:211-216`](../internal/ai/engine.go)). | The control plane calls `ai.WithMaxRows(cfg.AIMaxEvidence)` ([`ai.go:72`](../internal/control/ai.go)), so the key is [`PROBECTL_AI_MAX_EVIDENCE`](configuration.md#ai-assistant). |
+| Row cap | `capLimit` replaces a `Limit` that is zero, negative or above the cap with the cap ([`engine.go:211-216`](../internal/ai/engine.go)). | The control plane calls `ai.WithMaxRows(cfg.AIMaxEvidence)` ([`ai.go:73`](../internal/control/ai.go)), so the key is [`PROBECTL_AI_MAX_EVIDENCE`](configuration.md#ai-assistant). |
 | Deadline | `context.WithTimeout` wraps the dispatch, so one slow store call is cancelled instead of hanging the request ([`engine.go:113`](../internal/ai/engine.go)). | A fixed 30-second engine default ([`engine.go:86`](../internal/ai/engine.go)). The only option that sets it, `withTimeout`, is unexported, so no config key changes it. |
 
 `WithMaxRows` ignores a value of zero or less
@@ -168,8 +168,8 @@ the cap.
 
 The analyzer adds its own limit on top: it stops gathering after a set number of
 evidence items, and the control plane takes that number from the same key
-([`ai.go:162`](../internal/control/ai.go),
-[`rca.go:212`](../internal/ai/rca.go)). The
+([`ai.go:163`](../internal/control/ai.go),
+[`rca.go:221`](../internal/ai/rca.go)). The
 [AI assistant overview](features/ai-assistant.md#limits-on-one-answer) owns that
 story and the concurrency cap. The per-tenant query budget is in
 [Fairness](fairness.md).
@@ -210,7 +210,7 @@ A seam is a thin interface where one implementation can replace another.
 | --- | --- | --- |
 | `MetricsSource` | `QueryMetrics(ctx, tenant, sel, range, limit)` | `metricsEvidenceSource` ([`ai_sources.go:22`](../internal/control/ai_sources.go)): reads the time-series writer; returns no rows for a selector with no anchor key such as `metric`, `target` or `service`, so it never scans every series. |
 | `EventsSource` | `QueryEvents(ctx, tenant, sel, range, limit)` | `changeEventsSource` ([`change.go`](../internal/control/change.go)): change-timeline rows, with routing events labeled plane `bgp`, plus flow top-talker summaries when a flow store is attached. With no start, the change window begins 24 hours before `Range.End`. A trusted incident export can set a change-only lookback without widening the flow, metrics, entity or topology window. Stored change pages use a stable tenant snapshot and a 10,000-row scan budget; an incomplete scan fails the read. |
-| `EntitiesSource` | `QueryEntities(ctx, tenant, sel, limit)` | `incidentEntitiesSource` ([`ai.go:279`](../internal/control/ai.go)): each incident, followed by its cross-plane signals. |
+| `EntitiesSource` | `QueryEntities(ctx, tenant, sel, limit)` | `incidentEntitiesSource` ([`ai.go:281`](../internal/control/ai.go)): each incident, followed by its cross-plane signals. |
 | `TopologySource` | `QueryTopology(ctx, tenant, query)` | `NewTopologySource` ([`source.go:42`](../internal/ai/source.go)): a path from `From` to `To`, the neighbors of `NodeID`, or every node. |
 
 Every method receives the tenant the engine chose from the principal, never a
@@ -220,7 +220,7 @@ The control plane registers a source only when its backing exists: metrics when
 a time-series writer or the path-health reader is attached, topology when a
 topology store exists, entities and events when the Postgres pool exists (events
 also when a flow store or device operations store exists)
-([`ai.go:85-100`](../internal/control/ai.go)). An unregistered domain returns
+([`ai.go:86-101`](../internal/control/ai.go)). An unregistered domain returns
 `ErrNoSource`, so a small deployment answers from fewer planes and does not
 fail.
 
@@ -277,10 +277,10 @@ What each test shows:
 
 | Error | Raised when | Caller behavior |
 | --- | --- | --- |
-| `ErrNoTenant` | The principal is nil or has no tenant. | The AI endpoint returns 401 ([`ai.go:434`](../internal/control/ai.go)). |
+| `ErrNoTenant` | The principal is nil or has no tenant. | The AI endpoint returns 401 ([`ai.go:424`](../internal/control/ai.go)). |
 | `ErrUnknownDomain` | The domain is not one of the four. | The analyzer skips the read. |
 | `ErrForbidden` | RBAC or an ABAC deny refused the permission. | The analyzer marks the read blocked. |
-| `ErrBusy` | The analyzer's process-wide concurrency cap is full. `Engine.Query` never returns it. | The AI endpoint returns HTTP 429 with `Retry-After: 1` ([`ai.go:441-443`](../internal/control/ai.go)); the cap is in the [AI assistant overview](features/ai-assistant.md#limits-on-one-answer). |
+| `ErrBusy` | The analyzer's process-wide concurrency cap is full. `Engine.Query` never returns it. | The AI endpoint returns HTTP 429 with `Retry-After: 1` ([`ai.go:431-433`](../internal/control/ai.go)); the cap is in the [AI assistant overview](features/ai-assistant.md#limits-on-one-answer). |
 | `ErrNoSource` | No source is registered for the domain. | The analyzer skips the read; the MCP events tool answers that the events store is not configured ([`mcp.go:601-603`](../internal/control/mcp.go)). |
 | Wrapped `ai: authorize <permission>` | The ABAC policies could not be loaded. | The read is refused. |
 
@@ -292,7 +292,7 @@ The errors are declared in [`engine.go:18-27`](../internal/ai/engine.go); `ErrBu
   In the analyzer, a **query planner** written as probectl code, not the
   model, decides which typed queries a question needs. The model writes prose
   over rows the engine already scoped, and has no tool to issue its own query
-  ([`rca.go:196`](../internal/ai/rca.go),
+  ([`rca.go:203`](../internal/ai/rca.go),
   [`model.go:38`](../internal/ai/model.go),
   [`model.go:83`](../internal/ai/model.go)).
 - **Not a replacement for store-level isolation.** The stores keep their own

@@ -57,7 +57,7 @@ takes effect on the person's next request
 **The exception.** `POST /v1/audit/ir/{event_ref}/reveal` runs the tenant check,
 then requires a second factor whatever `PROBECTL_REQUIRE_MFA` says, then the
 `ir.investigate` permission
-([`server.go`](../internal/control/server.go) lines 767-769,
+([`server.go`](../internal/control/server.go) lines 768-770,
 [`irattribution.go`](../internal/control/irattribution.go) lines 93-140).
 Without a license that opens the [provider plane](glossary.md#provider-plane), the route answers `404`,
 because no investigator is attached
@@ -106,22 +106,21 @@ Every tenant has `admin`, `editor` and `viewer`. The [provider
 plane](glossary.md#provider-plane) seeds them when it publishes a tenant
 ([`provider.go`](../ee/provider/provider.go) lines 155-160),
 `probectl-control bootstrap-admin` seeds them again for an older tenant
-([`EnsureSystemRoles`](../internal/store/rbac.go) lines 452-483), and
+([`EnsureSystemRoles`](../internal/store/rbac.go) lines 453-484), and
 migration [`0094`](../migrations/0094_system_roles_every_tenant.sql) backfilled
 tenants that already existed. `ir-investigator` is not seeded for every tenant.
 It exists only in a tenant that existed when migration
 [`0081`](../migrations/0081_ir_investigator_permission.sql) ran, or where a [SCIM](glossary.md#scim)
 group with that slug has been created. The table is the state after the last migration
-that touches these grants
-([`rbac.go`](../internal/store/rbac.go) lines 452-503,
-[`0103`](../migrations/0103_system_role_operator_key_exclusions.sql),
-[`0192`](../migrations/0192_capacity_agreement_permissions.sql)).
+that touches these grants, and it is the same in every tenant
+([`rbac.go`](../internal/store/rbac.go) `EnsureSystemRoles`,
+[`0300`](../migrations/0300_system_roles_match_in_every_tenant.sql)).
 
 | Role | Permissions it holds |
 | --- | --- |
 | `admin` | Every permission in the catalog except `ir.investigate`. |
-| `editor` | Every `.read` permission except `diagnostics.read`, `fairness.read` and `flow.agreements.read`, plus `test.write`, `alert.write` and `incident.write`. |
-| `viewer` | The same `.read` permissions as `editor`, and nothing else. |
+| `editor` | Every `.read` permission except `diagnostics.read`, `fairness.read` and `flow.agreements.read`, plus `ai.query`, `test.write`, `alert.write`, `incident.write` and `metrics.write`. |
+| `viewer` | The same `.read` permissions as `editor`, plus `ai.query`, which runs the traffic explorer and the assistant and changes nothing. |
 | `ir-investigator` | `ir.investigate` only, where the role exists. The directory [API](glossary.md#api) (application programming interface) refuses to create or bind it (`403`). It is granted through [SCIM](glossary.md#scim) (System for Cross-domain Identity Management) group membership, or with `bootstrap-admin -role ir-investigator` (lines 94-100 of `bootstrap_admin.go`). |
 
 What that means in practice:
@@ -131,37 +130,29 @@ What that means in practice:
   ([`0094`](../migrations/0094_system_roles_every_tenant.sql) lines 26-38). They
   can list every person and role, the SCIM token metadata, the ABAC policies and
   the tenant's identity-provider settings
-  ([`v1.go`](../internal/control/v1.go) lines 207-208 and 233-246), and the
+  ([`v1.go`](../internal/control/v1.go) lines 208-209 and 234-247), and the
   audit trail shows every actor's email and client address. Weigh that when you
   assign these roles.
 - **Only `admin` holds the administrative writes:** `directory.write`,
   `security.keys`, `lifecycle.export`, `lifecycle.erase`, `org.write`,
   `agent.write` and `audit.export`. `editor` adds only `test.write`,
-  `alert.write` and `incident.write`.
+  `alert.write`, `incident.write` and `metrics.write`.
 - **Two seeded keys have no route behind them.** No handler checks `audit.export`
   or `tenant.write`. The audit read route needs `audit.read`, and `?export=true`
   only records an `audit.export` entry
   ([`audit.go`](../internal/control/audit.go) lines 145-158).
-- **The default tenant differs.** In tenant
-  `00000000-0000-0000-0000-000000000001`, migrations 0015 and 0022 also gave
-  `viewer` and `editor` `ai.query`, and `editor` `metrics.write`. Other tenants,
-  backfilled by 0094 or seeded by `EnsureSystemRoles`, do not get them, because
-  neither key ends in `.read`.
-  Migration 0116 likewise grants `governance.write` only to the default tenant's
-  `admin` ([Governance](governance.md)). A tenant created afterwards gets it
-  through `EnsureSystemRoles`. The `admin` of an older non-default tenant lacks it
-  until you run `probectl-control bootstrap-admin` for that tenant, which re-seeds
-  the system roles.
+- **Every tenant has the same three roles.** Before v0.7.11 the default tenant
+  differed: only there could a `viewer` or `editor` use `ai.query`, and an older
+  tenant's `admin` could lack `governance.write`. Migration 0300 adds what was
+  missing and takes nothing away.
 - **A custom role holds nothing.** A SCIM group creates a role with no
   permissions. The exception is a group whose slug is `ir-investigator`: a
   database trigger ([`0081`](../migrations/0081_ir_investigator_permission.sql)
   lines 83-100, which also creates the role) and the group-create handler
   ([`scim.go`](../internal/control/scim.go) lines 357-365) both give it
   `ir.investigate`. No route grants a permission to a role.
-- **A siloed tenant keeps its role tables in its own schema.** Migrations 0081,
-  0103 and 0192 loop over those schemas. Migrations 0116, 0132, 0134, 0142 and
-  0157 do not. For a siloed tenant that existed before them, read the live role
-  with `probectl directory roles` instead of trusting this table.
+- **A siloed tenant keeps its role tables in its own schema.** Migration 0300
+  brings those in line too.
 
 ### Grant the first administrator
 
@@ -270,7 +261,7 @@ administrator leaves the tenant with no working one.
 `POST`, `GET` and `DELETE /v1/api-tokens`, or `probectl api-tokens create`,
 `list` and `revoke <id>`, mint, list and revoke bearer tokens for scripts. They
 need `security.keys`, which only `admin` holds
-([`v1.go`](../internal/control/v1.go) lines 192-194). The secret is returned
+([`v1.go`](../internal/control/v1.go) lines 193-195). The secret is returned
 once. The lifetime is 90 days unless the request sets `expires_in_hours`, and
 365 days at most ([`apitokensapi.go`](../internal/control/apitokensapi.go) lines
 28-33 and 131-141). Creating and revoking a token append `apitoken.create` and
@@ -295,7 +286,7 @@ plane](glossary.md#provider-plane).
 The three routes behind it, `GET /provider/v1/consent`, `POST
 /provider/v1/consent/{id}` and `POST /provider/v1/consent/{id}/revoke`, all need
 `directory.write` and pass the ABAC check, with your tenant session
-([`handler.go`](../ee/provider/handler.go) lines 49-51 and 225-230). What a grant
+([`handler.go`](../ee/provider/handler.go) lines 49-51 and 227-232). What a grant
 can reach and how it is audited is in [Provider
 plane](provider-plane.md#break-glass-the-only-path-to-tenant-telemetry).
 
@@ -338,7 +329,7 @@ and `PROBECTL_OIDC_REDIRECT_URL` (`https://HOST/auth/callback`), and add
 `PROBECTL_OIDC_CA_FILE` for a private certificate authority. Register the
 callback with the provider. Login begins at `GET /auth/login`, the callback is
 `GET /auth/callback` and logout is `POST /auth/logout`
-([`server.go`](../internal/control/server.go) lines 710-712). Every key and
+([`server.go`](../internal/control/server.go) lines 711-713). Every key and
 default, including `PROBECTL_SESSION_TTL` and `PROBECTL_SESSION_IDLE_TIMEOUT`,
 is in [Configuration](configuration.md#sso--rbac).
 
@@ -401,8 +392,8 @@ without the flag. Failed logins count against `PROBECTL_AUTH_RATE_*`.
 | Isolation posture (read) | `GET /v1/isolation/status`; `tenant.read`; `probectl isolation status` | [Tenant isolation models](isolation.md) |
 | Create, suspend, offboard a tenant | Provider plane: `/provider/v1/tenants`; `probectl tenant` | [Provider plane](provider-plane.md#tenant-lifecycle), [Provider console](provider-console.md) |
 
-The routes and keys are in [`v1.go`](../internal/control/v1.go) lines 83-87 and
-179-204.
+The routes and keys are in [`v1.go`](../internal/control/v1.go) lines 84-88 and
+180-205.
 
 ## Operating the agent fleet (day-2)
 

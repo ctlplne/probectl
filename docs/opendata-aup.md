@@ -156,7 +156,7 @@ source's terms, plus `enabled`, `status`, `last_success` and
 `last_error`
 ([`opendata_status.go:16-33`](../internal/control/opendata_status.go)). The
 route needs the `threat.read` permission
-([`v1.go:161`](../internal/control/v1.go)). A source's `status` is one of `ok`,
+([`v1.go:162`](../internal/control/v1.go)). A source's `status` is one of `ok`,
 `degraded`, `failed`, `disabled` or `unavailable`
 ([`source.go:75-80`](../internal/opendata/source.go)). Only the threat-intel
 feeds set `failed` ([`intelrefresher.go:78`](../internal/opendata/intelrefresher.go)).
@@ -177,7 +177,7 @@ probectl threat intel-status
 ```
 
 This page records no output for the command. The CLI maps to the same route
-([`surfaces.go:627`](../internal/cli/surfaces.go)).
+([`surfaces.go:628`](../internal/cli/surfaces.go)).
 
 ## Failure modes
 

@@ -37,7 +37,7 @@ example `collector_running`, `ingest_running`, `correlation_running` and
 `change_ingest_configured`. The richer forms are `coverage`, `methodology`,
 `measurement_fidelity`, `silent_planes` and `freshness`.
 
-A flag's scope differs by route. Three examples:
+A flag's scope differs by route. Four examples:
 
 - `ingest_running` on the flow routes is true when the control plane has the
   flow quality ledger wired, a deployment-wide fact
@@ -46,10 +46,13 @@ A flag's scope differs by route. Three examples:
   secret that authenticates incoming change notifications over [HTTP](glossary.md#http), the Hypertext Transfer Protocol) exists for
   the calling [tenant](glossary.md#tenant)
   ([`change_timeline.go`](../internal/control/change_timeline.go)).
-- `ebpf_running` depends on the data source. From the store it is always true.
-  From the topology fallback it is true only when the calling tenant's graph
-  yields at least one edge
+- `ebpf_running` is true when the calling tenant has a registered [eBPF](glossary.md#ebpf) agent, or
+  when links are in the answer
   ([`ebpfapi.go`](../internal/control/ebpfapi.go)).
+- `bgp_running` is true when something watches routing for the calling tenant: a
+  registered [BGP](glossary.md#bgp) or [BMP](glossary.md#bmp) collector, a prefix monitor, or routing signals that
+  already arrived, whatever filter the request uses
+  ([`bgpapi.go`](../internal/control/bgpapi.go)).
 
 **Completeness: is this all of it?** Every list has a bound. A bound the
 response does not mention turns "the newest 500" into "all of them". The

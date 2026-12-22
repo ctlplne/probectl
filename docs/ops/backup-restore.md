@@ -300,7 +300,7 @@ is not cross-region ClickHouse replication.
 | Scope | The ClickHouse telemetry database (`flow`, `path`, `eBPF`, `OTLP`, `threat`, `change`, `cost`, and the migration ledger) |
 | Backup mechanism | `BACKUP DATABASE ... TO File()` via `scripts/backup_clickhouse.sh` or the Helm `backup.clickhouse` CronJob, then `backup-seal` to `.zip.pbk` |
 | Off-region copy | Required: copy the `.zip.pbk` and its `.sha256` out of the failed region to encrypted object storage or another vault you control |
-| Default RPO | **≤ 24 h**. [Disaster recovery](dr.md#recovery-objectives) defines the recovery point objective (RPO) and holds the figure. The schedule is `backup.clickhouse.schedule` in [`values.yaml`](../../deploy/helm/probectl/values.yaml) (line 639) |
+| Default RPO | **≤ 24 h**. [Disaster recovery](dr.md#recovery-objectives) defines the recovery point objective (RPO) and holds the figure. The schedule is `backup.clickhouse.schedule` in [`values.yaml`](../../deploy/helm/probectl/values.yaml) (line 655) |
 | Restore proof | `make backup-restore-drill` writes tenant-scoped telemetry markers, destroys the local database, restores from the off-box artifact, and checks that `tenant_id`-scoped rows return with the same nonce |
 
 The ClickHouse server's `/backups` path is a staging area, not the recovery

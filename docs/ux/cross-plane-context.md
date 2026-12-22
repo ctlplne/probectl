@@ -57,7 +57,7 @@ A page that receives a pivot follows five steps:
 Any other field that starts with `ctx_` also makes the references invalid.
 Reasons live in the parser: version, expiry and unknown keys at
 [`pivotContext.ts` lines 163-170](../../web/src/routes/pivotContext.ts); the limits
-at lines 63-77.
+at lines 66-80.
 
 The tenant is absent on purpose. `tenant_id` is not in the `PivotContext` type, a
 filter whose key normalizes to `tenant` or `tenantid` is dropped, and a return

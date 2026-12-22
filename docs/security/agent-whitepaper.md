@@ -35,7 +35,7 @@ code proves for each, and the section that gives the proof and the limits.
 
 | Property | What holds | Limit | Section |
 | --- | --- | --- | --- |
-| The eBPF agent observes and does not enforce | A CI test refuses any program section type or kernel helper that is not on the observe-only lists | The test scans the C sources. It does not inspect the compiled objects | [3](#3-observe-only--what-the-gate-proves-and-what-it-does-not) |
+| The eBPF agent observes and does not enforce | CI refuses any program type or kernel helper that is not on the observe-only lists, in the C sources and in the compiled objects | The lists say what the programs may ask the kernel for. They do not prove the kernel itself has no fault | [3](#3-observe-only--what-the-gate-proves-and-what-it-does-not) |
 | No payload leaves the host by default | L7 capture is off until three config statements and a control-plane channel are present | Consented capture reads application plaintext at the TLS library | [4](#4-data-categories--what-is-captured-and-what-never-is) |
 | Neither agent fetches code | No self-update channel exists in either binary | The agent pulls a signed set of test definitions, which is data | [8](#8-updates-and-signing--deliberately-boring) |
 | No plaintext transport | A networked bus without TLS is refused at start, and the control-plane channel is mTLS only | The bus TLS floor is 1.2, not 1.3, unless a broker client certificate is set | [7](#7-identity-transport-and-tenancy) |
@@ -90,7 +90,7 @@ uid 0 with every capability dropped except the ones listed below.
 | --- | --- | --- |
 | User | `User=probectl-ebpf-agent`, `NoNewPrivileges=yes` | `runAsUser: 0`, `allowPrivilegeEscalation: false` |
 | Capabilities, kernel 5.8 or later | `CAP_BPF` and `CAP_PERFMON`, both as ambient and as the bounding set | `drop: ["ALL"]`, then `BPF` and `PERFMON` |
-| Capabilities with consented L7 capture | Not covered: the unit does not support L7 TLS capture ([eBPF agent](../ebpf-agent.md)) | `BPF`, `PERFMON` and `SYS_PTRACE` (`daemonset.yaml:214-236`). `hostPID: true` (`:65-80`, shares the node's process list with the pod) and a writable tracefs mount (the kernel's tracing filesystem, `:306-317`) come with `l7Capture.enabled`. The read-only node library and cgroup mounts also need `l7Capture.hostRoot` (`:318-335`). In legacy mode, L7 adds `hostPID`, tracefs and the mounts, but not `SYS_PTRACE` (`:209-213`) |
+| Capabilities with consented L7 capture | Not covered: the unit does not support L7 TLS capture ([eBPF agent](../ebpf-agent.md)) | `BPF`, `PERFMON` and `SYS_PTRACE` (`daemonset.yaml:215-237`). `hostPID: true` (`:65-80`, shares the node's process list with the pod) and a writable tracefs mount (the kernel's tracing filesystem, `:306-317`) come with `l7Capture.enabled`. The read-only node library and cgroup mounts also need `l7Capture.hostRoot` (`:318-335`). In legacy mode, L7 adds `hostPID`, tracefs and the mounts, but not `SYS_PTRACE` (`:209-213`) |
 | Legacy exception | Not set | `SYS_ADMIN` instead of the pair, only with `capabilityMode=legacy` and `legacyKernelRingBufferAck` set. The render fails without the acknowledgment |
 | Seccomp | Equivalent `SystemCallFilter` that denies the mount, module, reboot, swap, keyring and `ptrace` groups, with `SystemCallErrorNumber=EPERM` | `type: Localhost` with [`seccomp.json`](../../deploy/agent/seccomp.json), copied onto each node by an init container when `seccomp.installProfile` is true, which is the default (`values.yaml`, `seccomp`). The init container itself runs under `RuntimeDefault` (`daemonset.yaml:97-125`). `RuntimeDefault` for the agent is an opt-out |
 | Filesystem | `ProtectSystem=strict`, `ReadWritePaths=/var/lib/probectl`, and `StateDirectory=probectl-ebpf-agent` with mode 0700, which holds the rotated identity (unit lines 60-64). [BTF](../glossary.md#btf) is read-only | `readOnlyRootFilesystem: true`, BTF mounted read-only. Writable mounts exist only for the rotated identity directory, the health state directory, and tracefs under L7 capture |
@@ -119,9 +119,9 @@ These limits apply to the posture above:
   comment records as measured on a lab node. The default render never grants it,
   and the hardening script fails if it appears without L7 capture
   ([`check_helm_hardening.sh`](../../scripts/check_helm_hardening.sh)).
-- **The seccomp installer is more privileged than the agent.** The init
-  container `install-seccomp-profile` runs as uid 0 with `DAC_OVERRIDE`,
-  `CHOWN` and `FOWNER`, and writes into the node's kubelet (the Kubernetes
+- **The seccomp installer runs as root.** The init
+  container `install-seccomp-profile` runs as uid 0 with every capability
+  dropped, and writes one file into the node's kubelet (the Kubernetes
   node agent) seccomp directory through a host path. It runs only when
   `seccomp.installProfile` is true, which is the default. It runs the agent image itself, so the image-integrity
   policy below covers it.
@@ -147,19 +147,25 @@ resolved.
 ## 3. Observe-only — what the gate proves and what it does not
 
 The eBPF agent is observe-only: it reads events and has no code path that blocks,
-drops or redirects traffic. Two mechanisms back that claim, and each has a limit.
+drops or redirects traffic. Three mechanisms back that claim.
 
 **A source gate.** `TestBPFProgramsAreObserveOnly` in
 [`observeonly_test.go`](../../internal/ebpf/observeonly_test.go) parses every
 `bpf/*.bpf.c` file. It fails the build when a program uses a section type that
 is not on an allowlist (`tracepoint/`, `kprobe/`, `kretprobe/`, `uprobe/`,
 `uretprobe/`, `raw_tracepoint/`, `fentry/`, `fexit/`, `iter/`), and when the
-source calls a helper on a denylist: traffic redirection, `bpf_override_return`,
-`bpf_send_signal`, `bpf_probe_write_user`, socket-option changes and packet
-rewriting. The shipped programs use five sections: three uprobes in
+source calls a helper that is not on a short, closed list of helpers that only
+read the kernel or write the program's own maps. A helper that a future kernel
+adds is therefore refused until somebody reviews it. The shipped programs use five sections: three uprobes in
 `sslsniff.bpf.c`, one raw tracepoint (a fixed kernel hook, `inet_sock_set_state`) and one task-file
-iterator in `l4flow.bpf.c`. The limit: a denylist cannot name every helper that
-may exist in a future kernel, and the test reads source, not the compiled object.
+iterator in `l4flow.bpf.c`.
+
+**A gate on the compiled objects.** The build step that seals the objects,
+[`gendigests`](../../internal/ebpf/gendigests/observeonly.go), reads every compiled
+instruction. It writes no digest for an object that attaches anywhere but an
+observation hook, calls a helper off the same kind of list, or calls a kernel
+function directly. The agent refuses to load an object without a digest, so such an
+object cannot ship, whatever a macro or a header brought in.
 
 **Load and attach on real kernels.** The `ebpf-kernel-matrix` job in
 [`ci.yml`](../../.github/workflows/ci.yml) boots QEMU (an emulator that runs a
