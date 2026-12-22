@@ -23,7 +23,7 @@ tenant=00000000-0000-0000-0000-000000000001
 base=(docker compose --env-file "$env_file" -f deploy/compose/eval.yml)
 stack=("${base[@]}" -f deploy/compose/eval-synthetic.yml -f deploy/compose/eval-sso.yml -f deploy/compose/trial.yml)
 project=(docker compose -p probectl-eval)
-samples=(sample-router-hq sample-router-branch sample-exporter-hq sample-web sample-reader sample-flows sample-devices sample-laptop sample-shop)
+samples=(sample-router-hq sample-router-branch sample-exporter-hq sample-exporter-branch sample-web sample-reader sample-partner sample-flows sample-devices sample-laptop sample-shop)
 wait_ready() { "${stack[@]}" --progress quiet --profile tools run --rm -T --no-deps -e URL=/readyz viewer >/dev/null; }
 
 say() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
@@ -52,6 +52,11 @@ collector() {
   id="$(api POST /v1/collectors/register '{"token":"'"$token"'","plane":"'"$2"'","hostname":"'"$1"'"}' | field agent_id)"
   [ -n "$id" ] || die "the $1 collector could not be registered"
   keep "$3" "$id"
+}
+# work_token KEY NAME SCOPE: a token for a sample collector that can do that one thing.
+work_token() {
+  [ -n "$(saved "$1")" ] ||
+    keep "$1" "$(api POST /v1/api-tokens '{"name":"'"$2"'","scopes":["'"$3"'"],"expires_in_hours":8760}' | field token)"
 }
 # sample_change TITLE: tells probectl of a change at the sample shop, signed as a deploy tool would.
 sample_change() {
@@ -180,6 +185,12 @@ if [ "$command" = samples ] || [ -n "$(saved PROBECTL_TRIAL_OTLP_TOKEN)" ]; then
   collector sample-devices device PROBECTL_TRIAL_DEVICE_ID
   collector sample-laptop endpoint PROBECTL_TRIAL_LAPTOP_ID
   keep PROBECTL_TRIAL_OTLP_TOKEN "$(api POST /v1/otlp-tokens '{"name":"sample-shop"}' | field token)"
+  work_token PROBECTL_TRIAL_FLOW_TOKEN sample-flows flow.senders.collect
+  work_token PROBECTL_TRIAL_DEVICE_TOKEN sample-devices device.discovery.collect
+  if [[ "$(api GET /v1/flow-senders)" != *'"198.18.0.2"'* ]]; then
+    api PUT /v1/flow-senders/198.18.0.2 '{"name":"sample-router-hq","site":"Sample site HQ"}' >/dev/null
+    api PUT /v1/flow-senders/198.18.0.3 '{"name":"sample-router-branch","site":"Sample site branch"}' >/dev/null
+  fi
   [[ "$(api GET /v1/cost/maps)" != *'"revision":0'* ]] ||
     api PUT /v1/cost/maps '{"zones":"198.18.1.0/24=hq/sample,198.18.2.0/24=branch/sample","services":"198.18.1.0/24=reports:hq,198.18.2.0/24=files:branch","budgets":"","revision":0}' >/dev/null
   "${stack[@]}" --profile trial-samples up -d --build --no-deps "${samples[@]}"

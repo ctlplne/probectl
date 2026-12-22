@@ -39,6 +39,13 @@ const recording = {
 const agents = [
   { id: '11111111-1111-4111-8111-111111111111', name: 'hq', hostname: 'hq', capabilities: [] },
   { id: '22222222-2222-4222-8222-222222222222', name: 'branch', hostname: 'b', capabilities: [] },
+  // Runs no tests, so the form neither counts nor offers it.
+  {
+    id: '33333333-3333-4333-8333-333333333333',
+    name: 'routers',
+    hostname: 'r',
+    capabilities: ['collector', 'flow'],
+  },
 ]
 
 describe('a recording from Chrome', () => {
@@ -174,6 +181,7 @@ describe('creating a test', () => {
     await user.type(within(dialog).getByLabelText('Target'), 'https://shop.example/')
     expect(await within(dialog).findByLabelText(/^Every agent: 2 now/)).toBeChecked()
     await user.click(within(dialog).getByLabelText('Only these'))
+    expect(within(dialog).queryByLabelText('routers')).not.toBeInTheDocument()
     await user.click(within(dialog).getByLabelText('branch'))
     await user.click(within(dialog).getByText('More options'))
     await user.type(within(dialog).getByLabelText('The page must say'), 'Welcome')

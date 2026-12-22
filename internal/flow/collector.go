@@ -102,6 +102,9 @@ type Collector struct {
 	sourceACLs map[string][]netip.Prefix // protocol name -> allowed exporter CIDRs
 	done       chan struct{}
 
+	sendersLink    SendersLink                             // asks for the routers added in the console; nil without
+	consoleSenders atomic.Pointer[map[netip.Addr]struct{}] // the last answer; nil before the first
+
 	qualityMu             sync.Mutex
 	quality               map[qualityKey]*qualityWindow
 	refused               map[qualityKey]*qualityWindow // senders in no allowed_sources, since the last report
@@ -224,6 +227,9 @@ func (c *Collector) Start(ctx context.Context) error {
 			"workers", workers, "tenant", c.cfg.TenantID)
 	}
 	go c.flushLoop(ctx)
+	if c.sendersLink != nil {
+		go c.sendersLoop(ctx)
+	}
 	if c.evidence != nil {
 		go c.evidenceLoop(ctx)
 	}
@@ -505,12 +511,17 @@ func compileSourceACLs(cfg *Config) (map[string][]netip.Prefix, error) {
 
 func (c *Collector) sourceAllowed(listener string, addr net.Addr) bool {
 	prefixes := c.sourceACLs[listener]
-	if len(prefixes) == 0 {
+	// Only a loopback listener may be without a list, and only where the console
+	// has none either: there "no list" means nobody was allowed yet.
+	if len(prefixes) == 0 && !c.cfg.Senders.Enabled() {
 		return true
 	}
 	ip, ok := addrIP(addr)
 	if !ok {
 		return false
+	}
+	if c.consoleAllows(ip) {
+		return true
 	}
 	for _, prefix := range prefixes {
 		if prefix.Contains(ip) {

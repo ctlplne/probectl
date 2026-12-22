@@ -507,6 +507,8 @@ var subjectPostgresTablePolicies = map[string]subjectTablePolicy{
 	// under its own durable lease, after validating the destructive selector.
 	"flow_snapshots":       {plane: "flow_query_cache", disposition: subjectTableDerivedFlowCache},
 	"flow_snapshot_epochs": {plane: "flow_query_cache", disposition: subjectTableDerivedFlowCache},
+	// Routers and the sites they stand at. They name no person.
+	"flow_senders": {plane: "postgres:flow_senders", disposition: subjectTableNoSubject},
 	"flow_ingest_quality_receipts": {
 		plane: "postgres:flow_ingest_quality_receipts", disposition: subjectTableDeleteMatches,
 		exact: []string{"agent_id", "exporter_address"},

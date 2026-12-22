@@ -55,7 +55,7 @@ func NewSecretsCredentials(getenv func(string) string, resolve ResolveSecret) (*
 // pass through). The first failing field fails the whole credential.
 func (s *SecretsCredentials) Resolve(name string) (Credential, error) {
 	key := strings.NewReplacer("-", "_", ".", "_").Replace(strings.ToUpper(name))
-	pfx := "PROBECTL_DEVICE_CRED_" + key + "_"
+	pfx := credentialEnvPrefix + key + "_"
 	raw := map[string]string{
 		"COMMUNITY":  s.getenv(pfx + "COMMUNITY"),
 		"USERNAME":   s.getenv(pfx + "USERNAME"),

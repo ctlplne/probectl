@@ -211,8 +211,11 @@ func (c *Collector) reportRefusedSenders(ctx context.Context, emitter QualityEmi
 	}
 	if set := strings.Join(names, ", "); set != c.refusedLogged {
 		c.refusedLogged = set
-		c.log.Warn("flow: refused senders that are in no allowed_sources; to accept one, add its address to that listener's allowed_sources",
-			"senders", names)
+		how := "add its address to that listener's allowed_sources"
+		if c.cfg.Senders.Enabled() {
+			how = "add it in the console under Planes, Flow, or to that listener's allowed_sources"
+		}
+		c.log.Warn("flow: refused senders that nobody allowed; to accept one, "+how, "senders", names)
 	}
 	if err := emitter.EmitQuality(ctx, valid); err != nil {
 		c.stats.QualityEmitErrors.Add(1)

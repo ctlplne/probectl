@@ -98,6 +98,25 @@ func TestClickHouseCrossTenantIsolation(t *testing.T) {
 	}
 }
 
+// The same router address stands at another site for another tenant, and sums stay
+// with the tenant they belong to.
+func TestClickHouseSitesAndServices(t *testing.T) {
+	c := chFlow(t)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(5 * time.Minute).Add(-2 * time.Minute)
+	ta := fmt.Sprintf("iso-sites-a-%d", now.UnixNano())
+	tb := fmt.Sprintf("iso-sites-b-%d", now.UnixNano())
+	defer func() {
+		_, _ = c.DeleteTenant(ctx, ta)
+		_, _ = c.DeleteTenant(ctx, tb)
+	}()
+	if err := c.Insert(ctx, append(siteAndServiceRows(ta, now), siteAndServiceRows(tb, now)...)); err != nil {
+		t.Fatalf("insert: %v", err)
+	}
+	checkSitesAndServices(t, c, ta, now)
+	checkSitesAndServices(t, c, tb, now)
+}
+
 func TestClickHouseExporterCountIsTenantScoped(t *testing.T) {
 	c := chFlow(t)
 	ctx := context.Background()
@@ -175,7 +194,7 @@ func TestClickHouseGroupingKeyFiltersAreExactAndTenantScoped(t *testing.T) {
 	if err := c.Insert(ctx, []Row{
 		row(ta, "expected", "SOURCE", "TARGET", 50000, 443, 100),
 		row(ta, "wrong-as-side", "TARGET", "OTHER", 50001, 8443, 90),
-		row(ta, "wrong-port-side", "SOURCE", "OTHER", 443, 9443, 80),
+		row(ta, "wrong-port-side", "SOURCE", "OTHER", 443, 80, 80),
 		row(tb, "foreign", "SOURCE", "TARGET", 50002, 443, 10_000),
 	}); err != nil {
 		t.Fatalf("insert: %v", err)

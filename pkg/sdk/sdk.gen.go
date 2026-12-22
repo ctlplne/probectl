@@ -2016,10 +2016,11 @@ type DeviceCollectionOutcomeResponse struct {
 type DeviceCollectionOutcomeState string
 
 type DeviceCollector struct {
-	Hostname   string `json:"hostname"`
-	Id         string `json:"id"`
-	LastSeenAt string `json:"last_seen_at,omitempty"`
-	Name       string `json:"name"`
+	Credentials []NamedCredential `json:"credentials"`
+	Hostname    string            `json:"hostname"`
+	Id          string            `json:"id"`
+	LastSeenAt  string            `json:"last_seen_at,omitempty"`
+	Name        string            `json:"name"`
 }
 
 type DeviceCollectorList struct {
@@ -3052,6 +3053,16 @@ type FlowCapacityPoint struct {
 	Ts       string  `json:"ts,omitempty"`
 }
 
+type FlowCollector struct {
+	Addresses  []string         `json:"addresses"`
+	Hostname   string           `json:"hostname"`
+	Id         string           `json:"id"`
+	LastSeenAt string           `json:"last_seen_at,omitempty"`
+	Listeners  []map[string]any `json:"listeners"`
+	Name       string           `json:"name"`
+	TakesList  bool             `json:"takes_list"`
+}
+
 // Independently observed HTTP server spans for the exact local TCP socket of the protected ingress host.
 type FlowDDoSApplicationBinding struct {
 	Port    int    `json:"port"`
@@ -3463,6 +3474,30 @@ type FlowSavedFilterInput struct {
 type FlowSavedFilterPage struct {
 	Items []FlowSavedFilter `json:"items"`
 	Next  string            `json:"next,omitempty"`
+}
+
+type FlowSender struct {
+	Address   string `json:"address"`
+	CreatedAt string `json:"created_at"`
+	Name      string `json:"name"`
+	Site      string `json:"site,omitempty"`
+	UpdatedAt string `json:"updated_at"`
+}
+
+type FlowSenderList struct {
+	Collectors []FlowCollector `json:"collectors"`
+	Items      []FlowSender    `json:"items"`
+}
+
+type FlowSenderRequest struct {
+	Name string `json:"name,omitempty"`
+	Site string `json:"site,omitempty"`
+}
+
+type FlowSendersQuestion struct {
+	Addresses   []string         `json:"addresses,omitempty"`
+	CollectorId string           `json:"collector_id"`
+	Listeners   []map[string]any `json:"listeners,omitempty"`
 }
 
 type FlowSeriesPoint struct {
@@ -4558,6 +4593,12 @@ type NMSImportSealedRowsPage struct {
 	RowCount                   int                  `json:"row_count"`
 	SnapshotHash               string               `json:"snapshot_hash"`
 	SourceId                   string               `json:"source_id"`
+}
+
+// A device credential the collector has, by name. It carries nothing secret.
+type NamedCredential struct {
+	Name       string   `json:"name"`
+	Transports []string `json:"transports"`
 }
 
 type NetBoxTagApplyInput struct {
@@ -10150,6 +10191,70 @@ func (c *Client) GetV1Fairness(ctx context.Context, req GetV1FairnessRequest) er
 	return c.doJSON(ctx, http.MethodGet, path, query, nil, nil)
 }
 
+// List the routers this tenant takes flow from
+type ListFlowSendersRequest struct {
+}
+
+func (c *Client) ListFlowSenders(ctx context.Context, req ListFlowSendersRequest) (*FlowSenderList, error) {
+	path := "/v1/flow-senders"
+	query := url.Values{}
+	var out FlowSenderList
+	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Collector: ask which routers may send
+type PullFlowSendersRequest struct {
+	Body *FlowSendersQuestion `json:"-"`
+}
+
+func (c *Client) PullFlowSenders(ctx context.Context, req PullFlowSendersRequest) (map[string]any, error) {
+	path := "/v1/flow-senders/work"
+	query := url.Values{}
+	var out map[string]any
+	if err := c.doJSON(ctx, http.MethodPost, path, query, req.Body, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// Take flow from a router, or rename it
+type SaveFlowSenderRequest struct {
+	Address string             `json:"-"`
+	Body    *FlowSenderRequest `json:"-"`
+}
+
+func (c *Client) SaveFlowSender(ctx context.Context, req SaveFlowSenderRequest) (*FlowSender, error) {
+	path := "/v1/flow-senders/{address}"
+	if req.Address == "" {
+		return nil, fmt.Errorf("address is required")
+	}
+	path = strings.ReplaceAll(path, "{address}", url.PathEscape(req.Address))
+	query := url.Values{}
+	var out FlowSender
+	if err := c.doJSON(ctx, http.MethodPut, path, query, req.Body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Stop taking flow from a router
+type RemoveFlowSenderRequest struct {
+	Address string `json:"-"`
+}
+
+func (c *Client) RemoveFlowSender(ctx context.Context, req RemoveFlowSenderRequest) error {
+	path := "/v1/flow-senders/{address}"
+	if req.Address == "" {
+		return fmt.Errorf("address is required")
+	}
+	path = strings.ReplaceAll(path, "{address}", url.PathEscape(req.Address))
+	query := url.Values{}
+	return c.doJSON(ctx, http.MethodDelete, path, query, nil, nil)
+}
+
 // Interfaces whose latest bucket departs from their own baseline
 type FlowAnomaliesRequest struct {
 	Exporter  *string  `json:"-"`
@@ -11297,6 +11402,21 @@ func (c *Client) GetInventoryView(ctx context.Context, req GetInventoryViewReque
 		return nil, err
 	}
 	return &out, nil
+}
+
+// Delete one of your saved views
+type DeleteInventoryViewRequest struct {
+	Id string `json:"-"`
+}
+
+func (c *Client) DeleteInventoryView(ctx context.Context, req DeleteInventoryViewRequest) error {
+	path := "/v1/inventory/views/{id}"
+	if req.Id == "" {
+		return fmt.Errorf("id is required")
+	}
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(req.Id))
+	query := url.Values{}
+	return c.doJSON(ctx, http.MethodDelete, path, query, nil, nil)
 }
 
 // Get the caller tenant's effective isolation posture

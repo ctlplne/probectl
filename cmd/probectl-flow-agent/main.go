@@ -115,6 +115,13 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	if cfg.Senders.Enabled() {
+		link, err := flow.NewSendersLink(cfg.Senders)
+		if err != nil {
+			return err
+		}
+		collector.WithConsoleSenders(link)
+	}
 	var evidenceClient *agent.EvidenceClient
 	if cfg.Evidence.Enabled() {
 		if err := agent.ValidateEvidenceRotation(cfg.Evidence.RotateURL,

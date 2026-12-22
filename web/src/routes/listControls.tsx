@@ -7,7 +7,12 @@
 import { useState, type ReactNode } from 'react'
 import styles from './listControls.module.css'
 import { Button, Field, Select, useToast } from '../components'
-import { useCreateSavedView, useSavedViews, type SavedViewSurface } from '../api/savedViews'
+import {
+  useCreateSavedView,
+  useDeleteSavedView,
+  useSavedViews,
+  type SavedViewSurface,
+} from '../api/savedViews'
 import { useI18n } from '../i18n/useI18n'
 import { useAuth } from '../auth/useAuth'
 
@@ -36,7 +41,11 @@ export function SavedViews({
   const { push } = useToast()
   const saved = useSavedViews(surface)
   const create = useCreateSavedView(surface)
+  const remove = useDeleteSavedView(surface)
   const [name, setName] = useState('')
+
+  // The view that is open now: the page shows exactly what it holds.
+  const open = saved.data?.items.find((view) => sameFilters(view.filters, cleanFilters(filters)))
 
   const save = () => {
     if (!canCreate) return
@@ -61,7 +70,7 @@ export function SavedViews({
     <>
       <Select
         label="Saved views"
-        value=""
+        value={open?.id ?? ''}
         onChange={(e) => {
           const view = saved.data?.items.find((v) => v.id === e.target.value)
           if (view) onApply(view.filters)
@@ -97,6 +106,24 @@ export function SavedViews({
         <Button type="button" onClick={save} disabled={create.isPending || !canCreate}>
           Save view
         </Button>
+        {open && canCreate ? (
+          <Button
+            type="button"
+            variant="ghost"
+            aria-label={`Delete view ${open.name}`}
+            disabled={remove.isPending}
+            onClick={() =>
+              remove.mutate(open.id, {
+                onSuccess: () =>
+                  push({ tone: 'success', title: 'View deleted', message: open.name }),
+                onError: (err) =>
+                  push({ tone: 'danger', title: 'Delete failed', message: err.message }),
+              })
+            }
+          >
+            Delete view
+          </Button>
+        ) : null}
         {!canCreate ? (
           <small className={styles.permissionHint}>Requires agent.write permission.</small>
         ) : null}
@@ -104,6 +131,10 @@ export function SavedViews({
     </>
   )
 }
+
+const sameFilters = (a: Record<string, string>, b: Record<string, string>) =>
+  Object.keys(a).length === Object.keys(b).length &&
+  Object.entries(a).every(([key, value]) => b[key] === value)
 
 function cleanFilters(filters: Record<string, string>) {
   const out: Record<string, string> = {}

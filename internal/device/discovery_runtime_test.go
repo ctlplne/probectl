@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/ctlplne/probectl/internal/collectorlink"
 )
 
 type fakeDiscoveryLink struct {
@@ -64,7 +66,7 @@ func (r *Runtime) managedAddresses() []string {
 func TestConsoleDiscoveryScansReportsAndPollsApprovedDevices(t *testing.T) {
 	cfg := &Config{TenantID: "t-a", AgentID: "dc-1",
 		Devices:   []Target{{Address: "10.0.0.9", Transport: TransportSNMPv2c, Credential: "ro", Interval: time.Hour}},
-		Discovery: DiscoveryConfig{Enabled: true, APIURL: "https://probectl.test", TokenFile: "/dev/null"}}
+		Discovery: discoveryAt("https://probectl.test", "/dev/null", 0)}
 	if err := cfg.Validate(); err != nil {
 		t.Fatal(err)
 	}
@@ -113,12 +115,16 @@ func TestConsoleDiscoveryScansReportsAndPollsApprovedDevices(t *testing.T) {
 	wg.Wait()
 }
 
+func discoveryAt(url, tokenFile string, every time.Duration) DiscoveryConfig {
+	return DiscoveryConfig{Enabled: true, Config: collectorlink.Config{APIURL: url, TokenFile: tokenFile, Interval: every}}
+}
+
 func TestNormalizeTargetsAppliesCollectorDefaults(t *testing.T) {
-	cfg := &Config{TenantID: "t-a", AgentID: "dc-1", Traps: TrapConfig{}, Discovery: DiscoveryConfig{Enabled: true, APIURL: "https://p.test", TokenFile: "/tok"}}
+	cfg := &Config{TenantID: "t-a", AgentID: "dc-1", Traps: TrapConfig{}, Discovery: discoveryAt("https://p.test", "/tok", 0)}
 	if err := cfg.Validate(); err != nil {
 		t.Fatalf("a discovery-only collector with no static devices must be valid: %v", err)
 	}
-	if cfg.Discovery.CollectorID != "dc-1" || cfg.Discovery.Interval != defaultDiscoveryInterval {
+	if cfg.Discovery.CollectorID != "dc-1" || cfg.Discovery.Interval != 30*time.Second {
 		t.Fatalf("defaults = %+v", cfg.Discovery)
 	}
 	out, err := cfg.NormalizeTargets([]Target{{Address: "10.0.0.1", Transport: TransportSNMPv2c, Credential: "ro"}})
@@ -126,9 +132,9 @@ func TestNormalizeTargetsAppliesCollectorDefaults(t *testing.T) {
 		t.Fatalf("normalized = %+v, %v", out, err)
 	}
 	for name, d := range map[string]DiscoveryConfig{
-		"plain http":   {Enabled: true, APIURL: "http://p.test", TokenFile: "/tok"},
-		"no token":     {Enabled: true, APIURL: "https://p.test"},
-		"too frequent": {Enabled: true, APIURL: "https://p.test", TokenFile: "/tok", Interval: time.Second},
+		"plain http":   discoveryAt("http://p.test", "/tok", 0),
+		"no token":     discoveryAt("https://p.test", "", 0),
+		"too frequent": discoveryAt("https://p.test", "/tok", time.Second),
 	} {
 		c := &Config{TenantID: "t-a", AgentID: "dc-1", Discovery: d}
 		if err := c.Validate(); err == nil {

@@ -228,6 +228,27 @@
   align-items: center;
 }
 
+.rankBars {
+  display: grid;
+  gap: var(--space-3);
+  height: 100%;
+  margin: 0;
+  overflow: auto;
+  padding: 0;
+  list-style: none;
+}
+
+.rankBars li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 3fr) max-content;
+  gap: var(--space-3);
+  align-items: center;
+}
+
+.rankBars .barLabel {
+  grid-row: auto;
+}
+
 .barLabel {
   grid-row: 1 / span 2;
   overflow: hidden;

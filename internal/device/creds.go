@@ -8,7 +8,9 @@ package device
 
 import (
 	"fmt"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 )
 
@@ -55,6 +57,52 @@ type EnvCredentials struct {
 	getenv func(string) string
 }
 
+const credentialEnvPrefix = "PROBECTL_DEVICE_CRED_"
+
+// NamedCredential is a credential this collector has, by name, and what it can
+// be used for. It carries nothing secret: the console offers it for a scan.
+type NamedCredential struct {
+	Name       string   `json:"name"`
+	Transports []string `json:"transports"`
+}
+
+// CredentialNames lists the credentials in an environment (os.Environ).
+func CredentialNames(environ []string) []NamedCredential {
+	set := map[string]map[string]bool{}
+	for _, one := range environ {
+		key, value, _ := strings.Cut(one, "=")
+		rest, ok := strings.CutPrefix(key, credentialEnvPrefix)
+		if !ok || value == "" {
+			continue
+		}
+		for _, field := range []string{"COMMUNITY", "USERNAME", "AUTH_PROTO", "AUTH_PASS", "PRIV_PROTO", "PRIV_PASS", "PASSWORD"} {
+			if name, ok := strings.CutSuffix(rest, "_"+field); ok && name != "" {
+				name = strings.ToLower(name)
+				if set[name] == nil {
+					set[name] = map[string]bool{}
+				}
+				set[name][field] = true
+				break
+			}
+		}
+	}
+	out := make([]NamedCredential, 0, len(set))
+	for _, name := range slices.Sorted(maps.Keys(set)) {
+		fields, one := set[name], NamedCredential{Name: name, Transports: []string{}}
+		if fields["COMMUNITY"] {
+			one.Transports = append(one.Transports, TransportSNMPv2c)
+		}
+		if fields["USERNAME"] && fields["AUTH_PASS"] {
+			one.Transports = append(one.Transports, TransportSNMPv3)
+		}
+		if fields["USERNAME"] && fields["PASSWORD"] {
+			one.Transports = append(one.Transports, TransportGNMI)
+		}
+		out = append(out, one)
+	}
+	return out
+}
+
 // NewEnvCredentials builds the env-backed source; getenv defaults to os.Getenv
 // (the seam keeps tests hermetic).
 func NewEnvCredentials(getenv func(string) string) *EnvCredentials {
@@ -69,7 +117,7 @@ func NewEnvCredentials(getenv func(string) string) *EnvCredentials {
 // unauthenticated).
 func (e *EnvCredentials) Resolve(name string) (Credential, error) {
 	key := strings.NewReplacer("-", "_", ".", "_").Replace(strings.ToUpper(name))
-	pfx := "PROBECTL_DEVICE_CRED_" + key + "_"
+	pfx := credentialEnvPrefix + key + "_"
 	c := Credential{
 		Community: e.getenv(pfx + "COMMUNITY"),
 		Username:  e.getenv(pfx + "USERNAME"),

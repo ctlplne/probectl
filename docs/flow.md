@@ -102,7 +102,7 @@ code applies them. [Guardrails](guardrails.md) states the rule (G7-12).
 | --- | --- | --- |
 | Which tenant owns a datagram? | The tenant of the collector process that read it. One collector has exactly one `tenant_id`, and `probectl-flow-agent` refuses to start without it. The collector overwrites `TenantID` and `AgentID` on every decoded record. The datagram cannot set either. | [`config.go`](../internal/flow/config.go), [`collector.go`](../internal/flow/collector.go) |
 | How do two tenants share a router fleet? | They do not share a collector. Run one collector per tenant, each with its own listen addresses and exporter list, and optionally its own bus lane. | [`config.go`](../internal/flow/config.go) |
-| Who may send? | Each listener has an exporter source list, `allowed_sources`: literal IPs or [CIDR](glossary.md#prefix) prefixes. A non-loopback listener with an empty list refuses to start. Only a listener bound to a loopback address may run with an empty list, and then it admits any local sender. | [`config.go`](../internal/flow/config.go) |
+| Who may send? | Each listener has an exporter source list, `allowed_sources`: literal IPs or [CIDR](glossary.md#prefix) prefixes. A non-loopback listener with an empty list refuses to start. Only a listener bound to a loopback address may run with an empty list, and then it admits any local sender. A collector told to [take the routers added in the console](#connect-a-router) admits those addresses as well, one address each, and admits nobody until its first answer. | [`config.go`](../internal/flow/config.go), [`senders.go`](../internal/flow/senders.go) |
 | What happens to a datagram from an unlisted source? | The collector drops it before decode and adds one to `source_drops`. Once a minute it reports who it turned away, so you can add a router you forgot: the address, the listener and a packet count, in a receipt with state `refused` and in one log line when the set changes. Anyone who can reach the listener chooses that address, so a report names at most 32 senders, a sender leaves the list three minutes after its last refusal, and the control plane deletes the row within ten. | [`collector.go`](../internal/flow/collector.go), [`TestCollectorRejectsUnlistedSource`](../internal/flow/collector_test.go) |
 | Does the list prove who sent a datagram? | No. It is an admission filter on the UDP source address, and UDP source addresses can be forged on a shared segment. Deploy the collector next to its exporters, on a management network, so a datagram never crosses an untrusted segment. | [`collector.go`](../internal/flow/collector.go) |
 | How is size limited? | The read buffer is 65,535 bytes, the largest UDP payload. The decoders cap records per datagram (table above). A datagram shorter than 4 bytes, with an unknown version, or with an implausible count is a counted decode error. | [`collector.go`](../internal/flow/collector.go), [`decode.go`](../internal/flow/decode.go) |
@@ -197,6 +197,49 @@ carries the full registered walk-through: register the collector, put the bus
 TLS credentials in a [systemd](glossary.md#systemd) drop-in, and point the router at it. On the
 router, set the export destination to the collector's address and the UDP port
 in the table above.
+
+## Connect a router
+
+In the console open **Planes → Flow** and choose **Connect a router**. You give the
+address the router sends from, a name and the site it stands at. The page then shows
+where to send, with the commands for the common makes (Cisco IOS XE, Junos, EOS,
+RouterOS, FortiGate and Linux with softflowd), and says when the first record has
+arrived. The **Routers** card lists every router that sends or should: **Sending**,
+**Sending, with problems**, **Went quiet**, **Waiting for its first record**, or
+**Not allowed** with an **Allow** button. The same list is on the command line:
+
+```sh
+probectl flow-sender list
+probectl flow-sender save 192.0.2.10 --body '{"name":"hq-edge-1","site":"HQ"}'
+probectl flow-sender remove 192.0.2.10
+```
+
+A name and a site also say how traffic is ranked: `by=exporter` carries the name, and
+`by=site` adds up the routers of one site.
+
+For this a collector must ask the control plane which routers its tenant added. Give
+it the address and a token that can do nothing else, and restart it:
+
+```sh
+probectl api-tokens create --body '{"name":"edge-flow-1 routers","scopes":["flow.senders.collect"],"expires_in_hours":8760}'
+```
+
+```yaml
+senders:
+  api_url: https://probectl.example.com
+  token_file: /etc/probectl/flow-senders-token
+```
+
+It asks twice a minute, tells the console its addresses and ports, and keeps the last
+list while the control plane is away ([`senders.go`](../internal/flow/senders.go),
+[`flow_senders.go`](../internal/control/flow_senders.go)). The console lists one
+address at a time, never a range, for at most 1,000 routers. A range belongs in the
+collector's own `allowed_sources`, which stays in force. Adding, renaming and removing
+a router needs `agent.write` and is audited as `flow.sender_save` and
+`flow.sender_remove`; a collector that gets a changed list is audited as
+`flow.senders_collect`. The router's UDP packets are as unauthenticated as before:
+what [Trust and tenant binding](#trust-and-tenant-binding) says about forged
+addresses holds for this list too.
 
 ## Templates and sampling
 
@@ -473,22 +516,29 @@ GET /v1/flows/ingest-quality?agent_id=&exporter=&protocol=&state=&limit=100
 [`store.go`](../internal/store/flowstore/store.go) set these bounds.
 
 **Top talkers.** `by` accepts `src`, `dst`, `pair`, `src_asn`, `dst_asn`,
-`as_name`, `src_country`, `dst_country`, `port`, `protocol` and `exporter`.
-`pair` groups source to destination. Narrowing `filter=field:value` values
+`as_name`, `src_country`, `dst_country`, `port`, `protocol`, `exporter` and
+`site`. `pair` groups source to destination. `site` adds up the routers that the
+tenant put at one site ([Connect a router](#connect-a-router)); a router without a
+site stands for itself. Narrowing `filter=field:value` values
 repeat, match exactly and combine with AND. ClickHouse receives each filter
 value as a bound parameter, and only the allowlisted field name becomes SQL
-structure. Two groupings use a fallback key: `as_name` groups by the
+structure. Two groupings choose one end of a flow: `as_name` groups by the
 destination AS organization, falling back to the source, and `port` groups by
-the destination port, falling back to the source port
-([`clickhouse.go`](../internal/store/flowstore/clickhouse.go)). The public
+the service, the lower of the two ports. A client picks a high port for itself,
+so a request to port 443 and its answer both count as 443, and `detail` says what
+usually has that port, such as `HTTPS`
+([`clickhouse.go`](../internal/store/flowstore/clickhouse.go),
+[`service_names.go`](../internal/flow/service_names.go)). The public
 `as_name` and `port` filters match either endpoint. The `group_as_name` and
-`group_port` filters match the fallback key, so a native row action can select
+`group_port` filters match the grouping key, so a native row action can select
 exactly the aggregate it shows ([`store.go`](../internal/store/flowstore/store.go)).
 Every ranked row and every time bucket also carries `exporter_count`, the
 number of distinct exporters that saw it. Several exporters on one path can
 see the same traffic, so the totals are not de-duplicated across exporters.
-The native Flow workspace offers a **View exporter** or **View N exporters**
-action on a positive count. It switches the same query to `by=exporter` and
+**Planes → Flow** ranks the same answer over the last 15 minutes to 7 days, with
+average rates and a chart in bits per second. What it shows is in its address, and a
+saved view of it opens with the time it is opened at. It offers a **View exporter**
+or **View N exporters** action on a positive count. It switches the same query to `by=exporter` and
 changes no total ([`messages.ts`](../web/src/i18n/messages.ts)). When a chart
 holds a single time bucket, the plot pads the axis by 30 seconds on each side
 for display only and adds no sample
@@ -561,7 +611,7 @@ forecasts live under `/v1/flows/capacity/...`:
 | The collector exits with `a networked bus without TLS is refused` | `kafka` or `nats` mode without bus TLS. | Enable bus TLS ([Deploying agents](deploying-agents.md#packages-and-systemd)). |
 | You are tempted to set `PROBECTL_FLOW_BUS_ALLOW_PLAINTEXT=true` to clear the refusal above | It is a developer-only switch that lets the collector publish to a networked bus without TLS. | Leave it off. Enable bus TLS instead. |
 | A warning that the bus is the volatile in-process memory bus | `memory` bus mode on a standalone collector. | Use `kafka` or `nats`. The collector delivers nothing to the control plane in `memory` mode. |
-| A sender shows as **Refused** under Planes > Flow, or `source_drops` rises | A router sends from an address not in `allowed_sources`. | If it is yours, add the address to that listener's `allowed_sources` and restart the collector. Otherwise find the unexpected sender. |
+| A router shows as **Not allowed** under Planes > Flow, or `source_drops` rises | It sends from an address that nobody allowed: it is neither in `allowed_sources` nor on the console's list. | If it is yours, choose **Allow** next to it, or add the address to that listener's `allowed_sources` and restart the collector. Otherwise find the unexpected sender. |
 | `template_misses` rises for a v9 or IPFIX exporter | Data arrived before its template. | Wait for the exporter's template refresh, or shorten its refresh interval. |
 | `decode_errors` rises for a very large exporter counter or sampling rate | Summed or scaled flow counters exceed `uint64`; the whole datagram is refused. | Check the exporter's counter and sampling configuration. A wrapped value is not stored as a small traffic estimate. |
 | `queue_drops` rises | The decode queue is full. | Raise `PROBECTL_FLOW_READ_BUFFER_BYTES`, `PROBECTL_FLOW_WORKERS` and `PROBECTL_FLOW_QUEUE_SIZE`. [Configuration](configuration.md#flow-collector-probectl-flow-agent) has the defaults. |

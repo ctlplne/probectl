@@ -111,17 +111,28 @@ SELECT id::text, tenant_id::text, owner_id, surface, name, filters, created_at, 
 }
 
 func (s *PostgresViewStore) Get(ctx context.Context, tenantID, ownerID, id string) (SavedView, error) {
+	return s.one(ctx, "get", tenantID, ownerID, id, `
+SELECT id::text, tenant_id::text, owner_id, surface, name, filters, created_at, updated_at
+  FROM inventory_saved_views
+ WHERE id = $1::uuid AND owner_id = $2`)
+}
+
+// Delete removes one of the owner's views and returns what it was.
+func (s *PostgresViewStore) Delete(ctx context.Context, tenantID, ownerID, id string) (SavedView, error) {
+	return s.one(ctx, "delete", tenantID, ownerID, id, `
+DELETE FROM inventory_saved_views WHERE id = $1::uuid AND owner_id = $2
+RETURNING id::text, tenant_id::text, owner_id, surface, name, filters, created_at, updated_at`)
+}
+
+// one runs a statement on the one view with this ID and owner.
+func (s *PostgresViewStore) one(ctx context.Context, verb, tenantID, ownerID, id, statement string) (SavedView, error) {
 	ownerID = strings.TrimSpace(ownerID)
 	if ownerID == "" {
 		return SavedView{}, errors.New("inventory saved view: owner_id is required")
 	}
 	var view SavedView
 	err := s.inTenant(ctx, tenantID, func(ctx context.Context, sc tenancy.Scope) error {
-		row := sc.Q.QueryRow(ctx, `
-SELECT id::text, tenant_id::text, owner_id, surface, name, filters, created_at, updated_at
-  FROM inventory_saved_views
- WHERE id = $1::uuid AND owner_id = $2`, id, ownerID)
-		v, err := scanView(row)
+		v, err := scanView(sc.Q.QueryRow(ctx, statement, id, ownerID))
 		if err != nil {
 			return err
 		}
@@ -136,7 +147,7 @@ SELECT id::text, tenant_id::text, owner_id, surface, name, filters, created_at, 
 		if strings.Contains(err.Error(), "invalid input syntax for type uuid") {
 			return SavedView{}, ErrNotFound
 		}
-		return SavedView{}, fmt.Errorf("inventory saved view: get: %w", err)
+		return SavedView{}, fmt.Errorf("inventory saved view: %s: %w", verb, err)
 	}
 	return view, nil
 }

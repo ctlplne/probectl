@@ -93,4 +93,20 @@ func TestPostgresViewStorePersistsAndIsolates(t *testing.T) {
 	if list, _ := s2.List(ctx, tnB.ID, "owner-1", ""); len(list) != 0 {
 		t.Errorf("tenant isolation: tenant B sees %d of tenant A's views, want 0", len(list))
 	}
+
+	// Only its owner deletes it.
+	for _, other := range [][2]string{{tnB.ID, "owner-1"}, {tnA.ID, "owner-2"}} {
+		if _, err := s2.Delete(ctx, other[0], other[1], saved.ID); !errors.Is(err, inventory.ErrNotFound) {
+			t.Errorf("%s of tenant %s deleted owner-1's view: %v", other[1], other[0], err)
+		}
+	}
+	if gone, err := s2.Delete(ctx, tnA.ID, "owner-1", saved.ID); err != nil || gone.Name != "down endpoints" {
+		t.Errorf("delete = %+v, %v", gone, err)
+	}
+	if _, err := s2.Delete(ctx, tnA.ID, "owner-1", saved.ID); !errors.Is(err, inventory.ErrNotFound) {
+		t.Errorf("a second delete = %v, want ErrNotFound", err)
+	}
+	if _, err := s2.Delete(ctx, tnA.ID, "owner-1", "not-a-uuid"); !errors.Is(err, inventory.ErrNotFound) {
+		t.Errorf("deleting a malformed ID = %v, want ErrNotFound", err)
+	}
 }

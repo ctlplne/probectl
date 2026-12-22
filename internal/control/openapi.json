@@ -11255,6 +11255,220 @@
         }
       }
     },
+    "/v1/flow-senders": {
+      "get": {
+        "x-required-permission": "flow.read",
+        "operationId": "listFlowSenders",
+        "x-probectl-pagination": {
+          "mode": "bounded",
+          "max_items": 1000,
+          "reason": "A tenant may hold at most 1000 routers, so the whole list is returned."
+        },
+        "summary": "List the routers this tenant takes flow from",
+        "description": "The routers added in the console, each with the name and the site traffic is ranked by, and the tenant's flow collectors with the addresses and ports a router can send to. A collector whose takes_list is false takes flow only from the addresses in its own file. Requires flow.read.",
+        "tags": [
+          "flows"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The routers by name, and the flow collectors.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlowSenderList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
+    "/v1/flow-senders/{address}": {
+      "put": {
+        "x-required-permission": "agent.write",
+        "operationId": "saveFlowSender",
+        "summary": "Take flow from a router, or rename it",
+        "description": "Adds the router that sends from this address, or changes its name and site. The tenant's flow collectors take its flow from their next question on, within a minute. An address names one router, never a range. The change is audited in the same transaction. Requires agent.write.",
+        "tags": [
+          "flows"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          },
+          {
+            "name": "address",
+            "in": "path",
+            "required": true,
+            "description": "The one IP address the router sends from.",
+            "schema": {
+              "type": "string",
+              "maxLength": 45
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlowSenderRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The router as saved.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlowSender"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "422": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "503": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      },
+      "delete": {
+        "x-required-permission": "agent.write",
+        "operationId": "removeFlowSender",
+        "summary": "Stop taking flow from a router",
+        "description": "Takes the router off the list. A collector that also has the address in its own file keeps taking its flow. Flow that has arrived stays. The change is audited in the same transaction. Requires agent.write.",
+        "tags": [
+          "flows"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          },
+          {
+            "name": "address",
+            "in": "path",
+            "required": true,
+            "description": "The one IP address the router sends from.",
+            "schema": {
+              "type": "string",
+              "maxLength": 45
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed."
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "422": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "503": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
+    "/v1/flow-senders/work": {
+      "post": {
+        "x-required-permission": "flow.senders.collect",
+        "operationId": "pullFlowSenders",
+        "summary": "Collector: ask which routers may send",
+        "description": "Called by a flow collector with a token that holds only flow.senders.collect. It says where routers can reach it, and gets the addresses the tenant takes flow from. A list that differs from the one it had is audited as flow.senders_collect.",
+        "tags": [
+          "flows"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlowSendersQuestion"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The addresses that may send.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "senders"
+                  ],
+                  "properties": {
+                    "senders": {
+                      "type": "array",
+                      "maxItems": 1000,
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "422": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "503": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
     "/v1/flows/ingest-quality": {
       "get": {
         "x-required-permission": "flow.read",
@@ -11356,7 +11570,7 @@
             "name": "by",
             "in": "query",
             "required": false,
-            "description": "Allowlisted grouping facet (default src). as_name groups by destination AS organization with source fallback; port groups by destination port with source fallback.",
+            "description": "Allowlisted grouping facet (default src). as_name groups by destination AS organization with source fallback; port groups by the service: the lower of the two ports, whichever way the traffic goes, with its usual name in detail; exporter carries the router's name in detail; site adds up the routers of one site (see /v1/flow-senders), and a router without a site stands for itself.",
             "schema": {
               "type": "string",
               "enum": [
@@ -11370,7 +11584,8 @@
                 "dst_country",
                 "port",
                 "protocol",
-                "exporter"
+                "exporter",
+                "site"
               ]
             }
           },
@@ -11409,7 +11624,7 @@
             "name": "filter",
             "in": "query",
             "required": false,
-            "description": "Repeatable exact-match facet filters in field:value form. Allowed fields: src, dst, src_asn, dst_asn, as_name, group_as_name, src_country, dst_country, port, group_port, protocol, exporter. as_name and port match either endpoint for compatibility; group_as_name and group_port exactly match the destination-with-source-fallback grouping key. Filters are ANDed, values are bound parameters, and tenant scope never comes from this list.",
+            "description": "Repeatable exact-match facet filters in field:value form. Allowed fields: src, dst, src_asn, dst_asn, as_name, group_as_name, src_country, dst_country, port, group_port, protocol, exporter, site. as_name and port match either endpoint for compatibility; group_as_name and group_port exactly match the grouping key. Filters are ANDed, values are bound parameters, and tenant scope never comes from this list.",
             "style": "form",
             "explode": true,
             "schema": {
@@ -16556,7 +16771,9 @@
                 "agents",
                 "incidents",
                 "alerts",
-                "explorer"
+                "explorer",
+                "topology",
+                "flow"
               ]
             },
             "description": "Optional surface filter."
@@ -16649,6 +16866,36 @@
                 }
               }
             }
+          }
+        }
+      },
+      "delete": {
+        "x-required-permission": "agent.write",
+        "operationId": "deleteInventoryView",
+        "summary": "Delete one of your saved views",
+        "tags": [
+          "inventory"
+        ],
+        "description": "Deletes one saved view of the authenticated user. Cross-tenant or cross-user IDs return 404. The change is audited.",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted."
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
           }
         }
       }
@@ -21321,6 +21568,14 @@
                 "properties": {
                   "collector_id": {
                     "type": "string"
+                  },
+                  "credentials": {
+                    "type": "array",
+                    "maxItems": 256,
+                    "description": "The device credentials the collector has, by name, for the console to offer. Never a secret.",
+                    "items": {
+                      "$ref": "#/components/schemas/NamedCredential"
+                    }
                   }
                 }
               }
@@ -33658,7 +33913,8 @@
         "required": [
           "id",
           "name",
-          "hostname"
+          "hostname",
+          "credentials"
         ],
         "properties": {
           "id": {
@@ -33673,6 +33929,13 @@
           "last_seen_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "credentials": {
+            "type": "array",
+            "description": "The device credentials this collector has, by name. Empty for a collector that has not asked for work since v0.7.11.",
+            "items": {
+              "$ref": "#/components/schemas/NamedCredential"
+            }
           }
         }
       },
@@ -34345,7 +34608,9 @@
               "agents",
               "incidents",
               "alerts",
-              "explorer"
+              "explorer",
+              "topology",
+              "flow"
             ]
           },
           "name": {
@@ -34384,7 +34649,9 @@
               "agents",
               "incidents",
               "alerts",
-              "explorer"
+              "explorer",
+              "topology",
+              "flow"
             ]
           },
           "name": {
@@ -41567,6 +41834,204 @@
             "type": "integer",
             "minimum": 0,
             "description": "Distinct non-empty exporter identities contributing to this tenant-scoped aggregate. Zero means exporter identity unavailable. Multiple exporters may observe overlapping traffic, so this is observation multiplicity, not a deduplicated packet or conversation count."
+          }
+        }
+      },
+      "FlowSender": {
+        "type": "object",
+        "required": [
+          "address",
+          "name",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "site": {
+            "type": "string",
+            "description": "Where the router stands. Traffic by site adds up the routers of one site."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "FlowSenderRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 120,
+            "description": "What people call the router. Empty uses the address."
+          },
+          "site": {
+            "type": "string",
+            "maxLength": 120
+          }
+        }
+      },
+      "FlowSenderList": {
+        "type": "object",
+        "required": [
+          "items",
+          "collectors"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FlowSender"
+            }
+          },
+          "collectors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FlowCollector"
+            }
+          }
+        }
+      },
+      "FlowCollector": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "hostname",
+          "addresses",
+          "listeners",
+          "takes_list"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "hostname": {
+            "type": "string"
+          },
+          "last_seen_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "addresses": {
+            "type": "array",
+            "description": "Where routers reach this collector, as it says itself.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "listeners": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "protocol",
+                "port"
+              ],
+              "properties": {
+                "protocol": {
+                  "type": "string",
+                  "enum": [
+                    "netflow",
+                    "ipfix",
+                    "sflow"
+                  ]
+                },
+                "port": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535
+                }
+              }
+            }
+          },
+          "takes_list": {
+            "type": "boolean",
+            "description": "Whether it asks for the routers added in the console."
+          }
+        }
+      },
+      "FlowSendersQuestion": {
+        "type": "object",
+        "required": [
+          "collector_id"
+        ],
+        "properties": {
+          "collector_id": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "addresses": {
+            "type": "array",
+            "maxItems": 16,
+            "items": {
+              "type": "string",
+              "maxLength": 253
+            }
+          },
+          "listeners": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "object",
+              "required": [
+                "protocol",
+                "port"
+              ],
+              "properties": {
+                "protocol": {
+                  "type": "string",
+                  "enum": [
+                    "netflow",
+                    "ipfix",
+                    "sflow"
+                  ]
+                },
+                "port": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 65535
+                }
+              }
+            }
+          }
+        }
+      },
+      "NamedCredential": {
+        "type": "object",
+        "required": [
+          "name",
+          "transports"
+        ],
+        "description": "A device credential the collector has, by name. It carries nothing secret.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "transports": {
+            "type": "array",
+            "maxItems": 3,
+            "items": {
+              "type": "string",
+              "enum": [
+                "snmpv2c",
+                "snmpv3",
+                "gnmi"
+              ]
+            }
           }
         }
       },

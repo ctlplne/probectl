@@ -156,6 +156,13 @@ func (s *Server) handleFlowTop(w http.ResponseWriter, r *http.Request) error {
 		effLimit = 1000
 	}
 	q.Limit = effLimit + 1
+	var sites flowSites
+	if usesSites(q) {
+		if sites, err = s.flowSites(r.Context(), tid); err != nil {
+			return err
+		}
+		q.Sites = sites.sites
+	}
 	rows, err := s.flowStore.TopTalkers(r.Context(), q)
 	if err != nil {
 		return apierror.BadRequest(err.Error())
@@ -164,6 +171,17 @@ func (s *Server) handleFlowTop(w http.ResponseWriter, r *http.Request) error {
 	series, err := s.flowStore.TopSeries(r.Context(), q, rows)
 	if err != nil {
 		return apierror.BadRequest(err.Error())
+	}
+	// The words come last: a key's detail also picks its series.
+	for i := range rows {
+		if words := sites.describe(q.By, rows[i].Key); words != "" {
+			rows[i].Detail = words
+		}
+	}
+	for i := range series {
+		if words := sites.describe(q.By, series[i].Key); words != "" {
+			series[i].Detail = words
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"items":           rows,

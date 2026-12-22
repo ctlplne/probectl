@@ -58,6 +58,7 @@ internal/   a2a (broker for agent-to-agent measurement sessions) · agent (agent
             chaos (in-process UDP fault injector) · cipolicy (policy tests over CI and release workflows) ·
             cli (probectl CLI library) · cloudmetrics (importer for exported cloud metric rows) ·
             cluster (multi-region active-active HA) · cmdb (CMDB correlation) ·
+            collectorlink (how a bus collector asks the control plane for its work) ·
             compliance (segmentation validation and evidence) ·
             completeness (shipped-capability wiring registry validation) · config (control-plane configuration load and validate) ·
             configschema (strict YAML decoding primitives) · control (control-plane HTTP API server) ·

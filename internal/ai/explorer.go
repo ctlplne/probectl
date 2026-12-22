@@ -65,7 +65,7 @@ type ExplorerTemplate struct {
 // mirror UX journey J3; selecting one fully populates the structured grammar.
 func ExplorerTemplates() []ExplorerTemplate {
 	return []ExplorerTemplate{
-		{ID: "top-talkers-site", Question: "Show top talkers by site", Source: ExplorerFlow, Dimensions: []string{"site", "interface"}, Groupings: []string{"site"}, Measures: []string{"bps", "pps"}, Visualization: "bar", EvidencePath: "/planes/flow"},
+		{ID: "top-talkers-site", Question: "Show top talkers by site", Source: ExplorerFlow, Dimensions: []string{"site"}, Groupings: []string{"site"}, Measures: []string{"bps", "pps"}, Visualization: "bar", EvidencePath: "/planes/flow"},
 		{ID: "asn-before-incident", Question: "Which ASN change preceded this incident?", Source: ExplorerChanges, Dimensions: []string{"source", "prefix", "target"}, Groupings: []string{"source"}, Measures: []string{"events"}, Visualization: "timeline", EvidencePath: "/incidents"},
 		{ID: "loss-by-hop", Question: "Show loss by hop for this test", Source: ExplorerPath, Dimensions: []string{"target", "hop", "node"}, Groupings: []string{"hop"}, Measures: []string{"loss_ratio", "rtt_avg_ms"}, Visualization: "line", EvidencePath: "/path"},
 		{ID: "service-dependencies", Question: "Show service dependencies", Source: ExplorerTopology, Dimensions: []string{"from", "to", "kind"}, Groupings: []string{"kind"}, Measures: []string{"edges"}, Visualization: "topology", EvidencePath: "/topology"},

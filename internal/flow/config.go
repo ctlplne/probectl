@@ -30,7 +30,8 @@ type ListenerConfig struct {
 	Enabled bool   `yaml:"enabled"`
 	Listen  string `yaml:"listen"`
 	// AllowedSources is the exporter source ACL. CIDR prefixes and literal IPs
-	// are accepted. Empty is allowed only for loopback-only listeners.
+	// are accepted. Empty is allowed only for loopback-only listeners, or where
+	// the console names the routers (senders).
 	AllowedSources []string `yaml:"allowed_sources"`
 }
 
@@ -104,6 +105,7 @@ type Config struct {
 
 	Bus      BusConfig      `yaml:"bus"`
 	Evidence EvidenceConfig `yaml:"evidence,omitempty"`
+	Senders  SendersConfig  `yaml:"senders,omitempty"`
 
 	// NetFlow serves v5 AND v9 (version-sniffed) on one socket; IPFIX and
 	// sFlow have their own IANA ports. Disable any listener you don't run.
@@ -267,6 +269,13 @@ func (c *Config) applyEnv(lookup func(string) (string, bool)) error {
 	if v := getenv("PROBECTL_FLOW_EVIDENCE_EXPORTERS"); v != "" {
 		c.Evidence.Exporters = splitCSV(v)
 	}
+	set("PROBECTL_FLOW_SENDERS_API_URL", &c.Senders.APIURL)
+	set("PROBECTL_FLOW_SENDERS_CA_FILE", &c.Senders.CAFile)
+	set("PROBECTL_FLOW_SENDERS_TOKEN_FILE", &c.Senders.TokenFile)
+	set("PROBECTL_FLOW_SENDERS_ADDRESS", &c.Senders.Address)
+	if err := setDur("PROBECTL_FLOW_SENDERS_INTERVAL", &c.Senders.Interval); err != nil {
+		return err
+	}
 	set("PROBECTL_FLOW_BUS_MODE", &c.Bus.Mode)
 	if v := getenv("PROBECTL_FLOW_BUS_BROKERS"); v != "" {
 		c.Bus.Brokers = splitCSV(v)
@@ -323,6 +332,9 @@ func (c *Config) Validate() error {
 	if err := c.Evidence.validate(); err != nil {
 		return err
 	}
+	if err := c.Senders.validate(); err != nil {
+		return err
+	}
 	if c.TenantID == "" {
 		return errors.New("flow: tenant_id is required (PROBECTL_FLOW_TENANT_ID)")
 	}
@@ -344,7 +356,7 @@ func (c *Config) Validate() error {
 		{"ipfix", c.IPFIX},
 		{"sflow", c.SFlow},
 	} {
-		if err := validateListener(listener.name, listener.config); err != nil {
+		if err := validateListener(listener.name, listener.config, c.Senders.Enabled()); err != nil {
 			return err
 		}
 	}
@@ -365,7 +377,7 @@ func (c *Config) Validate() error {
 	return nil
 }
 
-func validateListener(name string, l ListenerConfig) error {
+func validateListener(name string, l ListenerConfig, console bool) error {
 	if !l.Enabled {
 		return nil
 	}
@@ -380,8 +392,8 @@ func validateListener(name string, l ListenerConfig) error {
 	if err != nil {
 		return fmt.Errorf("flow: %s.allowed_sources: %w", name, err)
 	}
-	if len(l.AllowedSources) == 0 && !isLoopbackListenHost(host) {
-		return fmt.Errorf("flow: %s.allowed_sources is required for non-loopback UDP listener %q", name, l.Listen)
+	if len(l.AllowedSources) == 0 && !console && !isLoopbackListenHost(host) {
+		return fmt.Errorf("flow: %s.allowed_sources is required for non-loopback UDP listener %q, unless senders takes the routers added in the console", name, l.Listen)
 	}
 	if isLoopbackListenHost(host) {
 		for _, source := range sources {

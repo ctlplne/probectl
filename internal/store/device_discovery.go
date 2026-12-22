@@ -278,46 +278,6 @@ func (DeviceDiscovery) ManagedDevices(ctx context.Context, s tenancy.Scope, coll
 	})
 }
 
-// DeviceCollector is a registered device collector a job can run on.
-type DeviceCollector struct {
-	ID         string     `json:"id"`
-	Name       string     `json:"name"`
-	Hostname   string     `json:"hostname"`
-	LastSeenAt *time.Time `json:"last_seen_at,omitempty"`
-}
-
-// DeviceCollectors lists the tenant's registered device collectors.
-func (DeviceDiscovery) DeviceCollectors(ctx context.Context, s tenancy.Scope) ([]DeviceCollector, error) {
-	rows, err := s.Q.Query(ctx, `
-		SELECT id::text, name, hostname, last_seen_at FROM agents
-		 WHERE tenant_id = $1 AND collector_plane = 'device'
-		 ORDER BY name, id LIMIT 500`, s.Tenant.String())
-	if err != nil {
-		return nil, err
-	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (DeviceCollector, error) {
-		var c DeviceCollector
-		err := r.Scan(&c.ID, &c.Name, &c.Hostname, &c.LastSeenAt)
-		return c, err
-	})
-}
-
-// MarkDeviceCollectorSeen records a pull from one of the tenant's device
-// collectors: the pull proves the collector runs and reaches the control
-// plane, so a collector that only scans (no devices yet) shows online in the
-// fleet instead of stale at its registration time. It reports false, and
-// changes nothing, for an id that is not a device collector of the tenant.
-func (DeviceDiscovery) MarkDeviceCollectorSeen(ctx context.Context, s tenancy.Scope, id string) (bool, error) {
-	tag, err := s.Q.Exec(ctx, `
-		UPDATE agents SET status = 'online', last_seen_at = now()
-		 WHERE tenant_id = $1 AND id::text = $2 AND collector_plane = 'device'`,
-		s.Tenant.String(), id)
-	if err != nil {
-		return false, err
-	}
-	return tag.RowsAffected() == 1, nil
-}
-
 // IsDeviceCollector reports whether id is one of the tenant's device collectors.
 func (DeviceDiscovery) IsDeviceCollector(ctx context.Context, s tenancy.Scope, id string) (bool, error) {
 	var ok bool

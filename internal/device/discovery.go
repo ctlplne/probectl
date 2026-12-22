@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"net/netip"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -714,13 +715,20 @@ func parseDiscoveryRange(raw string) (netip.Prefix, error) {
 	return safeDiscoveryPrefix(prefix.Masked(), raw)
 }
 
+// Besides the private ranges, these two are on nobody's Internet either: the shared
+// space of carriers (RFC 6598), where many keep their management networks, and the
+// one set aside for test labs (RFC 2544).
+var offInternetRanges = []netip.Prefix{netip.MustParsePrefix("100.64.0.0/10"), netip.MustParsePrefix("198.18.0.0/15")}
+
 func safeDiscoveryPrefix(prefix netip.Prefix, raw string) (netip.Prefix, error) {
 	addr := prefix.Addr()
 	if !addr.Is4() {
 		return netip.Prefix{}, fmt.Errorf("%w %q: only IPv4 discovery is supported", ErrUnsafeDiscoveryRange, raw)
 	}
-	if !addr.IsPrivate() && !addr.IsLoopback() && !addr.IsLinkLocalUnicast() {
-		return netip.Prefix{}, fmt.Errorf("%w %q: range must be private, loopback, or link-local", ErrUnsafeDiscoveryRange, raw)
+	offInternet := addr.IsPrivate() || addr.IsLoopback() || addr.IsLinkLocalUnicast() ||
+		slices.ContainsFunc(offInternetRanges, func(known netip.Prefix) bool { return known.Contains(addr) && prefix.Bits() >= known.Bits() })
+	if !offInternet {
+		return netip.Prefix{}, fmt.Errorf("%w %q: range must be private, loopback, link-local, shared (100.64.0.0/10) or for labs (198.18.0.0/15)", ErrUnsafeDiscoveryRange, raw)
 	}
 	return prefix, nil
 }

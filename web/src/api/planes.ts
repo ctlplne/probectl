@@ -22,6 +22,7 @@ export type FlowGroupBy =
   | 'port'
   | 'protocol'
   | 'exporter'
+  | 'site'
 
 export type FlowFilterField = Exclude<FlowGroupBy, 'pair'> | 'group_as_name' | 'group_port'
 

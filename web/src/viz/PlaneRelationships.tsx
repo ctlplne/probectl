@@ -205,19 +205,6 @@ export function FlowSankeyView({ rows }: { rows: FlowTopRow[] }) {
           aria-hidden="true"
           focusable="false"
         >
-          <defs>
-            <marker
-              id="flow-arrow"
-              viewBox="0 0 8 8"
-              refX="7"
-              refY="4"
-              markerWidth="5"
-              markerHeight="5"
-              orient="auto-start-reverse"
-            >
-              <path d="M 0 0 L 8 4 L 0 8 z" className={styles.arrowHead} />
-            </marker>
-          </defs>
           <g className={styles.links}>
             {visible.map((row) => {
               const target = row.detail || 'tenant aggregate'
@@ -232,7 +219,6 @@ export function FlowSankeyView({ rows }: { rows: FlowTopRow[] }) {
                   className={styles.flowLink}
                   strokeWidth={width}
                   d={`M ${sx} ${sy} C ${sx + 130} ${sy}, ${tx - 130} ${ty}, ${tx} ${ty}`}
-                  markerEnd="url(#flow-arrow)"
                 >
                   <title>{`${row.key} to ${target}: ${formatScaledBytes(row.bytes, locale)}`}</title>
                 </path>

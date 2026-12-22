@@ -611,6 +611,7 @@ var collectionPaginationContracts = map[string]string{
 	"/v1/flows/capacity/agreements/{id}/revisions":     "cursor",
 	"/v1/flows/anomalies":                              "bounded",
 	"/v1/flows/ingest-quality":                         "bounded",
+	"/v1/flow-senders":                                 "bounded",
 	"/v1/topology":                                     "bounded",
 	"/v1/slos":                                         "bounded",
 	"/v1/outages":                                      "bounded",

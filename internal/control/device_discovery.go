@@ -110,17 +110,35 @@ func (req *deviceDiscoveryJobRequest) clean(tenant string) error {
 	return nil
 }
 
+// deviceCollectorReport is what a device collector last said about itself.
+type deviceCollectorReport struct {
+	Credentials []device.NamedCredential `json:"credentials"`
+}
+
+// deviceCollectorView is a collector a scan can run on, with the names of the
+// credentials it has, so that nobody has to know them by heart.
+type deviceCollectorView struct {
+	store.Collector
+	deviceCollectorReport
+}
+
 func (s *Server) handleListDeviceCollectors(w http.ResponseWriter, r *http.Request) error {
-	var items []store.DeviceCollector
+	items := []deviceCollectorView{}
 	if err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
-		var err error
-		items, err = (store.DeviceDiscovery{}).DeviceCollectors(ctx, sc)
+		known, err := (store.Collectors{}).List(ctx, sc, "device")
+		for _, c := range known {
+			view := deviceCollectorView{Collector: c}
+			if len(c.Report) != 0 {
+				_ = json.Unmarshal(c.Report, &view.deviceCollectorReport)
+			}
+			if view.Credentials == nil {
+				view.Credentials = []device.NamedCredential{}
+			}
+			items = append(items, view)
+		}
 		return err
 	}); err != nil {
 		return err
-	}
-	if items == nil {
-		items = []store.DeviceCollector{}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 	return nil
@@ -263,16 +281,22 @@ func (s *Server) handleDiscoveryWork(w http.ResponseWriter, r *http.Request) err
 	if err != nil {
 		return err
 	}
-	var pull struct {
-		CollectorID string `json:"collector_id"`
-	}
+	var pull device.DiscoveryPull
 	if err := decodeJSON(r, &pull); err != nil {
 		return err
 	}
 	collector := strings.TrimSpace(pull.CollectorID)
+	if len(pull.Credentials) > 256 {
+		return apierror.Validation("name at most 256 credentials")
+	}
+	for _, c := range pull.Credentials {
+		if !discoveryCredentialNameRE.MatchString(c.Name) || len(c.Transports) > 3 {
+			return apierror.Validation("a credential has a name (letters, digits, . _ / -) and at most three transports")
+		}
+	}
 	work := deviceDiscoveryWork{Jobs: []device.DiscoveryJob{}, Devices: []device.ManagedDevice{}}
 	if err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
-		ok, err := (store.DeviceDiscovery{}).MarkDeviceCollectorSeen(ctx, sc, collector)
+		_, ok, err := (store.Collectors{}).Seen(ctx, sc, "device", collector, deviceCollectorReport{Credentials: pull.Credentials})
 		if err != nil {
 			return err
 		}

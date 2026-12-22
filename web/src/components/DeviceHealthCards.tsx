@@ -569,6 +569,7 @@ function InterfaceHistoryDrawer({ row, onClose }: { row: InterfaceRow; onClose: 
                 { label: t('device.interfaces.column.in'), values: traffic.values[0] },
                 { label: t('device.interfaces.column.out'), values: traffic.values[1] },
               ]}
+              plotHeight="calc(var(--space-8) * 6)"
               formatValue={(value) => formatScaledBitRate(value, locale)}
             />
             <h3 className="text-data font-semibold">{t('device.interfaces.column.errors')}</h3>
@@ -578,6 +579,7 @@ function InterfaceHistoryDrawer({ row, onClose }: { row: InterfaceRow; onClose: 
               series={[
                 { label: t('device.interfaces.column.errors'), values: errors.values[0] ?? [] },
               ]}
+              plotHeight="calc(var(--space-8) * 5)"
               formatValue={(value) => formatInteger(value, locale)}
             />
           </>

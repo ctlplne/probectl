@@ -86,6 +86,8 @@ const FIXTURE_REQUESTS: readonly FixtureContractRequest[] = [
   { method: 'GET', path: '/v1/ai/consent' },
   { method: 'GET', path: '/v1/identity/saml' },
   { method: 'GET', path: '/v1/device-discovery/collectors' },
+  { method: 'GET', path: '/v1/flow-senders' },
+  { method: 'GET', path: '/v1/api-tokens' },
   { method: 'GET', path: '/v1/device-discovery/jobs' },
   { method: 'GET', path: '/v1/endpoints' },
   { method: 'GET', path: '/v1/entity-contexts' },

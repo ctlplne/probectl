@@ -12,6 +12,8 @@ import type uPlot from 'uplot'
 import { DateTime } from '../time/DateTime'
 import { useTime } from '../time/useTime'
 import { formatPlotCoordinate } from '../lib/chartNumbers'
+import { axisTimes } from '../lib/timeAxis'
+import { useI18n } from '../i18n/useI18n'
 import {
   intervalSamples,
   intervalSampleAt,
@@ -187,6 +189,7 @@ export function TimeSeries({
   const timeReadoutRef = useRef<HTMLSpanElement | null>(null)
   const valueRefs = useRef<(HTMLSpanElement | null)[]>([])
   const { format: formatTime, timeZone } = useTime()
+  const { locale } = useI18n()
   const [themeEpoch, setThemeEpoch] = useState(0)
   // Honest failure: if the chart engine cannot load or construct (import
   // failure, hostile Intl locale, …), the paged data table becomes the
@@ -419,6 +422,8 @@ export function TimeSeries({
             stroke: theme.axis,
             font: theme.font,
             size: 32,
+            space: 72,
+            values: (_u: uPlot, splits: number[]) => axisTimes(splits, timeZone, locale),
             grid: { show: false },
             ticks: { stroke: theme.grid, width: 1 },
           },
@@ -517,6 +522,7 @@ export function TimeSeries({
     effectiveRange,
     formatTime,
     timeZone,
+    locale,
     themeEpoch,
   ])
 

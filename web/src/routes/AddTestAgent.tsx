@@ -15,6 +15,7 @@ import {
 } from '../api/agents'
 import { useAuth } from '../auth/useAuth'
 import { Badge, Button, Field, Icon, Select } from '../components'
+import { CommandBlock } from '../components/CommandBlock'
 import { useI18n } from '../i18n/useI18n'
 import { DateTime } from '../time/DateTime'
 import { agentInstallCommand, defaultControlPlaneURL, type AgentHost } from './enrollment'
@@ -59,7 +60,6 @@ export function AddTestAgent({
   const [server, setServer] = useState(defaultControlPlaneURL)
   const [privateTargets, setPrivateTargets] = useState(true)
   const [made, setMade] = useState<{ token: AgentEnrollToken; agentID: string } | null>(null)
-  const [copied, setCopied] = useState(false)
   const arrival = useAgentArrival(made?.agentID)
 
   function submit(event: FormEvent) {
@@ -143,26 +143,10 @@ export function AddTestAgent({
   return (
     <div className="flex flex-col gap-4">
       <Step n={1} title={t(`addAgent.run.${host}`)}>
-        <pre
-          className="overflow-x-auto rounded-panel border border-border bg-muted p-3 font-mono text-caption"
-          tabIndex={0}
-          aria-label={t('addAgent.command')}
-        >
-          {command}
-        </pre>
-        <div className="flex flex-wrap items-center gap-3">
-          <Button
-            variant="secondary"
-            onClick={() =>
-              void navigator.clipboard?.writeText(`${command}\n`).then(() => setCopied(true))
-            }
-          >
-            <Icon name="check" /> {t(copied ? 'addAgent.copied' : 'addAgent.copy')}
-          </Button>
-          <p className="text-caption text-muted-foreground">
-            {t('addAgent.once')} <DateTime value={made.token.expires_at} />
-          </p>
-        </div>
+        <CommandBlock label={t('addAgent.command')} code={command} />
+        <p className="text-caption text-muted-foreground">
+          {t('addAgent.once')} <DateTime value={made.token.expires_at} />
+        </p>
       </Step>
       <Step n={2} title={t('addAgent.wait')}>
         <p role="status" className="flex flex-wrap items-center gap-2 text-data">
@@ -207,7 +191,6 @@ export function AddTestAgent({
           variant="secondary"
           onClick={() => {
             setMade(null)
-            setCopied(false)
             setName('')
           }}
         >

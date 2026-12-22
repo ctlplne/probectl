@@ -38,6 +38,11 @@ import { Page } from './RoutePage'
 // Direct import (not the components barrel): uplot must ride only in lazy
 // route chunks so the app-shell entry stays inside its bundle budget.
 import { TimeSeries } from '../components/TimeSeries'
+import { useI18n } from '../i18n/useI18n'
+import { DateTime } from '../time/DateTime'
+import { useTime } from '../time/useTime'
+import { fromZonedInput, toZonedInput } from '../time/zonedInput'
+import { measureName, measureText } from './explorerValues'
 import { SavedViews } from './listControls'
 import { ExplainView } from './ExplainView'
 import { EntityCurrentPivot } from './EntityCurrentPivot'
@@ -57,9 +62,22 @@ const SOURCE_OPTIONS: { value: ExplorerSource; label: string }[] = [
   { value: 'slo', label: 'SLOs' },
 ]
 
-function rangeNow() {
+/** Times that move with the clock. A view saved with one shows the latest again. */
+const RANGES = { '15m': 15, '1h': 60, '6h': 360, '24h': 1_440, '7d': 10_080 } as const
+type Range = keyof typeof RANGES
+const RANGE_LABELS: Record<Range, string> = {
+  '15m': 'Last 15 minutes',
+  '1h': 'Last hour',
+  '6h': 'Last 6 hours',
+  '24h': 'Last 24 hours',
+  '7d': 'Last 7 days',
+}
+const isRange = (value: string | null | undefined): value is Range =>
+  value != null && value in RANGES
+
+function rangeNow(range: Range = '1h') {
   const to = new Date()
-  const from = new Date(to.getTime() - 60 * 60 * 1000)
+  const from = new Date(to.getTime() - RANGES[range] * 60 * 1000)
   return { from: from.toISOString(), to: to.toISOString() }
 }
 
@@ -137,12 +155,6 @@ function GrammarListField({
   )
 }
 
-function localTime(value: string) {
-  const date = new Date(value)
-  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000)
-  return local.toISOString().slice(0, 16)
-}
-
 function absoluteTime(value: string) {
   const date = new Date(value)
   return Number.isFinite(date.getTime()) ? date.toISOString() : new Date().toISOString()
@@ -170,7 +182,11 @@ function preview(query: ExplorerQuery) {
     .join(' | ')
 }
 
-function stableHref(query: ExplorerQuery, comparison: ComparisonWindow | null) {
+function stableHref(
+  query: ExplorerQuery,
+  comparison: ComparisonWindow | null,
+  range: Range | '' = '',
+) {
   const params = new URLSearchParams()
   if (query.template) params.set('template', query.template)
   params.set('source', query.source)
@@ -181,6 +197,8 @@ function stableHref(query: ExplorerQuery, comparison: ComparisonWindow | null) {
   params.set('limit', String(query.limit))
   params.set('from', query.from)
   params.set('to', query.to)
+  // The bounds are what was asked. The range only says that they were the latest.
+  if (range) params.set('range', range)
   for (const [key, value] of Object.entries(query.filters))
     params.append('filter', `${key}:${value}`)
   if (comparison) {
@@ -231,21 +249,27 @@ function explorerLocation(params: URLSearchParams, schema: ExplorerSchema | unde
         ? { from: absoluteTime(previousFrom), to: absoluteTime(previousTo) }
         : precedingWindow(next)
   }
+  const asked = params.get('range')
+  const range: Range | '' = isRange(asked) ? asked : from && to ? '' : '1h'
   return {
     query: next,
     comparison,
+    range,
     execute: params.get('run') === '1',
-    href: stableHref(next, comparison),
+    href: stableHref(next, comparison, range),
   }
 }
 
-function savedState(query: ExplorerQuery, comparison: ComparisonWindow | null) {
+function savedState(
+  query: ExplorerQuery,
+  comparison: ComparisonWindow | null,
+  range: Range | '',
+): Record<string, string> {
   const firstFilter = Object.entries(query.filters)[0]
   return {
     template: query.template ?? '',
     source: query.source,
-    from: query.from,
-    to: query.to,
+    ...(range && !comparison ? { range } : { from: query.from, to: query.to }),
     dimensions: query.dimensions.join(','),
     groupings: query.groupings.join(','),
     measures: query.measures.join(','),
@@ -266,6 +290,47 @@ function displayValue(value: unknown) {
   if (typeof value === 'string') return value
   if (typeof value === 'boolean' || typeof value === 'bigint') return `${value}`
   return '—'
+}
+
+/** The rows as bars, longest first, each with its value and what it stands for. */
+function RankBars({
+  rows,
+  groupings,
+  measure,
+  locale,
+}: {
+  rows: Record<string, unknown>[]
+  groupings: string[]
+  measure: string
+  locale: string
+}) {
+  const bars = rows
+    .map((row) => ({
+      label: groupings.map((key) => displayValue(row[key])).join(' · '),
+      value: typeof row[measure] === 'number' ? row[measure] : 0,
+    }))
+    .sort((a, b) => b.value - a.value)
+    .slice(0, 12)
+  const most = Math.max(...bars.map((bar) => Math.abs(bar.value)), Number.MIN_VALUE)
+  return (
+    <ol
+      className={styles.rankBars}
+      aria-label={`The ${bars.length} highest by ${measureName(measure, measure)}`}
+    >
+      {bars.map((bar, index) => (
+        <li key={`${bar.label}:${index}`}>
+          <span className={styles.barLabel}>{bar.label}</span>
+          <span className={styles.barTrack} aria-hidden="true">
+            <span
+              className={styles.currentBar}
+              style={{ width: `${(Math.abs(bar.value) / most) * 100}%` }}
+            />
+          </span>
+          <strong className={styles.barValue}>{measureText(measure, bar.value, locale)}</strong>
+        </li>
+      ))}
+    </ol>
+  )
 }
 
 function chartValues(rows: Record<string, unknown>[], measures: string[]) {
@@ -505,7 +570,13 @@ function LegacyExplorerPage() {
   const comparisonRun = useExplorerComparison()
   const [query, setQuery] = useState<ExplorerQuery | null>(null)
   const [comparison, setComparison] = useState<ComparisonWindow | null>(null)
+  const [range, setRange] = useState<Range | ''>('1h')
   const [filterKey, setFilterKey] = useState('')
+  const { locale } = useI18n()
+  const { timeZone, timeZoneLabel } = useTime()
+  // Times are read and written in the zone that the rest of the page shows.
+  const wallTime = (value: string) => toZonedInput(value, timeZone).slice(0, 16)
+  const instant = (value: string) => absoluteTime(fromZonedInput(value, timeZone))
   const autoExecutedHref = useRef('')
 
   const location = useMemo(() => explorerLocation(params, schema.data), [params, schema.data])
@@ -516,6 +587,7 @@ function LegacyExplorerPage() {
     if (!location) return
     setQuery(location.query)
     setComparison(location.comparison)
+    setRange(location.range)
     setFilterKey(Object.keys(location.query.filters)[0] ?? location.query.dimensions[0] ?? '')
   }, [location])
 
@@ -546,11 +618,18 @@ function LegacyExplorerPage() {
     () =>
       (run.data?.columns ?? []).map((column) => ({
         key: column.key,
-        header: column.label,
+        header: measureName(column.key, column.label),
         numeric: column.numeric,
-        render: (row) => displayValue(row[column.key]),
+        render: (row) => {
+          const value = row[column.key]
+          if (typeof value === 'number' && column.numeric)
+            return <span title={String(value)}>{measureText(column.key, value, locale)}</span>
+          if (typeof value === 'string' && TIME_COLUMN.test(column.key) && Date.parse(value))
+            return <DateTime value={value} />
+          return displayValue(value)
+        },
       })),
-    [run.data?.columns],
+    [run.data?.columns, locale],
   )
   const currentPivotIPs = useMemo(() => observedIPs(run.data?.rows ?? []), [run.data?.rows])
   const comparisonColumns = useMemo<Column<ExplorerComparisonRow>[]>(
@@ -620,7 +699,10 @@ function LegacyExplorerPage() {
       return { ...current, filters }
     })
   }
+  // Open a view and show what it asks for at once, up to now if it moves with time.
   const applySaved = (filters: Record<string, string>) => {
+    const moving = isRange(filters.range) ? filters.range : ''
+    if (moving) filters = { ...filters, ...rangeNow(moving) }
     const template = schema.data.templates.find((item) => item.id === filters.template)
     const base = template ? fromTemplate(template) : query
     const key = filters.filter_key ?? ''
@@ -642,8 +724,7 @@ function LegacyExplorerPage() {
         : base.visualization,
       filters: key && filters.filter_value ? { [key]: filters.filter_value } : {},
     }
-    setQuery({ ...next, question: grammarQuestion(next) })
-    setComparison(
+    const previous =
       filters.compare === '1' || (filters.previous_from && filters.previous_to)
         ? {
             from: filters.previous_from
@@ -651,12 +732,17 @@ function LegacyExplorerPage() {
               : precedingWindow(next).from,
             to: filters.previous_to ? absoluteTime(filters.previous_to) : precedingWindow(next).to,
           }
-        : null,
-    )
+        : null
+    const href = stableHref(next, previous, moving)
+    setParams(new URLSearchParams(href.slice(href.indexOf('?') + 1)))
+  }
+  const choose = (next: Range | '') => {
+    setRange(next)
+    if (next) setQuery({ ...query, ...rangeNow(next) })
   }
   const comparisonSources = schema.data.comparison_sources ?? []
   const comparisonSupported = comparisonSources.includes(query.source)
-  const link = stableHref(query, comparison)
+  const link = stableHref(query, comparison, range)
   const activeEvidencePath = comparisonRun.data?.evidence_path ?? run.data?.evidence_path
   const evidenceLink = activeEvidencePath
     ? pivotHref(activeEvidencePath, {
@@ -709,19 +795,22 @@ function LegacyExplorerPage() {
             data-explorer-builder
             onSubmit={(event) => {
               event.preventDefault()
-              const href = stableHref(query, comparison)
+              // The latest means up to this click, not up to when the page opened.
+              const asked = range && !comparison ? { ...query, ...rangeNow(range) } : query
+              setQuery(asked)
+              const href = stableHref(asked, comparison, range)
               autoExecutedHref.current = href
               setParams(new URLSearchParams(href.slice(href.indexOf('?') + 1)))
               if (comparison) {
                 run.reset()
                 comparisonRun.mutate({
-                  query,
+                  query: asked,
                   previous_from: comparison.from,
                   previous_to: comparison.to,
                 })
               } else {
                 comparisonRun.reset()
-                run.mutate(query)
+                run.mutate(asked)
               }
             }}
           >
@@ -739,18 +828,36 @@ function LegacyExplorerPage() {
               }}
               hint="Known questions synchronize the structured controls; changing the structure rewrites this sentence."
             />
-            <Field
-              label="From"
-              type="datetime-local"
-              value={localTime(query.from)}
-              onChange={(event) => setQuery({ ...query, from: absoluteTime(event.target.value) })}
+            <Select
+              label="Time"
+              value={range}
+              options={[
+                ...(Object.keys(RANGES) as Range[]).map((value) => ({
+                  value,
+                  label: RANGE_LABELS[value],
+                })),
+                { value: '', label: 'From and to…' },
+              ]}
+              onChange={(event) => choose(isRange(event.target.value) ? event.target.value : '')}
             />
-            <Field
-              label="To"
-              type="datetime-local"
-              value={localTime(query.to)}
-              onChange={(event) => setQuery({ ...query, to: absoluteTime(event.target.value) })}
-            />
+            {range ? null : (
+              <>
+                <Field
+                  label="From"
+                  type="datetime-local"
+                  hint={timeZoneLabel}
+                  value={wallTime(query.from)}
+                  onChange={(event) => setQuery({ ...query, from: instant(event.target.value) })}
+                />
+                <Field
+                  label="To"
+                  type="datetime-local"
+                  hint={timeZoneLabel}
+                  value={wallTime(query.to)}
+                  onChange={(event) => setQuery({ ...query, to: instant(event.target.value) })}
+                />
+              </>
+            )}
             <Select
               label="Source / plane"
               value={query.source}
@@ -836,22 +943,22 @@ function LegacyExplorerPage() {
                 <Field
                   label="Previous from"
                   type="datetime-local"
-                  value={localTime(comparison.from)}
+                  value={wallTime(comparison.from)}
                   onChange={(event) =>
                     setComparison({
                       ...comparison,
-                      from: absoluteTime(event.target.value),
+                      from: instant(event.target.value),
                     })
                   }
                 />
                 <Field
                   label="Previous to"
                   type="datetime-local"
-                  value={localTime(comparison.to)}
+                  value={wallTime(comparison.to)}
                   onChange={(event) =>
                     setComparison({
                       ...comparison,
-                      to: absoluteTime(event.target.value),
+                      to: instant(event.target.value),
                     })
                   }
                 />
@@ -887,7 +994,7 @@ function LegacyExplorerPage() {
           <div className={styles.saved}>
             <SavedViews
               surface="explorer"
-              filters={savedState(query, comparison)}
+              filters={savedState(query, comparison, range)}
               onApply={applySaved}
               placeholder="Explorer view"
             />
@@ -997,6 +1104,19 @@ function LegacyExplorerPage() {
                     run.data.query.visualization === 'timeline'
                       ? timeSeriesFromRows(run.data.rows, run.data.columns, run.data.query.measures)
                       : null
+                  if (
+                    run.data.query.visualization === 'bar' &&
+                    run.data.query.groupings.length > 0 &&
+                    run.data.query.measures.length > 0
+                  )
+                    return (
+                      <RankBars
+                        rows={run.data.rows}
+                        groupings={run.data.query.groupings}
+                        measure={run.data.query.measures[0]}
+                        locale={locale}
+                      />
+                    )
                   return timed ? (
                     <TimeSeries
                       label={`${run.data.query.visualization} visualization of authorized Explorer results`}

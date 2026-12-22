@@ -34,7 +34,7 @@ export function agentTestParams(choice: AgentTestChoice): Record<string, string>
   return { source_agents: [...choice.sources].sort().join(','), direction: choice.direction }
 }
 
-/** The tenant's agents, from every page loaded so far. */
+/** The tenant's agents that run tests, from every page loaded so far. */
 export function useAgentList(enabled = true): {
   agents: Agent[]
   more: boolean
@@ -43,7 +43,11 @@ export function useAgentList(enabled = true): {
 } {
   const query = useAgents(enabled)
   const agents = useMemo(
-    () => (query.data?.pages ?? []).flatMap((page) => page.items),
+    () =>
+      (query.data?.pages ?? [])
+        .flatMap((page) => page.items)
+        // A collector is listed with the agents, and never runs a test.
+        .filter((agent) => !agent.capabilities?.includes('collector')),
     [query.data],
   )
   return {

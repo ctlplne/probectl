@@ -159,9 +159,6 @@ func (s *Server) apiRoutes() []apiRoute {
 		{http.MethodGet, "/v1/results/latest", s.handleLatestResults, permTestRead},
 		{http.MethodGet, "/v1/results/history", s.handleResultsHistory, permTestRead},
 		{http.MethodGet, "/v1/endpoints", s.handleListEndpoints, permAgentRead},
-		{http.MethodGet, "/v1/inventory/views", s.handleListInventoryViews, permAgentRead},
-		{http.MethodPost, "/v1/inventory/views", s.handleCreateInventoryView, permAgentWrite},
-		{http.MethodGet, "/v1/inventory/views/{id}", s.handleGetInventoryView, permAgentRead},
 		{http.MethodGet, "/v1/tls/posture", s.handleTLSPosture, permThreatRead},
 		{http.MethodGet, "/v1/siem/status", s.handleSIEMStatus, permDiagnosticsRead},
 		{http.MethodGet, "/v1/threat/detections", s.handleThreatDetections, permThreatRead},
@@ -288,7 +285,18 @@ func (s *Server) apiRoutes() []apiRoute {
 	routes = append(routes, s.costMapsRoutes()...)
 	routes = append(routes, s.segmentationPolicyRoutes()...)
 	routes = append(routes, s.governanceRoutes()...)
+	routes = append(routes, s.inventoryViewRoutes()...)
 	return append(routes, s.interfaceRoleRoutes()...)
+}
+
+// inventoryViewRoutes serves what a user saved of a list: its filters, never its rows.
+func (s *Server) inventoryViewRoutes() []apiRoute {
+	return []apiRoute{
+		{http.MethodGet, "/v1/inventory/views", s.handleListInventoryViews, permAgentRead},
+		{http.MethodPost, "/v1/inventory/views", s.handleCreateInventoryView, permAgentWrite},
+		{http.MethodGet, "/v1/inventory/views/{id}", s.handleGetInventoryView, permAgentRead},
+		{http.MethodDelete, "/v1/inventory/views/{id}", s.handleDeleteInventoryView, permAgentWrite},
+	}
 }
 
 // governanceRoutes serves a tenant's own data-handling answers. The first is
@@ -441,6 +449,10 @@ func (s *Server) flowRoutes() []apiRoute {
 	return []apiRoute{
 		{http.MethodGet, "/v1/flows/ingest-quality", s.handleFlowIngestQuality, permFlowRead},
 		{http.MethodGet, "/v1/flows/top", s.handleFlowTop, permFlowRead},
+		{http.MethodGet, "/v1/flow-senders", s.handleListFlowSenders, permFlowRead},
+		{http.MethodPut, "/v1/flow-senders/{address}", s.handleSaveFlowSender, permAgentWrite},
+		{http.MethodDelete, "/v1/flow-senders/{address}", s.handleDeleteFlowSender, permAgentWrite},
+		{http.MethodPost, "/v1/flow-senders/work", s.handleFlowSendersWork, permFlowSendersCollect},
 		{http.MethodGet, "/v1/flows/capacity", s.handleFlowCapacity, permFlowRead},
 		{http.MethodPost, "/v1/flows/capacity/forecast", s.handleCapacityForecast, permFlowRead},
 		{http.MethodGet, "/v1/flows/capacity/agreements", s.handleCapacityAgreementList, permFlowAgreementsRead},

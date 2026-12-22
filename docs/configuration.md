@@ -1748,6 +1748,18 @@ The collector reads a YAML file and then applies the `PROBECTL_FLOW_*` environme
 
 The collector refuses to start when no UDP listener and no cloud import is enabled, when the tenant is empty, or when an enabled listener's address is not `host:port`. A cloud import cannot run together with exporter evidence. A remote cloud import (`object` or `queue`) needs a `kafka` or `nats` bus.
 
+#### Routers added in the console
+
+The collector can also take flow from the routers people add under **Planes → Flow**, besides the ones in its own `allowed_sources`. It then asks the control plane for its tenant's list. [Connect a router](flow.md#connect-a-router) shows the steps. In YAML the keys sit under `senders:`.
+
+| Variable | YAML | Default | Meaning |
+| --- | --- | --- | --- |
+| `PROBECTL_FLOW_SENDERS_API_URL` | `senders.api_url` | (none) | The control plane's HTTPS origin. Setting it turns this on, and a listener may then have no `allowed_sources` of its own: it takes nothing until the first answer. |
+| `PROBECTL_FLOW_SENDERS_TOKEN_FILE` | `senders.token_file` | (none) | File with an API token whose only scope is `flow.senders.collect`. Read again for every question. Required with the address. |
+| `PROBECTL_FLOW_SENDERS_CA_FILE` | `senders.ca_file` | (none) | [CA](glossary.md#ca) bundle that verifies the control plane; system roots when empty. |
+| `PROBECTL_FLOW_SENDERS_INTERVAL` | `senders.interval` | `30s` | Time between questions, at least `10s`. |
+| `PROBECTL_FLOW_SENDERS_ADDRESS` | `senders.address` | (none) | The address routers reach this collector at, as the console shows it. Empty shows this computer's own addresses, which are of no use behind a container or address translation. |
+
 #### Exporter evidence
 
 The optional evidence channel lets the collector tell the control plane which exporter addresses it has seen. [Flow](flow.md#optional-exporter-evidence-channel) owns what the channel does. Setting any one evidence key requires all of the control address, rotate URL, certificate, key, CA file and exporters.
@@ -2189,7 +2201,7 @@ The job file is JSON:
 | `id` | operator-chosen job ID, carried in audit events |
 | `tenant_id` | tenant of the job, every credential and every result |
 | `created_by` | optional actor string for audit events |
-| `ranges` | IPv4 addresses or CIDR ranges that are private, loopback or link-local; a public range is refused before any probe |
+| `ranges` | IPv4 addresses or CIDR ranges that are private, loopback, link-local, in `100.64.0.0/10` or in `198.18.0.0/15`; a public range is refused before any probe |
 | `max_hosts` | maximum expanded targets, default `1024` |
 | `credentials[]` | tenant-owned credential references: `tenant_id` (must equal the job's), `name`, `transport` (`snmpv2c` or `snmpv3`) and optional `port` |
 | `classifier_rules[]` | optional rules using `sys_name_contains`, `sys_descr_contains`, `if_name_contains`, `min_interfaces`, `role` and `confidence` |

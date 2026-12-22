@@ -812,7 +812,7 @@ deleted) stops being polled. Devices in the collector's own configuration are
 never touched. The same is on the API (`/v1/device-discovery/...`) and the
 command line (`probectl device-discovery collectors|list|create|get|run|review|delete`).
 
-The safety rules are the ones below: private, loopback or link-local IPv4 only,
+The safety rules are the ones below: IPv4 that is on nobody's Internet only,
 1,024 hosts at most a scan, credentials by name. The control plane keeps only
 the credential names, the ranges and what answered; a reported address outside
 the scan's ranges, or found with another credential, is dropped. Every step is
@@ -854,7 +854,8 @@ The device agent can also run a **review-only discovery job**:
 Discovery is intentionally shaped like a flashlight, not a bulldozer, from the
 console or the command line. A job must
 name one tenant, one or more **safe IPv4 ranges**, and one or more tenant-owned
-credential references. Safe means private RFC1918, loopback, or link-local; a
+credential references. Safe means private RFC 1918, loopback, link-local, the shared
+space of carriers (`100.64.0.0/10`) or the range for test labs (`198.18.0.0/15`); a
 public range such as `8.8.8.0/24` is rejected before any probe runs. Jobs also
 have a `max_hosts` ceiling (default `1024`) so a typo cannot become a broad
 scan.

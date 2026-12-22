@@ -83,6 +83,7 @@ export function TestHistory({ test }: { test: Test }) {
         <TimeSeries
           label={`${label}: ${test.name}, by agent`}
           timestamps={aligned.timestamps}
+          plotHeight="calc(var(--space-8) * 6)"
           series={series.map((one, index) => ({
             label: names.get(one.agentID) ?? one.agentID,
             values: aligned.values[index],

@@ -1,0 +1,364 @@
+// SPDX-License-Identifier: BUSL-1.1
+//
+// Use of this source code is governed by the Business Source License 1.1
+// in the LICENSE file at the root of this repository; on its Change Date
+// each version converts to the Mozilla Public License 2.0.
+
+import { screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { describe, expect, test, vi } from 'vitest'
+import type { FlowSender } from '../api/flowSenders'
+import type { FlowIngestQualityReceipt } from '../api/planes'
+import { routerRows } from '../routes/flowRouters'
+import { flowRateSeries, flowViewFrom, flowViewParams, type FlowView } from '../routes/flowView'
+import { ROUTER_MAKES, routerCommands } from '../routes/routerCommands'
+import { defaultFetch, jsonResponse, pathOf } from './fetchStub'
+import { renderApp } from './renderApp'
+
+const at = (minute: number) => new Date(Date.UTC(2026, 11, 23, 10, minute)).toISOString()
+
+describe('the traffic view', () => {
+  test('is kept in the address, and comes back from it', () => {
+    const view: FlowView = {
+      by: 'exporter',
+      range: '24h',
+      filters: [
+        { field: 'src', value: '2001:db8::1' },
+        { field: 'group_as_name', value: 'A|B: C%' },
+      ],
+    }
+    const params = new URLSearchParams(flowViewParams(view))
+    expect(flowViewFrom((key) => params.get(key))).toEqual(view)
+    // The first view adds nothing, and what nobody could have chosen is left out.
+    expect(flowViewParams({ by: 'src', range: '1h', filters: [] })).toEqual({})
+    const odd = new Map([
+      ['flow_by', 'password'],
+      ['flow_range', '99h'],
+      ['flow_filters', 'tenant_id:b|src:%E0%A4%A|dst:|port:443'],
+    ])
+    expect(flowViewFrom((key) => odd.get(key))).toEqual({
+      by: 'src',
+      range: '1h',
+      filters: [{ field: 'port', value: '443' }],
+    })
+  })
+
+  test('draws bits per second, without the slices that the range cuts off', () => {
+    const point = (ts: string, bytes: number) => ({ ts, key: 'HQ', bytes, packets: 1, flows: 1 })
+    const answer = {
+      items: [{ key: 'HQ', bytes: 1, packets: 1, flows: 1 }],
+      series: [point(at(0), 5), point(at(3), 22_500), point(at(6), 45_000), point(at(60), 7)],
+      series_limit: 6,
+    }
+    const { timestamps, series } = flowRateSeries(answer, '1h', Date.UTC(2026, 11, 23, 11, 1))
+    expect(timestamps).toEqual([at(3), at(6)])
+    expect(series[0].values).toEqual([1_000, 2_000])
+    // Better a slice that is cut off than an empty chart.
+    const young = { ...answer, series: [point(at(60), 22_500)] }
+    expect(flowRateSeries(young, '1h', Date.UTC(2026, 11, 23, 11, 1)).timestamps).toEqual([at(60)])
+  })
+
+  test('ranks sites, names routers, and is saved and opened again', async () => {
+    const calls: string[] = []
+    let views: Record<string, unknown>[] = []
+    const base = defaultFetch()
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = pathOf(input)
+      const url = new URL(String(input), 'https://x.invalid')
+      if (path === '/v1/flows/top') {
+        calls.push(url.search)
+        const by = url.searchParams.get('by')
+        return jsonResponse({
+          items:
+            by === 'site'
+              ? [
+                  { key: 'HQ', bytes: 450_000_000, packets: 9, flows: 3, exporter_count: 2 },
+                  { key: 'Branch', bytes: 45_000_000, packets: 9, flows: 3, exporter_count: 1 },
+                ]
+              : [
+                  {
+                    key: '192.0.2.10',
+                    detail: 'hq-edge-1',
+                    bytes: 45_000_000,
+                    packets: 9,
+                    flows: 3,
+                    exporter_count: 1,
+                  },
+                ],
+          series: [],
+        })
+      }
+      if (path === '/v1/inventory/views' && init?.method === 'POST') {
+        const body = JSON.parse(String(init.body)) as Record<string, unknown>
+        views = [{ ...body, id: 'v1' }]
+        return jsonResponse(views[0], 201)
+      }
+      if (path === '/v1/inventory/views/v1' && init?.method === 'DELETE') {
+        views = []
+        return new Response(null, { status: 204 })
+      }
+      if (path === '/v1/inventory/views') return jsonResponse({ items: views })
+      return base(input, init)
+    })
+    const user = userEvent.setup()
+    renderApp('/planes/flow', { me: { permissions: ['flow.read', 'agent.read', 'agent.write'] } })
+    await user.selectOptions(await screen.findByLabelText('Show by'), 'site')
+    await user.selectOptions(screen.getByLabelText('Over'), '6h')
+
+    const table = await screen.findByRole('table', { name: 'Flow top talkers' })
+    const hq = (await within(table).findByText('HQ')).closest('tr')!
+    // 450 MB over six hours.
+    expect(within(hq).getByText(/^16[67](\.\d+)? Kbps$/)).toBeInTheDocument()
+    expect(calls.at(-1)).toContain('by=site&window=6h&bucket=15m')
+
+    await user.type(screen.getByLabelText('View name'), 'Sites today')
+    await user.click(screen.getByRole('button', { name: 'Save view' }))
+    await waitFor(() =>
+      expect(views[0]).toMatchObject({
+        surface: 'flow',
+        name: 'Sites today',
+        filters: { flow_by: 'site', flow_range: '6h' },
+      }),
+    )
+    // Look at something else, then open the view: it is there again at once.
+    await user.selectOptions(screen.getByLabelText('Show by'), 'exporter')
+    const routers = await screen.findByRole('table', { name: 'Flow top talkers' })
+    expect(await within(routers).findByText('hq-edge-1')).toBeInTheDocument()
+    await user.selectOptions(screen.getByLabelText('Saved views'), 'v1')
+    expect(screen.getByLabelText('Show by')).toHaveValue('site')
+    expect(screen.getByLabelText('Over')).toHaveValue('6h')
+    expect(screen.getByLabelText('Saved views')).toHaveValue('v1')
+
+    await user.click(screen.getByRole('button', { name: 'Delete view Sites today' }))
+    await waitFor(() => expect(screen.getByText('No saved views yet')).toBeInTheDocument())
+  })
+})
+
+const sender = (address: string, name: string, site = ''): FlowSender => ({
+  address,
+  name,
+  site,
+  created_at: at(0),
+  updated_at: at(0),
+})
+
+const receipt = (
+  exporter_address: string,
+  state: FlowIngestQualityReceipt['state'],
+  protocol: FlowIngestQualityReceipt['protocol'] = 'ipfix',
+) =>
+  ({
+    exporter_address,
+    state,
+    protocol,
+    last_valid_record_at: state === 'refused' ? null : at(5),
+    template_state: 'unknown',
+    sampling_state: 'unknown',
+    reason: 'sender_not_allowed',
+    next_action: 'add_sender_to_allowed_sources',
+    agent_id: 'a',
+    window_started_at: at(4),
+    window_ended_at: at(5),
+    last_packet_at: at(5),
+    packets_received: 1,
+    records_decoded: 0,
+    decode_error_packets: 0,
+    template_misses: 0,
+    queue_dropped_records: 0,
+    emit_dropped_records: 0,
+  }) satisfies FlowIngestQualityReceipt
+
+describe('the routers', () => {
+  test('are the ones people added and the ones that send, the urgent ones first', () => {
+    const rows = routerRows(
+      [sender('192.0.2.1', 'hq', 'HQ'), sender('192.0.2.2', 'new'), sender('192.0.2.3', 'old')],
+      [
+        receipt('192.0.2.1', 'healthy'),
+        receipt('192.0.2.1', 'healthy', 'netflow9'),
+        receipt('192.0.2.2', 'refused'),
+        receipt('192.0.2.3', 'stale'),
+        receipt('192.0.2.4', 'refused'),
+        receipt('192.0.2.5', 'degraded'),
+      ],
+    )
+    expect(rows.map((row) => [row.name || row.address, row.state, row.formats.join()])).toEqual([
+      ['192.0.2.4', 'refused', 'IPFIX'],
+      ['192.0.2.5', 'problem', 'IPFIX'],
+      // It was turned away before it was added; now it is only waited for.
+      ['new', 'waiting', 'IPFIX'],
+      ['old', 'quiet', 'IPFIX'],
+      ['hq', 'sending', 'IPFIX,NetFlow v9'],
+    ])
+    expect(rows.at(-1)).toMatchObject({ listed: true, site: 'HQ', lastRecordAt: at(5) })
+  })
+
+  test('are told the collector and the port in their own words', () => {
+    for (const make of ROUTER_MAKES) {
+      const commands = routerCommands(make, {
+        collector: '198.51.100.7',
+        router: '192.0.2.10',
+        ports: { netflow: 9995, ipfix: 4739 },
+      })
+      if (make === 'other') {
+        expect(commands).toBeUndefined()
+        continue
+      }
+      expect(commands?.lines).toContain('198.51.100.7')
+      expect(commands?.lines).toContain(String(commands?.port))
+      expect(commands?.heard).toBe(make !== 'arista')
+    }
+    expect(
+      routerCommands('cisco', { collector: 'c', router: 'r', ports: { netflow: 9995 } })?.port,
+    ).toBe(9995)
+  })
+
+  function backend(options: { collectors?: unknown[]; arrives?: boolean } = {}) {
+    const saved: Record<string, unknown>[] = []
+    const removed: string[] = []
+    const base = defaultFetch()
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = pathOf(input)
+      const url = new URL(String(input), 'https://x.invalid')
+      if (path.startsWith('/v1/flow-senders/')) {
+        const address = decodeURIComponent(path.slice('/v1/flow-senders/'.length))
+        if (init?.method === 'DELETE') {
+          removed.push(address)
+          return new Response(null, { status: 204 })
+        }
+        const body = JSON.parse(String(init?.body)) as { name: string; site: string }
+        saved.push({ address, ...body })
+        return jsonResponse(sender(address, body.name || address, body.site))
+      }
+      if (path === '/v1/flow-senders' && options.collectors)
+        return jsonResponse({ items: [], collectors: options.collectors })
+      if (path === '/v1/flows/top' && url.searchParams.getAll('filter')[0]?.startsWith('exporter:'))
+        return jsonResponse({
+          items: options.arrives ? [{ key: 'x', bytes: 1, packets: 1, flows: 1234 }] : [],
+        })
+      if (path === '/v1/api-tokens' && init?.method === 'POST') {
+        saved.push(JSON.parse(String(init.body)) as Record<string, unknown>)
+        return jsonResponse({ id: 't', name: 'x', token: 'made-for-the-collector' }, 201)
+      }
+      return base(input, init)
+    })
+    return { saved, removed }
+  }
+  const open = async (
+    permissions = ['flow.read', 'agent.read', 'agent.write', 'security.keys'],
+  ) => {
+    const user = userEvent.setup()
+    renderApp('/planes/flow', { me: { permissions } })
+    await screen.findByRole('table', { name: 'Routers' })
+    return user
+  }
+
+  test('one is connected from its address to its first record', async () => {
+    const { saved } = backend({ arrives: true })
+    const user = await open()
+    await user.click(screen.getByRole('button', { name: 'Connect a router' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Connect a router' })
+    await user.type(
+      await within(dialog).findByLabelText('Address the router sends from'),
+      '192.0.2.20',
+    )
+    await user.type(within(dialog).getByLabelText('Name'), 'branch-1')
+    await user.type(within(dialog).getByLabelText('Site'), 'Branch')
+    await user.click(within(dialog).getByRole('button', { name: 'Next' }))
+
+    expect(
+      await within(dialog).findByText(/listens at 198\.51\.100\.7: NetFlow 2055/),
+    ).toBeVisible()
+    expect(saved).toEqual([{ address: '192.0.2.20', name: 'branch-1', site: 'Branch' }])
+    const commands = within(dialog).getByLabelText('Commands for the router')
+    expect(commands).toHaveTextContent('destination 198.51.100.7')
+    await user.selectOptions(within(dialog).getByLabelText('Make of the router'), 'juniper')
+    expect(within(dialog).getByLabelText('Commands for the router')).toHaveTextContent(
+      'inline-jflow source-address 192.0.2.20',
+    )
+    await waitFor(() =>
+      expect(within(dialog).getByRole('status')).toHaveTextContent(/^Arrived1,234 flow records/),
+    )
+  })
+
+  test('without a collector the way to one comes first', async () => {
+    backend({ collectors: [] })
+    const user = await open()
+    await user.click(screen.getByRole('button', { name: 'Connect a router' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Connect a router' })
+    await user.click(
+      await within(dialog).findByRole('button', { name: 'Register a flow collector' }),
+    )
+    expect(await screen.findByRole('dialog', { name: /collector/i })).toBeInTheDocument()
+  })
+
+  test('a collector that keeps its own list is told how to take this one', async () => {
+    const { saved } = backend({
+      collectors: [
+        {
+          id: 'c1',
+          name: 'old-flows',
+          hostname: 'f',
+          addresses: [],
+          listeners: [],
+          takes_list: false,
+        },
+      ],
+    })
+    const user = await open()
+    await user.click(screen.getByRole('button', { name: 'Connect a router' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Connect a router' })
+    await user.type(
+      await within(dialog).findByLabelText('Address the router sends from'),
+      '192.0.2.20',
+    )
+    await user.click(within(dialog).getByRole('button', { name: 'Next' }))
+    expect(
+      await within(dialog).findByText(/old-flows takes flow only from the routers/),
+    ).toBeVisible()
+    await user.click(within(dialog).getByRole('button', { name: 'Make its token' }))
+    expect(await within(dialog).findByText('made-for-the-collector')).toBeVisible()
+    expect(saved.at(-1)).toMatchObject({ scopes: ['flow.senders.collect'], expires_in_hours: 8760 })
+    // Its address is not known, so the commands say where it belongs.
+    expect(within(dialog).getByLabelText('Commands for the router')).toHaveTextContent(
+      'destination COLLECTOR-ADDRESS',
+    )
+  })
+
+  test('one that was turned away is allowed, and one on the list is removed', async () => {
+    const { saved, removed } = backend()
+    const base = globalThis.fetch
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) =>
+      pathOf(input) === '/v1/flows/ingest-quality'
+        ? jsonResponse({
+            items: [receipt('192.0.2.77', 'refused', 'netflow')],
+            ingest_running: true,
+          })
+        : base(input, init),
+    )
+    const user = await open()
+    const table = screen.getByRole('table', { name: 'Routers' })
+    expect(within(table).getByText('Not allowed')).toBeInTheDocument()
+    await user.click(within(table).getByRole('button', { name: 'Allow 192.0.2.77' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Take flow from this router' })
+    expect(within(dialog).getByLabelText('Address the router sends from')).toHaveValue('192.0.2.77')
+    await user.type(within(dialog).getByLabelText('Name'), 'lab')
+    await user.click(within(dialog).getByRole('button', { name: 'Allow' }))
+    await waitFor(() => expect(saved).toEqual([{ address: '192.0.2.77', name: 'lab', site: '' }]))
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+
+    await user.click(within(table).getByRole('button', { name: 'Actions for hq-edge-1' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Remove' }))
+    const confirm = await screen.findByRole('dialog', {
+      name: 'Stop taking flow from this router?',
+    })
+    await user.click(within(confirm).getByRole('button', { name: 'Remove' }))
+    await waitFor(() => expect(removed).toEqual(['192.0.2.10']))
+  })
+
+  test('are only looked at without the permission to change them', async () => {
+    backend()
+    await open(['flow.read'])
+    const table = screen.getByRole('table', { name: 'Routers' })
+    expect(within(table).queryByRole('button')).not.toBeInTheDocument()
+  })
+})

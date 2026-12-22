@@ -4,7 +4,7 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import styles from './planes.module.css'
 import { cn } from '../lib/cn'
@@ -22,7 +22,6 @@ import {
   FlowIngestQualityCard,
   LoadingState,
   PlanesPreview,
-  Select,
   Table,
   type Column,
 } from '../components'
@@ -39,9 +38,6 @@ import {
   type DeviceConfigVersion,
   type DeviceNeighborEvidence,
   type DeviceSyslogEvent,
-  type FlowFilter,
-  type FlowGroupBy,
-  type FlowTopRow,
 } from '../api/planes'
 import { useTopology, type TopoEdge, type TopoNode } from '../api/topology'
 import { DateTime } from '../time/DateTime'
@@ -53,8 +49,9 @@ import {
   formatScaledBitRate,
   formatScaledBytes,
 } from '../i18n/number'
-import { BgpAsPathView, FlowSankeyView } from '../viz/PlaneRelationships'
-import { TimeSeries } from '../components/TimeSeries'
+import { BgpAsPathView } from '../viz/PlaneRelationships'
+import { FlowRoutersCard } from './FlowRoutersCard'
+import { FlowTraffic } from './FlowTraffic'
 import {
   parsePivotContext,
   planePivotHref,
@@ -133,12 +130,10 @@ export function PlanesPage() {
   const requestedPreviousConfigID = params.get('previous_config') ?? undefined
   const { locale, t } = useI18n()
   const active: PlaneID = isPlaneID(plane) ? plane : 'bgp'
-  const [flowBy, setFlowBy] = useState<FlowGroupBy>('src')
-  const [flowFilters, setFlowFilters] = useState<FlowFilter[]>([])
   const topology = useTopology()
   const bgpEvents = useBgpEvents(50)
   const endpoints = useEndpoints()
-  const topTalkers = useFlowTop(flowBy, '1h', 8, flowFilters)
+  const topTalkers = useFlowTop('src', '1h', 10)
   const capacity = useFlowCapacity('1h', '5m')
   const anomalies = useFlowAnomalies('1h', '5m')
   const deviceSyslog = useDeviceSyslog(5)
@@ -242,7 +237,11 @@ export function PlanesPage() {
           <PlaneStat
             title={t('planes.stat.flow.title')}
             value={topTalkers.data?.items.length ?? 0}
-            detail={t('planes.stat.flow.detail', { bytes: bytes(flowBytes, locale) })}
+            detail={
+              topTalkers.isError
+                ? t('planes.flow.top.error')
+                : t('planes.stat.flow.detail', { bytes: bytes(flowBytes, locale) })
+            }
             tone={toneForCount(topTalkers.data?.items.length ?? 0)}
             onOpen={() => setActive('flow')}
             locale={locale}
@@ -286,15 +285,7 @@ export function PlanesPage() {
             {capacity.isError ? (
               <ErrorState description="Could not load flow capacity samples." />
             ) : null}
-            <FlowPanel
-              flowBy={flowBy}
-              onFlowBy={setFlowBy}
-              filters={flowFilters}
-              onFilters={setFlowFilters}
-              topTalkers={topTalkers}
-              anomalies={anomalies}
-              latestCapacity={latestCapacity}
-            />
+            <FlowPanel anomalies={anomalies} latestCapacity={latestCapacity} />
           </>
         ) : null}
         {active === 'device' ? (
@@ -393,21 +384,23 @@ function PlaneStat({
   const { t } = useI18n()
   return (
     <Card>
-      <CardHeader
-        title={title}
-        actions={
-          <Button size="sm" variant="ghost" onClick={onOpen}>
-            {t('planes.stat.open')}
-          </Button>
-        }
-      />
-      <CardBody className={styles.statBody}>
-        <span className={styles.statValue}>{compact(value, locale)}</span>
-        <span className={styles.muted}>{detail}</span>
-        <Badge tone={tone}>
-          {value > 0 ? t('planes.stat.observed') : t('planes.stat.waiting')}
-        </Badge>
-      </CardBody>
+      <Button
+        variant="ghost"
+        className={styles.stat}
+        onClick={onOpen}
+        aria-label={`${t('planes.stat.open')} ${title}: ${compact(value, locale)}, ${detail}`}
+      >
+        <span className={styles.statTitle}>
+          {title}
+          <Badge tone={tone}>
+            {value > 0 ? t('planes.stat.observed') : t('planes.stat.waiting')}
+          </Badge>
+        </span>
+        <span className={styles.statBody}>
+          <span className={styles.statValue}>{compact(value, locale)}</span>
+          <span className={styles.muted}>{detail}</span>
+        </span>
+      </Button>
     </Card>
   )
 }
@@ -631,142 +624,13 @@ function BGPEventsCard({
 }
 
 function FlowPanel({
-  flowBy,
-  onFlowBy,
-  filters,
-  onFilters,
-  topTalkers,
   anomalies,
   latestCapacity,
 }: {
-  flowBy: FlowGroupBy
-  onFlowBy: (value: FlowGroupBy) => void
-  filters: FlowFilter[]
-  onFilters: (filters: FlowFilter[]) => void
-  topTalkers: ReturnType<typeof useFlowTop>
   anomalies: ReturnType<typeof useFlowAnomalies>
   latestCapacity?: { bps: number; pps: number; exporter: string; iface: number; ts: string }
 }) {
   const { locale, t } = useI18n()
-  const topRows = topTalkers.data?.items ?? []
-  const seriesPoints = topTalkers.data?.series ?? []
-  const seriesRows = topRows.slice(0, topTalkers.data?.series_limit ?? 6)
-  const seriesTimestamps = [...new Set(seriesPoints.map((point) => point.ts))].sort()
-  const chartSeries = seriesRows.map((row) => {
-    const values = new Map(
-      seriesPoints
-        .filter((point) => point.key === row.key && (point.detail ?? '') === (row.detail ?? ''))
-        .map((point) => [point.ts, point.bytes]),
-    )
-    return {
-      label: row.detail ? `${row.key} → ${row.detail}` : row.key,
-      values: seriesTimestamps.map((timestamp) => values.get(timestamp) ?? null),
-    }
-  })
-  const filtersFor = (row: FlowTopRow) => {
-    const next = flowFiltersForRow(flowBy, row)
-    const merged = [...filters]
-    for (const filter of next) {
-      if (
-        !merged.some(
-          (existing) => existing.field === filter.field && existing.value === filter.value,
-        )
-      ) {
-        merged.push(filter)
-      }
-    }
-    return merged
-  }
-  const narrow = (row: FlowTopRow) => {
-    onFilters(filtersFor(row))
-  }
-  const inspectExporters = (row: FlowTopRow) => {
-    onFilters(filtersFor(row))
-    onFlowBy('exporter')
-  }
-  const observation = (row: FlowTopRow) => {
-    const count = row.exporter_count ?? 0
-    const contributor = row.detail ? `${row.key} → ${row.detail}` : row.key
-    const label =
-      count === 0
-        ? t('planes.flow.observation.unavailable')
-        : count === 1
-          ? t('planes.flow.observation.one')
-          : t('planes.flow.observation.many', { count })
-    const canInspect = count > 0 && flowBy !== 'exporter'
-    return (
-      <div
-        className={styles.observationEvidence}
-        data-flow-observation-evidence
-        data-flow-known-observers={count > 0 ? 'true' : 'false'}
-      >
-        <Badge tone={count > 1 ? 'info' : 'neutral'}>{label}</Badge>
-        {canInspect ? (
-          <Button
-            variant="ghost"
-            size="sm"
-            className={styles.observationAction}
-            onClick={() => inspectExporters(row)}
-            aria-label={
-              count === 1
-                ? t('planes.flow.observation.viewLabel.one', { value: contributor })
-                : t('planes.flow.observation.viewLabel.many', { count, value: contributor })
-            }
-            data-flow-exporter-action
-          >
-            {count === 1
-              ? t('planes.flow.observation.view.one')
-              : t('planes.flow.observation.view.many', { count })}
-          </Button>
-        ) : null}
-      </div>
-    )
-  }
-  const topColumns: Column<NonNullable<typeof topTalkers.data>['items'][number]>[] = [
-    {
-      key: 'key',
-      header: t('planes.flow.column.contributor'),
-      render: (r) => (
-        <Button
-          variant="ghost"
-          size="sm"
-          className={styles.contributorButton}
-          onClick={() => narrow(r)}
-          aria-label={t('planes.flow.filter.narrow', {
-            value: r.detail ? `${r.key} → ${r.detail}` : r.key,
-          })}
-        >
-          <span>
-            <strong>{r.key}</strong>
-            {r.detail ? <div className={styles.muted}>{r.detail}</div> : null}
-          </span>
-        </Button>
-      ),
-    },
-    {
-      key: 'bytes',
-      header: t('planes.flow.column.bytes'),
-      numeric: true,
-      render: (r) => bytes(r.bytes, locale),
-    },
-    {
-      key: 'packets',
-      header: t('planes.flow.column.packets'),
-      numeric: true,
-      render: (r) => compact(r.packets, locale),
-    },
-    {
-      key: 'flows',
-      header: t('planes.flow.column.flows'),
-      numeric: true,
-      render: (r) => compact(r.flows, locale),
-    },
-    {
-      key: 'observation',
-      header: t('planes.flow.column.observation'),
-      render: observation,
-    },
-  ]
   const anomalyColumns: Column<NonNullable<typeof anomalies.data>['items'][number]>[] = [
     {
       key: 'exporter',
@@ -799,151 +663,10 @@ function FlowPanel({
     },
   ]
   return (
-    <section id="plane-panel-flow" role="tabpanel" className={styles.panelGrid}>
-      <div className={styles.stack}>
-        <FlowIngestQualityCard />
-        <Card>
-          <CardHeader
-            title={t('planes.flow.top.title')}
-            description={t('planes.flow.top.description')}
-            actions={
-              <Select
-                label={t('planes.flow.group.label')}
-                value={flowBy}
-                onChange={(e) => onFlowBy(e.target.value as FlowGroupBy)}
-                options={[
-                  { value: 'src', label: t('planes.flow.group.src') },
-                  { value: 'dst', label: t('planes.flow.group.dst') },
-                  { value: 'pair', label: t('planes.flow.group.pair') },
-                  { value: 'src_asn', label: t('planes.flow.group.srcAsn') },
-                  { value: 'dst_asn', label: t('planes.flow.group.dstAsn') },
-                  { value: 'as_name', label: t('planes.flow.group.asName') },
-                  { value: 'src_country', label: t('planes.flow.group.srcCountry') },
-                  { value: 'dst_country', label: t('planes.flow.group.dstCountry') },
-                  { value: 'port', label: t('planes.flow.group.port') },
-                  { value: 'protocol', label: t('planes.flow.group.protocol') },
-                  { value: 'exporter', label: t('planes.flow.group.exporter') },
-                ]}
-              />
-            }
-          />
-          <CardBody>
-            <div className={styles.filterBar} aria-label={t('planes.flow.filter.active')}>
-              <span className={styles.muted}>{t('planes.flow.filter.active')}</span>
-              {filters.length === 0 ? (
-                <span className={styles.muted}>{t('planes.flow.filter.none')}</span>
-              ) : (
-                filters.map((filter, index) => (
-                  <Button
-                    key={`${filter.field}-${filter.value}`}
-                    size="sm"
-                    variant="secondary"
-                    className={styles.filterChip}
-                    aria-label={t('planes.flow.filter.remove', {
-                      field: filter.field,
-                      value: filter.value,
-                    })}
-                    onClick={() => onFilters(filters.filter((_, candidate) => candidate !== index))}
-                  >
-                    <span>{filter.field}</span>
-                    <strong>{filter.value}</strong>
-                    <span aria-hidden="true">×</span>
-                  </Button>
-                ))
-              )}
-              {filters.length > 0 ? (
-                <Button size="sm" variant="ghost" onClick={() => onFilters([])}>
-                  {t('planes.flow.filter.clear')}
-                </Button>
-              ) : null}
-            </div>
-            {topTalkers.isLoading ? (
-              <LoadingState label={t('planes.flow.top.loading')} />
-            ) : topTalkers.isError ? (
-              <ErrorState description={t('planes.flow.top.error')} />
-            ) : topRows.length > 0 ? (
-              <div className={styles.visualStack}>
-                {seriesTimestamps.length > 0 && chartSeries.length > 0 ? (
-                  <TimeSeries
-                    timestamps={seriesTimestamps}
-                    series={chartSeries}
-                    label={t('planes.flow.series.label')}
-                    formatValue={(value) => bytes(value, locale)}
-                  />
-                ) : null}
-                <FlowSankeyView rows={topRows} />
-                <div className={styles.flowTalkersDesktop} data-flow-top-desktop>
-                  <Table
-                    caption={t('planes.flow.top.caption')}
-                    columns={topColumns}
-                    rows={topRows}
-                    rowKey={(r) => `${r.key}-${r.detail ?? ''}`}
-                  />
-                </div>
-                <ul
-                  className={styles.flowTalkersMobile}
-                  aria-label={t('planes.flow.top.caption')}
-                  data-flow-top-mobile
-                >
-                  {topRows.map((row) => (
-                    <li
-                      key={`${row.key}-${row.detail ?? ''}`}
-                      className={styles.flowTalkerRecord}
-                      data-flow-top-mobile-record
-                    >
-                      <div className={styles.flowTalkerHeader}>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          className={`${styles.contributorButton} ${styles.flowTalkerContributor}`}
-                          onClick={() => narrow(row)}
-                          aria-label={t('planes.flow.filter.narrow', {
-                            value: row.detail ? `${row.key} → ${row.detail}` : row.key,
-                          })}
-                          data-flow-top-field="contributor"
-                        >
-                          <span>
-                            <strong>{row.key}</strong>
-                            {row.detail ? <span className={styles.muted}>{row.detail}</span> : null}
-                          </span>
-                        </Button>
-                        <span data-flow-top-field="observation">{observation(row)}</span>
-                      </div>
-                      <dl className={styles.flowTalkerFacts}>
-                        <div data-flow-top-field="bytes">
-                          <dt>{t('planes.flow.column.bytes')}</dt>
-                          <dd>{bytes(row.bytes, locale)}</dd>
-                        </div>
-                        <div data-flow-top-field="packets">
-                          <dt>{t('planes.flow.column.packets')}</dt>
-                          <dd>{compact(row.packets, locale)}</dd>
-                        </div>
-                        <div data-flow-top-field="flows">
-                          <dt>{t('planes.flow.column.flows')}</dt>
-                          <dd>{compact(row.flows, locale)}</dd>
-                        </div>
-                      </dl>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : (
-              <Table
-                caption={t('planes.flow.top.caption')}
-                columns={topColumns}
-                rows={topRows}
-                rowKey={(r) => `${r.key}-${r.detail ?? ''}`}
-                empty={
-                  <EmptyState
-                    title={t('planes.flow.top.empty.title')}
-                    description={t('planes.flow.top.empty.description')}
-                    preview={<PlanesPreview />}
-                  />
-                }
-              />
-            )}
-          </CardBody>
-        </Card>
+    <section id="plane-panel-flow" role="tabpanel" className={styles.stack}>
+      <FlowTraffic />
+      <FlowRoutersCard />
+      <div className={styles.panelGrid}>
         <Card>
           <CardHeader title={t('planes.flow.anomalies.title')} />
           <CardBody>
@@ -968,43 +691,28 @@ function FlowPanel({
             )}
           </CardBody>
         </Card>
+        <PlaneSummary
+          title={t('planes.flow.summary.title')}
+          items={[
+            [t('planes.flow.summary.throughput'), rate(latestCapacity?.bps, locale)],
+            [
+              t('planes.flow.summary.packets'),
+              latestCapacity
+                ? formatDecimal(latestCapacity.pps, locale, { maximumFractionDigits: 1 })
+                : formatInteger(0, locale),
+            ],
+            [t('planes.flow.column.exporter'), latestCapacity?.exporter || t('planes.value.none')],
+            [
+              t('planes.flow.summary.interface'),
+              latestCapacity ? String(latestCapacity.iface) : t('planes.value.none'),
+            ],
+          ]}
+          footer={latestCapacity ? <DateTime value={latestCapacity.ts} /> : undefined}
+        />
       </div>
-      <PlaneSummary
-        title={t('planes.flow.summary.title')}
-        items={[
-          [t('planes.flow.summary.throughput'), rate(latestCapacity?.bps, locale)],
-          [
-            t('planes.flow.summary.packets'),
-            latestCapacity
-              ? formatDecimal(latestCapacity.pps, locale, { maximumFractionDigits: 1 })
-              : formatInteger(0, locale),
-          ],
-          [t('planes.flow.column.exporter'), latestCapacity?.exporter || t('planes.value.none')],
-          [
-            t('planes.flow.summary.interface'),
-            latestCapacity ? String(latestCapacity.iface) : t('planes.value.none'),
-          ],
-        ]}
-        footer={latestCapacity ? <DateTime value={latestCapacity.ts} /> : undefined}
-      />
+      <FlowIngestQualityCard />
     </section>
   )
-}
-
-function flowFiltersForRow(by: FlowGroupBy, row: FlowTopRow): FlowFilter[] {
-  if (by === 'pair') {
-    return [
-      { field: 'src', value: row.key },
-      { field: 'dst', value: row.detail ?? '' },
-    ].filter((filter) => filter.value !== '') as FlowFilter[]
-  }
-  if (by === 'as_name') {
-    return [{ field: 'group_as_name', value: row.key }]
-  }
-  if (by === 'port') {
-    return [{ field: 'group_port', value: row.key }]
-  }
-  return [{ field: by, value: row.key }]
 }
 
 function DevicePanel({

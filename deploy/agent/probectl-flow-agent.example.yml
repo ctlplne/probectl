@@ -3,9 +3,9 @@
 # Deploy the collector adjacent to its exporters: flow export protocols are
 # plaintext UDP by design, so datagrams should never cross untrusted segments.
 # Every enabled wildcard/non-loopback listener must name the routers and switches
-# that may send to it: replace the example address 192.0.2.10 with yours. A
-# sender you have not listed shows up under Planes > Flow as Refused, and in the
-# collector's log, with the address to add.
+# that may send to it: replace the example address 192.0.2.10 with yours, or turn
+# on senders below and name them in the console. A sender nobody allowed shows up
+# under Planes > Flow as Not allowed, and in the collector's log.
 
 apiVersion: probectl.io/flow-agent/v1
 tenant_id: "00000000-0000-0000-0000-000000000001" # REQUIRED — every record is tenant-bound (F50)
@@ -23,6 +23,15 @@ agent_id: "" # default: OS hostname
 #   ca_file: "/var/lib/probectl-flow/entity-identity/server-ca.pem"
 #   server_name: "probectl-control.local"
 #   exporters: ["192.0.2.7"]
+
+# Take flow from the routers people add in the console under Planes > Flow, besides
+# the ones listed below. The token file holds an API token whose one scope is
+# flow.senders.collect; the console makes one when you connect a router.
+# senders:
+#   api_url: "https://probectl.example.com"
+#   token_file: "/etc/probectl/flow-senders-token"
+#   ca_file: "/etc/probectl/ca.crt"     # only for a private certificate authority
+#   address: "192.0.2.50"               # what the console tells people to send to
 
 bus:
   mode: kafka                  # kafka | nats (memory tries the collector out and sends nothing)

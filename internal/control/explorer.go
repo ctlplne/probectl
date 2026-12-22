@@ -10,7 +10,9 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -655,7 +657,19 @@ func (s *Server) executeExplorer(ctx context.Context, tenant string, query ai.Ex
 	}
 }
 
+// exploreFlow answers for the routers of a tenant, called by the site they stand
+// at. Grouped by site alone it ranks them: one row each, the busiest first.
+// Anything finer is throughput over time, per interface.
 func (s *Server) exploreFlow(ctx context.Context, tenant string, query ai.ExplorerQuery) ([]ai.Row, error) {
+	sites, err := s.flowSites(ctx, tenant)
+	if err != nil {
+		return nil, err
+	}
+	// Who asks for a router by its address gets it under that address.
+	delete(sites.sites, query.Filters["site"])
+	if slices.Equal(query.Groupings, []string{"site"}) && !slices.Contains(query.Dimensions, "interface") && query.Filters["direction"] == "" {
+		return s.rankFlowSites(ctx, tenant, query, sites)
+	}
 	direction := query.Filters["direction"]
 	if direction == "" {
 		direction = "in"
@@ -665,8 +679,14 @@ func (s *Server) exploreFlow(ctx context.Context, tenant string, query ai.Explor
 	if window > 24*time.Hour {
 		bucket = time.Hour
 	}
+	// A site is any number of routers, so one that people named is picked below.
+	only := query.Filters["site"]
+	exporter := only
+	if slices.Contains(slices.Collect(maps.Values(sites.sites)), only) {
+		exporter = ""
+	}
 	points, err := s.flowStore.Capacity(ctx, flowstore.CapacityQuery{
-		TenantID: tenant, Exporter: query.Filters["site"], Direction: direction,
+		TenantID: tenant, Exporter: exporter, Direction: direction,
 		Window: window, Bucket: bucket, Now: query.To,
 	})
 	if err != nil {
@@ -674,10 +694,35 @@ func (s *Server) exploreFlow(ctx context.Context, tenant string, query ai.Explor
 	}
 	rows := make([]ai.Row, 0, len(points))
 	for _, point := range points {
+		site := point.Exporter
+		if named := sites.sites[site]; named != "" {
+			site = named
+		}
+		if only != "" && only != site {
+			continue
+		}
 		rows = append(rows, ai.Row{
-			"site": point.Exporter, "interface": strconv.FormatUint(uint64(point.Iface), 10),
+			"site": site, "interface": strconv.FormatUint(uint64(point.Iface), 10),
 			"direction": direction, "bps": point.Bps, "pps": point.Pps, "occurred_at": point.TS,
 		})
+	}
+	return rows, nil
+}
+
+func (s *Server) rankFlowSites(ctx context.Context, tenant string, query ai.ExplorerQuery, sites flowSites) ([]ai.Row, error) {
+	window := query.To.Sub(query.From)
+	top := flowstore.TopQuery{TenantID: tenant, By: flowstore.BySite, Window: window, Now: query.To, Limit: query.Limit + 1, Sites: sites.sites}
+	if site := query.Filters["site"]; site != "" {
+		top.Filters = []flowstore.Filter{{Field: flowstore.FilterSite, Value: site}}
+	}
+	ranked, err := s.flowStore.TopTalkers(ctx, top)
+	if err != nil {
+		return nil, err
+	}
+	rows := make([]ai.Row, 0, len(ranked))
+	for _, one := range ranked {
+		rows = append(rows, ai.Row{"site": one.Key,
+			"bps": float64(one.Bytes) * 8 / window.Seconds(), "pps": float64(one.Packets) / window.Seconds()})
 	}
 	return rows, nil
 }

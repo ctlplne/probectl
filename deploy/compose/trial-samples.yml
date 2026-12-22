@@ -6,7 +6,7 @@
 #
 #   real measurements of the trial's own two made-up sites
 #     sample-router-hq, sample-router-branch   the routers of trial.yml answer SNMP
-#     sample-flows                             they export flow records of the traffic between the sites
+#     sample-flows                             they export flow records of the traffic that crosses them
 #     sample-laptop                            an endpoint agent at the branch site
 #   invented events of a shop that does not exist
 #     sample-shop                              page visits, traces, a metric and logs
@@ -39,14 +39,14 @@ x-sample-snmp: &sample-snmp
       printf 'rocommunity %s 198.18.0.0/24\nsysName %s\nsysLocation %s\nsysContact trial\n' "$$COMMUNITY" "$$NAME" "$$SITE" > /tmp/snmpd.conf
       exec snmpd -f -Lo -C -c /tmp/snmpd.conf -I -smux,mteTrigger,mteTriggerConf udp:161
 
-# softflowd exports what crosses the router between the sites, as IPFIX.
+# softflowd exports what crosses the router on the wire between the sites, as IPFIX.
 x-sample-exporter: &sample-exporter
   <<: *sample-tools
   cap_add: [NET_RAW, SETGID, SETUID, SYS_CHROOT]
   command:
     - |
       wan="$$(ip -o -4 addr show | awk '/ 198\.18\.0\./{print $$2}')"
-      exec softflowd -d -N -i "$$(cat /sys/class/net/"$$wan"/ifindex):$$wan" -v 10 -A milli -n 198.18.0.20:4739 -t maxlife=30 -t expint=5 -c /tmp/softflowd.ctl -p /tmp/softflowd.pid
+      exec softflowd -d -N -i "$$(cat /sys/class/net/"$$wan"/ifindex):$$wan" -v 10 -A milli -n 198.18.0.20:4739 -t maxlife=30 -t expint=5 -c /tmp/softflowd.ctl -p /tmp/softflowd.pid $$ONLY
 
 x-sample-agent-build: &sample-agent-build
   context: ../..
@@ -66,6 +66,13 @@ services:
   sample-exporter-hq:
     <<: *sample-exporter
     network_mode: "service:router-hq"
+    environment: { ONLY: "" }
+
+  # What the HQ router reports already is left out here, so nothing counts twice.
+  sample-exporter-branch:
+    <<: *sample-exporter
+    network_mode: "service:router-branch"
+    environment: { ONLY: "not net 198.18.1.0/24" }
 
   # Something to see on the wire: the HQ site fetches a file from the branch site.
   sample-web:
@@ -79,6 +86,18 @@ services:
     depends_on: [sample-web]
     command: ["while :; do curl -fsS -o /dev/null http://198.18.2.10:8080/report.bin || true; sleep 5; done"]
 
+  # A partner outside both sites fetches from the branch too, now and then.
+  sample-partner:
+    <<: *sample-tools
+    user: "0:0"
+    cap_add: [NET_ADMIN]
+    depends_on: [sample-web]
+    command: ["ip route replace 198.18.2.0/24 via 198.18.0.3 && while :; do curl -fsS -o /dev/null http://198.18.2.10:8080/report.bin || true; sleep 20; done"]
+    networks: { trial-wan: { ipv4_address: 198.18.0.30 } }
+
+  # It takes flow from the routers named in the console, under Planes, Flow. To let
+  # a router of yours send here, start with PROBECTL_TRIAL_FLOW_BIND=0.0.0.0 and add
+  # the router there. Docker Desktop hides a sender's address behind its own.
   sample-flows:
     build: { <<: *sample-agent-build, args: { COMPONENT: probectl-flow-agent } }
     image: probectl-flow-agent-eval:dev
@@ -90,10 +109,19 @@ services:
       PROBECTL_FLOW_BUS_MODE: "kafka"
       PROBECTL_FLOW_BUS_BROKERS: "kafka:19092"
       PROBECTL_FLOW_BUS_ALLOW_PLAINTEXT: "true"   # eval-only, as for control
+      PROBECTL_FLOW_NETFLOW_LISTEN: "0.0.0.0:2055"
       PROBECTL_FLOW_IPFIX_LISTEN: "0.0.0.0:4739"
-      PROBECTL_FLOW_IPFIX_ALLOWED_SOURCES: "198.18.0.2/32"
-      PROBECTL_FLOW_NETFLOW_ENABLED: "false"
-      PROBECTL_FLOW_SFLOW_ENABLED: "false"
+      PROBECTL_FLOW_SFLOW_LISTEN: "0.0.0.0:6343"
+      PROBECTL_FLOW_SENDERS_API_URL: "https://control:8443"
+      PROBECTL_FLOW_SENDERS_CA_FILE: /certs/ca.crt
+      PROBECTL_FLOW_SENDERS_TOKEN_FILE: /run/secrets/flow-senders
+      PROBECTL_FLOW_SENDERS_ADDRESS: "${PROBECTL_TRIAL_FLOW_ADDRESS:-198.18.0.20}"
+    secrets: [flow-senders]
+    volumes: ["certs:/certs:ro"]
+    ports:
+      - "${PROBECTL_TRIAL_FLOW_BIND:-127.0.0.1}:2055:2055/udp"
+      - "${PROBECTL_TRIAL_FLOW_BIND:-127.0.0.1}:4739:4739/udp"
+      - "${PROBECTL_TRIAL_FLOW_BIND:-127.0.0.1}:6343:6343/udp"
     networks:
       probectl: {}
       trial-wan: { ipv4_address: 198.18.0.20 }
@@ -109,7 +137,8 @@ services:
       PROBECTL_DEVICE_BUS_ALLOW_PLAINTEXT: "true"   # eval-only, as for control
       PROBECTL_DEVICE_CRED_SAMPLE_COMMUNITY: "${PROBECTL_TRIAL_SNMP_COMMUNITY:-}"
     command: ["-config", "/etc/probectl/device.yml"]
-    volumes: ["./trial-device-agent.yml:/etc/probectl/device.yml:ro"]
+    secrets: [device-discovery]
+    volumes: ["./trial-device-agent.yml:/etc/probectl/device.yml:ro", "certs:/certs:ro"]
     networks:
       probectl: {}
       trial-wan: { ipv4_address: 198.18.0.21 }
@@ -147,3 +176,8 @@ services:
       - certs:/certs:ro
       - ./trial-sample-shop.sh:/sample-shop.sh:ro
     command: ["exec sh /sample-shop.sh"]
+
+# Tokens that each do one thing: read the routers to take flow from, and pull scans.
+secrets:
+  flow-senders: { environment: PROBECTL_TRIAL_FLOW_TOKEN }
+  device-discovery: { environment: PROBECTL_TRIAL_DEVICE_TOKEN }

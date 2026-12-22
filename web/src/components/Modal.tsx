@@ -36,7 +36,7 @@ export function Modal({ open, onClose, title, children, footer, returnFocusRef }
       <div className="absolute inset-0 bg-foreground/40 animate-overlay-in" aria-hidden="true" />
       <div
         ref={dialogRef}
-        className="relative flex w-full max-w-xl flex-col overflow-hidden rounded-panel border border-border bg-card text-card-foreground shadow-elevation3"
+        className="relative flex max-h-[calc(100dvh-2*var(--layout-dialog-inset-block))] w-full max-w-xl flex-col overflow-hidden rounded-panel border border-border bg-card text-card-foreground shadow-elevation3"
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
@@ -46,7 +46,7 @@ export function Modal({ open, onClose, title, children, footer, returnFocusRef }
         {/* A div, not <header>: inside a dialog a header maps to a second
             banner landmark (axe landmark-no-duplicate-banner); the dialog is
             labeled via aria-labelledby. */}
-        <div className="flex items-start justify-between gap-4 border-b border-border px-panel-padding py-4">
+        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-border px-panel-padding py-4">
           <h2 id={titleId} className="text-title font-semibold tracking-snug">
             {title}
           </h2>
@@ -58,12 +58,12 @@ export function Modal({ open, onClose, title, children, footer, returnFocusRef }
           role="region"
           aria-labelledby={titleId}
           tabIndex={0}
-          className="max-h-[var(--layout-dialog-scroll-max-block)] overflow-auto px-panel-padding py-panel-padding focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus"
+          className="min-h-0 overflow-auto px-panel-padding py-panel-padding focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus"
         >
           {children}
         </div>
         {footer ? (
-          <footer className="flex items-center justify-end gap-2 border-t border-border px-panel-padding py-3">
+          <footer className="flex shrink-0 items-center justify-end gap-2 border-t border-border px-panel-padding py-3">
             {footer}
           </footer>
         ) : null}

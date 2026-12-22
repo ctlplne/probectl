@@ -6,6 +6,7 @@
 
 import { render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { MemoryRouter } from 'react-router-dom'
 import { afterEach, expect, test, vi } from 'vitest'
 import { Providers } from '../App'
 import { AuthContext } from '../auth/AuthProvider'
@@ -32,7 +33,9 @@ function renderCard(permissions: string[]) {
         }}
       >
         <TimeProvider>
-          <DeviceDiscoveryCard />
+          <MemoryRouter>
+            <DeviceDiscoveryCard />
+          </MemoryRouter>
         </TimeProvider>
       </AuthContext.Provider>
     </Providers>,
@@ -176,4 +179,52 @@ test('without a device collector the card says how to get one, and readers canno
   renderCard(['agent.read'])
   expect(await screen.findByText('No device collector yet')).toBeInTheDocument()
   expect(screen.queryByRole('form', { name: 'New scan' })).toBeNull()
+})
+
+test('the credentials that the collector has are offered by name', async () => {
+  const fallback = defaultFetch()
+  const posted: Record<string, unknown>[] = []
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = pathOf(input)
+    if (path === '/v1/device-discovery/collectors')
+      return Promise.resolve(
+        jsonResponse({
+          items: [
+            {
+              ...collector,
+              credentials: [
+                { name: 'core', transports: ['snmpv2c', 'snmpv3'] },
+                { name: 'streaming', transports: ['gnmi'] },
+              ],
+            },
+            { id: 'c2', name: 'quiet', hostname: 'dc-2', credentials: [] },
+          ],
+        }),
+      )
+    if (path === '/v1/device-discovery/jobs' && init?.method === 'POST') {
+      posted.push(JSON.parse(String(init.body)) as Record<string, unknown>)
+      return Promise.resolve(jsonResponse({}, 201))
+    }
+    if (path === '/v1/device-discovery/jobs') return Promise.resolve(jsonResponse({ items: [] }))
+    return fallback(input, init)
+  })
+  renderCard(['agent.read', 'agent.write', 'security.keys'])
+  const form = await screen.findByRole('form', { name: 'New scan' })
+  const pick = within(form).getByLabelText('Credential')
+  expect([...(pick as HTMLSelectElement).options].map((option) => option.text)).toEqual([
+    'core (SNMPv2c)',
+    'core (SNMPv3)',
+  ])
+  await userEvent.selectOptions(pick, 'core (SNMPv3)')
+  await userEvent.type(within(form).getByLabelText('Name'), 'branch')
+  await userEvent.type(within(form).getByLabelText('Ranges'), '10.1.0.0/29')
+  await userEvent.click(within(form).getByRole('button', { name: 'Start scan' }))
+  await waitFor(() =>
+    expect(posted[0]).toMatchObject({ credentials: [{ name: 'core', transport: 'snmpv3' }] }),
+  )
+
+  // One that has never asked for work is told how, and its credential is typed.
+  await userEvent.selectOptions(within(form).getByLabelText('Collector'), 'c2')
+  expect(within(form).getByLabelText('SNMP credential name')).toBeInTheDocument()
+  expect(within(form).getByText(/quiet has not asked for scans yet/)).toBeInTheDocument()
 })

@@ -154,6 +154,9 @@
     "flow.decodeConfigYAML": {
       "exempt": "operator-supplied agent config file, not network input; malformed config fails startup loudly"
     },
+    "flow.ParseSender": {
+      "exempt": "one IP address read by net/netip, from an authenticated operator or from the control plane over verified TLS, never from a datagram"
+    },
     "flow.decodeNetFlow5": {
       "target": "FuzzDecode"
     },

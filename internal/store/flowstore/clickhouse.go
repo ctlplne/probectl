@@ -13,10 +13,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"math"
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -657,12 +659,37 @@ func chValidUser(u string) error {
 }
 
 // topDimension turns one already-validated enum into fixed SQL structure. The
-// generic as_name and port facets use the destination value with a source
-// fallback for grouping; their filters match either side.
+// generic as_name facet groups by the destination with a source fallback, and
+// port by the service's side (flowPortGroupKey); their filters match either side.
 const (
 	topASNameGroupExpr = "if(dst_as_name != '', dst_as_name, src_as_name)"
-	topPortGroupExpr   = "if(dst_port != 0, dst_port, src_port)"
+	topPortGroupExpr   = "if(src_port = 0 OR dst_port = 0, greatest(src_port, dst_port), least(src_port, dst_port))"
+	topSiteGroupExpr   = "transform(exporter, JSONExtract({site_routers:String},'Array(String)'), JSONExtract({site_names:String},'Array(String)'), exporter)"
 )
+
+// siteDimension is the router's site, with the tenant's list bound as values.
+func (q *TopQuery) siteDimension(params chParams) string {
+	routers, names := make([]string, 0, len(q.Sites)), make([]string, 0, len(q.Sites))
+	for _, router := range slices.Sorted(maps.Keys(q.Sites)) {
+		if q.Sites[router] != "" {
+			routers, names = append(routers, router), append(names, q.Sites[router])
+		}
+	}
+	if len(routers) == 0 {
+		return "exporter"
+	}
+	encodedRouters, _ := json.Marshal(routers) // strings always encode
+	encodedNames, _ := json.Marshal(names)
+	params["site_routers"], params["site_names"] = string(encodedRouters), string(encodedNames)
+	return topSiteGroupExpr
+}
+
+func (q *TopQuery) dimension(params chParams) (key, detail, extra string) {
+	if q.By == BySite {
+		return q.siteDimension(params), "''", " AND exporter != ''"
+	}
+	return topDimension(q.By)
+}
 
 func topDimension(by string) (key, detail, extra string) {
 	switch by {
@@ -694,9 +721,9 @@ func topDimension(by string) (key, detail, extra string) {
 
 // topFilterSQL appends exact-match predicates using typed ClickHouse bound
 // parameters. No caller-controlled value or field name enters the SQL text.
-func topFilterSQL(filters []Filter, params chParams) string {
+func topFilterSQL(q *TopQuery, params chParams) string {
 	var sql strings.Builder
-	for i, filter := range filters {
+	for i, filter := range q.Filters {
 		name := fmt.Sprintf("filter_%d", i)
 		params[name] = filter.Value
 		switch filter.Field {
@@ -724,6 +751,8 @@ func topFilterSQL(filters []Filter, params chParams) string {
 			fmt.Fprintf(&sql, " AND protocol={%s:String}", name)
 		case FilterExporter:
 			fmt.Fprintf(&sql, " AND exporter={%s:String}", name)
+		case FilterSite:
+			fmt.Fprintf(&sql, " AND "+q.siteDimension(params)+"={%s:String}", name)
 		}
 	}
 	return sql.String()
@@ -733,13 +762,13 @@ func topFilterSQL(filters []Filter, params chParams) string {
 // tenant_id, and every VALUE travels as a bound parameter — only structure
 // from validated enums/ints is rendered into the SQL text).
 func topSQL(q TopQuery, table string) (string, chParams) {
-	key, detail, extra := topDimension(q.By)
 	params := chParams{
 		"tenant": q.TenantID,
 		"since":  chTimeParam(q.Now.Add(-q.Window)),
 		"until":  chTimeParam(q.Now),
 	}
-	filters := topFilterSQL(q.Filters, params)
+	key, detail, extra := q.dimension(params)
+	filters := topFilterSQL(&q, params)
 	// CORRECT-003: FINAL collapses the ReplacingMergeTree's redelivered-duplicate
 	// rows (same sort key incl. row_id) BEFORE the sum(), so a redelivered NetFlow
 	// batch is not double-counted — matching the eBPF store. Without FINAL the
@@ -788,13 +817,13 @@ func (c *ClickHouse) TopTalkers(ctx context.Context, q TopQuery) ([]TopRow, erro
 }
 
 func topSeriesSQL(q TopQuery, table string, top []TopRow) (string, chParams) {
-	key, detail, extra := topDimension(q.By)
 	params := chParams{
 		"tenant": q.TenantID,
 		"since":  chTimeParam(q.Now.Add(-q.Window)),
 		"until":  chTimeParam(q.Now),
 	}
-	filters := topFilterSQL(q.Filters, params)
+	key, detail, extra := q.dimension(params)
+	filters := topFilterSQL(&q, params)
 	var selected strings.Builder
 	selected.WriteString(" AND (")
 	for i, row := range top[:seriesKeyLimit(top)] {

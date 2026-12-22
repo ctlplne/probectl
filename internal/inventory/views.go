@@ -28,6 +28,8 @@ const (
 	SurfaceIncidents = "incidents"
 	SurfaceAlerts    = "alerts"
 	SurfaceExplorer  = "explorer"
+	SurfaceTopology  = "topology"
+	SurfaceFlow      = "flow"
 )
 
 var ErrNotFound = errors.New("inventory saved view not found")
@@ -56,6 +58,8 @@ type ViewStore interface {
 	Save(ctx context.Context, tenantID, ownerID string, input SaveViewInput) (SavedView, error)
 	List(ctx context.Context, tenantID, ownerID, surface string) ([]SavedView, error)
 	Get(ctx context.Context, tenantID, ownerID, id string) (SavedView, error)
+	// Delete removes one of the owner's views and returns what it was.
+	Delete(ctx context.Context, tenantID, ownerID, id string) (SavedView, error)
 }
 
 // MemoryViewStore is the lightweight/test implementation. Its outer map key is
@@ -161,6 +165,18 @@ func (s *MemoryViewStore) Get(ctx context.Context, tenantID, ownerID, id string)
 	return cloneView(view), nil
 }
 
+// Delete removes one tenant-owned saved view of its owner.
+func (s *MemoryViewStore) Delete(ctx context.Context, tenantID, ownerID, id string) (SavedView, error) {
+	view, err := s.Get(ctx, tenantID, ownerID, id)
+	if err != nil {
+		return SavedView{}, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.byTenant[tenantID], id)
+	return view, nil
+}
+
 func cleanInput(input SaveViewInput) (SaveViewInput, error) {
 	input.Surface = strings.ToLower(strings.TrimSpace(input.Surface))
 	input.Name = strings.TrimSpace(input.Name)
@@ -199,7 +215,8 @@ func cleanInput(input SaveViewInput) (SaveViewInput, error) {
 
 func supportedSurface(surface string) bool {
 	switch surface {
-	case SurfaceEndpoints, SurfaceTargets, SurfaceAgents, SurfaceIncidents, SurfaceAlerts, SurfaceExplorer:
+	case SurfaceEndpoints, SurfaceTargets, SurfaceAgents, SurfaceIncidents, SurfaceAlerts, SurfaceExplorer,
+		SurfaceTopology, SurfaceFlow:
 		return true
 	default:
 		return false

@@ -74,6 +74,7 @@ import { DateTime } from '../../time/DateTime'
 import { formatDuration } from '../../i18n/number'
 import { safeInternalTo } from '../../lib/links'
 import { AddTestAgent } from '../AddTestAgent'
+import { CollectorConsoleLink } from '../CollectorConsoleLink'
 import type { AgentHost } from '../enrollment'
 import styles from '../pages.module.css'
 import { FilterBar, SavedViews } from '../listControls'
@@ -461,6 +462,12 @@ function CollectorRegisterDialog({
               label={t('admin.collectorDialog.startupCommand')}
               value={registered.config.startup_command}
               readOnly
+            />
+          ) : null}
+          {registered.plane === 'flow' || registered.plane === 'device' ? (
+            <CollectorConsoleLink
+              plane={registered.plane}
+              collector={registered.hostname || registered.agent_id}
             />
           ) : null}
           <CodeExportPanel

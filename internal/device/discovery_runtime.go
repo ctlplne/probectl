@@ -7,20 +7,15 @@
 package device
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"net/url"
 	"os"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/ctlplne/probectl/internal/crypto"
+	"github.com/ctlplne/probectl/internal/collectorlink"
 )
 
 // Console-driven discovery (blind test G3). The collector pulls work from
@@ -33,21 +28,9 @@ type DiscoveryConfig struct {
 	Enabled bool `yaml:"enabled"`
 	// CollectorID is this collector's registered ID; defaults to agent_id.
 	CollectorID string `yaml:"collector_id"`
-	// APIURL is the control plane's HTTPS origin, e.g. https://probectl:8443.
-	APIURL string `yaml:"api_url"`
-	// CAFile verifies the control plane's certificate; empty uses system roots.
-	CAFile string `yaml:"ca_file"`
-	// TokenFile holds a token with only device.discovery.collect.
-	TokenFile string `yaml:"token_file"`
-	// Interval between pulls; default 30s, minimum 10s.
-	Interval time.Duration `yaml:"interval"`
+	// The link's token holds only device.discovery.collect.
+	collectorlink.Config `yaml:",inline"`
 }
-
-const (
-	defaultDiscoveryInterval = 30 * time.Second
-	minDiscoveryInterval     = 10 * time.Second
-	maxDiscoveryResponse     = 4 << 20
-)
 
 func (d *DiscoveryConfig) validate(agentID string) error {
 	if !d.Enabled {
@@ -56,18 +39,8 @@ func (d *DiscoveryConfig) validate(agentID string) error {
 	if d.CollectorID == "" {
 		d.CollectorID = agentID
 	}
-	u, err := url.Parse(d.APIURL)
-	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
-		return errors.New("device: discovery.api_url must be the control plane's HTTPS URL")
-	}
-	if d.TokenFile == "" {
-		return errors.New("device: discovery.token_file is required (a token holding only device.discovery.collect)")
-	}
-	if d.Interval == 0 {
-		d.Interval = defaultDiscoveryInterval
-	}
-	if d.Interval < minDiscoveryInterval {
-		return fmt.Errorf("device: discovery.interval must be at least %s", minDiscoveryInterval)
+	if err := d.Validate("discovery", "device.discovery.collect"); err != nil {
+		return fmt.Errorf("device: %w", err)
 	}
 	return nil
 }
@@ -94,75 +67,38 @@ type DiscoveryLink interface {
 
 // HTTPDiscoveryLink is the HTTPS DiscoveryLink.
 type HTTPDiscoveryLink struct {
-	base, collector, tokenFile string
-	client                     *http.Client
+	collector   string
+	credentials []NamedCredential
+	link        *collectorlink.Link
 }
 
 // NewHTTPDiscoveryLink builds the link from a validated config.
 func NewHTTPDiscoveryLink(cfg DiscoveryConfig) (*HTTPDiscoveryLink, error) {
-	var client *http.Client
-	if cfg.CAFile != "" {
-		var err error
-		if client, err = crypto.HardenedHTTPClientWithCAFile(30*time.Second, cfg.CAFile); err != nil {
-			return nil, fmt.Errorf("device: discovery CA: %w", err)
-		}
-	} else {
-		client = crypto.HardenedHTTPClient(30 * time.Second)
-	}
-	return &HTTPDiscoveryLink{base: strings.TrimRight(cfg.APIURL, "/"), collector: cfg.CollectorID,
-		tokenFile: cfg.TokenFile, client: client}, nil
-}
-
-// token is re-read each call so a rotated token file is picked up.
-func (l *HTTPDiscoveryLink) token() (string, error) {
-	raw, err := os.ReadFile(l.tokenFile)
+	link, err := collectorlink.New(cfg.Config)
 	if err != nil {
-		return "", fmt.Errorf("device: read discovery token: %w", err)
+		return nil, fmt.Errorf("device: discovery: %w", err)
 	}
-	t := strings.TrimSpace(string(raw))
-	if t == "" {
-		return "", errors.New("device: discovery token file is empty")
-	}
-	return t, nil
+	return &HTTPDiscoveryLink{collector: cfg.CollectorID, credentials: CredentialNames(os.Environ()), link: link}, nil
 }
 
 func (l *HTTPDiscoveryLink) post(ctx context.Context, path string, body, out any) error {
-	tok, err := l.token()
-	if err != nil {
-		return err
+	if err := l.link.Post(ctx, path, body, out); err != nil {
+		return fmt.Errorf("device: discovery: %w", err)
 	}
-	raw, err := json.Marshal(body)
-	if err != nil {
-		return err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, l.base+path, bytes.NewReader(raw))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Authorization", "Bearer "+tok)
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := l.client.Do(req)
-	if err != nil {
-		return fmt.Errorf("device: discovery %s: %w", path, err)
-	}
-	defer resp.Body.Close()
-	data, err := io.ReadAll(io.LimitReader(resp.Body, maxDiscoveryResponse))
-	if err != nil {
-		return err
-	}
-	if resp.StatusCode/100 != 2 {
-		return fmt.Errorf("device: discovery %s: HTTP %d: %s", path, resp.StatusCode, strings.TrimSpace(string(data)))
-	}
-	if out == nil {
-		return nil
-	}
-	return json.Unmarshal(data, out)
+	return nil
+}
+
+// DiscoveryPull is what the collector says when it asks for work: who it is, and
+// the names of the credentials it has.
+type DiscoveryPull struct {
+	CollectorID string            `json:"collector_id"`
+	Credentials []NamedCredential `json:"credentials"`
 }
 
 // Pull fetches due scans (claimed for this collector) and approved devices.
 func (l *HTTPDiscoveryLink) Pull(ctx context.Context) (DiscoveryWork, error) {
 	var w DiscoveryWork
-	err := l.post(ctx, "/v1/device-discovery/work", map[string]string{"collector_id": l.collector}, &w)
+	err := l.post(ctx, "/v1/device-discovery/work", DiscoveryPull{CollectorID: l.collector, Credentials: l.credentials}, &w)
 	return w, err
 }
 

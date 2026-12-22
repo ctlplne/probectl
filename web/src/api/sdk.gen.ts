@@ -1903,6 +1903,7 @@ export interface DeviceCollectionOutcomeResponse {
 export type DeviceCollectionOutcomeState = "ok_with_rows" | "healthy_empty" | "unsupported" | "failed" | "never_observed"
 
 export interface DeviceCollector {
+  credentials: NamedCredential[]
   hostname: string
   id: string
   last_seen_at?: string
@@ -2920,6 +2921,16 @@ export interface FlowCapacityPoint {
   ts?: string
 }
 
+export interface FlowCollector {
+  addresses: string[]
+  hostname: string
+  id: string
+  last_seen_at?: string
+  listeners: JsonObject[]
+  name: string
+  takes_list: boolean
+}
+
 export interface FlowDDoSApplicationBinding {
   port: number
   service: string
@@ -3309,6 +3320,30 @@ export interface FlowSavedFilterInput {
 export interface FlowSavedFilterPage {
   items: FlowSavedFilter[]
   next?: string
+}
+
+export interface FlowSender {
+  address: string
+  created_at: string
+  name: string
+  site?: string
+  updated_at: string
+}
+
+export interface FlowSenderList {
+  collectors: FlowCollector[]
+  items: FlowSender[]
+}
+
+export interface FlowSenderRequest {
+  name?: string
+  site?: string
+}
+
+export interface FlowSendersQuestion {
+  addresses?: string[]
+  collector_id: string
+  listeners?: JsonObject[]
 }
 
 export interface FlowSeriesPoint {
@@ -4079,7 +4114,7 @@ export interface InventorySavedView {
   id: string
   name: string
   owner_id: string
-  surface: "endpoints" | "targets" | "agents" | "incidents" | "alerts" | "explorer"
+  surface: "endpoints" | "targets" | "agents" | "incidents" | "alerts" | "explorer" | "topology" | "flow"
   tenant_id: string
   updated_at: string
 }
@@ -4087,7 +4122,7 @@ export interface InventorySavedView {
 export interface InventorySavedViewInput {
   filters?: { [key: string]: string }
   name: string
-  surface: "endpoints" | "targets" | "agents" | "incidents" | "alerts" | "explorer"
+  surface: "endpoints" | "targets" | "agents" | "incidents" | "alerts" | "explorer" | "topology" | "flow"
 }
 
 export interface InventorySavedViewList {
@@ -4387,6 +4422,11 @@ export interface NMSImportSealedRowsPage {
   row_count: number
   snapshot_hash: string
   source_id: string
+}
+
+export interface NamedCredential {
+  name: string
+  transports: ("snmpv2c" | "snmpv3" | "gnmi")[]
 }
 
 export interface NetBoxTagApplyInput {
@@ -7248,6 +7288,30 @@ export interface GetV1FairnessRequest {
 
 export type GetV1FairnessResponse = void
 
+export interface ListFlowSendersRequest {
+}
+
+export type ListFlowSendersResponse = FlowSenderList
+
+export interface PullFlowSendersRequest {
+  body: FlowSendersQuestion
+}
+
+export type PullFlowSendersResponse = JsonObject
+
+export interface SaveFlowSenderRequest {
+  address: string
+  body: FlowSenderRequest
+}
+
+export type SaveFlowSenderResponse = FlowSender
+
+export interface RemoveFlowSenderRequest {
+  address: string
+}
+
+export type RemoveFlowSenderResponse = void
+
 export interface FlowAnomaliesRequest {
   exporter?: string
   direction?: "in" | "out"
@@ -7360,7 +7424,7 @@ export interface EstimateRoutingTransferRequest {
 export type EstimateRoutingTransferResponse = RoutingTransferResponse
 
 export interface FlowTopTalkersRequest {
-  by?: "src" | "dst" | "pair" | "src_asn" | "dst_asn" | "as_name" | "src_country" | "dst_country" | "port" | "protocol" | "exporter"
+  by?: "src" | "dst" | "pair" | "src_asn" | "dst_asn" | "as_name" | "src_country" | "dst_country" | "port" | "protocol" | "exporter" | "site"
   window?: string
   bucket?: string
   limit?: number
@@ -7624,7 +7688,7 @@ export interface GetIncidentVerdictRequest {
 export type GetIncidentVerdictResponse = IncidentVerdictResponse
 
 export interface ListInventoryViewsRequest {
-  surface?: "endpoints" | "targets" | "agents" | "incidents" | "alerts" | "explorer"
+  surface?: "endpoints" | "targets" | "agents" | "incidents" | "alerts" | "explorer" | "topology" | "flow"
 }
 
 export type ListInventoryViewsResponse = InventorySavedViewList
@@ -7640,6 +7704,12 @@ export interface GetInventoryViewRequest {
 }
 
 export type GetInventoryViewResponse = InventorySavedView
+
+export interface DeleteInventoryViewRequest {
+  id: string
+}
+
+export type DeleteInventoryViewResponse = void
 
 export interface GetIsolationStatusRequest {
 }
@@ -9978,6 +10048,32 @@ export class ProbectlSDKClient {
     await this.request("GET", path, query, undefined)
   }
 
+  async listFlowSenders(): Promise<ListFlowSendersResponse> {
+    let path = "/v1/flow-senders"
+    const query = new URLSearchParams()
+    return this.requestJSON<ListFlowSendersResponse>("GET", path, query, undefined)
+  }
+
+  async pullFlowSenders(request: PullFlowSendersRequest): Promise<PullFlowSendersResponse> {
+    let path = "/v1/flow-senders/work"
+    const query = new URLSearchParams()
+    return this.requestJSON<PullFlowSendersResponse>("POST", path, query, request.body)
+  }
+
+  async saveFlowSender(request: SaveFlowSenderRequest): Promise<SaveFlowSenderResponse> {
+    let path = "/v1/flow-senders/{address}"
+    path = path.replace("{address}", encodeURIComponent(String(request.address)))
+    const query = new URLSearchParams()
+    return this.requestJSON<SaveFlowSenderResponse>("PUT", path, query, request.body)
+  }
+
+  async removeFlowSender(request: RemoveFlowSenderRequest): Promise<RemoveFlowSenderResponse> {
+    let path = "/v1/flow-senders/{address}"
+    path = path.replace("{address}", encodeURIComponent(String(request.address)))
+    const query = new URLSearchParams()
+    await this.request("DELETE", path, query, undefined)
+  }
+
   async flowAnomalies(request: FlowAnomaliesRequest = {}): Promise<FlowAnomaliesResponse> {
     let path = "/v1/flows/anomalies"
     const query = new URLSearchParams()
@@ -10403,6 +10499,13 @@ export class ProbectlSDKClient {
     path = path.replace("{id}", encodeURIComponent(String(request.id)))
     const query = new URLSearchParams()
     return this.requestJSON<GetInventoryViewResponse>("GET", path, query, undefined)
+  }
+
+  async deleteInventoryView(request: DeleteInventoryViewRequest): Promise<DeleteInventoryViewResponse> {
+    let path = "/v1/inventory/views/{id}"
+    path = path.replace("{id}", encodeURIComponent(String(request.id)))
+    const query = new URLSearchParams()
+    await this.request("DELETE", path, query, undefined)
   }
 
   async getIsolationStatus(): Promise<GetIsolationStatusResponse> {

@@ -105,6 +105,7 @@ const (
 	ByPort       = "port"
 	ByProtocol   = "protocol"
 	ByExporter   = "exporter"
+	BySite       = "site"
 )
 
 // FilterField is an allowlisted, exact-match flow facet. Values are always
@@ -125,6 +126,7 @@ const (
 	FilterGroupPort   FilterField = "group_port"
 	FilterProtocol    FilterField = "protocol"
 	FilterExporter    FilterField = "exporter"
+	FilterSite        FilterField = "site"
 )
 
 const (
@@ -149,7 +151,10 @@ type TopQuery struct {
 	Bucket   time.Duration
 	Limit    int
 	Filters  []Filter
-	Now      time.Time // zero = time.Now()
+	// Sites says at which site each router stands (exporter address to site), as
+	// the tenant's own list has it. A router in no site counts as its own.
+	Sites map[string]string
+	Now   time.Time // zero = time.Now()
 }
 
 // TopRow is one top-talkers result. Key is the group (address or ASN); Detail
@@ -305,7 +310,7 @@ func NewWithClient(mode, url string, retentionDays int, client *http.Client) (St
 
 // TopGroupings is every grouping a top-talkers query accepts, in the order an
 // error lists them.
-var TopGroupings = []string{BySrc, ByDst, ByPair, BySrcASN, ByDstASN, ByASName, BySrcCountry, ByDstCountry, ByPort, ByProtocol, ByExporter}
+var TopGroupings = []string{BySrc, ByDst, ByPair, BySrcASN, ByDstASN, ByASName, BySrcCountry, ByDstCountry, ByPort, ByProtocol, ByExporter, BySite}
 
 func (q *TopQuery) normalize() error {
 	if q.TenantID == "" {
@@ -315,7 +320,7 @@ func (q *TopQuery) normalize() error {
 	case "":
 		q.By = BySrc
 	case BySrc, ByDst, ByPair, BySrcASN, ByDstASN, ByASName,
-		BySrcCountry, ByDstCountry, ByPort, ByProtocol, ByExporter:
+		BySrcCountry, ByDstCountry, ByPort, ByProtocol, ByExporter, BySite:
 	default:
 		return fmt.Errorf("flowstore: unknown top-talkers grouping %q; use one of %s", q.By, strings.Join(TopGroupings, ", "))
 	}
@@ -362,7 +367,7 @@ func (f *Filter) normalize() error {
 	switch f.Field {
 	case FilterSrc, FilterDst, FilterASName, FilterGroupASName,
 		FilterSrcCountry, FilterDstCountry,
-		FilterProtocol, FilterExporter:
+		FilterProtocol, FilterExporter, FilterSite:
 		return nil
 	case FilterSrcASN, FilterDstASN:
 		value, err := strconv.ParseUint(f.Value, 10, 32)

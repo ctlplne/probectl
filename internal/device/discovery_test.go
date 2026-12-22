@@ -133,10 +133,19 @@ func TestDiscoveryValidationSafeRangesAndCredentialScope(t *testing.T) {
 	if err := base.Validate(); err != nil {
 		t.Fatalf("base validate: %v", err)
 	}
-	public := base
-	public.Ranges = []string{"8.8.8.0/24"}
-	if err := public.Validate(); !errors.Is(err, ErrUnsafeDiscoveryRange) {
-		t.Fatalf("public range error = %v", err)
+	for _, off := range []string{"198.18.0.2", "198.19.255.254", "100.64.0.1", "100.127.255.254", "127.0.0.1", "169.254.1.1"} {
+		job := base
+		job.Ranges = []string{off}
+		if err := job.Validate(); err != nil {
+			t.Errorf("%s is on nobody's Internet: %v", off, err)
+		}
+	}
+	for _, public := range []string{"8.8.8.0/24", "198.17.255.255", "198.20.0.1", "100.63.255.255", "100.128.0.1", "198.0.0.0/8", "100.0.0.0/9"} {
+		job := base
+		job.Ranges = []string{public}
+		if err := job.Validate(); !errors.Is(err, ErrUnsafeDiscoveryRange) {
+			t.Errorf("%s: %v, want it refused", public, err)
+		}
 	}
 	tooWide := base
 	tooWide.Ranges = []string{"10.0.0.0/24"}

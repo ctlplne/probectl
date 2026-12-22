@@ -570,6 +570,81 @@ describe('structured and natural-language Explorer', () => {
     ).toBeInTheDocument()
   })
 
+  test('ranks sites with their rates, and a saved view shows the latest again', async () => {
+    const base = defaultFetch()
+    const asked: { from: string; to: string }[] = []
+    let views: Record<string, unknown>[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = pathOf(input)
+        if (path === '/v1/inventory/views') {
+          if (init?.method !== 'POST') return jsonResponse({ items: views })
+          views = [{ ...(JSON.parse(String(init.body)) as object), id: 'v1' }]
+          return jsonResponse(views[0], 201)
+        }
+        if (path !== '/v1/explorer/query') return base(input, init)
+        const query = JSON.parse(String(init?.body)) as { from: string; to: string }
+        asked.push(query)
+        const answer = (await (await base(input, init)).json()) as Record<string, unknown>
+        return jsonResponse({
+          ...answer,
+          columns: [
+            { key: 'site', label: 'Site' },
+            { key: 'bps', label: 'BPS', numeric: true },
+          ],
+          rows: [
+            { site: 'Branch', bps: 217_000 },
+            { site: 'HQ', bps: 6_432_000 },
+          ],
+        })
+      }),
+    )
+    const user = userEvent.setup()
+    renderApp('/explore', { me: { permissions: ['agent.write'] } })
+    await user.click(await screen.findByRole('button', { name: 'Show top talkers by site' }))
+    await user.selectOptions(screen.getByLabelText('Time'), '6h')
+    // A time that moves needs no dates; choosing them brings the fields.
+    expect(screen.queryByLabelText('From')).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Run query' }))
+
+    const bars = await screen.findByRole('list', { name: 'The 2 highest by Rate' })
+    expect(
+      within(bars)
+        .getAllByRole('listitem')
+        .map((bar) => bar.textContent),
+    ).toEqual(['HQ6.4 Mbps', 'Branch217 Kbps'])
+    const table = screen.getByRole('table', { name: 'Explorer exact-value results' })
+    expect(within(table).getByRole('columnheader', { name: 'Rate' })).toBeInTheDocument()
+    expect(within(table).getByText('6.4 Mbps')).toHaveAttribute('title', '6432000')
+    const hours = (at: { from: string; to: string }) =>
+      (Date.parse(at.to) - Date.parse(at.from)) / 3_600_000
+    expect(hours(asked[0])).toBe(6)
+
+    await user.type(screen.getByLabelText('View name'), 'Sites')
+    await user.click(screen.getByRole('button', { name: 'Save view' }))
+    await waitFor(() => expect(views).toHaveLength(1))
+    expect(views[0].filters).toMatchObject({ range: '6h', template: 'top-talkers-site' })
+    expect(views[0].filters).not.toHaveProperty('from')
+
+    // Opened later, it asks again, up to that moment.
+    await user.click(screen.getByRole('button', { name: 'Show service dependencies' }))
+    const before = Date.now()
+    await user.selectOptions(await screen.findByLabelText('Saved views'), 'v1')
+    await waitFor(() => expect(asked).toHaveLength(2))
+    expect(hours(asked[1])).toBe(6)
+    expect(Date.parse(asked[1].to)).toBeGreaterThanOrEqual(before)
+    expect(screen.getByLabelText('Time')).toHaveValue('6h')
+  })
+
+  test('reads and writes times in the zone the page shows', async () => {
+    renderApp('/explore?from=2026-07-14T11:00:00Z&to=2026-07-14T12:00:00Z', {
+      me: { time_zone: 'Asia/Kolkata' },
+    })
+    expect(await screen.findByLabelText('From')).toHaveValue('2026-07-14T16:30')
+    expect(screen.getByLabelText('Time')).toHaveValue('')
+  })
+
   test('fails closed on an older schema that does not advertise comparison', async () => {
     const base = defaultFetch()
     vi.stubGlobal(

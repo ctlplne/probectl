@@ -429,9 +429,14 @@ var surfaceCommands = map[string]surfaceCommand{
 	}},
 	"flow": {Name: "flow", Summary: "flow analytics", Ops: map[string]apiOp{
 		"quality":   {Method: http.MethodGet, Path: "/v1/flows/ingest-quality", Description: "show bounded per-exporter ingest quality receipts"},
-		"top":       {Method: http.MethodGet, Path: "/v1/flows/top", Description: "pivot top contributors with observed-by exporter counts and bucketed history; --query by=src|dst|pair|src_asn|dst_asn|as_name|src_country|dst_country|port|protocol|exporter; repeat --query filter=field:value to narrow"},
+		"top":       {Method: http.MethodGet, Path: "/v1/flows/top", Description: "pivot top contributors with observed-by exporter counts and bucketed history; --query by=src|dst|pair|src_asn|dst_asn|as_name|src_country|dst_country|port|protocol|exporter|site; repeat --query filter=field:value to narrow"},
 		"capacity":  {Method: http.MethodGet, Path: "/v1/flows/capacity", Columns: []string{"ts", "exporter", "iface", "bps", "pps"}},
 		"anomalies": {Method: http.MethodGet, Path: "/v1/flows/anomalies", Columns: []string{"ts", "exporter", "iface", "current_bps", "baseline_bps", "sigma", "model"}},
+	}},
+	"flow-sender": {Name: "flow-sender", Summary: "the routers your flow collectors take flow from", Ops: map[string]apiOp{
+		"list":   {Method: http.MethodGet, Path: "/v1/flow-senders", Columns: []string{"address", "name", "site", "updated_at"}, Description: "the routers added in the console; --output json also has the collectors, with the address and ports a router sends to"},
+		"save":   {Method: http.MethodPut, Path: "/v1/flow-senders/{address}", ArgName: "address", Description: "take flow from a router, or rename it (--body '{\"name\":\"hq-edge-1\",\"site\":\"HQ\"}')"},
+		"remove": {Method: http.MethodDelete, Path: "/v1/flow-senders/{address}", ArgName: "address", Description: "stop taking flow from a router"},
 	}},
 	"governance": {Name: "governance", Summary: "data-governance policy (tenant self-service + provider)", Ops: map[string]apiOp{
 		"policy":     {Method: http.MethodGet, Path: "/v1/governance/policy", Description: "read the calling tenant's own governance policy incl ai_remote_egress (Enterprise governance feature)"},
@@ -500,6 +505,7 @@ var surfaceCommands = map[string]surfaceCommand{
 		"list":   {Method: http.MethodGet, Path: "/v1/inventory/views", Columns: []string{"id", "name", "surface", "updated_at"}},
 		"create": {Method: http.MethodPost, Path: "/v1/inventory/views"},
 		"get":    {Method: http.MethodGet, Path: "/v1/inventory/views/{id}", ArgName: "id"},
+		"delete": {Method: http.MethodDelete, Path: "/v1/inventory/views/{id}", ArgName: "id", Description: "delete one of your saved views"},
 	}},
 	"isolation": {Name: "isolation", Summary: "tenant and provider isolation model operations", Ops: map[string]apiOp{
 		"status":       {Method: http.MethodGet, Path: "/v1/isolation/status", Description: "show this tenant's effective isolation posture"},
@@ -708,6 +714,7 @@ var surfaceCommands = map[string]surfaceCommand{
 
 var cliCoverageExceptions = []cliCoverage{
 	{Method: http.MethodPost, Path: "/v1/prometheus/write", Command: "none-by-design", Reason: "Prometheus remote-write is a snappy/protobuf ingest endpoint; use Prometheus remote_write, not the JSON CLI."},
+	{Method: http.MethodPost, Path: "/v1/flow-senders/work", Command: "none-by-design", Reason: "The flow collector asks which routers may send with a token scoped to flow.senders.collect; people keep the list with probectl flow-sender."},
 	{Method: http.MethodPost, Path: "/v1/device-discovery/work", Command: "none-by-design", Reason: "The device collector pulls its own discovery scans with a token scoped to device.discovery.collect; people start and review scans with probectl device-discovery."},
 	{Method: http.MethodPost, Path: "/v1/device-discovery/jobs/{id}/results", Command: "none-by-design", Reason: "The device collector reports what answered its scan; people read results with probectl device-discovery get."},
 }

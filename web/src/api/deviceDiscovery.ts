@@ -13,6 +13,13 @@ export interface DeviceCollector {
   name: string
   hostname: string
   last_seen_at?: string
+  /** The credentials it has, by name, once it has asked for work. Never a secret. */
+  credentials?: NamedCredential[]
+}
+
+export interface NamedCredential {
+  name: string
+  transports: ('snmpv2c' | 'snmpv3' | 'gnmi')[]
 }
 
 export interface DiscoveryCredential {

@@ -6,9 +6,10 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from './client'
+import type { InventorySavedViewInput } from './sdk.gen'
 
-export type SavedViewSurface =
-  'endpoints' | 'targets' | 'agents' | 'incidents' | 'alerts' | 'topology' | 'explorer'
+/** The server's own list, so that no page offers to save what would be refused. */
+export type SavedViewSurface = InventorySavedViewInput['surface']
 
 export interface SavedInventoryView {
   id: string
@@ -47,6 +48,15 @@ export function useCreateSavedView(surface: SavedViewSurface) {
   return useMutation({
     mutationFn: (input: Omit<SavedInventoryViewInput, 'surface'>) =>
       apiFetch<SavedInventoryView>('/inventory/views', jsonInit('POST', { ...input, surface })),
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ['inventory', 'views', surface] }),
+  })
+}
+
+export function useDeleteSavedView(surface: SavedViewSurface) {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) =>
+      apiFetch<void>(`/inventory/views/${encodeURIComponent(id)}`, { method: 'DELETE' }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['inventory', 'views', surface] }),
   })
 }

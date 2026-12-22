@@ -112,10 +112,10 @@ func (m *Memory) TopTalkers(_ context.Context, q TopQuery) ([]TopRow, error) {
 	}
 	groups := make(map[string]*agg)
 	for _, r := range m.inWindow(q.TenantID, q.Now.Add(-q.Window), q.Now) {
-		if !matchesFilters(r, q.Filters) {
+		if !matchesFilters(r, &q) {
 			continue
 		}
-		key, detail, ok := groupRow(r, q.By)
+		key, detail, ok := groupRow(r, &q)
 		if !ok {
 			continue
 		}
@@ -184,10 +184,10 @@ func (m *Memory) TopSeries(_ context.Context, q TopQuery, top []TopRow) ([]Serie
 	groups := make(map[seriesKey]*agg)
 	bucketSecs := int64(q.Bucket / time.Second)
 	for _, r := range m.inWindow(q.TenantID, q.Now.Add(-q.Window), q.Now) {
-		if !matchesFilters(r, q.Filters) {
+		if !matchesFilters(r, &q) {
 			continue
 		}
-		key, detail, ok := groupRow(r, q.By)
+		key, detail, ok := groupRow(r, &q)
 		if !ok {
 			continue
 		}
@@ -252,15 +252,26 @@ func flowASNameGroupKey(r Row) string {
 	return r.SrcASName
 }
 
+// flowPortGroupKey is the port of the service: a client picks a high one for
+// itself, so of two ports the lower is the service's, whichever way the traffic
+// goes.
 func flowPortGroupKey(r Row) uint16 {
-	if r.DstPort != 0 {
-		return r.DstPort
+	if r.SrcPort == 0 || r.DstPort == 0 {
+		return max(r.SrcPort, r.DstPort)
 	}
-	return r.SrcPort
+	return min(r.SrcPort, r.DstPort)
 }
 
-func groupRow(r Row, by string) (key, detail string, ok bool) {
-	switch by {
+// siteOf is where a router stands, or the router itself.
+func (q *TopQuery) siteOf(exporter string) string {
+	if site := q.Sites[exporter]; site != "" {
+		return site
+	}
+	return exporter
+}
+
+func groupRow(r Row, q *TopQuery) (key, detail string, ok bool) {
+	switch q.By {
 	case BySrc:
 		key = r.SrcAddr
 	case ByDst:
@@ -290,12 +301,14 @@ func groupRow(r Row, by string) (key, detail string, ok bool) {
 		key = r.Protocol
 	case ByExporter:
 		key = r.Exporter
+	case BySite:
+		key = q.siteOf(r.Exporter)
 	}
 	return key, detail, key != ""
 }
 
-func matchesFilters(r Row, filters []Filter) bool {
-	for _, filter := range filters {
+func matchesFilters(r Row, q *TopQuery) bool {
+	for _, filter := range q.Filters {
 		var match bool
 		switch filter.Field {
 		case FilterSrc:
@@ -323,6 +336,8 @@ func matchesFilters(r Row, filters []Filter) bool {
 			match = r.Protocol == filter.Value
 		case FilterExporter:
 			match = r.Exporter == filter.Value
+		case FilterSite:
+			match = q.siteOf(r.Exporter) == filter.Value
 		}
 		if !match {
 			return false

@@ -51,6 +51,23 @@ func TestMemoryViewStoreTenantIsolation(t *testing.T) {
 	if _, err := store.Get(context.Background(), "tenant-a", "user-b", a.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("user-b opened user-a view: %v", err)
 	}
+	for tenant, owner := range map[string]string{"tenant-b": "user-a", "tenant-a": "user-b"} {
+		if _, err := store.Delete(context.Background(), tenant, owner, a.ID); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("%s of %s deleted user-a's view: %v", owner, tenant, err)
+		}
+	}
+	if gone, err := store.Delete(context.Background(), "tenant-a", "user-a", a.ID); err != nil || gone.Name != "WiFi trouble" {
+		t.Fatalf("delete = %+v, %v", gone, err)
+	}
+	if _, err := store.Get(context.Background(), "tenant-a", "user-a", a.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("a deleted view was still there: %v", err)
+	}
+	// Every page that offers to save a view can.
+	for _, surface := range []string{SurfaceTopology, SurfaceFlow} {
+		if _, err := store.Save(context.Background(), "tenant-a", "user-a", SaveViewInput{Surface: surface, Name: "mine"}); err != nil {
+			t.Fatalf("save a view of %s: %v", surface, err)
+		}
+	}
 }
 
 func TestMemoryViewStoreValidation(t *testing.T) {

@@ -309,7 +309,7 @@
   --layout-sidebar-width: 248px;
   --layout-topbar-height: 56px;
   --layout-content-max: 1320px;
-  --layout-dialog-inset-block: 12vh;
+  --layout-dialog-inset-block: 6vh;
   --layout-dialog-scroll-max-block: 32vh;
   --layout-matrix-scroll-max-block: 70vh;
   --layout-palette-inset-block: 14vh;

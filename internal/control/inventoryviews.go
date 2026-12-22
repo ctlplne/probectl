@@ -91,6 +91,27 @@ func (s *Server) handleCreateInventoryView(w http.ResponseWriter, r *http.Reques
 	return nil
 }
 
+// handleDeleteInventoryView removes one of the caller's own saved views.
+func (s *Server) handleDeleteInventoryView(w http.ResponseWriter, r *http.Request) error {
+	tid, err := s.principalTenant(r)
+	if err != nil {
+		return err
+	}
+	view, err := s.viewStore().Delete(r.Context(), tid, savedViewOwner(r), r.PathValue("id"))
+	if err != nil {
+		return mapInventoryViewError(err)
+	}
+	if s.pool != nil {
+		if err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
+			return s.recordAudit(ctx, sc, r, "inventory.view.delete", view.ID, map[string]any{"surface": view.Surface, "name": view.Name})
+		}); err != nil {
+			return err
+		}
+	}
+	w.WriteHeader(http.StatusNoContent)
+	return nil
+}
+
 func savedViewOwner(r *http.Request) string {
 	if p := auth.PrincipalFrom(r.Context()); p != nil {
 		if p.UserID != "" {

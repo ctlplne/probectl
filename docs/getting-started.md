@@ -161,6 +161,17 @@ goes through the same collectors and listeners that your own routers, laptops an
 apps would use, and every name says `sample`. Within two minutes look at **Planes →
 Flow** and **Device**, **Endpoints**, **Cost** and **Incidents → Changes**.
 
+The sample flow collector takes your own routers too. On Linux, open it to your
+network, with this computer's address in place of `192.0.2.50`:
+
+```sh
+PROBECTL_TRIAL_FLOW_BIND=0.0.0.0 PROBECTL_TRIAL_FLOW_ADDRESS=192.0.2.50 ./scripts/trial.sh samples
+```
+
+Then choose **Planes → Flow → Connect a router**. Flow records travel unencrypted, so
+do this only on a network you trust. Docker Desktop on a Mac or on Windows gives every
+sender the same address, so allow that one.
+
 What to try first:
 
 1. **Path**, then the test **Branch to HQ**: the route between the two sites,

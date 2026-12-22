@@ -293,7 +293,7 @@ func TestMemoryGroupingKeyFiltersExcludeOtherEndpointAndTenant(t *testing.T) {
 		{
 			TenantID: "tenant-a", Exporter: "wrong-port-side", Protocol: "ipfix", TS: at.Add(-time.Minute),
 			SrcAddr: "10.0.0.5", DstAddr: "10.0.0.6", SrcASName: "SOURCE",
-			DstASName: "OTHER", SrcPort: 443, DstPort: 9443, BytesScaled: 80, PacketsScaled: 1,
+			DstASName: "OTHER", SrcPort: 443, DstPort: 80, BytesScaled: 80, PacketsScaled: 1,
 		},
 		{
 			TenantID: "tenant-b", Exporter: "foreign", Protocol: "ipfix", TS: at.Add(-time.Minute),
@@ -664,7 +664,7 @@ func TestClickHouseSQLTenantGuard(t *testing.T) {
 	for _, want := range []string{
 		"WHERE tenant_id={tenant:String}",
 		"if(dst_as_name != '', dst_as_name, src_as_name)={filter_0:String}",
-		"if(dst_port != 0, dst_port, src_port)={filter_1:UInt16}",
+		topPortGroupExpr + "={filter_1:UInt16}",
 	} {
 		if !strings.Contains(gsql, want) {
 			t.Fatalf("group-key SQL missing %q: %s", want, gsql)
@@ -782,5 +782,81 @@ func TestUnknownGroupingListsTheValidOnes(t *testing.T) {
 	err := q.normalize()
 	if err == nil || !strings.Contains(err.Error(), "use one of src, dst, pair") || !strings.Contains(err.Error(), "exporter") {
 		t.Fatalf("error = %v", err)
+	}
+}
+
+// siteAndServiceRows is one web session seen from both ends (request and answer)
+// by two routers of one site, and one lookup at a router without a site.
+func siteAndServiceRows(tenant string, at time.Time) []Row {
+	row := func(exporter string, srcPort, dstPort uint16, bytes uint64) Row {
+		return Row{TenantID: tenant, AgentID: "collector", Exporter: exporter, Protocol: "ipfix",
+			TS: at, StartTS: at, SrcAddr: "10.0.0.1", DstAddr: "10.0.0.2",
+			SrcPort: srcPort, DstPort: dstPort, BytesScaled: bytes, PacketsScaled: 1}
+	}
+	return []Row{
+		row("192.0.2.1", 51000, 443, 100),
+		row("192.0.2.2", 443, 51000, 900),
+		row("192.0.2.3", 52000, 53, 50),
+	}
+}
+
+// Traffic ranks by the site its routers stand at, and by the port of the service
+// whichever way it goes. Run against both stores (the other half is
+// TestClickHouseSitesAndServices).
+func checkSitesAndServices(t *testing.T, st Store, tenant string, at time.Time) {
+	t.Helper()
+	ctx := context.Background()
+	query := TopQuery{TenantID: tenant, By: BySite, Window: time.Hour, Now: at.Add(time.Minute),
+		Sites: map[string]string{"192.0.2.1": "HQ' OR 1=1 --", "192.0.2.2": "HQ' OR 1=1 --", "192.0.2.9": "elsewhere"}}
+	check := func(want ...TopRow) {
+		t.Helper()
+		rows, err := st.TopTalkers(ctx, query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(rows) != len(want) {
+			t.Fatalf("by %s: %+v, want %+v", query.By, rows, want)
+		}
+		for i := range want {
+			if rows[i].Key != want[i].Key || rows[i].Bytes != want[i].Bytes {
+				t.Fatalf("by %s: %+v, want %+v", query.By, rows, want)
+			}
+		}
+		series, err := st.TopSeries(ctx, query, rows)
+		if err != nil || len(series) != len(want) {
+			t.Fatalf("series by %s: %+v, %v", query.By, series, err)
+		}
+	}
+	check(TopRow{Key: "HQ' OR 1=1 --", Bytes: 1000}, TopRow{Key: "192.0.2.3", Bytes: 50})
+
+	query.By = ByPort
+	check(TopRow{Key: "443", Bytes: 1000}, TopRow{Key: "53", Bytes: 50})
+
+	query.By, query.Filters = ByExporter, []Filter{{Field: FilterSite, Value: "HQ' OR 1=1 --"}}
+	check(TopRow{Key: "192.0.2.2", Bytes: 900}, TopRow{Key: "192.0.2.1", Bytes: 100})
+
+	query.Filters = []Filter{{Field: FilterSite, Value: "192.0.2.3"}}
+	check(TopRow{Key: "192.0.2.3", Bytes: 50})
+
+	// Without any site every router is its own, and no value is bound for them.
+	query.By, query.Sites, query.Filters = BySite, nil, nil
+	check(TopRow{Key: "192.0.2.2", Bytes: 900}, TopRow{Key: "192.0.2.1", Bytes: 100}, TopRow{Key: "192.0.2.3", Bytes: 50})
+}
+
+func TestSitesAndServices(t *testing.T) {
+	at := time.Date(2026, 12, 23, 10, 2, 0, 0, time.UTC)
+	m := NewMemory()
+	if err := m.Insert(context.Background(), siteAndServiceRows("tenant-a", at)); err != nil {
+		t.Fatal(err)
+	}
+	checkSitesAndServices(t, m, "tenant-a", at)
+
+	q := TopQuery{TenantID: "tenant-a", By: BySite, Window: time.Hour, Now: at, Sites: map[string]string{"192.0.2.1": "HQ'; --"}}
+	if err := q.normalize(); err != nil {
+		t.Fatal(err)
+	}
+	sql, params := topSQL(q, sharedFlowsTable)
+	if strings.Contains(sql, "HQ") || params["site_names"] != `["HQ'; --"]` || params["site_routers"] != `["192.0.2.1"]` {
+		t.Fatalf("a site name must travel as a bound value: %s, %v", sql, params)
 	}
 }

@@ -134,7 +134,7 @@ func TestFlowTopGroupingKeyFiltersExcludeOtherEndpointAndForeignTenant(t *testin
 		{
 			TenantID: tenant, Exporter: "wrong-port-side", Protocol: "ipfix", TS: at.Add(-time.Minute),
 			SrcAddr: "10.0.0.5", DstAddr: "10.0.0.6", SrcASName: "SOURCE",
-			DstASName: "OTHER", SrcPort: 443, DstPort: 9443, BytesScaled: 80, PacketsScaled: 1,
+			DstASName: "OTHER", SrcPort: 443, DstPort: 80, BytesScaled: 80, PacketsScaled: 1,
 		},
 		{
 			TenantID: "t-other", Exporter: "foreign", Protocol: "ipfix", TS: at.Add(-time.Minute),

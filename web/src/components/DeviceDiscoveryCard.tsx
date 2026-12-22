@@ -5,6 +5,7 @@
 // each version converts to the Mozilla Public License 2.0.
 
 import { useMemo, useState, type FormEvent } from 'react'
+import { useNavigate } from 'react-router-dom'
 import styles from './DeviceDiscoveryCard.module.css'
 import { Badge, type BadgeTone } from './Badge'
 import { Button } from './Button'
@@ -17,6 +18,7 @@ import { Table } from './Table'
 import { TextArea } from './TextArea'
 import { cn } from '../lib/cn'
 import { useAuth } from '../auth/useAuth'
+import { CollectorConsoleLink } from '../routes/CollectorConsoleLink'
 import { useI18n } from '../i18n/useI18n'
 import { formatDecimal } from '../i18n/number'
 import { DateTime } from '../time/DateTime'
@@ -28,6 +30,7 @@ import {
   useDiscoveryJobs,
   useReviewDiscoveryJob,
   useRunDiscoveryJob,
+  type DeviceCollector,
   type DiscoveryJob,
   type DiscoveryResult,
   type DiscoveryStatus,
@@ -60,6 +63,7 @@ const scanState = (j: DiscoveryJob): ScanState => {
  */
 export function DeviceDiscoveryCard() {
   const { t } = useI18n()
+  const navigate = useNavigate()
   const { permissions } = useAuth()
   const canRead = permissions.includes('agent.read')
   const canWrite = permissions.includes('agent.write')
@@ -85,6 +89,16 @@ export function DeviceDiscoveryCard() {
             headingLevel={3}
             title={t('device.discovery.noCollector.title')}
             description={t('device.discovery.noCollector.body')}
+            action={
+              canWrite ? (
+                <Button
+                  variant="primary"
+                  onClick={() => void navigate('/admin?section=fleet&register_collector=device')}
+                >
+                  {t('device.discovery.noCollector.action')}
+                </Button>
+              ) : null
+            }
           />
         ) : (
           <>
@@ -103,7 +117,9 @@ export function DeviceDiscoveryCard() {
   )
 }
 
-function NewScanForm({ collectors }: { collectors: { id: string; name: string }[] }) {
+const SNMP = { snmpv2c: 'SNMPv2c', snmpv3: 'SNMPv3' } as const
+
+function NewScanForm({ collectors }: { collectors: DeviceCollector[] }) {
   const { t } = useI18n()
   const create = useCreateDiscoveryJob()
   const [collector, setCollector] = useState(collectors[0]?.id ?? '')
@@ -112,6 +128,19 @@ function NewScanForm({ collectors }: { collectors: { id: string; name: string }[
   const [credential, setCredential] = useState('')
   const [transport, setTransport] = useState<'snmpv2c' | 'snmpv3'>('snmpv2c')
   const [rescan, setRescan] = useState(0)
+  // What the chosen collector can scan with. It says so itself, so nobody has to know.
+  const chosen = collectors.find((one) => one.id === collector)
+  const known = (chosen?.credentials ?? []).flatMap((one) =>
+    one.transports.flatMap((kind) => (kind === 'gnmi' ? [] : [{ name: one.name, kind }])),
+  )
+  const [picked, setPicked] = useState(0)
+  const typed = known.length === 0
+  const use = typed
+    ? { name: credential.trim(), transport }
+    : {
+        name: known[Math.min(picked, known.length - 1)].name,
+        transport: known[Math.min(picked, known.length - 1)].kind,
+      }
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -123,7 +152,7 @@ function NewScanForm({ collectors }: { collectors: { id: string; name: string }[
           .split(/[\n,]+/)
           .map((r) => r.trim())
           .filter(Boolean),
-        credentials: [{ name: credential.trim(), transport }],
+        credentials: [use],
         rescan_hours: rescan,
       },
       { onSuccess: () => setName('') },
@@ -161,24 +190,39 @@ function NewScanForm({ collectors }: { collectors: { id: string; name: string }[
         value={ranges}
         onChange={(e) => setRanges(e.target.value)}
       />
-      <div className={styles.grid}>
-        <Field
-          label={t('device.discovery.credential')}
-          hint={t('device.discovery.credentialHint')}
-          value={credential}
-          maxLength={128}
-          onChange={(e) => setCredential(e.target.value)}
-        />
+      {typed ? (
+        <>
+          <div className={styles.grid}>
+            <Field
+              label={t('device.discovery.credential')}
+              hint={t('device.discovery.credentialHint')}
+              value={credential}
+              maxLength={128}
+              onChange={(e) => setCredential(e.target.value)}
+            />
+            <Select
+              label={t('device.discovery.transport')}
+              value={transport}
+              onChange={(e) => setTransport(e.target.value as 'snmpv2c' | 'snmpv3')}
+              options={Object.entries(SNMP).map(([value, label]) => ({ value, label }))}
+            />
+          </div>
+          {chosen?.credentials?.length === 0 ? (
+            <CollectorConsoleLink plane="device" collector={chosen.name || chosen.hostname} />
+          ) : null}
+        </>
+      ) : (
         <Select
-          label={t('device.discovery.transport')}
-          value={transport}
-          onChange={(e) => setTransport(e.target.value as 'snmpv2c' | 'snmpv3')}
-          options={[
-            { value: 'snmpv2c', label: 'SNMPv2c' },
-            { value: 'snmpv3', label: 'SNMPv3' },
-          ]}
+          label={t('device.discovery.credentialPick')}
+          hint={t('device.discovery.credentialPickHint')}
+          value={String(Math.min(picked, known.length - 1))}
+          onChange={(e) => setPicked(Number(e.target.value))}
+          options={known.map((one, index) => ({
+            value: String(index),
+            label: `${one.name} (${SNMP[one.kind]})`,
+          }))}
         />
-      </div>
+      )}
       {create.isError ? (
         <p className={styles.error} role="alert">
           {create.error instanceof Error ? create.error.message : t('device.discovery.error')}
@@ -188,7 +232,7 @@ function NewScanForm({ collectors }: { collectors: { id: string; name: string }[
         <Button
           type="submit"
           variant="primary"
-          disabled={create.isPending || !name.trim() || !ranges.trim() || !credential.trim()}
+          disabled={create.isPending || !name.trim() || !ranges.trim() || !use.name}
         >
           {create.isPending ? t('device.discovery.starting') : t('device.discovery.start')}
         </Button>

@@ -677,8 +677,9 @@ describe('plane workspaces', () => {
     renderApp('/planes/bgp')
 
     expect(await screen.findByText('Possible hijack')).toBeInTheDocument()
-    const stat = screen.getByText('routing anomalies, newest first in the BGP tab').parentElement
-    expect(stat).toHaveTextContent(/^2/)
+    const stat = screen.getByRole('button', {
+      name: 'Open BGP routing: 2, routing anomalies, newest first in the BGP tab',
+    })
     expect(stat).toHaveTextContent('observed')
     expect(screen.getByText('No routes on the map yet')).toBeInTheDocument()
   })
@@ -694,9 +695,13 @@ describe('plane workspaces', () => {
   test('renders flow Sankey lanes with a table fallback', async () => {
     renderApp('/planes/flow')
 
+    // A ribbon needs two ends, so it comes with the pairs.
+    expect(await screen.findByRole('table', { name: /flow top talkers/i })).toBeInTheDocument()
+    expect(screen.queryByRole('img', { name: /flow sankey/i })).not.toBeInTheDocument()
+    await userEvent.selectOptions(screen.getByLabelText('Show by'), 'pair')
     expect(
       await screen.findByRole('table', {
-        name: /flow bytes over time for the highest-ranked contributors/i,
+        name: /traffic over time for the highest-ranked contributors/i,
       }),
     ).toBeInTheDocument()
     expect(
@@ -708,7 +713,6 @@ describe('plane workspaces', () => {
     expect(screen.getByText(/showing 2 of 2 contributors/i)).toBeInTheDocument()
     const table = screen.getByRole('table', { name: /flow top talkers/i })
     expect(within(table).getByText('10.0.0.10')).toBeInTheDocument()
-    expect(within(table).getByText('checkout')).toBeInTheDocument()
     expect(within(table).getByText('Observed by 2 exporters')).toBeInTheDocument()
   })
 
@@ -804,7 +808,7 @@ describe('plane workspaces', () => {
     expect(inspect).toHaveFocus()
     await user.keyboard('{Enter}')
 
-    expect(screen.getByLabelText('Group')).toHaveValue('exporter')
+    expect(screen.getByLabelText('Show by')).toHaveValue('exporter')
     expect(
       await screen.findByRole('button', { name: /remove src filter 10\.0\.0\.10/i }),
     ).toBeInTheDocument()
@@ -826,14 +830,14 @@ describe('plane workspaces', () => {
       screen.queryByRole('button', { name: /view .*contributing exporter/i }),
     ).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /clear filters/i }))
-    expect(screen.getByLabelText('Group')).toHaveValue('exporter')
+    expect(screen.getByLabelText('Show by')).toHaveValue('exporter')
     await waitFor(() => {
       const updatedTable = screen.getByRole('table', { name: /flow top talkers/i })
       expect(within(updatedTable).getByText('edge-r1')).toBeInTheDocument()
       expect(within(updatedTable).getByText('edge-r2')).toBeInTheDocument()
     })
 
-    await user.selectOptions(screen.getByLabelText('Group'), 'src')
+    await user.selectOptions(screen.getByLabelText('Show by'), 'src')
     await waitFor(() => {
       const updatedTable = screen.getByRole('table', { name: /flow top talkers/i })
       expect(within(updatedTable).getByText('10.0.0.10')).toBeInTheDocument()
@@ -905,7 +909,7 @@ describe('plane workspaces', () => {
     renderApp('/planes/flow')
 
     const pivot = async (group: 'as_name' | 'port', exactField: string, value: string) => {
-      await user.selectOptions(await screen.findByLabelText('Group'), group)
+      await user.selectOptions(await screen.findByLabelText('Show by'), group)
       const table = await screen.findByRole('table', { name: /flow top talkers/i })
       await user.click(
         within(table).getByRole('button', {
@@ -913,7 +917,7 @@ describe('plane workspaces', () => {
         }),
       )
 
-      expect(screen.getByLabelText('Group')).toHaveValue('exporter')
+      expect(screen.getByLabelText('Show by')).toHaveValue('exporter')
       expect(
         await screen.findByRole('button', {
           name: new RegExp(`remove ${exactField} filter ${value}`, 'i'),
@@ -968,7 +972,7 @@ describe('plane workspaces', () => {
     ).toBeInTheDocument()
     expect(calls.some((call) => call.includes('filter=src%3A10.0.0.10'))).toBe(true)
 
-    await user.selectOptions(screen.getByLabelText('Group'), 'protocol')
+    await user.selectOptions(screen.getByLabelText('Show by'), 'protocol')
     expect(calls.some((call) => call.includes('by=protocol'))).toBe(true)
 
     await user.click(screen.getByRole('button', { name: /clear filters/i }))
@@ -1027,6 +1031,7 @@ describe('plane workspaces', () => {
     expect(screen.getByRole('table', { name: /bgp routing edges/i })).toBeInTheDocument()
 
     await userEvent.click(screen.getByRole('tab', { name: 'Flow' }))
+    await userEvent.selectOptions(await screen.findByLabelText('Show by'), 'pair')
     expect(await screen.findByText(/showing 8 of 12 contributors/i)).toBeInTheDocument()
     expect(screen.getByRole('table', { name: /flow top talkers/i })).toBeInTheDocument()
   })

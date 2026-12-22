@@ -1320,6 +1320,8 @@ function coldFixture(path: string): Response | null {
     case '/v1/flows/anomalies':
     case '/v1/inventory/views':
       return jsonResponse({ items: [] })
+    case '/v1/flow-senders':
+      return jsonResponse({ items: [], collectors: [] })
     case '/v1/flows/ingest-quality':
       return jsonResponse({
         contract_version: 'probectl.flow-ingest-quality/v1',
@@ -2976,6 +2978,34 @@ export function fixtureFetch(
       })
     }
     if (path === '/v1/flows/top') return jsonResponse(flowFixtureTop(input))
+    if (path === '/v1/flow-senders')
+      return jsonResponse({
+        items: [
+          {
+            address: '192.0.2.10',
+            name: 'hq-edge-1',
+            site: 'HQ',
+            created_at: '2026-06-01T08:00:00Z',
+            updated_at: '2026-06-01T08:00:00Z',
+          },
+        ],
+        collectors: [
+          {
+            id: '40000000-0000-4000-8000-000000000001',
+            name: 'edge-flows',
+            hostname: 'flow-1',
+            last_seen_at: '2026-06-04T12:00:00Z',
+            addresses: ['198.51.100.7'],
+            listeners: [
+              { protocol: 'netflow', port: 2055 },
+              { protocol: 'ipfix', port: 4739 },
+              { protocol: 'sflow', port: 6343 },
+            ],
+            takes_list: true,
+          },
+        ],
+      })
+    if (path === '/v1/api-tokens') return jsonResponse({ items: [] })
     if (path === '/v1/flows/capacity')
       return jsonResponse({
         items: [
