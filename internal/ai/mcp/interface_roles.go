@@ -120,7 +120,7 @@ func WithInterfaceRoleBackend(backend InterfaceRoleBackend, schemas NativeFlowSc
 			if name == "interface_role_explain" {
 				description = "Explain the current owned interface role and every contributing source. Requires current entities.read, metrics.read and events.read. Missing or ambiguous automatic evidence remains other; an owned override wins. No BGP session-health claim."
 			}
-			tool := Tool{Name: name, Permission: permission, RequiresUser: write, Native: true, InputSchema: append(json.RawMessage(nil), schemas[name]...), Description: description, Invoke: func(ctx context.Context, p *auth.Principal, raw json.RawMessage) (any, error) {
+			tool := Tool{Name: name, Permission: permission, RequiresUser: true, Native: true, InputSchema: append(json.RawMessage(nil), schemas[name]...), Description: description, Invoke: func(ctx context.Context, p *auth.Principal, raw json.RawMessage) (any, error) {
 				command, err := decodeInterfaceRoleCommand(raw, name, min(inputBytes, s.nativeRequestBytes()))
 				if err != nil {
 					return nil, err
@@ -129,7 +129,6 @@ func WithInterfaceRoleBackend(backend InterfaceRoleBackend, schemas NativeFlowSc
 			}}
 			if name == "interface_role_explain" {
 				tool.ExtraPermissions = []string{"metrics.read", "events.read"}
-				tool.RequiresUser = true
 			}
 			s.tools[name] = tool
 			s.order = append(s.order, name)

@@ -12,10 +12,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -93,11 +98,11 @@ func (f *fakeBackend) GetPath(_ context.Context, p *auth.Principal, target strin
 	f.rec("GetPath", p)
 	return PathResult{Found: true, Target: target}, nil
 }
-func (f *fakeBackend) GetBGPEvents(_ context.Context, p *auth.Principal, _, _ string, _ int) (EventsResult, error) {
+func (f *fakeBackend) GetBGPEvents(_ context.Context, p *auth.Principal, _ string, _ int) (EventsResult, error) {
 	f.rec("GetBGPEvents", p)
 	return EventsResult{Events: []ai.Row{}}, nil
 }
-func (f *fakeBackend) QueryFlows(_ context.Context, p *auth.Principal, _, _, _ string, _ int) (EventsResult, error) {
+func (f *fakeBackend) QueryFlows(_ context.Context, p *auth.Principal, _, _ string, _ int) (EventsResult, error) {
 	f.rec("QueryFlows", p)
 	return EventsResult{Events: []ai.Row{}}, nil
 }
@@ -435,14 +440,67 @@ func TestProposeRemediationToolIsProposalOnly(t *testing.T) {
 		t.Fatalf("forbidden propose must not reach the backend, got %v", fb2.seen())
 	}
 
-	// Structural: there is NO approve/execute/apply tool anywhere in the catalog.
-	for _, tl := range buildTools(fb) {
-		n := strings.ToLower(tl.Name)
-		for _, banned := range []string{"approve", "execute", "apply", "remediate_now", "enact"} {
-			if strings.Contains(n, banned) {
-				t.Fatalf("MCP catalog exposes a forbidden write/execute tool %q — the AI must only PROPOSE", tl.Name)
-			}
+}
+
+// Tools are registered in many files, each when its backend exists, so no one
+// server shows them all. The names are in the source. None may act on the
+// network or approve for a person; the two that apply write one reviewed record
+// for a signed-in user.
+func TestNoToolApprovesOrExecutes(t *testing.T) {
+	allowed := map[string]bool{
+		"tag_netbox_apply":       true, // the reviewed tag, in NetBox
+		"nms_import_alert_apply": true, // an alert rule, created disabled
+	}
+	banned := regexp.MustCompile(`^"[a-z0-9_]*(?:approve|execute|apply|remediate_now|enact)[a-z0-9_]*"$`)
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, file := range files {
+		if strings.HasSuffix(file, "_test.go") {
+			continue
 		}
+		parsed, err := parser.ParseFile(token.NewFileSet(), file, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(parsed, func(n ast.Node) bool {
+			if s, ok := n.(*ast.BasicLit); ok && s.Kind == token.STRING && banned.MatchString(s.Value) {
+				name := strings.Trim(s.Value, `"`)
+				seen[name] = true
+				if !allowed[name] {
+					t.Errorf("%s names a tool %q: the AI may only propose", file, name)
+				}
+			}
+			return true
+		})
+	}
+	for name := range allowed {
+		if !seen[name] {
+			t.Errorf("%s is gone; take it off this list", name)
+		}
+	}
+}
+
+// A filter with a typing error used to be dropped, and the answer read as if it
+// had been applied.
+func TestToolsRefuseAnArgumentTheyDoNotHave(t *testing.T) {
+	fb := &fakeBackend{}
+	s := newTestServer(fb, testGate())
+	caller := principal("tenant-a", permEventsRead, permTestRead)
+	for tool, args := range map[string]map[string]any{
+		"get_bgp_events": {"prefix": "192.0.2.0/24", "asn": "64500"},
+		"query_flows":    {"src": "192.0.2.1", "service": "checkout"},
+		"get_path":       {"target": "example.test", "traget": "x"},
+	} {
+		raw, _ := json.Marshal(handle(t, s, caller, 40, "tools/call", map[string]any{"name": tool, "arguments": args}))
+		if !strings.Contains(string(raw), "validation: arguments must match") {
+			t.Errorf("%s accepted an unknown argument: %s", tool, raw)
+		}
+	}
+	if len(fb.seen()) != 0 {
+		t.Errorf("a refused call reached the backend: %v", fb.seen())
 	}
 }
 

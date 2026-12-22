@@ -393,9 +393,9 @@ Four facts belong to the MCP surface:
 
 A tool has a name, a description the model reads, a schema (JSON Schema) for its input, and the permission a caller
 needs. The first eight tools read data and, for one of them, file a proposal. Their definitions are in
-[`tools.go:49-160`](../internal/ai/mcp/tools.go) and a malformed argument returns an `isError` result. The
-initial tools decode with `json.Unmarshal`, so they ignore unknown fields even though their schemas set
-`additionalProperties` to false (`tools.go:185-193`).
+[`tools.go:49-160`](../internal/ai/mcp/tools.go). A malformed argument returns an `isError` result that says the
+arguments must match the schema, without repeating them. So does an argument the tool does not have, such as a
+misspelled filter (`tools.go:185-193`).
 
 | Tool | Permission | Inputs | Returns and limits |
 | --- | --- | --- | --- |

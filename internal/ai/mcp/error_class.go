@@ -30,6 +30,8 @@ func ErrorClass(err error) string {
 		return "query_concurrency"
 	case errors.Is(err, fairness.ErrQueryBudget):
 		return "query_budget"
+	case errors.Is(err, errArguments):
+		return "validation"
 	}
 	var domain *apierror.Error
 	if errors.As(err, &domain) {

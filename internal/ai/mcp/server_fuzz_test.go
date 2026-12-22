@@ -150,12 +150,12 @@ func (b *mcpFuzzBackend) GetPath(_ context.Context, _ *auth.Principal, target st
 	return PathResult{Target: target, Hops: []PathHop{}}, nil
 }
 
-func (b *mcpFuzzBackend) GetBGPEvents(context.Context, *auth.Principal, string, string, int) (EventsResult, error) {
+func (b *mcpFuzzBackend) GetBGPEvents(context.Context, *auth.Principal, string, int) (EventsResult, error) {
 	b.rec()
 	return EventsResult{Events: []ai.Row{}}, nil
 }
 
-func (b *mcpFuzzBackend) QueryFlows(context.Context, *auth.Principal, string, string, string, int) (EventsResult, error) {
+func (b *mcpFuzzBackend) QueryFlows(context.Context, *auth.Principal, string, string, int) (EventsResult, error) {
 	b.rec()
 	return EventsResult{Events: []ai.Row{}}, nil
 }

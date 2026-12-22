@@ -7,8 +7,10 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -82,13 +84,12 @@ func buildTools(b Backend) []Tool {
 			Invoke: func(ctx context.Context, p *auth.Principal, args json.RawMessage) (any, error) {
 				var a struct {
 					Prefix string `json:"prefix"`
-					ASN    string `json:"asn"`
 					Limit  int    `json:"limit"`
 				}
 				if err := decodeArgs(args, &a); err != nil {
 					return nil, err
 				}
-				return b.GetBGPEvents(ctx, p, a.Prefix, a.ASN, a.Limit)
+				return b.GetBGPEvents(ctx, p, a.Prefix, a.Limit)
 			},
 		},
 		{
@@ -100,15 +101,14 @@ func buildTools(b Backend) []Tool {
 			InputSchema: json.RawMessage(`{"type":"object","properties":{"src":{"type":"string"},"dst":{"type":"string"},"limit":{"type":"integer","minimum":1,"maximum":500}},"additionalProperties":false}`),
 			Invoke: func(ctx context.Context, p *auth.Principal, args json.RawMessage) (any, error) {
 				var a struct {
-					Service string `json:"service"`
-					Src     string `json:"src"`
-					Dst     string `json:"dst"`
-					Limit   int    `json:"limit"`
+					Src   string `json:"src"`
+					Dst   string `json:"dst"`
+					Limit int    `json:"limit"`
 				}
 				if err := decodeArgs(args, &a); err != nil {
 					return nil, err
 				}
-				return b.QueryFlows(ctx, p, a.Service, a.Src, a.Dst, a.Limit)
+				return b.QueryFlows(ctx, p, a.Src, a.Dst, a.Limit)
 			},
 		},
 		{
@@ -182,11 +182,15 @@ func buildTools(b Backend) []Tool {
 	}
 }
 
+// decodeArgs refuses a field the tool does not have, as its schema says. A
+// misspelled filter would otherwise be dropped and the answer read as filtered.
 func decodeArgs(raw json.RawMessage, dst any) error {
 	if len(raw) == 0 {
 		return nil
 	}
-	if err := json.Unmarshal(raw, dst); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(dst); err != nil {
 		return argErr(err.Error())
 	}
 	return nil
@@ -205,4 +209,8 @@ func idArg(raw json.RawMessage) (string, error) {
 	return a.ID, nil
 }
 
-func argErr(msg string) error { return fmt.Errorf("invalid arguments: %s", msg) }
+// errArguments marks a call whose arguments the tool cannot use, so the caller
+// is told that much. The detail stays here: it can repeat a value.
+var errArguments = errors.New("invalid arguments")
+
+func argErr(msg string) error { return fmt.Errorf("%w: %s", errArguments, msg) }

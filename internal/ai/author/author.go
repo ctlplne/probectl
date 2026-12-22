@@ -80,9 +80,11 @@ func (HeuristicAuthor) Propose(_ context.Context, prompt string) (testspec.Spec,
 }
 
 var (
-	reURL  = regexp.MustCompile(`https?://[^\s]+`)
-	reIP   = regexp.MustCompile(`\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b`)
-	reHost = regexp.MustCompile(`\b[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+\b`)
+	reURL = regexp.MustCompile(`https?://[^\s]+`)
+	reIP  = regexp.MustCompile(`\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b`)
+	// The last label has two characters or more and starts with a letter, so
+	// "e.g" and "i.e" in a sentence are not hosts.
+	reHost = regexp.MustCompile(`\b[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\.[a-z][a-z0-9-]*[a-z0-9]\b`)
 	rePort = regexp.MustCompile(`(?:port\s+|:)(\d{2,5})`)
 )
 
@@ -204,6 +206,10 @@ func NewModelAuthor(c Completer, name string) *ModelAuthor {
 // Name identifies the model author.
 func (m *ModelAuthor) Name() string { return m.name }
 
+// modelTypes are the types the prompt below explains. A reply with another one
+// was made up, whether or not probectl has such a test.
+var modelTypes = map[string]bool{"icmp": true, "tcp": true, "udp": true, "dns": true, "http": true}
+
 const authorSystemPrompt = "You author probectl synthetic-test (canary) configs. Given a request, output ONLY a JSON " +
 	`object: {"name":"...","type":"...","target":"...","interval_seconds":60,"timeout_seconds":3,"params":{},"rationale":"..."}. ` +
 	"type MUST be one of icmp, tcp, udp, dns, http. target is a host/IP/URL: a full URL for http, a hostname for dns, " +
@@ -228,6 +234,9 @@ func (m *ModelAuthor) Propose(ctx context.Context, prompt string) (testspec.Spec
 	}
 	if err := json.Unmarshal([]byte(extractJSON(out)), &dto); err != nil {
 		return testspec.Spec{}, "", fmt.Errorf("%w: model returned unparseable JSON", ErrCannotAuthor)
+	}
+	if !modelTypes[dto.Type] {
+		return testspec.Spec{}, "", fmt.Errorf("%w: the model chose the test type %q, which it was not offered", ErrCannotAuthor, dto.Type)
 	}
 	spec := testspec.Spec{
 		Name: dto.Name, Type: dto.Type, Target: dto.Target,

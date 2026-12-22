@@ -41,6 +41,9 @@ func TestHeuristicAuthoring(t *testing.T) {
 		{"tcp connect to db.internal port 5432", "tcp", "db.internal:5432"},
 		{"is shop.example.com up?", "http", "shop.example.com"},
 		{"check Salesforce login from every branch", "http", "salesforce.com"},
+		// Abbreviations are not hosts.
+		{"watch a site, e.g. shop.example.com, i.e. our store", "http", "shop.example.com"},
+		{"check one service, e.g. GitHub", "http", "github.com"},
 	}
 	for _, c := range cases {
 		p := mustAuthor(t, e, c.prompt)
@@ -102,6 +105,15 @@ func TestModelAuthorParsesJSON(t *testing.T) {
 	p := mustAuthor(t, e, "check salesforce login")
 	if p.Spec.Target != "https://login.salesforce.com" || p.Source != "test-model" {
 		t.Errorf("model author = %+v source=%s", p.Spec, p.Source)
+	}
+
+	// The prompt offers five types and says what each target looks like. Another
+	// type in the reply was made up.
+	for _, kind := range []string{"browser", "agent", "noop", ""} {
+		e := NewEngine(NewModelAuthor(fakeCompleter{out: `{"name":"x","type":"` + kind + `","target":"example.com"}`}, "m"))
+		if _, err := e.Author(context.Background(), "x"); !errors.Is(err, ErrCannotAuthor) {
+			t.Errorf("a model reply of type %q: %v, want it refused", kind, err)
+		}
 	}
 
 	// A transport error surfaces as ErrModelUnavailable.

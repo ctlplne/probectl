@@ -560,12 +560,12 @@ func (b mcpBackend) incident(ctx context.Context, p *auth.Principal, id string) 
 	return inc, err
 }
 
-func (b mcpBackend) GetBGPEvents(ctx context.Context, p *auth.Principal, prefix, asn string, limit int) (mcp.EventsResult, error) {
-	return b.queryEvents(ctx, p, map[string]string{"type": "bgp", "prefix": prefix, "asn": asn}, limit)
+func (b mcpBackend) GetBGPEvents(ctx context.Context, p *auth.Principal, prefix string, limit int) (mcp.EventsResult, error) {
+	return b.queryEvents(ctx, p, map[string]string{"type": "bgp", "prefix": prefix}, limit)
 }
 
-func (b mcpBackend) QueryFlows(ctx context.Context, p *auth.Principal, service, src, dst string, limit int) (mcp.EventsResult, error) {
-	return b.queryEvents(ctx, p, map[string]string{"type": "flow", "service": service, "src": src, "dst": dst}, limit)
+func (b mcpBackend) QueryFlows(ctx context.Context, p *auth.Principal, src, dst string, limit int) (mcp.EventsResult, error) {
+	return b.queryEvents(ctx, p, map[string]string{"type": "flow", "src": src, "dst": dst}, limit)
 }
 
 // queryEvents goes through the S23 engine (events domain) — source RBAC+ABAC is

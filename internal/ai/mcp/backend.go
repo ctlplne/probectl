@@ -28,8 +28,8 @@ import (
 type Backend interface {
 	ListTests(ctx context.Context, p *auth.Principal) (TestsResult, error)
 	GetPath(ctx context.Context, p *auth.Principal, target string) (PathResult, error)
-	GetBGPEvents(ctx context.Context, p *auth.Principal, prefix, asn string, limit int) (EventsResult, error)
-	QueryFlows(ctx context.Context, p *auth.Principal, service, src, dst string, limit int) (EventsResult, error)
+	GetBGPEvents(ctx context.Context, p *auth.Principal, prefix string, limit int) (EventsResult, error)
+	QueryFlows(ctx context.Context, p *auth.Principal, src, dst string, limit int) (EventsResult, error)
 	GetIncident(ctx context.Context, p *auth.Principal, id string) (IncidentResult, error)
 	CorrelateIncident(ctx context.Context, p *auth.Principal, id string) (CorrelationResult, error)
 	ExplainDegradation(ctx context.Context, p *auth.Principal, question string, subject map[string]string) (ai.Answer, error)

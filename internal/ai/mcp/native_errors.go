@@ -15,6 +15,9 @@ import (
 // Native refusals contain only whitelisted public codes and constant guidance.
 // Never copy dependency messages, causes, field values, SQL or private IDs.
 func nativeFailureMessage(err error) string {
+	if errors.Is(err, errArguments) {
+		return argumentsMessage
+	}
 	var domain *apierror.Error
 	if !errors.As(err, &domain) {
 		return "tool execution failed"
@@ -25,7 +28,7 @@ func nativeFailureMessage(err error) string {
 	case apierror.CodeFlowQueryCoverage:
 		return "flow_query_coverage_unavailable: requested fields or time span lack complete source coverage; check the registry and available source resolution"
 	case apierror.CodeValidation:
-		return "validation: arguments must match the advertised native schema and authorized resource"
+		return argumentsMessage
 	case apierror.CodeNotFound:
 		return "not_found: private result or configuration is unavailable; refresh your authorized list or run a fresh query"
 	case apierror.CodeConflict:
@@ -44,5 +47,7 @@ func nativeFailureMessage(err error) string {
 		return "tool execution failed"
 	}
 }
+
+const argumentsMessage = "validation: arguments must match the tool's advertised schema and an authorized resource"
 
 const nativeResultBudgetMessage = "flow_query_budget_exceeded: result exceeds transport resource budget; use smaller pages or coarser buckets, with frozen pages/CSV for complete table export"

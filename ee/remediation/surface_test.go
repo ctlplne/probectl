@@ -282,11 +282,11 @@ func (remediationMCPBackend) GetPath(context.Context, *auth.Principal, string) (
 	return mcp.PathResult{}, errors.New("unexpected GetPath call")
 }
 
-func (remediationMCPBackend) GetBGPEvents(context.Context, *auth.Principal, string, string, int) (mcp.EventsResult, error) {
+func (remediationMCPBackend) GetBGPEvents(context.Context, *auth.Principal, string, int) (mcp.EventsResult, error) {
 	return mcp.EventsResult{}, errors.New("unexpected GetBGPEvents call")
 }
 
-func (remediationMCPBackend) QueryFlows(context.Context, *auth.Principal, string, string, string, int) (mcp.EventsResult, error) {
+func (remediationMCPBackend) QueryFlows(context.Context, *auth.Principal, string, string, int) (mcp.EventsResult, error) {
 	return mcp.EventsResult{}, errors.New("unexpected QueryFlows call")
 }
 

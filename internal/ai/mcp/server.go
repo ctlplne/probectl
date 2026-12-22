@@ -517,6 +517,9 @@ func (s *Server) finishToolCall(ctx context.Context, p *auth.Principal, req rpcR
 		if t.Native {
 			return resultResponse(req.ID, toolResult(nativeFailureMessage(err), nil, true))
 		}
+		if errors.Is(err, errArguments) {
+			return resultResponse(req.ID, toolResult(argumentsMessage, nil, true))
+		}
 		return resultResponse(req.ID, toolResult("tool execution failed", nil, true))
 	}
 	res, rerr := s.redactedToolResult(p.TenantID, out, t.Native)
