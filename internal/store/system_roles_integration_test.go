@@ -11,6 +11,7 @@ package store
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -107,16 +108,26 @@ func TestEnsureSystemRolesSeedsAFreshTenantIdempotently(t *testing.T) {
 				}
 			case "viewer":
 				for _, p := range perms {
-					if len(p) < 5 || p[len(p)-5:] != ".read" {
+					if !strings.HasSuffix(p, ".read") && p != "ai.query" {
 						return fmt.Errorf("viewer holds a non-read permission %q", p)
 					}
 				}
+				if !hasPermission("ai.query") {
+					return fmt.Errorf("viewer cannot run the explorer or the assistant")
+				}
 			case "editor":
-				want := map[string]bool{"test.write": true, "alert.write": true, "incident.write": true}
+				want := map[string]bool{"ai.query": true, "test.write": true, "alert.write": true, "incident.write": true, "metrics.write": true}
 				for _, p := range perms {
-					if p[len(p)-5:] != ".read" && !want[p] {
+					if strings.HasSuffix(p, ".read") {
+						continue
+					}
+					if !want[p] {
 						return fmt.Errorf("editor holds an unexpected write %q", p)
 					}
+					delete(want, p)
+				}
+				if len(want) != 0 {
+					return fmt.Errorf("editor lacks %v", want)
 				}
 			}
 			if !r.IsSystem {

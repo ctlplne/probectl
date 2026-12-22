@@ -445,9 +445,10 @@ func (RoleBindings) RoleSlugsByUser(ctx context.Context, s tenancy.Scope) (map[s
 }
 
 // EnsureSystemRoles seeds the tenant's admin/editor/viewer roles and their
-// permission sets, idempotently, mirroring migration 0013's rules: admin holds
-// every catalog permission, viewer every read, editor reads plus test/alert/
-// incident writes. Provisioning calls it when a tenant is published and
+// permission sets, idempotently: admin holds every catalog permission, viewer
+// every read plus the assistant and explorer (ai.query, which only reads), and
+// editor also writes tests, alerts, incidents and metrics. The roles mean the
+// same in every tenant: migration 0300 brought older ones in line. Provisioning calls it when a tenant is published and
 // bootstrap-admin calls it before its first grant (DPR-035).
 func (Roles) EnsureSystemRoles(ctx context.Context, s tenancy.Scope) error {
 	tid := s.Tenant.String()
@@ -476,13 +477,13 @@ func (Roles) EnsureSystemRoles(ctx context.Context, s tenancy.Scope) error {
 		 ON CONFLICT (role_id, permission_key) DO NOTHING`, sodPermissionKeys},
 		{`INSERT INTO role_permissions (tenant_id, role_id, permission_key)
 		   SELECT r.tenant_id, r.id, p.key FROM roles r CROSS JOIN permissions p
-		   WHERE r.tenant_id = $1 AND r.slug = 'viewer' AND r.is_system AND p.key LIKE '%.read'
-		     AND p.key <> ALL($2)
+		   WHERE r.tenant_id = $1 AND r.slug = 'viewer' AND r.is_system
+		     AND ((p.key LIKE '%.read' AND p.key <> ALL($2)) OR p.key = 'ai.query')
 		 ON CONFLICT (role_id, permission_key) DO NOTHING`, viewerEditorExcludedKeys},
 		{`INSERT INTO role_permissions (tenant_id, role_id, permission_key)
 		   SELECT r.tenant_id, r.id, p.key FROM roles r CROSS JOIN permissions p
 		   WHERE r.tenant_id = $1 AND r.slug = 'editor' AND r.is_system
-		     AND ((p.key LIKE '%.read' AND p.key <> ALL($2)) OR p.key IN ('test.write', 'alert.write', 'incident.write'))
+		     AND ((p.key LIKE '%.read' AND p.key <> ALL($2)) OR p.key IN ('ai.query', 'test.write', 'alert.write', 'incident.write', 'metrics.write'))
 		 ON CONFLICT (role_id, permission_key) DO NOTHING`, viewerEditorExcludedKeys},
 	} {
 		if _, err := s.Q.Exec(ctx, s2.q, tid, s2.excl); err != nil {

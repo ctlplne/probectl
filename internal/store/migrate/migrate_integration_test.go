@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -142,6 +143,60 @@ func TestMigrationContentPreservesTenantData(t *testing.T) {
 
 	assertTestsDefinitionDataPreserved(ctx, t, pool)
 	assertOTLPTokenDataPreserved(ctx, t, pool)
+}
+
+// A migration that adds a permission must give it to the administrators of
+// tenants that already exist, not only to the default tenant's: 0116 did not.
+// The two tenants here predate the roles backfill (0094), one of them with its
+// role tables in its own schema.
+func TestMigrationsGiveEveryTenantTheSameSystemRolePermissions(t *testing.T) {
+	ctx := t.Context()
+	const defaultTenant = "00000000-0000-0000-0000-000000000001"
+	pool := isolatedMigrationPool(ctx, t)
+	if _, err := migrate.New(migrationsThrough(t, 93), nil).Apply(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	silo := "t_" + strings.ReplaceAll(migrationTenantB, "-", "")
+	if _, err := pool.Exec(ctx, `INSERT INTO tenants (id, slug, name) VALUES ($1,'older-pooled','Older pooled'),($2,'older-silo','Older silo')`, migrationTenantA, migrationTenantB); err != nil {
+		t.Fatal(err)
+	}
+	for _, statement := range []string{
+		`CREATE SCHEMA ` + silo,
+		`CREATE TABLE ` + silo + `.roles (LIKE public.roles INCLUDING ALL)`,
+		`CREATE TABLE ` + silo + `.role_permissions (LIKE public.role_permissions INCLUDING ALL)`,
+		`INSERT INTO ` + silo + `.roles (tenant_id, slug, name, description, is_system) SELECT '` + migrationTenantB + `', slug, name, description, true FROM public.roles WHERE tenant_id='` + defaultTenant + `'`,
+	} {
+		if _, err := pool.Exec(ctx, statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := migrate.New(migrations.FS, nil).Apply(ctx, pool); err != nil {
+		t.Fatal(err)
+	}
+	granted := func(schema, tenant, role string) []string {
+		t.Helper()
+		rows, err := pool.Query(ctx, `SELECT p.permission_key FROM `+schema+`.role_permissions p JOIN `+schema+`.roles r ON r.id=p.role_id
+			WHERE r.tenant_id=$1 AND r.slug=$2 ORDER BY 1`, tenant, role)
+		if err != nil {
+			t.Fatal(err)
+		}
+		keys, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return keys
+	}
+	for _, role := range []string{"admin", "editor", "viewer"} {
+		want := granted("public", defaultTenant, role)
+		if len(want) == 0 {
+			t.Fatalf("the default tenant's %s holds nothing", role)
+		}
+		for schema, tenant := range map[string]string{"public": migrationTenantA, silo: migrationTenantB} {
+			if got := granted(schema, tenant, role); !slices.Equal(got, want) {
+				t.Fatalf("%s: the older tenant's %s holds %v, the default tenant's %v", schema, role, got, want)
+			}
+		}
+	}
 }
 
 func TestAuditStreamHeadMigrationBackfillsRetainedBoundaryAsNonBypassOwner(t *testing.T) {
