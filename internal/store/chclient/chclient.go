@@ -233,8 +233,24 @@ func (c *Conn) do(base string, req *http.Request, budgetedQuery bool) (*http.Res
 	return resp, err
 }
 
-// Stats exposes the default (pooled) breaker's state for fallback metrics.
-func (c *Conn) Stats() breaker.Stats { return c.def.Stats() }
+// Stats covers every endpoint this connection has used, the pooled one and each
+// routed data plane: the counters add up, and one open breaker makes the whole
+// open, so an outage of a tenant's own ClickHouse shows on the same metric. A
+// routed endpoint counts only while open: half-open lasts until its next call,
+// which an idle plane may never make.
+func (c *Conn) Stats() breaker.Stats {
+	total := c.def.Stats()
+	c.breakers.Range(func(_, b any) bool {
+		one := b.(*breaker.Breaker).Stats()
+		if one.State == breaker.StateOpen {
+			total.State = breaker.StateOpen
+		}
+		total.Trips += one.Trips
+		total.ShortCircuits += one.ShortCircuits
+		return true
+	})
+	return total
+}
 
 // Ping reports whether the ClickHouse HTTP endpoint at base is reachable
 // (PLAT-09): it issues the cheapest query through the same breaker-guarded,

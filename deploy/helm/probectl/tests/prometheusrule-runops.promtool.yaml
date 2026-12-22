@@ -67,7 +67,7 @@ tests:
               probectl_component: clickhouse
             exp_annotations:
               summary: probectl ClickHouse writes or breakers are failing
-              description: ClickHouse-backed telemetry stores are returning write errors or a circuit breaker is open/short-circuiting. Tenant data must fail closed, but coverage may degrade until storage recovers.
+              description: Writes of spans or logs to ClickHouse are failing, or a circuit breaker of the path or flow store is open or tripping. Tenant data must fail closed, but coverage may degrade until storage recovers.
               runbook_url: https://github.com/ctlplne/probectl/blob/main/docs/runbooks/probectl-self-alerts.md#probectlclickhousewriteorbreakerfailures
 
   - interval: 1m

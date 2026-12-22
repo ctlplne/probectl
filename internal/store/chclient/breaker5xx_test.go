@@ -46,6 +46,28 @@ func TestDo_5xxTripsBreaker(t *testing.T) {
 	}
 }
 
+// The metrics read one connection's Stats, so a tenant's own ClickHouse going
+// down has to show there, not only an outage of the pooled one.
+func TestStatsIncludeARoutedEndpoint(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+	c := NewWithClient(crypto.HardenedHTTPClient(time.Second))
+	if st := c.Stats(); st.State != breaker.StateClosed || st.Trips != 0 {
+		t.Fatalf("a fresh connection reports %+v", st)
+	}
+	for range 7 { // the default threshold is 5; the rest are short-circuited
+		req, _ := http.NewRequest(http.MethodPost, srv.URL, nil)
+		if resp, err := c.Do(srv.URL, req); err == nil {
+			resp.Body.Close()
+		}
+	}
+	if st := c.Stats(); st.State != breaker.StateOpen || st.Trips != 1 || st.ShortCircuits != 2 {
+		t.Fatalf("an outage of a routed endpoint reports %+v, want open with 1 trip and 2 short circuits", st)
+	}
+}
+
 // TestDo_429TripsBreaker: a 429 (Too Many Requests / overload) is also a fault.
 func TestDo_429TripsBreaker(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
