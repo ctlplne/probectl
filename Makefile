@@ -336,6 +336,10 @@ web-journey-e2e: web-rendered-a11y ## Alias for the pinned-Chromium canonical J1
 .PHONY: journey-e2e
 journey-e2e: test-integration-isolated e2e editions-gate web-journey-e2e fips-gate evidence-receipt-gate release-claim-gate backup-restore-drill-isolated failover-drill-isolated chaos-dependency-drill ## Canonical J1-J6 browser plus real-system release journey proof.
 
+.PHONY: trial
+trial: ## Try probectl on this computer: a console you can sign in to, two test agents and sample traffic (LOCAL ONLY).
+	./scripts/trial.sh
+
 .PHONY: first-data
 first-data: ## One command from a clean checkout to a real measurement through the real pipeline (EVAL ONLY — dev auth, loopback).
 	./scripts/first_data.sh

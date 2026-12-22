@@ -31,8 +31,8 @@
 #         --profile synthetic --profile browser-synthetic down -v
 #
 # This overlay provisions the agent CA and turns ON the control plane's agent
-# gRPC listener. It is the most intricate part of the eval. Beta gate G4(a) ran
-# it end to end on a Docker daemon with no cached images or volumes
+# gRPC listener. It is the most intricate part of the eval. It was run
+# end to end on a Docker daemon with no cached images or volumes
 # (2026-10-24); cmd/probectl-control/eval_stack_contract_test.go holds the
 # merged eval.yml + overlay model to the contracts that run found broken. The
 # canary path that needs none of this overlay is the "from source" walkthrough

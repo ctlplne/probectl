@@ -9,7 +9,7 @@
 
 > **Installing for real? Start with the [install front door](ops/install-front-door.md).**
 > One signed bundle and `probectl install` deploy the control plane and the
-> sensors and prove every site measured. The evaluation stack and hand-run
+> sensors and prove every site measured. The trial and the hand-run
 > enrollment below are for learning and troubleshooting the data path; they
 > are not prerequisites for a customer install. To build the binaries
 > yourself, read [Getting started from source](getting-started-from-source.md).
@@ -66,7 +66,7 @@ Two things shape every step.
 
 | You have | Do this |
 | --- | --- |
-| Docker and a clean checkout, and want data in one command | [Path A: the evaluation stack](#the-fastest-way-to-first-data-the-evaluation-stack) |
+| Docker, and want to see it working | [Path A: try it on your computer](#path-a-try-it-on-your-computer) |
 | A control plane running in session auth (the production-shaped stack, [Helm](glossary.md#helm) or a bundle install) | [Path B: against a running control plane](#path-b-against-a-running-control-plane) |
 | Many sites to install | [Install probectl: start here](ops/install-front-door.md) |
 | The release binaries and an existing [PostgreSQL](glossary.md#postgres), but no Docker, [Kubernetes](glossary.md#kubernetes) or Go toolchain | [The native quickstart](#the-native-quickstart-one-binary-and-an-existing-postgresql) |
@@ -108,135 +108,131 @@ point the stores at [ClickHouse](glossary.md#clickhouse) and a bus ([Configurati
 From an empty PostgreSQL to an enrolled agent and a failing test that fires the
 default **Test failing** [alert](glossary.md#alert) takes about a minute.
 
-## The fastest way to first data: the evaluation stack
+## Path A: try it on your computer
 
-The evaluation stack is [`deploy/compose/eval.yml`](../deploy/compose/eval.yml).
-It is evaluation-only, and it needs no Go toolchain. It is built from three
-deliberate weaknesses, each named at the top of the file:
-
-- The API runs in `dev` auth, where every request is an unauthenticated,
-  all-powerful admin. The control plane refuses to boot in `dev` auth unless the
-  image is a `devauth` build, an acknowledgement is set and the listener binds
-  loopback only. The stack builds that image locally
-  ([`eval.yml`](../deploy/compose/eval.yml) lines 21 to 30 and 41).
-- The bus ([Kafka](glossary.md#kafka)) and [Postgres](glossary.md#postgres)
-  connections are plaintext.
-- The server certificate is self-signed.
-
-So the control plane binds loopback only and is never published to your
-network. Loopback (`127.0.0.1`) is the interface whose packets never leave
-their host, so nothing outside the container network can reach that API. You
-read it through a helper container called `viewer` that shares the control
-plane's network namespace (the container is started with `network_mode: service:control`, so it sees the control plane's loopback address; [`eval.yml`](../deploy/compose/eval.yml) line 341). Use this stack on a laptop. For anything real, use
-[`deploy/compose/probectl.yml`](../deploy/compose/probectl.yml) and
-[Install](install.md).
-
-### One command: `make first-data`
+You need Docker with Compose v2, `openssl` and about 10 GB of free disk. It works
+on macOS and Linux, and on Windows inside WSL 2. No Go toolchain, no accounts and
+nothing to edit:
 
 ```sh
-make first-data
+./scripts/trial.sh
 ```
 
-`make first-data` runs [`scripts/first_data.sh`](../scripts/first_data.sh). The
-script needs Docker and `openssl`. In order, it:
+The first run builds probectl from this checkout, which can take 10 minutes or
+more. Later runs reuse the build. The script waits until each part is ready, then
+prints where to go:
 
-1. Generates one secret, `PROBECTL_EVAL_ENVELOPE_KEY`, into
-   `deploy/compose/.env.eval` (mode 0600, git-ignored) and reuses it on later
-   runs. The agent certificate authority ([CA](glossary.md#ca)) seals its key
-   with it, and the control plane must unseal with the same value.
-2. If the control plane is not already running, first runs `down -v` on both
-   profiles. That **deletes the stack's volumes**, including the database and
-   any enrolled identity, so a run always starts from a clean identity
-   ([`first_data.sh`](../scripts/first_data.sh), startup cleanup step).
-   Then it starts the evaluation stack plus its synthetic overlay with `docker compose
-   up --build -d`: Postgres, Kafka, the control plane, the agent CA and the
-   agent gRPC listener.
-3. Waits for `/readyz` through the `viewer`.
-4. Creates a first test through the API: an HTTPS check, every 10 seconds, of
-   the control plane's own `/readyz` on loopback. The test carries the audited
-   per-test exception `allow_private_targets`, because the target is a loopback
-   address. `PROBECTL_FIRST_DATA_TARGET` can select another HTTPS URL using
-   URL-safe characters; invalid values are refused before Docker starts.
-5. Mints a single-use join token with `enroll-token` and starts the `canary`
-   container (the synthetic sensor of this stack) with it. The [canary](glossary.md#canary) enrolls itself on boot.
-6. Polls `/v1/results/latest` every 5 seconds, at most 60 times, until a result
-   with a `result_id` arrives.
+```text
+probectl is running.
 
-It waits on readiness and on a real result, not on a clock. It then prints
-`first data in <N>s`, the first 900 bytes of the result, and one line that says
-whether the result came from the test created in step 4 or from the probe in
-the canary's own configuration. If no result arrives, it prints the `docker
-compose logs` command to run and exits non-zero. The script needs Docker, so
-this page shows no recorded output for it. The lines above come from the
-script's source.
+  Open       https://localhost:8443/ui/
+  Sign in    demo@probectl.local
+  Password   (made for this trial and shown here)
+```
 
-The measurement ends at the API, not the web UI. `dev` auth is refused on any
-bind except loopback, so nothing on this stack is reachable from a browser.
-[To evaluate the interface](#see-the-web-ui), add one overlay.
+**Your browser will warn you about the certificate**, once for the console and
+once for the sign-in page on port 5556. The trial makes its own certificate
+authority, and no browser knows it. Continue past the warning for `localhost`
+only.
 
-The same path by hand follows. It is worth reading once.
+What is running:
+
+| Part | What it is for |
+| --- | --- |
+| The control plane | The API and the console, on this computer only |
+| Two test agents, `hq` and `branch` | They sit at two made-up sites joined by two routers, and measure each other and `example.com` |
+| A sample eBPF sensor | It replays recorded connections, so the service map has something to draw. That is sample data, not your traffic |
+| Postgres, [Kafka](glossary.md#kafka) and Dex | The database, the message bus and the sign-in service |
+
+What to try first:
+
+1. **Path**, then the test **Branch to HQ**: the route between the two sites,
+   through both routers, in both directions.
+2. **Targets & Tests → New test**: type [TCP](glossary.md#tcp-and-udp), target `127.0.0.1:1`, with private
+   addresses allowed. Nothing listens there, so it fails. After two failed runs,
+   about two minutes, the default **Test failing** [alert](glossary.md#alert)
+   fires and opens an [incident](glossary.md#incident). [Alerting](alerting.md#channels) shows how to
+   send it to Slack, Teams, PagerDuty, Opsgenie or your own webhook.
+3. **Ask**, with "What caused the latest incident?": the built-in assistant
+   answers with its evidence, and sends nothing anywhere.
+4. **Admin → Data & retention → AI outside probectl**, then connect your own AI
+   app over [MCP](glossary.md#mcp) ([how](mcp.md)) with a token from `./scripts/trial.sh token`.
+
+The other commands:
+
+| Command | What it does |
+| --- | --- |
+| `./scripts/trial.sh` | Starts it. Run it again after a `git pull` to move to the new code; your data stays |
+| `./scripts/trial.sh token` | Prints an API token, valid for 7 days, for the CLI, the API or an MCP client |
+| `./scripts/trial.sh browser` | Adds an agent that renders pages in Chromium, for page and login tests (a 4 GB image) |
+| `./scripts/trial.sh stop` | Stops it and keeps the data |
+| `./scripts/trial.sh down` | Removes it with everything it stored |
+| `docker compose -p probectl-eval logs control` | Shows the control plane's log. `ps` in place of `logs control` lists every part |
+
+If port 8443 or 5556 is taken, the script says so. Choose others with
+`PROBECTL_EVAL_UI_PORT=8444 PROBECTL_EVAL_DEX_PORT=5557 ./scripts/trial.sh`.
+
+**This is for trying, not for running.** The console and the API answer on this
+computer only. Inside the stack, the bus and the database are plaintext and the
+certificate is self-signed; the top of
+[`eval.yml`](../deploy/compose/eval.yml) lists each shortcut and why it is there.
+The secrets are made on first use and kept in `deploy/compose/.env.eval`,
+readable by you only and ignored by git. For anything real, use
+[Install](install.md).
+
+### One command to the API only: `make first-data`
+
+`make first-data` runs [`scripts/first_data.sh`](../scripts/first_data.sh), the
+smaller stack that CI starts from a clean checkout on every change. It has no
+console: it runs `dev` auth, where every request is an all-powerful admin, and
+the control plane refuses that on anything but a loopback address inside its own
+container. It creates an HTTPS test of the control plane's own `/readyz`, mints a
+single-use join token, starts the `canary` (a [canary](glossary.md#canary) is one synthetic sensor), and waits for
+a real result to come back through the sensor, the bus, the consumer and the API.
+Then it prints `first data in <N>s` and the result.
+
+`PROBECTL_FIRST_DATA_TARGET` selects another HTTPS URL; a value that is not one
+is refused before Docker starts. When the control plane is not already running,
+the script first removes the previous stack **with its volumes**, so run it before
+the trial, not after, if you want to keep what you built.
 
 ### See first data
 
-This brings up Postgres, Kafka and the control plane, plus an eBPF sensor in
-fixture mode. In fixture mode the sensor replays a recorded **sample** flow
-file onto the bus. No kernel capture is involved, so it works on any OS. The
-control plane consumes the flows and folds them into the service-map
-(topology) graph.
+The smallest stack of all: Postgres, Kafka, the control plane and an eBPF sensor
+in fixture mode, which replays a recorded **sample** flow file onto the bus. No
+kernel capture is involved, so it works on any OS.
 
 ```sh
-# Builds the local eval images on first run; duration depends on host and cache.
 docker compose -f deploy/compose/eval.yml up --build -d
 
 # The viewer waits for control-plane readiness and sample topology data:
 docker compose -f deploy/compose/eval.yml --profile tools run --rm --no-deps viewer
 ```
 
-What happens inside: the `viewer` is a `curl` container that shares the control
-plane's network namespace, which is the only way to reach a loopback-only API.
-It polls `/readyz` every 2 seconds, then polls `/v1/topology` until the JSON
-reports a non-zero `flow_edges`, and prints that graph
-([`eval.yml`](../deploy/compose/eval.yml) lines 338 to 380). If either wait
-runs out, it exits with an error instead of printing an empty graph as success.
+The `viewer` is a `curl` container that shares the control plane's network
+namespace, which is the only way to reach a loopback-only API. It polls
+`/readyz`, then `/v1/topology` until the JSON reports a non-zero `flow_edges`,
+and prints that graph, or exits with an error if either wait runs out.
 
 What you should see: nodes and flow edges built from the sample connections in
-[`flows.json`](../internal/ebpf/testdata/flows.json), for example
-`10.0.1.5` to `10.0.2.9:443`. It is real data through the real pipeline (sensor,
-Kafka, consumer, topology), and it is sample input, not traffic on your
-machine.
+[`flows.json`](../internal/ebpf/testdata/flows.json), for example `10.0.1.5` to
+`10.0.2.9:443`. It is real data through the real pipeline (sensor, Kafka,
+consumer, topology), and it is sample input, not traffic on your machine.
 
 If the viewer gives up, read the control plane's log:
-`docker compose -f deploy/compose/eval.yml logs control`. A healthy start logs
-`tenant isolation posture verified` followed by `starting probectl-control`
-([`builders.go`](../cmd/probectl-control/builders.go) line 187,
-[`main.go`](../cmd/probectl-control/main.go) line 160). The `--no-deps` flag is
-deliberate. The earlier `up` already started the stack, and `--no-deps` stops
-Compose from re-running the one-shot certificate generator under the live
-control plane.
-
-To tear down this stack alone: `docker compose -f deploy/compose/eval.yml down -v`.
-If you also layered the synthetic overlay below, name it and its profiles, or
-`down` leaves the canary container and its identity volume behind. The next run
-then reuses an agent certificate signed by a CA that no longer exists, and the
-agent loops on `tls: unknown certificate authority`:
-
-```sh
-docker compose --env-file deploy/compose/.env.eval -f deploy/compose/eval.yml \
-  -f deploy/compose/eval-synthetic.yml \
-  --profile synthetic --profile browser-synthetic down -v
-```
+`docker compose -p probectl-eval logs control`. A healthy start logs
+`tenant isolation posture verified` followed by `starting probectl-control`.
 
 ### Add synthetic probes
 
-Active probes need an enrolled, mutually authenticated sensor. They layer on
-[`deploy/compose/eval-synthetic.yml`](../deploy/compose/eval-synthetic.yml),
-which provisions the agent CA and turns on the control plane's agent gRPC
-listener. Generate the envelope key once and pass it with `--env-file` on
-**every** command. Then mint a join token, hand it to the canary, which enrolls
-itself on boot, and read its results:
+[`eval-synthetic.yml`](../deploy/compose/eval-synthetic.yml) adds the agent
+[CA](glossary.md#ca), the control plane's agent listener and one canary. Pass the
+same `--env-file` and `-f` files to **every** command against a running stack: a
+command that names fewer describes a different `control` service, and Compose
+recreates the running one to match it.
 
 ```sh
-# 0. the one secret this overlay needs, generated once and reused:
+# 0. the one secret this overlay needs, made once and reused:
 [ -s deploy/compose/.env.eval ] || (umask 077; printf 'PROBECTL_EVAL_ENVELOPE_KEY=%s\n' \
   "$(openssl rand -base64 32)" > deploy/compose/.env.eval)
 
@@ -249,9 +245,8 @@ docker compose --env-file deploy/compose/.env.eval -f deploy/compose/eval.yml \
   exec control /usr/local/bin/app enroll-token \
   -tenant 00000000-0000-0000-0000-000000000001 -name laptop
 
-# 2. hand the token to the canary — it enrolls itself on boot, then probes.
-# Paste the token from step 1 at the hidden prompt; the literal secret stays
-# out of shell history. This evaluation overlay passes it to one container.
+# 2. hand the token to the canary, which enrolls itself on boot, then probes.
+# Paste it at the hidden prompt, so it stays out of your shell history.
 printf 'Paste one-time join token, then press Enter: ' >&2
 read -rs PROBECTL_JOIN_TOKEN
 printf '\n'
@@ -261,65 +256,44 @@ docker compose --env-file deploy/compose/.env.eval \
   --profile synthetic up --build -d --no-deps canary
 unset PROBECTL_JOIN_TOKEN
 
-# 3. read its synthetic results:
+# 3. read its results:
 docker compose --env-file deploy/compose/.env.eval -f deploy/compose/eval.yml \
   -f deploy/compose/eval-synthetic.yml --profile tools run --rm --no-deps \
   -e URL=/v1/results/latest viewer
 ```
 
-Keep the same `--env-file` and `-f` set, and `--no-deps`, on every command
-against a running overlay stack. A command that names fewer files, or no env
-file, describes a different `control` service. Compose then recreates the
-running one to match it: the agent listener or the envelope key disappears, the
-certificate one-shot runs again under the live stack, and the canary stops
-reporting ([`eval-synthetic.yml`](../deploy/compose/eval-synthetic.yml), header).
-
 The canary's configuration is
 [`eval-agent.yml`](../deploy/compose/eval-agent.yml). It carries one inline
-[HTTP](glossary.md#http) (Hypertext Transfer Protocol) probe of `https://example.com/`, so a result appears without creating
-anything on the server, and it sets `test_sync.allow_private_targets: true`
-because you own both ends of this install. The reason is in
+[HTTP](glossary.md#http) (Hypertext Transfer Protocol) probe of
+`https://example.com/`, so a result appears without creating anything on the
+server, and it sets `test_sync.allow_private_targets: true` because you own both
+ends of this install. The reason is in
 [Configuration](configuration.md#when-to-set-allow_private_targets-true).
 
 ### See the web UI
 
-The `eval-sso.yml` overlay turns `dev` auth off and puts the same demo identity
-provider in front, so the stack runs real OpenID Connect ([OIDC](glossary.md#sso)) sessions and
-real role checks. The loopback rule governs `dev` auth only, so with it off the
-UI is reachable on `127.0.0.1`. The overlay's header lists the exact commands:
+The trial script does all of this. By hand,
+[`eval-sso.yml`](../deploy/compose/eval-sso.yml) turns `dev` auth off and puts a
+demo identity provider in front, so the stack runs real OpenID Connect
+([OIDC](glossary.md#sso)) sessions and real role checks, and the console can be
+published to `127.0.0.1`.
+
+Keep its three secrets in the same file as the envelope key, so every later
+command finds them in any terminal. `htpasswd` asks for the password you will
+sign in with; it comes with macOS, and with the `apache2-utils` package on Debian
+and Ubuntu or `httpd-tools` on Fedora. The single quotes matter, because the hash
+contains `$`:
 
 ```sh
-export DEX_CLIENT_SECRET="$(openssl rand -hex 32)"
-export DEX_DEMO_PASSWORD_HASH="$(htpasswd -bnBC 12 demo 'choose-a-password' | cut -d: -f2)"
-export PROBECTL_SESSION_HMAC_KEY="$(openssl rand -hex 32)"
-[ -s deploy/compose/.env.eval ] || (umask 077; printf 'PROBECTL_EVAL_ENVELOPE_KEY=%s\n' \
-  "$(openssl rand -base64 32)" > deploy/compose/.env.eval)
-docker compose --env-file deploy/compose/.env.eval \
-  -f deploy/compose/eval.yml -f deploy/compose/eval-sso.yml up --build -d
-open https://localhost:8443/ui/     # then sign in as demo@probectl.local
+umask 077
+printf "PROBECTL_SESSION_HMAC_KEY='%s'\nDEX_CLIENT_SECRET='%s'\nDEX_DEMO_PASSWORD_HASH='%s'\n" \
+  "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" \
+  "$(htpasswd -nBC 12 demo | cut -d: -f2)" >> deploy/compose/.env.eval
 ```
 
-Reuse the `.env.eval` that `make first-data` created, and never regenerate its
-key while you keep the database. `make first-data` deletes the database
-when the control plane is not running, so run it before this overlay, not
-between runs of it, if you want to keep what you built. The key unlocks the agent CA already stored
-there. If port 8443 or 5556 is taken, set `PROBECTL_EVAL_UI_PORT` and
-`PROBECTL_EVAL_DEX_PORT` first
-([`eval-sso.yml`](../deploy/compose/eval-sso.yml), header).
-
-The demo user signs in with no role, like every new SSO user. Grant it the
-admin role with step 1 of Path B, using `exec control /usr/local/bin/app
-bootstrap-admin -email demo@probectl.local` and the same `--env-file` and `-f`
-set as the `up` command. The command binds the role in the built-in tenant,
-which this single-tenant stack serves. This is the real OIDC, real session and real role
-check, on a stack whose bus and certificate are still the evaluation ones. For
-the full production shape, use the production-shaped stack
-([Install](install.md) plus `deploy/compose/dex-demo.yml`).
-
-If you added synthetic probes, keep them under the UI: name all three files
-on every command, and recreate the canary after the overlay's `up`. The canary
-shares the control plane's network, so it has to follow a recreated control
-plane. It keeps its enrolled identity and needs no new token:
+Then bring up all three files together. If you added the canary, recreate it
+afterwards: it shares the control plane's network, so it has to follow a
+recreated control plane. It keeps its identity and needs no new token.
 
 ```sh
 docker compose --env-file deploy/compose/.env.eval -f deploy/compose/eval.yml \
@@ -327,13 +301,25 @@ docker compose --env-file deploy/compose/.env.eval -f deploy/compose/eval.yml \
 docker compose --env-file deploy/compose/.env.eval -f deploy/compose/eval.yml \
   -f deploy/compose/eval-synthetic.yml -f deploy/compose/eval-sso.yml \
   --profile synthetic up -d --no-deps --force-recreate canary
+docker compose -p probectl-eval exec control /usr/local/bin/app \
+  bootstrap-admin -email demo@probectl.local
 ```
 
-Then create a test that fails in **Targets & Tests → New test** (for example
-`tcp` to `127.0.0.1:1`, with private addresses allowed). The default **Test
-failing** [alert](glossary.md#alert) fires within about a minute, and
-[Alerting](alerting.md#channels) shows how to send it to Slack, Teams,
-PagerDuty, Opsgenie or your own webhook.
+Open `https://localhost:8443/ui/`, continue past the certificate warning, and
+sign in as `demo@probectl.local`. The last command gave that person the admin
+role; like every new single sign-on user, they start with none.
+
+Never regenerate `PROBECTL_EVAL_ENVELOPE_KEY` while you keep the database: it
+unlocks the agent CA stored there.
+
+### Remove an evaluation stack
+
+This removes every part of it, whichever files started it, and **deletes its
+data**:
+
+```sh
+docker compose -p probectl-eval down -v --remove-orphans
+```
 
 ## Path B: against a running control plane
 
@@ -582,7 +568,7 @@ probectl test create --name first-http --type http \
 What it does: the CLI sends `POST /v1/tests` for your tenant. The control plane
 validates the test against the shared test schema and stores it. It needs the
 `test.write` permission, which the admin role holds
-([`v1.go`](../internal/control/v1.go) lines 45 and 411 to 436). Each sensor then
+([`v1.go`](../internal/control/v1.go) lines 45 and 421 to 446). Each sensor then
 pulls its tenant's enabled tests as a signed bundle and runs the ones its local
 policy admits, next to any inline `canaries:` in its file
 ([Central tests](configuration.md#central-tests-test_sync)). Pull interval,
@@ -638,8 +624,8 @@ Two more places show the same progress:
   count ([`onboardingapi.go`](../internal/control/onboardingapi.go) lines 24,
   261 to 273 and the test `TestOnboardingProgressMilestonesExcludeToken`). The
   page suggests an Internet Control Message Protocol ([ICMP](glossary.md#icmp)) check of `127.0.0.1` as the first test
-  ([`OnboardingPage.tsx`](../web/src/routes/OnboardingPage.tsx) lines 176 to
-  177).
+  ([`OnboardingPage.tsx`](../web/src/routes/OnboardingPage.tsx) lines 178 to
+  179).
 - **The journey budget.** The web journey test for this path asserts at most
   seven pointer interactions and at most 15 minutes of active time on a healthy
   reference Compose stack. It records four pointer interactions plus the shell

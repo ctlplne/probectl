@@ -9,8 +9,7 @@
 # REFUSES to start if dev auth is given anything but a loopback bind. That is
 # also why the measurement is read through the in-namespace `viewer` helper
 # rather than in the browser: the UI this binary embeds is not reachable from
-# the host in this stack. For the UI, run the production-shaped stack with real
-# SSO (docs/install.md plus deploy/compose/dex-demo.yml).
+# the host in this stack. For the UI, run ./scripts/trial.sh.
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -143,11 +142,10 @@ Read more from the same API:
   ${compose[*]} --profile tools run --rm --no-deps -e URL=/v1/tests viewer
   ${compose[*]} --profile tools run --rm --no-deps viewer      # the topology graph
 
-To see it in the WEB UI, run the production-shaped stack with real SSO instead:
-dev auth is refused on anything but a loopback bind, so the UI this binary
-embeds is not reachable from a browser here. See docs/install.md and
-deploy/compose/dex-demo.yml.
+To see it in a browser, run ./scripts/trial.sh: it adds real sign-in, which is
+what lets the console leave the container. Here every request is an admin, so
+nothing is reachable from outside it.
 
-Tear it all down (the profiles matter — see DPR-138):
-  ${compose[*]} --profile synthetic --profile browser-synthetic down -v
+Remove it:
+  docker compose -p probectl-eval down -v --remove-orphans
 EOF

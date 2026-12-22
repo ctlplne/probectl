@@ -1,0 +1,134 @@
+# probectl — TRIAL overlay: two test agents at two made-up sites, so tests and
+# network paths have something real to measure. LOCAL ONLY, like eval.yml.
+# ============================================================================
+# `make trial` (scripts/trial.sh) drives this. It layers on eval.yml,
+# eval-synthetic.yml (the agent certificate authority and listener) and
+# eval-sso.yml (sign-in and the web console):
+#
+#   hq                router-hq            router-branch          branch
+#   198.18.1.10 ----- .1.2 / .0.2 -------- .0.3 / .2.2 ----- 198.18.2.10
+#
+# 198.18.0.0/15 is reserved for testing networks (RFC 2544), so these sites
+# cannot collide with a network you use. Nothing here is published to your
+# computer: the agents reach the control plane over the stack's own network,
+# with mutual TLS, as agents on separate machines would.
+#
+# Each site's address belongs to a small `hq` or `branch` container that only
+# sets one route; the agent shares its network. The agent can then restart
+# without losing the route, and it does not depend on the control plane's
+# container, so recreating the control plane does not strand it.
+# ============================================================================
+
+# The image is eval.yml's own `viewer` image; only its shell and `ip` run here.
+x-site: &site
+  image: curlimages/curl:8.11.1
+  init: true
+  user: "0:0"
+  cap_drop: [ALL]
+  cap_add: [NET_ADMIN]
+  entrypoint: ["/bin/sh", "-ec"]
+  restart: unless-stopped
+
+x-trial-agent: &trial-agent
+  build:
+    context: ../..
+    dockerfile: deploy/docker/Dockerfile
+    args:
+      COMPONENT: probectl-agent
+  image: probectl-agent-eval:dev
+  profiles: ["trial-agents"]
+  depends_on: [control, hq, branch, router-hq, router-branch]
+  # A trace needs a raw socket to see the routers on the way. Root in this
+  # container holds that one capability and no other.
+  user: "0:0"
+  cap_drop: [ALL]
+  cap_add: [NET_RAW]
+  command: ["-config", "/etc/probectl/agent.yml"]
+  restart: unless-stopped
+
+services:
+  control:
+    environment:
+      PROBECTL_AGENT_GRPC_ADDR: "0.0.0.0:9443"
+
+  router-hq:
+    <<: *site
+    command: ["ip route replace 198.18.2.0/24 via 198.18.0.3 && exec sleep infinity"]
+    sysctls: { net.ipv4.ip_forward: "1" }
+    networks:
+      trial-hq: { ipv4_address: 198.18.1.2 }
+      trial-wan: { ipv4_address: 198.18.0.2 }
+
+  router-branch:
+    <<: *site
+    command: ["ip route replace 198.18.1.0/24 via 198.18.0.2 && exec sleep infinity"]
+    sysctls: { net.ipv4.ip_forward: "1" }
+    networks:
+      trial-branch: { ipv4_address: 198.18.2.2 }
+      trial-wan: { ipv4_address: 198.18.0.3 }
+
+  hq:
+    <<: *site
+    command: ["ip route replace 198.18.2.0/24 via 198.18.1.2 && ip route replace 198.18.0.0/24 via 198.18.1.2 && exec sleep infinity"]
+    networks:
+      probectl: {}
+      trial-hq: { ipv4_address: 198.18.1.10 }
+
+  branch:
+    <<: *site
+    command: ["ip route replace 198.18.1.0/24 via 198.18.2.2 && ip route replace 198.18.0.0/24 via 198.18.2.2 && exec sleep infinity"]
+    networks:
+      probectl: {}
+      trial-branch: { ipv4_address: 198.18.2.10 }
+
+  agent-hq:
+    <<: *trial-agent
+    network_mode: "service:hq"
+    environment:
+      PROBECTL_AGENT_JOIN_TOKEN: "${PROBECTL_TRIAL_TOKEN_HQ:-}"
+      SSL_CERT_FILE: /certs/ca.crt
+    volumes:
+      - agent-hq:/state
+      - certs:/certs:ro
+      - ./trial-agent-hq.yml:/etc/probectl/agent.yml:ro
+
+  agent-branch:
+    <<: *trial-agent
+    network_mode: "service:branch"
+    environment:
+      PROBECTL_AGENT_JOIN_TOKEN: "${PROBECTL_TRIAL_TOKEN_BRANCH:-}"
+      SSL_CERT_FILE: /certs/ca.crt
+    volumes:
+      - agent-branch:/state
+      - certs:/certs:ro
+      - ./trial-agent-branch.yml:/etc/probectl/agent.yml:ro
+
+  # `./scripts/trial.sh browser` adds this one: a real Chromium for page tests.
+  agent-browser:
+    build:
+      context: ../..
+      dockerfile: deploy/docker/Dockerfile.browser-agent
+    image: probectl-browser-agent-eval:dev
+    profiles: ["trial-browser"]
+    depends_on: [control]
+    environment:
+      PROBECTL_AGENT_JOIN_TOKEN: "${PROBECTL_TRIAL_TOKEN_BROWSER:-}"
+      SSL_CERT_FILE: /certs/ca.crt
+    volumes:
+      - agent-browser:/var/lib/probectl
+      - certs:/certs:ro
+      - ./trial-agent-browser.yml:/etc/probectl/agent.yml:ro
+    networks: [probectl]
+    command: ["-config", "/etc/probectl/agent.yml"]
+    shm_size: 1gb
+    restart: unless-stopped
+
+networks:
+  trial-hq: { ipam: { config: [{ subnet: 198.18.1.0/24 }] } }
+  trial-branch: { ipam: { config: [{ subnet: 198.18.2.0/24 }] } }
+  trial-wan: { ipam: { config: [{ subnet: 198.18.0.0/24 }] } }
+
+volumes:
+  agent-hq: {}
+  agent-branch: {}
+  agent-browser: {}

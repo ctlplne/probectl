@@ -97,25 +97,26 @@ consumes data and never observes the network itself.
 
 ## Try it
 
+**Try it on your computer.** One command builds probectl from this checkout and
+starts a console you can sign in to, with two test agents already measuring:
+
+```sh
+./scripts/trial.sh
+```
+
+It needs Docker with Compose v2, `openssl` and about 10 GB of free disk. The first
+run can take 10 minutes or more, because it builds everything. It prints the
+address, the user and the password when it is ready. Only your own computer can
+reach it, and `./scripts/trial.sh down` removes it.
+[Getting started](docs/getting-started.md#path-a-try-it-on-your-computer) says
+what you are looking at and what to try first.
+
 **Install for a customer.** Start at
 [Install probectl: start here](docs/ops/install-front-door.md). One signed
 deployment bundle and the command `probectl install` deploy the control plane
 and the sensors, wave by wave, with a person approving each wave. Download the
 bundle from the [latest release](https://github.com/ctlplne/probectl/releases/latest).
 Manual procedures are in [Advanced operations](docs/advanced-operations.md).
-
-**See first data on a laptop.** The evaluation stack needs Docker and no Go
-toolchain. The viewer waits for control-plane readiness and sample topology data,
-then prints the service map the control plane built from recorded sample flows:
-
-```sh
-docker compose -f deploy/compose/eval.yml up --build -d
-docker compose -f deploy/compose/eval.yml --profile tools run --rm --no-deps viewer
-```
-
-The evaluation stack runs with unauthenticated admin access on a loopback-only
-address. Never use it for production. [Getting started](docs/getting-started.md)
-explains each step, the output and the synthetic-probe path.
 
 **Run a production-shaped control plane.** Follow [Install](docs/install.md)
 for the [HTTPS](docs/glossary.md#tls) Compose stack, real certificates and [Kubernetes](docs/glossary.md#kubernetes) with [Helm](docs/glossary.md#helm). Pin a

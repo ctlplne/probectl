@@ -1,0 +1,44 @@
+# The trial's page-rendering agent, added by `./scripts/trial.sh browser`
+# (trial.yml). It opens the pages of your browser tests in Chromium.
+apiVersion: probectl.io/agent/v1
+
+control_plane:
+  grpc_addr: "control:9443"
+
+tls:
+  cert_file: /var/lib/probectl/identity/cert.pem
+  key_file: /var/lib/probectl/identity/key.pem
+  ca_file: /certs/ca.crt
+  server_name: "control"
+
+identity:
+  server: "https://control:8443"
+
+buffer:
+  dir: /var/lib/probectl/buffer
+
+artifact_store:
+  mode: filesystem
+  dir: /var/lib/probectl/objects
+
+agent:
+  hostname: "browser"
+  capabilities: ["browser", "http", "icmp", "tcp", "dns"]
+  labels:
+    region: trial
+    site: "browser"
+  heartbeat_interval: 30s
+
+browser:
+  driver: browser
+  worker:
+    command: node
+    path: /worker/worker.mjs
+    step_timeout: 15s
+
+test_sync:
+  # D-57: this trial is a single-tenant install and one operator owns both ends
+  # (you run the control plane and this agent), so the agent may run tests that
+  # target private or loopback addresses. An agent of a hosted control plane
+  # keeps the default, false.
+  allow_private_targets: true

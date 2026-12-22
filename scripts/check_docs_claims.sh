@@ -219,16 +219,21 @@ run_checks() { # run_checks <root>
        "$r/deploy/compose/README.md" "$r/deploy/compose/eval.yml" 2>/dev/null | grep -q .; then
     echo "DOCS-S17: uncited quickstart timing promise found; use readiness-based language" >&2; f=1
   fi
-  if ! grep -q 'viewer waits for control-plane readiness and sample topology data' "$r/README.md" 2>/dev/null \
-     || ! grep -q 'viewer waits for control-plane readiness and sample topology data' "$r/docs/getting-started.md" 2>/dev/null \
+  if ! grep -q 'viewer waits for control-plane readiness and sample topology data' "$r/docs/getting-started.md" 2>/dev/null \
      || ! grep -q 'viewer waits for control-plane readiness and sample topology data' "$r/docs/install.md" 2>/dev/null \
-     || ! grep -q -- '--profile tools run --rm --no-deps viewer' "$r/README.md" 2>/dev/null \
      || ! grep -q -- '--profile tools run --rm --no-deps viewer' "$r/docs/getting-started.md" 2>/dev/null \
      || ! grep -q -- '--profile tools run --rm --no-deps viewer' "$r/docs/install.md" 2>/dev/null \
      || ! grep -q 'until curl .*readyz' "$r/deploy/compose/eval.yml" 2>/dev/null \
      || ! grep -Fq "grep -Eq '\"flow_edges\"[[:space:]]*:[[:space:]]*[1-9][0-9]*'" "$r/deploy/compose/eval.yml" 2>/dev/null \
      || ! grep -q 'sample topology data did not arrive' "$r/deploy/compose/eval.yml" 2>/dev/null; then
     echo "DOCS-S17: eval viewer must gate success on readiness plus non-empty sample topology data" >&2; f=1
+  fi
+  # The README's own first command is the trial, which waits the same way: for
+  # the control plane, for each agent to enroll, and for a real result.
+  if ! grep -q '^\./scripts/trial\.sh$' "$r/README.md" 2>/dev/null \
+     || ! grep -q '^wait_ready || die' "$r/scripts/trial.sh" 2>/dev/null \
+     || ! grep -q '/v1/results/latest' "$r/scripts/trial.sh" 2>/dev/null; then
+    echo "DOCS-S17: the README must start from ./scripts/trial.sh, and that script must wait for readiness and a real result" >&2; f=1
   fi
 
   # DOCS-S18: evidence consolidation is implemented; incident-duration
@@ -430,9 +435,13 @@ EOF
 The viewer waits for control-plane readiness and sample topology data.
 EOF
   cat >> "$d/README.md" <<'EOF'
-The viewer waits for control-plane readiness and sample topology data.
-docker compose -f deploy/compose/eval.yml --profile tools run --rm --no-deps viewer
+./scripts/trial.sh
 Reducing MTTI or MTTR is a design intent, not a measured outcome.
+EOF
+  mkdir -p "$d/scripts"
+  cat > "$d/scripts/trial.sh" <<'EOF'
+wait_ready || die "not ready"
+api GET /v1/results/latest
 EOF
   cat > "$d/deploy/compose/eval.yml" <<'EOF'
 services:

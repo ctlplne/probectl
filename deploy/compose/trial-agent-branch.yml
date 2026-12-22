@@ -1,0 +1,47 @@
+# The `make trial` test agent at the made-up branch site (trial.yml). It runs the
+# tests you create in the console; nothing needs editing here.
+apiVersion: probectl.io/agent/v1
+
+control_plane:
+  grpc_addr: "control:9443"
+
+tls:
+  cert_file: /state/identity/cert.pem
+  key_file: /state/identity/key.pem
+  ca_file: /certs/ca.crt
+  server_name: "control"
+
+identity:
+  server: "https://control:8443"
+
+buffer:
+  dir: /state/buffer
+
+artifact_store:
+  mode: filesystem
+  dir: /state/objects
+
+agent:
+  hostname: "branch"
+  capabilities: ["icmp", "tcp", "udp", "dns", "http", "voice", "a2a"]
+  labels:
+    region: trial
+    site: "branch"
+  heartbeat_interval: 30s
+
+# The hq agent reaches this one at its site address, through both routers.
+a2a:
+  enabled: true
+  advertise_host: "198.18.2.10"
+  allow_private_targets: true
+
+path:
+  enabled: true
+  interval: 1m
+
+test_sync:
+  # D-57: this trial is a single-tenant install and one operator owns both ends
+  # (you run the control plane and this agent), so the agent may run tests that
+  # target private or loopback addresses. An agent of a hosted control plane
+  # keeps the default, false.
+  allow_private_targets: true

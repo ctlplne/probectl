@@ -34,15 +34,20 @@ import (
 const agentConfigAPIVersion = "apiVersion: probectl.io/agent/v1"
 
 // sovereignAgentConfigs are the only shipped agent configs that may opt in:
-// the canaries eval-synthetic.yml runs beside the single-profile eval stack.
+// the agents eval-synthetic.yml and trial.yml run beside the single-profile
+// eval stack.
 var sovereignAgentConfigs = map[string]bool{
-	"deploy/compose/eval-agent.yml":         true,
-	"deploy/compose/eval-browser-agent.yml": true,
+	"deploy/compose/eval-agent.yml":          true,
+	"deploy/compose/eval-browser-agent.yml":  true,
+	"deploy/compose/trial-agent-hq.yml":      true,
+	"deploy/compose/trial-agent-branch.yml":  true,
+	"deploy/compose/trial-agent-browser.yml": true,
 }
 
-// sovereignStackFiles are the compose files that run those canaries; none may
+// sovereignStackFiles are the compose files that run those agents; none may
 // move the control plane off PROBECTL_DEPLOYMENT_PROFILE=single.
-var sovereignStackFiles = []string{"deploy/compose/eval.yml", "deploy/compose/eval-synthetic.yml"}
+var sovereignStackFiles = []string{"deploy/compose/eval.yml", "deploy/compose/eval-synthetic.yml",
+	"deploy/compose/eval-sso.yml", "deploy/compose/trial.yml"}
 
 // sovereignReasonPhrases must appear in the comment directly above the
 // opt-in, so the reason travels with the value.
@@ -264,11 +269,14 @@ func TestSovereignAgentConfigsRunBesideTheSingleProfile(t *testing.T) {
 			}
 		}
 	}
-	synthetic := readRepoFile(t, "deploy", "compose", "eval-synthetic.yml")
+	stack := ""
+	for _, f := range sovereignStackFiles {
+		stack += readRepoFile(t, filepath.FromSlash(f))
+	}
 	for name := range sovereignAgentConfigs {
 		mount := "./" + filepath.Base(name) + ":/etc/probectl/agent.yml"
-		if !strings.Contains(synthetic, mount) {
-			t.Errorf("eval-synthetic.yml no longer mounts %s (%q); a sovereign agent config that the single-profile stack does not run must not opt in", name, mount)
+		if !strings.Contains(stack, mount) {
+			t.Errorf("the evaluation stack no longer mounts %s (%q); a sovereign agent config that the single-profile stack does not run must not opt in", name, mount)
 		}
 	}
 }

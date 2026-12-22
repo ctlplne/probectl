@@ -35,6 +35,8 @@ stack bundles a producer; for the others, attach one next
 | `eval-synthetic.yml`             | overlay on `eval.yml` that adds the agent CA + gRPC listener + a self-enrolling canary (synthetic probes)                                                                          |
 | `eval-agent.yml`                 | the canary config the `eval-synthetic.yml` overlay mounts (one inline HTTP probe)                                                                                                  |
 | `eval-browser-agent.yml`         | rendered-browser agent config used by the opt-in `browser-synthetic` profile (Playwright + explicit `browser_driver: browser`)                                                     |
+| `trial.yml`                      | overlay `./scripts/trial.sh` adds to the three eval files: two test agents at two made-up sites joined by two routers, and an optional page-rendering agent |
+| `trial-agent-*.yml`              | the configs of those three agents                                                                                                                                                 |
 | `dev.yml`                        | Local dev **dependency** stack: Postgres, Kafka, ClickHouse, Prometheus — no control plane (you run that from source)                                                              |
 | `prometheus.yml`                 | Prometheus config used by the `dev.yml` stack                                                                                                                                      |
 | `clickhouse-backups.xml`         | ClickHouse server config that whitelists `/backups` as a server-side `BACKUP`/`RESTORE` path (used by `dev.yml`)                                                                   |
@@ -195,11 +197,20 @@ deployment's real OIDC/SCIM configuration for any production use.
 
 ## Evaluation stack (`eval.yml` + overlays) — local only, never production
 
-The fastest path from nothing to **visible data**: brings up Postgres + Kafka +
-the control plane **plus a producer** — an eBPF agent in fixture mode, replaying
-a recorded, clearly-labeled SAMPLE flow file (no kernel needed; works on
-macOS/Windows/Linux). The control plane folds those flows into the
-`/v1/topology` service map — your first data.
+To try probectl, run the script. It starts these files together, makes the
+secrets, enrolls two agents and prints the console's address, user and password:
+
+```sh
+./scripts/trial.sh
+```
+
+[Getting started](../../docs/getting-started.md#path-a-try-it-on-your-computer)
+explains it. The rest of this section is for working on the stack itself.
+
+`eval.yml` alone brings up Postgres, Kafka, the control plane and **a producer**:
+an eBPF agent in fixture mode, replaying a recorded, clearly labeled SAMPLE flow
+file (no kernel needed; works on macOS, Windows and Linux). The control plane
+folds those flows into the `/v1/topology` service map:
 
 ```sh
 docker compose -f deploy/compose/eval.yml up --build -d
@@ -209,49 +220,36 @@ docker compose -f deploy/compose/eval.yml --profile tools run --rm --no-deps vie
 
 It is fenced as evaluation-only on purpose: the API runs **dev auth** (every
 request is an unauthenticated admin), so it **binds loopback inside the
-container and publishes no port** — loopback is `127.0.0.1`, the interface
-whose traffic never leaves its host (here, never even leaves the container), so
-the no-auth API is physically unreachable from your network; you read it
-through the in-namespace `viewer` helper. The bus is plaintext and the cert
-self-signed. The release image refuses dev auth outright, so this stack builds
-its own local dev-auth image. Layer `eval-synthetic.yml` on top to add an
-enrolled canary running synthetic probes. Its `synthetic` profile runs the
-portable HTTP transaction driver. To exercise real Chromium instead, mint a
-fresh join token and start the separate combined agent/worker image:
+container and publishes no port**. Loopback is `127.0.0.1`, the interface whose
+traffic never leaves its host, so the no-auth API cannot be reached from your
+network; you read it through the in-namespace `viewer` helper. The bus is
+plaintext and the certificate self-signed. The release image refuses dev auth
+outright, so this stack builds its own local dev-auth image.
+
+`eval-synthetic.yml` adds the agent CA, the agent listener and an enrolled canary
+that runs synthetic probes. Its `browser-synthetic` profile runs the page-rendering
+agent instead: a combined agent and Playwright image that opens no listener, talks
+to its worker over stdin and stdout, and sends results over mTLS.
+
+`eval-sso.yml` turns dev auth off and adds a demo identity provider, so the
+console can be published to `127.0.0.1`. Its header has the steps by hand. It
+needs the same `.env.eval` as the rest of the stack, because
+`PROBECTL_EVAL_ENVELOPE_KEY` unlocks the agent CA in the database. If startup
+reports `unseal intermediate key`, restore the original file and bring the stack
+up again. Do not replace the key or delete the database to hide the error, and
+keep the file out of Git.
+
+The console and Dex each need a free port on this computer. To move them, set
+`PROBECTL_EVAL_UI_PORT=18443` and `PROBECTL_EVAL_DEX_PORT=19556` before starting,
+then open `https://localhost:18443/ui/`. Compose keeps the issuer, the Dex
+listener and the allowed callback in agreement. Recreate the whole stack when you
+change them, because Dex shares the control container's network namespace.
+
+Whichever files started it, this removes all of it and its data:
 
 ```sh
-PROBECTL_JOIN_TOKEN=pjt_xxx docker compose --env-file deploy/compose/.env.eval \
-  -f deploy/compose/eval.yml -f deploy/compose/eval-synthetic.yml \
-  --profile browser-synthetic up --build -d --no-deps browser-canary
+docker compose -p probectl-eval down -v --remove-orphans
 ```
-
-That image opens no browser-worker listener; the Go agent communicates with its
-Playwright child over stdin/stdout and sends results to the control plane over
-mTLS. The full walkthrough is
-[`docs/getting-started.md`](../../docs/getting-started.md); for anything real,
-use `probectl.yml`.
-
-To switch this evaluation to real browser sign-in, follow the generated-secret
-steps in [`eval-sso.yml`](eval-sso.yml), then start it with the **same**
-`deploy/compose/.env.eval` created by `make first-data`:
-
-```sh
-docker compose --env-file deploy/compose/.env.eval \
-  -f deploy/compose/eval.yml -f deploy/compose/eval-sso.yml up --build -d
-```
-
-The SSO overlay forwards that envelope key to unlock the stored agent CA. If
-startup reports `unseal intermediate key`, restore the original environment
-file and recreate the stack with the command above. Do not replace the key or
-delete the database to hide the error. Keep the secret file out of Git. A fresh
-SSO-only evaluation generates this file once using the overlay's instructions.
-
-The UI and Dex each need a reachable HTTPS port. To avoid other local stacks,
-set `PROBECTL_EVAL_UI_PORT=18443` and `PROBECTL_EVAL_DEX_PORT=19556` before
-running that command, then open `https://localhost:18443/ui/`. Compose keeps
-the issuer, Dex listener and allowed callback in agreement and publishes both
-ports on `127.0.0.1` only. Recreate the whole stack when changing ports because
-Dex shares the control container's network namespace.
 
 ## Local dev dependency stack (`dev.yml`)
 

@@ -573,8 +573,11 @@ public trust bundle itself on every start. See the
 
 To see data without any of this, use the evaluation stack:
 
-- **See data in one command (no Go toolchain, any OS):** the **evaluation stack**
-  [`deploy/compose/eval.yml`](../deploy/compose/eval.yml) brings up a control plane
+- **Try the console on one computer (no Go toolchain, any OS):** run
+  `./scripts/trial.sh`. It starts a console you can sign in to, with two test
+  agents already measuring ([Getting started](getting-started.md#path-a-try-it-on-your-computer)).
+- **See data through the API only:** the **evaluation stack** under it,
+  [`deploy/compose/eval.yml`](../deploy/compose/eval.yml), brings up a control plane
   plus a sample producer so you can watch real data flow end to end:
 
   ```sh

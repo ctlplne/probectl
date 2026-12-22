@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -272,9 +273,9 @@ tls:
 // new one is covered the day it is added rather than the day someone remembers
 // to extend a list.
 func TestShippedAgentConfigsLoadStrictly(t *testing.T) {
-	// The rendered-browser config needs its worker paths faked on a host, and
-	// TestShippedRenderedBrowserConfigLoadsStrictly covers it properly.
-	skip := map[string]bool{"eval-browser-agent.yml": true}
+	// The rendered-browser configs need their worker paths faked on a host, and
+	// TestShippedRenderedBrowserConfigLoadsStrictly covers them properly.
+	skip := map[string]bool{"eval-browser-agent.yml": true, "trial-agent-browser.yml": true}
 
 	var found []string
 	root := filepath.Join("..", "..", "deploy")
@@ -377,13 +378,20 @@ func TestShippedRenderedBrowserConfigLoadsStrictly(t *testing.T) {
 	// the release-container smoke separately proves /worker/worker.mjs + node.
 	t.Setenv("PROBECTL_AGENT_BROWSER_WORKER_COMMAND", os.Args[0])
 	t.Setenv("PROBECTL_AGENT_BROWSER_WORKER_PATH", os.Args[0])
-	path := filepath.Join("..", "..", "deploy", "compose", "eval-browser-agent.yml")
-	cfg, err := Load(path)
-	if err != nil {
-		t.Fatalf("load shipped rendered-browser config: %v", err)
-	}
-	if cfg.Browser.Driver != "browser" || cfg.Canaries[0].Params["browser_driver"] != "browser" {
-		t.Fatalf("rendered browser selection drifted: browser=%+v canary=%+v", cfg.Browser, cfg.Canaries[0])
+	for _, name := range []string{"eval-browser-agent.yml", "trial-agent-browser.yml"} {
+		cfg, err := Load(filepath.Join("..", "..", "deploy", "compose", name))
+		if err != nil {
+			t.Fatalf("load shipped rendered-browser config %s: %v", name, err)
+		}
+		// Coverage counts an agent for a test only when it declares the test's type.
+		if cfg.Browser.Driver != "browser" || !slices.Contains(cfg.Agent.Capabilities, "browser") {
+			t.Fatalf("%s: rendered browser selection drifted: browser=%+v capabilities=%v", name, cfg.Browser, cfg.Agent.Capabilities)
+		}
+		for _, c := range cfg.Canaries {
+			if c.Type == "browser" && c.Params["browser_driver"] != "browser" {
+				t.Fatalf("%s: canary %+v does not ask for the browser", name, c)
+			}
+		}
 	}
 }
 

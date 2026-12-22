@@ -40,10 +40,10 @@ comes before every credential.
 
 - A running control plane in session auth. Install it with the
   [install front door](../ops/install-front-door.md), or by hand with
-  [Install](../install.md). The evaluation stack is the other route:
-  [`make first-data`](../getting-started.md#one-command-make-first-data)
-  starts a throwaway control plane and a synthetic sensor and prints the first
-  result. Use it to see the loop once, not to install.
+  [Install](../install.md). The trial is the other route:
+  [`./scripts/trial.sh`](../getting-started.md#path-a-try-it-on-your-computer)
+  starts a throwaway control plane, its console and two sensors on one computer.
+  Use it to see the loop once, not to install.
 - The control plane's sensor listener turned on, with the agent
   [certificate authority](../glossary.md#ca) created. The production-shaped
   stack ships with the listener off. [Install](../install.md#deploy-your-first-agent--see-data)
@@ -104,7 +104,7 @@ probectl me show
 ```
 
 You should see your tenant ID, user ID and permission keys. `me show` calls
-`GET /v1/me` ([`v1.go`](../../internal/control/v1.go) line 277).
+`GET /v1/me` ([`v1.go`](../../internal/control/v1.go) line 273).
 
 ## Step 4: enroll the first sensor
 
@@ -165,8 +165,8 @@ addresses unless two things agree. The test carries the per-test
 `allow_private_targets` exception, and the sensor's own configuration allows it.
 The web form selects the exception for the loopback default and clears it when
 you change the probe type, so a public target never inherits it
-([`OnboardingPage.tsx`](../../web/src/routes/OnboardingPage.tsx) lines 182 and
-585). The exception needs the admin-only `test.allow_private` permission and is
+([`OnboardingPage.tsx`](../../web/src/routes/OnboardingPage.tsx) lines 184 and
+596). The exception needs the admin-only `test.allow_private` permission and is
 written to the audit trail
 ([Configuration](../configuration.md#when-to-set-allow_private_targets-true)).
 
@@ -189,7 +189,7 @@ probectl --json result latest
 ```
 
 `GET /v1/results/latest` (permission `test.read`) returns it
-([`v1.go`](../../internal/control/v1.go) line 154) from an in-memory view of the
+([`v1.go`](../../internal/control/v1.go) line 152) from an in-memory view of the
 latest result per series ([`resultview.go`](../../internal/control/resultview.go) lines 141 to 166). A successful HTTP check
 shows `"success": true`. A failed probe is also a result, with `"success":
 false`. The fields are listed in
@@ -217,13 +217,14 @@ opens the targets page. The page also has a producer chooser and an engine
 readiness list. When your role lacks the permission to inspect a plane, the
 server appends `request <permission> for the next action` to that plane's
 detail and points its next action back at `/onboarding`, instead of showing
-whether the plane has data ([`onboardingapi.go`](../../internal/control/onboardingapi.go)
+whether the plane has data. Every other next action opens the page that shows the
+plane, which also says which setting turns it on when it is off ([`onboardingapi.go`](../../internal/control/onboardingapi.go)
 lines 168 to 216). The **Token minted (setup only)** line is not one of the four.
 
 ## Optional: see the map and add a second plane
 
 The same result feeds the service map. Read it with `probectl topology show`
-(`GET /v1/topology`, [`v1.go`](../../internal/control/v1.go) line 168), and read
+(`GET /v1/topology`, [`v1.go`](../../internal/control/v1.go) line 166), and read
 [Topology and change](../features/topology-and-change.md) for how the graph is
 built. To add real host connections next to synthetic results, deploy the
 [eBPF](../glossary.md#ebpf) (extended Berkeley Packet Filter) sensor from

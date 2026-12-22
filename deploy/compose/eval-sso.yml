@@ -1,18 +1,26 @@
 # probectl — EVALUATION overlay: real SSO, and therefore a reachable WEB UI.
 # ============================================================================
-# Layer this ON TOP OF eval.yml when you want to evaluate the product through
-# its interface rather than through the API:
+# ./scripts/trial.sh uses this file for you. By hand, layer it ON TOP OF eval.yml
+# when you want to evaluate the product through its interface rather than through
+# the API. Keep the secrets in one file, so every later command finds them
+# (`htpasswd` asks for the password you will sign in with; the quotes matter):
 #
-#     export DEX_CLIENT_SECRET="$(openssl rand -hex 32)"
-#     export DEX_DEMO_PASSWORD_HASH="$(htpasswd -bnBC 12 demo 'choose-a-password' | cut -d: -f2)"
-#     export PROBECTL_SESSION_HMAC_KEY="$(openssl rand -hex 32)"
-#     [ -s .env.eval ] || (umask 077; printf 'PROBECTL_EVAL_ENVELOPE_KEY=%s\n' "$(openssl rand -base64 32)" > .env.eval)
-#     docker compose --env-file .env.eval -f eval.yml -f eval-sso.yml up --build -d
-#     open https://localhost:8443/ui/      # sign in as demo@probectl.local
+#     [ -s deploy/compose/.env.eval ] || (umask 077; printf 'PROBECTL_EVAL_ENVELOPE_KEY=%s\n' \
+#         "$(openssl rand -base64 32)" > deploy/compose/.env.eval)
+#     printf "PROBECTL_SESSION_HMAC_KEY='%s'\nDEX_CLIENT_SECRET='%s'\nDEX_DEMO_PASSWORD_HASH='%s'\n" \
+#         "$(openssl rand -hex 32)" "$(openssl rand -hex 32)" \
+#         "$(htpasswd -nBC 12 demo | cut -d: -f2)" >> deploy/compose/.env.eval
+#     docker compose --env-file deploy/compose/.env.eval -f deploy/compose/eval.yml \
+#         -f deploy/compose/eval-sso.yml up --build -d
+#     docker compose -p probectl-eval exec control /usr/local/bin/app \
+#         bootstrap-admin -email demo@probectl.local
+#     # then open https://localhost:8443/ui/ and sign in as demo@probectl.local
 #
-# Reuse the .env.eval created by `make first-data`; never regenerate its key
-# while keeping the database. It unlocks the enrolled-agent CA already stored
-# there. Missing/wrong keys must continue to fail closed at startup.
+# If the stack also runs eval-synthetic.yml, name that file too, in every command.
+#
+# Never regenerate the envelope key while keeping the database. It unlocks the
+# enrolled-agent CA already stored there. Missing/wrong keys must continue to
+# fail closed at startup.
 #
 # If another stack holds either port, choose unused loopback ports. Both sides
 # of OIDC (the browser and control plane) use the same Dex port:
