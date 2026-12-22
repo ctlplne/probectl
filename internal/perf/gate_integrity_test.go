@@ -7,8 +7,11 @@
 package perf
 
 import (
+	"os"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestScaleGateCatchesInjectedRegression is the explicit PLAT-10 gate-integrity
@@ -81,5 +84,53 @@ func TestScaleGateCatchesInjectedRegression(t *testing.T) {
 	healthy.evaluate()
 	if len(healthy.Violations) != 0 {
 		t.Fatalf("PLAT-10: a healthy report must trip no gate, got %v", healthy.Violations)
+	}
+}
+
+// The full-stack gates measured the tenant query time and the flow rate and
+// then let any value pass.
+func TestFullStackGatesHoldQueriesAndFlowsToTheTier(t *testing.T) {
+	for _, p := range Profiles(1) {
+		slow := FullStackReport{Scale: ScaleReport{Profile: p, AtCIScale: true}, QueryP95: p.SLO.MaxQueryP95 + time.Millisecond}
+		slow.judgeQueries()
+		quick := FullStackReport{Scale: ScaleReport{Profile: p}, QueryP95: p.SLO.MaxQueryP95}
+		quick.judgeQueries()
+		if p.SLO.MaxQueryP95 <= 0 || len(slow.Scale.Violations) != 1 || len(quick.Scale.Violations) != 0 {
+			t.Errorf("%s: query ceiling %s: slow %v, quick %v", p.Tier, p.SLO.MaxQueryP95, slow.Scale.Violations, quick.Scale.Violations)
+		}
+		floor := p.SLO.MinFlowRecords()
+		for _, tc := range []struct {
+			rate     float64
+			ci       bool
+			violates int
+		}{{floor / 2, false, 1}, {floor, false, 0}, {floor / 2, true, 0}} {
+			run := FullStackFlowReport{Profile: p, AtCIScale: tc.ci, RecordsSec: tc.rate}
+			run.judgeThroughput()
+			if floor <= 0 || len(run.Violations) != tc.violates {
+				t.Errorf("%s: %.0f records/s against a floor of %.0f (ci %v) = %v", p.Tier, tc.rate, floor, tc.ci, run.Violations)
+			}
+		}
+	}
+}
+
+// go test kills the process at its own timeout with a panic, so the make target
+// must allow more than the longest tier allows itself.
+func TestScaleGateTargetOutlivesTheLongestTier(t *testing.T) {
+	makefile, err := os.ReadFile("../../Makefile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`-timeout (\d+m) -run '\^TestScaleGate' \./internal/perf/\n\n\.PHONY: scale-gate-m`).FindSubmatch(makefile)
+	if m == nil {
+		t.Fatal("the scale-gate target has no timeout this test can read")
+	}
+	limit, err := time.ParseDuration(string(m[1]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range Profiles(1) {
+		if own := max(scaleGateTimeout(p.Tier, 1), flowPlaneTimeout(p.Tier, 1)); limit <= own {
+			t.Errorf("make scale-gate stops after %s; tier %s allows itself %s", limit, p.Tier, own)
+		}
 	}
 }

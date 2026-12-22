@@ -251,7 +251,17 @@ func DriveFullStack(ctx context.Context, b bus.Bus, w tsdb.Writer, count QueryCo
 	}
 	rep.TenantsQueried = cfg.Tenants
 	rep.QueryP95 = qLat.Summary().P95
+	rep.judgeQueries()
 	return rep, nil
+}
+
+// judgeQueries holds the tenant queries to the tier's ceiling, at every scale: a
+// smaller run has less to read.
+func (r *FullStackReport) judgeQueries() {
+	if limit := r.Scale.Profile.SLO.MaxQueryP95; limit > 0 && r.QueryP95 > limit {
+		r.Scale.Violations = append(r.Scale.Violations, fmt.Sprintf(
+			"%s: tenant query p95 %s above the %s ceiling (PROVISIONAL SLO)", r.Scale.Profile.Tier, r.QueryP95, limit))
+	}
 }
 
 func fullStackConfirmationRange(cfg IngestConfig) time.Duration {

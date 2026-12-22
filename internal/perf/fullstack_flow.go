@@ -128,7 +128,7 @@ func DriveFullStackFlow(ctx context.Context, b bus.Bus, st flowstore.Store, part
 	if cfg.SettleTimeout <= 0 {
 		cfg.SettleTimeout = 2 * time.Minute
 	}
-	records := cfg.TotalResults() * 4
+	records := cfg.TotalResults() * flowRecordsPerResult
 	if records < 200 {
 		records = 200
 	}
@@ -251,6 +251,7 @@ func DriveFullStackFlow(ctx context.Context, b bus.Bus, st flowstore.Store, part
 			"%s: flow consumer loss counters non-zero: rejected=%d dead_lettered=%d dropped=%d",
 			profile.Tier, rep.Rejected, rep.DeadLettered, rep.Dropped))
 	}
+	rep.judgeThroughput()
 	if rep.QueryP95 > maxFlowQueryP95 {
 		rep.Violations = append(rep.Violations, fmt.Sprintf(
 			"%s: flow TopTalkers query p95 %s above %s", profile.Tier, rep.QueryP95, maxFlowQueryP95))
@@ -270,6 +271,15 @@ func DriveFullStackFlow(ctx context.Context, b bus.Bus, st flowstore.Store, part
 			profile.Tier, rep.PartsBefore.ActiveParts, rep.PartsAfter.ActiveParts, rep.MaxNewParts))
 	}
 	return rep, nil
+}
+
+// judgeThroughput holds the drive to the tier's flow floor at full scale. A
+// scaled-down run proves the gate, not the platform, as in ScaleReport.evaluate.
+func (r *FullStackFlowReport) judgeThroughput() {
+	if floor := r.Profile.SLO.MinFlowRecords(); !r.AtCIScale && floor > 0 && r.RecordsSec < floor {
+		r.Violations = append(r.Violations, fmt.Sprintf(
+			"%s: flow throughput %.0f records/s below the %.0f/s floor (PROVISIONAL SLO)", r.Profile.Tier, r.RecordsSec, floor))
+	}
 }
 
 // runFullStackFlowGate wires the REAL flow stack — Kafka plus ClickHouse — and

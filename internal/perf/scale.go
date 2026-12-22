@@ -63,7 +63,13 @@ type ScaleSLO struct {
 	// tenant's p95 under a flooding neighbor divided by its solo p95.
 	// (F57: no cross-tenant performance bleed.)
 	MaxNoisyInflation float64
+	// MaxQueryP95 ceilings one tenant's query against the real store.
+	MaxQueryP95 time.Duration
 }
+
+// MinFlowRecords floors flow records/sec at full scale: the ingest floor times
+// the volume the flow drive carries for each result.
+func (s ScaleSLO) MinFlowRecords() float64 { return s.MinIngestThroughput * flowRecordsPerResult }
 
 // Profile is one tier's load shape at full scale.
 type Profile struct {
@@ -94,7 +100,7 @@ func Profiles(scale float64) []Profile {
 				Tenants: 1, AgentsPerTenant: s(25), TestsPerAgent: 4,
 				ResultsPerTest: s(40), Producers: 4, SettleTimeout: 60 * time.Second,
 			},
-			SLO:     ScaleSLO{MinIngestThroughput: 1500, MaxPublishP95: 50 * time.Millisecond, MaxNoisyInflation: 0}, // single-tenant: no neighbor
+			SLO:     ScaleSLO{MinIngestThroughput: 1500, MaxPublishP95: 50 * time.Millisecond, MaxNoisyInflation: 0, MaxQueryP95: time.Second}, // single-tenant: no neighbor
 			Comment: "homelab/compose single-tenant",
 		},
 		{
@@ -103,7 +109,7 @@ func Profiles(scale float64) []Profile {
 				Tenants: 8, AgentsPerTenant: s(40), TestsPerAgent: 4,
 				ResultsPerTest: s(40), Producers: 8, SettleTimeout: 90 * time.Second,
 			},
-			SLO:     ScaleSLO{MinIngestThroughput: 3000, MaxPublishP95: 50 * time.Millisecond, MaxNoisyInflation: 2},
+			SLO:     ScaleSLO{MinIngestThroughput: 3000, MaxPublishP95: 50 * time.Millisecond, MaxNoisyInflation: 2, MaxQueryP95: time.Second},
 			Comment: "HA small pooled multi-tenant",
 		},
 		{
@@ -112,7 +118,7 @@ func Profiles(scale float64) []Profile {
 				Tenants: 32, AgentsPerTenant: s(100), TestsPerAgent: 5,
 				ResultsPerTest: s(40), Producers: 16, SettleTimeout: 5 * time.Minute,
 			},
-			SLO:     ScaleSLO{MinIngestThroughput: 10000, MaxPublishP95: 100 * time.Millisecond, MaxNoisyInflation: 2},
+			SLO:     ScaleSLO{MinIngestThroughput: 10000, MaxPublishP95: 100 * time.Millisecond, MaxNoisyInflation: 2, MaxQueryP95: 2 * time.Second},
 			Comment: "pooled many-tenant, thousands of agents",
 		},
 		{
@@ -121,7 +127,7 @@ func Profiles(scale float64) []Profile {
 				Tenants: 64, AgentsPerTenant: s(300), TestsPerAgent: 5,
 				ResultsPerTest: s(30), Producers: 32, SettleTimeout: 10 * time.Minute,
 			},
-			SLO:     ScaleSLO{MinIngestThroughput: 25000, MaxPublishP95: 200 * time.Millisecond, MaxNoisyInflation: 2},
+			SLO:     ScaleSLO{MinIngestThroughput: 25000, MaxPublishP95: 200 * time.Millisecond, MaxNoisyInflation: 2, MaxQueryP95: 2 * time.Second},
 			Comment: "MSP-scale pooled mix, tens of thousands of agents",
 		},
 		{
@@ -130,7 +136,7 @@ func Profiles(scale float64) []Profile {
 				Tenants: 100, AgentsPerTenant: s(1000), TestsPerAgent: 5,
 				ResultsPerTest: s(20), Producers: 64, SettleTimeout: 20 * time.Minute,
 			},
-			SLO:     ScaleSLO{MinIngestThroughput: 100000, MaxPublishP95: 250 * time.Millisecond, MaxNoisyInflation: 2},
+			SLO:     ScaleSLO{MinIngestThroughput: 100000, MaxPublishP95: 250 * time.Millisecond, MaxNoisyInflation: 2, MaxQueryP95: 2 * time.Second},
 			Comment: "100k-agent provider fan-out envelope",
 		},
 	}

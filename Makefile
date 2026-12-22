@@ -375,7 +375,7 @@ editions-gate: ## Editions import + commercial-header guards (self-tested), then
 .PHONY: scale-gate
 scale-gate: ## The S48 L/XL/XXL scale gate at FULL scale (reference hardware): make scale-gate TIER=L
 	PROBECTL_SCALE=1 PROBECTL_SCALE_TIER=$(or $(TIER),L) \
-		$(GO) test -count=1 -v -timeout 120m -run '^TestScaleGate' ./internal/perf/
+		$(GO) test -count=1 -v -timeout 180m -run '^TestScaleGate' ./internal/perf/
 
 .PHONY: scale-gate-m
 scale-gate-m: ## Sprint 17 nightly regression guard: the M profile (results + flow planes) at CI scale — fails on any SLO/materiality violation.

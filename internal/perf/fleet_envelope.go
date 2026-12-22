@@ -12,10 +12,9 @@ import (
 	"time"
 )
 
-// FleetEnvelopeReport is the 100k-agent fan-out side of the scale gate. It is
-// count-based on purpose: the lower-level agent tests prove disk-buffer frame
-// mechanics, while this driver proves the tier shape fans out across every
-// tenant and agent without sampling away a broken tenant.
+// FleetEnvelopeReport is the arithmetic of a tier's fleet: how many agents,
+// heartbeats and drain batches its shape comes to. It is a counting model, not a
+// test of the control plane.
 type FleetEnvelopeReport struct {
 	Tier             Tier
 	AtCIScale        bool
@@ -44,14 +43,15 @@ func (r FleetEnvelopeReport) String() string {
 		r.ReconnectAgents, r.DrainedResults, r.DrainBatches, r.TenantsQueried, r.QueryMismatches, verdict)
 }
 
-// fleetEnvelopeDrainChunk mirrors the reconnect-storm posture: a recovered fleet
-// drains in bounded batches instead of one platform-sized burst.
+// fleetEnvelopeDrainChunk is the batch size the model divides a reconnecting
+// fleet's results into.
 const fleetEnvelopeDrainChunk = 500
 
-// driveFleetEnvelope drives the control-plane fan-out shape for one tier:
-// registration, heartbeat, reconnect storm, bounded result drain, then a
-// tenant-by-tenant query pass. It intentionally checks every tenant because a
-// sampled query leg is how large-fleet scoping bugs hide.
+// driveFleetEnvelope walks one tier's shape and counts: one registration, one
+// heartbeat and one reconnect for each agent, and its offline results in batches
+// of fleetEnvelopeDrainChunk. It then checks the counts of every tenant against
+// the profile. It calls no agent, control-plane or store code, so it can say that
+// a profile adds up and nothing about how a fleet of that size behaves.
 func driveFleetEnvelope(ctx context.Context, tier Tier, scale float64) (FleetEnvelopeReport, error) {
 	profile, err := ProfileFor(tier, scale)
 	if err != nil {

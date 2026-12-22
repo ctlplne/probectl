@@ -24,9 +24,10 @@ import (
 // Flow-plane drive (Sprint 17, SCALE-002 drive-set gap): the scale gate drove
 // the RESULTS plane only; the FLOW plane — the volume plane where scale
 // actually bites — was missing from the drive set. This drives tier-scaled
-// NetFlow batches through the PRODUCTION FlowConsumer (verify + fairness +
-// enrich seams identical to runtime) into the flow store and asserts
-// completeness + throughput.
+// NetFlow batches through the PRODUCTION FlowConsumer into the flow store and
+// asserts completeness + throughput. The consumer has no enricher, no fairness
+// gate and no tenant binding here, so this measures verify and store, and says
+// nothing about shedding or enrichment.
 //
 // In-process gate: memory bus + memory flow store (the same honesty contract
 // as RunScaleGate — it proves the pipeline shape; the L/XL/XXL run drives real
@@ -50,15 +51,18 @@ func (r FlowPlaneReport) String() string {
 		r.Tier, r.AtCIScale, r.Records, r.Stored, r.Rejected, r.RecordsSec)
 }
 
-// driveFlowPlane pushes the tier's flow volume (records ≈ 4× the tier's
-// result count — flow outvolumes results in every real deployment) through
+// flowRecordsPerResult sizes the flow drives against the result drive: flow
+// outvolumes results in every real deployment.
+const flowRecordsPerResult = 4
+
+// driveFlowPlane pushes the tier's flow volume (flowRecordsPerResult) through
 // the production consumer and verifies storage completeness.
 func driveFlowPlane(ctx context.Context, tier Tier, scale float64) (FlowPlaneReport, error) {
 	profile, err := ProfileFor(tier, scale)
 	if err != nil {
 		return FlowPlaneReport{}, err
 	}
-	records := profile.Ingest.TotalResults() * 4
+	records := profile.Ingest.TotalResults() * flowRecordsPerResult
 	if records < 200 {
 		records = 200 // materiality floor (D12): never a vacuous drive
 	}
