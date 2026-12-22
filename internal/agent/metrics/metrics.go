@@ -349,6 +349,8 @@ var TestSyncRefusalReasons = []string{
 	"type_not_allowed",     // test: canary type not compiled in or not in test_sync.allowed_types
 	"private_target",       // test: private/loopback/link-local target not allowed by this agent
 	"interval_below_floor", // test: interval under test_sync.min_interval
+	"peer_address_unknown", // test: the agent it probes has not said where it is
+	"needs_browser",        // test: renders a page, and this agent has no browser
 	"invalid_test",         // test: the canary refused its definition
 }
 

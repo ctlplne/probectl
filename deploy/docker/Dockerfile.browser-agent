@@ -21,11 +21,16 @@ RUN set -eu; \
       sleep "$((attempt * 3))"; \
     done
 COPY . .
+# Like deploy/docker/Dockerfile: a build from this checkout names no VERSION, so
+# it takes the checkout's own, suffixed -local. Release builds pass it.
 RUN --mount=type=cache,target=/root/.cache/go-build \
+    set -eu; \
+    version="${VERSION}"; \
+    if [ "${version}" = "0.0.0-dev" ] && [ -s VERSION ]; then version="$(tr -d '[:space:]' < VERSION)-local"; fi; \
     GOOS=${TARGETOS} GOARCH=${TARGETARCH} CGO_ENABLED=0 \
     go build -trimpath \
       -ldflags "-s -w \
-        -X github.com/ctlplne/probectl/internal/version.Version=${VERSION} \
+        -X github.com/ctlplne/probectl/internal/version.Version=${version} \
         -X github.com/ctlplne/probectl/internal/version.Commit=${COMMIT} \
         -X github.com/ctlplne/probectl/internal/version.Date=${DATE}" \
       -o /out/probectl-agent ./cmd/probectl-agent
@@ -100,5 +105,10 @@ RUN node --check /worker/worker.mjs && test -r /worker/worker.mjs
 ENV PROBECTL_AGENT_BROWSER_DRIVER=browser \
     PROBECTL_AGENT_BROWSER_WORKER_COMMAND=node \
     PROBECTL_AGENT_BROWSER_WORKER_PATH=/worker/worker.mjs
+# DPR-1098: a named volume mounted over a path the image lacks starts out owned
+# by root, so the agent, which runs as pwuser, could not save the identity it
+# enrolls for and retried forever. Seed both state roots the docs name, as
+# deploy/docker/Dockerfile does for the distroless images.
+RUN install -d -m 0700 -o pwuser -g pwuser /var/lib/probectl /var/lib/probectl-agent
 USER pwuser
 ENTRYPOINT ["/usr/local/bin/probectl-agent"]

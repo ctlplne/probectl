@@ -22,6 +22,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	agentmetrics "github.com/ctlplne/probectl/internal/agent/metrics"
+	"github.com/ctlplne/probectl/internal/browsercanary"
 	"github.com/ctlplne/probectl/internal/canary"
 	"github.com/ctlplne/probectl/internal/crypto"
 	agentv1 "github.com/ctlplne/probectl/internal/gen/probectl/agent/v1"
@@ -423,6 +424,9 @@ func (s *testSyncer) admitOne(t testsync.Test, seen map[string]bool, peers map[s
 		Params:  copyParams(t.Params), TenantID: s.tenantID,
 	}
 	c, err := s.newTestCanary(t.ID, cfg)
+	if errors.Is(err, browsercanary.ErrNeedsBrowser) {
+		return "needs_browser", centralDef{}
+	}
 	if err != nil {
 		return "invalid_test", centralDef{}
 	}

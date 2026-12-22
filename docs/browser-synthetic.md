@@ -40,10 +40,12 @@ Each test names the driver it needs in `params.browser_driver`; a test without t
 parameter means `http`. If the two differ, the agent refuses to build the test
 instead of substituting one for the other, so a green check never hides the fact
 that nothing was rendered. The refusal reads
-`browser: test requires browser driver but this agent is configured for http`
+`test requires browser driver but this agent is configured for http`
 (or the reverse), from
 [`browsercanary.go`](../internal/browsercanary/browsercanary.go);
 `TestBrowserFactorySelectsExecDriverWithoutSilentFallback` covers both directions.
+An agent with no browser reports `needs_browser` for a rendered test, and the
+console shows the test's own status with "Not run by 2 agents: needs browser".
 
 A test belongs to a [tenant](glossary.md#tenant). Both drivers apply the agent's
 private-target guard (see [Private targets](#private-targets)).
@@ -520,9 +522,12 @@ canaries:
       browser_driver: browser
 ```
 
-**Compose.** The `browser-synthetic` profile in
-[`eval-synthetic.yml`](../deploy/compose/eval-synthetic.yml) builds the image and
-runs it with `shm_size: 1gb`. It is opt-in, so no other profile starts it.
+**Compose.** On the trial stack, `./scripts/trial.sh browser` builds the image,
+enrolls the agent and creates a first rendered test. The `browser-synthetic`
+profile in [`eval-synthetic.yml`](../deploy/compose/eval-synthetic.yml) does the
+same by hand: it runs the image with `shm_size: 1gb`, and it is opt-in, so no
+other profile starts it. The image owns both state directories, so its non-root
+user can save the agent's identity on a fresh volume.
 
 **[Helm](glossary.md#helm).** The main chart ships an opt-in `browserAgent` [DaemonSet](glossary.md#daemonset)
 ([`browser-agent.yaml`](../deploy/helm/probectl/templates/browser-agent.yaml),

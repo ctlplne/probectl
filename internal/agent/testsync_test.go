@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"slices"
 	"testing"
@@ -22,6 +23,8 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	agentmetrics "github.com/ctlplne/probectl/internal/agent/metrics"
+	"github.com/ctlplne/probectl/internal/browsercanary"
 	"github.com/ctlplne/probectl/internal/canary"
 	"github.com/ctlplne/probectl/internal/crypto"
 	agentv1 "github.com/ctlplne/probectl/internal/gen/probectl/agent/v1"
@@ -293,6 +296,43 @@ func TestTestSyncPolicyFiltersTests(t *testing.T) {
 		if reason, _ := g.sync.admitOne(testsync.Test{ID: "lab-no-exception", Type: "http", Target: target,
 			IntervalSeconds: 60}, map[string]bool{}, nil); reason != "private_target" {
 			t.Errorf("allow_private_targets agent refused %s without the per-test exception as %q, want private_target", target, reason)
+		}
+	}
+}
+
+// An agent without a browser says so. A rendered test is a good definition
+// that some other agent runs, so it must not come back as an invalid test.
+func TestRenderedTestNamesTheMissingBrowser(t *testing.T) {
+	f := newSyncFixture(t)
+	f.sync.reg.Register(browsercanary.Type, browsercanary.New)
+	f.sync.allowed[browsercanary.Type] = true
+	page := testsync.Test{ID: "page", Type: browsercanary.Type, Target: "https://example.com/", IntervalSeconds: 60, TimeoutSeconds: 30}
+	if reason, _ := f.sync.admitOne(page, map[string]bool{}, nil); reason != "" {
+		t.Fatalf("an HTTP-level browser test was refused as %q", reason)
+	}
+	page.Params = map[string]string{browsercanary.DriverParam: browsercanary.DriverBrowser}
+	reason, _ := f.sync.admitOne(page, map[string]bool{}, nil)
+	if reason != "needs_browser" {
+		t.Fatalf("a rendered test on an agent with no browser was refused as %q", reason)
+	}
+	if !slices.Contains(agentmetrics.TestSyncRefusalReasons, reason) {
+		t.Fatalf("%q is not a counted refusal reason, so the metric would drop it", reason)
+	}
+}
+
+// Every reason admitOne can return is counted; an undeclared one is dropped.
+func TestEveryRefusalReasonIsCounted(t *testing.T) {
+	src, err := os.ReadFile("testsync.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := regexp.MustCompile(`return (?:"", "", )?"([a-z_]+)"(?:, centralDef|\s)`).FindAllStringSubmatch(string(src), -1)
+	if len(found) < 8 {
+		t.Fatalf("found only %d refusals in testsync.go", len(found))
+	}
+	for _, m := range found {
+		if !slices.Contains(agentmetrics.TestSyncRefusalReasons, m[1]) {
+			t.Errorf("testsync.go refuses with %q, which TestSyncRefusalReasons does not list", m[1])
 		}
 	}
 }

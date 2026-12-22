@@ -58,8 +58,15 @@ if [ "$1" = build ] && [ "$QA_FAIL_BUILD" = 1 ]; then exit 17; fi
 			if err != nil {
 				t.Fatalf("smoke failed: %v %s", err, output)
 			}
-			if len(lines) != 2 {
-				t.Fatalf("want build then smoke; got %s", raw)
+			if len(lines) != 4 {
+				t.Fatalf("want build, worker smoke, then both state directories; got %s", raw)
+			}
+			for i, state := range []string{"/var/lib/probectl", "/var/lib/probectl-agent"} {
+				for _, flag := range []string{"run ", "--pull never", "--network none", "--volume " + state + " ", "/identity/key.pem"} {
+					if !strings.Contains(lines[2+i]+" ", flag) {
+						t.Errorf("state check for %s missing %q: %s", state, flag, lines[2+i])
+					}
+				}
 			}
 			for _, flag := range []string{"run ", "--pull never", "--network none", "--entrypoint node", "probectl-qa-codex-smoke:test /worker/smoke.mjs"} {
 				if !strings.Contains(lines[1], flag) {

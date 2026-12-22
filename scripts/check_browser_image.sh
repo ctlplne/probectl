@@ -3,6 +3,8 @@
 # Exercise the shipped worker files and dependencies, not a source checkout.
 # The only mounted input is the existing smoke driver. Its login server and
 # Chromium communicate over loopback inside an otherwise offline container.
+# Then check that the image's own user can save an agent identity on a fresh
+# volume, which is how compose runs it (DPR-1098).
 set -euo pipefail
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 image="${1:?usage: check_browser_image.sh <local-image-tag> [platform] [build|reuse]}"
@@ -22,6 +24,12 @@ case "${3:-build}" in
     ;;
   *) echo 'expected build or reuse' >&2; exit 1 ;;
 esac
-exec docker run --rm --pull never --network none --entrypoint node \
+docker run --rm --pull never --network none --entrypoint node \
   --volume "$root/browser-worker/smoke.mjs:/worker/smoke.mjs:ro" \
   "$image" /worker/smoke.mjs
+for state in /var/lib/probectl /var/lib/probectl-agent; do
+  docker run --rm --pull never --network none --entrypoint sh --volume "$state" \
+    "$image" -ec 'umask 077; mkdir -p "$0/identity"; : > "$0/identity/key.pem"' "$state" ||
+    { echo "browser image: its own user cannot save an identity under a fresh $state volume" >&2; exit 1; }
+done
+echo 'browser image: worker smoke passed and both state directories are writable'

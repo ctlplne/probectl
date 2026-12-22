@@ -62,6 +62,24 @@ func TestDockerRuntimeSeedsNonRootWritableDirectories(t *testing.T) {
 	}
 }
 
+// TestBrowserAgentImageSeedsItsStateDirectories is the same contract for the
+// browser agent, whose image has its own Dockerfile and runs as pwuser. It
+// never created the directory compose mounts its state volume over, so the
+// volume stayed root-owned and the agent could not save the identity it
+// enrolled for (DPR-1098). scripts/check_browser_image.sh proves the built
+// image; this keeps the seeding ahead of the USER switch.
+func TestBrowserAgentImageSeedsItsStateDirectories(t *testing.T) {
+	raw, err := os.ReadFile("../../deploy/docker/Dockerfile.browser-agent")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const seed = "RUN install -d -m 0700 -o pwuser -g pwuser /var/lib/probectl /var/lib/probectl-agent\n"
+	seeded, user := strings.Index(string(raw), seed), strings.Index(string(raw), "\nUSER pwuser\n")
+	if seeded < 0 || user < 0 || seeded > user {
+		t.Fatalf("Dockerfile.browser-agent must create both state directories for pwuser before it stops running as root (seed at %d, USER at %d)", seeded, user)
+	}
+}
+
 // TestEvalSyntheticUsesSeededNonRootStateRoot protects the real first-data
 // path, not just the control-plane quickstart. Docker creates a fresh named
 // volume mounted at an otherwise absent /identity as root:root; the shipped

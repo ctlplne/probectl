@@ -43,6 +43,10 @@ const (
 
 const defaultWorkerStepTimeout = 15 * time.Second
 
+// ErrNeedsBrowser means the test must render its page in a real browser and
+// this agent has none. The definition is fine: another agent can run it.
+var ErrNeedsBrowser = errors.New("browser: the test needs an agent with a browser")
+
 // DriverConfig selects the agent-local implementation for browser tests.
 // WorkerPath is passed as the first argument to WorkerCommand; no listener or
 // network control channel is created between the Go agent and Playwright.
@@ -192,6 +196,9 @@ func newBrowser(cfg canary.Config, store objectstore.Store, log *slog.Logger, dr
 	}
 	if isAPI && requiredDriver != DriverHTTP {
 		return nil, errors.New("browser: API transaction actions require the HTTP driver")
+	}
+	if requiredDriver == DriverBrowser && driver.Driver != DriverBrowser {
+		return nil, fmt.Errorf("%w: test requires browser driver but this agent is configured for %s", ErrNeedsBrowser, driver.Driver)
 	}
 	if requiredDriver != driver.Driver {
 		return nil, fmt.Errorf("browser: test requires %s driver but this agent is configured for %s", requiredDriver, driver.Driver)
