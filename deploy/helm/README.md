@@ -451,7 +451,7 @@ An upgraded release without it renders, but the new pods fail config
 validation at start and never become ready; under the default rolling update
 the old pods keep serving until the credential is supplied.
 Before upgrading: create the reader (`CREATE USER probectl_reader IDENTIFIED
-WITH sha256_password BY '...'`, then `GRANT SELECT ON <control login's default
+WITH sha256_password BY '...' SETTINGS readonly = 2`, then `GRANT SELECT ON <control login's default
 database>.* TO probectl_reader`, nothing more), add its
 `{"username":"probectl_reader","password":"..."}` file to the
 `control.credentialFiles` Secret, and set the variable as above. At boot the

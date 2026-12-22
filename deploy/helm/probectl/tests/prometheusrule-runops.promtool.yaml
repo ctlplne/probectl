@@ -166,7 +166,7 @@ tests:
 
   - interval: 1m
     input_series:
-      - series: 'probectl_audit_worm_signature_failures_total'
+      - series: 'probectl_audit_worm_chain_failures_total'
         values: '0 1 2 3 4 5 6 7 8 9'
     alert_rule_test:
       - alertname: ProbectlWORMSignatureFailures
@@ -182,6 +182,73 @@ tests:
               summary: probectl audit WORM verification is failing
               description: Signed WORM segments failed signature or hash-chain verification. Treat this as possible tampering, object-store loss, or wrong signing-key material until proven otherwise.
               runbook_url: https://github.com/ctlplne/probectl/blob/main/docs/runbooks/probectl-self-alerts.md#probectlwormsignaturefailures
+
+  # One failed cycle an hour ago still counts: the next cycle has not run yet.
+  - interval: 1m
+    input_series:
+      - series: 'probectl_audit_worm_export_failures_total'
+        values: '0x5 1x200'
+    alert_rule_test:
+      - alertname: ProbectlWORMExportFailures
+        eval_time: 5m
+        exp_alerts: []
+      - alertname: ProbectlWORMExportFailures
+        eval_time: 60m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              probectl_component: audit
+            exp_annotations:
+              summary: probectl audit WORM export cycles are failing
+              description: An export cycle of the provider audit trail failed, for example because the storage refused the write or the signing key does not match the archive. Nothing is lost yet; the gap alert follows if no cycle succeeds.
+              runbook_url: https://github.com/ctlplne/probectl/blob/main/docs/runbooks/probectl-self-alerts.md#probectlwormexportfailures
+      - alertname: ProbectlWORMExportFailures
+        eval_time: 140m
+        exp_alerts: []
+
+  # A burst that drains is not an alert; a backlog that stays is.
+  - interval: 1m
+    input_series:
+      - series: 'probectl_bus_consumer_lag_max'
+        values: '0x5 90000x5 0x10 90000x40'
+      - series: 'probectl_bus_consumer_lag_unavailable'
+        values: '0x80'
+    alert_rule_test:
+      - alertname: ProbectlBusConsumerLag
+        eval_time: 12m
+        exp_alerts: []
+      - alertname: ProbectlBusConsumerLag
+        eval_time: 45m
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              probectl_component: bus
+            exp_annotations:
+              summary: a probectl consumer is falling behind or has stopped
+              description: Records are waiting on the bus for longer than they should, or the broker no longer says how far behind a consumer is. What the console shows is older than it looks. Find the consumer that is slow or stuck before the broker's retention removes its backlog.
+              runbook_url: https://github.com/ctlplne/probectl/blob/main/docs/runbooks/probectl-self-alerts.md#probectlbusconsumerlag
+
+  # A number nobody can read is not a zero.
+  - interval: 1m
+    input_series:
+      - series: 'probectl_bus_consumer_lag_max'
+        values: '0x40'
+      - series: 'probectl_bus_consumer_lag_unavailable'
+        values: '0x3 1x40'
+    alert_rule_test:
+      - alertname: ProbectlBusConsumerLag
+        eval_time: 10m
+        exp_alerts: []
+      - alertname: ProbectlBusConsumerLag
+        eval_time: 30m
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              probectl_component: bus
+            exp_annotations:
+              summary: a probectl consumer is falling behind or has stopped
+              description: Records are waiting on the bus for longer than they should, or the broker no longer says how far behind a consumer is. What the console shows is older than it looks. Find the consumer that is slow or stuck before the broker's retention removes its backlog.
+              runbook_url: https://github.com/ctlplne/probectl/blob/main/docs/runbooks/probectl-self-alerts.md#probectlbusconsumerlag
 
   - interval: 1m
     input_series:

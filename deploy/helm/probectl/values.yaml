@@ -95,6 +95,9 @@ control:
   # Identity mode: "session" (real OIDC SSO — set oidc.* below) or "dev"
   # (all-access; NEVER in production).
   authMode: session
+  # How long a stopping pod may take before Kubernetes kills it. Keep it above
+  # PROBECTL_DRAIN_GRACE plus PROBECTL_SHUTDOWN_TIMEOUT (5s and 15s by default).
+  terminationGracePeriodSeconds: 45
   logFormat: json
   logLevel: info
   # RFC 9116 disclosure contact served at /.well-known/security.txt. SUP-19:
@@ -302,6 +305,14 @@ audit:
     # The worker mounts only this subdirectory, read-only.
     irPublicKeySubPath: ""
     egressTo: []
+    # Where this worker may ask DNS (NetworkPolicy peers), so that a worker gone
+    # bad cannot carry data out through a DNS server of its choice. Change it for
+    # a cluster whose DNS runs elsewhere: OpenShift's openshift-dns namespace, or
+    # an ipBlock for a node-local DNS cache.
+    dnsPeers:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: kube-system
   worm:
     enabled: false
     mountPath: /var/lib/probectl/audit-worm
@@ -595,6 +606,8 @@ metrics:
       busErrorWindow: 5m
       busErrorEvents: 0
       busErrorFor: 2m
+      busConsumerLagRecords: 50000
+      busConsumerLagFor: 15m
       clickhouseFailureWindow: 5m
       clickhouseFailureEvents: 0
       clickhouseFailureFor: 2m
@@ -605,6 +618,9 @@ metrics:
       fairnessFor: 5m
       wormExportGapSeconds: 7200 # 2h; default WORM export cadence is 1h
       wormExportGapFor: 10m
+      wormExportFailureWindow: 2h # two default cycles, so it stays on until one succeeds
+      wormExportFailures: 0
+      wormExportFailureFor: 2m
       wormVerifyFailureWindow: 5m
       wormVerifyFailures: 0
       wormVerifyFailureFor: 2m

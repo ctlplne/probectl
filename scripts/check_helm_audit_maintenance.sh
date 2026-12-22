@@ -46,4 +46,10 @@ for bad in \
     exit 1
   fi
 done
-echo "Helm audit maintenance: isolated password, key projection and fail-closed render pass"
+# A worker gone bad must not pick its own DNS server to carry data out through.
+policy() { helm template probectl "$chart" "${args[@]}" "$@" -s templates/audit-maintenance-networkpolicy.yaml; }
+dns_named() { awk -v peer="$1" '/^  egress:/{e=1} e&&/- to:/{t=1;k=0} t&&index($0,peer){k=1} e&&/port: 53/{n++; if(!k)exit 1} END{exit n==2?0:1}'; }
+policy | dns_named 'kubernetes.io/metadata.name: kube-system' || { echo "the audit worker may ask any DNS server" >&2; exit 1; }
+policy --set-json 'audit.maintenance.dnsPeers=[{"ipBlock":{"cidr":"169.254.20.10/32"}}]' | dns_named 'cidr: 169.254.20.10/32' ||
+  { echo "audit.maintenance.dnsPeers is not honored" >&2; exit 1; }
+echo "Helm audit maintenance: isolated password, key projection, named DNS and fail-closed render pass"

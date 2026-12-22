@@ -22,6 +22,10 @@ spec:
         # Roll the pods when non-secret config changes.
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
     spec:
+      # Kubernetes takes a stopping pod out of the Service at once and kills it
+      # after this long. The control plane needs PROBECTL_DRAIN_GRACE, while the
+      # last routers notice, plus PROBECTL_SHUTDOWN_TIMEOUT to finish requests.
+      terminationGracePeriodSeconds: {{ .Values.control.terminationGracePeriodSeconds }}
       serviceAccountName: {{ include "probectl.serviceAccountName" . }}
       automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
       {{- with .Values.imagePullSecrets }}

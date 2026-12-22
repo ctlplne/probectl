@@ -28,6 +28,7 @@ module "fixture" {
       body   = { credential = "body-sentinel-not-a-secret" }
     }
   }
+  slos = { checkout = { document = "kind: SLO" } }
 }
 HCL
 cat > "$tmp/bin/probectl" <<'SH'
@@ -35,13 +36,17 @@ cat > "$tmp/bin/probectl" <<'SH'
 set -eu
 printf '%s\n' "$@" >> "$PROBECTL_PROOF_DIR/argv"
 printf '%s\n' "$PROBECTL_API_TOKEN" >> "$PROBECTL_PROOF_DIR/env"
+printf '%s %s\n' "$6" "$7" >> "$PROBECTL_PROOF_DIR/calls"
 for arg do
   if [ "$arg" = '--body-file' ]; then
-    cat > "$PROBECTL_PROOF_DIR/body"
+    cat > "$PROBECTL_PROOF_DIR/body.$(basename "$7")"
     break
   fi
 done
-printf '%s\n' '{"id":"fixture-id","credential":"receipt-sentinel-not-a-secret"}'
+case "$7" in
+  /v1/slos/*) printf '%s\n' '{"name":"checkout","document":"kind: SLO\nmetadata:\n  name: checkout\n","revision":1}' ;;
+  *) printf '%s\n' '{"id":"fixture-id","credential":"receipt-sentinel-not-a-secret"}' ;;
+esac
 SH
 chmod 700 "$tmp/bin/probectl"
 export PATH="$tmp/bin:$PATH"
@@ -71,11 +76,18 @@ if grep -q -x -F -e '--token' -e '--body' "$tmp/argv"; then
   echo 'Terraform passed a credential-bearing option in argv' >&2
   exit 1
 fi
-if [ "$(grep -c -x -F -- "$TF_VAR_token" "$tmp/env")" != 2 ] ||
+if [ "$(grep -c -x -F -- "$TF_VAR_token" "$tmp/env")" != 4 ] ||
    ! grep -q -x -F -- '--body-file' "$tmp/argv" ||
-   ! grep -q -F -- 'body-sentinel-not-a-secret' "$tmp/body" ||
+   ! grep -q -F -- 'body-sentinel-not-a-secret' "$tmp/body.tests" ||
    [ -e "$tmp/module/.probectl-state/$(printf %s fixture | shasum -a 256 | cut -c1-24).id" ]; then
   echo 'Terraform create/destroy did not preserve the credential or body channel' >&2
+  exit 1
+fi
+# An SLO goes to the route that creates one, and is deleted by its name.
+if [ "$(cat "$tmp/body.definitions")" != '{"document":"kind: SLO"}' ] ||
+   [ "$(sort "$tmp/calls" | tr '\n' ',')" != 'DELETE /v1/slos/definitions/checkout,DELETE /v1/tests/fixture-id,POST /v1/slos/definitions,POST /v1/tests,' ]; then
+  echo 'Terraform did not create and delete each resource on its own route:' >&2
+  cat "$tmp/calls" >&2
   exit 1
 fi
 echo 'Terraform resource argv and body channel: ok'

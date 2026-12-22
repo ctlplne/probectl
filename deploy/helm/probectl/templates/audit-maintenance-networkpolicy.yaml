@@ -13,7 +13,9 @@ spec:
   policyTypes: [Ingress, Egress]
   ingress: []
   egress:
-    - ports:
+    - to:
+        {{- toYaml .Values.audit.maintenance.dnsPeers | nindent 8 }}
+      ports:
         - { protocol: UDP, port: 53 }
         - { protocol: TCP, port: 53 }
     {{- toYaml .Values.audit.maintenance.egressTo | nindent 4 }}

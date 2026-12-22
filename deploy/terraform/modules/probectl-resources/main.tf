@@ -17,7 +17,7 @@ locals {
     {
       for name, body in var.slos : "slo.${name}" => {
         method = "POST"
-        path   = try(body.path, "/v1/slos")
+        path   = "/v1/slos/definitions"
         body   = body
       }
     },
@@ -71,10 +71,11 @@ resource "terraform_data" "probectl" {
       else
         OUT=$(printf '%s' "$PROBECTL_BODY" | probectl --url "$PROBECTL_API_URL" --tenant "$PROBECTL_TENANT" api "$PROBECTL_METHOD" "$PROBECTL_PATH" --body-file -)
       fi
-      # Record the created resource id (first "id":"..." in the JSON receipt) so
-      # `terraform destroy` can DELETE it. Resource types that return no id just
-      # leave an empty file and destroy skips them (best-effort cleanup).
-      printf '%s' "$OUT" | sed -n 's/.*"id"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p' | head -n1 > "$PROBECTL_ID_FILE" || true
+      # Record what names the created resource (first "id":"..." in the JSON
+      # receipt; an SLO is addressed by its name) so `terraform destroy` can
+      # DELETE it. Resource types that return neither just leave an empty file
+      # and destroy skips them (best-effort cleanup).
+      printf '%s' "$OUT" | sed -n "s/.*\"$PROBECTL_ID_KEY\"[[:space:]]*:[[:space:]]*\"\([^\"]*\)\".*/\1/p" | head -n1 > "$PROBECTL_ID_FILE" || true
     EOT
 
     environment = {
@@ -84,6 +85,7 @@ resource "terraform_data" "probectl" {
       PROBECTL_METHOD    = upper(each.value.method)
       PROBECTL_PATH      = each.value.path
       PROBECTL_BODY      = jsonencode(try(each.value.body, null))
+      PROBECTL_ID_KEY    = each.value.path == "/v1/slos/definitions" ? "name" : "id"
       PROBECTL_ID_FILE   = "${path.module}/.probectl-state/${substr(sha256(each.key), 0, 24)}.id"
     }
   }

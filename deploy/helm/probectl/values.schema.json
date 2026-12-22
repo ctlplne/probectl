@@ -114,7 +114,8 @@
             "passwordExistingSecret": { "type": "string" },
             "signingKeyExistingSecret": { "type": "string" },
             "irPublicKeySubPath": { "type": "string" },
-            "egressTo": { "type": "array" }
+            "egressTo": { "type": "array" },
+            "dnsPeers": { "type": "array", "minItems": 1, "items": { "type": "object" } }
           }
         },
         "worm": {
@@ -208,6 +209,8 @@
                 "busErrorWindow": { "type": "string", "minLength": 1 },
                 "busErrorEvents": { "type": "integer", "minimum": 0 },
                 "busErrorFor": { "type": "string", "minLength": 1 },
+                "busConsumerLagRecords": { "type": "integer", "minimum": 0 },
+                "busConsumerLagFor": { "type": "string", "minLength": 1 },
                 "clickhouseFailureWindow": { "type": "string", "minLength": 1 },
                 "clickhouseFailureEvents": { "type": "integer", "minimum": 0 },
                 "clickhouseFailureFor": { "type": "string", "minLength": 1 },
@@ -218,6 +221,9 @@
                 "fairnessFor": { "type": "string", "minLength": 1 },
                 "wormExportGapSeconds": { "type": "integer", "minimum": 1 },
                 "wormExportGapFor": { "type": "string", "minLength": 1 },
+                "wormExportFailureWindow": { "type": "string", "minLength": 1 },
+                "wormExportFailures": { "type": "integer", "minimum": 0 },
+                "wormExportFailureFor": { "type": "string", "minLength": 1 },
                 "wormVerifyFailureWindow": { "type": "string", "minLength": 1 },
                 "wormVerifyFailures": { "type": "integer", "minimum": 0 },
                 "wormVerifyFailureFor": { "type": "string", "minLength": 1 },
@@ -334,6 +340,7 @@
       "type": "object",
       "additionalProperties": true,
       "properties": {
+        "terminationGracePeriodSeconds": { "type": "integer", "minimum": 20 },
         "slo": {
           "type": "object",
           "properties": {

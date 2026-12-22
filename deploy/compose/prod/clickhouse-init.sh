@@ -77,8 +77,10 @@ admin "GRANT SELECT ON *.* TO probectl WITH GRANT OPTION"
 
 # The tenant-scoped reader: SELECT on the pooled telemetry database only. Its
 # per-tenant tables are granted table by table by the control plane (DPR-323).
-admin "CREATE USER IF NOT EXISTS probectl_reader IDENTIFIED WITH sha256_password BY '${CLICKHOUSE_READER_PASSWORD}'"
-admin "ALTER USER probectl_reader IDENTIFIED WITH sha256_password BY '${CLICKHOUSE_READER_PASSWORD}'"
+# readonly=2 refuses every write whatever is ever granted to it; it still lets
+# each request name its tenant, which the row policy needs.
+admin "CREATE USER IF NOT EXISTS probectl_reader IDENTIFIED WITH sha256_password BY '${CLICKHOUSE_READER_PASSWORD}' SETTINGS readonly = 2"
+admin "ALTER USER probectl_reader IDENTIFIED WITH sha256_password BY '${CLICKHOUSE_READER_PASSWORD}' SETTINGS readonly = 2"
 admin "GRANT SELECT ON default.* TO probectl_reader"
 
 # Prove the fail-closed tenant-setting default reaches both SQL-created users

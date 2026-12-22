@@ -10,6 +10,15 @@ The API is served over HTTPS only, through the TLS-terminating ingress:
            Set control.authMode=session and configure oidc.* before production.
 {{- end }}
 
+{{- if not .Values.secrets.existingSecret }}
+
+  WARNING: the keys and the database URL were given as Helm values, so anyone
+           who may read Secrets in this namespace can see them with
+           "helm get values". That is fine for a trial. For anything else, keep
+           them in a Secret of your own and set secrets.existingSecret to its
+           name (docs/hardening.md).
+{{- end }}
+
 {{- if and (not .Values.secrets.testSyncSigningKey) (not .Values.secrets.existingSecret) }}
 
   NOTE: secrets.testSyncSigningKey is unset, so central test distribution is

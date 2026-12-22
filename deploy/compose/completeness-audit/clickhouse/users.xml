@@ -10,6 +10,10 @@
            value; an empty XML node has no type and makes 24.8 fail startup. -->
       <SQL_probectl_tenant>''</SQL_probectl_tenant>
     </default>
+    <reader>
+      <profile>default</profile>
+      <readonly>2</readonly>
+    </reader>
   </profiles>
   <!-- DPR-285: the SELECT-only reader every tenant read runs as. The product
        binds its setting-scoped row policy to this login and proves at boot
@@ -18,7 +22,7 @@
   <users>
     <probectl_reader>
       <password from_env="CLICKHOUSE_READER_PASSWORD"/>
-      <profile>default</profile>
+      <profile>reader</profile>
       <quota>default</quota>
       <networks><ip>::/0</ip></networks>
       <grants><query>GRANT SELECT ON default.*</query></grants>

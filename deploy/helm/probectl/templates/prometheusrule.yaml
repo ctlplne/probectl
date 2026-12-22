@@ -92,6 +92,19 @@ spec:
             summary: probectl bus is shedding records or handlers are failing
             description: The result bus has shed records, lost in-memory records, or repeatedly errored handlers. Agents should retry, but the operator must stop the loss/backpressure loop.
             runbook_url: {{ printf "%s#probectlbusshedorhandlererrors" $rule.runbookBaseURL | quote }}
+        - alert: ProbectlBusConsumerLag
+          expr: |
+            max(probectl_bus_consumer_lag_max) > {{ $thresholds.busConsumerLagRecords }}
+            or
+            max(probectl_bus_consumer_lag_unavailable) > 0
+          for: {{ $thresholds.busConsumerLagFor }}
+          labels:
+            severity: critical
+            probectl_component: bus
+          annotations:
+            summary: a probectl consumer is falling behind or has stopped
+            description: Records are waiting on the bus for longer than they should, or the broker no longer says how far behind a consumer is. What the console shows is older than it looks. Find the consumer that is slow or stuck before the broker's retention removes its backlog.
+            runbook_url: {{ printf "%s#probectlbusconsumerlag" $rule.runbookBaseURL | quote }}
         - alert: ProbectlClickHouseWriteOrBreakerFailures
           expr: |
             (
@@ -147,12 +160,20 @@ spec:
             summary: probectl audit WORM export has not completed recently
             description: The provider audit WORM exporter has not completed a successful export+verify cycle inside the configured gap. This weakens the off-database evidence trail for provider and break-glass actions.
             runbook_url: {{ printf "%s#probectlwormexportgap" $rule.runbookBaseURL | quote }}
+        - alert: ProbectlWORMExportFailures
+          expr: sum(increase(probectl_audit_worm_export_failures_total[{{ $thresholds.wormExportFailureWindow }}])) > {{ $thresholds.wormExportFailures }}
+          for: {{ $thresholds.wormExportFailureFor }}
+          labels:
+            severity: warning
+            probectl_component: audit
+          annotations:
+            summary: probectl audit WORM export cycles are failing
+            description: An export cycle of the provider audit trail failed, for example because the storage refused the write or the signing key does not match the archive. Nothing is lost yet; the gap alert follows if no cycle succeeds.
+            runbook_url: {{ printf "%s#probectlwormexportfailures" $rule.runbookBaseURL | quote }}
         - alert: ProbectlWORMSignatureFailures
-          expr: |
-            (
-              (sum(increase(probectl_audit_worm_signature_failures_total[{{ $thresholds.wormVerifyFailureWindow }}])) or vector(0))
-            + (sum(increase(probectl_audit_worm_chain_failures_total[{{ $thresholds.wormVerifyFailureWindow }}])) or vector(0))
-            ) > {{ $thresholds.wormVerifyFailures }}
+          # Every failed verification raises the chain counter, a bad signature
+          # included, so this counts each of them once.
+          expr: sum(increase(probectl_audit_worm_chain_failures_total[{{ $thresholds.wormVerifyFailureWindow }}])) > {{ $thresholds.wormVerifyFailures }}
           for: {{ $thresholds.wormVerifyFailureFor }}
           labels:
             severity: critical

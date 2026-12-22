@@ -22,8 +22,21 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-# The packages that speak ClickHouse.
-CH_DIRS=(internal/store/flowstore internal/store/pathstore internal/store/chmigrate)
+# Everything that speaks ClickHouse, found rather than listed so that a new
+# store is covered from its first commit: each store package with such a file,
+# and such files elsewhere.
+speaks='MergeTree|FORMAT JSONEachRow|internal/store/chclient"'
+CH_PATHS=()
+while IFS= read -r path; do CH_PATHS+=("$path"); done < <(
+  grep -rlE "$speaks" --include='*.go' --exclude='*_test.go' internal cmd ee |
+    sed -E 's#^(internal/store/[^/]+)/.*#\1#' | sort -u
+)
+for want in flowstore pathstore otelstore ebpfstore endpointstore chmigrate chclient; do
+  case " ${CH_PATHS[*]} " in
+    *" internal/store/$want "*) ;;
+    *) echo "no-stringbuilt-sql gate: internal/store/$want is not being scanned" >&2; exit 1 ;;
+  esac
+done
 
 fail=0
 
@@ -42,8 +55,9 @@ fi
 #     SQL keyword so URL/transport plumbing (`"?query=" + url.QueryEscape`)
 #     doesn't false-positive.
 concat="$(grep -rEn 'SELECT|DELETE FROM|INSERT INTO|WHERE|VALUES' \
-  --include='*.go' --exclude='*_test.go' "${CH_DIRS[@]}" 2>/dev/null \
-  | grep -E "(=|<|>)[[:space:]]*\"[[:space:]]*\+[[:space:]]*[A-Za-z_]" || true)"
+  --include='*.go' --exclude='*_test.go' "${CH_PATHS[@]}" 2>/dev/null \
+  | grep -E "(=|<|>)[[:space:]]*\"[[:space:]]*\+[[:space:]]*[A-Za-z_]" \
+  | grep -vE '[?&][A-Za-z_]+="[[:space:]]*\+' || true)" # a URL parameter, not SQL
 if [ -n "${concat}" ]; then
   echo "STRING-CONCATENATED value in a ClickHouse comparison (bind it as {name:Type} + param_*):" >&2
   echo "${concat}" >&2
@@ -53,7 +67,7 @@ fi
 # 2b. %s/%q format verbs in value positions of SQL-bearing format strings:
 #     = %s, ='%s', VALUES ('%s'  / VALUES (%s
 verbs="$(grep -rEn "(=[[:space:]]*'?%[sq])|(VALUES[[:space:]]*\([^)]*%[sq])" \
-  --include='*.go' --exclude='*_test.go' "${CH_DIRS[@]}" 2>/dev/null || true)"
+  --include='*.go' --exclude='*_test.go' "${CH_PATHS[@]}" 2>/dev/null || true)"
 if [ -n "${verbs}" ]; then
   echo "Sprintf VALUE interpolation in ClickHouse SQL (bind it as {name:Type} + param_*):" >&2
   echo "${verbs}" >&2

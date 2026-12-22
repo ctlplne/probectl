@@ -790,6 +790,8 @@ need "alert: ProbectlClickHouseWriteOrBreakerFailures" "$strict" "strict profile
 need "alert: ProbectlAgentDarkFleet" "$strict" "strict profile missing dark-fleet alert (RUNOPS-003)"
 need "alert: ProbectlFairnessShedOrRejected" "$strict" "strict profile missing fairness shed/reject alert (RUNOPS-003)"
 need "alert: ProbectlWORMExportGap" "$strict" "strict profile missing WORM export gap alert (RUNOPS-003)"
+need "alert: ProbectlWORMExportFailures" "$strict" "strict profile missing WORM export-failure alert"
+need "alert: ProbectlBusConsumerLag" "$strict" "strict profile missing bus consumer lag alert"
 need "alert: ProbectlWORMSignatureFailures" "$strict" "strict profile missing WORM signature/chain verification alert (RUNOPS-003)"
 need "alert: ProbectlTenantQuarantined" "$strict" "strict profile missing tenant quarantine alert (D-62)"
 need "kind: CronJob"                "$strict" "strict profile missing backup CronJob (OPS-009)"
@@ -1008,6 +1010,12 @@ if render --set replicaCount=1 --set autoscaling.enabled=true "${HA_DURABLE[@]}"
     >/dev/null 2>&1; then
   fail "chart rendered autoscaled WORM with no shared Secret and a pod-local signing-key file (CONFIG-09e06212)"
 fi
+# Keys given as Helm values stay readable in the release record. The regulated
+# profile refuses them, the multi-tenant one names a Secret by default, and any
+# other install says so in its notes.
+grep -Eq '^  existingSecret: [a-z]' "$CHART/values-multitenant.yaml" || fail "the multi-tenant profile no longer names a Secret"
+awk '/if not .Values.secrets.existingSecret/{e=1} e&&/helm get values/{ok=1} e&&/{{- end }}/{exit} END{exit ok?0:1}' "$CHART/templates/NOTES.txt" ||
+  fail "the install notes no longer warn about keys given as Helm values"
 if render --set replicaCount=3 "${HA_DURABLE[@]}" --set-string secrets.existingSecret= >/dev/null 2>&1; then
   fail "chart rendered multi-replica WORM without secrets.existingSecret (CONFIG-09e06212)"
 fi

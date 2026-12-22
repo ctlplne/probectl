@@ -22,7 +22,7 @@ variable "tests" {
 }
 
 variable "slos" {
-  description = "Named SLO request bodies. Override path/method through resources until /v1/slos writes are enabled."
+  description = "Named SLOs posted to /v1/slos/definitions, each { document = <one OpenSLO v1 document, YAML or JSON> }, for example { document = file(\"checkout.yaml\") }."
   type        = map(any)
   default     = {}
 }

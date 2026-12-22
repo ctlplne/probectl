@@ -386,7 +386,8 @@ Supported typed maps:
 
 - `tests` -> `POST /v1/tests`
 - `alert_routes` -> `POST /v1/alerts`
-- `slos` -> defaults to `POST /v1/slos` but can override `path`
+- `slos` -> `POST /v1/slos/definitions`, each `{ document = file("checkout.yaml") }`
+  with one OpenSLO v1 document; `terraform destroy` deletes it by its name
 - `integrations` -> defaults to `POST /v1/alerts/test-channel` but can override
   `method` and `path`
 - `provider_tenants` -> `POST /provider/v1/tenants`
