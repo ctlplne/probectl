@@ -59,6 +59,8 @@ const FIXTURE_REQUESTS: readonly FixtureContractRequest[] = [
   { method: 'GET', path: '/v1/bgp/events' },
   { method: 'GET', path: '/v1/carbon' },
   { method: 'GET', path: '/v1/compliance' },
+  { method: 'GET', path: '/v1/compliance/policies' },
+  { method: 'POST', path: '/v1/cost/bill-check', body: { bill: 'lineItem/UsageType\n' } },
   { method: 'GET', path: '/v1/cost/maps' },
   { method: 'GET', path: '/v1/cost/summary' },
   { method: 'GET', path: '/v1/coverage/debt' },
