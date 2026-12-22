@@ -225,7 +225,7 @@ func TestE2E(t *testing.T) {
 		"PROBECTL_MCP_TLS_CERT_FILE":   base["PROBECTL_TLS_CERT_FILE"],
 		"PROBECTL_MCP_TLS_KEY_FILE":    base["PROBECTL_TLS_KEY_FILE"],
 	})
-	controlRunning := ctl.serve(t, []string{baseEnv, serveEnv},
+	controlRunning, controlEgress := ctl.serve(t, []string{baseEnv, serveEnv},
 		"127.0.0.1:"+apiPort+":"+apiListen, "127.0.0.1:"+agentPort+":"+agentListen, "127.0.0.1:"+mcpPort+":9444")
 	anon := api{base: apiBase, client: newHTTPS(t, nil, serverCA)}
 	waitFor(t, "control plane /readyz", 120*time.Second, func() bool {
@@ -281,7 +281,7 @@ func TestE2E(t *testing.T) {
 			[2]api{a, b}, [2]tenantObjects{objA, objB}, reportSessions)
 	})
 
-	agentAndFlows(t, root, work, stack, secrets, cli, a, b, apiPort, agentPort, promPort, serverCA, canaryToken)
+	agentAndFlows(t, root, work, stack, secrets, ctl, controlEgress, cli, a, b, apiPort, agentPort, promPort, serverCA, canaryToken)
 
 	reportConsent := newReleaseCoreReportConsent(t, stack, serverCA)
 	var reports []releaseFlowReport
@@ -322,6 +322,11 @@ func TestE2E(t *testing.T) {
 	for i := range reports {
 		reports[i].recheck(t)
 	}
+	configured, err := os.ReadFile(baseEnv)
+	if err != nil {
+		t.Fatal(err)
+	}
+	controlEgress.staysInside(t, "the control plane", string(configured))
 
 	t.Logf("e2e PASS: release image %s in session auth (Dex OIDC) over HTTPS + verify-full Postgres; "+
 		"two tenants' writes and reads stay their own both ways; join token -> SVID -> mTLS canary -> result API; "+
@@ -333,7 +338,7 @@ func TestE2E(t *testing.T) {
 // enrollment refusals, the mTLS canary with rotation and revocation, and the
 // two tenants' Kafka flow lanes, each read back through the public API.
 func agentAndFlows(t *testing.T, root, work string, stack composeStack, secrets storeSecrets,
-	cli func(...string) string, a, b api, apiPort, agentPort, promPort, serverCA, canaryToken string) {
+	ctl *controlImage, controlEgress *egressWatch, cli func(...string) string, a, b api, apiPort, agentPort, promPort, serverCA, canaryToken string) {
 	t.Helper()
 	ebpfAgent := filepath.Join(work, "probectl-ebpf-agent")
 	canaryAgent := filepath.Join(work, "probectl-agent")
@@ -372,7 +377,8 @@ func agentAndFlows(t *testing.T, root, work string, stack composeStack, secrets 
 		t.Fatalf("agent enrollment did not return the expected tenant-bound SVID %s:\n%s", wantSPIFFE, enrollOut)
 	}
 	canaryConfig := filepath.Join(work, "canary-agent.yaml")
-	writeFile(t, canaryConfig, fmt.Sprintf(`apiVersion: probectl.io/agent/v1
+	canaryYAML := func(grpcAddr string, place func(string) string) string {
+		return fmt.Sprintf(`apiVersion: probectl.io/agent/v1
 control_plane:
   grpc_addr: %q
 tls:
@@ -393,12 +399,14 @@ canaries:
     target: %q
     interval: 1s
     timeout: 1s
-`, agentGRPCAddr,
-		filepath.Join(identityDir, "cert.pem"),
-		filepath.Join(identityDir, "key.pem"),
-		serverCA,
-		filepath.Join(work, "canary-buffer"),
-		canaryTarget))
+`, grpcAddr,
+			place(filepath.Join(identityDir, "cert.pem")),
+			place(filepath.Join(identityDir, "key.pem")),
+			place(serverCA),
+			place(filepath.Join(work, "canary-buffer")),
+			canaryTarget)
+	}
+	writeFile(t, canaryConfig, canaryYAML(agentGRPCAddr, func(hostPath string) string { return hostPath }))
 	_, stopCanary, _ := startProc(t, work, "canary-agent", canaryAgent, []string{"-config", canaryConfig}, nil)
 
 	var firstObserved time.Time
@@ -422,6 +430,10 @@ canaries:
 	// Force a public-binary rotation, preserving the SPIFFE identity while the
 	// leaf fingerprint changes, then prove the rotated credential reconnects.
 	stopCanary()
+	firstObserved = proveAgentStaysInside(t, root, ctl, canaryYAML(controlEgress.name+":"+agentListen,
+		func(hostPath string) string { return ctl.path(t, hostPath) }), func() (time.Time, bool) {
+		return resultsLatest(t, a, canaryAgentID, "noop", canaryTarget)
+	})
 	beforeSerial, beforeSPIFFE := certificateIdentity(t, filepath.Join(identityDir, "cert.pem"))
 	runCmd(t, root, nil, canaryAgent, "rotate", "--server", enrollBase, "--dir", identityDir, "--ca-file", serverCA)
 	afterSerial, afterSPIFFE := certificateIdentity(t, filepath.Join(identityDir, "cert.pem"))

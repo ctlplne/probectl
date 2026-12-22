@@ -58,7 +58,7 @@ func NewGRPCExporter(cfg ExporterConfig, dialOpts ...grpc.DialOption) (*GRPCExpo
 	default:
 		return nil, errors.New("otlp: gRPC exporter requires a TLS config (or Insecure for dev)")
 	}
-	conn, err := grpc.NewClient(cfg.Endpoint, append([]grpc.DialOption{creds}, dialOpts...)...)
+	conn, err := grpc.NewClient(cfg.Endpoint, append([]grpc.DialOption{creds, grpc.WithDisableServiceConfig()}, dialOpts...)...)
 	if err != nil {
 		return nil, fmt.Errorf("otlp: dial %q: %w", cfg.Endpoint, err)
 	}

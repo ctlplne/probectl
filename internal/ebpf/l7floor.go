@@ -88,7 +88,7 @@ func dialL7Policy(cp ControlPlaneConfig) (L7PolicyClient, error) {
 	if cp.ServerName != "" {
 		cfg.ServerName = cp.ServerName
 	}
-	conn, err := grpc.NewClient(cp.GRPCAddr, grpc.WithTransportCredentials(credentials.NewTLS(cfg)))
+	conn, err := grpc.NewClient(cp.GRPCAddr, grpc.WithTransportCredentials(credentials.NewTLS(cfg)), grpc.WithDisableServiceConfig())
 	if err != nil {
 		return nil, fmt.Errorf("ebpf: control-plane channel: %w", err)
 	}

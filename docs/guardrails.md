@@ -48,7 +48,7 @@ revision this page describes. If a link drifts, search the file for the name.
 | Rule | In one line | Strongest check |
 | --- | --- | --- |
 | [G7-1](#g7-1--tenant-isolation-is-the-outermost-boundary) | The database, not handler code, keeps one [tenant](glossary.md#tenant)'s data from another. | Startup role check and the `cross-tenant-isolation` CI job |
-| [G7-2](#g7-2--no-phone-home-ever) | probectl sends nothing to a vendor by default. | `scripts/check_docs_claims.sh` source checks |
+| [G7-2](#g7-2--no-phone-home-ever) | probectl sends nothing to a vendor by default. | `TestE2E` watches the release image and an agent for any contact outside their own network |
 | [G7-3](#g7-3--crypto-only-through-internalcrypto) | One package owns every cryptographic primitive. | `scripts/check_crypto_imports.sh`, run by `make lint-go` |
 | [G7-4](#g7-4--mtls-between-agents-and-the-control-plane) | Agents prove who they are with a certificate that names their tenant. | The agent listener's [TLS](glossary.md#tls) configuration |
 | [G7-5](#g7-5--tenant-boundary-plus-rbacabac-on-every-path) | Every path checks tenant, then permission. | `TestEveryRouteRefusesAnUnderPrivilegedPrincipal` |
@@ -154,6 +154,7 @@ and the license check needs no network ([`license.go`](../internal/license/licen
 
 | Check | What it does | Where |
 | --- | --- | --- |
+| Nothing leaves by default | `TestE2E` runs the release image and a synthetic agent with default settings, each inside a network namespace whose every outgoing packet is written down. It fails on an address off the test's own network and on a [DNS](glossary.md#dns) question about any name the configuration does not hold. It then plants one of each, so an empty list is proof. | [`egress_test.go`](../test/e2e/egress_test.go), [`main_linux.go`](../test/e2e/egresswatch/main_linux.go) |
 | No vendor SDK or URL | `DOCS-S02` fails the claims gate when non-test Go source in `internal`, `cmd` or `pkg` matches one of these names: posthog, sentry-go, segment.io, datadoghq, newrelic, `https://api.anthropic` or `https://api.openai`. | [check_docs_claims.sh](../scripts/check_docs_claims.sh), lines 47-55 (the pattern is line 51) |
 | No hardcoded export target | `DOCS-S09` fails the gate unless the OTLP exporter file keeps `ExporterConfig` and the text `requires an endpoint URL`, and contains no address that starts `https://api.`, `https://otel.` or `https://telemetry.`. | [check_docs_claims.sh](../scripts/check_docs_claims.sh), lines 116-122 (the tests are lines 118-120) |
 | Offline license check | `Verify` checks the Ed25519 signature against keys embedded in the build and fails when the build holds none. The keys come from `trusted_keys/*.pub` and an optional link-time value. | [`license.go`](../internal/license/license.go), lines 245-270; [`keys.go`](../internal/license/keys.go), lines 17-40 |
@@ -166,9 +167,10 @@ sets their key ([Open-data sources](opendata-sources.md#open-data-enrichment)).
 **Known limits**
 
 - The `DOCS-S02` and `DOCS-S09` checks are text searches over the source. They
-  match the names and address prefixes listed above and nothing else. They do
-  not capture traffic from a running deployment, so any other address would
-  pass them.
+  match the names and address prefixes listed above and nothing else.
+- `TestE2E` watches the control plane and the synthetic agent for the minutes
+  that the test runs. It does not cover the other agents, the edition with a
+  license, or something that would first happen after days.
 - Operator-enabled outbound paths exist by design. Each page that owns one states
   its destination: [Remote-AI egress](ai-egress.md), [OTLP](otlp.md),
   [SIEM](siem.md) and [Open-data sources](opendata-sources.md).

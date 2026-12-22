@@ -183,7 +183,7 @@ func (c *gnmiCollector) transport() ([]grpc.DialOption, error) {
 	if err != nil {
 		return nil, fmt.Errorf("gnmi %s: build verified TLS transport: %w", c.dev.Address, err)
 	}
-	return []grpc.DialOption{grpc.WithTransportCredentials(credentials.NewTLS(cfg))}, nil
+	return []grpc.DialOption{grpc.WithTransportCredentials(credentials.NewTLS(cfg)), grpc.WithDisableServiceConfig()}, nil
 }
 
 // subscribeRequest builds the STREAM/SAMPLE SubscriptionList for the

@@ -45,7 +45,9 @@ func Dial(addr, certFile, keyFile, caFile, serverName string) (*Client, error) {
 }
 
 func dialWithTLS(addr string, cfg *tls.Config) (*Client, error) {
-	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(credentials.NewTLS(cfg)))
+	// A service config from DNS would be unauthenticated, and asking for one is a
+	// lookup nobody configured.
+	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(credentials.NewTLS(cfg)), grpc.WithDisableServiceConfig())
 	if err != nil {
 		return nil, err
 	}

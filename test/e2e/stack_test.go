@@ -112,16 +112,14 @@ func (c *controlImage) oneShotWithInput(t *testing.T, network string, envFiles [
 }
 
 // serve starts `probectl-control serve` detached with the given loopback
-// publishes and returns a probe that fails the test, with the container's log
-// tail, once the container has stopped running.
-func (c *controlImage) serve(t *testing.T, envFiles []string, publish ...string) func() {
+// publishes, inside an egress watch, and returns the watch and a probe that fails
+// the test, with the container's log tail, once the container has stopped
+// running.
+func (c *controlImage) serve(t *testing.T, envFiles []string, publish ...string) (func(), *egressWatch) {
 	t.Helper()
+	watch := c.startEgressWatch(t, "control", publish...)
 	name := c.project + "-control"
-	extra := []string{"-d", "--network", c.network}
-	for _, p := range publish {
-		extra = append(extra, "-p", p)
-	}
-	full := append(c.baseArgs(name, envFiles, extra...), c.image, "serve")
+	full := append(c.baseArgs(name, envFiles, "-d", "--network", "container:"+watch.name), c.image, "serve")
 	runCmd(t, c.work, nil, "docker", full...)
 	t.Cleanup(func() {
 		if t.Failed() {
@@ -134,7 +132,7 @@ func (c *controlImage) serve(t *testing.T, envFiles []string, publish ...string)
 		if status := strings.TrimSpace(string(out)); err != nil || status != "running" {
 			t.Fatalf("the control-plane container is %q (%v), not running; its log tail follows", status, err)
 		}
-	}
+	}, watch
 }
 
 func containerLogTail(name string) string {
