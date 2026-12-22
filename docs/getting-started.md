@@ -147,6 +147,20 @@ What is running:
 | A sample eBPF sensor | It replays recorded connections, so the service map has something to draw. That is sample data, not your traffic |
 | Postgres, [Kafka](glossary.md#kafka) and Dex | The database, the message bus and the sign-in service |
 
+**Fill the other pages.** Flow, devices, laptops, cost and page visits stay empty
+until something sends them. To see them at work, add the samples:
+
+```sh
+./scripts/trial.sh samples
+```
+
+The two routers then answer [SNMP](glossary.md#snmp) and export flow records of the traffic between the
+two sites. An endpoint agent reports from a laptop at the branch site. A shop that
+does not exist sends page visits, [traces](otlp.md), a metric, logs and one release. All of it
+goes through the same collectors and listeners that your own routers, laptops and
+apps would use, and every name says `sample`. Within two minutes look at **Planes →
+Flow** and **Device**, **Endpoints**, **Cost** and **Incidents → Changes**.
+
 What to try first:
 
 1. **Path**, then the test **Branch to HQ**: the route between the two sites,
@@ -167,13 +181,26 @@ The other commands:
 | --- | --- |
 | `./scripts/trial.sh` | Starts it. Run it again after a `git pull` to move to the new code; your data stays |
 | `./scripts/trial.sh token` | Prints an API token, valid for 7 days, for the CLI, the API or an MCP client |
+| `./scripts/trial.sh samples` | Adds the sample routers, laptop and shop. They come back with every later start |
 | `./scripts/trial.sh browser` | Adds an agent that renders pages in Chromium, for page and login tests (a 4 GB image) |
 | `./scripts/trial.sh stop` | Stops it and keeps the data |
 | `./scripts/trial.sh down` | Removes it with everything it stored |
 | `docker compose -p probectl-eval logs control` | Shows the control plane's log. `ps` in place of `logs control` lists every part |
 
-If port 8443 or 5556 is taken, the script says so. Choose others with
-`PROBECTL_EVAL_UI_PORT=8444 PROBECTL_EVAL_DEX_PORT=5557 ./scripts/trial.sh`.
+If port 8443, 5556 or 4318 is taken, the script says so. Choose others with
+`PROBECTL_EVAL_UI_PORT=8444 PROBECTL_EVAL_DEX_PORT=5557 PROBECTL_EVAL_OTLP_PORT=4319 ./scripts/trial.sh`.
+
+**Send your own app's [OpenTelemetry](glossary.md#opentelemetry) data.** The trial listens on
+`https://localhost:4318`. In **Admin → Fleet**, the OpenTelemetry card makes a
+token and shows the settings to start your app with. Your app must also trust the
+trial's own certificate authority:
+
+```sh
+docker compose -p probectl-eval cp control:/certs/ca.crt .
+export OTEL_EXPORTER_OTLP_CERTIFICATE=$PWD/ca.crt
+```
+
+The card lists the newest spans within seconds of the first one.
 
 **This is for trying, not for running.** The console and the API answer on this
 computer only. Inside the stack, the bus and the database are plaintext and the

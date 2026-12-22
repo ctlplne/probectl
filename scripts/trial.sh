@@ -5,6 +5,7 @@
 #
 #   ./scripts/trial.sh          start it; run it again to pick up new code (keeps your data)
 #   ./scripts/trial.sh token    print an API token for the CLI, the API or an MCP client
+#   ./scripts/trial.sh samples  add routers, a laptop and a shop that send sample data
 #   ./scripts/trial.sh browser  add an agent that renders pages in Chromium (a 4 GB image)
 #   ./scripts/trial.sh stop     stop it and keep the data
 #   ./scripts/trial.sh down     remove it with everything it stored
@@ -22,6 +23,7 @@ tenant=00000000-0000-0000-0000-000000000001
 base=(docker compose --env-file "$env_file" -f deploy/compose/eval.yml)
 stack=("${base[@]}" -f deploy/compose/eval-synthetic.yml -f deploy/compose/eval-sso.yml -f deploy/compose/trial.yml)
 project=(docker compose -p probectl-eval)
+samples=(sample-router-hq sample-router-branch sample-exporter-hq sample-web sample-reader sample-flows sample-devices sample-laptop sample-shop)
 wait_ready() { "${stack[@]}" --progress quiet --profile tools run --rm -T --no-deps -e URL=/readyz viewer >/dev/null; }
 
 say() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
@@ -33,10 +35,33 @@ control() { "${stack[@]}" exec -T -e PROBECTL_LOG_LEVEL=error control /usr/local
 # agent_id NAME: that agent's ID once it has enrolled, else empty.
 agent_id() { printf "SELECT id FROM agents WHERE hostname='%s' AND status <> 'revoked' ORDER BY last_seen_at DESC NULLS LAST LIMIT 1;" "$1" | sql probectl; }
 mint() { control mcp-token -user "$user" -name "$1" -expires-days "$2" | tail -1; }
-# api METHOD PATH [JSON]: uses $setup, a token that travels on stdin, never in a command line.
+# api METHOD PATH [JSON]: uses $setup. The token and the body, which can hold another
+# one, travel on stdin, never in a command line.
 api() {
-  printf 'Authorization: Bearer %s\n' "$setup" | "${stack[@]}" --progress quiet --profile tools run --rm -T --no-deps --entrypoint curl viewer \
-    -fsS --max-time 20 --cacert /certs/ca.crt -H @- -H 'Content-Type: application/json' -X "$1" "https://127.0.0.1:8443$2" ${3:+--data "$3"}
+  { printf 'header = "Authorization: Bearer %s"\n' "$setup"
+    [ -z "${3:-}" ] || printf 'data = "%s"\n' "$(printf '%s' "$3" | sed 's/[\\"]/\\&/g')"
+  } | "${stack[@]}" --progress quiet --profile tools run --rm -T --no-deps --entrypoint curl viewer \
+    -fsS --max-time 20 --cacert /certs/ca.crt -K - -H 'Content-Type: application/json' -X "$1" "https://127.0.0.1:8443$2"
+}
+field() { sed -n 's/.*"'"$1"'": *"\([^"]*\)".*/\1/p' | head -1; }
+# collector NAME PLANE KEY: registers a sample collector once and keeps its ID as KEY.
+collector() {
+  [ -z "$(saved "$3")" ] || return 0
+  local token id
+  token="$(api POST /v1/agents/enroll-tokens '{"name":"'"$1"'"}' | field token)"
+  id="$(api POST /v1/collectors/register '{"token":"'"$token"'","plane":"'"$2"'","hostname":"'"$1"'"}' | field agent_id)"
+  [ -n "$id" ] || die "the $1 collector could not be registered"
+  keep "$3" "$id"
+}
+# sample_change TITLE: tells probectl of a change at the sample shop, signed as a deploy tool would.
+sample_change() {
+  local ts body
+  ts="$(date +%s)"
+  body='{"title":"'"$1"'","kind":"deploy","target":"shop.sample.example"}'
+  { printf 'header = "X-Probectl-Signature: sha256=%s"\n' "$(printf '%s.%s' "$ts" "$body" | openssl dgst -sha256 -hmac "$(saved PROBECTL_TRIAL_CHANGE_SECRET)" | sed 's/^.*= *//')"
+    printf 'data = "%s"\n' "$(printf '%s' "$body" | sed 's/[\\"]/\\&/g')"
+  } | "${stack[@]}" --progress quiet --profile tools run --rm -T --no-deps --entrypoint curl viewer -fsS --max-time 20 --cacert /certs/ca.crt -K - \
+    -H 'Content-Type: application/json' -H "X-Probectl-Timestamp: $ts" -H "X-Probectl-Delivery: sample-$ts" https://127.0.0.1:8443/ingest/changes/generic/sample-shop >/dev/null
 }
 add_test() { api POST /v1/tests "$1" >/dev/null || die "a first test could not be created. Sign in and add one under Targets & Tests."; }
 running() { [[ $'\n'"$("${project[@]}" ps --status running --services 2>/dev/null)"$'\n' == *$'\n'"$1"$'\n'* ]]; }
@@ -77,15 +102,16 @@ case "$command" in
     user="$(printf "SELECT id FROM users WHERE email='%s';" "$email" | sql probectl)"
     mint trial 7
     exit 0 ;;
-  browser) running control || die "the trial is not running. Start it with ./scripts/trial.sh" ;;
-  *) sed -n '3,10p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  browser | samples) running control || die "the trial is not running. Start it with ./scripts/trial.sh" ;;
+  *) sed -n '3,11p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
 command -v openssl >/dev/null || die "openssl is needed to make this trial's secrets."
 
 ui_port="${PROBECTL_EVAL_UI_PORT:-8443}"
 dex_port="${PROBECTL_EVAL_DEX_PORT:-5556}"
+otlp_port="${PROBECTL_EVAL_OTLP_PORT:-4318}"
 if ! running control; then
-  for pair in "$ui_port:PROBECTL_EVAL_UI_PORT=8444" "$dex_port:PROBECTL_EVAL_DEX_PORT=5557"; do
+  for pair in "$ui_port:PROBECTL_EVAL_UI_PORT=8444" "$dex_port:PROBECTL_EVAL_DEX_PORT=5557" "$otlp_port:PROBECTL_EVAL_OTLP_PORT=4319"; do
     if (exec 3<>"/dev/tcp/127.0.0.1/${pair%%:*}") 2>/dev/null; then
       die "port ${pair%%:*} is already in use. Pick another, for example: ${pair#*:} ./scripts/trial.sh"
     fi
@@ -102,6 +128,8 @@ keep PROBECTL_EVAL_ENVELOPE_KEY "$(openssl rand -base64 32)"
 keep PROBECTL_SESSION_HMAC_KEY "$(openssl rand -hex 32)"
 keep DEX_CLIENT_SECRET "$(openssl rand -hex 32)"
 keep PROBECTL_TRIAL_PASSWORD "$(openssl rand -hex 6)"
+keep PROBECTL_TRIAL_CHANGE_SECRET "$(openssl rand -hex 32)"
+keep PROBECTL_TRIAL_SNMP_COMMUNITY "$(openssl rand -hex 12)"
 
 if [ -z "$(saved DEX_DEMO_PASSWORD_HASH)" ]; then
   # The sign-in service wants a bcrypt hash. The trial's own Postgres makes it,
@@ -143,6 +171,21 @@ if [ -n "$fresh" ]; then
   for _ in $(seq 1 45); do [[ "$(api GET /v1/results/latest)" == *'"result_id"'* ]] && break; sleep 2; done
 fi
 
+# Samples stay with the trial once added: a later start brings them up too.
+if [ "$command" = samples ] || [ -n "$(saved PROBECTL_TRIAL_OTLP_TOKEN)" ]; then
+  stack+=(-f deploy/compose/trial-samples.yml)
+  say "Adding the sample senders"
+  setup="$(mint trial-samples 1)"
+  collector sample-flows flow PROBECTL_TRIAL_FLOW_ID
+  collector sample-devices device PROBECTL_TRIAL_DEVICE_ID
+  collector sample-laptop endpoint PROBECTL_TRIAL_LAPTOP_ID
+  keep PROBECTL_TRIAL_OTLP_TOKEN "$(api POST /v1/otlp-tokens '{"name":"sample-shop"}' | field token)"
+  [[ "$(api GET /v1/cost/maps)" != *'"revision":0'* ]] ||
+    api PUT /v1/cost/maps '{"zones":"198.18.1.0/24=hq/sample,198.18.2.0/24=branch/sample","services":"198.18.1.0/24=reports:hq,198.18.2.0/24=files:branch","budgets":"","revision":0}' >/dev/null
+  "${stack[@]}" --profile trial-samples up -d --build --no-deps "${samples[@]}"
+  [ "$command" != samples ] || sample_change "Sample shop: release 42 to production"
+fi
+
 cat <<TEXT
 
 probectl is running.
@@ -156,7 +199,12 @@ and once at sign-in: the trial made its own. Continue past it for localhost.
 
 Two agents, hq and branch, test each other and example.com. The service map
 shows sample traffic, not yours.
+$([ -n "$(saved PROBECTL_TRIAL_OTLP_TOKEN)" ] && echo "
+The samples are on: two routers, their traffic, a laptop and a shop that does not
+exist. Within two minutes they fill Flow and Device under Planes, Endpoints, Cost,
+Dashboards and Changes. Everything of theirs is named sample.")
 
+  ./scripts/trial.sh samples  add routers, a laptop and a shop that send sample data
   ./scripts/trial.sh token    an API token for the CLI, the API or an MCP client
   ./scripts/trial.sh stop     stop it and keep the data
   ./scripts/trial.sh down     remove it with everything it stored

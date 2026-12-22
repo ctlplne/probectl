@@ -1,0 +1,149 @@
+# probectl — TRIAL samples: what a small network sends, so that the pages an empty
+# install cannot fill have something on them. LOCAL ONLY, like trial.yml.
+# ============================================================================
+# `./scripts/trial.sh samples` drives this on top of the trial. Two kinds of data
+# come of it, and every name says "sample":
+#
+#   real measurements of the trial's own two made-up sites
+#     sample-router-hq, sample-router-branch   the routers of trial.yml answer SNMP
+#     sample-flows                             they export flow records of the traffic between the sites
+#     sample-laptop                            an endpoint agent at the branch site
+#   invented events of a shop that does not exist
+#     sample-shop                              page visits, traces, a metric and logs
+#
+# All of it goes through the same collectors and listeners that real routers,
+# laptops and apps would use, with their own identities and tokens.
+# ============================================================================
+
+x-sample-tools: &sample-tools
+  build:
+    dockerfile_inline: |
+      FROM alpine:3.22.6@sha256:5291449c3df73caf6ed85e649dec1b9e818b39a5d8c871e97afc13e9cd5e8fa8
+      RUN apk add --no-cache net-snmp softflowd=1.1.0-r0 busybox-extras curl iproute2
+  image: probectl-trial-tools:dev
+  profiles: ["trial-samples"]
+  init: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  entrypoint: ["/bin/sh", "-ec"]
+  restart: unless-stopped
+
+# snmpd answers for the router whose network it shares, on the trial's own wire only.
+x-sample-snmp: &sample-snmp
+  <<: *sample-tools
+  cap_add: [NET_BIND_SERVICE]
+  environment: &sample-snmp-env
+    COMMUNITY: "${PROBECTL_TRIAL_SNMP_COMMUNITY:-}"
+  command:
+    - |
+      printf 'rocommunity %s 198.18.0.0/24\nsysName %s\nsysLocation %s\nsysContact trial\n' "$$COMMUNITY" "$$NAME" "$$SITE" > /tmp/snmpd.conf
+      exec snmpd -f -Lo -C -c /tmp/snmpd.conf -I -smux,mteTrigger,mteTriggerConf udp:161
+
+# softflowd exports what crosses the router between the sites, as IPFIX.
+x-sample-exporter: &sample-exporter
+  <<: *sample-tools
+  cap_add: [NET_RAW, SETGID, SETUID, SYS_CHROOT]
+  command:
+    - |
+      wan="$$(ip -o -4 addr show | awk '/ 198\.18\.0\./{print $$2}')"
+      exec softflowd -d -N -i "$$(cat /sys/class/net/"$$wan"/ifindex):$$wan" -v 10 -A milli -n 198.18.0.20:4739 -t maxlife=30 -t expint=5 -c /tmp/softflowd.ctl -p /tmp/softflowd.pid
+
+x-sample-agent-build: &sample-agent-build
+  context: ../..
+  dockerfile: deploy/docker/Dockerfile
+
+services:
+  sample-router-hq:
+    <<: *sample-snmp
+    network_mode: "service:router-hq"
+    environment: { <<: *sample-snmp-env, NAME: sample-router-hq, SITE: "Sample site HQ" }
+
+  sample-router-branch:
+    <<: *sample-snmp
+    network_mode: "service:router-branch"
+    environment: { <<: *sample-snmp-env, NAME: sample-router-branch, SITE: "Sample site branch" }
+
+  sample-exporter-hq:
+    <<: *sample-exporter
+    network_mode: "service:router-hq"
+
+  # Something to see on the wire: the HQ site fetches a file from the branch site.
+  sample-web:
+    <<: *sample-tools
+    network_mode: "service:branch"
+    command: ["mkdir -p /tmp/www && head -c 4000000 /dev/urandom > /tmp/www/report.bin && exec httpd -f -p 8080 -h /tmp/www"]
+
+  sample-reader:
+    <<: *sample-tools
+    network_mode: "service:hq"
+    depends_on: [sample-web]
+    command: ["while :; do curl -fsS -o /dev/null http://198.18.2.10:8080/report.bin || true; sleep 5; done"]
+
+  sample-flows:
+    build: { <<: *sample-agent-build, args: { COMPONENT: probectl-flow-agent } }
+    image: probectl-flow-agent-eval:dev
+    profiles: ["trial-samples"]
+    depends_on: [control]
+    environment:
+      PROBECTL_FLOW_TENANT_ID: "00000000-0000-0000-0000-000000000001"
+      PROBECTL_FLOW_AGENT_ID: "${PROBECTL_TRIAL_FLOW_ID:-}"
+      PROBECTL_FLOW_BUS_MODE: "kafka"
+      PROBECTL_FLOW_BUS_BROKERS: "kafka:19092"
+      PROBECTL_FLOW_BUS_ALLOW_PLAINTEXT: "true"   # eval-only, as for control
+      PROBECTL_FLOW_IPFIX_LISTEN: "0.0.0.0:4739"
+      PROBECTL_FLOW_IPFIX_ALLOWED_SOURCES: "198.18.0.2/32"
+      PROBECTL_FLOW_NETFLOW_ENABLED: "false"
+      PROBECTL_FLOW_SFLOW_ENABLED: "false"
+    networks:
+      probectl: {}
+      trial-wan: { ipv4_address: 198.18.0.20 }
+    restart: unless-stopped
+
+  sample-devices:
+    build: { <<: *sample-agent-build, args: { COMPONENT: probectl-device-agent } }
+    image: probectl-device-agent-eval:dev
+    profiles: ["trial-samples"]
+    depends_on: [control, sample-router-hq, sample-router-branch]
+    environment:
+      PROBECTL_DEVICE_AGENT_ID: "${PROBECTL_TRIAL_DEVICE_ID:-}"
+      PROBECTL_DEVICE_BUS_ALLOW_PLAINTEXT: "true"   # eval-only, as for control
+      PROBECTL_DEVICE_CRED_SAMPLE_COMMUNITY: "${PROBECTL_TRIAL_SNMP_COMMUNITY:-}"
+    command: ["-config", "/etc/probectl/device.yml"]
+    volumes: ["./trial-device-agent.yml:/etc/probectl/device.yml:ro"]
+    networks:
+      probectl: {}
+      trial-wan: { ipv4_address: 198.18.0.21 }
+    restart: unless-stopped
+
+  # A container has no Wi-Fi: this laptop reports its gateway, name lookups and
+  # the way to a website, as one on a cable would.
+  sample-laptop:
+    build: { <<: *sample-agent-build, args: { COMPONENT: probectl-endpoint } }
+    image: probectl-endpoint-eval:dev
+    profiles: ["trial-samples"]
+    depends_on: [control]
+    hostname: sample-laptop
+    user: "0:0"
+    cap_drop: [ALL]
+    cap_add: [NET_RAW]
+    environment:
+      PROBECTL_ENDPOINT_TENANT_ID: "00000000-0000-0000-0000-000000000001"
+      PROBECTL_ENDPOINT_AGENT_ID: "${PROBECTL_TRIAL_LAPTOP_ID:-}"
+      PROBECTL_ENDPOINT_BUS_MODE: "kafka"
+      PROBECTL_ENDPOINT_BUS_BROKERS: "kafka:19092"
+      PROBECTL_ENDPOINT_BUS_ALLOW_PLAINTEXT: "true"   # eval-only, as for control
+      PROBECTL_ENDPOINT_TARGETS: "https://example.com/"
+      PROBECTL_ENDPOINT_INTERVAL: "30s"
+    networks: [probectl, trial-branch]
+    restart: unless-stopped
+
+  sample-shop:
+    <<: *sample-tools
+    network_mode: "service:control"
+    depends_on: [control]
+    environment:
+      OTLP_TOKEN: "${PROBECTL_TRIAL_OTLP_TOKEN:-}"
+    volumes:
+      - certs:/certs:ro
+      - ./trial-sample-shop.sh:/sample-shop.sh:ro
+    command: ["exec sh /sample-shop.sh"]

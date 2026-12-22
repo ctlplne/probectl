@@ -37,6 +37,9 @@ stack bundles a producer; for the others, attach one next
 | `eval-browser-agent.yml`         | rendered-browser agent config used by the opt-in `browser-synthetic` profile (Playwright + explicit `browser_driver: browser`)                                                     |
 | `trial.yml`                      | overlay `./scripts/trial.sh` adds to the three eval files: two test agents at two made-up sites joined by two routers, and an optional page-rendering agent |
 | `trial-agent-*.yml`              | the configs of those three agents                                                                                                                                                 |
+| `trial-samples.yml`              | overlay `./scripts/trial.sh samples` adds to the trial: the two routers answer SNMP and export flow records, a laptop agent reports, and a made-up shop sends page visits, traces, a metric, logs and one change. Every name says `sample` |
+| `trial-device-agent.yml`         | the config of the sample device collector |
+| `trial-sample-shop.sh`           | what the made-up shop sends |
 | `dev.yml`                        | Local dev **dependency** stack: Postgres, Kafka, ClickHouse, Prometheus — no control plane (you run that from source)                                                              |
 | `prometheus.yml`                 | Prometheus config used by the `dev.yml` stack                                                                                                                                      |
 | `clickhouse-backups.xml`         | ClickHouse server config that whitelists `/backups` as a server-side `BACKUP`/`RESTORE` path (used by `dev.yml`)                                                                   |

@@ -47,7 +47,7 @@ var sovereignAgentConfigs = map[string]bool{
 // sovereignStackFiles are the compose files that run those agents; none may
 // move the control plane off PROBECTL_DEPLOYMENT_PROFILE=single.
 var sovereignStackFiles = []string{"deploy/compose/eval.yml", "deploy/compose/eval-synthetic.yml",
-	"deploy/compose/eval-sso.yml", "deploy/compose/trial.yml"}
+	"deploy/compose/eval-sso.yml", "deploy/compose/trial.yml", "deploy/compose/trial-samples.yml"}
 
 // sovereignReasonPhrases must appear in the comment directly above the
 // opt-in, so the reason travels with the value.

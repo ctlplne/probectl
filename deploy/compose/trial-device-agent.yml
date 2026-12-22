@@ -1,0 +1,18 @@
+# The `./scripts/trial.sh samples` device collector: it reads the trial's own two
+# routers over SNMP. Nothing needs editing here.
+apiVersion: probectl.io/device-agent/v1
+tenant_id: "00000000-0000-0000-0000-000000000001"
+
+bus:
+  mode: kafka
+  brokers: ["kafka:19092"]
+
+devices:
+  - address: "198.18.0.2"
+    transport: snmpv2c
+    credential: sample
+    interval: 30s
+  - address: "198.18.0.3"
+    transport: snmpv2c
+    credential: sample
+    interval: 30s

@@ -27,6 +27,7 @@ export PROBECTL_IMAGE="ghcr.io/ctlplne/probectl-control:v0.4.0@sha256:aaaaaaaaaa
 export PROBECTL_LICENSE_PATH="/ci-render-only/license.json"
 export DEX_CLIENT_SECRET="ci-render-only"
 export DEX_DEMO_PASSWORD_HASH="ci-render-only"
+export PROBECTL_TRIAL_CHANGE_SECRET="ci-render-only"
 # completeness-audit.yml is normally driven by
 # scripts/run_completeness_audit.sh, which generates every one of
 # these; render-only placeholders let the gate parse it too (DPR-009).
@@ -58,6 +59,7 @@ base_of() {
   case "$1" in
     dr-drill.yml) echo dev.yml ;;
     eval-synthetic.yml | eval-sso.yml | trial.yml) echo eval.yml ;;
+    trial-samples.yml) echo eval.yml trial.yml ;;
     license.yml | dex-demo.yml | provider.yml | agents.yml | probectl.prod.yml) echo probectl.yml ;;
   esac
 }
@@ -69,7 +71,8 @@ for f in *.yml; do
   base="$(base_of "$f")"
   if [ -n "$base" ]; then
     echo "rendering $base + $f (overlay)"
-    docker compose -f "$base" -f "$f" config >/dev/null
+    # shellcheck disable=SC2046,SC2086 # a base is one or two file names
+    docker compose $(printf -- '-f %s ' $base) -f "$f" config >/dev/null
   else
     echo "rendering $f"
     docker compose -f "$f" config >/dev/null
