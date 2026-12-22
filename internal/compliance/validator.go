@@ -121,6 +121,11 @@ type Engine struct {
 	// before it come from the flow store through a restore; later ones, and
 	// every eBPF observation, are counted live.
 	handover time.Time
+	// authored are the policies each tenant wrote, version counts their changes, and
+	// since is when a tenant's verdicts last started anew (authored.go).
+	authored map[string][]Policy
+	version  map[string]int
+	since    map[string]time.Time
 }
 
 type ruleState struct {
@@ -156,6 +161,9 @@ func NewEngine(policies []Policy) *Engine {
 		policies: append([]Policy(nil), policies...),
 		tenants:  map[string]*tenantState{},
 		clock:    time.Now,
+		authored: map[string][]Policy{},
+		version:  map[string]int{},
+		since:    map[string]time.Time{},
 	}
 }
 
@@ -201,13 +209,13 @@ func (e *Engine) Observe(tenant string, f FlowObs) []incident.Signal {
 	if tenant == "" || f.Src == "" || f.Dst == "" {
 		return nil
 	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	selected := e.policiesFor(tenant)
 	if e.tenantPolicies != nil && len(selected) == 0 {
 		return nil
 	}
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	if f.Source != "ebpf" && !e.handover.IsZero() && f.At.Before(e.handover) {
+	if handover := e.handoverFor(tenant); f.Source != "ebpf" && !handover.IsZero() && f.At.Before(handover) {
 		return nil // the flow store holds it, and a restore counts it (F43)
 	}
 	var sigs []incident.Signal
@@ -416,12 +424,12 @@ func (e *Engine) coverageLocked(tenant string) Coverage {
 		FirstSample:  ts.first,
 		LastSample:   ts.last,
 	}
-	if e.tenantPolicies != nil && len(e.tenantPolicies[tenant]) == 0 {
-		c.Notes = append(c.Notes, "no tenant-bound segmentation policy is configured")
+	if e.tenantPolicies != nil && len(e.policiesFor(tenant)) == 0 {
+		c.Notes = append(c.Notes, "no segmentation policy is declared for this tenant")
 	}
 	if e.tenant(tenant).restored != nil {
-		c.Notes = append(c.Notes, fmt.Sprintf("flow-plane observations before %s were rebuilt from the flow store after a restart (up to %d days back); eBPF observations count from then",
-			e.handover.UTC().Format(time.RFC3339), int(restoreLookback/(24*time.Hour))))
+		c.Notes = append(c.Notes, fmt.Sprintf("flow-plane observations before %s were rebuilt from the flow store after a restart or a policy change (up to %d days back); eBPF observations count from then",
+			e.handoverFor(tenant).UTC().Format(time.RFC3339), int(restoreLookback/(24*time.Hour))))
 	}
 	if !ts.flowSeen {
 		c.Notes = append(c.Notes, "no flow-plane records observed — device-path traffic is invisible")

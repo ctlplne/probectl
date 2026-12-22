@@ -49,17 +49,18 @@ func clonePolicies(policies []Policy) []Policy {
 	return result
 }
 
+// policiesFor is every policy that judges tenant's traffic: the deployment's and
+// the tenant's own. The caller holds e.mu.
 func (e *Engine) policiesFor(tenant string) []Policy {
-	if e.tenantPolicies != nil {
-		return e.tenantPolicies[tenant]
-	}
-	return e.policies
+	return slices.Concat(e.deploymentPolicies(tenant), e.authored[tenant])
 }
 
 // PoliciesFor returns only the selected tenant's declared policy names. Bound
 // engines have no global/default fallback, including for an unknown tenant.
 func (e *Engine) PoliciesFor(tenant string) []string {
+	e.mu.Lock()
 	selected := e.policiesFor(tenant)
+	e.mu.Unlock()
 	names := make([]string, 0, len(selected))
 	for _, policy := range selected {
 		names = append(names, policy.Name)

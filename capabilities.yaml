@@ -735,8 +735,8 @@ capabilities:
     owner: product/release
     engine: {refs: ["file:internal/compliance"]}
     binary: {refs: ["file:cmd/probectl-control/serve_runtime.go#control.BuildCompliance("]}
-    api: {refs: ["api:GET /v1/compliance", "api:GET /v1/compliance/evidence", "api:GET /v1/compliance/auditor-bundle", "api:POST /v1/dashboard-report-schedules"]}
-    cli: {refs: ["cli:probectl compliance summary", "cli:probectl compliance evidence", "cli:probectl compliance auditor-bundle", "cli:probectl dashboard-report create-schedule"]}
+    api: {refs: ["api:GET /v1/compliance", "api:GET /v1/compliance/evidence", "api:GET /v1/compliance/auditor-bundle", "api:POST /v1/dashboard-report-schedules", "api:POST /v1/compliance/policies"]}
+    cli: {refs: ["cli:probectl compliance summary", "cli:probectl compliance evidence", "cli:probectl compliance auditor-bundle", "cli:probectl dashboard-report create-schedule", "cli:probectl compliance create-policy"]}
     ui: {refs: ["ui:F43@/compliance", "ui:F43@/dashboards"]}
     docs: {refs: ["file:docs/compliance.md#Compliance / segmentation validation", "file:docs/compliance.md#Scheduled CMMC audit evidence"]}
     config_keys: {refs: ["config:PROBECTL_COMPLIANCE_ENABLED", "config:PROBECTL_COMPLIANCE_POLICY_DIR"]}
@@ -745,7 +745,8 @@ capabilities:
       refs:
         - "test:internal/bgp/interface_role_realstack_integration_test.go#TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride"
         - "test:internal/control/compliance_control_report_integration_test.go#TestComplianceControlReportSchedulesRetainPinnedTwoTenantEvidence"
-    migration: {refs: ["file:migrations/0221_compliance_control_report_requirements.sql"]}
+        - "test:internal/control/compliance_authoring_integration_test.go#TestSegmentationPoliciesAreDeclaredAuditedAndStayInTheirTenant"
+    migration: {refs: ["file:migrations/0221_compliance_control_report_requirements.sql", "file:migrations/0314_segmentation_policies.sql"]}
 
   - id: F44
     name: Guarded remediation

@@ -4,8 +4,10 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
+import { useState } from 'react'
 import styles from './compliance.module.css'
 import { Page } from './RoutePage'
+import { SegmentationPoliciesCard } from './SegmentationPoliciesCard'
 import {
   Badge,
   Button,
@@ -25,14 +27,16 @@ import { useAuth } from '../auth/useAuth'
 import { DateTime } from '../time/DateTime'
 
 const policySetupGuidance =
-  'No declared-policy verdict is available. PROBECTL_COMPLIANCE_POLICY_DIR is single-tenant only; multi-tenant and regulated profiles refuse this setting at startup. Keep it unset in those profiles.'
+  'There is no verdict until a policy says which parts of the network must not talk to each other.'
 
 /** CompliancePage (S46): segmentation validation against OBSERVED traffic —
  * pass/fail per declared boundary, with the never-overclaim coverage block
  * and the audit-grade evidence export. */
 export function CompliancePage() {
   const { data, isPending, isError, error, refetch } = useCompliance()
-  const canDownload = useAuth().permissions.includes('audit.read')
+  const { permissions } = useAuth()
+  const canDownload = permissions.includes('audit.read')
+  const [creating, setCreating] = useState(false)
 
   const columns: Column<RuleResult>[] = [
     {
@@ -106,7 +110,7 @@ export function CompliancePage() {
               producer="Compliance validator"
               producerReadiness="Server reports compliance_running=false"
               lastSuccessfulIngest={null}
-              coverageLimitation={policySetupGuidance}
+              coverageLimitation="No traffic is checked against a policy while the validator is off."
               action={
                 <Button variant="secondary" onClick={() => void refetch()}>
                   Recheck validator status
@@ -123,9 +127,15 @@ export function CompliancePage() {
               lastSuccessfulIngest={null}
               coverageLimitation={policySetupGuidance}
               action={
-                <Button variant="secondary" onClick={() => void refetch()}>
-                  Recheck declared policies
-                </Button>
+                permissions.includes('alert.write') ? (
+                  <Button variant="secondary" onClick={() => setCreating(true)}>
+                    Declare your first policy
+                  </Button>
+                ) : (
+                  <Button variant="secondary" onClick={() => void refetch()}>
+                    Recheck declared policies
+                  </Button>
+                )
               }
             />
           ) : (
@@ -175,6 +185,13 @@ export function CompliancePage() {
           )}
         </CardBody>
       </Card>
+      {data?.compliance_running ? (
+        <SegmentationPoliciesCard
+          creating={creating}
+          onCreate={() => setCreating(true)}
+          onDone={() => setCreating(false)}
+        />
+      ) : null}
     </Page>
   )
 }

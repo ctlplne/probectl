@@ -5576,6 +5576,29 @@ type SavedQueryAlertCreateInput struct {
 	Severity        string                `json:"severity,omitempty"`
 }
 
+type SegmentationPolicy struct {
+	Name  string           `json:"name"`
+	Rules []map[string]any `json:"rules"`
+	Zones []map[string]any `json:"zones"`
+}
+
+type SegmentationPolicyList struct {
+	Items []SegmentationPolicyRecord `json:"items"`
+}
+
+type SegmentationPolicyRecord struct {
+	CreatedAt string             `json:"created_at"`
+	Name      string             `json:"name"`
+	Policy    SegmentationPolicy `json:"policy"`
+	Revision  int                `json:"revision"`
+	UpdatedAt string             `json:"updated_at"`
+}
+
+type SegmentationPolicyWrite struct {
+	Policy   SegmentationPolicy `json:"policy"`
+	Revision int                `json:"revision,omitempty"`
+}
+
 // A point-in-time snapshot of this control-plane process. It is deployment-local and contains no tenant identity, labels, or telemetry.
 type SelfMetricsSnapshot struct {
 	Goroutines    int     `json:"goroutines"`
@@ -7658,6 +7681,89 @@ func (c *Client) ExportComplianceEvidence(ctx context.Context, req ExportComplia
 		return nil, err
 	}
 	return out, nil
+}
+
+// List the tenant's own segmentation policies
+type ListSegmentationPoliciesRequest struct {
+}
+
+func (c *Client) ListSegmentationPolicies(ctx context.Context, req ListSegmentationPoliciesRequest) (*SegmentationPolicyList, error) {
+	path := "/v1/compliance/policies"
+	query := url.Values{}
+	var out SegmentationPolicyList
+	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Declare a segmentation policy
+type CreateSegmentationPolicyRequest struct {
+	Body *SegmentationPolicyWrite `json:"-"`
+}
+
+func (c *Client) CreateSegmentationPolicy(ctx context.Context, req CreateSegmentationPolicyRequest) (*SegmentationPolicyRecord, error) {
+	path := "/v1/compliance/policies"
+	query := url.Values{}
+	var out SegmentationPolicyRecord
+	if err := c.doJSON(ctx, http.MethodPost, path, query, req.Body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Read one of the tenant's segmentation policies
+type GetSegmentationPolicyRequest struct {
+	Name string `json:"-"`
+}
+
+func (c *Client) GetSegmentationPolicy(ctx context.Context, req GetSegmentationPolicyRequest) (*SegmentationPolicyRecord, error) {
+	path := "/v1/compliance/policies/{name}"
+	if req.Name == "" {
+		return nil, fmt.Errorf("name is required")
+	}
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(req.Name))
+	query := url.Values{}
+	var out SegmentationPolicyRecord
+	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Replace a segmentation policy
+type UpdateSegmentationPolicyRequest struct {
+	Name string                   `json:"-"`
+	Body *SegmentationPolicyWrite `json:"-"`
+}
+
+func (c *Client) UpdateSegmentationPolicy(ctx context.Context, req UpdateSegmentationPolicyRequest) (*SegmentationPolicyRecord, error) {
+	path := "/v1/compliance/policies/{name}"
+	if req.Name == "" {
+		return nil, fmt.Errorf("name is required")
+	}
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(req.Name))
+	query := url.Values{}
+	var out SegmentationPolicyRecord
+	if err := c.doJSON(ctx, http.MethodPut, path, query, req.Body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Delete a segmentation policy
+type DeleteSegmentationPolicyRequest struct {
+	Name string `json:"-"`
+}
+
+func (c *Client) DeleteSegmentationPolicy(ctx context.Context, req DeleteSegmentationPolicyRequest) error {
+	path := "/v1/compliance/policies/{name}"
+	if req.Name == "" {
+		return fmt.Errorf("name is required")
+	}
+	path = strings.ReplaceAll(path, "{name}", url.PathEscape(req.Name))
+	query := url.Values{}
+	return c.doJSON(ctx, http.MethodDelete, path, query, nil, nil)
 }
 
 // Compare a cloud bill with the tenant's measured traffic

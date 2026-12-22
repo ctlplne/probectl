@@ -704,6 +704,13 @@
       ]
     },
     {
+      "ref": "test:internal/control/compliance_authoring_integration_test.go#TestSegmentationPoliciesAreDeclaredAuditedAndStayInTheirTenant",
+      "profile": "integration",
+      "capabilities": [
+        "F43"
+      ]
+    },
+    {
       "ref": "test:internal/control/compliance_control_report_integration_test.go#TestComplianceControlReportSchedulesRetainPinnedTwoTenantEvidence",
       "profile": "integration",
       "capabilities": [

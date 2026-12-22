@@ -35,6 +35,7 @@ type Restoration struct {
 	tenant   string
 	before   time.Time
 	selected []Policy
+	version  int
 	r        *tenantState
 	counted  int
 }
@@ -54,29 +55,21 @@ func (e *Engine) EnableRestore() time.Time {
 	return e.handover
 }
 
-// HasPolicies reports whether any segmentation policy is configured, for any
-// tenant: without one there is nothing to rebuild.
-func (e *Engine) HasPolicies() bool {
-	return len(e.policies) > 0 || len(e.tenantPolicies) > 0
-}
-
 // BeginRestore opens a rebuild of tenant's state from stored flows dated up
-// to 30 days before the handover and up to it, the span it returns. ok is
-// false when restores are not enabled or the tenant has no policy to judge
-// its flows by.
+// to 30 days before its live traffic began to count and up to then, the span it
+// returns. ok is false when restores are not enabled or the tenant has no policy
+// to judge its flows by.
 func (e *Engine) BeginRestore(tenant string) (x *Restoration, from, before time.Time, ok bool) {
-	selected := e.policiesFor(tenant)
-	if len(selected) == 0 {
-		return nil, time.Time{}, time.Time{}, false
-	}
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	if e.handover.IsZero() {
+	selected := e.policiesFor(tenant)
+	if len(selected) == 0 || e.handover.IsZero() {
 		return nil, time.Time{}, time.Time{}, false
 	}
-	before = e.handover
+	before = e.handoverFor(tenant)
 	r := &tenantState{rules: map[string]*ruleState{}, zonesSeen: map[string]bool{}}
-	return &Restoration{e: e, tenant: tenant, before: before, selected: selected, r: r}, before.Add(-restoreLookback), before, true
+	return &Restoration{e: e, tenant: tenant, before: before, selected: selected, version: e.version[tenant], r: r},
+		before.Add(-restoreLookback), before, true
 }
 
 // Add folds one stored conversation into the rebuild. Records dated at or
@@ -93,10 +86,14 @@ func (x *Restoration) Add(c StoredConversation) {
 // Commit replaces the tenant's restored state with this rebuild and returns
 // how many conversations it counted. It never raises a signal: the next live
 // violation judges its rule, and the export gate keeps a violation exported
-// before the restart from being exported again.
+// before the restart from being exported again. A rebuild under policies that
+// have changed since is dropped.
 func (x *Restoration) Commit() int {
 	x.e.mu.Lock()
 	defer x.e.mu.Unlock()
+	if x.e.version[x.tenant] != x.version {
+		return 0
+	}
 	x.e.tenant(x.tenant).restored = x.r
 	return x.counted
 }

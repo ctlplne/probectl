@@ -4,7 +4,7 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from './client'
 
 /**
@@ -85,4 +85,73 @@ export function useCompliance() {
     queryFn: async () =>
       normalizeComplianceResponse(await apiFetch<ComplianceWireResponse>('/compliance')),
   })
+}
+
+/** A segmentation policy that this tenant declared. */
+export interface SegmentationPolicy {
+  name: string
+  zones: { name: string; cidrs: string[] }[]
+  rules: {
+    id: string
+    description?: string
+    from: string
+    to: string
+    bidirectional?: boolean
+    /** Forbidden destination ports; none means all. */
+    ports?: number[]
+    frameworks?: Record<string, string>
+  }[]
+}
+
+export interface SegmentationPolicyRecord {
+  name: string
+  policy: SegmentationPolicy
+  revision: number
+  created_at: string
+  updated_at: string
+}
+
+export interface SegmentationPolicyList {
+  items: SegmentationPolicyRecord[]
+}
+
+export function useSegmentationPolicies() {
+  return useQuery({
+    queryKey: ['segmentation-policies'],
+    queryFn: () => apiFetch<SegmentationPolicyList>('/compliance/policies'),
+  })
+}
+
+function useSegmentationWrite<Input>(write: (input: Input) => Promise<unknown>) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: write,
+    onSuccess: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: ['segmentation-policies'] }),
+        client.invalidateQueries({ queryKey: ['compliance'] }),
+      ]),
+  })
+}
+
+/** useSaveSegmentationPolicy creates a policy, or replaces the revision that was read. */
+export function useSaveSegmentationPolicy() {
+  return useSegmentationWrite((input: { policy: SegmentationPolicy; revision?: number }) => {
+    const request = {
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(input),
+    }
+    return input.revision === undefined
+      ? apiFetch<SegmentationPolicyRecord>('/compliance/policies', { method: 'POST', ...request })
+      : apiFetch<SegmentationPolicyRecord>(
+          `/compliance/policies/${encodeURIComponent(input.policy.name)}`,
+          { method: 'PUT', ...request },
+        )
+  })
+}
+
+export function useDeleteSegmentationPolicy() {
+  return useSegmentationWrite((name: string) =>
+    apiFetch<void>(`/compliance/policies/${encodeURIComponent(name)}`, { method: 'DELETE' }),
+  )
 }

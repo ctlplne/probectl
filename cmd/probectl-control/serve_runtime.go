@@ -848,9 +848,13 @@ func (rt *serveRuntime) startSLOAndComplianceConsumers() {
 				return cc.Run(ctx)
 			})
 		})
-		if restore {
-			restorer := control.NewComplianceRestorer(rt.db.Pool(), rt.srv.RestoreCompliance, rt.log) // a restart keeps verdicts
-			rt.g.Go(func() error { return restorer.Run(rt.gctx) })
+		if withDB {
+			rebuild := rt.srv.RestoreCompliance // a restart or a new policy keeps the verdicts on past traffic
+			if !restore {
+				rebuild = nil
+			}
+			refresher := control.NewComplianceRefresher(rt.db.Pool(), rt.complianceEngine, rebuild, rt.log)
+			rt.g.Go(func() error { return refresher.Run(rt.gctx) })
 		}
 	}
 }

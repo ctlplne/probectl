@@ -36,3 +36,47 @@
   justify-content: flex-end;
   margin-bottom: var(--space-3);
 }
+
+/* The tenant's own segmentation policies. */
+.actions {
+  display: inline-flex;
+  gap: var(--space-1);
+}
+
+.editor,
+.group {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.group {
+  margin: 0;
+  padding: var(--space-3);
+  border: var(--border-width-thin) solid hsl(var(--border));
+  border-radius: var(--radius-control);
+}
+
+.group legend {
+  padding-inline: var(--space-1);
+  font-weight: var(--font-weight-semibold);
+}
+
+.zoneRow,
+.ruleRow {
+  display: grid;
+  align-items: end;
+  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+}
+
+.ruleRow + .ruleRow {
+  padding-top: var(--space-3);
+  border-top: var(--border-width-thin) solid hsl(var(--border));
+}
+
+.both {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+}

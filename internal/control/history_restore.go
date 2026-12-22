@@ -88,6 +88,7 @@ func readNewestFirst[T any](ctx context.Context, from, before time.Time, slice t
 type historyRestore struct {
 	what     string // what is rebuilt, for the log
 	restore  func(context.Context, string) (int, error)
+	version  func(tenant string) int // what a rebuild depends on; a new value starts the passes again
 	log      *slog.Logger
 	passes   []time.Duration // nil is restorePasses
 	attempts map[string]restoreAttempt
@@ -97,8 +98,9 @@ type historyRestore struct {
 // restoreAttempt is when a tenant was first restored and how many passes
 // have succeeded.
 type restoreAttempt struct {
-	first time.Time
-	done  int
+	first   time.Time
+	done    int
+	version int
 }
 
 // inBackground runs due for tenants unless a run is already going.
@@ -124,6 +126,11 @@ func (h *historyRestore) due(ctx context.Context, tenants []string) {
 	for _, tenant := range tenants {
 		seen[tenant] = true
 		attempt := h.attempts[tenant]
+		if h.version != nil {
+			if version := h.version(tenant); version != attempt.version {
+				attempt = restoreAttempt{version: version}
+			}
+		}
 		if !restoreDue(h.passes, attempt.first, attempt.done, now) || ctx.Err() != nil {
 			continue
 		}

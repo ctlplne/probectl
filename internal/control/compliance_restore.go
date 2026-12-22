@@ -9,6 +9,7 @@ package control
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -24,15 +25,15 @@ import (
 // to 30 days of the flows the flow store kept, read back as conversations
 // through the tenant-scoped flow store.
 
-// complianceRestoreRefresh is how often the restorer lists tenants.
-const complianceRestoreRefresh = 30 * time.Second
+// complianceRefresh is how often a replica lists the tenants, reloads the
+// policies each declared and starts the rebuilds that are due.
+const complianceRefresh = 30 * time.Second
 
-// EnableComplianceRestore fixes the validator's handover when a segmentation
-// policy is configured and the flow store can be read back, and reports
-// whether restores will run. Call it before the compliance consumer counts its
-// first observation.
+// EnableComplianceRestore fixes the validator's handover when the flow store can
+// be read back, and reports whether restores will run. Call it before the
+// compliance consumer counts its first observation.
 func (s *Server) EnableComplianceRestore() bool {
-	if s.complianceEngine == nil || !s.complianceEngine.HasPolicies() {
+	if s.complianceEngine == nil {
 		return false
 	}
 	if _, ok := flowstore.ConversationReaderOf(s.flowStore); !ok {
@@ -74,39 +75,69 @@ func (s *Server) RestoreCompliance(ctx context.Context, tenant string) (int, err
 	return x.Commit(), nil
 }
 
-// ComplianceRestorer lists the active tenants and rebuilds each one's
-// segmentation state from the flow store: when first listed and again at each
-// later pass (restorePasses), off the ingest path.
-type ComplianceRestorer struct {
+// ComplianceRefresher keeps one replica's validator in step with the policies the
+// tenants declared, and rebuilds each active tenant's segmentation state from the
+// flow store: when first listed, after each change of its policies, and again at
+// each later pass (restorePasses), off the ingest path.
+type ComplianceRefresher struct {
+	pool        *pgxpool.Pool
+	engine      *compliance.Engine
 	listTenants func(context.Context) ([]store.Tenant, error)
 	interval    time.Duration
 	history     *historyRestore
 	log         *slog.Logger
+	loaded      map[string]bool
 }
 
-// NewComplianceRestorer builds the restorer over restore, which is
-// Server.RestoreCompliance in production.
-func NewComplianceRestorer(pool *pgxpool.Pool, restore func(context.Context, string) (int, error), log *slog.Logger) *ComplianceRestorer {
+// NewComplianceRefresher builds the refresher over a non-nil engine. restore is
+// Server.RestoreCompliance, or nil where the stored flows cannot be read back.
+func NewComplianceRefresher(pool *pgxpool.Pool, engine *compliance.Engine, restore func(context.Context, string) (int, error), log *slog.Logger) *ComplianceRefresher {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &ComplianceRestorer{
+	return &ComplianceRefresher{
+		pool: pool, engine: engine, loaded: map[string]bool{},
 		listTenants: func(ctx context.Context) ([]store.Tenant, error) { return store.NewTenants(pool).List(ctx) },
-		interval:    complianceRestoreRefresh,
-		history:     &historyRestore{what: "segmentation state", restore: restore, log: log},
+		interval:    complianceRefresh,
+		history:     &historyRestore{what: "segmentation state", restore: restore, version: engine.PolicyVersion, log: log},
 		log:         log,
 	}
 }
 
-// Run lists tenants at once and then every interval until ctx ends.
-func (r *ComplianceRestorer) Run(ctx context.Context) error {
+// Sync loads the policies each active tenant declared and drops those of a tenant
+// that is gone, suspended or quarantined. A tenant whose read fails keeps its
+// previous set.
+func (r *ComplianceRefresher) Sync(ctx context.Context) error {
+	tenants, err := activeTenantIDs(ctx, r.listTenants)
+	if err != nil {
+		return err
+	}
+	for _, tenant := range tenants {
+		policies, err := loadSegmentationPolicies(ctx, r.pool, tenant, r.log)
+		if err != nil {
+			r.log.Warn("compliance: the tenant's policies are unavailable; keeping the previous set", "tenant_id", tenant, "error", err)
+			continue
+		}
+		r.engine.SetTenantPolicies(tenant, policies)
+		r.loaded[tenant] = true
+	}
+	for tenant := range r.loaded {
+		if !slices.Contains(tenants, tenant) {
+			r.engine.SetTenantPolicies(tenant, nil)
+			delete(r.loaded, tenant)
+		}
+	}
+	r.history.inBackground(ctx, tenants)
+	return nil
+}
+
+// Run syncs at once and then every interval until ctx ends.
+func (r *ComplianceRefresher) Run(ctx context.Context) error {
 	ticker := time.NewTicker(r.interval)
 	defer ticker.Stop()
 	for {
-		if tenants, err := activeTenantIDs(ctx, r.listTenants); err != nil {
-			r.log.Warn("compliance: listing tenants to restore failed; retrying", "error", err)
-		} else {
-			r.history.inBackground(ctx, tenants)
+		if err := r.Sync(ctx); err != nil {
+			r.log.Warn("compliance: refreshing the tenants' policies failed; retrying", "error", err)
 		}
 		select {
 		case <-ctx.Done():

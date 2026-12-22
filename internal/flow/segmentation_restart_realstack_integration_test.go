@@ -48,7 +48,8 @@ type shippedSegmentation struct {
 // stack a forbidden flow collected over IPFIX makes the live validator report
 // a violation; after a control-plane restart the violation, its evidence and
 // the coverage are rebuilt from the flow store, the rebuilt sample says how
-// many flows it stands for, and the coverage says what was rebuilt.
+// many flows it stands for, and the coverage says what was rebuilt. A policy the
+// tenant then declares in the console judges the same stored flow.
 func TestShippedSegmentationVerdictSurvivesARestart(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "pci.yaml"), []byte(segmentationRestartPolicy), 0o600); err != nil {
@@ -89,9 +90,43 @@ func TestShippedSegmentationVerdictSurvivesARestart(t *testing.T) {
 			URL: stack.BaseURL + "/ui/compliance", Theme: theme, Accessibility: true,
 			Cookies:        []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: lane.cookie}},
 			TrustCertFiles: stack.TrustCerts(), CAFile: stack.CAFile,
-			Expect:         []string{"corp-to-cde", "rebuilt from the flow store after a restart"},
+			Expect:         []string{"corp-to-cde", "rebuilt from the flow store after a restart or a policy change"},
 			ScreenshotName: "FX-48-F43-compliance-after-restart-" + theme,
 		})
+	}
+
+	// The tenant declares a policy of its own in the console, naming no file and no
+	// setting. It judges the stored flow from before the policy existed.
+	page := func(theme, shot string, steps []testsupport.RenderStep, expect ...string) {
+		t.Helper()
+		testsupport.RenderUI(t, testsupport.RenderSpec{
+			URL: stack.BaseURL + "/ui/compliance", Theme: theme, Accessibility: true,
+			Cookies:        []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: lane.cookie}},
+			TrustCertFiles: stack.TrustCerts(), CAFile: stack.CAFile,
+			Expect: expect, Steps: steps, ScreenshotName: shot,
+		})
+	}
+	page("light", "", []testsupport.RenderStep{
+		{Click: "Declare a policy", Expect: []string{"Forbidden traffic"}},
+		{Fill: ":nth-match(#segmentation-policy input, 1)", Value: "Card Vault"},
+		{Fill: `input[placeholder="office"]`, Value: "office"},
+		{Fill: `input[placeholder="10.20.0.0/16"]`, Value: "10.190.30.0/24"},
+		{Fill: `input[placeholder="vault"]`, Value: "vault"},
+		{Fill: `input[placeholder="10.10.0.0/16, 10.11.0.0/16"]`, Value: "10.190.1.0/24"},
+		{Click: "Save policy", Expect: []string{"card-vault", "office, vault"}, Gone: true},
+	}, "No policy of your own yet")
+	shipped.Await(t, "the declared policy's verdict on the stored flow", 90*time.Second, func() bool {
+		var status shippedSegmentation
+		lane.do(t, stack, http.MethodGet, "/v1/compliance", nil, &status, http.StatusOK)
+		for _, r := range status.Items {
+			if r.Policy == "card-vault" {
+				return r.RuleID == "office-to-vault" && r.Verdict == compliance.VerdictViolation && r.Violations == 1
+			}
+		}
+		return false
+	})
+	for _, theme := range []string{"light", "dark"} {
+		page(theme, "F43-own-segmentation-policy-"+theme, nil, "card-vault", "office-to-vault", "corp-to-cde")
 	}
 }
 

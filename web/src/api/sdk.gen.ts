@@ -5381,6 +5381,29 @@ export interface SavedQueryAlertCreateInput {
   severity?: "info" | "warning" | "critical"
 }
 
+export interface SegmentationPolicy {
+  name: string
+  rules: JsonObject[]
+  zones: JsonObject[]
+}
+
+export interface SegmentationPolicyList {
+  items: SegmentationPolicyRecord[]
+}
+
+export interface SegmentationPolicyRecord {
+  created_at: string
+  name: string
+  policy: SegmentationPolicy
+  revision: number
+  updated_at: string
+}
+
+export interface SegmentationPolicyWrite {
+  policy: SegmentationPolicy
+  revision?: number
+}
+
 export interface SelfMetricsSnapshot {
   goroutines: number
   max_procs: number
@@ -6385,6 +6408,36 @@ export interface ExportComplianceEvidenceRequest {
 }
 
 export type ExportComplianceEvidenceResponse = JsonObject
+
+export interface ListSegmentationPoliciesRequest {
+}
+
+export type ListSegmentationPoliciesResponse = SegmentationPolicyList
+
+export interface CreateSegmentationPolicyRequest {
+  body: SegmentationPolicyWrite
+}
+
+export type CreateSegmentationPolicyResponse = SegmentationPolicyRecord
+
+export interface GetSegmentationPolicyRequest {
+  name: string
+}
+
+export type GetSegmentationPolicyResponse = SegmentationPolicyRecord
+
+export interface UpdateSegmentationPolicyRequest {
+  name: string
+  body: SegmentationPolicyWrite
+}
+
+export type UpdateSegmentationPolicyResponse = SegmentationPolicyRecord
+
+export interface DeleteSegmentationPolicyRequest {
+  name: string
+}
+
+export type DeleteSegmentationPolicyResponse = void
 
 export interface CheckCostBillRequest {
   body: JsonObject
@@ -9007,6 +9060,39 @@ export class ProbectlSDKClient {
     let path = "/v1/compliance/evidence"
     const query = new URLSearchParams()
     return this.requestJSON<ExportComplianceEvidenceResponse>("GET", path, query, undefined)
+  }
+
+  async listSegmentationPolicies(): Promise<ListSegmentationPoliciesResponse> {
+    let path = "/v1/compliance/policies"
+    const query = new URLSearchParams()
+    return this.requestJSON<ListSegmentationPoliciesResponse>("GET", path, query, undefined)
+  }
+
+  async createSegmentationPolicy(request: CreateSegmentationPolicyRequest): Promise<CreateSegmentationPolicyResponse> {
+    let path = "/v1/compliance/policies"
+    const query = new URLSearchParams()
+    return this.requestJSON<CreateSegmentationPolicyResponse>("POST", path, query, request.body)
+  }
+
+  async getSegmentationPolicy(request: GetSegmentationPolicyRequest): Promise<GetSegmentationPolicyResponse> {
+    let path = "/v1/compliance/policies/{name}"
+    path = path.replace("{name}", encodeURIComponent(String(request.name)))
+    const query = new URLSearchParams()
+    return this.requestJSON<GetSegmentationPolicyResponse>("GET", path, query, undefined)
+  }
+
+  async updateSegmentationPolicy(request: UpdateSegmentationPolicyRequest): Promise<UpdateSegmentationPolicyResponse> {
+    let path = "/v1/compliance/policies/{name}"
+    path = path.replace("{name}", encodeURIComponent(String(request.name)))
+    const query = new URLSearchParams()
+    return this.requestJSON<UpdateSegmentationPolicyResponse>("PUT", path, query, request.body)
+  }
+
+  async deleteSegmentationPolicy(request: DeleteSegmentationPolicyRequest): Promise<DeleteSegmentationPolicyResponse> {
+    let path = "/v1/compliance/policies/{name}"
+    path = path.replace("{name}", encodeURIComponent(String(request.name)))
+    const query = new URLSearchParams()
+    await this.request("DELETE", path, query, undefined)
   }
 
   async checkCostBill(request: CheckCostBillRequest): Promise<CheckCostBillResponse> {

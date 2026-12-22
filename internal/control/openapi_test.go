@@ -560,6 +560,7 @@ var collectionPaginationContracts = map[string]string{
 	"/v1/threat/mutes":                                 "bounded",
 	"/v1/device-discovery/jobs":                        "bounded",
 	"/v1/slos/definitions":                             "bounded",
+	"/v1/compliance/policies":                          "bounded",
 	"/v1/device-discovery/collectors":                  "bounded",
 	"/v1/custom-dashboards":                            "bounded",
 	"/v1/tests/{id}/path/vantages":                     "bounded",

@@ -104,9 +104,6 @@ func TestRestoreOnATenantBoundEngineNeedsTheTenantsPolicy(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.clock = func() time.Time { return cT }
-	if !e.HasPolicies() || NewEngine(nil).HasPolicies() {
-		t.Fatal("HasPolicies does not tell a configured engine from an empty one")
-	}
 	e.EnableRestore()
 	x, _, _, ok := e.BeginRestore("t1")
 	if !ok {

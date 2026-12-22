@@ -1462,6 +1462,8 @@ function coldFixture(path: string): Response | null {
       return jsonResponse({ slo_running: true, items: [] })
     case '/v1/compliance':
       return jsonResponse({ compliance_running: true, items: [] })
+    case '/v1/compliance/policies':
+      return jsonResponse({ items: [] })
     case '/v1/cost/summary':
       // Fresh install: flow attribution is not configured yet — blocked, not a zero.
       return jsonResponse({ cost_running: false })
@@ -3072,6 +3074,33 @@ export function fixtureFetch(
                 firing: true,
               },
             ],
+          },
+        ],
+      })
+    if (path === '/v1/compliance/policies' && method === 'GET')
+      return jsonResponse({
+        items: [
+          {
+            name: 'pci-east-west',
+            policy: {
+              name: 'pci-east-west',
+              zones: [
+                { name: 'checkout', cidrs: ['10.1.0.0/16'] },
+                { name: 'cardholder-db', cidrs: ['10.2.8.0/24'] },
+              ],
+              rules: [
+                {
+                  id: 'deny-checkout-db',
+                  description: 'Checkout must not talk directly to cardholder database',
+                  from: 'checkout',
+                  to: 'cardholder-db',
+                  ports: [5432],
+                },
+              ],
+            },
+            revision: 2,
+            created_at: '2026-06-01T09:00:00Z',
+            updated_at: '2026-06-03T15:20:00Z',
           },
         ],
       })

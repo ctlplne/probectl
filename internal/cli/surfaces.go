@@ -333,6 +333,13 @@ var surfaceCommands = map[string]surfaceCommand{
 		// trust the server that produced it.
 		"auditor-bundle": {Method: http.MethodGet, Path: "/v1/compliance/auditor-bundle",
 			Description: "download the signed auditor evidence bundle"},
+		"policies": {Method: http.MethodGet, Path: "/v1/compliance/policies", Columns: []string{"name", "revision", "updated_at"}, Description: "the tenant's own segmentation policies"},
+		"policy":   {Method: http.MethodGet, Path: "/v1/compliance/policies/{name}", ArgName: "name", Description: "one policy and its revision"},
+		"create-policy": {Method: http.MethodPost, Path: "/v1/compliance/policies",
+			Description: `declare one: --body '{"policy": {"name": "vault", "zones": [{"name": "office", "cidrs": ["10.20.0.0/16"]}, {"name": "vault", "cidrs": ["10.10.0.0/16"]}], "rules": [{"id": "office-to-vault", "from": "office", "to": "vault"}]}}'`},
+		"set-policy": {Method: http.MethodPut, Path: "/v1/compliance/policies/{name}", ArgName: "name",
+			Description: `replace one: the same body with "revision": <read>`},
+		"delete-policy": {Method: http.MethodDelete, Path: "/v1/compliance/policies/{name}", ArgName: "name", Description: "delete one with its verdicts"},
 	}},
 	"collector": {Name: "collector", Summary: "collector registration", Ops: map[string]apiOp{
 		"register": {Method: http.MethodPost, Path: "/v1/collectors/register", Description: "register a bus collector from a one-time token"},

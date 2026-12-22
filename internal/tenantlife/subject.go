@@ -610,7 +610,9 @@ var subjectPostgresTablePolicies = map[string]subjectTablePolicy{
 	// FX-48: the tenant's own OpenSLO definitions (selectors, objectives,
 	// windows); who changed them is in the audit stream, not this table.
 	"slo_definitions": {plane: "postgres:slo_definitions", disposition: subjectTableNoSubject},
-	"teams":           {plane: "postgres:teams", disposition: subjectTableNoSubject},
+	// Zones and rules of the tenant's own network, never a person's address.
+	"segmentation_policies": {plane: "postgres:segmentation_policies", disposition: subjectTableNoSubject},
+	"teams":                 {plane: "postgres:teams", disposition: subjectTableNoSubject},
 	// FX-48: the tenant's own cost maps (prefixes, zones, services, teams and
 	// budgets); who changed them is in the audit stream.
 	"tenant_cost_maps": {plane: "postgres:tenant_cost_maps", disposition: subjectTableNoSubject},

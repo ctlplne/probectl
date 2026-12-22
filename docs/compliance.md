@@ -46,7 +46,7 @@ asserts that no `"compliant"` value appears in the verdicts or the coverage.
 
 | Step | What happens inside | Where |
 | --- | --- | --- |
-| 1. Declare | You write policy YAML files in the directory named by `PROBECTL_COMPLIANCE_POLICY_DIR`. The [control plane](glossary.md#control-plane) parses each file strictly at startup. | [`policy.go`](../internal/compliance/policy.go) `LoadDir`, `ParsePolicy` |
+| 1. Declare | A tenant declares its policies on the **Compliance** page, through the [API](glossary.md#api) or with `probectl compliance create-policy`. A one-tenant deployment can also hold policy files in the directory named by `PROBECTL_COMPLIANCE_POLICY_DIR`. Both pass the same strict parser. | [`compliance_authoring.go`](../internal/control/compliance_authoring.go), [`policy.go`](../internal/compliance/policy.go) `ParsePolicy` |
 | 2. Consume | The control plane subscribes to the flow and eBPF lanes of the [message bus](glossary.md#message-bus). It verifies each batch's claimed tenant against the registry and the lane, drops a batch that fails, and skips any record with no tenant ID. | [`complianceapi.go:244-354`](../internal/control/complianceapi.go) |
 | 3. Observe | For each record, the engine resolves the source and destination address to zones. It counts the record against every rule that covers that zone pair, and it counts a violation when the destination port is in the rule's scope. | [`validator.go:185-285`](../internal/compliance/validator.go) |
 | 4. Signal | A violation raises one `compliance.segmentation_violation` signal per rule per re-alert window, into the [incident](glossary.md#incident) pipeline and the [SIEM](glossary.md#siem) (security information and event management) forwarder. | [`validator.go:198-208`](../internal/compliance/validator.go), [`validator.go:287-309`](../internal/compliance/validator.go), [`complianceapi.go:356-387`](../internal/control/complianceapi.go) |
@@ -54,8 +54,8 @@ asserts that no `"compliant"` value appears in the verdicts or the coverage.
 
 All validator state is per tenant (`tenantState` in
 [`validator.go:138`](../internal/compliance/validator.go)). The state lives in
-the memory of the control-plane process. After a restart, when a segmentation
-policy is configured, the control plane rebuilds each active tenant's verdicts,
+the memory of the control-plane process. After a restart, or when a tenant
+changes a policy, the control plane rebuilds that tenant's verdicts,
 violation evidence and coverage from up to 30 days of the flows the flow store
 kept, read back as conversations through the tenant-scoped flow store
 ([`compliance_restore.go`](../internal/control/compliance_restore.go);
@@ -165,36 +165,66 @@ Applying the rules:
 
 ## Declaring policy
 
+There are two ways to declare a policy, and a deployment can use both.
+
+| Way | Whose traffic it judges | Where it works | When it takes effect |
+| --- | --- | --- | --- |
+| [The tenant's own policy](#a-tenants-own-policies) | that tenant's | every deployment profile | at once |
+| [A file on the server](#policy-files-on-the-server) | every tenant's | the `single` profile only | at startup |
+
+### A tenant's own policies
+
+On the **Compliance** page choose **Declare a policy**. Name at least two zones by address range, then say which must not reach which, on which ports. The first rule already runs from the first zone to the second.
+
+The same from the command line. `zones` and `rules` hold what the [policy file](#the-policy-rules) holds:
+
+```sh
+probectl compliance create-policy --body '{"policy": {
+  "name": "payment-systems",
+  "zones": [{"name": "office", "cidrs": ["10.20.0.0/16"]}, {"name": "vault", "cidrs": ["10.10.0.0/16"]}],
+  "rules": [{"id": "office-to-vault", "from": "office", "to": "vault", "ports": [443, 5432]}]}}'
+probectl compliance summary
+```
+
+- Reading policies needs `threat.read`, like the verdicts. Changing them needs `alert.write`, because a violation raises a signal.
+- The policy judges live traffic at once. It also judges up to 30 days of the tenant's stored flows, within a minute, so an old violation shows without waiting for a new one.
+- To change a policy, send the revision you read. An older one is refused, so two edits never overwrite each other. Any change starts the tenant's verdicts anew from the stored flows. Traffic that only host agents saw counts from the change, because no store keeps its addresses.
+- A tenant holds at most 50 policies, each with at most 100 zones and 200 rules. A policy file's name cannot be reused.
+- Policies live in the `segmentation_policies` table under row-level security. Every change is audited with the policy as it was stored (`segmentation.create`, `segmentation.update`, `segmentation.delete`). The replica that takes a change applies it at once, and every other within 30 seconds ([`ComplianceRefresher`](../internal/control/compliance_restore.go)).
+
+[`TestSegmentationPoliciesAreDeclaredAuditedAndStayInTheirTenant`](../internal/control/compliance_authoring_integration_test.go) covers this with two tenants that use the same addresses.
+
+### Policy files on the server
+
 The policy directory is deployment-wide. The control plane builds the validator
 in [`BuildCompliance`](../internal/control/complianceapi.go).
 
-- **Single profile.** The directory loads, and its zones and rules apply to
+- **`single` profile.** The directory loads, and its zones and rules apply to
   every tenant the deployment holds.
 - **`multi-tenant` and `regulated` profiles.** The control plane refuses to
-  start when `PROBECTL_COMPLIANCE_POLICY_DIR` is set
-  ([`complianceapi.go:56-59`](../internal/control/complianceapi.go)). The
-  directory has no tenant binding; [Tenant isolation models](isolation.md)
-  explains the profiles. Leave the key unset in these profiles. The validator then runs
-  with no policy for any tenant, so `GET /v1/compliance` returns no verdicts and
-  a coverage note, `no tenant-bound segmentation policy is configured`. An empty
-  verdict list is not evidence of compliant segmentation. In these profiles use
-  the scheduled flow evidence reports below, which carry their own policy.
+  start when `PROBECTL_COMPLIANCE_POLICY_DIR` is set, because the directory has
+  no tenant binding. Leave the key unset and let each tenant declare its own.
 - **`PROBECTL_COMPLIANCE_ENABLED` off.** `BuildCompliance` returns no engine.
   `GET /v1/compliance` answers `compliance_running: false`.
+
+A tenant with no policy of either kind gets no verdicts and the coverage note
+`no segmentation policy is declared for this tenant`. An empty verdict list is
+not evidence of compliant segmentation.
 
 [`TestBuildComplianceRefusesUntenantedPolicyDirInMultiTenant`](../internal/control/complianceapi_test.go)
 covers the first two cases and
 [`TestBuildComplianceDisabledAndFailClosed`](../internal/control/complianceapi_test.go)
 covers the disabled case. The keys are listed under [Configuration](#configuration).
 
-### The file rules
+### The policy rules
 
-The loader reads every `*.yaml` and `*.yml` file directly in the directory. It
-does not descend into subdirectories. A file may hold several YAML documents
-separated by `---`. A rule violation stops startup, so a boundary you believe is
-validated is never skipped silently.
+A tenant's policy and a policy file follow the same rules. The API refuses a
+broken policy; a broken file stops startup, so a boundary you believe is
+validated is never skipped silently. The loader reads every `*.yaml` and `*.yml`
+file directly in the directory and does not descend into subdirectories. A file
+may hold several YAML documents separated by `---`.
 
-| Rule | What the loader does |
+| Rule | What the parser does |
 | --- | --- |
 | Unknown field | Refused (`KnownFields(true)`). A typo such as `birdirectional` is an error. |
 | File size | At most 1 MiB. A larger file stops startup before the YAML decodes. |
@@ -290,7 +320,7 @@ isolated`). It always adds the closing note, `verdicts cover OBSERVED traffic
 only; absence of traffic is not proof of blocking`.
 
 The coverage covers the engine's lifetime in this process, plus up to 30 days
-of stored flows a restart rebuilt. It is not a window you choose. An auditor
+of stored flows that a restart or a policy change rebuilt. It is not a window you choose. An auditor
 who reads the output sees what probectl confirmed and what it could not see.
 
 ## Audit-grade evidence
