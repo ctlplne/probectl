@@ -368,8 +368,8 @@
         "F47"
       ],
       "name": "Network chaos",
-      "status": "partial",
-      "evidence": "Local harness in `internal/chaos`, verified by the `chaos-dependency-drill` CI counter gate and scoped in `docs/chaos.md`. Stream faults (TCP reset, latency and mid-reply cut) are seen by the shipped tcp and http probes (`TestStreamFaultsAreSeenByTheCanaries`), and a real Kafka broker redelivers a killed worker's uncommitted record to its replacement (`TestKilledWorkerRecordIsRedeliveredByARealBroker`)."
+      "status": "delivered",
+      "evidence": "Local harness in `internal/chaos`, verified by the `chaos-dependency-drill` CI counter gate and scoped in `docs/chaos.md`. Stream faults (TCP reset, latency and mid-reply cut) are seen by the shipped tcp and http probes (`TestStreamFaultsAreSeenByTheCanaries`), and a real Kafka broker redelivers a killed worker's uncommitted record to its replacement (`TestKilledWorkerRecordIsRedeliveredByARealBroker`). The harness is the whole feature: it breaks only what a test points at it, so by design no API, CLI or screen starts a fault."
     },
     {
       "ids": [

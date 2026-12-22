@@ -301,7 +301,7 @@ export const REQUIRED_FEATURES: RequiredFeature[] = [
   {
     id: 'F47',
     name: 'Network chaos',
-    status: 'partial',
+    status: 'delivered',
     source: 'contract:features',
   },
   {

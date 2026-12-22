@@ -29,7 +29,7 @@ The journey has five steps. Each step ends in something you can check.
 
 The [product contract](../contract/product-contract.json) marks F33 (multi-region and high availability, [HA](../glossary.md#ha)) **partial**, and [High availability](../ha.md) says probectl claims no high availability yet.
 
-The contract also marks F47 (network chaos) **partial**, and [Limitations](../limitations.md#built-not-yet-served-edges) lists what is not served.
+The contract marks F47 (network chaos) **delivered** as a local harness, and [Limitations](../limitations.md#built-not-yet-served-edges) lists what is not served.
 
 | Built | Not built or not proven |
 | --- | --- |
@@ -159,7 +159,7 @@ The row matches the one in [Network chaos](../chaos.md#executable-dependency-dri
 
 **The UDP efficacy self-test.** A separate integration test (`go test -tags=integration ./internal/chaos/ -run Chaos`) sends real UDP probes through an in-process proxy, injects a partition, and expects the multi-window burn-rate [alert](../glossary.md#alert) to fire and then clear after the heal ([Network chaos](../chaos.md#the-efficacy-self-test)). It needs the integration build and is not part of the drill row.
 
-The product contract marks F47 **partial** for its local drill scope. Remotely callable chaos through REST, the tenant CLI, or the UI remains `none-by-design` until a separately approved, human-gated, audited operator workflow exists.
+The product contract marks F47 **delivered** for its local drill scope. Remotely callable chaos through REST, the tenant CLI, or the UI remains `none-by-design` until a separately approved, human-gated, audited operator workflow exists.
 
 ## Failure modes
 

@@ -29,7 +29,7 @@ func TestProductionOperationsChaosStepIsLocalEvidenceDrill(t *testing.T) {
 		"not a served production workflow",
 		"not a remote chaos API",
 		"does not call the control-plane API",
-		"product contract marks F47 **partial**",
+		"product contract marks F47 **delivered** for its local drill scope",
 		"Remotely callable chaos through REST, the tenant CLI, or the UI remains `none-by-design`",
 	} {
 		if !strings.Contains(body, want) && !strings.Contains(normalized, want) {

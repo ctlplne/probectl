@@ -122,7 +122,7 @@ Install, journey, evaluation, reference and contributor pages are not capabiliti
 
 | Page | What it does | Contract status |
 | --- | --- | --- |
-| [Cost, reliability, chaos & carbon intelligence](features/cost-slo-and-chaos.md) | Overview of [FinOps](glossary.md#finops) (financial operations), service-level objectives ([SLOs](glossary.md#slo)), network chaos and carbon. | F42, F48 delivered; F41, F47 partial |
+| [Cost, reliability, chaos & carbon intelligence](features/cost-slo-and-chaos.md) | Overview of [FinOps](glossary.md#finops) (financial operations), service-level objectives ([SLOs](glossary.md#slo)), network chaos and carbon. | F42, F47, F48 delivered; F41 partial |
 | [SLO + business-impact engine](slo.md) | Service-level objective ([SLO](glossary.md#slo)) and business-impact engine. | F42 delivered |
 | [FinOps / egress cost observability](finops.md) | Egress cost from flow data. | F41 partial |
 | [Carbon / power observability (estimate)](carbon.md) | Carbon and power estimates for network traffic. | F48 delivered |
@@ -185,7 +185,7 @@ Install, journey, evaluation, reference and contributor pages are not capabiliti
 | [Runbook: probectl self-alerts](runbooks/probectl-self-alerts.md) | Runbook: alerts that watch probectl itself. | no contract row |
 | [Dead-letter replay](ops/dead-letter-replay.md) | Replaying messages that a consumer could not store. | no contract row |
 | [Supportability](supportability.md) | A one-command support bundle, deep health checks and readiness findings for a misbehaving deployment. | F35 delivered |
-| [Network chaos / fault injection](chaos.md) | Injects a known fault to check that probectl's detection and SLO alerts surface it. | F47 partial |
+| [Network chaos / fault injection](chaos.md) | Injects a known fault to check that probectl's detection and SLO alerts surface it. | F47 delivered: a local harness by design |
 | [The L/XL/XXL scale gate](scale-gate.md) | The test that checks probectl at scale. | no contract row |
 | [probectl performance baseline](perf-baseline.md) | The checked-in performance baseline. | no contract row |
 
