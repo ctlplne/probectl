@@ -11,7 +11,7 @@
 
 Five words recur on this page. A **flow record** is one observed network conversation: source and destination address, byte count and time ([`FlowSample`](../internal/cost/engine.go)). The **flow stream** is the sequence of flow records the control plane receives on the [message bus](glossary.md#message-bus). A **signal** is a typed event that the engine hands to the [incident](glossary.md#incident) pipeline. A **replica** is one running copy of the control plane. A **consumer group** is a named subscription on the bus: each group receives every message on the topic ([`viewgroup.go`](../internal/control/viewgroup.go) lines 17 to 24). Costs are in USD (United States dollars). Volumes are in GiB (gibibytes, 2^30 bytes) and MiB (mebibytes, 2^20 bytes). UTC is Coordinated Universal Time. JSON is JavaScript Object Notation.
 
-Think of the engine as a taxi meter. It prices the distance it watched itself, at the published tariff. It can tell you who rode where while the ride happens. It does not read your bank statement on its own. The result is attribution and detection, not your invoice.
+Think of the engine as a taxi meter. It prices the distance it watched itself, at the published tariff. It can tell you who rode where while the ride happens. It does not read your bank statement on its own. The result is attribution and detection, not a reconciliation of your actual invoice.
 
 The engine does three things with each flow record:
 
