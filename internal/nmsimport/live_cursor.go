@@ -21,8 +21,11 @@ import (
 var ErrCaptureBusy = errors.New("nmsimport: capture step busy")
 
 // liveFetchSource reports whether a plan's source is read live, step by step,
-// from a configured HTTPS source: LibreNMS, or PRTG (FX-48, F18).
-func liveFetchSource(source Kind) bool { return source == LibreNMS || source == PRTG }
+// from a configured HTTPS source: LibreNMS, PRTG or Orion.
+func liveFetchSource(source Kind) bool {
+	_, paged := pagedSources[source]
+	return source == LibreNMS || paged
+}
 
 // LiveCaptureStep is one server-selected endpoint. Its secret stays in this
 // process, and only its digest is stored on the tenant's FORCE-RLS plan row.

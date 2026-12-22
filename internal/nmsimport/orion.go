@@ -8,11 +8,47 @@ package nmsimport
 
 import (
 	"io"
+	"net/url"
+	"strconv"
 )
 
 // Orion SWIS queries return a results array. The importer requests only the
 // documented columns it needs and never selects community or credential
 // fields. Arbitrary source predicates and alert delivery remain inert.
+
+// OrionPageLimit is how many rows one live query asks for.
+const OrionPageLimit = 1000
+
+// orionQueries are the only SWQL statements the importer sends. SWIS answers a
+// query and can change nothing by it.
+var orionQueries = map[string]string{
+	"devices": "SELECT NodeID, Caption, IPAddress, Location, PollInterval FROM Orion.Nodes ORDER BY NodeID",
+	"groups":  "SELECT ContainerID, Name FROM Orion.Container ORDER BY ContainerID",
+	"rules":   "SELECT AlertID, Name, NotifyEnabled FROM Orion.AlertConfigurations ORDER BY AlertID",
+}
+
+// orionPage is the documented request for one page of a live list
+// (https://solarwinds.github.io/OrionSDK/docs/rest/). Rows count from one.
+func orionPage(resource string, offset int64) (string, string) {
+	query := orionQueries[resource]
+	if query == "" {
+		return "", ""
+	}
+	return "/SolarWinds/InformationService/v3/Json/Query", "query=" + url.QueryEscape(query+
+		" WITH ROWS "+strconv.FormatInt(offset+1, 10)+" TO "+strconv.FormatInt(offset+OrionPageLimit, 10))
+}
+
+func parseOrionPage(r io.Reader, resource string) (Snapshot, error) {
+	switch resource {
+	case "devices":
+		return parseOrionNodes(r)
+	case "groups":
+		return parseOrionGroups(r)
+	case "rules":
+		return parseOrionRules(r)
+	}
+	return Snapshot{}, ErrInvalidPage
+}
 
 // parseOrionNodes decodes a bounded SELECT of Orion.Nodes. Location is a
 // source label, never a routing-context selector, and polling still needs an

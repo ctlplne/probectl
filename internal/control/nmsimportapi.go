@@ -54,13 +54,15 @@ func (s *Server) nmsImportContext(r *http.Request, contextID, permission string)
 }
 
 // liveNMSImportKind maps a request's source_kind to a source read live over
-// HTTPS: empty is LibreNMS, as before PRTG could be read live (FX-48, F18).
+// HTTPS: empty is LibreNMS, as before any other could be read live.
 func liveNMSImportKind(kind string) (nmsimport.Kind, bool) {
 	switch kind {
 	case "", "librenms":
 		return nmsimport.LibreNMS, true
 	case "prtg":
 		return nmsimport.PRTG, true
+	case "orion":
+		return nmsimport.Orion, true
 	}
 	return "", false
 }
@@ -97,11 +99,7 @@ func (s *Server) handleConfigureNMSImportSource(w http.ResponseWriter, r *http.R
 	if s.cfg == nil || len(s.cfg.NMSImportApprovedCIDRs) == 0 || s.cfg.NMSImportRefPrefix == "" {
 		return apierror.Unavailable("live NMS import is not configured")
 	}
-	configure := s.nmsImportCaptureStore(r).ConfigureLibreNMSHTTPSource
-	if kind == nmsimport.PRTG {
-		configure = s.nmsImportCaptureStore(r).ConfigurePRTGHTTPSource
-	}
-	sourceID, err := configure(ctx, contextID,
+	sourceID, err := s.nmsImportCaptureStore(r).ConfigureHTTPSource(ctx, kind, contextID,
 		req.InstanceRef, req.Origin, req.CredentialRef, s.cfg.NMSImportRefPrefix,
 		s.cfg.NMSImportApprovedCIDRs, s.cfg.NMSImportCAFile, s.cfg.NMSImportTimeout)
 	switch {
@@ -145,8 +143,7 @@ func (s *Server) handleDisableNMSImportSource(w http.ResponseWriter, r *http.Req
 	return nil
 }
 
-// A LibreNMS or PRTG source starts an inert plan bound to the enabled source
-// version.
+// A live source starts an inert plan bound to its enabled version.
 // An attached discovery source publishes a complete plan for human review.
 func (s *Server) handleStartNMSImportLivePlan(w http.ResponseWriter, r *http.Request) error {
 	var req struct {

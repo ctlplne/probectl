@@ -11,18 +11,19 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 )
 
-// FX-48 (F18): a PRTG source asks only for one bounded page of a documented
+// A PRTG source asks only for one bounded page of a documented
 // list, with the query it builds itself and the resolved key released after
 // each request.
 func TestPRTGSourceAsksForOneBoundedPageWithTheResolvedKey(t *testing.T) {
 	resolver := &fixtureTokenResolver{}
 	var requests []string
-	source := &PRTGHTTPSource{
-		origin: "https://prtg.example:1616", credentialRef: "env:PRTG_KEY", resolver: resolver,
+	source := &PagedHTTPSource{
+		kind: PRTG, origin: "https://prtg.example:1616", credentialRef: "env:PRTG_KEY", resolver: resolver,
 		client: &http.Client{Transport: fixtureSourceTransport(func(r *http.Request) (*http.Response, error) {
 			if r.Method != http.MethodGet || r.URL.Scheme != "https" || r.URL.Host != "prtg.example:1616" ||
 				r.Header.Get("Authorization") != "Bearer fixture" || r.Header.Get("Accept") != "application/json" {
@@ -89,23 +90,85 @@ func TestPRTGCaptureFollowsOffsetsListByList(t *testing.T) {
 		{"groups", 0, 0, "probes", ""},
 		{"probes", 0, 7, "verify_devices", ""},
 	} {
-		stage, cursor, err := nextPRTGCaptureStage(tc.resource, tc.offset, tc.rows)
+		stage, cursor, err := nextPagedCaptureStage(PRTG, tc.resource, tc.offset, tc.rows)
 		if err != nil || stage != tc.stage || cursor != tc.wantCursor {
 			t.Fatalf("after %d rows of %s at %d: %q %q %v, want %q %q", tc.rows, tc.resource, tc.offset,
 				stage, cursor, err, tc.stage, tc.wantCursor)
 		}
 	}
-	if _, _, err := nextPRTGCaptureStage("rules", 0, 1); !errors.Is(err, ErrPlanUnavailable) {
+	if _, _, err := nextPagedCaptureStage(PRTG, "rules", 0, 1); !errors.Is(err, ErrPlanUnavailable) {
 		t.Fatalf("a LibreNMS list advanced a PRTG plan: %v", err)
 	}
 	for cursor, want := range map[string]int64{"": 0, "3000": 3000} {
-		if got, err := prtgCursorOffset(cursor); err != nil || got != want {
+		if got, err := pageCursorOffset(cursor); err != nil || got != want {
 			t.Fatalf("cursor %q = %d %v", cursor, got, err)
 		}
 	}
 	for _, bad := range []string{"0", "-3000", "03000", "3e3"} {
-		if _, err := prtgCursorOffset(bad); !errors.Is(err, ErrPlanUnavailable) {
+		if _, err := pageCursorOffset(bad); !errors.Is(err, ErrPlanUnavailable) {
 			t.Fatalf("cursor %q accepted", bad)
 		}
 	}
+}
+
+// An Orion source sends one of three fixed statements for a range of rows, under
+// HTTP Basic, and only for a credential that has a user and a password.
+func TestOrionSourceAsksForOneRangeOfRows(t *testing.T) {
+	resolver := &fixtureTokenResolver{token: "reader:pass word:1"}
+	var asked []string
+	source := &PagedHTTPSource{
+		kind: Orion, origin: "https://orion.example:17774", credentialRef: "env:ORION", resolver: resolver,
+		client: &http.Client{Transport: fixtureSourceTransport(func(r *http.Request) (*http.Response, error) {
+			user, password, basic := r.BasicAuth()
+			if r.Method != http.MethodGet || r.URL.Host != "orion.example:17774" || r.URL.Path != "/SolarWinds/InformationService/v3/Json/Query" ||
+				!basic || user != "reader" || password != "pass word:1" {
+				t.Fatalf("Orion request: %s %s as %q", r.Method, r.URL.Redacted(), user)
+			}
+			asked = append(asked, r.URL.Query().Get("query"))
+			return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(`{"results":[]}`)), Header: make(http.Header)}, nil
+		})},
+	}
+	for _, page := range []struct {
+		resource string
+		offset   int64
+		want     string
+	}{
+		{"devices", 1000, "SELECT NodeID, Caption, IPAddress, Location, PollInterval FROM Orion.Nodes ORDER BY NodeID WITH ROWS 1001 TO 2000"},
+		{"rules", 0, "SELECT AlertID, Name, NotifyEnabled FROM Orion.AlertConfigurations ORDER BY AlertID WITH ROWS 1 TO 1000"},
+	} {
+		body, err := source.OpenPage(context.Background(), page.resource, page.offset)
+		if err != nil {
+			t.Fatal(err)
+		}
+		body.Close()
+		if got := asked[len(asked)-1]; got != page.want {
+			t.Errorf("%s from %d asked %q", page.resource, page.offset, got)
+		}
+	}
+	for _, credential := range []string{"no-password", ":nobody", "reader:line\nbreak"} {
+		resolver.token = credential
+		if _, err := source.OpenPage(context.Background(), "groups", 0); !errors.Is(err, ErrSourceUnavailable) {
+			t.Errorf("the credential %q was sent: %v", credential, err)
+		}
+	}
+	if _, err := source.OpenPage(context.Background(), "probes", 0); !errors.Is(err, ErrSourceUnavailable) || len(asked) != 2 {
+		t.Errorf("a PRTG list was asked of Orion: %v after %v", err, asked)
+	}
+	if stage, cursor, err := nextPagedCaptureStage(Orion, "devices", 0, OrionPageLimit); err != nil || stage != "devices" || cursor != "1000" {
+		t.Errorf("after a full range: %q %q %v", stage, cursor, err)
+	}
+	if stage, _, err := nextPagedCaptureStage(Orion, "rules", 0, 3); err != nil || stage != "verify_devices" {
+		t.Errorf("after the last list: %q %v", stage, err)
+	}
+	if _, err := parseLivePage(strings.NewReader(orionRows(OrionPageLimit+1)), Orion, "devices"); !errors.Is(err, ErrInvalidPage) {
+		t.Errorf("a page with more rows than were asked for was accepted: %v", err)
+	}
+}
+
+func orionRows(n int) string {
+	rows := make([]string, n)
+	for i := range rows {
+		rows[i] = `{"NodeID":` + strconv.Itoa(i+1) + `}`
+	}
+	return `{"results":[` + strings.Join(rows, ",") + `]}`
 }

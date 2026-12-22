@@ -22,11 +22,11 @@ import (
 	"github.com/ctlplne/probectl/internal/testsupport"
 )
 
-// The PRTG live import (FX-48, F18) widened three NMS import checks in
-// migration 0297. A silo provisioned before it keeps the checks it copied, so
+// The PRTG and Orion live imports widened NMS import checks in migrations 0297
+// and 0313. A silo provisioned before either keeps the checks it copied, so
 // catch-up must bring them to the public shape, or a siloed tenant could not
-// configure or read a PRTG source.
-func TestSiloCatchUpBringsNMSImportChecksToThePRTGShape(t *testing.T) {
+// configure or read such a source.
+func TestSiloCatchUpBringsNMSImportChecksToTheLiveShape(t *testing.T) {
 	pool := itPool(t)
 	t.Cleanup(pool.Close)
 	testsupport.LockPostgresPublicCatalog(t, pool)

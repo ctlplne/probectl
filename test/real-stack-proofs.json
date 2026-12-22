@@ -433,14 +433,21 @@
       ]
     },
     {
-      "ref": "test:internal/control/nmsimport_prtg_live_integration_test.go#TestPRTGLiveImportReadsEveryPageThroughTheRoutes",
+      "ref": "test:internal/control/nmsimport_live_sources_integration_test.go#TestPRTGLiveImportReadsEveryPageThroughTheRoutes",
       "profile": "integration",
       "capabilities": [
         "F18"
       ]
     },
     {
-      "ref": "test:internal/control/nmsimport_prtg_served_integration_test.go#TestPRTGLiveImportServedInBothThemes",
+      "ref": "test:internal/control/nmsimport_live_sources_integration_test.go#TestOrionLiveImportReadsEveryRangeThroughTheRoutes",
+      "profile": "integration",
+      "capabilities": [
+        "F18"
+      ]
+    },
+    {
+      "ref": "test:internal/control/nmsimport_live_served_integration_test.go#TestLiveImportSourcesServedInBothThemes",
       "profile": "integration",
       "capabilities": [
         "F18"
@@ -889,7 +896,7 @@
       ]
     },
     {
-      "ref": "test:ee/silo/nms_import_prtg_integration_test.go#TestSiloCatchUpBringsNMSImportChecksToThePRTGShape",
+      "ref": "test:ee/silo/nms_import_live_integration_test.go#TestSiloCatchUpBringsNMSImportChecksToTheLiveShape",
       "profile": "integration",
       "capabilities": [
         "F18"

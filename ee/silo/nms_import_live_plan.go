@@ -8,14 +8,14 @@ package silo
 
 import "strings"
 
-// nmsImportPRTGLivePlan brings a silo's import checks to the public shape of
-// migration 0297 (FX-48, F18): a PRTG source may hold a fetch configuration, a
-// live plan may read the probes list, and a list capture step may carry its
-// offset cursor. CREATE TABLE LIKE copies a check as it stood when the silo
+// nmsImportLivePlan brings a silo's import checks to the public shape of
+// migrations 0297 and 0313: a PRTG or Orion source may hold a fetch
+// configuration, a live plan may read the probes list, and a list capture step
+// may carry its offset cursor. CREATE TABLE LIKE copies a check as it stood when the silo
 // was provisioned, so an older silo still refuses those writes until this
 // runs. Each block replaces a check only while it lacks the new shape, so the
 // plan is idempotent for both provision and catch-up.
-func nmsImportPRTGLivePlan(schema string, tables []string) []string {
+func nmsImportLivePlan(schema string, tables []string) []string {
 	owned := map[string]bool{}
 	for _, table := range TenantOwned(tables) {
 		owned[table] = true
@@ -30,12 +30,12 @@ func nmsImportPRTGLivePlan(schema string, tables []string) []string {
 		plan = append(plan, strings.NewReplacer("{t}", child, "{l}", literal).Replace(`DO $prtg_source_silo$ BEGIN
 IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid={l}::regclass
   AND conname='nms_import_sources_fetch_shape_check'
-  AND pg_get_constraintdef(oid) LIKE '%prtg%') THEN
+  AND pg_get_constraintdef(oid) LIKE '%orion%') THEN
   ALTER TABLE {t} DROP CONSTRAINT IF EXISTS nms_import_sources_fetch_shape_check;
   ALTER TABLE {t} ADD CONSTRAINT nms_import_sources_fetch_shape_check CHECK (
     config_version >= 0 AND (
       (https_origin IS NULL AND credential_ref IS NULL AND NOT fetch_enabled)
-      OR (source_kind IN ('librenms', 'prtg') AND https_origin IS NOT NULL
+      OR (source_kind IN ('librenms', 'prtg', 'orion') AND https_origin IS NOT NULL
           AND credential_ref IS NOT NULL AND config_version > 0
           AND octet_length(https_origin) BETWEEN 9 AND 1024
           AND https_origin LIKE 'https://%'

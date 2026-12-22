@@ -180,7 +180,7 @@ const jsonInit = (method: string, body: unknown): RequestInit => ({
 })
 
 /** A source the control plane reads live over HTTPS, one bounded page per advance. */
-export type LiveImportSource = 'librenms' | 'prtg'
+export type LiveImportSource = 'librenms' | 'prtg' | 'orion'
 
 export function configureImportSource(input: {
   context_id: string

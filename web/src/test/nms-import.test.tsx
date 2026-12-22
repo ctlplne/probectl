@@ -515,7 +515,10 @@ test('Admin import requires explicit tenant-context review before an inert dry r
   expect(blueRegion.getByLabelText('Import plan ID')).toHaveValue('')
 })
 
-test('Admin configures and starts a PRTG live source in the selected tenant context', async () => {
+test.each([
+  ['prtg', 'https://prtg.example.test:1616'],
+  ['orion', 'https://orion.example.test:17774'],
+])('Admin configures and starts a live %s source in the selected context', async (kind, server) => {
   const contextID = '00000000-0000-4000-8000-000000000311'
   const planID = '00000000-0000-4000-8000-000000000312'
   const fallback = defaultFetch()
@@ -563,10 +566,10 @@ test('Admin configures and starts a PRTG live source in the selected tenant cont
   const region = within(card as HTMLElement)
   expect(await region.findByText('West DC / Private', { selector: 'strong' })).toBeInTheDocument()
   expect(region.getByRole('heading', { name: 'Configure live source' })).toBeInTheDocument()
-  await userEvent.selectOptions(region.getByLabelText('Live source'), 'prtg')
-  await userEvent.type(region.getByLabelText('Source instance'), 'prtg-lab')
-  await userEvent.type(region.getByLabelText('HTTPS origin'), 'https://prtg.example.test:1616')
-  await userEvent.type(region.getByLabelText('Credential reference'), 'vault:probectl/nms/t/prtg')
+  await userEvent.selectOptions(region.getByLabelText('Live source'), kind)
+  await userEvent.type(region.getByLabelText('Source instance'), 'lab')
+  await userEvent.type(region.getByLabelText('HTTPS origin'), server)
+  await userEvent.type(region.getByLabelText('Credential reference'), 'vault:probectl/nms/t/key')
   await userEvent.click(region.getByRole('button', { name: 'Configure source' }))
   expect(await region.findByText(/Source configured in this routing context/)).toBeInTheDocument()
   await userEvent.click(region.getByRole('button', { name: 'Start inert plan' }))
@@ -575,15 +578,15 @@ test('Admin configures and starts a PRTG live source in the selected tenant cont
   expect(await region.findByText('devices complete; next stage: devices.')).toBeInTheDocument()
   expect(requests.find((request) => request.path === '/v1/nms-imports/sources')?.body).toEqual({
     context_id: contextID,
-    instance_ref: 'prtg-lab',
-    https_origin: 'https://prtg.example.test:1616',
-    credential_ref: 'vault:probectl/nms/t/prtg',
-    source_kind: 'prtg',
+    instance_ref: 'lab',
+    https_origin: server,
+    credential_ref: 'vault:probectl/nms/t/key',
+    source_kind: kind,
   })
   expect(requests.find((request) => request.path === '/v1/nms-imports/live-plans')?.body).toEqual({
     context_id: contextID,
-    instance_ref: 'prtg-lab',
-    source_kind: 'prtg',
+    instance_ref: 'lab',
+    source_kind: kind,
   })
   expect(requests.find((request) => request.path.endsWith('/advance'))?.body).toEqual({
     context_id: contextID,

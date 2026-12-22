@@ -8,6 +8,7 @@ package nmsimport
 
 import (
 	"io"
+	"strconv"
 	"strings"
 )
 
@@ -26,6 +27,20 @@ const PRTGPageLimit = 3000
 
 type prtgReference struct {
 	ID sourceID `json:"id"`
+}
+
+// prtgPage is the documented request for one page of a live list.
+func prtgPage(resource string, offset int64) (string, string) {
+	switch resource {
+	case "devices", "groups", "probes":
+		return "/api/v2/experimental/" + resource,
+			"limit=" + strconv.Itoa(PRTGPageLimit) + "&offset=" + strconv.FormatInt(offset, 10)
+	}
+	return "", ""
+}
+
+func parsePRTGPage(r io.Reader, resource string) (Snapshot, error) {
+	return parsePRTGTreePage(r, strings.TrimSuffix(resource, "s"))
 }
 
 func parsePRTGTreePage(r io.Reader, kind string) (Snapshot, error) {

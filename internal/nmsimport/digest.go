@@ -118,7 +118,8 @@ func knownResource(source Kind, resource string) bool {
 	case Zabbix:
 		return resource == "hosts"
 	case Orion:
-		return resource == "nodes" || resource == "groups" || resource == "rules"
+		// A saved export calls its nodes page "nodes"; a live plan reads devices.
+		return resource == "nodes" || resource == "devices" || resource == "groups" || resource == "rules"
 	case PRTG:
 		return resource == "devices" || resource == "groups" || resource == "probes"
 	case Sightline:

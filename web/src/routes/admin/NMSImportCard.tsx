@@ -788,7 +788,8 @@ function ImportContents({
               <h3>Configure live source</h3>
               <p>
                 Live access requires deployment-approved HTTPS egress and a tenant-scoped secret
-                reference. For PRTG, the reference names a PRTG API v2 API key.
+                reference. For PRTG, the reference names a PRTG API v2 API key. For Orion, it names
+                an account as user:password.
               </p>
               <div className={styles.row}>
                 <Select
@@ -798,6 +799,7 @@ function ImportContents({
                   options={[
                     { value: 'librenms', label: 'LibreNMS' },
                     { value: 'prtg', label: 'PRTG Network Monitor (API v2)' },
+                    { value: 'orion', label: 'SolarWinds Orion (SWIS)' },
                   ]}
                 />
                 <Field

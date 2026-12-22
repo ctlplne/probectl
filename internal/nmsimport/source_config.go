@@ -19,30 +19,14 @@ import (
 	"github.com/ctlplne/probectl/internal/tenancy"
 )
 
-// ConfigureLibreNMSHTTPSource records only the approved origin and a
-// tenant-namespaced reference. The caller must authorize nms.import.write on
-// this routing context and provide deployment-owned CIDRs, CA trust and secret
-// prefix. A source body cannot supply these values. The configuration starts
-// no request; the live capture route must separately opt in to fetching.
-// Every change advances config_version, invalidating an in-flight plan.
-func (s CaptureStore) ConfigureLibreNMSHTTPSource(ctx context.Context, contextID,
-	instanceRef, origin, credentialRef, allowedRefPrefix string,
-	approved []netip.Prefix, caFile string, timeout time.Duration) (string, error) {
-	return s.configureHTTPSource(ctx, LibreNMS, contextID, instanceRef, origin,
-		credentialRef, allowedRefPrefix, approved, caFile, timeout)
-}
-
-// ConfigurePRTGHTTPSource records a PRTG Network Monitor source the same way
-// (FX-48, F18): an approved origin and a tenant-namespaced reference to its
-// API key, starting no request.
-func (s CaptureStore) ConfigurePRTGHTTPSource(ctx context.Context, contextID,
-	instanceRef, origin, credentialRef, allowedRefPrefix string,
-	approved []netip.Prefix, caFile string, timeout time.Duration) (string, error) {
-	return s.configureHTTPSource(ctx, PRTG, contextID, instanceRef, origin,
-		credentialRef, allowedRefPrefix, approved, caFile, timeout)
-}
-
-func (s CaptureStore) configureHTTPSource(ctx context.Context, kind Kind, contextID,
+// ConfigureHTTPSource records only the approved origin and a tenant-namespaced
+// reference to the credential of a LibreNMS, PRTG or Orion server. The caller
+// must authorize nms.import.write on this routing context and provide
+// deployment-owned CIDRs, CA trust and secret prefix. A source body cannot
+// supply these values. The configuration starts no request; the live capture
+// route must separately opt in to fetching. Every change advances
+// config_version, invalidating an in-flight plan.
+func (s CaptureStore) ConfigureHTTPSource(ctx context.Context, kind Kind, contextID,
 	instanceRef, origin, credentialRef, allowedRefPrefix string,
 	approved []netip.Prefix, caFile string, timeout time.Duration) (string, error) {
 	if s.pool == nil || s.audit == nil {
@@ -101,9 +85,9 @@ func (s CaptureStore) configureHTTPSource(ctx context.Context, kind Kind, contex
 	return sourceID, nil
 }
 
-// DisableHTTPSource stops new requests to a live source of kind, LibreNMS or
-// PRTG, and advances the version so an unfinished capture cannot publish
-// pages from old credentials.
+// DisableHTTPSource stops new requests to a live source of kind, and advances
+// the version so an unfinished capture cannot publish pages from old
+// credentials.
 // A request already in flight holds a source-row read lock until its response
 // starts; disabling waits for that lock and takes effect at commit.
 func (s CaptureStore) DisableHTTPSource(ctx context.Context, kind Kind,

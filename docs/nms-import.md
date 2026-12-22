@@ -31,7 +31,7 @@ stays in the plan as an `unmapped` row with a fixed reason code.
 
 The six products, in plain words: LibreNMS and Zabbix are network monitoring
 systems; Orion and PRTG are network monitoring products
-whose inventory you export as JSON, and PRTG can also be read live; Sightline and DefenseFlow
+whose inventory is read live or exported as JSON; Sightline and DefenseFlow
 are DDoS protection products whose protected-network lists you export
 as a file. The importer reads only the inventory fields named below from each.
 
@@ -41,7 +41,7 @@ Which source supports which path today:
 | --- | --- | --- |
 | LibreNMS | Live read over [HTTPS](glossary.md#tls) (Hypertext Transfer Protocol Secure) from a configured source | Live |
 | PRTG | Live read of the documented [API](glossary.md#api) (application programming interface) v2 device, group and probe lists from a configured source ([Run a PRTG live import](#run-a-prtg-live-import)), or JSON (JavaScript Object Notation) pages you saved and upload | Preview: the live read is proven against a stand-in of the documented API, and a live Windows trial must still prove real PRTG responses |
-| Orion | JSON pages you saved and upload | Preview, until a live Windows trial proves the source responses |
+| Orion | Live read of its nodes, groups and alert rules through the documented SolarWinds Information Service query API from a configured source ([Run an Orion live import](#run-an-orion-live-import)), or JSON pages you saved and upload | Preview: the live read is proven against a stand-in of the documented API, and a live Windows trial must still prove real Orion responses |
 | Sightline, DefenseFlow | An export file you upload with a field mapping | Preview of protected-network prefixes |
 | Zabbix | A host configuration export (JSON) you upload as pages of an export preview, through the API, CLI (command-line interface) or [MCP](glossary.md#mcp) (Model Context Protocol) tool that starts the other export previews; the resource is `hosts`. No connection to Zabbix is made. | Host groups, hosts, memberships, poll items with their cadence and triggers, for review, [polling proposals](#zabbix-polling-proposals) and config export |
 | An [RMM](glossary.md#rmm) tool (NinjaOne, Datto RMM) | A configured site read, started with `source_kind` set to `rmm` | See [Deploy sensors from an RMM tool](ops/rmm-deployment.md#read-a-sites-devices-for-review) |
@@ -54,12 +54,12 @@ trigger expression or hook URL reaches the rows
 
 ## How a live import protects the tenant, the secret and the network
 
-The LibreNMS and PRTG live paths are the only import paths that open a
+The LibreNMS, PRTG and Orion live paths are the only import paths that open a
 connection to an NMS, so their safeguards are spelled out here. Each one links
-to the code that enforces it. Both send every request through one function,
+to the code that enforces it. All send every request through one function,
 `openSourceRequest`
 ([`librenms_source.go`](../internal/nmsimport/librenms_source.go) lines 132-170),
-so the credential, header and response rules below hold for both.
+so the credential, header and response rules below hold for each.
 
 ### Who the request belongs to
 
@@ -106,9 +106,11 @@ so the credential, header and response rules below hold for both.
 - **The secret is read at the moment of each request.** The importer calls
   `ResolveBytesUncached`, which skips the secret cache, so a revoked secret
   stops working at once
-  ([`secrets.go`](../internal/secrets/secrets.go) lines 201-208). It accepts a
-  token of 1 to 8,192 printable ASCII bytes, sends it only as an
-  `Authorization: Bearer` header, deletes the header after the call and
+  ([`secrets.go`](../internal/secrets/secrets.go) lines 201-208). For LibreNMS
+  and PRTG it accepts a token of 1 to 8,192 printable ASCII bytes and sends it
+  only as an `Authorization: Bearer` header. For Orion it accepts
+  `user:password` without control characters and sends it only as [HTTP](glossary.md#http) Basic,
+  which is how that API signs in. It deletes the header after the call and
   releases the plaintext bytes
   ([`librenms_source.go`](../internal/nmsimport/librenms_source.go)
   lines 150-161). The reference never appears in the URL.
@@ -119,10 +121,10 @@ so the credential, header and response rules below hold for both.
 
 ### What the importer sends out
 
-A configured LibreNMS or PRTG source is the only outbound connection to an NMS
-in this feature. Nothing calls either by default
+A configured LibreNMS, PRTG or Orion source is the only outbound connection to an
+NMS in this feature. Nothing calls one by default
 ([`librenms_source.go`](../internal/nmsimport/librenms_source.go) line 39,
-[`prtg_live.go`](../internal/nmsimport/prtg_live.go) line 37).
+[`paged_live.go`](../internal/nmsimport/paged_live.go) line 50).
 
 - **Off until the deployment opts in.** With no approved CIDRs (classless
   address ranges) or no reference prefix, the source, live-plan, advance and
@@ -140,11 +142,17 @@ in this feature. Nothing calls either by default
   `/api/v2/experimental/devices`, `/api/v2/experimental/groups` or
   `/api/v2/experimental/probes`, with one query string the importer builds
   from integers: `limit=3000&offset=N`, where `N` comes from the plan's stored
-  cursor ([`prtg_live.go`](../internal/nmsimport/prtg_live.go) lines 61-79).
+  cursor ([`prtg.go`](../internal/nmsimport/prtg.go)).
+  An Orion source asks one path,
+  `/SolarWinds/InformationService/v3/Json/Query`, for one of three fixed query
+  statements over `Orion.Nodes`, `Orion.Container` or
+  `Orion.AlertConfigurations`, ending in a range of rows from the same cursor
+  ([`orion.go`](../internal/nmsimport/orion.go)). That endpoint answers queries
+  and changes nothing.
   The request code refuses any URL whose path or query differs from the one
   it was given.
   The data sent out is the path, that query, the `Accept` header and the
-  bearer token.
+  credential.
   probectl sends no inventory and no telemetry to the source.
 - **The destination is pinned.** The origin must be an HTTPS authority with no
   user info, path, query or fragment. The client ignores proxy settings. Before
@@ -159,7 +167,7 @@ in this feature. Nothing calls either by default
   bundle and never disables verification. An unreadable bundle stops startup
   ([`config.go`](../internal/config/config.go) lines 1738-1740).
 - **Redirects are not followed**, because a redirect would change the fixed
-  endpoint and could forward the bearer token
+  endpoint and could forward the credential
   ([`pinned_http.go`](../internal/crypto/pinned_http.go) lines 64-66).
 - **The response is untrusted.** A non-`200` reply is closed without reading
   its body. Errors to the caller hide the origin, the reference and transport
@@ -215,7 +223,7 @@ Credential-bearing operations require --body-file <0600-file|->; inline --body i
 
 The Admin page has an import card with the same steps. The MCP tools
 `nms_import_rows` and `nms_import_dry_run` page the plan read-only (see
-[MCP tools](#mcp-tools)). The steps below name the [HTTP](glossary.md#http) API route first and the CLI
+[MCP tools](#mcp-tools)). The steps below name the HTTP API route first and the CLI
 command second.
 
 ### 1. Configure a source
@@ -395,25 +403,60 @@ probectl nms-import advance PLAN_ID --body '{"context_id":"CONTEXT_ID"}'
 Each `advance` call reads one page of one list, in this order: devices,
 groups, probes. A page of 3,000 objects means the list may continue, so the
 next call asks for the same list at the next offset; a shorter page ends that
-list ([`prtg_live.go`](../internal/nmsimport/prtg_live.go) lines 249-266).
+list ([`paged_live.go`](../internal/nmsimport/paged_live.go)).
 After the probes, a second pass reads every captured page again at the same
 offset and must find the same normalized content, or the call returns `409`
 and the plan stays inert until the lists read the same. The plan seals only
 when every page has been read twice, all three lists were captured, and the
-page and row totals match the cursor (lines 361-437). Devices become `device`
+page and row totals match the cursor. Devices become `device`
 rows with their PRTG host as the address; groups become `group` rows, and
 probes become `site` rows, each with its parent's PRTG ID. Before apply,
 `verify-before-apply` reads every reviewed page once more; a changed page marks
-the plan stale (lines 439-536).
+the plan stale.
 
 A two-tenant test drives this through the shipped routes against a stand-in
 PRTG API v2 server that serves the documented lists, offsets and bearer keys
-([`nmsimport_prtg_live_integration_test.go`](../internal/control/nmsimport_prtg_live_integration_test.go)).
+([`nmsimport_live_sources_integration_test.go`](../internal/control/nmsimport_live_sources_integration_test.go)).
 One tenant has 3,001 devices, two pages of its device list. The test checks
 that each tenant's requests carry only its own key, that a list changed
 between the two reads is refused until it reads the same, that no device
 password reaches the rows, and that the other tenant cannot advance the plan.
 Real PRTG still needs a live Windows trial before this path leaves preview.
+
+## Run an Orion live import
+
+A SolarWinds Orion source works the same way, with `source_kind` set to `orion`.
+
+1. In Orion, make an account for this purpose without management rights. Orion
+   applies that account's own node limits to every answer, so an account that
+   sees one site imports one site.
+2. Store `user:password` under the tenant's own secret prefix, and approve the
+   Orion server's address range and its certificate authority
+   ([Configuration](configuration.md): `PROBECTL_NMS_IMPORT_*`). Orion's own
+   certificate is self-signed, so add it to the bundle.
+3. Configure the source and start the plan. The API listens on port 17774 from
+   Orion Platform 2023.1, and on 17778 before that.
+
+```text
+probectl nms-import configure-source --body-file orion-source.json
+probectl nms-import start-live --body '{"context_id":"CONTEXT_ID","instance_ref":"orion-hq","source_kind":"orion"}'
+probectl nms-import advance PLAN_ID --body '{"context_id":"CONTEXT_ID"}'
+```
+
+`orion-source.json` (mode 0600) holds `context_id`, `instance_ref`,
+`https_origin` such as `https://orion.example.com:17774`, `credential_ref` and
+`"source_kind":"orion"`.
+
+Each `advance` call reads up to 1,000 rows of nodes, then groups, then alert
+rules, ordered by their ID. The second pass, the seal, the review and the last
+read before apply are those of a PRTG import. Nodes become `device` rows with
+their address, location label and poll interval; the importer never asks for a
+community, a credential or a rule's trigger. Group membership, sites and alert
+conditions stay unmapped.
+
+A two-tenant test drives this through the shipped routes against a stand-in of
+the documented query API, with 1,001 nodes for one tenant. Real Orion still needs
+a live Windows trial before this path leaves preview.
 
 ## MCP tools
 
@@ -700,7 +743,7 @@ and
 
 An [RMM](glossary.md#rmm) (remote monitoring and management) tool is the
 software an [MSP](glossary.md#msp) (managed service provider) uses to run jobs on customer machines. `source_kind` set to
-`rmm` on `POST /v1/nms-imports/live-plans` does not start a LibreNMS or PRTG capture. It
+`rmm` on `POST /v1/nms-imports/live-plans` does not start one of these captures. It
 calls the inventory sync that the MSP edition attaches, which reads one RMM
 site's device list and publishes a sealed plan with no review choices
 ([`nmsimportapi.go`](../internal/control/nmsimportapi.go) lines 164-165 and
@@ -728,6 +771,7 @@ mapping). Once the plan exists, review and apply it with the steps above.
 | Source fetch per `advance` or `verify` call | 10 seconds |
 | Plan lifetime | 24 hours |
 | PRTG objects per page | 3,000 |
+| Orion rows per live query | 1,000 |
 | Sightline or DefenseFlow import | 10,000 rows, 16 MiB file, 16 MiB member |
 | Zabbix SNMP delay | 15 seconds to 24 hours, literal |
 | Poll proposals per page | 50 default, 100 maximum |

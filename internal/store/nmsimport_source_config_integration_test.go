@@ -88,15 +88,15 @@ func TestNMSImportSourceConfigTenantScopeAndPlanVersion(t *testing.T) {
 	approved := []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}
 	const prefix = "vault:secret/probectl/nms/{tenant}/"
 	ref := "vault:secret/probectl/nms/" + a.ID + "/api"
-	if _, err := capturer.ConfigureLibreNMSHTTPSource(scopeB, contextID, "config-lab",
+	if _, err := capturer.ConfigureHTTPSource(scopeB, nmsimport.LibreNMS, contextID, "config-lab",
 		"https://librenms.example", ref, prefix, approved, "", time.Second); !errors.Is(err, nmsimport.ErrPlanUnavailable) {
 		t.Fatalf("foreign tenant configured source context: %v", err)
 	}
-	if _, err := capturer.ConfigureLibreNMSHTTPSource(scopeA, contextID, "config-lab",
+	if _, err := capturer.ConfigureHTTPSource(scopeA, nmsimport.LibreNMS, contextID, "config-lab",
 		"https://librenms.example", "env:LOCAL", prefix, approved, "", time.Second); !errors.Is(err, nmsimport.ErrSourceUnavailable) {
 		t.Fatalf("deployment environment reference accepted: %v", err)
 	}
-	sourceID, err := capturer.ConfigureLibreNMSHTTPSource(scopeA, contextID, "config-lab",
+	sourceID, err := capturer.ConfigureHTTPSource(scopeA, nmsimport.LibreNMS, contextID, "config-lab",
 		"https://librenms.example", ref, prefix, approved, "", time.Second)
 	if err != nil || sourceID == "" {
 		t.Fatal(err)
@@ -105,7 +105,7 @@ func TestNMSImportSourceConfigTenantScopeAndPlanVersion(t *testing.T) {
 		t.Fatalf("rejected configuration wrote an audit event: %d", auditEvents)
 	}
 	failAudit = true
-	if _, err := capturer.ConfigureLibreNMSHTTPSource(scopeA, contextID, "config-lab",
+	if _, err := capturer.ConfigureHTTPSource(scopeA, nmsimport.LibreNMS, contextID, "config-lab",
 		"https://changed.example", ref, prefix, approved, "", time.Second); !errors.Is(err, auditFailure) {
 		t.Fatalf("source change survived audit failure: %v", err)
 	}
@@ -229,7 +229,7 @@ func TestNMSImportSourceConfigTenantScopeAndPlanVersion(t *testing.T) {
 		t.Fatal(err)
 	}
 	loopback := []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}
-	if _, err := capturer.ConfigureLibreNMSHTTPSource(scopeA, contextID, "config-lab",
+	if _, err := capturer.ConfigureHTTPSource(scopeA, nmsimport.LibreNMS, contextID, "config-lab",
 		server.URL, ref, prefix, loopback, caFile, time.Second); err != nil {
 		t.Fatal(err)
 	}

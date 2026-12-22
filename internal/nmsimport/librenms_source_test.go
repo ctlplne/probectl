@@ -7,6 +7,7 @@
 package nmsimport
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -18,13 +19,14 @@ import (
 )
 
 type fixtureTokenResolver struct {
+	token    string // "fixture" when empty
 	resolves int
 	releases int
 }
 
 func (r *fixtureTokenResolver) ResolveBytesUncached(context.Context, string) ([]byte, func(), error) {
 	r.resolves++
-	value := []byte("fixture")
+	value := []byte(cmp.Or(r.token, "fixture"))
 	return value, func() {
 		for i := range value {
 			value[i] = 0

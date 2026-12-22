@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -22,72 +23,82 @@ import (
 	"github.com/ctlplne/probectl/internal/tenancy"
 )
 
-// A PRTG live plan (FX-48, F18) reads PRTG API v2's device, group and probe
-// lists one page at a time, PRTGPageLimit objects per request at an offset the
-// plan's cursor holds. A full page means its list continues at the next
-// offset; a shorter one ends it. After the last list, a verification pass
-// reads every captured page again and must find the same normalized content
-// before the plan seals.
-var prtgCaptureOrder = []string{"devices", "groups", "probes"}
+// A paged live plan reads a source's lists one page at a time, from an offset
+// that the plan's cursor holds. A full page means its list continues at the next
+// offset; a shorter one ends it. After the last list, a verification pass reads
+// every captured page again and must find the same normalized content before the
+// plan seals.
+type pagedSource struct {
+	lists     []string
+	pageLimit int
+	// request builds the one documented URL of a page from integers; no response
+	// chooses a URL. An unknown resource has none.
+	request   func(resource string, offset int64) (path, query string)
+	authorize func(credential []byte) string
+	parse     func(r io.Reader, resource string) (Snapshot, error)
+}
 
-// PRTGHTTPSource reads only PRTG API v2's documented experimental device,
-// group and probe lists. Like the LibreNMS source, an authorized caller loads
-// origin and credentialRef from a tenant-owned source record under FORCE RLS;
-// the CIDRs, trust roots and reference namespace are deployment policy.
-// Nothing calls it by default, preserving the no-phone-home boundary.
-type PRTGHTTPSource struct {
+var pagedSources = map[Kind]pagedSource{
+	PRTG:  {lists: []string{"devices", "groups", "probes"}, pageLimit: PRTGPageLimit, request: prtgPage, authorize: bearerAuthorization, parse: parsePRTGPage},
+	Orion: {lists: []string{"devices", "groups", "rules"}, pageLimit: OrionPageLimit, request: orionPage, authorize: basicAuthorization, parse: parseOrionPage},
+}
+
+// PagedHTTPSource reads only the documented lists of a PRTG or an Orion server.
+// Like the LibreNMS source, an authorized caller loads origin and credentialRef
+// from a tenant-owned source record under FORCE RLS; the CIDRs, trust roots and
+// reference namespace are deployment policy. Nothing calls it by default,
+// preserving the no-phone-home boundary.
+type PagedHTTPSource struct {
+	kind          Kind
 	origin        string
 	credentialRef string
 	client        *http.Client
 	resolver      SourceTokenResolver
 }
 
-// NewPRTGHTTPSource builds a source pinned to origin within the approved
-// CIDRs, resolving its API key from credentialRef inside the tenant's namespace.
-func NewPRTGHTTPSource(tenantID, origin string, approved []netip.Prefix, caFile,
+// NewPagedHTTPSource builds a source pinned to origin within the approved CIDRs,
+// resolving its credential from credentialRef inside the tenant's namespace.
+func NewPagedHTTPSource(kind Kind, tenantID, origin string, approved []netip.Prefix, caFile,
 	credentialRef, allowedRefPrefix string, resolver SourceTokenResolver,
-	timeout time.Duration) (*PRTGHTTPSource, error) {
-	if resolver == nil || !allowedSourceRef(tenantID, allowedRefPrefix, credentialRef) {
+	timeout time.Duration) (*PagedHTTPSource, error) {
+	if _, paged := pagedSources[kind]; !paged || resolver == nil || !allowedSourceRef(tenantID, allowedRefPrefix, credentialRef) {
 		return nil, ErrSourceUnavailable
 	}
 	client, err := crypto.PinnedHTTPSClient(origin, approved, caFile, timeout)
 	if err != nil {
 		return nil, ErrSourceUnavailable
 	}
-	return &PRTGHTTPSource{origin: strings.TrimSuffix(origin, "/"),
+	return &PagedHTTPSource{kind: kind, origin: strings.TrimSuffix(origin, "/"),
 		credentialRef: credentialRef, client: client, resolver: resolver}, nil
 }
 
-// prtgListPath is the documented list endpoint of a captured resource.
-func prtgListPath(resource string) string {
-	switch resource {
-	case "devices", "groups", "probes":
-		return "/api/v2/experimental/" + resource
-	}
-	return ""
-}
-
-// OpenPage returns one list page: at most PRTGPageLimit objects from offset.
-// The query is built here from integers; no response chooses a URL.
-func (s *PRTGHTTPSource) OpenPage(ctx context.Context, resource string, offset int64) (io.ReadCloser, error) {
-	path := prtgListPath(resource)
-	if s == nil || path == "" || offset < 0 {
+// OpenPage returns one list page: at most the source's page limit of objects
+// from offset.
+func (s *PagedHTTPSource) OpenPage(ctx context.Context, resource string, offset int64) (io.ReadCloser, error) {
+	if s == nil || offset < 0 {
 		return nil, ErrSourceUnavailable
 	}
-	query := "limit=" + strconv.Itoa(PRTGPageLimit) + "&offset=" + strconv.FormatInt(offset, 10)
-	return openSourceRequest(ctx, s.client, s.resolver, s.credentialRef, s.origin, path, query)
+	source, paged := pagedSources[s.kind]
+	if !paged {
+		return nil, ErrSourceUnavailable
+	}
+	path, query := source.request(resource, offset)
+	if path == "" {
+		return nil, ErrSourceUnavailable
+	}
+	return openSourceRequest(ctx, s.client, s.resolver, s.credentialRef, source.authorize, s.origin, path, query)
 }
 
-// openConfiguredPRTG returns one list page after a tenant-first plan/source
+// openConfiguredPage returns one list page after a tenant-first plan/source
 // lookup, holding a read lock on both until the request has its response.
 // reviewHash is empty while the plan captures, and the frozen review hash
 // when a reviewed plan is read again before apply.
-func (s CaptureStore) openConfiguredPRTG(ctx context.Context, contextID, planID,
+func (s CaptureStore) openConfiguredPage(ctx context.Context, kind Kind, contextID, planID,
 	resource string, offset int64, reviewHash string, policy LibreNMSFetchPolicy) (io.ReadCloser, error) {
 	if s.pool == nil || s.audit == nil {
 		return nil, ErrCaptureAuditUnavailable
 	}
-	if prtgListPath(resource) == "" || offset < 0 ||
+	if !slices.Contains(pagedSources[kind].lists, resource) || offset < 0 ||
 		(reviewHash != "" && (len(reviewHash) != 64 || !lowerHex(reviewHash))) {
 		return nil, ErrSourceUnavailable
 	}
@@ -107,8 +118,8 @@ func (s CaptureStore) openConfiguredPRTG(ctx context.Context, contextID, planID,
 			WHERE p.tenant_id=$1 AND p.context_id=$2 AND p.id=$3
 			  AND (($4='' AND p.state='capturing') OR
 			       ($4<>'' AND p.review_hash=$4 AND p.state IN ('preview','applying')))
-			  AND p.expires_at>clock_timestamp() AND s.source_kind='prtg' AND s.fetch_enabled
-			FOR SHARE OF p,s`, sc.Tenant.String(), contextID, planID, reviewHash).
+			  AND p.expires_at>clock_timestamp() AND s.source_kind=$5 AND s.fetch_enabled
+			FOR SHARE OF p,s`, sc.Tenant.String(), contextID, planID, reviewHash, string(kind)).
 			Scan(&origin, &credentialRef, &planVersion, &sourceVersion)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrPlanUnavailable
@@ -119,7 +130,7 @@ func (s CaptureStore) openConfiguredPRTG(ctx context.Context, contextID, planID,
 		if planVersion == 0 || planVersion != sourceVersion {
 			return ErrPlanUnavailable
 		}
-		source, err := NewPRTGHTTPSource(sc.Tenant.String(), origin, policy.ApprovedCIDRs,
+		source, err := NewPagedHTTPSource(kind, sc.Tenant.String(), origin, policy.ApprovedCIDRs,
 			policy.CAFile, credentialRef, policy.AllowedRefPrefix, policy.Resolver, policy.Timeout)
 		if err != nil {
 			return ErrSourceUnavailable
@@ -145,7 +156,7 @@ func (s CaptureStore) openConfiguredPRTG(ctx context.Context, contextID, planID,
 }
 
 // CaptureNextConfiguredStage makes exactly one configured HTTPS request for a
-// live plan of either source, LibreNMS or PRTG, by the plan's own source.
+// live plan, by the plan's own source.
 func (s CaptureStore) CaptureNextConfiguredStage(ctx context.Context,
 	contextID, planID string, policy LibreNMSFetchPolicy) (LiveCaptureProgress, error) {
 	if s.pool == nil || s.audit == nil {
@@ -164,13 +175,13 @@ func (s CaptureStore) CaptureNextConfiguredStage(ctx context.Context,
 	if err != nil {
 		return LiveCaptureProgress{}, err
 	}
-	if source == PRTG {
-		return s.captureNextConfiguredPRTGStage(ctx, contextID, planID, policy)
+	if _, paged := pagedSources[source]; paged {
+		return s.captureNextConfiguredPage(ctx, source, contextID, planID, policy)
 	}
 	return s.CaptureNextConfiguredLibreNMSStage(ctx, contextID, planID, policy)
 }
 
-func (s CaptureStore) captureNextConfiguredPRTGStage(ctx context.Context,
+func (s CaptureStore) captureNextConfiguredPage(ctx context.Context, kind Kind,
 	contextID, planID string, policy LibreNMSFetchPolicy) (LiveCaptureProgress, error) {
 	step, err := s.AcquireConfiguredLibreNMSStage(ctx, contextID, planID)
 	if err != nil {
@@ -183,7 +194,7 @@ func (s CaptureStore) captureNextConfiguredPRTGStage(ctx context.Context,
 		_ = s.ReleaseConfiguredLibreNMSStage(cleanup, contextID, planID, step)
 	}()
 	if step.Stage == "complete" {
-		hash, err := s.sealCompletedConfiguredPRTG(ctx, contextID, planID, step)
+		hash, err := s.sealCompletedPaged(ctx, kind, contextID, planID, step)
 		if err != nil {
 			return LiveCaptureProgress{}, err
 		}
@@ -191,16 +202,16 @@ func (s CaptureStore) captureNextConfiguredPRTGStage(ctx context.Context,
 	}
 	verify := strings.HasPrefix(step.Stage, "verify_")
 	resource := strings.TrimPrefix(step.Stage, "verify_")
-	offset, err := prtgCursorOffset(step.GroupID)
+	offset, err := pageCursorOffset(step.GroupID)
 	if err != nil {
 		return LiveCaptureProgress{}, err
 	}
-	body, err := s.openConfiguredPRTG(ctx, contextID, planID, resource, offset, "", policy)
+	body, err := s.openConfiguredPage(ctx, kind, contextID, planID, resource, offset, "", policy)
 	if err != nil {
 		return LiveCaptureProgress{}, err
 	}
 	defer body.Close()
-	snapshot, err := parsePRTGTreePage(body, strings.TrimSuffix(resource, "s"))
+	snapshot, err := parseLivePage(body, kind, resource)
 	if err != nil {
 		return LiveCaptureProgress{}, ErrInvalidPage
 	}
@@ -215,11 +226,11 @@ func (s CaptureStore) captureNextConfiguredPRTGStage(ctx context.Context,
 	if err != nil {
 		return LiveCaptureProgress{}, err
 	}
-	if meta.source != PRTG || meta.state != "capturing" {
+	if meta.source != kind || meta.state != "capturing" {
 		return LiveCaptureProgress{}, ErrPlanUnavailable
 	}
 	if verify {
-		return s.verifyConfiguredPRTGPage(ctx, contextID, planID, step, resource, offset,
+		return s.verifyConfiguredPage(ctx, contextID, planID, step, resource, offset,
 			snapshot, tenantID, meta)
 	}
 	if _, err := s.appendSnapshot(ctx, contextID, planID, step.StartPage, resource,
@@ -228,14 +239,24 @@ func (s CaptureStore) captureNextConfiguredPRTGStage(ctx context.Context,
 	}
 	rows := len(snapshot.Rows)
 	return s.finishConfiguredStage(ctx, contextID, planID, step, step.StartPage+1,
-		step.StartRow+int64(rows), PRTG, func(context.Context, tenancy.Scope) (string, string, error) {
-			return nextPRTGCaptureStage(resource, offset, rows)
+		step.StartRow+int64(rows), kind, func(context.Context, tenancy.Scope) (string, string, error) {
+			return nextPagedCaptureStage(kind, resource, offset, rows)
 		})
 }
 
-// prtgCursorOffset reads a PRTG list's offset from the plan cursor; an empty
-// cursor is offset 0.
-func prtgCursorOffset(cursor string) (int64, error) {
+// parseLivePage refuses a page that holds more than one was asked for.
+func parseLivePage(body io.Reader, kind Kind, resource string) (Snapshot, error) {
+	source := pagedSources[kind]
+	snapshot, err := source.parse(body, resource)
+	if err != nil || len(snapshot.Rows) > source.pageLimit {
+		return Snapshot{}, ErrInvalidPage
+	}
+	return snapshot, nil
+}
+
+// pageCursorOffset reads a list's offset from the plan cursor; an empty cursor
+// is offset 0.
+func pageCursorOffset(cursor string) (int64, error) {
 	if cursor == "" {
 		return 0, nil
 	}
@@ -246,28 +267,26 @@ func prtgCursorOffset(cursor string) (int64, error) {
 	return offset, nil
 }
 
-// nextPRTGCaptureStage is the stage after one captured page of rows: the same
+// nextPagedCaptureStage is the stage after one captured page of rows: the same
 // list at the next offset after a full page, else the next list, then the
 // verification pass from the first list.
-func nextPRTGCaptureStage(resource string, offset int64, rows int) (string, string, error) {
-	if rows == PRTGPageLimit {
+func nextPagedCaptureStage(kind Kind, resource string, offset int64, rows int) (string, string, error) {
+	source := pagedSources[kind]
+	at := slices.Index(source.lists, resource)
+	switch {
+	case at < 0:
+		return "", "", ErrPlanUnavailable
+	case rows == source.pageLimit:
 		return resource, strconv.FormatInt(offset+int64(rows), 10), nil
+	case at+1 < len(source.lists):
+		return source.lists[at+1], "", nil
 	}
-	for i, list := range prtgCaptureOrder {
-		if list != resource {
-			continue
-		}
-		if i+1 < len(prtgCaptureOrder) {
-			return prtgCaptureOrder[i+1], "", nil
-		}
-		return "verify_" + prtgCaptureOrder[0], "", nil
-	}
-	return "", "", ErrPlanUnavailable
+	return "verify_" + source.lists[0], "", nil
 }
 
-// verifyConfiguredPRTGPage compares one re-read page with the page the
+// verifyConfiguredPage compares one re-read page with the page the
 // capture pass stored for the same list and offset. It never copies rows.
-func (s CaptureStore) verifyConfiguredPRTGPage(ctx context.Context, contextID, planID string,
+func (s CaptureStore) verifyConfiguredPage(ctx context.Context, contextID, planID string,
 	step LiveCaptureStep, resource string, offset int64, snapshot Snapshot,
 	tenantID string, meta captureMeta) (LiveCaptureProgress, error) {
 	var receipt liveStageReceipt
@@ -323,16 +342,16 @@ func (s CaptureStore) verifyConfiguredPRTGPage(ctx context.Context, contextID, p
 		return LiveCaptureProgress{}, err
 	}
 	next := int64(len(rows)) + offset
-	return s.finishConfiguredVerification(ctx, contextID, planID, step, resource, receipt, PRTG,
+	return s.finishConfiguredVerification(ctx, contextID, planID, step, resource, receipt, meta.source,
 		func(ctx context.Context, sc tenancy.Scope) (string, string, error) {
-			return nextPRTGVerifyStage(ctx, sc, contextID, planID, resource, next)
+			return nextPagedVerifyStage(ctx, sc, meta.source, contextID, planID, resource, next)
 		})
 }
 
-// nextPRTGVerifyStage follows the captured steps: the same list at the next
+// nextPagedVerifyStage follows the captured steps: the same list at the next
 // offset when the capture pass read a page there, else the next list's first
 // page, then completion.
-func nextPRTGVerifyStage(ctx context.Context, sc tenancy.Scope, contextID, planID,
+func nextPagedVerifyStage(ctx context.Context, sc tenancy.Scope, kind Kind, contextID, planID,
 	resource string, nextOffset int64) (string, string, error) {
 	var more bool
 	if err := sc.Q.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM nms_import_capture_steps
@@ -344,28 +363,26 @@ func nextPRTGVerifyStage(ctx context.Context, sc tenancy.Scope, contextID, planI
 	if more {
 		return "verify_" + resource, strconv.FormatInt(nextOffset, 10), nil
 	}
-	for i, list := range prtgCaptureOrder {
-		if list != resource {
-			continue
-		}
-		if i+1 < len(prtgCaptureOrder) {
-			return "verify_" + prtgCaptureOrder[i+1], "", nil
-		}
-		return "complete", "", nil
+	lists := pagedSources[kind].lists
+	switch at := slices.Index(lists, resource); {
+	case at < 0:
+		return "", "", ErrPlanUnavailable
+	case at+1 < len(lists):
+		return "verify_" + lists[at+1], "", nil
 	}
-	return "", "", ErrPlanUnavailable
+	return "complete", "", nil
 }
 
-// sealCompletedConfiguredPRTG seals a plan whose every captured page was read
+// sealCompletedPaged seals a plan whose every captured page was read
 // again and matched, and whose step rows add up to the cursor.
-func (s CaptureStore) sealCompletedConfiguredPRTG(ctx context.Context,
+func (s CaptureStore) sealCompletedPaged(ctx context.Context, kind Kind,
 	contextID, planID string, step LiveCaptureStep) (string, error) {
 	err := tenancy.InTenant(ctx, s.pool, func(ctx context.Context, sc tenancy.Scope) error {
 		meta, err := loadCaptureMeta(ctx, sc, contextID, planID, false)
 		if err != nil {
 			return err
 		}
-		if meta.source != PRTG || meta.configVersion == 0 || meta.state != "capturing" {
+		if meta.source != kind || meta.configVersion == 0 || meta.state != "capturing" {
 			return ErrPlanUnavailable
 		}
 		var valid bool
@@ -396,7 +413,7 @@ func (s CaptureStore) sealCompletedConfiguredPRTG(ctx context.Context,
 		if err != nil {
 			return err
 		}
-		if total == 0 || unverified != 0 || lists != int64(len(prtgCaptureOrder)) ||
+		if total == 0 || unverified != 0 || lists != int64(len(pagedSources[kind].lists)) ||
 			pages != step.StartPage || rows != step.StartRow {
 			return ErrInvalidPage
 		}
@@ -409,8 +426,7 @@ func (s CaptureStore) sealCompletedConfiguredPRTG(ctx context.Context,
 }
 
 // VerifyNextConfiguredForApply re-reads one server-selected endpoint of a
-// reviewed live plan of either source, LibreNMS or PRTG, before apply. It
-// makes no destination write.
+// reviewed live plan before apply. It makes no destination write.
 func (s CaptureStore) VerifyNextConfiguredForApply(ctx context.Context,
 	contextID, planID, snapshotHash, reviewHash string,
 	policy LibreNMSFetchPolicy) (ApplyVerificationProgress, error) {
@@ -430,15 +446,14 @@ func (s CaptureStore) VerifyNextConfiguredForApply(ctx context.Context,
 	if err != nil {
 		return ApplyVerificationProgress{}, err
 	}
-	if source == PRTG {
-		return s.verifyNextConfiguredPRTGForApply(ctx, ids, plan, snapshotHash, reviewHash, policy)
+	if _, paged := pagedSources[source]; paged {
+		return s.verifyNextPagedForApply(ctx, source, ids, plan, snapshotHash, reviewHash, policy)
 	}
 	return s.VerifyNextConfiguredLibreNMSForApply(ctx, contextID, planID, snapshotHash, reviewHash, policy)
 }
 
-// verifyNextConfiguredPRTGForApply reads one captured PRTG page again and
-// requires the reviewed content; any change marks the plan stale.
-func (s CaptureStore) verifyNextConfiguredPRTGForApply(ctx context.Context,
+// verifyNextPagedForApply reads one captured page again and requires the reviewed content; any change marks the plan stale.
+func (s CaptureStore) verifyNextPagedForApply(ctx context.Context, kind Kind,
 	contextID, planID, snapshotHash, reviewHash string,
 	policy LibreNMSFetchPolicy) (ApplyVerificationProgress, error) {
 	if len(snapshotHash) != 64 || !lowerHex(snapshotHash) || len(reviewHash) != 64 || !lowerHex(reviewHash) {
@@ -457,20 +472,20 @@ func (s CaptureStore) verifyNextConfiguredPRTGForApply(ctx context.Context,
 		defer cancel()
 		_ = s.releaseApplyVerification(cleanup, contextID, planID, reviewHash, step)
 	}()
-	offset, err := prtgCursorOffset(step.GroupID)
+	offset, err := pageCursorOffset(step.GroupID)
 	if err != nil || receipt.endPage != receipt.startPage+1 {
 		return ApplyVerificationProgress{}, ErrPlanUnavailable
 	}
-	body, err := s.openConfiguredPRTG(ctx, contextID, planID, step.Stage, offset, reviewHash, policy)
+	body, err := s.openConfiguredPage(ctx, kind, contextID, planID, step.Stage, offset, reviewHash, policy)
 	if err != nil {
 		return ApplyVerificationProgress{}, err
 	}
 	defer body.Close()
-	snapshot, err := parsePRTGTreePage(body, strings.TrimSuffix(step.Stage, "s"))
+	snapshot, err := parseLivePage(body, kind, step.Stage)
 	if err != nil {
 		return ApplyVerificationProgress{}, ErrInvalidPage
 	}
-	err = s.matchReviewedPRTGPage(ctx, contextID, planID, snapshotHash, step, receipt, snapshot)
+	err = s.matchReviewedPage(ctx, contextID, planID, snapshotHash, step, receipt, snapshot)
 	if errors.Is(err, ErrSourceDrift) {
 		markCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 		defer cancel()
@@ -484,9 +499,9 @@ func (s CaptureStore) verifyNextConfiguredPRTGForApply(ctx context.Context,
 	return s.finishApplyVerification(ctx, contextID, planID, snapshotHash, reviewHash, step, receipt)
 }
 
-// matchReviewedPRTGPage compares one re-read page with the stored page of the
+// matchReviewedPage compares one re-read page with the stored page of the
 // reviewed snapshot under the plan's current lease.
-func (s CaptureStore) matchReviewedPRTGPage(ctx context.Context, contextID, planID, snapshotHash string,
+func (s CaptureStore) matchReviewedPage(ctx context.Context, contextID, planID, snapshotHash string,
 	step LiveCaptureStep, receipt liveStageReceipt, snapshot Snapshot) error {
 	return tenancy.InTenant(ctx, s.pool, func(ctx context.Context, sc tenancy.Scope) error {
 		tenantID := sc.Tenant.String()

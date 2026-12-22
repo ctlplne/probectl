@@ -7,7 +7,9 @@
 package nmsimport
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"io"
 	"net/http"
@@ -15,6 +17,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/google/uuid"
 
@@ -126,15 +129,15 @@ func (s *LibreNMSHTTPSource) openPath(ctx context.Context, path string) (io.Read
 	if s == nil {
 		return nil, ErrSourceUnavailable
 	}
-	return openSourceRequest(ctx, s.client, s.resolver, s.credentialRef, s.origin, path, "")
+	return openSourceRequest(ctx, s.client, s.resolver, s.credentialRef, bearerAuthorization, s.origin, path, "")
 }
 
 // openSourceRequest sends one GET for exactly origin+path?query, with the
-// configured reference resolved to a bearer token only for this request. A
-// URL that parses to anything else, or a non-200 answer, is refused; an
-// answer's untrusted body is closed unread.
-func openSourceRequest(ctx context.Context, client *http.Client, resolver SourceTokenResolver,
-	credentialRef, origin, path, query string) (io.ReadCloser, error) {
+// configured reference resolved to an Authorization header only for this
+// request. A URL that parses to anything else, or a non-200 answer, is refused;
+// an answer's untrusted body is closed unread.
+func openSourceRequest(ctx context.Context, client *http.Client, resolver SourceTokenResolver, credentialRef string,
+	authorize func([]byte) string, origin, path, query string) (io.ReadCloser, error) {
 	if client == nil || resolver == nil {
 		return nil, ErrSourceUnavailable
 	}
@@ -147,14 +150,18 @@ func openSourceRequest(ctx context.Context, client *http.Client, resolver Source
 		request.URL.Fragment != "" || request.URL.EscapedPath() != path {
 		return nil, ErrSourceUnavailable
 	}
-	token, release, err := resolver.ResolveBytesUncached(ctx, credentialRef)
-	if err != nil || release == nil || len(token) == 0 || len(token) > 8192 || !safeBearerToken(token) {
+	credential, release, err := resolver.ResolveBytesUncached(ctx, credentialRef)
+	var authorization string
+	if err == nil && release != nil && len(credential) > 0 && len(credential) <= 8192 {
+		authorization = authorize(credential)
+	}
+	if authorization == "" {
 		if release != nil {
 			release()
 		}
 		return nil, ErrSourceUnavailable
 	}
-	request.Header.Set("Authorization", "Bearer "+string(token))
+	request.Header.Set("Authorization", authorization)
 	request.Header.Set("Accept", "application/json")
 	response, err := client.Do(request)
 	request.Header.Del("Authorization")
@@ -169,11 +176,21 @@ func openSourceRequest(ctx context.Context, client *http.Client, resolver Source
 	return response.Body, nil
 }
 
-func safeBearerToken(token []byte) bool {
+// bearerAuthorization and basicAuthorization are the two ways a source takes its
+// credential. Each answers nothing for a value that it cannot carry.
+func bearerAuthorization(token []byte) string {
 	for _, b := range token {
 		if b < 0x21 || b > 0x7e {
-			return false
+			return ""
 		}
 	}
-	return true
+	return "Bearer " + string(token)
+}
+
+// basicAuthorization takes "user:password".
+func basicAuthorization(credential []byte) string {
+	if bytes.IndexByte(credential, ':') < 1 || bytes.ContainsFunc(credential, unicode.IsControl) {
+		return ""
+	}
+	return "Basic " + base64.StdEncoding.EncodeToString(credential)
 }
