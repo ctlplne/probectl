@@ -225,10 +225,11 @@ a third of the match's. A destination in the rule's bad-ASN list is the other
 trigger ([`ndr.go:615-630`](../internal/threat/ndr.go)). [NDR-lite](ndr.md)
 owns the rules and the threshold's default.
 
-The `urlhaus` feed loads URL indicators into the store, but no scorer looks
-up a URL, so a URLhaus entry never produces a match today
-([`intelstore.go:129`](../internal/opendata/intelstore.go) has no caller
-outside its test).
+The `urlhaus` feed lists whole URLs, and nothing probectl watches carries one.
+An entry whose host is an IP address matches traffic to that address. An entry
+that names a site matches nothing, because one bad file on a shared site would
+accuse everyone who visits it
+([`intelstore.go:129`](../internal/opendata/intelstore.go)).
 
 Everything scored is data probectl already had. The feature opens no
 connection to a monitored target, which keeps detection observe-only. It is
@@ -327,7 +328,7 @@ explains how to read the `commercial use` rating.
 | Feodo Tracker (abuse.ch) | `feodo_tracker` | IP | `botnet_c2` | 90 | Feodo Tracker CC0 1.0 | allowed |
 | SSLBL certificates (abuse.ch) | `sslbl` | certificate SHA-1 | `malicious_cert`, or the reason column of the feed | 95 | SSLBL CC0 1.0 | allowed |
 | SSLBL JA3 (abuse.ch) | `sslbl_ja3` | JA3 | `malicious_ja3`, or the reason column of the feed | 85 | SSLBL CC0 1.0 | allowed |
-| URLhaus (abuse.ch) | `urlhaus` | URL | `malware` | 85 | URLhaus community API fair-use terms | restricted |
+| URLhaus (abuse.ch) | `urlhaus` | URL, matched when its host is an IP address | `malware` | 85 | URLhaus community API fair-use terms | restricted |
 | Tor exit list | `tor_exit` | IP | `tor_exit` | 50 | Tor Project bulk exit list; dataset terms not established | unknown |
 | FireHOL level 1 | `firehol_level1` | IP or CIDR | `blocklist` | 75 | FireHOL blocklist-ipsets (aggregate; mixed terms) | restricted |
 
@@ -384,19 +385,16 @@ threat-intel off, the route still lists the built-in descriptors with status
   succeeds ([`intelrefresher.go:27-30`](../internal/opendata/intelrefresher.go)).
 - **Freshness.** Indicators are only as current as the last successful
   refresh. A signal reflects feed state at that time, not now. The refresh
-  interval applies to every feed alike. The `cadence_seconds` field in the
-  status route is a per-feed value from the descriptor, and no scheduler reads
-  it, so do not read it as the real interval
-  ([`opendata_status.go:117`](../internal/control/opendata_status.go)).
+  interval applies to every feed alike, and `cadence_seconds` in the status route
+  shows it ([`opendata_status.go:117`](../internal/control/opendata_status.go)).
+  Each control-plane replica fetches the feeds for itself.
 - **False positives.** Public feeds carry stale entries and shared
   infrastructure. Treat a match as a lead, weigh `intel.confidence`, and drop
   a noisy source with `PROBECTL_THREATINTEL_FEEDS`. This is enrichment, not
   adjudication. It adds context to what you saw and gives no verdict on it.
-- **Overlapping feeds.** When two feeds list the same exact IP, the store keeps
-  one of them. The refresher merges feeds through a Go map, so which source a
-  match names is not stable
-  ([`intelstore.go:66`](../internal/opendata/intelstore.go),
-  [`intelrefresher.go:86-94`](../internal/opendata/intelrefresher.go)).
+- **Overlapping feeds.** When two feeds list the same exact IP, a match names
+  the one with the higher confidence, or the first by name when they are equal
+  ([`intelstore.go:66`](../internal/opendata/intelstore.go)).
 - **Untrusted input.** The refresher fetches the public URLs and an `https://`
   mirror with TLS and certificate validation on, through
   `crypto.HardenedHTTPClient`

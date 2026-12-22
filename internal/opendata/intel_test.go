@@ -145,9 +145,6 @@ func TestIOCStoreScoring(t *testing.T) {
 	if m := s.ScoreDomain("evil.example"); len(m) != 1 || m[0].Source != "urlhaus" {
 		t.Errorf("ScoreDomain = %+v", m)
 	}
-	if m := s.scoreURL("http://evil.example/x.exe"); len(m) != 1 {
-		t.Errorf("ScoreURL = %+v", m)
-	}
 	// cert SHA1 stored uppercase, queried lowercase -> still matches; attribution preserved
 	cm := s.ScoreCert(sha1Hex, "")
 	if len(cm) != 1 || cm[0].Source != "sslbl" || cm[0].License != "abuse.ch CC0" || cm[0].Confidence != 95 {
@@ -169,6 +166,44 @@ func TestIOCStoreScoring(t *testing.T) {
 	}
 	if srcs[0].Source != "feodo_tracker" || srcs[0].Count != 1 {
 		t.Errorf("Sources[0] = %+v", srcs[0])
+	}
+}
+
+// URLhaus lists whole URLs, which no plane carries. Those that name an address
+// still tell on a host that contacts it; those that name a site do not accuse
+// everyone who visits that site.
+func TestURLIndicatorsMatchOnlyAnAddress(t *testing.T) {
+	s := NewIOCStore()
+	s.Load([]IOC{
+		{Type: IOCTypeURL, Value: "http://192.0.2.44:8080/bins/mirai.arm7", Source: "urlhaus", Category: CategoryMalware, Confidence: 85},
+		{Type: IOCTypeURL, Value: "http://[2001:db8::44]/x", Source: "urlhaus", Category: CategoryMalware, Confidence: 85},
+		{Type: IOCTypeURL, Value: "https://files.shared.example/x.exe", Source: "urlhaus", Category: CategoryMalware, Confidence: 85},
+	})
+	for ip, want := range map[string]int{"192.0.2.44": 1, "2001:db8::44": 1, "192.0.2.45": 0} {
+		if m := s.ScoreIP(ip); len(m) != want || want == 1 && (m[0].Type != IOCTypeIP || m[0].Indicator != ip || m[0].Source != "urlhaus") {
+			t.Errorf("ScoreIP(%s) = %+v, want %d match", ip, m, want)
+		}
+	}
+	if m := s.ScoreDomain("files.shared.example"); len(m) != 0 {
+		t.Errorf("a shared site is accused by one URL on it: %+v", m)
+	}
+	if s.Count() != 3 {
+		t.Errorf("Count = %d, want every listed URL", s.Count())
+	}
+}
+
+// Two feeds list one address. The answer must not depend on the order in which
+// they were loaded.
+func TestSharedIndicatorNamesTheSurerFeed(t *testing.T) {
+	a := IOC{Type: IOCTypeIP, Value: "192.0.2.10", Source: "tor_exit", Category: CategoryTorExit, Confidence: 50}
+	b := IOC{Type: IOCTypeIP, Value: "192.0.2.10", Source: "feodo_tracker", Category: CategoryBotnetC2, Confidence: 90}
+	c := IOC{Type: IOCTypeIP, Value: "192.0.2.10", Source: "spamhaus_drop", Category: CategorySpam, Confidence: 90}
+	for _, order := range [][]IOC{{a, b, c}, {c, b, a}, {b, a, c}} {
+		s := NewIOCStore()
+		s.Load(order)
+		if m := s.ScoreIP("192.0.2.10"); len(m) != 1 || m[0].Source != "feodo_tracker" {
+			t.Errorf("loaded as %v: %+v, want feodo_tracker", order, m)
+		}
 	}
 }
 

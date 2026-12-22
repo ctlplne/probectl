@@ -87,8 +87,8 @@ func (r *IntelRefresher) union() []IOC {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	var out []IOC
-	for _, iocs := range r.lastGood {
-		out = append(out, iocs...)
+	for _, s := range r.sources { // in configured order: a map would shuffle them
+		out = append(out, r.lastGood[s.Descriptor().Name]...)
 	}
 	return out
 }
@@ -109,6 +109,7 @@ func (r *IntelRefresher) Status() []IntelFeedStatus {
 	out := make([]IntelFeedStatus, 0, len(r.sources))
 	for _, s := range r.sources {
 		desc := s.Descriptor()
+		desc.Cadence = r.interval // every feed is fetched on this one schedule
 		h := r.health[desc.Name]
 		if h.Status == "" {
 			h = Health{Enabled: true, Status: "ok"}

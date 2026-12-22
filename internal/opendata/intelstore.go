@@ -8,6 +8,7 @@ package opendata
 
 import (
 	"net/netip"
+	"net/url"
 	"sort"
 	"strings"
 	"sync"
@@ -22,7 +23,6 @@ type IOCStore struct {
 	mu      sync.RWMutex
 	ips     map[string]IOCMatch
 	domains map[string]IOCMatch
-	urls    map[string]IOCMatch
 	certs   map[string]IOCMatch // SHA1, lowercase hex
 	ja3     map[string]IOCMatch
 	cidrs   []cidrEntry
@@ -37,7 +37,7 @@ type cidrEntry struct {
 // NewIOCStore returns an empty store.
 func NewIOCStore() *IOCStore {
 	return &IOCStore{
-		ips: map[string]IOCMatch{}, domains: map[string]IOCMatch{}, urls: map[string]IOCMatch{},
+		ips: map[string]IOCMatch{}, domains: map[string]IOCMatch{},
 		certs: map[string]IOCMatch{}, ja3: map[string]IOCMatch{}, sources: map[string]int{},
 	}
 }
@@ -46,12 +46,20 @@ func toMatch(i IOC) IOCMatch {
 	return IOCMatch{Type: i.Type, Indicator: i.Value, Source: i.Source, Category: i.Category, Confidence: i.Confidence, License: i.License}
 }
 
+// keep files a match under its indicator. When two feeds list the same one, the
+// surer feed names it, and the first by name when they are equally sure.
+func keep(index map[string]IOCMatch, indicator string, m IOCMatch) {
+	have, taken := index[indicator]
+	if !taken || m.Confidence > have.Confidence || m.Confidence == have.Confidence && m.Source < have.Source {
+		index[indicator] = m
+	}
+}
+
 // Load atomically rebuilds the index from the union of IOCs (across all sources).
 // Malformed indicators are skipped (the feed body is untrusted input).
 func (s *IOCStore) Load(iocs []IOC) {
 	ips := map[string]IOCMatch{}
 	domains := map[string]IOCMatch{}
-	urls := map[string]IOCMatch{}
 	certs := map[string]IOCMatch{}
 	ja3 := map[string]IOCMatch{}
 	var cidrs []cidrEntry
@@ -63,7 +71,7 @@ func (s *IOCStore) Load(iocs []IOC) {
 		switch i.Type {
 		case IOCTypeIP:
 			if addr, err := netip.ParseAddr(i.Value); err == nil {
-				ips[addr.String()] = m
+				keep(ips, addr.String(), m)
 			} else {
 				ok = false
 			}
@@ -74,13 +82,22 @@ func (s *IOCStore) Load(iocs []IOC) {
 				ok = false
 			}
 		case IOCTypeDomain:
-			domains[strings.ToLower(strings.TrimSuffix(i.Value, "."))] = m
+			keep(domains, strings.ToLower(strings.TrimSuffix(i.Value, ".")), m)
 		case IOCTypeURL:
-			urls[strings.TrimSpace(i.Value)] = m
+			// Nothing probectl watches carries a whole URL. An address in place of
+			// a host name is a machine set up to serve the file, so contact with it
+			// counts. A host name may be shared by many innocent sites and is not
+			// used.
+			if u, err := url.Parse(strings.TrimSpace(i.Value)); err != nil {
+				ok = false
+			} else if addr, err := netip.ParseAddr(u.Hostname()); err == nil {
+				m.Type, m.Indicator = IOCTypeIP, addr.String()
+				keep(ips, m.Indicator, m)
+			}
 		case IOCTypeCertSHA1:
-			certs[strings.ToLower(i.Value)] = m
+			keep(certs, strings.ToLower(i.Value), m)
 		case IOCTypeJA3:
-			ja3[strings.ToLower(i.Value)] = m
+			keep(ja3, strings.ToLower(i.Value), m)
 		default:
 			ok = false
 		}
@@ -91,7 +108,7 @@ func (s *IOCStore) Load(iocs []IOC) {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.ips, s.domains, s.urls, s.certs, s.ja3, s.cidrs, s.sources = ips, domains, urls, certs, ja3, cidrs, counts
+	s.ips, s.domains, s.certs, s.ja3, s.cidrs, s.sources = ips, domains, certs, ja3, cidrs, counts
 }
 
 // ScoreIP returns matches for an IP — an exact hit plus any containing CIDR.
@@ -120,16 +137,6 @@ func (s *IOCStore) ScoreDomain(domain string) []IOCMatch {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	if m, ok := s.domains[d]; ok {
-		return []IOCMatch{m}
-	}
-	return nil
-}
-
-// scoreURL returns a match for an exact URL.
-func (s *IOCStore) scoreURL(url string) []IOCMatch {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	if m, ok := s.urls[strings.TrimSpace(url)]; ok {
 		return []IOCMatch{m}
 	}
 	return nil
