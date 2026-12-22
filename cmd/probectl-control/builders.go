@@ -1495,7 +1495,7 @@ func startHAAndTenantLifecycle(
 	if td, ok := topoStore.(tenantlife.TopologyDeleter); ok {
 		lifeEngine.WithTopology(td)
 	}
-	lifeEngine.WithDerivedIdentityRetentionDays(cfg.DerivedIdentityRetentionDays)
+	lifeEngine.WithDerivedIdentityRetentionDays(cfg.DerivedIdentityRetentionDays).WithReportRetentionDays(cfg.ReportRetentionDays)
 	lifeEngine.WithKubernetesInventoryRetention(store.NewKubernetesInventoryPruner(db.Pool()))
 	if history, ok := flowstore.CounterHistoryOf(flowStore); ok {
 		lifeEngine.WithCounterHistory(history, cfg.FlowRetentionDays)

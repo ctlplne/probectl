@@ -252,6 +252,7 @@ type Engine struct {
 	// derivedIdentityRetentionDays bounds topology/endpoint identity labels
 	// that are rebuilt from higher-volume source stores. 0 disables age pruning.
 	derivedIdentityRetentionDays int
+	reportRetentionDays          int
 	// auditRetentionMaximum is the deployment's local audit window. Positive
 	// values are a hard upper bound for tenant policy; zero is keep-forever
 	// and therefore permits any finite, representable tenant tightening.
@@ -352,6 +353,13 @@ func (e *Engine) WithDerivedIdentityRetentionDays(days int) *Engine {
 		days = 0
 	}
 	e.derivedIdentityRetentionDays = days
+	return e
+}
+
+// WithReportRetentionDays sets how long generated reports stay in the inbox.
+// Zero keeps them until someone deletes them.
+func (e *Engine) WithReportRetentionDays(days int) *Engine {
+	e.reportRetentionDays = max(days, 0)
 	return e
 }
 
@@ -1671,6 +1679,7 @@ func (e *Engine) sweepRetentionPolicies(ctx context.Context, policies []retentio
 			e.sweepEBPFRetention(ctx, p),
 			e.sweepPathRetention(ctx, p),
 			e.sweepAIAnswerRetention(ctx, p),
+			e.sweepReportRetention(ctx, p.tenant),
 			e.pruneExpiredA2AMeshResults(ctx, p.tenant),
 			e.pruneExpiredInstantTestRuns(ctx, p.tenant),
 			e.pruneExpiredResolverDNSNames(ctx, p.tenant),
@@ -1904,6 +1913,28 @@ func (e *Engine) sweepAIAnswerRetention(ctx context.Context, p retentionSweepPol
 				return err
 			})
 			return deleted, err
+		})
+}
+
+func (e *Engine) sweepReportRetention(ctx context.Context, tenant string) error {
+	days := e.reportRetentionDays
+	if days <= 0 || e.pool == nil {
+		return nil
+	}
+	cutoff := e.now().Add(-time.Duration(days) * 24 * time.Hour)
+	return e.runRetentionPrune(ctx, tenant, "dashboard_report_artifacts", cutoff, days, "deployment_policy", nil,
+		func() (total int64, err error) {
+			scoped := tenancy.WithTenant(ctx, tenancy.ID(tenant))
+			for more := true; more && err == nil; {
+				var deleted int64
+				err = tenancy.InTenant(scoped, e.pool, func(ctx context.Context, sc tenancy.Scope) error {
+					var err error
+					deleted, more, err = (store.DashboardReports{}).PruneArtifactsBefore(ctx, sc, cutoff)
+					return err
+				})
+				total += deleted
+			}
+			return total, err
 		})
 }
 

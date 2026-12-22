@@ -24,6 +24,7 @@ import {
   type DashboardManifest,
   type DashboardManifestImportResponse,
   type DashboardPreset,
+  type ReportArtifact,
   type ReportCadence,
   type ReportFormat,
 } from '../api/dashboardReporting'
@@ -42,6 +43,7 @@ import {
   useToast,
 } from '../components'
 import { ComplianceFlowReportEditor, CompliancePointFields } from './ComplianceFlowReportEditor'
+import { DeleteReportingItem } from './DeleteReportingItem'
 import {
   emptyCompliancePoint,
   emptyFlowEvidence,
@@ -285,6 +287,17 @@ export function DashboardReportingCard({
     ) ?? readyDestinations[0]
   const firstRun = useMemo(() => new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString(), [])
   const canWrite = permissions.includes('metrics.write')
+
+  // As the server decides it: the dashboard's owner, the owner of the schedule
+  // that made it, or whoever generated it. The schedule list holds only your own.
+  function canDeleteReport(item: ReportArtifact) {
+    return (
+      canWrite &&
+      (item.generated_by === user?.id ||
+        dashboards.data?.items.some((v) => v.id === item.dashboard_id && v.owner_id === user?.id) ||
+        schedules.data?.items.some((s) => s.id === item.schedule_id))
+    )
+  }
 
   function selectView(id: string) {
     setSelectedID(id)
@@ -798,6 +811,14 @@ export function DashboardReportingCard({
               >
                 Schedule delivery
               </Button>
+              {canWrite && activeView && activeView.owner_id === user?.id ? (
+                <DeleteReportingItem
+                  kind="dashboard"
+                  id={activeView.id}
+                  name={activeView.name}
+                  onDeleted={() => selectView('')}
+                />
+              ) : null}
             </div>
           </div>
 
@@ -1200,6 +1221,9 @@ export function DashboardReportingCard({
                       >
                         {item.enabled ? 'Pause' : 'Resume'}
                       </Button>
+                      {canWrite ? (
+                        <DeleteReportingItem kind="schedule" id={item.id} name={item.name} />
+                      ) : null}
                     </li>
                   ))}
                 </ul>
@@ -1227,6 +1251,9 @@ export function DashboardReportingCard({
                             </>
                           ) : null}
                         </span>
+                      ) : null}
+                      {canDeleteReport(item) ? (
+                        <DeleteReportingItem kind="report" id={item.id} name={item.filename} />
                       ) : null}
                     </li>
                   ))}

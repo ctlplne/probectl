@@ -159,6 +159,61 @@ func TestCloudInventoryRetentionWithoutLiveTopologyKeepsSiblingScope(t *testing.
 	}
 }
 
+// Generated reports age out only when the operator sets a limit, and only the
+// ones past it, tenant by tenant.
+func TestReportRetentionRemovesOnlyOldReportsOfTheSweptTenant(t *testing.T) {
+	pool := itPool(t)
+	t.Cleanup(pool.Close)
+	ctx, now := t.Context(), time.Now().UTC()
+	var tenants []string
+	for _, name := range []string{"red", "blue"} {
+		tenant := mkTenant(t, pool, fmt.Sprintf("it-report-retention-%s-%d", name, now.UnixNano()))
+		tenants = append(tenants, tenant)
+		t.Cleanup(func() { _, _ = pool.Exec(context.Background(), `DELETE FROM tenants WHERE id = $1`, tenant) })
+		if err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenant)), pool, func(ctx context.Context, sc tenancy.Scope) error {
+			reports := store.DashboardReports{}
+			if _, err := reports.CreateView(ctx, sc, store.DashboardViewInput{ID: "board", OwnerID: "alice", Name: "Board", Preset: "operator", Definition: []byte(`{}`)}); err != nil {
+				return err
+			}
+			for _, id := range []string{"old", "new"} {
+				if _, err := reports.CreateArtifact(ctx, sc, store.ReportArtifactInput{
+					ID: id, DashboardID: "board", Format: "csv", MediaType: "text/csv", Filename: id + ".csv", Content: []byte("metric,value\n"),
+					GeneratedBy: "alice", AbsoluteFrom: now.Add(-time.Hour), AbsoluteTo: now, RedactionState: "none",
+				}); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, `UPDATE dashboard_report_artifacts SET generated_at=$2 WHERE tenant_id=$1 AND id='old'`, tenant, now.AddDate(0, 0, -31)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	left := func(tenant string) (n int) {
+		t.Helper()
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM dashboard_report_artifacts WHERE tenant_id=$1`, tenant).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	receipts := &capturedAudit{}
+	engine := New(pool, nil, nil, nil, receipts.sink, "", testLog()).WithClock(func() time.Time { return now })
+	if err := engine.sweepReportRetention(ctx, tenants[0]); err != nil || left(tenants[0]) != 2 || len(receipts.data) != 0 {
+		t.Fatalf("without a limit the sweep removed a report: %d left, %v", left(tenants[0]), err)
+	}
+	if err := engine.WithReportRetentionDays(30).sweepReportRetention(ctx, tenants[0]); err != nil {
+		t.Fatal(err)
+	}
+	if left(tenants[0]) != 1 || left(tenants[1]) != 2 {
+		t.Errorf("%d and %d reports left, want 1 and 2", left(tenants[0]), left(tenants[1]))
+	}
+	if len(receipts.data) != 2 || receipts.data[1]["status"] != "enforced" || receipts.data[1]["deleted"] != int64(1) || receipts.data[1]["retention_days"] != 30 {
+		t.Errorf("retention receipts: %+v", receipts.data)
+	}
+}
+
 func tenantRetentionState(t *testing.T, engine *Engine, tenantID string) retentionPolicyState {
 	t.Helper()
 	var got retentionPolicyState

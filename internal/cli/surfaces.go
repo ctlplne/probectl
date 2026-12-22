@@ -357,6 +357,7 @@ var surfaceCommands = map[string]surfaceCommand{
 		"get":    {Method: http.MethodGet, Path: "/v1/dashboards/{id}", ArgName: "id"},
 		"export": {Method: http.MethodGet, Path: "/v1/dashboards/{id}/manifest", ArgName: "id", Description: "write one deterministic redacted native manifest to stdout"},
 		"import": {Method: http.MethodPost, Path: "/v1/dashboard-manifests/import", Description: "read a native manifest from a file or stdin, preview by default, and create only with --confirm"},
+		"delete": {Method: http.MethodDelete, Path: "/v1/dashboards/{id}", ArgName: "id", Description: "delete a dashboard you own, with its schedules and reports"},
 	}},
 	"custom-dashboard": {Name: "custom-dashboard", Summary: "dashboards you build from panels", Ops: map[string]apiOp{
 		"list":   {Method: http.MethodGet, Path: "/v1/custom-dashboards", Columns: []string{"id", "name", "shared", "updated_at"}},
@@ -381,6 +382,8 @@ var surfaceCommands = map[string]surfaceCommand{
 		"generate":        {Method: http.MethodPost, Path: "/v1/dashboard-reports"},
 		"artifacts":       {Method: http.MethodGet, Path: "/v1/dashboard-report-artifacts", Columns: []string{"id", "filename", "format", "generated_at", "body_bytes"}},
 		"download":        {Method: http.MethodGet, Path: "/v1/dashboard-report-artifacts/{id}", ArgName: "id", Description: "download one audited PDF or CSV artifact"},
+		"delete-schedule": {Method: http.MethodDelete, Path: "/v1/dashboard-report-schedules/{id}", ArgName: "id", Description: "delete a schedule you own; reports it made stay in the inbox"},
+		"delete-artifact": {Method: http.MethodDelete, Path: "/v1/dashboard-report-artifacts/{id}", ArgName: "id", Description: "delete one report from the inbox"},
 	}},
 	"diagnostics": {Name: "diagnostics", Summary: "diagnostics and support bundle", Ops: map[string]apiOp{
 		"status": {Method: http.MethodGet, Path: "/v1/diagnostics", Description: "show native local self-observability and actionable readiness findings"},

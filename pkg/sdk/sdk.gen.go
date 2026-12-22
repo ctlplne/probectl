@@ -7838,6 +7838,21 @@ func (c *Client) DownloadDashboardReportArtifact(ctx context.Context, req Downlo
 	return c.doRaw(ctx, http.MethodGet, path, query, nil)
 }
 
+// Delete one report
+type DeleteDashboardReportArtifactRequest struct {
+	Id string `json:"-"`
+}
+
+func (c *Client) DeleteDashboardReportArtifact(ctx context.Context, req DeleteDashboardReportArtifactRequest) error {
+	path := "/v1/dashboard-report-artifacts/{id}"
+	if req.Id == "" {
+		return fmt.Errorf("id is required")
+	}
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(req.Id))
+	query := url.Values{}
+	return c.doJSON(ctx, http.MethodDelete, path, query, nil, nil)
+}
+
 // List caller-owned report schedules and configured destinations
 type ListDashboardReportSchedulesRequest struct {
 }
@@ -7885,6 +7900,21 @@ func (c *Client) UpdateDashboardReportSchedule(ctx context.Context, req UpdateDa
 		return nil, err
 	}
 	return &out, nil
+}
+
+// Delete a report schedule you own
+type DeleteDashboardReportScheduleRequest struct {
+	Id string `json:"-"`
+}
+
+func (c *Client) DeleteDashboardReportSchedule(ctx context.Context, req DeleteDashboardReportScheduleRequest) error {
+	path := "/v1/dashboard-report-schedules/{id}"
+	if req.Id == "" {
+		return fmt.Errorf("id is required")
+	}
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(req.Id))
+	query := url.Values{}
+	return c.doJSON(ctx, http.MethodDelete, path, query, nil, nil)
 }
 
 // Generate an audited PDF or CSV artifact in the tenant report inbox
@@ -7948,6 +7978,21 @@ func (c *Client) GetDashboard(ctx context.Context, req GetDashboardRequest) (*Da
 		return nil, err
 	}
 	return &out, nil
+}
+
+// Delete a dashboard you own
+type DeleteDashboardRequest struct {
+	Id string `json:"-"`
+}
+
+func (c *Client) DeleteDashboard(ctx context.Context, req DeleteDashboardRequest) error {
+	path := "/v1/dashboards/{id}"
+	if req.Id == "" {
+		return fmt.Errorf("id is required")
+	}
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(req.Id))
+	query := url.Values{}
+	return c.doJSON(ctx, http.MethodDelete, path, query, nil, nil)
 }
 
 // Export a deterministic redacted native dashboard manifest

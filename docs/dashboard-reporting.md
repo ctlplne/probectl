@@ -180,6 +180,8 @@ dashboard-report — local dashboard report inbox
 Subcommands:
   artifacts          GET /v1/dashboard-report-artifacts
   create-schedule    POST /v1/dashboard-report-schedules
+  delete-artifact <id> DELETE /v1/dashboard-report-artifacts/{id}
+  delete-schedule <id> DELETE /v1/dashboard-report-schedules/{id}
   download <id>      GET /v1/dashboard-report-artifacts/{id}
   generate           POST /v1/dashboard-reports
   schedules          GET /v1/dashboard-report-schedules
@@ -252,14 +254,26 @@ and the route table sets the permission
 | `GET /v1/dashboards` | `metrics.read` | List owned and shared views |
 | `POST /v1/dashboards` | `metrics.write` | Save a recipe |
 | `GET /v1/dashboards/{id}` | `metrics.read` | Read an accessible view |
+| `DELETE /v1/dashboards/{id}` | `metrics.write` | Delete a dashboard you own, with every schedule and report made from it |
 | `GET /v1/dashboards/{id}/manifest` | `metrics.read` | Export a portable recipe |
 | `POST /v1/dashboard-manifests/import` | `metrics.write` | Preview or confirm an import |
 | `GET /v1/dashboard-report-schedules` | `metrics.read` | List your schedules and the destinations |
 | `POST /v1/dashboard-report-schedules` | `metrics.write` | Create a schedule you own |
 | `PATCH /v1/dashboard-report-schedules/{id}` | `metrics.write` | Pause, resume or change destination |
+| `DELETE /v1/dashboard-report-schedules/{id}` | `metrics.write` | Delete a schedule you own |
 | `POST /v1/dashboard-reports` | `metrics.write` | Generate one artifact |
 | `GET /v1/dashboard-report-artifacts` | `metrics.read` | List metadata, never bodies |
 | `GET /v1/dashboard-report-artifacts/{id}` | `metrics.read` | Download a verified body |
+| `DELETE /v1/dashboard-report-artifacts/{id}` | `metrics.write` | Delete one report, for the owner of its dashboard or schedule or the user who generated it |
+
+Deleting a shared dashboard also deletes the schedules other people made on it,
+because nothing can be generated without it. Deleting a schedule keeps the
+reports it already made, but one still waiting to be mailed is not sent. The
+dashboard and the assessment of a prospect engagement that is still open cannot
+be deleted (`409`). Each delete writes its audit record in the same transaction
+(`dashboard.delete`, `dashboard.report_schedule_delete`,
+`dashboard.report_artifact_delete`). Reports can also age out: set
+[`PROBECTL_REPORT_RETENTION_DAYS`](configuration.md#control-plane-probectl-control).
 
 `metrics.read` and `metrics.write` are the entry gate only. A source-backed
 report also needs the permissions of its sources, checked again at each

@@ -79,7 +79,7 @@ END $report_fk$`, quoteLiteral(child), child, parent),
 	}
 	statements = append(statements, fmt.Sprintf(`DO $report_email_grant$ BEGIN
  IF EXISTS(SELECT 1 FROM pg_attribute WHERE attrelid=%s::regclass AND attname='email_destination_id' AND NOT attisdropped) THEN
-  GRANT UPDATE(email_destination_id,email_state,email_next_attempt_at,email_attempts,email_delivered_at) ON %s TO probectl_app;
+  GRANT UPDATE(schedule_id,email_destination_id,email_state,email_next_attempt_at,email_attempts,email_delivered_at) ON %s TO probectl_app;
  END IF;
 END $report_email_grant$`, quoteLiteral(parent), parent))
 	return append(statements, reportArtifactRelationshipPlan(schema, owned)...)

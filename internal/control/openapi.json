@@ -20046,6 +20046,46 @@
       }
     },
     "/v1/dashboards/{id}": {
+      "delete": {
+        "x-required-permission": "metrics.write",
+        "operationId": "deleteDashboard",
+        "summary": "Delete a dashboard you own",
+        "description": "Deletes the dashboard with every schedule and report made from it, including another user's schedule on a shared dashboard, and audits it in the same transaction. Other users get not-found. A dashboard that an open prospect engagement uses is a conflict. Requires metrics.write.",
+        "tags": [
+          "dashboards"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Dashboard id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The dashboard was deleted."
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "409": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      },
       "get": {
         "x-required-permission": "metrics.read",
         "operationId": "getDashboard",
@@ -20956,6 +20996,43 @@
       }
     },
     "/v1/dashboard-report-schedules/{id}": {
+      "delete": {
+        "x-required-permission": "metrics.write",
+        "operationId": "deleteDashboardReportSchedule",
+        "summary": "Delete a report schedule you own",
+        "description": "Deletes the schedule and audits it in the same transaction. Reports it already made stay in the inbox; one still waiting to be mailed is not sent. Other users get not-found. Requires metrics.write.",
+        "tags": [
+          "dashboards"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Report schedule id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The schedule was deleted."
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      },
       "patch": {
         "x-required-permission": "metrics.write",
         "operationId": "updateDashboardReportSchedule",
@@ -21215,6 +21292,46 @@
       }
     },
     "/v1/dashboard-report-artifacts/{id}": {
+      "delete": {
+        "x-required-permission": "metrics.write",
+        "operationId": "deleteDashboardReportArtifact",
+        "summary": "Delete one report",
+        "description": "Deletes a report for the owner of its dashboard or schedule, or for the user who generated it, and audits it in the same transaction. Anyone else gets not-found. The assessment of an open prospect engagement is a conflict. Requires metrics.write.",
+        "tags": [
+          "dashboards"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "Report artifact id.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The report was deleted."
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "409": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      },
       "get": {
         "x-required-permission": "metrics.read",
         "operationId": "downloadDashboardReportArtifact",

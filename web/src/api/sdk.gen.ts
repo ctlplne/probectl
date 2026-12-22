@@ -6427,6 +6427,12 @@ export interface DownloadDashboardReportArtifactRequest {
 
 export type DownloadDashboardReportArtifactResponse = Response
 
+export interface DeleteDashboardReportArtifactRequest {
+  id: string
+}
+
+export type DeleteDashboardReportArtifactResponse = void
+
 export interface ListDashboardReportSchedulesRequest {
 }
 
@@ -6444,6 +6450,12 @@ export interface UpdateDashboardReportScheduleRequest {
 }
 
 export type UpdateDashboardReportScheduleResponse = DashboardReportSchedule
+
+export interface DeleteDashboardReportScheduleRequest {
+  id: string
+}
+
+export type DeleteDashboardReportScheduleResponse = void
 
 export interface GenerateDashboardReportRequest {
   body: JsonObject
@@ -6467,6 +6479,12 @@ export interface GetDashboardRequest {
 }
 
 export type GetDashboardResponse = DashboardView
+
+export interface DeleteDashboardRequest {
+  id: string
+}
+
+export type DeleteDashboardResponse = void
 
 export interface ExportDashboardManifestRequest {
   id: string
@@ -9018,6 +9036,13 @@ export class ProbectlSDKClient {
     return this.request("GET", path, query, undefined)
   }
 
+  async deleteDashboardReportArtifact(request: DeleteDashboardReportArtifactRequest): Promise<DeleteDashboardReportArtifactResponse> {
+    let path = "/v1/dashboard-report-artifacts/{id}"
+    path = path.replace("{id}", encodeURIComponent(String(request.id)))
+    const query = new URLSearchParams()
+    await this.request("DELETE", path, query, undefined)
+  }
+
   async listDashboardReportSchedules(): Promise<ListDashboardReportSchedulesResponse> {
     let path = "/v1/dashboard-report-schedules"
     const query = new URLSearchParams()
@@ -9035,6 +9060,13 @@ export class ProbectlSDKClient {
     path = path.replace("{id}", encodeURIComponent(String(request.id)))
     const query = new URLSearchParams()
     return this.requestJSON<UpdateDashboardReportScheduleResponse>("PATCH", path, query, request.body)
+  }
+
+  async deleteDashboardReportSchedule(request: DeleteDashboardReportScheduleRequest): Promise<DeleteDashboardReportScheduleResponse> {
+    let path = "/v1/dashboard-report-schedules/{id}"
+    path = path.replace("{id}", encodeURIComponent(String(request.id)))
+    const query = new URLSearchParams()
+    await this.request("DELETE", path, query, undefined)
   }
 
   async generateDashboardReport(request: GenerateDashboardReportRequest): Promise<GenerateDashboardReportResponse> {
@@ -9060,6 +9092,13 @@ export class ProbectlSDKClient {
     path = path.replace("{id}", encodeURIComponent(String(request.id)))
     const query = new URLSearchParams()
     return this.requestJSON<GetDashboardResponse>("GET", path, query, undefined)
+  }
+
+  async deleteDashboard(request: DeleteDashboardRequest): Promise<DeleteDashboardResponse> {
+    let path = "/v1/dashboards/{id}"
+    path = path.replace("{id}", encodeURIComponent(String(request.id)))
+    const query = new URLSearchParams()
+    await this.request("DELETE", path, query, undefined)
   }
 
   async exportDashboardManifest(request: ExportDashboardManifestRequest): Promise<ExportDashboardManifestResponse> {

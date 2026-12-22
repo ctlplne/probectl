@@ -136,6 +136,20 @@ func TestDashboardExportAuditAndTenantIsolation(t *testing.T) {
 		t.Fatalf("owner CSV lacks mandatory tenant scope: %d %s", ownerDownload.Code, ownerDownload.Body)
 	}
 
+	for _, path := range []string{"/v1/dashboard-report-artifacts/" + artifact.ID, schedulePath, "/v1/dashboards/" + view.ID} {
+		foreign := apiReq(t, h, http.MethodDelete, path, tenantB.ID, nil)
+		missing := apiReq(t, h, http.MethodDelete, path[:strings.LastIndex(path, "/")]+"/missing", tenantB.ID, nil)
+		if foreign.Code != http.StatusNotFound || missing.Code != http.StatusNotFound || dashboardErrorShape(t, foreign) != dashboardErrorShape(t, missing) {
+			t.Fatalf("foreign and missing deletes of %s differ: %d %s, %d %s", path, foreign.Code, foreign.Body, missing.Code, missing.Body)
+		}
+		if deleted := apiReq(t, h, http.MethodDelete, path, tenantA.ID, nil); deleted.Code != http.StatusNoContent || deleted.Body.Len() != 0 {
+			t.Fatalf("owner delete of %s = %d %s", path, deleted.Code, deleted.Body)
+		}
+		if again := apiReq(t, h, http.MethodDelete, path, tenantA.ID, nil); again.Code != http.StatusNotFound {
+			t.Fatalf("second delete of %s = %d", path, again.Code)
+		}
+	}
+
 	auditPage := apiReq(t, h, http.MethodGet, "/v1/audit?limit=1000", tenantA.ID, nil)
 	if auditPage.Code != http.StatusOK {
 		t.Fatalf("audit list = %d: %s", auditPage.Code, auditPage.Body)
@@ -144,6 +158,7 @@ func TestDashboardExportAuditAndTenantIsolation(t *testing.T) {
 		"dashboard.save": false, "dashboard.report_schedule": false,
 		"dashboard.report_export": false, "dashboard.report_download": false,
 		"dashboard.report_delivery": false, "dashboard.report_schedule_update": false,
+		"dashboard.report_artifact_delete": false, "dashboard.report_schedule_delete": false, "dashboard.delete": false,
 	}
 	var page struct {
 		Items []struct {

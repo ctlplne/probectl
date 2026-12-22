@@ -592,8 +592,12 @@ type Config struct {
 	// rebuilt from source stores (hop IP labels, device labels, endpoint SSIDs,
 	// gateway/session targets). 0 disables age pruning.
 	DerivedIdentityRetentionDays int
-	FlowEnrichASN                bool
-	FlowEnrichCacheMax           int
+
+	// ReportRetentionDays removes generated dashboard reports older than this
+	// (PROBECTL_REPORT_RETENTION_DAYS). Zero, the default, keeps them.
+	ReportRetentionDays int
+	FlowEnrichASN       bool
+	FlowEnrichCacheMax  int
 	// FlowEnrichGeoDB points at an operator-supplied MaxMind GeoLite2 .mmdb
 	// (country/city/lat-lon; probectl never ships or fetches the database —
 	// docs/opendata-aup.md). FlowEnrichRIRDir points at a directory of RIR
@@ -1406,6 +1410,7 @@ func loadTelemetryStoreConfig(l *loader, cfg *Config, chScopeDefault bool) {
 	cfg.FlowRetentionDays = l.intRange("PROBECTL_FLOW_RETENTION_DAYS", 90, 0, 3650)
 	cfg.PathRetentionDays = l.intRange("PROBECTL_PATH_RETENTION_DAYS", 90, 0, 3650)
 	cfg.DerivedIdentityRetentionDays = l.intRange("PROBECTL_DERIVED_IDENTITY_RETENTION_DAYS", 90, 0, 3650)
+	cfg.ReportRetentionDays = l.intRange("PROBECTL_REPORT_RETENTION_DAYS", 0, 0, 3650)
 	cfg.FlowEnrichASN = l.boolean("PROBECTL_FLOW_ENRICH_ASN", false)
 	cfg.FlowEnrichCacheMax = l.intRange("PROBECTL_FLOW_ENRICH_CACHE_MAX", 65536, 1, 10_000_000)
 	cfg.FlowEnrichGeoDB = l.str("PROBECTL_FLOW_ENRICH_GEOIP_DB", "")
