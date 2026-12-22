@@ -4,9 +4,23 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
-import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import { Icon } from './Icon'
 import styles from './RowActionsMenu.module.css'
+
+/** Where the menu goes: under its button, or above it near the end of the window. */
+function placeFor(button: HTMLElement, menu: HTMLElement): { top: number; left: number } {
+  const gap = 4
+  const at = button.getBoundingClientRect()
+  const startsAtTheRight = getComputedStyle(button).direction === 'rtl'
+  const below = at.bottom + gap
+  const fitsBelow = below + menu.offsetHeight + gap <= window.innerHeight
+  const left = startsAtTheRight ? at.left : at.right - menu.offsetWidth
+  return {
+    top: fitsBelow ? below : Math.max(gap, at.top - gap - menu.offsetHeight),
+    left: Math.max(gap, Math.min(left, window.innerWidth - menu.offsetWidth - gap)),
+  }
+}
 
 export interface RowAction {
   label: string
@@ -22,6 +36,8 @@ export interface RowAction {
 /**
  * A row's secondary actions behind one button, so a table row keeps a fixed
  * width instead of a strip of buttons that overflows and hides the last one.
+ * The menu is placed on the window, not in the row: a table scrolls inside its
+ * own frame, which cut the menu of its last rows off.
  * Keyboard: Enter/Space/ArrowDown opens and focuses the first item, arrows
  * move, Home/End jump, Escape closes and returns focus to the button.
  */
@@ -29,17 +45,33 @@ export function RowActionsMenu({ label, actions }: { label: string; actions: Row
   const [open, setOpen] = useState(false)
   const wrap = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
   const items = useRef<(HTMLButtonElement | null)[]>([])
   const menuID = useId()
 
+  useLayoutEffect(() => {
+    if (!open || !button.current || !menu.current) return
+    const { top, left } = placeFor(button.current, menu.current)
+    menu.current.style.top = `${top}px`
+    menu.current.style.left = `${left}px`
+  }, [open])
+
   useEffect(() => {
     if (!open) return
+    // The button would move away from under the menu.
+    const onMove = () => setOpen(false)
     function onDoc(e: MouseEvent) {
       if (wrap.current && !wrap.current.contains(e.target as Node)) setOpen(false)
     }
     document.addEventListener('mousedown', onDoc)
-    items.current.find((item) => item && !item.disabled)?.focus()
-    return () => document.removeEventListener('mousedown', onDoc)
+    items.current.find((item) => item && !item.disabled)?.focus({ preventScroll: true })
+    window.addEventListener('scroll', onMove, true)
+    window.addEventListener('resize', onMove)
+    return () => {
+      document.removeEventListener('mousedown', onDoc)
+      window.removeEventListener('scroll', onMove, true)
+      window.removeEventListener('resize', onMove)
+    }
   }, [open])
 
   function close() {
@@ -103,6 +135,7 @@ export function RowActionsMenu({ label, actions }: { label: string; actions: Row
       {open ? (
         <div
           id={menuID}
+          ref={menu}
           className={styles.menu}
           role="menu"
           aria-label={label}

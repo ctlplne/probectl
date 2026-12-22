@@ -30,9 +30,7 @@
 }
 
 .menu {
-  position: absolute;
-  top: calc(100% + var(--space-1));
-  inset-inline-end: 0;
+  position: fixed;
   display: grid;
   min-inline-size: max-content;
   padding: var(--space-1);
