@@ -215,6 +215,53 @@ func TestDirectoryUsersAndRolesAreTenantScopedAuditedAndGuarded(t *testing.T) {
 	}
 }
 
+// Rows past the first page used to be out of reach of the API: the list said how
+// many there were and gave no way to ask for them.
+func TestDirectoryListsCanBeReadToTheEnd(t *testing.T) {
+	srv, db := setupSessionAPI(t, auth.Identity{})
+	h := srv.Handler()
+	tenantA, tenantB := freshTenant(t, db, "dir-pages-a"), freshTenant(t, db, "dir-pages-b")
+	seedTenantRoles(t, db, tenantA)
+	_, token := directoryPrincipal(t, db, tenantA, "page-reader@example.com", permDirectoryRead)
+	directoryPrincipal(t, db, tenantA, "page-two@example.com")
+	directoryPrincipal(t, db, tenantA, "page-three@example.com")
+	directoryPrincipal(t, db, tenantB, "page-foreign@example.com")
+	for path, want := range map[string]int{"/v1/directory/users": 3, "/v1/directory/roles": 6} {
+		seen, after, pages := map[string]bool{}, "", 0
+		for ; pages < 10; pages++ {
+			rec := bearerReq(t, h, http.MethodGet, path+"?limit=2&after="+after, tenantA, token, nil)
+			var page struct {
+				Items []struct {
+					ID    string `json:"id"`
+					Email string `json:"email"`
+				} `json:"items"`
+				Total int    `json:"total"`
+				Next  string `json:"next_cursor"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil || rec.Code != http.StatusOK || len(page.Items) > 2 || page.Total != want {
+				t.Fatalf("%s after %q = %d (%v): %s", path, after, rec.Code, err, rec.Body)
+			}
+			for _, item := range page.Items {
+				if seen[item.ID] || item.Email == "page-foreign@example.com" {
+					t.Errorf("%s returned %+v twice, or from another tenant", path, item)
+				}
+				seen[item.ID] = true
+			}
+			if after = page.Next; after == "" {
+				break
+			}
+		}
+		if len(seen) != want {
+			t.Errorf("%s: read %d rows in %d pages, want %d", path, len(seen), pages+1, want)
+		}
+	}
+	for _, bad := range []string{"limit=0", "limit=501", "limit=x", "after=-1", "after=x"} {
+		if rec := bearerReq(t, h, http.MethodGet, "/v1/directory/users?"+bad, tenantA, token, nil); rec.Code != http.StatusUnprocessableEntity {
+			t.Errorf("?%s = %d, want 422", bad, rec.Code)
+		}
+	}
+}
+
 // TestDirectoryDelegatesARoleToOneBranchOfTheHierarchy: delegated
 // administration is a role bound at an org, team or project scope, which RBAC
 // honors only inside that branch (Principal.HasAt) and never tenant-wide. The

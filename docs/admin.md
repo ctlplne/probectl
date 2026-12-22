@@ -137,10 +137,12 @@ What that means in practice:
   `security.keys`, `lifecycle.export`, `lifecycle.erase`, `org.write`,
   `agent.write` and `audit.export`. `editor` adds only `test.write`,
   `alert.write`, `incident.write` and `metrics.write`.
-- **Two seeded keys have no route behind them.** No handler checks `audit.export`
-  or `tenant.write`. The audit read route needs `audit.read`, and `?export=true`
-  only records an `audit.export` entry
-  ([`audit.go`](../internal/control/audit.go) lines 145-158).
+- **One seeded key has no route behind it.** No handler checks `audit.export`.
+  The audit read route needs `audit.read`, and `?export=true` only records an
+  `audit.export` entry
+  ([`audit.go`](../internal/control/audit.go) lines 145-158). Whoever may read
+  the log can copy it, so a second key on the recorded download would only make
+  people use the unrecorded way.
 - **Every tenant has the same three roles.** Before v0.7.11 the default tenant
   differed: only there could a `viewer` or `editor` use `ai.query`, and an older
   tenant's `admin` could lack `governance.write`. Migration 0300 adds what was
@@ -213,8 +215,8 @@ probectl directory grant <user-id> --body '{"role":"editor"}'
 
 What the code does ([`directoryapi.go`](../internal/control/directoryapi.go)):
 
-- **Lists return at most 500 rows** (line 27). The user response also carries the
-  `total`.
+- **Lists come in pages of up to 500 rows** (`limit`), with the `total` and a
+  `next_cursor` to pass as `after`. The console reads every page.
 - **Every change is audited** as `directory.user_create`, `directory.role_bind`
   or `directory.role_unbind`, in the same tenant transaction as the change.
 - **The last administrator cannot be removed.** Removing the only tenant-wide

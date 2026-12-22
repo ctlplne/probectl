@@ -2507,7 +2507,9 @@ type DirectoryRoleBind struct {
 }
 
 type DirectoryRoleList struct {
-	Items []DirectoryRole `json:"items"`
+	Items      []DirectoryRole `json:"items"`
+	NextCursor string          `json:"next_cursor,omitempty"`
+	Total      int             `json:"total"`
 }
 
 // A role delegated to one org, team or project: RBAC honors it inside that branch only.
@@ -2541,8 +2543,9 @@ type DirectoryUserCreate struct {
 }
 
 type DirectoryUserList struct {
-	Items []DirectoryUser `json:"items"`
-	Total int             `json:"total"`
+	Items      []DirectoryUser `json:"items"`
+	NextCursor string          `json:"next_cursor,omitempty"`
+	Total      int             `json:"total"`
 }
 
 type DiscoverProposal struct {
@@ -8531,11 +8534,19 @@ func (c *Client) GetV1DiagnosticsBundle(ctx context.Context, req GetV1Diagnostic
 
 // List the tenant's roles with permissions and member counts
 type ListDirectoryRolesRequest struct {
+	After *string `json:"-"`
+	Limit *int    `json:"-"`
 }
 
 func (c *Client) ListDirectoryRoles(ctx context.Context, req ListDirectoryRolesRequest) (*DirectoryRoleList, error) {
 	path := "/v1/directory/roles"
 	query := url.Values{}
+	if req.After != nil {
+		query.Set("after", formatQueryValue(*req.After))
+	}
+	if req.Limit != nil {
+		query.Set("limit", formatQueryValue(*req.Limit))
+	}
 	var out DirectoryRoleList
 	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {
 		return nil, err
@@ -8589,11 +8600,19 @@ func (c *Client) RevokeScimToken(ctx context.Context, req RevokeScimTokenRequest
 
 // List the tenant's users with their bound roles
 type ListDirectoryUsersRequest struct {
+	After *string `json:"-"`
+	Limit *int    `json:"-"`
 }
 
 func (c *Client) ListDirectoryUsers(ctx context.Context, req ListDirectoryUsersRequest) (*DirectoryUserList, error) {
 	path := "/v1/directory/users"
 	query := url.Values{}
+	if req.After != nil {
+		query.Set("after", formatQueryValue(*req.After))
+	}
+	if req.Limit != nil {
+		query.Set("limit", formatQueryValue(*req.Limit))
+	}
 	var out DirectoryUserList
 	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {
 		return nil, err

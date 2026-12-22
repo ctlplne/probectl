@@ -932,15 +932,15 @@ export const API_CALL_CONTRACTS = [
   {
     file: 'api/identity.ts',
     method: 'GET',
-    path: '/directory/users',
-    response: '{ items: DirectoryUser[]; total: number }',
+    path: '`/directory/users${query}`',
+    response: '{ items: DirectoryUser[]; total: number; next_cursor?: string }',
     generated: 'ListDirectoryUsersResponse',
   },
   {
     file: 'api/identity.ts',
     method: 'GET',
-    path: '/directory/roles',
-    response: '{ items: DirectoryRole[] }',
+    path: '`/directory/roles${query}`',
+    response: '{ items: DirectoryRole[]; total: number; next_cursor?: string }',
     generated: 'ListDirectoryRolesResponse',
   },
   {

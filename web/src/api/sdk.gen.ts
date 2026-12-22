@@ -2390,6 +2390,8 @@ export interface DirectoryRoleBind {
 
 export interface DirectoryRoleList {
   items: DirectoryRole[]
+  next_cursor?: string
+  total: number
 }
 
 export interface DirectoryScopedRole {
@@ -2421,6 +2423,7 @@ export interface DirectoryUserCreate {
 
 export interface DirectoryUserList {
   items: DirectoryUser[]
+  next_cursor?: string
   total: number
 }
 
@@ -6657,6 +6660,8 @@ export interface GetV1DiagnosticsBundleRequest {
 export type GetV1DiagnosticsBundleResponse = void
 
 export interface ListDirectoryRolesRequest {
+  after?: string
+  limit?: number
 }
 
 export type ListDirectoryRolesResponse = DirectoryRoleList
@@ -6679,6 +6684,8 @@ export interface RevokeScimTokenRequest {
 export type RevokeScimTokenResponse = void
 
 export interface ListDirectoryUsersRequest {
+  after?: string
+  limit?: number
 }
 
 export type ListDirectoryUsersResponse = DirectoryUserList
@@ -9266,9 +9273,11 @@ export class ProbectlSDKClient {
     await this.request("GET", path, query, undefined)
   }
 
-  async listDirectoryRoles(): Promise<ListDirectoryRolesResponse> {
+  async listDirectoryRoles(request: ListDirectoryRolesRequest = {}): Promise<ListDirectoryRolesResponse> {
     let path = "/v1/directory/roles"
     const query = new URLSearchParams()
+    if (request.after !== undefined) query.set("after", String(request.after))
+    if (request.limit !== undefined) query.set("limit", String(request.limit))
     return this.requestJSON<ListDirectoryRolesResponse>("GET", path, query, undefined)
   }
 
@@ -9291,9 +9300,11 @@ export class ProbectlSDKClient {
     await this.request("DELETE", path, query, undefined)
   }
 
-  async listDirectoryUsers(): Promise<ListDirectoryUsersResponse> {
+  async listDirectoryUsers(request: ListDirectoryUsersRequest = {}): Promise<ListDirectoryUsersResponse> {
     let path = "/v1/directory/users"
     const query = new URLSearchParams()
+    if (request.after !== undefined) query.set("after", String(request.after))
+    if (request.limit !== undefined) query.set("limit", String(request.limit))
     return this.requestJSON<ListDirectoryUsersResponse>("GET", path, query, undefined)
   }
 

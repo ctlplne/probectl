@@ -10993,6 +10993,29 @@
         "tags": [
           "directory"
         ],
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "Cursor: the previous page's next_cursor.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Maximum rows to return in one page.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 500
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Every user of the caller's tenant with the role slugs bound at tenant scope.",
@@ -11006,9 +11029,11 @@
           }
         },
         "x-probectl-pagination": {
-          "mode": "bounded",
-          "max_items": 500,
-          "reason": "Tenant directories are SQL-limited to 500 users; SCIM and the IdP remain the system of record for larger estates."
+          "mode": "cursor",
+          "cursor_param": "after",
+          "limit_param": "limit",
+          "next_cursor": "next_cursor",
+          "max_limit": 500
         }
       },
       "post": {
@@ -11061,6 +11086,29 @@
         "tags": [
           "directory"
         ],
+        "parameters": [
+          {
+            "name": "after",
+            "in": "query",
+            "required": false,
+            "description": "Cursor: the previous page's next_cursor.",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "description": "Maximum rows to return in one page.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 500
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "The tenant's roles (system and custom) with their permission keys and how many users hold each.",
@@ -11074,9 +11122,11 @@
           }
         },
         "x-probectl-pagination": {
-          "mode": "bounded",
-          "max_items": 500,
-          "reason": "Role catalogs are small and SQL-limited to 500 rows."
+          "mode": "cursor",
+          "cursor_param": "after",
+          "limit_param": "limit",
+          "next_cursor": "next_cursor",
+          "max_limit": 500
         }
       }
     },
@@ -40050,6 +40100,10 @@
           },
           "total": {
             "type": "integer"
+          },
+          "next_cursor": {
+            "type": "string",
+            "description": "Cursor for the next page; absent when the last page was returned."
           }
         },
         "required": [
@@ -40131,10 +40185,18 @@
             "items": {
               "$ref": "#/components/schemas/DirectoryRole"
             }
+          },
+          "total": {
+            "type": "integer"
+          },
+          "next_cursor": {
+            "type": "string",
+            "description": "Cursor for the next page; absent when the last page was returned."
           }
         },
         "required": [
-          "items"
+          "items",
+          "total"
         ]
       },
       "DirectoryScopedRole": {

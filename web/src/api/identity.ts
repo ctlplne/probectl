@@ -167,18 +167,41 @@ export function useRevokeScimToken() {
   })
 }
 
+/** Reads every page of a directory list. A page holds up to 500 rows. */
+async function allPages<T>(
+  read: (query: string) => Promise<{ items: T[]; next_cursor?: string }>,
+): Promise<T[]> {
+  const items: T[] = []
+  let query = ''
+  for (;;) {
+    const page = await read(query)
+    items.push(...page.items)
+    if (!page.next_cursor) return items
+    query = `?after=${encodeURIComponent(page.next_cursor)}`
+  }
+}
+
 export function useDirectoryUsers() {
   return useQuery({
     queryKey: ['identity', 'directory-users'],
     queryFn: () =>
-      apiFetch<{ items: DirectoryUser[]; total: number }>('/directory/users').then((r) => r.items),
+      allPages((query) =>
+        apiFetch<{ items: DirectoryUser[]; total: number; next_cursor?: string }>(
+          `/directory/users${query}`,
+        ),
+      ),
   })
 }
 
 export function useDirectoryRoles() {
   return useQuery({
     queryKey: ['identity', 'directory-roles'],
-    queryFn: () => apiFetch<{ items: DirectoryRole[] }>('/directory/roles').then((r) => r.items),
+    queryFn: () =>
+      allPages((query) =>
+        apiFetch<{ items: DirectoryRole[]; total: number; next_cursor?: string }>(
+          `/directory/roles${query}`,
+        ),
+      ),
   })
 }
 

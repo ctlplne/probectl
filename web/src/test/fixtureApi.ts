@@ -3168,7 +3168,8 @@ export function fixtureFetch(
     if (path === '/v1/directory/scim-tokens') return jsonResponse({ items: [] })
     if (path === '/v1/directory/users')
       return jsonResponse({ items: fixtureDirectoryUsers, total: fixtureDirectoryUsers.length })
-    if (path === '/v1/directory/roles') return jsonResponse({ items: fixtureDirectoryRoles })
+    if (path === '/v1/directory/roles')
+      return jsonResponse({ items: fixtureDirectoryRoles, total: fixtureDirectoryRoles.length })
     if (path === '/v1/abac/policies') return jsonResponse({ items: [] })
     if (path === '/v1/diagnostics')
       return jsonResponse({

@@ -9,7 +9,9 @@ package control
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/ctlplne/probectl/internal/apierror"
@@ -40,6 +42,32 @@ type directoryRole struct {
 	store.Role
 	Permissions []string `json:"permissions"`
 	Members     int      `json:"members"`
+}
+
+// directoryPage reads limit and after. The cursor is the number of rows the
+// caller has read, as the last page's next_cursor gave it.
+func directoryPage(r *http.Request) (start, limit int, err error) {
+	limit = directoryListMax
+	if raw := r.URL.Query().Get("limit"); raw != "" {
+		if limit, err = strconv.Atoi(raw); err != nil || limit < 1 || limit > directoryListMax {
+			return 0, 0, apierror.Validation(fmt.Sprintf("limit must be between 1 and %d", directoryListMax))
+		}
+	}
+	if raw := r.URL.Query().Get("after"); raw != "" {
+		if start, err = strconv.Atoi(raw); err != nil || start < 0 {
+			return 0, 0, apierror.Validation("after must be the next_cursor of the previous page")
+		}
+	}
+	return start, limit, nil
+}
+
+// directoryList is one page, with the cursor of the next one when there is one.
+func directoryList[T any](items []T, start, total int) map[string]any {
+	page := map[string]any{"items": items, "total": total}
+	if read := start + len(items); len(items) > 0 && read < total {
+		page["next_cursor"] = strconv.Itoa(read)
+	}
+	return page
 }
 
 // directoryFailure passes domain errors (not found, conflict, validation)
@@ -101,12 +129,16 @@ func (s *Server) handleDirectoryUserList(w http.ResponseWriter, r *http.Request)
 	if s.pool == nil {
 		return apierror.NotFound("not found")
 	}
+	start, limit, err := directoryPage(r)
+	if err != nil {
+		return err
+	}
 	var (
 		out   = []directoryUser{}
 		total int
 	)
 	if err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
-		users, n, err := (store.Users{}).ListPage(ctx, sc, store.UserFilter{}, 1, directoryListMax)
+		users, n, err := (store.Users{}).ListPage(ctx, sc, store.UserFilter{}, start+1, limit)
 		if err != nil {
 			return err
 		}
@@ -134,7 +166,7 @@ func (s *Server) handleDirectoryUserList(w http.ResponseWriter, r *http.Request)
 	}); err != nil {
 		return s.directoryFailure(tid, "list users", err)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": out, "total": total})
+	writeJSON(w, http.StatusOK, directoryList(out, start, total))
 	return nil
 }
 
@@ -148,12 +180,17 @@ func (s *Server) handleDirectoryRoleList(w http.ResponseWriter, r *http.Request)
 	if s.pool == nil {
 		return apierror.NotFound("not found")
 	}
-	out := []directoryRole{}
+	start, limit, err := directoryPage(r)
+	if err != nil {
+		return err
+	}
+	out, total := []directoryRole{}, 0
 	if err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
-		roles, _, err := (store.Roles{}).ListPage(ctx, sc, 1, directoryListMax)
+		roles, n, err := (store.Roles{}).ListPage(ctx, sc, start+1, limit)
 		if err != nil {
 			return err
 		}
+		total = n
 		for i := range roles {
 			perms, err := (store.Roles{}).Permissions(ctx, sc, roles[i].ID)
 			if err != nil {
@@ -172,7 +209,7 @@ func (s *Server) handleDirectoryRoleList(w http.ResponseWriter, r *http.Request)
 	}); err != nil {
 		return s.directoryFailure(tid, "list roles", err)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": out})
+	writeJSON(w, http.StatusOK, directoryList(out, start, total))
 	return nil
 }
 
