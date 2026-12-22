@@ -1,5 +1,5 @@
 {
-  "_comment": "probectl-ebpf-agent seccomp profile (U-052). Default-deny (EPERM); the allowlist covers the Go runtime, the cilium/ebpf loader (bpf, perf_event_open), netlink/socket telemetry I/O, and nothing else: no mount, no ptrace, no module loading, no reboot/kexec, no setns into foreign namespaces.",
+  "_comment": "probectl-ebpf-agent seccomp profile (U-052). Default-deny (EPERM); the allowlist covers the Go runtime, the cilium/ebpf loader (bpf, perf_event_open), netlink/socket telemetry I/O, the agent's own state directory (symlinkat swaps its identity in one step), and nothing else: no mount, no ptrace, no module loading, no reboot/kexec, no setns into foreign namespaces.",
   "defaultAction": "SCMP_ACT_ERRNO",
   "defaultErrnoRet": 1,
   "archMap": [
@@ -22,7 +22,7 @@
         "renameat", "restart_syscall", "rseq", "rt_sigaction", "rt_sigprocmask", "rt_sigreturn",
         "sched_getaffinity", "sched_yield", "sendmmsg", "sendmsg", "sendto", "set_robust_list",
         "set_tid_address", "setrlimit", "setsockopt", "shutdown", "sigaltstack", "socket", "socketpair",
-        "statfs", "statx", "sysinfo", "tgkill", "uname", "unlinkat", "wait4", "write", "writev"
+        "statfs", "statx", "symlinkat", "sysinfo", "tgkill", "uname", "unlinkat", "wait4", "write", "writev"
       ],
       "action": "SCMP_ACT_ALLOW"
     }

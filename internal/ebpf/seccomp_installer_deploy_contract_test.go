@@ -7,10 +7,38 @@
 package ebpf
 
 import (
+	"encoding/json"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
+
+// The agent swaps its identity in its state directory with a symlink and a rename
+// (crypto.InstallIdentity). Without symlinkat in the profile, an agent in
+// Kubernetes could neither take its identity from the Secret nor rotate it.
+func TestSeccompProfileAllowsTheIdentitySwap(t *testing.T) {
+	for _, file := range []string{"deploy/agent/seccomp.json", "deploy/helm/probectl-agent/files/seccomp.json"} {
+		var profile struct {
+			DefaultAction string `json:"defaultAction"`
+			Syscalls      []struct {
+				Names  []string `json:"names"`
+				Action string   `json:"action"`
+			} `json:"syscalls"`
+		}
+		if err := json.Unmarshal([]byte(readDeployContractFile(t, file)), &profile); err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+		if profile.DefaultAction != "SCMP_ACT_ERRNO" || len(profile.Syscalls) != 1 || profile.Syscalls[0].Action != "SCMP_ACT_ALLOW" {
+			t.Fatalf("%s is no longer one allowlist over a default refusal", file)
+		}
+		for _, call := range []string{"mkdirat", "openat", "write", "fsync", "symlinkat", "renameat", "readlinkat", "getdents64", "unlinkat"} {
+			if !slices.Contains(profile.Syscalls[0].Names, call) {
+				t.Errorf("%s refuses %s, which installing an identity needs", file, call)
+			}
+		}
+	}
+}
 
 // TestAgentSeccompInstallerRunsTheVerifiedAgentImage pins RTO-12's busybox
 // decision: busybox publishes no cosign signature, so the image-integrity

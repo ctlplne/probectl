@@ -115,7 +115,8 @@ securityContext:
 ```
 
 The seccomp profile (`seccomp.json`) is default-deny (`EPERM`): the
-allowlist covers the Go runtime, `bpf`, `perf_event_open`, and socket I/O —
+allowlist covers the Go runtime, `bpf`, `perf_event_open`, socket I/O and the
+agent's own identity files —
 no mount, no module loading, no ptrace, no reboot/kexec. Default-deny works
 like a guest list, not a blocklist: a syscall that isn't named is refused no
 matter how new or obscure it is, and the refusal is `EPERM` ("permission
