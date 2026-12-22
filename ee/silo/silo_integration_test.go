@@ -544,14 +544,14 @@ func TestPreTenantCredentialsRouteIntoSilos(t *testing.T) {
 		if tenantID == siloedID {
 			siloScimID = id
 		}
-		if got, err := scim.Authenticate(ctx, hash); err != nil || got != tenantID {
+		if got, _, err := scim.Authenticate(ctx, hash); err != nil || got != tenantID {
 			t.Errorf("authenticate SCIM for %s = (%s, %v)", tenantID, got, err)
 		}
 	}
 	if err := scim.Revoke(ctx, siloedID, siloScimID); err != nil {
 		t.Errorf("revoke silo SCIM token: %v", err)
 	}
-	if _, err := scim.Authenticate(ctx, scimHashes[siloedID]); !errors.Is(err, store.ErrInvalidScimToken) {
+	if _, _, err := scim.Authenticate(ctx, scimHashes[siloedID]); !errors.Is(err, store.ErrInvalidScimToken) {
 		t.Errorf("revoked silo SCIM token = %v, want ErrInvalidScimToken", err)
 	}
 

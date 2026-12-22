@@ -313,7 +313,7 @@ func TestSCIMTokenAdminLifecycleAndTenantIsolation(t *testing.T) {
 	if created.ID == "" || created.Name != "okta" || len(created.Token) != 64 {
 		t.Fatalf("created token response = %+v, want id/name/one-time 32-byte hex token", created)
 	}
-	if tenant, err := store.NewScimTokens(db.Pool()).Authenticate(context.Background(), crypto.Hash([]byte(created.Token))); err != nil || tenant != tA {
+	if tenant, _, err := store.NewScimTokens(db.Pool()).Authenticate(context.Background(), crypto.Hash([]byte(created.Token))); err != nil || tenant != tA {
 		t.Fatalf("created token should authenticate to tenant A: tenant=%q err=%v", tenant, err)
 	}
 
@@ -345,7 +345,7 @@ func TestSCIMTokenAdminLifecycleAndTenantIsolation(t *testing.T) {
 	if del.Code != http.StatusNoContent {
 		t.Fatalf("delete token: %d %s", del.Code, del.Body)
 	}
-	if _, err := store.NewScimTokens(db.Pool()).Authenticate(context.Background(), crypto.Hash([]byte(created.Token))); err != store.ErrInvalidScimToken {
+	if _, _, err := store.NewScimTokens(db.Pool()).Authenticate(context.Background(), crypto.Hash([]byte(created.Token))); err != store.ErrInvalidScimToken {
 		t.Fatalf("revoked token should no longer authenticate, err=%v", err)
 	}
 	after := apiReq(t, h, http.MethodGet, "/v1/directory/scim-tokens", tA, nil)
@@ -388,7 +388,7 @@ func TestSCIMTokenCreateStoresExpiryWithinTenant(t *testing.T) {
 		t.Fatalf("tenant B list exposed A's expiring token: %s", listB.Body)
 	}
 	hash := crypto.Hash([]byte(created.Token))
-	if tenant, err := store.NewScimTokens(db.Pool()).Authenticate(context.Background(), hash); err != nil || tenant != a {
+	if tenant, _, err := store.NewScimTokens(db.Pool()).Authenticate(context.Background(), hash); err != nil || tenant != a {
 		t.Fatalf("unexpired token tenant=%q err=%v", tenant, err)
 	}
 	ctx := tenancy.WithTenant(context.Background(), tenancy.ID(a))
@@ -398,7 +398,7 @@ func TestSCIMTokenCreateStoresExpiryWithinTenant(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := store.NewScimTokens(db.Pool()).Authenticate(context.Background(), hash); err != store.ErrInvalidScimToken {
+	if _, _, err := store.NewScimTokens(db.Pool()).Authenticate(context.Background(), hash); err != store.ErrInvalidScimToken {
 		t.Fatalf("expired minted token authentication err=%v, want invalid token", err)
 	}
 }

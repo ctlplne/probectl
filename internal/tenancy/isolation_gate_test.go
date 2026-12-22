@@ -367,7 +367,7 @@ func TestPreTenantAuthFunctionsRemainNarrow(t *testing.T) {
 		{f.scimHashA, f.tenantA},
 		{f.scimHashB, f.tenantB},
 	} {
-		gotTenant, err := scim.Authenticate(ctx, tc.hash)
+		gotTenant, _, err := scim.Authenticate(ctx, tc.hash)
 		if err != nil || gotTenant != tc.wantTenant {
 			t.Fatalf("SCIM pre-tenant lookup = (%q,%v), want (%q,nil)", gotTenant, err, tc.wantTenant)
 		}
@@ -533,7 +533,7 @@ func TestPreTenantAuthFunctionsRemainNarrow(t *testing.T) {
 	if _, _, err := mcp.Authenticate(ctx, crypto.Hash([]byte("unknown-"+f.suffix))); !errors.Is(err, store.ErrInvalidToken) {
 		t.Fatalf("unknown MCP hash = %v, want ErrInvalidToken", err)
 	}
-	if _, err := scim.Authenticate(ctx, crypto.Hash([]byte("unknown-scim-"+f.suffix))); !errors.Is(err, store.ErrInvalidScimToken) {
+	if _, _, err := scim.Authenticate(ctx, crypto.Hash([]byte("unknown-scim-"+f.suffix))); !errors.Is(err, store.ErrInvalidScimToken) {
 		t.Fatalf("unknown SCIM hash = %v, want ErrInvalidScimToken", err)
 	}
 	if got, err := sessions.LookupByHash(ctx, crypto.Hash([]byte("unknown-session-"+f.suffix)), time.Hour); err != nil || got != nil {

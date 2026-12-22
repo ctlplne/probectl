@@ -130,34 +130,21 @@ func (Roles) Count(ctx context.Context, s tenancy.Scope) (int, error) {
 // ListPage returns a SQL-bounded role page plus the total count. startIndex is
 // SCIM's 1-based cursor; count=0 is an empty page.
 func (Roles) ListPage(ctx context.Context, s tenancy.Scope, startIndex, count int) ([]Role, int, error) {
-	return (Roles{}).ListPageFiltered(ctx, s, "", startIndex, count)
+	return (Roles{}).ListPageFiltered(ctx, s, "", nil, startIndex, count)
 }
 
 // ListPageFiltered is ListPage narrowed to roles whose display name equals
 // nameFilter — the SCIM `displayName eq "…"` lookup an IdP runs before it
-// binds members (DPR-041). An empty filter lists every role.
-func (Roles) ListPageFiltered(ctx context.Context, s tenancy.Scope, nameFilter string, startIndex, count int) ([]Role, int, error) {
+// binds members (DPR-041). An empty filter lists every role. A non-nil slugs
+// narrows the list to those roles.
+func (Roles) ListPageFiltered(ctx context.Context, s tenancy.Scope, nameFilter string, slugs []string, startIndex, count int) ([]Role, int, error) {
+	const from = ` FROM roles WHERE ($1 = '' OR name = $1) AND ($2::text[] IS NULL OR slug = ANY($2))`
 	var total int
-	countSQL, countArgs := `SELECT count(*) FROM roles`, []any{}
-	if nameFilter != "" {
-		countSQL += ` WHERE name = $1`
-		countArgs = append(countArgs, nameFilter)
-	}
-	if err := s.Q.QueryRow(ctx, countSQL, countArgs...).Scan(&total); err != nil {
+	if err := s.Q.QueryRow(ctx, `SELECT count(*)`+from, nameFilter, slugs).Scan(&total); err != nil {
 		return nil, 0, err
 	}
-	if startIndex < 1 {
-		startIndex = 1
-	}
-	offset := startIndex - 1
-	sql := `SELECT ` + roleCols + ` FROM roles`
-	args := []any{count, offset}
-	if nameFilter != "" {
-		sql += ` WHERE name = $3`
-		args = append(args, nameFilter)
-	}
-	sql += ` ORDER BY created_at, id LIMIT $1 OFFSET $2`
-	rows, err := s.Q.Query(ctx, sql, args...)
+	rows, err := s.Q.Query(ctx, `SELECT `+roleCols+from+` ORDER BY created_at, id LIMIT $3 OFFSET $4`,
+		nameFilter, slugs, count, max(startIndex, 1)-1)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -419,6 +406,17 @@ func (RoleBindings) RolesOfUser(ctx context.Context, s tenancy.Scope, userID str
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// HoldsRoleOutside reports whether a user holds, at any scope, a role that is
+// not one of slugs.
+func (RoleBindings) HoldsRoleOutside(ctx context.Context, s tenancy.Scope, userID string, slugs []string) (bool, error) {
+	var holds bool
+	err := s.Q.QueryRow(ctx, `SELECT EXISTS (
+		SELECT 1 FROM role_bindings b JOIN roles r ON r.tenant_id = b.tenant_id AND r.id = b.role_id
+		 WHERE b.tenant_id = $1 AND b.subject_type = 'user' AND b.subject_id = $2 AND r.slug <> ALL($3))`,
+		s.Tenant.String(), userID, slugs).Scan(&holds)
+	return holds, err
 }
 
 // RoleSlugsByUser returns, for every user with a tenant-scope binding, the

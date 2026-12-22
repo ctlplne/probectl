@@ -1414,7 +1414,7 @@ const en = {
   'onboarding.test.openTests': 'Open tests',
   'onboarding.invite.title': 'Invite teammates',
   'onboarding.invite.description':
-    'Create the SCIM provisioning token your IdP uses to add users and groups.',
+    'Create the SCIM token your IdP uses to add people as Viewers or Editors.',
   'onboarding.invite.name': 'Invite token name',
   'onboarding.invite.creating': 'Creating...',
   'onboarding.invite.create': 'Create SCIM token',
@@ -3408,7 +3408,7 @@ const es: Record<MessageKey, string> = {
   'onboarding.test.openTests': 'Abrir pruebas',
   'onboarding.invite.title': 'Invitar companeros',
   'onboarding.invite.description':
-    'Crea el token SCIM que tu IdP usa para agregar usuarios y grupos.',
+    'Crea el token SCIM que tu IdP usa para agregar personas como Viewer o Editor.',
   'onboarding.invite.name': 'Nombre del token de invitacion',
   'onboarding.invite.creating': 'Creando...',
   'onboarding.invite.create': 'Crear token SCIM',
@@ -5335,7 +5335,8 @@ const ar: Record<MessageKey, string> = {
   'onboarding.test.enabled': '{name} مفعّل',
   'onboarding.test.openTests': 'فتح الاختبارات',
   'onboarding.invite.title': 'دعوة الزملاء',
-  'onboarding.invite.description': 'أنشئ رمز SCIM الذي يستخدمه IdP لإضافة المستخدمين والمجموعات.',
+  'onboarding.invite.description':
+    'أنشئ رمز SCIM الذي يستخدمه IdP لإضافة الأشخاص بدور Viewer أو Editor.',
   'onboarding.invite.name': 'اسم رمز الدعوة',
   'onboarding.invite.creating': 'جار الإنشاء...',
   'onboarding.invite.create': 'إنشاء رمز SCIM',

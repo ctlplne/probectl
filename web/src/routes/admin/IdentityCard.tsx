@@ -4,7 +4,7 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
-import { useEffect, useState, type FormEvent } from 'react'
+import { useState, type FormEvent } from 'react'
 import styles from '../pages.module.css'
 import {
   Badge,
@@ -158,6 +158,7 @@ export function IdentityCard() {
 
   const [tokenName, setTokenName] = useState('okta')
   const [tokenExpiry, setTokenExpiry] = useState('')
+  const [tokenReach, setTokenReach] = useState<'everyday' | 'most' | 'all'>('everyday')
   const [createdToken, setCreatedToken] = useState('')
   const [tokenError, setTokenError] = useState('')
   const [policyName, setPolicyName] = useState('contractor write guard')
@@ -185,15 +186,19 @@ export function IdentityCard() {
     | null
   >(null)
 
-  useEffect(() => {
+  // Fill the form while rendering, not in an effect: an effect leaves a moment in
+  // which the form shows empty fields, and what is typed then mixes with what
+  // arrives.
+  const [idpFilledFrom, setIdpFilledFrom] = useState<typeof idpSettings.data>()
+  if (idpSettings.data && idpSettings.data !== idpFilledFrom) {
     const settings = idpSettings.data
-    if (!settings) return
+    setIdpFilledFrom(settings)
     setIdpIssuer(settings.issuer ?? '')
     setIdpClientID(settings.client_id ?? '')
     setIdpRedirectURL(settings.redirect_url ?? '')
     setIdpScopes((settings.scopes ?? ['openid', 'email', 'profile']).join(', '))
     setIdpEnabled(settings.enabled ?? true)
-  }, [idpSettings.data])
+  }
 
   const tokenColumns: Column<ScimToken>[] = [
     { key: 'name', header: 'Token', render: (t) => <strong>{t.name}</strong> },
@@ -208,6 +213,14 @@ export function IdentityCard() {
         ) : (
           <StatusDot tone="success" label="Live" />
         ),
+    },
+    {
+      key: 'roles',
+      header: 'Manages',
+      render: (t) =>
+        t.roles
+          ? t.roles.map((slug) => roles.data?.find((r) => r.slug === slug)?.name ?? slug).join(', ')
+          : 'Every role',
     },
     { key: 'created', header: 'Created', render: (t) => <DateTime value={t.created_at} /> },
     { key: 'expires', header: 'Expires', render: (t) => <DateTime value={t.expires_at} /> },
@@ -405,10 +418,15 @@ export function IdentityCard() {
       }
       expiresAt = parsed.toISOString()
     }
+    const manages =
+      tokenReach === 'everyday'
+        ? ['viewer', 'editor']
+        : (roles.data ?? []).map((r) => r.slug).filter((slug) => slug !== 'admin')
     try {
       const out = await createToken.mutateAsync({
         name: tokenName || 'scim',
         ...(expiresAt ? { expires_at: expiresAt } : {}),
+        ...(tokenReach === 'all' ? {} : { roles: manages }),
       })
       setCreatedToken(out.token)
       setTokenExpiry('')
@@ -635,7 +653,24 @@ export function IdentityCard() {
             value={tokenExpiry}
             onChange={(e) => setTokenExpiry(e.target.value)}
           />
-          <Button type="submit" variant="primary" disabled={!canWrite || createToken.isPending}>
+          <Select
+            label="SCIM token manages"
+            hint="It can add and remove people in these roles only, and cannot change anyone who holds another role."
+            value={tokenReach}
+            onChange={(e) => setTokenReach(e.target.value as typeof tokenReach)}
+            options={[
+              { value: 'everyday', label: 'Viewer and Editor' },
+              { value: 'most', label: 'Every role there is now, except Administrator' },
+              { value: 'all', label: 'Every role, and creating groups' },
+            ]}
+          />
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={
+              !canWrite || createToken.isPending || (tokenReach === 'most' && !roles.data?.length)
+            }
+          >
             Create SCIM token
           </Button>
         </form>

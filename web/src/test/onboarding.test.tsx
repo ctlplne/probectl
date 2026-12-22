@@ -226,7 +226,10 @@ describe('first-run onboarding journey (JOURNEY-001)', () => {
       params: {},
       enabled: true,
     })
-    expect(capture.invite).toEqual({ name: 'first-run-teammates' })
+    expect(capture.invite).toEqual({
+      name: 'first-run-teammates',
+      roles: ['viewer', 'editor'],
+    })
     expect(capture.enroll).not.toHaveProperty('tenant_id')
     expect(capture.test).not.toHaveProperty('tenant_id')
     expect(capture.invite).not.toHaveProperty('tenant_id')

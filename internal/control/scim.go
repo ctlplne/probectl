@@ -12,6 +12,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -65,7 +66,45 @@ var (
 	// errSCIMUnsupportedPatchPath maps a PATCH op whose path the server does not
 	// implement to 400 invalidPath (AUTHZ-32: fail closed, never a silent 200).
 	errSCIMUnsupportedPatchPath = errors.New("control: unsupported SCIM user patch path")
+	errSCIMOutsideToken         = errors.New("control: the SCIM token does not manage this person's roles")
 )
+
+type scimRolesKey struct{}
+
+// scimRoles is the role slugs the presented token may manage, or nil for every
+// role.
+func scimRoles(ctx context.Context) []string {
+	roles, _ := ctx.Value(scimRolesKey{}).([]string)
+	return roles
+}
+
+// scimManagesRole reports whether the token may see and change a role. A role
+// it may not manage answers like one that is not there.
+func scimManagesRole(ctx context.Context, role *store.Role) error {
+	if roles := scimRoles(ctx); roles != nil && !slices.Contains(roles, role.Slug) {
+		return apierror.NotFound("role not found")
+	}
+	return nil
+}
+
+// scimManagesUser refuses a limited token that would change someone who holds a
+// role the token does not manage: whoever may rewrite an administrator's address
+// may sign in as that administrator. The administrator role is locked first, as
+// in every other change of who holds it.
+func scimManagesUser(ctx context.Context, sc tenancy.Scope, userID string) error {
+	roles := scimRoles(ctx)
+	if roles == nil {
+		return nil
+	}
+	if _, err := lockTenantAdminRole(ctx, sc); err != nil {
+		return err
+	}
+	outside, err := (store.RoleBindings{}).HoldsRoleOutside(ctx, sc, userID, roles)
+	if err == nil && outside {
+		err = errSCIMOutsideToken
+	}
+	return err
+}
 
 // withSCIMControls overrides the built-in SCIM directory caps and token-scoped
 // rate limit. Non-positive caps keep the hardened defaults; a non-positive rate
@@ -96,7 +135,7 @@ func (s *Server) scim(fn func(w http.ResponseWriter, r *http.Request, tenantID s
 		// flood of unknown tokens fill the shared bucket map, whose >4096 eviction
 		// wipes the whole map and resets a legitimate tenant's throttle. Unknown
 		// tokens now 401 at auth and never populate the map.
-		tenantID, err := s.scimTenant(r.Context(), tokenHash)
+		tenantID, roles, err := s.scimTenant(r.Context(), tokenHash)
 		if err != nil {
 			writeSCIMError(w, http.StatusUnauthorized, "", "invalid or missing bearer token")
 			return nil
@@ -118,15 +157,16 @@ func (s *Server) scim(fn func(w http.ResponseWriter, r *http.Request, tenantID s
 			writeSCIMError(w, status, "", detail)
 			return nil
 		}
-		fn(w, r, tenantID)
+		fn(w, r.WithContext(context.WithValue(r.Context(), scimRolesKey{}, roles)), tenantID)
 		return nil
 	}
 }
 
-// scimTenant resolves the SCIM bearer token to its tenant (pre-tenant auth).
-func (s *Server) scimTenant(ctx context.Context, tokenHash []byte) (string, error) {
+// scimTenant resolves the SCIM bearer token to its tenant and the roles it may
+// manage (pre-tenant auth).
+func (s *Server) scimTenant(ctx context.Context, tokenHash []byte) (string, []string, error) {
 	if s.pool == nil {
-		return "", store.ErrInvalidScimToken
+		return "", nil, store.ErrInvalidScimToken
 	}
 	return store.NewScimTokens(s.pool).Authenticate(ctx, tokenHash)
 }
@@ -207,6 +247,8 @@ func guardLastActiveTenantAdmin(ctx context.Context, sc tenancy.Scope, targetID 
 	}
 	return nil
 }
+
+const scimOutsideTokenDetail = "this token cannot change someone who holds a role it does not manage"
 
 // --- SCIM Users ---
 
@@ -355,6 +397,9 @@ func (s *Server) applyUserWrite(
 		if e != nil {
 			return e
 		}
+		if e := scimManagesUser(ctx, sc, id); e != nil {
+			return e
+		}
 		next, e := mutate(cur)
 		if e != nil {
 			return e
@@ -387,6 +432,10 @@ func (s *Server) applyUserWrite(
 	if err != nil {
 		if errors.Is(err, errSCIMReactivationCleanupUnavailable) {
 			writeSCIMError(w, http.StatusServiceUnavailable, "", "credential cleanup is unavailable; reactivation must retry")
+			return
+		}
+		if errors.Is(err, errSCIMOutsideToken) {
+			writeSCIMError(w, http.StatusForbidden, "", scimOutsideTokenDetail)
 			return
 		}
 		if errors.Is(err, errSCIMUnsupportedPatchPath) {
@@ -424,6 +473,9 @@ func (s *Server) scimDeleteUser(w http.ResponseWriter, r *http.Request, tenantID
 		if e != nil {
 			return e
 		}
+		if e := scimManagesUser(ctx, sc, id); e != nil {
+			return e
+		}
 		if u.Status == "active" {
 			if e := guardLastActiveTenantAdmin(ctx, sc, id); e != nil {
 				return e
@@ -434,6 +486,10 @@ func (s *Server) scimDeleteUser(w http.ResponseWriter, r *http.Request, tenantID
 		}
 		return auditSCIM(ctx, sc, "directory.deprovision", id, map[string]any{"deleted": true})
 	}); err != nil {
+		if errors.Is(err, errSCIMOutsideToken) {
+			writeSCIMError(w, http.StatusForbidden, "", scimOutsideTokenDetail)
+			return
+		}
 		if errors.Is(err, errSCIMLastActiveAdmin) {
 			writeSCIMError(w, http.StatusConflict, "mutability", "cannot remove the last active administrator")
 			return
@@ -499,6 +555,10 @@ func validSCIMMemberIDs(ids []string) bool {
 }
 
 func (s *Server) scimCreateGroup(w http.ResponseWriter, r *http.Request, tenantID string) {
+	if scimRoles(r.Context()) != nil {
+		writeSCIMError(w, http.StatusForbidden, "", "this token manages the roles it was given and cannot create groups")
+		return
+	}
 	var in scim.Group
 	if !decodeSCIM(w, r, &in) {
 		return
@@ -562,7 +622,7 @@ func (s *Server) scimListGroups(w http.ResponseWriter, r *http.Request, tenantID
 	var resources []any
 	total := 0
 	err = s.inTenantID(r.Context(), tenantID, func(ctx context.Context, sc tenancy.Scope) error {
-		roles, n, e := store.Roles{}.ListPageFiltered(ctx, sc, filter, start, count)
+		roles, n, e := store.Roles{}.ListPageFiltered(ctx, sc, filter, scimRoles(ctx), start, count)
 		if e != nil {
 			return e
 		}
@@ -584,6 +644,9 @@ func (s *Server) scimGetGroup(w http.ResponseWriter, r *http.Request, tenantID s
 	var g scim.Group
 	if err := s.inTenantID(r.Context(), tenantID, func(ctx context.Context, sc tenancy.Scope) error {
 		role, e := store.Roles{}.Get(ctx, sc, id)
+		if e == nil {
+			e = scimManagesRole(ctx, role)
+		}
 		if e != nil {
 			return e
 		}
@@ -623,6 +686,9 @@ func (s *Server) scimPatchGroup(w http.ResponseWriter, r *http.Request, tenantID
 	var g scim.Group
 	err = s.inTenantID(r.Context(), tenantID, func(ctx context.Context, sc tenancy.Scope) error {
 		role, e := store.Roles{}.Get(ctx, sc, id)
+		if e == nil {
+			e = scimManagesRole(ctx, role)
+		}
 		if e != nil {
 			return e
 		}
@@ -729,6 +795,9 @@ func (s *Server) scimDeleteGroup(w http.ResponseWriter, r *http.Request, tenantI
 	id := r.PathValue("id")
 	if err := s.inTenantID(r.Context(), tenantID, func(ctx context.Context, sc tenancy.Scope) error {
 		role, e := (store.Roles{}).Get(ctx, sc, id)
+		if e == nil {
+			e = scimManagesRole(ctx, role)
+		}
 		if e != nil {
 			return e
 		}
@@ -785,7 +854,6 @@ func (s *Server) groupToSCIMScoped(ctx context.Context, sc tenancy.Scope, r *htt
 func (s *Server) scimServiceProviderConfig(w http.ResponseWriter, _ *http.Request, _ string) {
 	writeSCIM(w, http.StatusOK, map[string]any{
 		"schemas":               []string{scim.SchemaSPConfig},
-		"documentationUri":      "https://docs.probectl.example/scim",
 		"patch":                 map[string]any{"supported": true},
 		"bulk":                  map[string]any{"supported": false, "maxOperations": 0, "maxPayloadSize": 0},
 		"filter":                map[string]any{"supported": true, "maxResults": scimMaxPageSize},

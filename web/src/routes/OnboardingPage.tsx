@@ -325,7 +325,8 @@ export function OnboardingPage() {
     e.preventDefault()
     if (!canInvite) return
     createInvite.mutate(
-      { name: inviteName.trim() || 'first-run-teammates' },
+      // Enough to invite a team. A token that reaches Administrator is made in Admin.
+      { name: inviteName.trim() || 'first-run-teammates', roles: ['viewer', 'editor'] },
       {
         onSuccess: (token) => {
           setInviteToken(token)

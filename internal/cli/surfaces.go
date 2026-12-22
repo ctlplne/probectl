@@ -645,8 +645,10 @@ var surfaceCommands = map[string]surfaceCommand{
 		"revoke":      {Method: http.MethodDelete, Path: "/v1/directory/users/{id}/roles/{role}", ArgName: "id,role", Description: "remove a role from a user (the last administrator is refused); --query scope_type=org --query scope_id=<id> removes a delegated one"},
 	}},
 	"scim": {Name: "scim", Summary: "SCIM identity-provider tokens", Ops: map[string]apiOp{
-		"tokens":       {Method: http.MethodGet, Path: "/v1/directory/scim-tokens", Columns: []string{"id", "name", "created_at", "last_used_at", "expires_at", "revoked_at"}},
-		"create-token": {Method: http.MethodPost, Path: "/v1/directory/scim-tokens"},
+		"tokens": {Method: http.MethodGet, Path: "/v1/directory/scim-tokens", Columns: []string{"id", "name", "roles", "created_at", "last_used_at", "expires_at", "revoked_at"},
+			Description: "directory-sync tokens and the roles each may manage; one with no roles listed manages every role"},
+		"create-token": {Method: http.MethodPost, Path: "/v1/directory/scim-tokens",
+			Description: `mint a directory-sync token, shown once: --body '{"name":"okta","roles":["viewer","editor"]}' (leave roles out to let it manage every role)`},
 		"revoke-token": {Method: http.MethodDelete, Path: "/v1/directory/scim-tokens/{id}", ArgName: "id"},
 	}},
 	"key": {Name: "key", Summary: "security key posture", Ops: map[string]apiOp{

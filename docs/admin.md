@@ -241,7 +241,8 @@ An identity provider can create and remove users and map groups to roles over
 [SCIM](glossary.md#scim) 2.0 at `/scim/v2/...`, authenticated by a per-tenant
 bearer token. The **Identity administration** card creates and revokes those
 tokens: `/v1/directory/scim-tokens`, or `probectl scim tokens`, `create-token`
-and `revoke-token <id>`. The control plane shows the plaintext once and stores
+and `revoke-token <id>`. A token can be limited to the roles you name, and then
+cannot touch an administrator. The control plane shows the plaintext once and stores
 only its hash. The token and its `directory.scim_token_create` audit event
 commit together ([`scimtokensapi.go`](../internal/control/scimtokensapi.go) lines
 66-123). ABAC policies are at `/v1/abac/policies` and `probectl abac list`,

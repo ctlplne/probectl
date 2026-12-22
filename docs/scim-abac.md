@@ -148,19 +148,30 @@ token once:
 
 | Way | Command or route | Notes |
 | --- | --- | --- |
-| Console | **Admin & Settings → Identity administration** | Needs `directory.write`; the optional expiry field uses your browser's local time zone. |
-| API | `POST /v1/directory/scim-tokens` with `{"name":"okta","expires_at":"2027-01-01T00:00:00Z"}` | `expires_at` is optional but must be a future RFC3339 timestamp when present. Returns `id`, `name`, `token`, and the expiry when set. Writes audit event `directory.scim_token_create`. |
-| Control-plane command | `probectl-control scim-token --tenant <tenant-uuid> --name okta --expires-at 2027-01-01T00:00:00Z` | `--expires-at` is optional. Prints only the token to standard output; structured logs go to standard error. Default tenant is the default tenant id. The token and its tenant/provider audit receipts commit in one database transaction; any audit error rolls back the mint ([`scim.go`](../cmd/probectl-control/scim.go)). |
+| Console | **Admin & Settings → Identity administration** | Needs `directory.write`; the optional expiry field uses your browser's local time zone. The roles field starts at Viewer and Editor. |
+| API | `POST /v1/directory/scim-tokens` with `{"name":"okta","roles":["viewer","editor"],"expires_at":"2027-01-01T00:00:00Z"}` | `roles` and `expires_at` are optional. `expires_at` must be a future RFC3339 timestamp, and `roles` must name roles that exist. Returns `id`, `name`, `token`, and the expiry when set. Writes audit event `directory.scim_token_create`. |
+| Control-plane command | `probectl-control scim-token --tenant <tenant-uuid> --name okta --roles viewer,editor --expires-at 2027-01-01T00:00:00Z` | `--roles` and `--expires-at` are optional. Prints only the token to standard output; structured logs go to standard error. Default tenant is the default tenant id. The token and its tenant/provider audit receipts commit in one database transaction; any audit error rolls back the mint ([`scim.go`](../cmd/probectl-control/scim.go)). |
 | CLI | `probectl scim create-token`, `probectl scim tokens`, `probectl scim revoke-token <id>` | Calls the same `/v1` routes ([`surfaces.go`](../internal/cli/surfaces.go) lines 613-617). |
 
 `GET /v1/directory/scim-tokens` lists metadata only: `id`, `tenant_id`,
-`name`, `created_at`, `last_used_at`, `revoked_at`, and optional `expires_at`. It never returns the
+`name`, `created_at`, `last_used_at`, `revoked_at`, and optional `expires_at` and `roles`. It never returns the
 token or its hash. `DELETE /v1/directory/scim-tokens/{id}` sets `revoked_at`;
 the next SCIM request with that token gets `401`; expiry has the same authentication result. Revoking a token twice, or
 another tenant's token, returns `404`
 ([`scimtokensapi.go`](../internal/control/scimtokensapi.go) lines 33-161).
 Revocation and its audit row (`directory.scim_token_revoke`) share one
 transaction.
+
+**Limit the token to the roles it needs.** With `roles`, a token manages only the
+groups it names. It cannot see another group, join anyone to one or create one,
+and it cannot change or delete a person who holds a role outside its list, at any
+scope: whoever can rewrite an administrator's address can sign in as that
+administrator. Those requests get `404` for a group and `403` for a person
+([`scim.go`](../internal/control/scim.go) `scimManagesRole` and
+`scimManagesUser`; `TestSCIMTokenLimitedToRolesCannotReachAnAdministrator`).
+Creating people and changing the ones it manages works as usual. A token without
+`roles`, which every token made before v0.7.11 is, manages every role. Use one
+only when the identity provider must also manage administrators or create groups.
 
 **Capture the token.** One-shot command logs go to standard error while the
 token alone goes to standard output ([`main.go`](../cmd/probectl-control/main.go),
@@ -789,10 +800,11 @@ The tenant boundary fires first, then RBAC, then the policy. A higher-priority
 
 These are facts about the code, not promises.
 
-- **A SCIM token can grant any role.** Group `PATCH` binds members to any role in
-  the tenant, including Administrator. The Administrator group cannot end without
+- **A SCIM token without a role list can grant any role.** Group `PATCH` binds
+  members to any role in the tenant, including Administrator, unless the token
+  [names its roles](#mint-a-token). The Administrator group cannot end without
   an active member, and its last active member cannot be deactivated or deleted.
-  Treat a SCIM token like a tenant administrator's
+  Treat such a token like a tenant administrator's
   credential. Store it as one and revoke it when the integration ends
   ([G7-5](guardrails.md#g7-5--tenant-boundary-plus-rbacabac-on-every-path)).
 - **Cleanup remains a separate transaction.** Directory deactivation and audit
@@ -808,8 +820,6 @@ These are facts about the code, not promises.
 - **Viewer and Editor roles hold `directory.read`.** It exposes ABAC policies,
   SCIM token metadata and the user and role lists to every viewer. *(Read from the
   seed SQL; not run.)*
-- **The discovery sheet carries a placeholder `documentationUri`**
-  (`https://docs.probectl.example/scim`).
 - **Migration `0277` retires a legacy authentication path.** The unused
   `pretenant_authenticate_scim_token` function from migration `0070` now checks
   expiry and is no longer executable by request-serving or provider roles.

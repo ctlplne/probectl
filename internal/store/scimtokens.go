@@ -9,11 +9,13 @@ package store
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/ctlplne/probectl/internal/apierror"
 	"github.com/ctlplne/probectl/internal/tenancy"
 )
 
@@ -28,6 +30,9 @@ type ScimTokens struct{ pool *pgxpool.Pool }
 
 // NewScimTokens binds the repository to the pool (the pre-tenant auth path).
 func NewScimTokens(pool *pgxpool.Pool) ScimTokens { return ScimTokens{pool: pool} }
+
+// MaxScimTokenRoles bounds the list of roles one token names.
+const MaxScimTokenRoles = 100
 
 // ErrInvalidScimToken is returned when a token hash does not resolve to a live token.
 var ErrInvalidScimToken = errors.New("store: invalid or revoked scim token")
@@ -55,10 +60,27 @@ func (s ScimTokens) CreateScoped(ctx context.Context, sc tenancy.Scope, name str
 // CreateScopedWithExpiry stores an optional expiry in the same tenant-RLS
 // transaction as the credential locator and the caller's audit append.
 func (s ScimTokens) CreateScopedWithExpiry(ctx context.Context, sc tenancy.Scope, name string, tokenHash []byte, expiresAt *time.Time) (string, error) {
+	return s.CreateLimitedScoped(ctx, sc, name, tokenHash, expiresAt, nil)
+}
+
+// CreateLimitedScoped is CreateScopedWithExpiry for a token that may manage
+// only the named roles. Nil means every role; each name must be a role of the
+// tenant.
+func (s ScimTokens) CreateLimitedScoped(ctx context.Context, sc tenancy.Scope, name string, tokenHash []byte, expiresAt *time.Time, roles []string) (string, error) {
+	if roles != nil {
+		var unknown []string
+		if err := sc.Q.QueryRow(ctx, `SELECT coalesce(array_agg(want), '{}') FROM unnest($1::text[]) want
+			WHERE NOT EXISTS (SELECT 1 FROM roles WHERE tenant_id = $2 AND slug = want)`, roles, sc.Tenant.String()).Scan(&unknown); err != nil {
+			return "", err
+		}
+		if len(unknown) > 0 {
+			return "", apierror.Validation("there is no role " + strings.Join(unknown, ", "))
+		}
+	}
 	var id string
 	if err := sc.Q.QueryRow(ctx,
-		`INSERT INTO scim_tokens (tenant_id, name, token_hash, expires_at) VALUES ($1, $2, $3, $4) RETURNING id::text`,
-		sc.Tenant.String(), name, tokenHash, expiresAt).Scan(&id); err != nil {
+		`INSERT INTO scim_tokens (tenant_id, name, token_hash, expires_at, roles) VALUES ($1, $2, $3, $4, $5) RETURNING id::text`,
+		sc.Tenant.String(), name, tokenHash, expiresAt, roles).Scan(&id); err != nil {
 		return "", mapWriteErr("scim_token", err)
 	}
 	if err := registerCredential(ctx, sc, credentialSCIM, id, tokenHash); err != nil {
@@ -67,34 +89,34 @@ func (s ScimTokens) CreateScopedWithExpiry(ctx context.Context, sc tenancy.Scope
 	return id, nil
 }
 
-// Authenticate resolves a token hash to its tenant, rejecting revoked tokens, and
-// stamps last_used_at. Pre-tenant: the token is the tenant selector.
-func (s ScimTokens) Authenticate(ctx context.Context, tokenHash []byte) (tenantID string, err error) {
+// Authenticate resolves a token hash to its tenant and the roles the token may
+// manage (nil means every role), rejecting revoked tokens, and stamps
+// last_used_at. Pre-tenant: the token is the tenant selector.
+func (s ScimTokens) Authenticate(ctx context.Context, tokenHash []byte) (tenantID string, roles []string, err error) {
 	tenantID, err = resolveCredential(ctx, s.pool, credentialSCIM, tokenHash)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", ErrInvalidScimToken
+		return "", nil, ErrInvalidScimToken
 	}
 	if err != nil {
-		return "", err
+		return "", nil, err
 	}
 	err = tenancy.InTenant(
 		tenancy.WithTenant(ctx, tenancy.ID(tenantID)),
 		s.pool,
 		func(ctx context.Context, sc tenancy.Scope) error {
-			var resolved string
 			// DPR-096: verify by reading; the last-used stamp is best-effort.
 			// AUTHZ-08: an expired token is rejected exactly like a revoked one
 			// (→ pgx.ErrNoRows → ErrInvalidScimToken → 401). NULL expires_at is
 			// non-expiring. The pre-tenant resolveCredential step routes by hash
 			// only, so this scoped read is the enforcement point.
 			if err := sc.Q.QueryRow(ctx,
-				`SELECT tenant_id::text FROM scim_tokens
+				`SELECT roles FROM scim_tokens
 				  WHERE token_hash = $1
 				    AND tenant_id = $2
 				    AND revoked_at IS NULL
 				    AND (expires_at IS NULL OR expires_at > now())`,
 				tokenHash, tenantID,
-			).Scan(&resolved); err != nil {
+			).Scan(&roles); err != nil {
 				return err
 			}
 			touchCredential(ctx, sc.Q,
@@ -105,9 +127,9 @@ func (s ScimTokens) Authenticate(ctx context.Context, tokenHash []byte) (tenantI
 		},
 	)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", ErrInvalidScimToken
+		return "", nil, ErrInvalidScimToken
 	}
-	return tenantID, err
+	return tenantID, roles, err
 }
 
 // list returns a tenant's SCIM tokens (metadata only — never the hash).
@@ -126,7 +148,7 @@ func (s ScimTokens) list(ctx context.Context, tenantID string) ([]ScimToken, err
 // isolation, not handler filtering, is the outer boundary.
 func (s ScimTokens) ListScoped(ctx context.Context, sc tenancy.Scope) ([]ScimToken, error) {
 	rows, err := sc.Q.Query(ctx,
-		`SELECT id::text, tenant_id::text, name, created_at, last_used_at, revoked_at, expires_at
+		`SELECT id::text, tenant_id::text, name, created_at, last_used_at, revoked_at, expires_at, roles
 		 FROM scim_tokens ORDER BY created_at DESC LIMIT 500`)
 	if err != nil {
 		return nil, err
@@ -135,7 +157,7 @@ func (s ScimTokens) ListScoped(ctx context.Context, sc tenancy.Scope) ([]ScimTok
 	out := []ScimToken{}
 	for rows.Next() {
 		var t ScimToken
-		if err := rows.Scan(&t.ID, &t.TenantID, &t.Name, &t.CreatedAt, &t.LastUsedAt, &t.RevokedAt, &t.ExpiresAt); err != nil {
+		if err := rows.Scan(&t.ID, &t.TenantID, &t.Name, &t.CreatedAt, &t.LastUsedAt, &t.RevokedAt, &t.ExpiresAt, &t.Roles); err != nil {
 			return nil, err
 		}
 		out = append(out, t)

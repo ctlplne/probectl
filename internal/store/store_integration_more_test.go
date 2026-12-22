@@ -527,7 +527,7 @@ func TestTokenStores(t *testing.T) {
 	if err != nil {
 		t.Fatalf("scim create: %v", err)
 	}
-	if gotTenant, err := scim.Authenticate(ctx, h2); err != nil || gotTenant != tn.ID {
+	if gotTenant, _, err := scim.Authenticate(ctx, h2); err != nil || gotTenant != tn.ID {
 		t.Fatalf("scim auth: %v / %s", err, gotTenant)
 	}
 	if list, err := scim.list(ctx, tn.ID); err != nil || len(list) != 1 {
@@ -536,7 +536,7 @@ func TestTokenStores(t *testing.T) {
 	if err := scim.Revoke(ctx, tn.ID, id); err != nil {
 		t.Fatalf("scim revoke: %v", err)
 	}
-	if _, err := scim.Authenticate(ctx, h2); err == nil {
+	if _, _, err := scim.Authenticate(ctx, h2); err == nil {
 		t.Fatal("revoked SCIM token still authenticates")
 	}
 }

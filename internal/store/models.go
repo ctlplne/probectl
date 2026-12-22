@@ -92,6 +92,8 @@ type ScimToken struct {
 	LastUsedAt *time.Time `json:"last_used_at,omitempty"`
 	RevokedAt  *time.Time `json:"revoked_at,omitempty"`
 	ExpiresAt  *time.Time `json:"expires_at,omitempty"`
+	// Roles are the role slugs the token may manage; absent means every role.
+	Roles []string `json:"roles,omitempty"`
 }
 
 // TenantIDP is one tenant's OIDC relying-party configuration. ClientSecret is

@@ -69,7 +69,7 @@ func TestCredentialsAuthenticateOnAReadOnlyDatabase(t *testing.T) {
 		if tid, err := NewOTLPTokens(pool).Authenticate(ctx, otlpHash); err != nil || tid != tenantID {
 			t.Fatalf("%s: otlp token must authenticate: tid=%q err=%v", phase, tid, err)
 		}
-		if tid, err := NewScimTokens(pool).Authenticate(ctx, scimHash); err != nil || tid != tenantID {
+		if tid, _, err := NewScimTokens(pool).Authenticate(ctx, scimHash); err != nil || tid != tenantID {
 			t.Fatalf("%s: scim token must authenticate: tid=%q err=%v", phase, tid, err)
 		}
 		sess, err := NewSessions(pool).LookupByHash(ctx, sessHash, time.Hour)

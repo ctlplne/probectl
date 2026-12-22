@@ -262,13 +262,14 @@ Read the result with `probectl identity settings`: `configured` and `valid` tell
 you the override is in force.
 
 **SCIM.** Mint a per-tenant bearer token so the customer's directory can push
-users and groups:
+users and groups. `roles` limits what it may hand out, so a leaked token cannot
+make an administrator:
 
 ```sh
 curl --cacert ./ca.crt -X POST \
   -H "Authorization: Bearer $TENANT_ADMIN_TOKEN" \
   -H 'Content-Type: application/json' \
-  -d '{"name":"okta"}' \
+  -d '{"name":"okta","roles":["viewer","editor"]}' \
   https://control.example:8443/v1/directory/scim-tokens
 ```
 
@@ -279,9 +280,9 @@ The customer's directory then calls `/scim/v2`; a SCIM group maps to a tenant
 role, and deactivating a user deletes their sessions at once
 ([SCIM and ABAC](../scim-abac.md#deprovision--immediate-revocation)). A user who
 signs in without a SCIM group or a grant has no roles
-([Self-hosted identity provider](../auth/self-hosted-idp.md)). The CLI has no
-SCIM-token command, so use the API, the console's **Identity administration**
-card, or `probectl-control scim-token`.
+([Self-hosted identity provider](../auth/self-hosted-idp.md)). You can also use
+`probectl scim create-token`, the console's **Identity administration** card, or
+`probectl-control scim-token`.
 
 ## Step 7: export usage for billing
 

@@ -179,8 +179,10 @@ describe('Admin identity surface', () => {
 
   test('saves tenant OIDC settings through the session-backed API', async () => {
     const capture = await openAdmin()
-    await userEvent.clear(await screen.findByLabelText(/oidc issuer/i))
-    await userEvent.type(screen.getByLabelText(/oidc issuer/i), 'https://tenant-idp.example')
+    const issuer = await screen.findByLabelText(/oidc issuer/i)
+    expect(issuer).toHaveValue('https://env-idp.example')
+    await userEvent.clear(issuer)
+    await userEvent.type(issuer, 'https://tenant-idp.example')
     await userEvent.type(screen.getByLabelText(/oidc client secret/i), 'tenant-secret')
     await userEvent.click(screen.getByRole('button', { name: /save oidc settings/i }))
     expect(await screen.findByText(/tenant oidc settings saved/i)).toBeInTheDocument()
@@ -209,6 +211,7 @@ describe('Admin identity surface', () => {
       expect(capture.tokenBody).toEqual({
         name: 'entra',
         expires_at: new Date('2030-01-02T03:04').toISOString(),
+        roles: ['viewer', 'editor'],
       }),
     )
 
@@ -220,6 +223,28 @@ describe('Admin identity surface', () => {
       within(await screen.findByRole('dialog')).getByRole('button', { name: /revoke token/i }),
     )
     await waitFor(() => expect(capture.revoked).toBe('scim-1'))
+  })
+
+  test('a SCIM token reaches Administrator only when asked to', async () => {
+    const capture = await openAdmin()
+    const reach = screen.getByLabelText(/scim token manages/i)
+    expect(reach).toHaveAccessibleDescription(/cannot change anyone who holds another role/i)
+    await userEvent.selectOptions(reach, 'most')
+    const create = screen.getByRole('button', { name: /create scim token/i })
+    await waitFor(() => expect(create).toBeEnabled())
+    await userEvent.click(create)
+    await waitFor(() => expect(capture.tokenBody).toBeDefined())
+    const { roles } = capture.tokenBody as { roles: string[] }
+    expect(roles).toContain('viewer')
+    expect(roles).not.toContain('admin')
+
+    capture.tokenBody = undefined
+    await userEvent.selectOptions(reach, 'all')
+    await userEvent.click(create)
+    await waitFor(() => expect(capture.tokenBody).toEqual({ name: 'okta' }))
+
+    const table = screen.getByRole('table', { name: /scim bearer tokens/i })
+    expect(within(table).getAllByText('Every role').length).toBeGreaterThan(0)
   })
 
   test('refuses a past SCIM expiry before sending a create request', async () => {

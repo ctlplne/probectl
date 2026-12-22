@@ -34,6 +34,8 @@ export interface ScimToken {
   last_used_at?: string
   revoked_at?: string
   expires_at?: string
+  /** Role slugs the token may manage; absent means every role. */
+  roles?: string[]
 }
 
 export interface CreatedScimToken {
@@ -41,6 +43,7 @@ export interface CreatedScimToken {
   name: string
   token: string
   expires_at?: string
+  roles?: string[]
 }
 
 /** A role delegated to one org, team or project: RBAC honors it inside that
@@ -149,7 +152,7 @@ export function useScimTokens() {
 export function useCreateScimToken() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (input: { name: string; expires_at?: string }) =>
+    mutationFn: (input: { name: string; expires_at?: string; roles?: string[] }) =>
       apiFetch<CreatedScimToken>('/directory/scim-tokens', jsonInit('POST', input)),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ['identity', 'scim-tokens'] }),
   })
