@@ -468,8 +468,9 @@ func (n *NATS) handleMessage(ctx context.Context, msg jetstream.Msg, handler Han
 	var numDelivered uint64 = 1
 	var streamSeq uint64
 	var deliveryStream string
+	var taken time.Time
 	if md, err := msg.Metadata(); err == nil {
-		streamSeq = md.Sequence.Stream
+		streamSeq, taken = md.Sequence.Stream, md.Timestamp
 		deliveryStream = md.Stream
 		if md.NumDelivered > 0 {
 			numDelivered = md.NumDelivered
@@ -477,7 +478,7 @@ func (n *NATS) handleMessage(ctx context.Context, msg jetstream.Msg, handler Han
 	}
 	m := Message{Topic: msg.Subject(), Value: msg.Data()}
 	if deliveryStream != "" && streamSeq != 0 {
-		m.DeliveryID = fmt.Sprintf("nats:%s:%d", deliveryStream, streamSeq)
+		m.DeliveryID = fmt.Sprintf("nats:%s:%d@%d", deliveryStream, streamSeq, taken.UnixMilli())
 	}
 	if h := msg.Headers().Get(natsKeyHeader); h != "" {
 		m.Key = []byte(h)

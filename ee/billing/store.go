@@ -55,10 +55,14 @@ func (s *PGStore) RecordEvent(ctx context.Context, tenantID, eventID string, del
 		if _, err := q.Exec(ctx, `SELECT set_config('probectl.tenant_id', $1::uuid::text, true)`, tenantID); err != nil {
 			return fmt.Errorf("billing: bind tenant scope for usage event: %w", err)
 		}
+		src := parseSource(eventID)
+		if counted, err := src.countedBefore(ctx, q, tenantID); err != nil || counted {
+			return err
+		}
 		tag, err := q.Exec(ctx, `
-			INSERT INTO public.usage_event_journal (tenant_id, event_hash)
-			VALUES ($1::uuid, $2) ON CONFLICT (tenant_id, event_hash) DO NOTHING`,
-			tenantID, crypto.Hash([]byte(eventID)))
+			INSERT INTO public.usage_event_journal (tenant_id, event_hash, source, position)
+			VALUES ($1::uuid, $2, $3, $4) ON CONFLICT (tenant_id, event_hash) DO NOTHING`,
+			tenantID, crypto.Hash([]byte(src.identity)), src.lane, src.position)
 		if err != nil {
 			return err
 		}
@@ -246,7 +250,7 @@ func (m *MemStore) RecordEvent(_ context.Context, tenantID, eventID string, delt
 		m.failAdd = false
 		return context.DeadlineExceeded
 	}
-	key := tenantID + "\x00" + eventID
+	key := tenantID + "\x00" + parseSource(eventID).identity
 	if m.recorded[key] {
 		return nil
 	}

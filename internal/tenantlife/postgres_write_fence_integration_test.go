@@ -255,8 +255,8 @@ func assertPublicTenantWriteFenceCoverage(
 			table != "audit_events" &&
 			table != "audit_subject_erasures"
 		// Provider-owned, yet fenced on purpose: a redelivered event must not
-		// recreate usage for a tenant that is being erased (migration 0284).
-		if table == "usage_event_journal" {
+		// recreate usage for a tenant that is being erased (0284, 0307).
+		if table == "usage_event_journal" || table == "usage_event_checkpoints" {
 			want = true
 		}
 		if fenced != want {

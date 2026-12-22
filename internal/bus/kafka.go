@@ -498,7 +498,7 @@ func (k *Kafka) Subscribe(ctx context.Context, topic, group string, handler Hand
 		// the whole process. Counted on handlerPanic; logged without the payload.
 		if herr := recoverHandler(ctx, handler, Message{
 			Topic: r.Topic, Key: r.Key, Value: r.Value,
-			DeliveryID: fmt.Sprintf("kafka:%s:%d:%d", r.Topic, r.Partition, r.Offset),
+			DeliveryID: fmt.Sprintf("kafka:%s:%d:%d@%d", r.Topic, r.Partition, r.Offset, r.Timestamp.UnixMilli()),
 		}, &k.handlerPanic); herr != nil {
 			k.handlerErr.Add(1)
 			return false

@@ -28,10 +28,11 @@ const (
 // tenant-lifecycle engine so the two can never disagree about what counts as
 // the tenant's data.
 var providerOwnedTables = map[string]providerOwnedKind{
-	"break_glass_grants":  providerTenantTable,
-	"usage_records":       providerTenantTable,
-	"usage_event_journal": providerTenantTable,
-	"tenant_quotas":       providerTenantTable,
+	"break_glass_grants":      providerTenantTable,
+	"usage_records":           providerTenantTable,
+	"usage_event_journal":     providerTenantTable,
+	"usage_event_checkpoints": providerTenantTable,
+	"tenant_quotas":           providerTenantTable,
 	// Provider-owned so custom hosts are unique across the deployment. Tenants
 	// may read their own active brand in public under FORCE RLS. Legacy rows
 	// remain inert until a provider administrator saves a current revision.

@@ -186,8 +186,9 @@ type Message struct {
 	Topic string
 	Key   []byte
 	Value []byte
-	// DeliveryID names the broker record, constant across redelivery. Billing
-	// uses it only after tenant verification and a successful store write.
+	// DeliveryID names the broker record, constant across redelivery:
+	// "<bus>:<lane>:<number>@<when the broker took it, in Unix ms>". Billing uses
+	// it only after tenant verification and a successful store write.
 	DeliveryID string
 }
 
