@@ -24,7 +24,6 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/ctlplne/probectl/ee/silo"
 	"github.com/ctlplne/probectl/internal/audit"
 	"github.com/ctlplne/probectl/internal/config"
 	"github.com/ctlplne/probectl/internal/objectstore"
@@ -67,7 +66,7 @@ func TestAuditRetentionWorkerNeedsOnlyItsOwnRole(t *testing.T) {
 		}
 		tenants[model] = id
 	}
-	if err := silo.NewProvisioner(admin, silo.CHPlanes{}, nil, 0, log).Provision(ctx, tenants["siloed"], "", tenancy.IsolationSiloed); err != nil {
+	if err := provisionSilo(ctx, newSiloProvisioner, admin, tenants["siloed"], log); err != nil {
 		t.Fatalf("provision the silo: %v", err)
 	}
 	if err := attachEETenancyRouter(&config.Config{}, admin, log); err != nil {
@@ -155,6 +154,20 @@ func TestAuditRetentionWorkerNeedsOnlyItsOwnRole(t *testing.T) {
 	if err := auditMaintenanceLoginPosture(tenancy.WithAuditMaintenance(ctx), worker, slog.New(slog.NewTextHandler(&said, nil))); err != nil || !strings.Contains(said.String(), "REVOKE probectl_app, probectl_provider") {
 		t.Errorf("an older login = %v, said %q", err, said.String())
 	}
+}
+
+// provisionSilo runs the shipped provisioner for a tenant with no ClickHouse
+// plane. The types are inferred: only ee_attach.go may name the ee packages.
+func provisionSilo[CH, Plane any, P interface {
+	Provision(ctx context.Context, tenantID, residency string, model tenancy.IsolationModel) error
+}](ctx context.Context, build func(context.Context, *config.Config, *pgxpool.Pool, CH, map[string]Plane, *slog.Logger) (P, error),
+	pool *pgxpool.Pool, tenantID string, log *slog.Logger) error {
+	var none CH
+	p, err := build(ctx, &config.Config{}, pool, none, nil, log)
+	if err != nil {
+		return err
+	}
+	return p.Provision(ctx, tenantID, "", tenancy.IsolationSiloed)
 }
 
 // auditWorkerDatabase opens a migrated database of its own: the provider stream

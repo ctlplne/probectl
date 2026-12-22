@@ -139,6 +139,7 @@ func TestProvisionPlan(t *testing.T) {
 		`GRANT SELECT, INSERT, UPDATE, DELETE ON "t_abc"."tests" TO probectl_app`,
 		`REVOKE ALL ON "t_abc"."audit_events" FROM probectl_app`,
 		`GRANT SELECT, INSERT ON "t_abc"."audit_events" TO probectl_app`,
+		`GRANT SELECT, INSERT ON "t_abc"."audit_events" TO probectl_audit_pruner`,
 		// AUD-04: the provider gets NO direct grant on audit_events.
 		`REVOKE ALL ON "t_abc"."audit_events" FROM probectl_provider`,
 		`REVOKE ALL ON "t_abc"."audit_subject_erasures" FROM probectl_app`,
@@ -170,7 +171,7 @@ func TestProvisionPlan(t *testing.T) {
 	if !strings.HasPrefix(plan[0], "CREATE SCHEMA") {
 		t.Error("schema must be created first")
 	}
-	assertAuditWriteFencePlan(t, joined, "audit_events", "probectl_app")
+	assertAuditWriteFencePlan(t, joined, "audit_events", "probectl_app, probectl_audit_pruner")
 	assertAuditWriteFencePlan(
 		t,
 		joined,
@@ -423,6 +424,7 @@ func TestCatchUpPlan(t *testing.T) {
 		`CREATE POLICY tenant_schema_isolation ON "t_abc"."audit_events" AS RESTRICTIVE`,
 		`REVOKE ALL ON "t_abc"."audit_events" FROM probectl_app`,
 		`GRANT SELECT, INSERT ON "t_abc"."audit_events" TO probectl_app`,
+		`GRANT SELECT, INSERT ON "t_abc"."audit_events" TO probectl_audit_pruner`,
 		// AUD-04: the provider gets NO direct grant on audit_events.
 		`REVOKE ALL ON "t_abc"."audit_events" FROM probectl_provider`,
 	} {
@@ -438,7 +440,7 @@ func TestCatchUpPlan(t *testing.T) {
 	if policyAt < 0 || grantAt < 0 || policyAt > grantAt {
 		t.Fatalf("audit boundary must be repaired before grants:\n%s", repair)
 	}
-	assertAuditWriteFencePlan(t, repair, "audit_events", "probectl_app")
+	assertAuditWriteFencePlan(t, repair, "audit_events", "probectl_app, probectl_audit_pruner")
 
 	cat.TenantTables = append(cat.TenantTables, "audit_subject_erasures")
 	cat.SchemaTables = append(cat.SchemaTables, "audit_subject_erasures")
@@ -460,7 +462,7 @@ func TestCatchUpPlan(t *testing.T) {
 			t.Errorf("subject-erasure marker repair missing %q in:\n%s", want, markerRepair)
 		}
 	}
-	assertAuditWriteFencePlan(t, markerRepair, "audit_events", "probectl_app")
+	assertAuditWriteFencePlan(t, markerRepair, "audit_events", "probectl_app, probectl_audit_pruner")
 	assertAuditWriteFencePlan(
 		t,
 		markerRepair,
