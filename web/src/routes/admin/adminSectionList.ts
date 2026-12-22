@@ -46,7 +46,8 @@ export const ADMIN_SECTIONS: AdminSection[] = [
   {
     id: 'data',
     title: 'Data & retention',
-    keywords: 'lifecycle retention export erasure deletion siem forwarding audit posture',
+    keywords:
+      'lifecycle retention export erasure deletion siem forwarding audit posture ai consent remote model mcp outside',
   },
   {
     id: 'operations',

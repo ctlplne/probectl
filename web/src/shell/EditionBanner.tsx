@@ -6,6 +6,7 @@
 
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { useAuth } from '../auth/useAuth'
 import { useEditions } from '../api/editions'
 import { Badge, Button } from '../components'
 import { useDemoMode } from '../demo/useDemoMode'
@@ -18,15 +19,18 @@ import styles from './EditionBanner.module.css'
  * read_only (quiet, factual) — community and active deployments never see a
  * pixel, keeping the hidden-unlicensed UX intact. Dismiss is session memory
  * only (guardrail 11: no browser storage) — a countdown you can permanently
- * silence isn't a countdown. Callers whose role can't read /editions get
- * nothing (the query errors quietly); demo mode never queries at all.
+ * silence isn't a countdown. A role that can't read /editions, and demo mode,
+ * never ask at all.
  */
 export function EditionBanner() {
   const { active: demoMode } = useDemoMode()
   const { t } = useI18n()
   const navigate = useNavigate()
   const [dismissed, setDismissed] = useState(false)
-  const editions = useEditions({ enabled: !demoMode })
+  const { permissions } = useAuth()
+  const editions = useEditions({
+    enabled: !demoMode && permissions.includes('diagnostics.read'),
+  })
   // api-error-covered: editions — this shell-only query is deliberately
   // fail-closed and invisible for role-restricted or unlicensed callers; the
   // Admin → Editions surface owns visible license diagnostics.

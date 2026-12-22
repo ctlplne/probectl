@@ -120,7 +120,7 @@ Raw-row TTLs set by the deployment keep running independently.
 
 A tenant admin reads and sets the policy with `GET` and `PUT`
 `/v1/lifecycle/retention`. Both need the `lifecycle.erase` permission
-([`v1.go`](../internal/control/v1.go) lines 184-185). The command-line interface has the same two
+([`v1.go`](../internal/control/v1.go) lines 182-183). The command-line interface has the same two
 calls:
 
 ```sh
@@ -235,7 +235,7 @@ and destroying the evidence key makes them unreadable (`tenantlife.go` lines
 | Incident share snapshots | Seven days, or the tenant's `object_retention_days` when that is shorter. A tenant incident writer can revoke a live share immediately with `DELETE /v1/incident-shares/{id}`. The expiry is fixed when the snapshot is written. Expired and revoked rows are pruned when the next snapshot is created ([`incidentshare.go`](../internal/control/incidentshare.go); [`incidentshares.go`](../internal/store/incidentshares.go)). If the policy cannot be read, creation fails closed | Deletes rows whose `created_by` or payload matches (`subject.go` lines 502-506) |
 | Incident investigation journal | 90 days, or the tenant's `object_retention_days` when shorter, fixed at append. Pruned on the next append ([`incidentjournal.go`](../internal/control/incidentjournal.go) lines 28, 151, 266-282; [`incidentjournals.go`](../internal/store/incidentjournals.go) lines 103-113). [Incident evidence](incident-evidence.md) describes the records | Deletes rows whose `created_by` or body matches (`subject.go` lines 497-501) |
 | Incident correlation overrides | None. The table has no age prune in the lifecycle engine | Deletes rows whose creator, reverser, target, prefix or reason text matches (`subject.go` lines 491-496) |
-| Dashboards, report schedules and report artifacts | None. The routes only list, create, update and download: no route deletes a dashboard, schedule or artifact, and nothing prunes them by age ([`v1.go`](../internal/control/v1.go) lines 262-276). The tenant `object_retention_days` clock does not apply. Operators who need an age limit must apply their own Postgres policy | Deletes rows whose owner, generator or dashboard definition matches (`subject.go` lines 265-280) |
+| Dashboards, report schedules and report artifacts | None. The routes only list, create, update and download: no route deletes a dashboard, schedule or artifact, and nothing prunes them by age ([`v1.go`](../internal/control/v1.go) lines 258-272). The tenant `object_retention_days` clock does not apply. Operators who need an age limit must apply their own Postgres policy | Deletes rows whose owner, generator or dashboard definition matches (`subject.go` lines 265-280) |
 | Kubernetes inventory evidence | The derived identity clock deletes whole generations whose validity window ended before the cutoff, and uploads that were never finished ([`kubernetes_inventory_retention.go`](../internal/store/kubernetes_inventory_retention.go) lines 18-51) | Matches original identities and addresses |
 
 ### Audit entries and the erase boundary

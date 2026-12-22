@@ -6,6 +6,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, apiFetch } from './client'
+import { useLicensedFetch } from './licensed'
 import type { TenantKeyInfo, TenantKeyList } from './sdk.gen'
 
 /** Per-tenant key isolation / BYOK (S-T6, ee-backed). The API serves key
@@ -20,9 +21,10 @@ export type KeyInfo = TenantKeyInfo
 export type KeyMode = 'managed' | 'byok' | 'hyok'
 
 export function useKeys() {
+  const licensedFetch = useLicensedFetch('security_keys')
   return useQuery({
     queryKey: ['security-keys'],
-    queryFn: () => apiFetch<TenantKeyList>('/security/keys').then((r) => r.items),
+    queryFn: () => licensedFetch<TenantKeyList>('/security/keys').then((r) => r.items),
     retry: (count, err) => !(err instanceof ApiError && err.status === 404) && count < 2,
   })
 }

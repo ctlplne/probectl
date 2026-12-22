@@ -175,7 +175,7 @@ Install, journey, evaluation, reference and contributor pages are not capabiliti
 | [Administering probectl](admin.md) | Day-2 administration of an installed deployment. | no contract row |
 | [Zero-downtime lifecycle](lifecycle.md) | Zero-downtime upgrades and fleet rollout. | F28 delivered |
 | [Upgrade notes by release](upgrade-notes.md) | Operator steps that a release needs before its pods can start, newest first. | no contract row |
-| [High availability: replicas and leased singletons](ha.md) | Why the shipped references can run more than one control-plane replica without split-brain read views. The beta claims no high availability. | F33 partial |
+| [High availability: replicas and leased singletons](ha.md) | Why the shipped references can run more than one control-plane replica without split-brain read views. probectl claims no high availability yet. | F33 partial |
 | [Multi-region and active-active HA](multi-region.md) | Multi-region deployment. | F33 partial |
 | [Data plane: sizing and day-2 operation](ops/data-plane.md) | Sizing the data tier. | no contract row |
 | [Backup and restore](ops/backup-restore.md) | Backing up and restoring state. | no contract row |

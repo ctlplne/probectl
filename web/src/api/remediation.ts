@@ -6,6 +6,7 @@
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ApiError, apiFetch } from './client'
+import { useLicensedFetch } from './licensed'
 import type {
   RemediationDiversionApprovalInput,
   RemediationDiversionPreview,
@@ -76,10 +77,11 @@ export interface CreateProposalInput {
 }
 
 export function useRemediations(enabled = true, identity?: string) {
+  const licensedFetch = useLicensedFetch('remediation')
   return useQuery({
     queryKey: ['remediation-proposals', ...(identity ? [identity] : [])],
     enabled,
-    queryFn: () => apiFetch<RemediationList>('/remediation/proposals'),
+    queryFn: () => licensedFetch<RemediationList>('/remediation/proposals'),
     retry: (count, err) => !(err instanceof ApiError && err.status === 404) && count < 2,
   })
 }

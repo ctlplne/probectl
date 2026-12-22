@@ -61,7 +61,8 @@ describe('tenant data lifecycle (S-T5)', () => {
           })
         }
         if (path === '/v1/lifecycle/prospect') {
-          if (init?.method !== 'POST') return jsonResponse(current ?? {}, current ? 200 : 404)
+          if (init?.method !== 'POST')
+            return current ? jsonResponse(current) : new Response(null, { status: 204 })
           const body = JSON.parse(String(init.body))
           writes(path, body)
           current = {

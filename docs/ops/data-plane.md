@@ -169,7 +169,7 @@ make compose-prod-durable-up
 ```
 
 The target runs `docker compose` with `probectl.yml` and `probectl.prod.yml`
-after an image preflight ([`Makefile`](../../Makefile) lines 601-603). The overlay
+after an image preflight ([`Makefile`](../../Makefile) lines 605-607). The overlay
 sets `PROBECTL_BUS_MODE=nats`, `PROBECTL_BUS_BROKERS=tls://nats:4222` and the
 TLS and user settings; [Configuration](../configuration.md) lists the full set.
 The command's output is not shown.

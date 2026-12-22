@@ -98,6 +98,12 @@ func TestPathReadsByVantageStayInTheTenant(t *testing.T) {
 		list.Items[0].Vantage != path.VantageControlPlane || list.Items[1].Vantage != ownVantage || list.Items[1].AgentName != "edge-0" {
 		t.Fatalf("vantages = %d %s", rec.Code, rec.Body)
 	}
+	for _, v := range list.Items {
+		if v.HasPath == nil || !*v.HasPath || v.LatestAt == nil {
+			t.Fatalf("%s traced a path, but the list says %+v", v.Label, v)
+		}
+	}
+	assertNewTestHasNoPathYet(t, h, tenants[0])
 	assertPathOverlayStaysInTheTenant(t, srv, tenants, testIDs, ownVantage)
 }
 
@@ -153,5 +159,24 @@ func assertPathOverlayStaysInTheTenant(t *testing.T, srv *Server, tenants, testI
 	}
 	if _, reply := overlay(tenants[0], testIDs[0], "?at="+before.Format(time.RFC3339Nano)); len(reply.Items) != 2 || reply.Items[0].Path.Hops[0].Nodes[0].IP != "198.51.100.1" {
 		t.Fatalf("overlay at %s = %+v, want the earlier control-plane round", before, reply)
+	}
+}
+
+// DPR-1105: a new test has no path, and its vantage list says so, so a reader
+// need not ask for one and collect a 404.
+func assertNewTestHasNoPathYet(t *testing.T, h http.Handler, tenant string) {
+	t.Helper()
+	created := apiReq(t, h, http.MethodPost, "/v1/tests", tenant, map[string]any{"name": "new", "type": "icmp", "target": "192.0.2.77"})
+	var test struct {
+		ID string `json:"id"`
+	}
+	mustJSON(t, created, &test)
+	rec := apiReq(t, h, http.MethodGet, "/v1/tests/"+test.ID+"/path/vantages", tenant, nil)
+	var list struct {
+		Items []pathVantage `json:"items"`
+	}
+	mustJSON(t, rec, &list)
+	if len(list.Items) != 1 || list.Items[0].HasPath == nil || *list.Items[0].HasPath || list.Items[0].LatestAt != nil {
+		t.Fatalf("a new test's vantages = %s", rec.Body)
 	}
 }

@@ -162,10 +162,19 @@ function CadenceReceipt({ item }: { item: CoverageMatrixItem }) {
   )
 }
 
-export function CoveragePanel({ canCreateTest }: { canCreateTest: boolean }) {
+export function CoveragePanel({
+  canCreateTest,
+  agentNames,
+}: {
+  canCreateTest: boolean
+  /** An agent test's target is an agent ID; the panel shows the agent's name. */
+  agentNames: ReadonlyMap<string, string>
+}) {
   const navigate = useNavigate()
   const { locale, t } = useI18n()
   const { data, isPending, isError, error, refetch } = useCoverageMatrix()
+  const shownTarget = (item: CoverageMatrixItem) =>
+    agentNames.get(item.target) || item.target || '—'
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState<CoverageStatus | 'all'>('all')
   const [region, setRegion] = useState('all')
@@ -239,7 +248,7 @@ export function CoveragePanel({ canCreateTest }: { canCreateTest: boolean }) {
         <span className={styles.fleetCell}>
           <strong>{item.test_name}</strong>
           <Badge tone="neutral">{item.probe_family}</Badge>
-          <code>{item.target || '—'}</code>
+          <code>{shownTarget(item)}</code>
         </span>
       ),
     },
@@ -421,7 +430,7 @@ export function CoveragePanel({ canCreateTest }: { canCreateTest: boolean }) {
                     <div className={styles.coverageRecordHeader}>
                       <strong>{item.test_name}</strong>
                       <Badge tone="neutral">{item.probe_family}</Badge>
-                      <code>{item.target || '—'}</code>
+                      <code>{shownTarget(item)}</code>
                     </div>
                     <div className={styles.coverageRecordGroup}>
                       <strong>{t('coverage.cadence.mobileCoverage')}</strong>

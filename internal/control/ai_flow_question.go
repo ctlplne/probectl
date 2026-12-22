@@ -82,7 +82,7 @@ func flowQuestionError(err error) error {
 	case errors.Is(err, ai.ErrFlowQuestionInput):
 		return apierror.Validation("flow question is empty or malformed")
 	case errors.Is(err, ai.ErrEgressDenied):
-		return apierror.Forbidden("external AI consent is required for the configured model")
+		return remoteEgressRefused()
 	default:
 		return apierror.Unavailable("flow question planning is unavailable; retry or use the structured builder")
 	}

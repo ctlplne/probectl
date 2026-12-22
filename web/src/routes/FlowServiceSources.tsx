@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { apiFetch } from '../api/client'
 import { useAuth } from '../auth/useAuth'
-import { Button, Card, CardBody, CardHeader, ErrorState, Field } from '../components'
+import { Button, Card, CardBody, CardHeader, EmptyState, ErrorState, Field } from '../components'
 import styles from './flowExplorer.module.css'
 
 interface RangeSource {
@@ -24,6 +24,9 @@ interface RangeSource {
 
 interface SourceLookup {
   ip: string
+  /** Present and false when no source is turned on; detail says how to. */
+  configured?: boolean
+  detail?: string
   services?: RangeSource[]
 }
 
@@ -124,7 +127,10 @@ function ServiceSourceLookup() {
         </form>
         {busy && <p role="status">Looking up local service sources…</p>}
         {error && <ErrorState title="Service source lookup failed" description={error} />}
-        {result && (
+        {result?.configured === false && (
+          <EmptyState title="No open-data source is turned on" description={result.detail} />
+        )}
+        {result && result.configured !== false && (
           <section aria-label={`Published sources for ${result.ip}`} className={styles.roleSources}>
             <p>Source lookup for {result.ip}</p>
             {!result.services?.length && <p>No published service sources are configured.</p>}

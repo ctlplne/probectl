@@ -32,7 +32,7 @@ and [federation](../glossary.md#federation) are defined in the glossary.
 | A SIEM: Splunk, Microsoft Sentinel, Elastic, OpenSearch, Google Chronicle or a generic endpoint | F26, delivered | Forwards the audit log and the threat signals. It is a forwarder and does not search or store events for you. You can also pull the audit log yourself at `GET /v1/audit?after=<cursor>`, which needs `audit.read` ([`audit.go`](../../internal/control/audit.go) line 124). | [SIEM export](../siem.md), [Audit log](../audit.md) |
 | A pager, chat or ticket tool: PagerDuty, Opsgenie, Slack, Teams, ServiceNow, Jira, Autotask, HaloPSA or a generic [PSA](../glossary.md#psa) (professional services automation) tool | F27, delivered | Mirrors each [incident](../glossary.md#incident) outward. probectl stays the record of the incident. | [On-call and ITSM](../oncall-itsm.md) |
 | A [CMDB](../glossary.md#cmdb): ServiceNow or NetBox | F30, delivered | Reads configuration items for incidents and agents. It never writes. | [Ecosystem integrations](../ecosystem-integrations.md#link-incidents-to-your-cmdb) |
-| A secret store, through a reference such as `vault:kv/netops/snmp#auth` | F31, delivered (the beta supports Vault-compatible KV v2) | Resolves the real value when it is needed, so config files hold no secret. | [Secrets integration](../secrets.md) |
+| A secret store, through a reference such as `vault:kv/netops/snmp#auth` | F31, delivered (Vault-compatible KV v2) | Resolves the real value when it is needed, so config files hold no secret. | [Secrets integration](../secrets.md) |
 | An OpenTelemetry collector that receives your telemetry | F12, delivered | Exports [OTLP](../glossary.md#otlp) (OpenTelemetry Protocol) to the collector you name. | [OTLP exposure](../otlp.md) |
 | A remote AI model | F13, delivered | Sends data only after the operator acknowledges it and the [tenant](../glossary.md#tenant) consents, and records each call. | [Remote-AI egress](../ai-egress.md) |
 
@@ -121,7 +121,7 @@ when you plan a rollout:
 - **Secrets (F31).** The test uses an OpenBao server with AppRole. CyberArk, AWS,
   Azure and Google backends exist in code and are tested only against fake
   servers, so [Secrets integration](../secrets.md#which-backends-are-supported)
-  does not count them as supported in the beta.
+  does not count them as supported yet.
 
 SIEM export (F26) is tested against OpenSearch. For Splunk, Sentinel and
 Chronicle, a preset sets the authorization header and the default format

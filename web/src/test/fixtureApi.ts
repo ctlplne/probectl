@@ -3110,6 +3110,7 @@ export function fixtureFetch(
       })
     if (path === '/v1/egress-allowlist' && (init?.method ?? 'GET') === 'GET')
       return jsonResponse({ items: [] })
+    if (path === '/v1/ai/consent') return jsonResponse({ ai_remote_egress: false })
     if (path === '/v1/identity/saml' && (init?.method ?? 'GET') === 'GET')
       return jsonResponse({
         configured: false,

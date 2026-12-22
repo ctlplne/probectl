@@ -43,6 +43,8 @@ export interface AuthContextValue {
   permissions: string[]
   hasScopedGrants?: boolean
   rmmInventorySync?: boolean
+  /** The licensed surfaces the server serves; undefined when it did not say. */
+  licensedSurfaces?: string[]
   switchTenant: (id: string) => void
   signOut: () => void
 }
@@ -61,6 +63,7 @@ interface Me {
   permissions?: string[]
   has_scoped_grants?: boolean
   rmm_inventory_sync?: boolean
+  licensed_surfaces?: string[]
   tenant_time_zone?: string | null
   tenant_locale?: string | null
   time_zone?: string | null
@@ -175,6 +178,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       permissions: me.permissions ?? [],
       hasScopedGrants: me.has_scoped_grants === true,
       rmmInventorySync: me.rmm_inventory_sync === true,
+      licensedSurfaces: me.licensed_surfaces,
       switchTenant: () => {},
       signOut,
     }

@@ -81,6 +81,7 @@ const FIXTURE_REQUESTS: readonly FixtureContractRequest[] = [
   { method: 'GET', path: '/v1/editions' },
   { method: 'GET', path: '/v1/custom-dashboards' },
   { method: 'GET', path: '/v1/egress-allowlist' },
+  { method: 'GET', path: '/v1/ai/consent' },
   { method: 'GET', path: '/v1/identity/saml' },
   { method: 'GET', path: '/v1/device-discovery/collectors' },
   { method: 'GET', path: '/v1/device-discovery/jobs' },
@@ -310,7 +311,11 @@ function apiFetchCalls(path: string): APIFetchCall[] {
   const out: APIFetchCall[] = []
 
   function walk(node: ts.Node) {
-    if (ts.isCallExpression(node) && node.expression.getText(sf) === 'apiFetch') {
+    if (
+      ts.isCallExpression(node) &&
+      // licensedFetch is apiFetch for a surface only some editions serve.
+      ['apiFetch', 'licensedFetch'].includes(node.expression.getText(sf))
+    ) {
       const first = node.arguments[0]
       out.push({
         file: rel(path),

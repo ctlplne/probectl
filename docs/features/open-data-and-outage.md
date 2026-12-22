@@ -13,7 +13,7 @@
 | --- | --- | --- | --- | --- |
 | Open-data enrichment (F7, the capability id in the [product contract](../contract/product-contract.json)) | "What is this address?" | delivered | [`internal/opendata/enricher.go`](../../internal/opendata/enricher.go) (`Enrich`, line 156), wired by [`internal/control/enrichment.go`](../../internal/control/enrichment.go) (`BuildEnrichment`, line 31) | [Open-data sources](../opendata-sources.md), [acceptable use](../opendata-aup.md) |
 | Internet-outage view (F19, its contract id) | "Is it us, our internet service provider (ISP), or the wider internet?" | delivered | [`internal/outage/engine.go`](../../internal/outage/engine.go) (`Observe`, line 110; `Snapshot`, line 314), served by [`internal/control/outageapi.go`](../../internal/control/outageapi.go) (`handleOutages`, line 120) | [Collective internet-outage view](../outage.md), [Owned outside-in monitoring](../outside-in.md) |
-| Published service sources inspector | "Which published cloud or SaaS range holds this address, and how old is the evidence?" | preview | [`web/src/routes/FlowServiceSources.tsx`](../../web/src/routes/FlowServiceSources.tsx) (line 103 labels it "preview") | [Open-data sources](../opendata-sources.md#published-service-range-input) |
+| Published service sources inspector | "Which published cloud or SaaS range holds this address, and how old is the evidence?" | preview | [`web/src/routes/FlowServiceSources.tsx`](../../web/src/routes/FlowServiceSources.tsx) (line 106 labels it "preview") | [Open-data sources](../opendata-sources.md#published-service-range-input) |
 
 "Delivered" is the status the [product contract](../contract/product-contract.json)
 gives F7 and F19 (the `features` entries named "Open-data enrichment" and
@@ -107,7 +107,7 @@ On a cache miss in the flow pipeline, the first record for an address is stored
 unenriched while a background worker warms the cache, so ingest never waits on a
 lookup ([`enrichasync.go`](../../internal/pipeline/enrichasync.go) lines 19-30).
 After enrichment, `/v1/flows/top?by=src_asn` shows AS numbers, names and
-countries ([`v1.go`](../../internal/control/v1.go) line 379;
+countries ([`v1.go`](../../internal/control/v1.go) line 389;
 [`query_fields.go`](../../internal/flow/query_fields.go) line 107).
 
 ### The open-data rules, and the code that enforces them
@@ -151,7 +151,7 @@ flow records:
   peer and target addresses of your outage probes
   ([`outageapi.go`](../../internal/control/outageapi.go) lines 77-96 and 218-222),
   and any address passed to `GET /v1/opendata/enrichment?ip=`
-  ([`enrichment.go`](../../internal/control/enrichment.go) line 129). Use the
+  ([`enrichment.go`](../../internal/control/enrichment.go) line 138). Use the
   local ASN file key (`PROBECTL_FLOW_ENRICH_ASN_FILE`) instead if those addresses
   must not leave. It replaces the DNS source and issues no DNS
   ([`enrichment.go`](../../internal/control/enrichment.go) lines 69-87).
@@ -199,7 +199,7 @@ anchors the mirror's private certificate authority
 ([`internal/cli/service_ranges.go`](../../internal/cli/service_ranges.go), lines 44-45
 and 63). The Flow Explorer's inspector shows each candidate range with its
 original fetch and expiry clocks, version and body digest
-([`FlowServiceSources.tsx`](../../web/src/routes/FlowServiceSources.tsx) lines 160-165). A shared
+([`FlowServiceSources.tsx`](../../web/src/routes/FlowServiceSources.tsx) lines 166-171). A shared
 dependency does not prove an exclusive application: Slack Huddles, for example,
 publishes media network paths, not an exclusive Slack allocation
 ([`service_range_slack.go`](../../internal/opendata/service_range_slack.go) line 21). The import formats, vendor scope, freshness
@@ -308,15 +308,15 @@ Cloudflare Radar is skipped, with a log line, when no
 What the code does with those commands:
 
 - `probectl opendata enrich` calls `GET /v1/opendata/enrichment?ip=<addr>`
-  ([`surfaces.go`](../../internal/cli/surfaces.go), line 629). The handler requires
+  ([`surfaces.go`](../../internal/cli/surfaces.go), line 631). The handler requires
   the `flow.read` permission, answers 400 for an address that does not parse, and
   answers 503 when no source is configured
-  ([`enrichment.go`](../../internal/control/enrichment.go), lines 118-135;
-  [`v1.go`](../../internal/control/v1.go), line 165). You see the merged context plus
+  ([`enrichment.go`](../../internal/control/enrichment.go), lines 125-144;
+  [`v1.go`](../../internal/control/v1.go), line 163). You see the merged context plus
   a `sources` list that names each contributing source with its license.
 - `probectl outage list` calls `GET /v1/outages`
-  ([`surfaces.go`](../../internal/cli/surfaces.go), line 503), which needs the
-  `metrics.read` permission ([`v1.go`](../../internal/control/v1.go), line 177). The
+  ([`surfaces.go`](../../internal/cli/surfaces.go), line 505), which needs the
+  `metrics.read` permission ([`v1.go`](../../internal/control/v1.go), line 175). The
   JSON holds `outage_running`, `feeds_enabled`, a boolean `scope_resolution`,
   `events` (public events annotated with your affected tests), `vantage_events`
   (your own detected outages), `coverage_notes`, and `feeds` when feeds are on
@@ -334,9 +334,9 @@ this page.
 
 | What you see | Why | What to do |
 | --- | --- | --- |
-| Flow records have no AS or country | No enrichment key is set, or the source is `degraded` or `unavailable` | Check `GET /v1/threat/intel/status` (permission `threat.read`, [`v1.go`](../../internal/control/v1.go) line 163), where a failed source shows its load error ([`enrichment.go`](../../internal/control/enrichment.go), line 28) |
+| Flow records have no AS or country | No enrichment key is set, or the source is `degraded` or `unavailable` | Check `GET /v1/threat/intel/status` (permission `threat.read`, [`v1.go`](../../internal/control/v1.go) line 161), where a failed source shows its load error ([`enrichment.go`](../../internal/control/enrichment.go), line 28) |
 | The first flow record for a new address has no AS or country | A cache miss: the record is stored unenriched while a background worker warms the cache | Later records for that address are enriched ([`enrichasync.go`](../../internal/pipeline/enrichasync.go) lines 19-30) |
-| `GET /v1/opendata/enrichment` returns 503 | No enrichment source is configured | Set one of the keys in [Configuration](../configuration.md#open-data-enrichment) |
+| `GET /v1/opendata/enrichment` answers `"configured": false` | No enrichment source is configured | Set one of the keys in [Configuration](../configuration.md#open-data-enrichment) |
 | `/v1/outages` lists only your own events | Feeds are off | Set `PROBECTL_OUTAGE_FEEDS_ENABLED`; the first extra coverage note says so |
 | `scope_resolution` is `false` and nothing is detected | No enricher is configured, so the engine cannot place an address in an ASN or country | Configure an ASN or geography source; the coverage note names `PROBECTL_FLOW_ENRICH_ASN` |
 | A feed's health is `failed` but events still show | The refresh failed and the store kept the last good events | Read `last_error` in the feed block; the view recovers on the next good refresh. Feed status values are `ok`, `failed` and `pending`; a feed is `pending` until its first refresh ([`refresher.go`](../../internal/outage/refresher.go) line 20) |
@@ -354,9 +354,9 @@ source in an MSP deployment.
 
 | Item | Value | Evidence |
 | --- | --- | --- |
-| Enrichment route | `GET /v1/opendata/enrichment?ip=<addr>`, permission `flow.read` | [`v1.go`](../../internal/control/v1.go), line 165; [`auth.go`](../../internal/control/auth.go), line 57 |
-| Outage route | `GET /v1/outages`, permission `metrics.read` | [`v1.go`](../../internal/control/v1.go), line 177; [`permissions.go`](../../internal/ai/permissions.go), line 13 |
-| CLI | `probectl opendata enrich`, `probectl opendata fetch-ranges`, `probectl outage list` | [`surfaces.go`](../../internal/cli/surfaces.go), lines 502 and 628; [`service_ranges.go`](../../internal/cli/service_ranges.go), line 24 |
+| Enrichment route | `GET /v1/opendata/enrichment?ip=<addr>`, permission `flow.read` | [`v1.go`](../../internal/control/v1.go), line 163; [`auth.go`](../../internal/control/auth.go), line 57 |
+| Outage route | `GET /v1/outages`, permission `metrics.read` | [`v1.go`](../../internal/control/v1.go), line 175; [`permissions.go`](../../internal/ai/permissions.go), line 13 |
+| CLI | `probectl opendata enrich`, `probectl opendata fetch-ranges`, `probectl outage list` | [`surfaces.go`](../../internal/cli/surfaces.go), lines 504 and 630; [`service_ranges.go`](../../internal/cli/service_ranges.go), line 24 |
 | Enrichment keys | The ten keys that enable enrichment, listed under [How enrichment works](#how-enrichment-works), plus `PROBECTL_FLOW_ENRICH_CACHE_MAX` | [`enrichment.go`](../../internal/control/enrichment.go) line 32; [`config.go`](../../internal/config/config.go), line 1308; [Configuration](../configuration.md#open-data-enrichment) |
 | Outage keys | `PROBECTL_OUTAGE_ENABLED`, `_FEEDS_ENABLED`, `_FEEDS`, `_REFRESH`, `_RETENTION`, `_RADAR_TOKEN`, `_MIRROR` | [`config.go`](../../internal/config/config.go), lines 1504-1510; [Configuration](../configuration.md#collective-internet-outage-view) |
 | Event shape | `source`, `scope` (kind and code), `severity`, `confidence`, `start`, `end`, `evidence_url` | [`outage.go`](../../internal/outage/outage.go), lines 51-62 |

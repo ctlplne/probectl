@@ -156,7 +156,7 @@ source's terms, plus `enabled`, `status`, `last_success` and
 `last_error`
 ([`opendata_status.go:16-33`](../internal/control/opendata_status.go)). The
 route needs the `threat.read` permission
-([`v1.go:163`](../internal/control/v1.go)). A source's `status` is one of `ok`,
+([`v1.go:161`](../internal/control/v1.go)). A source's `status` is one of `ok`,
 `degraded`, `failed`, `disabled` or `unavailable`
 ([`source.go:75-80`](../internal/opendata/source.go)). Only the threat-intel
 feeds set `failed` ([`intelrefresher.go:78`](../internal/opendata/intelrefresher.go)).
@@ -168,7 +168,7 @@ returns every built-in feed with `enabled` set to `false`
 
 `GET /v1/opendata/enrichment?ip=<address>` returns the merged context for one
 address, with a `sources` list that names each contributor, its license and its
-attribution text ([`enrichment.go:113-137`](../internal/control/enrichment.go)).
+attribution text ([`enrichment.go:120-137`](../internal/control/enrichment.go)).
 It needs the flow-read permission and answers `503` with a message when no
 source is configured.
 
@@ -177,7 +177,7 @@ probectl threat intel-status
 ```
 
 This page records no output for the command. The CLI maps to the same route
-([`surfaces.go:625`](../internal/cli/surfaces.go)).
+([`surfaces.go:627`](../internal/cli/surfaces.go)).
 
 ## Failure modes
 
@@ -185,6 +185,6 @@ This page records no output for the command. The CLI maps to the same route
 | --- | --- | --- |
 | A source shows `unavailable` with a load error | The configured file is missing, unreadable or invalid. For the RPKI, IX prefix and service-range sources, also an expired snapshot ([`enricher.go:134-148`](../internal/opendata/enricher.go)) | Fix the file or its path and restart. The control plane keeps serving. |
 | A source shows `degraded` | Its last lookup failed or timed out | Read `last_error`. The other sources still contribute. |
-| `GET /v1/opendata/enrichment` returns `503` | No enrichment key is set | Enable a source in [Configuration](configuration.md#open-data-enrichment). |
+| `GET /v1/opendata/enrichment` answers `"configured": false` | No enrichment key is set | Enable a source in [Configuration](configuration.md#open-data-enrichment). |
 | The control plane refuses to start with the IXP key set | `PROBECTL_FLOW_ENRICH_IXP` needs the Team Cymru ASN switch or a local ASN file | Enable one ASN source, or use the local IX files instead ([`config.go`](../internal/config/config.go)). |
 | An enriched record has no city or country | The matching source is off, unavailable or degraded | Check the status route. Missing enrichment makes records plainer, not absent. |

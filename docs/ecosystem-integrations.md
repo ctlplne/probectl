@@ -47,8 +47,8 @@ The three metric surfaces are the [HTTP](glossary.md#http) (Hypertext Transfer P
 [`internal/control/prometheus.go`](../internal/control/prometheus.go), with the
 parser and renderers in [`internal/promapi`](../internal/promapi/doc.go). The
 route table that attaches each permission is
-[`internal/control/v1.go`](../internal/control/v1.go) lines 141 to 166 and
-209 to 210. The migration that created `metrics.write` and `cmdb.read` is
+[`internal/control/v1.go`](../internal/control/v1.go) lines 140 to 164 and
+205 to 206. The migration that created `metrics.write` and `cmdb.read` is
 [`0022_metrics_cmdb_permissions.sql`](../migrations/0022_metrics_cmdb_permissions.sql).
 `metrics.read` already existed (migration `0015`, per the comment in that file).
 None of these connections needs a commercial license: the license table in
@@ -86,7 +86,7 @@ Four rules apply to the metric surfaces:
 Each route then checks one permission. Only `GET /v1/cmdb/lookup` needs
 `cmdb.read`. The incident and agent CMDB routes need the permission to read
 that incident or agent
-([`v1.go`](../internal/control/v1.go) lines 166, 209 and 210). The Grafana and
+([`v1.go`](../internal/control/v1.go) lines 164, 205 and 206). The Grafana and
 federation routes need `metrics.read`, and remote-write needs `metrics.write`.
 
 ## Connect Grafana
@@ -135,7 +135,7 @@ The data source API under `/v1/grafana/api/v1/`:
 | `status/buildinfo` | GET | Version information for Grafana's health probe |
 | `metadata` | GET | Always an empty object |
 
-([`v1.go`](../internal/control/v1.go) lines 141 to 151; the 5-minute lookback is
+([`v1.go`](../internal/control/v1.go) lines 140 to 149; the 5-minute lookback is
 `DefaultLookback` in [`eval.go`](../internal/promapi/eval.go); the 31-day cap is
 in `handlePromQueryRange`.)
 

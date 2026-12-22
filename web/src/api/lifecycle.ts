@@ -115,14 +115,8 @@ export function useEraseTenantLifecycle() {
 export function useProspectEngagement(identity: string) {
   return useQuery({
     queryKey: ['lifecycle', 'prospect', identity],
-    queryFn: async () => {
-      try {
-        return await apiFetch<ProspectEngagement>('/lifecycle/prospect')
-      } catch (error) {
-        if (error instanceof ApiError && error.status === 404) return null
-        throw error
-      }
-    },
+    // 204: no engagement has been started.
+    queryFn: async () => (await apiFetch<ProspectEngagement>('/lifecycle/prospect')) ?? null,
     refetchInterval: 30_000,
   })
 }

@@ -465,7 +465,7 @@ The permissions come from several places.
 
 - Saving a definition or a schedule, and generating a report
   (`POST /v1/dashboard-reports`), need `metrics.write`
-  ([`v1.go:263-274`](../internal/control/v1.go)).
+  ([`v1.go:259-270`](../internal/control/v1.go)).
 - Listing and downloading report artifacts need `metrics.read`.
 - The control re-checks the caller's current `audit.read` grant when it collects
   the evidence
@@ -622,8 +622,8 @@ end to end.
 | Signed auditor bundle | `GET /v1/compliance/auditor-bundle` | `audit.read` | `probectl compliance auditor-bundle` |
 | Offline verification | none | none | `probectl verify-bundle` |
 
-Sources: [`v1.go:171-175`](../internal/control/v1.go),
-[`surfaces.go:322-330`](../internal/cli/surfaces.go). The **Compliance** page of
+Sources: [`v1.go:169-173`](../internal/control/v1.go),
+[`surfaces.go:324-332`](../internal/cli/surfaces.go). The **Compliance** page of
 the web console at `/compliance` offers both downloads. `GET /v1/compliance`
 also returns `compliance_running`, so a caller can tell "no verdicts from a
 running validator" from "no verdicts because nothing is watching". When the

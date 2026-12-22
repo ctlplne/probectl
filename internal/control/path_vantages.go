@@ -10,7 +10,9 @@ import (
 	"context"
 	"net/http"
 	"sort"
+	"time"
 
+	"github.com/ctlplne/probectl/internal/apierror"
 	"github.com/ctlplne/probectl/internal/otel"
 	"github.com/ctlplne/probectl/internal/path"
 	"github.com/ctlplne/probectl/internal/store"
@@ -31,6 +33,12 @@ type pathVantage struct {
 	Direction     string `json:"direction,omitempty"`
 	PeerAgentID   string `json:"peer_agent_id,omitempty"`
 	PeerAgentName string `json:"peer_agent_name,omitempty"`
+	// Whether a path was traced from here yet, and when the newest one was. A
+	// reader can then open a vantage that has one, and need not ask for a path
+	// that does not exist (DPR-1105). Only the list route answers it, for the
+	// first maxOverlayVantages.
+	HasPath  *bool      `json:"has_path,omitempty"`
+	LatestAt *time.Time `json:"latest_at,omitempty"`
 }
 
 // handleGetPathVantages lists where a test's path can be read from: the
@@ -49,6 +57,17 @@ func (s *Server) handleGetPathVantages(w http.ResponseWriter, r *http.Request) e
 	items, err := s.pathVantagesFor(r, tid, test)
 	if err != nil {
 		return err
+	}
+	for i := range items[:min(len(items), maxOverlayVantages)] {
+		rounds, err := s.pathStore.History(r.Context(), tid, path.VantageKey(pathHost(test.Target), items[i].Vantage), pathstore.HistoryQuery{Limit: 1})
+		if err != nil {
+			return apierror.Internal("path vantage lookup failed").Wrap(err)
+		}
+		found := len(rounds) > 0
+		items[i].HasPath = &found
+		if found {
+			items[i].LatestAt = &rounds[0].ObservedAt
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 	return nil

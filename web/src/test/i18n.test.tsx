@@ -362,7 +362,7 @@ describe('i18n catalog', () => {
       const progress = await screen.findByRole('region', {
         name: messages.ar['onboarding.progress.aria'],
       })
-      const steps = within(progress).getAllByRole('listitem')
+      const steps = await within(progress).findAllByRole('listitem')
       const expected = [
         ['credential', messages.ar['onboarding.progress.credential']],
         ['connected', messages.ar['onboarding.progress.connected']],
@@ -389,9 +389,9 @@ describe('i18n catalog', () => {
         name: messages.ar['onboarding.progress.aria'],
       })
       expect(
-        within(collisionProgress)
-          .getAllByRole('listitem')
-          .map((item) => item.getAttribute('data-readiness-step')),
+        (await within(collisionProgress).findAllByRole('listitem')).map((item) =>
+          item.getAttribute('data-readiness-step'),
+        ),
       ).toEqual(expected.map(([id]) => id))
 
       const duplicateKeyDiagnostics = consoleError.mock.calls

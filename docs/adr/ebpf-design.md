@@ -44,7 +44,7 @@ Three risks have to be **decided, not discovered**:
    *statically linked* means the TLS library was baked into the executable
    instead of loaded as a shared `libssl.so`. Either way, uprobe symbol
    resolution fails without symbols. → no live L7 capture for those; L3/L4
-   remains available. A socket-layer fallback is not shipped in the beta.
+   remains available. No socket-layer fallback is shipped.
 
 None of these block L3/L4. Risks 1 and 3 are relevant only to the L7/TLS layer;
 the L4 capture path is unaffected by them.
@@ -234,7 +234,7 @@ more brittle code path than the C-library case, with real Go-version sensitivity
 post-GA / out-of-scope-for-GA module** with a documented version-sensitivity
 matrix and separate tests. Go's `crypto/tls` has no **plaintext L7** capture
 through these C-library uprobes. For stripped/static binaries with no resolvable
-symbols, mark live L7 coverage as **unavailable**. The beta has no live socket-layer
+symbols, mark live L7 coverage as **unavailable**. There is no live socket-layer
 fallback. Cleartext parser fixtures do not establish live capture coverage.
 
 ---
@@ -301,7 +301,7 @@ overhead test for the ring-buffer path — all documented in
 | D3 | **CO-RE + BTF**, graceful "unsupported" when BTF is absent (the automatic **BTFHub** fallback was deferred — the probe names it as the manual avenue) | portability across the distro matrix without per-kernel builds |
 | D4 | L3/L4 via **stable tracepoints** first, CO-RE struct reads where required | minimizes per-kernel offset risk. Since `ING-23` the tracepoint is attached raw (no tracefs, so non-root works) and the tuple is read via CO-RE from the socket it passes |
 | D5 | **Go-TLS is a separate post-GA sub-module**, not an OpenSSL variant | Go ABI + uretprobe incompatibility |
-| D6 | **No live L7** for stripped/static binaries in the beta; socket-layer fallback not shipped | uprobe symbol resolution fails there; L3/L4 remains available |
+| D6 | **No live L7** for stripped/static binaries; socket-layer fallback not shipped | uprobe symbol resolution fails there; L3/L4 remains available |
 | D7 | **CI = userspace unit tests + recorded fixtures**; privileged integration test behind a BTF-kernel runner | no-kernel CI is the norm |
 
 The realistic cost risk is the **Go-TLS** path, contained by D5 plus explicit
@@ -336,7 +336,7 @@ For the L7/TLS layer specifically:
 8. **Go-TLS as its own module** — ret-offset disassembly + goroutine tracking +
    Go-version sensitivity; ship with a documented coverage matrix.
 9. **Stripped/static coverage** — mark live L7 "unavailable" on those edges. No
-   socket-layer fallback is shipped in the beta.
+   socket-layer fallback is shipped.
 
 ---
 

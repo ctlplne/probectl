@@ -1715,31 +1715,6 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/TenantHeader"
-          },
-          {
-            "name": "q",
-            "in": "query",
-            "schema": {
-              "type": "string"
-            },
-            "description": "Case-insensitive server-side search across endpoint id, summary, and privacy-allowed attributes."
-          },
-          {
-            "name": "cause",
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "all",
-                "impaired",
-                "wifi",
-                "local",
-                "isp",
-                "network",
-                "none"
-              ]
-            },
-            "description": "Server-side attribution filter."
           }
         ],
         "requestBody": {
@@ -7220,6 +7195,88 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/v1/ai/consent": {
+      "get": {
+        "x-required-permission": "governance.read",
+        "operationId": "getAIConsent",
+        "summary": "Whether the calling tenant allows AI outside probectl to receive its data",
+        "description": "Works on every edition. ai_remote_egress is false until a tenant admin turns it on. While it is false, a remote AI model and every MCP client are refused, and each refusal is on the tenant's audit chain. The built-in assistant and a model on the same host send nothing out and need no consent.",
+        "tags": [
+          "ai"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The tenant's answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AIConsent"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "503": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      },
+      "put": {
+        "x-required-permission": "governance.write",
+        "operationId": "setAIConsent",
+        "summary": "Allow or stop AI outside probectl receiving the calling tenant's data",
+        "description": "Works on every edition. Changes only this answer; the rest of the governance policy is untouched. ai_remote_egress is required, so an empty body changes nothing. The tenant comes from the signed-in principal, never the body, and a provider operator cannot set it. The change is written to the tenant's hash-chained audit stream in the same transaction (ai.consent_set), with the answer it replaced. It applies to the next call. Redaction and the audit record of every call that leaves still apply.",
+        "tags": [
+          "ai"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AIConsent"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The tenant's new answer.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AIConsent"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "422": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "503": {
+            "$ref": "#/components/responses/ErrorResponse"
           }
         }
       }
@@ -14329,7 +14386,7 @@
                     "items": {
                       "type": "array",
                       "items": {
-                        "type": "object"
+                        "$ref": "#/components/schemas/ComplianceRuleResult"
                       }
                     },
                     "coverage": {
@@ -15598,7 +15655,7 @@
         "tags": [
           "threat"
         ],
-        "description": "Tenant-authenticated, flow.read-gated lookup of the shared open-data context for an IP: ASN and AS name (Team Cymru), country/city/coordinates (operator-supplied GeoLite2), RIR allocation registry/status/date (RIR delegated stats), and IXP presence (PeeringDB), each with per-source AUP provenance. The payload is shared public-dataset context about the queried address; no tenant-owned data is returned. Lookups share the flow-ingest enrichment cache. 503 when no enrichment source is configured. Complete operator-supplied AWS/Google/Cloudflare/Salesforce/Zoom/Microsoft365 publisher exports contribute services with all overlapping range labels, original version/digest/publication/fetch clocks and current expiry. Stale, disabled or unavailable lists return no service matches; shared IP-cache hits recheck freshness. Published infrastructure ranges do not prove an application or customer identity. No per-IP remote lookup is performed by these sources.",
+        "description": "Tenant-authenticated, flow.read-gated lookup of the shared open-data context for an IP: ASN and AS name (Team Cymru), country/city/coordinates (operator-supplied GeoLite2), RIR allocation registry/status/date (RIR delegated stats), and IXP presence (PeeringDB), each with per-source AUP provenance. The payload is shared public-dataset context about the queried address; no tenant-owned data is returned. Lookups share the flow-ingest enrichment cache. When no enrichment source is turned on the answer is 200 with configured false and how to turn one on. Complete operator-supplied AWS/Google/Cloudflare/Salesforce/Zoom/Microsoft365 publisher exports contribute services with all overlapping range labels, original version/digest/publication/fetch clocks and current expiry. Stale, disabled or unavailable lists return no service matches; shared IP-cache hits recheck freshness. Published infrastructure ranges do not prove an application or customer identity. No per-IP remote lookup is performed by these sources.",
         "parameters": [
           {
             "$ref": "#/components/parameters/TenantHeader"
@@ -15621,6 +15678,14 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "configured": {
+                      "type": "boolean",
+                      "description": "Present and false only when no enrichment source is turned on."
+                    },
+                    "detail": {
+                      "type": "string",
+                      "description": "How to turn a source on, when none is."
+                    },
                     "ip": {
                       "type": "string"
                     },
@@ -15801,6 +15866,31 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/TenantHeader"
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Case-insensitive server-side search across endpoint id, summary, and privacy-allowed attributes."
+          },
+          {
+            "name": "cause",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "impaired",
+                "wifi",
+                "local",
+                "isp",
+                "network",
+                "none"
+              ]
+            },
+            "description": "Server-side attribution filter."
           }
         ],
         "responses": {
@@ -16379,8 +16469,8 @@
           "403": {
             "$ref": "#/components/responses/ErrorResponse"
           },
-          "404": {
-            "$ref": "#/components/responses/ErrorResponse"
+          "204": {
+            "description": "No engagement has been started."
           },
           "409": {
             "$ref": "#/components/responses/ErrorResponse"
@@ -18976,7 +19066,7 @@
                     "items": {
                       "type": "array",
                       "items": {
-                        "type": "object"
+                        "$ref": "#/components/schemas/OTLPTokenInfo"
                       }
                     }
                   }
@@ -29502,7 +29592,7 @@
           },
           "target": {
             "type": "string",
-            "description": "Required for all types except noop. For browser tests this is the start URL unless params.script supplies start_url."
+            "description": "Required for all types except noop. An http target is a full http or https URL. A tcp, udp or voice target is host:port, or a host with params.port. An icmp or dns target is one host name or IP address. For browser tests this is the start URL unless params.script supplies start_url. A target no agent could probe is refused with 422; an edit may leave one saved earlier as it is."
           },
           "interval_seconds": {
             "type": "integer",
@@ -29571,7 +29661,7 @@
         "description": "Whether agents will run the test. will_not_run: every agent refuses the definition (a private or loopback target without params.allow_private_targets). refused: at least one agent reported refusing it after applying the tenant's test set.",
         "properties": {
           "state": {"type": "string", "enum": ["ok", "will_not_run", "refused"]},
-          "reason": {"type": "string", "description": "The agent admission reason, for example private_target, type_not_allowed or interval_below_floor."},
+          "reason": {"type": "string", "description": "The agent admission reason, for example private_target, type_not_allowed, needs_browser or interval_below_floor."},
           "detail": {"type": "string", "description": "What to change so agents run the test."},
           "refusing_agents": {
             "type": "array",
@@ -30460,6 +30550,15 @@
           },
           "peer_agent_name": {
             "type": "string"
+          },
+          "has_path": {
+            "type": "boolean",
+            "description": "Whether a path has been traced from here yet. Absent when it was not checked, past the first vantages of a long list."
+          },
+          "latest_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the newest path from here was traced. Absent when there is none."
           }
         }
       },
@@ -33890,6 +33989,17 @@
             "type": "boolean",
             "description": "Informational only: the authenticated principal has resource-scoped RBAC grants. Does not confer tenant-wide permission; actions still require scoped RBAC and ABAC."
           },
+          "licensed_surfaces": {
+            "type": "array",
+            "description": "The licensed tenant surfaces this server serves, so a client asks only for what exists. Empty in the free edition.",
+            "items": {
+              "type": "string",
+              "enum": [
+                "remediation",
+                "security_keys"
+              ]
+            }
+          },
           "rmm_inventory_sync": {
             "type": "boolean",
             "description": "An inventory site is configured for this tenant and the user has an import write grant. Starting a sync still requires current routing-context authorization."
@@ -35802,6 +35912,127 @@
           }
         },
         "description": "Server-authored sovereignty state. Clients must not infer locality from model names or configuration text."
+      },
+      "OTLPTokenInfo": {
+        "type": "object",
+        "description": "An OpenTelemetry sender's token, without the secret.",
+        "required": [
+          "id",
+          "name",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_used_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "revoked_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ComplianceRuleResult": {
+        "type": "object",
+        "description": "One segmentation rule's verdict from observed traffic.",
+        "required": [
+          "policy",
+          "rule_id",
+          "from",
+          "to",
+          "ports",
+          "verdict",
+          "violations",
+          "observed_pairs"
+        ],
+        "properties": {
+          "policy": {
+            "type": "string"
+          },
+          "rule_id": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "from": {
+            "type": "string",
+            "description": "The zone the traffic comes from."
+          },
+          "to": {
+            "type": "string",
+            "description": "The zone it goes to."
+          },
+          "ports": {
+            "type": "string"
+          },
+          "frameworks": {
+            "type": "object",
+            "description": "The control each framework names for this rule.",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "violation",
+              "observed_clean",
+              "not_observed"
+            ]
+          },
+          "violations": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Forbidden conversations observed."
+          },
+          "observed_pairs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Conversations of any kind observed between the two zones."
+          },
+          "samples": {
+            "type": "array",
+            "description": "The first forbidden conversations, as evidence.",
+            "items": {
+              "type": "object",
+              "additionalProperties": true
+            }
+          },
+          "first_violated": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "last_violated": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "AIConsent": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "A tenant's answer to sending its data to AI outside probectl.",
+        "properties": {
+          "ai_remote_egress": {
+            "type": "boolean",
+            "description": "true lets a remote AI model and MCP clients receive this tenant's redacted data; false, the default, refuses them."
+          }
+        },
+        "required": [
+          "ai_remote_egress"
+        ]
       },
       "AIFeedbackRequest": {
         "type": "object",

@@ -37,7 +37,7 @@ Both layers live in probectl, so the restriction follows: only the [control plan
 may reach the upstream TSDB. Use a network policy, a private listener or mutual
 [TLS](glossary.md#tls) to enforce that. Anyone who can reach the upstream
 directly can read every tenant's series. [Grafana](glossary.md#grafana) and [federation](glossary.md#federation) must query
-probectl's own routes (`/v1/prometheus/federate`, `/v1/prometheus/write` and `/v1/grafana/api/v1/*`, [`v1.go:141-153`](../internal/control/v1.go)), never the upstream.
+probectl's own routes (`/v1/prometheus/federate`, `/v1/prometheus/write` and `/v1/grafana/api/v1/*`, [`v1.go:140-151`](../internal/control/v1.go)), never the upstream.
 
 ## 0b. Audit WORM export
 
@@ -397,7 +397,7 @@ integration on top of them.
 `self_test_passed` ([`editionsapi.go:71-90`](../internal/control/editionsapi.go),
 [`selftest.go:36-50`](../internal/crypto/selftest.go)). The Admin → Editions card
 shows a FIPS badge when the build tag or the module is present
-([`LifecycleCards.tsx:746`](../web/src/routes/admin/LifecycleCards.tsx)). This is a
+([`LifecycleCards.tsx:747`](../web/src/routes/admin/LifecycleCards.tsx)). This is a
 status indicator. FIPS is a hardening mode, not a feature.
 
 ### FIPS coverage / boundary
@@ -444,7 +444,7 @@ map to the [guardrails](guardrails.md).
 
 - [x] Every listener serves **TLS 1.3** as its minimum, with AEAD-only suites, wherever probectl terminates TLS itself ([`tls.go:59-70`](../internal/crypto/tls.go); the API, [OTLP](glossary.md#otlp) ([OpenTelemetry](glossary.md#opentelemetry) Protocol) and [MCP](glossary.md#mcp) servers, agent mutual TLS and the enrollment client use it). [G7-12](guardrails.md#g7-12--tls-everywhere-fail-closed)
 - [x] Outbound TLS has three policies. `crypto.HardenedClientTLSConfig` gives TLS 1.2 or later with certificate verification, AEAD cipher suites and no `InsecureSkipVerify`; remote model endpoints and other outbound fetches use it, and [gNMI](glossary.md#gnmi) devices use the same policy with an operator [CA](glossary.md#ca) (certificate authority) file ([`tls.go:98-124`](../internal/crypto/tls.go)). The [canary](glossary.md#canary) [HTTP](glossary.md#http) probe sets TLS 1.2 as its minimum but sets `InsecureSkipVerify` and verifies by hand in `VerifyConnection`, so it can capture an invalid chain; an invalid certificate still fails the probe ([`http.go:332-345`](../internal/canary/http.go)). A separate TLS-posture observation handshake uses a TLS 1.0 floor and makes no trust decision: it only records what the server offers ([`http.go:374-386`](../internal/canary/http.go)).
-- [x] A control-plane listener without TLS starts only when you bind to loopback or opt in with `PROBECTL_ALLOW_PLAINTEXT_HTTP` ([`server.go:909-916`](../internal/control/server.go); default in [Configuration](configuration.md)). Leave the opt-in off in a hardened deployment. [G7-12](guardrails.md#g7-12--tls-everywhere-fail-closed)
+- [x] A control-plane listener without TLS starts only when you bind to loopback or opt in with `PROBECTL_ALLOW_PLAINTEXT_HTTP` ([`server.go:911-918`](../internal/control/server.go); default in [Configuration](configuration.md)). Leave the opt-in off in a hardened deployment. [G7-12](guardrails.md#g7-12--tls-everywhere-fail-closed)
 - [x] The agent-to-control-plane channel is mutual TLS ([mTLS](glossary.md#mtls)) with a tenant-bound identity, and has no plaintext transport. [G7-4](guardrails.md#g7-4--mtls-between-agents-and-the-control-plane)
 - [x] The Helm chart serves HTTPS directly from `control.tls.existingSecret`; `control.tls.enabled` defaults to true and the chart schema requires the secret ([`values.yaml:108-113`](../deploy/helm/probectl/values.yaml)). The chart's `allowPlaintextHTTP` is `false` ([`values.yaml:317`](../deploy/helm/probectl/values.yaml)). The production Compose file serves HTTPS on the application listener.
 - [x] The control plane sets `Strict-Transport-Security` (HSTS, HTTP Strict Transport Security), a Content Security Policy (CSP, the page's allowlist of what may load or run), `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and `Cache-Control: no-store` on authenticated paths ([`middleware.go:39-86`](../internal/control/middleware.go)). The HSTS keys and defaults are in [Configuration](configuration.md). [G7-12](guardrails.md#g7-12--tls-everywhere-fail-closed)

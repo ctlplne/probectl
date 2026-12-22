@@ -27,7 +27,7 @@ The journey has five steps. Each step ends in something you can check.
 
 ### What is built and what is not
 
-The [product contract](../contract/product-contract.json) marks F33 (multi-region and high availability, [HA](../glossary.md#ha)) **partial**, and [High availability](../ha.md) says the beta claims no high availability.
+The [product contract](../contract/product-contract.json) marks F33 (multi-region and high availability, [HA](../glossary.md#ha)) **partial**, and [High availability](../ha.md) says probectl claims no high availability yet.
 
 The contract also marks F47 (network chaos) **partial**, and [Limitations](../limitations.md#built-not-yet-served-edges) lists what is not served.
 
@@ -48,7 +48,7 @@ The running example uses the control plane at `https://control.example`, with it
 **What happens inside.**
 
 1. Migrations run first. They are additive, so the still-running release keeps working. The migration gate rejects a destructive change (`make migration-gate`, [Zero-downtime lifecycle](../lifecycle.md#migrations-expandcontract-the-rollback-contract)). `probectl-control migrate` applies them and exits ([`main.go`](../../cmd/probectl-control/main.go)).
-2. On `SIGTERM` or `SIGINT` (the signals that ask a process to shut down cleanly) the replica sets a draining flag. `/readyz` then answers `503 draining` while `/healthz` stays `200`, so the load balancer stops routing new requests before the replica exits ([`handlers.go`](../../internal/control/handlers.go) lines 28 to 45, [`server.go`](../../internal/control/server.go) lines 405 to 406). The unit test `TestReadyzDrains` checks both answers ([`drain_test.go`](../../internal/control/drain_test.go)).
+2. On `SIGTERM` or `SIGINT` (the signals that ask a process to shut down cleanly) the replica sets a draining flag. `/readyz` then answers `503 draining` while `/healthz` stays `200`, so the load balancer stops routing new requests before the replica exits ([`handlers.go`](../../internal/control/handlers.go) lines 28 to 45, [`server.go`](../../internal/control/server.go) lines 407 to 408). The unit test `TestReadyzDrains` checks both answers ([`drain_test.go`](../../internal/control/drain_test.go)).
 3. The shipped [Helm](../glossary.md#helm) chart points the readiness probe at `/readyz` and the liveness probe at `/healthz` ([`deployment.yaml`](../../deploy/helm/probectl/templates/deployment.yaml) lines 191 to 203). Its pod disruption budget is off by default ([`values.yaml`](../../deploy/helm/probectl/values.yaml) lines 435 to 440).
 4. The drain window is `PROBECTL_SHUTDOWN_TIMEOUT`, and `PROBECTL_DRAIN_GRACE` keeps the listener open while readiness reports `503` ([Configuration](../configuration.md)).
 
@@ -138,7 +138,7 @@ With an unreachable database, a dummy password and a placeholder envelope key, t
 
 **What it does.** It injects four local faults and prints one counter row: a full agent buffer, memory pressure on a limiter, a killed worker process, and a dropped loopback dependency.
 
-**What happens inside.** `make chaos-dependency-drill` runs `go run ./cmd/probectl-chaos-dependency-drill` ([Makefile](../../Makefile) lines 679 to 681). The drill uses a temporary directory, a throwaway worker process and a loopback [TCP](../glossary.md#tcp-and-udp) listener. It exits non-zero unless all four recovery assertions pass ([`dependency_drill.go`](../../internal/chaos/dependency_drill.go) lines 67 to 130).
+**What happens inside.** `make chaos-dependency-drill` runs `go run ./cmd/probectl-chaos-dependency-drill` ([Makefile](../../Makefile) lines 683 to 685). The drill uses a temporary directory, a throwaway worker process and a loopback [TCP](../glossary.md#tcp-and-udp) listener. It exits non-zero unless all four recovery assertions pass ([`dependency_drill.go`](../../internal/chaos/dependency_drill.go) lines 67 to 130).
 
 This is a local evidence drill. It is not a served production workflow, not a remote chaos API, and not an automated remediation surface. It does not call the control-plane API, is not exposed through REST/UI/MCP/agent control, and never mutates a live cluster. The served-surface absence is tracked in [Limitations](../limitations.md#built-not-yet-served-edges).
 

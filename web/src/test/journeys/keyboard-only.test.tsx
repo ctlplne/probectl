@@ -269,7 +269,7 @@ describe('J1-J6 keyboard-only completion', () => {
     const stopPointerWatch = watchPointerEvents()
     vi.stubGlobal('fetch', installJourneyFetch())
     renderApp('/onboarding', {
-      me: { permissions: ['agent.write', 'test.write', 'directory.write'] },
+      me: { permissions: ['agent.read', 'agent.write', 'test.write', 'directory.write'] },
     })
     expect(await screen.findByText(/0 of 4 readiness steps/i)).toBeInTheDocument()
 

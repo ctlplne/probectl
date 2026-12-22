@@ -184,7 +184,7 @@ With an `env:` reference the secret lives in the environment of the
 `probectl-control` process, which is as safe as that environment. A `vault:`
 reference reads it from your Vault. The `aws:`, `azure:` and `gcp:`
 secret-manager backends exist in code, but [Secrets integration](secrets.md)
-says they have no real-backend proof and the beta does not support them.
+says they have no real-backend proof and are not supported yet.
 
 What the database stores is the result, not the credential: a JSON document of
 resource IDs, types, states, address ranges and links, plus the provider,
@@ -305,8 +305,8 @@ to stay visible.
 Sources: [`TopologyPage.tsx:336-350`](../web/src/routes/TopologyPage.tsx),
 [`messages.ts:223`](../web/src/i18n/messages.ts),
 [`topologyapi.go:121-129`](../internal/control/topologyapi.go),
-[`v1.go:168`](../internal/control/v1.go),
-[`surfaces.go:635`](../internal/cli/surfaces.go),
+[`v1.go:166`](../internal/control/v1.go),
+[`surfaces.go:637`](../internal/cli/surfaces.go),
 [`mcp/cloud_topology.go:26-32`](../internal/ai/mcp/cloud_topology.go),
 [`mcp_cloud_topology.go:22-48`](../internal/control/mcp_cloud_topology.go).
 The `History & filters` label is asserted by

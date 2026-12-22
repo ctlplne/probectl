@@ -85,16 +85,16 @@ Proof: `TestBundleHasNoSecrets` and `TestScrubberCoversJSONEscapedSecret` ([`sup
 
 | Method | Needs | What you get |
 | --- | --- | --- |
-| `GET /v1/diagnostics/bundle` | the `diagnostics.read` permission | the live bundle as a download named `probectl-support-bundle.tar.gz`. The Admin page, Support & diagnostics, has a download link ([`LifecycleCards.tsx`](../web/src/routes/admin/LifecycleCards.tsx) line 441). |
+| `GET /v1/diagnostics/bundle` | the `diagnostics.read` permission | the live bundle as a download named `probectl-support-bundle.tar.gz`. The Admin page, Support & diagnostics, has a download link ([`LifecycleCards.tsx`](../web/src/routes/admin/LifecycleCards.tsx) line 442). |
 | `probectl diagnostics bundle` | the same permission, through `PROBECTL_API_URL` and `PROBECTL_API_TOKEN` | the same bytes written to standard output, so redirect them to a file |
 | `GET /v1/diagnostics` and `probectl diagnostics status` | the same permission | the deep-health report as JSON, plus `self_metrics` and `build` |
 | `probectl-control support-bundle [-o file]` | shell access to the control-plane host and its environment | the offline bundle, with no running server |
 
-The CLI prints a download exactly as the server sent it ([`generic.go`](../internal/cli/generic.go) line 592), so `probectl diagnostics bundle` without a redirect writes compressed bytes to your terminal.
+The CLI prints a download exactly as the server sent it ([`generic.go`](../internal/cli/generic.go) line 593), so `probectl diagnostics bundle` without a redirect writes compressed bytes to your terminal.
 
 The offline `probectl-control support-bundle -o file` creates a private `0600` file and refuses an existing path or symlink. Choose a new filename for each capture; the archive still contains operational details after secret redaction.
 
-**Who holds `diagnostics.read`.** The permission is registered by migration [`0034_diagnostics.sql`](../migrations/0034_diagnostics.sql). The system `admin` role holds every permission ([`0094`](../migrations/0094_system_roles_every_tenant.sql)). Migration [`0103`](../migrations/0103_system_role_operator_key_exclusions.sql) removed it from the `viewer` and `editor` roles, and `EnsureSystemRoles` ([`rbac.go`](../internal/store/rbac.go) lines 502-503) keeps it out of new tenants. The routes are declared with this permission in [`v1.go`](../internal/control/v1.go) lines 204-205.
+**Who holds `diagnostics.read`.** The permission is registered by migration [`0034_diagnostics.sql`](../migrations/0034_diagnostics.sql). The system `admin` role holds every permission ([`0094`](../migrations/0094_system_roles_every_tenant.sql)). Migration [`0103`](../migrations/0103_system_role_operator_key_exclusions.sql) removed it from the `viewer` and `editor` roles, and `EnsureSystemRoles` ([`rbac.go`](../internal/store/rbac.go) lines 502-503) keeps it out of new tenants. The routes are declared with this permission in [`v1.go`](../internal/control/v1.go) lines 202-203.
 
 The report and the bundle routes are in the generated Go client ([`pkg/sdk/sdk.gen.go`](../pkg/sdk/sdk.gen.go), `GetV1Diagnostics`) and the generated TypeScript client ([`web/src/api/sdk.gen.ts`](../web/src/api/sdk.gen.ts)).
 

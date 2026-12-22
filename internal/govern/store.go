@@ -188,23 +188,14 @@ func (s *PolicyStore) SetTenantL7CaptureRedaction(ctx context.Context, tenantID,
 	if auditTx == nil {
 		return ErrAuditReceiptRequired
 	}
-	tctx := tenancy.WithTenant(ctx, tenancy.ID(tenantID))
-	return tenancy.InTenantProviderMaintenance(tctx, s.pool, func(ctx context.Context, sc tenancy.Scope) error {
-		if sc.Tenant.String() != tenantID {
-			return fmt.Errorf("govern: l7 policy tenant %q does not match transaction scope %q", tenantID, sc.Tenant)
-		}
-		prior, err := lockL7CaptureRedactionTx(ctx, sc.Q, tenantID)
-		if err != nil {
+	var prior string
+	return s.auditedWrite(ctx, tenantID, func(ctx context.Context, q tenancy.Querier) error {
+		var err error
+		if prior, err = lockL7CaptureRedactionTx(ctx, q, tenantID); err != nil {
 			return err
 		}
-		if err := upsertL7CaptureRedactionTx(ctx, sc.Q, tenantID, mode, by); err != nil {
-			return err
-		}
-		if _, err := sc.Q.Exec(ctx, "SET LOCAL ROLE "+pgx.Identifier{tenancy.AppRole}.Sanitize()); err != nil {
-			return fmt.Errorf("govern: assume app role for tenant audit receipt: %w", err)
-		}
-		return auditTx(ctx, sc, prior)
-	})
+		return upsertL7CaptureRedactionTx(ctx, q, tenantID, mode, by)
+	}, func(ctx context.Context, sc tenancy.Scope) error { return auditTx(ctx, sc, prior) })
 }
 
 // lockL7CaptureRedactionTx serializes this tenant's L7 policy writers and
@@ -212,8 +203,8 @@ func (s *PolicyStore) SetTenantL7CaptureRedaction(ctx context.Context, tenantID,
 // tenant with no governance row yet (nothing to row-lock), and FOR UPDATE
 // waits for any other writer of the row to commit before reading it.
 func lockL7CaptureRedactionTx(ctx context.Context, q tenancy.Querier, tenantID string) (string, error) {
-	if _, err := q.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('l7_capture_redaction:'||$1::text, 0))`, tenantID); err != nil {
-		return "", fmt.Errorf("govern: lock l7 policy: %w", err)
+	if err := lockGovernanceSetting(ctx, q, "l7_capture_redaction", tenantID); err != nil {
+		return "", err
 	}
 	var mode string
 	err := q.QueryRow(ctx, `SELECT l7_capture_redaction FROM tenant_governance WHERE tenant_id = $1 FOR UPDATE`, tenantID).Scan(&mode)
@@ -298,21 +289,40 @@ func (s *PolicyStore) SetTenantPolicy(ctx context.Context, tenantID string, pol 
 	if auditTx == nil {
 		return ErrAuditReceiptRequired
 	}
+	return s.auditedWrite(ctx, tenantID, func(ctx context.Context, q tenancy.Querier) error {
+		return UpsertPolicyTx(ctx, q, tenantID, pol, by)
+	}, auditTx)
+}
+
+// auditedWrite runs one change to the tenant's governance row and appends its
+// audit receipt in ONE transaction. The row is provider-owned (0111 write
+// fence), so write runs under the provider role inside a tenant-bound
+// maintenance transaction; receipt runs after switching to the tenant's app
+// role, the only role that may append to the tenant's own audit chain (0045).
+// The tenant is the caller's scope, never a request value (G7-1), and a failed
+// receipt rolls the change back (G7-7).
+func (s *PolicyStore) auditedWrite(ctx context.Context, tenantID string, write func(context.Context, tenancy.Querier) error, receipt func(context.Context, tenancy.Scope) error) error {
 	tctx := tenancy.WithTenant(ctx, tenancy.ID(tenantID))
 	return tenancy.InTenantProviderMaintenance(tctx, s.pool, func(ctx context.Context, sc tenancy.Scope) error {
 		if sc.Tenant.String() != tenantID {
 			return fmt.Errorf("govern: policy tenant %q does not match transaction scope %q", tenantID, sc.Tenant)
 		}
-		// Provider role: write the provider-owned policy row, scoped by the
-		// caller's tenant identity (defense in depth above the bound GUC).
-		if err := UpsertPolicyTx(ctx, sc.Q, tenantID, pol, by); err != nil {
+		if err := write(ctx, sc.Q); err != nil {
 			return err
 		}
-		// Tenant app role: the tamper-evident TENANT audit receipt. The GUC stays
-		// bound across the role switch, so the append is RLS-scoped to this tenant.
 		if _, err := sc.Q.Exec(ctx, "SET LOCAL ROLE "+pgx.Identifier{tenancy.AppRole}.Sanitize()); err != nil {
 			return fmt.Errorf("govern: assume app role for tenant audit receipt: %w", err)
 		}
-		return auditTx(ctx, sc)
+		return receipt(ctx, sc)
 	})
+}
+
+// lockGovernanceSetting serializes this tenant's writers of one setting. The
+// transaction-scoped lock covers a tenant with no governance row yet, where
+// there is nothing to lock; the caller's FOR UPDATE covers one that has a row.
+func lockGovernanceSetting(ctx context.Context, q tenancy.Querier, setting, tenantID string) error {
+	if _, err := q.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1::text||':'||$2::text, 0))`, setting, tenantID); err != nil {
+		return fmt.Errorf("govern: lock %s: %w", setting, err)
+	}
+	return nil
 }

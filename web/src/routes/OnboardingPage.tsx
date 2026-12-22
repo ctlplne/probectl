@@ -15,6 +15,7 @@ import {
   ErrorState,
   Field,
   Icon,
+  LoadingState,
   Select,
   StatusDot,
 } from '../components'
@@ -162,7 +163,8 @@ export function OnboardingPage() {
   const { t } = useI18n()
   const time = useTime()
   const { permissions } = useAuth()
-  const onboardingProgress = useOnboardingProgress()
+  const canReadProgress = permissions.includes('agent.read')
+  const onboardingProgress = useOnboardingProgress({ enabled: canReadProgress })
   const mintAgent = useMintAgentEnrollToken()
   const createTest = useCreateTest()
   const createInvite = useCreateScimToken()
@@ -275,6 +277,8 @@ export function OnboardingPage() {
     persistedProgress?.readiness_steps_complete ??
     operationalProgress.filter((item) => item.done).length
   const activeProgressId = progress.find((item) => !item.done)?.id
+  // The first answer is on its way; a failed read shows the steps, uncounted.
+  const checking = onboardingProgress.isLoading && onboardingProgress.failureCount === 0
 
   function submitAgent(e: FormEvent) {
     e.preventDefault()
@@ -362,28 +366,35 @@ export function OnboardingPage() {
       <section className={styles.progress} aria-label={t('onboarding.progress.aria')}>
         <div className={styles.progressHeader}>
           <h2>{t('onboarding.progress.title')}</h2>
-          {/* The API excludes setup artifacts from operational readiness. */}
-          <Badge tone={progressComplete === progressTotal ? 'success' : 'info'}>
-            {t('onboarding.progress.count', {
-              complete: progressComplete,
-              total: progressTotal,
-            })}
-          </Badge>
+          {/* The API excludes setup artifacts from operational readiness. Until
+              it answers there is nothing to count, so nothing says "0 of 4". */}
+          {persistedProgress ? (
+            <Badge tone={progressComplete === progressTotal ? 'success' : 'info'}>
+              {t('onboarding.progress.count', {
+                complete: progressComplete,
+                total: progressTotal,
+              })}
+            </Badge>
+          ) : null}
         </div>
+        {checking ? <LoadingState label={t('onboarding.progress.loading')} /> : null}
         {/* The setup token is shown apart from the readiness steps it is not
             counted in, so the badge's total matches the cards under it. */}
-        {[
-          {
-            key: 'setup',
-            label: t('onboarding.progress.group.setup'),
-            items: setupProgress,
-          },
-          {
-            key: 'readiness',
-            label: t('onboarding.progress.group.readiness'),
-            items: operationalProgress,
-          },
-        ].map((group) =>
+        {(checking
+          ? []
+          : [
+              {
+                key: 'setup',
+                label: t('onboarding.progress.group.setup'),
+                items: setupProgress,
+              },
+              {
+                key: 'readiness',
+                label: t('onboarding.progress.group.readiness'),
+                items: operationalProgress,
+              },
+            ]
+        ).map((group) =>
           group.items.length === 0 ? null : (
             <div key={group.key} className={styles.progressGroup}>
               <h3 className={styles.progressGroupLabel}>{group.label}</h3>

@@ -367,8 +367,8 @@ is redacted in the server process, and the egress receipt is written before the 
 [Remote-AI egress](ai-egress.md#remote-provider-resilience).
 
 A call that the consent check refuses comes back as a JSON-RPC result, not a JSON-RPC error: the
-result has `isError: true` and one text item that carries the gate's denial message, which names
-`tenant_governance.ai_remote_egress` (`server.go:424-438`, `server.go:832-848`, `ai/egress.go:75-78`).
+result has `isError: true` and one text item that carries the gate's denial message, which says where a
+tenant admin can allow it (`server.go:424-438`, `server.go:832-848`, `ErrEgressDenied` in `ai/egress.go`).
 Nothing is sent to the model.
 
 Four facts belong to the MCP surface:
@@ -744,7 +744,7 @@ remediation, or approves a proposal. The initial catalog has one write, `propose
 | --- | --- | --- |
 | `-32004` "authorization policy is temporarily unavailable" | The ABAC policies cannot be loaded, or the deployment has no database pool. | Check the control plane's database; clients may retry. |
 | `-32004` "durable audit is temporarily unavailable" | The call audit or egress audit could not be written. | Check the database; no result was produced. |
-| An `isError` result naming consent | The tenant has not consented to external AI egress. | Follow [Remote-AI egress, turning it on](ai-egress.md#turning-it-on). |
+| An `isError` result, "this tenant has not allowed AI outside probectl to receive its data" | Consent is off, as it is on every new install. | A tenant admin allows it under Admin, Data & retention, **AI outside probectl** ([Remote-AI egress](ai-egress.md#turning-it-on)). |
 | `-32002` "missing permission: X" | The token's user, or its scope, lacks X. | Grant X to the user, or mint a token with a wider scope. |
 | `-32003` and HTTP `429` | Tenant rate limit or fairness refusal. | Back off for the `Retry-After` period. |
 | HTTP `403` "origin is not allowed" | A browser sent an `Origin` not in `PROBECTL_MCP_ALLOWED_ORIGINS`. | List the exact origin, or use a native client. |

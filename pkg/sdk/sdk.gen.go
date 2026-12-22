@@ -144,6 +144,11 @@ type AICitation struct {
 	EvidenceId string `json:"evidence_id,omitempty"`
 }
 
+// A tenant's answer to sending its data to AI outside probectl.
+type AIConsent struct {
+	AiRemoteEgress bool `json:"ai_remote_egress"`
+}
+
 type AIEvidence struct {
 	Domain     string         `json:"domain,omitempty"`
 	Fields     map[string]any `json:"fields,omitempty"`
@@ -1612,6 +1617,23 @@ type ComplianceFlowManifestDefinition struct {
 type ComplianceFlowSource struct {
 	ContextId string `json:"context_id"`
 	EntityId  string `json:"entity_id"`
+}
+
+// One segmentation rule's verdict from observed traffic.
+type ComplianceRuleResult struct {
+	Description   string            `json:"description,omitempty"`
+	FirstViolated string            `json:"first_violated,omitempty"`
+	Frameworks    map[string]string `json:"frameworks,omitempty"`
+	From          string            `json:"from"`
+	LastViolated  string            `json:"last_violated,omitempty"`
+	ObservedPairs int               `json:"observed_pairs"`
+	Policy        string            `json:"policy"`
+	Ports         string            `json:"ports"`
+	RuleId        string            `json:"rule_id"`
+	Samples       []map[string]any  `json:"samples,omitempty"`
+	To            string            `json:"to"`
+	Verdict       string            `json:"verdict"`
+	Violations    int               `json:"violations"`
 }
 
 // Content-free reference to the exact redacted device config snapshots behind a projected drift event.
@@ -4345,6 +4367,7 @@ type Me struct {
 	DisplayName      string   `json:"display_name,omitempty"`
 	Email            string   `json:"email,omitempty"`
 	HasScopedGrants  *bool    `json:"has_scoped_grants,omitempty"`
+	LicensedSurfaces []string `json:"licensed_surfaces,omitempty"`
 	Locale           string   `json:"locale,omitempty"`
 	MfaSatisfied     *bool    `json:"mfa_satisfied,omitempty"`
 	Permissions      []string `json:"permissions"`
@@ -4537,6 +4560,15 @@ type NetBoxTagPreviewTarget struct {
 	TagRevision       string `json:"tag_revision"`
 	TargetId          string `json:"target_id"`
 	TargetKind        string `json:"target_kind"`
+}
+
+// An OpenTelemetry sender's token, without the secret.
+type OTLPTokenInfo struct {
+	CreatedAt  string `json:"created_at"`
+	Id         string `json:"id"`
+	LastUsedAt string `json:"last_used_at,omitempty"`
+	Name       string `json:"name"`
+	RevokedAt  string `json:"revoked_at,omitempty"`
 }
 
 type OnboardingFinding struct {
@@ -4749,7 +4781,9 @@ type PathVantage struct {
 	AgentId       string `json:"agent_id,omitempty"`
 	AgentName     string `json:"agent_name,omitempty"`
 	Direction     string `json:"direction,omitempty"`
+	HasPath       *bool  `json:"has_path,omitempty"`
 	Label         string `json:"label"`
+	LatestAt      string `json:"latest_at,omitempty"`
 	PeerAgentId   string `json:"peer_agent_id,omitempty"`
 	PeerAgentName string `json:"peer_agent_name,omitempty"`
 	Vantage       string `json:"vantage"`
@@ -6411,6 +6445,35 @@ func (c *Client) AiAuthor(ctx context.Context, req AiAuthorRequest) (*TestPropos
 	query := url.Values{}
 	var out TestProposal
 	if err := c.doJSON(ctx, http.MethodPost, path, query, req.Body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Whether the calling tenant allows AI outside probectl to receive its data
+type GetAiConsentRequest struct {
+}
+
+func (c *Client) GetAiConsent(ctx context.Context, req GetAiConsentRequest) (*AIConsent, error) {
+	path := "/v1/ai/consent"
+	query := url.Values{}
+	var out AIConsent
+	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Allow or stop AI outside probectl receiving the calling tenant's data
+type SetAiConsentRequest struct {
+	Body *AIConsent `json:"-"`
+}
+
+func (c *Client) SetAiConsent(ctx context.Context, req SetAiConsentRequest) (*AIConsent, error) {
+	path := "/v1/ai/consent"
+	query := url.Values{}
+	var out AIConsent
+	if err := c.doJSON(ctx, http.MethodPut, path, query, req.Body, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -8717,11 +8780,19 @@ func (c *Client) RemoveEgressAllowlistEntry(ctx context.Context, req RemoveEgres
 
 // Endpoint DEM fleet: WiFi/gateway/last-mile health + slowdown attribution
 type ListEndpointsRequest struct {
+	Q     *string `json:"-"`
+	Cause *string `json:"-"`
 }
 
 func (c *Client) ListEndpoints(ctx context.Context, req ListEndpointsRequest) (map[string]any, error) {
 	path := "/v1/endpoints"
 	query := url.Values{}
+	if req.Q != nil {
+		query.Set("q", formatQueryValue(*req.Q))
+	}
+	if req.Cause != nil {
+		query.Set("cause", formatQueryValue(*req.Cause))
+	}
 	var out map[string]any
 	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {
 		return nil, err
@@ -12679,20 +12750,12 @@ func (c *Client) ListTests(ctx context.Context, req ListTestsRequest) (*TestList
 
 // Create a synthetic test
 type CreateTestRequest struct {
-	Q     *string      `json:"-"`
-	Cause *string      `json:"-"`
-	Body  *TestRequest `json:"-"`
+	Body *TestRequest `json:"-"`
 }
 
 func (c *Client) CreateTest(ctx context.Context, req CreateTestRequest) (*Test, error) {
 	path := "/v1/tests"
 	query := url.Values{}
-	if req.Q != nil {
-		query.Set("q", formatQueryValue(*req.Q))
-	}
-	if req.Cause != nil {
-		query.Set("cause", formatQueryValue(*req.Cause))
-	}
 	var out Test
 	if err := c.doJSON(ctx, http.MethodPost, path, query, req.Body, &out); err != nil {
 		return nil, err

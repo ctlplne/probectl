@@ -117,7 +117,7 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 			"code", domain.Code, "status", status, "error", err.Error())
 	}
 	reqID, _ := logging.RequestIDFromContext(r.Context())
-	if writeQuarantineLoginPage(w, r, domain, reqID) {
+	if writeSignInRefusalPage(w, r, domain, status, reqID) {
 		return
 	}
 	writeJSON(w, status, errorBody{Error: errorDetail{

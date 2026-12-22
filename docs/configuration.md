@@ -784,7 +784,7 @@ A heartbeat tells the agent at once when its tenant's set has changed. Each
 central test stamps its server `test_id` on every result. The design is in
 [`adr/central-test-distribution.md`](adr/central-test-distribution.md).
 
-([`testsync.go:238-262`](../internal/agent/testsync.go),
+([`testsync.go:239-263`](../internal/agent/testsync.go),
 [`bundle.go:80-116`](../internal/testsync/bundle.go).)
 
 A test the agent refuses is not run, and the console says so. The heartbeat
@@ -851,7 +851,7 @@ in [`internal/cipolicy`](../internal/cipolicy/agent_private_targets_test.go)
 refuses any shipped agent config, other than the two evaluation canaries, that
 turns it on. The same test fails if a single-tenant evaluation canary loses the
 explicit `true` or the comment above it that says why
-([`agent_private_targets_test.go:109-114`](../internal/cipolicy/agent_private_targets_test.go)).
+([`agent_private_targets_test.go:114-119`](../internal/cipolicy/agent_private_targets_test.go)).
 
 #### Refusals
 
@@ -868,13 +868,15 @@ The agent counts refusals on its metrics endpoint as
 | `type_not_allowed` | one test | the type is not compiled in or not in `allowed_types` |
 | `private_target` | one test | a private target that this agent does not allow |
 | `interval_below_floor` | one test | an interval of zero or less, or under `test_sync.min_interval` |
+| `peer_address_unknown` | one test | an agent-to-agent test whose other agent has not reported an address |
+| `needs_browser` | one test | the test renders its page, and this agent has no browser |
 | `invalid_test` | one test | the canary refused its definition, or the ID is malformed or repeated |
 
 A whole-bundle refusal keeps the last verified set. A per-test refusal drops
 that test and applies the rest of the bundle. Failed pulls count in
 `probectl_agent_testsync_fetch_failures_total`, and the applied version is
 `probectl_agent_testsync_version`
-([`metrics.go:138-144`, `:345-360`](../internal/agent/metrics/metrics.go)).
+([`metrics.go:138-144`, `:345-362`](../internal/agent/metrics/metrics.go)).
 If you restore the control-plane database from a backup older than the version
 an agent runs, the agent refuses the older bundles and keeps its set until the
 version passes it again, or until its `test_sync.state_dir` is cleared.
@@ -903,7 +905,7 @@ A streamed result flows in this order:
    `probectl.network.results`, as Protobuf. The bus key is the `tenant_id`.
 4. A consumer reads the topic and writes to the time-series writer.
 
-([`service.go:527-560`](../internal/agenttransport/service.go),
+([`service.go:523-556`](../internal/agenttransport/service.go),
 [`bus.go:21`](../internal/bus/bus.go).)
 
 #### The three bus modes
@@ -1542,6 +1544,7 @@ These journeys have CLI coverage today:
 | Alert review and response | `probectl alert active\|ack\|silence` | `/v1/alerts*` |
 | Topology and path investigation | `probectl topology show\|whatif` plus `probectl test path <id>` | `/v1/topology*`, `/v1/tests/{id}/path` |
 | Ask and [RCA](glossary.md#rca) (root cause analysis) answer, with a local Markdown handoff | `probectl ai ask --body JSON`; add `--handoff` for the versioned point-in-time artifact | `/v1/ai/ask` |
+| Whether a remote AI model or an MCP client may receive this tenant's data | `probectl ai consent\|set-consent` | `/v1/ai/consent` |
 | Human-gated remediation review | `probectl remediation list\|get\|create\|approve\|reject` | `/v1/remediation/proposals*` |
 | Live detection rules (defaults + overlay) | `probectl threat rules` | `/v1/threat/rules` |
 | SLO and cost posture | `probectl slo list\|export\|definitions\|get\|create\|update\|delete`, `probectl cost summary` | `/v1/slos*`, `/v1/cost/summary` |
@@ -1594,7 +1597,7 @@ The central idea in the keys below: **capture of [L7](glossary.md#l4-and-l7) (ap
 | `PROBECTL_EBPF_CONTROL_PLANE_SERVER_NAME` | (none) | the TLS server name to verify, when it differs from the host in `GRPC_ADDR` |
 | `PROBECTL_EBPF_CONTROL_PLANE_POLICY_INTERVAL` | `5m` | how often the agent re-reads the floor and re-reports its posture: `0` (the 5-minute default) or at least `30s`. The agent enforces the 30-second minimum only when `GRPC_ADDR` is set. What the agent does when the floor tightens, loosens or cannot be read is in [The tenant's redaction floor](ebpf-l7-capture.md#the-tenants-redaction-floor). The control plane rate-limits posture reports per agent (a burst of 5, one more per 10 s) and caches each tenant's floor for 30 s |
 | `PROBECTL_EBPF_FIXTURE_PATH`   | (none)      | replay recorded flows instead of loading eBPF (no-kernel path). Maximum 8 MiB; the agent rejects an oversized fixture at startup |
-| `PROBECTL_EBPF_FIXTURE_REPLAY` | `0` (once)  | with `PROBECTL_EBPF_FIXTURE_PATH`, replay the recording again every interval (a duration such as `60s`, at least the flush interval) so a sample producer keeps reporting like a live agent; `0` replays it once and exits. The evaluation stack sets `60s` |
+| `PROBECTL_EBPF_FIXTURE_REPLAY` | `0` (once)  | with `PROBECTL_EBPF_FIXTURE_PATH`, replay the recording again about every interval (a duration such as `60s`, at least the flush interval) so a sample producer keeps reporting like a live agent. Each wait varies by up to three quarters either way, because a recording repeated on the dot looks like malware calling home and raises a beaconing alert; `0` replays it once and exits. The evaluation stack sets `60s` |
 | `PROBECTL_EBPF_L7_FIXTURE_PATH` | (none)     | replay recorded L7 events (no-kernel L7 path). Maximum 8 MiB; the agent rejects an oversized fixture at startup |
 | `PROBECTL_EBPF_RING_BUFFER_BYTES` | `16777216` | size of the L4 flow kernel-to-userspace ring buffer (the fixed-size queue the kernel fills and the agent drains; 16 MiB; live loader only). `0` means the default. A bigger buffer absorbs bigger flow bursts at the cost of memory. The agent rounds it up to the next power of two at load. **Capped at 268435456 (256 MiB)**; a larger value fails validation |
 | `PROBECTL_EBPF_L7_RING_BUFFER_BYTES` | `16777216` | size of the TLS/plaintext L7 chunk ring buffer (`tls_chunks`, 16 MiB default; live `ebpf` build only). It is separate from the L4 flow ring because L7 chunk bursts and flow bursts are different queues. Rounded and capped like `PROBECTL_EBPF_RING_BUFFER_BYTES` (**capped at 268435456 (256 MiB)**) |
@@ -3274,7 +3277,7 @@ passed.
 | `GOOGLE_APPLICATION_CREDENTIALS` | (none) | Service-account key file. Must be regular, not a symlink, and owner-only on POSIX; enables `gcp:` references (Secret Manager) |
 
 The code registers the CyberArk, AWS, Azure and GCP backends when their
-variables are set, but the beta supports only Vault-compatible KV v2 ([Secrets:
+variables are set, but probectl supports only Vault-compatible KV v2 ([Secrets:
 which backends are supported](secrets.md#which-backends-are-supported)). Backend
 health, as counters and a redacted last error with no secret material, is at
 `GET /v1/secrets/health` and on the Admin page.
@@ -3406,7 +3409,7 @@ starting. Keep the `chdata` volume when you apply the profile.
 ## Local dev stack (`deploy/compose/dev.yml`)
 
 `make compose-up` runs `docker compose -f deploy/compose/dev.yml up -d --wait`
-([`Makefile`](../Makefile) lines 683-685). The stack is **local and not for
+([`Makefile`](../Makefile) lines 687-689). The stack is **local and not for
 production**: it has plaintext listeners and fixed dev credentials, while
 shipped deploys serve TLS on every listener. It starts the backing services
 only. You run the control plane from source ([Development: run it
@@ -3451,7 +3454,7 @@ the CI jobs that start services by name (`kafka`, `clickhouse`, `nats`,
 ## Tear-down
 
 `make compose-down` is for the dev stack only. It runs `docker compose -f deploy/compose/dev.yml down -v`
-([`Makefile`](../Makefile) lines 687-689). It removes the dev stack's containers
+([`Makefile`](../Makefile) lines 691-693). It removes the dev stack's containers
 and all five of its volumes: `pgdata`, `natsdata`, `chdata`, `chbackups` and
 `promdata`. It does not touch the shipped stack. To stop that one, see [Install:
 stop the stack](install.md#stop-the-stack).
@@ -3474,9 +3477,10 @@ variables, not the control plane's environment loader. The overlay is **for
 evaluation only**. It layers a local Dex [identity provider](glossary.md#idp) (demo-only, with one
 user whose password you choose) over `eval.yml`, publishes both ports on `127.0.0.1`,
 and runs on a stack that still has a plaintext in-network bus and a self-signed
-certificate. Keep its generated secrets in an uncommitted environment file. When
-you switch from `make first-data`, reuse its `.env.eval`, so the enrolled-agent
-CA can still be decrypted. [Getting started](getting-started.md) has the steps.
+certificate. `./scripts/trial.sh` makes these secrets and keeps them in
+`deploy/compose/.env.eval`, which git ignores. By hand, keep them in that same
+file: its envelope key also decrypts the enrolled-agent CA.
+[Getting started](getting-started.md#see-the-web-ui) has the steps.
 
 | Variable | Default | Purpose |
 |---|---|---|

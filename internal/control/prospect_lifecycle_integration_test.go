@@ -105,7 +105,7 @@ func TestProspectEngagementConsentUsesExactOwnedTerms(t *testing.T) {
 	if first.Revision != 1 || first.ConsentedAt == nil || !first.EndsAt.Equal(end) || !first.AssessmentAt.Equal(inputs[owner].AssessmentAt) || first.DestinationID != inputs[owner].DestinationID {
 		t.Fatal("the just-recorded engagement did not preserve exact consent terms")
 	}
-	callSeasonalAPI(t, socket, f.tokens[sibling], http.MethodGet, route, nil, http.StatusNotFound)
+	callSeasonalAPI(t, socket, f.tokens[sibling], http.MethodGet, route, nil, http.StatusNoContent)
 	read(callComplianceControlReport(t, socket, siblingSession, http.MethodPost, route, inputs[sibling], http.StatusCreated))
 	decision := func(revision int64) map[string]int64 { return map[string]int64{"revision": revision} }
 	revoked := read(callSeasonalAPI(t, socket, f.tokens[owner], http.MethodPost, route+"/revoke-consent", decision(1), http.StatusOK))
@@ -385,7 +385,7 @@ func TestProspectAssessmentWorkerFilesOneExactScopedArtifact(t *testing.T) {
 		if int64(len(raw)) != bodySize || !bytes.HasPrefix(raw, []byte("%PDF-")) || hex.EncodeToString(crypto.Hash(raw)) != bodySHA {
 			t.Fatal("the released assessment did not match its own sealed bytes")
 		}
-		callSeasonalAPI(t, socket, f.tokens[f.tenants[1-lane]], http.MethodGet, path, nil, http.StatusNotFound)
+		callSeasonalAPI(t, socket, f.tokens[f.tenants[1-lane]], http.MethodGet, path, nil, http.StatusNoContent)
 		readDelivery(callComplianceControlReport(t, socket, sessions[tenant], http.MethodGet, engagementPath, nil, http.StatusOK), tenant, "pending")
 		if tenant == owner {
 			ownerEngagement, ownerSHA, ownerSize = item, bodySHA, bodySize

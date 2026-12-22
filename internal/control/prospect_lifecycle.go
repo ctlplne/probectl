@@ -9,6 +9,7 @@ package control
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strings"
 	"time"
@@ -43,6 +44,12 @@ func (s *Server) handleGetProspect(w http.ResponseWriter, r *http.Request) error
 		out, err = (store.ProspectEngagements{}).Get(ctx, sc)
 		return err
 	})
+	if domain := (*apierror.Error)(nil); errors.As(err, &domain) && domain.Kind == apierror.KindNotFound {
+		// Most tenants never start one. "None" is an answer, not a missing page,
+		// and the console asks for it while Admin, Operations is open (DPR-1105).
+		w.WriteHeader(http.StatusNoContent)
+		return nil
+	}
 	if err != nil {
 		return err
 	}

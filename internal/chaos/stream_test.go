@@ -137,7 +137,8 @@ func TestStreamFaultsAreSeenByTheCanaries(t *testing.T) {
 		probe canary.Canary
 		check func(canary.Result) bool
 	}{
-		{"reset tcp connect", StreamFault{ResetPct: 100}, tcpProbe, func(r canary.Result) bool { return r.Success }},
+		// A connect-only probe has no step here: the reset races the end of its
+		// handshake, so on a busy host it sees either a connection or an error.
 		{"reset http", StreamFault{ResetPct: 100}, httpProbe, func(r canary.Result) bool { return !r.Success }},
 		{"cut http", StreamFault{CutAfterBytes: 4096}, httpProbe, func(r canary.Result) bool {
 			return !r.Success && strings.Contains(r.Error, "response body ended early")

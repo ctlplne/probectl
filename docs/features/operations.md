@@ -22,7 +22,7 @@ mirrors it for the web interface.
 | **F34**, Advanced governance | **partial** | One per-tenant view of how data is classified, masked, retained, erased and keyed. | [Advanced data governance](../governance.md), [Data retention](../data-retention.md), [Per-tenant keys and BYOK](../byok.md) |
 | **F35**, Supportability | delivered | A support bundle that carries no secrets, deep health checks, and metrics that probectl publishes about itself. | [Supportability](../supportability.md) |
 
-The beta claims no high availability and no capacity tier. The multi-region
+probectl claims no high availability and no capacity tier yet. The multi-region
 design and its tests ship, and the claim waits for a measured reference
 deployment. [Disaster recovery](../ops/dr.md#what-disaster-recovery-covers)
 states that claim and why. Its recovery point and recovery time objectives ([RPO](../glossary.md#rpo-and-rto)
@@ -78,7 +78,7 @@ These commands read state, except the last, which writes one file. They need
 is a UUID, the same one the token belongs to; a different one gets `401`
 ([`cli.go:92`](../../internal/cli/cli.go),
 [`auth.go:506`](../../internal/control/auth.go)). The first two need the
-`diagnostics.read` permission ([`v1.go:180-205`](../../internal/control/v1.go)).
+`diagnostics.read` permission ([`v1.go:178-203`](../../internal/control/v1.go)).
 
 ```sh
 export PROBECTL_TENANT=<tenant-uuid>

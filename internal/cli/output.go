@@ -81,16 +81,26 @@ func testStatus(t Test) string {
 	if !t.Enabled {
 		return "disabled"
 	}
+	refused := ""
 	if t.RunCheck != nil && t.RunCheck.State != "" && t.RunCheck.State != "ok" {
-		return strings.ReplaceAll(t.RunCheck.State, "_", " ") + ": " + strings.ReplaceAll(t.RunCheck.Reason, "_", " ")
+		refused = strings.ReplaceAll(t.RunCheck.State, "_", " ") + ": " + strings.ReplaceAll(t.RunCheck.Reason, "_", " ")
+	}
+	// Some agents refusing a test says nothing about the agents that run it.
+	running := t.Health != nil && t.Health.AgentsReporting > 0
+	if refused != "" && (!running || t.RunCheck.State == "will_not_run") {
+		return refused
 	}
 	if t.Health == nil || t.Health.State == "" {
 		return "-"
 	}
+	status := strings.ReplaceAll(t.Health.State, "_", " ")
 	if t.Health.State == "failing" && t.Health.LastError != "" {
-		return "failing: " + t.Health.LastError
+		status = "failing: " + t.Health.LastError
 	}
-	return strings.ReplaceAll(t.Health.State, "_", " ")
+	if refused != "" {
+		status += fmt.Sprintf(" (%d refused: %s)", len(t.RunCheck.RefusingAgents), strings.ReplaceAll(t.RunCheck.Reason, "_", " "))
+	}
+	return status
 }
 
 func testLatency(t Test) string {

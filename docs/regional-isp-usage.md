@@ -9,8 +9,8 @@
 
 The report, the forecast and the exchange previews are all in **preview**. The
 subscriber route declares lifecycle stage `preview`
-([`openapi.json`](../internal/control/openapi.json) lines 6019 to 6021), and so does the
-capacity forecast (lines 20412 to 20414).
+([`openapi.json`](../internal/control/openapi.json) lines 5994 to 5996), and so does the
+capacity forecast (lines 20502 to 20504).
 
 ## How it works
 
@@ -88,7 +88,7 @@ The report does not use [ASN](glossary.md#asn) (autonomous system number) enrich
 
 | You need | For | Evidence |
 | --- | --- | --- |
-| `ai.query` | the route, and the saved view | [`v1.go`](../internal/control/v1.go) line 225; [`explorer_flow_views.go`](../internal/control/explorer_flow_views.go) line 64 |
+| `ai.query` | the route, and the saved view | [`v1.go`](../internal/control/v1.go) line 221; [`explorer_flow_views.go`](../internal/control/explorer_flow_views.go) line 64 |
 | `flow.read` | reading flow | [`explorer_flow_views.go`](../internal/control/explorer_flow_views.go) line 64 |
 | `tags.read` and `entities.read` | resolving the prefix tags | [`explorer_flow_tags.go`](../internal/control/explorer_flow_tags.go) lines 116 to 125; [`tag_resolution.go`](../internal/control/tag_resolution.go) lines 85 to 86 |
 | `metrics.read`, `test.read`, `entities.read` | the latency option | [`client_report_capture.go`](../internal/control/client_report_capture.go) lines 290 to 297 |
@@ -133,7 +133,7 @@ report exact observed usage by current subscriber prefix assignment
 
 The request body has these fields. The schema forbids other fields, and the
 control plane refuses bodies over 4096 bytes ([`isp_subscriber_usage.go`](../internal/control/isp_subscriber_usage.go) line 41;
-[`SubscriberUsageRequest` in `openapi.json`](../internal/control/openapi.json) line 25325).
+[`SubscriberUsageRequest` in `openapi.json`](../internal/control/openapi.json) line 25415).
 
 | Field | Required | Meaning |
 | --- | --- | --- |
@@ -165,7 +165,7 @@ probectl explorer subscriber-usage 22222222-2222-4222-8222-222222222222 --body-f
 
 The `--body-file` file must be mode `0600`, as the help text says. The response
 type is `SubscriberUsageReport`
-([`openapi.json`](../internal/control/openapi.json) line 25569). The real-stack
+([`openapi.json`](../internal/control/openapi.json) line 25659). The real-stack
 test that runs this route against a live stack is
 [`subscriber_usage_realstack_integration_test.go`](../internal/flow/subscriber_usage_realstack_integration_test.go).
 
@@ -222,7 +222,7 @@ a rounded decimal
 ([`change_effects_measurements.go`](../internal/control/change_effects_measurements.go) lines 168 to 184).
 `coverage` is one of `no_retained_observations`, `observed_original_round_trips_only`,
 `partial_original_round_trip_coverage`, `no_successful_replies` or
-`unavailable_original_round_trips` ([`openapi.json`](../internal/control/openapi.json) lines 25454 to 25462). A
+`unavailable_original_round_trips` ([`openapi.json`](../internal/control/openapi.json) lines 25544 to 25552). A
 partial or unavailable value means the original measurements could not support a
 full summary.
 
@@ -304,7 +304,7 @@ one tag value, and flags each link against its own operating threshold.
 The physical bound validates the counter measurements. The operating threshold
 sets the level at which the forecast flags that link. The forecast needs
 `flow.read`, plus `entities.read` and `metrics.read` in every source context and
-`tags.read` for a circuit ([`openapi.json`](../internal/control/openapi.json) line 20415).
+`tags.read` for a circuit ([`openapi.json`](../internal/control/openapi.json) line 20505).
 
 From the CLI or API, run `probectl capacity forecast --body-file request.json`
 or `POST /v1/flows/capacity/forecast`. Use the regular circuit target and add:
@@ -346,7 +346,7 @@ they connect to the tag.
 
 1. In **Capacity planning**, use **Recorded terms** to pick the upstream
    agreement. Its target is a tagged circuit or an interface, which are the
-   two target kinds ([`openapi.json`](../internal/control/openapi.json) line 41408).
+   two target kinds ([`openapi.json`](../internal/control/openapi.json) line 41639).
 2. Choose **Add selected agreement to claim**. The selection holds the agreement
    ID, its exact recorded revision and a time inside the carrier's completed
    billing period

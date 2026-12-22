@@ -7,6 +7,7 @@
 import { AdminQueryError } from './AdminQueryError'
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { cn } from '../../lib/cn'
 import styles from '../pages.module.css'
 import {
   Badge,
@@ -199,7 +200,7 @@ export function LifecycleCard() {
                 {error}
               </p>
             ) : null}
-            <div className={styles.actions}>
+            <div className={cn(styles.actions, 'mt-6')}>
               <Button variant="danger" onClick={openEraseDialog}>
                 Erase tenant data
               </Button>

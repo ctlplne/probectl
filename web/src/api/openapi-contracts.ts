@@ -1191,6 +1191,20 @@ export const API_CALL_CONTRACTS = [
     generated: 'DeleteDeviceDiscoveryJobResponse',
   },
   {
+    file: 'api/aiConsent.ts',
+    method: 'GET',
+    path: '/ai/consent',
+    response: 'AIConsent',
+    generated: 'GetAiConsentResponse',
+  },
+  {
+    file: 'api/aiConsent.ts',
+    method: 'PUT',
+    path: '/ai/consent',
+    response: 'AIConsent',
+    generated: 'SetAiConsentResponse',
+  },
+  {
     file: 'api/egress.ts',
     method: 'GET',
     path: '/egress-allowlist',

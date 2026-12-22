@@ -59,15 +59,20 @@ export function authorityPosture(permissions: string[], hasScopedGrants = false)
         'Resource-scoped role grants apply within assigned branches. Each action is checked by the server; these grants do not confer tenant-wide write permission.',
     }
   }
-  if (sorted.length === 0 || (sorted.length === 1 && sorted[0] === 'audit.read')) {
+  if (sorted.length === 0) {
+    return {
+      label: 'No role yet',
+      short: 'No role',
+      tone: 'warning',
+      detail: 'This account holds no permission in this tenant',
+    }
+  }
+  if (sorted.length === 1 && sorted[0] === 'audit.read') {
     return {
       label: 'Auditor read-only',
       short: 'Auditor',
       tone: 'info',
-      detail:
-        sorted.length === 0
-          ? 'No write permissions returned by the server'
-          : `Audit-only server permissions: ${joined}`,
+      detail: `Audit-only server permissions: ${joined}`,
     }
   }
   if (sorted.every(isReadPermission)) {

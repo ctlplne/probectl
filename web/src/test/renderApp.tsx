@@ -25,6 +25,7 @@ interface MeFixture {
   permissions: string[]
   has_scoped_grants?: boolean
   rmm_inventory_sync?: boolean
+  licensed_surfaces?: string[]
   tenant_time_zone?: string
   tenant_locale?: string
   time_zone?: string

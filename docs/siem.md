@@ -503,7 +503,7 @@ carries the action `bgp.possible_hijack` and `cat=threat` (test
 `GET /v1/siem/status` answers "is this being forwarded, and to what". It needs
 the `diagnostics.read` permission, which migration
 [`0034_diagnostics.sql`](../migrations/0034_diagnostics.sql) grants to the
-default tenant's `admin` role ([`v1.go`](../internal/control/v1.go) line 161). The same
+default tenant's `admin` role ([`v1.go`](../internal/control/v1.go) line 159). The same
 data appears in the CLI (`probectl siem status`) and in the Admin screen titled
 **SIEM export posture**
 ([`SIEMPostureCard.tsx`](../web/src/routes/admin/SIEMPostureCard.tsx)).

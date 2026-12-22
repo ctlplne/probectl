@@ -210,8 +210,8 @@ formats, presets and delivery behavior.
 ## Where to read the signals
 
 All routes are tenant-scoped and versioned under `/v1`
-([`v1.go:160-175`](../../internal/control/v1.go),
-[`v1.go:347-371`](../../internal/control/v1.go)).
+([`v1.go:158-173`](../../internal/control/v1.go),
+[`v1.go:357-381`](../../internal/control/v1.go)).
 
 | What you read | Route | Permission |
 | --- | --- | --- |
@@ -224,8 +224,8 @@ All routes are tenant-scoped and versioned under `/v1`
 | Approve a proposal | `POST /v1/remediation/proposals/{id}/approve` | `remediation.approve` |
 
 The `probectl threat` and `probectl compliance` commands wrap the same routes
-([`surfaces.go:323-324`](../../internal/cli/surfaces.go),
-[`surfaces.go:624-632`](../../internal/cli/surfaces.go)). In the web interface the
+([`surfaces.go:325-326`](../../internal/cli/surfaces.go),
+[`surfaces.go:626-634`](../../internal/cli/surfaces.go)). In the web interface the
 **Security** page at `/security` shows threat-intel status, the detection rules,
 the detections, an expiring-soon worklist and the certificate inventory
 ([`SecurityPage.tsx:771-800`](../../web/src/routes/SecurityPage.tsx)). A

@@ -38,6 +38,7 @@ import { testAsCode } from './codeExport'
 import { Page } from './RoutePage'
 import { useI18n } from '../i18n/useI18n'
 import { useAuth } from '../auth/useAuth'
+import { ApiError } from '../api/client'
 import { canRunInstantTest } from '../api/instantTests'
 import { InstantTestRunDialog } from './InstantTestRunDialog'
 import { RowActionsMenu } from '../components/RowActionsMenu'
@@ -192,10 +193,21 @@ function CreateTestModal({
           reset()
           onClose()
         },
-        onError: (e) => push({ tone: 'danger', title: 'Create failed', message: e.message }),
+        onError: (e) => {
+          if (!isTargetError(e)) {
+            push({ tone: 'danger', title: 'Create failed', message: e.message })
+          }
+        },
       },
     )
   }
+
+  // The server's reason for refusing a target stays beside the field until the
+  // target changes.
+  const targetError =
+    isTargetError(create.error) && create.variables?.target === target
+      ? create.error.message
+      : undefined
 
   return (
     <Modal
@@ -241,6 +253,7 @@ function CreateTestModal({
           <Field
             label="Target"
             value={target}
+            error={targetError}
             onChange={(e) => setTarget(e.target.value)}
             placeholder={
               browserDriver(type)
@@ -295,6 +308,10 @@ function CreateTestModal({
       </div>
     </Modal>
   )
+}
+
+function isTargetError(error: unknown): error is ApiError {
+  return error instanceof ApiError && error.status === 422 && /\btarget\b/i.test(error.message)
 }
 
 export function TargetsPage() {
@@ -634,7 +651,7 @@ export function TargetsPage() {
         </CardBody>
       </Card>
 
-      <CoveragePanel canCreateTest={canCreateTest} />
+      <CoveragePanel canCreateTest={canCreateTest} agentNames={agentNames} />
 
       <AuthoringPanel />
 

@@ -47,6 +47,16 @@ func TestRunCheckFlagsTestsAgentsWillRefuse(t *testing.T) {
 	}
 }
 
+func TestRunCheckSaysWhichAgentsCanRenderAPage(t *testing.T) {
+	refusals := []store.AgentTestRefusal{
+		{TestRefusal: store.TestRefusal{TestID: "page", Reason: "needs_browser"}, AgentID: "a1", AgentName: "branch"},
+	}
+	got := runCheck(store.Test{ID: "page", Type: "browser", Target: "https://example.com/"}, refusals)
+	if got.State != runCheckRefused || got.Reason != "needs_browser" || !strings.Contains(got.Detail, "browser agent image") {
+		t.Fatalf("run check = %+v", got)
+	}
+}
+
 func TestTestHealthsSummariseLatestAndRecentPerTest(t *testing.T) {
 	at := time.Unix(1_700_000_000, 0).UTC()
 	rv := func(test, agent string, ok bool, ms float64, offset int, errText string) ResultView {

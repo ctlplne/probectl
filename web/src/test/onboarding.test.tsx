@@ -131,7 +131,7 @@ function cardByHeading(name: RegExp): HTMLElement {
 }
 
 const onboardingWriter = {
-  permissions: ['agent.write', 'test.write', 'directory.write'],
+  permissions: ['agent.read', 'agent.write', 'test.write', 'directory.write'],
 }
 
 describe('first-run onboarding journey (JOURNEY-001)', () => {
@@ -283,13 +283,17 @@ describe('first-run onboarding journey (JOURNEY-001)', () => {
     await user.click(within(agent).getByRole('button', { name: /mint enrollment token/i }))
 
     expect(await screen.findByDisplayValue('pjt_onboarding_agent')).toBeInTheDocument()
-    expect(screen.getByText(/credential exists; readiness is still 0/i)).toBeInTheDocument()
+    expect(
+      screen.getByText(/a token exists; it counts once an agent connects/i),
+    ).toBeInTheDocument()
 
     firstRender.unmount()
     vi.stubGlobal('fetch', fetchStub)
     renderApp('/', { me: onboardingWriter })
 
-    expect(await screen.findByText(/credential exists; readiness is still 0/i)).toBeInTheDocument()
+    expect(
+      await screen.findByText(/a token exists; it counts once an agent connects/i),
+    ).toBeInTheDocument()
     expect(screen.queryByDisplayValue('pjt_onboarding_agent')).not.toBeInTheDocument()
     expect(capture.enroll).toMatchObject({ name: 'edge-canary-1', ttl_seconds: 3600 })
   })

@@ -276,7 +276,7 @@ Capacity rows become verified only when the emitted `RESULT ROW` lines are
 copied into [`scale-gate.md`](scale-gate.md). Each target runs three steps: the
 in-process scale gate, the full-stack result gate through real Kafka and
 Prometheus, and the full-stack flow gate through real Kafka and ClickHouse
-([`Makefile`](../Makefile) lines 391-409). It needs reference hardware, so
+([`Makefile`](../Makefile) lines 395-413). It needs reference hardware, so
 it is not run in CI.
 
 ```sh

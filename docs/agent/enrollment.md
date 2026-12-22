@@ -80,7 +80,7 @@ checks, and every call repeats the last two
 A sensor's messages are untrusted input. The transport therefore stamps the
 tenant and agent onto every result from the verified certificate, and it
 overwrites whatever the payload said
-([`service.go`](../../internal/agenttransport/service.go) lines 552-554). The certificate can be trusted because of three facts:
+([`service.go`](../../internal/agenttransport/service.go) lines 548-550). The certificate can be trusted because of three facts:
 
 - The token, not the agent, names the tenant. The agent cannot ask for one.
 - The control plane sets the name. `SignCSR` copies the CSR's subject common

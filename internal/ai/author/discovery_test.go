@@ -8,6 +8,7 @@ package author
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 	"testing"
 )
@@ -135,5 +136,31 @@ func TestDiscoverSharesTheCapAcrossSources(t *testing.T) {
 	// Under the cap nothing is shared out: every proposal is kept.
 	if all := Discover(obs, nil, DiscoverOptions{MinCount: 1, Max: 50}); len(all) != 28 {
 		t.Fatalf("under the cap kept %d, want 28", len(all))
+	}
+}
+
+// An incident is also raised about a pair of hosts, a policy or a service
+// level. Discovery offered each as a website to test; accepted, the test failed
+// every run and paged someone (DPR-1099).
+func TestDiscoverIgnoresIncidentsThatNameNoAddress(t *testing.T) {
+	var obs []Observation
+	for _, target := range []string{
+		"10.0.1.5→10.0.3.3", "10.0.1.5→c2.example.net", "device-policy:edge/leaf-1",
+		"site:east->site:west", "checkout", "AS64500",
+		"203.0.113.7", "api.example.com", "db.example.com:5432", "https://shop.example/cart",
+	} {
+		obs = append(obs, Observation{Target: target, Kind: "incident", Count: 3})
+	}
+	got := targetTypes(Discover(obs, nil, DiscoverOptions{MinCount: 1}))
+	want := map[string]string{
+		"203.0.113.7": "icmp", "https://api.example.com": "http",
+		"db.example.com:5432": "tcp", "https://shop.example/cart": "http",
+	}
+	if !maps.Equal(got, want) {
+		t.Errorf("proposals = %v, want only the incidents that name an address: %v", got, want)
+	}
+	// A one-word name from the service map is a real workload, not a label.
+	if got := targetTypes(Discover([]Observation{{Target: "payments", Port: 443, Kind: "service", Count: 9}}, nil, DiscoverOptions{})); got["https://payments"] != "http" {
+		t.Errorf("service-map name = %v, want https://payments still proposed", got)
 	}
 }

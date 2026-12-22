@@ -368,7 +368,7 @@ The steps for the responder are:
    [Remediation](remediation.md#approval-checks). Rejecting needs
    `remediation.approve` but not an interactive session: only approval refuses a
    bearer token ([`remediationapi.go`](../internal/control/remediationapi.go)
-   lines 143-149; [`v1.go`](../internal/control/v1.go) lines 371-372). The RTBH approval request
+   lines 143-149; [`v1.go`](../internal/control/v1.go) lines 381-382). The RTBH approval request
    carries the reviewed `review_fingerprint`, and the service rechecks the
    current evidence before it records the decision
    ([`remediationapi.go`](../internal/control/remediationapi.go) lines 162-171;
@@ -430,8 +430,8 @@ template can propagate to peers and other upstreams (same file, lines 31-53).
 
 Run `probectl remediation rtbh-templates` to read the catalog from the
 authorized control plane. The route needs `remediation.propose`
-([`v1.go`](../internal/control/v1.go) line 349; [`surfaces.go`](../internal/cli/surfaces.go)
-line 561). Use the exact community and `upstream_template_id` from its response
+([`v1.go`](../internal/control/v1.go) line 359; [`surfaces.go`](../internal/cli/surfaces.go)
+line 563). Use the exact community and `upstream_template_id` from its response
 in the preview call. When no published template matches your agreement, use the
 community from your verified routing policy. The community must be two numbers
 from 0 to 65535 with no leading zeros, joined by a colon
@@ -556,9 +556,9 @@ replay corpus, alert outcomes and measurement limits.
 
 | Action | Permission or role | Evidence |
 | --- | --- | --- |
-| Read the original traffic receipt (API) | `alert.read` | [`v1.go`](../internal/control/v1.go) line 326 |
+| Read the original traffic receipt (API) | `alert.read` | [`v1.go`](../internal/control/v1.go) line 336 |
 | Read the DDoS incident report | `incident.read` | [`v1.go`](../internal/control/v1.go) line 69 |
-| Run an ad-hoc assessment | `ai.query` | [`v1.go`](../internal/control/v1.go) line 224 |
+| Run an ad-hoc assessment | `ai.query` | [`v1.go`](../internal/control/v1.go) line 220 |
 | Read application evidence | `metrics.read` | [`flow_ddos_application.go`](../internal/control/flow_ddos_application.go) line 84 |
 | Queue provider DDoS reports | provider operator role | [`handler.go`](../ee/provider/handler.go) lines 189-190 |
 

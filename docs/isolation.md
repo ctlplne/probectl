@@ -291,7 +291,7 @@ The control plane resolves the lane per result. If the router cannot answer,
 or the namespace is invalid, it drops that result with an error instead of
 publishing it on the shared lane. The agent's store-and-forward buffer
 retries, so a routing blip delays data
-([`service.go:589-606`](../internal/agenttransport/service.go)).
+([`service.go:585-602`](../internal/agenttransport/service.go)).
 
 **Strict tenant lanes.** `PROBECTL_INGEST_STRICT_TENANT_LANES` refuses
 agent-published collector planes on the shared lane: flow, eBPF, device and
@@ -310,7 +310,7 @@ possible, every active tenant owns a lane `probectl.t-<slug>.<plane>`, even a
 pooled one ([`isolation.go:116-124`](../internal/tenancy/isolation.go)). A
 pooled tenant still publishes its network results on the shared lane, but its
 endpoint results use its own lane
-([`service.go:622-630`](../internal/agenttransport/service.go)).
+([`service.go:618-626`](../internal/agenttransport/service.go)).
 
 **Shared-lane refusal.** A consumer drops a record whose payload tenant
 disagrees with its key. Every consumer also refuses a record on the shared
@@ -667,7 +667,7 @@ the separate integration lane.
 | A tenant table lacks `FORCE` | startup refuses, naming the table | [`posture.go:228-230`](../internal/tenancy/posture.go) |
 | Router cannot resolve a tenant | the call fails; no pooled fallback | [`tenancy.go:157`](../internal/tenancy/tenancy.go) |
 | Silo schema or a table is missing | the transaction is refused | [`tenancy.go:178-190`](../internal/tenancy/tenancy.go) |
-| Lane or namespace unresolved on publish | the result is dropped with an error; the agent retries | [`service.go:589-606`](../internal/agenttransport/service.go) |
+| Lane or namespace unresolved on publish | the result is dropped with an error; the agent retries | [`service.go:585-602`](../internal/agenttransport/service.go) |
 | Shared-lane batch in strict mode | rejected and counted | [`tenantverify.go:410-412`](../internal/pipeline/tenantverify.go) |
 | Scoped ClickHouse read with no reader credential | the read fails; no fallback to the control login | [`reader.go:119-138`](../internal/store/chclient/reader.go) |
 | Siloed request without the license | refused with a license error | [`service.go:586-589`](../ee/provider/service.go) |

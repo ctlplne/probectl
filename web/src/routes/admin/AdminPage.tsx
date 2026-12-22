@@ -48,6 +48,7 @@ import { useSecretsHealth, type SecretBackendHealth } from '../../api/secrets'
 import { RemediationCard, KeysCard } from './AdminCards'
 import { LifecycleCard, SupportCard, EditionsCard } from './LifecycleCards'
 import { EgressAllowlistCard } from './EgressAllowlistCard'
+import { AIConsentCard } from './AIConsentCard'
 import { ProspectEngagementCard } from './ProspectEngagementCard'
 import { IdentityCard } from './IdentityCard'
 import { SamlCard } from './SamlCard'
@@ -985,7 +986,7 @@ function TenantAdminPage() {
   ]
 
   return (
-    <Page title={t('admin.page.title')} subtitle={t('admin.page.subtitle')}>
+    <Page title={t('admin.page.title')} subtitle={t(`admin.page.subtitle.${section}`)}>
       <div className={sectionStyles.layout}>
         <AdminSectionNav current={section} />
         <div className={sectionStyles.content}>
@@ -1167,6 +1168,7 @@ function TenantAdminPage() {
           {section === 'data' ? (
             <>
               <LifecycleCard />
+              <AIConsentCard />
               <SIEMPostureCard />
             </>
           ) : null}

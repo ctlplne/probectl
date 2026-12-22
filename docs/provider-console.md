@@ -231,7 +231,7 @@ probectl provider monthly-report-progress <tenant-id> <request-id>
 ```
 
 `<request.json>` holds `{"request_id": "<uuid>"}`. The command table is
-[`surfaces.go`](../internal/cli/surfaces.go), lines 536-537. Both commands need
+[`surfaces.go`](../internal/cli/surfaces.go), lines 538-539. Both commands need
 a live control plane, so this page shows no output for them.
 The real-stack test
 [`monthly_reports_integration_test.go`](../ee/provider/monthly_reports_integration_test.go)
@@ -326,7 +326,7 @@ client** and **Withdraw scheduled erasure** actions
 An engagement records an owned assessment view and revision, the report
 preparer and the exact end time. If you give no end and no erasure consent, the
 engagement ends 14 days after it starts
-([`prospect_lifecycle.go`](../internal/control/prospect_lifecycle.go), line 117).
+([`prospect_lifecycle.go`](../internal/control/prospect_lifecycle.go), line 124).
 Scheduled-erasure consent has stricter rules. It needs:
 
 - an explicit future end, with at most microsecond precision;
@@ -334,12 +334,13 @@ Scheduled-erasure consent has stricter rules. It needs:
 - an interactive session (a bearer token is refused);
 - the `lifecycle.export` permission, as the API states, on top of
   `lifecycle.erase`, which every prospect route requires
-  ([`v1.go`](../internal/control/v1.go), lines 187-192);
+  ([`v1.go`](../internal/control/v1.go), lines 185-190);
 - a configured durable delivery destination for that tenant. The tenant report
   inbox is not accepted, because erasure deletes it.
 
 `GET /v1/lifecycle/prospect` reads the current record, including
-`assessment_artifact_id` once the PDF exists. `POST /v1/lifecycle/prospect/convert`
+`assessment_artifact_id` once the PDF exists. It answers 204 with no body when the
+tenant has no engagement. `POST /v1/lifecycle/prospect/convert`
 and `POST /v1/lifecycle/prospect/revoke-consent` take the exact revision. Both
 invalidate earlier consent and record the change in the tenant audit
 chain ([`openapi.json`](../internal/control/openapi.json)).
@@ -367,7 +368,7 @@ chain ([`openapi.json`](../internal/control/openapi.json)).
    Conversion clears the collection deadline.
 4. The mutual-TLS ([mTLS](glossary.md#mtls)) agent listener stops handing that
    tenant new signed test sets and coordination assignments
-   ([`service.go`](../internal/agenttransport/service.go), lines 658-703;
+   ([`service.go`](../internal/agenttransport/service.go), lines 654-699;
    signed test sets come through
    [`testbundle.go`](../internal/agenttransport/testbundle.go), line 67). The
    tenant comes from the agent certificate, so sibling tenants keep normal
@@ -410,7 +411,7 @@ in **Admin → Prospect engagement**. The store accepts a grant only from the
 owner; a withdrawal needs no owner check
 ([`prospect_provider.go`](../internal/store/prospect_provider.go), line 66).
 Both need an interactive session and the `lifecycle.erase` permission
-([`v1.go`](../internal/control/v1.go), lines 191-192). The grant binds the exact
+([`v1.go`](../internal/control/v1.go), lines 189-190). The grant binds the exact
 engagement revision. It lets the provider see the phase and request a retry of
 the due assessment. A conversion or a new engagement revision expires the grant.
 The report, evidence, owner and destination still need tenant authorization. The

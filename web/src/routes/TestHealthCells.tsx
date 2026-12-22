@@ -14,19 +14,28 @@ import styles from './TestHealthCells.module.css'
 /** The status an operator should believe: disabled, won't run, failing, passing or no data. */
 export function TestStatus({ test }: { test: Test }) {
   if (!test.enabled) return <StatusDot tone="neutral" label="Disabled" />
-  const check = test.run_check
-  if (check && check.state !== 'ok') {
+  const check = test.run_check?.state === 'ok' ? undefined : test.run_check
+  const reason = check?.reason?.replace(/_/g, ' ')
+  const health = test.health
+  // Agents that refuse a test say nothing about the agents that run it.
+  const running = check?.state !== 'will_not_run' && (health?.agents_reporting ?? 0) > 0
+  if (check && !running) {
     return (
       <span className={styles.status} title={check.detail}>
         <StatusDot
           tone="warning"
           label={check.state === 'will_not_run' ? "Won't run" : 'Refused by agents'}
         />
-        <small className={styles.reason}>{check.reason?.replace(/_/g, ' ')}</small>
+        <small className={styles.reason}>{reason}</small>
       </span>
     )
   }
-  const health = test.health
+  const refusing = check?.refusing_agents?.length ?? 0
+  const note = check ? (
+    <small className={styles.reason} title={check.detail}>
+      {`Not run by ${refusing} ${refusing === 1 ? 'agent' : 'agents'}: ${reason}`}
+    </small>
+  ) : null
   switch (health?.state) {
     case 'failing':
       return (
@@ -40,10 +49,16 @@ export function TestStatus({ test }: { test: Test }) {
             }
           />
           {health.last_error ? <small className={styles.reason}>{health.last_error}</small> : null}
+          {note}
         </span>
       )
     case 'passing':
-      return <StatusDot tone="success" label="Passing" />
+      return (
+        <span className={styles.status}>
+          <StatusDot tone="success" label="Passing" />
+          {note}
+        </span>
+      )
     default:
       return <StatusDot tone="neutral" label="No results yet" />
   }

@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/url"
 	pathpkg "path"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -663,12 +664,16 @@ func printColumnItems(w io.Writer, items []any, columns []string) {
 	_ = tw.Flush()
 }
 
+// fractionalTime matches a UTC timestamp with a fraction of a second, which a
+// table leaves out; --json keeps it.
+var fractionalTime = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})\.\d+Z$`)
+
 func cellString(v any) string {
 	switch x := v.(type) {
 	case nil:
 		return ""
 	case string:
-		return x
+		return fractionalTime.ReplaceAllString(x, "${1}Z")
 	case float64:
 		if x == float64(int64(x)) {
 			return strconv.FormatInt(int64(x), 10)
@@ -676,6 +681,16 @@ func cellString(v any) string {
 		return strconv.FormatFloat(x, 'f', -1, 64)
 	case bool:
 		return strconv.FormatBool(x)
+	case []any:
+		parts := make([]string, len(x))
+		for i, item := range x {
+			// A list of claims reads as the values they claim.
+			if m, ok := item.(map[string]any); ok && m["value"] != nil {
+				item = m["value"]
+			}
+			parts[i] = cellString(item)
+		}
+		return strings.Join(parts, ", ")
 	default:
 		b, err := json.Marshal(x)
 		if err != nil {

@@ -26,7 +26,7 @@ agents](deploying-agents.md) lists every kind.
 | Identity & access | People, roles, single sign-on, [SCIM](glossary.md#scim) and attribute rules, per-tenant keys, secret backends and break-glass consent |
 | Inventory & topology | Routing contexts and the entity registry, interface roles, [BGP](glossary.md#bgp) routing bindings, the site hierarchy and NMS import |
 | Tags | Tag definitions, rules, assignments, subject resolution and the NetBox preview |
-| Data & retention | Data lifecycle (retention, export, erasure) and [SIEM](glossary.md#siem) forwarding posture |
+| Data & retention | Data lifecycle (retention, export, erasure), whether AI outside probectl may receive this tenant's data, and [SIEM](glossary.md#siem) forwarding posture |
 | Operations & support | Internal destinations for [alert](glossary.md#alert) deliveries, remediation proposals, the support bundle and prospect engagement |
 | Editions & license | What this deployment's license unlocks |
 
@@ -57,7 +57,7 @@ takes effect on the person's next request
 **The exception.** `POST /v1/audit/ir/{event_ref}/reveal` runs the tenant check,
 then requires a second factor whatever `PROBECTL_REQUIRE_MFA` says, then the
 `ir.investigate` permission
-([`server.go`](../internal/control/server.go) lines 765-767,
+([`server.go`](../internal/control/server.go) lines 767-769,
 [`irattribution.go`](../internal/control/irattribution.go) lines 93-140).
 Without a license that opens the [provider plane](glossary.md#provider-plane), the route answers `404`,
 because no investigator is attached
@@ -97,6 +97,8 @@ that is not active gets "account is not active" (lines 782-805, 931-935 and 972)
 permissions. The name is shown only to a user with a tenant-wide permission. A user with no
 permission, or with only scoped grants, sees the tenant ID but not its name
 ([`auth.go`](../internal/control/auth.go) lines 1085-1100).
+`licensed_surfaces` lists the licensed features this server answers for, so the
+console never asks for one that is not there. It is empty in the free edition.
 
 ### The system roles
 
@@ -129,7 +131,7 @@ What that means in practice:
   ([`0094`](../migrations/0094_system_roles_every_tenant.sql) lines 26-38). They
   can list every person and role, the SCIM token metadata, the ABAC policies and
   the tenant's identity-provider settings
-  ([`v1.go`](../internal/control/v1.go) lines 211-212 and 237-250), and the
+  ([`v1.go`](../internal/control/v1.go) lines 207-208 and 233-246), and the
   audit trail shows every actor's email and client address. Weigh that when you
   assign these roles.
 - **Only `admin` holds the administrative writes:** `directory.write`,
@@ -268,7 +270,7 @@ administrator leaves the tenant with no working one.
 `POST`, `GET` and `DELETE /v1/api-tokens`, or `probectl api-tokens create`,
 `list` and `revoke <id>`, mint, list and revoke bearer tokens for scripts. They
 need `security.keys`, which only `admin` holds
-([`v1.go`](../internal/control/v1.go) lines 194-196). The secret is returned
+([`v1.go`](../internal/control/v1.go) lines 192-194). The secret is returned
 once. The lifetime is 90 days unless the request sets `expires_in_hours`, and
 365 days at most ([`apitokensapi.go`](../internal/control/apitokensapi.go) lines
 28-33 and 131-141). Creating and revoking a token append `apitoken.create` and
@@ -336,7 +338,7 @@ and `PROBECTL_OIDC_REDIRECT_URL` (`https://HOST/auth/callback`), and add
 `PROBECTL_OIDC_CA_FILE` for a private certificate authority. Register the
 callback with the provider. Login begins at `GET /auth/login`, the callback is
 `GET /auth/callback` and logout is `POST /auth/logout`
-([`server.go`](../internal/control/server.go) lines 708-710). Every key and
+([`server.go`](../internal/control/server.go) lines 710-712). Every key and
 default, including `PROBECTL_SESSION_TTL` and `PROBECTL_SESSION_IDLE_TIMEOUT`,
 is in [Configuration](configuration.md#sso--rbac).
 
@@ -392,6 +394,7 @@ without the flag. Failed logins count against `PROBECTL_AUTH_RATE_*`.
 | Setting | UI card, API, permission, CLI | Home |
 | --- | --- | --- |
 | Organizations, teams, projects | **Organizations, teams and projects**; `GET /v1/hierarchy`, `POST /v1/hierarchy/orgs`; `org.read`, `org.write`; `probectl hierarchy` | [Identity & access](features/identity-and-access.md#hierarchy-and-delegated-administration) |
+| AI outside probectl | **AI outside probectl**; `GET` and `PUT /v1/ai/consent`; `governance.read`, `governance.write`; `probectl ai consent`, `probectl ai set-consent` | [Remote-AI egress](ai-egress.md#turning-it-on) |
 | Data governance policy | `GET` and `PUT /v1/governance/policy`; `governance.read`, `governance.write`; `probectl governance` | [Governance](governance.md) |
 | Retention, export, erasure | **Data lifecycle**; `/v1/lifecycle/...`; `lifecycle.export`, `lifecycle.erase`; `probectl lifecycle` | [Data retention](data-retention.md) |
 | Encryption keys | **Encryption keys**; `/v1/security/keys`; `security.keys`; `probectl key` | [BYOK](byok.md), [Secrets](secrets.md) |
@@ -399,7 +402,7 @@ without the flag. Failed logins count against `PROBECTL_AUTH_RATE_*`.
 | Create, suspend, offboard a tenant | Provider plane: `/provider/v1/tenants`; `probectl tenant` | [Provider plane](provider-plane.md#tenant-lifecycle), [Provider console](provider-console.md) |
 
 The routes and keys are in [`v1.go`](../internal/control/v1.go) lines 83-87 and
-181-206.
+179-204.
 
 ## Operating the agent fleet (day-2)
 

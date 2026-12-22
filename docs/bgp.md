@@ -271,7 +271,7 @@ one's claim. The incident consumer and the topology consumer both call
 `bindBGPEventAuthenticatedTenant`
 ([`bgp_tenant.go:34-58`](../internal/control/bgp_tenant.go);
 [`incidents.go:555`](../internal/control/incidents.go);
-[`topologyapi.go:626`](../internal/control/topologyapi.go)). It works as
+[`topologyapi.go:629`](../internal/control/topologyapi.go)). It works as
 follows.
 
 1. In a strict-lane deployment (the multi-tenant and regulated profiles), an
@@ -287,7 +287,7 @@ follows.
    dropped without opening an incident
    ([`bgp_tenant.go:41-57`](../internal/control/bgp_tenant.go)). The topology
    consumer also counts it in its ledger, as unscoped for a missing envelope
-   and as rejected otherwise ([`topologyapi.go:626-634`](../internal/control/topologyapi.go)).
+   and as rejected otherwise ([`topologyapi.go:629-637`](../internal/control/topologyapi.go)).
 
 Tests: `TestBindBGPEventAuthenticatedTenantAcceptsBucketedKeys` and
 `TestBindBGPEventAuthenticatedTenantRejectsBucketedCrossTenantPayload`.

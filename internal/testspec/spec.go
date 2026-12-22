@@ -13,6 +13,7 @@
 package testspec
 
 import (
+	"errors"
 	"fmt"
 	"sort"
 	"strconv"
@@ -87,8 +88,16 @@ func Normalize(s Spec) Spec {
 
 // Validate checks the schema rules on a (preferably normalized) spec, returning a
 // descriptive error or nil. Messages match the REST API's wording so behavior is
-// identical across producers.
+// identical across producers. The target's shape is checked last, so a
+// *TargetError means everything else about the spec is right.
 func Validate(s Spec) error {
+	if err := validateFields(s); err != nil {
+		return err
+	}
+	return CheckTarget(s)
+}
+
+func validateFields(s Spec) error {
 	if s.Name == "" || len(s.Name) > maxNameLen {
 		return fmt.Errorf("name is required (1–%d characters)", maxNameLen)
 	}
@@ -181,11 +190,16 @@ func parsePathChangeLatency(raw string) (int, bool) {
 }
 
 // Clean normalizes then validates, returning the cleaned spec or a validation
-// error. This is the one call producers should use.
+// error. This is the one call producers should use. With a *TargetError it also
+// returns the spec, for an edit of a test saved before targets were checked.
 func Clean(s Spec) (Spec, error) {
 	n := Normalize(s)
-	if err := Validate(n); err != nil {
-		return Spec{}, err
+	err := Validate(n)
+	if err == nil {
+		return n, nil
 	}
-	return n, nil
+	if _, targetOnly := errors.AsType[*TargetError](err); targetOnly {
+		return n, err
+	}
+	return Spec{}, err
 }

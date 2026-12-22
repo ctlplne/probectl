@@ -144,6 +144,7 @@ function TenantTagsContents({ tenantID, canWrite }: { tenantID: string; canWrite
               <div className={styles.row}>
                 <Field
                   label="Key"
+                  hint="Lowercase letters, digits and underscores, starting with a letter. For example cost_center."
                   required
                   maxLength={64}
                   value={newKey}
@@ -164,6 +165,7 @@ function TenantTagsContents({ tenantID, canWrite }: { tenantID: string; canWrite
               <div className={styles.row}>
                 <Field
                   label="New key"
+                  hint="Lowercase letters, digits and underscores, starting with a letter."
                   required
                   maxLength={64}
                   value={renameKey}

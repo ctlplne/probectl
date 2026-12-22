@@ -6,6 +6,11 @@
   min-width: min(100%, 860px);
 }
 
+/* The list it filters sits below it, not against it. */
+.filterBar:not(:last-child) {
+  margin-block-end: var(--space-4);
+}
+
 .savedViewComposer {
   display: grid;
   grid-column: span 2;

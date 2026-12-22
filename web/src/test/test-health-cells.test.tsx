@@ -53,6 +53,43 @@ describe('test health cells', () => {
     expect(screen.queryByText(/enabled|passing/i)).not.toBeInTheDocument()
   })
 
+  test('a test some agents refuse still shows how it does where it runs', () => {
+    const refused = {
+      state: 'refused' as const,
+      reason: 'needs_browser',
+      detail: 'use the browser agent image',
+      refusing_agents: [
+        { agent_id: 'a1', agent_name: 'branch', reason: 'needs_browser' },
+        { agent_id: 'a2', agent_name: 'hq', reason: 'needs_browser' },
+      ],
+    }
+    const { rerender } = cell(
+      <TestStatus
+        test={{
+          ...base,
+          run_check: refused,
+          health: { state: 'passing', agents_reporting: 1, agents_failing: 0, recent: [] },
+        }}
+      />,
+    )
+    expect(screen.getByText('Passing')).toBeInTheDocument()
+    expect(screen.getByText('Not run by 2 agents: needs browser')).toBeInTheDocument()
+    expect(screen.queryByText('Refused by agents')).not.toBeInTheDocument()
+
+    rerender(
+      wrap(
+        <TestStatus
+          test={{
+            ...base,
+            run_check: refused,
+            health: { state: 'no_data', agents_reporting: 0, agents_failing: 0, recent: [] },
+          }}
+        />,
+      ),
+    )
+    expect(screen.getByText('Refused by agents')).toBeInTheDocument()
+  })
+
   test('failing shows the agents and the error; passing and no data are distinct', () => {
     const { rerender } = cell(
       <TestStatus

@@ -240,6 +240,11 @@ export function applyBrand(b: Brand) {
     appliedTokens.push(name)
   }
   document.title = b.customer ? `${b.customer.name} · Powered by probectl` : 'probectl'
+  const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
+  if (icon) {
+    icon.type = b.customer?.logo_data_uri ? 'image/png' : 'image/svg+xml'
+    icon.href = b.customer?.logo_data_uri ?? `${import.meta.env.BASE_URL}favicon.svg`
+  }
 }
 
 export function sanitizeTokenOverrides(overrides: Record<string, string> | undefined) {

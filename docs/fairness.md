@@ -117,7 +117,7 @@ Where the charge happens matters, because it decides what a flood can cost:
 `flow_events` and `ndr_flow_events` use the same configured rate but separate buckets. The
 second consumer's read of a bus record does not spend the storage consumer's tokens again
 ([`fairness.go:76`](../internal/fairness/fairness.go),
-[`internal/control/openapi.json:15821`](../internal/control/openapi.json)).
+[`internal/control/openapi.json:15911`](../internal/control/openapi.json)).
 `ndr_flow_events` is processing accounting, not a usage meter that is billed.
 
 A bucket that is short of tokens still admits one batch larger than its capacity, as long
@@ -169,7 +169,7 @@ next message builds fresh state with the deployment defaults
 `GET /v1/fairness` exists so a tenant can check its own accounting without relying on the
 provider's word ([`fairnessapi.go:18`](../internal/control/fairnessapi.go)). The provider
 console has a Fairness section
-([`web/src/i18n/messages.ts:1771`](../web/src/i18n/messages.ts),
+([`web/src/i18n/messages.ts:1783`](../web/src/i18n/messages.ts),
 [`web/src/test/provider-console.test.tsx:432`](../web/src/test/provider-console.test.tsx)).
 
 The same counters surface three ways: `GET /v1/fairness`, the provider console's fairness
@@ -372,9 +372,9 @@ usage: GET /v1/fairness [--query k=v] [--body JSON | --body-file <0600-file|->]
 | `GET /provider/v1/fairness`, CLI `probectl provider fairness` | Provider plane | Provider operator | `items`: live accounting and effective policy for every tenant the gate has seen. `overrides`: every stored override row. |
 | `PUT /provider/v1/tenants/{id}/fairness`, CLI `probectl provider set-fairness` | Provider plane | Provider operator, admin role | Replaces one tenant's override row. Applies once the tenant's next policy fetch lands (see [How the gate reads an override](#how-the-gate-reads-an-override-without-slowing-ingest)). |
 
-Sources: [`internal/control/v1.go:197`](../internal/control/v1.go),
-[`internal/cli/surfaces.go:388`](../internal/cli/surfaces.go),
-[`internal/cli/surfaces.go:555`](../internal/cli/surfaces.go),
+Sources: [`internal/control/v1.go:195`](../internal/control/v1.go),
+[`internal/cli/surfaces.go:390`](../internal/cli/surfaces.go),
+[`internal/cli/surfaces.go:557`](../internal/cli/surfaces.go),
 [`ee/provider/fairness.go:30`](../ee/provider/fairness.go), the
 [core API spec](../internal/control/openapi.json) and the
 [provider API spec](../ee/provider/openapi.json). The `provider` subcommand names are in

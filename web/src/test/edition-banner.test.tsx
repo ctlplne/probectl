@@ -34,7 +34,7 @@ const graceInfo = {
 describe('edition/license lifecycle banner', () => {
   test('grace shows the countdown and dismiss is session-only memory', async () => {
     vi.stubGlobal('fetch', editionsStub(graceInfo))
-    renderApp('/targets')
+    renderApp('/targets', { me: { permissions: ['diagnostics.read'] } })
 
     const banner = await screen.findByLabelText('License status')
     expect(banner).toHaveTextContent(/license expired/i)
@@ -47,7 +47,7 @@ describe('edition/license lifecycle banner', () => {
 
   test('read_only shows the quiet factual strip with telemetry reassurance', async () => {
     vi.stubGlobal('fetch', editionsStub({ tier: 'enterprise', state: 'read_only', features: [] }))
-    renderApp('/targets')
+    renderApp('/targets', { me: { permissions: ['diagnostics.read'] } })
 
     const banner = await screen.findByLabelText('License status')
     expect(banner).toHaveTextContent(/commercial features are read-only/i)
@@ -57,12 +57,12 @@ describe('edition/license lifecycle banner', () => {
   test('community and active deployments never see a pixel', async () => {
     // Default fixture is state:community.
     vi.stubGlobal('fetch', defaultFetch())
-    renderApp('/targets')
+    renderApp('/targets', { me: { permissions: ['diagnostics.read'] } })
     await screen.findByRole('heading', { name: /targets & tests/i })
     expect(screen.queryByLabelText('License status')).toBeNull()
 
     vi.stubGlobal('fetch', editionsStub({ tier: 'enterprise', state: 'active', features: [] }))
-    renderApp('/dashboards')
+    renderApp('/dashboards', { me: { permissions: ['diagnostics.read'] } })
     await screen.findByRole('heading', { name: /^dashboards$/i })
     expect(screen.queryByLabelText('License status')).toBeNull()
   })
@@ -72,7 +72,7 @@ describe('edition/license lifecycle banner', () => {
       'fetch',
       editionsStub({ error: { message: 'missing permission: editions.read' } }, 403),
     )
-    renderApp('/targets')
+    renderApp('/targets', { me: { permissions: ['diagnostics.read'] } })
     await screen.findByRole('heading', { name: /targets & tests/i })
     expect(screen.queryByLabelText('License status')).toBeNull()
   })

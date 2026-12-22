@@ -59,7 +59,7 @@ The journey has six steps. Each leaves a state you can check.
 | 6. Decide | Resolve the incident, or propose a remediation for review. | `status: resolved`, or a stored proposal. | `incident.write` |
 
 The permission names come from the route table in
-[`v1.go`](../../internal/control/v1.go) (lines 66 to 80, 168, 214 and 312 to 315).
+[`v1.go`](../../internal/control/v1.go) (lines 66 to 80, 166, 210 and 322 to 325).
 A caller needs each one to reach its step. The permission model is in
 [Authentication and access](../features/identity-and-access.md).
 
@@ -91,7 +91,7 @@ probectl alert active
 ```
 
 The CLI calls `GET /v1/alerts/active` ([`surfaces.go`](../../internal/cli/surfaces.go)
-line 175). The control plane selects your tenant's own evaluator from the
+line 177). The control plane selects your tenant's own evaluator from the
 credential, never from the request, and returns every series that evaluator
 holds as firing
 ([`alertsactive.go`](../../internal/control/alertsactive.go)).

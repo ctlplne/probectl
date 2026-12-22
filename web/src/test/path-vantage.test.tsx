@@ -85,4 +85,53 @@ describe('path vantages', () => {
       expect(reads).toEqual(['control_plane', `agent:${agent}`, `agent:${other}`]),
     )
   })
+
+  // DPR-1105: a new test has no path, or only one an agent traced. The page
+  // opens on what exists and never asks for a path the server said is absent.
+  test.each([
+    [
+      'the agent that traced it',
+      true,
+      'Traced from agent edge-paris, the route its probes take',
+      [`agent:${agent}`],
+    ],
+    ['an offer to discover one', false, 'No path discovered yet', []],
+  ])('with no control-plane path, opens on %s', async (_, traced, shown, expected) => {
+    const base = defaultFetch()
+    const reads: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = new URL(String(input), 'https://probectl.invalid')
+        const p = pathOf(input)
+        if (p === '/v1/tests' && (init?.method ?? 'GET') === 'GET')
+          return jsonResponse({
+            items: [{ id: 't1', name: 'shop', type: 'http', target: 'https://shop.example/' }],
+          })
+        if (p === '/v1/tests/t1/path/vantages')
+          return jsonResponse({
+            items: [
+              { vantage: 'control_plane', label: 'Control plane', has_path: false },
+              {
+                vantage: `agent:${agent}`,
+                label: 'Agent edge-paris',
+                agent_id: agent,
+                agent_name: 'edge-paris',
+                has_path: traced,
+              },
+            ],
+          })
+        if (p === '/v1/tests/t1/path') {
+          const vantage = url.searchParams.get('vantage') ?? 'control_plane'
+          reads.push(vantage)
+          return jsonResponse({ ...samplePath, vantage })
+        }
+        if (p === '/v1/tests/t1/path/history') return jsonResponse({ items: [] })
+        return base(input, init)
+      }),
+    )
+    renderApp('/path', { me: { permissions: ['test.read'] } })
+    expect(await screen.findByText(shown)).toBeInTheDocument()
+    expect(reads).toEqual(expected)
+  })
 })

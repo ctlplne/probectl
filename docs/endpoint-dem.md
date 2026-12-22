@@ -497,7 +497,7 @@ So: Linux has a released artifact and one real-stack proof, on the direct-bus
 route. macOS and Windows build in CI and have installer stand-ins, but no
 release, no test run on those systems, and no proof on real hardware. The
 project as a whole is labelled alpha ([`README.md`](../README.md)); this page
-does not claim a separate beta tier.
+claims no more than that.
 
 ## Who vouches for the device
 
@@ -555,16 +555,16 @@ records the decision ([threat model, B9](security/threat-model.md)).
    frame flows. The call has a 15-second deadline
    ([`enrolled.go`](../cmd/probectl-endpoint/enrolled.go), lines 81-94;
    [`client.go`](../internal/agent/client.go), lines 114-155;
-   [`service.go`](../internal/agenttransport/service.go), lines 469-481). The
+   [`service.go`](../internal/agenttransport/service.go), lines 465-477). The
    agent leaves the tenant and agent fields empty
    ([`emit.go`](../internal/endpoint/emit.go), lines 75-87).
 6. **The server overwrites identity.** The control plane refuses a frame whose
    type is not one of the five endpoint types, whose start time is not
    positive, or that carries a screenshot key. It then stamps the tenant and
    agent from the certificate over whatever the payload said
-   ([`service.go`](../internal/agenttransport/service.go), lines 547-554).
+   ([`service.go`](../internal/agenttransport/service.go), lines 543-550).
    It resolves the tenant's own endpoint lane from the database and publishes
-   there (lines 567-569 and 612-640).
+   there (lines 563-565 and 608-636).
 7. **Re-check on every call.** TLS checks a certificate once, at the
    handshake. The server also re-reads the certificate's expiry and the
    revocation list on every call, so a stream that outlives its certificate, or
@@ -726,9 +726,9 @@ never loads another tenant's rows to do so.
 | `/endpoints` in the console | a fleet list and a per-endpoint detail view | `agent.read` |
 | `GET` and `POST /v1/inventory/views` | saved filter sets for the list | `agent.read`, and `agent.write` to create |
 
-Sources: [`v1.go`](../internal/control/v1.go), lines 156-159;
+Sources: [`v1.go`](../internal/control/v1.go), lines 154-157;
 [`endpointview.go`](../internal/control/endpointview.go), lines 255-285;
-[`surfaces.go`](../internal/cli/surfaces.go), line 384. A saved view stores
+[`surfaces.go`](../internal/cli/surfaces.go), line 386. A saved view stores
 filters, not endpoint rows, so opening one always re-queries the caller's own
 tenant ([`inventoryviews.go`](../internal/control/inventoryviews.go), lines
 14-18 and 44-70).

@@ -12,8 +12,11 @@ import (
 	"html/template"
 	"mime"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/ctlplne/probectl/internal/apierror"
 	"github.com/ctlplne/probectl/internal/branding"
@@ -22,7 +25,7 @@ import (
 
 // Fixed product tokens only. The emergency page does not load the SPA bundle
 // or interpolate deployment and customer theme settings into its stylesheet.
-const quarantineLoginStyle = `
+const signInRefusalStyle = `
 :root {
 	color-scheme: light dark;
 	--attribution-background: #231b16;
@@ -47,22 +50,22 @@ const quarantineLoginStyle = `
 }
 `
 
-var quarantineLoginCSP = "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; style-src 'sha256-" +
-	base64.StdEncoding.EncodeToString(crypto.Hash([]byte(quarantineLoginStyle))) + "'"
+var signInRefusalCSP = "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; style-src 'sha256-" +
+	base64.StdEncoding.EncodeToString(crypto.Hash([]byte(signInRefusalStyle))) + "'"
 
-// This emergency page needs no app bundle, scripts, remote assets or storage.
+// This page needs no app bundle, scripts, remote assets or storage.
 // Browser-native semantic HTML keeps recovery usable when tenant storage is held.
-var quarantineLoginPage = template.Must(template.New("quarantine-login").Parse(`{{define "mark"}}<svg aria-hidden="true" viewBox="0 0 32 32" width="26" height="26" xmlns="http://www.w3.org/2000/svg">
+var signInRefusalPage = template.Must(template.New("sign-in-refusal").Parse(`{{define "mark"}}<svg aria-hidden="true" viewBox="0 0 32 32" width="26" height="26" xmlns="http://www.w3.org/2000/svg">
 <circle cx="16" cy="16" r="16" fill="#8e480b"/>
 <circle cx="16" cy="16" r="10" fill="none" stroke="#fffefa" stroke-width="2.2"/>
 <circle cx="16" cy="16" r="4.2" fill="none" stroke="#fffefa" stroke-width="1.8"/>
 <circle cx="16" cy="16" r="1.8" fill="#fffefa"/>
 </svg>{{end}}<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><title>Sign-in temporarily unavailable · {{if .Customer}}{{.Customer}} · {{.Attribution}}{{else}}probectl{{end}}</title><style>` + quarantineLoginStyle + `</style></head>
-<body><main><p class="identity">{{if .Customer}}<strong><bdi>{{.Customer}}</bdi></strong> <a class="attribution" href="{{.AttributionURL}}">{{template "mark"}} {{.Attribution}}</a>{{else}}{{template "mark"}} probectl{{end}}</p><h1>Sign-in temporarily unavailable</h1>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><title>{{.Title}} · {{if .Customer}}{{.Customer}} · {{.Attribution}}{{else}}probectl{{end}}</title><style>` + signInRefusalStyle + `</style></head>
+<body><main><p class="identity">{{if .Customer}}<strong><bdi>{{.Customer}}</bdi></strong> <a class="attribution" href="{{.AttributionURL}}">{{template "mark"}} {{.Attribution}}</a>{{else}}{{template "mark"}} probectl{{end}}</p><h1>{{.Title}}</h1>
 <p>{{.Message}}</p><p>Error: <code>{{.Code}}</code></p>
 {{if .RequestID}}<p>Request ID: <code>{{.RequestID}}</code></p>{{end}}
-<p>Contact your deployment operator. After the tenant is restored, retry sign-in.</p>
+<p>{{.Advice}}</p>
 <nav aria-label="Sign-in recovery"><a href="{{.Retry}}">Retry sign-in</a> · <a href="{{.Console}}">Return to console</a></nav>
 </main></body></html>`))
 
@@ -86,11 +89,47 @@ func acceptsLoginHTML(accept string) bool {
 	return false
 }
 
-// writeQuarantineLoginPage changes only a browser's login refusal presentation.
-// The 503 and quarantine enforcement remain unchanged; API callers retain JSON.
-func writeQuarantineLoginPage(w http.ResponseWriter, r *http.Request, domain *apierror.Error, requestID string) bool {
-	if r.Method != http.MethodGet || r.URL.Path != "/auth/login" ||
-		domain.Code != string(apierror.CodeTenantQuarantined) || !acceptsLoginHTML(r.Header.Get("Accept")) {
+// samlTenantRoute matches the browser half of a SAML sign-in.
+var samlTenantRoute = regexp.MustCompile(`^/auth/saml/([^/]+)/(login|acs)$`)
+
+// isBrowserSignIn reports whether r is a step of signing in that a person sees
+// in the address bar, so a refusal there needs a page rather than JSON.
+func isBrowserSignIn(r *http.Request) bool {
+	switch {
+	case !acceptsLoginHTML(r.Header.Get("Accept")):
+		return false
+	case r.URL.Path == "/auth/login", r.URL.Path == "/auth/callback":
+		return r.Method == http.MethodGet
+	default:
+		return samlTenantRoute.MatchString(r.URL.Path)
+	}
+}
+
+// signInRefusal is what the page says for one refusal.
+func signInRefusal(domain *apierror.Error) (title, message, advice string) {
+	switch domain.Code {
+	case string(apierror.CodeTenantQuarantined):
+		return "Sign-in temporarily unavailable", domain.Message,
+			"Contact your deployment operator. After the tenant is restored, retry sign-in."
+	case string(apierror.CodeTenantOffboarded):
+		return "This tenant is closed", "Nobody can sign in to it any more.",
+			"If you did not expect that, contact your administrator."
+	}
+	message = strings.TrimSpace(domain.Message)
+	if first, size := utf8.DecodeRuneInString(message); size > 0 {
+		message = string(unicode.ToUpper(first)) + message[size:]
+	}
+	if message != "" && !strings.ContainsAny(message[len(message)-1:], ".!?") {
+		message += "."
+	}
+	return "Sign-in did not work", message,
+		"Try again. If it keeps happening, give your administrator the error and the request ID."
+}
+
+// writeSignInRefusalPage changes only how a browser shows a refused sign-in.
+// The status and the enforcement stay the same; API callers keep JSON.
+func writeSignInRefusalPage(w http.ResponseWriter, r *http.Request, domain *apierror.Error, status int, requestID string) bool {
+	if !isBrowserSignIn(r) {
 		return false
 	}
 	retry, console := "/auth/login", "/ui/"
@@ -99,24 +138,29 @@ func writeQuarantineLoginPage(w http.ResponseWriter, r *http.Request, domain *ap
 	if tenant := r.URL.Query().Get("tenant"); uuidRe.MatchString(tenant) {
 		retry += "?tenant=" + tenant
 		console += "?login_tenant=" + tenant
+	} else if route := samlTenantRoute.FindStringSubmatch(r.URL.Path); route != nil && uuidRe.MatchString(route[1]) {
+		retry = "/auth/saml/" + route[1] + "/login"
+		console += "?login_tenant=" + route[1]
 	}
+	title, message, advice := signInRefusal(domain)
 	var body bytes.Buffer
 	view := struct {
-		Message, Code, RequestID, Retry, Console string
-		Customer, Attribution, AttributionURL    string
+		Title, Message, Advice, Code, RequestID, Retry, Console string
+		Customer, Attribution, AttributionURL                   string
 	}{
-		Message: domain.Message, Code: domain.Code, RequestID: requestID, Retry: retry, Console: console,
+		Title: title, Message: message, Advice: advice,
+		Code: domain.Code, RequestID: requestID, Retry: retry, Console: console,
 		Customer: branding.Output(r.Context()).CustomerName(), Attribution: branding.Attribution, AttributionURL: branding.AttributionURL,
 	}
-	if err := quarantineLoginPage.Execute(&body, view); err != nil {
+	if err := signInRefusalPage.Execute(&body, view); err != nil {
 		return false
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Add("Vary", "Accept")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	w.Header().Set("Content-Security-Policy", quarantineLoginCSP)
-	w.WriteHeader(http.StatusServiceUnavailable)
+	w.Header().Set("Content-Security-Policy", signInRefusalCSP)
+	w.WriteHeader(status)
 	_, _ = w.Write(body.Bytes())
 	return true
 }

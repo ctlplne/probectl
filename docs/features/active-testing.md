@@ -79,6 +79,8 @@ A sensor refuses a central test with one of these reasons, counted in
 | `type_not_allowed` | The type is not compiled in, or `test_sync.allowed_types` excludes it. |
 | `interval_below_floor` | The interval is under `test_sync.min_interval`. |
 | `private_target` | The target is a private, loopback or link-local address, and the sensor policy or the test lacks the audited override. |
+| `peer_address_unknown` | The other agent of an agent-to-agent test has not reported an address. |
+| `needs_browser` | The test renders its page, and this sensor has no browser. |
 | `invalid_test` | The test ID is malformed or repeated, or the plugin rejected the parameters. |
 
 ## The test definition
@@ -91,7 +93,7 @@ Central tests have these fields. `probectl test create`, `POST /v1/tests` and
 | --- | --- |
 | `name` | Required, 1 to 200 characters, unique inside the tenant (a duplicate returns 409). |
 | `type` | One of `icmp`, `tcp`, `udp`, `dns`, `http`, `browser`, `voice`, `noop`. A2A uses brokered sessions. |
-| `target` | Required for every type except `noop`. Its form depends on the type. |
+| `target` | Required for every type except `noop`. Its form depends on the type. A target no sensor could probe, such as two hosts joined by an arrow or a `tcp` target with no port, is refused with HTTP 422 and the reason when you save the test ([`target.go`](../../internal/testspec/target.go)). A test saved before this check can still be paused or renamed. |
 | `interval_seconds` | 1 to 86400. Default 60. |
 | `timeout_seconds` | 1 to 300. Default 3. |
 | `params` | String-to-string map of per-type parameters. |

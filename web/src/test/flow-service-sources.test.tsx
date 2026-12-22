@@ -99,6 +99,21 @@ test('shows complete source candidates and original clocks, then withholds expir
   }
 })
 
+test('says how to turn a source on when none is', async () => {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () =>
+      jsonResponse({ ip: '192.0.2.7', configured: false, detail: 'An operator sets a source.' }),
+    ),
+  )
+  render(<View />)
+  await userEvent.type(screen.getByLabelText('Address for service sources'), '192.0.2.7')
+  await userEvent.click(screen.getByRole('button', { name: 'Look up service sources' }))
+  expect(await screen.findByText('No open-data source is turned on')).toBeInTheDocument()
+  expect(screen.getByText('An operator sets a source.')).toBeInTheDocument()
+  expect(screen.queryByText(/failed/)).not.toBeInTheDocument()
+})
+
 test('two tenant readers discard prior addresses, late responses and withdrawn access', async () => {
   let finishLate: ((response: Response) => void) | undefined
   let calls = 0

@@ -96,7 +96,7 @@ tenant sets its own retention. `tenant_keys` uses the separately credentialed
 
 The tenant never writes the row as itself. The `PUT /v1/governance/policy`
 handler calls `PolicyStore.SetTenantPolicy`, which runs one transaction
-([`store.go:271-291`](../internal/govern/store.go)):
+(`auditedWrite` in [`store.go`](../internal/govern/store.go)):
 
 1. Open a maintenance transaction bound to the caller's tenant
    (`InTenantProviderMaintenance`).
@@ -109,8 +109,8 @@ handler calls `PolicyStore.SetTenantPolicy`, which runs one transaction
 
 If the receipt append fails, the whole transaction rolls back, and so does the
 policy change: the receipt error is returned from the transaction callback
-([`store.go:276-290`](../internal/govern/store.go); the missing-receipt error is
-[`store.go:217-220`](../internal/govern/store.go)). Migration
+(`auditedWrite` in [`store.go`](../internal/govern/store.go); the missing-receipt
+error is `ErrAuditReceiptRequired`). Migration
 0116 adds the permission `governance.write` for this route. It grants only
 the right to ask. It gives the app role no write on the table
 ([`0116:11-17`](../migrations/0116_governance_write_permission.sql)).
@@ -393,18 +393,18 @@ A tenant administrator manages its own policy from the core tenant
   `ai_remote_egress`, `redact_export`, `redact_from` (the effective value, `pii`
   when unset) and `classifications` (the effective class of every category)
   ([`governanceapi.go:66-106`](../internal/control/governanceapi.go),
-  [`v1.go:202`](../internal/control/v1.go)).
+  [`v1.go:200`](../internal/control/v1.go)).
 - `PUT /v1/governance/policy` needs `governance.write`. It sets
   `classifications`, `redact_from`, `redact_export` and `ai_remote_egress`,
   and returns the same view. An invalid `redact_from` or class returns `422`
   ([`governanceapi.go:127-137`](../internal/control/governanceapi.go),
   [`errors.go:45-46`](../internal/control/errors.go);
   [`governanceapi.go:108-173`](../internal/control/governanceapi.go),
-  [`v1.go:203`](../internal/control/v1.go)).
+  [`v1.go:201`](../internal/control/v1.go)).
 
 The command line has matching subcommands: `probectl governance policy` and
 `probectl governance set-policy --body '<json>'`
-([`surfaces.go:396-401`](../internal/cli/surfaces.go)).
+([`surfaces.go:398-403`](../internal/cli/surfaces.go)).
 
 The tenant `PUT` **replaces the whole policy**. Any field you omit goes to
 its zero value: `classifications` is cleared, `redact_from` is empty (the
@@ -478,8 +478,10 @@ under the tenant's own scope; no row, no database, or a read error all mean
 denied, and the gate fails closed
 ([`ai.go:174-196`](../internal/control/ai.go)). The gate reads the table
 directly, so it applies whether or not the `governance` feature is licensed.
-The governance policy only records the consent. What a remote call sends, and
-the other gates in front of it, are in [Remote AI egress](ai-egress.md).
+Every edition can set it, through `PUT /v1/ai/consent` or the console
+([Remote AI egress](ai-egress.md#turning-it-on)); this policy writes the same
+column. What a remote call sends, and the other gates in front of it, are in
+[Remote AI egress](ai-egress.md).
 
 ## L7 capture redaction floor
 
@@ -487,7 +489,7 @@ The column `l7_capture_redaction` holds the loosest eBPF L7 capture mode a
 tenant's agents may use. A core route, `PUT /v1/ebpf/l7-capture-policy`, is its
 only writer. Neither governance surface above writes it, so an operator cannot
 loosen a tenant's capture redaction from the provider side
-([`store.go:200-215`](../internal/govern/store.go),
+(`upsertL7CaptureRedactionTx` in [`store.go`](../internal/govern/store.go),
 [`0128:12-15`](../migrations/0128_governance_l7_capture_redaction.sql)).
 [eBPF L7 capture](ebpf-l7-capture.md) describes the modes.
 

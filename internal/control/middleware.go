@@ -44,11 +44,11 @@ const contentSecurityPolicy = "default-src 'self'; script-src 'self'; " +
 // permissionsPolicy denies the powerful browser features the dashboard never
 // uses (SEC-006). An empty allowlist () denies the feature for ALL origins
 // (including self); fullscreen is allowed for self (the topology/path hero
-// views). interest-cohort=() opts out of FLoC.
+// views). Name only features browsers know: a retired one is a console warning
+// on every page (DPR-1106).
 const permissionsPolicy = "accelerometer=(), autoplay=(), camera=(), " +
 	"display-capture=(), encrypted-media=(), fullscreen=(self), geolocation=(), " +
-	"gyroscope=(), magnetometer=(), microphone=(), midi=(), payment=(), usb=(), " +
-	"interest-cohort=()"
+	"gyroscope=(), magnetometer=(), microphone=(), midi=(), payment=(), usb=()"
 
 // securityHeaders sets baseline response headers. HSTS is set now (honored by
 // browsers only over HTTPS) so the posture is correct once TLS terminates at the

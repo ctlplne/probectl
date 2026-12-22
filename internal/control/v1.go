@@ -137,8 +137,6 @@ func (s *Server) apiRoutes() []apiRoute {
 		{http.MethodDelete, "/v1/bgp/visibility/{id}", s.handleDeleteBGPVisibility, permAlertWrite},
 		{http.MethodGet, "/v1/ebpf/service-map", s.handleEBPFServiceMap, ai.PermTopologyRead},
 		// D-43/D-64: the tenant's L7 capture redaction floor — a core setting.
-		{http.MethodGet, "/v1/ebpf/l7-capture-policy", s.handleL7CapturePolicyGet, permGovernanceRead},
-		{http.MethodPut, "/v1/ebpf/l7-capture-policy", s.handleL7CapturePolicyPut, permGovernanceWrite},
 		{http.MethodGet, "/v1/otlp/traces", s.handleOTLPTraces, permMetricsRead},
 		{http.MethodGet, "/v1/otlp/logs", s.handleOTLPLogs, permMetricsRead},
 		{http.MethodGet, "/v1/otlp-tokens", s.handleOTLPTokenList, permMetricsRead},
@@ -203,8 +201,6 @@ func (s *Server) apiRoutes() []apiRoute {
 		// (ee-gated via `governance`; hidden 404 when unlicensed). Read/update the
 		// calling tenant's OWN policy incl ai_remote_egress; the update is audited
 		// in the tenant chain.
-		{http.MethodGet, "/v1/governance/policy", s.handleGovernancePolicyGet, permGovernanceRead},
-		{http.MethodPut, "/v1/governance/policy", s.handleGovernancePolicyPut, permGovernanceWrite},
 		{http.MethodGet, "/v1/diagnostics", s.handleDiagnostics, permDiagnosticsRead},
 		{http.MethodGet, "/v1/diagnostics/bundle", s.handleDiagnosticsBundle, permDiagnosticsRead},
 		{http.MethodPost, "/v1/security/keys/rotate", s.handleKeysRotate, permSecurityKeys},
@@ -286,11 +282,23 @@ func (s *Server) apiRoutes() []apiRoute {
 	routes = append(routes, s.tagRoutes()...)
 	routes = append(routes, s.sloRoutes()...)
 	routes = append(routes, s.costMapsRoutes()...)
+	routes = append(routes, s.governanceRoutes()...)
 	return append(routes, s.interfaceRoleRoutes()...)
 }
 
-// dashboardRoutes are the saved report views and the custom dashboards
-// users build from panels (blind test G4).
+// governanceRoutes serves a tenant's own data-handling answers. The first is
+// the licensed policy (404 without it); the other two work on every edition.
+func (s *Server) governanceRoutes() []apiRoute {
+	return []apiRoute{
+		{http.MethodGet, "/v1/governance/policy", s.handleGovernancePolicyGet, permGovernanceRead},
+		{http.MethodPut, "/v1/governance/policy", s.handleGovernancePolicyPut, permGovernanceWrite},
+		{http.MethodGet, "/v1/ai/consent", s.handleAIConsentGet, permGovernanceRead},
+		{http.MethodPut, "/v1/ai/consent", s.handleAIConsentPut, permGovernanceWrite},
+		{http.MethodGet, "/v1/ebpf/l7-capture-policy", s.handleL7CapturePolicyGet, permGovernanceRead},
+		{http.MethodPut, "/v1/ebpf/l7-capture-policy", s.handleL7CapturePolicyPut, permGovernanceWrite},
+	}
+}
+
 // sloRoutes serves SLO statuses, the OpenSLO export and (FX-48, F42) a
 // tenant's own definitions. Writes need alert.write: a definition raises
 // burn-rate alerts.
@@ -306,6 +314,8 @@ func (s *Server) sloRoutes() []apiRoute {
 	}
 }
 
+// dashboardRoutes are the saved report views and the custom dashboards
+// users build from panels (blind test G4).
 func (s *Server) dashboardRoutes() []apiRoute {
 	return []apiRoute{
 		{http.MethodGet, "/v1/dashboards", s.handleListDashboards, permMetricsRead},
@@ -464,14 +474,14 @@ type testRequest struct {
 	Enabled         *bool             `json:"enabled"`
 }
 
-// toInput validates the request against the canonical test schema (shared with AI
-// authoring, S26) and maps it to a store input.
-func (req testRequest) toInput() (store.TestInput, error) {
+// toSpec validates the request against the canonical test schema (shared with AI
+// authoring, S26).
+func (req testRequest) toSpec() (testspec.Spec, error) {
 	enabled := true
 	if req.Enabled != nil {
 		enabled = *req.Enabled
 	}
-	spec, err := testspec.Clean(testspec.Spec{
+	return testspec.Clean(testspec.Spec{
 		Name:            req.Name,
 		Type:            req.Type,
 		Target:          req.Target,
@@ -480,9 +490,34 @@ func (req testRequest) toInput() (store.TestInput, error) {
 		Params:          req.Params,
 		Enabled:         enabled,
 	})
+}
+
+// toInput validates a new test and maps it to a store input.
+func (req testRequest) toInput() (store.TestInput, error) {
+	spec, err := req.toSpec()
 	if err != nil {
 		return store.TestInput{}, apierror.Validation(err.Error())
 	}
+	return testInput(spec), nil
+}
+
+// toUpdate validates an edit. An edit that leaves a saved target alone goes
+// through even when an agent could not use that target: refusing it would keep
+// someone from pausing or renaming a test saved before targets were checked.
+// keep is then the refusal to give if the saved target turns out to differ.
+func (req testRequest) toUpdate() (in store.TestInput, keep, err error) {
+	spec, err := req.toSpec()
+	if err == nil {
+		return testInput(spec), nil, nil
+	}
+	refused := apierror.Validation(err.Error())
+	if _, targetOnly := errors.AsType[*testspec.TargetError](err); targetOnly {
+		return testInput(spec), refused, nil
+	}
+	return store.TestInput{}, nil, refused
+}
+
+func testInput(spec testspec.Spec) store.TestInput {
 	return store.TestInput{
 		Name:            spec.Name,
 		Type:            spec.Type,
@@ -491,7 +526,7 @@ func (req testRequest) toInput() (store.TestInput, error) {
 		TimeoutSeconds:  spec.TimeoutSeconds,
 		Params:          spec.Params,
 		Enabled:         spec.Enabled,
-	}, nil
+	}
 }
 
 func (s *Server) handleListTests(w http.ResponseWriter, r *http.Request) error {
@@ -655,7 +690,7 @@ func (s *Server) handleUpdateTest(w http.ResponseWriter, r *http.Request) error 
 	if err := decodeJSON(r, &req); err != nil {
 		return err
 	}
-	in, err := req.toInput()
+	in, keep, err := req.toUpdate()
 	if err != nil {
 		return err
 	}
@@ -664,6 +699,15 @@ func (s *Server) handleUpdateTest(w http.ResponseWriter, r *http.Request) error 
 	}
 	var t *store.Test
 	if err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
+		if keep != nil {
+			saved, e := store.Tests{}.Get(ctx, sc, id)
+			if e != nil {
+				return e
+			}
+			if saved.Type != in.Type || saved.Target != in.Target {
+				return keep
+			}
+		}
 		x, e := store.Tests{}.Update(ctx, sc, id, in)
 		if e != nil {
 			return e

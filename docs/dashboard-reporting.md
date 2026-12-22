@@ -170,7 +170,7 @@ complete, and numeric cells keep exact decimal strings.
 
 This example uses one tenant, `Example MSP`, and one saved query, and follows
 it from recipe to verified download. The commands are the CLI forms
-([`surfaces.go`](../internal/cli/surfaces.go) lines 341-356). The CLI prints
+([`surfaces.go`](../internal/cli/surfaces.go) lines 343-358). The CLI prints
 this help at this commit:
 
 ```text
@@ -243,9 +243,9 @@ cause.
 ## API
 
 Every route sits behind authentication. The handler takes the tenant from the
-authenticated principal ([`v1.go`](../internal/control/v1.go) lines 400-407),
+authenticated principal ([`v1.go`](../internal/control/v1.go) lines 410-417),
 and the route table sets the permission
-([`v1.go`](../internal/control/v1.go) lines 262-276).
+([`v1.go`](../internal/control/v1.go) lines 258-272).
 
 | Route | Permission | Purpose |
 | --- | --- | --- |
@@ -276,7 +276,7 @@ grants nothing.
 
 | Code | When | Evidence |
 | --- | --- | --- |
-| `400` | Malformed JSON, an unknown field or trailing data | [`v1.go`](../internal/control/v1.go) lines 831-843 |
+| `400` | Malformed JSON, an unknown field or trailing data | [`v1.go`](../internal/control/v1.go) lines 875-887 |
 | `413` | A body above its cap; a manifest above 64 KiB | [`dashboardreporting.go`](../internal/control/dashboardreporting.go) lines 35 and 540 |
 | `422` | A validation failure: bounds, duplicate names, kinds, versions, missing destination | [`errors.go`](../internal/control/errors.go) line 45 |
 | `404` | The object is missing, private or in another tenant. All three look the same | [`dashboard_report_download.go`](../internal/control/dashboard_report_download.go) lines 222 and 236 |
@@ -326,8 +326,8 @@ Isolation is enforced in the database, not only in handlers.
   lines 7-20, tested in `dashboardreports_test.go` lines 41-65).
 
 Each route carries a permission
-([`v1.go`](../internal/control/v1.go) lines 262-276), and the handler takes the
-tenant from the authenticated principal when it opens its tenant transaction ([`v1.go`](../internal/control/v1.go) lines 398-407).
+([`v1.go`](../internal/control/v1.go) lines 258-272), and the handler takes the
+tenant from the authenticated principal when it opens its tenant transaction ([`v1.go`](../internal/control/v1.go) lines 408-417).
 The permission and source checks above
 run against that principal. See
 [Tenant isolation](security/tenant-isolation.md) for the general model.
@@ -769,7 +769,7 @@ and 187; the card sits on the Capacity planning page,
 lines 63 and 449). The saved view opens in Dashboards (the component links to
 `/dashboards`, `CapacitySLAClaim.tsx` line 157) for PDF or CSV generation and
 monthly scheduling through the normal inbox and delivery. Saving is `POST /v1/dashboards`, which needs `metrics.write`
-([`v1.go`](../internal/control/v1.go) line 264), and the save path
+([`v1.go`](../internal/control/v1.go) line 260), and the save path
 checks `flow.agreements.read` for the selected agreements
 ([`capacity_agreements.go`](../internal/control/capacity_agreements.go) lines
 27-48; [`carrier_sla_report_definition.go`](../internal/control/carrier_sla_report_definition.go)

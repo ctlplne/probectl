@@ -8,7 +8,9 @@ package author
 
 import (
 	"fmt"
+	"net"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/ctlplne/probectl/internal/testspec"
@@ -151,9 +153,17 @@ func suggest(ob Observation) (testspec.Spec, string, bool) {
 		// A bare prefix is BGP-monitored, not a synthetic-test target.
 		return testspec.Spec{}, "", false
 	}
+	if ob.Kind == "incident" && !testspec.Addressable(target) {
+		// An incident is also raised about a pair of hosts, a policy or a
+		// service level. Those are labels; a test of one can only fail.
+		return testspec.Spec{}, "", false
+	}
 	host := displayHost(target)
 	if host == "" {
 		return testspec.Spec{}, "", false
+	}
+	if ob.Port == 0 {
+		ob.Port = targetPort(target)
 	}
 
 	var typ, tgt string
@@ -184,6 +194,19 @@ func suggest(ob Observation) (testspec.Spec, string, bool) {
 		rationale = fmt.Sprintf("Looked up %d× through your resolvers with no test covering it; suggest %s.", ob.Count, typ)
 	}
 	return testspec.Spec{Name: name, Type: typ, Target: tgt, Enabled: true}, rationale, true
+}
+
+// targetPort is the port a host:port target names, or 0.
+func targetPort(target string) int {
+	_, port, err := net.SplitHostPort(target)
+	if err != nil {
+		return 0
+	}
+	n, err := strconv.Atoi(port)
+	if err != nil || n < 1 || n > 65535 {
+		return 0
+	}
+	return n
 }
 
 func score(ob Observation) int {

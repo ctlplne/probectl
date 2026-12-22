@@ -51,7 +51,7 @@ Work through this checklist. Each item names what goes wrong if you skip it.
    irreversible, and nothing in the engine checks who the requester is beyond
    the permission and the typed slug.
 2. **Hold the right permission.** Export needs `lifecycle.export` and erase needs
-   `lifecycle.erase` ([`v1.go`](../../internal/control/v1.go), lines 181 and 186). The
+   `lifecycle.erase` ([`v1.go`](../../internal/control/v1.go), lines 179 and 184). The
    system role `admin` holds every catalog permission except the separation-of-duty
    keys ([`rbac.go`](../../internal/store/rbac.go), lines 447-480). The provider
    erase route needs a provider operator with the `admin` role
@@ -104,7 +104,7 @@ Work through this checklist. Each item names what goes wrong if you skip it.
 
 Export answers one question: what does the tenant take with it? The tenant admin runs
 **Admin → Data lifecycle → Export my data (tar.gz)**
-([`LifecycleCards.tsx`](../../web/src/routes/admin/LifecycleCards.tsx), lines 147-150), or
+([`LifecycleCards.tsx`](../../web/src/routes/admin/LifecycleCards.tsx), lines 148-151), or
 calls `GET /v1/lifecycle/export` (permission `lifecycle.export`).
 
 ```sh
@@ -122,7 +122,7 @@ redaction on, and an unreadable policy forces it on too
 
 1. The handler extends the write deadline to 15 minutes, resolves the caller's tenant,
    and starts streaming ([`lifecycleapi.go`](../../internal/control/lifecycleapi.go),
-   lines 75-91; [`server.go`](../../internal/control/server.go), line 660).
+   lines 75-91; [`server.go`](../../internal/control/server.go), line 662).
 2. The engine reads each tenant-owned [Postgres](../glossary.md#postgres) table inside the tenant's own scope, so it
    cannot see another tenant's rows. Each table is buffered in memory, then written to the
    archive ([`export.go`](../../internal/tenantlife/export.go), lines 142-194). For the
@@ -210,7 +210,7 @@ when each plane finishes ([`export.go`](../../internal/tenantlife/export.go), li
 | The engine produced no bytes | `500`, `export produced no bundle` | [`lifecycle_export_http.go`](../../internal/control/lifecycle_export_http.go), line 45 |
 
 **Limit:** an export has a 15-minute write budget, and the CLI download timeout defaults to the same 15 minutes
-([`server.go`](../../internal/control/server.go), line 660; [`cli.go`](../../internal/cli/cli.go), line 184).
+([`server.go`](../../internal/control/server.go), line 662; [`cli.go`](../../internal/cli/cli.go), line 184).
 Size the transfer for that.
 
 [Data retention: export and download failures](../data-retention.md#export-and-download-failures)
@@ -283,7 +283,7 @@ licensed slot freed while you wait.
 - `probectl tenant offboard <id>`: `active` or `suspended` to `offboarding`; the licensed slot frees.
 
 Source: [`service.go`](../../ee/provider/service.go), lines 846-865;
-[`surfaces.go`](../../internal/cli/surfaces.go), lines 637-645. The provider console has
+[`surfaces.go`](../../internal/cli/surfaces.go), lines 639-647. The provider console has
 **Suspend**, **Resume** and **Offboard…** buttons, and no erase button
 ([`TenantsCard.tsx`](../../ee/web/provider/TenantsCard.tsx), line 41). A disallowed move
 answers `409 conflict`. The state machine, the 15-second status cache and what users see in
@@ -436,7 +436,7 @@ probectl provider audit --query action=lifecycle.erase --query target=22222222-2
 
 The filters are `actor`, `action` and `target`
 ([`handler.go`](../../ee/provider/handler.go), `handleListAudit`; the `audit` operation is
-in [`surfaces.go`](../../internal/cli/surfaces.go), line 551).
+in [`surfaces.go`](../../internal/cli/surfaces.go), line 553).
 
 ### When an erase fails
 
@@ -505,7 +505,7 @@ JSON exists nowhere else. Hand the JSON to the customer; the digest on the provi
 edited. A tenant admin who erases from **Admin → Data lifecycle** is signed out by the
 erase, because it removes the tenant's users and sessions. The dialog keeps the receipt
 on screen with **Download receipt (JSON)**, and **Done** goes to the login page
-([`LifecycleCards.tsx`](../../web/src/routes/admin/LifecycleCards.tsx), lines 266-290).
+([`LifecycleCards.tsx`](../../web/src/routes/admin/LifecycleCards.tsx), lines 267-291).
 
 The provider route appends `provider.tenant_erase_requested` before calling the engine.
 If that audit write fails, the engine does not run. On success, the engine commits

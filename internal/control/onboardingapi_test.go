@@ -9,6 +9,9 @@ package control
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -161,5 +164,53 @@ func TestOnboardingDeploymentProfileReportsOnlyKnownProfiles(t *testing.T) {
 	}
 	if strings.Contains(string(b), "deployment_profile") {
 		t.Fatalf("an unknown profile must be omitted, not reported: %s", b)
+	}
+}
+
+// DPR-1102: the carbon engine sent people to /carbon and browser monitoring to
+// /rum, and the console has neither page. Every link onboarding can return must
+// open a page the console routes, and an admin section that exists.
+func TestOnboardingLinksOpenRealPages(t *testing.T) {
+	read := func(parts ...string) string {
+		t.Helper()
+		raw, err := os.ReadFile(filepath.Join(append([]string{"..", "..", "web", "src", "routes"}, parts...)...))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	pages := map[string]bool{}
+	for _, m := range regexp.MustCompile(`<Route path="(/[^"*]*)"`).FindAllStringSubmatch(read("AppRoutes.tsx"), -1) {
+		pages[m[1]] = true
+	}
+	for _, m := range regexp.MustCompile(`\{ id: '([a-z]+)', labelKey: 'planes\.tab`).FindAllStringSubmatch(read("PlanesPage.tsx"), -1) {
+		pages["/planes/"+m[1]] = true
+	}
+	for _, m := range regexp.MustCompile(`(?m)^    id: '([a-z]+)',$`).FindAllStringSubmatch(read("admin", "adminSectionList.ts"), -1) {
+		pages["/admin?section="+m[1]] = true
+	}
+	if len(pages) < 30 {
+		t.Fatalf("read only %d pages from the console's routes; the check has stopped seeing them", len(pages))
+	}
+
+	all := func(string) bool { return true }
+	links := map[string]string{}
+	engines, err := (&Server{cfg: &config.Config{}}).onboardingEngineReadiness(t.Context(), tenancy.Scope{Tenant: "tenant-a"}, nil, all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range engines {
+		links["engine "+e.ID] = e.NextAction
+	}
+	for _, id := range []string{"synthetic", "flow", "bgp", "device", "ebpf", "endpoint"} {
+		links["producer "+id] = producerSurface(id)
+	}
+	if len(links) < 25 {
+		t.Fatalf("collected only %d onboarding links", len(links))
+	}
+	for name, link := range links {
+		if !pages[link] {
+			t.Errorf("%s links to %s, which is not a page in the console", name, link)
+		}
 	}
 }

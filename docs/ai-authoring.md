@@ -22,10 +22,10 @@ Every proposal passes the same steps, in this order.
 
 | Step | What happens inside | Where |
 | --- | --- | --- |
-| 1. Check the caller | The route requires the `test.write` permission, after the [tenant](glossary.md#tenant) boundary. | [`v1.go:235-236`](../internal/control/v1.go) |
-| 2. Propose | An **author** turns the prompt into a candidate configuration. Discovery turns observations into candidates. | [`author.go:55-65`](../internal/ai/author/author.go), [`discovery.go:57-96`](../internal/ai/author/discovery.go) |
-| 3. Clean | `testspec.Clean` normalizes the candidate, then validates it. | [`spec.go:132-138`](../internal/testspec/spec.go) |
-| 4. Return | Only a candidate that passed step 3 is returned. | [`author.go:60-64`](../internal/ai/author/author.go), [`discovery.go:78-81`](../internal/ai/author/discovery.go) |
+| 1. Check the caller | The route requires the `test.write` permission, after the [tenant](glossary.md#tenant) boundary. | [`v1.go:231-232`](../internal/control/v1.go) |
+| 2. Propose | An **author** turns the prompt into a candidate configuration. Discovery turns observations into candidates. | [`author.go:55-65`](../internal/ai/author/author.go), [`discovery.go:59-98`](../internal/ai/author/discovery.go) |
+| 3. Clean | `testspec.Clean` normalizes the candidate, then validates it. | [`spec.go:141-147`](../internal/testspec/spec.go) |
+| 4. Return | Only a candidate that passed step 3 is returned. | [`author.go:60-64`](../internal/ai/author/author.go), [`discovery.go:80-83`](../internal/ai/author/discovery.go) |
 
 An invalid or malformed configuration never reaches you. If step 3 fails, authoring returns an error and discovery drops that candidate silently. A model that answers with broken JSON, or with a configuration that breaks a rule, is rejected the same way.
 
@@ -33,14 +33,14 @@ An invalid or malformed configuration never reaches you. If step 3 fails, author
 
 | Field | Normalize does | Validate requires |
 | --- | --- | --- |
-| `name` | trims whitespace | 1 to 200 characters ([`spec.go:84-86`](../internal/testspec/spec.go)) |
-| `type` | trims and lowercases | one of `browser`, `dns`, `http`, `icmp`, `noop`, `tcp`, `udp`, `voice` ([`spec.go:36-39`](../internal/testspec/spec.go)); A2A uses brokered sessions instead |
-| `target` | trims whitespace | non-empty for every type except `noop` ([`spec.go:90-92`](../internal/testspec/spec.go)) |
-| `interval_seconds` | `0` becomes 60 | 1 to 86400 ([`spec.go:93-95`](../internal/testspec/spec.go)) |
-| `timeout_seconds` | `0` becomes 3 | 1 to 300 ([`spec.go:96-98`](../internal/testspec/spec.go)) |
-| `params` | unchanged | the path-change and routing-probe rules ([`spec.go:99-113`](../internal/testspec/spec.go)) |
+| `name` | trims whitespace | 1 to 200 characters ([`spec.go:85-87`](../internal/testspec/spec.go)) |
+| `type` | trims and lowercases | one of `browser`, `dns`, `http`, `icmp`, `noop`, `tcp`, `udp`, `voice` ([`spec.go:37-40`](../internal/testspec/spec.go)); A2A uses brokered sessions instead |
+| `target` | trims whitespace | non-empty for every type except `noop` ([`spec.go:91-101`](../internal/testspec/spec.go)) |
+| `interval_seconds` | `0` becomes 60 | 1 to 86400 ([`spec.go:102-104`](../internal/testspec/spec.go)) |
+| `timeout_seconds` | `0` becomes 3 | 1 to 300 ([`spec.go:105-107`](../internal/testspec/spec.go)) |
+| `params` | unchanged | the path-change and routing-probe rules ([`spec.go:108-122`](../internal/testspec/spec.go)) |
 
-The defaults are the constants in [`spec.go:46-47`](../internal/testspec/spec.go). Both authors set `enabled` to `true` ([`author.go:140`](../internal/ai/author/author.go), [`author.go:233`](../internal/ai/author/author.go)).
+The defaults are the constants in [`spec.go:47-48`](../internal/testspec/spec.go). Both authors set `enabled` to `true` ([`author.go:140`](../internal/ai/author/author.go), [`author.go:233`](../internal/ai/author/author.go)).
 
 ### Authoring: plain English to a configuration
 
@@ -83,15 +83,16 @@ The proof is [`TestShippedModelAuthoringThroughAStandInModel`](../internal/ai/mo
 
 For each source, [RBAC and ABAC](glossary.md#rbac-and-abac) both apply: an attribute-based deny overrides the role grant, and a caller who lacks one source still gets proposals from the others ([`authoring.go:109-118`](../internal/control/authoring.go), `discoverPermittedSources` in [`authoring.go`](../internal/control/authoring.go)). A caller with none of the extra permissions gets an empty list. The tenant comes from the authenticated principal, never from the request, and the flow-store query carries it again ([`authoring.go:105-108`](../internal/control/authoring.go), [`authoring.go:163-168`](../internal/control/authoring.go)).
 
-Discovery then runs these rules ([`discovery.go:57-96`](../internal/ai/author/discovery.go)):
+Discovery then runs these rules ([`discovery.go:59-98`](../internal/ai/author/discovery.go)):
 
 | Rule | Behaviour |
 | --- | --- |
-| Threshold | The library defaults are a minimum count of 2 and a cap of 20 ([`discovery.go:44-49`](../internal/ai/author/discovery.go)); the route overrides the minimum to 1 for incidents ([`authoring.go:196`](../internal/control/authoring.go)). An incident target counts from one sighting. A flow destination needs at least 2 stored flow records in the window, and a resolver name at least 2 lookups over the kept days ([`authoring.go:87`](../internal/control/authoring.go), [`authoring.go:173-175`](../internal/control/authoring.go), [`resolver_dns_names.go`](../internal/control/resolver_dns_names.go)). |
-| Skip prefixes | A bare [CIDR](glossary.md#prefix) range such as `192.0.2.0/24` is never proposed: a prefix is watched by routing monitoring, not probed. Discovery proposes hosts only ([`discovery.go:101-104`](../internal/ai/author/discovery.go)). |
-| Choose a type | A target that starts with `http` stays `http`. Otherwise the observation's port decides: 443 gives `http` on `https://<host>`, 80 gives `http`, 53 gives `dns`, any other port gives `tcp`, or `udp` when the traffic was [UDP](glossary.md#tcp-and-udp). With no port, a bare IP gives `icmp` and anything else gives an `https://<host>` check. An incident target such as `host:443` has its port stripped and becomes `https://host` ([`discovery.go:105`](../internal/ai/author/discovery.go), [`discovery.go:111-130`](../internal/ai/author/discovery.go)). |
+| Threshold | The library defaults are a minimum count of 2 and a cap of 20 ([`discovery.go:46-51`](../internal/ai/author/discovery.go)); the route overrides the minimum to 1 for incidents ([`authoring.go:196`](../internal/control/authoring.go)). An incident target counts from one sighting. A flow destination needs at least 2 stored flow records in the window, and a resolver name at least 2 lookups over the kept days ([`authoring.go:87`](../internal/control/authoring.go), [`authoring.go:173-175`](../internal/control/authoring.go), [`resolver_dns_names.go`](../internal/control/resolver_dns_names.go)). |
+| Skip prefixes | A bare [CIDR](glossary.md#prefix) range such as `192.0.2.0/24` is never proposed: a prefix is watched by routing monitoring, not probed. Discovery proposes hosts only ([`discovery.go:103-106`](../internal/ai/author/discovery.go)). |
+| Skip labels | An incident is also raised about a pair of hosts, a device policy or a service level. Its target is then a label, not an address, so it is never proposed. An incident target must be an IP address, a dotted name, a name with a port, or a web address (`Addressable` in [`target.go`](../internal/testspec/target.go)). |
+| Choose a type | A target that starts with `http` stays `http`. Otherwise the observation's port decides: 443 gives `http` on `https://<host>`, 80 gives `http`, 53 gives `dns`, any other port gives `tcp`, or `udp` when the traffic was [UDP](glossary.md#tcp-and-udp). With no port, a bare IP gives `icmp` and anything else gives an `https://<host>` check. An incident target such as `host:443` has its port stripped and becomes `https://host` ([`discovery.go:107`](../internal/ai/author/discovery.go), [`discovery.go:113-132`](../internal/ai/author/discovery.go)). |
 | Dedup | Every target is cut to its lowercase host. A proposal is dropped if an existing test, or an earlier proposal, has the same host. A resolver name is also dropped when a test covers any name under it: a test of `https://status.example.com` covers `example.com` ([`discovery.go`](../internal/ai/author/discovery.go), `Discover`). |
-| Rank | The score is the sighting count, plus 2 for ports 443, 80 and 53. Higher scores come first, and ties sort by target ([`discovery.go:86-91`](../internal/ai/author/discovery.go), [`discovery.go:137-144`](../internal/ai/author/discovery.go)). |
+| Rank | The score is the sighting count, plus 2 for ports 443, 80 and 53. Higher scores come first, and ties sort by target ([`discovery.go:88-93`](../internal/ai/author/discovery.go), [`discovery.go:139-146`](../internal/ai/author/discovery.go)). |
 | Cap | At most 20 proposals are returned. When more pass, each source gives its best remaining proposal in turn until 20 are kept, so resolver lookups or flow records, whose counts run in thousands, cannot crowd out incidents seen once; the kept list stays in score order (`fairShare` in [`discovery.go`](../internal/ai/author/discovery.go)). |
 
 A flow destination carries the service its traffic used. For the destinations that pass the threshold, the route reads which destination port and transport carried the most flows in the same hour ([`authoring.go`](../internal/control/authoring.go), `discoverFlowServices`). That service counts only when it is TCP or UDP, carries at least half of the destination's flows and sits below port 32768, where ephemeral ports start. A destination with mostly TCP 443 traffic becomes an [HTTPS](glossary.md#tls) check of the address, and one with mostly UDP 123 becomes a UDP check of port 123. A client that only receives replies, a host with no dominant service, and ICMP-only traffic keep no port and become `icmp` proposals. If the store cannot answer that read, the route logs it and proposes the addresses alone. Each proposal carries a `source` (`incident`, `flow`, `service` or `dns`), a `score` and a rationale such as "Observed 9× on the flow plane with no monitoring test; suggest icmp." A resolver name reads "Looked up 30× through your resolvers with no test covering it; suggest dns." (`suggest` in [`discovery.go`](../internal/ai/author/discovery.go)).
@@ -153,11 +154,11 @@ control-plane restart.
 | `POST /v1/ai/author` | `test.write` | `{"prompt": "..."}`, 1 to 2000 bytes after trimming | 200 with `spec`, `rationale`, `source` | 422 empty or oversized prompt, or no valid configuration; 503 model unavailable ([`authoring.go:51-82`](../internal/control/authoring.go)) |
 | `POST /v1/ai/discover` | `test.write`, plus `incident.read`, `flow.read`, `topology.read` and `threat.read` for their sources | none | 200 with `proposals` | 503 flow, service-map or resolver-name store unavailable; 401 no tenant ([`authoring.go`](../internal/control/authoring.go)) |
 
-The route table is [`v1.go:235-236`](../internal/control/v1.go), and the contract is `/v1/ai/author` and `/v1/ai/discover` in [`openapi.json`](../internal/control/openapi.json).
+The route table is [`v1.go:231-232`](../internal/control/v1.go), and the contract is `/v1/ai/author` and `/v1/ai/discover` in [`openapi.json`](../internal/control/openapi.json).
 
 ### Audit
 
-Each successful authoring call writes an `ai.author` audit event holding the proposed type and target, not the prompt ([`authoring.go:73-79`](../internal/control/authoring.go)). The event goes into the tenant's tamper-evident audit stream, and the route audit policy marks it a sensitive read ([`audit_policy.go:207`](../internal/control/audit_policy.go), [`audit_policy.go:533`](../internal/control/audit_policy.go)). Discovery is recorded as an operational route ([`audit_policy.go:219`](../internal/control/audit_policy.go), [`audit_policy.go:534`](../internal/control/audit_policy.go)). The write happens only when the control plane has a database pool ([`authoring.go:73`](../internal/control/authoring.go)). If the write fails, the control plane logs a warning and still returns the proposal ([`authoring.go:76-78`](../internal/control/authoring.go)).
+Each successful authoring call writes an `ai.author` audit event holding the proposed type and target, not the prompt ([`authoring.go:73-79`](../internal/control/authoring.go)). The event goes into the tenant's tamper-evident audit stream, and the route audit policy marks it a sensitive read ([`audit_policy.go:207`](../internal/control/audit_policy.go), [`audit_policy.go:535`](../internal/control/audit_policy.go)). Discovery is recorded as an operational route ([`audit_policy.go:219`](../internal/control/audit_policy.go), [`audit_policy.go:536`](../internal/control/audit_policy.go)). The write happens only when the control plane has a database pool ([`authoring.go:73`](../internal/control/authoring.go)). If the write fails, the control plane logs a warning and still returns the proposal ([`authoring.go:76-78`](../internal/control/authoring.go)).
 
 ### Surfaces
 
@@ -174,7 +175,7 @@ A proposal can name a private or loopback address. Creating a test against one n
 2. The operator ticks the checkbox for that one proposal. It starts unticked, and the page deletes any `allow_private_targets` the proposal carried ([`AuthoringPanel.tsx:76-79`](../web/src/routes/AuthoringPanel.tsx)).
 3. The receiving agent sets `test_sync.allow_private_targets: true` ([`config.go:98-101`](../internal/agent/config.go)).
 
-The control plane enforces the permission again when the test is created (`guardAllowPrivate`, [`v1.go:607`](../internal/control/v1.go), called at [`v1.go:515`](../internal/control/v1.go) and [`v1.go:571`](../internal/control/v1.go)).
+The control plane enforces the permission again when the test is created (`guardAllowPrivate`, [`v1.go:642`](../internal/control/v1.go), called at [`v1.go:550`](../internal/control/v1.go) and [`v1.go:606`](../internal/control/v1.go)).
 
 ## Worked example
 

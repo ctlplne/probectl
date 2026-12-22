@@ -520,6 +520,8 @@ var auditPolicyMatrix = map[string]auditRoutePolicy{
 	"GET /v1/fairness":                                                    auditWrapped(auditFacetSensitiveRead),
 	"GET /v1/governance/policy":                                           auditWrapped(auditFacetSensitiveRead),
 	"PUT /v1/governance/policy":                                           auditExplicit(auditFacetMutation, governancePolicyAuditAction),
+	"GET /v1/ai/consent":                                                  auditWrapped(auditFacetSensitiveRead),
+	"PUT /v1/ai/consent":                                                  auditExplicit(auditFacetMutation, aiConsentAuditAction),
 	"GET /v1/ebpf/l7-capture-policy":                                      auditWrapped(auditFacetSensitiveRead),
 	"PUT /v1/ebpf/l7-capture-policy":                                      auditExplicit(auditFacetMutation, l7CapturePolicyAuditAction),
 	"GET /v1/diagnostics":                                                 auditWrapped(auditFacetSensitiveRead),

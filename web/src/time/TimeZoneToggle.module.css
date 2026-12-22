@@ -1,7 +1,6 @@
 .toggle {
   display: inline-flex;
   align-items: center;
-  min-width: 112px;
   height: 32px;
   border: 1px solid hsl(var(--border));
   border-radius: var(--radius-control);

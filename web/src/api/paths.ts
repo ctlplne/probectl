@@ -188,6 +188,10 @@ export interface PathVantage {
   /** An agent test's vantage: the agent it traces toward. */
   peer_agent_id?: string
   peer_agent_name?: string
+  /** Whether a path was traced from here yet; absent when it was not checked. */
+  has_path?: boolean
+  /** When the newest path from here was traced. */
+  latest_at?: string
 }
 
 export const controlPlaneVantage = 'control_plane'
@@ -208,12 +212,15 @@ export function usePathVantages(testId: string | undefined) {
   })
 }
 
-/** usePath fetches the latest discovered path for a test; null when none exists. */
-export function usePath(testId: string | undefined, vantage?: string) {
+/** usePath fetches the latest discovered path for a test; null when none
+ * exists. known is that vantage's has_path: when the server already said there
+ * is none, this does not ask again. Pass 'loading' to wait for that answer. */
+export function usePath(testId: string | undefined, vantage?: string, known?: boolean | 'loading') {
   return useQuery({
-    queryKey: ['path', testId, vantage ?? controlPlaneVantage],
-    enabled: !!testId,
+    queryKey: ['path', testId, vantage ?? controlPlaneVantage, known === false ? 'none' : 'stored'],
+    enabled: !!testId && known !== 'loading',
     queryFn: async (): Promise<Path | null> => {
+      if (known === false) return null
       const query = vantageQuery(vantage)
       try {
         return normalizePath(
@@ -267,7 +274,7 @@ export function usePathHistory(
 }
 
 /** One vantage's newest round in a path overlay. */
-export interface PathOverlayItem extends PathVantage {
+export interface PathOverlayItem extends Omit<PathVantage, 'has_path' | 'latest_at'> {
   round_id: string
   observed_at: string
   path: Path
@@ -309,7 +316,11 @@ export function useDiscoverPath(testId: string | undefined) {
         normalizePath,
       ),
     onSuccess: (p) => {
-      qc.setQueryData(['path', testId, controlPlaneVantage], p)
+      qc.setQueryData(['path', testId, controlPlaneVantage, 'stored'], p)
+      qc.setQueryData<PathVantage[]>(['path-vantages', testId], (known) =>
+        known?.map((v) => (v.vantage === controlPlaneVantage ? { ...v, has_path: true } : v)),
+      )
+      void qc.invalidateQueries({ queryKey: ['path-vantages', testId] })
       void qc.invalidateQueries({ queryKey: ['path-history', testId] })
       void qc.invalidateQueries({ queryKey: ['path-overlay', testId] })
       void qc.invalidateQueries({ queryKey: ['path-entities'] })

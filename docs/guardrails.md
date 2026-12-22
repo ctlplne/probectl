@@ -200,7 +200,7 @@ FIPS 140-3 module. [Hardening](hardening.md#1-fips-140-3-mode) describes the FIP
 | Check | What it does | Where |
 | --- | --- | --- |
 | Import gate | The script [check_crypto_imports.sh](../scripts/check_crypto_imports.sh) searches every Go file outside `internal/crypto` for an import of a primitive package from the Go standard library's crypto tree (AES, random bytes, SHA-2, Ed25519 and the other listed ones) or of `golang.org/x/crypto`, and exits non-zero on a hit. | [check_crypto_imports.sh](../scripts/check_crypto_imports.sh), lines 12-25 |
-| CI wiring | `make lint-go` runs the gate, and the CI job `lint-go` runs `make lint-go`. | [`Makefile`](../Makefile), line 489; [ci.yml](../.github/workflows/ci.yml), lines 158-181 |
+| CI wiring | `make lint-go` runs the gate, and the CI job `lint-go` runs `make lint-go`. | [`Makefile`](../Makefile), line 493; [ci.yml](../.github/workflows/ci.yml), lines 158-181 |
 | One TLS policy | The TLS floors and cipher lists live in `internal/crypto`, so a caller builds a configuration through it. | [`tls.go`](../internal/crypto/tls.go), lines 26-129 |
 | Envelope encryption | The envelope type wraps a fresh data key under a key provider. | [`envelope.go`](../internal/crypto/envelope.go), lines 118-135 |
 
@@ -599,7 +599,7 @@ otherwise. [Hardening](hardening.md) is the home of the full TLS posture.
 
 | Check | What it does | Where |
 | --- | --- | --- |
-| HTTPS by default | A control-plane listener with no TLS configuration starts only when it binds to loopback or the operator sets `PROBECTL_ALLOW_PLAINTEXT_HTTP`, and it logs a warning when it does. | [`server.go`](../internal/control/server.go), lines 811-823, 909-916 |
+| HTTPS by default | A control-plane listener with no TLS configuration starts only when it binds to loopback or the operator sets `PROBECTL_ALLOW_PLAINTEXT_HTTP`, and it logs a warning when it does. | [`server.go`](../internal/control/server.go), lines 813-825, 911-918 |
 | Security headers | The control plane sets HSTS when enabled, a Content Security Policy, `X-Frame-Options: DENY` and `Referrer-Policy: no-referrer`. Cookies are secure when TLS is on or `PROBECTL_PUBLIC_TLS` says a TLS ingress fronts it. | [`middleware.go`](../internal/control/middleware.go), lines 39-86; [`config.go`](../internal/config/config.go), line 2311 |
 | OTLP receiver | The receiver refuses to build without a TLS configuration. | [`server.go`](../internal/otel/otlp/server.go), lines 53-68 |
 | Agent channel | The agent listener requires mTLS (G7-4 above). | [`server.go`](../internal/agenttransport/server.go), lines 131, 168 |
@@ -616,7 +616,7 @@ narrow, and the rule text above is unchanged.
 
 | Exception | What the code does | Where |
 | --- | --- | --- |
-| Control plane on loopback, or behind a TLS ingress | Serves plain HTTP when it binds loopback, or when `PROBECTL_ALLOW_PLAINTEXT_HTTP` is set. The opt-in is for a TLS-terminating ingress in front of the process. | [`server.go`](../internal/control/server.go), lines 811-823, 909-930 |
+| Control plane on loopback, or behind a TLS ingress | Serves plain HTTP when it binds loopback, or when `PROBECTL_ALLOW_PLAINTEXT_HTTP` is set. The opt-in is for a TLS-terminating ingress in front of the process. | [`server.go`](../internal/control/server.go), lines 813-825, 911-932 |
 | OTLP export to a local collector | The export client may be plaintext only for a loopback endpoint. A remote endpoint with the insecure flag is refused. | [`otlpexport.go`](../cmd/probectl-control/otlpexport.go), lines 26-29, 55-58 |
 | TLS posture probe | The probe that observes a server's TLS settings offers old versions and does not trust the chain, because it records what the server offers. It is an observation, not a request that carries data. | [`http.go`](../internal/canary/http.go), lines 378-386 |
 | HTTP canary certificate capture | The HTTP canary sets the standard check aside and verifies the chain itself, so it can record an invalid chain. An invalid chain still fails the probe. | [`http.go`](../internal/canary/http.go), lines 336-346 |

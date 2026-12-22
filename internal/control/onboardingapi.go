@@ -328,9 +328,12 @@ func (s *Server) planeLedgersHaveData(ctx context.Context, tenant string, metric
 	return flowData, otlpData, deviceData, nil
 }
 
+// engineReadiness reads one engine's state. nextAction is the console page that
+// shows the engine, and it is the next step in every state: a page whose engine
+// is off says which setting turns it on (DPR-1102).
 func engineReadiness(id string, wired, hasData bool, nextAction string) onboardingReadiness {
 	if !wired {
-		return onboardingReadiness{ID: id, State: onboardingBlocked, Detail: "engine is not configured", NextAction: "/admin"}
+		return onboardingReadiness{ID: id, State: onboardingBlocked, Detail: "engine is not configured", NextAction: nextAction}
 	}
 	if !hasData {
 		return onboardingReadiness{ID: id, State: onboardingQuiet, Detail: "engine is running and waiting for tenant data", NextAction: nextAction}
@@ -340,7 +343,7 @@ func engineReadiness(id string, wired, hasData bool, nextAction string) onboardi
 
 func runningEngineReadiness(id string, running bool, nextAction string) onboardingReadiness {
 	if !running {
-		return onboardingReadiness{ID: id, State: onboardingBlocked, Detail: "engine is not configured", NextAction: "/admin"}
+		return onboardingReadiness{ID: id, State: onboardingBlocked, Detail: "engine is not configured", NextAction: nextAction}
 	}
 	return onboardingReadiness{ID: id, State: onboardingReady, Detail: "engine is running", NextAction: nextAction}
 }
@@ -428,7 +431,7 @@ func (s *Server) onboardingEngineReadiness(
 	engines := []onboardingReadiness{
 		authorizedEngineReadiness(engineReadiness("synthetic-results", s.latestResults != nil, len(results) > 0, "/targets"), allowed(permTestRead)),
 		authorizedEngineReadiness(engineReadiness("flow-analytics", s.flowStore != nil, flowHasData, "/planes/flow"), allowed(permFlowRead)),
-		authorizedEngineReadiness(engineReadiness("otlp", s.otelStore != nil, otlpHasData, "/admin"), metricsRead),
+		authorizedEngineReadiness(engineReadiness("otlp", s.otelStore != nil, otlpHasData, "/admin?section=fleet"), metricsRead),
 		authorizedEngineReadiness(engineReadiness("device-telemetry", s.deviceOps != nil, deviceHasData, "/planes/device"), metricsRead),
 		authorizedEngineReadiness(engineReadiness("ebpf", s.ebpfStore != nil || s.topo != nil, topologyHasData, "/planes/ebpf"), topologyRead),
 		authorizedEngineReadiness(engineReadiness("topology", s.topo != nil, topologyHasData, "/topology"), topologyRead),
@@ -437,19 +440,19 @@ func (s *Server) onboardingEngineReadiness(
 		authorizedEngineReadiness(alerting, allowed(permAlertRead)),
 		authorizedEngineReadiness(engineReadiness("compliance", s.complianceEngine != nil, threatRead && s.complianceEngine != nil && len(s.complianceEngine.Results(tenant)) > 0, "/compliance"), threatRead),
 		authorizedEngineReadiness(engineReadiness("outage", s.outageEngine != nil, outageData, "/outages"), metricsRead),
-		authorizedEngineReadiness(engineReadiness("rum", s.rumEngine != nil, metricsRead && s.rumEngine != nil && len(s.rumEngine.Snapshot(tenant).Apps) > 0, "/rum"), metricsRead),
-		authorizedEngineReadiness(engineReadiness("carbon", s.carbonEngine != nil, metricsRead && s.carbonEngine != nil && s.carbonEngine.Summary(tenant).TotalBytes > 0, "/carbon"), metricsRead),
+		authorizedEngineReadiness(engineReadiness("rum", s.rumEngine != nil, metricsRead && s.rumEngine != nil && len(s.rumEngine.Snapshot(tenant).Apps) > 0, "/endpoints"), metricsRead),
+		authorizedEngineReadiness(engineReadiness("carbon", s.carbonEngine != nil, metricsRead && s.carbonEngine != nil && s.carbonEngine.Summary(tenant).TotalBytes > 0, "/cost"), metricsRead),
 		authorizedEngineReadiness(engineReadiness("tls-posture", s.tlsPostures != nil, threatRead && s.tlsPostures != nil && s.tlsPostures.Len(tenant) > 0, "/security"), threatRead),
 		authorizedEngineReadiness(engineReadiness("ct-correlation", ctActive && s.tlsPostures != nil, ctActive && threatRead && s.tlsPostures != nil && s.tlsPostures.Len(tenant) > 0, "/security"), threatRead),
 		authorizedEngineReadiness(engineReadiness("threat-intel", s.intelRefresher != nil, threatIntelHasData, "/security"), threatRead),
 		authorizedEngineReadiness(engineReadiness("ndr", ndrActive && (s.pool != nil || s.detections != nil), threatHasData, "/security"), threatRead),
 		authorizedEngineReadiness(engineReadiness("threat-detections", ndrActive || s.intelRefresher != nil, threatHasData, "/security"), threatRead),
 		authorizedEngineReadiness(engineReadiness("endpoint-dem", s.endpointViews != nil, endpointHasData, "/endpoints"), allowed(permAgentRead)),
-		authorizedEngineReadiness(engineReadiness("secrets", s.secretsHealth != nil, directoryRead && s.secretsHealth != nil && len(s.secretsHealth.Health()) > 0, "/admin"), directoryRead),
-		authorizedEngineReadiness(engineReadiness("cmdb", s.cmdb != nil, false, "/admin"), allowed(permCMDBRead)),
+		authorizedEngineReadiness(engineReadiness("secrets", s.secretsHealth != nil, directoryRead && s.secretsHealth != nil && len(s.secretsHealth.Health()) > 0, "/admin?section=identity"), directoryRead),
+		authorizedEngineReadiness(engineReadiness("cmdb", s.cmdb != nil, false, "/admin?section=tags"), allowed(permCMDBRead)),
 		authorizedEngineReadiness(engineReadiness("outage-feeds", s.outageFeeds != nil, outageData, "/outages"), metricsRead),
-		authorizedEngineReadiness(runningEngineReadiness("oncall-dispatch", s.dispatcher != nil, "/admin"), allowed(permIncidentRead)),
-		authorizedEngineReadiness(runningEngineReadiness("siem-export", siemActive, "/admin"), allowed(permAuditRead)),
+		authorizedEngineReadiness(runningEngineReadiness("oncall-dispatch", s.dispatcher != nil, "/alerts"), allowed(permIncidentRead)),
+		authorizedEngineReadiness(runningEngineReadiness("siem-export", siemActive, "/admin?section=data"), allowed(permAuditRead)),
 	}
 	return engines, nil
 }

@@ -76,7 +76,7 @@ func (s *Server) handleExportIncidentEvidence(w http.ResponseWriter, r *http.Req
 	if err != nil {
 		switch {
 		case errors.Is(err, ai.ErrEgressDenied):
-			return apierror.Forbidden("remote AI model egress is disabled for this tenant; use the builtin/local model or record tenant consent")
+			return remoteEgressRefused()
 		case errors.Is(err, ai.ErrBusy):
 			return apierror.RateLimited("the AI assistant is at capacity — retry shortly")
 		default:

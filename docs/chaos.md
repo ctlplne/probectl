@@ -294,7 +294,7 @@ arrived:
 
 | Field | Effect |
 | --- | --- |
-| `reset_pct` | Resets this share of new connections (0 to 100) as soon as they are accepted, before any byte passes. The TCP handshake has already completed, so a connect-only `tcp` test still succeeds; an `http` test fails. |
+| `reset_pct` | Resets this share of new connections (0 to 100) as soon as they are accepted, before any byte passes. An `http` test fails. A connect-only `tcp` test usually still succeeds, because the TCP handshake has completed; on a busy host the reset can overtake it. |
 | `latency_ms` | Delays each forwarded chunk, in both directions, by 0 to 60,000 milliseconds. |
 | `cut_after_bytes` | Resets a connection once this many reply bytes have reached the client: a stream that dies mid-response. `0` never cuts. |
 

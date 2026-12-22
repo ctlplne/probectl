@@ -110,6 +110,13 @@ func BuildEnrichment(cfg *config.Config, log *slog.Logger) (*opendata.Enricher, 
 	return en, true
 }
 
+// openDataOff answers a lookup on a deployment with no enrichment source.
+type openDataOff struct {
+	IP         string `json:"ip"`
+	Configured bool   `json:"configured"`
+	Detail     string `json:"detail"`
+}
+
 // handleOpenDataEnrichment serves GET /v1/opendata/enrichment?ip=<addr> — the
 // full open-data context for one IP (ASN, geo, RIR allocation, IXP presence)
 // with per-source provenance. The payload is shared public-dataset context
@@ -119,12 +126,14 @@ func (s *Server) handleOpenDataEnrichment(w http.ResponseWriter, r *http.Request
 	if _, err := s.principalTenant(r); err != nil {
 		return err
 	}
-	if s.openDataEnricher == nil {
-		return apierror.Unavailable("no open-data enrichment source configured (set a PROBECTL_FLOW_ENRICH_* source; see docs/configuration.md)")
-	}
 	ip := r.URL.Query().Get("ip")
 	if _, err := netip.ParseAddr(ip); err != nil {
 		return apierror.BadRequest("ip must be a valid IPv4 or IPv6 address")
+	}
+	if s.openDataEnricher == nil {
+		// Off by choice is not an outage: there is nothing to retry (DPR-1105).
+		writeJSON(w, http.StatusOK, openDataOff{IP: ip, Detail: "No open-data source is turned on. An operator sets a PROBECTL_FLOW_ENRICH_* source (docs/configuration.md)."})
+		return nil
 	}
 	e, err := s.openDataEnricher.Enrich(r.Context(), ip)
 	if err != nil {

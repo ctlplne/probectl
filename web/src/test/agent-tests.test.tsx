@@ -99,6 +99,24 @@ describe('agent-to-agent tests', () => {
     ).toBeInTheDocument()
   })
 
+  test('name the agent they probe in the coverage matrix, not its ID', async () => {
+    const base = defaultFetch()
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const res = await base(input, init)
+      if (pathOf(input) !== '/v1/coverage/vantages') return res
+      const matrix = (await res.json()) as { items: Record<string, unknown>[] }
+      const row = { ...matrix.items[0], test_id: AGENT_TEST, test_name: 'branch-to-dc' }
+      return jsonResponse({
+        ...matrix,
+        items: [{ ...row, probe_family: 'agent', target: AGENT_1 }],
+      })
+    })
+    renderApp('/targets', { me: { permissions: ['test.read', 'agent.read'] } })
+    const table = await screen.findByRole('table', { name: 'Owned-vantage coverage matrix' })
+    expect(await within(table).findByText('agent-1')).toBeInTheDocument()
+    expect(within(table).queryByText(AGENT_1)).not.toBeInTheDocument()
+  })
+
   test('draw each direction and compare the routes', async () => {
     const user = userEvent.setup()
     renderApp(`/path?ctx_filter=${encodeURIComponent(`path_test:${AGENT_TEST}`)}`)

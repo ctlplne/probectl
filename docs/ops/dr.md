@@ -22,7 +22,7 @@ writer, which is the worst failure a database can have.
 describes the fence.
 
 This page does not claim [high availability](../ha.md). That page states that
-the beta claims no high availability and no capacity tier, and the objectives
+probectl claims no high availability and no capacity tier yet, and the objectives
 below are targets that local rehearsals support. They do not describe a measured
 regional deployment.
 

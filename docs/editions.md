@@ -254,7 +254,7 @@ The state comes from `expires_at` and the clock
 | --- | --- | --- |
 | `community` | No license is configured | Tier is `core`. Every gated feature is `off`. |
 | `active` | Effective time is before `expires_at` | Granted features are `enabled`. |
-| `grace` | From `expires_at` (inclusive) until `expires_at` plus 30 days (`GracePeriod`, [`license.go:194`](../internal/license/license.go)) | Granted features stay `enabled`. The web shell shows a banner with the days left ([`EditionBanner.tsx:35-56`](../web/src/shell/EditionBanner.tsx)). |
+| `grace` | From `expires_at` (inclusive) until `expires_at` plus 30 days (`GracePeriod`, [`license.go:194`](../internal/license/license.go)) | Granted features stay `enabled`. The web shell shows a banner with the days left ([`EditionBanner.tsx:39-60`](../web/src/shell/EditionBanner.tsx)). |
 | `read_only` | At `expires_at` plus 30 days and after (the code tests `Before`, so the boundary instant itself is read-only; `State`, [`license.go:458-472`](../internal/license/license.go)) | Granted features are `read_only`: they still construct and serve reads, and their write paths return `ErrReadOnly`. |
 
 ### What read-only means in the code
@@ -333,18 +333,18 @@ behavior, not gating.
 
 Commercial features are **hidden** when unlicensed. There is no locked
 feature and no upgrade prompt. The one exception is **Admin → Editions**,
-served by `GET /v1/editions` ([`v1.go:180`](../internal/control/v1.go),
+served by `GET /v1/editions` ([`v1.go:178`](../internal/control/v1.go),
 [`editionsapi.go:71-87`](../internal/control/editionsapi.go)). The
 `EditionsCard` renders the license state and the whole feature table, with
 "Not licensed" for what the file does not grant
-([`LifecycleCards.tsx:641-689`](../web/src/routes/admin/LifecycleCards.tsx)).
+([`LifecycleCards.tsx:642-690`](../web/src/routes/admin/LifecycleCards.tsx)).
 These places carry the hiding:
 
 - the API answers `404` for an unattached feature (above);
 - the provider console route is off the tenant navigation
   ([`surfaces.ts:922-933`](../web/src/surfaces.ts));
 - the banner stays invisible unless the state is `grace` or `read_only`
-  ([`EditionBanner.tsx:35-36`](../web/src/shell/EditionBanner.tsx));
+  ([`EditionBanner.tsx:39-40`](../web/src/shell/EditionBanner.tsx));
 - the key-management card renders nothing on a `404`
   ([`AdminCards.tsx:413-417`, `:429`](../web/src/routes/admin/AdminCards.tsx)).
 
@@ -359,7 +359,7 @@ go list -tags probectl_core -deps ./cmd/probectl-control | grep -c "/ee"
 
 At this commit it prints `0`.
 
-`make editions-gate` ([`Makefile:357-361`](../Makefile)) does three things:
+`make editions-gate` ([`Makefile:361-365`](../Makefile)) does three things:
 
 1. runs `scripts/check_editions_imports.sh` with `SELFTEST=1`, which plants
    violations and asserts it catches them;

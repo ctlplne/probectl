@@ -88,10 +88,11 @@ A remote model sends tenant evidence out of your network, so probectl gates it:
    acknowledgment phrase ([`config.go:2019`](../../internal/config/config.go)).
    A loopback endpoint, and the builtin adapter, need no acknowledgment
    ([`config.go:2156`](../../internal/config/config.go)) and skip the runtime
-   egress checks ([`egress.go:118`](../../internal/ai/egress.go)).
+   egress checks ([`egress.go:123`](../../internal/ai/egress.go)).
 2. **Tenant consent.** The tenant's `ai_remote_egress` setting decides, and a
    missing setting means denied
-   ([`egressgate.go:27`](../../internal/ai/egressgate.go)).
+   ([`egressgate.go:27`](../../internal/ai/egressgate.go)). A tenant admin sets
+   it under Admin, Data & retention, **AI outside probectl**.
 3. **Redaction.** Secrets are always masked. Addresses, hostnames and personal
    data are masked by default
    ([`redact.go:29`](../../internal/ai/redact.go),

@@ -35,7 +35,7 @@ lines 183 to 345):
    configured source is recorded as skipped (`rca.go` lines 217 to 224).
 4. **Check egress.** A loopback or built-in model needs no check. A remote model
    needs the tenant's consent first
-   ([`egress.go`](../internal/ai/egress.go) lines 117 to 160).
+   ([`egress.go`](../internal/ai/egress.go) lines 122 to 165).
 5. **Synthesize.** The model writes prose over the evidence it was handed. It
    has no tools and cannot act
    ([`model_http.go`](../internal/ai/model_http.go) lines 41 to 46).
@@ -101,7 +101,7 @@ request an all-permissions principal on the default tenant unless the request se
 ([`devauth.go`](../internal/control/devauth.go) lines 33 to 40), so the examples
 send no token ([`devauth.go`](../internal/control/devauth.go)). A production
 control plane authenticates the same call with a bearer token whose user holds
-the `ai.query` permission ([`v1.go`](../internal/control/v1.go) line 214).
+the `ai.query` permission ([`v1.go`](../internal/control/v1.go) line 210).
 
 ### Step 1: ask the first question
 
@@ -182,7 +182,7 @@ when the model is slow or down
 
 What it does: lets a local model write fluent prose over the same evidence. It
 changes nothing about where data goes, because a loopback endpoint needs no
-acknowledgment and no consent (`egress.go` lines 117 to 121).
+acknowledgment and no consent (`egress.go` lines 122 to 126).
 
 Run your own model server, then set three keys on the control plane. For
 Ollama, `PROBECTL_AI_MODEL_NAME` is the model tag you pulled:
@@ -240,12 +240,12 @@ probectl asks for two separate decisions and then records every call:
 2. **Each tenant consents.** The `tenant_governance.ai_remote_egress` setting
    defaults to `false`
    ([`0037_governance_ai_egress.sql`](../migrations/0037_governance_ai_egress.sql)
-   line 12). How to set it in each edition is in
-   [AI egress: Turning it on](ai-egress.md#turning-it-on).
+   line 12). A tenant admin turns it on under Admin, Data & retention, **AI
+   outside probectl**, in every edition
+   ([AI egress: Turning it on](ai-egress.md#turning-it-on)).
 
 Until both are in place, a remote call is refused and nothing is sent. The
-answer is a `403` that names `tenant_governance.ai_remote_egress`
-(`ai.go` lines 437 to 439). When a call is allowed, the control plane first appends
+answer is a `403` that says where to allow it. When a call is allowed, the control plane first appends
 `ai.remote_egress` to the tenant's [tamper-evident](ai-egress.md#the-three-gates)
 audit stream, before it dispatches ([`rca.go`](../internal/ai/rca.go) lines
 254 to 260). The row records the endpoint, the model, the evidence count and
@@ -289,6 +289,10 @@ permission keys; empty means the user's full RBAC)
 hash of the token, writes an `mcp.token_create` audit event and prints the
 token once to standard output (lines 178 to 188). [Getting started from source](getting-started-from-source.md#optional-call-the-api-with-a-bearer-token-session-mode)
 shows how to find `TENANT_ID` and `USER_ID`.
+
+An AI app is outside probectl, so its tool calls are refused until a tenant admin
+allows them: open Admin, Data & retention, **AI outside probectl** and choose
+**Allow outside AI**.
 
 Then add probectl to the AI app's MCP configuration. The filled-in
 configuration, the network-reachable HTTPS variant and the response to a tool

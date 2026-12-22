@@ -56,7 +56,10 @@ func TestSecurityHeadersCSPAndFraming(t *testing.T) {
 		if pp == "" {
 			t.Fatalf("%s: missing Permissions-Policy", path)
 		}
-		for _, feature := range []string{"camera=()", "microphone=()", "geolocation=()", "interest-cohort=()"} {
+		if strings.Contains(pp, "interest-cohort") {
+			t.Errorf("%s: Permissions-Policy names a retired feature, which browsers warn about: %q", path, pp)
+		}
+		for _, feature := range []string{"camera=()", "microphone=()", "geolocation=()"} {
 			if !strings.Contains(pp, feature) {
 				t.Errorf("%s: Permissions-Policy missing %q (got %q)", path, feature, pp)
 			}

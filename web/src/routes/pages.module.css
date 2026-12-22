@@ -40,6 +40,11 @@
   flex-shrink: 0;
 }
 
+/* A form that adds to the list under it does not sit against that list. */
+form.actions:not(:last-child) {
+  margin-block-end: var(--space-4);
+}
+
 @media (max-width: 40rem) {
   .actions {
     flex: 1 1 100%;

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: BUSL-1.1
 #
-# probectl — DURABLE production profile for the shipped Compose stack (beta
-# gate G2, decision of record D-26). An overlay on probectl.yml that replaces
+# probectl — DURABLE production profile for the shipped Compose stack
+# (decision of record D-26). An overlay on probectl.yml that replaces
 # every volatile in-memory plane with a real, durable backing service:
 #
 #   bus    NATS + JetStream    tls://nats:4222        natsdata volume

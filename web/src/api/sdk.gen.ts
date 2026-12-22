@@ -69,6 +69,10 @@ export interface AICitation {
   evidence_id?: string
 }
 
+export interface AIConsent {
+  ai_remote_egress: boolean
+}
+
 export interface AIEvidence {
   domain?: string
   fields?: JsonObject
@@ -1505,6 +1509,22 @@ export interface ComplianceFlowManifestDefinition {
 export interface ComplianceFlowSource {
   context_id: string
   entity_id: string
+}
+
+export interface ComplianceRuleResult {
+  description?: string
+  first_violated?: string
+  frameworks?: { [key: string]: string }
+  from: string
+  last_violated?: string
+  observed_pairs: number
+  policy: string
+  ports: string
+  rule_id: string
+  samples?: JsonObject[]
+  to: string
+  verdict: "violation" | "observed_clean" | "not_observed"
+  violations: number
 }
 
 export interface ConfigChangeReference {
@@ -4176,6 +4196,7 @@ export interface Me {
   display_name?: string
   email?: string
   has_scoped_grants?: boolean
+  licensed_surfaces?: ("remediation" | "security_keys")[]
   locale?: string
   mfa_satisfied?: boolean
   permissions: string[]
@@ -4368,6 +4389,14 @@ export interface NetBoxTagPreviewTarget {
   tag_revision: string
   target_id: string
   target_kind: "exporter" | "device" | "interface" | "prefix" | "agent" | "test"
+}
+
+export interface OTLPTokenInfo {
+  created_at: string
+  id: string
+  last_used_at?: string
+  name: string
+  revoked_at?: string
 }
 
 export interface OnboardingFinding {
@@ -4570,7 +4599,9 @@ export interface PathVantage {
   agent_id?: string
   agent_name?: string
   direction?: "forward" | "reverse"
+  has_path?: boolean
   label: string
+  latest_at?: string
   peer_agent_id?: string
   peer_agent_name?: string
   vantage: string
@@ -5921,6 +5952,17 @@ export interface AiAuthorRequest {
 
 export type AiAuthorResponse = TestProposal
 
+export interface GetAiConsentRequest {
+}
+
+export type GetAiConsentResponse = AIConsent
+
+export interface SetAiConsentRequest {
+  body: AIConsent
+}
+
+export type SetAiConsentResponse = AIConsent
+
 export interface AiDiscoverRequest {
 }
 
@@ -6703,6 +6745,8 @@ export interface RemoveEgressAllowlistEntryRequest {
 export type RemoveEgressAllowlistEntryResponse = void
 
 export interface ListEndpointsRequest {
+  q?: string
+  cause?: "all" | "impaired" | "wifi" | "local" | "isp" | "network" | "none"
 }
 
 export type ListEndpointsResponse = JsonObject
@@ -8083,8 +8127,6 @@ export interface ListTestsRequest {
 export type ListTestsResponse = TestList
 
 export interface CreateTestRequest {
-  q?: string
-  cause?: "all" | "impaired" | "wifi" | "local" | "isp" | "network" | "none"
   body: TestRequest
 }
 
@@ -8445,6 +8487,18 @@ export class ProbectlSDKClient {
     let path = "/v1/ai/author"
     const query = new URLSearchParams()
     return this.requestJSON<AiAuthorResponse>("POST", path, query, request.body)
+  }
+
+  async getAiConsent(): Promise<GetAiConsentResponse> {
+    let path = "/v1/ai/consent"
+    const query = new URLSearchParams()
+    return this.requestJSON<GetAiConsentResponse>("GET", path, query, undefined)
+  }
+
+  async setAiConsent(request: SetAiConsentRequest): Promise<SetAiConsentResponse> {
+    let path = "/v1/ai/consent"
+    const query = new URLSearchParams()
+    return this.requestJSON<SetAiConsentResponse>("PUT", path, query, request.body)
   }
 
   async aiDiscover(): Promise<AiDiscoverResponse> {
@@ -9310,9 +9364,11 @@ export class ProbectlSDKClient {
     await this.request("DELETE", path, query, undefined)
   }
 
-  async listEndpoints(): Promise<ListEndpointsResponse> {
+  async listEndpoints(request: ListEndpointsRequest = {}): Promise<ListEndpointsResponse> {
     let path = "/v1/endpoints"
     const query = new URLSearchParams()
+    if (request.q !== undefined) query.set("q", String(request.q))
+    if (request.cause !== undefined) query.set("cause", String(request.cause))
     return this.requestJSON<ListEndpointsResponse>("GET", path, query, undefined)
   }
 
@@ -10803,8 +10859,6 @@ export class ProbectlSDKClient {
   async createTest(request: CreateTestRequest): Promise<CreateTestResponse> {
     let path = "/v1/tests"
     const query = new URLSearchParams()
-    if (request.q !== undefined) query.set("q", String(request.q))
-    if (request.cause !== undefined) query.set("cause", String(request.cause))
     return this.requestJSON<CreateTestResponse>("POST", path, query, request.body)
   }
 

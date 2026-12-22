@@ -57,7 +57,7 @@ their original evidence
 
 The route is `GET /v1/bgp/visibility/{id}/paths`, in the `preview` lifecycle
 stage. It needs `events.read` ([`v1.go:128`](../internal/control/v1.go),
-[`openapi.json:12474`](../internal/control/openapi.json)). Replace `MONITOR_ID`
+[`openapi.json:12531`](../internal/control/openapi.json)). Replace `MONITOR_ID`
 with the monitor's UUID (universally unique identifier):
 
 ```sh

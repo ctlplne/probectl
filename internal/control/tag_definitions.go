@@ -100,7 +100,7 @@ func tagDefinitionAPIError(err error) error {
 	case errors.Is(err, store.ErrTagSnapshotBudget):
 		return apierror.RateLimited("tag vocabulary memory admission exhausted")
 	case errors.Is(err, tags.ErrInvalid):
-		return apierror.BadRequest("invalid tag key")
+		return apierror.BadRequest("a tag key starts with a lowercase letter and holds up to 64 lowercase letters, digits and underscores, for example cost_center; names probectl uses itself, such as exporter or protocol, are taken")
 	case errors.Is(err, tags.ErrConflict):
 		return apierror.Conflict("tag key already exists in this tenant")
 	case errors.Is(err, pgx.ErrNoRows):

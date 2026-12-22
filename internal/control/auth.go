@@ -1159,12 +1159,28 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) error {
 		"tenant_locale":     prefOrDefault(p.TenantLocale, "en"),
 		"permissions":       perms,
 		"has_scoped_grants": p.HasScopedGrants(),
+		"licensed_surfaces": s.licensedSurfaces(),
 	}
 	if s.discoveryInventoryAvailable != nil && p.HasAny(permNMSImportWrite) && s.discoveryInventoryAvailable(p.TenantID) {
 		response["rmm_inventory_sync"] = true
 	}
 	writeJSON(w, http.StatusOK, response)
 	return nil
+}
+
+// licensedSurfaces names the licensed tenant surfaces this server serves, so
+// the console asks only for the ones that exist instead of collecting a 404 on
+// every page (DPR-1105). An unlicensed feature is absent here and stays hidden
+// everywhere but Admin, Editions.
+func (s *Server) licensedSurfaces() []string {
+	on := []string{}
+	if s.remediation != nil {
+		on = append(on, "remediation")
+	}
+	if s.keyManager != nil {
+		on = append(on, "security_keys")
+	}
+	return on
 }
 
 func prefOrDefault(v, fallback string) string {

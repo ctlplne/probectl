@@ -1263,6 +1263,7 @@ const en = {
     'Bring one tenant from credentials to a healthy producer and its first real finding.',
   'onboarding.action.admin': 'Admin',
   'onboarding.progress.aria': 'First-run progress',
+  'onboarding.progress.loading': 'Checking what is set up…',
   'onboarding.progress.title': 'Operational readiness',
   'onboarding.progress.count': '{complete} of {total} readiness steps',
   'timeWindow.label': '{subject} window',
@@ -1276,10 +1277,10 @@ const en = {
   'timeWindow.span': '{from} to {to}',
   'onboarding.progress.group.setup': 'Setup (not counted)',
   'onboarding.progress.group.readiness': 'Readiness',
-  'onboarding.progress.ready': '{label} ready',
+  'onboarding.progress.ready': '{label}: done',
   'onboarding.progress.credential': 'Token minted (setup only)',
   'onboarding.progress.credential.created':
-    'credential exists; readiness is still 0 until the agent connects',
+    'a token exists; it counts once an agent connects with it',
   'onboarding.progress.credential.waiting': 'mint the tenant-scoped enrollment credential',
   'onboarding.progress.connected': 'Agent connected',
   'onboarding.progress.connected.ready': 'the server observed an authenticated producer connection',
@@ -1625,7 +1626,18 @@ const en = {
   'incidents.status.open': 'open',
   'incidents.status.resolvedLabel': 'resolved',
   'admin.page.title': 'Admin & Settings',
-  'admin.page.subtitle': 'The agent fleet registered to this tenant.',
+  'admin.page.subtitle.fleet':
+    'The agents and collectors that report to this tenant, and how they are enrolled, upgraded and retired.',
+  'admin.page.subtitle.identity':
+    'Who can sign in to this tenant, what each person may do, and the keys that protect its data.',
+  'admin.page.subtitle.inventory': 'The sites, devices, interfaces and routes this tenant owns.',
+  'admin.page.subtitle.tags':
+    'Your own labels for devices, interfaces and prefixes, and the rules that apply them.',
+  'admin.page.subtitle.data':
+    'How long this tenant’s data is kept, how to export or erase it, and who else may receive it.',
+  'admin.page.subtitle.operations':
+    'Where alerts may be sent, changes waiting for approval, and help when something is wrong.',
+  'admin.page.subtitle.editions': 'What this deployment’s license turns on.',
   'admin.agents.title': 'Agents',
   'admin.agents.description': 'Agents register over mTLS; identity is certificate-derived.',
   'admin.action.registerCollector': 'Register collector',
@@ -1889,7 +1901,7 @@ const en = {
   'admin.collectorDialog.register': 'Register collector',
   'admin.secrets.title': 'Secret backends',
   'admin.secrets.description':
-    'Credential resolution through Vault or OpenBao (the backends the beta supports). Values are sealed in memory with short-lived leases; failures fail closed.',
+    'Credential resolution through Vault or OpenBao (the backends probectl supports). Values are sealed in memory with short-lived leases; failures fail closed.',
   'admin.secrets.column.backend': 'Backend',
   'admin.secrets.column.status': 'Status',
   'admin.secrets.column.resolves': 'Resolves',
@@ -3236,6 +3248,7 @@ const es: Record<MessageKey, string> = {
     'Lleva un tenant desde credenciales hasta un productor saludable y su primer hallazgo real.',
   'onboarding.action.admin': 'Admin',
   'onboarding.progress.aria': 'Progreso de configuracion inicial',
+  'onboarding.progress.loading': 'Comprobando lo que esta configurado…',
   'onboarding.progress.title': 'Preparacion operativa',
   'onboarding.progress.count': '{complete} de {total} pasos de preparacion',
   'timeWindow.label': 'Ventana de {subject}',
@@ -3249,10 +3262,10 @@ const es: Record<MessageKey, string> = {
   'timeWindow.span': '{from} a {to}',
   'onboarding.progress.group.setup': 'Configuracion (no cuenta)',
   'onboarding.progress.group.readiness': 'Preparacion',
-  'onboarding.progress.ready': '{label} listo',
+  'onboarding.progress.ready': '{label}: hecho',
   'onboarding.progress.credential': 'Token emitido (solo configuracion)',
   'onboarding.progress.credential.created':
-    'la credencial existe; la preparacion sigue en 0 hasta que el agente conecte',
+    'el token existe; cuenta cuando un agente se conecta con el',
   'onboarding.progress.credential.waiting':
     'emite la credencial de enrolamiento con alcance de tenant',
   'onboarding.progress.connected': 'Agente conectado',
@@ -3603,7 +3616,18 @@ const es: Record<MessageKey, string> = {
   'incidents.status.open': 'abierto',
   'incidents.status.resolvedLabel': 'resuelto',
   'admin.page.title': 'Admin y ajustes',
-  'admin.page.subtitle': 'La flota de agentes registrada en este tenant.',
+  'admin.page.subtitle.fleet':
+    'Los agentes y colectores que informan a este tenant, y como se registran, actualizan y retiran.',
+  'admin.page.subtitle.identity':
+    'Quien puede iniciar sesion en este tenant, que puede hacer cada persona y las claves que protegen sus datos.',
+  'admin.page.subtitle.inventory': 'Los sitios, dispositivos, interfaces y rutas de este tenant.',
+  'admin.page.subtitle.tags':
+    'Sus propias etiquetas para dispositivos, interfaces y prefijos, y las reglas que las aplican.',
+  'admin.page.subtitle.data':
+    'Cuanto tiempo se guardan los datos de este tenant, como exportarlos o borrarlos y quien mas puede recibirlos.',
+  'admin.page.subtitle.operations':
+    'Adonde pueden enviarse las alertas, los cambios pendientes de aprobacion y la ayuda cuando algo falla.',
+  'admin.page.subtitle.editions': 'Lo que activa la licencia de esta instalacion.',
   'admin.agents.title': 'Agentes',
   'admin.agents.description':
     'Los agentes se registran sobre mTLS; la identidad deriva del certificado.',
@@ -3873,7 +3897,7 @@ const es: Record<MessageKey, string> = {
   'admin.collectorDialog.register': 'Registrar colector',
   'admin.secrets.title': 'Backends de secretos',
   'admin.secrets.description':
-    'Resolucion de credenciales mediante Vault u OpenBao (los backends que admite la beta). Los valores se sellan en memoria con leases de corta vida; las fallas fallan cerradas.',
+    'Resolucion de credenciales mediante Vault u OpenBao (los backends que admite probectl). Los valores se sellan en memoria con leases de corta vida; las fallas fallan cerradas.',
   'admin.secrets.column.backend': 'Backend',
   'admin.secrets.column.status': 'Estado',
   'admin.secrets.column.resolves': 'Resoluciones',
@@ -5155,6 +5179,7 @@ const ar: Record<MessageKey, string> = {
     'انقل مستأجرا من بيانات الاعتماد إلى منتج سليم وأول ملاحظة تشغيلية حقيقية.',
   'onboarding.action.admin': 'الإدارة',
   'onboarding.progress.aria': 'تقدم إعداد التشغيل الأول',
+  'onboarding.progress.loading': 'جارٍ التحقق مما تم إعداده…',
   'onboarding.progress.title': 'الجاهزية التشغيلية',
   'onboarding.progress.count': '{complete} من {total} خطوات جاهزية',
   'timeWindow.label': 'نافذة {subject}',
@@ -5168,10 +5193,9 @@ const ar: Record<MessageKey, string> = {
   'timeWindow.span': '{from} إلى {to}',
   'onboarding.progress.group.setup': 'الإعداد (غير محسوب)',
   'onboarding.progress.group.readiness': 'الجاهزية',
-  'onboarding.progress.ready': '{label} جاهز',
+  'onboarding.progress.ready': '{label}: تم',
   'onboarding.progress.credential': 'تم إصدار الرمز (إعداد فقط)',
-  'onboarding.progress.credential.created':
-    'بيانات الاعتماد موجودة؛ تبقى الجاهزية صفرا حتى يتصل الوكيل',
+  'onboarding.progress.credential.created': 'الرمز موجود؛ يحتسب عندما يتصل به وكيل',
   'onboarding.progress.credential.waiting': 'أصدر بيانات اعتماد تسجيل مقيدة بالمستأجر',
   'onboarding.progress.connected': 'الوكيل متصل',
   'onboarding.progress.connected.ready': 'لاحظ الخادم اتصال منتج موثق',
@@ -5509,7 +5533,17 @@ const ar: Record<MessageKey, string> = {
   'incidents.status.open': 'مفتوح',
   'incidents.status.resolvedLabel': 'محلول',
   'admin.page.title': 'الإدارة والإعدادات',
-  'admin.page.subtitle': 'أسطول الوكلاء المسجل لهذا المستأجر.',
+  'admin.page.subtitle.fleet':
+    'الوكلاء والمجمّعات التي ترسل بياناتها إلى هذا المستأجر، وكيفية تسجيلها وترقيتها وإيقافها.',
+  'admin.page.subtitle.identity':
+    'من يمكنه تسجيل الدخول إلى هذا المستأجر، وما يُسمح لكل شخص بفعله، والمفاتيح التي تحمي بياناته.',
+  'admin.page.subtitle.inventory': 'المواقع والأجهزة والواجهات والمسارات التي يملكها هذا المستأجر.',
+  'admin.page.subtitle.tags': 'تسمياتك الخاصة للأجهزة والواجهات والبادئات، والقواعد التي تطبّقها.',
+  'admin.page.subtitle.data':
+    'مدة الاحتفاظ ببيانات هذا المستأجر، وكيفية تصديرها أو محوها، ومن يمكنه أيضًا استلامها.',
+  'admin.page.subtitle.operations':
+    'الوجهات المسموح بإرسال التنبيهات إليها، والتغييرات التي تنتظر الموافقة، والمساعدة عند حدوث خلل.',
+  'admin.page.subtitle.editions': 'ما تفعّله رخصة هذا النشر.',
   'admin.agents.title': 'الوكلاء',
   'admin.agents.description': 'يسجل الوكلاء عبر mTLS؛ الهوية مشتقة من الشهادة.',
   'admin.action.registerCollector': 'تسجيل مجمع',
@@ -5770,7 +5804,7 @@ const ar: Record<MessageKey, string> = {
   'admin.collectorDialog.register': 'تسجيل مجمع',
   'admin.secrets.title': 'خلفيات الأسرار',
   'admin.secrets.description':
-    'حل الاعتمادات عبر Vault أو OpenBao (الخلفيات التي يدعمها الإصدار التجريبي). القيم مختومة في الذاكرة بعقود قصيرة العمر؛ الفشل يغلق المسار.',
+    'حل الاعتمادات عبر Vault أو OpenBao (الخلفيات التي يدعمها probectl). القيم مختومة في الذاكرة بعقود قصيرة العمر؛ الفشل يغلق المسار.',
   'admin.secrets.column.backend': 'الخلفية',
   'admin.secrets.column.status': 'الحالة',
   'admin.secrets.column.resolves': 'عمليات الحل',

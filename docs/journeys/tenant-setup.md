@@ -114,7 +114,7 @@ the provider plane, you see 404.
 ## Step 2: provision the tenant and choose its isolation
 
 `probectl provider create-tenant` is `POST /provider/v1/tenants`
-([`surfaces.go`](../../internal/cli/surfaces.go) line 529). Any operator role may
+([`surfaces.go`](../../internal/cli/surfaces.go) line 531). Any operator role may
 call it. Choose the isolation model in the same call:
 
 | `isolation_model` | What the tenant gets | Needs |

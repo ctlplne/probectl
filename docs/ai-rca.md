@@ -225,7 +225,7 @@ values in the prompt as it sends it
 ([`model_http.go`](../internal/ai/model_http.go) lines 62-67 and 181-186).
 [AI egress](ai-egress.md#the-order-of-events) owns consent, masking and the audit
 row. A loopback model (one on the same machine) skips consent and the audit row
-([`egress.go`](../internal/ai/egress.go) lines 117-121) and masking
+([`egress.go`](../internal/ai/egress.go) lines 122-126) and masking
 ([`model_http.go`](../internal/ai/model_http.go) lines 62-67 and 181-186). The
 builtin makes no model call at all.
 
@@ -583,7 +583,7 @@ shared fixtures in [`test/fixtures/ai-handoff/`](../test/fixtures/ai-handoff/)
 Topology and each tab of the Planes page
 ([`IncidentRoom.tsx`](../web/src/routes/IncidentRoom.tsx) line 537,
 [`ExplorerPage.tsx`](../web/src/routes/ExplorerPage.tsx) line 1030,
-[`PathPage.tsx`](../web/src/routes/PathPage.tsx) line 1041,
+[`PathPage.tsx`](../web/src/routes/PathPage.tsx) line 1047,
 [`TopologyPage.tsx`](../web/src/routes/TopologyPage.tsx) line 472,
 [`PlanesPage.tsx`](../web/src/routes/PlanesPage.tsx) line 331). It needs the
 `ai.query` permission. Clicking it sends the view's pivot context (the time
@@ -607,7 +607,7 @@ or an evidence checkpoint in the incident room, is documented in
 ## API
 
 Two routes carry the feature. Both require the `ai.query` permission
-([`v1.go`](../internal/control/v1.go) lines 214 and 234). The caller's read
+([`v1.go`](../internal/control/v1.go) lines 210 and 230). The caller's read
 permissions then scope the evidence further, per plane, so two users with
 different roles can ask the same question and correctly get differently grounded
 answers.
@@ -654,7 +654,7 @@ persistence off there is no ledger of issued IDs, so that check does not run.
 
 - **Audit.** The two routes write the audit events `ai.ask` and `ai.feedback` to
   the tenant's tamper-evident audit log ([`audit_policy.go`](../internal/control/audit_policy.go)
-  lines 531-532; [Audit](audit.md)). The `ai.ask` write is best-effort: a failure
+  lines 533-534; [Audit](audit.md)). The `ai.ask` write is best-effort: a failure
   is logged and the answer still returns, and the write is skipped when the
   control plane has no database pool ([`ai.go`](../internal/control/ai.go) lines
   455-463). The row stores the question after redaction and the flag
@@ -694,8 +694,8 @@ persistence off there is no ledger of issued IDs, so that check does not run.
 | You see | Cause | Evidence |
 | --- | --- | --- |
 | `422` validation error | Empty or over-long question, a forbidden `subject` key, or a bad `range` | [`ai.go`](../internal/control/ai.go) lines 396-413; [`errors.go`](../internal/control/errors.go) line 46 |
-| `400` | The body is not valid JSON, has an unknown field, or has trailing JSON after the object (the decode is strict) | [`v1.go`](../internal/control/v1.go) lines 836-841; [`body.go`](../internal/httpbody/body.go) lines 109-135 |
-| `413` | The request body is over the size cap | [`v1.go`](../internal/control/v1.go) lines 838-840; [`body.go`](../internal/httpbody/body.go) lines 109-135 |
+| `400` | The body is not valid JSON, has an unknown field, or has trailing JSON after the object (the decode is strict) | [`v1.go`](../internal/control/v1.go) lines 880-885; [`body.go`](../internal/httpbody/body.go) lines 109-135 |
+| `413` | The request body is over the size cap | [`v1.go`](../internal/control/v1.go) lines 882-884; [`body.go`](../internal/httpbody/body.go) lines 109-135 |
 | `401` | No authenticated principal or no tenant | [`ai.go`](../internal/control/ai.go) lines 389-393 |
 | `403`, "remote AI model egress is disabled for this tenant" | A remote model is configured and the tenant has not consented | [`ai.go`](../internal/control/ai.go) lines 436-439 |
 | `429` with `Retry-After: 1` | The process-wide concurrency cap, or the tenant fairness gate | [`ai.go`](../internal/control/ai.go) lines 440-445 |

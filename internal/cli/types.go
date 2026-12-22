@@ -32,16 +32,25 @@ type Test struct {
 
 // TestRunCheck says whether agents will run a test.
 type TestRunCheck struct {
-	State  string `json:"state"`
-	Reason string `json:"reason,omitempty"`
-	Detail string `json:"detail,omitempty"`
+	State          string              `json:"state"`
+	Reason         string              `json:"reason,omitempty"`
+	Detail         string              `json:"detail,omitempty"`
+	RefusingAgents []TestRefusingAgent `json:"refusing_agents,omitempty"`
+}
+
+// TestRefusingAgent is one agent that will not run a test, and why.
+type TestRefusingAgent struct {
+	AgentID   string `json:"agent_id"`
+	AgentName string `json:"agent_name"`
+	Reason    string `json:"reason"`
 }
 
 // TestHealth summarizes a test's latest results.
 type TestHealth struct {
-	State     string   `json:"state"`
-	LatencyMs *float64 `json:"latency_ms,omitempty"`
-	LastError string   `json:"last_error,omitempty"`
+	State           string   `json:"state"`
+	AgentsReporting int      `json:"agents_reporting"`
+	LatencyMs       *float64 `json:"latency_ms,omitempty"`
+	LastError       string   `json:"last_error,omitempty"`
 }
 
 // testRequest is the create/update body.

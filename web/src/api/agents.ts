@@ -217,10 +217,11 @@ export function useRegisterCollector() {
   })
 }
 
-export function useOnboardingProgress() {
+export function useOnboardingProgress({ enabled }: { enabled: boolean }) {
   return useQuery({
     queryKey: ['onboarding', 'progress'],
     queryFn: () => apiFetch<OnboardingProgress>('/onboarding/progress'),
+    enabled,
     refetchInterval: 5_000,
   })
 }

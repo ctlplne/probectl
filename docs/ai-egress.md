@@ -223,7 +223,7 @@ a non-2xx status and counts as a provider failure
 ([`model_http.go`](../internal/ai/model_http.go) lines 109 to 113 and 509 to 520).
 So configure the provider's final URL. The endpoint written to logs and to the
 audit record has its user information, query string and fragment removed
-([`egress.go`](../internal/ai/egress.go) lines 83 to 100).
+([`egress.go`](../internal/ai/egress.go) lines 88 to 105).
 
 ## The three gates
 
@@ -259,7 +259,7 @@ migration adds it as `boolean NOT NULL DEFAULT false`
 
 The gate reads the bit for the calling tenant, and three situations all deny:
 no policy is wired, the read fails, or the bit is false
-([`egress.go`](../internal/ai/egress.go) lines 147 to 158;
+([`egress.go`](../internal/ai/egress.go) lines 152 to 163;
 [`egressgate.go`](../internal/ai/egressgate.go) lines 41 to 56). A missing
 row counts as no consent
 ([`ai.go`](../internal/control/ai.go) lines 178 to 196). A database outage can
@@ -294,7 +294,7 @@ to write to.
 The append is part of the gate, not best-effort bookkeeping. If the audit store
 is missing or rejects the write, the call returns an unavailable error and
 probectl does **not** dispatch to the model or release the MCP result
-([`egress.go`](../internal/ai/egress.go) lines 58 to 61 and 103 to 112). A log
+([`egress.go`](../internal/ai/egress.go) lines 58 to 61 and 108 to 117). A log
 warning makes the fault diagnosable, and it never replaces the tenant's durable
 record.
 
@@ -314,7 +314,7 @@ audit row do not occur in the same order everywhere.
 **RCA.**
 
 1. `checkEgress` reads consent. A refusal writes `ai.remote_egress_denied` and
-   stops ([`egress.go`](../internal/ai/egress.go) lines 117 to 159).
+   stops ([`egress.go`](../internal/ai/egress.go) lines 122 to 164).
 2. The analyzer writes `ai.remote_egress` before dispatch
    ([`rca.go`](../internal/ai/rca.go) lines 254 to 260).
 3. `Synthesize` runs. Inside the model adapter, a remote endpoint masks the
@@ -405,43 +405,37 @@ produces neither line, because it is not remote.
 
 ### Consent each tenant that may use it
 
-Gate 2 is closed until the tenant opts in. How you set the bit depends on your
-edition. The consent API, the license read-only rule and the provider-plane
-rule have one home, [Governance](governance.md#tenant-self-service-management).
+Gate 2 is closed until the tenant opts in. A tenant admin (`governance.write`)
+opens it, the same way in every edition:
 
-- **Enterprise (the `governance` feature).** A tenant admin sets the tenant's own
-  consent through the core tenant API with the `governance.write` permission. The
-  change is written to the tenant's own tamper-evident audit chain as
-  `governance.policy_set`. `PUT /v1/governance/policy` replaces the whole
-  policy, so read it first with `GET /v1/governance/policy` and send back every
-  field you want to keep
-  ([`governanceapi.go`](../internal/control/governanceapi.go) lines 106 to 160):
+- **In the console:** Admin, Data & retention, **AI outside probectl**, **Allow
+  outside AI**.
+- **With the CLI:** `probectl ai set-consent --body '{"ai_remote_egress":true}'`.
+  `probectl ai consent` shows the current answer.
+- **With the API:**
 
   ```sh
   curl -sS --cacert ca.crt -X PUT \
     -H "Authorization: Bearer $TENANT_TOKEN" -H 'Content-Type: application/json' \
-    https://probectl.example.com/v1/governance/policy \
+    https://probectl.example.com/v1/ai/consent \
     -d '{"ai_remote_egress": true}'
   ```
 
-  The CLI equivalents are `probectl governance policy` (GET) and
-  `probectl governance set-policy --body-file <file>` (PUT), which take the same
-  JSON ([`surfaces.go`](../internal/cli/surfaces.go) lines 396 to 398).
+The answer applies to the next call. Send `false`, or use **Stop outside AI**, to
+close the gate again. Each change is written to the tenant's own tamper-evident
+audit chain as `ai.consent_set`, with the answer it replaced, in the same
+transaction, so consent cannot change without a record
+([`aiconsentapi.go`](../internal/control/aiconsentapi.go),
+[`aiconsent.go`](../internal/govern/aiconsent.go)).
 
-  A provider operator can see a hosted tenant's consent but cannot change it:
-  the provider route refuses any `ai_remote_egress` change with `403`
-  ([`governance.go`](../ee/provider/governance.go) lines 126 to 160).
-- **Core.** The governance API is part of the commercial feature and answers
-  `404` in a core deployment. The operator writes the row directly, with a
-  database role that may write `tenant_governance`; the tenant's own application
-  role cannot ([`0111_tenant_app_role_provider_write_fence.sql`](../migrations/0111_tenant_app_role_provider_write_fence.sql)).
-  A direct write appends no `governance.policy_set` row.
+A provider operator can see a hosted tenant's consent but cannot change it: the
+provider route refuses any `ai_remote_egress` change with `403`
+([`governance.go`](../ee/provider/governance.go) lines 126 to 160).
 
-  ```sql
-  INSERT INTO tenant_governance (tenant_id, ai_remote_egress, updated_at, updated_by)
-  VALUES ('<tenant-uuid>', true, now(), 'dba')
-  ON CONFLICT (tenant_id) DO UPDATE SET ai_remote_egress = true, updated_at = now();
-  ```
+With the Enterprise `governance` feature the same answer is also a field of the
+full policy, `PUT /v1/governance/policy`. That route replaces the whole policy,
+so leaving `ai_remote_egress` out withdraws consent
+([Governance](governance.md#tenant-self-service-management)).
 
 In a single-tenant deployment that is one tenant. In a multi-tenant deployment,
 each tenant consents on its own.
@@ -452,17 +446,16 @@ A refusal is a normal outcome, and each door reports it in its own way:
 
 | Door | What the caller sees | Evidence |
 | --- | --- | --- |
-| RCA (`POST /v1/ai/ask`) | `403`: "remote AI model egress is disabled for this tenant; enable tenant_governance.ai_remote_egress or use the air-gapped builtin/local model" | [`ai.go`](../internal/control/ai.go) lines 437 to 439 |
+| RCA (`POST /v1/ai/ask`), test authoring (`POST /v1/ai/author`), a native flow question, an incident evidence package or share | `403`: "remote AI model egress is disabled for this tenant", then where a tenant admin can allow it | `remoteEgressRefused` in [`aiconsentapi.go`](../internal/control/aiconsentapi.go) |
 | MCP | the tool result is an error whose text is the message quoted below, and the tool never runs | [`server.go`](../internal/ai/mcp/server.go) lines 419 to 436 |
-| Native flow question | `403`: "external AI consent is required for the configured model" | [`ai_flow_question.go`](../internal/control/ai_flow_question.go) lines 84 to 85 |
-| Test authoring (`POST /v1/ai/author`) | `503`: "the authoring model is temporarily unavailable". The author wraps every model error, an egress refusal included, as "model unavailable", so the reason is in the control-plane log and the audit row. | [`author.go`](../internal/ai/author/author.go) lines 213 to 216, [`authoring.go`](../internal/control/authoring.go) lines 66 to 69 |
 
 The MCP message is the text of `ErrEgressDenied`
-([`egress.go`](../internal/ai/egress.go) lines 75 to 77):
+([`egress.go`](../internal/ai/egress.go)):
 
-> `ai: this tenant has not consented to sending data to a remote model
-> (tenant_governance.ai_remote_egress; ask an operator) — the air-gapped builtin
-> and loopback local models need no consent`
+> this tenant has not allowed AI outside probectl to receive its data; a tenant
+> admin can allow it under Admin, Data & retention, or with `probectl ai
+> set-consent`. The built-in assistant and a model on the same host need no
+> consent
 
 If the audit store is down, RCA answers `503` "the AI assistant is temporarily
 unavailable" ([`ai.go`](../internal/control/ai.go) lines 446 to 447), and an MCP

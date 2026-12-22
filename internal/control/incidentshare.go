@@ -121,7 +121,7 @@ func (s *Server) handleCreateIncidentShare(w http.ResponseWriter, r *http.Reques
 	})
 	if err != nil {
 		if errors.Is(err, ai.ErrEgressDenied) {
-			return apierror.Forbidden("remote AI model egress is disabled for this tenant; use the air-gapped builtin/local model or record tenant consent")
+			return remoteEgressRefused()
 		}
 		if errors.Is(err, ai.ErrBusy) {
 			return apierror.RateLimited("the AI assistant is at capacity — retry shortly")

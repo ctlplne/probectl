@@ -1733,6 +1733,20 @@ async function interactiveClippingCheck(page) {
         }
       }
     }
+    // The tenant indicator is on every page. Its two lines are one label, so
+    // they stay inside its box (DPR-1121: they once stood 26px taller than it).
+    for (const chip of document.querySelectorAll(
+      '[aria-label^="Current tenant"], [aria-label^="Switch tenant; current"]',
+    )) {
+      const box = chip.getBoundingClientRect();
+      const outside = [...chip.querySelectorAll("span")].find((text) => {
+        const rect = text.getBoundingClientRect();
+        return rect.height > 0 && (rect.top < box.top - 1 || rect.bottom > box.bottom + 1);
+      });
+      if (outside) {
+        problems.push(`the tenant indicator's text overflows its box: ${outside.textContent?.trim()}`);
+      }
+    }
     return problems;
   });
 }
@@ -3583,6 +3597,9 @@ async function selfCheck(browser, axeSource) {
         <button style="flex:0 0 140px">Planted clipped control</button>
       </div>
     </section>
+    <div aria-label="Current tenant: Planted" style="height:38px;display:flex;align-items:center">
+      <span style="display:flex;flex-direction:column;line-height:32px"><span>Tenant</span><span>Planted</span></span>
+    </div>
   `);
   const clippedControls = await interactiveClippingCheck(page);
   if (
@@ -3593,6 +3610,9 @@ async function selfCheck(browser, axeSource) {
     throw new Error(
       "self-check failed: interactive-clipping check did not catch a control beyond a hidden-overflow ancestor",
     );
+  }
+  if (!clippedControls.some((problem) => problem.includes("tenant indicator"))) {
+    throw new Error("self-check failed: a tenant indicator taller than its box was not caught");
   }
   await page.setViewportSize(viewports[1]);
   await page.setContent(`

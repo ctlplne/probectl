@@ -121,7 +121,7 @@ describe('J1 install to first real insight', () => {
     vi.stubGlobal('fetch', fetchStub)
 
     const firstRender = renderApp('/onboarding', {
-      me: { permissions: ['agent.write', 'test.write', 'directory.write'] },
+      me: { permissions: ['agent.read', 'agent.write', 'test.write', 'directory.write'] },
     })
     expect(await screen.findByText(/0 of 4 readiness steps/i)).toBeInTheDocument()
     expect(screen.getByText(/waiting for the enrolled producer to connect/i)).toBeInTheDocument()
@@ -145,7 +145,7 @@ describe('J1 install to first real insight', () => {
     firstRender.unmount()
     vi.stubGlobal('fetch', fetchStub)
     renderApp('/onboarding', {
-      me: { permissions: ['agent.write', 'test.write', 'directory.write'] },
+      me: { permissions: ['agent.read', 'agent.write', 'test.write', 'directory.write'] },
     })
     expect(await screen.findByText(/4 of 4 readiness steps/i)).toBeInTheDocument()
     expect(screen.getByText('ICMP check healthy — 127.0.0.1')).toBeInTheDocument()

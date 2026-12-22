@@ -45,6 +45,9 @@ const privateTargetDetail = "Agents refuse a private or loopback target unless t
 
 // staticRunCheck is what the definition alone decides: a private target
 // without the audited exception is refused by every agent.
+const needsBrowserDetail = "This test renders its page, so only an agent with a browser runs it: " +
+	"use the browser agent image, or set browser.driver to \"browser\" on an agent that has one."
+
 const peerAddressDetail = "An agent-to-agent test needs an address for the agent it probes. " +
 	"That agent reports one when it registers: set a2a.advertise_host in its config, or upgrade it."
 
@@ -87,6 +90,8 @@ func runCheck(t store.Test, refusals []store.AgentTestRefusal) testRunCheck {
 		check.Detail += " " + privateTargetDetail
 	case "peer_address_unknown":
 		check.Detail += " " + peerAddressDetail
+	case "needs_browser":
+		check.Detail += " " + needsBrowserDetail
 	}
 	return check
 }

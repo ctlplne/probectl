@@ -28,7 +28,7 @@ export function Page({
   // a route that wants the eyebrow or the technical-details layer can use
   // PageHeader directly instead of growing another prop here.
   return (
-    <div className="mx-auto w-full max-w-content px-comfortable py-comfortable">
+    <div className="mx-auto w-full max-w-content space-y-4 px-comfortable py-comfortable">
       <PageHeader title={title} description={subtitle} actions={actions} />
       {children}
     </div>

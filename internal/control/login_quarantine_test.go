@@ -8,11 +8,13 @@ package control
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/ctlplne/probectl/internal/apierror"
 	"github.com/ctlplne/probectl/internal/branding"
 	"github.com/ctlplne/probectl/internal/crypto"
 	"github.com/ctlplne/probectl/internal/tenancy"
@@ -32,7 +34,7 @@ func TestQuarantineLoginBrowserRecovery(t *testing.T) {
 		{"unspecified", "/auth/login", "", false},
 		{"html refused", "/auth/login", "text/html;q=0,application/json", false},
 		{"API route", "/v1/tests", "text/html", false},
-		{"callback", "/auth/callback?code=secret", "text/html", false},
+		{"callback", "/auth/callback?code=secret", "text/html", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequest(http.MethodGet, tc.path, nil)
@@ -71,6 +73,62 @@ func TestQuarantineLoginBrowserRecovery(t *testing.T) {
 				assertFixedRecoveryStyle(t, rec)
 			} else if !strings.HasPrefix(rec.Header().Get("Content-Type"), "application/json") {
 				t.Fatal("JSON contract changed")
+			}
+		})
+	}
+}
+
+// Any refused sign-in reaches a person as a page, with the status it always had.
+// It used to be a line of JSON, which is what somebody saw after their tenant
+// was erased.
+func TestRefusedSignInIsAPageForABrowser(t *testing.T) {
+	const tenant = "33333333-3333-3333-3333-333333333333"
+	for _, tc := range []struct {
+		name, method, path string
+		err                error
+		status             int
+		want               []string
+	}{
+		{"closed tenant", http.MethodGet, "/auth/callback?code=secret&state=secret",
+			apierror.Forbidden("tenant is offboarded").WithCode("tenant_offboarded"), 403,
+			[]string{"<h1>This tenant is closed</h1>", "Nobody can sign in to it any more.", `href="/auth/login"`, `href="/ui/"`}},
+		{"refused account", http.MethodGet, "/auth/callback?code=secret",
+			apierror.Unauthorized("account is not active"), 401,
+			[]string{"<h1>Sign-in did not work</h1>", "<p>Account is not active.</p>", "give your administrator"}},
+		{"hidden cause", http.MethodGet, "/auth/callback?code=secret",
+			errors.New("dial tcp 10.0.0.1:5432: secret detail"), 500,
+			[]string{"<h1>Sign-in did not work</h1>", "<p>Internal error.</p>"}},
+		{"SAML response", http.MethodPost, "/auth/saml/" + tenant + "/acs",
+			apierror.Unauthorized("the sign-in response was refused"), 401,
+			[]string{"The sign-in response was refused.", `href="/auth/saml/` + tenant + `/login"`, `href="/ui/?login_tenant=` + tenant + `"`}},
+		{"SAML with a made-up tenant", http.MethodGet, "/auth/saml/%3Cscript%3E/login",
+			apierror.NotFound("tenant not found"), 404, []string{"Tenant not found.", `href="/auth/login"`}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(tc.method, tc.path, nil)
+			req.Header.Set("Accept", "text/html,application/xhtml+xml")
+			rec := httptest.NewRecorder()
+			writeError(rec, req, tc.err)
+			body := rec.Body.String()
+			if rec.Code != tc.status || !strings.HasPrefix(rec.Header().Get("Content-Type"), "text/html") {
+				t.Fatalf("status %d %s", rec.Code, rec.Header().Get("Content-Type"))
+			}
+			for _, want := range tc.want {
+				if !strings.Contains(body, want) {
+					t.Errorf("page lacks %q:\n%s", want, body)
+				}
+			}
+			if strings.Contains(body, "secret") || strings.Contains(body, "<script>") {
+				t.Errorf("the page repeats what the request or the cause held:\n%s", body)
+			}
+			assertFixedRecoveryStyle(t, rec)
+
+			req = httptest.NewRequest(tc.method, tc.path, nil)
+			req.Header.Set("Accept", "application/json")
+			rec = httptest.NewRecorder()
+			writeError(rec, req, tc.err)
+			if rec.Code != tc.status || !strings.HasPrefix(rec.Header().Get("Content-Type"), "application/json") {
+				t.Fatalf("an API caller got %d %s", rec.Code, rec.Header().Get("Content-Type"))
 			}
 		})
 	}

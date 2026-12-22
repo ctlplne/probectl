@@ -70,11 +70,16 @@ func WithEgressAudit(h EgressAudit) AnalyzerOption {
 	return func(a *Analyzer) { a.egressAudit = h }
 }
 
+// ConsentHint tells a refused caller who can allow it, and where. A provider
+// operator cannot: the answer belongs to the tenant.
+const ConsentHint = "a tenant admin can allow it under Admin, Data & retention, or with `probectl ai set-consent`"
+
 // ErrEgressDenied is returned when the model is remote and the tenant has not
-// opted in to remote-model egress.
+// opted in to remote-model egress. An MCP client reads this text as its tool
+// result.
 var ErrEgressDenied = errors.New(
-	"ai: this tenant has not consented to sending data to a remote model (tenant_governance.ai_remote_egress; ask an operator) — " +
-		"the air-gapped builtin and loopback local models need no consent")
+	"this tenant has not allowed AI outside probectl to receive its data; " + ConsentHint +
+		". The built-in assistant and a model on the same host need no consent")
 
 // ErrEgressAuditUnavailable means an external-AI attempt could not be recorded
 // durably. Callers must fail closed before any tenant data crosses the boundary.

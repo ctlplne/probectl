@@ -167,12 +167,13 @@ export function PathPage() {
   // Where the path was traced from (blind test G1): the control plane, or one
   // of the tenant's agents that runs this test.
   const vantages = usePathVantages(testId)
-  // An agent test is traced only by the agents it names: it has no
-  // control-plane vantage, so it opens on its first probing agent.
+  // The page opens on the first vantage that has a path: the control plane,
+  // else an agent. An agent test is traced only by the agents it names, so with
+  // no path yet it opens on its first probing agent.
   const isAgentTest = test?.type === 'agent'
-  const defaultVantage = isAgentTest
-    ? (vantages.data?.[0]?.vantage ?? controlPlaneVantage)
-    : controlPlaneVantage
+  const defaultVantage =
+    (vantages.data?.find((v) => v.has_path) ?? (isAgentTest ? vantages.data?.[0] : undefined))
+      ?.vantage ?? controlPlaneVantage
   // A vantage from the link counts until the tenant's own vantage list says
   // otherwise; the API checks it again either way.
   const linkedVantage =
@@ -188,7 +189,11 @@ export function PathPage() {
   const between = back ? `agent ${back.agent_name} and agent ${back.peer_agent_name}` : undefined
   // An agent test's round ends at the agent this vantage probes.
   const peerName = vantages.data?.find((v) => v.vantage === vantage)?.peer_agent_name
-  const path = usePath(testId, vantage)
+  const path = usePath(
+    testId,
+    vantage,
+    vantages.isPending ? 'loading' : vantages.data?.find((v) => v.vantage === vantage)?.has_path,
+  )
   const history = usePathHistory(testId, {
     from: pivotContext.from,
     to: pivotContext.to,
@@ -345,11 +350,12 @@ export function PathPage() {
     return writePathView(new URLSearchParams(), {
       ...view,
       graph: { ...view.graph, show },
-      vantage: linkedVantage,
+      // Whoever opens the link may start from another vantage, so it names this one.
+      vantage: vantage === controlPlaneVantage && vantage === defaultVantage ? undefined : vantage,
       // A link opened later shows the rounds on screen now, not newer ones.
       at: view.at ?? (requestedRoundID ? undefined : latestTime(items.map((i) => i.observed_at))),
     }).toString()
-  }, [linkedVantage, overlay.data, overlay.isSuccess, requestedRoundID, view])
+  }, [defaultVantage, overlay.data, overlay.isSuccess, requestedRoundID, vantage, view])
   const evidenceTarget = displayedPath?.target ?? test?.target
   const clockFrom = sharedPathContext.from
   const clockTo = sharedPathContext.to

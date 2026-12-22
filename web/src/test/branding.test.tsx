@@ -4,6 +4,8 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { afterEach, describe, expect, test, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
@@ -324,7 +326,8 @@ describe('deployment-level probectl theming', () => {
   })
 
   test.each([
-    [[], 'Auditor read-only'],
+    [[], 'No role yet'],
+    [['audit.read'], 'Auditor read-only'],
     [['audit.read', 'test.read'], 'Read-only'],
     [['test.read', 'test.write'], 'Operator'],
     [['provider.tenant.provision'], 'Provider plane'],
@@ -376,6 +379,25 @@ describe('deployment-level probectl theming', () => {
     expect(document.documentElement.style.getPropertyValue('--primary')).toBe('24 85% 28%')
     expect(document.documentElement.style.getPropertyValue('--radius-panel')).toBe('')
     expect(document.title).toBe('probectl')
+  })
+
+  // DPR-1106: the page named no icon, so every visit logged a failed request
+  // for /favicon.ico. A customer's own logo takes the tab while they are shown.
+  test('the browser tab shows the product mark, or the customer’s logo', () => {
+    const html = readFileSync(resolve(process.cwd(), 'index.html'), 'utf8')
+    expect(html).toContain('<link rel="icon" type="image/svg+xml" href="/favicon.svg" />')
+    expect(readFileSync(resolve(process.cwd(), 'public/favicon.svg'), 'utf8')).toMatch(/^<svg /)
+
+    const icon = document.createElement('link')
+    icon.rel = 'icon'
+    document.head.append(icon)
+    const logo = 'data:image/png;base64,aWNvbg=='
+    applyBrand({ ...DEFAULT_BRAND, customer: { name: 'Acme', logo_data_uri: logo } })
+    expect(icon.href).toBe(logo)
+    applyBrand(DEFAULT_BRAND)
+    expect(icon.getAttribute('href')).toMatch(/favicon\.svg$/)
+    expect(icon.type).toBe('image/svg+xml')
+    icon.remove()
   })
 
   test('client defense ignores unsafe tokens and unreadable sets', () => {

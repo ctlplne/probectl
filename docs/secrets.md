@@ -48,17 +48,17 @@ has an empty path, such as `env:`, is an error, not a literal
 
 ### Which backends are supported
 
-The product contract says the beta supports Vault-compatible KV v2 and cites
+The product contract supports Vault-compatible KV v2 and cites
 one shipped test: a real OpenBao server (an open-source fork of Vault) over [TLS](glossary.md#tls), with AppRole login (Vault's machine login: a role ID and a secret ID), that checks
 immediate key revocation, restoration, sibling-tenant isolation and redacted
 health ([`product-contract.json:242-245`](contract/product-contract.json)).
 `env:` and `literal:` are built-in forms, not external backends. CyberArk, AWS,
-Azure and GCP are **not supported in the beta**. The code does register a backend
+Azure and GCP are **not supported yet**. The code does register a backend
 for each of them when its variables are set
 ([`fromenv.go`](../internal/secrets/fromenv.go)), and unit tests exercise them
 against fake servers ([`secrets_test.go:534-760`](../internal/secrets/secrets_test.go)),
 but no test reaches a real CyberArk, AWS, Azure or GCP service. Setting those
-variables therefore turns on code the beta does not support.
+variables therefore turns on code that probectl does not support yet.
 
 The variables that enable each backend live in
 [Configuration](configuration.md#secrets-integration). Two rules apply to all of
@@ -227,7 +227,7 @@ The resolver, the configuration loader and the [HTTP](glossary.md#http) (Hyperte
   ([`config.go:1942`](../internal/config/config.go), [`:1950`](../internal/config/config.go)).
 - **The CLI keeps credentials off the command line.** A request that carries
   credentials refuses `--body` and requires `--body-file`
-  ([`generic.go:266`](../internal/cli/generic.go)).
+  ([`generic.go:267`](../internal/cli/generic.go)).
 
 ## File mode requirements
 
@@ -241,7 +241,7 @@ requires all of the following, and re-checks them after it opens the file:
 
 | File | Setting | Check |
 |---|---|---|
-| Request body of a credential-bearing CLI (command-line interface) call (provider login, enrollment and bootstrap, NMS import sources and export pages) | `--body-file` | `readOwnerOnlyCLIFile`, limit 1 MiB unless the operation sets its own ([`generic.go:28`](../internal/cli/generic.go)). `--body-file -` reads standard input and skips the mode check. |
+| Request body of a credential-bearing CLI (command-line interface) call (provider login, enrollment and bootstrap, NMS import sources and export pages) | `--body-file` | `readOwnerOnlyCLIFile`, limit 1 MiB unless the operation sets its own ([`generic.go:29`](../internal/cli/generic.go)). `--body-file -` reads standard input and skips the mode check. |
 | Session cookie for CLI calls that need an interactive session | `--session-cookie-file`, `PROBECTL_SESSION_COOKIE_FILE` | `readOwnerOnlyCLIFile`, limit 4096 bytes ([`audit.go:161`](../internal/cli/audit.go)). |
 | Prometheus and ClickHouse basic-auth files | `PROBECTL_TSDB_BASIC_AUTH_FILE`, `PROBECTL_CLICKHOUSE_BASIC_AUTH_FILE`, `PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE` | Regular non-symlink file, mode `0600` on every platform except Windows ([`basic_auth.go:262-285`](../internal/crypto/basic_auth.go)). |
 | Deployment envelope key file | `PROBECTL_ENVELOPE_KEY_FILE` | Existing file must be regular, not a symlink, and deny group/other access on POSIX systems ([`keyfile.go`](../internal/tenantcrypto/keyfile.go)). |
@@ -343,7 +343,7 @@ ok  	github.com/ctlplne/probectl/internal/secrets	<time>
 `resolves`, `failures`, `last_ok`, `last_error`, `last_error_at` and
 `cached_leases` ([`secretshealth.go:38-61`](../internal/control/secretshealth.go)).
 The route needs the `diagnostics.read` permission
-([`v1.go:167`](../internal/control/v1.go)). The Admin page shows it as the
+([`v1.go:165`](../internal/control/v1.go)). The Admin page shows it as the
 **Secret backends** card. `resolver_running: false` means no resolver was wired. That is
 different from a resolver that is configured and idle. The counters are
 per process, and they cover deployment lookups only.
@@ -391,5 +391,5 @@ The agent transport listener loads its certificate once at startup
   a dump of the cache alone, not a dump of the process. The key is also in memory
   while a value is in use.
 - **`--body-file -` skips the mode check**, because standard input has no file mode.
-- **Unsupported backends.** CyberArk, AWS, Azure and GCP are not supported in the beta:
+- **Unsupported backends.** CyberArk, AWS, Azure and GCP are not supported yet:
   they have no real-backend test.

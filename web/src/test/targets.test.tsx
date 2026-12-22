@@ -626,6 +626,30 @@ describe('Targets & Tests (live /v1/tests CRUD)', () => {
     )
   })
 
+  test('keeps the reason a target was refused beside the target until it changes', async () => {
+    const user = userEvent.setup()
+    const reason = 'the target must be one host name or IP address; "hq to dc" contains a space'
+    const base = defaultFetch()
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+      pathOf(input) === '/v1/tests' && init?.method === 'POST'
+        ? Promise.resolve(jsonResponse({ error: { code: 'validation', message: reason } }, 422))
+        : base(input, init),
+    )
+    renderApp('/targets', { me: { permissions: ['test.read', 'test.write'] } })
+    await user.click(await screen.findByRole('button', { name: /new test/i }))
+    const dialog = await screen.findByRole('dialog', { name: /create test/i })
+    await user.type(within(dialog).getByLabelText('Name'), 'hq-to-dc')
+    const target = within(dialog).getByLabelText('Target')
+    await user.type(target, 'hq to dc')
+    await user.click(within(dialog).getByRole('button', { name: 'Create' }))
+
+    expect(await within(dialog).findByText(reason)).toBeInTheDocument()
+    expect(target).toHaveAccessibleDescription(reason)
+    expect(screen.queryByText('Create failed')).not.toBeInTheDocument()
+    await user.type(target, '.example')
+    expect(within(dialog).queryByText(reason)).not.toBeInTheDocument()
+  })
+
   test('creates a private-target test only with the audited override permission', async () => {
     const user = userEvent.setup()
     const posted: Record<string, unknown>[] = []

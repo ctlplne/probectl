@@ -3635,8 +3635,8 @@ const (
 	SiloFailureQuarantine = "quarantine"
 )
 
-// DefaultSiloFailureMode quarantines only the affected tenant in the v0.7.0
-// beta (D-66). Operators can explicitly select SiloFailureStop.
+// DefaultSiloFailureMode quarantines only the affected tenant, since v0.7.0
+// (D-66). Operators can explicitly select SiloFailureStop.
 const DefaultSiloFailureMode = SiloFailureQuarantine
 
 // QuarantineOnSiloFailure reports whether an unprovable silo quarantines its

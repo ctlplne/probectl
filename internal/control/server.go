@@ -401,6 +401,8 @@ type Server struct {
 	// l7policies overrides the core L7 capture policy store (unit tests);
 	// nil = govern.PolicyStore over the pool.
 	l7policies l7CapturePolicyStore
+	// aiconsents overrides the core AI consent store the same way.
+	aiconsents aiConsentStore
 
 	// startedAt is the process start (S-EE4): the support bundle reports uptime.
 	startedAt time.Time

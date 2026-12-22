@@ -14,7 +14,7 @@ default build links `ee/` and the core-only build (`-tags probectl_core`)
 leaves it out ([`ee_attach.go:1-18`](../../cmd/probectl-control/ee_attach.go)).
 The gate is `scripts/check_editions_imports.sh`, run by `make editions-gate`.
 That target also builds and tests the core packages with `-tags probectl_core`
-([`Makefile:357-361`](../../Makefile)).
+([`Makefile:361-365`](../../Makefile)).
 Linking does not turn a capability on. A signed license file does. That file
 is signed with Ed25519 and verified offline against public keys built into the
 binary ([`license.go:248-266`](../../internal/license/license.go),

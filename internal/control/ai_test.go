@@ -290,7 +290,7 @@ func TestAIAskRemoteEgressDeniedReturnsForbidden(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	if body.Error.Code != "forbidden" || !strings.Contains(body.Error.Message, "tenant_governance.ai_remote_egress") {
+	if body.Error.Code != "forbidden" || !strings.Contains(body.Error.Message, "a tenant admin can allow it under Admin, Data & retention") {
 		t.Fatalf("error body = %+v, want consent-oriented forbidden", body.Error)
 	}
 }

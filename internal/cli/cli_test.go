@@ -655,7 +655,7 @@ func TestCLIJourneyCriticalSurfaceCommands(t *testing.T) {
 	})
 	mux.HandleFunc("GET /v1/alerts/maintenance", func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"items": []map[string]any{
-			{"id": "mw-db", "name": "database patch", "status": "daily", "description": "planned maintenance"},
+			{"id": "mw-db", "name": "database patch", "recurrence": "daily", "reason": "planned maintenance"},
 		}})
 	})
 	mux.HandleFunc("POST /v1/alerts/maintenance", func(w http.ResponseWriter, r *http.Request) {
@@ -739,7 +739,7 @@ func TestCLIJourneyCriticalSurfaceCommands(t *testing.T) {
 	})
 	mux.HandleFunc("GET /v1/slos", func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(map[string]any{"items": []map[string]any{
-			{"id": "slo-api", "name": "api availability", "status": "healthy", "description": "99.9 target"},
+			{"name": "api availability", "service": "checkout", "objective": 0.999, "attainment": 0.9995, "error_budget_remaining": 0.5, "total_events": 1200},
 		}})
 	})
 	mux.HandleFunc("GET /v1/cost/summary", func(w http.ResponseWriter, _ *http.Request) {
@@ -773,7 +773,7 @@ func TestCLIJourneyCriticalSurfaceCommands(t *testing.T) {
 		{name: "topology", args: []string{"topology", "show"}, want: []string{"edge router", "isp-1"}},
 		{name: "ask", args: []string{"ai", "ask", "--body", body}, want: []string{"ISP loss beyond edge", "high"}},
 		{name: "remediation", args: []string{"remediation", "list"}, want: []string{"open_ticket", "pending"}},
-		{name: "slo", args: []string{"slo", "list"}, want: []string{"api availability", "healthy"}},
+		{name: "slo", args: []string{"slo", "list"}, want: []string{"api availability", "checkout", "0.9995"}},
 		{name: "cost", args: []string{"cost", "summary"}, want: []string{"monthly network cost normal", "USD"}},
 	}
 	for _, tc := range cases {
@@ -1111,7 +1111,7 @@ func TestCLIDeviceSurfaceListAndMetrics(t *testing.T) {
 			t.Fatalf("neighbor protocol query = %q, want lldp", got)
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"items": []map[string]any{
-			{"id": "neighbor:abc", "name": "leaf-1", "status": "current", "summary": "xe-0/0/1 to Ethernet1"},
+			{"id": "neighbor:abc", "local_device_name": "spine-1", "local_port_id": "xe-0/0/1", "remote_device_name": "leaf-1", "remote_port_id": "Ethernet1", "protocol": "lldp", "freshness": "current"},
 		}})
 	})
 	mux.HandleFunc("GET /v1/device/collection-outcomes", func(w http.ResponseWriter, r *http.Request) {
@@ -1132,13 +1132,14 @@ func TestCLIDeviceSurfaceListAndMetrics(t *testing.T) {
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"items": []map[string]any{
 			{
-				"id":               "ic_device_name_example",
-				"kind":             "device_name",
-				"name":             "device_name",
-				"status":           "active",
-				"subject":          "10.0.0.1",
-				"summary":          "edge-primary conflicts with edge-secondary",
-				"competing_values": []string{"edge-primary", "edge-secondary"},
+				"id":      "ic_device_name_example",
+				"kind":    "device_name",
+				"status":  "active",
+				"subject": "10.0.0.1",
+				"claims": []map[string]any{
+					{"value": "edge-primary", "source": "snmp"},
+					{"value": "edge-secondary", "source": "lldp"},
+				},
 			},
 		}})
 	})
@@ -1150,7 +1151,7 @@ func TestCLIDeviceSurfaceListAndMetrics(t *testing.T) {
 			t.Fatalf("syslog limit query = %q, want 2", got)
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"items": []map[string]any{
-			{"id": "syslog-1", "name": "edge-r1", "severity": "warning", "summary": "interface Gi0/1 down"},
+			{"id": "syslog-1", "device": "edge-r1", "severity": 4, "severity_text": "warning", "app_name": "ifmgr", "message": "interface Gi0/1 down"},
 		}})
 	})
 	mux.HandleFunc("POST /v1/device/syslog", func(w http.ResponseWriter, r *http.Request) {
@@ -1172,7 +1173,7 @@ func TestCLIDeviceSurfaceListAndMetrics(t *testing.T) {
 			t.Fatalf("configs limit query = %q, want 1", got)
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"items": []map[string]any{
-			{"id": "config-1", "name": "edge-r1", "summary": "sha256:abc123", "source": "gnmi"},
+			{"id": "config-1", "device": "edge-r1", "source": "gnmi", "version": 3, "content_hash": "sha256:abc123", "drifted": false},
 		}})
 	})
 	mux.HandleFunc("POST /v1/device/configs", func(w http.ResponseWriter, r *http.Request) {
@@ -1230,7 +1231,7 @@ func TestCLIDeviceSurfaceListAndMetrics(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("conflicts exit = %d, stderr=%s", code, errs)
 	}
-	if !strings.Contains(out, "device_name") || !strings.Contains(out, "edge-primary") {
+	if !strings.Contains(out, "device_name") || !strings.Contains(out, "edge-primary, edge-secondary") {
 		t.Fatalf("device conflicts output missing expected row:\n%s", out)
 	}
 
@@ -1240,7 +1241,7 @@ func TestCLIDeviceSurfaceListAndMetrics(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("syslog exit = %d, stderr=%s", code, errs)
 	}
-	if !strings.Contains(out, "syslog-1") || !strings.Contains(out, "interface Gi0/1 down") {
+	if !strings.Contains(out, "warning") || !strings.Contains(out, "interface Gi0/1 down") {
 		t.Fatalf("device syslog output missing expected row:\n%s", out)
 	}
 
@@ -1259,7 +1260,7 @@ func TestCLIDeviceSurfaceListAndMetrics(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("configs exit = %d, stderr=%s", code, errs)
 	}
-	if !strings.Contains(out, "config-1") || !strings.Contains(out, "sha256:abc123") {
+	if !strings.Contains(out, "config-1") || !strings.Contains(out, "edge-r1") {
 		t.Fatalf("device configs output missing expected row:\n%s", out)
 	}
 

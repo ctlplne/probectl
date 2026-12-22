@@ -9,7 +9,7 @@
 
 ## What the repository claims
 
-The beta claims no high availability and no capacity tier. This page describes
+probectl claims no high availability and no capacity tier yet. This page describes
 the shipped design and the tests that check it. The claim waits for a measured
 reference deployment ([Disaster recovery](ops/dr.md),
 [Operations features](features/operations.md)).
