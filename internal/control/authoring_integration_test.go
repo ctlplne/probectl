@@ -126,11 +126,11 @@ func TestAuthoringDiscoveryOutageScopesTenantIsolation(t *testing.T) {
 		}
 	}
 	seed(tenants[0], "AS64512", "outage", "outage.vantage_detected")
-	seed(tenants[0], "US", "outage", "outage.vantage_detected")
+	seed(tenants[0], "shared.qa.local", "outage", "outage.vantage_detected")
 	seed(tenants[0], "red.qa.local", "outage", "outage.external_correlated")
-	seed(tenants[1], "AS64512", "network", "alert.firing")
+	seed(tenants[1], "shared.qa.local", "network", "alert.firing")
 	seed(tenants[1], "blue.qa.local", "network", "alert.firing")
-	wants := []map[string]bool{{"https://red.qa.local": true}, {"https://AS64512": true, "https://blue.qa.local": true}}
+	wants := []map[string]bool{{"https://red.qa.local": true}, {"https://shared.qa.local": true, "https://blue.qa.local": true}}
 	for i, tid := range tenants {
 		rec := apiReq(t, h, http.MethodPost, "/v1/ai/discover", tid, nil)
 		if rec.Code != http.StatusOK {

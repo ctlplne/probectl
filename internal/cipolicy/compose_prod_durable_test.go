@@ -357,8 +357,11 @@ func TestComposeMigrateOneShotPassesConfigValidation(t *testing.T) {
 // TestDurableComposeOverlayStaysRendered keeps the CI render gate and the
 // make target pointed at the overlay, so a rename cannot drop it silently.
 func TestDurableComposeOverlayStaysRendered(t *testing.T) {
-	if ci := readRepoFile(t, ".github/workflows/ci.yml"); !strings.Contains(ci, "[probectl.prod.yml]=probectl.yml") {
-		t.Error("compose-render must render probectl.prod.yml merged over probectl.yml")
+	if ci := readRepoFile(t, ".github/workflows/ci.yml"); !strings.Contains(ci, "run: bash scripts/check_compose_render.sh") {
+		t.Error("compose-render must run scripts/check_compose_render.sh")
+	}
+	if render := readRepoFile(t, "scripts/check_compose_render.sh"); !strings.Contains(render, "| probectl.prod.yml) echo probectl.yml") {
+		t.Error("the render check must merge probectl.prod.yml over probectl.yml")
 	}
 	if mk := readRepoFile(t, "Makefile"); !strings.Contains(mk, "-f deploy/compose/probectl.prod.yml") {
 		t.Error("Makefile compose-prod-durable-up must layer deploy/compose/probectl.prod.yml")
