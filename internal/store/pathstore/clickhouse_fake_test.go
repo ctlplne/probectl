@@ -237,36 +237,6 @@ func TestClickHousePathHistoryScopesQueriesAndBindsCopiedID(t *testing.T) {
 	}
 }
 
-// U-026: the row-policy DDL covers raw + rollup tables, exempts exactly the
-// service user, and defaults that user to `default`.
-func TestClickHouseRowPolicyDDL(t *testing.T) {
-	f, ch := newFakeCH(t)
-	if err := ch.ensureRowPolicies(context.Background(), ""); err != nil {
-		t.Fatalf("EnsureRowPolicies: %v", err)
-	}
-	var policies []string
-	f.mu.Lock()
-	for _, q := range f.queries {
-		if strings.HasPrefix(q, "CREATE ROW POLICY") {
-			policies = append(policies, q)
-		}
-	}
-	f.mu.Unlock()
-	if len(policies) != 8 {
-		t.Fatalf("want 8 row policies (2 per table), got %d: %v", len(policies), policies)
-	}
-	joined := strings.Join(policies, "\n")
-	for _, want := range []string{
-		"ON probectl_path_hops2", "ON probectl_path_links2",
-		"ON probectl_path_hops_rollups_hour", "ON probectl_path_links_rollups_hour",
-		"tenant_id = currentUser() TO ALL EXCEPT `default`", "USING 1 TO `default`",
-	} {
-		if !strings.Contains(joined, want) {
-			t.Errorf("row policies missing %q:\n%s", want, joined)
-		}
-	}
-}
-
 // U-027: erasure counts, deletes with mutations_sync, and verifies both
 // tables — the returned counts are the attestation's evidence.
 func TestClickHouseDeleteTenantVerifies(t *testing.T) {

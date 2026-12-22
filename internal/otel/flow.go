@@ -27,7 +27,7 @@ const (
 	AttrContainerID        = "container.id"
 )
 
-// Register the eBPF keys into the shared conformance set so FlowAttributes is
+// Register the eBPF keys into the shared conformance set so flowAttributes is
 // held to the same "no invented names" bar as ResultAttributes (S6).
 func init() {
 	for _, k := range []string{
@@ -39,10 +39,10 @@ func init() {
 	}
 }
 
-// FlowAttributes maps an eBPF Flow to its OTel resource + network attributes —
+// flowAttributes maps an eBPF Flow to its OTel resource + network attributes —
 // the mapping the OTLP layer (S22) exposes rather than remapping. The tenant is
 // the outermost scope (probectl.tenant.id); empty optionals are omitted.
-func FlowAttributes(f *ebpfv1.Flow) map[string]string {
+func flowAttributes(f *ebpfv1.Flow) map[string]string {
 	attrs := map[string]string{
 		AttrTenantID: f.GetTenantId(),
 		AttrAgentID:  f.GetAgentId(),

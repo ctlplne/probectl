@@ -644,32 +644,6 @@ func (c *ClickHouse) EnsureReaderRowPolicy(ctx context.Context, readerUser strin
 	return nil
 }
 
-// ensureRowPolicies installs DB-LEVEL tenancy on the shared tables (U-026):
-// per-tenant ClickHouse users (named exactly the tenant id, per the operator
-// convention in docs/isolation.md) are row-filtered to tenant_id =
-// currentUser(), while serviceUser (probectl's own account) keeps full
-// access via a permissive policy. Direct CH access with a tenant credential
-// can then never cross tenants, independent of this codebase.
-func (c *ClickHouse) ensureRowPolicies(ctx context.Context, serviceUser string) error {
-	if serviceUser == "" {
-		serviceUser = "default"
-	}
-	if err := chValidUser(serviceUser); err != nil {
-		return fmt.Errorf("flowstore: service user: %w", err)
-	}
-	for _, table := range []string{sharedFlowsTable, sharedFlowRollupsTable} {
-		for _, ddl := range []string{
-			fmt.Sprintf("CREATE ROW POLICY IF NOT EXISTS probectl_tenant_isolation ON %s FOR SELECT USING tenant_id = currentUser() TO ALL EXCEPT %s", table, chclient.QuotePolicyUser(serviceUser)),
-			fmt.Sprintf("CREATE ROW POLICY IF NOT EXISTS probectl_service_access ON %s FOR SELECT USING 1 TO %s", table, chclient.QuotePolicyUser(serviceUser)),
-		} {
-			if err := c.exec(ctx, "", ddl, nil, nil); err != nil {
-				return fmt.Errorf("flowstore: row policy: %w", err)
-			}
-		}
-	}
-	return nil
-}
-
 // chUserRe is the shape a ClickHouse USER identifier may take in our DDL
 // (identifiers cannot travel as bound parameters in any SQL dialect, so they
 // are validated before quoting — fail closed on anything else).

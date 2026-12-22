@@ -330,31 +330,3 @@ func TestClickHouseInjectionShapedTenantIsBound(t *testing.T) {
 		t.Fatalf("legit read after injection attempts: rows=%v err=%v", rows, err)
 	}
 }
-
-func TestClickHouseRowPoliciesApply(t *testing.T) {
-	c := chFlow(t)
-	ctx := context.Background()
-	// CI connects as default; the disposable dev stack creates probectl and
-	// removes default. Exempt the service user actually present in the URL so
-	// the same database-level policy proof is portable across both fixtures.
-	if err := c.ensureRowPolicies(ctx, serviceUser(t)); err != nil {
-		t.Fatalf("EnsureRowPolicies: %v", err)
-	}
-	out, err := c.query(ctx, "", "SELECT name FROM system.row_policies WHERE name LIKE 'probectl%'", nil)
-	if err != nil {
-		t.Fatalf("system.row_policies: %v", err)
-	}
-	if len(out) < 2 {
-		t.Fatalf("row policies missing: %v", out)
-	}
-	// The service account (this connection) still sees its own writes.
-	now := time.Now().UTC()
-	tid := fmt.Sprintf("iso-rp-%d", now.UnixNano())
-	if err := c.Insert(ctx, []Row{flowRow(tid, "198.51.100.9", now)}); err != nil {
-		t.Fatalf("insert under policies: %v", err)
-	}
-	rows, err := c.TopTalkers(ctx, TopQuery{TenantID: tid, By: BySrc, Window: time.Hour, Now: now.Add(time.Minute), Limit: 5})
-	if err != nil || len(rows) != 1 {
-		t.Fatalf("service account blinded by its own policies: rows=%v err=%v", rows, err)
-	}
-}

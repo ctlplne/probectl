@@ -205,15 +205,15 @@ The eBPF and OTLP stores use the same placeholder
 [`otelstore/clickhouse.go:639`](../internal/store/otelstore/clickhouse.go)). The
 rationale is in [Tenant isolation at the storage layer](security/tenant-isolation.md).
 
-**Two row-policy mechanisms exist. Only one runs in the control plane.**
+**The row policy.** The control plane installs one, `probectl_reader_scope`, on
+the flow, path, OTLP, eBPF and endpoint tables at every start, when that plane's
+`*_TENANT_SCOPING` is on (`installCHReaderPolicy`,
+[`builders.go:324, 360, 411, 436, 646-672`](../cmd/probectl-control/builders.go);
+also [`mcp_flow_sources.go:38`](../cmd/probectl-control/mcp_flow_sources.go) and
+[`mcp.go:142`](../cmd/probectl-control/mcp.go)). It is keyed on the per-request
+setting `SQL_probectl_tenant` and bound to the reader login.
 
-| Mechanism | Policy | Keyed on | Planes that define it | Who installs it |
-| --- | --- | --- | --- | --- |
-| Reader scope | `probectl_reader_scope` | the per-request setting `SQL_probectl_tenant`, bound to the reader login | flow, path, OTLP, eBPF, endpoint: each has `EnsureReaderRowPolicy` | the control plane at every start, when that plane's `*_TENANT_SCOPING` is on: `installCHReaderPolicy` calls `EnsureReaderRowPolicy` ([`builders.go:324, 360, 411, 436, 646-672`](../cmd/probectl-control/builders.go); also [`mcp_flow_sources.go:38`](../cmd/probectl-control/mcp_flow_sources.go) and [`mcp.go:142`](../cmd/probectl-control/mcp.go)) |
-| Per-tenant credential | `probectl_tenant_isolation` | `tenant_id = currentUser()`, for a ClickHouse user named exactly the tenant id | flow ([`flowstore/clickhouse.go:655-664`](../internal/store/flowstore/clickhouse.go)), path ([`pathstore/clickhouse.go:542-551`](../internal/store/pathstore/clickhouse.go)), OTLP ([`otelstore/clickhouse.go:1121-1130`](../internal/store/otelstore/clickhouse.go)); not eBPF or endpoint | nothing in production. `ensureRowPolicies` is unexported and its only callers are test files ([`pathstore/clickhouse_fake_test.go:244`](../internal/store/pathstore/clickhouse_fake_test.go), [`flowstore/query_scoping_isolation_test.go:89`](../internal/store/flowstore/query_scoping_isolation_test.go), [`flowstore/isolation_clickhouse_test.go:340`](../internal/store/flowstore/isolation_clickhouse_test.go), [`otelstore/query_scoping_isolation_test.go:96`](../internal/store/otelstore/query_scoping_isolation_test.go)) |
-
-In a running control plane, the reader-scope policy is the one that scopes
-reads. With scoping on, each read carries the `SQL_probectl_tenant` setting
+With scoping on, each read carries the `SQL_probectl_tenant` setting
 and runs as a SELECT-only reader login, so a read that loses its `WHERE`
 returns only the caller's rows
 ([`rowpolicy.go:31-37`](../internal/store/chclient/rowpolicy.go)). The scoping
@@ -222,9 +222,7 @@ keys default on under `multi-tenant` and `regulated` and off under `single`
 the application `WHERE tenant_id = ...` is the only filter.
 `chclient.RouteRead` picks the lane and refuses a scoped read with no tenant,
 no reader, or a routed (siloed) target on a pooled call
-([`reader.go:119-138`](../internal/store/chclient/reader.go)). The
-`currentUser()` policy would protect an operator who connects with a
-per-tenant credential; this code defines it but does not install it. The boot
+([`reader.go:119-138`](../internal/store/chclient/reader.go)). The boot
 proof of the reader, the order of the DDL (data definition language) and what the write
 account can still read are in
 [Tenant isolation at the storage layer](security/tenant-isolation.md).

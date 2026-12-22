@@ -1113,31 +1113,6 @@ func (c *ClickHouse) EnsureReaderRowPolicy(ctx context.Context, readerUser strin
 	return nil
 }
 
-// ensureRowPolicies installs DB-LEVEL tenancy on the spans+logs tables
-// (TENANT-003 / U-026 parity with flowstore): per-tenant ClickHouse users
-// (named exactly the tenant id) are row-filtered to tenant_id = currentUser(),
-// while serviceUser keeps full access. Direct CH access with a tenant
-// credential can then never cross tenants, independent of this codebase.
-func (c *ClickHouse) ensureRowPolicies(ctx context.Context, serviceUser string) error {
-	if serviceUser == "" {
-		serviceUser = "default"
-	}
-	if err := chValidUser(serviceUser); err != nil {
-		return fmt.Errorf("otelstore: service user: %w", err)
-	}
-	for _, table := range []string{spansTable, logsTable} {
-		for _, ddl := range []string{
-			fmt.Sprintf("CREATE ROW POLICY IF NOT EXISTS probectl_tenant_isolation ON %s FOR SELECT USING tenant_id = currentUser() TO ALL EXCEPT %s", table, chclient.QuotePolicyUser(serviceUser)),
-			fmt.Sprintf("CREATE ROW POLICY IF NOT EXISTS probectl_service_access ON %s FOR SELECT USING 1 TO %s", table, chclient.QuotePolicyUser(serviceUser)),
-		} {
-			if err := c.exec(ctx, ddl, nil, nil); err != nil {
-				return fmt.Errorf("otelstore: row policy: %w", err)
-			}
-		}
-	}
-	return nil
-}
-
 var _ Store = (*ClickHouse)(nil)
 
 // --- HTTP plumbing (the pathstore/flowstore shape, self-contained) ---

@@ -40,7 +40,7 @@ server's identity with) and **no man-in-the-middle** (no interception point in t
 buffer is only filled when the call returns ([`sslsniff.bpf.c:8-10,203-213`](../internal/ebpf/bpf/sslsniff.bpf.c)). The kernel program only
 reads buffers and reports them. It attaches no enforcement hook and changes no traffic ([`sslsniff.bpf.c:29-30`](../internal/ebpf/bpf/sslsniff.bpf.c)).
 
-**What reaches [OpenTelemetry](glossary.md#opentelemetry).** [`otel.L7CallAttributes`](../internal/otel/l7.go) maps each call to attributes by protocol. It always adds
+**What reaches [OpenTelemetry](glossary.md#opentelemetry).** [`l7CallAttributes`](../internal/otel/l7.go) maps each call to attributes by protocol. It always adds
 the tenant, the agent and the network protocol ([`l7.go:49-53`](../internal/otel/l7.go)), and adds `probectl.l7.encrypted` only when the call is
 encrypted ([`l7.go:59-61`](../internal/otel/l7.go)):
 

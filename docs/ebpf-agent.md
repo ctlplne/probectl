@@ -445,7 +445,7 @@ Flow and service-edge batches are published as an `ebpfv1.FlowBatch` protobuf,
 tenant-keyed. Field names follow the [OpenTelemetry](glossary.md#opentelemetry)
 `source.*`, `destination.*`, `network.*`, `process.*` and `container.*`
 conventions from the first emission, so the OpenTelemetry Protocol ([OTLP](glossary.md#otlp)) layer
-exposes them rather than remapping. `internal/otel.FlowAttributes` is the
+exposes them rather than remapping. `internal/otel` `flowAttributes` is the
 canonical mapping and is held to the same "no invented attribute names"
 conformance bar as results ([OTel mapping](otel-mapping.md)).
 

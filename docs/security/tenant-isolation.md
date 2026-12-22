@@ -99,10 +99,8 @@ the keys are in [Configuration](../configuration.md). The review points are:
   ([`users.xml:10-12`](../../deploy/compose/prod/clickhouse/users.xml)).
 - With scoping on and no reader credential, a read fails. It never falls back
   to the control login ([`reader.go:119-138`](../../internal/store/chclient/reader.go)).
-- `probectl_tenant_isolation`, keyed on `currentUser()`, has no production
-  installer: `ensureRowPolicies` is unexported and only test files call it
-  ([`flowstore/clickhouse.go:655`](../../internal/store/flowstore/clickhouse.go)).
-  The repository ships no installer for a per-tenant ClickHouse login.
+- The repository ships no row policy for a ClickHouse login of a tenant's own.
+  An operator who creates one has to scope it.
 - Values in flow and path store queries are server-bound parameters, so a tenant
   id such as `x' OR '1'='1` arrives as data. The CI check `no-stringbuilt-sql`
   fails when code that speaks ClickHouse builds a value into its SQL text. It

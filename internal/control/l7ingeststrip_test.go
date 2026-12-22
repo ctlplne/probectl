@@ -74,7 +74,7 @@ func TestL7IngestStripAppliesEachTenantsFloor(t *testing.T) {
 	if floors.reads != 2 {
 		t.Fatalf("floor reads = %d, want one per tenant (cached)", floors.reads)
 	}
-	counts := st.Counts()
+	counts := st.totals()
 	if counts["query"] != 3 || counts["identifier_segment"] != 2 {
 		t.Fatalf("strip counts = %v", counts)
 	}
@@ -94,7 +94,7 @@ func TestL7IngestStripDropsSQLTextUnderHeadersFloor(t *testing.T) {
 	if got := batch.L7Calls[1].GetResource(); got != "SELECT $$consented-debug$$" {
 		t.Fatalf("tenant B's explicit full floor was unexpectedly changed: %q", got)
 	}
-	if got := st.Counts()["statement"]; got != 1 {
+	if got := st.totals()["statement"]; got != 1 {
 		t.Fatalf("statement strip count = %d, want 1", got)
 	}
 }
@@ -155,8 +155,8 @@ func TestL7IngestStripDropsUnknownFields(t *testing.T) {
 			t.Fatalf("ingest output still carries %q", leak)
 		}
 	}
-	if st.Counts()[stripUnknownField] < 2 {
-		t.Fatalf("unknown-field strips not counted: %v", st.Counts())
+	if st.totals()[stripUnknownField] < 2 {
+		t.Fatalf("unknown-field strips not counted: %v", st.totals())
 	}
 }
 
@@ -197,8 +197,8 @@ func TestL7IngestStripClampsEdgeAndFlowFields(t *testing.T) {
 	if f := batch.Flows[0]; f.GetWorkload() != "nginx" || f.GetDirection() != "egress" || f.GetState() != "other" {
 		t.Fatalf("flow = %+v", f)
 	}
-	if st.Counts()["enum_field"] == 0 || st.Counts()["label_field"] == 0 {
-		t.Fatalf("field strips not counted: %v", st.Counts())
+	if st.totals()["enum_field"] == 0 || st.totals()["label_field"] == 0 {
+		t.Fatalf("field strips not counted: %v", st.totals())
 	}
 }
 
@@ -213,8 +213,8 @@ func TestL7IngestStripEnforcesALengthFloor(t *testing.T) {
 	if len(batch.GetL7Calls()) != 1 || batch.L7Calls[0].GetTenantId() != "t-meta" {
 		t.Fatalf("calls after a length floor = %+v, want only the metadata tenant's", batch.GetL7Calls())
 	}
-	if st.Counts()["call_dropped"] != 2 {
-		t.Fatalf("drops not counted: %v", st.Counts())
+	if st.totals()["call_dropped"] != 2 {
+		t.Fatalf("drops not counted: %v", st.totals())
 	}
 }
 

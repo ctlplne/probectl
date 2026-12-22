@@ -131,9 +131,9 @@ func (s *L7IngestStrip) WithMetrics(reg *metrics.Registry) *L7IngestStrip {
 	return s
 }
 
-// Counts returns the deployment-wide strip totals by label (/metrics and the
-// provider plane's bundle; a tenant's bundle uses CountsFor).
-func (s *L7IngestStrip) Counts() map[string]uint64 {
+// totals returns the deployment-wide strip counts by label, the numbers
+// /metrics shows. A tenant's bundle uses CountsFor.
+func (s *L7IngestStrip) totals() map[string]uint64 {
 	out := map[string]uint64{}
 	if s == nil {
 		return out

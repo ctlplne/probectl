@@ -299,9 +299,9 @@ func (s *Server) handleDiagnosticsBundle(w http.ResponseWriter, r *http.Request)
 	// /provider/* with its own operator authn, and never lands here). So the
 	// tenant-plane bundle carries the tenant-safe config view and NONE of the
 	// deployment-global infrastructure fields (DB/listener endpoints and user,
-	// IdP issuer, backup/DR note, region). The full infra view is reserved for
-	// the provider plane via supportSources(..., includeDeploymentInfra=true).
-	src := s.supportSources(r.Context(), tid, false)
+	// IdP issuer, backup/DR note, region). The deployment's operator gets the
+	// full view from `probectl-control support-bundle`.
+	src := s.supportSources(r.Context(), tid)
 	w.Header().Set("Content-Type", "application/gzip")
 	w.Header().Set("Content-Disposition", `attachment; filename="probectl-support-bundle.tar.gz"`)
 	if _, err := support.Generate(w, src); err != nil {
@@ -316,26 +316,19 @@ func (s *Server) handleDiagnosticsBundle(w http.ResponseWriter, r *http.Request)
 // tenant-scoped anonymized counts, and the known secrets are passed as
 // RedactValues so they are scrubbed from the assembled bytes (defense in depth).
 //
-// includeDeploymentInfra selects the config view (G7-1). The provider plane,
-// which spans the whole deployment, passes true and gets the full Redacted()
-// view (DB/listener endpoints, IdP issuer, region, backup note). A tenant-plane
-// caller passes false and gets RedactedForTenant(), which omits every
-// deployment-global infrastructure field so one tenant never learns the
-// provider's (or any other tenant's) infrastructure.
-func (s *Server) supportSources(ctx context.Context, tenant string, includeDeploymentInfra bool) support.Sources {
-	configRedacted := s.cfg.RedactedForTenant()
-	if includeDeploymentInfra {
-		configRedacted = s.cfg.Redacted()
-	}
+// RedactedForTenant omits every deployment-global infrastructure field, so one
+// tenant never learns the provider's (or any other tenant's) infrastructure
+// (G7-1).
+func (s *Server) supportSources(ctx context.Context, tenant string) support.Sources {
 	return support.Sources{
 		Version:          version.Get(),
-		ConfigRedacted:   configRedacted,
+		ConfigRedacted:   s.cfg.RedactedForTenant(),
 		Health:           s.deepHealth(ctx),
 		SelfMetrics:      support.SelfSnapshot(s.startedAt),
-		Topology:         s.topologySummary(ctx, tenant, includeDeploymentInfra),
+		Topology:         s.topologySummary(ctx, tenant),
 		DeviceCollection: s.supportDeviceCollection(ctx, tenant),
 		FlowQuality:      s.supportFlowQuality(ctx, tenant),
-		L7Capture:        s.supportL7Capture(ctx, tenant, includeDeploymentInfra),
+		L7Capture:        s.supportL7Capture(ctx, tenant),
 		Runtime:          support.CollectRuntime(s.startedAt),
 		RedactValues:     s.knownSecrets(),
 	}
@@ -349,7 +342,7 @@ const maxSupportL7Agents = 200
 // capture posture projected onto an allowlist (bundle-local ordinal refs, scope
 // SIZE only — never the scope entries, the consent tenant or an agent id, and
 // never anything an agent captured).
-func (s *Server) supportL7Capture(ctx context.Context, tenant string, deploymentWide bool) support.L7CaptureSummary {
+func (s *Server) supportL7Capture(ctx context.Context, tenant string) support.L7CaptureSummary {
 	regulated := s.cfg != nil && s.cfg.DeploymentProfile == "regulated"
 	profile := "single"
 	if s.cfg != nil && s.cfg.DeploymentProfile != "" {
@@ -360,12 +353,9 @@ func (s *Server) supportL7Capture(ctx context.Context, tenant string, deployment
 		DeploymentProfile: profile,
 		RedactionFloor:    govern.EffectiveL7CaptureFloor("", regulated),
 		// S11: a tenant's bundle carries only its own strip counts; the
-		// deployment-wide totals belong to the provider plane's bundle.
+		// deployment-wide totals are on /metrics.
 		IngestStrips: s.l7strip.CountsFor(tenant),
 		Agents:       []support.L7CaptureAgent{},
-	}
-	if deploymentWide {
-		out.IngestStrips = s.l7strip.Counts()
 	}
 	if s.pool == nil || tenant == "" {
 		return out
@@ -474,14 +464,11 @@ func (s *Server) supportDeviceCollection(ctx context.Context, tenant string) sup
 	return out
 }
 
-// topologySummary returns anonymized counts for the authenticated tenant.
-// Deployment region is included only for the provider privilege domain.
-// Counts are empty when there is no pool or tenant.
-func (s *Server) topologySummary(ctx context.Context, tenant string, includeDeploymentInfra bool) support.TopologySummary {
+// topologySummary returns anonymized counts for the authenticated tenant, and
+// never the deployment's region. Counts are empty when there is no pool or
+// tenant.
+func (s *Server) topologySummary(ctx context.Context, tenant string) support.TopologySummary {
 	sum := support.TopologySummary{IsolationModels: map[string]int{}}
-	if includeDeploymentInfra {
-		sum.Region = s.cfg.Region
-	}
 	if s.pool == nil || tenant == "" {
 		return sum
 	}

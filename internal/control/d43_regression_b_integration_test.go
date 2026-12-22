@@ -625,7 +625,7 @@ func runD43RegressionB(t *testing.T, regulated bool) {
 	if n := len(auditActions(t, db, tMeta, agenttransport.L7PostureAuditAction)); n != 3 {
 		t.Errorf("meta tenant posture audit events = %d, want one per consented agent (3)", n)
 	}
-	counts := strip.Counts()
+	counts := strip.totals()
 	for _, f := range []string{"query", "identifier_segment", stripUnknownField, "enum_field", stripCallDropped} {
 		if counts[f] == 0 {
 			t.Errorf("the ingest strip counted no %s (vacuous run): %v", f, counts)

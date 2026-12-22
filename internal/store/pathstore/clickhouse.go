@@ -570,29 +570,6 @@ func (c *ClickHouse) EnsureReaderRowPolicy(ctx context.Context, readerUser strin
 	return nil
 }
 
-// ensureRowPolicies installs DB-level tenancy on the path tables (U-026) —
-// same model as flowstore: per-tenant CH users see only their rows;
-// serviceUser keeps full access.
-func (c *ClickHouse) ensureRowPolicies(ctx context.Context, serviceUser string) error {
-	if serviceUser == "" {
-		serviceUser = "default"
-	}
-	if !chUserRe.MatchString(serviceUser) {
-		return fmt.Errorf("pathstore: refusing malformed ClickHouse user identifier %q", serviceUser)
-	}
-	for _, table := range []string{hopsTable, linksTable, hopsRollupsTable, linksRollupsTable} {
-		for _, ddl := range []string{
-			fmt.Sprintf("CREATE ROW POLICY IF NOT EXISTS probectl_tenant_isolation ON %s FOR SELECT USING tenant_id = currentUser() TO ALL EXCEPT %s", table, chclient.QuotePolicyUser(serviceUser)),
-			fmt.Sprintf("CREATE ROW POLICY IF NOT EXISTS probectl_service_access ON %s FOR SELECT USING 1 TO %s", table, chclient.QuotePolicyUser(serviceUser)),
-		} {
-			if err := c.exec(ctx, ddl, nil, nil); err != nil {
-				return fmt.Errorf("pathstore: row policy: %w", err)
-			}
-		}
-	}
-	return nil
-}
-
 func (c *ClickHouse) Save(ctx context.Context, tenantID string, p *path.Path) error {
 	if tenantID == "" {
 		return ErrNoTenant

@@ -43,9 +43,9 @@ func init() {
 	}
 }
 
-// L7CallAttributes maps an eBPF L7Call to its OTel attributes, by protocol — the
+// l7CallAttributes maps an eBPF L7Call to its OTel attributes, by protocol — the
 // mapping the OTLP layer (S22) exposes as spans/metrics rather than remapping.
-func L7CallAttributes(c *ebpfv1.L7Call) map[string]string {
+func l7CallAttributes(c *ebpfv1.L7Call) map[string]string {
 	attrs := map[string]string{
 		AttrTenantID:        c.GetTenantId(),
 		AttrAgentID:         c.GetAgentId(),

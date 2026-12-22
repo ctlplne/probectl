@@ -23,7 +23,7 @@ func TestL7CallAttributesConformToConventions(t *testing.T) {
 		{Protocol: "mysql", Method: "INSERT", Resource: "insert into orders values (?, ?)", Status: "OK", TenantId: "t", AgentId: "a"},
 	}
 	for _, c := range calls {
-		attrs := L7CallAttributes(c)
+		attrs := l7CallAttributes(c)
 		for k := range attrs {
 			if !KnownAttributes[k] {
 				t.Errorf("protocol %s: attribute %q is not an OTel/probectl convention name", c.GetProtocol(), k)
@@ -33,18 +33,18 @@ func TestL7CallAttributesConformToConventions(t *testing.T) {
 }
 
 func TestL7CallAttributesHTTPAndGRPC(t *testing.T) {
-	http := L7CallAttributes(&ebpfv1.L7Call{Protocol: "http1", Method: "GET", Resource: "/orders/42", Status: "200"})
+	http := l7CallAttributes(&ebpfv1.L7Call{Protocol: "http1", Method: "GET", Resource: "/orders/42", Status: "200"})
 	if http[AttrHTTPRequestMethod] != "GET" || http[AttrURLPath] != "/orders/42" || http[AttrHTTPResponseStatusCode] != "200" {
 		t.Errorf("http attrs = %v", http)
 	}
-	grpc := L7CallAttributes(&ebpfv1.L7Call{Protocol: "grpc", Method: "pkg.Svc/M", Status: "13", Encrypted: true})
+	grpc := l7CallAttributes(&ebpfv1.L7Call{Protocol: "grpc", Method: "pkg.Svc/M", Status: "13", Encrypted: true})
 	if grpc[AttrRPCSystem] != "grpc" || grpc[AttrRPCMethod] != "pkg.Svc/M" || grpc[AttrRPCGRPCStatusCode] != "13" || grpc[AttrL7Encrypted] != "true" {
 		t.Errorf("grpc attrs = %v", grpc)
 	}
 }
 
 func TestL7CallAttributesSQL(t *testing.T) {
-	sql := L7CallAttributes(&ebpfv1.L7Call{Protocol: "postgresql", Method: "SELECT", Resource: "SELECT * FROM users WHERE id = ?", Status: "SELECT 1"})
+	sql := l7CallAttributes(&ebpfv1.L7Call{Protocol: "postgresql", Method: "SELECT", Resource: "SELECT * FROM users WHERE id = ?", Status: "SELECT 1"})
 	if sql[AttrDBSystemName] != "postgresql" || sql[AttrDBOperationName] != "SELECT" || sql[AttrDBQueryText] != "SELECT * FROM users WHERE id = ?" || sql[AttrDBResponseStatusCode] != "SELECT 1" {
 		t.Errorf("sql attrs = %v", sql)
 	}

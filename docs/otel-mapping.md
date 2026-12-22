@@ -37,13 +37,13 @@ A mapping can exist and be tested without any running component calling it. At t
 | Result | `ResultAttributes` | Yes: time-series labels ([`pipeline/convert.go:40`](../internal/pipeline/convert.go)) and OTLP export ([`otlp/convert.go:41`](../internal/otel/otlp/convert.go)) |
 | Device metric | `DeviceMetricAttributes` | Yes: [`pipeline/device.go:327`](../internal/pipeline/device.go) |
 | Entity fault | `EntityFaultAttributes` | Yes: [`agenttransport/entity_fault.go:78`](../internal/agenttransport/entity_fault.go) |
-| [eBPF](glossary.md#ebpf) (extended Berkeley Packet Filter) flow | `FlowAttributes` | No. Only the unexported converter `flowResourceMetrics` ([`convert.go:47`](../internal/otel/otlp/convert.go)) calls it, and only tests call that |
-| eBPF [L7](glossary.md#l4-and-l7) call | `L7CallAttributes` | No. Same: `l7CallResourceMetrics` ([`convert.go:56`](../internal/otel/otlp/convert.go)) |
-| [BGP](glossary.md#bgp) (Border Gateway Protocol) event | `BGPEventAttributes` | No. Same: `bGPEventResourceMetrics` ([`convert.go:66`](../internal/otel/otlp/convert.go)) |
+| [eBPF](glossary.md#ebpf) (extended Berkeley Packet Filter) flow | `flowAttributes` (unexported) | No. Only the conformance test calls it |
+| eBPF [L7](glossary.md#l4-and-l7) call | `l7CallAttributes` (unexported) | No. Only the conformance test calls it |
+| [BGP](glossary.md#bgp) (Border Gateway Protocol) event | `bgpEventAttributes` (unexported) | No. Only the conformance test calls it |
 | Device and cloud flow | `netFlowAttributes` (unexported) | No. Only the conformance test calls it |
 | Path | `pathAttributes` (unexported) | No. Only the conformance test calls it |
 
-For the rows marked No, the names below are defined and tested, but no running path exports them. The conformance test ([`conformance_test.go`](../internal/otel/conformance_test.go)) calls `L7CallAttributes` only with a [gRPC](glossary.md#grpc) call; the [Kafka](glossary.md#kafka), [DNS](glossary.md#dns), [PostgreSQL](glossary.md#postgres) and MySQL rows are tested in [`l7_test.go`](../internal/otel/l7_test.go). Only probe results are converted by these mappings for export ([`pipeline/resultexport.go:129`](../internal/pipeline/resultexport.go)). Received OTLP metric requests are forwarded without these mappings ([`pipeline/otlpexport.go:123`](../internal/pipeline/otlpexport.go)); see [OTLP](otlp.md).
+For the rows marked No, the names below are defined and tested, but no running path exports them. The conformance test ([`conformance_test.go`](../internal/otel/conformance_test.go)) calls `l7CallAttributes` only with a [gRPC](glossary.md#grpc) call; the [Kafka](glossary.md#kafka), [DNS](glossary.md#dns), [PostgreSQL](glossary.md#postgres) and MySQL rows are tested in [`l7_test.go`](../internal/otel/l7_test.go). Only probe results are converted by these mappings for export ([`pipeline/resultexport.go:129`](../internal/pipeline/resultexport.go)). Received OTLP metric requests are forwarded without these mappings ([`pipeline/otlpexport.go:123`](../internal/pipeline/otlpexport.go)); see [OTLP](otlp.md).
 
 ## A running example: one probe result
 
@@ -164,7 +164,7 @@ The resource and the scope both carry the schema URL `https://opentelemetry.io/s
 
 ## eBPF flow (`probectl.ebpf.v1.Flow`)
 
-The host and layer-4 signal from the [eBPF](glossary.md#ebpf) agent. Mapping: `FlowAttributes` in [`flow.go`](../internal/otel/flow.go). Not exported today (see [the table above](#which-mappings-a-running-path-uses)). Empty strings and zero ports are omitted.
+The host and layer-4 signal from the [eBPF](glossary.md#ebpf) agent. Mapping: `flowAttributes` in [`flow.go`](../internal/otel/flow.go). Not exported today (see [the table above](#which-mappings-a-running-path-uses)). Empty strings and zero ports are omitted.
 
 | Proto field | Attribute |
 | --- | --- |
@@ -176,11 +176,11 @@ The host and layer-4 signal from the [eBPF](glossary.md#ebpf) agent. Mapping: `F
 | `direction` | `network.io.direction` |
 | `process_name`, `container_id` | `process.executable.name`, `container.id` |
 
-The converter would also emit `probectl.flow.bytes` (unit `By`) and `probectl.flow.packets` as monotonic cumulative sums ([`convert.go:44-53`](../internal/otel/otlp/convert.go)). The fields `pid`, `workload` and `state` have no attribute.
+The fields `pid`, `workload` and `state` have no attribute.
 
 ## eBPF L7 call (`probectl.ebpf.v1.L7Call`)
 
-One application-protocol call, captured before encryption. A **layer-7** ([L7](glossary.md#l4-and-l7)) call is one request and response at the application layer. Mapping: `L7CallAttributes` in [`l7.go`](../internal/otel/l7.go), chosen by the `protocol` field. Not exported today.
+One application-protocol call, captured before encryption. A **layer-7** ([L7](glossary.md#l4-and-l7)) call is one request and response at the application layer. Mapping: `l7CallAttributes` in [`l7.go`](../internal/otel/l7.go), chosen by the `protocol` field. Not exported today.
 
 | `protocol` | Attributes written | Source field |
 | --- | --- | --- |
@@ -228,7 +228,7 @@ The pipeline adds five more attributes when all three conditions hold: the sampl
 
 ## BGP event (`probectl.bgp.v1.BGPEvent`)
 
-BGP ([Border Gateway Protocol](glossary.md#bgp)) has no OpenTelemetry convention, so the routing signal uses `probectl.bgp.*`. Mapping: `BGPEventAttributes` in [`bgp.go`](../internal/otel/bgp.go). Not exported today.
+BGP ([Border Gateway Protocol](glossary.md#bgp)) has no OpenTelemetry convention, so the routing signal uses `probectl.bgp.*`. Mapping: `bgpEventAttributes` in [`bgp.go`](../internal/otel/bgp.go). Not exported today.
 
 | Proto field | Attribute | Notes |
 | --- | --- | --- |

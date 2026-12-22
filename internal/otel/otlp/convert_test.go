@@ -11,8 +11,6 @@ import (
 
 	metricspb "go.opentelemetry.io/proto/otlp/metrics/v1"
 
-	bgpv1 "github.com/ctlplne/probectl/internal/gen/probectl/bgp/v1"
-	ebpfv1 "github.com/ctlplne/probectl/internal/gen/probectl/ebpf/v1"
 	resultv1 "github.com/ctlplne/probectl/internal/gen/probectl/result/v1"
 	"github.com/ctlplne/probectl/internal/otel"
 )
@@ -74,74 +72,27 @@ func TestResultExportResourceRejectsUnknownAndKeepsTenantAuthority(t *testing.T)
 	}
 }
 
-func TestEveryConverterCarriesTenantAndConforms(t *testing.T) {
-	rms := []*metricspb.ResourceMetrics{
-		resultResourceMetrics(&resultv1.Result{TenantId: "t", AgentId: "a", CanaryType: "icmp"}),
-		flowResourceMetrics(&ebpfv1.Flow{TenantId: "t", AgentId: "a", SourceAddress: "1.1.1.1", DestinationAddress: "2.2.2.2", DestinationPort: 443, NetworkTransport: "tcp", Bytes: 10, Packets: 1}),
-		l7CallResourceMetrics(&ebpfv1.L7Call{TenantId: "t", AgentId: "a", Protocol: "http1", Method: "GET", Resource: "/x", Status: "200"}),
-		bGPEventResourceMetrics(&bgpv1.BGPEvent{TenantId: "t", EventType: bgpv1.EventType_EVENT_TYPE_ORIGIN_CHANGE, Severity: bgpv1.Severity_SEVERITY_INFO, Prefix: "192.0.2.0/24"}),
+func TestResultConverterCarriesTenantAndConforms(t *testing.T) {
+	rm := resultResourceMetrics(&resultv1.Result{TenantId: "t", AgentId: "a", CanaryType: "icmp", Success: true,
+		DurationNano: 1500, Metrics: map[string]float64{"rtt.avg.ms": 12.5}})
+	if ResourceTenant(rm) != "t" {
+		t.Errorf("tenant = %q, want t", ResourceTenant(rm))
 	}
-	for i, rm := range rms {
-		if ResourceTenant(rm) != "t" {
-			t.Errorf("converter %d: tenant = %q, want t", i, ResourceTenant(rm))
-		}
-		for k := range resourceAttrs(rm) {
-			if !otel.KnownAttributes[k] {
-				t.Errorf("converter %d: non-convention attribute %q", i, k)
-			}
-		}
-		if len(rm.GetScopeMetrics()) == 0 || len(rm.GetScopeMetrics()[0].GetMetrics()) == 0 {
-			t.Errorf("converter %d: no metrics emitted", i)
+	for k := range resourceAttrs(rm) {
+		if !otel.KnownAttributes[k] {
+			t.Errorf("non-convention attribute %q", k)
 		}
 	}
-}
-
-// TestMetricTypeConformance asserts OTLP metric-type SEMANTICS (U-045):
-// transferred-volume counters are monotonic cumulative Sum; point-in-time
-// measurements (latencies, success/error flags, event markers) are Gauge.
-func TestMetricTypeConformance(t *testing.T) {
-	byName := map[string]*metricspb.Metric{}
-	collect := func(rm *metricspb.ResourceMetrics) {
-		for _, m := range rm.GetScopeMetrics()[0].GetMetrics() {
-			byName[m.GetName()] = m
-		}
-	}
-	collect(flowResourceMetrics(&ebpfv1.Flow{TenantId: "t", AgentId: "a", SourceAddress: "1.1.1.1", DestinationAddress: "2.2.2.2", DestinationPort: 443, NetworkTransport: "tcp", Bytes: 10, Packets: 1}))
-	collect(resultResourceMetrics(&resultv1.Result{TenantId: "t", AgentId: "a", CanaryType: "icmp", Success: true, DurationNano: 1500, Metrics: map[string]float64{"rtt.avg.ms": 12.5}}))
-	collect(l7CallResourceMetrics(&ebpfv1.L7Call{TenantId: "t", AgentId: "a", Protocol: "http1", Method: "GET", Resource: "/x", Status: "200"}))
-	collect(bGPEventResourceMetrics(&bgpv1.BGPEvent{TenantId: "t", EventType: bgpv1.EventType_EVENT_TYPE_ORIGIN_CHANGE, Severity: bgpv1.Severity_SEVERITY_INFO, Prefix: "192.0.2.0/24"}))
-
-	wantSum := []string{"probectl.flow.bytes", "probectl.flow.packets"}
-	wantGauge := []string{
-		"probectl.probe.duration", "probectl.probe.success", "probectl.metric.rtt.avg.ms",
-		"probectl.l7.duration", "probectl.l7.error", "probectl.bgp.event",
-	}
-
-	for _, n := range wantSum {
-		m := byName[n]
-		if m == nil {
-			t.Fatalf("missing metric %q", n)
-		}
-		s, ok := m.GetData().(*metricspb.Metric_Sum)
-		if !ok {
-			t.Errorf("%s: type %T, want Sum (counter)", n, m.GetData())
-			continue
-		}
-		if !s.Sum.GetIsMonotonic() {
-			t.Errorf("%s: Sum must be monotonic", n)
-		}
-		if s.Sum.GetAggregationTemporality() != metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_CUMULATIVE {
-			t.Errorf("%s: temporality = %v, want CUMULATIVE", n, s.Sum.GetAggregationTemporality())
-		}
-	}
-	for _, n := range wantGauge {
-		m := byName[n]
-		if m == nil {
-			t.Fatalf("missing metric %q", n)
-		}
+	// Point-in-time measurements are gauges (U-045).
+	want := map[string]bool{"probectl.probe.duration": true, "probectl.probe.success": true, "probectl.metric.rtt.avg.ms": true}
+	for _, m := range rm.GetScopeMetrics()[0].GetMetrics() {
 		if _, ok := m.GetData().(*metricspb.Metric_Gauge); !ok {
-			t.Errorf("%s: type %T, want Gauge (point-in-time)", n, m.GetData())
+			t.Errorf("%s: type %T, want a gauge", m.GetName(), m.GetData())
 		}
+		delete(want, m.GetName())
+	}
+	if len(want) != 0 {
+		t.Errorf("metrics missing: %v", want)
 	}
 }
 

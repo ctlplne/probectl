@@ -20,7 +20,7 @@ func TestFlowAttributesConformToConventions(t *testing.T) {
 		NetworkTransport: "tcp", NetworkType: "ipv4",
 		Direction: "egress", ProcessName: "curl", ContainerId: "abc",
 	}
-	attrs := FlowAttributes(f)
+	attrs := flowAttributes(f)
 	for k := range attrs {
 		if !KnownAttributes[k] {
 			t.Errorf("attribute %q is not an OTel/probectl convention name (invented attribute)", k)
@@ -32,7 +32,7 @@ func TestFlowAttributesConformToConventions(t *testing.T) {
 }
 
 func TestFlowAttributesOmitsEmptyOptionals(t *testing.T) {
-	attrs := FlowAttributes(&ebpfv1.Flow{TenantId: "t", AgentId: "a"})
+	attrs := flowAttributes(&ebpfv1.Flow{TenantId: "t", AgentId: "a"})
 	if _, ok := attrs[AttrSourcePort]; ok {
 		t.Error("source.port should be omitted when zero")
 	}

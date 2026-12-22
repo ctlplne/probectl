@@ -37,9 +37,9 @@ func init() {
 	}
 }
 
-// BGPEventAttributes maps a BGP routing-security event to its OTel/probectl
+// bgpEventAttributes maps a BGP routing-security event to its OTel/probectl
 // attributes. The tenant is the outermost scope; empty optionals are omitted.
-func BGPEventAttributes(e *bgpv1.BGPEvent) map[string]string {
+func bgpEventAttributes(e *bgpv1.BGPEvent) map[string]string {
 	attrs := map[string]string{AttrTenantID: e.GetTenantId()}
 	put := func(k, v string) {
 		if v != "" {

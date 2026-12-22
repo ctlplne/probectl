@@ -111,15 +111,15 @@ func TestAllSignalMappingsConform(t *testing.T) {
 			TenantId: "t", AgentId: "a", CanaryType: "icmp",
 			ServerAddress: "x", ServerPort: 443, NetworkTransport: "tcp", NetworkProtocolName: "http",
 		}),
-		"flow": FlowAttributes(&ebpfv1.Flow{
+		"flow": flowAttributes(&ebpfv1.Flow{
 			TenantId: "t", AgentId: "a", Host: "h",
 			SourceAddress: "1.1.1.1", SourcePort: 5, DestinationAddress: "2.2.2.2", DestinationPort: 443,
 			NetworkTransport: "tcp", NetworkType: "ipv4", Direction: "egress", ProcessName: "p", ContainerId: "c",
 		}),
-		"l7": L7CallAttributes(&ebpfv1.L7Call{
+		"l7": l7CallAttributes(&ebpfv1.L7Call{
 			TenantId: "t", AgentId: "a", Protocol: "grpc", Method: "svc/M", Status: "0", Encrypted: true,
 		}),
-		"bgp": BGPEventAttributes(&bgpv1.BGPEvent{
+		"bgp": bgpEventAttributes(&bgpv1.BGPEvent{
 			TenantId: "t", EventType: bgpv1.EventType_EVENT_TYPE_POSSIBLE_HIJACK,
 			Severity: bgpv1.Severity_SEVERITY_CRITICAL, Confidence: 0.9, Prefix: "192.0.2.0/24",
 			NewOriginAsn: 64500, PeerAsn: 65000, RpkiStatus: bgpv1.RpkiStatus_RPKI_STATUS_INVALID,

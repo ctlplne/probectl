@@ -12,8 +12,6 @@ import (
 	metricspb "go.opentelemetry.io/proto/otlp/metrics/v1"
 	resourcepb "go.opentelemetry.io/proto/otlp/resource/v1"
 
-	bgpv1 "github.com/ctlplne/probectl/internal/gen/probectl/bgp/v1"
-	ebpfv1 "github.com/ctlplne/probectl/internal/gen/probectl/ebpf/v1"
 	resultv1 "github.com/ctlplne/probectl/internal/gen/probectl/result/v1"
 	"github.com/ctlplne/probectl/internal/otel"
 )
@@ -39,35 +37,6 @@ func resultResourceMetrics(r *resultv1.Result) *metricspb.ResourceMetrics {
 		ms = append(ms, gauge("probectl.metric."+name, "", ts, v))
 	}
 	return resourceMetrics(otel.ResultAttributes(r), ms...)
-}
-
-// flowResourceMetrics converts an eBPF L3/L4 flow to OTLP ResourceMetrics.
-// Bytes/packets are transferred-volume COUNTERS — emitted as monotonic Sum
-// (cumulative) per the OTel network semantic conventions (U-045), not Gauge.
-func flowResourceMetrics(f *ebpfv1.Flow) *metricspb.ResourceMetrics {
-	ts := uint64(f.GetObservedAtUnixNano())
-	return resourceMetrics(otel.FlowAttributes(f),
-		sum("probectl.flow.bytes", "By", ts, float64(f.GetBytes())),
-		sum("probectl.flow.packets", "1", ts, float64(f.GetPackets())),
-	)
-}
-
-// l7CallResourceMetrics converts an eBPF L7 call to OTLP ResourceMetrics.
-func l7CallResourceMetrics(c *ebpfv1.L7Call) *metricspb.ResourceMetrics {
-	ts := uint64(c.GetStartUnixNano())
-	return resourceMetrics(otel.L7CallAttributes(c),
-		gauge("probectl.l7.duration", "ns", ts, float64(c.GetLatencyNano())),
-		gauge("probectl.l7.error", "1", ts, b2f(c.GetError())),
-	)
-}
-
-// bGPEventResourceMetrics converts a BGP routing-security event to OTLP
-// ResourceMetrics (the event surfaces as a unit-valued gauge with its attrs).
-func bGPEventResourceMetrics(e *bgpv1.BGPEvent) *metricspb.ResourceMetrics {
-	ts := uint64(e.GetDetectedAtUnixNano())
-	return resourceMetrics(otel.BGPEventAttributes(e),
-		gauge("probectl.bgp.event", "1", ts, 1),
-	)
 }
 
 // metricsRequest wraps ResourceMetrics into an OTLP export request.
@@ -121,21 +90,6 @@ func gauge(name, unit string, ts uint64, value float64) *metricspb.Metric {
 		Unit: unit,
 		Data: &metricspb.Metric_Gauge{Gauge: &metricspb.Gauge{
 			DataPoints: []*metricspb.NumberDataPoint{numberPoint(ts, value)},
-		}},
-	}
-}
-
-// sum builds a monotonic, cumulative Sum — the correct OTLP type for a
-// counter (U-045). Point-in-time measurements (latencies, success/error
-// flags, event markers) stay gauges.
-func sum(name, unit string, ts uint64, value float64) *metricspb.Metric {
-	return &metricspb.Metric{
-		Name: name,
-		Unit: unit,
-		Data: &metricspb.Metric_Sum{Sum: &metricspb.Sum{
-			IsMonotonic:            true,
-			AggregationTemporality: metricspb.AggregationTemporality_AGGREGATION_TEMPORALITY_CUMULATIVE,
-			DataPoints:             []*metricspb.NumberDataPoint{numberPoint(ts, value)},
 		}},
 	}
 }

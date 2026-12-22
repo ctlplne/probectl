@@ -25,11 +25,10 @@ import (
 
 // TENANT-003 / TENANT-004: prove the DB-level row policy — not the application
 // WHERE clause — constrains a reader on the PII-heaviest plane. We connect as a
-// NON-service ClickHouse user and issue a PREDICATE-FREE read of the spans +
-// logs tables; the currentUser() row policy must still return only that
-// reader's tenant rows. This is the "split read/write users so the query path
-// cannot read cross-tenant even if the app is compromised" guarantee that
-// flowstore already had and otelstore now matches.
+// NON-service ClickHouse user and issue a PREDICATE-FREE read; the row policy
+// the control plane installs must still return only the rows of the tenant the
+// request names. This is the "split read/write users so the query path cannot
+// read cross-tenant even if the app is compromised" guarantee.
 
 func otelCH(t *testing.T) *ClickHouse {
 	t.Helper()
@@ -44,18 +43,9 @@ func otelCH(t *testing.T) *ClickHouse {
 	return c
 }
 
-func otelServiceUser(t *testing.T) string {
-	t.Helper()
-	base, err := url.Parse(os.Getenv("PROBECTL_OTELSTORE_URL"))
-	if err != nil || base.User == nil {
-		t.Fatalf("otelstore url has no userinfo: %v", err)
-	}
-	return base.User.Username()
-}
-
 // otelCountAs issues a raw predicate-free count over a table as (user,pass),
 // bypassing the app-layer WHERE so the DB policy is what scopes the result.
-func otelCountAs(t *testing.T, table, user, pass string) (int, string) {
+func otelCountAs(t *testing.T, table, user, pass string, tenant ...string) (int, string) {
 	t.Helper()
 	base, err := url.Parse(os.Getenv("PROBECTL_OTELSTORE_URL"))
 	if err != nil {
@@ -63,6 +53,9 @@ func otelCountAs(t *testing.T, table, user, pass string) (int, string) {
 	}
 	u := fmt.Sprintf("%s://%s:%s@%s/?query=%s", base.Scheme, user, pass, base.Host,
 		url.QueryEscape("SELECT count() AS n FROM "+table+" FORMAT TabSeparated"))
+	if len(tenant) > 0 {
+		u += "&" + tenantSettingName + "=" + url.QueryEscape(tenant[0])
+	}
 	req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, u, nil)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -76,47 +69,6 @@ func otelCountAs(t *testing.T, table, user, pass string) (int, string) {
 	var n int
 	_, _ = fmt.Sscanf(strings.TrimSpace(string(body)), "%d", &n)
 	return n, ""
-}
-
-func TestOtelReaderCannotCrossTenant(t *testing.T) {
-	c := otelCH(t)
-	ctx := context.Background()
-	now := time.Now().UTC()
-	ta := fmt.Sprintf("isootela%d", now.UnixNano())
-	tb := fmt.Sprintf("isootelb%d", now.UnixNano())
-	readerPw := "readerpw"
-
-	if err := c.WriteSpans(ctx, []Span{
-		{TenantID: ta, TraceID: "aa", SpanID: "01", Service: "checkout", Start: now},
-		{TenantID: ta, TraceID: "bb", SpanID: "02", Service: "cart", Start: now},
-		{TenantID: tb, TraceID: "cc", SpanID: "03", Service: "checkout", Start: now},
-	}); err != nil {
-		t.Fatalf("write spans: %v", err)
-	}
-	if err := c.ensureRowPolicies(ctx, otelServiceUser(t)); err != nil {
-		t.Fatalf("EnsureRowPolicies: %v", err)
-	}
-
-	for _, ddl := range []string{
-		fmt.Sprintf("CREATE USER IF NOT EXISTS %s IDENTIFIED BY '%s'", ta, readerPw),
-		fmt.Sprintf("GRANT SELECT ON *.* TO %s", ta),
-	} {
-		if err := c.exec(ctx, ddl, nil, nil); err != nil {
-			t.Fatalf("provision reader user: %v (%s)", err, ddl)
-		}
-	}
-	defer func() { _ = c.exec(ctx, "DROP USER IF EXISTS "+ta, nil, nil) }()
-
-	n, errText := otelCountAs(t, spansTable, ta, readerPw)
-	if errText != "" {
-		t.Fatalf("reader read failed: %s", errText)
-	}
-	if n != 2 {
-		t.Fatalf("reader saw %d span rows via a predicate-free query, want exactly tenant A's 2 (CROSS-TENANT LEAK if >2)", n)
-	}
-
-	_, _, _ = c.EraseTenant(ctx, ta)
-	_, _, _ = c.EraseTenant(ctx, tb)
 }
 
 func TestOtelSubjectExportEraseIsTenantScoped(t *testing.T) {
@@ -189,8 +141,8 @@ func TestOtelSubjectExportEraseIsTenantScoped(t *testing.T) {
 	}
 }
 
-// The setting-scoped reader policy (getSetting('SQL_probectl_tenant')) must
-// FAIL CLOSED: a read with NO setting returns nothing.
+// The setting-scoped reader policy (getSetting('SQL_probectl_tenant')) returns
+// one tenant's rows, and FAILS CLOSED: a read with NO setting returns nothing.
 func TestOtelSettingScopedReaderPolicy(t *testing.T) {
 	c := otelCH(t)
 	ctx := context.Background()
@@ -217,6 +169,24 @@ func TestOtelSettingScopedReaderPolicy(t *testing.T) {
 			testsupport.SkipOrFatal(t, "custom settings prefix not configured on this server: %v", err)
 		}
 		t.Fatalf("EnsureReaderRowPolicy: %v", err)
+	}
+
+	// Predicate-free reads of two tenants. Different row counts detect both
+	// unfiltered reads and a stuck tenant scope.
+	now := time.Now().UTC()
+	ta, tb := reader+"-a", reader+"-b"
+	defer func() { _, _, _ = c.EraseTenant(ctx, ta); _, _, _ = c.EraseTenant(ctx, tb) }()
+	if err := c.WriteSpans(ctx, []Span{
+		{TenantID: ta, TraceID: "aa", SpanID: "01", Service: "checkout", Start: now},
+		{TenantID: ta, TraceID: "bb", SpanID: "02", Service: "cart", Start: now},
+		{TenantID: tb, TraceID: "cc", SpanID: "03", Service: "checkout", Start: now},
+	}); err != nil {
+		t.Fatalf("write spans: %v", err)
+	}
+	for tenant, want := range map[string]int{ta: 2, tb: 1} {
+		if n, errText := otelCountAs(t, spansTable, reader, readerPw, tenant); errText != "" || n != want {
+			t.Fatalf("reader bound to %s: count=%d error=%s, want %d", tenant, n, errText, want)
+		}
 	}
 	n, errText := otelCountAs(t, spansTable, reader, readerPw)
 	if errText != "" {

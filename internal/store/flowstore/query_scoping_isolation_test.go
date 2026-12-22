@@ -59,63 +59,6 @@ func chReadCountAs(t *testing.T, user, pass string, tenant ...string) (int, stri
 	return n, ""
 }
 
-// serviceUser pulls the connecting (write/service) user out of the env URL so
-// ensureRowPolicies exempts the right account.
-func serviceUser(t *testing.T) string {
-	t.Helper()
-	base, err := url.Parse(os.Getenv("PROBECTL_FLOWSTORE_URL"))
-	if err != nil || base.User == nil {
-		t.Fatalf("flowstore url has no userinfo: %v", err)
-	}
-	return base.User.Username()
-}
-
-func TestClickHouseReaderCannotCrossTenant(t *testing.T) {
-	c := chFlow(t)
-	ctx := context.Background()
-	now := time.Now().UTC().Truncate(time.Second)
-	// CH-safe, lowercase-alnum tenant ids (== the per-tenant CH user name, so
-	// the currentUser() row policy matches without identifier quoting).
-	ta := fmt.Sprintf("isoqa%d", now.UnixNano())
-	tb := fmt.Sprintf("isoqb%d", now.UnixNano())
-	readerPw := "readerpw"
-
-	if err := c.Insert(ctx, []Row{
-		flowRow(ta, "198.51.100.1", now), flowRow(ta, "198.51.100.2", now),
-		flowRow(tb, "192.0.2.77", now),
-	}); err != nil {
-		t.Fatalf("insert: %v", err)
-	}
-	if err := c.ensureRowPolicies(ctx, serviceUser(t)); err != nil {
-		t.Fatalf("EnsureRowPolicies: %v", err)
-	}
-
-	// A reader user named exactly tenant A; granted SELECT but NOT the service
-	// account (so it falls under tenant_id = currentUser(), not the exemption).
-	for _, ddl := range []string{
-		fmt.Sprintf("CREATE USER IF NOT EXISTS %s IDENTIFIED BY '%s'", ta, readerPw),
-		fmt.Sprintf("GRANT SELECT ON *.* TO %s", ta),
-	} {
-		if err := c.exec(ctx, "", ddl, nil, nil); err != nil {
-			t.Fatalf("provision reader user: %v (%s)", err, ddl)
-		}
-	}
-	defer func() { _ = c.exec(ctx, "", "DROP USER IF EXISTS "+ta, nil, nil) }()
-
-	// Predicate-free read as tenant A's user: the row policy must hide B.
-	n, errText := chReadCountAs(t, ta, readerPw)
-	if errText != "" {
-		t.Fatalf("reader read failed: %s", errText)
-	}
-	if n != 2 {
-		t.Fatalf("reader saw %d rows via a predicate-free query, want exactly tenant A's 2 (CROSS-TENANT LEAK if >2)", n)
-	}
-
-	// Cleanup rows so repeat CI runs stay clean.
-	_, _ = c.DeleteTenant(ctx, ta)
-	_, _ = c.DeleteTenant(ctx, tb)
-}
-
 // The Sprint 5 setting-scoped reader policy (getSetting('SQL_probectl_tenant'))
 // is exercised where the server allows the custom-settings prefix; otherwise it
 // skips (the prefix is operator config, documented in tenant-isolation.md, and

@@ -240,38 +240,43 @@ func TestSupportBundleRedactsDatabaseQueryCredentials(t *testing.T) {
 	}
 }
 
-// TestSupportBundleScopesDeploymentInfraToProviderPlane (PLAT-16/G7-1) proves
-// the diagnostics bundle no longer hands a tenant-admin the deployment's own
-// infrastructure. The tenant-plane bundle (/v1/diagnostics/bundle) must OMIT
-// every deployment-global infrastructure field — DB/listener endpoints, the
-// deployment IdP issuer, backup/DR note and region — while the full view the
-// provider plane receives RETAINS them. Before the fix the tenant bundle's
-// config-redacted.json carried database_url/oidc_issuer/http_addr, leaking the
-// provider's DB endpoint+user and IdP issuer to every customer tenant-admin.
-func TestSupportBundleScopesDeploymentInfraToProviderPlane(t *testing.T) {
+// TestTenantSupportBundleOmitsDeploymentInfra (PLAT-16/G7-1) proves the
+// diagnostics bundle no longer hands a tenant admin the deployment's own
+// infrastructure: DB and listener endpoints, pool sizes, the deployment IdP
+// issuer, the backup/DR note and the region topology. Before the fix the
+// bundle's config-redacted.json carried them to every customer tenant admin.
+func TestTenantSupportBundleOmitsDeploymentInfra(t *testing.T) {
 	cfg := &config.Config{
 		HTTPAddr:            "127.0.0.1:8443",
 		AuthMode:            "dev",
 		DatabaseURL:         "postgres://provuser@prov-db.internal:5432/probectl?sslmode=require",
 		DatabaseReadURL:     "postgres://provreader@prov-read.internal:5432/probectl?sslmode=require",
+		DatabaseMaxConns:    7131,
+		DatabaseMinConns:    7132,
 		OIDCIssuer:          "https://idp.provider.example/realms/ops",
 		BackupRetentionNote: "90d WORM in provider-dr-vault",
 		Region:              "us-provider-1",
+		Regions:             []string{"us-provider-1", "us-provider-2"},
+		Residency:           "residency-provider-3",
+		ReplicationMode:     "replication-provider-4",
 	}
+	// Every field that the tenant view drops, with the value it must not show. A
+	// field added to that list fails here until it has a value too.
+	infra := map[string]string{
+		"http_addr": "127.0.0.1:8443", "database_url": "prov-db.internal", "database_read_url": "prov-read.internal",
+		"database_max_conns": "7131", "database_min_conns": "7132", "oidc_issuer": "idp.provider.example",
+		"backup_retention_note": "provider-dr-vault", "region": "us-provider-1", "regions": "us-provider-2",
+		"residency": "residency-provider-3", "replication_mode": "replication-provider-4",
+	}
+	kept := cfg.RedactedForTenant()
+	for key, value := range cfg.Redacted() {
+		if _, ok := kept[key]; !ok && (infra[key] == "" || !strings.Contains(fmt.Sprint(value), infra[key])) {
+			t.Errorf("deployment field %q is dropped for tenants but has no value here to look for", key)
+		}
+	}
+
+	// The REAL entry point.
 	srv := New(cfg, logging.New(io.Discard, "error", "json"), okPinger{}, nil, nil, nil)
-
-	// The deployment-global infrastructure fields and sentinel values that must
-	// never reach a tenant through config-redacted.json.
-	infraKeys := []string{
-		"database_url", "database_read_url", "http_addr",
-		"oidc_issuer", "backup_retention_note", "region",
-	}
-	infraSentinels := []string{
-		"prov-db.internal", "prov-read.internal", "127.0.0.1:8443",
-		"idp.provider.example", "provider-dr-vault", "us-provider-1",
-	}
-
-	// --- Tenant plane: the REAL entry point. ---
 	rr := httptest.NewRecorder()
 	srv.Handler().ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/v1/diagnostics/bundle", nil))
 	if rr.Code != http.StatusOK {
@@ -281,50 +286,24 @@ func TestSupportBundleScopesDeploymentInfraToProviderPlane(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	configRedacted := files["config-redacted.json"]
-	var cfgMap map[string]any
-	if err := json.Unmarshal(configRedacted, &cfgMap); err != nil {
+	var shown map[string]any
+	if err := json.Unmarshal(files["config-redacted.json"], &shown); err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range infraKeys {
-		if _, present := cfgMap[key]; present {
-			t.Fatalf("tenant bundle config leaks deployment infra field %q: %v", key, cfgMap[key])
+	for key, value := range infra {
+		if _, present := shown[key]; present {
+			t.Errorf("the tenant bundle carries the deployment field %q", key)
+		}
+		for name, body := range files {
+			if bytes.Contains(body, []byte(value)) {
+				t.Errorf("%s in the tenant bundle carries the deployment value of %q", name, key)
+			}
 		}
 	}
-	for _, sentinel := range infraSentinels {
-		if bytes.Contains(configRedacted, []byte(sentinel)) {
-			t.Fatalf("tenant bundle config leaks deployment infra value %q: %s", sentinel, configRedacted)
-		}
-	}
-	if bytes.Contains(files["topology-summary.json"], []byte(cfg.Region)) {
-		t.Fatalf("tenant bundle topology leaks deployment region: %s", files["topology-summary.json"])
-	}
-	// The tenant still gets a safe operational view (not an empty map): the
-	// non-endpoint posture a tenant-admin legitimately reads to self-diagnose.
-	if cfgMap["auth_mode"] != "dev" {
-		t.Fatalf("tenant bundle dropped tenant-safe operational posture: %#v", cfgMap)
-	}
-
-	// --- Provider plane: the full deployment view is retained. ---
-	tid := tenancy.DefaultTenantID.String()
-	provider := srv.supportSources(context.Background(), tid, true)
-	if provider.Topology.Region != cfg.Region {
-		t.Fatalf("provider bundle lost deployment region: %+v", provider.Topology)
-	}
-	for _, key := range infraKeys {
-		if _, present := provider.ConfigRedacted[key]; !present {
-			t.Fatalf("provider-plane bundle must RETAIN deployment infra field %q: %#v", key, provider.ConfigRedacted)
-		}
-	}
-	// ...and the same builder with a tenant context omits them (the gate itself).
-	tenant := srv.supportSources(context.Background(), tid, false)
-	if tenant.Topology.Region != "" {
-		t.Fatalf("tenant-context builder leaks deployment region: %+v", tenant.Topology)
-	}
-	for _, key := range infraKeys {
-		if _, present := tenant.ConfigRedacted[key]; present {
-			t.Fatalf("tenant-context builder leaks deployment infra field %q: %#v", key, tenant.ConfigRedacted)
-		}
+	// The tenant still gets a safe operational view: the posture a tenant admin
+	// reads to help themselves.
+	if shown["auth_mode"] != "dev" {
+		t.Errorf("the tenant bundle dropped tenant-safe posture: %v", shown)
 	}
 }
 
