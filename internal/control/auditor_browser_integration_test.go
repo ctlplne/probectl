@@ -161,11 +161,18 @@ func verifiedAuditorBundleFile(t *testing.T, filename, pin, tenant string) (comp
 		Manifest      compliance.AuditorManifest `json:"manifest"`
 	}
 	_ = json.Unmarshal(stdout.Bytes(), &verification)
-	// A test binary carries no commit, so its bundle rightly reports that one
-	// section failed, and the command says so with exit 4.
-	unbuilt := code == 4 && slices.Equal(verification.Failed, []string{compliance.SectionProvenance})
-	if code != 0 && !unbuilt {
-		t.Fatal("download failed pinned offline verification", code, verification.Failed, stderr.String())
+	// Exit 4 says the bundle is authentic and names the controls that failed: a
+	// policy this test breaks on purpose, or the build provenance of a test binary,
+	// which carries no commit. The caller checks which; here the command and the
+	// manifest must agree.
+	var failed []string
+	for _, section := range verification.Manifest.Sections {
+		if section.Status == compliance.StatusFailed {
+			failed = append(failed, section.Kind)
+		}
+	}
+	if want := map[bool]int{true: 0, false: 4}[len(failed) == 0]; code != want || !slices.Equal(verification.Failed, failed) {
+		t.Fatalf("offline verification = exit %d, failed %v; want exit %d, failed %v: %s", code, verification.Failed, want, failed, stderr.String())
 	}
 	scope := hex.EncodeToString(crypto.Hash([]byte("probectl-auditor-scope/v1|" + tenant)))
 	if !verification.Authenticated || verification.Manifest.TenantScopeDigest != scope {
