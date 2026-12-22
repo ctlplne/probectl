@@ -532,6 +532,40 @@ func TestBGPEventsAPIReadsTenantScopedDurableSignals(t *testing.T) {
 		t.Fatalf("bounded tenant BGP events concealed another event or leaked a tenant: %d %s", rec.Code, rec.Body)
 	}
 
+	// The flag says whether anyone looks, whatever the filter finds, and for a
+	// tenant with no routing source it says no even while its neighbours have one.
+	running := func(tenant, query string) bool {
+		t.Helper()
+		var got struct {
+			BGPRunning bool           `json:"bgp_running"`
+			Items      []bgpEventItem `json:"items"`
+		}
+		mustJSON(t, apiReq(t, h, http.MethodGet, "/v1/bgp/events"+query, tenant, nil), &got)
+		if len(got.Items) != 0 {
+			t.Fatalf("expected no events for %s%s: %+v", tenant, query, got.Items)
+		}
+		return got.BGPRunning
+	}
+	if !running(tnA, "?prefix=203.0.113.0/24") {
+		t.Fatal("a tenant with routing signals reads as unmeasured when the filter matches none")
+	}
+	quiet, err := store.NewTenants(db.Pool()).Create(ctx, fmt.Sprintf("bgp-quiet-%d", time.Now().UnixNano()), "Quiet")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if running(quiet.ID, "") {
+		t.Fatal("a tenant nobody watches reads as measured")
+	}
+	if err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(quiet.ID)), db.Pool(), func(ctx context.Context, sc tenancy.Scope) error {
+		_, err := (store.Agents{}).Register(ctx, sc, "5b0f7f3e-2f0a-4a51-9f6b-5a4b1d9f0a17", "edge-bgp", "edge", "", "spiffe://probectl/test/"+quiet.ID, []string{"collector", "bgp"})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !running(quiet.ID, "") {
+		t.Fatal("a tenant with a registered BGP collector reads as unmeasured")
+	}
+
 	rec = apiReq(t, h, http.MethodGet, "/v1/bgp/events?prefix=192.0.2.0/24&asn=64500", tn.ID, nil)
 	if !strings.Contains(rec.Body.String(), "tenant B hijack") || strings.Contains(rec.Body.String(), "possible hijack 192.0.2.0/24") {
 		t.Fatalf("tenant B BGP view wrong: %s", rec.Body.String())

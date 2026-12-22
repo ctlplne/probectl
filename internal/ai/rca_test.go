@@ -7,8 +7,11 @@
 package ai
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -293,6 +296,53 @@ func TestAnalyzeInvestigationPlanShowsMissingSource(t *testing.T) {
 
 // No evidence → an honest "insufficient evidence" answer, never a fabricated
 // cause; and a tenantless principal fails closed.
+// failingSource stands for one store being down.
+type failingSource struct{ fixtureSource }
+
+func (failingSource) QueryMetrics(context.Context, string, map[string]string, TimeRange, int) ([]Row, error) {
+	return nil, errors.New("metrics store: connection refused")
+}
+
+func (failingSource) QueryEntities(context.Context, string, map[string]string, int) ([]Row, error) {
+	return nil, errors.New("incident store: connection refused")
+}
+
+// One store being down used to turn every question into a 503, even when the
+// others held the answer. Only when nothing could be read is there no answer.
+func TestAnalyzeAnswersWithoutASourceThatIsDown(t *testing.T) {
+	seen := fixtureSource{events: []Row{{
+		"id": "bgp-1", "kind": "bgp.possible_hijack", "plane": "bgp", "severity": "critical",
+		"title": "Possible prefix hijack for 10.0.0.0/24", "occurred_at": time.Now().Add(-5 * time.Minute),
+	}}}
+	p := principal("t1", allReadPerms()...)
+	ask := Question{Text: "why is 10.0.0.0/24 slow and is the bgp route ok?"}
+	down := failingSource{seen}
+	var log bytes.Buffer
+	ans, err := NewAnalyzer(NewEngine(WithMetrics(down), WithEvents(seen), WithEntities(seen), WithTopology(seen)),
+		WithLogger(slog.New(slog.NewTextHandler(&log, nil)))).Analyze(t.Context(), p, ask)
+	if err != nil {
+		t.Fatalf("one store down stopped the answer: %v", err)
+	}
+	if len(ans.Evidence) == 0 || !strings.Contains(ans.RootCause, "hijack") {
+		t.Fatalf("the answer lost what the other stores hold: %+v", ans)
+	}
+	said := false
+	for _, step := range ans.InvestigationPlan {
+		if step.Domain == DomainMetrics {
+			said = step.Status == InvestigationSkipped && strings.Contains(step.Reason, "could not be read")
+		}
+		if strings.Contains(step.Reason, "connection refused") {
+			t.Fatalf("the answer repeats the store's error: %+v", step)
+		}
+	}
+	if !said || !strings.Contains(log.String(), "metrics store: connection refused") || !strings.Contains(log.String(), "tenant_id=t1") {
+		t.Fatalf("nobody is told the metrics were left out: %+v\n%s", ans.InvestigationPlan, log.String())
+	}
+	if _, err := NewAnalyzer(NewEngine(WithMetrics(down), WithEntities(down))).Analyze(t.Context(), p, ask); err == nil {
+		t.Fatal("no store could be read, yet there is an answer")
+	}
+}
+
 func TestAnalyzeInsufficientAndNoTenant(t *testing.T) {
 	a := NewAnalyzer(engineWith(fixtureSource{}))
 	ans, err := a.Analyze(context.Background(), principal("t", allReadPerms()...), Question{Text: "why is everything down?"})

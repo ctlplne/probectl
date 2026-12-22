@@ -43,7 +43,7 @@ func TestFleetTellsABusCollectorTheTruthAboutItsSilence(t *testing.T) {
 	lane.ID, lane.Name = "agent-host", "laptop-linux-1"
 	lane.Capabilities = []string{"http", "icmp"}
 
-	views, err := buildFleetAgentViews([]store.Agent{collector, lane}, nil, identities, "v1.4.2", now)
+	views, err := buildFleetAgentViews([]store.Agent{collector, lane}, nil, identities, fleetRelease{control: "v1.4.2", policy: lifecycle.DefaultPolicy()}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestFleetDescribesAHealthyCollectorInItsOwnTerms(t *testing.T) {
 		AgentVersion: "v1.4.2", Status: "online", LastSeenAt: &fresh,
 		Capabilities: []string{"collector", "flow"},
 	}
-	views, err := buildFleetAgentViews([]store.Agent{row}, nil, map[string]store.AgentIdentityWindow{}, "v1.4.2", now)
+	views, err := buildFleetAgentViews([]store.Agent{row}, nil, map[string]store.AgentIdentityWindow{}, fleetRelease{control: "v1.4.2", policy: lifecycle.DefaultPolicy()}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestFleetDescribesAHealthyCollectorInItsOwnTerms(t *testing.T) {
 	// Never registered at all: it has published nothing, which is the honest
 	// statement — not that it failed to complete a handshake it never attempts.
 	row.LastSeenAt, row.Status = nil, "registered"
-	views, err = buildFleetAgentViews([]store.Agent{row}, nil, map[string]store.AgentIdentityWindow{}, "v1.4.2", now)
+	views, err = buildFleetAgentViews([]store.Agent{row}, nil, map[string]store.AgentIdentityWindow{}, fleetRelease{control: "v1.4.2", policy: lifecycle.DefaultPolicy()}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +163,7 @@ func TestRolloutNudgeDoesNotDisplaceAnExpiredIdentity(t *testing.T) {
 		t.Fatal(err)
 	}
 	views, err := buildFleetAgentViews([]store.Agent{expired, quiet},
-		[]store.RolloutRecord{{ID: "r1", TenantID: "tenant-a", Plan: raw}}, identities, "v1.4.2", now)
+		[]store.RolloutRecord{{ID: "r1", TenantID: "tenant-a", Plan: raw}}, identities, fleetRelease{control: "v1.4.2", policy: lifecycle.DefaultPolicy()}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +214,7 @@ func TestHaltedRolloutDoesNotDisplaceAnExpiredIdentityEither(t *testing.T) {
 	}
 	raw, _ := json.Marshal(plan)
 	views, err := buildFleetAgentViews([]store.Agent{row},
-		[]store.RolloutRecord{{ID: "r1", Plan: raw}}, identities, "v1.4.2", now)
+		[]store.RolloutRecord{{ID: "r1", Plan: raw}}, identities, fleetRelease{control: "v1.4.2", policy: lifecycle.DefaultPolicy()}, now)
 	if err != nil {
 		t.Fatal(err)
 	}

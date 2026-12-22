@@ -34,7 +34,7 @@ func TestFleetHealthTenantJoinUsesOnlyScopedRows(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	views, err := buildFleetAgentViews(rows, []store.RolloutRecord{{ID: "rollout-a", TenantID: "tenant-a", Plan: raw}}, nil, "v1.4.2", now)
+	views, err := buildFleetAgentViews(rows, []store.RolloutRecord{{ID: "rollout-a", TenantID: "tenant-a", Plan: raw}}, nil, fleetRelease{control: "v1.4.2", policy: lifecycle.DefaultPolicy()}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -74,7 +74,7 @@ func TestFleetHealthRolloutHaltRequiresHumanReview(t *testing.T) {
 		HaltReason: "canary heartbeat failed",
 	}
 	raw, _ := json.Marshal(plan)
-	views, err := buildFleetAgentViews([]store.Agent{row}, []store.RolloutRecord{{ID: "r1", Plan: raw}}, nil, "v1.4.2", now)
+	views, err := buildFleetAgentViews([]store.Agent{row}, []store.RolloutRecord{{ID: "r1", Plan: raw}}, nil, fleetRelease{control: "v1.4.2", policy: lifecycle.DefaultPolicy()}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestFleetHealthStatesAreHonestAndDistinct(t *testing.T) {
 		{ID: "skew", AgentVersion: "v1.2.0", Status: "online", Capabilities: []string{"flow"}, LastSeenAt: &recent},
 		{ID: "supported-skew", AgentVersion: "v1.3.0", Status: "online", Capabilities: []string{"flow"}, LastSeenAt: &recent},
 	}
-	views, err := buildFleetAgentViews(rows, nil, nil, "v1.4.0", now)
+	views, err := buildFleetAgentViews(rows, nil, nil, fleetRelease{control: "v1.4.0", policy: lifecycle.DefaultPolicy()}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,5 +107,32 @@ func TestFleetHealthStatesAreHonestAndDistinct(t *testing.T) {
 	}
 	if views[2].ReadinessState != "version_skew" || views[2].VersionState != "supported_skew" {
 		t.Fatalf("supported skew = %+v", views[2])
+	}
+}
+
+// The fleet page and the listener that admits agents use one version policy. The
+// page used the default window whatever the operator had set, so it called an
+// agent supported that the control plane was refusing.
+func TestFleetVersionFollowsTheConfiguredPolicy(t *testing.T) {
+	now := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	rows := []store.Agent{{ID: "agent-a", AgentVersion: "v1.3.0", Status: "online", LastSeenAt: &now}}
+	state := func(policy lifecycle.Policy) string {
+		t.Helper()
+		views, err := buildFleetAgentViews(rows, nil, nil, fleetRelease{control: "v1.4.0", policy: policy}, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return views[0].VersionState
+	}
+	if got := state(lifecycle.DefaultPolicy()); got != "supported_skew" {
+		t.Fatalf("one minor behind under the default policy = %q", got)
+	}
+	if got := state(lifecycle.Policy{Window: lifecycle.DefaultPolicy().Window, Min: "v1.4.0"}); got != "unsupported" {
+		t.Fatalf("below the configured minimum = %q, want unsupported", got)
+	}
+	srv := testServer(nil)
+	srv.cfg.AgentSkewWindow, srv.cfg.AgentMinVersion = 3, "v1.2.0"
+	if got := srv.fleetRelease().policy; got.Window != 3 || got.Min != "v1.2.0" {
+		t.Fatalf("the fleet page uses %+v, not the configured policy", got)
 	}
 }

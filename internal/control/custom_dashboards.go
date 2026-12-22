@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/ctlplne/probectl/internal/apierror"
 	"github.com/ctlplne/probectl/internal/store"
@@ -72,7 +73,7 @@ type customDashboardList struct {
 // generated panel ids). It returns every referenced test id, sorted.
 func (req *customDashboardRequest) clean() ([]string, error) {
 	req.Name = strings.TrimSpace(req.Name)
-	if req.Name == "" || len(req.Name) > 120 {
+	if req.Name == "" || utf8.RuneCountInString(req.Name) > 120 {
 		return nil, apierror.Validation("dashboard name must be between 1 and 120 characters")
 	}
 	if !customDashboardWindows[req.Layout.Window] {
@@ -110,7 +111,7 @@ func (p *customDashboardPanel) clean(i int, seen map[string]bool) error {
 	}
 	seen[p.ID] = true
 	p.Title = strings.TrimSpace(p.Title)
-	if p.Title == "" || len(p.Title) > maxCustomPanelTitleLength {
+	if p.Title == "" || utf8.RuneCountInString(p.Title) > maxCustomPanelTitleLength {
 		return apierror.Validation(fmt.Sprintf("panel %d: title must be between 1 and %d characters", i+1, maxCustomPanelTitleLength))
 	}
 	switch p.Width {

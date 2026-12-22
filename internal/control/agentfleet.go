@@ -13,6 +13,7 @@ import (
 	"github.com/ctlplne/probectl/internal/agent"
 	"github.com/ctlplne/probectl/internal/lifecycle"
 	"github.com/ctlplne/probectl/internal/store"
+	"github.com/ctlplne/probectl/internal/version"
 )
 
 // Fleet health uses the same five-minute heartbeat promise as rollout
@@ -119,7 +120,7 @@ func applyFleetTestSet(views []fleetAgentView, current *uint64) {
 // rollout list's newest-first operator view. This function has no datastore
 // access of its own, which makes the precedence and fail-closed join easy to
 // test without weakening the storage boundary.
-func buildFleetAgentViews(rows []store.Agent, rollouts []store.RolloutRecord, identities map[string]store.AgentIdentityWindow, controlVersion string, now time.Time) ([]fleetAgentView, error) {
+func buildFleetAgentViews(rows []store.Agent, rollouts []store.RolloutRecord, identities map[string]store.AgentIdentityWindow, release fleetRelease, now time.Time) ([]fleetAgentView, error) {
 	views := make([]fleetAgentView, len(rows))
 	byID := make(map[string]*fleetAgentView, len(rows))
 	for i := range rows {
@@ -128,7 +129,7 @@ func buildFleetAgentViews(rows []store.Agent, rollouts []store.RolloutRecord, id
 		if ok {
 			window = &id
 		}
-		views[i] = newFleetAgentView(rows[i], window, controlVersion, now)
+		views[i] = newFleetAgentView(rows[i], window, release, now)
 		byID[rows[i].ID] = &views[i]
 	}
 
@@ -194,7 +195,7 @@ func blockingReadiness(state string) bool {
 	return state == "identity_expired"
 }
 
-func newFleetAgentView(row store.Agent, identity *store.AgentIdentityWindow, controlVersion string, now time.Time) fleetAgentView {
+func newFleetAgentView(row store.Agent, identity *store.AgentIdentityWindow, release fleetRelease, now time.Time) fleetAgentView {
 	view := fleetAgentView{Agent: row, LastFailure: ""}
 	view.IdentityState, view.IdentityReason = fleetIdentityState(identity, now)
 	if identity != nil {
@@ -239,7 +240,7 @@ func newFleetAgentView(row store.Agent, identity *store.AgentIdentityWindow, con
 		}
 	}
 
-	view.VersionState, view.VersionReason = fleetVersionState(controlVersion, row.AgentVersion)
+	view.VersionState, view.VersionReason = release.versionState(row.AgentVersion)
 
 	switch {
 	// An expired identity is checked BEFORE the heartbeat, because it is the
@@ -315,11 +316,23 @@ func fleetIdentityState(identity *store.AgentIdentityWindow, now time.Time) (str
 	return "current", fmt.Sprintf("Agent identity is valid until %s.", identity.NotAfter.UTC().Format(time.RFC3339))
 }
 
-func fleetVersionState(controlVersion, agentVersion string) (string, string) {
+// fleetRelease is what an agent's version is judged against: this control
+// plane's own version and the deployment's version policy, the same one that
+// admits or refuses the agent when it connects.
+type fleetRelease struct {
+	control string
+	policy  lifecycle.Policy
+}
+
+func (s *Server) fleetRelease() fleetRelease {
+	return fleetRelease{control: version.Get().Version, policy: s.rolloutVersionPolicy()}
+}
+
+func (r fleetRelease) versionState(agentVersion string) (string, string) {
 	if agentVersion == "" {
 		return "unknown", "Agent has not reported a version."
 	}
-	cv, cerr := lifecycle.Parse(controlVersion)
+	cv, cerr := lifecycle.Parse(r.control)
 	av, aerr := lifecycle.Parse(agentVersion)
 	if cerr != nil || cv.Dev {
 		return "unknown", "Control-plane build is unpinned; version skew cannot be evaluated."
@@ -327,11 +340,11 @@ func fleetVersionState(controlVersion, agentVersion string) (string, string) {
 	if aerr != nil {
 		return "unsupported", fmt.Sprintf("Agent version %q is not a valid semantic version.", agentVersion)
 	}
-	if ok, reason := lifecycle.DefaultPolicy().Check(controlVersion, agentVersion); !ok {
+	if ok, reason := r.policy.Check(r.control, agentVersion); !ok {
 		return "unsupported", reason
 	}
 	if cv.Compare(av) != 0 {
-		return "supported_skew", fmt.Sprintf("Agent %s is inside the supported N/N-1 window but differs from control %s.", agentVersion, controlVersion)
+		return "supported_skew", fmt.Sprintf("Agent %s is supported but differs from control %s.", agentVersion, r.control)
 	}
 	return "current", "Agent matches the control-plane version."
 }

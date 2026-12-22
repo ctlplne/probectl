@@ -66,6 +66,22 @@ func TestPlannerTopologySkippedWithoutSubject(t *testing.T) {
 	}
 }
 
+// "Why is it slow?" at noon has to find the change made at ten.
+func TestPlannerLooksBackADayForChanges(t *testing.T) {
+	now := time.Now()
+	r := planRange(TimeRange{})
+	if got := r.End.Sub(r.Start); got != time.Hour {
+		t.Fatalf("measurements cover %v, want the last hour", got)
+	}
+	if got := r.End.Sub(r.ChangeStart()); got != 24*time.Hour || r.End.Before(now) {
+		t.Fatalf("changes cover %v up to %v, want the last day", got, r.End)
+	}
+	asked := TimeRange{Start: now.Add(-time.Minute), End: now}
+	if got := planRange(asked); !got.ChangeStart().Equal(asked.Start) {
+		t.Fatalf("an explicit range was widened to %v", got.ChangeStart())
+	}
+}
+
 func TestPlannerHonorsExplicitSubject(t *testing.T) {
 	qs := HeuristicPlanner{}.Plan(Question{Text: "why slow?", Subject: map[string]string{"target": "db-1"}})
 	if qs[0].Selector["target"] != "db-1" {

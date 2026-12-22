@@ -101,10 +101,14 @@ func TestOpenSLOStrictness(t *testing.T) {
 		"wrong budgeting":  strings.Replace(checkoutSLO, "Occurrences", "Timeslices", 1),
 		"unknown field":    checkoutSLO + "  notAField: true\n",
 		"missing outcome":  strings.Replace(checkoutSLO, "              outcome: success\n", "", 1),
+		// Misspelled on both sides, the two agreed that it was empty.
+		"misspelled key": strings.ReplaceAll(checkoutSLO, "canary_type", "canary_typ"),
 	}
 	for name, doc := range cases {
 		if _, err := Parse([]byte(doc)); err == nil {
 			t.Errorf("%s: accepted", name)
+		} else if name == "misspelled key" && !strings.Contains(err.Error(), `"canary_typ"`) {
+			t.Errorf("the refusal does not name the key: %v", err)
 		}
 	}
 }

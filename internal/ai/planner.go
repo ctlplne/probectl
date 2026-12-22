@@ -229,7 +229,9 @@ func subjectHost(target string) string {
 	return t
 }
 
-// planRange defaults to the last hour ending now. It does not invent a topology
+// planRange defaults to the last hour ending now, and to the last day for
+// changes: what someone changed this morning can break a service this afternoon.
+// It does not invent a topology
 // snapshot timestamp: zero At means "latest graph", while an explicit At keeps
 // historical/as-of topology queries precise.
 func planRange(r TimeRange) TimeRange {
@@ -237,6 +239,9 @@ func planRange(r TimeRange) TimeRange {
 	if r.Start.IsZero() && r.End.IsZero() {
 		r.End = now
 		r.Start = now.Add(-time.Hour)
+		if r.changeStart.IsZero() {
+			r = r.WithChangeStart(now.Add(-24 * time.Hour))
+		}
 	}
 	return r
 }

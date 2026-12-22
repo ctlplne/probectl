@@ -11,6 +11,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -99,6 +100,8 @@ type Analyzer struct {
 	// reports RemoteEgress() — the air-gapped default never touches them.
 	egressPolicy EgressPolicy
 	egressAudit  EgressAudit
+
+	log *slog.Logger
 }
 
 // AnalyzerOption configures an Analyzer.
@@ -106,6 +109,9 @@ type AnalyzerOption func(*Analyzer)
 
 // WithModel sets the synthesis backend (default: the built-in air-gapped model).
 func WithModel(m ModelAdapter) AnalyzerOption { return func(a *Analyzer) { a.model = m } }
+
+// WithLogger names the sources an answer had to leave out (default: no log).
+func WithLogger(log *slog.Logger) AnalyzerOption { return func(a *Analyzer) { a.log = log } }
 
 // WithMaxConcurrent caps concurrent Analyze calls (U-048; default 8). The cap
 // is process-wide and fail-fast (ErrBusy), a backstop under the per-tenant
@@ -137,6 +143,7 @@ func NewAnalyzer(engine *Engine, opts ...AnalyzerOption) *Analyzer {
 		maxEvidence: 50,
 		newID:       defaultIDGen,
 		sem:         make(chan struct{}, DefaultMaxConcurrent),
+		log:         slog.New(slog.DiscardHandler),
 	}
 	for _, o := range opts {
 		o(a)
@@ -208,6 +215,8 @@ func (a *Analyzer) Analyze(ctx context.Context, p *auth.Principal, q Question) (
 	// this keeps the honest insufficient-evidence path renderable in the UI.
 	evidence := make([]Evidence, 0)
 	n := 0
+	answered := false
+	var unreadable error
 	for i, query := range queries {
 		if len(evidence) >= a.maxEvidence {
 			markInvestigationSkipped(investigationPlan, i, "evidence cap reached before this read")
@@ -223,8 +232,16 @@ func (a *Analyzer) Analyze(ctx context.Context, p *auth.Principal, q Question) (
 				markInvestigationSkipped(investigationPlan, i, "source is not configured in this deployment")
 				continue
 			}
-			return Answer{}, err
+			if ctx.Err() != nil || errors.Is(err, ErrNoTenant) {
+				return Answer{}, err
+			}
+			// One source being down must not hide what the others say.
+			a.log.Warn("ai: a source could not be read", "tenant_id", p.TenantID, "domain", string(query.Domain), "error", err)
+			markInvestigationSkipped(investigationPlan, i, "this source could not be read, so the answer leaves it out")
+			unreadable = err
+			continue
 		}
+		answered = true
 		collected := collectEvidence(query.Domain, res.Rows, idPrefix, &n)
 		truncated := res.Truncated
 		if remaining := a.maxEvidence - len(evidence); len(collected) > remaining {
@@ -233,6 +250,10 @@ func (a *Analyzer) Analyze(ctx context.Context, p *auth.Principal, q Question) (
 		}
 		evidence = append(evidence, collected...)
 		markInvestigationQueried(investigationPlan, i, len(collected), truncated)
+	}
+
+	if !answered && unreadable != nil {
+		return Answer{}, unreadable
 	}
 
 	// 3. Synthesize over the gathered evidence (the model has no tools). A

@@ -24,7 +24,9 @@ package slo
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -319,6 +321,14 @@ func parseProbeRatio(name string, rm *RatioMetric) (probeSelector, error) {
 		}
 	}
 	goodSpec, totalSpec := rm.Good.MetricSource.Spec, rm.Total.MetricSource.Spec
+	// The spec is a free map to the decoder, so a misspelled key would pass
+	// unseen and the SLO would count more than its author asked for.
+	if err := knownSpecKeys(name, "good", goodSpec, "outcome", "target", "test_id", "canary_type"); err != nil {
+		return probeSelector{}, err
+	}
+	if err := knownSpecKeys(name, "total", totalSpec, "target", "test_id", "canary_type"); err != nil {
+		return probeSelector{}, err
+	}
 	if goodSpec["outcome"] != "success" {
 		return probeSelector{}, fmt.Errorf("slo %s: good metric must declare outcome: success", name)
 	}
@@ -333,6 +343,15 @@ func parseProbeRatio(name string, rm *RatioMetric) (probeSelector, error) {
 		return probeSelector{}, fmt.Errorf("slo %s: good and total must share canary_type", name)
 	}
 	return probeSelector{canaryType: totalSpec["canary_type"], target: probeTarget, testID: testID}, nil
+}
+
+func knownSpecKeys(name, role string, spec map[string]string, known ...string) error {
+	for _, key := range slices.Sorted(maps.Keys(spec)) {
+		if !slices.Contains(known, key) {
+			return fmt.Errorf("slo %s: %s.metricSource.spec does not take %q (it takes %s)", name, role, key, strings.Join(known, ", "))
+		}
+	}
+	return nil
 }
 
 // Export emits the SLO back as its OpenSLO v1 YAML document (lossless: the

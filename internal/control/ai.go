@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -166,6 +167,7 @@ func buildAnalyzerWithPolicyLoader(
 		// U-013 + AIRCA-001: remote-model consent + audit come from the ONE
 		// shared egress gate. Local/builtin paths skip both.
 		ai.WithEgressGate(gate),
+		ai.WithLogger(log),
 	)
 }
 
@@ -281,33 +283,24 @@ type incidentEntitiesSource struct{ pool *pgxpool.Pool }
 func (s incidentEntitiesSource) QueryEntities(ctx context.Context, tenant string, sel map[string]string, limit int) ([]ai.Row, error) {
 	var rows []ai.Row
 	err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenant)), s.pool, func(ctx context.Context, sc tenancy.Scope) error {
-		// List is ordered by last activity and scoped by storage RLS. A latest
-		// request without another anchor needs only one incident, while the
-		// evidence limit still allows its cross-plane signals to be returned.
-		listLimit := store.DefaultIncidentListLimit
-		if limit > listLimit {
-			listLimit = limit
+		// A request for the latest needs only one incident, while the evidence
+		// limit still allows its cross-plane signals to be returned.
+		target, prefix, incidentID := sel["target"], sel["prefix"], sel["incident_id"]
+		wanted := limit
+		if sel["latest_incident"] == "true" && incidentID == "" {
+			wanted = 1
 		}
-		latest := sel["latest_incident"] == "true" && sel["incident_id"] == ""
-		if latest && sel["target"] == "" && sel["prefix"] == "" {
-			listLimit = 1
-		}
-		incs, _, err := (store.Incidents{}).List(ctx, sc, listLimit)
+		incs, err := (store.Incidents{}).Matching(ctx, sc, wanted, func(inc incident.Incident) bool {
+			return (incidentID == "" || inc.ID == incidentID) && incidentMatches(inc, target, prefix)
+		})
 		if err != nil {
 			return err
 		}
-		target, prefix, incidentID := sel["target"], sel["prefix"], sel["incident_id"]
 		for i := range incs {
 			if len(rows) >= limit {
 				break
 			}
 			inc := incs[i]
-			if incidentID != "" && inc.ID != incidentID {
-				continue
-			}
-			if !incidentMatches(inc, target, prefix) {
-				continue
-			}
 			rows = append(rows, ai.Row{
 				"id": inc.ID, "kind": "incident", "plane": "incident",
 				"severity": string(inc.Severity), "title": inc.Title,
@@ -322,9 +315,6 @@ func (s incidentEntitiesSource) QueryEntities(ctx context.Context, tenant string
 					break
 				}
 				rows = append(rows, incidentSignalRow(inc.ID, j, sig))
-			}
-			if latest {
-				break
 			}
 		}
 		return nil
@@ -395,7 +385,7 @@ func (s *Server) handleAIAsk(w http.ResponseWriter, r *http.Request) error {
 		return apierror.Unauthorized("authentication required")
 	}
 	q := strings.TrimSpace(req.Question)
-	if q == "" || len(q) > 2000 {
+	if q == "" || utf8.RuneCountInString(q) > 2000 {
 		return apierror.Validation("question is required (1–2000 characters)")
 	}
 	for key := range req.Subject {
@@ -572,8 +562,14 @@ func (s *Server) handleAIFeedback(w http.ResponseWriter, r *http.Request) error 
 	if p == nil {
 		return apierror.Unauthorized("authentication required")
 	}
+	// The question is kept as the answer is: redacted, and only while answers
+	// are kept at all. The comment is what the person chose to send.
+	question := ""
+	if s.cfg.AIPersistAnswers {
+		question = ai.RedactTextForTenant(req.Question, redactionPolicy(s.cfg), p.TenantID)
+	}
 	fb := ai.Feedback{
-		TenantID: p.TenantID, AnswerID: req.AnswerID, Question: req.Question,
+		TenantID: p.TenantID, AnswerID: req.AnswerID, Question: question,
 		Rating: ai.Rating(req.Rating), Comment: req.Comment, UserID: p.UserID,
 	}
 	if err := fb.Validate(); err != nil {
@@ -602,6 +598,9 @@ func (s *Server) handleAIFeedback(w http.ResponseWriter, r *http.Request) error 
 		if err := (store.AIFeedback{}).Save(ctx, sc, store.AIFeedbackInput{
 			AnswerID: fb.AnswerID, Question: fb.Question, Rating: string(fb.Rating), Comment: fb.Comment, UserID: fb.UserID,
 		}); err != nil {
+			return err
+		}
+		if _, err := (store.AIFeedback{}).PruneOlderThan(ctx, sc, s.cfg.AIAnswerRetention); err != nil {
 			return err
 		}
 		return s.recordAudit(ctx, sc, r, "ai.feedback", fb.AnswerID, map[string]any{"rating": string(fb.Rating)})

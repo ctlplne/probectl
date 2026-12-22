@@ -17,6 +17,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ctlplne/probectl/internal/apierror"
 	"github.com/ctlplne/probectl/internal/audit"
@@ -116,7 +117,7 @@ func dashboardActorID(r *http.Request) string {
 func cleanDashboardCreate(req dashboardCreateRequest) (dashboardCreateRequest, error) {
 	req.Name = strings.TrimSpace(req.Name)
 	req.Preset = strings.ToLower(strings.TrimSpace(req.Preset))
-	if req.Name == "" || len(req.Name) > 120 {
+	if req.Name == "" || utf8.RuneCountInString(req.Name) > 120 {
 		return req, apierror.Validation("dashboard name must be between 1 and 120 characters")
 	}
 	if req.Preset != "operator" && req.Preset != "executive" {
@@ -154,7 +155,7 @@ func cleanDashboardDefinition(d *dashboardDefinition) error {
 		return apierror.Validation("dashboard time range may not exceed 366 days")
 	}
 	d.RedactionState = strings.TrimSpace(d.RedactionState)
-	if d.RedactionState == "" || len(d.RedactionState) > 120 {
+	if d.RedactionState == "" || utf8.RuneCountInString(d.RedactionState) > 120 {
 		return apierror.Validation("redaction_state must be between 1 and 120 characters")
 	}
 	if err := cleanDisclosure(&d.Provenance, "provenance"); err != nil {
@@ -169,7 +170,7 @@ func cleanDashboardDefinition(d *dashboardDefinition) error {
 	cleanMetrics := make(map[string]string, len(d.Metrics))
 	for key, value := range d.Metrics {
 		key, value = strings.TrimSpace(key), strings.TrimSpace(value)
-		if key == "" || len(key) > 80 || len(value) > 240 {
+		if key == "" || utf8.RuneCountInString(key) > 80 || utf8.RuneCountInString(value) > 240 {
 			return apierror.Validation("metric names must be 1-80 characters and values at most 240 characters")
 		}
 		cleanMetrics[key] = value
@@ -185,7 +186,7 @@ func cleanDisclosure(values *[]string, field string) error {
 	clean := make([]string, 0, len(*values))
 	for _, value := range *values {
 		value = strings.TrimSpace(value)
-		if value == "" || len(value) > 240 {
+		if value == "" || utf8.RuneCountInString(value) > 240 {
 			return apierror.Validation(field + " entries must be between 1 and 240 characters")
 		}
 		clean = append(clean, value)
@@ -612,7 +613,7 @@ func cleanSchedule(req reportScheduleCreateRequest) (reportScheduleCreateRequest
 	req.Format = strings.ToLower(strings.TrimSpace(req.Format))
 	req.Cadence = strings.ToLower(strings.TrimSpace(req.Cadence))
 	req.DestinationID = strings.TrimSpace(req.DestinationID)
-	if req.DashboardID == "" || req.Name == "" || len(req.Name) > 120 {
+	if req.DashboardID == "" || req.Name == "" || utf8.RuneCountInString(req.Name) > 120 {
 		return req, apierror.Validation("dashboard_id and a 1-120 character schedule name are required")
 	}
 	if req.Format != "pdf" && req.Format != "csv" {

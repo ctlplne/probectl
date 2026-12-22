@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ctlplne/probectl/internal/ai"
 	"github.com/ctlplne/probectl/internal/ai/author"
@@ -59,7 +60,7 @@ func (s *Server) handleAIAuthor(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	prompt := strings.TrimSpace(req.Prompt)
-	if prompt == "" || len(prompt) > 2000 {
+	if prompt == "" || utf8.RuneCountInString(prompt) > 2000 {
 		return apierror.Validation("prompt is required (1–2000 characters)")
 	}
 	p := auth.PrincipalFrom(r.Context())

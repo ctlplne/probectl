@@ -14,6 +14,7 @@ import (
 	"net/netip"
 	"regexp"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/ctlplne/probectl/internal/apierror"
 	"github.com/ctlplne/probectl/internal/device"
@@ -79,7 +80,7 @@ func discoveryJobFor(tenant, id string, ranges []string, creds []store.DeviceDis
 func (req *deviceDiscoveryJobRequest) clean(tenant string) error {
 	req.Name = strings.TrimSpace(req.Name)
 	req.CollectorID = strings.TrimSpace(req.CollectorID)
-	if req.Name == "" || len(req.Name) > 120 {
+	if req.Name == "" || utf8.RuneCountInString(req.Name) > 120 {
 		return apierror.Validation("name must be between 1 and 120 characters")
 	}
 	if req.CollectorID == "" || len(req.CollectorID) > 200 {

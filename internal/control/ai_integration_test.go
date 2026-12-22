@@ -20,6 +20,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/ctlplne/probectl/internal/ai"
 	"github.com/ctlplne/probectl/internal/auth"
 	"github.com/ctlplne/probectl/internal/change"
@@ -80,6 +82,48 @@ func TestAIIncidentEvidenceReportsSourceTruncation(t *testing.T) {
 		if row["target"] == "foreign.example" || result.Tenant != owned {
 			t.Fatalf("foreign incident crossed the tenant source: %+v", result)
 		}
+	}
+}
+
+// A question about one host or one incident is answered from every incident the
+// tenant has. The match used to run over the newest 500 only, so an older one
+// was missed and nothing said so.
+func TestAIFindsAnIncidentBehindManyNewerOnes(t *testing.T) {
+	db := changeDB(t)
+	owned, foreign := freshTenant(t, db, "ai-old-owned"), freshTenant(t, db, "ai-old-foreign")
+	now := time.Now().UTC()
+	var old string
+	for _, tenant := range []string{owned, foreign} {
+		if err := tenancy.InTenant(tenancy.WithTenant(t.Context(), tenancy.ID(tenant)), db.Pool(), func(ctx context.Context, sc tenancy.Scope) error {
+			made, err := (store.Incidents{}).Create(ctx, sc, incident.Incident{Severity: incident.SeverityCritical, Title: "hijack seen by " + tenant,
+				Target: "198.51.100.0/24", Prefix: "198.51.100.0/24", StartedAt: now.Add(-72 * time.Hour), LastSeenAt: now.Add(-72 * time.Hour)})
+			if err != nil {
+				return err
+			}
+			if tenant == owned {
+				old = made.ID
+			}
+			_, err = sc.Q.Exec(ctx, `INSERT INTO incidents (tenant_id, severity, severity_rank, title, target, prefix, started_at, last_seen_at)
+				SELECT $1, 'warning', $2, 'newer '||n, 'host-'||n||'.example', '', $3::timestamptz, $3::timestamptz + n * interval '1 second'
+				  FROM generate_series(1, 600) AS n`, tenant, incident.SeverityRank(incident.SeverityWarning), now.Add(-time.Hour))
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	engine := ai.NewEngine(ai.WithEntities(incidentEntitiesSource{pool: db.Pool()}))
+	reader := &auth.Principal{TenantID: owned, Permissions: map[string]bool{ai.PermEntitiesRead: true}}
+	for _, selector := range []map[string]string{{"target": "198.51.100.7"}, {"prefix": "198.51.100.0/25"}, {"incident_id": old}} {
+		result, err := engine.Query(t.Context(), reader, ai.Query{Domain: ai.DomainEntities, Selector: selector, Limit: 20})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(result.Rows) != 1 || result.Truncated || result.Rows[0]["id"] != old {
+			t.Fatalf("%v found %+v, want only the tenant's own incident %s", selector, result, old)
+		}
+	}
+	if result, err := engine.Query(t.Context(), reader, ai.Query{Domain: ai.DomainEntities, Limit: 20}); err != nil || len(result.Rows) != 20 || !result.Truncated {
+		t.Fatalf("an unfiltered read = %d rows, truncated %v, %v; want 20 and a note that there are more", len(result.Rows), result.Truncated, err)
 	}
 }
 
@@ -335,7 +379,7 @@ func TestAIAskKeepsTopologyContextSeparateAcrossTenants(t *testing.T) {
 // Before the fix a made-up answer_id was accepted (204).
 func TestAIFeedbackRejectsForeignAnswerID(t *testing.T) {
 	_, db := setupAPI(t)
-	cfg := &config.Config{AuthMode: "dev", AIPersistAnswers: true}
+	cfg := &config.Config{AuthMode: "dev", AIPersistAnswers: true, AIAnswerRetention: 24 * time.Hour, AIRedactPII: true}
 	srv := New(cfg, logging.New(io.Discard, "error", "json"), db, db.Pool(), nil, nil).
 		WithTenantStatus(NewTenantStatusCache(db.Pool(), 0))
 	h := srv.Handler()
@@ -367,6 +411,44 @@ func TestAIFeedbackRejectsForeignAnswerID(t *testing.T) {
 		"answer_id": "ans_does_not_exist", "rating": "down",
 	}); rec.Code != http.StatusNotFound {
 		t.Fatalf("feedback for a foreign answer_id: status %d, want 404 (RTA-04); body %s", rec.Code, rec.Body)
+	}
+
+	// The question is kept the way the answer is: redacted while answers are
+	// kept, not at all when they are not. Feedback ages out with the answers.
+	kept := func() (questions []string) {
+		t.Helper()
+		if err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenant)), db.Pool(), func(ctx context.Context, sc tenancy.Scope) error {
+			rows, err := sc.Q.Query(ctx, `SELECT question FROM ai_feedback ORDER BY created_at`)
+			if err != nil {
+				return err
+			}
+			questions, err = pgx.CollectRows(rows, pgx.RowTo[string])
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return questions
+	}
+	if err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenant)), db.Pool(), func(ctx context.Context, sc tenancy.Scope) error {
+		_, err := sc.Q.Exec(ctx, `INSERT INTO ai_feedback (tenant_id, answer_id, question, rating, created_at) VALUES ($1, $2, 'two days old', 'up', now() - interval '2 days')`, tenant, answerID)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ask := map[string]any{"answer_id": answerID, "rating": "up", "question": "why did ada@acme.example lose the VPN?"}
+	if rec := apiReq(t, h, http.MethodPost, "/v1/ai/feedback", tenant, ask); rec.Code != http.StatusNoContent {
+		t.Fatalf("feedback with a question = %d %s", rec.Code, rec.Body)
+	}
+	got := kept()
+	if len(got) != 2 || strings.Contains(got[1], "ada@acme.example") || !strings.Contains(got[1], "lose the VPN") {
+		t.Fatalf("kept %q; want the old row gone and the question without the address", got)
+	}
+	cfg.AIPersistAnswers = false
+	if rec := apiReq(t, h, http.MethodPost, "/v1/ai/feedback", tenant, ask); rec.Code != http.StatusNoContent {
+		t.Fatalf("feedback while answers are not kept = %d %s", rec.Code, rec.Body)
+	}
+	if got = kept(); len(got) != 3 || got[2] != "" {
+		t.Fatalf("kept %q; want no question while answers are not kept", got)
 	}
 }
 

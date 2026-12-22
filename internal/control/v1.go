@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/ctlplne/probectl/internal/ai"
 	"github.com/ctlplne/probectl/internal/apierror"
@@ -832,12 +833,12 @@ func (s *Server) handleListAgents(w http.ResponseWriter, r *http.Request) error 
 		tenantID, _ := s.principalTenant(r)
 		s.log.Warn("fleet rollout evidence unavailable", "tenant_id", tenantID, "error", err)
 	}
-	views, err := buildFleetAgentViews(agents, rollouts, identities, version.Get().Version, time.Now())
+	views, err := buildFleetAgentViews(agents, rollouts, identities, s.fleetRelease(), time.Now())
 	if err != nil {
 		rolloutsAvailable = false
 		tenantID, _ := s.principalTenant(r)
 		s.log.Warn("fleet rollout evidence invalid", "tenant_id", tenantID, "error", err)
-		views, _ = buildFleetAgentViews(agents, nil, identities, version.Get().Version, time.Now())
+		views, _ = buildFleetAgentViews(agents, nil, identities, s.fleetRelease(), time.Now())
 	}
 	applyFleetTestSet(views, testSet)
 	resp := map[string]any{
@@ -888,11 +889,11 @@ func (s *Server) handleGetAgent(w http.ResponseWriter, r *http.Request) error {
 	}); err != nil {
 		return err
 	}
-	views, err := buildFleetAgentViews([]store.Agent{*a}, rollouts, identities, version.Get().Version, time.Now())
+	views, err := buildFleetAgentViews([]store.Agent{*a}, rollouts, identities, s.fleetRelease(), time.Now())
 	if err != nil || len(views) == 0 {
 		// Rollout evidence that cannot be decoded must not hide the agent: fall
 		// back to the health that does not depend on it, exactly as the list does.
-		views, _ = buildFleetAgentViews([]store.Agent{*a}, nil, identities, version.Get().Version, time.Now())
+		views, _ = buildFleetAgentViews([]store.Agent{*a}, nil, identities, s.fleetRelease(), time.Now())
 	}
 	applyFleetTestSet(views, testSet)
 	writeJSON(w, http.StatusOK, views[0])
@@ -923,7 +924,7 @@ func (s *Server) handlePatchAgent(w http.ResponseWriter, r *http.Request) error 
 		return err
 	}
 	name := strings.TrimSpace(req.Name)
-	if name == "" || len(name) > 200 {
+	if name == "" || utf8.RuneCountInString(name) > 200 {
 		return apierror.Validation("name is required (1–200 characters)")
 	}
 	var a *store.Agent

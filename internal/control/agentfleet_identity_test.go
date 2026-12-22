@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ctlplne/probectl/internal/lifecycle"
 	"github.com/ctlplne/probectl/internal/store"
 )
 
@@ -84,7 +85,7 @@ func TestFleetReadinessNamesTheExpiredIdentityRatherThanTheSilence(t *testing.T)
 		"agent-1": {IssuedAt: now.Add(-48 * time.Hour), NotAfter: now.Add(-24 * time.Hour)},
 	}
 
-	views, err := buildFleetAgentViews([]store.Agent{row}, nil, identities, "v1.4.2", now)
+	views, err := buildFleetAgentViews([]store.Agent{row}, nil, identities, fleetRelease{control: "v1.4.2", policy: lifecycle.DefaultPolicy()}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +107,7 @@ func TestFleetReadinessNamesTheExpiredIdentityRatherThanTheSilence(t *testing.T)
 	fresh := now.Add(-time.Minute)
 	row.Status, row.LastSeenAt = "online", &fresh
 	identities["agent-1"] = store.AgentIdentityWindow{IssuedAt: now.Add(-time.Hour), NotAfter: now.Add(23 * time.Hour)}
-	views, err = buildFleetAgentViews([]store.Agent{row}, nil, identities, "v1.4.2", now)
+	views, err = buildFleetAgentViews([]store.Agent{row}, nil, identities, fleetRelease{control: "v1.4.2", policy: lifecycle.DefaultPolicy()}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +132,7 @@ func TestAgentDetailCarriesTheSameDerivedHealthAsTheList(t *testing.T) {
 		"agent-1": {IssuedAt: now.Add(-23 * time.Hour), NotAfter: now.Add(time.Hour)},
 	}
 
-	views, err := buildFleetAgentViews([]store.Agent{row}, nil, identities, "v1.4.2", now)
+	views, err := buildFleetAgentViews([]store.Agent{row}, nil, identities, fleetRelease{control: "v1.4.2", policy: lifecycle.DefaultPolicy()}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
