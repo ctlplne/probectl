@@ -4838,6 +4838,7 @@ type SubmitEntityEvidenceRequest struct {
 	BmpSessionEvidence     *BmpSessionEvidence          `protobuf:"bytes,11,opt,name=bmp_session_evidence,json=bmpSessionEvidence,proto3" json:"bmp_session_evidence,omitempty"`              // exclusive; bound BMP router only
 	KubernetesInventory    *KubernetesInventoryUpload   `protobuf:"bytes,12,opt,name=kubernetes_inventory,json=kubernetesInventory,proto3" json:"kubernetes_inventory,omitempty"`             // exclusive; bound Kubernetes inventory source only
 	ResolverDnsLookups     *ResolverDNSLookups          `protobuf:"bytes,13,opt,name=resolver_dns_lookups,json=resolverDnsLookups,proto3" json:"resolver_dns_lookups,omitempty"`              // exclusive; bound resolver only
+	KubernetesRollout      *KubernetesRolloutReport     `protobuf:"bytes,14,opt,name=kubernetes_rollout,json=kubernetesRollout,proto3" json:"kubernetes_rollout,omitempty"`                   // exclusive; bound Kubernetes inventory source only
 	unknownFields          protoimpl.UnknownFields
 	sizeCache              protoimpl.SizeCache
 }
@@ -4963,6 +4964,13 @@ func (x *SubmitEntityEvidenceRequest) GetResolverDnsLookups() *ResolverDNSLookup
 	return nil
 }
 
+func (x *SubmitEntityEvidenceRequest) GetKubernetesRollout() *KubernetesRolloutReport {
+	if x != nil {
+		return x.KubernetesRollout
+	}
+	return nil
+}
+
 // Exclusive wrapper prevents an older receiver from accepting lifecycle facts
 // as generic identity observations after silently dropping an unknown field.
 type BmpPeerSessionBatch struct {
@@ -5028,6 +5036,7 @@ type SubmitEntityEvidenceResponse struct {
 	BmpSessionEvidence        *BmpSessionEvidenceReceipt   `protobuf:"bytes,15,opt,name=bmp_session_evidence,json=bmpSessionEvidence,proto3" json:"bmp_session_evidence,omitempty"`
 	KubernetesInventory       *KubernetesInventoryReceipt  `protobuf:"bytes,16,opt,name=kubernetes_inventory,json=kubernetesInventory,proto3" json:"kubernetes_inventory,omitempty"`
 	ResolverDnsLookups        *ResolverDNSLookupsReceipt   `protobuf:"bytes,17,opt,name=resolver_dns_lookups,json=resolverDnsLookups,proto3" json:"resolver_dns_lookups,omitempty"`
+	KubernetesRollout         *KubernetesRolloutReceipt    `protobuf:"bytes,18,opt,name=kubernetes_rollout,json=kubernetesRollout,proto3" json:"kubernetes_rollout,omitempty"`
 	unknownFields             protoimpl.UnknownFields
 	sizeCache                 protoimpl.SizeCache
 }
@@ -5181,11 +5190,18 @@ func (x *SubmitEntityEvidenceResponse) GetResolverDnsLookups() *ResolverDNSLooku
 	return nil
 }
 
+func (x *SubmitEntityEvidenceResponse) GetKubernetesRollout() *KubernetesRolloutReceipt {
+	if x != nil {
+		return x.KubernetesRollout
+	}
+	return nil
+}
+
 var File_probectl_agent_v1_agent_proto protoreflect.FileDescriptor
 
 const file_probectl_agent_v1_agent_proto_rawDesc = "" +
 	"\n" +
-	"\x1dprobectl/agent/v1/agent.proto\x12\x11probectl.agent.v1\x1a,probectl/agent/v1/kubernetes_inventory.proto\"\xef\x02\n" +
+	"\x1dprobectl/agent/v1/agent.proto\x12\x11probectl.agent.v1\x1a,probectl/agent/v1/kubernetes_inventory.proto\x1a*probectl/agent/v1/kubernetes_rollout.proto\"\xef\x02\n" +
 	"\x0fRegisterRequest\x12\x1a\n" +
 	"\bhostname\x18\x01 \x01(\tR\bhostname\x12#\n" +
 	"\ragent_version\x18\x02 \x01(\tR\fagentVersion\x12\"\n" +
@@ -5572,7 +5588,7 @@ const file_probectl_agent_v1_agent_proto_rawDesc = "" +
 	"\rconnection_id\x18\x01 \x01(\tR\fconnectionId\x12\x1a\n" +
 	"\bsequence\x18\x02 \x01(\x03R\bsequence\x12'\n" +
 	"\x0fevidence_digest\x18\x03 \x01(\fR\x0eevidenceDigest\x12!\n" +
-	"\fcoverage_gap\x18\x04 \x01(\bR\vcoverageGap\"\xe3\b\n" +
+	"\fcoverage_gap\x18\x04 \x01(\bR\vcoverageGap\"\xbe\t\n" +
 	"\x1bSubmitEntityEvidenceRequest\x12P\n" +
 	"\fobservations\x18\x01 \x03(\v2,.probectl.agent.v1.EntityEvidenceObservationR\fobservations\x12A\n" +
 	"\x06faults\x18\x02 \x03(\v2).probectl.agent.v1.EntityFaultObservationR\x06faults\x12K\n" +
@@ -5587,9 +5603,11 @@ const file_probectl_agent_v1_agent_proto_rawDesc = "" +
 	" \x01(\v2%.probectl.agent.v1.ResolverDNSCaptureR\vresolverDns\x12W\n" +
 	"\x14bmp_session_evidence\x18\v \x01(\v2%.probectl.agent.v1.BmpSessionEvidenceR\x12bmpSessionEvidence\x12_\n" +
 	"\x14kubernetes_inventory\x18\f \x01(\v2,.probectl.agent.v1.KubernetesInventoryUploadR\x13kubernetesInventory\x12W\n" +
-	"\x14resolver_dns_lookups\x18\r \x01(\v2%.probectl.agent.v1.ResolverDNSLookupsR\x12resolverDnsLookups\"g\n" +
+	"\x14resolver_dns_lookups\x18\r \x01(\v2%.probectl.agent.v1.ResolverDNSLookupsR\x12resolverDnsLookups\x12Y\n" +
+	"\x12kubernetes_rollout\x18\x0e \x01(\v2*.probectl.agent.v1.KubernetesRolloutReportR\x11kubernetesRollout\"g\n" +
 	"\x13BmpPeerSessionBatch\x12P\n" +
-	"\fobservations\x18\x01 \x03(\v2,.probectl.agent.v1.EntityEvidenceObservationR\fobservations\"\xe8\t\n" +
+	"\fobservations\x18\x01 \x03(\v2,.probectl.agent.v1.EntityEvidenceObservationR\fobservations\"\xc4\n" +
+	"\n" +
 	"\x1cSubmitEntityEvidenceResponse\x12\x1a\n" +
 	"\baccepted\x18\x01 \x01(\rR\baccepted\x12\x1e\n" +
 	"\n" +
@@ -5610,12 +5628,12 @@ const file_probectl_agent_v1_agent_proto_rawDesc = "" +
 	"\fresolver_dns\x18\x0e \x01(\v2,.probectl.agent.v1.ResolverDNSCaptureReceiptR\vresolverDns\x12^\n" +
 	"\x14bmp_session_evidence\x18\x0f \x01(\v2,.probectl.agent.v1.BmpSessionEvidenceReceiptR\x12bmpSessionEvidence\x12`\n" +
 	"\x14kubernetes_inventory\x18\x10 \x01(\v2-.probectl.agent.v1.KubernetesInventoryReceiptR\x13kubernetesInventory\x12^\n" +
-	"\x14resolver_dns_lookups\x18\x11 \x01(\v2,.probectl.agent.v1.ResolverDNSLookupsReceiptR\x12resolverDnsLookups*S\n" +
+	"\x14resolver_dns_lookups\x18\x11 \x01(\v2,.probectl.agent.v1.ResolverDNSLookupsReceiptR\x12resolverDnsLookups\x12Z\n" +
+	"\x12kubernetes_rollout\x18\x12 \x01(\v2+.probectl.agent.v1.KubernetesRolloutReceiptR\x11kubernetesRollout*S\n" +
 	"\aA2ARole\x12\x18\n" +
 	"\x14A2A_ROLE_UNSPECIFIED\x10\x00\x12\x16\n" +
 	"\x12A2A_ROLE_RESPONDER\x10\x01\x12\x16\n" +
-	"\x12A2A_ROLE_INITIATOR\x10\x022\xb6\n" +
-	"\n" +
+	"\x12A2A_ROLE_INITIATOR\x10\x022\xaf\v\n" +
 	"\fAgentService\x12S\n" +
 	"\bRegister\x12\".probectl.agent.v1.RegisterRequest\x1a#.probectl.agent.v1.RegisterResponse\x12M\n" +
 	"\x06Attest\x12 .probectl.agent.v1.AttestRequest\x1a!.probectl.agent.v1.AttestResponse\x12V\n" +
@@ -5630,7 +5648,8 @@ const file_probectl_agent_v1_agent_proto_rawDesc = "" +
 	"\x0fReportL7Posture\x12).probectl.agent.v1.ReportL7PostureRequest\x1a*.probectl.agent.v1.ReportL7PostureResponse\x12w\n" +
 	"\x14SubmitEntityEvidence\x12..probectl.agent.v1.SubmitEntityEvidenceRequest\x1a/.probectl.agent.v1.SubmitEntityEvidenceResponse\x12Y\n" +
 	"\n" +
-	"ReportPath\x12$.probectl.agent.v1.ReportPathRequest\x1a%.probectl.agent.v1.ReportPathResponseBDZBgithub.com/ctlplne/probectl/internal/gen/probectl/agent/v1;agentv1b\x06proto3"
+	"ReportPath\x12$.probectl.agent.v1.ReportPathRequest\x1a%.probectl.agent.v1.ReportPathResponse\x12w\n" +
+	"\x14PresentKubernetesPod\x12..probectl.agent.v1.PresentKubernetesPodRequest\x1a/.probectl.agent.v1.PresentKubernetesPodResponseBDZBgithub.com/ctlplne/probectl/internal/gen/probectl/agent/v1;agentv1b\x06proto3"
 
 var (
 	file_probectl_agent_v1_agent_proto_rawDescOnce sync.Once
@@ -5722,7 +5741,11 @@ var file_probectl_agent_v1_agent_proto_goTypes = []any{
 	nil,                                     // 72: probectl.agent.v1.RegisterRequest.LabelsEntry
 	nil,                                     // 73: probectl.agent.v1.AttestRequest.PlatformEntry
 	(*KubernetesInventoryUpload)(nil),       // 74: probectl.agent.v1.KubernetesInventoryUpload
-	(*KubernetesInventoryReceipt)(nil),      // 75: probectl.agent.v1.KubernetesInventoryReceipt
+	(*KubernetesRolloutReport)(nil),         // 75: probectl.agent.v1.KubernetesRolloutReport
+	(*KubernetesInventoryReceipt)(nil),      // 76: probectl.agent.v1.KubernetesInventoryReceipt
+	(*KubernetesRolloutReceipt)(nil),        // 77: probectl.agent.v1.KubernetesRolloutReceipt
+	(*PresentKubernetesPodRequest)(nil),     // 78: probectl.agent.v1.PresentKubernetesPodRequest
+	(*PresentKubernetesPodResponse)(nil),    // 79: probectl.agent.v1.PresentKubernetesPodResponse
 }
 var file_probectl_agent_v1_agent_proto_depIdxs = []int32{
 	72, // 0: probectl.agent.v1.RegisterRequest.labels:type_name -> probectl.agent.v1.RegisterRequest.LabelsEntry
@@ -5765,48 +5788,52 @@ var file_probectl_agent_v1_agent_proto_depIdxs = []int32{
 	66, // 37: probectl.agent.v1.SubmitEntityEvidenceRequest.bmp_session_evidence:type_name -> probectl.agent.v1.BmpSessionEvidence
 	74, // 38: probectl.agent.v1.SubmitEntityEvidenceRequest.kubernetes_inventory:type_name -> probectl.agent.v1.KubernetesInventoryUpload
 	64, // 39: probectl.agent.v1.SubmitEntityEvidenceRequest.resolver_dns_lookups:type_name -> probectl.agent.v1.ResolverDNSLookups
-	35, // 40: probectl.agent.v1.BmpPeerSessionBatch.observations:type_name -> probectl.agent.v1.EntityEvidenceObservation
-	48, // 41: probectl.agent.v1.SubmitEntityEvidenceResponse.routing:type_name -> probectl.agent.v1.BmpRoutingStagingReceipt
-	47, // 42: probectl.agent.v1.SubmitEntityEvidenceResponse.routing_message:type_name -> probectl.agent.v1.BmpRoutingMessageReceipt
-	57, // 43: probectl.agent.v1.SubmitEntityEvidenceResponse.flow_routing:type_name -> probectl.agent.v1.FlowRoutingCaptureBatch
-	52, // 44: probectl.agent.v1.SubmitEntityEvidenceResponse.public_routing:type_name -> probectl.agent.v1.PublicRoutingStagingReceipt
-	53, // 45: probectl.agent.v1.SubmitEntityEvidenceResponse.public_routing_message:type_name -> probectl.agent.v1.PublicRoutingMessageReceipt
-	59, // 46: probectl.agent.v1.SubmitEntityEvidenceResponse.device_counter:type_name -> probectl.agent.v1.DeviceCounterCapture
-	62, // 47: probectl.agent.v1.SubmitEntityEvidenceResponse.resolver_dns:type_name -> probectl.agent.v1.ResolverDNSCaptureReceipt
-	68, // 48: probectl.agent.v1.SubmitEntityEvidenceResponse.bmp_session_evidence:type_name -> probectl.agent.v1.BmpSessionEvidenceReceipt
-	75, // 49: probectl.agent.v1.SubmitEntityEvidenceResponse.kubernetes_inventory:type_name -> probectl.agent.v1.KubernetesInventoryReceipt
-	65, // 50: probectl.agent.v1.SubmitEntityEvidenceResponse.resolver_dns_lookups:type_name -> probectl.agent.v1.ResolverDNSLookupsReceipt
-	1,  // 51: probectl.agent.v1.AgentService.Register:input_type -> probectl.agent.v1.RegisterRequest
-	3,  // 52: probectl.agent.v1.AgentService.Attest:input_type -> probectl.agent.v1.AttestRequest
-	5,  // 53: probectl.agent.v1.AgentService.Heartbeat:input_type -> probectl.agent.v1.HeartbeatRequest
-	9,  // 54: probectl.agent.v1.AgentService.StreamConfig:input_type -> probectl.agent.v1.StreamConfigRequest
-	11, // 55: probectl.agent.v1.AgentService.StreamResults:input_type -> probectl.agent.v1.StreamResultsRequest
-	14, // 56: probectl.agent.v1.AgentService.PollCoordination:input_type -> probectl.agent.v1.PollCoordinationRequest
-	17, // 57: probectl.agent.v1.AgentService.ReportEndpoint:input_type -> probectl.agent.v1.ReportEndpointRequest
-	19, // 58: probectl.agent.v1.AgentService.FetchTestBundle:input_type -> probectl.agent.v1.FetchTestBundleRequest
-	21, // 59: probectl.agent.v1.AgentService.ReportInstantTestResult:input_type -> probectl.agent.v1.ReportInstantTestResultRequest
-	25, // 60: probectl.agent.v1.AgentService.FetchL7Policy:input_type -> probectl.agent.v1.FetchL7PolicyRequest
-	28, // 61: probectl.agent.v1.AgentService.ReportL7Posture:input_type -> probectl.agent.v1.ReportL7PostureRequest
-	69, // 62: probectl.agent.v1.AgentService.SubmitEntityEvidence:input_type -> probectl.agent.v1.SubmitEntityEvidenceRequest
-	23, // 63: probectl.agent.v1.AgentService.ReportPath:input_type -> probectl.agent.v1.ReportPathRequest
-	2,  // 64: probectl.agent.v1.AgentService.Register:output_type -> probectl.agent.v1.RegisterResponse
-	4,  // 65: probectl.agent.v1.AgentService.Attest:output_type -> probectl.agent.v1.AttestResponse
-	8,  // 66: probectl.agent.v1.AgentService.Heartbeat:output_type -> probectl.agent.v1.HeartbeatResponse
-	10, // 67: probectl.agent.v1.AgentService.StreamConfig:output_type -> probectl.agent.v1.StreamConfigResponse
-	12, // 68: probectl.agent.v1.AgentService.StreamResults:output_type -> probectl.agent.v1.StreamResultsResponse
-	15, // 69: probectl.agent.v1.AgentService.PollCoordination:output_type -> probectl.agent.v1.PollCoordinationResponse
-	18, // 70: probectl.agent.v1.AgentService.ReportEndpoint:output_type -> probectl.agent.v1.ReportEndpointResponse
-	20, // 71: probectl.agent.v1.AgentService.FetchTestBundle:output_type -> probectl.agent.v1.FetchTestBundleResponse
-	22, // 72: probectl.agent.v1.AgentService.ReportInstantTestResult:output_type -> probectl.agent.v1.ReportInstantTestResultResponse
-	26, // 73: probectl.agent.v1.AgentService.FetchL7Policy:output_type -> probectl.agent.v1.FetchL7PolicyResponse
-	29, // 74: probectl.agent.v1.AgentService.ReportL7Posture:output_type -> probectl.agent.v1.ReportL7PostureResponse
-	71, // 75: probectl.agent.v1.AgentService.SubmitEntityEvidence:output_type -> probectl.agent.v1.SubmitEntityEvidenceResponse
-	24, // 76: probectl.agent.v1.AgentService.ReportPath:output_type -> probectl.agent.v1.ReportPathResponse
-	64, // [64:77] is the sub-list for method output_type
-	51, // [51:64] is the sub-list for method input_type
-	51, // [51:51] is the sub-list for extension type_name
-	51, // [51:51] is the sub-list for extension extendee
-	0,  // [0:51] is the sub-list for field type_name
+	75, // 40: probectl.agent.v1.SubmitEntityEvidenceRequest.kubernetes_rollout:type_name -> probectl.agent.v1.KubernetesRolloutReport
+	35, // 41: probectl.agent.v1.BmpPeerSessionBatch.observations:type_name -> probectl.agent.v1.EntityEvidenceObservation
+	48, // 42: probectl.agent.v1.SubmitEntityEvidenceResponse.routing:type_name -> probectl.agent.v1.BmpRoutingStagingReceipt
+	47, // 43: probectl.agent.v1.SubmitEntityEvidenceResponse.routing_message:type_name -> probectl.agent.v1.BmpRoutingMessageReceipt
+	57, // 44: probectl.agent.v1.SubmitEntityEvidenceResponse.flow_routing:type_name -> probectl.agent.v1.FlowRoutingCaptureBatch
+	52, // 45: probectl.agent.v1.SubmitEntityEvidenceResponse.public_routing:type_name -> probectl.agent.v1.PublicRoutingStagingReceipt
+	53, // 46: probectl.agent.v1.SubmitEntityEvidenceResponse.public_routing_message:type_name -> probectl.agent.v1.PublicRoutingMessageReceipt
+	59, // 47: probectl.agent.v1.SubmitEntityEvidenceResponse.device_counter:type_name -> probectl.agent.v1.DeviceCounterCapture
+	62, // 48: probectl.agent.v1.SubmitEntityEvidenceResponse.resolver_dns:type_name -> probectl.agent.v1.ResolverDNSCaptureReceipt
+	68, // 49: probectl.agent.v1.SubmitEntityEvidenceResponse.bmp_session_evidence:type_name -> probectl.agent.v1.BmpSessionEvidenceReceipt
+	76, // 50: probectl.agent.v1.SubmitEntityEvidenceResponse.kubernetes_inventory:type_name -> probectl.agent.v1.KubernetesInventoryReceipt
+	65, // 51: probectl.agent.v1.SubmitEntityEvidenceResponse.resolver_dns_lookups:type_name -> probectl.agent.v1.ResolverDNSLookupsReceipt
+	77, // 52: probectl.agent.v1.SubmitEntityEvidenceResponse.kubernetes_rollout:type_name -> probectl.agent.v1.KubernetesRolloutReceipt
+	1,  // 53: probectl.agent.v1.AgentService.Register:input_type -> probectl.agent.v1.RegisterRequest
+	3,  // 54: probectl.agent.v1.AgentService.Attest:input_type -> probectl.agent.v1.AttestRequest
+	5,  // 55: probectl.agent.v1.AgentService.Heartbeat:input_type -> probectl.agent.v1.HeartbeatRequest
+	9,  // 56: probectl.agent.v1.AgentService.StreamConfig:input_type -> probectl.agent.v1.StreamConfigRequest
+	11, // 57: probectl.agent.v1.AgentService.StreamResults:input_type -> probectl.agent.v1.StreamResultsRequest
+	14, // 58: probectl.agent.v1.AgentService.PollCoordination:input_type -> probectl.agent.v1.PollCoordinationRequest
+	17, // 59: probectl.agent.v1.AgentService.ReportEndpoint:input_type -> probectl.agent.v1.ReportEndpointRequest
+	19, // 60: probectl.agent.v1.AgentService.FetchTestBundle:input_type -> probectl.agent.v1.FetchTestBundleRequest
+	21, // 61: probectl.agent.v1.AgentService.ReportInstantTestResult:input_type -> probectl.agent.v1.ReportInstantTestResultRequest
+	25, // 62: probectl.agent.v1.AgentService.FetchL7Policy:input_type -> probectl.agent.v1.FetchL7PolicyRequest
+	28, // 63: probectl.agent.v1.AgentService.ReportL7Posture:input_type -> probectl.agent.v1.ReportL7PostureRequest
+	69, // 64: probectl.agent.v1.AgentService.SubmitEntityEvidence:input_type -> probectl.agent.v1.SubmitEntityEvidenceRequest
+	23, // 65: probectl.agent.v1.AgentService.ReportPath:input_type -> probectl.agent.v1.ReportPathRequest
+	78, // 66: probectl.agent.v1.AgentService.PresentKubernetesPod:input_type -> probectl.agent.v1.PresentKubernetesPodRequest
+	2,  // 67: probectl.agent.v1.AgentService.Register:output_type -> probectl.agent.v1.RegisterResponse
+	4,  // 68: probectl.agent.v1.AgentService.Attest:output_type -> probectl.agent.v1.AttestResponse
+	8,  // 69: probectl.agent.v1.AgentService.Heartbeat:output_type -> probectl.agent.v1.HeartbeatResponse
+	10, // 70: probectl.agent.v1.AgentService.StreamConfig:output_type -> probectl.agent.v1.StreamConfigResponse
+	12, // 71: probectl.agent.v1.AgentService.StreamResults:output_type -> probectl.agent.v1.StreamResultsResponse
+	15, // 72: probectl.agent.v1.AgentService.PollCoordination:output_type -> probectl.agent.v1.PollCoordinationResponse
+	18, // 73: probectl.agent.v1.AgentService.ReportEndpoint:output_type -> probectl.agent.v1.ReportEndpointResponse
+	20, // 74: probectl.agent.v1.AgentService.FetchTestBundle:output_type -> probectl.agent.v1.FetchTestBundleResponse
+	22, // 75: probectl.agent.v1.AgentService.ReportInstantTestResult:output_type -> probectl.agent.v1.ReportInstantTestResultResponse
+	26, // 76: probectl.agent.v1.AgentService.FetchL7Policy:output_type -> probectl.agent.v1.FetchL7PolicyResponse
+	29, // 77: probectl.agent.v1.AgentService.ReportL7Posture:output_type -> probectl.agent.v1.ReportL7PostureResponse
+	71, // 78: probectl.agent.v1.AgentService.SubmitEntityEvidence:output_type -> probectl.agent.v1.SubmitEntityEvidenceResponse
+	24, // 79: probectl.agent.v1.AgentService.ReportPath:output_type -> probectl.agent.v1.ReportPathResponse
+	79, // 80: probectl.agent.v1.AgentService.PresentKubernetesPod:output_type -> probectl.agent.v1.PresentKubernetesPodResponse
+	67, // [67:81] is the sub-list for method output_type
+	53, // [53:67] is the sub-list for method input_type
+	53, // [53:53] is the sub-list for extension type_name
+	53, // [53:53] is the sub-list for extension extendee
+	0,  // [0:53] is the sub-list for field type_name
 }
 
 func init() { file_probectl_agent_v1_agent_proto_init() }
@@ -5815,6 +5842,7 @@ func file_probectl_agent_v1_agent_proto_init() {
 		return
 	}
 	file_probectl_agent_v1_kubernetes_inventory_proto_init()
+	file_probectl_agent_v1_kubernetes_rollout_proto_init()
 	file_probectl_agent_v1_agent_proto_msgTypes[33].OneofWrappers = []any{}
 	file_probectl_agent_v1_agent_proto_msgTypes[34].OneofWrappers = []any{}
 	file_probectl_agent_v1_agent_proto_msgTypes[36].OneofWrappers = []any{}

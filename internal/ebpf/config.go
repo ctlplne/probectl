@@ -62,6 +62,9 @@ type Config struct {
 	// KubernetesInventory enables a separate read-only, namespaced inventory
 	// source on the evidence mTLS channel. Nil leaves collection disabled.
 	KubernetesInventory *KubernetesInventoryConfig `yaml:"kubernetes_inventory,omitempty"`
+	// RolloutEvidence lets a rollout verify the image this agent's Pod runs. Off
+	// when absent.
+	RolloutEvidence *RolloutEvidenceConfig `yaml:"rollout_evidence,omitempty"`
 
 	// FixturePath, when set, replays recorded flows instead of loading eBPF —
 	// the no-kernel path used by CI, macOS, and unprivileged containers.
@@ -502,6 +505,9 @@ func (c *Config) validate() error {
 		return err
 	}
 	if err := c.validateControlPlane(); err != nil {
+		return err
+	}
+	if err := c.validateRolloutEvidence(); err != nil {
 		return err
 	}
 	if err := c.validateKubernetesInventory(); err != nil {

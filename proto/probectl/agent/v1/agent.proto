@@ -12,6 +12,7 @@ syntax = "proto3";
 package probectl.agent.v1;
 
 import "probectl/agent/v1/kubernetes_inventory.proto";
+import "probectl/agent/v1/kubernetes_rollout.proto";
 
 option go_package = "github.com/ctlplne/probectl/internal/gen/probectl/agent/v1;agentv1";
 
@@ -74,6 +75,11 @@ service AgentService {
   // supplies tenant and agent; the control plane checks the test belongs to
   // that tenant and bounds the trace before storing it.
   rpc ReportPath(ReportPathRequest) returns (ReportPathResponse);
+  // PresentKubernetesPod lets an agent that runs in Kubernetes prove which Pod it
+  // is, so that a rollout can verify the image that Pod was started from. Off
+  // unless the operator turned rollout evidence on. It changes nothing on the
+  // agent and answers nothing about the cluster.
+  rpc PresentKubernetesPod(PresentKubernetesPodRequest) returns (PresentKubernetesPodResponse);
 }
 
 message RegisterRequest {
@@ -693,6 +699,7 @@ message SubmitEntityEvidenceRequest {
   BmpSessionEvidence bmp_session_evidence = 11; // exclusive; bound BMP router only
   KubernetesInventoryUpload kubernetes_inventory = 12; // exclusive; bound Kubernetes inventory source only
   ResolverDNSLookups resolver_dns_lookups = 13; // exclusive; bound resolver only
+  KubernetesRolloutReport kubernetes_rollout = 14; // exclusive; bound Kubernetes inventory source only
 }
 
 // Exclusive wrapper prevents an older receiver from accepting lifecycle facts
@@ -719,4 +726,5 @@ message SubmitEntityEvidenceResponse {
   BmpSessionEvidenceReceipt bmp_session_evidence = 15;
   KubernetesInventoryReceipt kubernetes_inventory = 16;
   ResolverDNSLookupsReceipt resolver_dns_lookups = 17;
+  KubernetesRolloutReceipt kubernetes_rollout = 18;
 }

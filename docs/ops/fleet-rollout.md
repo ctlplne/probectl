@@ -186,8 +186,11 @@ measures. A rollout without `executables` takes every registry row, but it has
 nothing to compare a measurement with, so its waves cannot complete (see step 3).
 
 For a managed endpoint wave the plan carries an installer SHA-256, a platform
-and the expected running executable identity instead of `executables`. A single
-rollout does one kind or the other, never both
+and the expected running executable identity instead of `executables`. For
+agents in [Kubernetes](../glossary.md#kubernetes) it carries `kubernetes`, and
+the image is what gets compared: see [Verify the image of agents in
+Kubernetes](#verify-the-image-of-agents-in-kubernetes). A single
+rollout does one kind, never two
 ([`Validate`](../../internal/agent/rollout.go)). The endpoint runbook covers the
 install side: [Deploy the endpoint agent](../endpoint-deploy.md#deploy).
 
@@ -234,15 +237,16 @@ wave was released and within the last five minutes:
 - the target version;
 - for a gRPC agent, a measured executable digest equal to the `executables`
   digest for its platform; for a managed endpoint, the expected platform and
-  running executable identity;
+  running executable identity; for an agent in Kubernetes, the image of every
+  one of its Pods;
 - a fresh authenticated heartbeat.
 
 Each agent that falls short is a **straggler**, named with a reason: not on the
 target version, no measurement, a platform the rollout has no digest for, another
 executable than expected, a measurement from before the release, or missing from
 the registry. `rollout verify`, `GET /v1/rollouts/{id}` and the console list
-stragglers. A rollout created without `executables` gives its members the reason
-`has not reported the deployed artifact digest`.
+stragglers. A rollout created with neither `executables` nor `kubernetes` gives
+its members the reason `has not reported the deployed artifact digest`.
 
 `probectl_agent_executable_measurements_total` counts gRPC agent registrations by
 `outcome`: `measured`, `absent` or `rejected` ([`server.go`](../../internal/agenttransport/server.go)).
@@ -291,6 +295,129 @@ Plan a new rollout to the previous version, which you have already verified.
 The skew window that let old and new agents coexist going forward lets them
 coexist going back. Planning still refuses a target outside the window.
 
+## Verify the image of agents in Kubernetes
+
+The agent chart runs one agent identity as a Pod on every
+node. An agent cannot tell which image its own Pod was started from, and a
+version label proves nothing. So the cluster says it, in two halves:
+
+1. **Each Pod shows who it is.** Kubernetes puts a token into every agent Pod.
+   It names that one Pod, lasts ten minutes and is made out to
+   `probectl-rollout`, so the Kubernetes API refuses it. The agent shows it to the
+   control plane on its existing mTLS channel.
+2. **The cluster says what each Pod runs.** One small Deployment, the evidence
+   collector, asks its own API server for the agents' Pods and for the
+   cluster's public token keys, and sends both to the control plane under an
+   identity of its own.
+
+The control plane checks each token offline against those keys, finds the Pod
+in the list and compares its image with the rollout's digest. It never calls
+the cluster, and it neither stores nor logs the token. Everything here is off
+by default.
+
+### Turn it on
+
+1. Register a second eBPF collector, then give it an evidence certificate:
+   mint a token pinned to its ID and redeem it with `plane=entity` and a
+   [CSR](../glossary.md#csr)
+   ([Sender-bound evidence](../entity-registry.md#sender-bound-evidence)). Put
+   `cert.pem`, `key.pem` and `server-ca.pem` into a Secret in the agents'
+   namespace. An agent must not vouch for its own image, so the chart and the
+   control plane both refuse the agents' own ID here.
+2. Name the cluster as a place and put that collector in it. The first answer's
+   `context_id` goes into the second command and into step 3. Skip the first
+   command if the place exists already (`entities contexts-list`):
+
+   ```sh
+   probectl --url "$PROBECTL_URL" --tenant "$TENANT_ID" \
+     entities contexts-create --body '{"site_label": "prod cluster", "vrf_label": "default"}'
+   probectl --url "$PROBECTL_URL" --tenant "$TENANT_ID" \
+     entities sources-assign --body '{
+       "context_id": "<context_id>",
+       "source_kind": "agent_site",
+       "agent_id": "<the second collector>",
+       "source_ref": "<the second collector>"
+   }'
+   ```
+
+3. Bind that collector to the agents' namespace. The answer's `id` is the
+   binding ID. `kubectl get namespace kube-system -o jsonpath='{.metadata.uid}'`
+   prints the cluster's ID:
+
+   ```sh
+   probectl --url "$PROBECTL_URL" --tenant "$TENANT_ID" \
+     entities kubernetes-source-assign "<context_id>" --body '{
+       "cluster_id": "<UID of the kube-system namespace>",
+       "namespace": "probectl-agent",
+       "agent_id": "<the second collector>"
+   }'
+   ```
+
+4. Turn it on in the agent chart. It needs the
+   [mTLS channel](../ebpf-agent.md#tenant-binding-and-the-path-to-the-control-plane)
+   (`controlPlane.*`) as well:
+
+   ```yaml
+   rolloutEvidence:
+     kubernetes:
+       enabled: true
+       collector:
+         agentID: <the second collector>
+         bindingID: <the binding ID>
+         identity:
+           existingSecret: probectl-rollout-evidence
+   ```
+
+The agent logs `rollout evidence: the control plane accepted this Pod`, or the
+reason it was not accepted.
+
+### Plan the rollout
+
+Put the signed image digest in `digest` and set `kubernetes`. A cluster may
+report the digest of the image index or that of the manifest for the node's
+platform, so name the manifests too. `docker buildx imagetools inspect "$IMG"`
+lists them:
+
+```sh
+probectl --url "$PROBECTL_URL" --tenant "$TENANT_ID" \
+  rollout create --body '{
+    "version": "v0.7.11",
+    "digest": "sha256:<image index digest>",
+    "kubernetes": true,
+    "verify_method": "cosign verify ..."
+}' \
+  --manifest "linux/amd64=sha256:<manifest digest for amd64>" \
+  --manifest "linux/arm64=sha256:<manifest digest for arm64>"
+```
+
+Such a rollout takes only the agents whose cluster reports their Pods. A wave
+completes when every Pod of each member is ready, runs that image and has
+proved itself. A report and a proof each count for five minutes, so a collector
+or an agent that stops leaves its agent unverified.
+
+| Reason | What to do |
+| --- | --- |
+| `Pod ... has not proved itself to the control plane` | Read that Pod's log for the refusal, and check that the Pod runs a version with this feature. |
+| `Pod ... is not ready` | The Pod is still starting, or it fails its probes. |
+| `Pod ... runs an image its cluster names no digest for` | The image was loaded onto the node by hand. Pull it from a registry. |
+| `runs image ..., not the deployed ...` | That Pod is on another image. Apply the wave to it. |
+
+The agent's log names one of these refusals:
+
+| Refusal | Meaning |
+| --- | --- |
+| `no_cluster_report` | No collector has reported in the last five minutes. |
+| `token_refused` | No reported cluster signed the token, or it expired. |
+| `unknown_pod` | The cluster does not list the Pod in the collector's namespace. |
+| `another_agents_pod` | The Pod carries another agent's ID. |
+| `token_unreadable` | The token is not mounted. |
+| `control_plane_unavailable` | The mTLS channel is down. |
+
+**What it does not prove.** The control plane believes a cluster about its own
+Pods. Someone who controls that cluster's API server can lie about them. It
+compares digests and leaves the check of the image's signature to
+[admission](image-admission.md#image-integrity-admission-kubernetes).
+
 ## Run it from the console
 
 **Admin & Settings** has two layers. They are not deploy buttons: the web
@@ -337,7 +464,7 @@ for documentation only.
 | Skew gate stays green | the plan refuses any target outside the skew window against the control plane |
 | Deterministic waves | stable-hash cohorts, fixed at plan time, with sorted membership |
 | No overlap, no skipping | Advance refuses while a wave is unverified |
-| Running code, not a label | a gRPC agent's wave completes on its measured executable digest |
+| Running code, not a label | a gRPC agent's wave completes on its measured executable digest, and an agent in Kubernetes on the image its cluster reports for every Pod |
 | Halt on error | stragglers or dark agents past the window freeze the rollout |
 | Mixed versions are safe | the skew window lets old and new agents coexist throughout |
 

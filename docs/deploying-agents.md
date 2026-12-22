@@ -283,6 +283,8 @@ Check the rollout with `kubectl rollout status ds/<release>-probectl-agent`. The
 
 Layer-7 capture stays off. To enable it, `l7Capture.enabled` needs `l7Capture.consentTenant`, a non-empty `l7Capture.scope`, and `controlPlane.grpcAddr` with its identity Secret and `controlPlane.apiURL`; the chart refuses to render without them. [eBPF host agent](ebpf-agent.md) explains the three gates.
 
+To let a rollout check which image these Pods run, turn on `rolloutEvidence.kubernetes`. It is off by default and adds one small Deployment; [Verify the image of agents in Kubernetes](ops/fleet-rollout.md#verify-the-image-of-agents-in-kubernetes) has the steps.
+
 `helm uninstall` leaves the node identity directory (a private key and its last certificate) on each node, under `controlPlane.identity.stateHostPath`. The certificate stays usable until it expires, at most 24 hours. To decommission, revoke the collector with `POST /v1/agents/{id}/revoke`, then delete the directory on every node ([`NOTES.txt`](../deploy/helm/probectl-agent/templates/NOTES.txt)).
 
 ### The Ansible role

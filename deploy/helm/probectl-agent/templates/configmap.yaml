@@ -48,6 +48,17 @@ data:
       policy_interval: {{ . | quote }}
       {{- end }}
     {{- end }}
+    {{- if .Values.rolloutEvidence.kubernetes.enabled }}
+    {{- if not .Values.controlPlane.grpcAddr }}
+    {{- fail "rolloutEvidence.kubernetes.enabled requires controlPlane.grpcAddr and controlPlane.identity.existingSecret: each Pod shows its token on that channel" }}
+    {{- end }}
+    # Each Pod proves which Pod it is, so that a rollout can verify its image.
+    rollout_evidence:
+      token_file: /var/run/secrets/probectl-rollout/token
+      {{- with .Values.rolloutEvidence.kubernetes.interval }}
+      interval: {{ . | quote }}
+      {{- end }}
+    {{- end }}
     ring_buffer_bytes: {{ .Values.ringBufferBytes }}
     {{- if hasKey .Values "maxBatchBytes" }}
     max_batch_bytes: {{ .Values.maxBatchBytes }} # DPR-071: one flush never outgrows the bus record limit

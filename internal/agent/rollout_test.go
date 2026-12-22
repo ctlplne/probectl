@@ -98,7 +98,7 @@ func TestNativeEndpointRolloutRequiresAnApplyingWaveAndExactExecutable(t *testin
 		t.Fatal("an expired rollout offer was resolved")
 	}
 	fleet[0].Version = target.Version
-	fleet[0].Digest = target.Digest
+	fleet[0].Images = []string{target.Digest}
 	fleet[0].ExecutableIdentity = target.Digest
 	fleet[0].ExecutableMeasuredAt = t0.Add(time.Second)
 	fleet[0].LastSeen = t0.Add(time.Second)
@@ -132,7 +132,7 @@ func upgraded(fleet []FleetAgent, w *Wave, version string, seen time.Time) []Fle
 	for i := range out {
 		if in[out[i].ID] {
 			out[i].Version = version
-			out[i].Digest = goodArtifact().Digest
+			out[i].Images = []string{goodArtifact().Digest}
 			out[i].LastSeen = seen
 		}
 	}
@@ -177,9 +177,9 @@ func TestPlanRolloutWavesAreDeterministicAndOrdered(t *testing.T) {
 func TestPlanRolloutExcludesAgentsAlreadyOnTarget(t *testing.T) {
 	fleet := testFleet(10, "v0.1.0")
 	fleet[3].Version = "v0.2.0"
-	fleet[3].Digest = goodArtifact().Digest
+	fleet[3].Images = []string{goodArtifact().Digest}
 	fleet[4].Version = "v0.2.0"
-	fleet[4].Digest = "sha256:" + strings.Repeat("c", 64)
+	fleet[4].Images = []string{"sha256:" + strings.Repeat("c", 64)}
 	fleet[5].Version = "v0.2.0"
 	p := mustPlan(t, fleet)
 	planned := make(map[string]bool)
@@ -194,7 +194,7 @@ func TestPlanRolloutExcludesAgentsAlreadyOnTarget(t *testing.T) {
 	// A fully-upgraded fleet has nothing to do.
 	upToDate := testFleet(5, "v0.2.0")
 	for i := range upToDate {
-		upToDate[i].Digest = goodArtifact().Digest
+		upToDate[i].Images = []string{goodArtifact().Digest}
 	}
 	if _, err := PlanRolloutAt(upToDate, goodArtifact(), lifecycle.DefaultSplit(), "v0.2.0", lifecycle.DefaultPolicy(), time.Time{}); err == nil {
 		t.Fatal("planning over an up-to-date fleet must refuse")
@@ -384,7 +384,7 @@ func TestPlanRolloutAtSkipsAgentsOfflineBeforeTheRollout(t *testing.T) {
 		{ID: "live-2", Version: "v0.1.0", LastSeen: now.Add(-2 * time.Minute)},
 		{ID: "dead-1", Version: "v0.1.0", LastSeen: now.Add(-3 * time.Hour)},
 		{ID: "never", Version: ""},
-		{ID: "done", Version: "v0.2.0", Digest: goodArtifact().Digest, LastSeen: now.Add(-40 * time.Hour)},
+		{ID: "done", Version: "v0.2.0", Images: []string{goodArtifact().Digest}, LastSeen: now.Add(-40 * time.Hour)},
 		{ID: "unconfirmed", Version: "v0.2.0", LastSeen: now.Add(-40 * time.Hour)},
 	}
 	p, err := PlanRolloutAt(fleet, goodArtifact(), lifecycle.DefaultSplit(), "v0.2.0", lifecycle.DefaultPolicy(), now)
@@ -440,7 +440,7 @@ func TestVerifyListsStragglers(t *testing.T) {
 		t.Fatal(err)
 	}
 	fleet[0].Version = "v0.2.0"
-	fleet[0].Digest = goodArtifact().Digest
+	fleet[0].Images = []string{goodArtifact().Digest}
 	fleet[0].LastSeen = now.Add(time.Minute)
 	complete, err := p.Verify(fleet, now.Add(time.Minute))
 	if err != nil || complete {
@@ -450,7 +450,7 @@ func TestVerifyListsStragglers(t *testing.T) {
 		t.Fatalf("stragglers must name the lagging agent and its version, got %v", p.Stragglers)
 	}
 	fleet[1].Version = "v0.2.0"
-	fleet[1].Digest = goodArtifact().Digest
+	fleet[1].Images = []string{goodArtifact().Digest}
 	fleet[1].LastSeen = now.Add(2 * time.Minute)
 	if complete, err := p.Verify(fleet, now.Add(2*time.Minute)); err != nil || !complete {
 		t.Fatalf("converged wave must complete: complete=%v err=%v", complete, err)
@@ -527,11 +527,11 @@ func TestVerifyRequiresTheDeployedDigestNotJustTheVersion(t *testing.T) {
 
 	// Reports the target version, fresh heartbeat — but a DIFFERENT digest.
 	// Version-only logic would complete this; digest-aware logic must not.
-	wrong := []FleetAgent{{ID: "a", Version: "v0.2.0", Digest: "sha256:" + strings.Repeat("c", 64), LastSeen: t0.Add(time.Minute)}}
+	wrong := []FleetAgent{{ID: "a", Version: "v0.2.0", Images: []string{"sha256:" + strings.Repeat("c", 64)}, LastSeen: t0.Add(time.Minute)}}
 	if complete, err := p.Verify(wrong, t0.Add(time.Minute)); complete || err != nil {
 		t.Fatalf("right version + wrong digest must NOT complete: complete=%v err=%v", complete, err)
 	}
-	if len(p.Stragglers) != 1 || !strings.Contains(p.Stragglers[0], "a (reports digest") {
+	if len(p.Stragglers) != 1 || !strings.Contains(p.Stragglers[0], "a (runs image") {
 		t.Fatalf("the wrong-digest member must be a straggler naming the digest, got %v", p.Stragglers)
 	}
 
@@ -561,7 +561,7 @@ func TestVerifyCompletesOnTheMatchingDeployedDigest(t *testing.T) {
 	if _, err := p.Advance(t0); err != nil {
 		t.Fatal(err)
 	}
-	right := []FleetAgent{{ID: "a", Version: "v0.2.0", Digest: goodArtifact().Digest, LastSeen: t0.Add(time.Minute)}}
+	right := []FleetAgent{{ID: "a", Version: "v0.2.0", Images: []string{goodArtifact().Digest}, LastSeen: t0.Add(time.Minute)}}
 	if complete, err := p.Verify(right, t0.Add(time.Minute)); !complete || err != nil {
 		t.Fatalf("matching version+digest must complete: complete=%v err=%v", complete, err)
 	}

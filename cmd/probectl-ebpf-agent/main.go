@@ -25,6 +25,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -75,6 +76,7 @@ func run(args []string) error {
 	fs := flag.NewFlagSet("probectl-ebpf-agent", flag.ContinueOnError)
 	configPath := fs.String("config", os.Getenv("PROBECTL_EBPF_CONFIG"), "path to the eBPF agent YAML config")
 	inventoryOnly := fs.Bool("inventory-only", false, "run a namespace-scoped Kubernetes inventory collector")
+	rolloutOnly := fs.Bool("rollout-evidence-only", false, "only report which images the agents' Pods in one Kubernetes namespace run")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -92,11 +94,15 @@ func run(args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	if *inventoryOnly {
+	if *inventoryOnly || *rolloutOnly {
 		if cfg.KubernetesInventory == nil {
-			return fmt.Errorf("--inventory-only requires kubernetes_inventory configuration")
+			mode := "--inventory-only"
+			if *rolloutOnly {
+				mode = "--rollout-evidence-only"
+			}
+			return fmt.Errorf("%s requires kubernetes_inventory configuration", mode)
 		}
-		stopInventory, err := startKubernetesInventory(ctx, cfg, log)
+		stopInventory, err := startKubernetesInventory(ctx, cfg, *rolloutOnly, log)
 		if err != nil {
 			return err
 		}
@@ -207,11 +213,20 @@ func run(args []string) error {
 			return 0
 		})
 
-	stopInventory, err := startKubernetesInventory(ctx, cfg, log)
+	stopInventory, err := startKubernetesInventory(ctx, cfg, false, log)
 	if err != nil {
 		return err
 	}
 	defer stopInventory()
+	if cfg.RolloutEvidence != nil {
+		// Telemetry does not depend on it: an agent that cannot prove its Pod
+		// stays unverified and keeps measuring.
+		go func() {
+			if err := ebpf.RunRolloutEvidence(ctx, cfg, log); err != nil {
+				log.Error("rollout evidence is off", "error", err.Error())
+			}
+		}()
+	}
 
 	// OPS-001/G7-12: exec probes read state files; no plaintext health listener.
 	if err := ebpf.StartHealthFileWriter(ctx, cfg.HealthStateDir, agent); err != nil {
@@ -228,7 +243,10 @@ func run(args []string) error {
 	return runErr
 }
 
-func startKubernetesInventory(ctx context.Context, cfg *ebpf.Config, log *slog.Logger) (func(), error) {
+// startKubernetesInventory runs the inventory collector and, where asked for, the
+// rollout report beside it; rolloutOnly runs the report alone, which needs only
+// to list Pods.
+func startKubernetesInventory(ctx context.Context, cfg *ebpf.Config, rolloutOnly bool, log *slog.Logger) (func(), error) {
 	if cfg.KubernetesInventory == nil {
 		return func() {}, nil
 	}
@@ -246,6 +264,9 @@ func startKubernetesInventory(ctx context.Context, cfg *ebpf.Config, log *slog.L
 	if settings.CAFile == "" {
 		settings.CAFile = ebpf.DefaultServiceAccountCAFile
 	}
+	if err := ebpf.SeedEvidenceIdentity(settings); err != nil {
+		return nil, err
+	}
 	id, err := crypto.EntitySPIFFEIDFromCertFile(settings.EvidenceCertFile)
 	if err != nil || id.TenantID != cfg.TenantID || id.AgentID != cfg.AgentID {
 		return nil, fmt.Errorf("inventory evidence identity must name this Kubernetes tenant and collector")
@@ -255,20 +276,39 @@ func startKubernetesInventory(ctx context.Context, cfg *ebpf.Config, log *slog.L
 	if err != nil {
 		return nil, err
 	}
-	collector, err := ebpf.NewKubernetesInventoryCollector(settings, client.SubmitKubernetesInventory, log)
-	if err != nil {
-		_ = client.Close()
-		return nil, err
+	runs := []func(context.Context){func(ctx context.Context) {
+		if err := ebpf.RenewEvidenceIdentity(ctx, settings, log, func() {
+			if err := client.ReconnectAfterRotation(); err != nil {
+				log.Warn("reconnect with the renewed evidence certificate", "error", err.Error())
+			}
+		}); err != nil {
+			log.Error("the Kubernetes evidence certificate will not be renewed", "error", err.Error())
+		}
+	}}
+	if !rolloutOnly {
+		collector, err := ebpf.NewKubernetesInventoryCollector(settings, client.SubmitKubernetesInventory, log)
+		if err != nil {
+			_ = client.Close()
+			return nil, err
+		}
+		runs = append(runs, collector.Run)
+	}
+	if rolloutOnly || settings.RolloutEvidence {
+		reporter, err := ebpf.NewKubernetesRolloutReporter(settings, client.SubmitKubernetesRollout, log)
+		if err != nil {
+			_ = client.Close()
+			return nil, err
+		}
+		runs = append(runs, reporter.Run)
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		collector.Run(ctx)
-	}()
+	var running sync.WaitGroup
+	for _, run := range runs {
+		running.Go(func() { run(ctx) })
+	}
 	return func() {
 		cancel()
-		<-done
+		running.Wait()
 		_ = client.Close()
 	}, nil
 }

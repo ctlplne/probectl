@@ -526,6 +526,10 @@ var subjectPostgresTablePolicies = map[string]subjectTablePolicy{
 		plane: "postgres:custom_dashboards", disposition: subjectTableDeleteMatches,
 		exact: []string{"owner_id"}, contains: []string{"name"},
 	},
+	// A cluster's own Pod names, image digests and public keys, and which Pod an
+	// agent runs in. Both are replaced in place and name no person.
+	"kubernetes_rollout_reports": {plane: "postgres:kubernetes_rollout_reports", disposition: subjectTableNoSubject},
+	"kubernetes_pod_proofs":      {plane: "postgres:kubernetes_pod_proofs", disposition: subjectTableNoSubject},
 	"detection_mutes": {
 		plane: "postgres:detection_mutes", disposition: subjectTableDeleteMatches,
 		exact:    []string{"created_by", "target"},

@@ -166,18 +166,30 @@ func TestFleetRCERoutesDoNotAcceptAgentExecutablePayload(t *testing.T) {
 		"early_percent":  true,
 		"endpoint":       true,
 		"executables":    true,
+		"kubernetes":     true,
+		"manifests":      true,
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("rollout create JSON contract drifted:\ngot  %v\nwant %v", got, want)
 	}
-	// executables carries expected digests to compare, never code or a place
-	// to fetch code from: platform -> "sha256:<hex>", validated at plan time.
-	if field, _ := typ.FieldByName("Executables"); field.Type != reflect.TypeFor[map[string]string]() {
-		t.Fatalf("rollout executables must stay a platform-to-digest map, got %s", field.Type)
+	// executables and manifests carry expected digests to compare, never code or a
+	// place to fetch code from: platform -> "sha256:<hex>", validated at plan time.
+	for _, name := range []string{"Executables", "Manifests"} {
+		if field, _ := typ.FieldByName(name); field.Type != reflect.TypeFor[map[string]string]() {
+			t.Fatalf("rollout %s must stay a platform-to-digest map, got %s", name, field.Type)
+		}
 	}
-	if err := (agent.VerifiedArtifact{Version: "v0.2.1", Digest: "sha256:" + strings.Repeat("a", 64), Method: "cosign verify",
-		VerifiedBy: "op", Executables: map[string]string{"linux/amd64": "https://example.test/agent"}}).Validate(); err == nil {
-		t.Fatal("a rollout executable entry that is not a sha256 digest was accepted")
+	if field, _ := typ.FieldByName("Kubernetes"); field.Type.Kind() != reflect.Bool {
+		t.Fatalf("rollout kubernetes must stay a yes or no, got %s", field.Type)
+	}
+	target := agent.VerifiedArtifact{Version: "v0.2.1", Digest: "sha256:" + strings.Repeat("a", 64), Method: "cosign verify", VerifiedBy: "op"}
+	executable, manifest := target, target
+	executable.Executables = map[string]string{"linux/amd64": "https://example.test/agent"}
+	manifest.Kubernetes, manifest.Manifests = true, map[string]string{"linux/amd64": "registry.example.test/agent:v0.2.1"}
+	for name, artifact := range map[string]agent.VerifiedArtifact{"executable": executable, "manifest": manifest} {
+		if err := artifact.Validate(); err == nil {
+			t.Fatalf("a rollout %s entry that is not a sha256 digest was accepted", name)
+		}
 	}
 	wantEndpoint := []string{"platform", "executable_identity"}
 	endpoint := reflect.TypeFor[rolloutEndpointConfiguration]()

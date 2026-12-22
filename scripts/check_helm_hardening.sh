@@ -1492,6 +1492,38 @@ grep -A2 "name: control-plane-identity-state$" <<<"$(awk '/volumeMounts:/,/^    
 grep -q "control-plane-identity-state" <<<"$agent" && fail "agent: default render mounts a node identity directory nobody configured (D-43 R2)"
 grep -q "control_plane:" <<<"$agent" && fail "agent: default render opened a control-plane channel nobody configured (D-43)"
 
+# F28: Kubernetes rollout evidence is off by default. On, each Pod gets a token
+# for that one purpose, and the collector is a separate identity that may only
+# list Pods in its own namespace.
+grep -qi "rollout" <<<"$agent" && fail "agent: default render carries Kubernetes rollout evidence nobody turned on"
+rollout_args=(--namespace obs --set tenantID=gate --set agentID=gate --set 'bus.brokers={kafka:9093}' --set-string image.tag="$AGENT_IMAGE_TAG"
+  --set rolloutEvidence.kubernetes.enabled=true --set rolloutEvidence.kubernetes.collector.agentID=collector
+  --set rolloutEvidence.kubernetes.collector.bindingID=binding --set rolloutEvidence.kubernetes.collector.identity.existingSecret=evidence-identity
+  --set controlPlane.grpcAddr=control:9443 --set controlPlane.apiURL=https://control:8080 --set controlPlane.identity.existingSecret=ebpf-identity)
+rollout="$(helm template agent "$AGENT" "${rollout_args[@]}")"
+for refused in controlPlane.grpcAddr= rolloutEvidence.kubernetes.collector.agentID= rolloutEvidence.kubernetes.collector.agentID=gate \
+  rolloutEvidence.kubernetes.collector.bindingID= rolloutEvidence.kubernetes.collector.identity.existingSecret=; do
+  if helm template agent "$AGENT" "${rollout_args[@]}" --set "$refused" >/dev/null 2>&1; then
+    fail "agent chart rendered rollout evidence with $refused"
+  fi
+done
+rollout_ds="$(awk '/kind: DaemonSet$/,/^---/' <<<"$rollout")"
+need 'probectl.dev/agent-id: "gate"' "$rollout_ds" "agent: the Pods do not say which agent they are"
+need "audience: probectl-rollout" "$rollout_ds" "agent: the Pod token is not limited to rollout evidence"
+need "expirationSeconds: 600" "$rollout_ds" "agent: the Pod token does not expire within ten minutes"
+need "automountServiceAccountToken: false" "$rollout_ds" "agent: rollout evidence gave the agent a token for the Kubernetes API"
+need "token_file: /var/run/secrets/probectl-rollout/token" "$rollout" "agent: the agent does not present its Pod token"
+rollout_role="$(awk '/^kind: Role$/,/^---/' <<<"$rollout")"
+[ "$(sed -n '/^rules:/,$p' <<<"$rollout_role" | grep -v -- '^---' | tr -d ' \n')" = 'rules:-apiGroups:[""]resources:["pods"]verbs:["list"]' ] \
+  || fail "agent: the evidence collector may do more than list Pods"
+[ "$(grep -cE "^kind: ClusterRole" <<<"$rollout")" = "$(grep -cE "^kind: ClusterRole" <<<"$agent")" ] \
+  || fail "agent: the evidence collector reaches beyond its namespace"
+rollout_deploy="$(awk '/^kind: Deployment$/,0' <<<"$rollout")"
+for hardened in "runAsNonRoot: true" "readOnlyRootFilesystem: true" "allowPrivilegeEscalation: false" 'drop: ["ALL"]' '"--rollout-evidence-only"'; do
+  need_fixed "$hardened" "$rollout_deploy" "agent: the evidence collector lacks $hardened"
+done
+need "app.kubernetes.io/instance: agent-rollout-evidence" "$rollout_deploy" "agent: the DaemonSet's selectors match the evidence collector"
+
 # EBPF-004: legacy SYS_ADMIN is fenced behind an explicit acknowledgment.
 agent_ds="$(awk '/kind: DaemonSet$/,/^---/' <<<"$agent")"
 grep -q "SYS_ADMIN" <<<"$agent_ds" && fail "agent: SYS_ADMIN in the DEFAULT DaemonSet (legacy mode only)"

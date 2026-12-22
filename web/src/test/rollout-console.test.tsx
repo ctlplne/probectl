@@ -105,6 +105,18 @@ describe('Admin staged rollout control', () => {
     ).toBeInTheDocument()
   })
 
+  test('shows the platform manifests of a Kubernetes image and what its Pods must prove', async () => {
+    const manifests = { 'linux/amd64': `sha256:${'c'.repeat(64)}` }
+    vi.stubGlobal('fetch', rolloutFetch({ ...applyingRollout, kubernetes: true, manifests }))
+    renderApp('/admin')
+
+    await screen.findByRole('table', { name: 'Tenant staged rollouts' })
+    expect(screen.getByText('Image manifest SHA-256 (linux/amd64)')).toBeInTheDocument()
+    expect(screen.getByText(manifests['linux/amd64'])).toBeInTheDocument()
+    expect(screen.getByText(/every one of its Pods must be ready, run this image/)).toBeVisible()
+    expect(screen.queryByText(/measure itself running the executable/)).not.toBeInTheDocument()
+  })
+
   test('shows native installer and process evidence before human verification', async () => {
     const user = userEvent.setup()
     const fetchMock = rolloutFetch({ ...applyingRollout, endpoint: macEndpoint })

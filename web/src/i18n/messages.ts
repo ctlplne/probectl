@@ -1805,6 +1805,9 @@ const en = {
     '{count} registered collector rows are not members: they do not run the agent executable this rollout names.',
   'admin.rollout.executables.gate':
     'Every wave member must report {target} and measure itself running the executable expected for its platform, in an authenticated heartbeat recorded after wave release and within the last five minutes.',
+  'admin.rollout.kubernetes.manifest': 'Image manifest SHA-256 ({platform})',
+  'admin.rollout.kubernetes.gate':
+    'Every member must report {target}, and every one of its Pods must be ready, run this image and have proved itself to the control plane after wave release and within the last five minutes.',
   'admin.rollout.endpoint.gate':
     'Every wave member must report {target}, the expected platform, and the expected running executable identity in an authenticated heartbeat recorded after wave release and within the last five minutes.',
   'admin.rollout.endpoint.safety':
@@ -3803,6 +3806,9 @@ const es: Record<MessageKey, string> = {
     '{count} filas de colectores registrados no son miembros: no ejecutan el ejecutable del agente que nombra este despliegue.',
   'admin.rollout.executables.gate':
     'Cada miembro de la ola debe informar {target} y medir que ejecuta el ejecutable esperado para su plataforma, en un latido autenticado posterior a la liberación de la ola y registrado en los últimos cinco minutos.',
+  'admin.rollout.kubernetes.manifest': 'SHA-256 del manifiesto de la imagen ({platform})',
+  'admin.rollout.kubernetes.gate':
+    'Cada miembro debe informar {target}, y cada uno de sus Pods debe estar listo, ejecutar esta imagen y haberse acreditado ante el plano de control tras la liberación de la ola y en los últimos cinco minutos.',
   'admin.rollout.endpoint.gate':
     'Cada miembro de la ola debe informar {target}, la plataforma y la identidad esperada del ejecutable en un latido autenticado posterior a la liberación de la ola y registrado en los últimos cinco minutos.',
   'admin.rollout.endpoint.safety':
@@ -5722,6 +5728,9 @@ const ar: Record<MessageKey, string> = {
     '{count} من صفوف المجمِّعات المسجلة ليست أعضاء: فهي لا تشغّل الملف التنفيذي للوكيل الذي يسميه هذا النشر.',
   'admin.rollout.executables.gate':
     'يجب أن يبلغ كل عضو في الموجة عن {target} وأن يقيس أنه يشغّل الملف التنفيذي المتوقع لمنصته، في نبضة موثقة بعد إتاحة الموجة وخلال الدقائق الخمس الأخيرة.',
+  'admin.rollout.kubernetes.manifest': 'بصمة SHA-256 لبيان الصورة ({platform})',
+  'admin.rollout.kubernetes.gate':
+    'يجب أن يبلغ كل عضو عن {target}، وأن يكون كل Pod من وحداته جاهزًا ويشغّل هذه الصورة وقد أثبت هويته لمستوى التحكم بعد إتاحة الموجة وخلال الدقائق الخمس الأخيرة.',
   'admin.rollout.endpoint.gate':
     'يجب أن يبلغ كل جهاز في الموجة عن {target} والمنصة والهوية المتوقعة للملف التنفيذي في نبضة موثقة بعد إتاحة الموجة وخلال الدقائق الخمس الأخيرة.',
   'admin.rollout.endpoint.safety':

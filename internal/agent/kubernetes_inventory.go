@@ -13,6 +13,23 @@ import (
 	agentv1 "github.com/ctlplne/probectl/internal/gen/probectl/agent/v1"
 )
 
+// SubmitKubernetesRollout sends what the agents' Pods in the collector's bound
+// namespace run now. An older control plane that would drop the report cannot
+// acknowledge it.
+func (c *EvidenceClient) SubmitKubernetesRollout(ctx context.Context, report *agentv1.KubernetesRolloutReport) error {
+	if report == nil || !validEvidenceNonce(report.BindingId) || len(report.ProtoReflect().GetUnknown()) != 0 {
+		return ErrEvidenceBatchInvalid
+	}
+	response, err := c.submitExclusiveEvidence(ctx, &agentv1.SubmitEntityEvidenceRequest{KubernetesRollout: report})
+	if err != nil {
+		return err
+	}
+	if receipt := response.GetKubernetesRollout(); receipt == nil || int(receipt.Pods) != len(report.Pods) || !exclusiveEvidenceReceipt(response, "kubernetes_rollout") {
+		return ErrEvidenceBatchInvalid
+	}
+	return nil
+}
+
 // SubmitKubernetesInventory sends one operation on the existing evidence
 // channel. The collector retains its generation ID, manifest and ordered
 // parts across a retry. A legacy generic acknowledgement cannot finish it.

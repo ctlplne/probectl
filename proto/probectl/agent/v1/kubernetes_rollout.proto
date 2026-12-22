@@ -1,0 +1,53 @@
+syntax = "proto3";
+
+package probectl.agent.v1;
+
+option go_package = "github.com/ctlplne/probectl/internal/gen/probectl/agent/v1;agentv1";
+
+// Exclusive operation on SubmitEntityEvidence: what one cluster namespace runs
+// right now, as its API server says, so that a rollout can tell which image an
+// agent's Pods were started from. The caller's evidence SVID supplies tenant and
+// collector; binding_id selects its operator-owned cluster and namespace. Each
+// report replaces the one before it.
+message KubernetesRolloutReport {
+  string binding_id = 1;
+  // The cluster's service-account issuer and its public keys (a JSON Web Key
+  // Set), as the API server publishes them. The control plane checks an agent's
+  // Pod token against these and never calls the cluster itself.
+  string issuer = 2;
+  bytes jwks = 3;
+  // Every Pod in the namespace that carries an agent ID, and no other.
+  repeated KubernetesRolloutPod pods = 4;
+}
+
+message KubernetesRolloutPod {
+  string uid = 1;
+  string name = 2;
+  string agent_id = 3; // the Pod's probectl.dev/agent-id label
+  // The image the container runtime started the agent container from. Empty when
+  // the runtime names no digest.
+  string image_digest = 4;
+  bool ready = 5; // the agent container runs and is ready, and the Pod is not going away
+}
+
+message KubernetesRolloutReceipt {
+  uint32 pods = 1;
+}
+
+// PresentKubernetesPod: the calling agent proves which Pod it runs in with the
+// token Kubernetes projected into that Pod (audience probectl-rollout). The
+// token is checked and dropped, never stored or logged.
+message PresentKubernetesPodRequest {
+  string token = 1;
+}
+
+message PresentKubernetesPodResponse {
+  bool accepted = 1;
+  string reason = 2; // why not, as a fixed code
+}
+
+// SPDX-License-Identifier: MPL-2.0
+//
+// This Source Code Form is subject to the terms of the Mozilla Public
+// License, v. 2.0. If a copy of the MPL was not distributed with this
+// file, You can obtain one at https://mozilla.org/MPL/2.0/.

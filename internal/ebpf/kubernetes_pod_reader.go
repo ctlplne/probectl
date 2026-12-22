@@ -7,6 +7,7 @@
 package ebpf
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -35,6 +36,7 @@ type kubernetesPodReader struct {
 	pageLimit string
 	tokenFile string
 	namespace string
+	accept    string // the media types to ask for; empty is JSON
 }
 
 type kubernetesPodSnapshot struct {
@@ -108,7 +110,7 @@ func (r *kubernetesPodReader) get(ctx context.Context, client *http.Client, quer
 	if err != nil {
 		return nil, errors.New("kubernetes: Pod inventory request is invalid")
 	}
-	request.Header.Set("Accept", "application/json")
+	request.Header.Set("Accept", cmp.Or(r.accept, "application/json"))
 	request.Header.Set("Authorization", "Bearer "+bearer)
 	response, err := client.Do(request)
 	if err != nil {
@@ -124,5 +126,5 @@ func (r *kubernetesPodReader) get(ctx context.Context, client *http.Client, quer
 	if response.StatusCode == http.StatusGone {
 		return nil, errKubernetesSnapshotExpired
 	}
-	return nil, fmt.Errorf("kubernetes: Pod inventory returned HTTP %d", response.StatusCode)
+	return nil, fmt.Errorf("kubernetes: the API server returned HTTP %d", response.StatusCode)
 }

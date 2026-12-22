@@ -107,6 +107,11 @@ type rolloutCreateRequest struct {
 	// Executables maps "<os>/<arch>" to the sha256 the release's signed
 	// checksums list for that platform's agent binary.
 	Executables map[string]string `json:"executables,omitempty"`
+	// Kubernetes says Digest is the image of agents that run in Kubernetes, and
+	// Manifests maps "<os>/<arch>" to the platform manifest that an image index
+	// names for it: a cluster may report either.
+	Kubernetes bool              `json:"kubernetes,omitempty"`
+	Manifests  map[string]string `json:"manifests,omitempty"`
 }
 
 type rolloutEndpointConfiguration struct {
@@ -127,6 +132,10 @@ func (s *Server) rolloutFleet(ctx context.Context, sc tenancy.Scope) ([]agent.Fl
 	if sc.Q == nil {
 		return nil, apierror.Unavailable("agent registry is not available")
 	}
+	images, err := (store.KubernetesRollouts{}).AgentImages(ctx, sc)
+	if err != nil {
+		return nil, err
+	}
 	var fleet []agent.FleetAgent
 	// SCALE-008: enumerate the fleet via the bounded cursor (ListPage) instead
 	// of one unbounded List — a tens-of-thousands-agent fleet would otherwise
@@ -142,11 +151,16 @@ func (s *Server) rolloutFleet(ctx context.Context, sc tenancy.Scope) ([]agent.Fl
 			// string alone (docs/guardrails.md G7-8). A gRPC agent's evidence is
 			// its own measurement of the executable it runs, reported with every
 			// registration and heartbeat and compared with the digest the rollout
-			// expects for the agent's platform. No agent reports the digest of the
-			// image or package it was deployed from, so FleetAgent.Digest stays
-			// empty: a rollout planned without expected executable digests has
-			// nothing to verify against and fails closed.
+			// expects for the agent's platform. An agent cannot say which image it
+			// was deployed from. Where the operator turned Kubernetes evidence on,
+			// its cluster says so for every Pod the agent has proved to be its own;
+			// everywhere else Images stays empty, and a rollout planned without
+			// expected executable digests has nothing to verify against and fails
+			// closed.
 			fa := agent.FleetAgent{ID: a.ID, TenantID: a.TenantID, Version: a.AgentVersion, CollectorPlane: a.CollectorPlane}
+			if found, ok := images[a.ID]; ok && a.Status != "revoked" {
+				fa.Images, fa.ImageProblem, fa.ImagesAt = found.Digests, found.Problem, found.ObservedAt
+			}
 			if a.LastSeenAt != nil {
 				fa.LastSeen = *a.LastSeenAt
 			}
@@ -209,6 +223,7 @@ func (s *Server) handleCreateRollout(w http.ResponseWriter, r *http.Request) err
 	artifact := agent.VerifiedArtifact{
 		Version: req.Version, Digest: req.Digest, Method: req.VerifyMethod,
 		VerifiedBy: auditActor(r), Executables: req.Executables,
+		Kubernetes: req.Kubernetes, Manifests: req.Manifests,
 	}
 	if req.Endpoint != nil {
 		artifact.Endpoint = &agent.EndpointArtifact{
@@ -256,6 +271,9 @@ func (s *Server) handleCreateRollout(w http.ResponseWriter, r *http.Request) err
 		}
 		if len(req.Executables) > 0 {
 			auditData["executables"] = req.Executables
+		}
+		if req.Kubernetes {
+			auditData["kubernetes"], auditData["manifests"] = true, req.Manifests
 		}
 		if err := s.recordAudit(ctx, sc, r, "rollout.create", id, auditData); err != nil {
 			return err
@@ -504,6 +522,9 @@ func rolloutView(id string, p *agent.RolloutPlan) map[string]any {
 		// Rows the registry records as collectors are not members of a plan
 		// that names the agent executable; the count keeps that visible.
 		view["excluded_collectors"] = p.ExcludedCollectors
+	}
+	if p.Target.Kubernetes {
+		view["kubernetes"], view["manifests"] = true, p.Target.Manifests
 	}
 	if p.Target.Endpoint != nil {
 		view["endpoint"] = rolloutEndpointConfiguration{

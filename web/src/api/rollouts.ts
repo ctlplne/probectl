@@ -23,6 +23,10 @@ export interface Rollout {
   endpoint?: { platform: string; executable_identity: string }
   /** Expected SHA-256 of the agent executable per platform (`<os>/<arch>`). */
   executables?: Record<string, string>
+  /** The digest is a container image that agents in Kubernetes run. */
+  kubernetes?: boolean
+  /** The platform manifests (`<os>/<arch>`) that a Kubernetes rollout's image index names. */
+  manifests?: Record<string, string> | null
   /** Registry rows left out of an executables rollout because they are collectors. */
   excluded_collectors?: number
   halted: boolean

@@ -234,6 +234,7 @@ and destroying the evidence key makes them unreadable (`tenantlife.go` lines
 | Incident correlation overrides | None. The table has no age prune in the lifecycle engine | Deletes rows whose creator, reverser, target, prefix or reason text matches (`subject.go` lines 491-496) |
 | Dashboards, report schedules and report artifacts | Reports: `PROBECTL_REPORT_RETENTION_DAYS`, off by default. The daily sweep deletes older reports, except the assessment of a prospect engagement that is still open, and appends `lifecycle.retention_sweep` receipts. The tenant `object_retention_days` clock does not apply. Dashboards and schedules have no age clock; their owner deletes them ([Dashboard reporting](dashboard-reporting.md)) | Deletes rows whose owner, generator or dashboard definition matches (`subject.go` lines 265-280) |
 | Kubernetes inventory evidence | The derived identity clock deletes whole generations whose validity window ended before the cutoff, and uploads that were never finished ([`kubernetes_inventory_retention.go`](../internal/store/kubernetes_inventory_retention.go) lines 18-51) | Matches original identities and addresses |
+| Kubernetes rollout evidence: the latest Pod list of each reporting namespace, and which Pods proved themselves | Replaced in place and ignored after five minutes. An agent's old proofs go with its next one; the rest go with their source assignment. Pod tokens are never stored | None: the rows name Pods and agents, not people |
 
 ### Audit entries and the erase boundary
 

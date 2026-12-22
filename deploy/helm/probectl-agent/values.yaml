@@ -326,6 +326,36 @@ flushSpool:
   mountPath: /var/lib/probectl-ebpf-agent/spool
   sizeLimit: 128Mi
 
+# Let a rollout verify which image these Pods run (docs/ops/fleet-rollout.md,
+# "Verify the image of agents in Kubernetes"). Off by default. Turned on, it does
+# two things:
+#   1. every agent Pod shows the control plane a token that Kubernetes issued to
+#      that Pod, for this purpose only and for ten minutes, over controlPlane;
+#   2. one small Deployment reports what this cluster's API server says those
+#      Pods run. Its service account may list Pods in this namespace and nothing
+#      else, and it needs a registered identity of its own.
+rolloutEvidence:
+  kubernetes:
+    enabled: false
+    interval: ""   # "" = 1m; how often each Pod shows its token
+    collector:
+      agentID: ""    # a second collector: register it with plane=ebpf, then plane=entity
+      bindingID: ""  # the id that `probectl entities kubernetes-source-assign` returned for this namespace
+      interval: 30s
+      # A Secret with cert.pem and key.pem from the plane=entity registration and
+      # server-ca.pem. That certificate lasts a day: the collector renews it through
+      # controlPlane.apiURL and keeps the renewed one on its own volume.
+      identity:
+        existingSecret: ""
+      persistence:
+        enabled: true
+        size: 16Mi
+        storageClass: ""
+        existingClaim: ""
+      resources:
+        requests: { cpu: 10m, memory: 32Mi }
+        limits: { cpu: 100m, memory: 128Mi }
+
 health:
   enabled: true
   mode: exec

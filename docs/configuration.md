@@ -1634,6 +1634,8 @@ Grant the Kubernetes service account `list` and `watch` within that namespace fo
 | `evidence_key_file` | Required | Private key for that certificate. |
 | `evidence_ca_file` | Required | CA bundle for verifying the evidence listener. |
 | `evidence_server_name` | Host in `evidence_grpc_addr` | TLS hostname override when needed. |
+| `evidence_rotate_url` | (none) | The control plane's `https://` API. The collector renews its evidence certificate there at two thirds of its lifetime and replaces the two files, so their directory must be writable. Empty leaves renewal to you: the certificate lasts at most a day. |
+| `evidence_identity_seed_dir` | (none) | A read-only directory, such as a mounted Secret, with the `cert.pem` and `key.pem` from registration. The collector copies them to `evidence_cert_file` and `evidence_key_file` unless those already hold a later certificate of the same identity. |
 
 The block also requires `agent_id` at the top level of the eBPF configuration. A block without a registered collector, a valid namespace, a binding ID and the evidence address, certificate, key and CA refuses to start.
 
@@ -1644,6 +1646,18 @@ For Flow Explorer, set `flow_clock_error_ms` in the source assignment to the mea
 The `src_k8s_*` and `dst_k8s_*` fields expose cluster, namespace, Pod, workload and Service identity in Flow Explorer. They require current `entities.read` and `flow.read` access to the contributing sources. A Service VIP can identify the Service. A Pod IP can identify the Pod and its proven controller chain. Missing original timing, conflicting assignments and uncovered intervals produce blank dimensions. Rollups cannot recover these raw event-time dimensions. Kubernetes evidence ages out with the derived identity retention policy.
 
 In Topology, select the collector's routing context and enable **Show Kubernetes inventory**. Nodes carry the observed cluster, namespace and time. Controller ownership and Service backend edges describe Kubernetes inventory at that time. The CLI accepts the same options with `probectl topology show --query context_id=<uuid> --query include_kubernetes=true`. Use `--query at=<RFC3339>` for a historical instant. The native MCP `topology_kubernetes` tool takes `context_id` and an optional `at` under the same current tenant, collector and source authorization.
+
+#### Kubernetes rollout evidence
+
+Two optional parts let a rollout verify which image the agents' Pods run ([Verify the image of agents in Kubernetes](ops/fleet-rollout.md#verify-the-image-of-agents-in-kubernetes)). The agent chart sets both from `rolloutEvidence.kubernetes`.
+
+- **In each agent**, the `rollout_evidence` YAML block shows the control plane the token of the Pod the agent runs in, over `control_plane.grpc_addr`. It has no environment form.
+- **In one collector**, `probectl-ebpf-agent --rollout-evidence-only` uses the `kubernetes_inventory` block above to report the agents' Pods in its namespace. It uploads no inventory, and its service account needs only `list` on Pods. It reports the Pods that carry the label `probectl.dev/agent-id`, and of those only their name, UID, readiness and the image digest of the container named `agent`.
+
+| `rollout_evidence` key | Default | Description |
+| --- | --- | --- |
+| `token_file` | Required | A projected service-account token with the audience `probectl-rollout`, read again each time. |
+| `interval` | `1m` | How often the agent shows it. At least `10s`; the control plane counts a proof for five minutes. |
 
 #### Agent→bus TLS/SASL (eBPF, endpoint, flow, and device agents)
 

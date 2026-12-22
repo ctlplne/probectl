@@ -623,8 +623,8 @@ var surfaceCommands = map[string]surfaceCommand{
 	}},
 	"rollout": {Name: "rollout", Summary: "fleet rollouts", Ops: map[string]apiOp{
 		"list": {Method: http.MethodGet, Path: "/v1/rollouts"},
-		"create": {Method: http.MethodPost, Path: "/v1/rollouts", BodyPairs: map[string]string{"executable": "executables"},
-			Description: "plan a staged rollout; --executable <os>/<arch>=sha256:<hex> (repeatable) records the agent binary digest the release's signed checksums list for each platform, which verification compares with what every agent measures itself running"},
+		"create": {Method: http.MethodPost, Path: "/v1/rollouts", BodyPairs: map[string]string{"executable": "executables", "manifest": "manifests"},
+			Description: "plan a staged rollout; --executable <os>/<arch>=sha256:<hex> (repeatable) records the agent binary digest the release's signed checksums list for each platform, which verification compares with what every agent measures itself running; for agents in Kubernetes put \"kubernetes\": true in the body and add --manifest <os>/<arch>=sha256:<hex> for each platform of the image"},
 		"get":     {Method: http.MethodGet, Path: "/v1/rollouts/{id}", ArgName: "id"},
 		"advance": {Method: http.MethodPost, Path: "/v1/rollouts/{id}/advance", ArgName: "id"},
 		"halt":    {Method: http.MethodPost, Path: "/v1/rollouts/{id}/halt", ArgName: "id"},

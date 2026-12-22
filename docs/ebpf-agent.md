@@ -425,8 +425,10 @@ key and certificate authority ([CA](glossary.md#ca), `config.go:62-64`, `kuberne
 `cmd/probectl-ebpf-agent/main.go:193,224-251`); [Configuration](configuration.md#kubernetes-inventory-collector)
 owns it. The rest of this paragraph is the policy channel. With
 `control_plane.grpc_addr` set, the agent opens an mTLS channel to the control
-plane's agent gRPC service. It carries policy only: the tenant's redaction floor
-in, the agent's capture posture out. Flows still go to the bus
+plane's agent gRPC service. It carries policy: the tenant's redaction floor
+in, the agent's capture posture out. With `rollout_evidence` set it also carries
+the token of the agent's own Pod, so that [a rollout can verify its
+image](ops/fleet-rollout.md#verify-the-image-of-agents-in-kubernetes). Flows still go to the bus
 (`config.go:56-61`). The agent's client certificate is its registered identity:
 its SPIFFE id names the tenant and the collector `agent_id`, and the control
 plane reads the tenant from the certificate, never from a request
@@ -803,9 +805,9 @@ unit, and container and Kubernetes `securityContext` examples.
 | You see | Cause | What to do |
 |---|---|---|
 | `ebpf capability probe` with `mode":"unavailable"` and a `reason` | One row of the [probe table](#kernel-and-btf-requirements): no BTF, kernel below 5.8, a missing capability, lockdown, or a build without `-tags ebpf`. | Fix the named condition. Do not grant `CAP_SYS_ADMIN` for a kernel the probe marks unavailable. |
+| `ebpf control-plane identity seed not applied` with `operation not permitted` | The seccomp profile on the node is from a chart before v0.7.11. It refused `symlinkat`, which the agent uses to swap its certificate in one step. | Upgrade the chart. Its init container writes the current profile on every start. If you load `deploy/agent/seccomp.json` yourself, replace it. |
 | `BPF object ... digest mismatch ... refusing kernel load` | The embedded object differs from its manifest row. | Reinstall a signed build; run `make ebpf-agent` if you built it yourself. |
 | `no build-time digest for BPF object ... refusing to load` | The manifest lacks a row for an object the build embeds. | Regenerate with `make ebpf-agent`. |
-| `ebpf control-plane identity seed not applied` with `operation not permitted` | The seccomp profile on the node is from a chart before v0.7.11. It refused `symlinkat`, which the agent uses to swap its certificate in one step. | Upgrade the chart. Its init container writes the current profile on every start. If you load `deploy/agent/seccomp.json` yourself, replace it. |
 | `REJECTED flow: source asserted a foreign tenant` | A fixture or source names a tenant other than the agent's. | Fix the fixture or the `tenant_id`. |
 | A control-plane `REJECTED ... tenant verification failed` line (topology `topologyapi.go:472`, compliance `complianceapi.go:285`, NDR `ndr.go:177`, TLS posture `ebpftls.go:153`) | The `(tenant_id, agent_id)` pair is not in the registry, or the shared lane is refused in strict-lane mode. | Register the collector and set `agentID`; set `bus.namespace`. |
 | `ebpf publish FAILED ... MESSAGE_TOO_LARGE` and pod `0/1 READY` | A record exceeded the bus limit. | Lower `max_batch_bytes`; see [Configuration](configuration.md#ebpf-host-agent). |

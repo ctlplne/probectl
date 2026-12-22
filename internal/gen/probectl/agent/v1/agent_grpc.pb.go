@@ -42,6 +42,7 @@ const (
 	AgentService_ReportL7Posture_FullMethodName         = "/probectl.agent.v1.AgentService/ReportL7Posture"
 	AgentService_SubmitEntityEvidence_FullMethodName    = "/probectl.agent.v1.AgentService/SubmitEntityEvidence"
 	AgentService_ReportPath_FullMethodName              = "/probectl.agent.v1.AgentService/ReportPath"
+	AgentService_PresentKubernetesPod_FullMethodName    = "/probectl.agent.v1.AgentService/PresentKubernetesPod"
 )
 
 // AgentServiceClient is the client API for AgentService service.
@@ -106,6 +107,11 @@ type AgentServiceClient interface {
 	// supplies tenant and agent; the control plane checks the test belongs to
 	// that tenant and bounds the trace before storing it.
 	ReportPath(ctx context.Context, in *ReportPathRequest, opts ...grpc.CallOption) (*ReportPathResponse, error)
+	// PresentKubernetesPod lets an agent that runs in Kubernetes prove which Pod it
+	// is, so that a rollout can verify the image that Pod was started from. Off
+	// unless the operator turned rollout evidence on. It changes nothing on the
+	// agent and answers nothing about the cluster.
+	PresentKubernetesPod(ctx context.Context, in *PresentKubernetesPodRequest, opts ...grpc.CallOption) (*PresentKubernetesPodResponse, error)
 }
 
 type agentServiceClient struct {
@@ -258,6 +264,16 @@ func (c *agentServiceClient) ReportPath(ctx context.Context, in *ReportPathReque
 	return out, nil
 }
 
+func (c *agentServiceClient) PresentKubernetesPod(ctx context.Context, in *PresentKubernetesPodRequest, opts ...grpc.CallOption) (*PresentKubernetesPodResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(PresentKubernetesPodResponse)
+	err := c.cc.Invoke(ctx, AgentService_PresentKubernetesPod_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // AgentServiceServer is the server API for AgentService service.
 // All implementations must embed UnimplementedAgentServiceServer
 // for forward compatibility.
@@ -320,6 +336,11 @@ type AgentServiceServer interface {
 	// supplies tenant and agent; the control plane checks the test belongs to
 	// that tenant and bounds the trace before storing it.
 	ReportPath(context.Context, *ReportPathRequest) (*ReportPathResponse, error)
+	// PresentKubernetesPod lets an agent that runs in Kubernetes prove which Pod it
+	// is, so that a rollout can verify the image that Pod was started from. Off
+	// unless the operator turned rollout evidence on. It changes nothing on the
+	// agent and answers nothing about the cluster.
+	PresentKubernetesPod(context.Context, *PresentKubernetesPodRequest) (*PresentKubernetesPodResponse, error)
 	mustEmbedUnimplementedAgentServiceServer()
 }
 
@@ -368,6 +389,9 @@ func (UnimplementedAgentServiceServer) SubmitEntityEvidence(context.Context, *Su
 }
 func (UnimplementedAgentServiceServer) ReportPath(context.Context, *ReportPathRequest) (*ReportPathResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ReportPath not implemented")
+}
+func (UnimplementedAgentServiceServer) PresentKubernetesPod(context.Context, *PresentKubernetesPodRequest) (*PresentKubernetesPodResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method PresentKubernetesPod not implemented")
 }
 func (UnimplementedAgentServiceServer) mustEmbedUnimplementedAgentServiceServer() {}
 func (UnimplementedAgentServiceServer) testEmbeddedByValue()                      {}
@@ -606,6 +630,24 @@ func _AgentService_ReportPath_Handler(srv interface{}, ctx context.Context, dec 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AgentService_PresentKubernetesPod_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PresentKubernetesPodRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(AgentServiceServer).PresentKubernetesPod(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: AgentService_PresentKubernetesPod_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(AgentServiceServer).PresentKubernetesPod(ctx, req.(*PresentKubernetesPodRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // AgentService_ServiceDesc is the grpc.ServiceDesc for AgentService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -656,6 +698,10 @@ var AgentService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ReportPath",
 			Handler:    _AgentService_ReportPath_Handler,
+		},
+		{
+			MethodName: "PresentKubernetesPod",
+			Handler:    _AgentService_PresentKubernetesPod_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

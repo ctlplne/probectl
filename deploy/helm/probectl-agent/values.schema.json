@@ -448,6 +448,45 @@
         "mountPath": { "type": "string", "pattern": "^/" },
         "sizeLimit": { "type": "string", "minLength": 1 }
       }
+    },
+    "rolloutEvidence": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kubernetes": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "interval": { "type": "string", "pattern": "^([0-9]+(s|m|h))*$" },
+            "collector": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "agentID": { "type": "string" },
+                "bindingID": { "type": "string" },
+                "interval": { "type": "string", "pattern": "^([0-9]+(s|m|h))+$" },
+                "identity": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": { "existingSecret": { "type": "string" } }
+                },
+                "persistence": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "enabled": { "type": "boolean" },
+                    "size": { "type": "string", "minLength": 1 },
+                    "storageClass": { "type": "string" },
+                    "existingClaim": { "type": "string" }
+                  }
+                },
+                "resources": { "type": "object" }
+              }
+            }
+          }
+        }
+      }
     }
   }
 }

@@ -72,6 +72,34 @@ function currentWave(rollout: Rollout): RolloutWave | undefined {
   return rollout.waves.find((wave) => wave.status !== 'complete')
 }
 
+function gateText(rollout: Rollout, t: TFn) {
+  if (rollout.endpoint) return t('admin.rollout.endpoint.gate', { target: rollout.target })
+  if (rollout.kubernetes) return t('admin.rollout.kubernetes.gate', { target: rollout.target })
+  if (rollout.executables) return t('admin.rollout.executables.gate', { target: rollout.target })
+  return t('admin.rollout.gate.description', { target: rollout.target })
+}
+
+/** One row per platform, in a stable order. */
+function PlatformDigests({
+  digests,
+  label,
+}: {
+  digests?: Record<string, string> | null
+  label: 'admin.rollout.executables.digest' | 'admin.rollout.kubernetes.manifest'
+}) {
+  const { t } = useI18n()
+  return Object.entries(digests ?? {})
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([platform, digest]) => (
+      <div key={platform}>
+        <dt>{t(label, { platform })}</dt>
+        <dd className={styles.rolloutDigest}>
+          <code dir="ltr">{digest}</code>
+        </dd>
+      </div>
+    ))
+}
+
 function RolloutArtifactEvidence({ rollout }: { rollout: Rollout }) {
   const { t } = useI18n()
   return (
@@ -84,16 +112,8 @@ function RolloutArtifactEvidence({ rollout }: { rollout: Rollout }) {
           <code dir="ltr">{rollout.digest}</code>
         </dd>
       </div>
-      {Object.entries(rollout.executables ?? {})
-        .sort(([left], [right]) => left.localeCompare(right))
-        .map(([platform, digest]) => (
-          <div key={platform}>
-            <dt>{t('admin.rollout.executables.digest', { platform })}</dt>
-            <dd className={styles.rolloutDigest}>
-              <code dir="ltr">{digest}</code>
-            </dd>
-          </div>
-        ))}
+      <PlatformDigests digests={rollout.executables} label="admin.rollout.executables.digest" />
+      <PlatformDigests digests={rollout.manifests} label="admin.rollout.kubernetes.manifest" />
       {rollout.executables && (
         <div>
           <dt>{t('admin.rollout.executables.collectors')}</dt>
@@ -359,16 +379,7 @@ export function RolloutCard({ available }: { available: boolean | undefined }) {
                   <RolloutArtifactEvidence rollout={selected} />
                   <div>
                     <dt>{t('admin.rollout.gate.title')}</dt>
-                    <dd>
-                      {t(
-                        selected.endpoint
-                          ? 'admin.rollout.endpoint.gate'
-                          : selected.executables
-                            ? 'admin.rollout.executables.gate'
-                            : 'admin.rollout.gate.description',
-                        { target: selected.target },
-                      )}
-                    </dd>
+                    <dd>{gateText(selected, t)}</dd>
                   </div>
                   {selected.halt_reason ? (
                     <div>

@@ -68,6 +68,10 @@ spec:
     metadata:
       labels:
         {{- include "probectl-agent.selectorLabels" . | nindent 8 }}
+        {{- if .Values.rolloutEvidence.kubernetes.enabled }}
+        # The rollout evidence collector reports the Pods that carry this label.
+        probectl.dev/agent-id: {{ $agentID | quote }}
+        {{- end }}
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
         {{- if and .Values.metrics.enabled (not .Values.metrics.podMonitor.enabled) }}
@@ -301,6 +305,11 @@ spec:
             - name: config
               mountPath: /etc/probectl
               readOnly: true
+            {{- if .Values.rolloutEvidence.kubernetes.enabled }}
+            - name: rollout-token
+              mountPath: /var/run/secrets/probectl-rollout
+              readOnly: true
+            {{- end }}
             - name: btf
               mountPath: /sys/kernel/btf/vmlinux
               readOnly: true
@@ -366,6 +375,18 @@ spec:
         - name: config
           configMap:
             name: {{ include "probectl-agent.fullname" . }}
+        {{- if .Values.rolloutEvidence.kubernetes.enabled }}
+        # A token for this Pod and this purpose only: its audience is not the
+        # Kubernetes API, which refuses it.
+        - name: rollout-token
+          projected:
+            defaultMode: 0400
+            sources:
+              - serviceAccountToken:
+                  audience: probectl-rollout
+                  expirationSeconds: 600
+                  path: token
+        {{- end }}
         {{- if and (eq .Values.seccomp.type "Localhost") .Values.seccomp.installProfile }}
         # EBPF-003: the bundled strict profile + the node kubelet seccomp root,
         # used only by the install-seccomp-profile initContainer.

@@ -19765,6 +19765,22 @@
                   "verify_method": {"type": "string"},
                   "canary_percent": {"type": "integer"},
                   "early_percent": {"type": "integer"},
+                  "kubernetes": {
+                    "type": "boolean",
+                    "description": "The digest is a container image that agents in Kubernetes run. The rollout then takes only the agents whose cluster reports their Pods (the agent chart's rolloutEvidence.kubernetes), and verification needs every one of an agent's Pods to run the image and to have proved itself."
+                  },
+                  "manifests": {
+                    "type": "object",
+                    "description": "Only with kubernetes: the platform manifest that the image index in digest names for each platform, keyed by <os>/<arch>. A cluster reports either the index or the manifest, and both are accepted.",
+                    "maxProperties": 16,
+                    "propertyNames": {
+                      "pattern": "^[a-z0-9]{1,16}/[a-z0-9]{1,16}$"
+                    },
+                    "additionalProperties": {
+                      "type": "string",
+                      "pattern": "^sha256:[a-f0-9]{64}$"
+                    }
+                  },
                   "executables": {
                     "type": "object",
                     "description": "Expected SHA-256 of the agent executable per platform, keyed by <os>/<arch> such as linux/amd64, taken from the release's signed checksums. Verification completes a wave only when every member's measured running executable equals the digest for its platform.",

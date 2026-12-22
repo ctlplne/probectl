@@ -59,15 +59,20 @@ type FleetAgent struct {
 	ID       string
 	TenantID string
 	Version  string
-	// Digest is the exact artifact digest the agent reports it is running
-	// (sha256:<hex>). Verify requires it to equal the rollout's deployed digest
-	// before completing a wave — the self-reported Version is only a label, and
-	// an old or tampered binary can carry the target version while running a
-	// different image (RTO-24; docs/guardrails.md G7-8). Empty means the agent
-	// has not reported a deployed digest, which Verify treats as unverified
-	// (fail closed), never as "on the target".
-	Digest   string
 	LastSeen time.Time
+
+	// Images are the digests (sha256:<hex>) of the images the agent's Pods were
+	// started from, as their cluster's own API server names them; one agent
+	// identity can cover a Pod on every node. Verify requires each of them to be
+	// one the rollout deploys before it completes a wave: the self-reported
+	// Version is only a label, and an old or tampered binary can carry the target
+	// version while running a different image (RTO-24; docs/guardrails.md G7-8).
+	// None means unverified (fail closed), never "on the target", and
+	// ImageProblem says why there is none. ImagesAt is the age of the oldest
+	// piece of evidence behind them.
+	Images       []string
+	ImageProblem string
+	ImagesAt     time.Time
 
 	// Native endpoint evidence comes from the enrolled agent. It describes
 	// the executable in use rather than the enclosing installer package.
@@ -112,22 +117,51 @@ type VerifiedArtifact struct {
 	// compares each gRPC agent's measured executable instead of waiting for a
 	// deployed-artifact digest no agent reports.
 	Executables map[string]string `json:",omitempty"`
+	// Kubernetes says that Digest is a container image that agents in Kubernetes
+	// run. The plan then takes only the agents whose cluster reports their Pods.
+	Kubernetes bool `json:",omitempty"`
+	// Manifests maps a platform to the manifest that Digest, a signed
+	// multi-platform index, names for it. A container runtime reports whichever
+	// of the two it resolved, and both are the signed artifact.
+	Manifests map[string]string `json:",omitempty"`
 }
 
 // measured reports whether Verify judges members by a measurement of the
 // code they run (a managed endpoint's identity or a gRPC agent's executable).
 func (a VerifiedArtifact) measured() bool { return a.Endpoint != nil || len(a.Executables) > 0 }
 
-func (a VerifiedArtifact) validExecutables() error {
-	if len(a.Executables) > maxExecutablePlatforms {
-		return fmt.Errorf("agent: rollout artifact carries more than %d executable platforms", maxExecutablePlatforms)
+func validPlatformDigests(what string, digests map[string]string) error {
+	if len(digests) > maxExecutablePlatforms {
+		return fmt.Errorf("agent: rollout artifact carries more than %d %s platforms", maxExecutablePlatforms, what)
 	}
-	for platform, digest := range a.Executables {
+	for platform, digest := range digests {
 		if !platformRE.MatchString(platform) || !digestRE.MatchString(digest) {
-			return fmt.Errorf("agent: rollout executable digests map <os>/<arch> to sha256:<64 hex> (got %q)", platform)
+			return fmt.Errorf("agent: rollout %s digests map <os>/<arch> to sha256:<64 hex> (got %q)", what, platform)
 		}
 	}
 	return nil
+}
+
+// imageMismatch judges the images the agent's Pods run against the signed index
+// and the platform manifests it names. One Pod on another image is enough to
+// hold the wave.
+func (a VerifiedArtifact) imageMismatch(agent FleetAgent) string {
+	if len(agent.Images) == 0 {
+		if agent.ImageProblem != "" {
+			return agent.ImageProblem
+		}
+		return "has not reported the deployed artifact digest"
+	}
+	for _, got := range agent.Images {
+		signed := got == a.Digest
+		for _, manifest := range a.Manifests {
+			signed = signed || got == manifest
+		}
+		if !signed {
+			return fmt.Sprintf("runs image %s, not the deployed %s", got, a.Digest)
+		}
+	}
+	return ""
 }
 
 // EndpointArtifact binds a native installer to its expected running image.
@@ -179,8 +213,12 @@ func (a VerifiedArtifact) Validate() error {
 		return fmt.Errorf("agent: native endpoint installer and executable require distinct identities")
 	case a.Endpoint != nil && len(a.Executables) > 0:
 		return fmt.Errorf("agent: a rollout targets either a native endpoint installer or agent executables, not both")
+	case a.Kubernetes && a.measured():
+		return fmt.Errorf("agent: a rollout targets either a container image in Kubernetes, or agent executables or an endpoint installer")
+	case len(a.Manifests) > 0 && !a.Kubernetes:
+		return fmt.Errorf("agent: manifests belong to a container image in Kubernetes; set kubernetes too")
 	}
-	return a.validExecutables()
+	return errors.Join(validPlatformDigests("executable", a.Executables), validPlatformDigests("manifest", a.Manifests))
 }
 
 // executableDigestMismatch judges a gRPC agent's own measurement against the
@@ -204,9 +242,12 @@ func (a VerifiedArtifact) executableDigestMismatch(agent FleetAgent) string {
 // executable digests leaves out managed endpoint devices, rows the registry
 // records as collectors, and agents measured on a platform it carries no
 // digest for; a gRPC agent that has reported no platform yet stays in, so it
-// holds the wave until it runs a measuring build.
+// holds the wave until it runs a measuring build. A container image takes only
+// agents whose cluster reports their Pods.
 func (a VerifiedArtifact) targets(agent FleetAgent) bool {
 	switch {
+	case a.Kubernetes:
+		return len(agent.Images) > 0 || agent.ImageProblem != ""
 	case a.Endpoint != nil:
 		return agent.EndpointPlatform == a.Endpoint.Platform
 	case len(a.Executables) == 0:
@@ -239,10 +280,7 @@ func (a VerifiedArtifact) executableMismatch(agent FleetAgent) string {
 		return a.executableDigestMismatch(agent)
 	}
 	if a.Endpoint == nil {
-		if agent.Digest != a.Digest {
-			return digestStragglerReason(agent.Digest, a.Digest)
-		}
-		return ""
+		return a.imageMismatch(agent)
 	}
 	if agent.EndpointPlatform != a.Endpoint.Platform {
 		return "does not report the target endpoint platform"
@@ -472,6 +510,8 @@ func (p *RolloutPlan) Verify(fleet []FleetAgent, now time.Time) (complete bool, 
 		observedAt := a.LastSeen
 		if p.Target.measured() {
 			observedAt = a.ExecutableMeasuredAt
+		} else if !a.ImagesAt.IsZero() {
+			observedAt = a.ImagesAt
 		}
 		switch mismatch := p.Target.executableMismatch(a); {
 		case !ok:
@@ -506,17 +546,6 @@ func (p *RolloutPlan) Verify(fleet []FleetAgent, now time.Time) (complete bool, 
 		return false, fmt.Errorf("%w — %s", ErrRolloutVerificationHalted, p.HaltReason)
 	}
 	return false, nil // inside the window: keep converging, verify again
-}
-
-// digestStragglerReason explains why a member on the target version is still a
-// straggler: it has not reported the deployed artifact digest at all, or it
-// reports a different one (RTO-24). An empty digest is the common case before
-// the agent reports what it is actually running — unverified, never "converged".
-func digestStragglerReason(got, want string) string {
-	if strings.TrimSpace(got) == "" {
-		return "has not reported the deployed artifact digest"
-	}
-	return fmt.Sprintf("reports digest %s, not the deployed %s", got, want)
 }
 
 // Halt stops the rollout immediately on operator command (OPS-002): the

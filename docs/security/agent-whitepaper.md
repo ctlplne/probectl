@@ -51,6 +51,7 @@ non-test code, and no row names a probectl-operated service.
 | eBPF | The control plane agent gRPC listener, only when `control_plane.grpc_addr` is set | mTLS | `control_plane.*` |
 | eBPF | The control plane HTTPS [API](../glossary.md#api), to renew its certificate | TLS | `control_plane.rotate_url` |
 | eBPF | The [Kubernetes](../glossary.md#kubernetes) API, only when `kubernetes_inventory` is set | HTTPS with a configured trust bundle file and token file | `kubernetes_inventory` |
+| eBPF | The control plane agent gRPC listener again, to show its Pod's token, only when `rollout_evidence` is set | mTLS | `rollout_evidence` ([`kubernetes_rollout.go`](../../internal/ebpf/kubernetes_rollout.go)) |
 | Canary | The control plane agent gRPC listener | mTLS | `control_plane.grpc_addr` |
 | eBPF | The control plane evidence gRPC listener, only when `kubernetes_inventory.evidence_grpc_addr` is set | mTLS | `kubernetes_inventory` ([`main.go`](../../cmd/probectl-ebpf-agent/main.go), [`kubernetes_inventory.go`](../../internal/ebpf/kubernetes_inventory.go), [`entity_client.go`](../../internal/agent/entity_client.go)) |
 | eBPF (`admission-check` CronJob) | The Kubernetes API, to read the Kyverno policy and webhook configuration | HTTPS with the service-account token and [CA](../glossary.md#ca) file | `admission.imageIntegrity.webhookCheck` in [`values.yaml`](../../deploy/helm/probectl-agent/values.yaml) ([`admissioncheck.go`](../../internal/ebpf/admissioncheck.go)) |
@@ -58,10 +59,10 @@ non-test code, and no row names a probectl-operated service.
 | Canary | An S3-compatible object store, only when `artifact_store.mode` is `s3` | The store's endpoint | `artifact_store.*` ([`main.go`](../../cmd/probectl-agent/main.go), [`config.go`](../../internal/agent/config.go)) |
 | Canary, dev only | `http://localhost` enrollment | Plaintext, loopback addresses only | `enroll.allow_plaintext_loopback`. Production enrollment is HTTPS only ([`config.go`](../../internal/agent/config.go), [`identity.go`](../../internal/agent/identity.go)) |
 
-The eBPF agent's non-test network code is in six files under
+The eBPF agent's non-test network code is in seven files under
 [`internal/ebpf/`](../../internal/ebpf/): `admissioncheck.go`, `health.go`,
-`kubernetes_pod_reader.go`, `kubernetes_pod_watch.go`, `l7floor.go` and
-`rotate.go`. The evidence connection reuses the canary client in `internal/agent`.
+`kubernetes_pod_reader.go`, `kubernetes_pod_watch.go`, `kubernetes_rollout.go`,
+`l7floor.go` and `rotate.go`. The evidence connection reuses the canary client in `internal/agent`.
 The canary agent's control-plane dials are in [`client.go`](../../internal/agent/client.go),
 [`entity_client.go`](../../internal/agent/entity_client.go) and
 [`identity.go`](../../internal/agent/identity.go). Probe traffic to the targets

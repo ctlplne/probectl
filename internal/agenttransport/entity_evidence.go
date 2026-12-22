@@ -58,50 +58,7 @@ func (svc *service) SubmitEntityEvidence(ctx context.Context, req *agentv1.Submi
 	if err != nil {
 		return nil, err
 	}
-	if req.GetKubernetesInventory() != nil {
-		response, err := svc.submitKubernetesInventory(ctx, id, serial, req)
-		if err == nil {
-			outcome = "accepted"
-		}
-		return response, err
-	}
-	if req.PublicRoutingPeerTable != nil || req.PublicRoutingMessage != nil {
-		response, accepted, err := svc.submitPublicRoutingEvidence(ctx, id, serial, req)
-		if accepted {
-			outcome = "accepted"
-		}
-		return response, err
-	}
-	if resolverEvidence(req) {
-		response, err := svc.submitResolverEvidence(ctx, id, serial, req)
-		if err == nil {
-			outcome = "accepted"
-		}
-		return response, err
-	}
-	if req.GetBmpSessionEvidence() != nil {
-		response, err := svc.submitBMPSessionEvidence(ctx, id, serial, req)
-		if err == nil {
-			outcome = "accepted"
-		}
-		return response, err
-	}
-	if req.GetDeviceCounter() != nil {
-		response, err := svc.submitDeviceCounterEvidence(ctx, id, serial, req)
-		if err == nil {
-			outcome = "accepted"
-		}
-		return response, err
-	}
-	if req.GetFlowRouting() != nil {
-		response, err := svc.submitFlowRoutingEvidence(ctx, id, req)
-		if err == nil {
-			outcome = "accepted"
-		}
-		return response, err
-	}
-	if req.GetRoutingPeerUp() != nil || req.GetRoutingMessage() != nil {
-		response, accepted, err := svc.submitRoutingEvidence(ctx, id, serial, req)
+	if response, accepted, typed, err := svc.submitTypedEvidence(ctx, id, serial, req); typed {
 		if accepted {
 			outcome = "accepted"
 		}
@@ -189,6 +146,35 @@ func (svc *service) SubmitEntityEvidence(ctx context.Context, req *agentv1.Submi
 		Accepted: uint32(accepted), Unresolved: uint32(unresolved),
 		FaultsPersisted: uint32(faultsPersisted), IcmpMeasurementsPersisted: uint32(icmpRetained), ProbeOutcomesPersisted: uint32(outcomesRetained), InterfaceStatesPersisted: uint32(statesRetained), BmpPeerSessionsPersisted: uint32(sessionsRetained),
 	}, nil
+}
+
+// submitTypedEvidence runs the one typed operation a request carries. A batch of
+// observations and faults is none, and typed is false.
+func (svc *service) submitTypedEvidence(ctx context.Context, id crypto.SPIFFEID, serial string,
+	req *agentv1.SubmitEntityEvidenceRequest) (response *agentv1.SubmitEntityEvidenceResponse, accepted, typed bool, err error) {
+	switch {
+	case req.GetKubernetesInventory() != nil:
+		response, err = svc.submitKubernetesInventory(ctx, id, serial, req)
+	case req.GetKubernetesRollout() != nil:
+		response, err = svc.submitKubernetesRollout(ctx, id, serial, req)
+	case req.PublicRoutingPeerTable != nil || req.PublicRoutingMessage != nil:
+		response, accepted, err = svc.submitPublicRoutingEvidence(ctx, id, serial, req)
+		return response, accepted, true, err
+	case resolverEvidence(req):
+		response, err = svc.submitResolverEvidence(ctx, id, serial, req)
+	case req.GetBmpSessionEvidence() != nil:
+		response, err = svc.submitBMPSessionEvidence(ctx, id, serial, req)
+	case req.GetDeviceCounter() != nil:
+		response, err = svc.submitDeviceCounterEvidence(ctx, id, serial, req)
+	case req.GetFlowRouting() != nil:
+		response, err = svc.submitFlowRoutingEvidence(ctx, id, req)
+	case req.GetRoutingPeerUp() != nil || req.GetRoutingMessage() != nil:
+		response, accepted, err = svc.submitRoutingEvidence(ctx, id, serial, req)
+		return response, accepted, true, err
+	default:
+		return nil, false, false, nil
+	}
+	return response, err == nil, true, err
 }
 
 func entityFaultPersistenceError(err error) error {

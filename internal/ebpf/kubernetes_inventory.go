@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -45,6 +46,17 @@ type KubernetesInventoryConfig struct {
 	EvidenceKeyFile    string        `yaml:"evidence_key_file"`
 	EvidenceCAFile     string        `yaml:"evidence_ca_file"`
 	EvidenceServerName string        `yaml:"evidence_server_name"`
+	// EvidenceRotateURL is the control plane's https:// API, where the collector
+	// renews its short-lived evidence certificate. Empty leaves renewal to whoever
+	// writes the files.
+	EvidenceRotateURL string `yaml:"evidence_rotate_url"`
+	// EvidenceIdentitySeedDir is a read-only directory (a mounted Secret) with the
+	// cert.pem and key.pem that registration returned. They are copied to the
+	// evidence files unless those already hold a later certificate of the same
+	// identity.
+	EvidenceIdentitySeedDir string `yaml:"evidence_identity_seed_dir"`
+	// RolloutEvidence also reports what the agents' Pods in this namespace run.
+	RolloutEvidence bool `yaml:"rollout_evidence"`
 }
 
 func (c *Config) validateKubernetesInventory() error {
@@ -59,7 +71,42 @@ func (c *Config) validateKubernetesInventory() error {
 	if settings.Interval != 0 && settings.Interval < time.Second {
 		return errors.New("kubernetes_inventory.interval must be at least one second")
 	}
+	if settings.EvidenceRotateURL != "" && !strings.HasPrefix(settings.EvidenceRotateURL, "https://") {
+		return errors.New("kubernetes_inventory.evidence_rotate_url must be the control plane's https:// API")
+	}
 	return nil
+}
+
+// SeedEvidenceIdentity installs the registration's certificate when the
+// collector has none, or an older one.
+func SeedEvidenceIdentity(settings KubernetesInventoryConfig) error {
+	_, err := seedIdentity(settings.EvidenceIdentitySeedDir, settings.EvidenceCertFile, settings.EvidenceKeyFile)
+	return err
+}
+
+// RenewEvidenceIdentity keeps the collector's certificate current until ctx ends,
+// and calls renewed after each new one. Without a rotate URL it does nothing.
+func RenewEvidenceIdentity(ctx context.Context, settings KubernetesInventoryConfig, log *slog.Logger, renewed func()) error {
+	if settings.EvidenceRotateURL == "" {
+		return nil
+	}
+	rotator, err := newIdentityRotator(ControlPlaneConfig{RotateURL: settings.EvidenceRotateURL, CertFile: settings.EvidenceCertFile,
+		KeyFile: settings.EvidenceKeyFile, CAFile: settings.EvidenceCAFile, ServerName: settings.EvidenceServerName}, log)
+	if err != nil {
+		return err
+	}
+	for {
+		rotated, err := rotator.check(ctx)
+		if err != nil && ctx.Err() == nil {
+			log.Warn("Kubernetes evidence certificate not renewed; retrying", "error", err.Error())
+		}
+		if rotated {
+			renewed()
+		}
+		if !waitKubernetesInventory(ctx, rotationCheckEvery) {
+			return nil
+		}
+	}
 }
 
 type KubernetesInventoryCollector struct {
