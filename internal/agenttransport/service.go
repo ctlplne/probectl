@@ -62,7 +62,7 @@ var errInvalidEndpointResult = errors.New("invalid endpoint result frame")
 // Descriptor bounds (GAP-07): hostname/version/capability are agent-reported
 // strings that fan out to the operator's CLI, the web console, audit records and
 // cross-tenant provider listings. They are untrusted payload (the tenant comes
-// from the cert, never the payload — CLAUDE.md §3), so Register rejects any that
+// from the cert, never the payload), so Register rejects any that
 // carries a control rune (ANSI/terminal-escape injection) or exceeds a sane
 // bound, fail-closed and before the agent joins the registry, mirroring
 // agentlabel.Normalize. CONTRIBUTING.md.

@@ -52,7 +52,7 @@ internal/webui/dist/assets/
 internal/webui/dist/probectl-rum.js
 internal/webui/dist/*.del.*
 
-# Local environment & secrets — never commit secrets (CLAUDE.md §7 guardrail 6)
+# Local environment & secrets — never commit secrets (docs/guardrails.md G7-6)
 .env
 .env.*
 !.env.example
