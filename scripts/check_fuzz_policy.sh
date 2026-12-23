@@ -163,7 +163,7 @@ if [ -f "$BUDGETS" ]; then
       echo "fuzz-policy: malformed budget row for ${name} (want name<TAB>measured_execs_10m<TAB>budget_execs)" >&2
       exit 1
     fi
-    if ! printf '%s\n' "$discovered" | grep -qx "$name"; then
+    if ! grep -qx "$name" <<<"$discovered"; then
       echo "fuzz-policy: budget row ${name} names no discovered fuzz target" >&2
       exit 1
     fi

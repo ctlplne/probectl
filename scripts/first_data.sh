@@ -108,8 +108,8 @@ say "waiting for the first measurement"
 result=""
 for _ in $(seq 1 60); do
   body="$("${compose[@]}" --profile tools run --rm --no-deps -e URL=/v1/results/latest viewer 2>/dev/null || true)"
-  if printf '%s' "$body" | grep -q '"result_id"'; then
-    if [ "$require_server_side" != 1 ] || printf '%s' "$body" | grep -q "$test_id"; then result="$body"; break; fi
+  if grep -q '"result_id"' <<<"$body"; then
+    if [ "$require_server_side" != 1 ] || grep -q "$test_id" <<<"$body"; then result="$body"; break; fi
   fi
   sleep 5
 done
@@ -122,7 +122,7 @@ done
   echo "    ${compose[*]} logs canary control" >&2
   exit 1
 }
-if printf '%s' "$result" | grep -q "$test_id"; then
+if grep -q "$test_id" <<<"$result"; then
   server_side="yes — the test created above is being probed"
 else
   server_side="not yet — this came from the probe in the canary's own config"

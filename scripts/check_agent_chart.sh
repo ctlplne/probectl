@@ -142,7 +142,7 @@ seccomp_installer_checks() {
   [ -n "$init" ] || { echo "no install-seccomp-profile initContainer in the default (Localhost) render"; return 1; }
   grep -Fqx "          image: $agent_img" <<<"$init" || { echo "the seccomp installer does not run the signed agent image (an unverified image in the privileged DaemonSet)"; return 1; }
   grep -qx '            - install-seccomp-profile' <<<"$init" || { echo "the seccomp installer does not run install-seccomp-profile"; return 1; }
-  if grep -v '^ *#' <<<"$out" | grep -qi 'busybox\|/bin/sh'; then echo "the render still references busybox or a shell"; return 1; fi
+  if grep -qi 'busybox\|/bin/sh' <<<"$(grep -v '^ *#' <<<"$out")"; then echo "the render still references busybox or a shell"; return 1; fi
   # Every image the chart renders is the agent image the policy verifies.
   [ -z "$(grep -E '^ +image: ' <<<"$out" | grep -vxF -- "          image: $agent_img" | grep -vxF -- "              image: $agent_img")" ] \
     || { echo "the chart renders an image other than the verified agent image: $(grep -E '^ +image: ' <<<"$out" | grep -vF "$agent_img" | head -1)"; return 1; }
@@ -254,10 +254,10 @@ fi
 # (2) Kyverno-free install: disabling the policies (with accepted risk) must
 # render NO Kyverno policy object, so the chart applies without Kyverno CRDs.
 out="$(render_no_kyverno)"
-if printf '%s' "$out" | grep -qE "$KYVERNO_KINDS" ; then
+if grep -qE "$KYVERNO_KINDS" <<<"$out"; then
   echo "::error::agent chart still renders a Kyverno policy when admission policies are disabled — install fails without Kyverno (SUP-20)"; exit 1
 fi
-if ! printf '%s' "$out" | grep -q 'kind: DaemonSet'; then
+if ! grep -q 'kind: DaemonSet' <<<"$out"; then
   echo "::error::agent chart did not render its DaemonSet with admission disabled (SUP-20)"; exit 1
 fi
 

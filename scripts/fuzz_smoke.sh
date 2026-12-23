@@ -32,16 +32,16 @@ run_fuzz() { # name fuzztime pkg
   if [ "$rc" -eq 0 ]; then
     return 0
   fi
-  if echo "$out" | grep -q "Failing input written to"; then
+  if grep -q "Failing input written to" <<<"$out"; then
     echo "fuzz-smoke: ${name}: CRASHER FOUND (failing input persisted under testdata/fuzz/) — investigate before merging" >&2
     return 1
   fi
-  if echo "$out" | grep -q "context deadline exceeded"; then
+  if grep -q "context deadline exceeded" <<<"$out"; then
     # TEST-007: tolerate the wind-down deadline ONLY if the run actually made
     # progress. Go fuzz logs "elapsed: Ns, execs: N (M/sec)"; a nonzero execs
     # total means real work happened and the deadline is a scheduling artifact.
     # Zero executions under a deadline is a hang signature — fail it.
-    if echo "$out" | grep -Eq 'execs: [1-9][0-9]*'; then
+    if grep -Eq 'execs: [1-9][0-9]*' <<<"$out"; then
       echo "fuzz-smoke: WARNING: ${name} hit the -fuzztime wind-down deadline after real execution and with no crasher; tolerated (Go fuzz coordinator quirk on loaded runners)" >&2
       return 0
     fi

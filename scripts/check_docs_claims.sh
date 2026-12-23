@@ -450,7 +450,7 @@ services:
     command:
       - |
         until curl -fsS https://127.0.0.1:8443/readyz; do sleep 2; done
-        if printf '%s' "$body" | grep -Eq '"flow_edges"[[:space:]]*:[[:space:]]*[1-9][0-9]*'; then exit 0; fi
+        if grep -Eq '"flow_edges"[[:space:]]*:[[:space:]]*[1-9][0-9]*' <<<"$body"; then exit 0; fi
         echo "sample topology data did not arrive"
 EOF
   cat > "$d/docs/features/cost-slo-and-chaos.md" <<'EOF'

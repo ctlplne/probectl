@@ -172,7 +172,7 @@ M
     fi
     # Whatever the verdict, the blocking rows must reach the log: the gate's
     # output IS the work list, and a decision that hides it is worse than none.
-    if [ "$mode" = "gaps" ] && ! printf '%s' "$out" | grep -q PLANTED-ROW-DETAIL; then
+    if [ "$mode" = "gaps" ] && [[ "$out" != *PLANTED-ROW-DETAIL* ]]; then
       echo "SELFTEST FAIL ${label}: the blocking rows were not printed" >&2; fail=1; return
     fi
     echo "  ok  ${label}"
