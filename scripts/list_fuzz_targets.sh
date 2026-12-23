@@ -13,13 +13,9 @@ discover() {
   if [ -d ee ]; then
     roots+=(ee)
   fi
-  find "${roots[@]}" -name '*_test.go' -print | sort | while IFS= read -r file; do
-    pkg="./$(dirname "$file")"
-    sed -nE 's/^[[:space:]]*func (Fuzz[A-Za-z0-9_]+)[[:space:]]*\(.*/\1/p' "$file" | while IFS= read -r name; do
-      [ -n "$name" ] || continue
-      printf '%s\t%s\n' "$pkg" "$name"
-    done
-  done | sort -u -k1,1 -k2,2
+  # One pass over the tree: a process for each test file took most of a minute on a busy machine.
+  grep -rEo --include='*_test.go' '^[[:space:]]*func Fuzz[A-Za-z0-9_]+[[:space:]]*\(' "${roots[@]}" |
+    sed -nE $'s#^(.*)/[^/:]+:[[:space:]]*func (Fuzz[A-Za-z0-9_]+).*#./\\1\t\\2#p' | sort -u -k1,1 -k2,2
 }
 
 # The nightly count budget for a target ("<N>x"), or empty when the target is
