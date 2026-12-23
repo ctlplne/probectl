@@ -314,3 +314,14 @@ func TestRegisterUnavailableIsVisibleAndNeverInvoked(t *testing.T) {
 		t.Fatalf("status = %+v, want disabled/unavailable with the load error", st.Health)
 	}
 }
+
+// With every other source off, an address list that could not be loaded still says so:
+// silence would read as "this address belongs to no published service".
+func TestAnUnavailableServiceListSaysSoOnItsOwn(t *testing.T) {
+	en := NewEnricher(discardLogger())
+	en.RegisterUnavailable(&ServiceRanges{}, errors.New("service ranges: no such file"))
+	e, err := en.Enrich(t.Context(), "192.0.2.7")
+	if err != nil || !en.Active() || len(e.Services) != 1 || e.Services[0].Status != "unavailable" {
+		t.Fatalf("active=%t services=%+v err=%v, want one unavailable service list", en.Active(), e.Services, err)
+	}
+}

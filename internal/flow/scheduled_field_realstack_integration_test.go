@@ -20,6 +20,7 @@ import (
 	"github.com/ctlplne/probectl/internal/anomaly"
 	"github.com/ctlplne/probectl/internal/flow"
 	"github.com/ctlplne/probectl/internal/store/flowstore"
+	"github.com/ctlplne/probectl/internal/testsupport"
 	"github.com/ctlplne/probectl/internal/testsupport/shipped"
 )
 
@@ -31,6 +32,7 @@ func TestScheduledFieldEpisodeUsesShippedCollectorAndTenantStore(t *testing.T) {
 	for _, lane := range lanes {
 		lane.provision(t, st, operator, "field-"+run)
 	}
+	testsupport.ClearOfBoundary(t, 24*time.Hour)
 	windows, err := anomaly.FlowFieldCompletedWindows(time.Now(), anomaly.FlowFieldCompleteWeek, 0)
 	if err != nil {
 		t.Fatal(err)

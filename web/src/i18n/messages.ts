@@ -446,9 +446,9 @@ const en = {
   'route.lookup.description':
     'See who announces an address block, how many networks see it, and what changed.',
   'route.lookup.field': 'Prefix or address',
-  'route.lookup.hint': 'Such as 203.0.113.0/24 or 8.8.8.8',
+  'route.lookup.hint': 'Such as 8.8.8.0/24 or 8.8.8.8',
   'route.lookup.action': 'Look up',
-  'route.lookup.invalid': 'Enter an address block such as 203.0.113.0/24, or an address.',
+  'route.lookup.invalid': 'Enter an address block such as 8.8.8.0/24, or an address.',
   'route.lookup.readonly':
     'You can open the prefixes that others looked up. To look up a new one, you need the permission to change alerts.',
   'route.lookup.failed': 'The prefix could not be looked up: {reason}',
@@ -2801,9 +2801,9 @@ const es: Record<MessageKey, string> = {
   'route.lookup.description':
     'Vea quién anuncia un bloque de direcciones, cuántas redes lo ven y qué cambió.',
   'route.lookup.field': 'Prefijo o dirección',
-  'route.lookup.hint': 'Por ejemplo, 203.0.113.0/24 u 8.8.8.8',
+  'route.lookup.hint': 'Por ejemplo, 8.8.8.0/24 u 8.8.8.8',
   'route.lookup.action': 'Consultar',
-  'route.lookup.invalid': 'Escriba un bloque de direcciones como 203.0.113.0/24, o una dirección.',
+  'route.lookup.invalid': 'Escriba un bloque de direcciones como 8.8.8.0/24, o una dirección.',
   'route.lookup.readonly':
     'Puede abrir los prefijos que otros consultaron. Para consultar uno nuevo necesita permiso para cambiar alertas.',
   'route.lookup.failed': 'No se pudo consultar el prefijo: {reason}',
@@ -5143,9 +5143,9 @@ const ar: Record<MessageKey, string> = {
   'route.lookup.title': 'البحث عن طريق',
   'route.lookup.description': 'اعرف من يعلن كتلة عناوين، وكم شبكة تراها، وما الذي تغيّر.',
   'route.lookup.field': 'بادئة أو عنوان',
-  'route.lookup.hint': 'مثل 203.0.113.0/24 أو 8.8.8.8',
+  'route.lookup.hint': 'مثل 8.8.8.0/24 أو 8.8.8.8',
   'route.lookup.action': 'بحث',
-  'route.lookup.invalid': 'أدخل كتلة عناوين مثل 203.0.113.0/24، أو عنوانًا.',
+  'route.lookup.invalid': 'أدخل كتلة عناوين مثل 8.8.8.0/24، أو عنوانًا.',
   'route.lookup.readonly':
     'يمكنك فتح البادئات التي بحث عنها آخرون. وللبحث عن بادئة جديدة تحتاج إلى إذن تغيير التنبيهات.',
   'route.lookup.failed': 'تعذّر البحث عن البادئة: {reason}',

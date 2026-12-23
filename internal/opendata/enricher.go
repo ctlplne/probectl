@@ -139,8 +139,9 @@ func (en *Enricher) Enabled(name string) bool {
 	return false
 }
 
-// Active reports whether any source can answer. An enricher whose sources are all
-// off answers every lookup with nothing, and asks nobody.
+// Active reports whether any source has something to say. An enricher whose sources
+// are all off answers every lookup with nothing, and asks nobody. A source that is
+// wanted but could not be loaded counts: its answer is that it is unavailable.
 func (en *Enricher) Active() bool {
 	if en == nil {
 		return false
@@ -152,7 +153,7 @@ func (en *Enricher) Active() bool {
 
 func (en *Enricher) activeLocked() bool {
 	for _, ms := range en.sources {
-		if ms.health.Enabled {
+		if ms.health.Enabled || ms.health.Status == "unavailable" {
 			return true
 		}
 	}

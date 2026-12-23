@@ -38,6 +38,7 @@ func TestFieldHourlyHistoryServedInBothThemes(t *testing.T) {
 	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: socket.Certificate().Raw}), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	testsupport.ClearOfBoundary(t, time.Hour)
 	clocks, err := anomaly.FlowFieldCompletedWindows(time.Now(), anomaly.FlowFieldHourlyMonth, 3600)
 	if err != nil {
 		t.Fatal(err)

@@ -38,6 +38,7 @@ func TestFieldComparisonServedKeepsBothTenantsAndThemes(t *testing.T) {
 	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: socket.Certificate().Raw}), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	testsupport.ClearOfBoundary(t, 24*time.Hour)
 	windows, err := anomaly.FlowFieldCompletedWindows(time.Now(), anomaly.FlowFieldCompleteWeek, 0)
 	if err != nil {
 		t.Fatal(err)
