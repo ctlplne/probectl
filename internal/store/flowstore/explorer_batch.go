@@ -220,18 +220,24 @@ func batchQueryLimits(ctx context.Context, tenant, sql string) (string, int64, e
 	if tenant != b.tenant {
 		return "", 0, ErrNoTenant
 	}
-	base, err := budget.settings()
-	if err != nil || !strings.HasSuffix(sql, base) {
-		return "", 0, ErrExplorerBudget
+	left := budget
+	left.ReadRows = min(budget.ReadRows, b.readRows)
+	left.ReadBytes = min(budget.ReadBytes, b.readBytes)
+	left.ResponseBytes = min(budget.ResponseBytes, b.responseBytes)
+	for _, settings := range []func(ExplorerBudget) (string, error){ExplorerBudget.settings, ExplorerBudget.lookupSettings} {
+		written, err := settings(budget)
+		if err != nil {
+			return "", 0, ErrExplorerBudget
+		}
+		if statement, ok := strings.CutSuffix(sql, written); ok {
+			limited, err := settings(left)
+			if err != nil {
+				return "", 0, ErrExplorerBudget
+			}
+			return statement + limited, left.ResponseBytes, nil
+		}
 	}
-	budget.ReadRows = min(budget.ReadRows, b.readRows)
-	budget.ReadBytes = min(budget.ReadBytes, b.readBytes)
-	budget.ResponseBytes = min(budget.ResponseBytes, b.responseBytes)
-	limited, err := budget.settings()
-	if err != nil {
-		return "", 0, ErrExplorerBudget
-	}
-	return strings.TrimSuffix(sql, base) + limited, budget.ResponseBytes, nil
+	return "", 0, ErrExplorerBudget
 }
 
 func chargeBatchResponse(ctx context.Context, tenant string, header http.Header, size int64) error {

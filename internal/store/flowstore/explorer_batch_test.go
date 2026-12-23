@@ -234,6 +234,15 @@ func TestExplorerPlanBatchTLSChargesEveryResponseAndRejectsMissingReceipts(t *te
 	if err != nil || !strings.Contains(limited, "max_rows_to_read=1,") || !strings.Contains(limited, "max_bytes_to_read=400,") {
 		t.Fatal("next probe did not inherit remaining source limits", err)
 	}
+	// A lookup that stops at its first row pays from the same envelope.
+	lookup, err := batch.budget.lookupSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	limited, _, err = batchQueryLimits(batch.queryContext(), "red", "SELECT ts FROM own LIMIT 1 "+lookup)
+	if err != nil || !strings.Contains(limited, "max_rows_to_read=0,") || !strings.Contains(limited, "max_bytes_to_read=400,") {
+		t.Fatal("a lookup did not inherit the bytes that are left", limited, err)
+	}
 	rows, err = store.explorerQueryRows(batch.queryContext(), Target{}, lane, "red", sql, chParams{"tenant": "red"})
 	if !errors.Is(err, ErrExplorerBudget) || rows != nil {
 		t.Fatal("aggregate source read escaped its envelope", err)

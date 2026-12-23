@@ -9,6 +9,7 @@ package flowstore
 import (
 	"encoding/json"
 	"errors"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -455,7 +456,24 @@ func planFilteredCTE(plan flow.QueryPlan, table string, params chParams, vocabul
 	// Original keys have names distinct from the transformed g/c aliases below.
 	// In particular column_input remaps the original column into g and clears c;
 	// nested scalar expansion must keep referring to the original source keys.
-	return "filtered AS (SELECT " + key(plan.GroupBy) + " AS __probectl_source_row," + key(plan.MatrixWith) + " AS __probectl_source_column," + eventTime + " AS event_time,bytes_scaled,packets_scaled," + explorerAddressExpr("src_addr") + " AS canonical_src," + explorerAddressExpr("dst_addr") + " AS canonical_dst,src_port,dst_port,src_asn,dst_asn,src_country,dst_country,tenant_id" + originalEvidence + " FROM " + from + " WHERE tenant_id={tenant:String} AND " + eventTime + ">={from:DateTime64(9,'UTC')} AND " + eventTime + "<{to:DateTime64(9,'UTC')}" + planSeasonalReadSQL(eventTime, readWindows, params) + " AND (" + filter + "))", nil
+	return slimAddresses("filtered AS (SELECT "+key(plan.GroupBy)+" AS __probectl_source_row,"+key(plan.MatrixWith)+" AS __probectl_source_column,"+eventTime+" AS event_time,bytes_scaled,packets_scaled,"+explorerAddressExpr("src_addr")+" AS canonical_src,"+explorerAddressExpr("dst_addr")+" AS canonical_dst,src_port,dst_port,src_asn,dst_asn,src_country,dst_country,tenant_id"+originalEvidence+" FROM "+from+" WHERE tenant_id={tenant:String} AND "+eventTime+">={from:DateTime64(9,'UTC')} AND "+eventTime+"<{to:DateTime64(9,'UTC')}"+planSeasonalReadSQL(eventTime, readWindows, params)+" AND ("+filter+"))", plan), nil
+}
+
+// slimAddresses makes only the address texts that a question uses. ClickHouse
+// plans the input again for every output that names it, and three texts that
+// nobody asked for took over half the time of a simple question.
+func slimAddresses(statement string, plan flow.QueryPlan) string {
+	for _, count := range []struct{ measure, column, alias string }{{"unique_src", "src_addr", "canonical_src"}, {"unique_dst", "dst_addr", "canonical_dst"}} {
+		if !slices.ContainsFunc(plan.Metrics, func(m flow.QueryMetric) bool { return m.Measure == count.measure }) {
+			statement = strings.Replace(statement, explorerAddressExpr(count.column)+" AS "+count.alias, "'' AS "+count.alias, 1)
+		}
+	}
+	for _, field := range flow.QueryFields() {
+		if name := explorerAddressExpr(field.Column); field.Type == flow.QueryAddress && strings.Count(statement, name) == 1 {
+			statement = strings.Replace(statement, explorerCanonicalAddressSQL(field.Column)+" AS "+name, "'' AS "+name, 1)
+		}
+	}
+	return statement
 }
 
 func planSeasonalReadSQL(eventTime string, windows []seasonalReadWindow, params chParams) string {

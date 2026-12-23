@@ -103,6 +103,40 @@ func allPlanFields() []string {
 	return fields
 }
 
+// oldestRawFlow says when a tenant's raw flows begin, as far as a window from
+// from can tell. A flow of the day before that window's first hour settles it and
+// is quick to find. Only without one is the very first flow looked up. A flow that
+// is stored twice has one time, so neither read merges copies first: merging
+// would read every flow the tenant has.
+func (c *ClickHouse) oldestRawFlow(ctx context.Context, target Target, lane chclient.ReadLane, tenant, raw string, from time.Time) (time.Time, error) {
+	settings, err := explorerBudgetFor(ctx).lookupSettings()
+	if err != nil {
+		return time.Time{}, err
+	}
+	hour := from.UTC().Truncate(time.Hour)
+	params := chParams{"tenant": tenant, "hour": chTimeParam(hour), "day_before": chTimeParam(hour.Add(-24 * time.Hour))}
+	for _, which := range []string{
+		"AND ts>={day_before:DateTime64(3)} AND ts<{hour:DateTime64(3)} LIMIT 1 ",
+		"ORDER BY ts LIMIT 1 ",
+	} {
+		rows, err := c.explorerQueryRows(ctx, target, lane, tenant, "SELECT ts FROM "+raw+" WHERE tenant_id={tenant:String} "+which+settings, params)
+		if err != nil {
+			return time.Time{}, err
+		}
+		if len(rows) > 1 {
+			return time.Time{}, errors.New("invalid raw source coverage")
+		}
+		if len(rows) == 1 {
+			oldest := chParseTime(chToString(rows[0]["ts"]))
+			if oldest.IsZero() {
+				return time.Time{}, errors.New("invalid raw source coverage timestamp")
+			}
+			return oldest, nil
+		}
+	}
+	return time.Unix(0, 0).UTC(), nil
+}
+
 // planSourceFor uses the same reader policy and explicit scope as execution.
 // The first raw timestamp is an indexed coverage observation, not a day cap.
 func (c *ClickHouse) planSourceFor(ctx context.Context, target Target, lane chclient.ReadLane, tenant string, plan flow.QueryPlan) (planSource, error) {
@@ -118,26 +152,23 @@ func (c *ClickHouse) planSourceFor(ctx context.Context, target Target, lane chcl
 	if err != nil {
 		return planSource{}, err
 	}
-	params := chParams{"tenant": tenant, "from": chTimeParam(plan.From), "to": chTimeParam(plan.To)}
-	rows, err := c.explorerQueryRows(ctx, target, lane, tenant, "SELECT ts FROM "+raw+" FINAL WHERE tenant_id={tenant:String} ORDER BY ts LIMIT 1 "+settings, params)
+	oldest, err := c.oldestRawFlow(ctx, target, lane, tenant, raw, plan.From)
 	if err != nil {
 		return planSource{}, err
 	}
-	oldest := time.Unix(0, 0).UTC()
-	if len(rows) > 1 {
-		return planSource{}, errors.New("invalid raw source coverage")
+	rawSource := planSource{table: raw, kind: "raw", coverage: &PlanSourceCoverage{Fields: allPlanFields(), ResolutionSeconds: flow.MinPlanBucketSeconds, CompleteInputs: true}}
+	// Raw flows that begin before the window's first hour cover all of it: the
+	// hourly rows could only confirm that, and their hour is far wider than most
+	// windows.
+	hourly := plan.DataSeries == "rollup" || plan.DataSeries == "auto" && plan.BucketSeconds >= 3600
+	if stored := oldest.Unix() > 0; stored && !hourly && oldest.Before(plan.From.UTC().Truncate(time.Hour)) {
+		return rawSource, nil
 	}
-	if len(rows) == 1 {
-		oldest = chParseTime(chToString(rows[0]["ts"]))
-		if oldest.IsZero() {
-			return planSource{}, errors.New("invalid raw source coverage timestamp")
-		}
-	}
-	params["raw_from"] = chTimeParam(oldest)
+	params := chParams{"tenant": tenant, "from": chTimeParam(plan.From), "to": chTimeParam(plan.To), "raw_from": chTimeParam(oldest)}
 	// The hour predicate includes legacy rows at both boundary hours. Complete
 	// inputs additionally retain their exact event time for execution.
 	probe := "SELECT toString(countIf(coverage_version=0)) AS legacy,toString(countIf(ts<{raw_from:DateTime64(3)} OR {raw_from:DateTime64(3)}=toDateTime64(0,3))) AS before_raw FROM " + rollup + " FINAL WHERE tenant_id={tenant:String} AND bucket>=toStartOfHour({from:DateTime64(3)}) AND bucket<{to:DateTime64(3)} " + settings
-	rows, err = c.explorerQueryRows(ctx, target, lane, tenant, probe, params)
+	rows, err := c.explorerQueryRows(ctx, target, lane, tenant, probe, params)
 	if err != nil {
 		return planSource{}, err
 	}
@@ -163,7 +194,7 @@ func (c *ClickHouse) planSourceFor(ctx context.Context, target Target, lane chcl
 		if beforeRaw > 0 {
 			return planSource{}, &PlanCoverageError{Reason: "this range includes retained history beyond raw coverage; choose auto or rollup", ResolutionSeconds: 60}
 		}
-		return planSource{table: raw, kind: "raw", coverage: &PlanSourceCoverage{Fields: allPlanFields(), ResolutionSeconds: flow.MinPlanBucketSeconds, CompleteInputs: true}}, nil
+		return rawSource, nil
 	}
 	coverage := &PlanSourceCoverage{ResolutionSeconds: 60, CompleteInputs: true}
 	for _, field := range flow.QueryFields() {

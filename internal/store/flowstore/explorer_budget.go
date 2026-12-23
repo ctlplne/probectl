@@ -157,6 +157,15 @@ func (b ExplorerBudget) Validate() error {
 
 // settings only emits validated numeric values and fixed overflow policies.
 // Filter literals and client metadata cannot contribute SQL structure.
+// lookupSettings are for a lookup that stops at its first row. ClickHouse holds
+// max_rows_to_read against every row such a lookup could reach, not those it
+// reads, and would refuse it once a tenant has stored that many. What it really
+// reads stays limited by bytes, time and memory.
+func (b ExplorerBudget) lookupSettings() (string, error) {
+	settings, err := b.settings()
+	return strings.Replace(settings, ",max_rows_to_read="+strconv.Itoa(b.ReadRows)+",", ",max_rows_to_read=0,", 1), err
+}
+
 func (b ExplorerBudget) settings() (string, error) {
 	if err := b.Validate(); err != nil {
 		return "", err
