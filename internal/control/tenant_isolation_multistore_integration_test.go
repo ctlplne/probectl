@@ -12,14 +12,18 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ctlplne/probectl/internal/store/flowstore"
+	"github.com/ctlplne/probectl/internal/store/tsdb"
 	"github.com/ctlplne/probectl/internal/testsupport"
 )
 
@@ -106,6 +110,11 @@ func TestTwoTenantMultiStoreIsolationSurvivesSubstitution(t *testing.T) {
 		prev = bytes
 	}
 
+	// ── what Grafana charts, from both sides ───────────────────────────────
+	srv.WithTSDB(tsdb.NewMemory())
+	assertOnlyOwnFlowRates(t, "tenant A", h, tenantA, now, map[string]float64{"10.10.0.1": 1_000, "10.10.0.2": 2_000})
+	assertOnlyOwnFlowRates(t, "tenant B", h, tenantB, now, map[string]float64{"10.20.0.1": 7_000, "10.20.0.2": 8_000, "10.20.0.3": 9_000})
+
 	// ── the real CLI, from both sides ──────────────────────────────────────
 	live := httptest.NewServer(h)
 	defer live.Close()
@@ -155,6 +164,28 @@ func seedTenantFlows(ctx context.Context, t *testing.T, ch *flowstore.ClickHouse
 	}
 	if err := ch.Insert(ctx, rows); err != nil {
 		t.Fatalf("seed %d flows for %s: %v", len(rows), tenant, err)
+	}
+}
+
+// assertOnlyOwnFlowRates adds the rates of a chart back up to bytes: each tenant's lines
+// are its own senders, and hold exactly what those sent.
+func assertOnlyOwnFlowRates(t *testing.T, who string, h http.Handler, tenant string, now time.Time, want map[string]float64) {
+	t.Helper()
+	query := url.Values{
+		"query": {flowRateMetric + `{by="src"}`}, "step": {"60"},
+		"start": {now.Add(-time.Hour).Format(time.RFC3339)}, "end": {now.Format(time.RFC3339)},
+	}
+	rec := apiReq(t, h, http.MethodGet, "/v1/grafana/api/v1/query_range?"+query.Encode(), tenant, nil)
+	got := map[string]float64{}
+	for _, line := range promSeriesOf(t, decodeEnvelope(t, rec, http.StatusOK)) {
+		bytes := 0.0
+		for _, point := range line.Values {
+			bytes += promNumber(t, point[1]) * 60 / 8
+		}
+		got[line.Metric["name"]] = math.Round(bytes)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("%s: Grafana charts %v, want %v", who, got, want)
 	}
 }
 

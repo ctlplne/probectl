@@ -20,7 +20,7 @@ function compactRecord(input: Record<string, unknown>): Record<string, unknown> 
   return Object.fromEntries(Object.entries(input).filter(([, value]) => value !== undefined))
 }
 
-function redact(value: unknown, key = ''): YAMLValue {
+export function redact(value: unknown, key = ''): YAMLValue {
   if (secretKey.test(key)) return REDACTED
   if (value === null || value === undefined) return null
   if (typeof value === 'string') {

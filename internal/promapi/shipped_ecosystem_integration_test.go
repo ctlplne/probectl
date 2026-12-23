@@ -16,6 +16,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -629,6 +630,7 @@ func proveGrafana(t *testing.T, l *lab, stack *shipped.Stack, lanes [2]*ecosyste
 		}
 		t.Logf("tenant %s: Grafana (%s) queried its datasource over TLS and returned only its series", lane.id, image)
 	}
+	proveNetworkDashboard(t, g, stack, lanes[0], lanes[1], target, string(caPEM))
 	// A datasource whose CA is not the control plane's cannot query at all.
 	stranger, err := crypto.GenerateCA("not the control plane's CA", time.Hour)
 	if err != nil {
@@ -638,6 +640,63 @@ func proveGrafana(t *testing.T, l *lab, stack *shipped.Stack, lanes [2]*ecosyste
 	if code, labels, failure := g.query(uid, successSelector(lanes[0].testID)); len(labels) != 0 || (code == http.StatusOK && failure == "") {
 		t.Fatalf("Grafana queried the control plane without trusting its CA: HTTP %d %v", code, labels)
 	}
+}
+
+// proveNetworkDashboard imports the dashboard that the console offers and asks for every
+// one of its panels through Grafana, with the rights of a token that the console makes
+// for Grafana. Traffic is refused to a token that may read measurements alone.
+func proveNetworkDashboard(t *testing.T, g *grafana, stack *shipped.Stack, lane, sibling *ecosystemLane, target, caPEM string) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "..", "deploy", "grafana", "dashboards", "probectl-network.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dashboard struct {
+		UID    string `json:"uid"`
+		Panels []struct {
+			Title   string `json:"title"`
+			Targets []struct {
+				Expr string `json:"expr"`
+			} `json:"targets"`
+		} `json:"panels"`
+	}
+	if err := json.Unmarshal(raw, &dashboard); err != nil {
+		t.Fatal(err)
+	}
+	if code, answer := g.api(http.MethodPost, "/api/dashboards/db", map[string]any{"dashboard": json.RawMessage(raw), "overwrite": true}); code != http.StatusOK {
+		t.Fatalf("Grafana refused the network dashboard: HTTP %d %s", code, answer)
+	}
+	uid := g.addDatasource("probectl-network", target, caPEM, stack.APIToken(t, lane.cookie, "metrics.read", "flow.read", "test.read", "agent.read"))
+	panels, traffic := 0, ""
+	for _, panel := range dashboard.Panels {
+		for _, each := range panel.Targets {
+			if code, _, failure := g.query(uid, each.Expr); code != http.StatusOK || failure != "" {
+				t.Errorf("panel %q, %s: HTTP %d %s", panel.Title, each.Expr, code, failure)
+			}
+			if strings.HasPrefix(each.Expr, "probectl_flow_") {
+				traffic = each.Expr
+			}
+			panels++
+		}
+	}
+	if panels < 9 || traffic == "" {
+		t.Fatalf("the dashboard has %d queries, and %q for traffic", panels, traffic)
+	}
+	_, labels, failure := g.query(uid, `probectl_probe_success{agent="`+lane.device+`"}`)
+	requireOnlyTenant(t, "Grafana, asked for an agent by its name", labels, lane, sibling)
+	for _, series := range labels {
+		if series["agent"] != lane.device || series["test"] == "" {
+			t.Errorf("a series without the names of its test and agent: %v %s", series, failure)
+		}
+	}
+	if _, labels, _ := g.query(uid, `probectl_probe_success{agent="`+sibling.device+`"}`); len(labels) != 0 {
+		t.Errorf("the sibling's agent answered to its name: %v", labels)
+	}
+	narrow := g.addDatasource("probectl-measurements-only", target, caPEM, lane.token)
+	if _, labels, failure := g.query(narrow, traffic); len(labels) != 0 || !strings.Contains(failure, "flow.read") {
+		t.Errorf("a token without flow.read asked for traffic and got %v, %q", labels, failure)
+	}
+	t.Logf("Grafana took the network dashboard and answered its %d queries", panels)
 }
 
 func postForm(t *testing.T, stack *shipped.Stack, bearer, path string, form url.Values) (int, []byte) {

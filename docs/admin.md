@@ -261,6 +261,16 @@ administrator leaves the tenant with no working one.
 
 ### API tokens
 
+**Admin → Identity & access → API tokens** makes, lists and revokes tokens for
+scripts and other tools. Say what the token is for, and it gets the least that this
+needs: reading everything you can read, measurements and traffic for
+[Grafana](glossary.md#grafana), tests and alert rules for
+[Terraform](glossary.md#terraform), or everything you may do. The token is shown once,
+with the call, the data source or the settings to paste. The list shows what each
+token may do and when it was last used. **Revoke** stops it at once.
+
+The API and the CLI do the same:
+
 `POST`, `GET` and `DELETE /v1/api-tokens`, or `probectl api-tokens create`,
 `list` and `revoke <id>`, mint, list and revoke bearer tokens for scripts. They
 need `security.keys`, which only `admin` holds

@@ -387,6 +387,8 @@ type Server struct {
 	// guards. Set via WithFairness; nil = no enforcement (small/dev
 	// deployments), self-view reports enforcing=false.
 	fairnessGate *fairness.Gate
+	// panelPatience is how long a panel of a Grafana dashboard waits for its turn.
+	panelPatience time.Duration
 
 	// Cluster manager (S-EE2, multi-region HA): the split-brain write fence +
 	// region/health status. Set via WithCluster; nil = single-region (writes
@@ -615,7 +617,7 @@ func New(cfg *config.Config, log *slog.Logger, pinger store.Pinger, pool *pgxpoo
 		requireMFA: cfg.RequireMFA, metrics: metrics.New(v.Version, v.Commit), peeringDirectory: opendata.NewPeeringDirectory(nil),
 		scimLimiter: newKeyLimiter(scimDefaultRatePerMin), scimMaxUsers: scimDefaultMaxUsersPerTenant,
 		scimMaxGroups:   scimDefaultMaxGroupsPerTenant,
-		irRevealLimiter: newKeyLimiter(3)}
+		irRevealLimiter: newKeyLimiter(3), panelPatience: 20 * time.Second}
 	s.flowQueryViews = flow.NewMemoryQueryViewStore(flowViewFilterReader{s}, cfg.FlowQueryLibraryBytes)
 	s.flowRenderBudget = configuredNativeFlowRenderBudget(cfg)
 	flowstore.AttachExplorerInterfaces(s.flowStore, explorerDeviceInterfaces{server: s})

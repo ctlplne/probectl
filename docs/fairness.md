@@ -142,7 +142,8 @@ Model Context Protocol ([MCP](glossary.md#mcp)) tools ([`mcp.go:384`](../interna
 code is longer than this page can keep current: search for `beginQuery(` and
 `fairnessGate.BeginQuery(` under `internal/control` for the full set.
 
-A rejected HTTP request gets `429` with the `rate_limited` code and `Retry-After: 1`. The
+The [Grafana](glossary.md#grafana) data source asks for every panel of a dashboard at once, so
+its queries wait up to 20 seconds for a free place. A rejected HTTP request gets `429` with the `rate_limited` code and `Retry-After: 1`. The
 message says whether the concurrency cap or the minute budget fired
 ([`internal/control/fairnessapi.go:53`](../internal/control/fairnessapi.go)). A query that
 finishes releases its in-flight slot. A concurrency rejection does not spend budget: the

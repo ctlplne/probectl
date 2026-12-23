@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ctlplne/probectl/internal/fairness"
 )
@@ -117,6 +118,7 @@ func devTenantID(s *Server) string {
 // federation discovery paths that can otherwise fan out to the shared TSDB.
 func TestPrometheusReadSurfacesGuard429(t *testing.T) {
 	srv := testServer(nil)
+	srv.panelPatience = time.Millisecond
 	gate := fairness.NewGate(fairness.Policy{QueryConcurrency: 1}, nil)
 	srv.WithFairness(gate)
 	release, err := gate.BeginQuery(t.Context(), devTenantID(srv))

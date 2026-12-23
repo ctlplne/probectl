@@ -49,6 +49,7 @@ import { LifecycleCard, SupportCard, EditionsCard } from './LifecycleCards'
 import { EgressAllowlistCard } from './EgressAllowlistCard'
 import { PublicDataCard } from '../PublicData'
 import { AIConsentCard } from './AIConsentCard'
+import { APITokensCard } from './APITokensCard'
 import { ProspectEngagementCard } from './ProspectEngagementCard'
 import { IdentityCard } from './IdentityCard'
 import { SamlCard } from './SamlCard'
@@ -309,7 +310,7 @@ function AgentEnrollDialog({
 }) {
   const { t } = useI18n()
   return (
-    <Modal open={open} onClose={onClose} title={t('addAgent.title')}>
+    <Modal open={open} wide onClose={onClose} title={t('addAgent.title')}>
       {open ? <AddTestAgent initialHost={host} onDone={onClose} /> : null}
     </Modal>
   )
@@ -1052,6 +1053,7 @@ function TenantAdminPage() {
           {section === 'identity' ? (
             <>
               <IdentityCard />
+              <APITokensCard />
               <SamlCard />
               <KeysCard />
               <SecretBackendsCard />

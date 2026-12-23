@@ -6,6 +6,7 @@
 
 import { useId, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
+import { cn } from '../lib/cn'
 import { Button } from './Button'
 import { Icon } from './Icon'
 import { useDialogFocus } from './useDialogFocus'
@@ -17,12 +18,22 @@ export interface ModalProps {
   children: ReactNode
   footer?: ReactNode
   returnFocusRef?: RefObject<HTMLElement | null>
+  /** For a dialog that holds a table, a chart or a command to copy. */
+  wide?: boolean
 }
 
 /** An accessible modal dialog: focus trap, Escape to close, focus restoration.
  *  Use it for a decision the operator must finish. For inspecting a record while
  *  keeping the list visible, use DetailDrawer instead. */
-export function Modal({ open, onClose, title, children, footer, returnFocusRef }: ModalProps) {
+export function Modal({
+  open,
+  onClose,
+  title,
+  children,
+  footer,
+  returnFocusRef,
+  wide = false,
+}: ModalProps) {
   const dialogRef = useDialogFocus(open, onClose, returnFocusRef)
   const titleId = useId()
 
@@ -36,7 +47,10 @@ export function Modal({ open, onClose, title, children, footer, returnFocusRef }
       <div className="absolute inset-0 bg-foreground/40 animate-overlay-in" aria-hidden="true" />
       <div
         ref={dialogRef}
-        className="relative flex max-h-[calc(100dvh-2*var(--layout-dialog-inset-block))] w-full max-w-xl flex-col overflow-hidden rounded-panel border border-border bg-card text-card-foreground shadow-elevation3"
+        className={cn(
+          'relative flex max-h-[calc(100dvh-2*var(--layout-dialog-inset-block))] w-full flex-col overflow-hidden rounded-panel border border-border bg-card text-card-foreground shadow-elevation3',
+          wide ? 'max-w-4xl' : 'max-w-xl',
+        )}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

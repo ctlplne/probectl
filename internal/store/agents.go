@@ -753,12 +753,21 @@ func listAgents(ctx context.Context, s tenancy.Scope, query string, args ...any)
 // Names returns what each of these agents is called: its name, or its host's.
 // An agent that is gone, or is not this tenant's, is left out.
 func (Agents) Names(ctx context.Context, s tenancy.Scope, ids []string) (map[string]string, error) {
-	rows, err := s.Q.Query(ctx, `SELECT id::text, COALESCE(NULLIF(name, ''), hostname) FROM agents WHERE id::text = ANY($1)`, ids)
+	return namesByID(ctx, s, `SELECT id::text, COALESCE(NULLIF(name, ''), hostname) FROM agents WHERE id::text = ANY($1)`, ids)
+}
+
+// AllNames returns what every agent of the tenant is called.
+func (Agents) AllNames(ctx context.Context, s tenancy.Scope) (map[string]string, error) {
+	return namesByID(ctx, s, `SELECT id::text, COALESCE(NULLIF(name, ''), hostname) FROM agents`)
+}
+
+func namesByID(ctx context.Context, s tenancy.Scope, query string, args ...any) (map[string]string, error) {
+	rows, err := s.Q.Query(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	names := make(map[string]string, len(ids))
+	names := map[string]string{}
 	for rows.Next() {
 		var id, name string
 		if err := rows.Scan(&id, &name); err != nil {

@@ -102,7 +102,7 @@ func promParseTime(v string, def time.Time) (time.Time, error) {
 }
 
 // promSelectors parses + tenant-forces every match[] parameter.
-func promSelectors(r *http.Request, tenant string) ([]promapi.Selector, error) {
+func (s *Server) promSelectors(r *http.Request, tenant string) ([]promapi.Selector, error) {
 	if err := r.ParseForm(); err != nil {
 		return nil, fmt.Errorf("invalid form: %v", err)
 	}
@@ -117,14 +117,17 @@ func promSelectors(r *http.Request, tenant string) ([]promapi.Selector, error) {
 		if err != nil {
 			return nil, err
 		}
-		sels = append(sels, promapi.ForceTenant(sel, tenant))
+		if sel, err = s.selectByName(r.Context(), tenant, promapi.ForceTenant(sel, tenant)); err != nil {
+			return nil, err
+		}
+		sels = append(sels, sel)
 	}
 	return sels, nil
 }
 
 // handlePromQuery serves GET+POST /v1/grafana/api/v1/query (instant queries).
 func (s *Server) handlePromQuery(w http.ResponseWriter, r *http.Request) error {
-	release, err := s.beginQuery(w, r) // per-tenant query-cost guard (S-T7)
+	release, err := s.beginPanelQuery(w, r) // per-tenant query-cost guard (S-T7)
 	if err != nil {
 		return err
 	}
@@ -147,11 +150,18 @@ func (s *Server) handlePromQuery(w http.ResponseWriter, r *http.Request) error {
 		promapi.WriteError(w, http.StatusBadRequest, "bad_data", perr.Error())
 		return nil
 	}
-	forced := promapi.ForceTenant(sel, tid)
+	forced, perr := s.selectByName(r.Context(), tid, promapi.ForceTenant(sel, tid))
+	if perr != nil {
+		promapi.WriteError(w, http.StatusBadRequest, "bad_data", perr.Error())
+		return nil
+	}
 	at, terr := promParseTime(r.FormValue("time"), time.Now())
 	if terr != nil {
 		promapi.WriteError(w, http.StatusBadRequest, "bad_data", terr.Error())
 		return nil
+	}
+	if flows, ferr := flowRateOf(forced); flows != nil {
+		return s.writeFlowRatesNow(w, r, tid, flows, ferr, at, promapi.VectorData)
 	}
 	if snap, ok := s.tsdbWriter.(promSnapshotter); ok {
 		res, qerr := promapi.Instant(snap.Snapshot(), forced, at, 0, 0)
@@ -159,17 +169,17 @@ func (s *Server) handlePromQuery(w http.ResponseWriter, r *http.Request) error {
 			promapi.WriteError(w, http.StatusUnprocessableEntity, "execution", qerr.Error())
 			return nil
 		}
-		promapi.WriteSuccess(w, promapi.VectorData(res))
+		promapi.WriteSuccess(w, promapi.VectorData(s.nameSeries(r.Context(), tid, res)))
 		return nil
 	}
-	return s.promForwardVector(w, tid, func() (promapi.Result, error) {
+	return s.promForwardVector(w, r, tid, func() (promapi.Result, error) {
 		return s.promUpstream.QueryInstant(r.Context(), forced, at)
 	})
 }
 
 // handlePromQueryRange serves GET+POST /v1/grafana/api/v1/query_range.
 func (s *Server) handlePromQueryRange(w http.ResponseWriter, r *http.Request) error {
-	release, err := s.beginQuery(w, r) // per-tenant query-cost guard (S-T7)
+	release, err := s.beginPanelQuery(w, r) // per-tenant query-cost guard (S-T7)
 	if err != nil {
 		return err
 	}
@@ -186,7 +196,11 @@ func (s *Server) handlePromQueryRange(w http.ResponseWriter, r *http.Request) er
 		promapi.WriteError(w, http.StatusBadRequest, "bad_data", perr.Error())
 		return nil
 	}
-	forced := promapi.ForceTenant(sel, tid)
+	forced, perr := s.selectByName(r.Context(), tid, promapi.ForceTenant(sel, tid))
+	if perr != nil {
+		promapi.WriteError(w, http.StatusBadRequest, "bad_data", perr.Error())
+		return nil
+	}
 	now := time.Now()
 	start, e1 := promParseTime(r.FormValue("start"), now.Add(-time.Hour))
 	end, e2 := promParseTime(r.FormValue("end"), now)
@@ -201,23 +215,26 @@ func (s *Server) handlePromQueryRange(w http.ResponseWriter, r *http.Request) er
 		promapi.WriteError(w, http.StatusBadRequest, "bad_data", "query range exceeds the 31-day maximum; narrow start/end")
 		return nil
 	}
+	if flows, ferr := flowRateOf(forced); flows != nil {
+		return s.writeFlowRates(w, r, tid, flows, ferr, start, end, r.FormValue("step"))
+	}
 	if snap, ok := s.tsdbWriter.(promSnapshotter); ok {
 		res, qerr := promapi.Range(snap.Snapshot(), forced, start, end, 0)
 		if qerr != nil {
 			promapi.WriteError(w, http.StatusUnprocessableEntity, "execution", qerr.Error())
 			return nil
 		}
-		promapi.WriteSuccess(w, promapi.MatrixData(res))
+		promapi.WriteSuccess(w, promapi.MatrixData(s.nameSeries(r.Context(), tid, res)))
 		return nil
 	}
-	return s.promForwardMatrix(w, tid, func() (promapi.Result, error) {
+	return s.promForwardMatrix(w, r, tid, func() (promapi.Result, error) {
 		return s.promUpstream.QueryRange(r.Context(), forced, start, end, r.FormValue("step"))
 	})
 }
 
 // handlePromSeries serves GET+POST /v1/grafana/api/v1/series.
 func (s *Server) handlePromSeries(w http.ResponseWriter, r *http.Request) error {
-	release, err := s.beginQuery(w, r) // per-tenant query-cost guard (S-T7)
+	release, err := s.beginPanelQuery(w, r) // per-tenant query-cost guard (S-T7)
 	if err != nil {
 		return err
 	}
@@ -229,7 +246,7 @@ func (s *Server) handlePromSeries(w http.ResponseWriter, r *http.Request) error 
 	if !s.promReady(w) {
 		return nil
 	}
-	sels, perr := promSelectors(r, tid)
+	sels, perr := s.promSelectors(r, tid)
 	if perr != nil {
 		promapi.WriteError(w, http.StatusBadRequest, "bad_data", perr.Error())
 		return nil
@@ -238,6 +255,10 @@ func (s *Server) handlePromSeries(w http.ResponseWriter, r *http.Request) error 
 	if terr != nil {
 		promapi.WriteError(w, http.StatusBadRequest, "bad_data", terr.Error())
 		return nil
+	}
+	if only, _ := asksForFlowRate(sels); only {
+		flows, ferr := flowRateOf(sels[0])
+		return s.writeFlowRatesNow(w, r, tid, flows, ferr, end, promapi.SeriesData)
 	}
 	if snap, ok := s.tsdbWriter.(promSnapshotter); ok {
 		res, qerr := promapi.Series(snap.Snapshot(), sels, start, end, 0)
@@ -255,7 +276,7 @@ func (s *Server) handlePromSeries(w http.ResponseWriter, r *http.Request) error 
 
 // handlePromLabels serves GET+POST /v1/grafana/api/v1/labels.
 func (s *Server) handlePromLabels(w http.ResponseWriter, r *http.Request) error {
-	release, err := s.beginQuery(w, r) // per-tenant query-cost guard (S-T7)
+	release, err := s.beginPanelQuery(w, r) // per-tenant query-cost guard (S-T7)
 	if err != nil {
 		return err
 	}
@@ -267,7 +288,7 @@ func (s *Server) handlePromLabels(w http.ResponseWriter, r *http.Request) error 
 	if !s.promReady(w) {
 		return nil
 	}
-	sels, perr := promSelectors(r, tid)
+	sels, perr := s.promSelectors(r, tid)
 	if perr != nil {
 		promapi.WriteError(w, http.StatusBadRequest, "bad_data", perr.Error())
 		return nil
@@ -277,13 +298,19 @@ func (s *Server) handlePromLabels(w http.ResponseWriter, r *http.Request) error 
 		promapi.WriteError(w, http.StatusBadRequest, "bad_data", terr.Error())
 		return nil
 	}
+	if only, _ := asksForFlowRate(sels); only {
+		if s.flowRatesReady(w, r, tid, nil) {
+			promapi.WriteSuccess(w, flowRateLabelNames())
+		}
+		return nil
+	}
 	if snap, ok := s.tsdbWriter.(promSnapshotter); ok {
 		names, qerr := promapi.LabelNames(snap.Snapshot(), sels, start, end, 0)
 		if qerr != nil {
 			promapi.WriteError(w, http.StatusUnprocessableEntity, "execution", qerr.Error())
 			return nil
 		}
-		promapi.WriteSuccess(w, names)
+		promapi.WriteSuccess(w, withValues(names, seriesNameLabels(names)))
 		return nil
 	}
 	return s.promForwardLabelNames(w, r, tid, sels, start, end)
@@ -291,7 +318,7 @@ func (s *Server) handlePromLabels(w http.ResponseWriter, r *http.Request) error 
 
 // handlePromLabelValues serves GET /v1/grafana/api/v1/label/{name}/values.
 func (s *Server) handlePromLabelValues(w http.ResponseWriter, r *http.Request) error {
-	release, err := s.beginQuery(w, r) // per-tenant query-cost guard (S-T7)
+	release, err := s.beginPanelQuery(w, r) // per-tenant query-cost guard (S-T7)
 	if err != nil {
 		return err
 	}
@@ -309,7 +336,11 @@ func (s *Server) handlePromLabelValues(w http.ResponseWriter, r *http.Request) e
 		promapi.WriteSuccess(w, []string{tid})
 		return nil
 	}
-	sels, perr := promSelectors(r, tid)
+	if names, ok := s.seriesNameValues(r.Context(), tid, name); ok {
+		promapi.WriteSuccess(w, names)
+		return nil
+	}
+	sels, perr := s.promSelectors(r, tid)
 	if perr != nil {
 		promapi.WriteError(w, http.StatusBadRequest, "bad_data", perr.Error())
 		return nil
@@ -319,22 +350,30 @@ func (s *Server) handlePromLabelValues(w http.ResponseWriter, r *http.Request) e
 		promapi.WriteError(w, http.StatusBadRequest, "bad_data", terr.Error())
 		return nil
 	}
+	only, among := asksForFlowRate(sels)
+	if only {
+		return s.writeFlowRateLabelValues(w, r, tid, name)
+	}
+	var flows []string
+	if name == "__name__" && among && s.flowStore != nil && s.mayReadFlows(r.Context(), tid) {
+		flows = []string{flowRateMetric}
+	}
 	if snap, ok := s.tsdbWriter.(promSnapshotter); ok {
 		vals, qerr := promapi.LabelValues(snap.Snapshot(), name, sels, start, end, 0)
 		if qerr != nil {
 			promapi.WriteError(w, http.StatusUnprocessableEntity, "execution", qerr.Error())
 			return nil
 		}
-		promapi.WriteSuccess(w, vals)
+		promapi.WriteSuccess(w, withValues(vals, flows))
 		return nil
 	}
-	return s.promForwardLabelValues(w, r, tid, name, sels, start, end)
+	return s.promForwardLabelValues(w, r, tid, name, sels, start, end, flows)
 }
 
 // handlePromBuildInfo serves GET /v1/grafana/api/v1/status/buildinfo (Grafana
 // probes it to pick a query-editor feature level).
 func (s *Server) handlePromBuildInfo(w http.ResponseWriter, r *http.Request) error {
-	release, err := s.beginQuery(w, r) // per-tenant query-cost guard (S-T7)
+	release, err := s.beginPanelQuery(w, r) // per-tenant query-cost guard (S-T7)
 	if err != nil {
 		return err
 	}
@@ -349,7 +388,7 @@ func (s *Server) handlePromBuildInfo(w http.ResponseWriter, r *http.Request) err
 // handlePromMetadata serves GET /v1/grafana/api/v1/metadata (Grafana asks for
 // metric metadata; probectl serves none yet — an empty success keeps it happy).
 func (s *Server) handlePromMetadata(w http.ResponseWriter, r *http.Request) error {
-	release, err := s.beginQuery(w, r) // per-tenant query-cost guard (S-T7)
+	release, err := s.beginPanelQuery(w, r) // per-tenant query-cost guard (S-T7)
 	if err != nil {
 		return err
 	}
@@ -377,7 +416,7 @@ func (s *Server) handlePromFederate(w http.ResponseWriter, r *http.Request) erro
 	if !s.promReady(w) {
 		return nil
 	}
-	sels, perr := promSelectors(r, tid)
+	sels, perr := s.promSelectors(r, tid)
 	if perr != nil {
 		promapi.WriteError(w, http.StatusBadRequest, "bad_data", perr.Error())
 		return nil
@@ -507,7 +546,7 @@ func (s *Server) promForwardResult(w http.ResponseWriter, call func() (promapi.R
 	return res, true
 }
 
-func (s *Server) promForwardVector(w http.ResponseWriter, tenant string, call func() (promapi.Result, error)) error {
+func (s *Server) promForwardVector(w http.ResponseWriter, r *http.Request, tenant string, call func() (promapi.Result, error)) error {
 	res, ok := s.promForwardResult(w, call)
 	if !ok {
 		return nil
@@ -517,11 +556,11 @@ func (s *Server) promForwardVector(w http.ResponseWriter, tenant string, call fu
 		promapi.WriteError(w, http.StatusBadGateway, "upstream", err.Error())
 		return nil
 	}
-	promapi.WriteSuccess(w, promapi.VectorData(tenantFilteredSeries(series, tenant)))
+	promapi.WriteSuccess(w, promapi.VectorData(s.nameSeries(r.Context(), tenant, tenantFilteredSeries(series, tenant))))
 	return nil
 }
 
-func (s *Server) promForwardMatrix(w http.ResponseWriter, tenant string, call func() (promapi.Result, error)) error {
+func (s *Server) promForwardMatrix(w http.ResponseWriter, r *http.Request, tenant string, call func() (promapi.Result, error)) error {
 	res, ok := s.promForwardResult(w, call)
 	if !ok {
 		return nil
@@ -531,7 +570,7 @@ func (s *Server) promForwardMatrix(w http.ResponseWriter, tenant string, call fu
 		promapi.WriteError(w, http.StatusBadGateway, "upstream", err.Error())
 		return nil
 	}
-	promapi.WriteSuccess(w, promapi.MatrixData(tenantFilteredSeries(series, tenant)))
+	promapi.WriteSuccess(w, promapi.MatrixData(s.nameSeries(r.Context(), tenant, tenantFilteredSeries(series, tenant))))
 	return nil
 }
 
@@ -562,11 +601,11 @@ func (s *Server) promForwardLabelNames(w http.ResponseWriter, r *http.Request, t
 		return nil
 	}
 	names := labelNamesFromSeries(tenantFilteredSeries(series, tenant))
-	promapi.WriteSuccess(w, names)
+	promapi.WriteSuccess(w, withValues(names, seriesNameLabels(names)))
 	return nil
 }
 
-func (s *Server) promForwardLabelValues(w http.ResponseWriter, r *http.Request, tenant, name string, sels []promapi.Selector, start, end time.Time) error {
+func (s *Server) promForwardLabelValues(w http.ResponseWriter, r *http.Request, tenant, name string, sels []promapi.Selector, start, end time.Time, more []string) error {
 	res, ok := s.promForwardResult(w, func() (promapi.Result, error) {
 		return s.promUpstream.Series(r.Context(), sels, start, end)
 	})
@@ -579,7 +618,7 @@ func (s *Server) promForwardLabelValues(w http.ResponseWriter, r *http.Request, 
 		return nil
 	}
 	vals := labelValuesFromSeries(tenantFilteredSeries(series, tenant), name)
-	promapi.WriteSuccess(w, vals)
+	promapi.WriteSuccess(w, withValues(vals, more))
 	return nil
 }
 

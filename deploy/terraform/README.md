@@ -311,13 +311,16 @@ OpenTofu, name the first folder `registry.opentofu.org`. For development, point
 
 Resources:
 
-- `probectl_test` -> `/v1/tests`
+- `probectl_test` -> `/v1/tests`; `terraform import` takes the test's id, and
+  **Copy as code** in the menu of a test writes the resource and its `import` block
 - `probectl_alert_route` -> `/v1/alerts` (threshold, baseline and trap rules;
   a `type = "trap"` rule takes one `trap` block — `trap_oid`, optional
   `clear_trap_oid`, `device`, `varbind_oid` + `varbind_value`, `hold_seconds`
   (default 900) — and no `metric`; see
   [`examples/trap-alert-rules`](examples/trap-alert-rules/main.tf) and
-  [`docs/alerting.md`](../../docs/alerting.md#trap-rules))
+  [`docs/alerting.md`](../../docs/alerting.md#trap-rules)); `terraform import` takes
+  the rule's id, and a `channel` with `type = "saved"` and a `channel_id` tells a
+  notification channel that the console holds
 - `probectl_provider_tenant` -> `/provider/v1/tenants`
 - `probectl_api_resource` -> advanced arbitrary served API operations, such as
   early SLO or integration endpoints before a typed Terraform resource exists

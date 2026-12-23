@@ -386,3 +386,42 @@ func TestAlertRouteMetricRuleBodyUnchanged(t *testing.T) {
 		t.Fatalf("a threshold rule body carries a trap match: %#v", body)
 	}
 }
+
+// A test made in the console is taken over by its id, with everything that a plan
+// compares, so that the next plan changes nothing.
+func TestAnExistingTestIsImportedWhole(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/v1/tests/t-1" {
+			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"id": "t-1", "name": "edge dns", "type": "dns", "target": "example.com",
+			"interval_seconds": 30, "timeout_seconds": 5, "enabled": true, "params": map[string]any{"qtype": "AAAA"}})
+	}))
+	defer srv.Close()
+	resource := New().ResourcesMap["probectl_test"]
+	d := resource.Data(nil)
+	d.SetId("t-1")
+	found, err := resource.Importer.StateContext(t.Context(), d, &client{baseURL: srv.URL, hc: srv.Client()})
+	if err != nil || len(found) != 1 {
+		t.Fatalf("import: %v, %v", found, err)
+	}
+	if diags := resource.ReadContext(t.Context(), found[0], &client{baseURL: srv.URL, hc: srv.Client()}); diags.HasError() {
+		t.Fatal(diags)
+	}
+	want := map[string]any{"name": "edge dns", "type": "dns", "target": "example.com", "interval_seconds": 30, "timeout_seconds": 5, "enabled": true}
+	for key, value := range want {
+		if got := found[0].Get(key); got != value {
+			t.Errorf("%s is %v, want %v", key, got, value)
+		}
+	}
+	if got := found[0].Get("params").(map[string]any); got["qtype"] != "AAAA" {
+		t.Errorf("params are %v", got)
+	}
+}
+
+func TestAnAlertRouteNamesASavedChannel(t *testing.T) {
+	got := channels([]any{map[string]any{"type": "saved", "channel_id": "c-1", "url": "", "secret": ""}})
+	if len(got) != 1 || got[0]["type"] != "saved" || got[0]["channel_id"] != "c-1" || got[0]["secret"] != nil {
+		t.Errorf("the channel is sent as %v", got)
+	}
+}

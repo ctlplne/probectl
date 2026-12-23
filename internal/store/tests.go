@@ -146,6 +146,17 @@ func (Tests) List(ctx context.Context, s tenancy.Scope) ([]Test, error) {
 	return out, rows.Err()
 }
 
+// Names returns what each of these tests is called. A test that is gone, or is not this
+// tenant's, is left out.
+func (Tests) Names(ctx context.Context, s tenancy.Scope, ids []string) (map[string]string, error) {
+	return namesByID(ctx, s, `SELECT id::text, name FROM tests WHERE id::text = ANY($1)`, ids)
+}
+
+// AllNames returns what every test of the tenant is called.
+func (Tests) AllNames(ctx context.Context, s tenancy.Scope) (map[string]string, error) {
+	return namesByID(ctx, s, `SELECT id::text, name FROM tests`)
+}
+
 // ListPage returns one cursor page of tests ordered by id, starting AFTER the
 // given cursor id (empty = first page), capped at limit (SCALE-002). Mirrors
 // Agents.ListPage: id ordering is stable (UUID PK), so the next cursor is the

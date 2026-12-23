@@ -1,0 +1,258 @@
+// SPDX-License-Identifier: BUSL-1.1
+//
+// Use of this source code is governed by the Business Source License 1.1
+// in the LICENSE file at the root of this repository; on its Change Date
+// each version converts to the Mozilla Public License 2.0.
+
+import { useEffect, useState, type FormEvent } from 'react'
+import { useLocation } from 'react-router-dom'
+import {
+  useAPITokens,
+  useCreateAPIToken,
+  useRevokeAPIToken,
+  type APIToken,
+  type CreatedAPIToken,
+} from '../../api/apiTokens'
+import { useAuth } from '../../auth/useAuth'
+import {
+  Button,
+  Card,
+  CardBody,
+  CardHeader,
+  ConfirmDialog,
+  EmptyState,
+  ErrorState,
+  Field,
+  LoadingState,
+  Modal,
+  Select,
+  Table,
+  useToast,
+  type Column,
+} from '../../components'
+import { CommandBlock } from '../../components/CommandBlock'
+import { RowActionsMenu } from '../../components/RowActionsMenu'
+import { useI18n } from '../../i18n/useI18n'
+import { DateTime } from '../../time/DateTime'
+import { downloadFile } from '../../viz/pathCsv'
+import { defaultControlPlaneURL } from '../enrollment'
+import grafanaDashboard from './grafanaDashboard.json'
+import { TOKEN_USES, tokenSnippets, tokenUseOf, type TokenUse } from './tokenUses'
+
+/** Tokens for scripts and other tools: what each may do, when it was used, and how to use a new one. */
+export function APITokensCard() {
+  const { t } = useI18n()
+  const { permissions } = useAuth()
+  const { push } = useToast()
+  const allowed = permissions.includes('security.keys')
+  const tokens = useAPITokens(allowed)
+  const revoke = useRevokeAPIToken()
+  const [creating, setCreating] = useState(false)
+  const [revoking, setRevoking] = useState<APIToken>()
+  const { hash } = useLocation()
+  useEffect(() => {
+    if (hash === '#api-tokens')
+      document.getElementById('api-tokens')?.scrollIntoView?.({ block: 'start' })
+  }, [hash, tokens.isLoading])
+  const kept = (tokens.data ?? []).filter((each) => !each.revoked_at)
+  const live = kept.filter((each) => !each.expires_at || Date.parse(each.expires_at) > Date.now())
+
+  const columns: Column<APIToken>[] = [
+    { key: 'name', header: t('tokens.column.name'), render: (row) => <strong>{row.name}</strong> },
+    {
+      key: 'may',
+      header: t('tokens.column.may'),
+      render: (row) => {
+        const use = tokenUseOf(row.scopes)
+        return use ? (
+          t(`tokens.use.${use}.may`)
+        ) : (
+          <span className="break-words font-mono text-caption">
+            {(row.scopes ?? []).join(', ')}
+          </span>
+        )
+      },
+    },
+    {
+      key: 'used',
+      header: t('tokens.column.used'),
+      render: (row) => (
+        <span className="flex flex-col">
+          <DateTime value={row.last_used_at} empty={t('tokens.neverUsed')} />
+          <span className="text-caption text-muted-foreground">
+            {t('tokens.expires')} <DateTime value={row.expires_at} />
+          </span>
+        </span>
+      ),
+    },
+    {
+      key: 'actions',
+      header: <span className="sr-only">{t('tokens.column.actions')}</span>,
+      align: 'end',
+      render: (row) => (
+        <RowActionsMenu
+          label={t('tokens.actions', { name: row.name })}
+          actions={[
+            { label: t('tokens.revoke'), tone: 'danger', onSelect: () => setRevoking(row) },
+          ]}
+        />
+      ),
+    },
+  ]
+
+  return (
+    <Card id="api-tokens">
+      <CardHeader
+        title={t('tokens.title')}
+        description={t('tokens.description')}
+        actions={
+          allowed ? (
+            <Button variant="primary" onClick={() => setCreating(true)}>
+              {t('tokens.create')}
+            </Button>
+          ) : null
+        }
+      />
+      <CardBody>
+        {!allowed ? (
+          <p>{t('onboarding.permission.required', { permission: 'security.keys' })}</p>
+        ) : tokens.isLoading ? (
+          <LoadingState label={t('tokens.loading')} />
+        ) : tokens.isError ? (
+          <ErrorState description={t('tokens.error')} />
+        ) : live.length === 0 ? (
+          <EmptyState title={t('tokens.none')} />
+        ) : (
+          <Table
+            caption={t('tokens.title')}
+            columns={columns}
+            rows={live}
+            rowKey={(row) => row.id}
+          />
+        )}
+        {kept.length > live.length ? (
+          <p className="pt-3 text-caption text-muted-foreground">
+            {t('tokens.expired', { count: kept.length - live.length })}
+          </p>
+        ) : null}
+      </CardBody>
+      {creating ? <CreateTokenDialog onClose={() => setCreating(false)} /> : null}
+      {revoking ? (
+        <ConfirmDialog
+          open
+          title={t('tokens.revoke.title', { name: revoking.name })}
+          confirmLabel={t('tokens.revoke')}
+          pending={revoke.isPending}
+          onClose={() => setRevoking(undefined)}
+          onConfirm={() =>
+            revoke.mutate(revoking.id, {
+              onSuccess: () => setRevoking(undefined),
+              onError: (error) =>
+                push({ tone: 'danger', title: t('tokens.failed'), message: error.message }),
+            })
+          }
+        >
+          {t('tokens.revoke.body')}
+        </ConfirmDialog>
+      ) : null}
+    </Card>
+  )
+}
+
+const LIFETIMES = [30, 90, 365]
+
+function saveGrafanaDashboard() {
+  downloadFile(
+    'probectl-network.json',
+    'application/json',
+    JSON.stringify(grafanaDashboard, null, 2) + '\n',
+  )
+}
+
+function CreateTokenDialog({ onClose }: { onClose: () => void }) {
+  const { t } = useI18n()
+  const { tenant } = useAuth()
+  const create = useCreateAPIToken()
+  const [name, setName] = useState('')
+  const [use, setUse] = useState<TokenUse>('read')
+  const [days, setDays] = useState('90')
+  const [tried, setTried] = useState(false)
+  const [made, setMade] = useState<CreatedAPIToken>()
+
+  function submit(event: FormEvent) {
+    event.preventDefault()
+    setTried(true)
+    if (!name.trim()) return
+    create.mutate(
+      { name: name.trim(), scopes: TOKEN_USES[use], expires_in_hours: Number(days) * 24 },
+      { onSuccess: setMade },
+    )
+  }
+
+  if (made)
+    return (
+      <Modal open title={t('tokens.made.title')} onClose={onClose}>
+        <div className="flex flex-col gap-4">
+          <p>{t('tokens.made.once')}</p>
+          <CommandBlock label={t('tokens.made.token')} code={made.token} />
+          {tokenSnippets(use, defaultControlPlaneURL(), tenant.id, made.token).map((each) => (
+            <div key={each.key} className="flex flex-col gap-2">
+              <p>{t(`tokens.snippet.${each.key}`)}</p>
+              <CommandBlock label={t(`tokens.snippet.${each.key}`)} code={each.code} />
+            </div>
+          ))}
+          {use === 'grafana' ? (
+            <div className="flex flex-col items-start gap-2">
+              <p>{t('tokens.dashboard')}</p>
+              <Button onClick={saveGrafanaDashboard}>{t('tokens.dashboard.save')}</Button>
+            </div>
+          ) : null}
+          <p className="text-caption text-muted-foreground">{t('tokens.made.ownCA')}</p>
+          <div>
+            <Button variant="primary" onClick={onClose}>
+              {t('tokens.made.done')}
+            </Button>
+          </div>
+        </div>
+      </Modal>
+    )
+  return (
+    <Modal open title={t('tokens.create')} onClose={onClose}>
+      <form className="flex flex-col gap-4" onSubmit={submit}>
+        <Select
+          label={t('tokens.use')}
+          hint={t(`tokens.use.${use}.hint`)}
+          value={use}
+          options={(Object.keys(TOKEN_USES) as TokenUse[]).map((value) => ({
+            value,
+            label: t(`tokens.use.${value}`),
+          }))}
+          onChange={(event) => setUse(event.target.value as TokenUse)}
+        />
+        <Field
+          label={t('tokens.name')}
+          hint={t('tokens.name.hint')}
+          error={tried && !name.trim() ? t('tokens.name.missing') : undefined}
+          value={name}
+          maxLength={120}
+          onChange={(event) => setName(event.target.value)}
+        />
+        <Select
+          label={t('tokens.lifetime')}
+          value={days}
+          options={LIFETIMES.map((value) => ({
+            value: String(value),
+            label: t('tokens.lifetime.days', { days: value }),
+          }))}
+          onChange={(event) => setDays(event.target.value)}
+        />
+        {create.isError ? <ErrorState description={create.error.message} /> : null}
+        <div>
+          <Button type="submit" variant="primary" disabled={create.isPending}>
+            {t('tokens.create')}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  )
+}

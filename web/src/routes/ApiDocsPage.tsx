@@ -6,7 +6,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { useLocation, useSearchParams } from 'react-router-dom'
+import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import styles from './apiDocs.module.css'
 import { Page } from './RoutePage'
 import {
@@ -24,6 +24,7 @@ import {
   type Column,
 } from '../components'
 import { readResponseJSON, readResponseText, responseBodyLimit } from '../api/response'
+import { useI18n } from '../i18n/useI18n'
 
 type HTTPMethod = 'get' | 'post' | 'put' | 'patch' | 'delete'
 
@@ -600,6 +601,8 @@ function OperationDetail({ row, doc }: { row: OperationRow | null; doc?: OpenAPI
 }
 
 export function ApiDocsPage() {
+  const { t } = useI18n()
+  const navigate = useNavigate()
   const { hash } = useLocation()
   const oncallSetup = useRef<HTMLElement>(null)
   useEffect(() => {
@@ -680,6 +683,11 @@ export function ApiDocsPage() {
     <Page
       title="API docs"
       subtitle="Offline operator guidance and OpenAPI served by this control plane."
+      actions={
+        <Button onClick={() => void navigate('/admin?section=identity#api-tokens')}>
+          {t('tokens.title')}
+        </Button>
+      }
     >
       <div className={styles.stack}>
         <Card>

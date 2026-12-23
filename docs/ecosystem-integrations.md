@@ -37,7 +37,7 @@ flowchart LR
 
 | Connection | Direction | What carries it | Permission the caller needs | Keys |
 | --- | --- | --- | --- | --- |
-| Grafana data source | Grafana reads from probectl | `/v1/grafana/api/v1/*` | `metrics.read` | none: [Configuration](configuration.md#ecosystem-integrations) |
+| Grafana data source | Grafana reads from probectl | `/v1/grafana/api/v1/*` | `metrics.read`, and `flow.read` for traffic | none: [Configuration](configuration.md#ecosystem-integrations) |
 | Prometheus federation | Prometheus scrapes probectl | `GET /v1/prometheus/federate` | `metrics.read` | none |
 | Prometheus remote-write | A sender pushes into probectl | `POST /v1/prometheus/write` | `metrics.write` | none |
 | Cloud metric import | A local file is pushed into probectl | the `probectl-cloud-metrics` command, then remote-write | `metrics.write` | [Configuration](configuration.md#cloud-metric-import) |
@@ -96,20 +96,28 @@ own Prometheus-compatible wire [API](glossary.md#api) (application programming i
 it as a Prometheus data source with no plugin. The
 [dependency policy](dependency-policy.md) states the boundary.
 
-1. In Grafana, add a data source of type Prometheus.
-2. Set the URL to `https://probectl.example.com/v1/grafana`. Set the HTTP method
-   to `POST`.
-3. Attach credentials for a probectl principal that holds `metrics.read`. The
-   durable form is an API token, which you mint once at `POST /v1/api-tokens`
-   (it needs the `security.keys` permission; see [Mint a
-   token](mcp.md#mint-a-token) and [Getting started, step 2](getting-started.md#step-2-mint-the-first-api-token)).
-   Pass the permission key `metrics.read` as the token's scope to narrow it.
-   Send it as the header `Authorization` with the value `Bearer <token>`.
+1. In probectl, open **Admin → Identity & access → API tokens** and choose
+   **Create a token**, for **Grafana**. The token can read measurements and
+   traffic, and nothing else. Making one needs the `security.keys` permission.
+2. The next page shows the token once, with the data source written out. Save it
+   in Grafana as `provisioning/datasources/probectl.yaml` and restart Grafana.
+   Or add a data source of type Prometheus by hand: the URL is
+   `https://probectl.example.com/v1/grafana`, the HTTP method `POST`, and the
+   header `Authorization` has the value `Bearer <token>`.
+3. Choose **Save the dashboard** on the same page, and import the file in Grafana
+   under Dashboards, New, Import. The same file is in the repository as
+   [`probectl-network.json`](../deploy/grafana/dashboards/probectl-network.json).
+   It charts traffic by service and by site, the largest senders, receivers and
+   networks, your tests, interfaces and agents.
 4. If a private [CA](glossary.md#ca) (certificate authority) issued the control plane's certificate,
    configure Grafana to trust that CA in the data source's [TLS](glossary.md#tls) (Transport Layer Security)
    settings. Do not turn certificate checking off. The location of that setting
    is Grafana's *(unverified: Grafana is outside this repository)*.
 5. Save and test the data source.
+
+A script can make the token too: `POST /v1/api-tokens` with the scopes
+`metrics.read`, `flow.read`, `test.read` and `agent.read`, or `probectl api-tokens
+create` (see [Mint a token](mcp.md#mint-a-token)).
 
 The control plane answers `status/buildinfo` and the constant query `1+1`
 itself; the code comment says Grafana's data source health check sends that
@@ -146,6 +154,45 @@ interpolation, so use Grafana transformations for client-side math. With
 and the `step` (default `15s`) to the backing Prometheus or VictoriaMetrics, and
 that server's step rules apply. Both modes read the `probectl_*` series that the
 pipelines write.
+
+### Names in Grafana
+
+A series carries the ids of its test and its agent. An answer to `query` and
+`query_range` adds what you call them, as the labels `test` and `agent`, so a legend can
+say `{{test}} from {{agent}}`. A query can ask by name too:
+`probectl_probe_success{test="Shop",agent="hq"}`. Names need `test.read` and
+`agent.read`; without them, the ids are all there is
+([`prometheus_names.go`](../internal/control/prometheus_names.go)).
+
+A dashboard asks for all its panels at once. When that is more than your tenant may ask
+at one time, a panel waits its turn for up to 20 seconds
+([Fairness](fairness.md#query-guards)).
+
+### Traffic in Grafana
+
+`probectl_flow_bits_per_second` is the traffic that your routers and hosts report,
+in bits a second. No such series is stored: the control plane works it out from the
+flow records when Grafana asks, so a chart in Grafana and the Flow page show the
+same numbers. It needs `flow.read` as well as `metrics.read`. A token
+without it is refused with `403`, and the metric is not offered to it.
+
+The label `by` says what to split the traffic by. Every line has a `name` to show in
+the legend and a `key`, the value itself:
+
+```text
+probectl_flow_bits_per_second{by="site"}
+probectl_flow_bits_per_second{by="port",exporter="198.51.100.1"}
+```
+
+| Label | Values |
+| --- | --- |
+| `by` | `src` (the default), `dst`, `pair`, `src_asn`, `dst_asn`, `as_name`, `src_country`, `dst_country`, `port`, `protocol`, `exporter`, `site` |
+| `src`, `dst`, `src_asn`, `dst_asn`, `as_name`, `src_country`, `dst_country`, `port`, `protocol`, `exporter`, `site` | narrow the traffic to one value each; only `=` works here |
+
+A chart over time shows the six largest over its whole range. Each point is the average
+of a step, and of a minute at least. An instant query lists the ten largest of the last five
+minutes. The series is not part of the federation route below: a scrape cannot say
+what to split by ([`prometheus_flows.go`](../internal/control/prometheus_flows.go)).
 
 ## Let Prometheus scrape probectl
 
@@ -411,6 +458,7 @@ telemetry ingest.
 | `503` "metrics store not configured", or "metrics queries need the in-memory TSDB or PROBECTL_TSDB_MODE=prometheus with PROBECTL_TSDB_URL" | No TSDB is attached, or no upstream is configured | Configure the TSDB; see [Configuration](configuration.md) |
 | `502` `upstream` | `PROBECTL_TSDB_MODE=prometheus` and the upstream is unreachable, fails, or returns a body the control plane cannot decode | Check the upstream server and `PROBECTL_TSDB_URL` |
 | `400 bad_data` with a selector error | The query holds a function, operator or offset | Send a plain selector; do the math in Grafana |
+| `403` "traffic needs the flow.read permission" | The token may read measurements but not traffic | Make a token for Grafana in the console, or add the scope `flow.read` |
 | `422` "query matches more than 5000 series" | In-memory TSDB only: a scrape or query matched too many series | Narrow the selector |
 | `400` "query range exceeds the 31-day maximum" | `query_range` spans over 31 days | Narrow `start` and `end` |
 | `401` or `403` | The token is missing, expired, or lacks the route's permission; or the `X-Probectl-Tenant` header names a tenant other than the token's | Mint a token whose scope includes the permission |

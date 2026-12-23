@@ -283,6 +283,43 @@ func TestQueryCostGuard(t *testing.T) {
 	}
 }
 
+func TestAQueryThatCanWaitGetsItsTurn(t *testing.T) {
+	g := NewGate(Policy{QueryConcurrency: 1, QueriesPerMin: 1000}, nil)
+	ctx := t.Context()
+	first, err := g.BeginQuery(ctx, "tnA")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := g.AwaitQuery(ctx, "tnA", 50*time.Millisecond); !errors.Is(err, ErrQueryConcurrency) {
+		t.Fatalf("the slot never came free: err = %v", err)
+	}
+	if got := g.SnapshotTenant(ctx, "tnA").Queries.RejectedConcurrency; got != 1 {
+		t.Fatalf("one refused query is counted %d times", got)
+	}
+	turn := make(chan error, 1)
+	go func() {
+		release, err := g.AwaitQuery(ctx, "tnA", time.Minute)
+		if err == nil {
+			release()
+		}
+		turn <- err
+	}()
+	time.Sleep(3 * queryWaitLook)
+	if other, err := g.BeginQuery(ctx, "tnB"); err != nil {
+		t.Fatalf("a waiting query holds up another tenant: %v", err)
+	} else {
+		other()
+	}
+	first()
+	if err := <-turn; err != nil {
+		t.Fatalf("the slot came free: err = %v", err)
+	}
+	got := g.SnapshotTenant(ctx, "tnA").Queries
+	if got.RejectedConcurrency != 1 || got.InFlight != 0 || got.Allowed != 2 {
+		t.Fatalf("counters = %+v, want 1 refused, 2 allowed, none running", got)
+	}
+}
+
 func TestQueryBudgetRequiresWholeTokenAfterFractionalRefill(t *testing.T) {
 	clk := newFakeClock()
 	g := NewGate(Policy{QueriesPerMin: 1}, nil).WithNow(clk.now)

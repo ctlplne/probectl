@@ -172,12 +172,18 @@ func (c *client) do(ctx context.Context, method, path string, body any, out any)
 	return resp.StatusCode, nil
 }
 
+// byID takes over an object that exists already, such as one made in the console.
+func byID() *schema.ResourceImporter {
+	return &schema.ResourceImporter{StateContext: schema.ImportStatePassthroughContext}
+}
+
 func resourceTest() *schema.Resource {
 	return &schema.Resource{
 		CreateContext: createTest,
 		ReadContext:   readTest,
 		UpdateContext: updateTest,
 		DeleteContext: deleteByPath("/v1/tests/{id}"),
+		Importer:      byID(),
 		Schema: map[string]*schema.Schema{
 			"name":             {Type: schema.TypeString, Required: true},
 			"type":             {Type: schema.TypeString, Required: true},
@@ -226,6 +232,9 @@ func readTest(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagno
 	setInt(d, "interval_seconds", out["interval_seconds"])
 	setInt(d, "timeout_seconds", out["timeout_seconds"])
 	setBool(d, "enabled", out["enabled"])
+	if err := d.Set("params", out["params"]); err != nil {
+		return diag.FromErr(err)
+	}
 	return nil
 }
 
@@ -243,6 +252,7 @@ func resourceAlertRoute() *schema.Resource {
 		ReadContext:   readAlertRoute,
 		UpdateContext: updateAlertRoute,
 		DeleteContext: deleteByPath("/v1/alerts/{id}"),
+		Importer:      byID(),
 		Schema: map[string]*schema.Schema{
 			"name": {Type: schema.TypeString, Required: true},
 			// metric is required for threshold and baseline rules (the server
@@ -270,6 +280,7 @@ func resourceAlertRoute() *schema.Resource {
 func channelSchema() *schema.Resource {
 	return &schema.Resource{Schema: map[string]*schema.Schema{
 		"type":       {Type: schema.TypeString, Required: true},
+		"channel_id": {Type: schema.TypeString, Optional: true, Description: "a saved notification channel, with type \"saved\""},
 		"url":        {Type: schema.TypeString, Optional: true},
 		"recipients": {Type: schema.TypeList, Optional: true, Elem: &schema.Schema{Type: schema.TypeString}},
 		"secret":     {Type: schema.TypeString, Optional: true, Sensitive: true},
@@ -376,8 +387,10 @@ func channels(raw []any) []map[string]any {
 			"type": m["type"],
 			"url":  m["url"],
 		}
-		if v, ok := m["secret"].(string); ok && v != "" {
-			ch["secret"] = v
+		for _, k := range []string{"secret", "channel_id"} {
+			if v, ok := m[k].(string); ok && v != "" {
+				ch[k] = v
+			}
 		}
 		if rec, ok := m["recipients"].([]any); ok {
 			vals := make([]string, 0, len(rec))

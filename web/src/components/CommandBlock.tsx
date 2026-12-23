@@ -6,17 +6,33 @@
 
 import { useState } from 'react'
 import { useI18n } from '../i18n/useI18n'
+import { cn } from '../lib/cn'
 import { Button } from './Button'
 import { Icon } from './Icon'
 
-/** Lines to run or paste somewhere else, with a button that copies them all. */
-export function CommandBlock({ label, code }: { label: string; code: string }) {
+/** Lines to run or paste somewhere else, with a button that copies them all. Prose wraps. */
+export function CommandBlock({
+  label,
+  code,
+  prose = false,
+  heading = false,
+}: {
+  label: string
+  code: string
+  prose?: boolean
+  /** Shows the label above the block, for more than one block in a row. */
+  heading?: boolean
+}) {
   const { t } = useI18n()
   const [copied, setCopied] = useState('')
   return (
     <div className="flex flex-col items-start gap-2">
+      {heading ? <span className="text-label font-medium">{label}</span> : null}
       <pre
-        className="w-full overflow-x-auto rounded-panel border border-border bg-muted p-3 font-mono text-caption"
+        className={cn(
+          'w-full overflow-x-auto rounded-panel border border-border bg-muted p-3 text-caption',
+          prose ? 'whitespace-pre-wrap font-sans' : 'font-mono',
+        )}
         dir="ltr"
         tabIndex={0}
         aria-label={label}
@@ -28,7 +44,8 @@ export function CommandBlock({ label, code }: { label: string; code: string }) {
         variant="secondary"
         onClick={() => void navigator.clipboard?.writeText(`${code}\n`).then(() => setCopied(code))}
       >
-        <Icon name="check" /> {t(copied === code ? 'command.copied' : 'command.copy')}
+        {copied === code ? <Icon name="check" /> : null}
+        {t(copied === code ? 'command.copied' : 'command.copy')}
       </Button>
     </div>
   )

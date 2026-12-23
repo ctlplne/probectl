@@ -7,6 +7,7 @@
 package control
 
 import (
+	"context"
 	"net/http"
 	"strconv"
 	"strings"
@@ -146,8 +147,7 @@ func (s *Server) handleFlowTop(w http.ResponseWriter, r *http.Request) error {
 		Limit:    limit,
 		Filters:  filters,
 	}
-	// CORRECT-016: echo the public <=1000 limit. Ask the store for one more
-	// aggregate so the response can report whether its top-N view is clipped.
+	// CORRECT-016: echo the public <=1000 limit.
 	effLimit := limit
 	if effLimit <= 0 {
 		effLimit = 10
@@ -155,33 +155,10 @@ func (s *Server) handleFlowTop(w http.ResponseWriter, r *http.Request) error {
 	if effLimit > 1000 {
 		effLimit = 1000
 	}
-	q.Limit = effLimit + 1
-	var sites flowSites
-	if usesSites(q) {
-		if sites, err = s.flowSites(r.Context(), tid); err != nil {
-			return err
-		}
-		q.Sites = sites.sites
-	}
-	rows, err := s.flowStore.TopTalkers(r.Context(), q)
+	q.Limit = effLimit
+	rows, series, truncated, err := s.topTraffic(r.Context(), q)
 	if err != nil {
-		return apierror.BadRequest(err.Error())
-	}
-	rows, truncated := trimVerdictItems(rows, effLimit)
-	series, err := s.flowStore.TopSeries(r.Context(), q, rows)
-	if err != nil {
-		return apierror.BadRequest(err.Error())
-	}
-	// The words come last: a key's detail also picks its series.
-	for i := range rows {
-		if words := sites.describe(q.By, rows[i].Key); words != "" {
-			rows[i].Detail = words
-		}
-	}
-	for i := range series {
-		if words := sites.describe(q.By, series[i].Key); words != "" {
-			series[i].Detail = words
-		}
+		return err
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"items":           rows,
@@ -195,6 +172,43 @@ func (s *Server) handleFlowTop(w http.ResponseWriter, r *http.Request) error {
 		"filters":         filters,
 	})
 	return nil
+}
+
+// topTraffic reads the largest contributors of a window, with what each is called, and
+// a series for the first few of them. The store is asked for one more than the limit, so
+// that the answer can say whether there are more.
+func (s *Server) topTraffic(ctx context.Context, q flowstore.TopQuery) ([]flowstore.TopRow, []flowstore.SeriesPoint, bool, error) {
+	limit := q.Limit
+	q.Limit = limit + 1
+	var sites flowSites
+	if usesSites(q) {
+		var err error
+		if sites, err = s.flowSites(ctx, q.TenantID); err != nil {
+			return nil, nil, false, err
+		}
+		q.Sites = sites.sites
+	}
+	rows, err := s.flowStore.TopTalkers(ctx, q)
+	if err != nil {
+		return nil, nil, false, apierror.BadRequest(err.Error())
+	}
+	rows, truncated := trimVerdictItems(rows, limit)
+	series, err := s.flowStore.TopSeries(ctx, q, rows)
+	if err != nil {
+		return nil, nil, false, apierror.BadRequest(err.Error())
+	}
+	// The words come last: a key's detail also picks its series.
+	for i := range rows {
+		if words := sites.describe(q.By, rows[i].Key); words != "" {
+			rows[i].Detail = words
+		}
+	}
+	for i := range series {
+		if words := sites.describe(q.By, series[i].Key); words != "" {
+			series[i].Detail = words
+		}
+	}
+	return rows, series, truncated, nil
 }
 
 // flowFiltersParam parses repeated filter=<field>:<value> parameters. SplitN

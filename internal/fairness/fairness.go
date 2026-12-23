@@ -258,6 +258,9 @@ type tenantState struct {
 	// unbounded-allocation memory DoS). Live tenants refresh it on every call,
 	// so a busy tenant never evicts.
 	lastSeen time.Time
+
+	// waiting counts the queries that wait for a slot (AwaitQuery).
+	waiting int
 }
 
 // gateShards stripes the Gate's per-tenant state so admissions for DIFFERENT
@@ -573,6 +576,63 @@ func (g *Gate) BeginQuery(ctx context.Context, tenantID string) (release func(),
 	sh := g.shardFor(tenantID)
 	sh.mu.Lock()
 	defer sh.mu.Unlock()
+	return g.beginQueryLocked(ctx, sh, tenantID)
+}
+
+const (
+	maxQueriesWaiting = 64 // of one tenant
+	queryWaitLook     = 20 * time.Millisecond
+)
+
+// AwaitQuery is BeginQuery for a reader that asks many things at once, as a dashboard does
+// for its panels, and cannot ask again. When every slot of the tenant is taken it waits for
+// one, for as long as patience lasts. The limits stay the same, and so does the refusal of
+// a spent budget. Only so many queries of one tenant wait; the rest are refused at once.
+func (g *Gate) AwaitQuery(ctx context.Context, tenantID string, patience time.Duration) (release func(), err error) {
+	release, err = g.BeginQuery(ctx, tenantID)
+	if !errors.Is(err, ErrQueryConcurrency) {
+		return release, err
+	}
+	sh := g.shardFor(tenantID)
+	sh.mu.Lock()
+	st := g.state(sh, tenantID)
+	if st.waiting >= maxQueriesWaiting {
+		sh.mu.Unlock()
+		return nil, ErrQueryConcurrency
+	}
+	st.waiting++
+	sh.mu.Unlock()
+	defer func() {
+		sh.mu.Lock()
+		st.waiting--
+		sh.mu.Unlock()
+	}()
+	late := time.NewTimer(patience)
+	defer late.Stop()
+	look := time.NewTicker(queryWaitLook)
+	defer look.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil, ErrQueryConcurrency
+		case <-late.C:
+			return nil, ErrQueryConcurrency
+		case <-look.C:
+		}
+		sh.mu.Lock()
+		// The refusal was counted when the query came. Looking again is not another one, and
+		// a query that got its turn was not refused.
+		if release, err = g.beginQueryLocked(ctx, sh, tenantID); err == nil || errors.Is(err, ErrQueryConcurrency) {
+			g.state(sh, tenantID).queries.RejectedConcurrency--
+		}
+		sh.mu.Unlock()
+		if !errors.Is(err, ErrQueryConcurrency) {
+			return release, err
+		}
+	}
+}
+
+func (g *Gate) beginQueryLocked(ctx context.Context, sh *gateShard, tenantID string) (release func(), err error) {
 	now := g.now()
 	g.sweepShardLocked(sh, now) // SCALE-002: amortized idle eviction
 	st := g.state(sh, tenantID)

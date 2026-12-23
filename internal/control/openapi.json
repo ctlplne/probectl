@@ -11947,7 +11947,7 @@
             }
           }
         },
-        "description": "Prometheus-compatible. The expression must be a plain series selector (metric{label=\"value\",...}); PromQL functions/operators are rejected. The tenant_id matcher is always overwritten with the caller's tenant."
+        "description": "Prometheus-compatible. The expression must be a plain series selector (metric{label=\"value\",...}); PromQL functions/operators are rejected. The tenant_id matcher is always overwritten with the caller's tenant. The metric probectl_flow_bits_per_second is the traffic, worked out from the flow records when it is asked for; its label by says what to split it by (such as port or site), and it needs flow.read too."
       },
       "post": {
         "x-required-permission": "metrics.read",
@@ -11973,7 +11973,7 @@
             }
           }
         },
-        "description": "Prometheus-compatible. The expression must be a plain series selector (metric{label=\"value\",...}); PromQL functions/operators are rejected. The tenant_id matcher is always overwritten with the caller's tenant.",
+        "description": "Prometheus-compatible. The expression must be a plain series selector (metric{label=\"value\",...}); PromQL functions/operators are rejected. The tenant_id matcher is always overwritten with the caller's tenant. The metric probectl_flow_bits_per_second is the traffic, worked out from the flow records when it is asked for; its label by says what to split it by (such as port or site), and it needs flow.read too.",
         "requestBody": {
           "required": false,
           "content": {
@@ -12029,7 +12029,7 @@
             "name": "step",
             "in": "query",
             "required": false,
-            "description": "Step hint (upstream mode only; local mode returns raw samples).",
+            "description": "Step in seconds. A hint: local mode returns raw samples, and traffic has one point for each whole minute at most.",
             "schema": {
               "type": "string"
             }
@@ -12047,7 +12047,7 @@
             }
           }
         },
-        "description": "Prometheus-compatible. The expression must be a plain series selector (metric{label=\"value\",...}); PromQL functions/operators are rejected. The tenant_id matcher is always overwritten with the caller's tenant."
+        "description": "Prometheus-compatible. The expression must be a plain series selector (metric{label=\"value\",...}); PromQL functions/operators are rejected. The tenant_id matcher is always overwritten with the caller's tenant. The metric probectl_flow_bits_per_second is the traffic, worked out from the flow records when it is asked for; its label by says what to split it by (such as port or site), and it needs flow.read too."
       },
       "post": {
         "x-required-permission": "metrics.read",
@@ -12073,7 +12073,7 @@
             }
           }
         },
-        "description": "Prometheus-compatible. The expression must be a plain series selector (metric{label=\"value\",...}); PromQL functions/operators are rejected. The tenant_id matcher is always overwritten with the caller's tenant.",
+        "description": "Prometheus-compatible. The expression must be a plain series selector (metric{label=\"value\",...}); PromQL functions/operators are rejected. The tenant_id matcher is always overwritten with the caller's tenant. The metric probectl_flow_bits_per_second is the traffic, worked out from the flow records when it is asked for; its label by says what to split it by (such as port or site), and it needs flow.read too.",
         "requestBody": {
           "required": false,
           "content": {

@@ -336,7 +336,7 @@ describe('Targets & Tests (live /v1/tests CRUD)', () => {
       within(inventory).getByRole('menuitem', { name: 'Results for edge-dns' }),
     ).toBeInTheDocument()
     expect(
-      within(inventory).getByRole('menuitem', { name: 'View YAML for edge-dns' }),
+      within(inventory).getByRole('menuitem', { name: 'Copy as code: edge-dns' }),
     ).toBeInTheDocument()
     await user.keyboard('{Escape}')
 

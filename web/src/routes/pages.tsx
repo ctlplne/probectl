@@ -20,7 +20,6 @@ import {
   HonestDataState,
   Icon,
   LoadingState,
-  Modal,
   Select,
   Table,
   useToast,
@@ -32,8 +31,7 @@ import { CoveragePanel } from './CoveragePanel'
 import { ResultDetail } from './ResultDetail'
 import { FilterBar, SavedViews } from './listControls'
 import { filterValue, filtersForSave, setURLFilters } from './urlFilters'
-import { CodeExportPanel } from './CodeExportPanel'
-import { testAsCode } from './codeExport'
+import { TestAsCode } from './TestAsCode'
 import { Page } from './RoutePage'
 import { useI18n } from '../i18n/useI18n'
 import { useAuth } from '../auth/useAuth'
@@ -148,8 +146,8 @@ export function TargetsPage() {
             ]
           : []),
         {
-          label: 'View as YAML',
-          ariaLabel: `View YAML for ${test.name}`,
+          label: t('testCode.copy'),
+          ariaLabel: `${t('testCode.copy')}: ${test.name}`,
           onSelect: () => setCodeFor(test),
         },
         {
@@ -417,11 +415,7 @@ export function TargetsPage() {
         canCreate={canCreateTest}
         canAllowPrivate={permissions.includes('test.allow_private')}
       />
-      {codeFor ? (
-        <Modal open onClose={() => setCodeFor(null)} title={`Export as code: ${codeFor.name}`}>
-          <CodeExportPanel title="Test YAML" code={testAsCode(codeFor)} />
-        </Modal>
-      ) : null}
+      {codeFor ? <TestAsCode test={codeFor} onClose={() => setCodeFor(null)} /> : null}
       {instantFor && canRunInstant ? (
         <InstantTestRunDialog
           key={tenant.id + instantFor.id}

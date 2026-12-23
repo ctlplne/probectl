@@ -236,6 +236,13 @@ resource "probectl_test" "edge_dns" {
 Run `terraform init` and `terraform apply` as before. Each resource is a call
 to the API: `probectl_test` posts to `/v1/tests`, and reads, updates and
 deletes by id ([`provider.go`](../internal/terraformprovider/provider.go)).
+**From a test you already have.** In **Targets & Tests**, the menu of a test has
+**Copy as code**: the Terraform resource with an `import` block, the API call, or
+YAML. The `import` block makes Terraform take over the existing
+test instead of making a second one. Values that look secret are left out, with a
+comment where they belong. The token for it comes from **Admin → Identity & access
+→ API tokens**, for **Terraform, or a script that changes tests and alerts**.
+
 The provider checks that `api_url` is `https`; plain `http` is accepted only
 for a loopback host. It sends `Authorization: Bearer <token>` when a token is
 set, and sends the `X-Probectl-Tenant` header on every path except those under
@@ -339,8 +346,8 @@ Resources and the routes they call:
 
 | Resource | Route | Notes |
 | --- | --- | --- |
-| `probectl_test` | `/v1/tests` | `name` and `type` required; `interval_seconds` defaults to 60, `timeout_seconds` to 3, `enabled` to true |
-| `probectl_alert_route` | `/v1/alerts` | `type` defaults to `threshold`; a `type = "trap"` rule takes one `trap` block. See [Alerting](alerting.md#trap-rules) |
+| `probectl_test` | `/v1/tests` | `name` and `type` required; `interval_seconds` defaults to 60, `timeout_seconds` to 3, `enabled` to true. `terraform import` takes the test's id |
+| `probectl_alert_route` | `/v1/alerts` | `type` defaults to `threshold`; a `type = "trap"` rule takes one `trap` block. A `channel` with `type = "saved"` and a `channel_id` tells a [notification channel](alerting.md#channels) that the console holds. `terraform import` takes the rule's id. See [Alerting](alerting.md#trap-rules) |
 | `probectl_provider_tenant` | `/provider/v1/tenants` | `slug` and `name` required; changing `slug` forces a new tenant; destroy runs the offboard action. The route is in `ee/provider`, which the control plane attaches only when the license has `license.FeatureProviderPlane` ([`ee_attach.go`](../cmd/probectl-control/ee_attach.go)), so it needs the [MSP](glossary.md#msp) edition ([Editions](editions.md)) |
 | `probectl_api_resource` | any path | `method` and `path` required; `body` is a JSON string, `id_attribute` defaults to `id` |
 

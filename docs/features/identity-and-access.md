@@ -141,6 +141,9 @@ Each tenant has the system roles `admin`, `editor` and `viewer`. [Admin](../admi
 
 ## API tokens
 
+In the console, tokens are under **Admin → Identity & access → API tokens** (see
+[Admin](../admin.md#api-tokens)).
+
 `POST`, `GET` and `DELETE /v1/api-tokens` mint, list and revoke bearer tokens.
 They need the `security.keys` permission
 ([`v1.go:193-195`](../../internal/control/v1.go)). The command-line form is

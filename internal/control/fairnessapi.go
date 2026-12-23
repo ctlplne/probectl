@@ -53,6 +53,18 @@ func (s *Server) handleFairnessSelf(w http.ResponseWriter, r *http.Request) erro
 // release is never nil. Rejections are 429 with Retry-After — an over-budget
 // tenant gets a clear signal, never a slow platform.
 func (s *Server) beginQuery(w http.ResponseWriter, r *http.Request) (func(), error) {
+	return s.admitQuery(w, r, func(tenant string) (func(), error) { return s.fairnessGate.BeginQuery(r.Context(), tenant) })
+}
+
+// beginPanelQuery is beginQuery for Grafana. It asks for every panel of a dashboard at once and
+// shows a refused one as broken, so the query waits for its turn.
+func (s *Server) beginPanelQuery(w http.ResponseWriter, r *http.Request) (func(), error) {
+	return s.admitQuery(w, r, func(tenant string) (func(), error) {
+		return s.fairnessGate.AwaitQuery(r.Context(), tenant, s.panelPatience)
+	})
+}
+
+func (s *Server) admitQuery(w http.ResponseWriter, r *http.Request, admit func(tenant string) (func(), error)) (func(), error) {
 	if s.fairnessGate == nil {
 		return func() {}, nil
 	}
@@ -60,7 +72,7 @@ func (s *Server) beginQuery(w http.ResponseWriter, r *http.Request) (func(), err
 	if err != nil {
 		return func() {}, nil // unauthenticated paths fail later on auth, not fairness
 	}
-	release, err := s.fairnessGate.BeginQuery(r.Context(), tid)
+	release, err := admit(tid)
 	if err != nil {
 		w.Header().Set("Retry-After", "1")
 		switch {
