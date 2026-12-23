@@ -72,6 +72,10 @@ func (s *writeFencedStore) TopSeries(
 	return s.next.TopSeries(ctx, q, top)
 }
 
+func (s *writeFencedStore) MeasuredFrom(ctx context.Context, tenantID string, since time.Time) (time.Time, error) {
+	return s.next.MeasuredFrom(ctx, tenantID, since)
+}
+
 func (s *writeFencedStore) Capacity(
 	ctx context.Context,
 	q CapacityQuery,

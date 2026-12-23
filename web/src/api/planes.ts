@@ -47,6 +47,8 @@ export interface FlowTopResponse {
   effective_limit?: number
   series_limit?: number
   window?: string
+  /** How much of the window the flows cover. Rates are averages over this. */
+  measured_seconds?: number
   bucket?: string
 }
 

@@ -100,6 +100,25 @@ func (m *Memory) inWindow(tenant string, from, to time.Time) []Row {
 	return out
 }
 
+// MeasuredFrom implements Store.
+func (m *Memory) MeasuredFrom(_ context.Context, tenantID string, since time.Time) (time.Time, error) {
+	if tenantID == "" {
+		return time.Time{}, ErrNoTenant
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var first time.Time
+	for _, entry := range m.rows {
+		if at := entry.row.TS; entry.row.TenantID == tenantID && (first.IsZero() || at.Before(first)) {
+			first = at
+		}
+	}
+	if !first.IsZero() && first.Before(since) {
+		return since, nil
+	}
+	return first, nil
+}
+
 // TopTalkers aggregates the window by the requested key.
 func (m *Memory) TopTalkers(_ context.Context, q TopQuery) ([]TopRow, error) {
 	if err := q.normalize(); err != nil {

@@ -45,6 +45,9 @@ type peeringCandidate struct {
 type peeringCandidateList struct {
 	Items         []peeringCandidate `json:"items"`
 	WindowSeconds int64              `json:"window_seconds"`
+	// MeasuredSeconds is how much of the window the tenant's flows cover. Rates are averages
+	// over that.
+	MeasuredSeconds int64 `json:"measured_seconds"`
 	// IngestRunning says whether any flow arrives. NetworksKnown says whether the flow names
 	// networks at all: a router adds them, or the public names of networks do.
 	IngestRunning bool `json:"ingest_running"`
@@ -108,8 +111,13 @@ func (s *Server) handlePeeringCandidates(w http.ResponseWriter, r *http.Request)
 		}
 		addPeeringRows(found, rows, own, direction == flowstore.BySrcASN)
 	}
+	measured, err := s.measuredTraffic(r.Context(), tid, window)
+	if err != nil {
+		return err
+	}
+	out.MeasuredSeconds = int64(measured.Seconds())
 	for _, candidate := range found {
-		candidate.BitsPerSecond = float64(candidate.BytesIn+candidate.BytesOut) * 8 / window.Seconds()
+		candidate.BitsPerSecond = float64(candidate.BytesIn+candidate.BytesOut) * 8 / measured.Seconds()
 		out.Items = append(out.Items, *candidate)
 	}
 	out.NetworksKnown = len(out.Items) > 0

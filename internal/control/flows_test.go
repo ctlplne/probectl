@@ -116,6 +116,50 @@ func TestFlowTopTalkersAPI(t *testing.T) {
 	}
 }
 
+// TestRatesAreAveragesOfWhatWasMeasured: a tenant whose first flow came ten minutes ago has ten
+// minutes of the last hour, whatever another tenant sent before. One that has sent for longer has
+// all of it, also when it was quiet in between.
+func TestRatesAreAveragesOfWhatWasMeasured(t *testing.T) {
+	srv := testServer(fakePinger{})
+	devTenant, now := "00000000-0000-0000-0000-000000000001", time.Now().UTC()
+	send := func(tenant string, ago time.Duration) {
+		t.Helper()
+		if err := srv.flowStore.Insert(t.Context(), []flowstore.Row{{TenantID: tenant, Exporter: "r1", Protocol: "ipfix", TS: now.Add(-ago),
+			SrcAddr: "10.0.0.1", DstAddr: "10.0.0.9", SrcASN: 13335, BytesScaled: 75_000_000, PacketsScaled: 9}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	measured := func(path string) (out struct {
+		Measured int64              `json:"measured_seconds"`
+		Items    []peeringCandidate `json:"items"`
+	}) {
+		t.Helper()
+		rec := do(srv, http.MethodGet, path)
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); rec.Code != http.StatusOK || err != nil {
+			t.Fatalf("%s: %d %v %s", path, rec.Code, err, rec.Body)
+		}
+		return out
+	}
+	near := func(got, want int64) bool { return got >= want-5 && got <= want+30 }
+
+	send("t-other", 5*time.Hour)
+	if got := measured("/v1/flows/top?window=1h").Measured; got != 3600 {
+		t.Errorf("without a flow of its own the tenant has measured %d s, want the window", got)
+	}
+	send(devTenant, 10*time.Minute)
+	if got := measured("/v1/flows/top?window=1h").Measured; !near(got, 600) {
+		t.Errorf("measured %d s of an hour, want ten minutes", got)
+	}
+	peers := measured("/v1/flows/peering-candidates?window=24h")
+	if len(peers.Items) != 1 || !near(peers.Measured, 600) || peers.Items[0].BitsPerSecond < 900_000 || peers.Items[0].BitsPerSecond > 1_010_000 {
+		t.Errorf("75 MB in ten minutes are 1 Mbps, got %+v over %d s", peers.Items, peers.Measured)
+	}
+	send(devTenant, 3*time.Hour)
+	if got := measured("/v1/flows/top?window=1h").Measured; got != 3600 {
+		t.Errorf("measured %d s, want the whole hour", got)
+	}
+}
+
 func TestFlowTopGroupingKeyFiltersExcludeOtherEndpointAndForeignTenant(t *testing.T) {
 	srv := testServer(fakePinger{})
 	at := time.Now().UTC().Truncate(5 * time.Minute).Add(-2 * time.Minute)

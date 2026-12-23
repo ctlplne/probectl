@@ -109,6 +109,7 @@ const WATCHED_PREFIXES = [
 
 const PEERING_CANDIDATES = {
   window_seconds: 86_400,
+  measured_seconds: 86_400,
   ingest_running: true,
   networks_known: true,
   directory_on: true,

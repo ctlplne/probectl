@@ -51,8 +51,16 @@ describe('the traffic view', () => {
       series_limit: 6,
     }
     const { timestamps, series } = flowRateSeries(answer, '1h', Date.UTC(2026, 11, 23, 11, 1))
-    expect(timestamps).toEqual([at(3), at(6)])
-    expect(series[0].values).toEqual([1_000, 2_000])
+    expect(timestamps.slice(0, 2)).toEqual([at(3), at(6)])
+    expect(series[0].values.slice(0, 3)).toEqual([1_000, 2_000, null])
+    expect(timestamps).not.toContain(at(60))
+    // Nothing was recorded between minute 6 and 15: a gap in the line, not a line across it.
+    const holes = { ...answer, series: [point(at(6), 45_000), point(at(15), 22_500)] }
+    const drawn = flowRateSeries(holes, '1h', Date.UTC(2026, 11, 23, 11, 1))
+    expect(drawn.timestamps.map((ts) => Date.parse(ts))).toEqual(
+      [6, 9, 12, 15].map((minute) => Date.parse(at(minute))),
+    )
+    expect(drawn.series[0].values).toEqual([2_000, null, null, 1_000])
     // Better a slice that is cut off than an empty chart.
     const young = { ...answer, series: [point(at(60), 22_500)] }
     expect(flowRateSeries(young, '1h', Date.UTC(2026, 11, 23, 11, 1)).timestamps).toEqual([at(60)])
@@ -86,6 +94,7 @@ describe('the traffic view', () => {
                   },
                 ],
           series: [],
+          measured_seconds: 1_800,
         })
       }
       if (path === '/v1/inventory/views' && init?.method === 'POST') {
@@ -107,8 +116,9 @@ describe('the traffic view', () => {
 
     const table = await screen.findByRole('table', { name: 'Flow top talkers' })
     const hq = (await within(table).findByText('HQ')).closest('tr')!
-    // 450 MB over six hours.
-    expect(within(hq).getByText(/^16[67](\.\d+)? Kbps$/)).toBeInTheDocument()
+    // 450 MB in the half hour since the first flow, not in the six hours that were asked for.
+    expect(within(hq).getByText(/^2(\.0*)? Mbps$/)).toBeInTheDocument()
+    expect(screen.getByText(/The first flow came .*rates are averages since then/)).toBeVisible()
     expect(calls.at(-1)).toContain('by=site&window=6h&bucket=15m')
 
     await user.type(screen.getByLabelText('View name'), 'Sites today')

@@ -3631,15 +3631,16 @@ type FlowSnapshotMCPExportInput struct {
 }
 
 type FlowTopList struct {
-	Bucket         string            `json:"bucket,omitempty"`
-	EffectiveLimit int               `json:"effective_limit,omitempty"`
-	Filters        []FlowFilter      `json:"filters,omitempty"`
-	IngestRunning  *bool             `json:"ingest_running,omitempty"`
-	Items          []FlowTopRow      `json:"items,omitempty"`
-	Series         []FlowSeriesPoint `json:"series,omitempty"`
-	SeriesLimit    int               `json:"series_limit,omitempty"`
-	Truncated      *bool             `json:"truncated,omitempty"`
-	Window         string            `json:"window,omitempty"`
+	Bucket          string            `json:"bucket,omitempty"`
+	EffectiveLimit  int               `json:"effective_limit,omitempty"`
+	Filters         []FlowFilter      `json:"filters,omitempty"`
+	IngestRunning   *bool             `json:"ingest_running,omitempty"`
+	Items           []FlowTopRow      `json:"items,omitempty"`
+	MeasuredSeconds int               `json:"measured_seconds,omitempty"`
+	Series          []FlowSeriesPoint `json:"series,omitempty"`
+	SeriesLimit     int               `json:"series_limit,omitempty"`
+	Truncated       *bool             `json:"truncated,omitempty"`
+	Window          string            `json:"window,omitempty"`
 }
 
 // One top-talkers row. key is the address/ASN per the grouping; detail carries the pair destination or AS organization name. exporter_count counts distinct non-empty tenant-scoped exporter identities; zero means identity unavailable. It does not claim packet or conversation deduplication.
@@ -5111,15 +5112,16 @@ type PeeringCandidate struct {
 }
 
 type PeeringCandidateList struct {
-	DirectoryError string             `json:"directory_error,omitempty"`
-	DirectoryOn    bool               `json:"directory_on"`
-	IngestRunning  bool               `json:"ingest_running"`
-	Items          []PeeringCandidate `json:"items"`
-	NetworksKnown  bool               `json:"networks_known"`
-	OwnAsn         int                `json:"own_asn,omitempty"`
-	OwnExchanges   []PeeringExchange  `json:"own_exchanges"`
-	OwnName        string             `json:"own_name,omitempty"`
-	WindowSeconds  int                `json:"window_seconds"`
+	DirectoryError  string             `json:"directory_error,omitempty"`
+	DirectoryOn     bool               `json:"directory_on"`
+	IngestRunning   bool               `json:"ingest_running"`
+	Items           []PeeringCandidate `json:"items"`
+	MeasuredSeconds int                `json:"measured_seconds"`
+	NetworksKnown   bool               `json:"networks_known"`
+	OwnAsn          int                `json:"own_asn,omitempty"`
+	OwnExchanges    []PeeringExchange  `json:"own_exchanges"`
+	OwnName         string             `json:"own_name,omitempty"`
+	WindowSeconds   int                `json:"window_seconds"`
 }
 
 type PeeringEstimateCoverage struct {

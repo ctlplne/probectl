@@ -222,6 +222,7 @@ describe('Planes > BGP', () => {
           return jsonResponse({
             items: [],
             window_seconds: 86_400,
+            measured_seconds: 86_400,
             ingest_running: true,
             networks_known: true,
             directory_on: on.includes('networks'),
@@ -429,6 +430,7 @@ describe('Planes > BGP', () => {
     const table = await screen.findByRole('table', { name: 'Networks worth peering with' })
     const [, first, second] = within(table).getAllByRole('row')
     expect(first).toHaveTextContent(/Video Net.*AS64500.*100 Mbps.*Alpha-IX.*Yes, with anyone/)
+    expect(screen.queryByText(/Your flows cover only/)).toBeNull()
     expect(second).toHaveTextContent(/AS64501.*at 3 exchanges, none of yours.*not published/)
   })
 })

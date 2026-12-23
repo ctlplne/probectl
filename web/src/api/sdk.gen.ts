@@ -3477,6 +3477,7 @@ export interface FlowTopList {
   filters?: FlowFilter[]
   ingest_running?: boolean
   items?: FlowTopRow[]
+  measured_seconds?: number
   series?: FlowSeriesPoint[]
   series_limit?: number
   truncated?: boolean
@@ -4928,6 +4929,7 @@ export interface PeeringCandidateList {
   directory_on: boolean
   ingest_running: boolean
   items: PeeringCandidate[]
+  measured_seconds: number
   networks_known: boolean
   own_asn?: number
   own_exchanges: PeeringExchange[]

@@ -31,6 +31,7 @@ import { TimeSeries } from '../components/TimeSeries'
 import type { MessageKey } from '../i18n/messages'
 import { formatInteger, formatScaledBitRate, formatScaledBytes } from '../i18n/number'
 import { useI18n } from '../i18n/useI18n'
+import { useTime } from '../time/useTime'
 import { FlowSankeyView } from '../viz/PlaneRelationships'
 import {
   FLOW_GROUPS,
@@ -89,6 +90,7 @@ function filtersForRow(by: FlowGroupBy, row: FlowTopRow): FlowFilter[] {
 /** Who uses the network most: by site, router, address, service or network. */
 export function FlowTraffic() {
   const { locale, t } = useI18n()
+  const { format } = useTime()
   const [params, setParams] = useSearchParams()
   const view = useMemo(() => flowViewFrom((key) => params.get(key)), [params])
   const { by, range, filters } = view
@@ -105,7 +107,8 @@ export function FlowTraffic() {
     () => (top.data ? flowRateSeries(top.data, range, top.dataUpdatedAt) : undefined),
     [top.data, top.dataUpdatedAt, range],
   )
-  const averageRate = (row: FlowTopRow) => (row.bytes * 8) / FLOW_RANGES[range].seconds
+  const measured = top.data?.measured_seconds ?? FLOW_RANGES[range].seconds
+  const averageRate = (row: FlowTopRow) => (row.bytes * 8) / measured
   const most = Math.max(...rows.map((row) => row.bytes), 1)
   const narrowed = (row: FlowTopRow) => [
     ...filters,
@@ -219,7 +222,13 @@ export function FlowTraffic() {
     <Card>
       <CardHeader
         title={t('planes.flow.top.title')}
-        description={t('planes.flow.top.description')}
+        description={
+          measured < FLOW_RANGES[range].seconds
+            ? t('planes.flow.top.partial', {
+                from: format(new Date(top.dataUpdatedAt - measured * 1000)).text,
+              })
+            : t('planes.flow.top.description')
+        }
         actions={
           <span className="flex flex-wrap items-end gap-3">
             <Select

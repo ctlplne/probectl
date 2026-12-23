@@ -46,7 +46,10 @@ func TestTheNetworksWorthPeeringWith(t *testing.T) {
 	flows := func(tenant string, source, destination uint32, bytes uint64) flowstore.Row {
 		return flowstore.Row{TenantID: tenant, TS: now.Add(-time.Minute), SrcASN: source, DstASN: destination, BytesScaled: bytes}
 	}
+	before := flows(tenant, 64500, 65550, 1<<40) // older than the hour below, so all of it was measured
+	before.TS = now.Add(-2 * time.Hour)
 	if err := s.flowStore.Insert(t.Context(), []flowstore.Row{
+		before,
 		flows(tenant, 64500, 65550, 9000), flows(tenant, 65550, 64500, 1000), // a video service, mostly toward us
 		flows(tenant, 65550, 64501, 4000), // a backup service
 		flows(tenant, 65550, 64512, 8000), // a private number is nobody on the internet

@@ -897,6 +897,38 @@ func (c *ClickHouse) TopSeries(ctx context.Context, q TopQuery, top []TopRow) ([
 	return out, nil
 }
 
+// MeasuredFrom implements Store. A flow of the day before settles it and is quick to find; only
+// without one is the tenant's very first flow looked up, which the table's order makes quick too.
+func (c *ClickHouse) MeasuredFrom(ctx context.Context, tenantID string, since time.Time) (time.Time, error) {
+	if tenantID == "" {
+		return time.Time{}, ErrNoTenant
+	}
+	t, err := c.route(ctx, tenantID)
+	if err != nil {
+		return time.Time{}, err
+	}
+	table, err := tableFor(t)
+	if err != nil {
+		return time.Time{}, err
+	}
+	params := chParams{"tenant": tenantID, "since": chTimeParam(since), "day_before": chTimeParam(since.Add(-24 * time.Hour))}
+	for _, which := range []string{"AND ts>={day_before:DateTime64(3)} AND ts<{since:DateTime64(3)} LIMIT 1", "ORDER BY ts LIMIT 1"} {
+		rows, err := c.queryScoped(ctx, t, tenantID, "SELECT ts FROM "+table+" WHERE tenant_id={tenant:String} "+which, params)
+		if err != nil {
+			return time.Time{}, err
+		}
+		if len(rows) == 0 {
+			continue
+		}
+		first := chParseTime(chToString(rows[0]["ts"]))
+		if first.Before(since) {
+			return since, nil
+		}
+		return first, nil
+	}
+	return time.Time{}, nil
+}
+
 // HourlyRollup is one long-retention, downsampled flow bucket.
 type HourlyRollup struct {
 	Bucket    time.Time `json:"bucket"`

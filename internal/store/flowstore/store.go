@@ -262,6 +262,9 @@ type Store interface {
 	Insert(ctx context.Context, rows []Row) error
 	TopTalkers(ctx context.Context, q TopQuery) ([]TopRow, error)
 	TopSeries(ctx context.Context, q TopQuery, top []TopRow) ([]SeriesPoint, error)
+	// MeasuredFrom is the start of what is known of a tenant's traffic from since on: since
+	// itself when flows came before it, else the first flow, and the zero time without any.
+	MeasuredFrom(ctx context.Context, tenantID string, since time.Time) (time.Time, error)
 	Capacity(ctx context.Context, q CapacityQuery) ([]CapacityPoint, error)
 	Anomalies(ctx context.Context, q AnomalyQuery) ([]Anomaly, error)
 	// DeleteTenant removes EVERY flow of one tenant (S-T5 verifiable

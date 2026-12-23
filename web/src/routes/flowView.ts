@@ -87,12 +87,13 @@ function decodeSafely(value: string): string {
 /**
  * The lines of the chart, in bits per second. The first and the last slice of a
  * range are cut off by it, and would look like traffic that rises and falls, so
- * they are left out as long as something else is there.
+ * they are left out as long as something else is there. A slice in between in which
+ * nothing was recorded is a gap in the line, not a straight line across it.
  */
 export function flowRateSeries(answer: FlowTopResponse, range: FlowRange, asOf: number) {
   const { seconds, bucketSeconds } = FLOW_RANGES[range]
   const points = answer.series ?? []
-  const all = [...new Set(points.map((point) => point.ts))].sort()
+  const all = withoutHoles([...new Set(points.map((point) => point.ts))].sort(), bucketSeconds)
   const whole = all.filter((ts) => {
     const from = Date.parse(ts)
     return from >= asOf - seconds * 1000 && from + bucketSeconds * 1000 <= asOf
@@ -110,4 +111,15 @@ export function flowRateSeries(answer: FlowTopResponse, range: FlowRange, asOf: 
       return { row, values: timestamps.map((ts) => values.get(ts) ?? null) }
     }),
   }
+}
+
+/** Adds the slices between the first and the last that nobody recorded anything in. */
+function withoutHoles(known: string[], bucketSeconds: number): string[] {
+  const at = new Map(known.map((ts) => [Date.parse(ts), ts]))
+  const first = Date.parse(known[0] ?? '')
+  const last = Date.parse(known[known.length - 1] ?? '')
+  if (!Number.isFinite(first) || !Number.isFinite(last)) return known
+  for (let time = first; time < last; time += bucketSeconds * 1000)
+    if (!at.has(time)) at.set(time, new Date(time).toISOString())
+  return [...at.entries()].sort(([a], [b]) => a - b).map(([, ts]) => ts)
 }

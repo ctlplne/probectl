@@ -21,7 +21,7 @@ import {
   Select,
   Table,
 } from '../components'
-import { formatScaledBitRate } from '../i18n/number'
+import { formatDuration, formatScaledBitRate } from '../i18n/number'
 import { useI18n } from '../i18n/useI18n'
 import { PublicDataPrompt } from './PublicData'
 import { parseNetworks } from './routeLookup'
@@ -45,7 +45,7 @@ export function PeersCard() {
   const [bad, setBad] = useState(false)
   const list = usePeeringCandidates(own, span)
   if (!permissions.includes('flow.read')) return null
-  const seconds = list.data?.window_seconds ?? 1
+  const seconds = list.data?.measured_seconds ?? 1
   const rate = (bytes: number) => formatScaledBitRate((bytes * 8) / seconds, locale)
 
   function submit(event: FormEvent) {
@@ -110,6 +110,11 @@ export function PeersCard() {
               )}
               {list.data.directory_error ? (
                 <p role="status">{t('peers.directory.failed')}</p>
+              ) : null}
+              {seconds < list.data.window_seconds ? (
+                <p className="text-caption text-muted-foreground">
+                  {t('peers.partial', { lasted: formatDuration(seconds, locale) })}
+                </p>
               ) : null}
               <Table
                 caption={t('peers.title')}

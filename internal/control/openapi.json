@@ -39914,7 +39914,7 @@
           "name": {"type": "string"},
           "bytes_in": {"type": "integer", "format": "int64", "minimum": 0, "description": "From that network to you."},
           "bytes_out": {"type": "integer", "format": "int64", "minimum": 0, "description": "From you to that network."},
-          "bits_per_second": {"type": "number", "description": "Both directions together, averaged over the window."},
+          "bits_per_second": {"type": "number", "description": "Both directions together, averaged over the time that the flows cover."},
           "policy": {"type": "string", "description": "Whether the network says that it peers, in PeeringDB's words: Open, Selective, Restrictive or No."},
           "shared": {"type": "array", "items": {"$ref": "#/components/schemas/PeeringExchange"}, "description": "The exchanges where both of you are. Needs own_asn."},
           "exchanges": {"type": "integer", "minimum": 0, "description": "How many exchanges that network is at."}
@@ -39922,10 +39922,11 @@
       },
       "PeeringCandidateList": {
         "type": "object",
-        "required": ["items", "window_seconds", "ingest_running", "networks_known", "directory_on", "own_exchanges"],
+        "required": ["items", "window_seconds", "measured_seconds", "ingest_running", "networks_known", "directory_on", "own_exchanges"],
         "properties": {
           "items": {"type": "array", "maxItems": 50, "items": {"$ref": "#/components/schemas/PeeringCandidate"}},
           "window_seconds": {"type": "integer", "format": "int64"},
+          "measured_seconds": {"type": "integer", "format": "int64", "description": "How much of the window the tenant's flows cover. Less than the window when the first flow came inside it."},
           "ingest_running": {"type": "boolean"},
           "networks_known": {"type": "boolean", "description": "Whether the flow names networks at all."},
           "directory_on": {"type": "boolean", "description": "Whether PeeringDB may be asked."},
@@ -43870,6 +43871,11 @@
           },
           "window": {
             "type": "string"
+          },
+          "measured_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How much of the window the tenant's flows cover: all of it, unless the first flow came inside it. Divide by this for an average rate."
           },
           "bucket": {
             "type": "string"

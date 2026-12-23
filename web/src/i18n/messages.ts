@@ -951,6 +951,10 @@ const en = {
   'planes.flow.top.title': 'Top talkers',
   'planes.flow.top.description':
     'Who uses the network most. Rates are averages over the whole time shown, corrected for sampling.',
+  'planes.flow.top.partial':
+    'Who uses the network most. The first flow came {from}, so rates are averages since then, corrected for sampling.',
+  'peers.partial':
+    'Your flows cover only {lasted} of this time, so the rates are averages over that.',
   'planes.flow.top.loading': 'Loading flow analytics...',
   'planes.flow.top.error': 'Could not load flow top talkers.',
   'planes.flow.top.caption': 'Flow top talkers',
@@ -3781,6 +3785,10 @@ const es: Record<MessageKey, string> = {
   'planes.flow.top.title': 'Principales conversadores',
   'planes.flow.top.description':
     'Quién usa más la red. Las tasas son promedios de todo el tiempo mostrado, corregidas por muestreo.',
+  'planes.flow.top.partial':
+    'Quién usa más la red. El primer flujo llegó {from}, así que las tasas son promedios desde entonces, corregidos por muestreo.',
+  'peers.partial':
+    'Sus flujos cubren solo {lasted} de este tiempo, así que las tasas son promedios de ese periodo.',
   'planes.flow.top.loading': 'Cargando analitica de flujo...',
   'planes.flow.top.error': 'No se pudieron cargar los principales conversadores.',
   'planes.flow.top.caption': 'Principales conversadores de flujo',
@@ -6580,6 +6588,9 @@ const ar: Record<MessageKey, string> = {
   'planes.flow.top.title': 'أعلى المتحدثين',
   'planes.flow.top.description':
     'من يستخدم الشبكة أكثر. المعدلات متوسطات كامل المدة المعروضة، ومصححة حسب أخذ العينات.',
+  'planes.flow.top.partial':
+    'من يستخدم الشبكة أكثر من غيره. وصل أول تدفق {from}، لذا فإن المعدلات متوسطات منذ ذلك الحين، مصححة بحسب أخذ العينات.',
+  'peers.partial': 'لا تغطي تدفقاتك سوى {lasted} من هذه المدة، لذا فإن المعدلات متوسطات خلالها.',
   'planes.flow.top.loading': 'جار تحميل تحليلات التدفق...',
   'planes.flow.top.error': 'تعذر تحميل أعلى متحدثي التدفق.',
   'planes.flow.top.caption': 'أعلى متحدثي التدفق',

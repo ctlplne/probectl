@@ -160,18 +160,40 @@ func (s *Server) handleFlowTop(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	measured, err := s.measuredTraffic(r.Context(), tid, window)
+	if err != nil {
+		return err
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"items":           rows,
-		"ingest_running":  s.flowIngestRunning(),
-		"series":          series,
-		"effective_limit": effLimit,
-		"truncated":       truncated,
-		"series_limit":    min(len(rows), 6),
-		"window":          window.String(),
-		"bucket":          bucket.String(),
-		"filters":         filters,
+		"items":            rows,
+		"ingest_running":   s.flowIngestRunning(),
+		"series":           series,
+		"effective_limit":  effLimit,
+		"truncated":        truncated,
+		"series_limit":     min(len(rows), 6),
+		"window":           window.String(),
+		"measured_seconds": int64(measured.Seconds()),
+		"bucket":           bucket.String(),
+		"filters":          filters,
 	})
 	return nil
+}
+
+// measuredTraffic is how much of a window that ends now the tenant's flows cover. A tenant whose
+// first router began to send ten minutes ago has ten minutes of the last day, and a rate over the
+// whole day would make its traffic look a hundred times smaller than it is.
+func (s *Server) measuredTraffic(ctx context.Context, tenant string, window time.Duration) (time.Duration, error) {
+	now := time.Now()
+	since := now.Add(-window)
+	from, err := s.flowStore.MeasuredFrom(ctx, tenant, since)
+	if err != nil {
+		return 0, err
+	}
+	// The first flow describes a minute or so before it. Less than that is not worth a remark.
+	if from.IsZero() || from.Sub(since) < window/20 {
+		return window, nil
+	}
+	return max(now.Sub(from), time.Minute), nil
 }
 
 // topTraffic reads the largest contributors of a window, with what each is called, and
