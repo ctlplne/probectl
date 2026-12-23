@@ -95,6 +95,7 @@ const FIXTURE_REQUESTS: readonly FixtureContractRequest[] = [
   { method: 'GET', path: '/v1/egress-allowlist' },
   { method: 'GET', path: '/v1/ai/consent' },
   { method: 'GET', path: '/v1/otlp-export' },
+  { method: 'GET', path: '/v1/cost/links' },
   { method: 'GET', path: '/v1/identity/saml' },
   { method: 'GET', path: '/v1/device-discovery/collectors' },
   { method: 'GET', path: '/v1/device-discovery/devices' },

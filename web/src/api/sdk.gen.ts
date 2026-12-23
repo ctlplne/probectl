@@ -1601,6 +1601,50 @@ export interface CostBillCheck {
   zones_mapped: boolean
 }
 
+export interface CostLink {
+  commit_mbps: number
+  created_at: string
+  currency: string
+  device: string
+  device_name?: string
+  id: string
+  if_index: string
+  if_name: string
+  last_month?: CostLinkMonth
+  monthly_fee: number
+  name: string
+  price_per_mbps: number
+  this_month?: CostLinkMonth
+  updated_at: string
+}
+
+export interface CostLinkList {
+  items: CostLink[]
+  metrics_running: boolean
+}
+
+export interface CostLinkMonth {
+  billed_mbps: number
+  cost: number
+  cost_per_mbps: number
+  direction: "in" | "out"
+  from: string
+  measured_share: number
+  to: string
+  used_mbps: number
+}
+
+export interface CostLinkRequest {
+  commit_mbps?: number
+  currency?: string
+  device: string
+  if_index?: string
+  if_name?: string
+  monthly_fee?: number
+  name: string
+  price_per_mbps: number
+}
+
 export interface CoverageDebtAction {
   href: "/targets" | "/topology"
   kind: "navigate"
@@ -6718,6 +6762,30 @@ export interface CheckCostBillRequest {
 
 export type CheckCostBillResponse = CostBillCheck
 
+export interface ListCostLinksRequest {
+}
+
+export type ListCostLinksResponse = CostLinkList
+
+export interface CreateCostLinkRequest {
+  body: CostLinkRequest
+}
+
+export type CreateCostLinkResponse = CostLink
+
+export interface UpdateCostLinkRequest {
+  id: string
+  body: CostLinkRequest
+}
+
+export type UpdateCostLinkResponse = CostLink
+
+export interface DeleteCostLinkRequest {
+  id: string
+}
+
+export type DeleteCostLinkResponse = void
+
 export interface GetCostMapsRequest {
 }
 
@@ -9502,6 +9570,32 @@ export class ProbectlSDKClient {
     let path = "/v1/cost/bill-check"
     const query = new URLSearchParams()
     return this.requestJSON<CheckCostBillResponse>("POST", path, query, request.body)
+  }
+
+  async listCostLinks(): Promise<ListCostLinksResponse> {
+    let path = "/v1/cost/links"
+    const query = new URLSearchParams()
+    return this.requestJSON<ListCostLinksResponse>("GET", path, query, undefined)
+  }
+
+  async createCostLink(request: CreateCostLinkRequest): Promise<CreateCostLinkResponse> {
+    let path = "/v1/cost/links"
+    const query = new URLSearchParams()
+    return this.requestJSON<CreateCostLinkResponse>("POST", path, query, request.body)
+  }
+
+  async updateCostLink(request: UpdateCostLinkRequest): Promise<UpdateCostLinkResponse> {
+    let path = "/v1/cost/links/{id}"
+    path = path.replace("{id}", encodeURIComponent(String(request.id)))
+    const query = new URLSearchParams()
+    return this.requestJSON<UpdateCostLinkResponse>("PUT", path, query, request.body)
+  }
+
+  async deleteCostLink(request: DeleteCostLinkRequest): Promise<DeleteCostLinkResponse> {
+    let path = "/v1/cost/links/{id}"
+    path = path.replace("{id}", encodeURIComponent(String(request.id)))
+    const query = new URLSearchParams()
+    await this.request("DELETE", path, query, undefined)
   }
 
   async getCostMaps(): Promise<GetCostMapsResponse> {

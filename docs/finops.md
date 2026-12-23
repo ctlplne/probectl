@@ -94,6 +94,46 @@ To use your own rates, point `PROBECTL_COST_PRICES_FILE` at a JSON file in the `
 
 The keys, defaults and the setting for each are in [Configuration](configuration.md#finops--egress-cost).
 
+## What your links cost
+
+Traffic to and from the internet is usually bought by the Mbps: a transit
+provider, a peer or an exchange bills a link for what it carried in all but the
+busiest 5% of the month, or for the commit, whichever is more. **Cost → What
+your links cost** works that out from the rates that probectl polls anyway.
+
+Press **Add a link**, choose the interface by name, and give the price for each
+Mbps a month. A commit, a fixed fee and another currency than USD are optional.
+The table then shows, for each link:
+
+| Column | What it is |
+| --- | --- |
+| This month so far, Last month | The bill: the billed Mbps times the price, plus the fee. Under it, the busy rate that it comes from, in the busier direction. |
+| Per Mbps you used | The same bill divided by what the link really carried. It is far above the price of a link whose commit is mostly unused. |
+
+An example: a link at $0.50 for each Mbps with a commit of 1,000 Mbps and a $100
+port fee costs $600 a month. At a busy rate of 300 Mbps, each Mbps that was
+used cost $2.
+
+How the numbers come about ([`cost_links.go`](../internal/control/cost_links.go),
+[`busy_rate.go`](../internal/promapi/busy_rate.go)):
+
+- The polled rate is averaged over five minutes, and the 95th percentile of
+  those averages counts, as carriers do it. In and out are taken apart, and the
+  greater one is billed.
+- A month is a calendar month in UTC. A contract with another billing day needs
+  the exact [recorded agreement](flow-capacity-agreements.md), which also keeps
+  revisions and the evidence for a dispute.
+- When less than 95% of the time has readings, the table says how much does. A
+  metrics store that forgets after two weeks cannot show last month.
+- It is a measurement to check a bill with, not the bill.
+
+The API is `GET` and `POST /v1/cost/links`, and `PUT` and `DELETE
+/v1/cost/links/{id}`; the command line has `probectl cost links`, `add-link`,
+`set-link` and `remove-link`. Seeing prices needs `flow.agreements.read` and
+changing them `flow.agreements.write`, which administrators have. The audit
+stream records who changed which link, and not the price, because more people
+read it.
+
 ## Check against a cloud bill
 
 A list price is a guess about your contract, and flows cover only the traffic that something exported. A **bill check** shows how far both are from what your provider charged. You hand over one month's cost export. probectl adds up its network lines per traffic class and puts your own stored flows of the same month beside them.

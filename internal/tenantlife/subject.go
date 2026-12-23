@@ -514,6 +514,7 @@ var subjectPostgresTablePolicies = map[string]subjectTablePolicy{
 	},
 	"incident_messages": {plane: "postgres:incident_messages", disposition: subjectTableNoSubject},
 	"otlp_exports":      {plane: "postgres:otlp_exports", disposition: subjectTableNoSubject},
+	"cost_links":        {plane: "postgres:cost_links", disposition: subjectTableNoSubject},
 	// Routers and the sites they stand at. They name no person.
 	"flow_senders": {plane: "postgres:flow_senders", disposition: subjectTableNoSubject},
 	"flow_ingest_quality_receipts": {

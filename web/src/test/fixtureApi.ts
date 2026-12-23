@@ -3539,6 +3539,36 @@ export function fixtureFetch(
     if (path === '/v1/egress-allowlist' && (init?.method ?? 'GET') === 'GET')
       return jsonResponse({ items: [] })
     if (path === '/v1/ai/consent') return jsonResponse({ ai_remote_egress: false })
+    if (path === '/v1/cost/links' && (init?.method ?? 'GET') === 'GET')
+      return jsonResponse({
+        items: [
+          {
+            id: '40000000-0000-4000-8000-000000000021',
+            name: 'Transit A',
+            device: '198.18.0.1',
+            device_name: 'edge-1',
+            if_name: 'xe-0/0/1',
+            if_index: '1',
+            price_per_mbps: 0.4,
+            commit_mbps: 1000,
+            monthly_fee: 100,
+            currency: 'EUR',
+            created_at: '2026-06-01T08:00:00Z',
+            updated_at: '2026-06-01T08:00:00Z',
+            this_month: {
+              from: '2026-06-01T00:00:00Z',
+              to: '2026-06-04T12:00:00Z',
+              direction: 'in',
+              used_mbps: 250,
+              billed_mbps: 1000,
+              cost: 500,
+              cost_per_mbps: 2,
+              measured_share: 1,
+            },
+          },
+        ],
+        metrics_running: true,
+      })
     if (path === '/v1/otlp-export')
       return jsonResponse({
         configured: true,

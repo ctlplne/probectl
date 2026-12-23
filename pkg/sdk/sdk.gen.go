@@ -1715,6 +1715,50 @@ type CostBillCheck struct {
 	ZonesMapped     bool             `json:"zones_mapped"`
 }
 
+type CostLink struct {
+	CommitMbps   float64       `json:"commit_mbps"`
+	CreatedAt    string        `json:"created_at"`
+	Currency     string        `json:"currency"`
+	Device       string        `json:"device"`
+	DeviceName   string        `json:"device_name,omitempty"`
+	Id           string        `json:"id"`
+	IfIndex      string        `json:"if_index"`
+	IfName       string        `json:"if_name"`
+	LastMonth    CostLinkMonth `json:"last_month,omitzero"`
+	MonthlyFee   float64       `json:"monthly_fee"`
+	Name         string        `json:"name"`
+	PricePerMbps float64       `json:"price_per_mbps"`
+	ThisMonth    CostLinkMonth `json:"this_month,omitzero"`
+	UpdatedAt    string        `json:"updated_at"`
+}
+
+type CostLinkList struct {
+	Items          []CostLink `json:"items"`
+	MetricsRunning bool       `json:"metrics_running"`
+}
+
+type CostLinkMonth struct {
+	BilledMbps    float64 `json:"billed_mbps"`
+	Cost          float64 `json:"cost"`
+	CostPerMbps   float64 `json:"cost_per_mbps"`
+	Direction     string  `json:"direction"`
+	From          string  `json:"from"`
+	MeasuredShare float64 `json:"measured_share"`
+	To            string  `json:"to"`
+	UsedMbps      float64 `json:"used_mbps"`
+}
+
+type CostLinkRequest struct {
+	CommitMbps   float64 `json:"commit_mbps,omitempty"`
+	Currency     string  `json:"currency,omitempty"`
+	Device       string  `json:"device"`
+	IfIndex      string  `json:"if_index,omitempty"`
+	IfName       string  `json:"if_name,omitempty"`
+	MonthlyFee   float64 `json:"monthly_fee,omitempty"`
+	Name         string  `json:"name"`
+	PricePerMbps float64 `json:"price_per_mbps"`
+}
+
 type CoverageDebtAction struct {
 	Href  string `json:"href"`
 	Kind  string `json:"kind"`
@@ -8063,6 +8107,70 @@ func (c *Client) CheckCostBill(ctx context.Context, req CheckCostBillRequest) (*
 		return nil, err
 	}
 	return &out, nil
+}
+
+// What the tenant's links to providers cost
+type ListCostLinksRequest struct {
+}
+
+func (c *Client) ListCostLinks(ctx context.Context, req ListCostLinksRequest) (*CostLinkList, error) {
+	path := "/v1/cost/links"
+	query := url.Values{}
+	var out CostLinkList
+	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Price a link
+type CreateCostLinkRequest struct {
+	Body *CostLinkRequest `json:"-"`
+}
+
+func (c *Client) CreateCostLink(ctx context.Context, req CreateCostLinkRequest) (*CostLink, error) {
+	path := "/v1/cost/links"
+	query := url.Values{}
+	var out CostLink
+	if err := c.doJSON(ctx, http.MethodPost, path, query, req.Body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Change a link's price
+type UpdateCostLinkRequest struct {
+	Id   string           `json:"-"`
+	Body *CostLinkRequest `json:"-"`
+}
+
+func (c *Client) UpdateCostLink(ctx context.Context, req UpdateCostLinkRequest) (*CostLink, error) {
+	path := "/v1/cost/links/{id}"
+	if req.Id == "" {
+		return nil, fmt.Errorf("id is required")
+	}
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(req.Id))
+	query := url.Values{}
+	var out CostLink
+	if err := c.doJSON(ctx, http.MethodPut, path, query, req.Body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Forget a link's price
+type DeleteCostLinkRequest struct {
+	Id string `json:"-"`
+}
+
+func (c *Client) DeleteCostLink(ctx context.Context, req DeleteCostLinkRequest) error {
+	path := "/v1/cost/links/{id}"
+	if req.Id == "" {
+		return fmt.Errorf("id is required")
+	}
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(req.Id))
+	query := url.Values{}
+	return c.doJSON(ctx, http.MethodDelete, path, query, nil, nil)
 }
 
 // Read the tenant's own cost maps

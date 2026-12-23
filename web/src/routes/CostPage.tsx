@@ -9,6 +9,7 @@ import { useNavigate } from 'react-router-dom'
 import styles from './cost.module.css'
 import { Page } from './RoutePage'
 import { CostBillCard } from './CostBillCard'
+import { CostLinksCard } from './CostLinksCard'
 import { CostMapsCard } from './CostMapsCard'
 import {
   Badge,
@@ -155,10 +156,7 @@ export function CostPage() {
   ]
 
   return (
-    <Page
-      title="Cost"
-      subtitle="Network egress dollars — volume × public pricing, attributed to services and teams."
-    >
+    <Page title="Cost" subtitle={t('cost.page')}>
       <Card>
         <CardHeader title="Egress spend" description={t('cost.egress.description')} />
         <CardBody>
@@ -265,6 +263,7 @@ export function CostPage() {
         </CardBody>
       </Card>
 
+      <CostLinksCard />
       {data?.cost_running ? <CostMapsCard /> : null}
       {data?.cost_running && s && s.trend.length >= 2 && (
         <Card>

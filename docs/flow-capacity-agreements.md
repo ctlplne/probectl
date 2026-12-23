@@ -7,6 +7,8 @@
 > - **Read before:** [Flow](flow.md), for the traffic data a capacity check reads, and [Cost, SLO and chaos](features/cost-slo-and-chaos.md), the feature overview that links here.
 > - **Read after:** [Flow routing and peering](flow-routing-and-peering.md), whose transfer estimate reads these prices, and [Dashboards and tenant report delivery](dashboard-reporting.md), for the signed carrier SLA claim report.
 
+To see what a link costs this month, you do not need this page: [What your links cost](finops.md#what-your-links-cost) takes a price and an interface's name. A recorded agreement is for exact terms, their history and the evidence for a dispute.
+
 ## Recorded capacity agreements (preview)
 
 ### What a capacity agreement is

@@ -13802,6 +13802,198 @@
         }
       }
     },
+    "/v1/cost/links": {
+      "get": {
+        "x-required-permission": "flow.agreements.read",
+        "operationId": "listCostLinks",
+        "summary": "What the tenant's links to providers cost",
+        "description": "The links that the tenant pays for by the Mbps, and what each costs this calendar month so far and cost last month (UTC). Used is the 95th percentile of the interface's polled rate over averages of five minutes, in the busier direction. Billed is that or the commit, whichever is more. The numbers are a measurement to check a bill with, not the bill. Requires flow.agreements.read.",
+        "tags": [
+          "cost"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The links by name.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CostLinkList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "429": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "503": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        },
+        "x-probectl-pagination": {
+          "mode": "bounded",
+          "max_items": 200,
+          "reason": "A tenant can price at most 200 links."
+        }
+      },
+      "post": {
+        "x-required-permission": "flow.agreements.write",
+        "operationId": "createCostLink",
+        "summary": "Price a link",
+        "description": "Says what the tenant pays for an interface. Audited (cost.link_create), without the price. Requires flow.agreements.write.",
+        "tags": [
+          "cost"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CostLinkRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new link.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CostLink"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "409": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "422": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
+    "/v1/cost/links/{id}": {
+      "put": {
+        "x-required-permission": "flow.agreements.write",
+        "operationId": "updateCostLink",
+        "summary": "Change a link's price",
+        "description": "Replaces what is stored for the link. Audited (cost.link_update), without the price. Requires flow.agreements.write.",
+        "tags": [
+          "cost"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CostLinkRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The link.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CostLink"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "409": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "422": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      },
+      "delete": {
+        "x-required-permission": "flow.agreements.write",
+        "operationId": "deleteCostLink",
+        "summary": "Forget a link's price",
+        "description": "Audited (cost.link_delete). Requires flow.agreements.write.",
+        "tags": [
+          "cost"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Forgotten."
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
     "/v1/cost/maps": {
       "get": {
         "x-required-permission": "metrics.read",
@@ -38387,6 +38579,208 @@
           }
         },
         "description": "Server-authored sovereignty state. Clients must not infer locality from model names or configuration text."
+      },
+      "CostLinkList": {
+        "type": "object",
+        "required": [
+          "items",
+          "metrics_running"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 200,
+            "items": {
+              "$ref": "#/components/schemas/CostLink"
+            }
+          },
+          "metrics_running": {
+            "type": "boolean",
+            "description": "False when this server keeps no metrics, and so knows no rates."
+          }
+        }
+      },
+      "CostLinkMonth": {
+        "type": "object",
+        "required": [
+          "from",
+          "to",
+          "direction",
+          "used_mbps",
+          "billed_mbps",
+          "cost",
+          "cost_per_mbps",
+          "measured_share"
+        ],
+        "properties": {
+          "from": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "in",
+              "out"
+            ],
+            "description": "The busier direction."
+          },
+          "used_mbps": {
+            "type": "number",
+            "description": "What the link passed for only 5% of the time."
+          },
+          "billed_mbps": {
+            "type": "number"
+          },
+          "cost": {
+            "type": "number",
+            "description": "In the link's currency."
+          },
+          "cost_per_mbps": {
+            "type": "number",
+            "description": "The cost for each Mbps that was used. 0 when nothing was."
+          },
+          "measured_share": {
+            "type": "number",
+            "description": "How much of the time has readings, from 0 to 1."
+          }
+        }
+      },
+      "CostLink": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "device",
+          "if_name",
+          "if_index",
+          "price_per_mbps",
+          "commit_mbps",
+          "monthly_fee",
+          "currency",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 120,
+            "description": "Such as the provider's name."
+          },
+          "device": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "The address that probectl polls the device at."
+          },
+          "if_name": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "if_index": {
+            "type": "string",
+            "maxLength": 20,
+            "description": "For an interface without a name."
+          },
+          "device_name": {
+            "type": "string"
+          },
+          "price_per_mbps": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000000,
+            "description": "What one Mbps costs a month."
+          },
+          "commit_mbps": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000000,
+            "description": "The Mbps that are paid for whether they are used or not. 0 for none."
+          },
+          "monthly_fee": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000000,
+            "description": "What comes on top every month, such as for the port. 0 for none."
+          },
+          "currency": {
+            "type": "string"
+          },
+          "this_month": {
+            "$ref": "#/components/schemas/CostLinkMonth"
+          },
+          "last_month": {
+            "$ref": "#/components/schemas/CostLinkMonth"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "CostLinkRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "device",
+          "price_per_mbps"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 120,
+            "description": "Such as the provider's name."
+          },
+          "device": {
+            "type": "string",
+            "maxLength": 255,
+            "description": "The address that probectl polls the device at."
+          },
+          "if_name": {
+            "type": "string",
+            "maxLength": 255
+          },
+          "if_index": {
+            "type": "string",
+            "maxLength": 20,
+            "description": "For an interface without a name."
+          },
+          "price_per_mbps": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000000,
+            "description": "What one Mbps costs a month."
+          },
+          "commit_mbps": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000000,
+            "description": "The Mbps that are paid for whether they are used or not. 0 for none."
+          },
+          "monthly_fee": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000000,
+            "description": "What comes on top every month, such as for the port. 0 for none."
+          },
+          "currency": {
+            "type": "string",
+            "pattern": "^[A-Za-z]{3}$",
+            "description": "A three-letter code. USD when left out."
+          }
+        }
       },
       "OTLPExport": {
         "type": "object",

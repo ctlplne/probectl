@@ -350,11 +350,15 @@ var surfaceCommands = map[string]surfaceCommand{
 		"add":    {Method: http.MethodPost, Path: "/v1/egress-allowlist", Description: "approve an exact hostname or private CIDR (--body '{\"entry\":\"10.20.30.0/24\"}'); requires test.allow_private"},
 		"remove": {Method: http.MethodDelete, Path: "/v1/egress-allowlist/{id}", ArgName: "id", Description: "remove an approved destination; requires test.allow_private"},
 	}},
-	"cost": {Name: "cost", Summary: "network cost summary and the tenant's own cost maps", Ops: map[string]apiOp{
-		"summary":    {Method: http.MethodGet, Path: "/v1/cost/summary"},
-		"maps":       {Method: http.MethodGet, Path: "/v1/cost/maps", Description: "the tenant's own zone, owner and budget maps with their revision"},
-		"set-maps":   {Method: http.MethodPut, Path: "/v1/cost/maps", Description: `set them: --body '{"zones": "...", "services": "...", "budgets": "...", "revision": <read>}'`},
-		"bill-check": {Method: http.MethodPost, Path: "/v1/cost/bill-check", Description: "compare the network lines of an AWS, Azure or Google Cloud bill export with your own stored flows of that month; nothing of the bill is kept"},
+	"cost": {Name: "cost", Summary: "network cost summary, the tenant's own cost maps and what its links cost", Ops: map[string]apiOp{
+		"links":       {Method: http.MethodGet, Path: "/v1/cost/links", Columns: []string{"id", "name", "device", "if_name", "price_per_mbps", "commit_mbps", "currency"}, Description: "links that are paid for by the Mbps, with this month's and last month's cost (--json shows both)"},
+		"add-link":    {Method: http.MethodPost, Path: "/v1/cost/links", Description: `price one: --body '{"name":"Transit A","device":"192.0.2.1","if_name":"xe-0/0/1","price_per_mbps":0.4,"commit_mbps":1000,"currency":"USD"}'`},
+		"set-link":    {Method: http.MethodPut, Path: "/v1/cost/links/{id}", ArgName: "id"},
+		"remove-link": {Method: http.MethodDelete, Path: "/v1/cost/links/{id}", ArgName: "id"},
+		"summary":     {Method: http.MethodGet, Path: "/v1/cost/summary"},
+		"maps":        {Method: http.MethodGet, Path: "/v1/cost/maps", Description: "the tenant's own zone, owner and budget maps with their revision"},
+		"set-maps":    {Method: http.MethodPut, Path: "/v1/cost/maps", Description: `set them: --body '{"zones": "...", "services": "...", "budgets": "...", "revision": <read>}'`},
+		"bill-check":  {Method: http.MethodPost, Path: "/v1/cost/bill-check", Description: "compare the network lines of an AWS, Azure or Google Cloud bill export with your own stored flows of that month; nothing of the bill is kept"},
 	}},
 	"coverage": {Name: "coverage", Summary: "native tenant-local coverage", Ops: map[string]apiOp{
 		"vantages": {Method: http.MethodGet, Path: "/v1/coverage/vantages", Columns: []string{"test_name", "target", "region", "site", "status", "ready_agent_count", "agent_count", "last_evidence_at"}, Description: "show bounded tenant coverage and execution-cadence receipts"},

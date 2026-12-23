@@ -1058,6 +1058,27 @@ export const SURFACES: SurfaceDecl[] = [
     liveReceipt: FEDERATED_NON_LIVE_RECEIPT,
   },
   {
+    capability: 'What a link to a provider costs, from its polled busy rate',
+    featureIds: ['F41'],
+    sprint: 'S44',
+    kind: 'native',
+    route: '/cost',
+    evidence: [
+      'openapi:/v1/cost/links',
+      'openapi:/v1/cost/links/{id}',
+      'cli:probectl cost links',
+      'file:web/src/routes/CostLinksCard.tsx',
+    ],
+    liveReceipt: {
+      status: 'live-green',
+      evidence: [
+        'ci:.github/workflows/ci.yml:make test-integration',
+        'test:internal/control/cost_links_integration_test.go:TestALinksCostComesFromItsOwnTenantsPolledRate',
+      ],
+      note: 'Two tenants on real Postgres poll a router at the same private address; each prices its own link, sees its own rate, and the audit stream repeats no price.',
+    },
+  },
+  {
     capability: "Test results to the tenant's own OpenTelemetry receiver",
     featureIds: ['F12'],
     sprint: 'S22',

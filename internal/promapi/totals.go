@@ -39,47 +39,20 @@ func (u *Upstream) Totals(ctx context.Context, sel Selector, end time.Time, wind
 	found := map[string]*Total{}
 	var order []string
 	for _, function := range []string{"sum_over_time", "count_over_time"} {
-		res, err := target.get(ctx, "/api/v1/query", url.Values{
-			"query": {fmt.Sprintf("%s(%s[%ds])", function, sel.String(), int64(window/time.Second))},
-			"time":  {formatTime(end)},
-		})
+		rows, err := target.around(ctx, sel, fmt.Sprintf("%s(%s[%ds])", function, sel.String(), int64(window/time.Second)), end)
 		if err != nil {
 			return nil, err
 		}
-		if res.Status != http.StatusOK {
-			return nil, fmt.Errorf("promapi: totals: upstream status %d", res.Status)
-		}
-		if len(res.Body) > maxDailyResponse {
-			return nil, errors.New("promapi: the totals are too many to read")
-		}
-		var wire struct {
-			Status string `json:"status"`
-			Data   struct {
-				Type   string `json:"resultType"`
-				Series []struct {
-					Labels map[string]string `json:"metric"`
-					Point  rawMatrixPoint    `json:"value"`
-				} `json:"result"`
-			} `json:"data"`
-		}
-		if err := json.Unmarshal(res.Body, &wire); err != nil || wire.Status != "success" || wire.Data.Type != "vector" {
-			return nil, errors.New("promapi: expected a vector of totals")
-		}
-		for _, row := range wire.Data.Series {
-			// The function drops the metric's name; every label of the selector stays.
-			if !sel.Matches(sel.Metric, row.Labels) {
-				return nil, errors.New("promapi: unexpected series among the totals")
-			}
-			delete(row.Labels, "__name__")
+		for _, row := range rows {
 			key := seriesKey("", row.Labels)
 			if found[key] == nil {
 				found[key] = &Total{Labels: row.Labels}
 				order = append(order, key)
 			}
-			if value := row.Point.Value; function == "sum_over_time" {
-				found[key].Sum = value
+			if function == "sum_over_time" {
+				found[key].Sum = row.Point.Value
 			} else {
-				found[key].Count = value
+				found[key].Count = row.Point.Value
 			}
 		}
 	}
@@ -90,6 +63,44 @@ func (u *Upstream) Totals(ctx context.Context, sel Selector, end time.Time, wind
 		}
 	}
 	return out, nil
+}
+
+type labelled struct {
+	Labels map[string]string `json:"metric"`
+	Point  rawMatrixPoint    `json:"value"`
+}
+
+// around asks for an expression that the server wrote around sel, at one moment. u is
+// already the upstream that keeps the selector's tenant.
+func (u *Upstream) around(ctx context.Context, sel Selector, expression string, at time.Time) ([]labelled, error) {
+	res, err := u.get(ctx, "/api/v1/query", url.Values{"query": {expression}, "time": {formatTime(at)}})
+	if err != nil {
+		return nil, err
+	}
+	if res.Status != http.StatusOK {
+		return nil, fmt.Errorf("promapi: upstream status %d", res.Status)
+	}
+	if len(res.Body) > maxDailyResponse {
+		return nil, errors.New("promapi: the answer is too long to read")
+	}
+	var wire struct {
+		Status string `json:"status"`
+		Data   struct {
+			Type   string     `json:"resultType"`
+			Series []labelled `json:"result"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(res.Body, &wire); err != nil || wire.Status != "success" || wire.Data.Type != "vector" {
+		return nil, errors.New("promapi: expected one value for each series")
+	}
+	for _, row := range wire.Data.Series {
+		// The function drops the metric's name; every label of the selector stays.
+		if !sel.Matches(sel.Metric, row.Labels) {
+			return nil, errors.New("promapi: unexpected series in the answer")
+		}
+		delete(row.Labels, "__name__")
+	}
+	return wire.Data.Series, nil
 }
 
 // Totals is the same over the metrics that the control plane keeps itself.
