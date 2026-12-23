@@ -33,6 +33,7 @@ import { useI18n } from "../../../web/src/i18n/useI18n";
 import { ProductIdentity } from "../../../web/src/brand/ProductIdentity";
 import { useTheme } from "../../../web/src/theme/useTheme";
 import styles from "./ProviderConsole.module.css";
+import { TenantPicker, useTenantName } from "./TenantPicker";
 import { TenantsCard } from "./TenantsCard";
 import { QuarantineCard } from "./QuarantineCard";
 import { MonthlyReportsCard } from "./MonthlyReportsCard";
@@ -714,6 +715,7 @@ function BreakGlassCard({
   readOnly: boolean;
   onPendingChange: (count: number) => void;
 }) {
+  const tenantName = useTenantName();
   const [tenantID, setTenantID] = useState("");
   const [reason, setReason] = useState("");
   const [ttl, setTtl] = useState("60");
@@ -773,7 +775,7 @@ function BreakGlassCard({
     {
       key: "tenant",
       header: "Tenant",
-      render: (g) => <code>{g.tenant_id}</code>,
+      render: (g) => tenantName(g.tenant_id),
     },
     { key: "operator", header: "Operator", render: (g) => g.operator_email },
     { key: "reason", header: "Reason", render: (g) => g.reason },
@@ -823,11 +825,10 @@ function BreakGlassCard({
           }}
         >
           <span className={styles.grow}>
-            <Field
-              label="Tenant ID"
+            <TenantPicker
+              label="Tenant"
               value={tenantID}
-              onChange={(e) => setTenantID(e.target.value)}
-              required
+              onChange={setTenantID}
               disabled={readOnly}
             />
           </span>
@@ -1052,11 +1053,10 @@ function UsageCard({
             }}
           >
             <span className={styles.grow}>
-              <Field
-                label="Tenant ID (quotas)"
+              <TenantPicker
+                label="Tenant (quotas)"
                 value={quotaTenant}
-                onChange={(e) => setQuotaTenant(e.target.value)}
-                required
+                onChange={setQuotaTenant}
                 disabled={readOnly}
               />
             </span>
@@ -1229,11 +1229,10 @@ function GovernanceCard({
           }}
         >
           <span className={styles.grow}>
-            <Field
-              label="Tenant ID (governance)"
+            <TenantPicker
+              label="Tenant (governance)"
               value={tenant}
-              onChange={(e) => setTenant(e.target.value)}
-              required
+              onChange={setTenant}
             />
           </span>
           <Button type="submit" variant="secondary">
@@ -1373,6 +1372,7 @@ function FairnessCard({
   isAdmin: boolean;
   readOnly: boolean;
 }) {
+  const tenantName = useTenantName();
   const [tenant, setTenant] = useState("");
   const [resultsSec, setResultsSec] = useState("");
   const [flowsSec, setFlowsSec] = useState("");
@@ -1404,7 +1404,7 @@ function FairnessCard({
     {
       key: "tenant",
       header: "Tenant",
-      render: (t) => <code>{t.tenant_id}</code>,
+      render: (t) => tenantName(t.tenant_id),
     },
     {
       key: "shed",
@@ -1510,11 +1510,10 @@ function FairnessCard({
             }}
           >
             <span className={styles.grow}>
-              <Field
-                label="Tenant ID (fairness)"
+              <TenantPicker
+                label="Tenant (fairness)"
                 value={tenant}
-                onChange={(e) => setTenant(e.target.value)}
-                required
+                onChange={setTenant}
                 disabled={readOnly}
               />
             </span>

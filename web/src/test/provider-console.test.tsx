@@ -13,6 +13,14 @@ import { renderApp } from './renderApp'
 import { Providers } from '../App'
 import { AppRoutes } from '../routes/AppRoutes'
 import { jsonResponse, defaultFetch } from './fetchStub'
+import { mainColor, withMainColor, withoutMainColor } from '@ee/provider/brandColor'
+
+/** Chooses a tenant in one of the console's forms, once the list of them is there. */
+async function chooseTenant(form: string, id: string) {
+  const picker = await screen.findByLabelText(`Tenant (${form})`)
+  await within(picker).findByRole('option', { name: /Acme Industries/ })
+  await userEvent.selectOptions(picker, id)
+}
 
 /** S-T1 surface: the provider/operator console at /provider — a visually-
  *  separate privilege domain (no tenant shell, no tenant indicator), hidden
@@ -91,7 +99,15 @@ test('the provider brand editor keeps the selected customer and saved revision t
   await user.clear(domain)
   await user.type(domain, 'portal.acme.example')
   const colors = within(form).getByLabelText('Color overrides')
+  fireEvent.change(within(form).getByLabelText('Main color'), { target: { value: '#0066cc' } })
+  expect(colors).toHaveValue(
+    JSON.stringify({ '--primary': '210 100% 40%', '--primary-foreground': '0 0% 100%' }, null, 2),
+  )
+  await user.click(within(form).getByRole('button', { name: "Back to probectl's color" }))
+  expect(colors).toHaveValue('{}')
   await user.clear(colors)
+  // What is no palette yet cannot take a color.
+  expect(within(form).getByLabelText('Main color')).toBeDisabled()
   await user.paste(JSON.stringify(palette))
   await user.upload(within(form).getByLabelText('Logo PNG'), logo)
   expect(await within(form).findByRole('button', { name: 'Remove logo' })).toBeEnabled()
@@ -110,6 +126,32 @@ test('the provider brand editor keeps the selected customer and saved revision t
   )
   expect(await within(form).findByText('Customer brand saved.')).toBeInTheDocument()
   expect(within(form).queryByLabelText(/powered by/i)).not.toBeInTheDocument()
+})
+
+test('a main color sets the buttons and a text on them that can be read', () => {
+  for (const [hex, fill, text] of [
+    ['#0066cc', '210 100% 40%', '0 0% 100%'],
+    ['#ffcc00', '48 100% 50%', '0 0% 0%'],
+    ['#000000', '0 0% 0%', '0 0% 100%'],
+    ['#ffffff', '0 0% 100%', '0 0% 0%'],
+    ['#e4002b', '349 100% 45%', '0 0% 100%'],
+  ]) {
+    const palette = withMainColor({ '--muted': '0 0% 90%' }, hex)
+    expect(palette).toEqual({
+      '--muted': '0 0% 90%',
+      '--primary': fill,
+      '--primary-foreground': text,
+    })
+    const again = mainColor(palette)!
+    // Whole percents round a color by a step or two, which nobody can see.
+    for (const at of [1, 3, 5])
+      expect(
+        Math.abs(parseInt(again.slice(at, at + 2), 16) - parseInt(hex.slice(at, at + 2), 16)),
+      ).toBeLessThanOrEqual(3)
+    expect(withoutMainColor(palette)).toEqual({ '--muted': '0 0% 90%' })
+  }
+  expect(mainColor({})).toBeUndefined()
+  expect(mainColor({ '--primary': 'blue' })).toBeUndefined()
 })
 
 test('the provider brand editor applies the server byte limit to multibyte names', async () => {
@@ -460,7 +502,7 @@ describe('provider console (S-T1)', () => {
     vi.stubGlobal('fetch', stub)
     renderApp('/provider')
     expect(await screen.findByText('Data governance')).toBeInTheDocument()
-    await userEvent.type(screen.getByLabelText(/tenant id \(governance\)/i), 'tn_1')
+    await chooseTenant('governance', 'tn_1')
     await userEvent.click(screen.getByRole('button', { name: /^load$/i }))
     // The composed view renders the redaction floor + BYOK + PII categories.
     expect(await screen.findByText(/redact from pii/i)).toBeInTheDocument()
@@ -498,7 +540,7 @@ describe('provider console (S-T1)', () => {
     vi.stubGlobal('fetch', stub)
     renderApp('/provider')
     expect(await screen.findByText('Data governance')).toBeInTheDocument()
-    await userEvent.type(screen.getByLabelText(/tenant id \(governance\)/i), 'tn_1')
+    await chooseTenant('governance', 'tn_1')
     await userEvent.click(screen.getByRole('button', { name: /^load$/i }))
     expect(await screen.findByText(/PII as keyed pseudonyms/)).toBeInTheDocument()
     const masking = screen.getByLabelText('How PII is masked')
@@ -532,7 +574,7 @@ describe('provider console (S-T1)', () => {
     ).toBeInTheDocument()
     expect(screen.getByText('unbounded')).toBeInTheDocument()
     // The admin policy editor PUTs the numeric payload.
-    await userEvent.type(screen.getByLabelText(/tenant id \(fairness\)/i), 'tn_1')
+    await chooseTenant('fairness', 'tn_1')
     await userEvent.type(screen.getByLabelText(/results\/sec/i), '250')
     await userEvent.type(screen.getByLabelText(/device metrics\/sec/i), '25')
     await userEvent.type(screen.getByLabelText(/OTLP series\/sec/i), '30')
@@ -583,6 +625,52 @@ describe('provider console (S-T1)', () => {
       isolation_model: 'siloed',
       residency: 'eu',
     })
+  })
+
+  test('a new customer gets a short name, and the console shows what is left to set up', async () => {
+    const base = providerStub()
+    const posted: unknown[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (String(input).endsWith('/provider/v1/tenants') && init?.method === 'POST') {
+          posted.push(JSON.parse(String(init.body)))
+          return jsonResponse({ ...tenants[0], id: 'tn_9', name: 'Müller & Söhne' }, 201)
+        }
+        return base(input, init)
+      }),
+    )
+    const user = userEvent.setup()
+    renderApp('/provider')
+    await user.type(await screen.findByLabelText('Display name'), 'Müller & Söhne')
+    expect(screen.getByLabelText('New tenant slug')).toHaveValue('muller-sohne')
+    await user.click(screen.getByRole('button', { name: 'Provision' }))
+    await waitFor(() =>
+      expect(posted).toEqual([
+        { slug: 'muller-sohne', name: 'Müller & Söhne', isolation_model: 'pooled', residency: '' },
+      ]),
+    )
+
+    const setup = await screen.findByRole('dialog', { name: 'Set up Müller & Söhne' })
+    const command = within(setup).getByLabelText('Run this on the server')
+    expect(command).toHaveTextContent(/exec control .* bootstrap-admin -tenant tn_9 -email <their/)
+    // What is typed ends up in a command line: only an address does.
+    await user.type(within(setup).getByLabelText('Their email'), 'ada@acme.example; reboot')
+    expect(command).not.toHaveTextContent('reboot')
+    await user.clear(within(setup).getByLabelText('Their email'))
+    await user.type(within(setup).getByLabelText('Their email'), 'ada@acme.example')
+    await user.selectOptions(within(setup).getByLabelText('How probectl runs'), 'program')
+    expect(command).toHaveTextContent(
+      'probectl-control bootstrap-admin -tenant tn_9 -email ada@acme.example',
+    )
+    expect(within(setup).getByLabelText('Where they sign in')).toHaveTextContent(
+      '/ui/?login_tenant=tn_9',
+    )
+    expect(await axe(setup)).toHaveNoViolations()
+    await user.click(within(setup).getByRole('button', { name: 'Brand it' }))
+    expect(
+      await screen.findByRole('form', { name: 'Brand for Müller & Söhne' }),
+    ).toBeInTheDocument()
   })
 
   test('lifecycle action fires the right call', async () => {
@@ -773,7 +861,7 @@ describe('provider console (S-T1)', () => {
     vi.stubGlobal('fetch', stub)
     renderApp('/provider')
     await screen.findByRole('table', { name: /usage and showback/i })
-    await userEvent.type(screen.getByLabelText(/tenant id \(quotas\)/i), 'tn_1')
+    await chooseTenant('quotas', 'tn_1')
     await userEvent.type(screen.getByLabelText(/max agents/i), '5')
     await userEvent.click(screen.getByRole('button', { name: /save quotas/i }))
     expect(await screen.findByText(/quotas saved/i)).toBeInTheDocument()
@@ -861,7 +949,7 @@ describe('provider console (S-T1)', () => {
     renderApp('/provider')
     await screen.findByRole('table', { name: /usage and showback/i })
 
-    await userEvent.type(screen.getByLabelText(/tenant id \(quotas\)/i), 'tn_1')
+    await chooseTenant('quotas', 'tn_1')
     await userEvent.type(screen.getByLabelText(/max agents/i), '1k')
     const save = screen.getByRole('button', { name: /save quotas/i })
     expect(save).toBeDisabled()
@@ -877,21 +965,26 @@ describe('provider console (S-T1)', () => {
     renderApp('/provider')
     await screen.findByText('Data governance')
 
-    await userEvent.type(screen.getByLabelText(/tenant id \(governance\)/i), 'tn_1')
+    await chooseTenant('governance', 'tn_1')
     await userEvent.click(screen.getByRole('button', { name: /^load$/i }))
     const save = await screen.findByRole('button', { name: /save governance/i })
     expect(save).toBeEnabled()
-    await userEvent.type(screen.getByLabelText(/tenant id \(governance\)/i), '2')
+    await chooseTenant('governance', 'tn_2')
     expect(save).toBeDisabled()
   })
 
-  test("WEB-23: an operator tenant id with '../' is percent-encoded in the path", async () => {
-    const stub = providerStub()
+  test("WEB-23: a tenant id with '../' is percent-encoded in the path", async () => {
+    const base = providerStub()
+    const stub = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input).endsWith('/provider/v1/tenants')
+        ? jsonResponse({ items: [{ ...tenants[0], id: '../tn_evil' }] })
+        : base(input, init),
+    )
     vi.stubGlobal('fetch', stub)
     renderApp('/provider')
     await screen.findByText('Data governance')
 
-    await userEvent.type(screen.getByLabelText(/tenant id \(governance\)/i), '../tn_evil')
+    await chooseTenant('governance', '../tn_evil')
     await userEvent.click(screen.getByRole('button', { name: /^load$/i }))
     await waitFor(() => {
       const hit = (stub as unknown as ReturnType<typeof vi.fn>).mock.calls.find((c) =>

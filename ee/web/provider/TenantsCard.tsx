@@ -5,7 +5,6 @@
 // requires an MSP entitlement and reseller agreement.
 
 import { useCallback, useMemo, useState, type FormEvent } from "react";
-import { useQuery } from "@tanstack/react-query";
 import {
   Badge,
   Button,
@@ -22,6 +21,8 @@ import {
 } from "../../../web/src/components";
 import styles from "./ProviderConsole.module.css";
 import { TenantBrandEditor } from "./TenantBrandEditor";
+import { useTenants, type Tenant } from "./TenantPicker";
+import { TenantSetup } from "./TenantSetup";
 
 export type ProviderAPI = <T>(
   method: string,
@@ -29,13 +30,15 @@ export type ProviderAPI = <T>(
   body?: unknown,
 ) => Promise<T>;
 
-interface Tenant {
-  id: string;
-  slug: string;
-  name: string;
-  status: string;
-  isolation_model?: string;
-  residency?: string;
+/** A short name for addresses and commands, out of a customer's name. */
+export function shortNameFor(name: string): string {
+  return name
+    .normalize("NFKD")
+    .toLowerCase()
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .slice(0, 40)
+    .replace(/^-+|-+$/g, "");
 }
 
 type TenantAction = "suspend" | "resume" | "offboard";
@@ -53,8 +56,10 @@ export function TenantsCard({
   api: ProviderAPI;
 }) {
   const [error, setError] = useState("");
-  const [slug, setSlug] = useState("");
+  // The short name follows the customer's name until somebody writes one.
+  const [typedSlug, setTypedSlug] = useState("");
   const [name, setName] = useState("");
+  const slug = typedSlug || shortNameFor(name);
   const [isolation, setIsolation] = useState("pooled");
   const [residency, setResidency] = useState("");
   // UX-005: offboard stops access and frees a licensed slot, so it is gated
@@ -62,13 +67,9 @@ export function TenantsCard({
   const [confirmTenant, setConfirmTenant] = useState<Tenant | null>(null);
   const [confirmText, setConfirmText] = useState("");
   const [brandTenant, setBrandTenant] = useState<Tenant | null>(null);
+  const [setupTenant, setSetupTenant] = useState<Tenant | null>(null);
 
-  const tenantsQuery = useQuery<{ items: Tenant[] }>({
-    queryKey: ["provider", "tenants"],
-    queryFn: () => api<{ items: Tenant[] }>("GET", "/provider/v1/tenants"),
-    retry: false,
-    staleTime: 15_000,
-  });
+  const tenantsQuery = useTenants();
   const tenants = useMemo(
     () => (tenantsQuery.data ? (tenantsQuery.data.items ?? []) : null),
     [tenantsQuery.data],
@@ -85,16 +86,17 @@ export function TenantsCard({
     e.preventDefault();
     setError("");
     try {
-      await api("POST", "/provider/v1/tenants", {
+      const created = await api<Tenant>("POST", "/provider/v1/tenants", {
         slug,
         name,
         isolation_model: isolation,
         residency: isolation === "pooled" ? "" : residency,
       });
-      setSlug("");
+      setTypedSlug("");
       setName("");
       setResidency("");
       load();
+      if (created?.id && created.status === "active") setSetupTenant(created);
     } catch (err) {
       setError((err as Error).message);
     }
@@ -131,6 +133,7 @@ export function TenantsCard({
     onAction: act,
     onOffboard: beginOffboard,
     onBrand: isAdmin && !isolationOnly ? setBrandTenant : undefined,
+    onSetup: setSetupTenant,
   });
 
   return (
@@ -151,7 +154,7 @@ export function TenantsCard({
               isolation={isolation}
               residency={residency}
               onSubmit={provision}
-              onSlug={setSlug}
+              onSlug={setTypedSlug}
               onName={setName}
               onIsolation={setIsolation}
               onResidency={setResidency}
@@ -162,6 +165,20 @@ export function TenantsCard({
               </p>
             ) : null}
             <TenantInventoryTable tenants={tenants} columns={columns} />
+            {setupTenant ? (
+              <TenantSetup
+                tenant={setupTenant}
+                onBrand={
+                  isAdmin && !isolationOnly && !readOnly
+                    ? () => {
+                        setBrandTenant(setupTenant);
+                        setSetupTenant(null);
+                      }
+                    : undefined
+                }
+                onClose={() => setSetupTenant(null)}
+              />
+            ) : null}
             {brandTenant ? (
               <TenantBrandEditor
                 key={brandTenant.id}
@@ -187,6 +204,15 @@ export function TenantsCard({
     </Card>
   );
 }
+
+/** What each isolation model means, in one line. */
+const ISOLATION = {
+  pooled: "Shares the databases, which keep its rows apart.",
+  siloed:
+    "Tables of its own for settings, a database of its own for measurements.",
+  hybrid:
+    "Shares the tables for settings, a database of its own for measurements.",
+};
 
 function TenantProvisionForm({
   readOnly,
@@ -215,26 +241,29 @@ function TenantProvisionForm({
     <form className={styles.row} onSubmit={onSubmit}>
       <span className={styles.grow}>
         <Field
-          label="New tenant slug"
-          value={slug}
-          onChange={(e) => onSlug(e.target.value)}
-          placeholder="acme"
+          label="Display name"
+          value={name}
+          onChange={(e) => onName(e.target.value)}
+          placeholder="Acme Industries"
+          hint="The customer, as they call themselves."
           required
           disabled={readOnly}
         />
       </span>
       <span className={styles.grow}>
         <Field
-          label="Display name"
-          value={name}
-          onChange={(e) => onName(e.target.value)}
-          placeholder="Acme Industries"
+          label="New tenant slug"
+          value={slug}
+          onChange={(e) => onSlug(e.target.value)}
+          placeholder="acme"
+          hint="A short name for commands and exports. It stays."
           required
           disabled={readOnly}
         />
       </span>
       <Select
         label="Isolation"
+        hint={ISOLATION[isolation as keyof typeof ISOLATION]}
         value={isolation}
         onChange={(e) => onIsolation(e.target.value)}
         disabled={readOnly}
@@ -344,11 +373,13 @@ function tenantColumns({
   onAction,
   onOffboard,
   onBrand,
+  onSetup,
 }: {
   readOnly: boolean;
   onAction: (id: string, action: TenantAction) => void;
   onOffboard: (tenant: Tenant) => void;
   onBrand?: (tenant: Tenant) => void;
+  onSetup: (tenant: Tenant) => void;
 }): Column<Tenant>[] {
   return [
     { key: "slug", header: "Slug", render: (t) => <code>{t.slug}</code> },
@@ -390,6 +421,16 @@ function tenantColumns({
       header: "Lifecycle",
       render: (t) => (
         <span className={styles.actions}>
+          {t.status === "active" ? (
+            <Button
+              size="sm"
+              variant="secondary"
+              aria-label={`Set up ${t.name}`}
+              onClick={() => onSetup(t)}
+            >
+              Set up
+            </Button>
+          ) : null}
           {onBrand && (t.status === "active" || t.status === "suspended") ? (
             <Button
               size="sm"

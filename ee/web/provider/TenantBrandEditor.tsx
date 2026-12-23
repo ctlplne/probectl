@@ -6,6 +6,7 @@
 
 import { useEffect, useState, type FormEvent } from "react";
 import { Button, Field, TextArea } from "../../../web/src/components";
+import { mainColor, withMainColor, withoutMainColor } from "./brandColor";
 import { providerResponse } from "./providerData";
 import styles from "./ProviderConsole.module.css";
 
@@ -26,6 +27,21 @@ function readLogo(file: File): Promise<string> {
     reader.onerror = () => reject(new Error("Could not read the PNG logo."));
     reader.readAsDataURL(file);
   });
+}
+
+/** The palette that the text holds, or nothing when it is none. */
+function paletteOf(text: string): Record<string, string> | undefined {
+  try {
+    const colors: unknown = JSON.parse(text);
+    return colors &&
+      typeof colors === "object" &&
+      !Array.isArray(colors) &&
+      Object.values(colors).every((value) => typeof value === "string")
+      ? (colors as Record<string, string>)
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export function TenantBrandEditor({
@@ -69,6 +85,10 @@ export function TenantBrandEditor({
     };
   }, [path, attempt]);
 
+  const colors = paletteOf(palette);
+  const setColors = (next: Record<string, string>) =>
+    setPalette(JSON.stringify(next, null, 2));
+
   async function save(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (!revision || readOnly || busy) return;
@@ -79,13 +99,7 @@ export function TenantBrandEditor({
       if (new TextEncoder().encode(brand.name.trim()).byteLength > 120) {
         throw new Error("Product name must be at most 120 UTF-8 bytes.");
       }
-      const colors: unknown = JSON.parse(palette);
-      if (
-        !colors ||
-        typeof colors !== "object" ||
-        Array.isArray(colors) ||
-        Object.values(colors).some((value) => typeof value !== "string")
-      ) {
+      if (!colors) {
         throw new Error(
           "Use a JSON object of color tokens and plain HSL values.",
         );
@@ -127,6 +141,7 @@ export function TenantBrandEditor({
   }
 
   const locked = busy || !revision || readOnly;
+  const main = colors && mainColor(colors);
   return (
     <form
       className={styles.taskStack}
@@ -146,6 +161,8 @@ export function TenantBrandEditor({
         maxLength={253}
         value={brand.domain ?? ""}
         disabled={locked}
+        placeholder="network.acme.example"
+        hint="Optional. Its name must lead to this server, and the server needs a certificate for it."
         onChange={(e) => setBrand({ ...brand, domain: e.target.value })}
       />
       <Field
@@ -153,23 +170,51 @@ export function TenantBrandEditor({
         type="file"
         accept="image/png"
         disabled={locked}
+        hint="Up to 32 KiB, and 512 by 512 pixels."
         onChange={(e) => void chooseLogo(e.target.files?.[0])}
       />
       {brand.logo_data_uri ? (
+        <div className={styles.row}>
+          <img src={brand.logo_data_uri} alt="The logo" className="max-h-8" />
+          <Button
+            type="button"
+            disabled={locked}
+            onClick={() => setBrand({ ...brand, logo_data_uri: "" })}
+          >
+            Remove logo
+          </Button>
+        </div>
+      ) : null}
+      <Field
+        label="Main color"
+        type="color"
+        value={main ?? "#8e460b"}
+        disabled={locked || !colors}
+        hint={
+          main
+            ? "For buttons. The text on them turns black or white, whichever reads better."
+            : "For buttons. It is probectl's own until you choose one."
+        }
+        onChange={(e) => setColors(withMainColor(colors ?? {}, e.target.value))}
+      />
+      {main ? (
         <Button
           type="button"
           disabled={locked}
-          onClick={() => setBrand({ ...brand, logo_data_uri: "" })}
+          onClick={() => setColors(withoutMainColor(colors ?? {}))}
         >
-          Remove logo
+          Back to probectl's color
         </Button>
       ) : null}
-      <TextArea
-        label="Color overrides"
-        value={palette}
-        disabled={locked}
-        onChange={(e) => setPalette(e.target.value)}
-      />
+      <details>
+        <summary>All colors, for a complete palette</summary>
+        <TextArea
+          label="Color overrides"
+          value={palette}
+          disabled={locked}
+          onChange={(e) => setPalette(e.target.value)}
+        />
+      </details>
       {error ? <p role="alert">{error}</p> : null}
       {message ? <p role="status">{message}</p> : null}
       <div className={styles.row}>

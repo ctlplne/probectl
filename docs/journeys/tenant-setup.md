@@ -233,7 +233,9 @@ roles. Run this on the control host, which has database access:
 probectl-control bootstrap-admin -tenant "$TENANT_ID" -email alice@example.com
 ```
 
-The command is idempotent, writes an `rbac.bind` audit event, and creates the
+In the provider console, **Set up** beside the tenant shows this command with the
+tenant's ID filled in, for Docker Compose, for [Kubernetes](../glossary.md#kubernetes) and for a program on the
+server. The command is idempotent, writes an `rbac.bind` audit event, and creates the
 user if they have not signed in yet. For a siloed tenant it uses the same tenancy
 router as the server, so the role lands in that tenant's own schema
 ([Isolation](../isolation.md)). The flags, the container wrapper and the expected

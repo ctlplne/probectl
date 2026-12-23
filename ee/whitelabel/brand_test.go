@@ -9,8 +9,12 @@ package whitelabel
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/json"
+	"fmt"
 	"image"
 	"image/png"
+	"os"
+	"regexp"
 	"testing"
 
 	"github.com/ctlplne/probectl/internal/branding"
@@ -63,5 +67,37 @@ func TestCustomerBrandValidatesThePresentationAndReservesAttribution(t *testing.
 	domainOnly := (Brand{Domain: "portal.customers.example"}).Presentation(nil, true)
 	if domainOnly.Customer == nil || domainOnly.AttributionLine() == "" {
 		t.Fatal("a domain-only customer avoids attribution")
+	}
+}
+
+// The docs show a brand to copy, and the page exists so that a provider's first one is accepted.
+// The console's main color sets the same two tokens; black or white text reads on every color.
+func TestTheDocumentedBrandAndEveryMainColorAreAccepted(t *testing.T) {
+	doc, err := os.ReadFile("../../docs/white-label.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	examples := regexp.MustCompile("(?s)```json\n(.*?)```").FindAllSubmatch(doc, -1)
+	if len(examples) == 0 {
+		t.Fatal("docs/white-label.md shows no brand")
+	}
+	for _, example := range examples {
+		var brand Brand
+		if err := json.Unmarshal(example[1], &brand); err != nil {
+			t.Fatalf("%s: %v", example[1], err)
+		}
+		if _, err := Normalize(brand, nil); err != nil {
+			t.Errorf("the documented brand %s is refused: %v", example[1], err)
+		}
+	}
+	for hue := 0; hue < 360; hue += 15 {
+		for light := 0; light <= 100; light += 5 {
+			fill := fmt.Sprintf("%d 100%% %d%%", hue, light)
+			_, onWhite := Normalize(Brand{Colors: map[string]string{"--primary": fill, "--primary-foreground": "0 0% 0%"}}, nil)
+			_, onBlack := Normalize(Brand{Colors: map[string]string{"--primary": fill, "--primary-foreground": "0 0% 100%"}}, nil)
+			if onWhite != nil && onBlack != nil {
+				t.Errorf("neither black nor white text is accepted on %s: %v; %v", fill, onWhite, onBlack)
+			}
+		}
 	}
 }

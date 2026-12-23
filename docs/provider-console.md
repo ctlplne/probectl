@@ -95,12 +95,12 @@ returns 403 to an `operator` role even if you reach the route.
 | --- | --- | --- | --- |
 | Fleet across tenants | Agent counts, stale agents and versions per tenant, sorted by an exception score. Counts only: no telemetry. **Triage** opens a metadata-only note and a link to the lifecycle card. | `GET /fleet` | any |
 | Quarantined tenants | Each tenant a replica (one running copy of the control plane) has quarantined: failed check, plane, cause, fix, replica and since. Empty when none. | `GET /tenants/quarantine` | any |
-| Tenants | Inventory, a **Provision** form (slug, name, isolation `pooled`, `siloed` or `hybrid`, optional residency), and **Suspend**, **Resume** and **Offboard…** per tenant. | `GET/POST /tenants`, `POST /tenants/{id}/suspend`, `/resume`, `/offboard` | any |
+| Tenants | Inventory, a **Provision** form (name, a slug made from it, isolation `pooled`, `siloed` or `hybrid`, optional residency), and **Set up**, **Suspend**, **Resume** and **Offboard…** per tenant. | `GET/POST /tenants`, `POST /tenants/{id}/suspend`, `/resume`, `/offboard` | any |
 | **Brand** (per tenant) | Product name, custom domain, PNG logo and color overrides for one customer. | `GET/PUT /tenants/{id}/brand` | admin |
 | Report card | Queues tenant-consented reports. Its title follows the report family you select. See the sections below. | `/tenants/{id}/...-reports` | any |
 | Usage & showback | Month-to-date meters per tenant, export links for comma-separated values (CSV) and JSON Lines (JSONL), and an admin quota form. | `GET /usage`, `GET /usage/export`, `PUT /tenants/{id}/quotas` | any; quotas admin |
 | Fairness | Shed units and query rejections per tenant, the bounds in force, and an admin policy form. | `GET /fairness`, `PUT /tenants/{id}/fairness` | any; policy admin |
-| Break-glass | Request access (tenant ID, reason, a time to live ([TTL](glossary.md#ttl)) of 30 minutes, 1 hour or 4 hours), list grants with their audited-use counts, and **Revoke** a pending or active grant. | `GET/POST /breakglass`, `POST /breakglass/{id}/revoke` | any |
+| Break-glass | Request access (tenant, reason, a time to live ([TTL](glossary.md#ttl)) of 30 minutes, 1 hour or 4 hours), list grants with their audited-use counts, and **Revoke** a pending or active grant. | `GET/POST /breakglass`, `POST /breakglass/{id}/revoke` | any |
 | Data governance | Load one tenant's composed view (residency, isolation, retention, [BYOK](glossary.md#byok), redaction) and, as admin, change the redaction policy. | `GET/PUT /tenants/{id}/governance` | any; edit admin |
 | Operators | Provider operators with status, and a form that creates one and shows a one-time [enrollment token](glossary.md#enrollment-token). **Dismiss** clears the token from the page. | `GET/POST /operators` | admin |
 | Activity | The provider plane's own audit stream, newest first, 50 rows shown, with action, actor and target substring filters. | `GET /audit?order=desc&limit=50` | admin |
@@ -123,9 +123,15 @@ What to know about each card:
   stops access and frees the tenant's band slot; the tenant's data and isolated
   stores stay for the separate verifiable-deletion flow. See the
   [provider plane](provider-plane.md) for the lifecycle rules.
+- **Set up.** Opens by itself after a tenant is provisioned, and from its row. It shows
+  what is left to do: the brand, the command that names the customer's first
+  administrator, ready with the tenant's ID, and the address where they sign in. The
+  command runs on the server, because an operator of this console has no way into a
+  tenant's data ([Bind the customer's first
+  administrator](journeys/tenant-setup.md#step-5-bind-the-customers-first-administrator)).
 - **Brand.** The button appears for admins on active or suspended tenants. The
   editor loads the saved brand with its `ETag` and saves with `If-Match`, so a
-  stale edit is refused. A logo must be a Portable Network Graphics (PNG) file of 32 KiB or less. The editor has
+  stale edit is refused. **Main color** colors the buttons. A logo must be a Portable Network Graphics (PNG) file of 32 KiB or less. The editor has
   no field for the "Powered by probectl" attribution; [MSP customer
   branding](white-label.md) explains why it is fixed.
 - **Usage & showback.** Metering has its own page: [Per-tenant
