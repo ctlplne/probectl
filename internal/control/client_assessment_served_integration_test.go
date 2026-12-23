@@ -170,8 +170,8 @@ func proveAssessmentRendered(t *testing.T, f *roleExplanationAPIFixture, socket 
 	spec.Steps = []testsupport.RenderStep{
 		{Click: "Build a client report (preview)", Role: "checkbox", Expect: []string{"Report period"}},
 		{Select: "[aria-label='Client report configuration'] select >> nth=0", Value: "assessment"},
-		{Fill: "label:text-is('Assessment start') + div input", Value: datetimeLocalUTC(from)},
-		{Fill: "label:text-is('Assessment end') + div input", Value: datetimeLocalUTC(to)},
+		{Fill: "label:text-is('Assessment start') + div input", Value: testsupport.DatetimeLocalUTC(from)},
+		{Fill: "label:text-is('Assessment end') + div input", Value: testsupport.DatetimeLocalUTC(to)},
 		{Fill: "label:text-is('Assessment prepared by') + div input", Value: preparer},
 	}
 	if topology.FlowSourceID != "" {

@@ -41,8 +41,8 @@ func renderPeeringRouterEstimates(t *testing.T, st *shipped.Stack, registrations
 					{Fill: panel + " input >> nth=0", Value: strconv.Itoa(originA)},
 					{Fill: panel + " input >> nth=1", Value: input.IXID},
 					{Fill: panel + " input >> nth=2", Value: input.LANID},
-					{Fill: panel + " input >> nth=3", Value: input.From.Format(time.RFC3339Nano)},
-					{Fill: panel + " input >> nth=4", Value: input.To.Format(time.RFC3339Nano)},
+					{Fill: panel + " input >> nth=3", Value: testsupport.DatetimeLocalUTC(input.From)},
+					{Fill: panel + " input >> nth=4", Value: testsupport.DatetimeLocalUTC(input.To)},
 					{Fill: panel + " input >> nth=5", Value: strconv.Itoa(input.BucketSeconds)},
 					{Select: panel + " select >> nth=3", Value: input.DataSeries},
 				}
@@ -53,9 +53,9 @@ func renderPeeringRouterEstimates(t *testing.T, st *shipped.Stack, registrations
 					)
 				}
 				steps = append(steps,
-					testsupport.RenderStep{Fill: panel + " input >> nth=3", Value: input.From.Add(-5 * time.Minute).Format(time.RFC3339Nano)},
+					testsupport.RenderStep{Fill: panel + " input >> nth=3", Value: testsupport.DatetimeLocalUTC(input.From.Add(-5 * time.Minute))},
 					testsupport.RenderStep{Click: "Estimate observed peering traffic", Within: panel, Expect: []string{"Missing observed intervals: no p95 is available.", "20 / 21", "Unavailable"}, Absent: []string{rate, foreignRate}, ExpectWithin: result},
-					testsupport.RenderStep{Fill: panel + " input >> nth=3", Value: input.From.Format(time.RFC3339Nano)},
+					testsupport.RenderStep{Fill: panel + " input >> nth=3", Value: testsupport.DatetimeLocalUTC(input.From)},
 					testsupport.RenderStep{Click: "Estimate observed peering traffic", Within: panel, Expect: positive, Absent: []string{foreignRate}, ExpectWithin: result},
 					testsupport.RenderStep{Click: "Complete target evidence references", Summary: true, Within: result, Expect: []string{"All prefix sources (2)", "All membership sources (1)"}, ExpectWithin: result},
 				)

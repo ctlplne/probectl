@@ -87,12 +87,12 @@ func TestCapacityMeasuredSurfacesRealTLSPostgresAndPairedThemes(t *testing.T) {
 				const bill = "[data-capacity-bill]"
 				const forecast = "[data-capacity-forecast]"
 				steps := []testsupport.RenderStep{{Click: "Open " + names[lane], Expect: []string{"Measured bill check", names[lane]}, Absent: []string{names[1-lane]}}}
-				for i, value := range []string{"2026-10-15T12:00:00Z", "5m", "3.8000000000000000152", f.contextID, f.interfaceID, "1000000"} {
+				for i, value := range []string{"2026-10-15T12:00", "5m", "3.8000000000000000152", f.contextID, f.interfaceID, "1000000"} {
 					steps = append(steps, testsupport.RenderStep{Fill: bill + " input >> nth=" + strconv.Itoa(i), Value: value})
 				}
 				steps = append(steps, testsupport.RenderStep{Click: "Check measured bill", Within: bill, ExpectWithin: "[aria-label='Measured billing result']", Expect: []string{"15200 / 1", "4750000000000000019 / 1250000000000000000", "8928 / 8928 / 0", f.interfaceID}, Absent: []string{names[1-lane]}})
 				steps = append(steps, testsupport.RenderStep{Click: "Forecast one link from exact counters", Summary: true})
-				for i, value := range []string{f.contextID, f.interfaceID, from.Format(time.RFC3339Nano), from.Add(14 * 24 * time.Hour).Format(time.RFC3339Nano), from.Add(20 * 24 * time.Hour).Format(time.RFC3339Nano), "1000000", "5m", f.contextID, f.interfaceID, "1000000"} {
+				for i, value := range []string{f.contextID, f.interfaceID, testsupport.DatetimeLocalUTC(from), testsupport.DatetimeLocalUTC(from.Add(14 * 24 * time.Hour)), testsupport.DatetimeLocalUTC(from.Add(20 * 24 * time.Hour)), "1000000", "5m", f.contextID, f.interfaceID, "1000000"} {
 					steps = append(steps, testsupport.RenderStep{Fill: forecast + " input >> nth=" + strconv.Itoa(i), Value: value})
 				}
 				steps = append(steps, testsupport.RenderStep{Click: "Forecast runout", Within: forecast, ExpectWithin: "[aria-label='Measured forecast result']", Expect: []string{"4032 / 4032", "in_sample_residual_envelope", "1000000 / 1", f.interfaceID}, Absent: []string{names[1-lane]}})

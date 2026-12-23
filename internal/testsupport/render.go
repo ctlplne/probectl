@@ -319,3 +319,18 @@ func repoRoot() (string, error) {
 		dir = parent
 	}
 }
+
+// DatetimeLocalUTC is the value a browser holds in a datetime-local input for t
+// in UTC, the console's zone when no time zone is set. Chromium serializes the
+// shortest form, and Playwright's fill must match it.
+func DatetimeLocalUTC(t time.Time) string {
+	t = t.UTC().Truncate(time.Millisecond)
+	switch {
+	case t.Nanosecond() != 0:
+		return t.Format("2006-01-02T15:04:05.000")
+	case t.Second() != 0:
+		return t.Format("2006-01-02T15:04:05")
+	default:
+		return t.Format("2006-01-02T15:04")
+	}
+}

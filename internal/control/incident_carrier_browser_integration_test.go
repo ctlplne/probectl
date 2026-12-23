@@ -71,8 +71,8 @@ func TestCarrierBrowserDownloadsPinnedTenantEvidenceInBothThemes(t *testing.T) {
 					Absent: []string{proof.ids[foreign]},
 					Steps: []testsupport.RenderStep{
 						{Select: `select[name="carrier-window"]`, Value: "custom"},
-						{Fill: `input[name="carrier-window-from"]`, Value: datetimeLocalUTC(window.From)},
-						{Fill: `input[name="carrier-window-to"]`, Value: datetimeLocalUTC(window.To)},
+						{Fill: `input[name="carrier-window-from"]`, Value: testsupport.DatetimeLocalUTC(window.From)},
+						{Fill: `input[name="carrier-window-to"]`, Value: testsupport.DatetimeLocalUTC(window.To)},
 						{Click: "Download carrier ticket pack", Within: `form[aria-label="Carrier ticket evidence"]`, Download: download},
 					},
 				})

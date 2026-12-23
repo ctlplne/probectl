@@ -117,10 +117,10 @@ func proveCarrierClaimRendered(t *testing.T, f *roleExplanationAPIFixture, socke
 	spec := testsupport.RenderSpec{URL: socket.URL + "/ui/capacity", Cookies: []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: cookie}}, TrustCertFiles: []string{ca}, CAFile: ca, Theme: theme, Accessibility: true, TimeoutMs: 90000, Expect: []string{"Capacity planning", name}, Absent: []string{foreign}}
 	spec.Steps = []testsupport.RenderStep{
 		{Click: "Open " + name, Expect: []string{"Monthly carrier SLA", name}, Absent: []string{foreign}},
-		{Fill: "[data-capacity-sla] input", Value: now.Format(time.RFC3339Nano)},
+		{Fill: "[data-capacity-sla] input", Value: testsupport.DatetimeLocalUTC(now)},
 		{Click: "Calculate monthly SLA", ExpectWithin: "[aria-label='Monthly SLA result']", Expect: []string{"1 / 0 / 0", "3", "No — unknown coverage or an unfinished period withholds exact credit"}},
 		{Click: "Add selected agreement to claim"},
-		{Fill: "[data-capacity-sla-claim] input >> nth=0", Value: now.Format(time.RFC3339Nano)},
+		{Fill: "[data-capacity-sla-claim] input >> nth=0", Value: testsupport.DatetimeLocalUTC(now)},
 		{Click: "Prepare grouped claim draft", ExpectWithin: "[aria-label='Grouped carrier claim draft']", Expect: []string{name, "Human review required.", "Unavailable"}, Absent: []string{foreign}},
 		{Fill: "[data-capacity-sla-claim] input >> nth=1", Value: reportName},
 		{Click: "Save signed claim report", Expect: []string{"Report saved."}},

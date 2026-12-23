@@ -66,8 +66,8 @@ func TestIncidentImpactBrowserDownloadsCompleteOwnedEvidenceInBothThemes(t *test
 					Theme: theme, Accessibility: true, Expect: []string{"Traffic and customer impact"}, Absent: []string{"customer-" + foreign},
 					Steps: []testsupport.RenderStep{
 						{Select: `select[name="impact-window"]`, Value: "custom"},
-						{Fill: `input[name="impact-window-from"]`, Value: datetimeLocalUTC(from)},
-						{Fill: `input[name="impact-window-to"]`, Value: datetimeLocalUTC(to)},
+						{Fill: `input[name="impact-window-from"]`, Value: testsupport.DatetimeLocalUTC(from)},
+						{Fill: `input[name="impact-window-to"]`, Value: testsupport.DatetimeLocalUTC(to)},
 						{Fill: field("Customer tag key (optional)"), Value: "customer"},
 						{Click: "Compare incident impact", ExpectWithin: result, Expect: []string{"Current observed traffic", wantBytes, "One week earlier", "No observed records in this window", "customer-" + tenant}},
 						{Click: "Export signed impact evidence", Within: result, Download: download},
