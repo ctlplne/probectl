@@ -92,6 +92,8 @@ describe('test health cells', () => {
     rerender(wrap(show('needs_browser', passing)))
     expect(screen.queryByText(/not run by/i)).not.toBeInTheDocument()
     rerender(wrap(show('needs_browser', nowhere)))
+    expect(screen.getByText('Waits for a browser')).toBeInTheDocument()
+    expect(screen.queryByText('Refused by agents')).not.toBeInTheDocument()
     expect(screen.getByRole('link', { name: 'Add an agent with a browser' })).toHaveAttribute(
       'href',
       '/admin?section=fleet&add_agent=browser',

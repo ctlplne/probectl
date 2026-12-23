@@ -31,6 +31,7 @@ interface RecordedStep {
   value?: unknown
   key?: unknown
   selectors?: unknown
+  properties?: unknown
 }
 
 /** Recorded by Chrome, and of no use to a test: the page scrolls and waits by itself. */
@@ -78,6 +79,10 @@ export function parseChromeRecording(text: string): ChromeRecording {
       steps.push({ name: 'Press Enter', action: 'click' })
     } else if (type === 'keyDown' && raw.key === 'Tab') {
       continue
+    } else if (type === 'waitForElement' && assertedWords(raw.properties)) {
+      // Chrome's "Add assertion": the recording says what the page must show.
+      const words = assertedWords(raw.properties)
+      steps.push({ name: `Check for "${words}"`, action: 'assert_text', value: words })
     } else if (!HARMLESS.has(type)) {
       skipped.add(type || 'a step without a type')
     }
@@ -99,6 +104,13 @@ export function typesASecret(step: BrowserStep): boolean {
     step.action === 'fill' &&
     /pass|pwd|secret|token|otp|pin\b|cvc|cvv|card/i.test(`${step.selector} ${step.name}`)
   )
+}
+
+/** The words that an assertion in a recording expects the element to hold. */
+function assertedWords(properties: unknown): string {
+  if (!properties || typeof properties !== 'object') return ''
+  const { innerText, textContent } = properties as Record<string, unknown>
+  return (textOf(innerText) || textOf(textContent)).trim()
 }
 
 const hostOf = (url: string) => new URL(url).host

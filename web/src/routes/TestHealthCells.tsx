@@ -25,7 +25,13 @@ export function TestStatus({ test }: { test: Test }) {
       <span className={styles.status} title={check.detail}>
         <StatusDot
           tone="warning"
-          label={check.state === 'will_not_run' ? "Won't run" : 'Refused by agents'}
+          label={
+            check.state === 'will_not_run'
+              ? "Won't run"
+              : check.reason === 'needs_browser'
+                ? 'Waits for a browser'
+                : 'Refused by agents'
+          }
         />
         {check.reason === 'needs_browser' ? (
           <Link className={styles.reason} to="/admin?section=fleet&add_agent=browser">

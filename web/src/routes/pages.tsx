@@ -46,25 +46,27 @@ import { CreateTestModal } from './CreateTest'
 
 const TEST_TYPES = ['icmp', 'tcp', 'udp', 'dns', 'http', 'browser', 'voice', 'agent', 'a2a', 'noop']
 
+/** The steps of a browser test, or none when its script cannot be read. */
+function browserActions(test: Test): string[] {
+  try {
+    const script = JSON.parse(test.params?.script || '{}') as { steps?: unknown }
+    if (!Array.isArray(script?.steps)) return []
+    return script.steps.flatMap((step: unknown) => {
+      const action = step && typeof step === 'object' && 'action' in step ? step.action : undefined
+      return typeof action === 'string' ? [action] : []
+    })
+  } catch {
+    return []
+  }
+}
+
+/** What a test is called in the list, in the words of the form that made it. */
 function testTypeLabel(test: Test): string {
   if (test.type !== 'browser') return test.type
-  if (test.params?.browser_driver === 'browser') return 'Page load'
-  try {
-    const script: unknown = JSON.parse(test.params?.script || '{}')
-    if (script && typeof script === 'object' && 'steps' in script && Array.isArray(script.steps)) {
-      if (
-        script.steps.some((step: unknown) =>
-          Boolean(
-            step && typeof step === 'object' && 'action' in step && step.action === 'request',
-          ),
-        )
-      )
-        return 'API transaction'
-    }
-  } catch {
-    return 'HTTP transaction'
-  }
-  return 'HTTP transaction'
+  const actions = browserActions(test)
+  if (test.params?.browser_driver === 'browser')
+    return actions.includes('click') || actions.includes('fill') ? 'Login or checkout' : 'Page load'
+  return actions.includes('request') ? 'API transaction' : 'HTTP transaction'
 }
 
 export function TargetsPage() {

@@ -69,6 +69,24 @@ describe('a recording from Chrome', () => {
     expect(skipped).toEqual(['emulateNetworkConditions'])
   })
 
+  test('keeps what the recording says the page must show', () => {
+    const { steps, skipped } = parseChromeRecording(
+      JSON.stringify({
+        title: 'Shop',
+        steps: [
+          { type: 'navigate', url: 'https://shop.example/' },
+          { type: 'waitForElement', selectors: [['h1']] },
+          { type: 'waitForElement', selectors: [['h1']], properties: { innerText: ' Welcome ' } },
+        ],
+      }),
+    )
+    expect(steps).toEqual([
+      { name: 'Open shop.example', action: 'goto', url: 'https://shop.example/' },
+      { name: 'Check for "Welcome"', action: 'assert_text', value: 'Welcome' },
+    ])
+    expect(skipped).toEqual([])
+  })
+
   test('that is not one says what to do', () => {
     for (const [text, reason] of [
       ['not json', /export it as a JSON file/],
