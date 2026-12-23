@@ -50,28 +50,31 @@ export function RowActionsMenu({ label, actions }: { label: string; actions: Row
   const menuID = useId()
 
   useLayoutEffect(() => {
-    if (!open || !button.current || !menu.current) return
-    const { top, left } = placeFor(button.current, menu.current)
-    menu.current.style.top = `${top}px`
-    menu.current.style.left = `${left}px`
+    if (!open) return
+    // The page may still be scrolling when the button is pressed: the menu goes along.
+    const place = () => {
+      if (!button.current || !menu.current) return
+      const { top, left } = placeFor(button.current, menu.current)
+      menu.current.style.top = `${top}px`
+      menu.current.style.left = `${left}px`
+    }
+    place()
+    window.addEventListener('scroll', place, true)
+    window.addEventListener('resize', place)
+    return () => {
+      window.removeEventListener('scroll', place, true)
+      window.removeEventListener('resize', place)
+    }
   }, [open])
 
   useEffect(() => {
     if (!open) return
-    // The button would move away from under the menu.
-    const onMove = () => setOpen(false)
     function onDoc(e: MouseEvent) {
       if (wrap.current && !wrap.current.contains(e.target as Node)) setOpen(false)
     }
     document.addEventListener('mousedown', onDoc)
     items.current.find((item) => item && !item.disabled)?.focus({ preventScroll: true })
-    window.addEventListener('scroll', onMove, true)
-    window.addEventListener('resize', onMove)
-    return () => {
-      document.removeEventListener('mousedown', onDoc)
-      window.removeEventListener('scroll', onMove, true)
-      window.removeEventListener('resize', onMove)
-    }
+    return () => document.removeEventListener('mousedown', onDoc)
   }, [open])
 
   function close() {

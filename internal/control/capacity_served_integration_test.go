@@ -91,6 +91,7 @@ func TestCapacityMeasuredSurfacesRealTLSPostgresAndPairedThemes(t *testing.T) {
 					steps = append(steps, testsupport.RenderStep{Fill: bill + " input >> nth=" + strconv.Itoa(i), Value: value})
 				}
 				steps = append(steps, testsupport.RenderStep{Click: "Check measured bill", Within: bill, ExpectWithin: "[aria-label='Measured billing result']", Expect: []string{"15200 / 1", "4750000000000000019 / 1250000000000000000", "8928 / 8928 / 0", f.interfaceID}, Absent: []string{names[1-lane]}})
+				steps = append(steps, testsupport.RenderStep{Click: "Forecast one link from exact counters", Summary: true})
 				for i, value := range []string{f.contextID, f.interfaceID, from.Format(time.RFC3339Nano), from.Add(14 * 24 * time.Hour).Format(time.RFC3339Nano), from.Add(20 * 24 * time.Hour).Format(time.RFC3339Nano), "1000000", "5m", f.contextID, f.interfaceID, "1000000"} {
 					steps = append(steps, testsupport.RenderStep{Fill: forecast + " input >> nth=" + strconv.Itoa(i), Value: value})
 				}

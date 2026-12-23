@@ -5,7 +5,7 @@
 // each version converts to the Mozilla Public License 2.0.
 
 import { describe, expect, test, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { RowActionsMenu } from '../components/RowActionsMenu'
@@ -204,6 +204,28 @@ describe('row actions menu', () => {
     await user.click(screen.getByRole('menuitem', { name: 'Results' }))
     expect(results).toHaveBeenCalledOnce()
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
+  })
+
+  // Pressing the button of a row at the edge scrolls it into view, or the page still moves.
+  test('goes along with its button when the page scrolls', async () => {
+    const user = userEvent.setup()
+    render(
+      <RowActionsMenu
+        label="Actions for edge-dns"
+        actions={[{ label: 'Results', onSelect: vi.fn() }]}
+      />,
+    )
+    const trigger = screen.getByRole('button', { name: 'Actions for edge-dns' })
+    const at = (bottom: number) =>
+      vi
+        .spyOn(trigger, 'getBoundingClientRect')
+        .mockReturnValue(new DOMRect(300, bottom - 30, 30, 30))
+    at(200)
+    await user.click(trigger)
+    expect(screen.getByRole('menu')).toHaveStyle({ top: '204px' })
+    at(120)
+    fireEvent.scroll(document)
+    expect(screen.getByRole('menu')).toHaveStyle({ top: '124px' })
   })
 })
 
