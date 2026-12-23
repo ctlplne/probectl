@@ -496,9 +496,11 @@ func (tn *deviceTenant) complete(items []metricSummary) bool {
 }
 
 // owns reports whether a sample is the tenant's own device, polled by its own
-// agent over SNMP.
+// agent over SNMP. Whether the device answers has no device name: a poll that failed
+// cannot know it, and both outcomes are one series.
 func (tn *deviceTenant) owns(m metricSummary) bool {
-	return m.Device == "127.0.0.1" && m.DeviceName == tn.sysName && m.AgentID == tn.collectorID && m.Source == "snmp"
+	named := m.DeviceName == tn.sysName || m.DeviceName == "" && m.Metric == "probectl_device_reachable"
+	return m.Device == "127.0.0.1" && named && m.AgentID == tn.collectorID && m.Source == "snmp"
 }
 
 func (tn *deviceTenant) awaitMetrics(t *testing.T, st *shipped.Stack, within time.Duration) {
