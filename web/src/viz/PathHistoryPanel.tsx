@@ -94,6 +94,9 @@ export function PathHistoryPanel({
     0,
     selected ? rounds.findIndex((round) => round.id === selected.id) : 0,
   )
+  // Rounds come newest first. They are counted from the oldest, as in the time
+  // strip above the graph.
+  const last = rounds.length - 1
   const diff = selected && comparison ? comparePathRounds(selected, comparison) : []
   const columns: Column<DiffRow>[] = [
     {
@@ -129,15 +132,19 @@ export function PathHistoryPanel({
           label="Path history round"
           type="range"
           min={0}
-          max={Math.max(0, rounds.length - 1)}
+          max={Math.max(0, last)}
           step={1}
-          value={selectedIndex}
+          value={Math.max(0, last - selectedIndex)}
           disabled={rounds.length < 2}
           onChange={(event) => {
-            const round = rounds[Number(event.target.value)]
+            const round = rounds[last - Number(event.target.value)]
             if (round) onSelect(round)
           }}
-          hint={selected ? `Selected ${selectedIndex + 1} of ${rounds.length}` : 'No stored rounds'}
+          hint={
+            selected
+              ? `Selected ${rounds.length - selectedIndex} of ${rounds.length}`
+              : 'No stored rounds'
+          }
         />
         <Select
           label="Compare with"
@@ -146,11 +153,11 @@ export function PathHistoryPanel({
           options={[
             { value: '', label: 'No comparison' },
             ...rounds
-              .filter((round) => round.id !== selected?.id)
               .map((round, index) => ({
                 value: round.id,
-                label: `Round ${index + 1} · ${safeISOString(round.observed_at)}`,
-              })),
+                label: `Round ${rounds.length - index} · ${safeISOString(round.observed_at)}`,
+              }))
+              .filter((option) => option.value !== selected?.id),
           ]}
         />
         <dl className={styles.rounds}>

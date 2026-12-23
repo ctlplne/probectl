@@ -304,6 +304,7 @@ function NetworkTable({
 
 /** The busiest five minutes of the last day toward a network, to choose a limit by. */
 function useBusiestMinutes(prefix: string | undefined) {
+  // api-error-covered: query — a limit can be chosen without the busiest minutes
   const query = useExplorerFlowQuery()
   const { mutate, reset } = query
   useEffect(() => {
@@ -458,6 +459,7 @@ function ProtectDialog({ known, onClose }: { known?: Protected; onClose: () => v
 
 /** The addresses inside a network that receive the most right now. */
 function useBusiestAddresses(prefix: string) {
+  // api-error-covered: query — the address can still be typed
   const query = useExplorerFlowQuery()
   const { mutate } = query
   useEffect(() => {

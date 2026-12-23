@@ -43,7 +43,7 @@ func (OTLPExports) Get(ctx context.Context, s tenancy.Scope) (OTLPExport, error)
 		FROM otlp_exports WHERE tenant_id = $1`, s.Tenant.String()).
 		Scan(&e.Endpoint, &e.Header, &e.Secret, &e.Enabled, &e.SentUntil, &e.LastSentAt, &e.FailedAt, &e.Problem, &e.UpdatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return e, apierror.NotFound("this tenant sends its results nowhere yet")
+		return OTLPExport{}, apierror.NotFound("this tenant sends its results nowhere yet")
 	}
 	if err != nil || e.Secret == "" {
 		return e, err

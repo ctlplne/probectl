@@ -76,9 +76,7 @@ describe('structured and natural-language Explorer', () => {
     expect(within(table).getByText('from-value')).toBeInTheDocument()
     expect(within(table).getByText('to-value')).toBeInTheDocument()
     expect(within(table).getByText('kind-value')).toBeInTheDocument()
-    expect(
-      screen.getByRole('img', { name: /topology visualization of authorized Explorer results/i }),
-    ).toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'The 1 highest by edges' })).toBeInTheDocument()
     expect(document.querySelector('datalist option[value="from-value"]')).not.toBeNull()
     const execution = screen.getByText('Query execution receipt')
     expect(execution).toBeInTheDocument()

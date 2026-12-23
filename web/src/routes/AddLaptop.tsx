@@ -43,6 +43,7 @@ export function AddLaptop({ onDone }: { onDone: () => void }) {
   const [server, setServer] = useState(defaultControlPlaneURL)
   const [sites, setSites] = useState('')
   const [made, setMade] = useState<{ token: AgentEnrollToken; agentID: string }>()
+  // api-error-covered: arrival — the wait goes on, and the next look asks again
   const arrival = useAgentArrival(made?.agentID)
 
   function submit(event: FormEvent) {

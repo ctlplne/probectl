@@ -96,7 +96,8 @@ describe('curated dashboards', () => {
     for (const panel of panels) {
       const table = await screen.findByRole('table', { name: panel.caption })
       expect(within(table).queryAllByText(panel.text).length).toBeGreaterThan(0)
-      expect(within(table).queryByText(/^No /i)).not.toBeInTheDocument()
+      // A test that has not run yet says "No results yet", which is no empty panel.
+      expect(within(table).queryByText(/^No (?!results yet)/i)).not.toBeInTheDocument()
       expect(within(table).queryByText(/No data/i)).not.toBeInTheDocument()
     }
 
@@ -239,4 +240,57 @@ describe('curated dashboards', () => {
     await user.click(screen.getByRole('button', { name: 'Test forward' }))
     await waitFor(() => expect(timeSelect).toHaveValue('6h'))
   })
+})
+
+test('an agent test is named by its agents and rated by its own health', async () => {
+  const fallback = defaultFetch()
+  const hq = '00000000-0000-4000-8000-0000000000a1'
+  const branch = '00000000-0000-4000-8000-0000000000b2'
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = pathOf(input)
+    if (path === '/v1/agents') {
+      return Promise.resolve(
+        jsonResponse({
+          items: [
+            { id: hq, name: 'hq', hostname: 'hq', status: 'online', capabilities: [] },
+            { id: branch, name: 'branch', hostname: 'branch', status: 'online', capabilities: [] },
+          ],
+        }),
+      )
+    }
+    if (path === '/v1/tests') {
+      return Promise.resolve(
+        jsonResponse({
+          items: [
+            {
+              id: 'steady',
+              name: 'Steady site',
+              type: 'http',
+              target: 'https://example.com/',
+              enabled: true,
+              health: { state: 'passing', agents_reporting: 1, agents_failing: 0 },
+            },
+            {
+              id: 'pair',
+              name: 'Branch to HQ',
+              type: 'agent',
+              target: hq,
+              enabled: true,
+              params: { source_agents: branch, direction: 'both' },
+              health: { state: 'failing', agents_reporting: 2, agents_failing: 1, latency_ms: 4.2 },
+            },
+          ],
+        }),
+      )
+    }
+    return fallback(input, init)
+  })
+  renderApp('/dashboards')
+  const table = await screen.findByRole('table', { name: /active tests dashboard/i })
+  expect(await within(table).findByText('between branch and hq, both ways')).toBeInTheDocument()
+  expect(within(table).getByText('Failing on 1 of 2')).toBeInTheDocument()
+  expect(within(table).getByText('4.2 ms')).toBeInTheDocument()
+  expect(within(table).queryByText(hq)).not.toBeInTheDocument()
+  // What fails comes first.
+  expect(within(table).getAllByRole('row')[1]).toHaveTextContent('Branch to HQ')
 })

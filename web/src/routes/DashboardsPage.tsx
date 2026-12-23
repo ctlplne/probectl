@@ -57,7 +57,9 @@ import {
   formatRatioPercent,
   formatScaledBitRate,
 } from '../i18n/number'
+import { agentTestSummary } from './agentTests'
 import { DashboardReportingCard } from './DashboardReportingCard'
+import { TestLatency, TestStatus } from './TestHealthCells'
 import {
   canonicalDashboardSearchParams,
   DASHBOARD_TIME_SCOPES,
@@ -82,11 +84,6 @@ function metricTone(value: number, healthyWhenZero = true): 'success' | 'warning
 }
 
 type MetricTone = 'success' | 'warning' | 'danger'
-
-interface ActiveTestRow {
-  test: Test
-  latest?: LatestResult
-}
 
 interface PlaneRow {
   id: string
@@ -151,6 +148,7 @@ export function DashboardsPage() {
   const testItems = tests.data ?? EMPTY_TESTS
   const enabledTests = testItems.filter((t) => t.enabled)
   const agents = flattenAgents(agentsQuery.data?.pages)
+  const agentNames = new Map(agents.map((agent) => [agent.id, agent.name]))
   const onlineAgents = agents.filter((a) => a.status === 'online')
   const incidentItems = incidents.data ?? []
   const openIncidents = incidentItems.filter((i) => i.status === 'open')
@@ -206,20 +204,15 @@ export function DashboardsPage() {
       ? historyPoints
       : snapshotPoints
   const threatItems = detections.data?.items ?? []
-  const latestByTarget = useMemo(() => {
-    const byTarget = new Map<string, LatestResult>()
-    for (const result of latestResults) {
-      if (result.target) byTarget.set(result.target, result)
-    }
-    return byTarget
-  }, [latestResults])
-  const activeTestRows = useMemo<ActiveTestRow[]>(
+  // What fails comes first: the table shows only a few.
+  const activeTestRows = useMemo(
     () =>
-      testItems.slice(0, 6).map((test) => ({
-        test,
-        latest: test.target ? latestByTarget.get(test.target) : undefined,
-      })),
-    [latestByTarget, testItems],
+      [...testItems]
+        .sort(
+          (a, b) => Number(b.health?.state === 'failing') - Number(a.health?.state === 'failing'),
+        )
+        .slice(0, 6),
+    [testItems],
   )
   const bgpRows = useMemo(
     () => bgpDashboardRows(routingEdges, asNodes, prefixNodes),
@@ -626,7 +619,7 @@ export function DashboardsPage() {
                 actions={<Badge tone="neutral">{t('dashboard.scope.latest')}</Badge>}
               />
               <CardBody>
-                <ActiveTestTable rows={activeTestRows} locale={locale} />
+                <ActiveTestTable rows={activeTestRows} agentNames={agentNames} />
               </CardBody>
             </Card>
 
@@ -884,47 +877,37 @@ function DashboardMetric({
   )
 }
 
-function ActiveTestTable({ rows, locale }: { rows: ActiveTestRow[]; locale: string }) {
-  const columns: Column<ActiveTestRow>[] = [
+function ActiveTestTable({
+  rows,
+  agentNames,
+}: {
+  rows: Test[]
+  agentNames: ReadonlyMap<string, string>
+}) {
+  const columns: Column<Test>[] = [
     {
       key: 'test',
       header: 'Test',
-      render: ({ test }) => (
+      render: (test) => (
         <span>
           <strong>{test.name}</strong>
-          <span className={styles.inlineDetail}> {test.target}</span>
+          <span className={styles.inlineDetail}>
+            {' '}
+            {test.type === 'agent' ? agentTestSummary(test, agentNames) : test.target}
+          </span>
         </span>
       ),
     },
-    { key: 'type', header: 'Type', render: ({ test }) => <Badge tone="info">{test.type}</Badge> },
-    {
-      key: 'latest',
-      header: 'Latest',
-      render: ({ test, latest }) =>
-        latest ? (
-          <Badge tone={latest.success ? 'success' : 'danger'}>
-            {latest.success ? 'passing' : 'failing'}
-          </Badge>
-        ) : test.enabled ? (
-          <Badge tone="warning">scheduled</Badge>
-        ) : (
-          <Badge tone="neutral">disabled</Badge>
-        ),
-    },
-    {
-      key: 'duration',
-      header: 'Latency',
-      numeric: true,
-      render: ({ latest }) =>
-        latest?.duration_ms ? `${formatDecimal(latest.duration_ms, locale)} ms` : 'pending',
-    },
+    { key: 'type', header: 'Type', render: (test) => <Badge tone="info">{test.type}</Badge> },
+    { key: 'latest', header: 'Latest', render: (test) => <TestStatus test={test} /> },
+    { key: 'duration', header: 'Latency', render: (test) => <TestLatency test={test} /> },
   ]
   return (
     <Table
       caption="Active tests dashboard"
       columns={columns}
       rows={rows}
-      rowKey={(r) => r.test.id}
+      rowKey={(test) => test.id}
       empty={
         <EmptyState
           title="No active tests"

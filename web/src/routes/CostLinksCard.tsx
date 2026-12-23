@@ -195,12 +195,16 @@ export function CostLinksCard() {
         title={t('links.remove.title', { name: removing?.name ?? '' })}
         confirmLabel={t('links.remove')}
         pending={remove.isPending}
-        onClose={() => setRemoving(undefined)}
+        onClose={() => {
+          remove.reset()
+          setRemoving(undefined)
+        }}
         onConfirm={() =>
-          removing && remove.mutate(removing.id, { onSettled: () => setRemoving(undefined) })
+          removing && remove.mutate(removing.id, { onSuccess: () => setRemoving(undefined) })
         }
       >
         <p>{t('links.remove.body')}</p>
+        {remove.isError ? <ErrorState description={remove.error.message} /> : null}
       </ConfirmDialog>
     </Card>
   )

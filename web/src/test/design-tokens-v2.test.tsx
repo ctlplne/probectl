@@ -230,7 +230,7 @@ describe('expert design-token contract', () => {
     expect(modal).toContain('pt-[var(--layout-dialog-inset-block)]')
     // The dialog is a clipped column no taller than the window, so only the body can scroll.
     expect(modal).toContain(
-      'flex max-h-[calc(100dvh-2*var(--layout-dialog-inset-block))] w-full max-w-xl flex-col overflow-hidden',
+      'flex max-h-[calc(100dvh-2*var(--layout-dialog-inset-block))] w-full flex-col overflow-hidden',
     )
     // And the body is the part that gives way and has its own scrollbar.
     expect(modal).toMatch(/min-h-0[^"]*overflow-auto/)

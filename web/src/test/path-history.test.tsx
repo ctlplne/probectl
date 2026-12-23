@@ -113,9 +113,11 @@ describe('path history', () => {
       /unique to comparison/i,
     )
 
-    fireEvent.change(screen.getByLabelText(/path history round/i), {
-      target: { value: '1' },
-    })
+    // Counted from the oldest, as in the time strip.
+    const scrubber = screen.getByLabelText(/path history round/i)
+    expect(scrubber).toHaveAccessibleDescription('Selected 2 of 2')
+    fireEvent.change(scrubber, { target: { value: '0' } })
+    expect(await within(history).findByText('Selected 1 of 2')).toBeInTheDocument()
     await waitFor(() =>
       expect(screen.getByRole('group', { name: /network path to 9\.9\.9\.9/i })).toHaveTextContent(
         '10.0.0.4',

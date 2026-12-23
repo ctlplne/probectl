@@ -29,7 +29,7 @@ export function CustomDashboardsCard() {
       <CardHeader
         title={t('customDashboards.title')}
         description={t('customDashboards.subtitle')}
-        actions={build}
+        actions={boards.data?.length ? build : null}
       />
       <CardBody>
         {boards.isLoading ? (

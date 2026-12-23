@@ -342,6 +342,48 @@ function chartValues(rows: Record<string, unknown>[], measures: string[]) {
   return values.length ? values : [0]
 }
 
+/** The chart that suits the answer, or none when only the table does: rows with
+ * neither a group nor an order say nothing as a line. */
+function ResultChart({
+  query,
+  rows,
+  columns,
+  locale,
+}: {
+  query: ExplorerQuery
+  rows: Record<string, unknown>[]
+  columns: { key: string }[]
+  locale: string
+}) {
+  const measure = query.measures[0]
+  if (!measure || query.visualization === 'table') return null
+  const name = measureName(measure, measure.replace(/_/g, ' '))
+  if (query.visualization !== 'line' && query.visualization !== 'timeline') {
+    return query.groupings.length > 0 ? (
+      <ChartShell title={`The highest by ${name.toLowerCase()}`}>
+        <RankBars rows={rows} groupings={query.groupings} measure={measure} locale={locale} />
+      </ChartShell>
+    ) : null
+  }
+  const timed = timeSeriesFromRows(rows, columns, query.measures)
+  return (
+    <ChartShell title={timed ? `${name} over time` : `${name}, in the order of the table`}>
+      {timed ? (
+        <TimeSeries
+          label={`${name} over time`}
+          timestamps={timed.timestamps}
+          series={[{ label: name, values: timed.values }]}
+        />
+      ) : (
+        <Sparkline
+          data={chartValues(rows, query.measures)}
+          label={`${name}, in the order of the table`}
+        />
+      )}
+    </ChartShell>
+  )
+}
+
 function comparisonValue(value: number | null) {
   if (value == null) return '—'
   return new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 }).format(value)
@@ -1081,58 +1123,20 @@ function LegacyExplorerPage() {
         <Card>
           <CardHeader
             title="Exact results"
-            actions={
-              <div className={styles.actions}>
-                <Badge tone="neutral">{run.data.query.visualization}</Badge>
-                {evidenceLink ? <Link to={evidenceLink}>Open evidence</Link> : null}
-              </div>
-            }
+            actions={evidenceLink ? <Link to={evidenceLink}>Open evidence</Link> : null}
           />
           <CardBody>
             <p className={styles.receipt}>
               <code>{run.data.preview}</code>
             </p>
             <ExecutionReceipt receipt={run.data.execution} />
-            {run.data.query.visualization !== 'table' ? (
-              <ChartShell
-                title={`${run.data.query.visualization} visualization`}
-                legend={<span>Exact {run.data.query.measures[0] ?? 'row count'} values</span>}
-              >
-                {(() => {
-                  const timed =
-                    run.data.query.visualization === 'line' ||
-                    run.data.query.visualization === 'timeline'
-                      ? timeSeriesFromRows(run.data.rows, run.data.columns, run.data.query.measures)
-                      : null
-                  if (
-                    run.data.query.visualization === 'bar' &&
-                    run.data.query.groupings.length > 0 &&
-                    run.data.query.measures.length > 0
-                  )
-                    return (
-                      <RankBars
-                        rows={run.data.rows}
-                        groupings={run.data.query.groupings}
-                        measure={run.data.query.measures[0]}
-                        locale={locale}
-                      />
-                    )
-                  return timed ? (
-                    <TimeSeries
-                      label={`${run.data.query.visualization} visualization of authorized Explorer results`}
-                      timestamps={timed.timestamps}
-                      series={[
-                        { label: run.data.query.measures[0] ?? 'value', values: timed.values },
-                      ]}
-                    />
-                  ) : (
-                    <Sparkline
-                      data={chartValues(run.data.rows, run.data.query.measures)}
-                      label={`${run.data.query.visualization} visualization of authorized Explorer results`}
-                    />
-                  )
-                })()}
-              </ChartShell>
+            {run.data.rows.length > 0 ? (
+              <ResultChart
+                query={run.data.query}
+                rows={run.data.rows}
+                columns={run.data.columns}
+                locale={locale}
+              />
             ) : null}
             <Table
               caption="Explorer exact-value results"

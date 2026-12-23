@@ -165,7 +165,7 @@
 
 .snapshotTitle {
   margin: 0;
-  font-size: var(--font-size-2xl);
+  font-size: var(--font-size-display);
 }
 
 .snapshot img {

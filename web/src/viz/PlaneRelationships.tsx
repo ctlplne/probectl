@@ -182,7 +182,7 @@ export function FlowSankeyView({ rows }: { rows: FlowTopRow[] }) {
   return (
     <ChartShell
       title="Flow Sankey"
-      height={Math.min(260, svgH + 12)}
+      height={svgH + 12}
       legend={
         <span>
           Showing {visible.length} of {rows.length} contributors
