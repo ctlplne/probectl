@@ -8,6 +8,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import { defaultFetch, jsonResponse, pathOf } from './fetchStub'
+import { boardSnapshot } from '../routes/customDashboards/boardSnapshot'
 import { renderApp } from './renderApp'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -144,7 +145,15 @@ function stub(extra?: (path: string, init?: RequestInit) => Response | undefined
     if (path === '/v1/flows/top')
       return Promise.resolve(
         jsonResponse({
-          items: [{ key: '10.0.0.5 → 203.0.113.9', bytes: 5 * 1024 * 1024, packets: 10, flows: 2 }],
+          items: [
+            {
+              key: '10.0.0.5',
+              detail: '203.0.113.9',
+              bytes: 5 * 1024 * 1024,
+              packets: 10,
+              flows: 2,
+            },
+          ],
         }),
       )
     return fallback(input, init)
@@ -255,10 +264,158 @@ test('a board shows live panels for its own window and tests', async () => {
   // Top talkers.
   expect(await screen.findByText('10.0.0.5 → 203.0.113.9')).toBeInTheDocument()
   expect(screen.getByText('5 MiB')).toBeInTheDocument()
+  expect(screen.getByText('12 Kbps')).toBeInTheDocument()
 
   // The owner can edit and delete.
   expect(screen.getByRole('button', { name: 'Edit' })).toBeInTheDocument()
   expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument()
+})
+
+test('a grid says which test is slow or failing from where', async () => {
+  const series = (test: string, agent: string, values: number[]) => ({
+    metric: { test_id: test, agent_id: agent },
+    values: values.map((value, i) => [now - 60 * (values.length - i), String(value)]),
+  })
+  const grid = (metric: string) => ({
+    id: metric,
+    kind: 'test_grid',
+    title: metric,
+    width: 'full',
+    metric,
+    test_ids: [T1, T2],
+  })
+  stub((path) => {
+    if (path === `/v1/custom-dashboards/${BOARD}`)
+      return jsonResponse(
+        board({ layout: { window: '1h', panels: [grid('availability'), grid('latency')] } }),
+      )
+    if (path === '/v1/agents')
+      return jsonResponse({
+        items: [
+          { id: 'agent-a', name: 'hq', status: 'online' },
+          { id: 'agent-b', name: 'branch', status: 'online' },
+        ],
+      })
+    return undefined
+  })
+  const before = globalThis.fetch
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+    if (pathOf(input) !== '/v1/grafana/api/v1/query_range') return before(input, init)
+    const query = new URL(String(input), 'https://ui.test').searchParams.get('query') ?? ''
+    const result = query.includes(T2)
+      ? [series(T2, 'agent-a', query.includes('success') ? [1, 1] : [0.02, 0.02])]
+      : query.includes('success')
+        ? [series(T1, 'agent-a', [1, 1, 1, 1]), series(T1, 'agent-b', [1, 0, 1, 1])]
+        : [series(T1, 'agent-a', [0.05, 0.05]), series(T1, 'agent-b', [0.24, 0.26])]
+    return Promise.resolve(jsonResponse({ status: 'success', data: { result } }))
+  })
+  renderApp(`/dashboards/custom/${BOARD}`, { me: { permissions } })
+
+  const works = await screen.findByRole('table', { name: 'availability: Availability (%)' })
+  expect(
+    within(works)
+      .getAllByRole('columnheader')
+      .map((each) => each.textContent),
+  ).toEqual(['Test', 'branch', 'hq'])
+  const checkout = within(works).getByRole('row', { name: /checkout-https/ })
+  expect(within(checkout).getByText('75%')).toHaveClass('text-destructive')
+  expect(within(checkout).getByText('100%')).toHaveClass('text-status-success')
+  // An agent that does not run a test has no color in its row.
+  expect(within(works).getByRole('row', { name: /edge-dns/ })).toHaveTextContent('—')
+
+  const takes = await screen.findByRole('table', { name: 'latency: Latency (ms)' })
+  const slow = within(takes).getByRole('row', { name: /checkout-https/ })
+  expect(within(slow).getByText('250 ms')).toHaveClass('text-destructive')
+  expect(within(slow).getByText('50 ms')).toHaveClass('text-status-success')
+  expect(screen.getByText('Green from 99%, yellow from 95%.')).toBeInTheDocument()
+})
+
+test('a board can chart traffic by site', async () => {
+  const posted: { layout: { panels: unknown[] } }[] = []
+  const queries = stub((path, init) => {
+    if (path === '/v1/custom-dashboards' && init?.method === 'POST') {
+      posted.push(JSON.parse(String(init.body)) as (typeof posted)[number])
+      return jsonResponse(
+        board({
+          layout: {
+            window: '1h',
+            panels: [{ id: 'p1', kind: 'flow_chart', title: 'Traffic by site', metric: 'site' }],
+          },
+        }),
+        201,
+      )
+    }
+    if (path === `/v1/custom-dashboards/${BOARD}`)
+      return jsonResponse(
+        board({
+          layout: {
+            window: '1h',
+            panels: [{ id: 'p1', kind: 'flow_chart', title: 'Traffic by site', metric: 'site' }],
+          },
+        }),
+      )
+    return undefined
+  })
+  renderApp('/dashboards/custom/new', { me: { permissions } })
+  await userEvent.type(await screen.findByLabelText('Name'), 'Sites')
+  await userEvent.selectOptions(screen.getByLabelText('What to show'), 'flow_chart')
+  await userEvent.selectOptions(screen.getByLabelText('Split by'), 'site')
+  expect(screen.getByLabelText('Panel title')).toHaveValue('Traffic by site')
+  await userEvent.click(screen.getByRole('button', { name: 'Add panel' }))
+  await userEvent.click(screen.getByRole('button', { name: 'Save dashboard' }))
+  await waitFor(() => expect(posted).toHaveLength(1))
+  expect(posted[0].layout.panels[0]).toMatchObject({ kind: 'flow_chart', metric: 'site' })
+  await waitFor(() => expect(queries).toContain('probectl_flow_bits_per_second{by="site"}'))
+})
+
+test('a snapshot is a file that shows the board and does nothing', async () => {
+  stub((path) => (path === `/v1/custom-dashboards/${BOARD}` ? jsonResponse(board()) : undefined))
+  const files: { name: string; blob: Blob }[] = []
+  let pending: Blob | undefined
+  vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => {
+    pending = blob as Blob
+    return 'blob:snapshot'
+  })
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined)
+  const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+    this: HTMLAnchorElement,
+  ) {
+    if (pending) files.push({ name: this.download, blob: pending })
+  })
+  renderApp(`/dashboards/custom/${BOARD}`, { me: { permissions } })
+  await screen.findByText('checkout failing (service down)')
+  await screen.findByText('10.0.0.5 → 203.0.113.9')
+  await userEvent.click(screen.getByRole('button', { name: 'Save a snapshot' }))
+  expect(files).toHaveLength(1)
+  expect(files[0].name).toMatch(/^NOC-wall-.*\.html$/)
+  const html = await new Promise<string>((done) => {
+    const reader = new FileReader()
+    reader.onload = () => done(String(reader.result))
+    reader.readAsText(files[0].blob)
+  })
+  expect(html).toContain('checkout failing (service down)')
+  expect(html).toContain('10.0.0.5 → 203.0.113.9')
+  expect(html).toContain("default-src 'none'")
+  expect(html).not.toMatch(/<(script|button|a|input|select|details|canvas)[\s>]/)
+  expect(screen.getByText(/look at it before you send it/)).toBeInTheDocument()
+  click.mockRestore()
+  vi.restoreAllMocks()
+})
+
+test('a chart in a snapshot is the picture on the page', () => {
+  const page = document.createElement('div')
+  page.innerHTML =
+    '<canvas style="width: 40px"></canvas><button>Edit</button><a href="/tests/1" class="x">shop &amp; co</a>'
+  const canvas = page.querySelector('canvas')!
+  canvas.toDataURL = () => 'data:image/png;base64,QQ=='
+  const html = boardSnapshot(page, 'A <board>', 'now')
+  expect(html).toContain('<title>A &lt;board&gt;</title>')
+  expect(html).toContain('src="data:image/png;base64,QQ=="')
+  expect(html).toContain('style="width: 40px;"')
+  expect(html).toContain('shop &amp; co')
+  expect(html).not.toContain('/tests/1')
+  expect(html).not.toContain('Edit')
+  expect(page.querySelector('button')).not.toBeNull()
 })
 
 test('someone else’s shared board is read-only, and a missing one says so', async () => {

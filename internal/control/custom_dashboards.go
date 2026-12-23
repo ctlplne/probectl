@@ -18,6 +18,7 @@ import (
 
 	"github.com/ctlplne/probectl/internal/apierror"
 	"github.com/ctlplne/probectl/internal/store"
+	"github.com/ctlplne/probectl/internal/store/flowstore"
 	"github.com/ctlplne/probectl/internal/tenancy"
 )
 
@@ -35,13 +36,19 @@ const (
 var (
 	customDashboardWindows = map[string]bool{"15m": true, "1h": true, "6h": true, "24h": true}
 	customPanelIDRE        = regexp.MustCompile(`^[A-Za-z0-9_-]{1,40}$`)
+	customTestMetrics      = map[string]bool{"latency": true, "availability": true, "loss": true, "rtt": true}
+	// customTrafficBy is what a traffic panel splits the traffic by.
+	customTrafficBy = map[string]bool{flowstore.BySrc: true, flowstore.ByDst: true, flowstore.ByPair: true,
+		flowstore.ByPort: true, flowstore.ByASName: true, flowstore.BySite: true}
 	// customPanelMetrics lists each panel kind's metrics; a kind with no
 	// entry takes no metric.
 	customPanelMetrics = map[string]map[string]bool{
-		"test_metric": {"latency": true, "availability": true, "loss": true, "rtt": true},
+		"test_metric": customTestMetrics,
+		"test_grid":   customTestMetrics,
 		"stat":        {"open_incidents": true, "firing_alerts": true, "failing_tests": true, "agents_online": true},
 		"alerts":      nil,
-		"flow_top":    nil,
+		"flow_top":    customTrafficBy,
+		"flow_chart":  customTrafficBy,
 	}
 )
 
@@ -123,7 +130,10 @@ func (p *customDashboardPanel) clean(i int, seen map[string]bool) error {
 	}
 	metrics, known := customPanelMetrics[p.Kind]
 	if !known {
-		return apierror.Validation(fmt.Sprintf("panel %q: kind must be test_metric, stat, alerts or flow_top", p.Title))
+		return apierror.Validation(fmt.Sprintf("panel %q: kind must be test_metric, test_grid, stat, alerts, flow_top or flow_chart", p.Title))
+	}
+	if p.Kind == "flow_top" && p.Metric == "" {
+		p.Metric = flowstore.ByPair // what the panel showed before it could be chosen
 	}
 	switch {
 	case metrics == nil && p.Metric != "":
@@ -136,7 +146,7 @@ func (p *customDashboardPanel) clean(i int, seen map[string]bool) error {
 
 func (p *customDashboardPanel) cleanTests() error {
 	switch p.Kind {
-	case "test_metric":
+	case "test_metric", "test_grid":
 		if len(p.TestIDs) == 0 {
 			return apierror.Validation(fmt.Sprintf("panel %q: choose at least one test", p.Title))
 		}

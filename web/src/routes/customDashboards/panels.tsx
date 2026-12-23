@@ -5,7 +5,7 @@
 // each version converts to the Mozilla Public License 2.0.
 
 import { useMemo } from 'react'
-import { useQueries } from '@tanstack/react-query'
+import { useQueries, useQuery } from '@tanstack/react-query'
 import styles from './customDashboards.module.css'
 import {
   Badge,
@@ -15,11 +15,12 @@ import {
   EmptyState,
   LoadingState,
   Table,
+  type BadgeTone,
 } from '../../components'
 import { TimeSeries } from '../../components/TimeSeries'
 import { DateTime } from '../../time/DateTime'
 import { useI18n } from '../../i18n/useI18n'
-import { formatDecimal, formatInteger } from '../../i18n/number'
+import { formatDecimal, formatInteger, formatScaledBitRate } from '../../i18n/number'
 import { isApiStatus } from '../../api/client'
 import { useActiveAlerts, type ActiveAlert } from '../../api/alerts'
 import { useIncidents } from '../../api/incidents'
@@ -29,11 +30,14 @@ import type { Test } from '../../api/tests'
 import { useAllTests } from './useAllTests'
 import {
   alignSeries,
+  flowRateQuery,
   testMetricSeriesQuery,
+  WINDOW_MS,
   type CustomDashboardPanel,
   type CustomDashboardWindow,
   type CustomStatMetric,
   type CustomTestMetric,
+  type CustomTrafficBy,
 } from '../../api/customDashboards'
 
 function bytesLabel(n: number, locale: string): string {
@@ -67,12 +71,30 @@ export function CustomPanel({
             testsByID={testsByID}
           />
         )
+      case 'test_grid':
+        return (
+          <TestGridPanel
+            testIDs={panel.test_ids ?? []}
+            title={panel.title}
+            metric={panel.metric as CustomTestMetric}
+            window={window}
+            testsByID={testsByID}
+          />
+        )
       case 'stat':
         return <StatPanel metric={panel.metric as CustomStatMetric} />
       case 'alerts':
         return <AlertsPanel testIDs={panel.test_ids ?? []} />
       case 'flow_top':
-        return <FlowTopPanel window={window} />
+        return <FlowTopPanel by={(panel.metric as CustomTrafficBy) ?? 'pair'} window={window} />
+      case 'flow_chart':
+        return (
+          <FlowChartPanel
+            title={panel.title}
+            by={panel.metric as CustomTrafficBy}
+            window={window}
+          />
+        )
     }
   })()
   return (
@@ -146,6 +168,107 @@ function TestMetricPanel({
           {t('customDashboards.panel.noDataFor', { tests: quiet.map(testName).join(', ') })}
         </p>
       ) : null}
+    </>
+  )
+}
+
+/** A cell's color: against fixed limits for what works, against the fastest agent for time. */
+function gridTone(metric: CustomTestMetric, value: number, fastest: number): BadgeTone {
+  switch (metric) {
+    case 'availability':
+      return value >= 99 ? 'success' : value >= 95 ? 'warning' : 'danger'
+    case 'loss':
+      return value <= 1 ? 'success' : value <= 5 ? 'warning' : 'danger'
+    default:
+      // A few milliseconds are no problem, however many times the fastest they are.
+      if (value - fastest < 10) return 'success'
+      return value >= fastest * 4 ? 'danger' : value >= fastest * 2 ? 'warning' : 'success'
+  }
+}
+
+/** Tests down, agents across, and a color that says where to look. */
+function TestGridPanel({
+  testIDs,
+  title,
+  metric,
+  window,
+  testsByID,
+}: {
+  testIDs: string[]
+  title: string
+  metric: CustomTestMetric
+  window: CustomDashboardWindow
+  testsByID: Map<string, Test>
+}) {
+  const { t, locale } = useI18n()
+  // api-error-covered: names — part of the ID stays
+  const names = useAgentNames()
+  const results = useQueries({
+    queries: testIDs.map((testID) => testMetricSeriesQuery(testID, metric, window)),
+  })
+  if (results.some((r) => r.isLoading)) return <LoadingState />
+  if (results.some((r) => isApiStatus(r.error, 503)))
+    return <p className={styles.note}>{t('customDashboards.panel.unavailable')}</p>
+  if (results.some((r) => r.isError))
+    return <p className={styles.error}>{t('customDashboards.panel.error')}</p>
+  const rows = testIDs.map((testID, i) => {
+    const cells = new Map<string, number>()
+    for (const { agentID, points } of results[i].data ?? [])
+      if (points.length > 0)
+        cells.set(agentID, points.reduce((sum, p) => sum + p.value, 0) / points.length)
+    return { testID, cells, fastest: Math.min(...cells.values()) }
+  })
+  const agentName = (id: string) => names.get(id) ?? id.slice(0, 8)
+  const agents = [...new Set(rows.flatMap((row) => [...row.cells.keys()]))].sort((a, b) =>
+    agentName(a).localeCompare(agentName(b), locale),
+  )
+  if (agents.length === 0)
+    return <p className={styles.note}>{t('customDashboards.panel.noData')}</p>
+  const unit = metric === 'availability' || metric === 'loss' ? '%' : ' ms'
+  return (
+    <>
+      <Table
+        caption={`${title}: ${t(`customDashboards.metric.${metric}`)}`}
+        rows={rows}
+        rowKey={(row) => row.testID}
+        columns={[
+          {
+            key: 'test',
+            header: t('customDashboards.col.test'),
+            render: (row) => (
+              <strong>
+                {testsByID.get(row.testID)?.name ?? t('customDashboards.panel.deletedTest')}
+              </strong>
+            ),
+          },
+          ...agents.map((id) => ({
+            key: id,
+            header: agentName(id),
+            render: (row: (typeof rows)[number]) => {
+              const value = row.cells.get(id)
+              if (value === undefined) return <span className={styles.note}>—</span>
+              return (
+                <Badge
+                  tone={gridTone(metric, value, row.fastest)}
+                  className="w-full justify-center py-1"
+                >
+                  {formatDecimal(value, locale, { maximumFractionDigits: 1 })}
+                  {unit}
+                </Badge>
+              )
+            },
+          })),
+        ]}
+      />
+      <p className={styles.note}>
+        {t(
+          metric === 'availability'
+            ? 'customDashboards.grid.availability'
+            : metric === 'loss'
+              ? 'customDashboards.grid.loss'
+              : 'customDashboards.grid.time',
+        )}
+      </p>
     </>
   )
 }
@@ -233,9 +356,48 @@ function AlertsPanel({ testIDs }: { testIDs: string[] }) {
   )
 }
 
-function FlowTopPanel({ window }: { window: CustomDashboardWindow }) {
+/** What a row of traffic stands for, as one line. */
+function trafficName(by: CustomTrafficBy, row: FlowTopRow): string {
+  if (!row.detail) return row.key
+  return by === 'pair' ? `${row.key} → ${row.detail}` : row.detail
+}
+
+function FlowChartPanel({
+  title,
+  by,
+  window,
+}: {
+  title: string
+  by: CustomTrafficBy
+  window: CustomDashboardWindow
+}) {
   const { t, locale } = useI18n()
-  const flows = useFlowTop('pair', window, 10)
+  const traffic = useQuery(flowRateQuery(by, window))
+  if (traffic.isLoading) return <LoadingState />
+  if (isApiStatus(traffic.error, 503))
+    return <p className={styles.note}>{t('customDashboards.panel.unavailable')}</p>
+  if (traffic.isError) return <p className={styles.error}>{t('customDashboards.panel.error')}</p>
+  const lines = traffic.data ?? []
+  if (lines.length === 0)
+    return <p className={styles.note}>{t('customDashboards.panel.noFlows')}</p>
+  const aligned = alignSeries(lines, window)
+  return (
+    <TimeSeries
+      label={title}
+      timestamps={aligned.timestamps}
+      series={lines.map((line, i) => ({
+        label: line.labels.name ?? line.labels.key ?? '',
+        values: aligned.values[i],
+        colorIndex: i,
+      }))}
+      formatValue={(value) => formatScaledBitRate(value, locale)}
+    />
+  )
+}
+
+function FlowTopPanel({ by, window }: { by: CustomTrafficBy; window: CustomDashboardWindow }) {
+  const { t, locale } = useI18n()
+  const flows = useFlowTop(by, window, 10)
   if (flows.isLoading) return <LoadingState />
   if (flows.isError) return <p className={styles.error}>{t('customDashboards.panel.error')}</p>
   const rows = flows.data?.items ?? []
@@ -244,12 +406,23 @@ function FlowTopPanel({ window }: { window: CustomDashboardWindow }) {
     <Table<FlowTopRow>
       caption={t('customDashboards.kind.flow_top')}
       rows={rows}
-      rowKey={(r) => r.key}
+      rowKey={(r) => `${r.key}/${r.detail ?? ''}`}
       columns={[
-        { key: 'pair', header: t('customDashboards.col.pair'), render: (r) => r.key },
+        {
+          key: 'who',
+          header: t(`customDashboards.by.${by}`),
+          render: (r) => trafficName(by, r),
+        },
+        {
+          key: 'rate',
+          header: t('customDashboards.col.rate'),
+          numeric: true,
+          render: (r) => formatScaledBitRate((r.bytes * 8_000) / WINDOW_MS[window], locale),
+        },
         {
           key: 'bytes',
           header: t('customDashboards.col.bytes'),
+          numeric: true,
           render: (r) => bytesLabel(r.bytes, locale),
         },
       ]}

@@ -55,8 +55,10 @@ function collect(list: CSSRuleList, used: ReadonlySet<string>, out: Collected, n
  * the light theme's token values, then every rule that names a class the
  * markup uses (media rules kept around theirs). Fonts are left out: the file
  * fetches nothing, so it falls back to the system fonts the tokens name.
+ * With current, the values are those of the theme that the reader has on, for a
+ * snapshot that holds pictures drawn in it.
  */
-export function snapshotStyles(doc: Document, markup: string): string {
+export function snapshotStyles(doc: Document, markup: string, current = false): string {
   const used = new Set<string>()
   for (const m of markup.matchAll(/\bclass="([^"]*)"/g))
     for (const name of m[1].split(/\s+/)) if (name) used.add(name)
@@ -69,6 +71,13 @@ export function snapshotStyles(doc: Document, markup: string): string {
       continue // a sheet the page may not read
     }
     collect(rules, used, out, false)
+  }
+  if (current) {
+    const now = getComputedStyle(doc.documentElement)
+    for (const name of out.tokens.keys()) {
+      const value = now.getPropertyValue(name).trim()
+      if (value) out.tokens.set(name, value)
+    }
   }
   const tokens = Array.from(out.tokens, ([name, value]) => `  ${name}: ${value};`).join('\n')
   return `:root {\n${tokens}\n}\n${out.rules.join('\n')}`

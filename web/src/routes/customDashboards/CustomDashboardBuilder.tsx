@@ -30,11 +30,23 @@ import {
   type CustomPanelKind,
   type CustomStatMetric,
   type CustomTestMetric,
+  type CustomTrafficBy,
 } from '../../api/customDashboards'
 import { useAllTests } from './useAllTests'
 import { CUSTOM_WINDOWS, WINDOW_LABEL_KEYS } from './windows'
 
-const KINDS: CustomPanelKind[] = ['test_metric', 'stat', 'alerts', 'flow_top']
+const KINDS: CustomPanelKind[] = [
+  'test_metric',
+  'test_grid',
+  'stat',
+  'alerts',
+  'flow_chart',
+  'flow_top',
+]
+const TRAFFIC_BY: CustomTrafficBy[] = ['port', 'site', 'as_name', 'src', 'dst', 'pair']
+/** Panels that measure tests, and panels that split traffic. */
+const ofTests = (kind: CustomPanelKind) => kind === 'test_metric' || kind === 'test_grid'
+const ofTraffic = (kind: CustomPanelKind) => kind === 'flow_top' || kind === 'flow_chart'
 const TEST_METRICS: CustomTestMetric[] = ['latency', 'availability', 'loss', 'rtt']
 const STAT_METRICS: CustomStatMetric[] = [
   'open_incidents',
@@ -94,6 +106,7 @@ function BuilderForm({ initial }: { initial?: CustomDashboard }) {
   const [kind, setKind] = useState<CustomPanelKind>('test_metric')
   const [testMetric, setTestMetric] = useState<CustomTestMetric>('latency')
   const [statMetric, setStatMetric] = useState<CustomStatMetric>('open_incidents')
+  const [trafficBy, setTrafficBy] = useState<CustomTrafficBy>('port')
   const [chosen, setChosen] = useState<string[]>([])
   const [title, setTitle] = useState('')
   const [titleTouched, setTitleTouched] = useState(false)
@@ -106,10 +119,14 @@ function BuilderForm({ initial }: { initial?: CustomDashboard }) {
         const metric = t(`customDashboards.metric.${testMetric}`)
         return chosen.length === 1 ? `${testName(chosen[0])}: ${metric}` : metric
       }
+      case 'test_grid':
+        return t('customDashboards.kind.test_grid')
       case 'stat':
         return t(`customDashboards.stat.${statMetric}`)
+      case 'alerts':
+        return t('customDashboards.kind.alerts')
       default:
-        return t(`customDashboards.kind.${kind}`)
+        return t(`customDashboards.traffic.${trafficBy}`)
     }
   })()
   const draftTitle = titleTouched ? title : suggestedTitle
@@ -121,13 +138,14 @@ function BuilderForm({ initial }: { initial?: CustomDashboard }) {
     event.preventDefault()
     if (panels.length >= MAX_PANELS)
       return setDraftError(t('customDashboards.builder.tooManyPanels'))
-    if (kind === 'test_metric' && chosen.length === 0)
+    if (ofTests(kind) && chosen.length === 0)
       return setDraftError(t('customDashboards.builder.needTest'))
     if (chosen.length > MAX_TESTS) return setDraftError(t('customDashboards.builder.tooManyTests'))
     const panel: CustomDashboardPanel = { id: newPanelID(), kind, title: draftTitle.trim(), width }
-    if (kind === 'test_metric') panel.metric = testMetric
+    if (ofTests(kind)) panel.metric = testMetric
+    if (ofTraffic(kind)) panel.metric = trafficBy
     if (kind === 'stat') panel.metric = statMetric
-    if ((kind === 'test_metric' || kind === 'alerts') && chosen.length > 0) panel.test_ids = chosen
+    if ((ofTests(kind) || kind === 'alerts') && chosen.length > 0) panel.test_ids = chosen
     setPanels((current) => [...current, panel])
     setChosen([])
     setTitle('')
@@ -165,8 +183,10 @@ function BuilderForm({ initial }: { initial?: CustomDashboard }) {
 
   const kindDescription = (panel: CustomDashboardPanel) => {
     const parts = [t(`customDashboards.kind.${panel.kind}`)]
-    if (panel.kind === 'test_metric' && panel.metric)
+    if (ofTests(panel.kind) && panel.metric)
       parts.push(t(`customDashboards.metric.${panel.metric as CustomTestMetric}`))
+    if (ofTraffic(panel.kind) && panel.metric)
+      parts.push(t(`customDashboards.by.${panel.metric as CustomTrafficBy}`))
     if (panel.test_ids?.length) parts.push(panel.test_ids.map(testName).join(', '))
     parts.push(
       panel.width === 'full'
@@ -305,7 +325,7 @@ function BuilderForm({ initial }: { initial?: CustomDashboard }) {
                   }}
                   options={KINDS.map((k) => ({ value: k, label: t(`customDashboards.kind.${k}`) }))}
                 />
-                {kind === 'test_metric' ? (
+                {ofTests(kind) ? (
                   <Select
                     label={t('customDashboards.builder.measurement')}
                     value={testMetric}
@@ -327,6 +347,17 @@ function BuilderForm({ initial }: { initial?: CustomDashboard }) {
                     }))}
                   />
                 ) : null}
+                {ofTraffic(kind) ? (
+                  <Select
+                    label={t('customDashboards.builder.trafficBy')}
+                    value={trafficBy}
+                    onChange={(e) => setTrafficBy(e.target.value as CustomTrafficBy)}
+                    options={TRAFFIC_BY.map((by) => ({
+                      value: by,
+                      label: t(`customDashboards.by.${by}`),
+                    }))}
+                  />
+                ) : null}
                 <Field
                   label={t('customDashboards.builder.panelTitle')}
                   value={draftTitle}
@@ -337,10 +368,10 @@ function BuilderForm({ initial }: { initial?: CustomDashboard }) {
                   }}
                 />
               </div>
-              {kind === 'test_metric' || kind === 'alerts' ? (
+              {ofTests(kind) || kind === 'alerts' ? (
                 <fieldset className={styles.fieldset}>
                   <legend className={styles.legend}>
-                    {kind === 'test_metric'
+                    {ofTests(kind)
                       ? t('customDashboards.builder.tests')
                       : t('customDashboards.builder.testsOptional')}
                   </legend>

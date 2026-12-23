@@ -8,10 +8,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch, isApiStatus } from './client'
 
 /** Custom dashboards (blind test G4): boards a user builds from panels. */
-export type CustomPanelKind = 'test_metric' | 'stat' | 'alerts' | 'flow_top'
+export type CustomPanelKind =
+  'test_metric' | 'test_grid' | 'stat' | 'alerts' | 'flow_top' | 'flow_chart'
 export type CustomTestMetric = 'latency' | 'availability' | 'loss' | 'rtt'
 export type CustomStatMetric =
   'open_incidents' | 'firing_alerts' | 'failing_tests' | 'agents_online'
+/** What a traffic panel splits the traffic by. */
+export type CustomTrafficBy = 'src' | 'dst' | 'pair' | 'port' | 'as_name' | 'site'
 export type CustomDashboardWindow = '15m' | '1h' | '6h' | '24h'
 
 export interface CustomDashboardPanel {
@@ -19,7 +22,7 @@ export interface CustomDashboardPanel {
   kind: CustomPanelKind
   title: string
   width?: 'half' | 'full'
-  metric?: CustomTestMetric | CustomStatMetric
+  metric?: CustomTestMetric | CustomStatMetric | CustomTrafficBy
   test_ids?: string[]
 }
 
@@ -179,6 +182,17 @@ export function testMetricSeriesQuery(
         agentID: r.labels.agent_id ?? '',
         points: r.points.map((p) => ({ ts: p.ts, value: p.value * scale })),
       })),
+  }
+}
+
+/** flowRateQuery reads the largest traffic over the window, in bits a second. */
+export function flowRateQuery(by: CustomTrafficBy, window: CustomDashboardWindow) {
+  return {
+    queryKey: ['custom-dashboards', 'traffic', by, window],
+    refetchInterval: 30_000,
+    retry: retryMetricSeries,
+    queryFn: ({ signal }: { signal: AbortSignal }) =>
+      fetchMetricSeries(`probectl_flow_bits_per_second{by="${by}"}`, window, signal),
   }
 }
 

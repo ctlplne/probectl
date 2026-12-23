@@ -4,15 +4,18 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 import styles from './customDashboards.module.css'
-import { Badge, Button, ConfirmDialog, ErrorState, LoadingState } from '../../components'
+import { Badge, Button, ConfirmDialog, ErrorState, LoadingState, useToast } from '../../components'
 import { Page } from '../RoutePage'
 import { useAuth } from '../../auth/useAuth'
 import { useI18n } from '../../i18n/useI18n'
 import { isApiStatus } from '../../api/client'
 import { useCustomDashboard, useDeleteCustomDashboard } from '../../api/customDashboards'
+import { downloadFile, safeFileName } from '../../viz/pathCsv'
+import { utcTime } from '../../viz/pathSnapshotFile'
+import { boardSnapshot } from './boardSnapshot'
 import { CustomPanel } from './panels'
 import { useAllTests } from './useAllTests'
 import { WINDOW_LABEL_KEYS } from './windows'
@@ -29,6 +32,8 @@ export function CustomDashboardView() {
   const remove = useDeleteCustomDashboard()
   const [confirming, setConfirming] = useState(false)
   const [deleteError, setDeleteError] = useState('')
+  const { push } = useToast()
+  const panels = useRef<HTMLDivElement>(null)
   const testsByID = useMemo(
     () => new Map((tests.data ?? []).map((test) => [test.id, test])),
     [tests.data],
@@ -53,6 +58,27 @@ export function CustomDashboardView() {
   const d = board.data
   const owned = d.owner_id === user.id || d.owner_id === user.email
   const canWrite = owned && permissions.includes('metrics.write')
+  const saveSnapshot = () => {
+    if (!panels.current) return
+    const now = utcTime(new Date())
+    downloadFile(
+      safeFileName('html', d.name, now),
+      'text/html;charset=utf-8',
+      boardSnapshot(
+        panels.current,
+        d.name,
+        t('customDashboards.snapshot.note', {
+          time: now,
+          window: t(WINDOW_LABEL_KEYS[d.layout.window]),
+        }),
+      ),
+    )
+    push({
+      tone: 'success',
+      title: t('customDashboards.snapshot.saved'),
+      message: t('customDashboards.snapshot.look'),
+    })
+  }
   return (
     <Page
       title={d.name}
@@ -65,6 +91,9 @@ export function CustomDashboardView() {
             {d.shared ? t('customDashboards.shared') : t('customDashboards.private')}
           </Badge>
           <Link to="/dashboards">{t('customDashboards.back')}</Link>
+          <Button size="sm" onClick={saveSnapshot}>
+            {t('customDashboards.snapshot')}
+          </Button>
           {canWrite ? (
             <>
               <Button size="sm" onClick={() => void navigate(`/dashboards/custom/${d.id}/edit`)}>
@@ -78,7 +107,7 @@ export function CustomDashboardView() {
         </div>
       }
     >
-      <div className={styles.grid} data-custom-dashboard={d.id}>
+      <div ref={panels} className={styles.grid} data-custom-dashboard={d.id}>
         {d.layout.panels.map((panel) => (
           <CustomPanel
             key={panel.id}

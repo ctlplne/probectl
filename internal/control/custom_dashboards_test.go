@@ -7,6 +7,7 @@
 package control
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 )
@@ -22,6 +23,8 @@ func validBoard() customDashboardRequest {
 			{Kind: "stat", Title: "Firing", Metric: "firing_alerts", Width: "full"},
 			{Kind: "alerts", Title: "Alerts", TestIDs: []string{boardTestB}},
 			{Kind: "flow_top", Title: "Talkers"},
+			{Kind: "test_grid", Title: "Grid", Metric: "availability", TestIDs: []string{boardTestB}},
+			{Kind: "flow_chart", Title: "Traffic", Metric: "site"},
 		}},
 	}
 }
@@ -36,12 +39,15 @@ func TestCustomDashboardValidationNormalizesAGoodBoard(t *testing.T) {
 		t.Fatalf("text not trimmed: %q / %q", req.Name, req.Layout.Panels[0].Title)
 	}
 	for i, p := range req.Layout.Panels {
-		if want := []string{"p1", "p2", "p3", "p4"}[i]; p.ID != want {
+		if want := fmt.Sprintf("p%d", i+1); p.ID != want {
 			t.Fatalf("panel %d id = %q, want %q", i, p.ID, want)
 		}
 	}
 	if req.Layout.Panels[0].Width != "half" || req.Layout.Panels[1].Width != "full" {
 		t.Fatalf("widths = %q, %q", req.Layout.Panels[0].Width, req.Layout.Panels[1].Width)
+	}
+	if got := req.Layout.Panels[3].Metric; got != "pair" {
+		t.Fatalf("a board from before talkers could be split by anything else is split by %q, want pair", got)
 	}
 	if strings.Join(tests, ",") != boardTestA+","+boardTestB {
 		t.Fatalf("referenced tests = %v, want both, lower-cased and sorted", tests)
@@ -71,7 +77,11 @@ func TestCustomDashboardValidationRefusesBadBoards(t *testing.T) {
 		{"chart with an unknown measurement", func(r *customDashboardRequest) { r.Layout.Panels[0].Metric = "jitter" }, "metric must be one of"},
 		{"count with tests", func(r *customDashboardRequest) { r.Layout.Panels[1].TestIDs = []string{boardTestA} }, "takes no tests"},
 		{"count with a chart metric", func(r *customDashboardRequest) { r.Layout.Panels[1].Metric = "latency" }, "metric must be one of"},
-		{"talkers with a metric", func(r *customDashboardRequest) { r.Layout.Panels[3].Metric = "latency" }, "takes no metric"},
+		{"alerts with a metric", func(r *customDashboardRequest) { r.Layout.Panels[2].Metric = "latency" }, "takes no metric"},
+		{"talkers split by a measurement", func(r *customDashboardRequest) { r.Layout.Panels[3].Metric = "latency" }, "metric must be one of"},
+		{"grid without tests", func(r *customDashboardRequest) { r.Layout.Panels[4].TestIDs = nil }, "at least one test"},
+		{"traffic split by nothing", func(r *customDashboardRequest) { r.Layout.Panels[5].Metric = "" }, "metric must be one of"},
+		{"traffic of a test", func(r *customDashboardRequest) { r.Layout.Panels[5].TestIDs = []string{boardTestA} }, "takes no tests"},
 		{"not a test id", func(r *customDashboardRequest) { r.Layout.Panels[0].TestIDs = []string{"../../etc"} }, "test UUIDs"},
 		{"a selector injection", func(r *customDashboardRequest) { r.Layout.Panels[0].TestIDs = []string{`x"}or{a="`} }, "test UUIDs"},
 		{"duplicate tests", func(r *customDashboardRequest) { r.Layout.Panels[0].TestIDs = []string{boardTestA, boardTestA} }, "distinct"},

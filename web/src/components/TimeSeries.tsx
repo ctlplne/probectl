@@ -430,7 +430,9 @@ export function TimeSeries({
           {
             stroke: theme.axis,
             font: theme.font,
-            size: 60,
+            // As wide as its longest label: "400 Mbps" needs more room than "400".
+            size: (_u: uPlot, labels: string[] | null) =>
+              Math.max(60, 16 + 7 * Math.max(0, ...(labels ?? []).map((each) => each.length))),
             ...(geometry.horizon
               ? {
                   space: theme.axisSpace,

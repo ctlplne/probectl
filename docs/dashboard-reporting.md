@@ -74,9 +74,8 @@ disclosure notes (lines 276-300 of the same file).
 
 A custom dashboard is a board you build yourself: you choose each panel, its
 size and order, and one rolling window for the whole board. It is the screen to
-leave up on a NOC wall. It is not a report: it stores only your choice of
-panels, never a copy of the data, and it is not scheduled or exported as PDF or
-CSV. Use a saved recipe for that.
+leave up on a NOC wall. It stores only your choice of panels, never a copy of the
+data.
 
 **Build one.** On **Dashboards**, open **Build a dashboard** (or
 **Custom dashboards → Build a dashboard** once you have one). Give it a name,
@@ -86,9 +85,11 @@ tenant may open it, and add panels:
 | Panel | What it shows | Choices |
 | --- | --- | --- |
 | A test's measurement over time | A chart of one measurement for 1 to 10 of your tests, one line per test and agent | Latency, availability, packet loss or round-trip time |
+| Tests by agent, in color | A grid with a row for each of 1 to 10 tests and a column for each agent: the average over the window, green, yellow or red | Latency, availability, packet loss or round-trip time |
 | A live count | One number | Open [incidents](glossary.md#incident), firing [alerts](glossary.md#alert), failing tests or agents online |
 | Firing alerts | The alerts firing now | Optionally only those for up to 10 tests |
-| Top talkers | The ten largest source and destination pairs in the window | None |
+| Traffic over time | A chart of the six largest, in bits a second | Split by service, site, network, sender, receiver, or sender and receiver |
+| Top talkers | The ten largest in the window, with their average rate | The same |
 
 A panel is half or full width; move panels up and down before saving. A board
 holds at most 24 panels, and one user may own 100 boards. Each panel refreshes
@@ -101,7 +102,18 @@ rules evaluate (`probectl_probe_duration_seconds`, `probectl_probe_success`,
 [Prometheus](glossary.md#prometheus)-compatible range API, which forces your tenant onto the query
 ([`prometheus.go`](../internal/control/prometheus.go)). A deployment without a
 metric store shows "Metric history is not available on this deployment" in
-that panel and keeps the others working.
+that panel and keeps the others working. The colors of the grid have fixed limits for
+availability (green from 99%, yellow from 95%) and for loss (green up to 1%, yellow up to
+5%). Time is compared with the fastest agent of the same test: yellow takes twice as long,
+red four times. Traffic comes from the flow records and needs `flow.read`
+([Traffic in Grafana](ecosystem-integrations.md#traffic-in-grafana) describes the series).
+
+**Show it to somebody without an account.** Open the board and choose **Save a
+snapshot**. You get one HTML file with what the panels show at that moment. It runs no
+script and fetches nothing, so it opens on any computer, offline too, and prints to PDF.
+Send it the way you send any file. It shows the names and addresses that the board shows:
+look at it before you send it. There is no public link to a board, because nobody outside
+the tenant can reach the server's data.
 
 **Who can do what.** Reading needs `metrics.read`; saving, changing and
 deleting need `metrics.write`. Only the owner can change or delete a board. A
@@ -510,8 +522,11 @@ needs none either: the server demands source authority only when the update
 enables a schedule, selects another destination or turns on provider
 triggering ([`dashboardreporting.go`](../internal/control/dashboardreporting.go)
 lines 730-749). Screen
-snapshots deliver their stored observation. Saved-source recipes run their
-pinned queries at every delivery.
+snapshots deliver their stored observation: every delivery holds the same numbers.
+Saved-source recipes run their pinned queries at every delivery.
+
+For a readable message about the last day, week or month, use **Send me a summary** on
+the Dashboards page instead. It needs no recipe ([Summaries](alerting.md#summaries)).
 
 ### Where a report can go
 
