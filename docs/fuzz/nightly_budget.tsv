@@ -4,50 +4,52 @@
 # nightly run on ubuntu-latest (nightly run 39570511158, 2026-10-21); it is the
 # ceiling check_fuzz_policy.sh holds every budget under.
 # budget_execs is 7 minutes at the rate the target actually sustained in COUNT
-# mode (nightly run 40076940398, 2026-10-24: last "elapsed, execs" line per
-# job). The first calibration, 80% of the duration-mode count, sent 12 of 39
-# targets past their 15-minute job limit: count-mode throughput is lower.
+# mode (nightly run 40076940398, 2026-10-24). The first calibration, 80% of the
+# duration-mode count, sent 12 of 39 targets past their 15-minute job limit:
+# count-mode throughput is lower. Nightly run 51305316061 (2026-12-23) was slower
+# again, and two targets needed the whole 30-minute limit: every target that had
+# not done nine tenths of its budget after 7 minutes got what it had done by then.
 # A count budget (-fuzztime <N>x) has no wall-clock deadline, so it avoids the
 # Go fuzz engine's deadline race (golang/go#76901: a duration budget that runs
 # out mid-worker reports "context deadline exceeded" as a failure).
 # A target with no row falls back to FUZZ_NIGHTLY_FUZZTIME. check_fuzz_policy.sh
 # refuses a row for an undiscovered target or a budget above its measurement.
 FuzzApplyUserPatch	67833795	20883000
-FuzzBGPASPath	7818037	4143000
-FuzzBMPFraming	7405650	4195000
+FuzzBGPASPath	7818037	1887000
+FuzzBMPFraming	7405650	3604000
 FuzzBMPRouteMonitoring	7956690	4782000
 FuzzBackupOpen	23554567	11519000
 FuzzChangeNormalize	30652173	13842000
 FuzzDNSDoHResponseSummary	7232301	4849000
-FuzzDecode	6991396	6991396
+FuzzDecode	6991396	2028000
 FuzzDecodeRemoteWrite	11953035	4826000
 FuzzDecodeSCIM	2780368	1392000
 FuzzDeviceSyslogLine	5837153	5837153
 FuzzEmbeddedEcho	54078219	18828000
 FuzzGNMINormalize	4333372	3346000
-FuzzHTTP1Scan	58466670	31481000
-FuzzHTTP2Frame	29134032	13446000
+FuzzHTTP1Scan	58466670	24215000
+FuzzHTTP2Frame	29134032	11322000
 FuzzHTTPExpectAndDrain	6171862	3995000
-FuzzIngest	16372372	6061000
+FuzzIngest	16372372	4744000
 FuzzKafkaScan	48059763	15062000
-FuzzL4DecodeFlowSample	5538931	5538931
-FuzzL7Detect	40837884	14464000
-FuzzL7Manager	51384730	15371000
-FuzzMCPHandle	11004277	8460000
+FuzzL4DecodeFlowSample	5538931	3585000
+FuzzL7Detect	40837884	11629000
+FuzzL7Manager	51384730	11556000
+FuzzMCPHandle	11004277	3241000
 FuzzNDRObservationDecode	3986182	1326000
 FuzzOTLPLogPayload	6764914	3241000
-FuzzOTLPPayload	10319853	3144000
+FuzzOTLPPayload	10319853	2420000
 FuzzOTLPTracePayload	10059956	3017000
 FuzzParseBeacon	11817244	5704000
 FuzzParseGroupPatch	36768734	36768734
 FuzzParseICMPv4	34337652	11616000
 FuzzParseInbound	11601972	6998000
-FuzzParseSyslog	12887831	12849000
-FuzzParseTimeExceeded	32384067	14003000
+FuzzParseSyslog	12887831	6494000
+FuzzParseTimeExceeded	32384067	12525000
 FuzzParseTraceHops	11151206	4032000
-FuzzProviderDecode	4047323	4047323
+FuzzProviderDecode	4047323	2607000
 FuzzSNMPPoll	9569442	3137000
-FuzzSNMPTrapDatagram	6713808	6713808
-FuzzTopologyChangeEventIngest	1825179	1825179
-FuzzVerifyBatchTenant	2663125	2293000
+FuzzSNMPTrapDatagram	6713808	3791000
+FuzzTopologyChangeEventIngest	1825179	1237000
+FuzzVerifyBatchTenant	2663125	1700000
 FuzzWiFiParsers	7446390	4284000

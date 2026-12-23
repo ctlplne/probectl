@@ -53,4 +53,13 @@ func TestTheDisposableStackDoesNotFightTheDevStackForPorts(t *testing.T) {
 			t.Errorf("the isolated runner must pick free ports and point the wrapped command at them: missing %q", want)
 		}
 	}
+
+	// The backup and failover drills reach their stores inside the project; they too need every
+	// published port to be free.
+	drill := readRepoFile(t, "scripts/run_isolated_drill.sh")
+	for _, port := range regexp.MustCompile(`PROBECTL_DEV_(\w+)_PORT:-`).FindAllStringSubmatch(dev, -1) {
+		if !regexp.MustCompile(`(?m)^for port in .*\b` + port[1] + `\b.*; do$`).MatchString(drill) {
+			t.Errorf("run_isolated_drill.sh picks no free port for %s", port[1])
+		}
+	}
 }

@@ -127,7 +127,7 @@ The script builds the source release from `git archive` of `PROBECTL_UPGRADE_SOU
 
 1. applies the source release's migrations, plants two [tenants](glossary.md#tenant) with sentinel data, and starts the source binary over [HTTPS](glossary.md#tls);
 2. runs `migrate` with the current binary against an unreachable database, which must fail and leave the data unchanged;
-3. runs the current `migrate`, and starts the current binary over HTTPS;
+3. runs the current `migrate`, makes the login without superuser rights that the shipped stacks use ([`provision-app-login.sql`](../deploy/compose/provision-app-login.sql)), and starts the current binary over HTTPS as that login. Releases that ship this file refuse to serve as a superuser, so the source binary gets the same login when its release has the file;
 4. runs the source binary's `migrate` and starts it on the current schema (the rollback);
 5. runs the current binary again (the roll-forward).
 

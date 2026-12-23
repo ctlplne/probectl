@@ -115,11 +115,22 @@ export PROBECTL_PATHSTORE_TENANT_SCOPING="true"
 export PROBECTL_ENDPOINTSTORE_TENANT_SCOPING="true"
 export PROBECTL_INGEST_STRICT_TENANT_LANES="true"
 
+# A release that ships this file refuses to serve as a superuser, because such a login passes
+# by row-level security. It gets the login that its own stacks make with the file. An older
+# release serves as the owner, as it did then.
+LOGIN_SQL="deploy/compose/provision-app-login.sql"
+PROBECTL_UPGRADE_LOGIN_PASSWORD="$(openssl rand -hex 16)"
+export PROBECTL_UPGRADE_LOGIN_PASSWORD
+SERVE_DATABASE_URL="$(sed -E "s#^(postgres(ql)?://)[^@/]*@#\\1probectl_runtime:${PROBECTL_UPGRADE_LOGIN_PASSWORD}@#" <<<"$DATABASE_URL")"
+SOURCE_DATABASE_URL="$DATABASE_URL"
+if [ -f "$DRILL_DIR/source/$LOGIN_SQL" ]; then SOURCE_DATABASE_URL="$SERVE_DATABASE_URL"; fi
+provision_login() { "$DRILL_DIR/probectl-upgrade-fixture" -mode login -login-sql "$1"; }
+
 serve_and_probe() {
   binary="$1"
   label="$2"
   log="$DRILL_DIR/${label}.log"
-  "$binary" serve >"$log" 2>&1 &
+  PROBECTL_DATABASE_URL="$3" "$binary" serve >"$log" 2>&1 &
   SERVER_PID=$!
   ready=""
   for _ in $(seq 1 80); do
@@ -155,7 +166,8 @@ if [ -z "$fixture_digest" ]; then
   echo "upgrade drill: could not parse seed digest" >&2
   exit 1
 fi
-serve_and_probe "$DRILL_DIR/probectl-control-old" "source-${SOURCE_VERSION}"
+if [ "$SOURCE_DATABASE_URL" != "$DATABASE_URL" ]; then provision_login "$DRILL_DIR/source/$LOGIN_SQL"; fi
+serve_and_probe "$DRILL_DIR/probectl-control-old" "source-${SOURCE_VERSION}" "$SOURCE_DATABASE_URL"
 
 step "inject a refused migration connection before the irreversible boundary"
 if PROBECTL_DATABASE_URL="postgres://probectl:probectl@127.0.0.1:1/probectl?sslmode=disable&connect_timeout=1" \
@@ -168,17 +180,19 @@ fi
 step "upgrade to current migrations and binary"
 "$DRILL_DIR/probectl-control-current" migrate
 "$DRILL_DIR/probectl-upgrade-fixture" -mode verify -expected "$fixture_digest"
-serve_and_probe "$DRILL_DIR/probectl-control-current" "target-current"
+provision_login "$LOGIN_SQL"
+serve_and_probe "$DRILL_DIR/probectl-control-current" "target-current" "$SERVE_DATABASE_URL"
 
 step "roll back the binary to ${SOURCE_REF} on the additive current schema"
 "$DRILL_DIR/probectl-control-old" migrate
 "$DRILL_DIR/probectl-upgrade-fixture" -mode verify -expected "$fixture_digest"
-serve_and_probe "$DRILL_DIR/probectl-control-old" "rollback-${SOURCE_VERSION}"
+serve_and_probe "$DRILL_DIR/probectl-control-old" "rollback-${SOURCE_VERSION}" "$SOURCE_DATABASE_URL"
 
 step "roll forward again after rollback"
 "$DRILL_DIR/probectl-control-current" migrate
 "$DRILL_DIR/probectl-upgrade-fixture" -mode verify -expected "$fixture_digest"
-serve_and_probe "$DRILL_DIR/probectl-control-current" "rollforward-current"
+provision_login "$LOGIN_SQL"
+serve_and_probe "$DRILL_DIR/probectl-control-current" "rollforward-current" "$SERVE_DATABASE_URL"
 
 END_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 if [ -n "$RESULT_FILE" ]; then

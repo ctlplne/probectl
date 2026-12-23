@@ -71,8 +71,9 @@ type auditRow struct {
 }
 
 func main() {
-	mode := flag.String("mode", "verify", "seed or verify")
+	mode := flag.String("mode", "verify", "seed, verify or login")
 	expected := flag.String("expected", "", "expected fixture SHA-256 for verify")
+	loginSQL := flag.String("login-sql", "", "SQL file that makes the login the control plane serves as; its password is PROBECTL_UPGRADE_LOGIN_PASSWORD")
 	flag.Parse()
 	dsn := strings.TrimSpace(os.Getenv("PROBECTL_DATABASE_URL"))
 	if dsn == "" {
@@ -86,6 +87,11 @@ func main() {
 	defer pool.Close()
 
 	switch *mode {
+	case "login":
+		if err := provisionLogin(ctx, pool, *loginSQL, os.Getenv("PROBECTL_UPGRADE_LOGIN_PASSWORD")); err != nil {
+			fatalf("login: %v", err)
+		}
+		return
 	case "seed":
 		if err := seed(ctx, pool); err != nil {
 			fatalf("seed: %v", err)
@@ -115,6 +121,44 @@ func main() {
 		fatalf("migration ledger: %v", err)
 	}
 	fmt.Printf("UPGRADE_FIXTURE mode=%s digest=%s tenants=2 tests=2 keys=2 audit_events=2 migrations=%d migration_max=%d\n", *mode, digest, migrationCount, migrationMax)
+}
+
+// provisionLogin runs the file with which the shipped stacks make the control plane's login
+// (deploy/compose/provision-app-login.sql) the way psql does: \gexec runs what the query before it
+// returned, and :'app_password' is the quoted password.
+func provisionLogin(ctx context.Context, pool *pgxpool.Pool, file, password string) error {
+	if password == "" {
+		return fmt.Errorf("PROBECTL_UPGRADE_LOGIN_PASSWORD is required")
+	}
+	raw, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	var text strings.Builder
+	for _, line := range strings.Split(string(raw), "\n") {
+		if !strings.HasPrefix(strings.TrimSpace(line), "--") {
+			text.WriteString(line + "\n")
+		}
+	}
+	query, statements, ok := strings.Cut(strings.ReplaceAll(text.String(), ":'app_password'", "'"+strings.ReplaceAll(password, "'", "''")+"'"), `\gexec`)
+	if !ok {
+		return fmt.Errorf(`%s has no \gexec: it no longer has the form this reads`, file)
+	}
+	conn, err := pool.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Release()
+	rows, err := conn.Query(ctx, query)
+	if err != nil {
+		return err
+	}
+	made, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	_, err = conn.Conn().PgConn().Exec(ctx, strings.Join(append(made, statements), ";\n")).ReadAll()
+	return err
 }
 
 func seed(ctx context.Context, pool *pgxpool.Pool) error {

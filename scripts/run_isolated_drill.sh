@@ -49,6 +49,12 @@ export PROBECTL_COMPOSE_OVERRIDE_FILE="$compose_override"
 # without weakening the production compose contract.
 export POSTGRES_PASSWORD="${POSTGRES_PASSWORD:-probectl}"
 
+# DPR-094, as in run_isolated_integration.sh: free host ports, so that a drill works beside a
+# running dev stack. The drills themselves reach their stores inside the project.
+for port in POSTGRES KAFKA CLICKHOUSE_HTTP CLICKHOUSE_NATIVE PROMETHEUS NATS NATS_MONITOR; do
+  export "PROBECTL_DEV_${port}_PORT=$(python3 -c 'import socket; s=socket.socket(); s.bind(("127.0.0.1",0)); print(s.getsockname()[1]); s.close()')"
+done
+
 echo "isolated-drill: ${drill} in disposable project ${project_name}" >&2
 if [ "$drill" = "backup" ]; then
   ./scripts/backup_restore_drill.sh
