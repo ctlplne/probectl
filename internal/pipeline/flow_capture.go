@@ -137,9 +137,22 @@ func projectedFlowCapture(record *flowv1.FlowRecord, captures []flowCaptureProje
 		return rowFromProto(record)
 	}
 	captured := captures[i]
-	row := rowFromProtoAt(record, captured.ref.CapturedAt)
+	at := captured.ref.CapturedAt
+	if captured.ref.Unretained {
+		at = receivedAt(record, at)
+	}
+	row := rowFromProtoAt(record, at)
 	row.RawFlowDigest = hex.EncodeToString(captured.digest[:])
 	row.RoutingCaptureKey = hex.EncodeToString(captured.ref.Key[:])
-	row.RoutingCapturedUnixNanos = captured.ref.CapturedAt.UnixNano()
+	row.RoutingCapturedUnixNanos = at.UnixNano()
 	return row
+}
+
+// receivedAt is when the collector received the flow. Every retry repeats that time, so
+// that a retried flow stays the same row, also when its exporter's clock runs ahead.
+func receivedAt(record *flowv1.FlowRecord, now time.Time) time.Time {
+	if at := time.Unix(0, record.GetObservedAtUnixNano()); record.GetObservedAtUnixNano() > 0 && at.Before(now) {
+		return at.UTC()
+	}
+	return now
 }

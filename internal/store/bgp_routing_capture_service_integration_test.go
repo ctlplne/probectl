@@ -119,7 +119,7 @@ func TestRoutingCaptureServiceSealsCurrentExporterBeforeRetriesAndSourceChanges(
 	if err != nil {
 		t.Fatal(err)
 	}
-	if receipt := read(0, unavailable.Key); receipt.outcome != "unavailable" || receipt.objects != nil {
+	if !unavailable.Unretained {
 		t.Fatal("missing current exporter invented routing attribution")
 	}
 	routingFlowFixtureAssignment(t, f, f.tenants[0], "routing-flow", input.Exporter.String())
@@ -127,9 +127,9 @@ func TestRoutingCaptureServiceSealsCurrentExporterBeforeRetriesAndSourceChanges(
 	if _, err := service.CaptureAuthenticated(ctx, "routing-flow", unavailableKey, input, routingViewBudget()); err != nil {
 		t.Fatal(err)
 	}
-	if receipt := read(0, unavailable.Key); receipt.outcome != "unavailable" || receipt.objects != nil {
-		t.Fatal("fresh source evidence rewrote an unavailable first capture")
-	}
+	// The flow was stored with its first clock. Evidence that a retry finds later
+	// carries another one, and never becomes the evidence of that flow.
+	requireRetiredRoutingReaderUnavailable(t, f, 0, unavailableKey, input, unavailable)
 	freshKey := routingCaptureHash([]byte("fresh observation after source restoration"))
 	fresh, err := service.CaptureAuthenticated(ctx, "routing-flow", freshKey, input, routingViewBudget())
 	if err != nil {

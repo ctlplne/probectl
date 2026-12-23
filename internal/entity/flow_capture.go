@@ -22,6 +22,9 @@ import (
 type FlowCaptureReference struct {
 	Key        [32]byte
 	CapturedAt time.Time
+	// Unretained says that nothing is kept about this flow. Its clock is only the
+	// current time, and a retry gets another one.
+	Unretained bool
 }
 
 // FlowCaptureWitness is a complete original-record fingerprint and observed

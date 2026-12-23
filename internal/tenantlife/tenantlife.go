@@ -200,6 +200,8 @@ type Engine struct {
 	topo                 TopologyDeleter
 	topoRetention        TopologyRetentionPruner
 	kubernetesRetention  func(context.Context, string, time.Time) (int64, error)
+	routeEvidence        func(context.Context, string, time.Time) (int64, error)
+	routeEvidenceDays    int
 	endpointRetention    EndpointRetentionPruner
 	endpointEvents       endpointstore.Store
 	otel                 OtelDeleter // optional (WithOtel) — OTLP trace/log store
@@ -327,6 +329,13 @@ func (e *Engine) WithTopology(t TopologyDeleter) *Engine {
 // under the same tenant policy as derived topology labels.
 func (e *Engine) WithKubernetesInventoryRetention(prune func(context.Context, string, time.Time) (int64, error)) *Engine {
 	e.kubernetesRetention = prune
+	return e
+}
+
+// WithRouteEvidenceRetention ages out the route evidence of flows together with the flows:
+// after the tenant's flow retention, or the deployment's, where zero keeps it for good.
+func (e *Engine) WithRouteEvidenceRetention(prune func(context.Context, string, time.Time) (int64, error), days int) *Engine {
+	e.routeEvidence, e.routeEvidenceDays = prune, days
 	return e
 }
 
@@ -1675,6 +1684,7 @@ func (e *Engine) sweepRetentionPolicies(ctx context.Context, policies []retentio
 			e.sweepFlowSnapshotRetention(ctx, p),
 			e.sweepFlowRetention(ctx, p),
 			e.sweepCounterRetention(ctx, p),
+			e.sweepRouteEvidence(ctx, p),
 			e.sweepOtelRetention(ctx, p),
 			e.sweepEBPFRetention(ctx, p),
 			e.sweepPathRetention(ctx, p),
@@ -1692,6 +1702,25 @@ func (e *Engine) sweepRetentionPolicies(ctx context.Context, policies []retentio
 		}
 	}
 	return errors.Join(sweepErrors...)
+}
+
+func (e *Engine) sweepRouteEvidence(ctx context.Context, p retentionSweepPolicy) error {
+	if e.routeEvidence == nil {
+		return nil
+	}
+	days := e.routeEvidenceDays
+	if configured, ok := p.has("flows"); ok {
+		days = configured
+	}
+	var before time.Time
+	if days > 0 {
+		before = e.now().Add(-time.Duration(days) * 24 * time.Hour)
+	}
+	pruned, err := e.routeEvidence(ctx, p.tenant, before)
+	if pruned > 0 {
+		e.log.Info("route evidence of expired flows removed", "tenant_id", p.tenant, "count", pruned)
+	}
+	return err
 }
 
 func (e *Engine) pruneExpiredA2AMeshResults(ctx context.Context, tenant string) error {

@@ -78,8 +78,22 @@ func TestFlowRoutingWitnessRealMTLSKeepsTenantFirstReceiptAndCurrentSender(t *te
 			}
 		}
 		if err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenant.ID)), pool, func(ctx context.Context, sc tenancy.Scope) error {
-			_, err := (store.Agents{}).Register(ctx, sc, agentID, "flow-witness", "10.2.0.99", "fixture", crypto.AgentSPIFFEID(tenant.ID, agentID), nil)
-			return err
+			if _, err := (store.Agents{}).Register(ctx, sc, agentID, "flow-witness", "10.2.0.99", "fixture", crypto.AgentSPIFFEID(tenant.ID, agentID), nil); err != nil {
+				return err
+			}
+			// The operator assigned the exporter to a routing context, in which no
+			// router has reported its routes yet.
+			routing := newUUID(t)
+			for _, statement := range []string{
+				`INSERT INTO entity_contexts(tenant_id,id,site_id,vrf_id,site_label,vrf_label) VALUES($1,$2,gen_random_uuid(),gen_random_uuid(),'lab','default')`,
+				`INSERT INTO entity_agent_contexts(tenant_id,context_id,agent_id) VALUES($1,$2,'` + agentID + `')`,
+				`INSERT INTO entity_source_contexts(tenant_id,context_id,agent_id,source_kind,source_ref) VALUES($1,$2,'` + agentID + `','flow_exporter','192.0.2.1')`,
+			} {
+				if _, err := sc.Q.Exec(ctx, statement, tenant.ID, routing); err != nil {
+					return err
+				}
+			}
+			return nil
 		}); err != nil {
 			t.Fatal(err)
 		}

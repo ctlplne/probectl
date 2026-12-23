@@ -88,7 +88,7 @@ func TestPublicFlowFallbackKeepsOriginalCaptureAndCurrentTenantSourceAuthority(t
 		var selected BGPRoutingFlowLookup
 		if err := tenancy.InTenantReadSnapshot(ctx, f.pool, func(ctx context.Context, sc tenancy.Scope) error {
 			var err error
-			selected, err = (BGPRouting{}).LookupFlowInScope(ctx, sc, routerInput, profile)
+			selected, err = (BGPRouting{}).lookupFlowInScope(ctx, sc, routerInput, "", profile)
 			return err
 		}); err != nil || selected.Source.State != "router_selected" || selected.Source.Public != nil {
 			t.Fatal("public sources displaced the owned router-selected route", selected, err)

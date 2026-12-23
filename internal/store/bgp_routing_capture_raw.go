@@ -9,16 +9,19 @@ package store
 import (
 	"context"
 	"errors"
+	"net/netip"
+	"time"
 
 	"github.com/ctlplne/probectl/internal/entity"
 	"github.com/ctlplne/probectl/internal/store/sourceepoch"
 	"github.com/ctlplne/probectl/internal/tenancy"
 )
 
-type rawRoutingCapture struct {
+type flowRoutingCapture struct {
 	key     [32]byte
 	witness entity.FlowCaptureWitness
-	ref     BGPRoutingCaptureReference
+	ref     BGPRoutingCaptureReference // set once the flow needs nothing more
+	private bool                       // a candidate of the raw lane waits for its witness
 	objects *routingCaptureObjects
 }
 
@@ -27,7 +30,23 @@ type rawRoutingCapture struct {
 // from terminal readers until exact authenticated evidence finalizes it.
 // Missing ownership/source proof seals unavailable. This method never calls
 // the authenticated publisher and never creates a positive terminal receipt.
+//
+// Some flows get a reference and no receipt, unless they were captured before:
+// those of an exporter that nobody assigned to a routing context, those that come
+// while the tenant's capture storage is full, and those that the batch had no time
+// for (WithPatience). Readers treat a missing receipt as unavailable. Flow storage
+// must not wait for, or stop because of, evidence that does not exist.
 func (service *BGPRoutingFlowCaptures) StageRaw(ctx context.Context, sender string, witnesses []entity.FlowCaptureWitness, budget BGPRoutingBudget) ([]BGPRoutingCaptureReference, error) {
+	return service.capture(ctx, sender, witnesses, budget, false)
+}
+
+// CaptureAuthenticatedBatch seals the captures of one authenticated sender's flows. The
+// same flows go without a receipt as in StageRaw.
+func (service *BGPRoutingFlowCaptures) CaptureAuthenticatedBatch(ctx context.Context, sender string, witnesses []entity.FlowCaptureWitness, budget BGPRoutingBudget) ([]BGPRoutingCaptureReference, error) {
+	return service.capture(ctx, sender, witnesses, budget, true)
+}
+
+func (service *BGPRoutingFlowCaptures) capture(ctx context.Context, sender string, witnesses []entity.FlowCaptureWitness, budget BGPRoutingBudget, authenticated bool) ([]BGPRoutingCaptureReference, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -39,49 +58,86 @@ func (service *BGPRoutingFlowCaptures) StageRaw(ctx context.Context, sender stri
 	if count == 0 || budget.MemoryBytes <= 0 || budget.WorkUnits <= 0 || count > budget.MemoryBytes/4096 || count > budget.WorkUnits/4096 {
 		return nil, ErrBGPRoutingBudget
 	}
-	rows := make([]rawRoutingCapture, len(witnesses))
+	rows := make([]flowRoutingCapture, len(witnesses))
 	for i, witness := range witnesses {
 		key, err := service.captureKey(ctx, sender, witness.RawDigest, witness.Input, budget)
 		if err != nil {
 			return nil, err
 		}
-		rows[i] = rawRoutingCapture{key: key, witness: witness}
+		rows[i] = flowRoutingCapture{key: key, witness: witness}
 	}
 	ctx = tenancy.WithSiloTableLock(ctx)
-	var generation int64
-	err := tenancy.InTenant(ctx, service.pool, func(ctx context.Context, sc tenancy.Scope) error {
+	late := service.lateAfter()
+	generation, now, pending, err := service.sortFlows(ctx, rows, authenticated)
+	if err != nil {
+		return nil, err
+	}
+	if pending > 0 {
+		if err := service.lookUpRoutes(ctx, sender, rows, budget, authenticated, now, late); err != nil {
+			return nil, err
+		}
+		if err := service.retain(ctx, sender, rows, generation, budget, authenticated, now, late); err != nil {
+			return nil, err
+		}
+	}
+	refs := make([]BGPRoutingCaptureReference, len(rows))
+	for i := range rows {
+		refs[i] = rows[i].ref
+	}
+	return refs, nil
+}
+
+// sortFlows settles the flows that need no route lookup: those captured before, and those
+// that can have no evidence. It returns how many are left.
+func (service *BGPRoutingFlowCaptures) sortFlows(ctx context.Context, rows []flowRoutingCapture, authenticated bool) (generation int64, now time.Time, pending int, err error) {
+	err = tenancy.InTenant(ctx, service.pool, func(ctx context.Context, sc tenancy.Scope) error {
 		var err error
 		generation, err = sourceepoch.SourceGenerationInScope(ctx, sc)
 		if err != nil {
 			return err
 		}
-		for i := range rows {
-			if previous, exists, err := loadRoutingCaptureReceiptInScope(ctx, sc, rows[i].key); err != nil {
+		var assigned map[netip.Addr]bool
+		var captured bool
+		assigned, captured, now, err = assignedFlowExporters(ctx, sc)
+		if err != nil {
+			return err
+		}
+		known := map[[32]byte]knownRoutingCapture{}
+		if captured {
+			if known, err = knownRoutingCaptures(ctx, sc, rows); err != nil {
 				return err
-			} else if exists {
-				rows[i].ref = routingCaptureReference(previous)
-				continue
 			}
-			if intent, exists, err := loadRoutingCaptureIntentInScope(ctx, sc, rows[i].key); err != nil {
-				return err
-			} else if exists {
-				rows[i].ref = intent.reference()
+		}
+		full := routingCaptureUsage.isFull(sc.Tenant, now)
+		for i := range rows {
+			before, exists := known[rows[i].key]
+			switch {
+			case exists && (before.sealed || !authenticated):
+				rows[i].ref = before.ref
+			case exists:
+				rows[i].private = true
+				pending++
+			case full || !assigned[rows[i].witness.Input.Exporter.Unmap()]:
+				rows[i].ref = unretainedCapture(rows[i].key, now)
+			default:
+				pending++
 			}
 		}
 		return nil
 	})
-	if err != nil {
-		return nil, err
-	}
+	return generation, now, pending, err
+}
+
+func (service *BGPRoutingFlowCaptures) lookUpRoutes(ctx context.Context, sender string, rows []flowRoutingCapture, budget BGPRoutingBudget, authenticated bool, now time.Time, late func() bool) error {
 	operation := budget
-	operation.MemoryBytes -= count * 512
-	operation.WorkUnits -= count * 4096
-	err = tenancy.InTenantReadSnapshot(ctx, service.pool, func(ctx context.Context, sc tenancy.Scope) error {
+	operation.MemoryBytes -= int64(len(rows)) * 512
+	operation.WorkUnits -= int64(len(rows)) * 4096
+	return tenancy.InTenantReadSnapshot(ctx, service.pool, func(ctx context.Context, sc tenancy.Scope) error {
 		// Request-local sharing only. No authority survives this snapshot.
 		byInput := map[entity.FlowCaptureInput]*routingCaptureObjects{}
 		content := map[[32]byte]routingCaptureObject{}
 		for i := range rows {
-			if rows[i].ref.Key != ([32]byte{}) {
+			if rows[i].private || rows[i].ref.Key != ([32]byte{}) {
 				continue
 			}
 			input := rows[i].witness.Input
@@ -89,10 +145,14 @@ func (service *BGPRoutingFlowCaptures) StageRaw(ctx context.Context, sender stri
 				rows[i].objects = objects
 				continue
 			}
+			if late() {
+				rows[i].ref = unretainedCapture(rows[i].key, now)
+				continue
+			}
 			if err := routingBatchCharge(&operation, 0, 4096); err != nil {
 				return err
 			}
-			objects, err := service.captureRawRoutingCandidate(ctx, sc, sender, input, operation)
+			objects, err := service.captureRoutingCandidate(ctx, sc, sender, input, operation, authenticated)
 			if err != nil {
 				return err
 			}
@@ -118,36 +178,53 @@ func (service *BGPRoutingFlowCaptures) StageRaw(ctx context.Context, sender stri
 		}
 		return nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	refs := make([]BGPRoutingCaptureReference, len(rows))
-	err = tenancy.InTenant(ctx, service.pool, func(ctx context.Context, sc tenancy.Scope) error {
-		// Prepare the normal tenant writer lease before publication locks.
+}
+
+func (service *BGPRoutingFlowCaptures) retain(ctx context.Context, sender string, rows []flowRoutingCapture, generation int64, budget BGPRoutingBudget, authenticated bool, now time.Time, late func() bool) error {
+	return tenancy.InTenant(ctx, service.pool, func(ctx context.Context, sc tenancy.Scope) error {
+		// Epoch preparation performs its ordinary fenced INSERT before the
+		// audit lock. The transaction retains that tenant writer lease through
+		// publication, without holding a second pool connection. The original
+		// token is checked again under the audit lock by retainRoutingCapture.
 		if _, err := sourceepoch.SourceGenerationInScope(ctx, sc); err != nil {
 			return err
 		}
 		for i := range rows {
 			if rows[i].ref.Key != ([32]byte{}) {
-				refs[i] = rows[i].ref
+				continue
+			}
+			if late() {
+				rows[i].ref = unretainedCapture(rows[i].key, now)
 				continue
 			}
 			var err error
-			refs[i], err = retainRawRoutingCaptureInScope(ctx, sc, rows[i].key, rows[i].objects, generation, budget)
+			if authenticated {
+				var stored routingCaptureReceipt
+				stored, err = finalizeAuthenticatedRoutingCaptureInScope(ctx, sc, rows[i].key, rows[i].objects, generation, sender, rows[i].witness.Input, budget)
+				rows[i].ref = routingCaptureReference(stored)
+			} else {
+				rows[i].ref, err = retainRawRoutingCaptureInScope(ctx, sc, rows[i].key, rows[i].objects, generation, budget)
+			}
+			if errors.Is(err, errRoutingCaptureStorageFull) {
+				service.markFull(sc.Tenant, now)
+				rows[i].ref, err = unretainedCapture(rows[i].key, now), nil
+			}
 			if err != nil {
 				return err
 			}
 		}
 		return nil
 	})
-	if err != nil {
-		return nil, err
-	}
-	return refs, nil
 }
 
-func (service *BGPRoutingFlowCaptures) captureRawRoutingCandidate(ctx context.Context, sc tenancy.Scope, sender string, input BGPRoutingFlowInput, budget BGPRoutingBudget) (*routingCaptureObjects, error) {
-	lookup, err := (BGPRouting{}).LookupFlowInScope(ctx, sc, input, budget)
+func (service *BGPRoutingFlowCaptures) captureRoutingCandidate(ctx context.Context, sc tenancy.Scope, sender string, input BGPRoutingFlowInput, budget BGPRoutingBudget, authenticated bool) (*routingCaptureObjects, error) {
+	attested := ""
+	if authenticated {
+		attested = sender
+	}
+	lookup, err := (BGPRouting{}).lookupFlowInScope(ctx, sc, input, attested, budget)
+	// An unavailable first lookup is itself immutable. A later retry cannot
+	// attach routes that were absent, ambiguous or unattested on first capture.
 	if errors.Is(err, ErrBGPRoutingFlowSource) || errors.Is(err, ErrBGPRoutingSourceUnavailable) {
 		return nil, nil
 	}

@@ -185,10 +185,6 @@ func readRoutingCaptureObjectInScope(ctx context.Context, sc tenancy.Scope, dige
 }
 
 func admitRetainedRoutingCapture(ctx context.Context, sc tenancy.Scope, objects *routingCaptureObjects, budget BGPRoutingBudget) error {
-	used, err := routingStateBytesInScope(ctx, sc)
-	if err != nil {
-		return err
-	}
 	next := int64(2048)
 	if objects != nil {
 		next += 2048
@@ -206,10 +202,10 @@ func admitRetainedRoutingCapture(ctx context.Context, sc tenancy.Scope, objects 
 			}
 		}
 	}
-	if used < 0 || next > budget.StateBytes || used > budget.StateBytes-next {
-		return ErrBGPRoutingBudget
+	if next > budget.StateBytes {
+		return errRoutingCaptureStorageFull
 	}
-	return nil
+	return routingCaptureUsage.admit(ctx, sc, next, budget.StateBytes)
 }
 
 func insertRoutingCapturePayload(ctx context.Context, sc tenancy.Scope, key [32]byte, objects routingCaptureObjects) error {

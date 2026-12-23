@@ -82,15 +82,19 @@ func (svc *service) submitFlowRoutingEvidence(ctx context.Context, id crypto.SPI
 	defer cancel()
 	captures := store.NewBGPRoutingFlowCaptures(svc.pool).WithRPKIEnrichment(svc.routingLimits.rpki)
 	response := &agentv1.FlowRoutingCaptureBatch{Captures: make([]*agentv1.FlowRoutingCapture, len(witnesses))}
+	batch := make([]entity.FlowCaptureWitness, len(witnesses))
 	for i, witness := range witnesses {
-		// Normal scoped Postgres transactions take the existing durable writer
-		// fence through their write triggers. No external-store lease or second
-		// connection is held across the adapter's independent source snapshot.
-		captured, err := captures.CaptureAuthenticated(ctx, id.AgentID, witness.digest, witness.input, budget)
-		if err != nil {
-			return nil, status.Error(codes.Unavailable, "current authenticated flow routing capture is unavailable")
-		}
-		response.Captures[i] = &agentv1.FlowRoutingCapture{Key: append([]byte(nil), captured.Key[:]...), CapturedUnixNanos: captured.CapturedAt.UnixNano()}
+		batch[i] = entity.FlowCaptureWitness{RawDigest: witness.digest, Input: witness.input}
+	}
+	// Normal scoped Postgres transactions take the existing durable writer
+	// fence through their write triggers. No external-store lease or second
+	// connection is held across the adapter's independent source snapshot.
+	captured, err := captures.CaptureAuthenticatedBatch(ctx, id.AgentID, batch, budget)
+	if err != nil {
+		return nil, status.Error(codes.Unavailable, "current authenticated flow routing capture is unavailable")
+	}
+	for i, ref := range captured {
+		response.Captures[i] = &agentv1.FlowRoutingCapture{Key: append([]byte(nil), ref.Key[:]...), CapturedUnixNanos: ref.CapturedAt.UnixNano()}
 	}
 	return &agentv1.SubmitEntityEvidenceResponse{FlowRouting: response}, nil
 }

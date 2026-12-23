@@ -34,7 +34,7 @@ func TestRoutingFlowCaptureRequiresUniqueCurrentExporterAndKeepsTenantRoutes(t *
 		var got BGPRoutingFlowLookup
 		err := tenancy.InTenantReadSnapshot(tenancy.WithTenant(t.Context(), tenancy.ID(f.tenants[lane])), f.pool, func(ctx context.Context, sc tenancy.Scope) error {
 			var err error
-			got, err = (BGPRouting{}).LookupFlowInScope(ctx, sc, value, budget)
+			got, err = (BGPRouting{}).lookupFlowInScope(ctx, sc, value, "", budget)
 			return err
 		})
 		return got, err

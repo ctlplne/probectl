@@ -56,7 +56,7 @@ func TestRoutingFlowCaptureCannotChooseOwnerFromPayloadOrPartialEvidence(t *test
 	}
 	ctx := tenancy.WithTenant(t.Context(), tenancy.ID(tenant))
 	for _, sc := range []tenancy.Scope{{}, {Tenant: tenancy.ID("foreign")}, {Tenant: tenancy.ID(tenant)}} {
-		if got, err := (BGPRouting{}).LookupFlowInScope(ctx, sc, input, routingViewBudget()); !errors.Is(err, entity.ErrScopeMismatch) || got.Source.Route.Paths != nil || got.Owner.RouterID != "" {
+		if got, err := (BGPRouting{}).lookupFlowInScope(ctx, sc, input, "", routingViewBudget()); !errors.Is(err, entity.ErrScopeMismatch) || got.Source.Route.Paths != nil || got.Owner.RouterID != "" {
 			t.Fatal("routing capture reached storage without exact outer tenant scope", err)
 		}
 	}

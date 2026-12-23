@@ -21,6 +21,7 @@ symbol github.com/ctlplne/probectl/internal/crypto.GenerateTestCert — crypto-d
 symbol github.com/ctlplne/probectl/internal/crypto.NewStaticKeyProvider — crypto-door test fixture: deterministic key provider for envelope suites
 
 # ---- isolation / migration / DR gate verification surfaces (§7.1) -----------
+symbol github.com/ctlplne/probectl/internal/store.BGPRoutingFlowCaptures.CaptureAuthenticated — the one-flow form of the batch that ingest uses; the isolation and ordering suites of two packages seal single flows with it
 symbol github.com/ctlplne/probectl/internal/store/ebpfstore.HasTenantWriteFence — isolation-suite probe: asserts the fence wrapper is present on the shipping store
 symbol github.com/ctlplne/probectl/internal/store/endpointstore.HasTenantWriteFence — isolation-suite probe: asserts the fence wrapper is present on the shipping store
 symbol github.com/ctlplne/probectl/internal/store/flowstore.HasTenantWriteFence — isolation-suite probe: asserts the fence wrapper is present on the shipping store

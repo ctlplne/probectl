@@ -103,6 +103,27 @@ identifier. Holding it does not let you read the route behind it (see
    If no witness arrives, or the evidence was erased or invalidated, the
    references stay unavailable.
 
+### Storing a flow never waits for its route
+
+The flows matter more than the routes they took, so three kinds of flow are
+stored at once, without route evidence and without a receipt
+([`bgp_routing_capture_usage.go`](../internal/store/bgp_routing_capture_usage.go)).
+Their fields read `unavailable`, like every other flow without evidence:
+
+- **Flows of a router that nobody assigned to a routing context.** They can
+  never have evidence, and cost no extra work. This is every flow until you
+  [assign an exporter](flow.md#optional-exporter-evidence-channel).
+- **Flows that come too fast.** Looking up a route takes a few milliseconds. The
+  control plane spends at most a quarter of a second on the routes of one batch,
+  and stores the rest of the batch without them. A quiet router gets evidence
+  for every flow, a busy one for a part of them.
+- **Flows that find the storage full.** Beyond `PROBECTL_BGP_CAPTURE_STATE_BYTES`
+  a tenant's flows are stored without evidence, the control plane logs `the
+  storage for route evidence is full`, and looks again five minutes later.
+
+Evidence is deleted together with the flows it belongs to, after the tenant's
+flow retention ([Data retention](data-retention.md)).
+
 ### Capture rules
 
 - **The digest covers the whole record.** The deterministic protobuf encoding
@@ -113,9 +134,10 @@ identifier. Holding it does not let you read the route behind it (see
   collector to be the owner of the one unique current exporter address;
   otherwise the lookup is refused
   ([`bgp_routing_flow.go:76-84`](../internal/store/bgp_routing_flow.go)).
-- **Nothing is back-filled.** An unavailable first lookup is itself immutable,
-  and a retry cannot attach routes that were absent, ambiguous or unattested
-  the first time
+- **Nothing is back-filled.** A flow is stored with the time of its first
+  capture, and evidence that a retry finds later carries another time, so routes
+  that were absent, ambiguous or unattested the first time never become the
+  evidence of that flow
   ([`bgp_routing_capture_service.go:96-100`](../internal/store/bgp_routing_capture_service.go)).
   Erased payloads read as unavailable
   ([`bgp_routing_capture_reader.go:23`](../internal/store/bgp_routing_capture_reader.go)).

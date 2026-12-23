@@ -132,18 +132,8 @@ func (s *DeviceCounterCaptures) CaptureAuthenticated(ctx context.Context, sender
 			result = capture.CounterCaptureReference
 			return err // missing erased payload is never refilled
 		}
-		var used string
-		if err := sc.Q.QueryRow(ctx, `SELECT (COALESCE((SELECT sum(charged_bytes) FROM device_counter_captures WHERE tenant_id=$1),0)
-                +COALESCE((SELECT sum(charged_bytes) FROM device_counter_capture_sources WHERE tenant_id=$1),0))::text`, sc.Tenant.String()).Scan(&used); err != nil {
+		if err := counterCaptureUsage.admit(ctx, sc, 4352, stateBytes); err != nil {
 			return err
-		}
-		// Numeric SUM avoids signed overflow. Compare inside PostgreSQL rather
-		// than converting a potentially exhausted tenant total through float64.
-		if err := sc.Q.QueryRow(ctx, `SELECT $1::numeric <= $2::bigint-4352`, used, stateBytes).Scan(&admitted); err != nil {
-			return err
-		}
-		if !admitted {
-			return ErrCounterCaptureBudget
 		}
 		result.Key = key
 		if err := sc.Q.QueryRow(ctx, `INSERT INTO device_counter_captures(tenant_id,capture_key) VALUES($1,$2) RETURNING captured_at`, sc.Tenant.String(), key[:]).Scan(&result.CapturedAt); err != nil {
@@ -160,6 +150,14 @@ func (s *DeviceCounterCaptures) CaptureAuthenticated(ctx context.Context, sender
 		return entity.CounterCaptureReference{}, err
 	}
 	return result, nil
+}
+
+// counterCaptureBytesInScope adds up what the tenant's counter evidence takes. The sum is
+// numeric, so that no total overflows.
+func counterCaptureBytesInScope(ctx context.Context, sc tenancy.Scope) (used int64, err error) {
+	err = sc.Q.QueryRow(ctx, `SELECT LEAST(COALESCE((SELECT sum(charged_bytes) FROM device_counter_captures WHERE tenant_id=$1),0)
+                +COALESCE((SELECT sum(charged_bytes) FROM device_counter_capture_sources WHERE tenant_id=$1),0),9223372036854775807)::bigint`, sc.Tenant.String()).Scan(&used)
+	return used, err
 }
 
 // LookupWitness checks the same tenant and current source incarnation. The

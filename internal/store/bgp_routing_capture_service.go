@@ -8,7 +8,8 @@ package store
 
 import (
 	"context"
-	"errors"
+	"log/slog"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -30,88 +31,44 @@ type BGPRoutingCaptureReference = entity.FlowCaptureReference
 type BGPRoutingFlowCaptures struct {
 	pool *pgxpool.Pool
 	rpki *opendata.Enricher
+	log  *slog.Logger
+
+	patience time.Duration
 }
 
 func NewBGPRoutingFlowCaptures(pool *pgxpool.Pool) *BGPRoutingFlowCaptures {
 	return &BGPRoutingFlowCaptures{pool: pool}
 }
 
-func (service *BGPRoutingFlowCaptures) CaptureAuthenticated(ctx context.Context, sender string, rawDigest [32]byte, input BGPRoutingFlowInput, budget BGPRoutingBudget) (BGPRoutingCaptureReference, error) {
-	key, err := service.captureKey(ctx, sender, rawDigest, input, budget)
-	if err != nil {
-		return BGPRoutingCaptureReference{}, err
-	}
-	ctx = tenancy.WithSiloTableLock(ctx)
-	var sourceGeneration int64
-	var previous routingCaptureReceipt
-	var exists bool
-	var hasIntent bool
-	err = tenancy.InTenant(ctx, service.pool, func(ctx context.Context, sc tenancy.Scope) error {
-		var err error
-		sourceGeneration, err = sourceepoch.SourceGenerationInScope(ctx, sc)
-		if err == nil {
-			previous, exists, err = loadRoutingCaptureReceiptInScope(ctx, sc, key)
-		}
-		if err == nil && !exists {
-			_, hasIntent, err = loadRoutingCaptureIntentInScope(ctx, sc, key)
-		}
-		return err
-	})
-	if err != nil {
-		return BGPRoutingCaptureReference{}, err
-	}
-	if exists {
-		return routingCaptureReference(previous), nil
-	}
-	var objects *routingCaptureObjects
-	if !hasIntent {
-		objects, err = service.captureCurrentFlow(ctx, sender, input, budget)
-		if err != nil {
-			return BGPRoutingCaptureReference{}, err
-		}
-	}
-	var stored routingCaptureReceipt
-	err = tenancy.InTenant(ctx, service.pool, func(ctx context.Context, sc tenancy.Scope) error {
-		// Epoch preparation performs its ordinary fenced INSERT before the
-		// audit lock. The transaction retains that tenant writer lease through
-		// publication, without holding a second pool connection. The original
-		// token is checked again under the audit lock by retainRoutingCapture.
-		if _, err := sourceepoch.SourceGenerationInScope(ctx, sc); err != nil {
-			return err
-		}
-		var err error
-		stored, err = finalizeAuthenticatedRoutingCaptureInScope(ctx, sc, key, objects, sourceGeneration, sender, input, budget)
-		return err
-	})
-	if err != nil {
-		return BGPRoutingCaptureReference{}, err
-	}
-	return routingCaptureReference(stored), nil
+// WithLog says when a tenant's flows are stored without route evidence.
+func (service *BGPRoutingFlowCaptures) WithLog(log *slog.Logger) *BGPRoutingFlowCaptures {
+	service.log = log
+	return service
 }
 
-func (service *BGPRoutingFlowCaptures) captureCurrentFlow(ctx context.Context, sender string, input BGPRoutingFlowInput, budget BGPRoutingBudget) (*routingCaptureObjects, error) {
-	var captured BGPRoutingFlowLookup
-	err := tenancy.InTenantReadSnapshot(ctx, service.pool, func(ctx context.Context, sc tenancy.Scope) error {
-		var err error
-		captured, err = (BGPRouting{}).lookupFlowInScope(ctx, sc, input, sender, budget)
-		return err
-	})
-	// An unavailable first lookup is itself immutable. A later retry cannot
-	// attach routes that were absent, ambiguous or unattested on first capture.
-	if errors.Is(err, ErrBGPRoutingFlowSource) || errors.Is(err, ErrBGPRoutingSourceUnavailable) {
-		return nil, nil
+// WithPatience bounds how long one batch may look for route evidence. The rest of the
+// batch then goes without. Zero waits for all of it.
+func (service *BGPRoutingFlowCaptures) WithPatience(patience time.Duration) *BGPRoutingFlowCaptures {
+	service.patience = patience
+	return service
+}
+
+// lateAfter returns a function that says when the batch that starts now took too long.
+func (service *BGPRoutingFlowCaptures) lateAfter() func() bool {
+	if service.patience <= 0 {
+		return func() bool { return false }
 	}
+	until := time.Now().Add(service.patience)
+	return func() bool { return time.Now().After(until) }
+}
+
+// CaptureAuthenticated seals the capture of one flow.
+func (service *BGPRoutingFlowCaptures) CaptureAuthenticated(ctx context.Context, sender string, rawDigest [32]byte, input BGPRoutingFlowInput, budget BGPRoutingBudget) (BGPRoutingCaptureReference, error) {
+	refs, err := service.CaptureAuthenticatedBatch(ctx, sender, []entity.FlowCaptureWitness{{RawDigest: rawDigest, Input: input}}, budget)
 	if err != nil {
-		return nil, err
+		return BGPRoutingCaptureReference{}, err
 	}
-	if err := service.attachRPKI(ctx, &captured, budget); err != nil {
-		return nil, err
-	}
-	objects, err := freezeRoutingCapture(ctx, captured, budget)
-	if err != nil {
-		return nil, err
-	}
-	return &objects, nil
+	return refs[0], nil
 }
 
 func routingCaptureReference(receipt routingCaptureReceipt) BGPRoutingCaptureReference {

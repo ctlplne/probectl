@@ -1497,6 +1497,7 @@ func startHAAndTenantLifecycle(
 	}
 	lifeEngine.WithDerivedIdentityRetentionDays(cfg.DerivedIdentityRetentionDays).WithReportRetentionDays(cfg.ReportRetentionDays)
 	lifeEngine.WithKubernetesInventoryRetention(store.NewKubernetesInventoryPruner(db.Pool()))
+	lifeEngine.WithRouteEvidenceRetention(store.NewRouteEvidencePruner(db.Pool()), cfg.FlowRetentionDays)
 	if history, ok := flowstore.CounterHistoryOf(flowStore); ok {
 		lifeEngine.WithCounterHistory(history, cfg.FlowRetentionDays)
 	}

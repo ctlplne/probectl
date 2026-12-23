@@ -45,14 +45,10 @@ type BGPRoutingFlowLookup struct {
 	Source, Destination BGPRoutingFlowSide
 }
 
-// LookupFlowInScope resolves operator-owned exporter identity and current
+// lookupFlowInScope resolves operator-owned exporter identity and current
 // attested protocol/domain before either address lookup in the same tenant
 // snapshot. This is an ingestion seam; user-facing readers still need current
 // actor/context/source authorization. No cross-request authority cache is used.
-func (store BGPRouting) LookupFlowInScope(ctx context.Context, sc tenancy.Scope, input BGPRoutingFlowInput, budget BGPRoutingBudget) (BGPRoutingFlowLookup, error) {
-	return store.lookupFlowInScope(ctx, sc, input, "", budget)
-}
-
 func (store BGPRouting) lookupFlowInScope(ctx context.Context, sc tenancy.Scope, input BGPRoutingFlowInput, authenticatedSender string, budget BGPRoutingBudget) (BGPRoutingFlowLookup, error) {
 	if err := ctx.Err(); err != nil {
 		return BGPRoutingFlowLookup{}, err
