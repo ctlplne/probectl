@@ -65,14 +65,14 @@ func (u *Upstream) Totals(ctx context.Context, sel Selector, end time.Time, wind
 	return out, nil
 }
 
-type labelled struct {
+type vectorRow struct {
 	Labels map[string]string `json:"metric"`
 	Point  rawMatrixPoint    `json:"value"`
 }
 
 // around asks for an expression that the server wrote around sel, at one moment. u is
 // already the upstream that keeps the selector's tenant.
-func (u *Upstream) around(ctx context.Context, sel Selector, expression string, at time.Time) ([]labelled, error) {
+func (u *Upstream) around(ctx context.Context, sel Selector, expression string, at time.Time) ([]vectorRow, error) {
 	res, err := u.get(ctx, "/api/v1/query", url.Values{"query": {expression}, "time": {formatTime(at)}})
 	if err != nil {
 		return nil, err
@@ -86,8 +86,8 @@ func (u *Upstream) around(ctx context.Context, sel Selector, expression string, 
 	var wire struct {
 		Status string `json:"status"`
 		Data   struct {
-			Type   string     `json:"resultType"`
-			Series []labelled `json:"result"`
+			Type   string      `json:"resultType"`
+			Series []vectorRow `json:"result"`
 		} `json:"data"`
 	}
 	if err := json.Unmarshal(res.Body, &wire); err != nil || wire.Status != "success" || wire.Data.Type != "vector" {
