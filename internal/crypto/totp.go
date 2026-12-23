@@ -7,6 +7,7 @@
 package crypto
 
 import (
+	"crypto/fips140"
 	"crypto/hmac"
 	"crypto/sha1" //nolint:gosec // RFC 6238 interop: HMAC-SHA-1 (not bare SHA-1) — FIPS-permitted in HMAC mode.
 	"encoding/base32"
@@ -19,8 +20,11 @@ import (
 // TOTP (RFC 6238, S-T1): the provider plane's mandatory operator MFA.
 // HMAC-SHA-1 with a 30-second step and 6 digits is used for authenticator-app
 // interoperability (the de-facto otpauth defaults; several major apps ignore
-// the algorithm parameter, so SHA-256 would lock operators out). HMAC-SHA-1
-// remains FIPS-approved in HMAC mode; this is not a bare SHA-1 digest.
+// the algorithm parameter, so SHA-256 would lock operators out). NIST still
+// accepts HMAC-SHA-1 with a key of 112 bits or more (SP 800-131A Rev. 2), and
+// the secret has 160; this is not a bare SHA-1 digest. Go's strict mode
+// (GODEBUG=fips140=only) allows no SHA-1 at all, so this one computation steps
+// outside of it, or no operator could sign in there (docs/hardening.md).
 
 const (
 	totpStep   = 30 * time.Second
@@ -48,9 +52,12 @@ func TOTPURI(issuer, account, b32Secret string) string {
 func totpCode(secret []byte, counter uint64) string {
 	var msg [8]byte
 	binary.BigEndian.PutUint64(msg[:], counter)
-	mac := hmac.New(sha1.New, secret)
-	mac.Write(msg[:])
-	sum := mac.Sum(nil)
+	var sum []byte
+	fips140.WithoutEnforcement(func() {
+		mac := hmac.New(sha1.New, secret)
+		mac.Write(msg[:])
+		sum = mac.Sum(nil)
+	})
 	offset := sum[len(sum)-1] & 0x0f
 	code := binary.BigEndian.Uint32(sum[offset:offset+4]) & 0x7fffffff
 	return fmt.Sprintf("%06d", code%totpDigits)

@@ -9,6 +9,7 @@ package crypto
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/fips140"
 	"crypto/rand"
 	"testing"
 )
@@ -34,15 +35,18 @@ func TestDecryptOpensLegacyCallerNonceCiphertext(t *testing.T) {
 	if err != nil {
 		t.Fatalf("aes: %v", err)
 	}
-	reg, err := cipher.NewGCM(block)
-	if err != nil {
-		t.Fatalf("NewGCM: %v", err)
-	}
-	nonce := make([]byte, reg.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		t.Fatal(err)
-	}
-	legacy := reg.Seal(nonce, nonce, pt, aad) // old wire layout: nonce || ct||tag
+	var legacy []byte
+	var reg cipher.AEAD
+	fips140.WithoutEnforcement(func() { // strict FIPS mode no longer seals this way, and must still open it
+		if reg, err = cipher.NewGCM(block); err != nil {
+			t.Fatalf("NewGCM: %v", err)
+		}
+		nonce := make([]byte, reg.NonceSize())
+		if _, err := rand.Read(nonce); err != nil {
+			t.Fatal(err)
+		}
+		legacy = reg.Seal(nonce, nonce, pt, aad) // old wire layout: nonce || ct||tag
+	})
 
 	got, err := Decrypt(key, legacy, aad)
 	if err != nil {

@@ -104,9 +104,10 @@ build-fips: ## Build FIPS 140-3 artifacts (S-EE1): validated Go Cryptographic Mo
 	@echo "FIPS build OK -> $(BIN_DIR)/*-fips"
 
 .PHONY: fips-gate
-fips-gate: ## S-EE1 gate: the FIPS artifact builds AND its power-on self-test passes with the validated module active (proves the build is real, not just tagged).
+fips-gate: ## S-EE1 gate: the FIPS artifact builds AND its power-on self-test passes with the validated module active (proves the build is real, not just tagged), and every use of internal/crypto works with fips140=only.
 	GOFIPS140=$(FIPS_MODULE) $(GO) test -tags probectl_fips -count=1 \
 		-run '^TestPowerOnSelfTest$$|^TestTransparentSwap$$|^TestStatusReflectsBuild$$' ./internal/crypto/
+	GOFIPS140=$(FIPS_MODULE) GODEBUG=fips140=only $(GO) test -tags probectl_fips -count=1 ./internal/crypto/
 	$(GO) test -count=1 -run '^TestFIPSArtifactsCoverPOSTEntrypoints$$' ./internal/cipolicy/
 	@echo "fips-gate: OK (validated module active, KATs pass, swap transparent)"
 

@@ -426,6 +426,10 @@ A KDF is a key-derivation function.
 - **Certificate fingerprints** (`CertSHA1`) use SHA-1 only as a non-secret content
   identifier, never as a signature or security primitive
   ([`certfp.go:10-25`](../internal/crypto/certfp.go)).
+- These two step outside the enforcement of `fips140=only` by name
+  (`fips140.WithoutEnforcement`), each around its one computation. Any other use
+  of SHA-1 still stops the process there, and `make fips-gate` runs all of
+  `internal/crypto` in that mode.
 - **TLS** also offers ChaCha20-Poly1305 and X25519, which are not approved
   ([`tls.go:43-51`](../internal/crypto/tls.go)). The configuration always carries
   AES-GCM and P-256 too, and a test fails if either is removed
