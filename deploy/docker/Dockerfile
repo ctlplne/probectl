@@ -150,7 +150,7 @@ RUN install -d -m 0700 -o 65532 -g 65532 /out/certs /out/probectl /out/probectl-
 
 # Minimal, non-root runtime. distroless/static keeps the image tiny and
 # vulnerability-free for static Go binaries.
-FROM gcr.io/distroless/static-debian12:nonroot@sha256:d093aa3e30dbadd3efe1310db061a14da60299baff8450a17fe0ccc514a16639
+FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
 ARG COMPONENT
 LABEL org.opencontainers.image.source="https://github.com/ctlplne/probectl" \
       org.opencontainers.image.title="${COMPONENT}" \
