@@ -109,7 +109,7 @@ func TestShippedGovernanceAppliesScopedExportPolicy(t *testing.T) {
 			Expect: []string{"Data governance"},
 			Absent: []string{lane.marker, peer.marker},
 			Steps: []testsupport.RenderStep{
-				{Fill: card + " form input", Value: lane.id},
+				{Select: card + " form select", Value: lane.id},
 				{Click: "Load", Within: card, ExpectWithin: card, Expect: []string{"Redact from " + lane.floor, fmt.Sprintf("Retention: %dd", lane.retention)}},
 				{Click: "Force redacted export", Within: card, Role: "checkbox"},
 				{Click: "Save governance", Within: card, ExpectWithin: card, Expect: []string{"Governance policy saved."}},
