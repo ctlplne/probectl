@@ -24,8 +24,6 @@ import (
 const (
 	// RPKIListName names the downloaded list of signed route origins.
 	RPKIListName = "rpki-list"
-	// DefaultRPKIListURL is Cloudflare's public copy of what rpki-client validated.
-	DefaultRPKIListURL = "https://rpki.cloudflare.com/rpki.json"
 
 	rpkiListCadence = 2 * time.Hour
 	// rpkiListMaxAge is how old the list may be and still judge a route. Networks
