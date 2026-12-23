@@ -6201,7 +6201,7 @@ type TenantSAMLSettingsRequest struct {
 	NameAttribute  string `json:"name_attribute,omitempty"`
 }
 
-// A stored test. Older a2a definitions may still be listed, but new a2a tests are refused; use brokered sessions instead. An agent test (type agent) names one of the tenant's agents as its target and lists the agents that probe it in params.source_agents (agent ids separated by commas, at most 20). Each source pings the target agent's advertised address and traces the route to it; with params.direction both (one source only) the target also probes the source, so the path view shows the route each way. An agent test may name only the tenant's own agents.
+// A stored test. Older a2a definitions may still be listed, but new a2a tests are refused; use brokered sessions instead. An agent test (type agent) names one of the tenant's agents as its target and lists the agents that probe it in params.source_agents (agent ids separated by commas, at most 20). Each source pings the target agent's advertised address and traces the route to it; with params.direction both (one source only) the target also probes the source, so the path view shows the route each way. With params.measure voice each source places a voice call instead of the pings, and the target agent answers it on the UDP port params.port (5004 by default) for as long as the test is enabled. An agent test may name only the tenant's own agents.
 type Test struct {
 	Config          map[string]any    `json:"config,omitempty"`
 	CreatedAt       string            `json:"created_at"`

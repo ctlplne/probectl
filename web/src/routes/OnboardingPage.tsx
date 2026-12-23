@@ -24,6 +24,8 @@ import { useCreateTest, type Test } from '../api/tests'
 import { Page } from './RoutePage'
 import { AddTestAgent } from './AddTestAgent'
 import { agentTestSyncYAML, handoutAllowsPrivateTargets } from './agentTestSync'
+import { InsideQuestion } from './InsideQuestion'
+import { looksPrivate } from './privateTarget'
 import styles from './onboarding.module.css'
 import { useI18n } from '../i18n/useI18n'
 import type { MessageKey } from '../i18n/messages'
@@ -164,6 +166,8 @@ export function OnboardingPage() {
   // An address inside the network is an exception that somebody chooses. Changing the type
   // takes the choice back, for the new example is an address on the internet again.
   const [allowPrivateTargets, setAllowPrivateTargets] = useState(false)
+  // What the first test would ask inside a network, while the person is asked about it.
+  const [inside, setInside] = useState('')
   const [createdTest, setCreatedTest] = useState<Test | null>(null)
 
   const canCreateTest = permissions.includes('test.write')
@@ -257,6 +261,14 @@ export function OnboardingPage() {
   function submitTest(e: FormEvent) {
     e.preventDefault()
     if (!canCreateTest) return
+    // A DNS test only looks its target up.
+    if (!allowPrivateTargets && testType !== 'dns' && looksPrivate(testTarget))
+      setInside(testTarget.trim())
+    else startTest(allowPrivateTargets)
+  }
+
+  function startTest(allowPrivate: boolean) {
+    setInside('')
     const interval = Number(testInterval)
     createTest.mutate(
       {
@@ -265,7 +277,7 @@ export function OnboardingPage() {
         target: testTarget.trim(),
         interval_seconds: Number.isFinite(interval) && interval > 0 ? Math.round(interval) : 60,
         timeout_seconds: 3,
-        params: allowPrivateTargets ? { allow_private_targets: 'true' } : {},
+        params: allowPrivate ? { allow_private_targets: 'true' } : {},
         enabled: true,
       },
       {
@@ -468,16 +480,26 @@ export function OnboardingPage() {
                 <span>{t('onboarding.test.allowPrivate')}</span>
               </label>
               <p className={styles.fieldHint}>{t('onboarding.test.allowPrivateHint')}</p>
-              <Button
-                type="submit"
-                variant="primary"
-                disabled={
-                  createTest.isPending || !canCreateTest || !testName.trim() || !testTarget.trim()
-                }
-              >
-                <Icon name="targets" />{' '}
-                {createTest.isPending ? t('onboarding.test.creating') : t('onboarding.test.create')}
-              </Button>
+              {inside ? (
+                <InsideQuestion
+                  address={inside}
+                  mayAllow={permissions.includes('test.allow_private')}
+                  onAnswer={(yes) => (yes ? startTest(true) : setInside(''))}
+                />
+              ) : (
+                <Button
+                  type="submit"
+                  variant="primary"
+                  disabled={
+                    createTest.isPending || !canCreateTest || !testName.trim() || !testTarget.trim()
+                  }
+                >
+                  <Icon name="targets" />{' '}
+                  {createTest.isPending
+                    ? t('onboarding.test.creating')
+                    : t('onboarding.test.create')}
+                </Button>
+              )}
               {!canCreateTest ? (
                 <p className={styles.fieldHint}>
                   {t('onboarding.permission.required', { permission: 'test.write' })}

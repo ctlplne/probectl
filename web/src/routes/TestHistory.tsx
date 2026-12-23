@@ -11,19 +11,22 @@ import {
   alignSeries,
   testMetricSeriesQuery,
   type CustomDashboardWindow,
-  type CustomTestMetric,
+  type TestMeasure,
 } from '../api/customDashboards'
 import type { Test } from '../api/tests'
 import { LoadingState, Select } from '../components'
 import { TimeSeries } from '../components/TimeSeries'
 import { formatDecimal } from '../i18n/number'
 import { useI18n } from '../i18n/useI18n'
+import { sendsPackets } from './testForm'
 
-const MEASURES: Record<CustomTestMetric, { label: string; unit: string }> = {
+const MEASURES: Record<TestMeasure, { label: string; unit: string }> = {
   latency: { label: 'How long it took', unit: 'ms' },
   availability: { label: 'How often it worked', unit: '%' },
   loss: { label: 'Packets lost', unit: '%' },
   rtt: { label: 'Round trip', unit: 'ms' },
+  quality: { label: 'How a call would sound', unit: 'out of 5' },
+  jitter: { label: 'How unevenly packets came (jitter)', unit: 'ms' },
 }
 
 const WINDOWS: { value: CustomDashboardWindow; label: string }[] = [
@@ -33,12 +36,18 @@ const WINDOWS: { value: CustomDashboardWindow; label: string }[] = [
   { value: '24h', label: 'Last 24 hours' },
 ]
 
-const SENDS_PACKETS = new Set(['icmp', 'udp', 'tcp', 'voice', 'sip', 'agent'])
+/** What there is to see of a test, the most telling first. */
+function measuresOf(test: Test): TestMeasure[] {
+  if (test.type === 'voice' || test.params?.measure === 'voice')
+    return ['quality', 'jitter', 'rtt', 'loss', 'availability']
+  return sendsPackets(test) ? ['rtt', 'loss', 'availability'] : ['latency', 'availability']
+}
 
 /** One test over time, with a line for each agent that runs it. */
 export function TestHistory({ test }: { test: Test }) {
   const { locale } = useI18n()
-  const [measure, setMeasure] = useState<CustomTestMetric>('latency')
+  const measures = measuresOf(test)
+  const [measure, setMeasure] = useState(measures[0])
   const [window, setWindow] = useState<CustomDashboardWindow>('1h')
   // api-error-covered: names — the ID stays
   const names = useAgentNames()
@@ -49,9 +58,6 @@ export function TestHistory({ test }: { test: Test }) {
   )
   const aligned = useMemo(() => alignSeries(series, window), [series, window])
   const { label, unit } = MEASURES[measure]
-  const measures = (['latency', 'availability', 'loss'] as const).filter(
-    (one) => one !== 'loss' || SENDS_PACKETS.has(test.type),
-  )
 
   return (
     <section aria-label={`${test.name} over time`} className="flex flex-col gap-3">
@@ -59,7 +65,7 @@ export function TestHistory({ test }: { test: Test }) {
         <Select
           label="Show"
           value={measure}
-          onChange={(event) => setMeasure(event.target.value as CustomTestMetric)}
+          onChange={(event) => setMeasure(event.target.value as TestMeasure)}
           options={measures.map((value) => ({ value, label: MEASURES[value].label }))}
         />
         <Select

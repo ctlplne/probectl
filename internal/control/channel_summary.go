@@ -196,11 +196,13 @@ func (s *Server) summarizeTests(ctx context.Context, tenant string, from, to tim
 	type tally struct {
 		name                            string
 		worked, runs, seconds, measured float64
+		rtt, rounds                     float64
 	}
 	tests := map[string]*tally{}
 	for metric, add := range map[string]func(*tally, promapi.Total){
 		"probectl_probe_success":          func(t *tally, one promapi.Total) { t.worked, t.runs = t.worked+one.Sum, t.runs+one.Count },
 		"probectl_probe_duration_seconds": func(t *tally, one promapi.Total) { t.seconds, t.measured = t.seconds+one.Sum, t.measured+one.Count },
+		"probectl_probe_rtt_avg_ms":       func(t *tally, one promapi.Total) { t.rtt, t.rounds = t.rtt+one.Sum/1000, t.rounds+one.Count },
 	} {
 		totals, err := s.metricTotals(ctx, tenant, metric, from, to)
 		if err != nil {
@@ -242,7 +244,10 @@ func (s *Server) summarizeTests(ctx context.Context, tenant string, from, to tim
 		}
 		if len(section.Lines) < summaryLines {
 			value := percent(t.worked/t.runs) + " worked"
-			if t.measured > 0 {
+			switch { // a round trip says more than how long its run took
+			case t.rounds > 0:
+				value += ", " + humanMillis(t.rtt/t.rounds) + " on average"
+			case t.measured > 0:
 				value += ", " + humanMillis(t.seconds/t.measured) + " on average"
 			}
 			section.Lines = append(section.Lines, alert.MessageLine{Text: t.name, Value: value, Bad: t.worked/t.runs < 0.95})

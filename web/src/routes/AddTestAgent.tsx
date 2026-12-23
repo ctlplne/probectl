@@ -80,7 +80,7 @@ export function AddTestAgent({
           label={t('addAgent.name')}
           value={name}
           onChange={(event) => setName(event.target.value)}
-          placeholder="branch-office"
+          placeholder={t('addAgent.nameExample')}
           hint={t('addAgent.nameHint')}
         />
         <Select

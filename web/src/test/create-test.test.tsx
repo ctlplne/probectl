@@ -38,7 +38,13 @@ const recording = {
 
 const agents = [
   { id: '11111111-1111-4111-8111-111111111111', name: 'hq', hostname: 'hq', capabilities: [] },
-  { id: '22222222-2222-4222-8222-222222222222', name: 'branch', hostname: 'b', capabilities: [] },
+  {
+    id: '22222222-2222-4222-8222-222222222222',
+    name: 'branch',
+    hostname: 'b',
+    capabilities: [],
+    advertise_address: '10.20.0.7',
+  },
   // Runs no tests, so the form neither counts nor offers it.
   {
     id: '33333333-3333-4333-8333-333333333333',
@@ -164,8 +170,13 @@ describe('what the form asks the server for', () => {
       body: 'a=b',
     })
     const [call] = testRequests(
-      draft({ kind: 'voice', target: 'pbx:5004', voice: { codec: 'g729', seconds: 5 } }),
+      draft({
+        kind: 'voice',
+        target: 'pbx:5004',
+        voice: { codec: 'g729', seconds: 5, far: 'echo' },
+      }),
     )
+    expect(call).toMatchObject({ name: 'pbx:5004', type: 'voice', target: 'pbx:5004' })
     expect(call.params).toEqual({ codec: 'g729', duration_seconds: '5' })
     const [server] = testRequests(draft({ kind: 'sip', target: 'pbx.example.com' }))
     expect(server).toMatchObject({ name: 'Phone server pbx.example.com', type: 'sip' })
@@ -194,8 +205,11 @@ describe('creating a test', () => {
     return posted
   }
 
-  async function openForm(user: ReturnType<typeof userEvent.setup>) {
-    renderApp('/targets', { me: { permissions: ['test.read', 'test.write', 'agent.read'] } })
+  async function openForm(
+    user: ReturnType<typeof userEvent.setup>,
+    permissions = ['test.read', 'test.write', 'agent.read', 'test.allow_private'],
+  ) {
+    renderApp('/targets', { me: { permissions } })
     await user.click((await screen.findAllByRole('button', { name: /new test/i }))[0])
     return screen.findByRole('dialog', { name: 'Create test' })
   }
@@ -224,11 +238,76 @@ describe('creating a test', () => {
     expect(within(results).getByRole('region', { name: 'shop.example over time' })).toBeVisible()
   })
 
+  test('places a call between two agents, with nothing to set up at the far end', async () => {
+    const posted = backend()
+    const user = userEvent.setup()
+    const dialog = await openForm(user)
+    await user.selectOptions(within(dialog).getByLabelText('Type'), 'voice')
+    await user.selectOptions(await within(dialog).findByLabelText('Call this agent'), agents[1].id)
+    expect(within(dialog).queryByLabelText('Direction')).toBeNull()
+    // Of two agents, the other one calls.
+    expect(within(dialog).getByRole('checkbox', { name: /^hq/ })).toBeChecked()
+    expect(within(dialog).getByText(/The agent answers by itself, on UDP port 5004/)).toBeVisible()
+    await user.click(within(dialog).getByRole('button', { name: 'Create' }))
+    // Its address is inside a network: somebody has to say that this is meant.
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      /^branch \(10\.20\.0\.7\) looks like an address inside your network\. May this test/,
+    )
+    expect(posted).toHaveLength(0)
+    await user.click(within(dialog).getByRole('button', { name: 'Yes, create it' }))
+    await waitFor(() => expect(posted).toHaveLength(1))
+    expect(posted[0]).toMatchObject({
+      name: 'Call from hq to branch',
+      type: 'agent',
+      target: agents[1].id,
+      params: {
+        source_agents: agents[0].id,
+        direction: 'one_way',
+        measure: 'voice',
+        allow_private_targets: 'true',
+      },
+    })
+    const results = await screen.findByRole('dialog', { name: /Call from hq to branch/ })
+    // A call is judged by how it sounds.
+    expect(within(results).getByLabelText('Show')).toHaveDisplayValue('How a call would sound')
+  })
+
+  test('asks before a test goes inside the network, and takes no for an answer', async () => {
+    const posted = backend()
+    const user = userEvent.setup()
+    const dialog = await openForm(user)
+    await user.type(within(dialog).getByLabelText('Target'), '10.0.0.5')
+    await user.click(within(dialog).getByRole('button', { name: 'Create' }))
+    await user.click(await within(dialog).findByRole('button', { name: 'No, change it' }))
+    expect(within(dialog).queryByRole('alert')).toBeNull()
+    await user.clear(within(dialog).getByLabelText('Target'))
+    await user.type(within(dialog).getByLabelText('Target'), 'one.one.one.one')
+    await user.click(within(dialog).getByRole('button', { name: 'Create' }))
+    await waitFor(() => expect(posted).toHaveLength(1))
+    expect(posted[0]).toMatchObject({ target: 'one.one.one.one' })
+    expect(posted[0].params).toBeUndefined()
+  })
+
+  test('tells who may not allow it that an administrator has to', async () => {
+    const posted = backend()
+    const user = userEvent.setup()
+    const dialog = await openForm(user, ['test.read', 'test.write', 'agent.read'])
+    await user.type(within(dialog).getByLabelText('Target'), 'printer.lan')
+    await user.click(within(dialog).getByRole('button', { name: 'Create' }))
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      /^printer\.lan looks like .* Only an administrator may let a test go there/,
+    )
+    await user.click(within(dialog).getByRole('button', { name: 'Create it anyway' }))
+    await waitFor(() => expect(posted).toHaveLength(1))
+    expect(posted[0].params).toBeUndefined()
+  })
+
   test('asks a phone server, and says what a voice call needs at the other end', async () => {
     const posted = backend()
     const user = userEvent.setup()
     const dialog = await openForm(user)
     await user.selectOptions(within(dialog).getByLabelText('Type'), 'voice')
+    await user.selectOptions(within(dialog).getByLabelText('The far end of the call'), 'echo')
     await user.click(within(dialog).getByText('How to set one up'))
     expect(within(dialog).getByLabelText('Echo at the far end')).toHaveTextContent(
       'socat -T 30 UDP4-LISTEN:5004,fork,reuseaddr',

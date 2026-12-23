@@ -849,6 +849,28 @@ const en = {
   'planes.flow.range.24h': 'Last 24 hours',
   'planes.flow.range.168h': 'Last 7 days',
   'planes.flow.view.placeholder': 'Busiest sites today',
+  'planes.flow.limit.note':
+    'The rule allows {limit}. The flat line is that limit, and the other is all the traffic that the rule counts. Below is who makes it.',
+  'planes.flow.limit.all': 'All of it',
+  'planes.flow.limit.line': 'The limit of the rule',
+  'targets.inside.ask':
+    '{address} looks like an address inside your network. May this test go there? The audit log keeps your answer.',
+  'targets.inside.admin':
+    '{address} looks like an address inside your network. Only an administrator may let a test go there, so this one waits until somebody does.',
+  'targets.inside.back': 'No, change it',
+  'targets.inside.yes': 'Yes, create it',
+  'targets.inside.anyway': 'Create it anyway',
+  'targets.inside.title': 'Let {name} go inside your network?',
+  'targets.inside.why':
+    '{address} is inside a private network, and a test goes there only when an administrator allows it. The audit log keeps that you did.',
+  'targets.inside.no': 'Cancel',
+  'targets.inside.allow': 'Allow it',
+  'targets.inside.allowed': '{name} may go inside your network',
+  'targets.inside.soon': 'Its agents take that over within a minute.',
+  'targets.inside.agents':
+    'These agents were set up to stay out of private networks. Install them again and allow it there, or set test_sync.allow_private_targets: true in their file.',
+  'incidents.room.tools':
+    'More tools: whose fault it is, what it did to your traffic, a pack for your carrier, a written report',
   'planes.flow.explorer': 'Combine more fields in Explorer',
   'command.copy': 'Copy',
   'command.copied': 'Copied',
@@ -1935,7 +1957,7 @@ const en = {
   'onboarding.progress.ready': '{label}: done',
   'onboarding.progress.credential': 'Install command',
   'onboarding.progress.credential.created':
-    'You have made one. Run it on a computer, and the next steps follow.',
+    'You have made one. The next steps say whether an agent used it.',
   'onboarding.progress.credential.waiting': 'Make one below, under Add a test agent.',
   'onboarding.progress.connected': 'Agent connected',
   'onboarding.progress.connected.ready': 'An agent has reached this server.',
@@ -1951,7 +1973,7 @@ const en = {
   'onboarding.progress.finding.waiting': 'It will show up on this page.',
   'onboarding.planeChooser.title': 'What probectl can watch',
   'onboarding.planeChooser.description':
-    'Each of these has a small program of its own that sends what it sees. Start with tests, and add the others when you want them.',
+    'Each of these has a small program of its own that sends what it sees: an agent for the tests, a collector for the others. Start with tests, and add the others when you want them.',
   'onboarding.field.prerequisites': 'It needs',
   'onboarding.field.firstSignal': 'You see',
   'onboarding.producer.open': 'Open',
@@ -2202,6 +2224,7 @@ const en = {
   'links.cancel': 'Cancel',
   'addAgent.title': 'Add a test agent',
   'addAgent.name': 'Name',
+  'addAgent.nameExample': 'such as branch-office',
   'addAgent.nameHint':
     "What this console calls it, such as the site it stands at. Empty means that computer's own name.",
   'addAgent.host': 'Where it will run',
@@ -2258,7 +2281,7 @@ const en = {
   'onboarding.test.intervalHint': '10 or more.',
   'onboarding.test.allowPrivate': 'Allow an address inside your network',
   'onboarding.test.allowPrivateHint':
-    'Needed for 127.0.0.1 and for addresses inside your network. Only administrators may, and the audit log keeps it. The agent must allow it too: the install command asks about that, and a file you wrote yourself needs test_sync.allow_private_targets: true.',
+    'For addresses such as 10.0.0.5 and 127.0.0.1. Only administrators may, and the audit log keeps it.',
   'onboarding.test.configHint':
     'Your agents fetch this test by themselves and start it within about a minute.',
   'onboarding.test.privateTargets.single':

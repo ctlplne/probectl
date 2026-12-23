@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -155,6 +156,9 @@ func (s *Source) Bundle(ctx context.Context, tenantID string) (uint64, []byte, e
 	if len(peers) > 0 {
 		b.Peers = peers
 	}
+	if callsAgents(tests) {
+		b.CallKey = callKey(s.priv, tenantID)
+	}
 	signed, err := Sign(b, s.priv)
 	if err != nil {
 		return 0, nil, err
@@ -181,6 +185,23 @@ func FromStore(tenantID string, version uint64, tests []store.Test) Bundle {
 		})
 	}
 	return b
+}
+
+// callKey derives a tenant's Bundle.CallKey from the deployment's signing key,
+// so it needs no storage of its own and changes when that key does.
+func callKey(priv []byte, tenantID string) []byte {
+	return crypto.Sign(priv, []byte("probectl-agent-call-key-v1\x00"+tenantID))
+}
+
+// callsAgents reports whether an enabled agent test places calls.
+func callsAgents(tests []store.Test) bool {
+	return slices.ContainsFunc(tests, func(t store.Test) bool {
+		if !t.Enabled || t.Type != testspec.AgentType {
+			return false
+		}
+		at, err := testspec.ParseAgentTest(t.Target, t.Params)
+		return err == nil && at.VoicePort != 0
+	})
 }
 
 // peerIDs lists every agent the enabled agent tests name, once each.

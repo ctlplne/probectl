@@ -113,7 +113,7 @@ describe('current test metadata beside cited RCA evidence (simulated UI)', () =>
       const answer = answerFor(tenant)
       const view = await openAnswer(answer)
       expect(view.reads).toEqual([])
-      fireEvent.click(screen.getByRole('button', { name: 'Show current test tags' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Show the tags of these tests' }))
       await screen.findByText(revision)
       expect(view.reads).toEqual([{ tenant, body: { test_ids: [testID] } }])
       expect(view.container.querySelector('[data-tag-value-full]')?.textContent).toBe(view.wide)
@@ -123,7 +123,7 @@ describe('current test metadata beside cited RCA evidence (simulated UI)', () =>
       expect(screen.getByText(/loaded separately after this answer/)).toBeTruthy()
       expect(await axe(view.container)).toHaveNoViolations()
       view.refuse()
-      fireEvent.click(screen.getByRole('button', { name: 'Refresh current test tags' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Read the tags again' }))
       await screen.findByText(/Current test tag context could not be loaded/)
       expect(view.container.querySelector('[data-tag-value-full]')).toBeNull()
       expect(screen.queryByText(revision)).toBeNull()
@@ -144,7 +144,7 @@ describe('current test metadata beside cited RCA evidence (simulated UI)', () =>
         mode === 'missing-grant' ? ['test.read'] : ['tags.read', 'test.read'],
         tenant,
       )
-      expect(screen.queryByRole('button', { name: 'Show current test tags' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Show the tags of these tests' })).toBeNull()
       expect(view.reads).toEqual([])
     },
   )

@@ -87,6 +87,18 @@ reports have one receipt per session and role in tenant-scoped PostgreSQL. Their
 expiry is tied to the live session window and the retention worker deletes
 expired rows. Incident signals follow the incident store's lifecycle.
 
+## Call tests are not brokered
+
+Since v0.7.11 an agent test can place a voice call to another agent on a schedule
+(`params.measure: voice`, [Voice](../voice.md#call-another-of-your-sensors)). It does not
+bring back the races above, because nothing is rendezvoused. The signed test set names
+both roles, the peer's address and the port, and carries the tenant's call key, so both
+agents know them before the first packet. The called agent listens for as long as the test
+exists, and answers only packets that prove that key. The selection stays tenant-first,
+under RBAC and audited where the test is created. Whether an agent takes part stays its own
+operator's decision: `test_sync.allowed_types` without `voice` neither calls nor answers.
+Brokered sessions remain the only way to measure one-way delays and a site mesh.
+
 ## Alternatives rejected
 
 1. **Register A2A as a local canary.** Rejected because a one-agent timer cannot

@@ -12,9 +12,11 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -102,6 +104,9 @@ type testSyncer struct {
 	// peers are the agent addresses the applied signed bundle advertised; an
 	// on-demand run of an agent test probes the same peer as its schedule.
 	peers map[string]string
+	// callKey is the proof for calls between the tenant's agents, from the
+	// same bundle. An on-demand run reads it while a pull may replace it.
+	callKey atomic.Pointer[[]byte]
 }
 
 // newTestSyncer returns nil when central test sync is not active for this
@@ -279,7 +284,9 @@ func (s *testSyncer) accept(signed []byte, persist bool) error {
 	if len(b.Tests) > s.cfg.MaxTests {
 		return s.refuse("over_cap", fmt.Errorf("bundle has %d tests, test_sync.max_tests is %d", len(b.Tests), s.cfg.MaxTests))
 	}
+	s.callKey.Store(&b.CallKey)
 	defs, refused := s.admit(b.Tests, b.Peers)
+	refused = append(refused, s.answerCalls(b)...)
 	s.refused, s.peers = refused, maps.Clone(b.Peers)
 	started, stopped := s.host.applyCentral(defs)
 	s.applied.Store(uint64(b.Epoch))
@@ -368,7 +375,7 @@ func (s *testSyncer) takesPart(t testsync.Test) bool {
 }
 
 // probeOf is what this agent actually probes for t: the test's own type and
-// target, or, for an agent test, an icmp probe toward the address its peer
+// target, or, for an agent test, pings of or a call to the address its peer
 // advertised in the signed bundle (the definition names agents, never
 // addresses). reason is non-empty when the agent cannot run it.
 func (s *testSyncer) probeOf(t testsync.Test, peers map[string]string) (probeType, target, reason string) {
@@ -386,6 +393,9 @@ func (s *testSyncer) probeOf(t testsync.Test, peers map[string]string) (probeTyp
 	addr := peers[peer]
 	if !testspec.ValidAdvertiseAddress(addr) {
 		return "", "", "peer_address_unknown"
+	}
+	if at.VoicePort != 0 {
+		return voiceType, net.JoinHostPort(addr, strconv.Itoa(at.VoicePort)), ""
 	}
 	return "icmp", addr, ""
 }
@@ -427,6 +437,9 @@ func (s *testSyncer) admitOne(t testsync.Test, seen map[string]bool, peers map[s
 		Type: probeType, Target: target, Interval: interval,
 		Timeout: time.Duration(t.TimeoutSeconds) * time.Second,
 		Params:  copyParams(t.Params), TenantID: s.tenantID,
+	}
+	if key := s.callKey.Load(); t.Type == testspec.AgentType && key != nil {
+		cfg.CallKey = *key
 	}
 	c, err := s.newTestCanary(t.ID, cfg)
 	if errors.Is(err, browsercanary.ErrNeedsBrowser) {

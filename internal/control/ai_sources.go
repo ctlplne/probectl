@@ -78,7 +78,7 @@ func mostTelling(rows []ai.Row, limit int) []ai.Row {
 			return 0
 		case metric == alert.ProbeSuccessMetric:
 			return 1
-		case metric == "probectl_probe_duration_seconds" || metric == "probectl_probe_loss_ratio" && value > 0:
+		case metric == "probectl_probe_duration_seconds" || metric == "probectl_probe_rtt_avg_ms" || metric == "probectl_probe_loss_ratio" && value > 0:
 			return 2
 		default:
 			return 3

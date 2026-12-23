@@ -998,7 +998,8 @@ describe('alerting surface (S-FE1)', () => {
     await waitFor(() => expect(state.rules.length).toBe(2))
     const created = state.rules[1]
     expect(created.name).toBe('legacy-tcp slower than usual')
-    expect(created.metric).toBe('probectl_probe_duration_seconds')
+    // Its round trip: the run also waits between the packets.
+    expect(created.metric).toBe('probectl_probe_rtt_avg_ms')
     expect(created.type).toBe('baseline')
     expect(created.comparison).toBe('gt')
     expect(created.window).toBe(20)

@@ -10,7 +10,7 @@ import type { Test } from '../api/tests'
 import { useTime } from '../time/useTime'
 import { useI18n } from '../i18n/useI18n'
 import { relativeAge } from '../time/relative'
-import { privateAddressOf } from './privateTarget'
+import { agentsStayOutside, privateAddressOf } from './privateTarget'
 import styles from './TestHealthCells.module.css'
 
 /** A test stopped at an address inside a network: what happened, and the way to allow it. */
@@ -28,6 +28,12 @@ function PrivateAddress({ address, onAllow }: { address: string; onAllow?: () =>
       ) : null}
     </>
   )
+}
+
+/** The test may go inside a network, but its agents were set up not to. */
+function AgentsStayOutside() {
+  const { t } = useI18n()
+  return <small className={styles.reason}>{t('targets.inside.agents')}</small>
 }
 
 /** The status an operator should believe: disabled, won't run, failing, passing or no data. */
@@ -65,6 +71,8 @@ export function TestStatus({
           </Link>
         ) : privateAddress !== undefined ? (
           <PrivateAddress address={privateAddress} onAllow={onAllowPrivate} />
+        ) : agentsStayOutside(test) ? (
+          <AgentsStayOutside />
         ) : (
           <small className={styles.reason}>{reason}</small>
         )}

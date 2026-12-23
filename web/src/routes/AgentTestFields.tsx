@@ -16,14 +16,24 @@ import styles from './pages.module.css'
  */
 export function AgentTestFields({
   value,
+  call = false,
   onChange,
 }: {
   value: AgentTestChoice
+  /** The agents call the target in place of pinging it. */
+  call?: boolean
   onChange: (next: AgentTestChoice) => void
 }) {
   const { agents, more, loading, failed } = useAgentList()
   const sources = agents.filter((a) => a.id !== value.target)
   const problem = agentTestProblem(value)
+
+  function choose(target: string) {
+    const others = agents.filter((a) => a.id !== target)
+    // Between two agents there is nothing left to choose.
+    const only = target && others.length === 1 && !more ? [others[0].id] : undefined
+    onChange({ ...value, target, sources: only ?? value.sources.filter((id) => id !== target) })
+  }
 
   function toggle(id: string, on: boolean) {
     const next = on ? [...value.sources, id] : value.sources.filter((s) => s !== id)
@@ -40,29 +50,23 @@ export function AgentTestFields({
   if (!loading && agents.length < 2) {
     return (
       <p className={styles.fieldHint} role="status">
-        An agent test needs two enrolled agents. Enroll another agent first.
+        This needs two agents, one at each end. Add another agent first.
       </p>
     )
   }
   return (
     <>
       <Select
-        label="Target agent"
+        label={call ? 'Call this agent' : 'Target agent'}
         value={value.target}
-        onChange={(e) =>
-          onChange({
-            ...value,
-            target: e.target.value,
-            sources: value.sources.filter((s) => s !== e.target.value),
-          })
-        }
+        onChange={(e) => choose(e.target.value)}
         options={[
           { value: '', label: loading ? 'Loading agents…' : 'Choose an agent' },
           ...agents.map((a) => ({ value: a.id, label: agentOption(a) })),
         ]}
       />
       <fieldset className={styles.agentSources}>
-        <legend className={styles.agentSourcesLegend}>Probe from</legend>
+        <legend className={styles.agentSourcesLegend}>{call ? 'Call from' : 'Probe from'}</legend>
         {sources.map((a) => (
           <label key={a.id} className={styles.checkboxLabel}>
             <input
@@ -80,20 +84,24 @@ export function AgentTestFields({
           </p>
         ) : null}
       </fieldset>
-      <Select
-        label="Direction"
-        value={value.direction}
-        onChange={(e) =>
-          onChange({ ...value, direction: e.target.value === 'both' ? 'both' : 'one_way' })
-        }
-        options={[
-          { value: 'one_way', label: 'One way: each source to the target' },
-          { value: 'both', label: 'Both ways: the target probes back (one source)' },
-        ]}
-      />
+      {call ? null : (
+        <Select
+          label="Direction"
+          value={value.direction}
+          onChange={(e) =>
+            onChange({ ...value, direction: e.target.value === 'both' ? 'both' : 'one_way' })
+          }
+          options={[
+            { value: 'one_way', label: 'One way: each source to the target' },
+            { value: 'both', label: 'Both ways: the target probes back (one source)' },
+          ]}
+        />
+      )}
       <p className={styles.fieldHint} role={problem ? 'status' : undefined}>
         {problem ||
-          'Each source pings the target agent and traces the route to it. Agents on a private network also need Allow private targets.'}
+          (call
+            ? 'The agent answers by itself, on UDP port 5004. Nothing has to be set up there, and only your own agents get an answer.'
+            : 'Each source pings the target agent and traces the route to it.')}
       </p>
     </>
   )

@@ -87,7 +87,7 @@ function TestTagContents({
   return (
     <section className={styles.agentBlock} aria-label="Current test tags">
       <Button onClick={() => void load()} disabled={state.kind === 'loading'}>
-        {state.kind === 'idle' ? 'Show current test tags' : 'Refresh current test tags'}
+        {state.kind === 'idle' ? 'Show the tags of these tests' : 'Read the tags again'}
       </Button>
       {state.kind === 'loading' ? <LoadingState label="Loading current test tags…" /> : null}
       {state.kind === 'error' ? (

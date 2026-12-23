@@ -92,6 +92,8 @@ type Host struct {
 	runCtx  context.Context // set while Run is active; nil before and after
 	group   *errgroup.Group
 	central map[string]*centralTest // test id -> running (or pending) central test
+
+	calls callDesk // the ports on which other agents call this one (calls.go)
 }
 
 // centralTest is one central test the host runs. hash identifies its verified
@@ -149,6 +151,7 @@ func (h *Host) Run(ctx context.Context) {
 		g.Go(func() error { h.loop(ctx, s); return nil })
 	}
 	_ = g.Wait() // no schedule goroutine returns an error; ctx is the only exit
+	h.calls.close()
 }
 
 // loop runs one canary on its interval until ctx is canceled.

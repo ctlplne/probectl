@@ -20,10 +20,10 @@ export const emptyAgentTest: AgentTestChoice = { target: '', sources: [], direct
 
 /** agentTestProblem says why a choice cannot be saved yet, or '' when it can. */
 export function agentTestProblem(choice: AgentTestChoice): string {
-  if (!choice.target) return 'Choose the agent to test toward.'
-  if (choice.sources.length === 0) return 'Choose at least one agent to probe from.'
+  if (!choice.target) return 'Choose the agent at the far end.'
+  if (choice.sources.length === 0) return 'Choose at least one agent to start from.'
   if (choice.sources.length > MAX_SOURCE_AGENTS)
-    return `Choose at most ${MAX_SOURCE_AGENTS} agents to probe from.`
+    return `Choose at most ${MAX_SOURCE_AGENTS} agents to start from.`
   if (choice.direction === 'both' && choice.sources.length !== 1)
     return 'Both ways needs exactly one agent to probe from.'
   return ''
@@ -34,7 +34,6 @@ export function agentTestParams(choice: AgentTestChoice): Record<string, string>
   return { source_agents: [...choice.sources].sort().join(','), direction: choice.direction }
 }
 
-/** The tenant's agents that run tests, from every page loaded so far. */
 /** The names of all agents and collectors, by their ID. Empty until they are read. */
 export function useAgentNames(enabled = true): ReadonlyMap<string, string> {
   // api-error-covered: query — without the names a page shows what it knows by itself
@@ -50,6 +49,7 @@ export function useAgentNames(enabled = true): ReadonlyMap<string, string> {
   )
 }
 
+/** The tenant's agents that run tests, from every page loaded so far. */
 export function useAgentList(enabled = true): {
   agents: Agent[]
   more: boolean
@@ -81,6 +81,7 @@ export function agentTestSummary(
   const name = (id: string) => names.get(id) ?? id
   const sources = (test.params?.source_agents ?? '').split(',').filter(Boolean).map(name)
   const target = name(test.target ?? '')
+  if (test.params?.measure === 'voice') return `calls from ${sources.join(', ')} to ${target}`
   if (test.params?.direction === 'both' && sources.length === 1) {
     return `between ${sources[0]} and ${target}, both ways`
   }

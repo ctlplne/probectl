@@ -40,6 +40,10 @@ func TestAgentTestValidation(t *testing.T) {
 		{"duplicate source", agentB, map[string]string{SourceAgentsParam: agentA + "," + agentA}, "twice"},
 		{"both ways with two sources", agentB, map[string]string{SourceAgentsParam: agentA + "," + agentC, DirectionParam: DirectionBoth}, "exactly one source"},
 		{"unknown direction", agentB, map[string]string{SourceAgentsParam: agentA, DirectionParam: "sideways"}, "must be one_way or both"},
+		{"a call", agentB, map[string]string{SourceAgentsParam: agentA, MeasureParam: " Voice "}, ""},
+		{"a call on another port", agentB, map[string]string{SourceAgentsParam: agentA, MeasureParam: MeasureVoice, VoicePortParam: "16384"}, ""},
+		{"unknown measure", agentB, map[string]string{SourceAgentsParam: agentA, MeasureParam: "video"}, "must be ping or voice"},
+		{"a port that needs extra rights", agentB, map[string]string{SourceAgentsParam: agentA, MeasureParam: MeasureVoice, VoicePortParam: "53"}, "from 1024 to 65535"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -51,6 +55,45 @@ func TestAgentTestValidation(t *testing.T) {
 				t.Fatalf("Clean error = %v, want it to mention %q", err, tc.wantErr)
 			}
 		})
+	}
+}
+
+// A called agent answers for as long as a test calls it: the target, and the
+// source as well when the test goes both ways.
+func TestAgentTestSaysWhoAnswersItsCalls(t *testing.T) {
+	parse := func(params map[string]string) AgentTest {
+		t.Helper()
+		params[SourceAgentsParam] = agentA
+		spec, err := Clean(agentSpec(agentB, params))
+		if err != nil {
+			t.Fatal(err)
+		}
+		at, err := ParseAgentTest(spec.Target, spec.Params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return at
+	}
+	pings, calls := parse(map[string]string{}), parse(map[string]string{MeasureParam: MeasureVoice})
+	both := parse(map[string]string{MeasureParam: MeasureVoice, DirectionParam: DirectionBoth})
+	if pings.VoicePort != 0 || calls.VoicePort != DefaultVoicePort {
+		t.Fatalf("ports = %d for pings and %d for a call", pings.VoicePort, calls.VoicePort)
+	}
+	for _, tc := range []struct {
+		name  string
+		test  AgentTest
+		agent string
+		want  bool
+	}{
+		{"pings need no answering agent", pings, agentB, false},
+		{"the target answers", calls, agentB, true},
+		{"the caller does not", calls, agentA, false},
+		{"both do when both call", both, agentA, true},
+		{"nobody else does", both, agentC, false},
+	} {
+		if got := tc.test.Answers(tc.agent); got != tc.want {
+			t.Errorf("%s: Answers = %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }
 

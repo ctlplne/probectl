@@ -57,6 +57,22 @@ func TestRunCheckSaysWhichAgentsCanRenderAPage(t *testing.T) {
 	}
 }
 
+// A ping that is answered in a tenth of a millisecond is not slow because its
+// run waits between the packets, and a call is not slow because it lasts.
+func TestLatencyOfATestIsItsRoundTrip(t *testing.T) {
+	at := time.Unix(1_700_000_000, 0).UTC()
+	run := ResultView{AgentID: "a1", Type: "voice", Success: true, DurationMs: 3324, ObservedAt: at,
+		Metrics: map[string]float64{"rtt.avg.ms": 0.5}, Attributes: map[string]string{otel.AttrTestID: "call"}}
+	page := ResultView{AgentID: "a1", Type: "http", Success: true, DurationMs: 62, ObservedAt: at,
+		Metrics: map[string]float64{"http.total.ms": 62}, Attributes: map[string]string{otel.AttrTestID: "page"}}
+	got := testHealths([]ResultView{run, page}, []ResultView{run, page}, map[string]bool{"call": true, "page": true})
+	for id, want := range map[string]float64{"call": 0.5, "page": 62} {
+		if h := got[id]; h.LatencyMs == nil || *h.LatencyMs != want || len(h.Recent) != 1 || h.Recent[0].DurationMs != want {
+			t.Errorf("%s: health = %+v, want a latency of %v ms", id, h, want)
+		}
+	}
+}
+
 func TestTestHealthsSummariseLatestAndRecentPerTest(t *testing.T) {
 	at := time.Unix(1_700_000_000, 0).UTC()
 	rv := func(test, agent string, ok bool, ms float64, offset int, errText string) ResultView {

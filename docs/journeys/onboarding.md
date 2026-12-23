@@ -162,8 +162,9 @@ host ([Central tests](../configuration.md#central-tests-test_sync)).
 
 Tests refuse private and loopback addresses unless two things agree. The test carries
 the per-test `allow_private_targets` exception, and the sensor's own configuration
-allows it. The web form asks with **Allow an address inside your network**, which is
-off until you choose it and goes off again when you change the type
+allows it. The web form has **Allow an address inside your network**, which is
+off until you choose it and goes off again when you change the type. When the target looks
+like such an address and the box is off, the form asks before it creates the test
 ([`OnboardingPage.tsx`](../../web/src/routes/OnboardingPage.tsx)). The exception needs the admin-only `test.allow_private` permission and is
 written to the audit trail
 ([Configuration](../configuration.md#when-to-set-allow_private_targets-true)).

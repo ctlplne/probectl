@@ -861,6 +861,28 @@ export const es: Catalog = {
   'planes.flow.range.24h': 'Últimas 24 horas',
   'planes.flow.range.168h': 'Últimos 7 días',
   'planes.flow.view.placeholder': 'Sedes con más tráfico hoy',
+  'planes.flow.limit.note':
+    'La regla permite {limit}. La línea plana es ese límite y la otra es todo el tráfico que cuenta la regla. Abajo está quién lo genera.',
+  'planes.flow.limit.all': 'Todo',
+  'planes.flow.limit.line': 'El límite de la regla',
+  'targets.inside.ask':
+    '{address} parece una dirección dentro de su red. ¿Puede esta prueba ir allí? El registro de auditoría guarda su respuesta.',
+  'targets.inside.admin':
+    '{address} parece una dirección dentro de su red. Solo un administrador puede permitir que una prueba vaya allí, así que esta espera hasta que alguien lo haga.',
+  'targets.inside.back': 'No, cambiarla',
+  'targets.inside.yes': 'Sí, crearla',
+  'targets.inside.anyway': 'Crearla de todos modos',
+  'targets.inside.title': '¿Permitir que {name} entre en su red?',
+  'targets.inside.why':
+    '{address} está dentro de una red privada, y una prueba solo va allí cuando un administrador lo permite. El registro de auditoría guarda que usted lo hizo.',
+  'targets.inside.no': 'Cancelar',
+  'targets.inside.allow': 'Permitirlo',
+  'targets.inside.allowed': '{name} puede entrar en su red',
+  'targets.inside.soon': 'Sus agentes lo aplican en menos de un minuto.',
+  'targets.inside.agents':
+    'Estos agentes se configuraron para no entrar en redes privadas. Instálelos de nuevo y permítalo allí, o ponga test_sync.allow_private_targets: true en su archivo.',
+  'incidents.room.tools':
+    'Más herramientas: de quién es la culpa, qué hizo a su tráfico, un paquete para su operador, un informe escrito',
   'planes.flow.explorer': 'Combine más campos en el Explorador',
   'command.copy': 'Copiar',
   'command.copied': 'Copiado',
@@ -1963,7 +1985,7 @@ export const es: Catalog = {
   'onboarding.progress.ready': '{label}: hecho',
   'onboarding.progress.credential': 'Comando de instalación',
   'onboarding.progress.credential.created':
-    'Ya ha creado uno. Ejecútelo en un equipo y seguirán los pasos siguientes.',
+    'Ya tiene uno. Los pasos siguientes dicen si un agente lo ha usado.',
   'onboarding.progress.credential.waiting': 'Cree uno abajo, en Añadir un agente de pruebas.',
   'onboarding.progress.connected': 'Agente conectado',
   'onboarding.progress.connected.ready': 'Un agente ha llegado a este servidor.',
@@ -1979,7 +2001,7 @@ export const es: Catalog = {
   'onboarding.progress.finding.waiting': 'Aparecerá en esta página.',
   'onboarding.planeChooser.title': 'Lo que probectl puede vigilar',
   'onboarding.planeChooser.description':
-    'Cada uno tiene un pequeño programa propio que envía lo que ve. Empiece por las pruebas y añada los demás cuando los quiera.',
+    'Cada uno tiene un pequeño programa propio que envía lo que ve: un agente para las pruebas, un colector para los demás. Empiece por las pruebas y añada los demás cuando los quiera.',
   'onboarding.field.prerequisites': 'Necesita',
   'onboarding.field.firstSignal': 'Verá',
   'onboarding.producer.open': 'Abrir',
@@ -2233,6 +2255,7 @@ export const es: Catalog = {
   'links.cancel': 'Cancelar',
   'addAgent.title': 'Añadir un agente de pruebas',
   'addAgent.name': 'Nombre',
+  'addAgent.nameExample': 'por ejemplo, oficina-norte',
   'addAgent.nameHint':
     'Cómo lo llama esta consola, por ejemplo el sitio donde está. Vacío significa el nombre del propio equipo.',
   'addAgent.host': 'Dónde se ejecutará',
@@ -2292,7 +2315,7 @@ export const es: Catalog = {
   'onboarding.test.intervalHint': '10 o más.',
   'onboarding.test.allowPrivate': 'Permitir una dirección dentro de su red',
   'onboarding.test.allowPrivateHint':
-    'Hace falta para 127.0.0.1 y para direcciones dentro de su red. Solo pueden hacerlo los administradores y queda en el registro de auditoría. El agente también debe permitirlo: el comando de instalación lo pregunta, y un archivo escrito por usted necesita test_sync.allow_private_targets: true.',
+    'Para direcciones como 10.0.0.5 y 127.0.0.1. Solo pueden hacerlo los administradores y queda en el registro de auditoría.',
   'onboarding.test.configHint':
     'Sus agentes recogen esta prueba por sí solos y la inician en cerca de un minuto.',
   'onboarding.test.privateTargets.single':

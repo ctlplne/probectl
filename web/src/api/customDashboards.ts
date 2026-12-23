@@ -11,6 +11,8 @@ import { apiFetch, isApiStatus } from './client'
 export type CustomPanelKind =
   'test_metric' | 'test_grid' | 'stat' | 'alerts' | 'flow_top' | 'flow_chart'
 export type CustomTestMetric = 'latency' | 'availability' | 'loss' | 'rtt'
+/** What the history of one test shows: a call has a quality as well. */
+export type TestMeasure = CustomTestMetric | 'quality' | 'jitter'
 export type CustomStatMetric =
   'open_incidents' | 'firing_alerts' | 'failing_tests' | 'agents_online'
 /** What a traffic panel splits the traffic by. */
@@ -99,11 +101,13 @@ export function useDeleteCustomDashboard() {
 }
 
 /** The probe series each test measurement charts, and how to scale it. */
-export const TEST_METRIC_SERIES: Record<CustomTestMetric, { series: string; scale: number }> = {
+export const TEST_METRIC_SERIES: Record<TestMeasure, { series: string; scale: number }> = {
   latency: { series: 'probectl_probe_duration_seconds', scale: 1000 },
   availability: { series: 'probectl_probe_success', scale: 100 },
   loss: { series: 'probectl_probe_loss_ratio', scale: 100 },
   rtt: { series: 'probectl_probe_rtt_avg_ms', scale: 1 },
+  quality: { series: 'probectl_probe_voice_mos', scale: 1 },
+  jitter: { series: 'probectl_probe_voice_jitter_ms', scale: 1 },
 }
 
 export const WINDOW_MS: Record<CustomDashboardWindow, number> = {
@@ -168,7 +172,7 @@ export const retryMetricSeries = (failureCount: number, error: unknown) =>
 /** testMetricSeriesQuery reads one test's measurement over the window. */
 export function testMetricSeriesQuery(
   testID: string,
-  metric: CustomTestMetric,
+  metric: TestMeasure,
   window: CustomDashboardWindow,
 ) {
   const { series, scale } = TEST_METRIC_SERIES[metric]

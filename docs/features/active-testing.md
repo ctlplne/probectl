@@ -80,6 +80,7 @@ A sensor refuses a central test with one of these reasons, counted in
 | `interval_below_floor` | The interval is under `test_sync.min_interval`. |
 | `private_target` | The target is a private, loopback or link-local address, and the sensor policy or the test lacks the audited override. |
 | `peer_address_unknown` | The other agent of an agent-to-agent test has not reported an address. |
+| `call_port_unavailable` | Other agents call this sensor in a voice test, and something else on its computer uses that [UDP](../glossary.md#tcp-and-udp) port. |
 | `needs_browser` | The test renders its page, and this sensor has no browser. |
 | `invalid_test` | The test ID is malformed or repeated, or the plugin rejected the parameters. |
 
@@ -144,7 +145,7 @@ has the rules and the defaults, including the per-type timeout used when
 | `voice` | A simulated [RTP](../glossary.md#rtp) (Real-time Transport Protocol) call | `host:port` | At least one echo returns. | See [Voice / RTP tests](../voice.md) |
 | `sip` | An `OPTIONS` request to a phone server ([SIP](../glossary.md#sip)) | A host, with a port if it is not the usual one | The server answers with a status below 500. | `transport` `udp`, `tcp` or `tls`, `count` 1 to 100, `dscp` 0 to 63, `port`, `ca_file` |
 | `noop` | Nothing | None | Always. It exercises the sensor's schedule, buffer and delivery. | None |
-| `agent` | ICMP echo requests to another of your agents, and its path | The target agent's ID, with the probing agents in `source_agents` | At least one reply arrives, as for `icmp`. | `source_agents`, `direction` (`one_way` or `both`), and the `icmp` parameters |
+| `agent` | ICMP echo requests or a voice call to another of your agents, and its path | The target agent's ID, with the probing agents in `source_agents` | At least one reply arrives, as for `icmp`. | `source_agents`, `direction` (`one_way` or `both`), `measure` (`ping` or `voice`), and the parameters of `icmp` or `voice` |
 | `a2a` | Brokered two-way probes | Not a scheduled test | See [Agent-to-agent](#network-tests-and-agent-to-agent) | None |
 
 The defaults and meanings of each parameter are in
@@ -272,7 +273,9 @@ target agent at the address that agent reported, and traces the route there.
 With `params.direction: both` and one source, the target agent probes back, so
 the Path page draws the route in both directions. The agents resolve each other
 from the signed test set, not from the definition, and only the agents a test
-names run it. [Agent-to-agent paths](../path-discovery.md#agent-to-agent-paths)
+names run it. With `params.measure: voice` the sources call the target agent in place
+of pinging it, and the result says how a phone call would sound
+([Voice](../voice.md#call-another-of-your-sensors)). [Agent-to-agent paths](../path-discovery.md#agent-to-agent-paths)
 has the details and limits.
 
 ```bash
@@ -596,8 +599,9 @@ their next test set, within a minute. Through the API, `PUT /v1/tests/{id}` take
 whole test, so send every field you want to keep.
 
 A test that stopped at a private address says so in the list. Somebody who holds
-`test.allow_private` sees **Allow it** there, which opens the same dialog with the box
-ticked. The sensor's own settings must allow it too
+`test.allow_private` sees **Allow it** there, and allows it with one answer. A new test whose
+target looks like a private address is asked about before it is created. The sensor's own
+settings must allow it too
 ([Configuration](../configuration.md#when-to-set-allow_private_targets-true)).
 
 ## Run a saved test now

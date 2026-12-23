@@ -15,6 +15,21 @@ import (
 	"golang.org/x/sys/unix"
 )
 
+// listenControl marks what a listening socket sends with the given DSCP (0 = no
+// control func). It sets both families, because one socket can serve both.
+// Best-effort, as for dialControl.
+func listenControl(dscp int) func(network, address string, c syscall.RawConn) error {
+	if dscp == 0 {
+		return nil
+	}
+	return func(_, _ string, rc syscall.RawConn) error {
+		return rc.Control(func(fd uintptr) {
+			_ = unix.SetsockoptInt(int(fd), unix.IPPROTO_IP, unix.IP_TOS, dscp<<2)
+			_ = unix.SetsockoptInt(int(fd), unix.IPPROTO_IPV6, unix.IPV6_TCLASS, dscp<<2)
+		})
+	}
+}
+
 // dialControl returns a net.Dialer.Control that marks outgoing packets with the
 // given DSCP (0 = no control func). The address family is taken from the resolved
 // remote address. Best-effort: setsockopt errors are ignored.

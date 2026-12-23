@@ -9,7 +9,7 @@ import { ApiError } from '../api/client'
 import { useUpdateTest, type Test } from '../api/tests'
 import { Button, Field, Modal, useToast } from '../components'
 import { useI18n } from '../i18n/useI18n'
-import { PRIVATE_PARAM } from './privateTarget'
+import { PRIVATE_PARAM, privateAddressOf } from './privateTarget'
 import styles from './pages.module.css'
 
 /** Whether a person may point the test elsewhere: an agent test names an agent, and the steps of a
@@ -23,26 +23,22 @@ const hasTarget = (test: Test) =>
  */
 export function ChangeTestModal({
   test,
-  allowPrivate = false,
   canAllowPrivate,
   onClose,
 }: {
   test: Test
-  /** Opened to allow private addresses: the box is ticked already. */
-  allowPrivate?: boolean
   canAllowPrivate: boolean
   onClose: () => void
 }) {
   const { t } = useI18n()
   const { push } = useToast()
   const update = useUpdateTest()
-  const mayAsk = test.params?.[PRIVATE_PARAM] === 'true'
   const [name, setName] = useState(test.name)
   const [target, setTarget] = useState(test.target ?? '')
   const [interval, setEvery] = useState(String(test.interval_seconds ?? 60))
   const [timeout, setPatience] = useState(String(test.timeout_seconds ?? 3))
   const [enabled, setEnabled] = useState(test.enabled !== false)
-  const [asksPrivate, setAsksPrivate] = useState(mayAsk || allowPrivate)
+  const [asksPrivate, setAsksPrivate] = useState(test.params?.[PRIVATE_PARAM] === 'true')
   const refused =
     update.error instanceof ApiError && /\btarget\b/i.test(update.error.message)
       ? update.error.message
@@ -152,6 +148,66 @@ export function ChangeTestModal({
           </p>
         ) : null}
       </form>
+    </Modal>
+  )
+}
+
+/** One question, for a test that stopped at an address inside a network. */
+export function AllowPrivateModal({ test, onClose }: { test: Test; onClose: () => void }) {
+  const { t } = useI18n()
+  const { push } = useToast()
+  const update = useUpdateTest()
+  const address = privateAddressOf(test) || test.target || test.name
+
+  function allow() {
+    update.mutate(
+      {
+        id: test.id,
+        input: {
+          name: test.name,
+          type: test.type,
+          target: test.target ?? '',
+          interval_seconds: test.interval_seconds ?? 60,
+          timeout_seconds: test.timeout_seconds ?? 3,
+          enabled: test.enabled !== false,
+          params: { ...test.params, [PRIVATE_PARAM]: 'true' },
+        },
+      },
+      {
+        onSuccess: () => {
+          push({
+            tone: 'success',
+            title: t('targets.inside.allowed', { name: test.name }),
+            message: t('targets.inside.soon'),
+          })
+          onClose()
+        },
+      },
+    )
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={t('targets.inside.title', { name: test.name })}
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            {t('targets.inside.no')}
+          </Button>
+          <Button variant="primary" onClick={allow} disabled={update.isPending}>
+            {t('targets.inside.allow')}
+          </Button>
+        </>
+      }
+    >
+      <p>{t('targets.inside.why', { address })}</p>
+      {update.isError ? (
+        <p role="alert" className="text-caption text-destructive">
+          {update.error.message}
+        </p>
+      ) : null}
     </Modal>
   )
 }

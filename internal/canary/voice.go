@@ -69,6 +69,7 @@ type voiceCanary struct {
 	seconds int
 	dscp    int
 	timeout time.Duration
+	callKey []byte // set when the target is another agent of the tenant
 }
 
 // NewVoice builds the RTP voice canary. Target is host:port (or Params
@@ -79,7 +80,7 @@ func NewVoice(cfg Config) (Canary, error) {
 	if err != nil {
 		return nil, fmt.Errorf("voice: %w", err)
 	}
-	c := &voiceCanary{host: host, port: port, codec: voiceCodecs["g711"], seconds: 3, dscp: 46, timeout: cfg.Timeout, guard: GuardFromParams(cfg.Params)}
+	c := &voiceCanary{host: host, port: port, codec: voiceCodecs["g711"], seconds: 3, timeout: cfg.Timeout, guard: GuardFromParams(cfg.Params), callKey: cfg.CallKey}
 	if err := c.guard.CheckHost(host); err != nil {
 		return nil, fmt.Errorf("voice: %w", err)
 	}
@@ -96,10 +97,18 @@ func NewVoice(cfg Config) (Canary, error) {
 	if err := intParam("voice", cfg.Params, "duration_seconds", &c.seconds, 1, 10); err != nil {
 		return nil, err
 	}
-	if err := intParam("voice", cfg.Params, "dscp", &c.dscp, 0, 63); err != nil {
+	if c.dscp, err = VoiceDSCP(cfg.Params); err != nil {
 		return nil, err
 	}
 	return c, nil
+}
+
+// VoiceDSCP is the priority that a voice test marks its packets with: EF, as
+// phones do, unless the test says otherwise.
+func VoiceDSCP(params map[string]string) (int, error) {
+	dscp := 46
+	err := intParam("voice", params, "dscp", &dscp, 0, 63)
+	return dscp, err
 }
 
 // Describe returns the voice canary spec.
@@ -148,7 +157,7 @@ func (c *voiceCanary) Run(ctx context.Context) (Result, error) {
 
 	if stats.Received == 0 {
 		res.Success = false
-		res.Error = fmt.Sprintf("no RTP echoes from %s (%d sent) — voice path unmeasurable", addr, count)
+		res.Error = c.unanswered(addr, count)
 		return res, nil
 	}
 	res.Success = true
@@ -165,6 +174,14 @@ func (c *voiceCanary) Run(ctx context.Context) (Result, error) {
 	res.Metrics["voice.loss.pct"] = round(lossPct, 2)
 	res.Attributes["probectl.voice.jitter_buffer_ms"] = fmt.Sprintf("%.0f", jbMs)
 	return res, nil
+}
+
+// unanswered says what a call without a single answer means.
+func (c *voiceCanary) unanswered(addr string, sent int) string {
+	if c.callKey != nil {
+		return fmt.Sprintf("the agent at %s did not answer the call (%d packets sent): UDP port %s must be open on the way to it, and it must run v0.7.11 or later", addr, sent, c.port)
+	}
+	return fmt.Sprintf("nothing came back from %s (%d packets sent): what listens there must send every packet back, which a phone server does not do", addr, sent)
 }
 
 // stream sends count RTP packets at codec cadence and collects echo arrival
@@ -195,6 +212,9 @@ func (c *voiceCanary) stream(ctx context.Context, conn net.Conn, start time.Time
 			if binary.BigEndian.Uint32(buf[8:12]) != ssrc {
 				continue // not our stream
 			}
+			if c.callKey != nil && !provesCall(c.callKey, buf[:n]) {
+				continue // not from the agent that was called
+			}
 			seq := int(binary.BigEndian.Uint16(buf[2:4]))
 			if seq < 0 || seq >= count {
 				continue
@@ -219,6 +239,9 @@ func (c *voiceCanary) stream(ctx context.Context, conn net.Conn, start time.Time
 		binary.BigEndian.PutUint16(pkt[2:4], uint16(seq))
 		binary.BigEndian.PutUint32(pkt[4:8], ts)
 		ts += c.codec.SamplesPerPk
+		if c.callKey != nil {
+			copy(pkt[rtpHeaderLen:], callProof(c.callKey, pkt[:rtpHeaderLen]))
+		}
 		mu.Lock()
 		sendAt[seq] = time.Now()
 		mu.Unlock()

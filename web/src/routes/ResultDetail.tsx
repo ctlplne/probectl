@@ -203,7 +203,7 @@ function VoiceBreakdown({ r }: { r: LatestResult }) {
             {fmt(m(r, 'voice.r_factor'), '', 1)}
           </>
         ) : (
-          '— (no echoes — voice path unmeasurable)'
+          '— (nothing came back, so there is nothing to score)'
         )}
       </dd>
       <dt>Jitter / loss</dt>
@@ -420,8 +420,10 @@ export function ResultDetail({ test, onClose }: { test: Test; onClose: () => voi
   const scope = `${tenant.id}:${user.id}`
   const latest = useLatestResults(scope)
   const matches = (latest.isError ? [] : (latest.data?.items ?? [])).filter((r) => {
-    if (r.type !== test.type) return false
     const testID = a(r, 'probectl.test.id')
+    // The definition names an agent; its results name the address that was pinged or called.
+    if (test.type === 'agent') return testID === test.id
+    if (r.type !== test.type) return false
     if (r.type === 'browser' && a(r, 'browser.transaction_kind') === 'api') {
       // The agent publishes the origin only, keeping paths and query values private.
       return testID === test.id

@@ -15,8 +15,11 @@ import { useI18n } from '../i18n/useI18n'
 import { AgentTestFields } from './AgentTestFields'
 import { agentTestProblem, useAgentList } from './agentTests'
 import { parseChromeRecording, RecordingError, typesASecret } from './chromeRecording'
+import { InsideQuestion } from './InsideQuestion'
 import styles from './pages.module.css'
+import { insideOf } from './privateTarget'
 import {
+  callsAgent,
   draftProblem,
   emptyDraft,
   kindInfo,
@@ -58,17 +61,31 @@ export function CreateTestModal({
   const [draft, setDraft] = useState<TestDraft>(emptyDraft)
   const [stepError, setStepError] = useState('')
   const [refused, setRefused] = useState<{ target: string; reason: string } | null>(null)
+  // What this test would ask inside a network, while the person is asked about it.
+  const [inside, setInside] = useState<string | null>(null)
+  const { permissions } = useAuth()
+  const { agents } = useAgentList(open && permissions.includes('agent.read'))
+  const names = new Map(agents.map((agent) => [agent.id, agent.name || agent.hostname]))
   const { kind } = draft
   const info = kindInfo(kind)
   const servers = nameServersOf(draft)
-  const problem = kind === 'agent' ? agentTestProblem(draft.agents) : draftProblem(draft)
+  const toAgent = kind === 'agent' || callsAgent(draft)
+  const problem = (toAgent && agentTestProblem(draft.agents)) || draftProblem(draft, names)
   const change = (patch: Partial<TestDraft>) => setDraft((old) => ({ ...old, ...patch }))
 
-  async function submit() {
+  /** Creates it, or first asks about a target inside a network, which agents would refuse. */
+  function start() {
+    const asked = draft.allowPrivate ? undefined : insideOf(draft, agents)
+    if (asked) setInside(asked)
+    else void submit(draft.allowPrivate)
+  }
+
+  async function submit(allowPrivate: boolean) {
+    setInside(null)
     if (!canCreate) return
     let requests
     try {
-      requests = testRequests({ ...draft, allowPrivate: canAllowPrivate && draft.allowPrivate })
+      requests = testRequests({ ...draft, allowPrivate: canAllowPrivate && allowPrivate }, names)
     } catch (error) {
       setStepError(
         error instanceof SyntaxError
@@ -111,22 +128,30 @@ export function CreateTestModal({
       onClose={onClose}
       title="Create test"
       footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-          <Button
-            variant="primary"
-            onClick={() => void submit()}
-            disabled={create.isPending || !canCreate || problem !== ''}
-          >
-            {create.isPending
-              ? 'Creating…'
-              : servers.length > 1
-                ? `Create ${servers.length} tests`
-                : 'Create'}
-          </Button>
-        </>
+        inside ? (
+          <InsideQuestion
+            address={inside}
+            mayAllow={canAllowPrivate}
+            onAnswer={(yes) => (yes ? void submit(true) : setInside(null))}
+          />
+        ) : (
+          <>
+            <Button variant="ghost" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              onClick={start}
+              disabled={create.isPending || !canCreate || problem !== ''}
+            >
+              {create.isPending
+                ? 'Creating…'
+                : servers.length > 1
+                  ? `Create ${servers.length} tests`
+                  : 'Create'}
+            </Button>
+          </>
+        )
       }
     >
       <div className={styles.form}>
@@ -136,8 +161,25 @@ export function CreateTestModal({
           onChange={(event) => change({ kind: event.target.value as TestKind, recording: null })}
           options={TEST_KINDS.map(({ kind: value, label }) => ({ value, label }))}
         />
-        {kind === 'agent' ? (
-          <AgentTestFields value={draft.agents} onChange={(agents) => change({ agents })} />
+        {kind === 'voice' ? (
+          <Select
+            label="The far end of the call"
+            value={draft.voice.far}
+            onChange={(event) =>
+              change({ voice: { ...draft.voice, far: event.target.value as 'agent' | 'echo' } })
+            }
+            options={[
+              { value: 'agent', label: 'Another of your agents' },
+              { value: 'echo', label: 'An address that sends every packet back' },
+            ]}
+          />
+        ) : null}
+        {toAgent ? (
+          <AgentTestFields
+            value={draft.agents}
+            call={kind === 'voice'}
+            onChange={(chosen) => change({ agents: chosen })}
+          />
         ) : kind === 'browser-recorded' ? (
           <RecordingFields draft={draft} onChange={change} />
         ) : (
@@ -150,7 +192,7 @@ export function CreateTestModal({
             hint={info.hint ?? `${info.target}, such as ${info.example}`}
           />
         )}
-        {info.setup ? (
+        {info.setup && !toAgent ? (
           <details>
             <summary>How to set one up</summary>
             <div className="flex flex-col gap-2 pt-2">
@@ -179,12 +221,14 @@ export function CreateTestModal({
           label="Name"
           value={draft.name}
           onChange={(event) => change({ name: event.target.value })}
-          placeholder={suggestedName(draft) || 'edge-dns'}
+          placeholder={suggestedName(draft, names) || 'edge-dns'}
           hint={
-            suggestedName(draft) && !draft.name ? 'Leave it empty to use the grey name.' : undefined
+            suggestedName(draft, names) && !draft.name
+              ? 'Leave it empty to use the gray name.'
+              : undefined
           }
         />
-        {kind === 'agent' ? null : <RunOnFields draft={draft} onChange={change} />}
+        {toAgent ? null : <RunOnFields draft={draft} onChange={change} />}
         <Field
           label="Interval (seconds)"
           type="number"

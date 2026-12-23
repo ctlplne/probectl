@@ -40,7 +40,7 @@ import { InstantTestRunDialog } from './InstantTestRunDialog'
 import { RowActionsMenu } from '../components/RowActionsMenu'
 import { TestLastRun, TestLatency, TestLoss, TestStatus } from './TestHealthCells'
 import { agentTestSummary, useAgentList } from './agentTests'
-import { ChangeTestModal } from './ChangeTest'
+import { AllowPrivateModal, ChangeTestModal } from './ChangeTest'
 import { CreateTestModal } from './CreateTest'
 
 // --- Targets & Tests (live /v1/tests CRUD) ---
@@ -91,7 +91,8 @@ export function TargetsPage() {
   const [resultsFor, setResultsFor] = useState<Test | null>(null)
   const [instantFor, setInstantFor] = useState<Test | null>(null)
   const [codeFor, setCodeFor] = useState<Test | null>(null)
-  const [changing, setChanging] = useState<{ test: Test; allowPrivate?: boolean } | null>(null)
+  const [changing, setChanging] = useState<Test | null>(null)
+  const [allowing, setAllowing] = useState<Test | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<Test | null>(null)
   const [params, setParams] = useSearchParams()
   const defaults = { q: '', type: 'all', enabled: 'all', test_id: '' }
@@ -165,7 +166,7 @@ export function TargetsPage() {
         {
           label: 'Change',
           ariaLabel: `Change ${test.name}`,
-          onSelect: () => setChanging({ test }),
+          onSelect: () => setChanging(test),
           disabled: !canCreateTest,
           disabledReason: 'Requires test.write permission',
         },
@@ -226,11 +227,7 @@ export function TargetsPage() {
       render: (t) => (
         <TestStatus
           test={t}
-          onAllowPrivate={
-            canCreateTest && canAllowPrivate
-              ? () => setChanging({ test: t, allowPrivate: true })
-              : undefined
-          }
+          onAllowPrivate={canCreateTest && canAllowPrivate ? () => setAllowing(t) : undefined}
         />
       ),
     },
@@ -462,12 +459,12 @@ export function TargetsPage() {
 
       {changing ? (
         <ChangeTestModal
-          test={changing.test}
-          allowPrivate={changing.allowPrivate}
+          test={changing}
           canAllowPrivate={canAllowPrivate}
           onClose={() => setChanging(null)}
         />
       ) : null}
+      {allowing ? <AllowPrivateModal test={allowing} onClose={() => setAllowing(null)} /> : null}
       <CreateTestModal
         open={creating && canCreateTest}
         onClose={() => setCreating(false)}

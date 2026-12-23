@@ -227,7 +227,9 @@ target is one agent and `params.source_agents` lists the agents that probe it,
 up to 20. Each source agent pings the target agent and, with `path.enabled`,
 traces the route to it. With `params.direction: both` (one source only) the
 target agent also probes the source, so the route is traced in both
-directions; between two sites it is often different each way.
+directions; between two sites it is often different each way. With
+`params.measure: voice` the sources place a phone call in place of the pings, and
+the target agent answers it ([Call another of your sensors](voice.md#call-another-of-your-sensors)).
 
 The definition names agents, never addresses. When an agent registers, it
 reports the address its peers should probe: `a2a.advertise_host` when set, else
@@ -270,8 +272,8 @@ a test set knows no peer and refuses the run.
 
 What this first version does not do:
 
-- The probe is ICMP echo, and the trace is ICMP as for every test. There is no
-  TCP or UDP agent test; brokered A2A sessions measure over UDP or TCP but do
+- The probe is ICMP echo or a voice call, and the trace is ICMP as for every test.
+  There is no other TCP or UDP agent test; brokered A2A sessions measure over UDP or TCP but do
   not trace the path ([Active testing](features/active-testing.md#network-tests-and-agent-to-agent)).
 - Both directions need exactly one source agent.
 - An agent older than this release refuses the type as `type_not_allowed`.

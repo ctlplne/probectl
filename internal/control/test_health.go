@@ -44,14 +44,17 @@ const privateTargetDetail = "Agents refuse a private or loopback target unless t
 	"Set params.allow_private_targets to \"true\" (needs the test.allow_private permission), " +
 	"and set test_sync.allow_private_targets: true in the config of an agent whose network you own."
 
-// staticRunCheck is what the definition alone decides: a private target
-// without the audited exception is refused by every agent.
 const needsBrowserDetail = "This test renders its page, so only an agent with a browser runs it: " +
 	"use the browser agent image, or set browser.driver to \"browser\" on an agent that has one."
 
 const peerAddressDetail = "An agent-to-agent test needs an address for the agent it probes. " +
 	"That agent reports one when it registers: set a2a.advertise_host in its config, or upgrade it."
 
+const callPortDetail = "The agent that is called answers on a UDP port, params.port or 5004, " +
+	"and something else on that computer uses it: choose another one."
+
+// staticRunCheck is what the definition alone decides: a private target
+// without the audited exception is refused by every agent.
 func staticRunCheck(t store.Test) testRunCheck {
 	if t.Type != "noop" && t.Target != "" && canary.PrivateTarget(t.Target) &&
 		t.Params[canary.AllowPrivateParam] != "true" {
@@ -91,6 +94,8 @@ func runCheck(t store.Test, refusals []store.AgentTestRefusal) testRunCheck {
 		check.Detail += " " + privateTargetDetail
 	case "peer_address_unknown":
 		check.Detail += " " + peerAddressDetail
+	case "call_port_unavailable":
+		check.Detail += " " + callPortDetail
 	case "needs_browser":
 		check.Detail += " " + needsBrowserDetail
 	}
@@ -156,8 +161,8 @@ func testHealths(latest, recent []ResultView, ids map[string]bool) map[string]*t
 			if rv.Error != "" && !rv.ObservedAt.Before(errorAt[id]) {
 				h.LastError, h.Problem, errorAt[id] = rv.Error, alert.PlainFailure(rv.Error), rv.ObservedAt
 			}
-		} else if rv.DurationMs > 0 {
-			latencySum[id] += rv.DurationMs
+		} else if latency := latencyOf(rv); latency > 0 {
+			latencySum[id] += latency
 			latencyN[id]++
 		}
 		if loss := resultLoss(rv); loss != nil && (h.LossRatio == nil || *loss > *h.LossRatio) {
@@ -187,12 +192,22 @@ func testHealths(latest, recent []ResultView, ids map[string]bool) map[string]*t
 		if h == nil || len(h.Recent) >= testHealthRecentPoints {
 			continue
 		}
-		h.Recent = append(h.Recent, testHealthPoint{At: rv.ObservedAt, Success: rv.Success, DurationMs: rv.DurationMs, LossRatio: resultLoss(rv)})
+		h.Recent = append(h.Recent, testHealthPoint{At: rv.ObservedAt, Success: rv.Success, DurationMs: latencyOf(rv), LossRatio: resultLoss(rv)})
 	}
 	for _, h := range out {
 		sort.Slice(h.Recent, func(a, b int) bool { return h.Recent[a].At.Before(h.Recent[b].At) })
 	}
 	return out
+}
+
+// latencyOf is how long the answer took: the round trip, for a test that
+// measures one. Such a run lasts much longer, because it sends several packets
+// and waits between them, or places a call of some seconds.
+func latencyOf(rv ResultView) float64 {
+	if rtt, measured := rv.Metrics["rtt.avg.ms"]; measured {
+		return rtt
+	}
+	return rv.DurationMs
 }
 
 // testListItem is one test as the list and get endpoints return it.

@@ -9,6 +9,7 @@ import { Button, Field, Modal, Select } from '../components'
 import { useAgents } from '../api/agents'
 import { useTests } from '../api/tests'
 import { WATCH_OPTIONS, type WatchKind, type WatchOption, type WatchSubject } from './alertWatch'
+import { sendsPackets } from './testForm'
 import styles from './WatchChooser.module.css'
 
 /**
@@ -116,7 +117,12 @@ function SubjectStep({
     switch (option.subject) {
       case 'test': {
         const test = (tests.data ?? []).find((t) => t.id === value)
-        return onChoose({ key: 'test_id', value, name: test?.name ?? value })
+        return onChoose({
+          key: 'test_id',
+          value,
+          name: test?.name ?? value,
+          sendsPackets: Boolean(test && sendsPackets(test)),
+        })
       }
       case 'agent': {
         const agent = agentItems.find((a) => a.id === value)

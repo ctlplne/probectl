@@ -13,6 +13,7 @@ import (
 	"net/netip"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -20,7 +21,9 @@ import (
 // agents as its target and lists the agents that probe it. Each source agent
 // pings the target agent's advertised address and traces the route to it; a
 // test that runs in both directions (one source only) also has the target
-// probe the source, so the path view can show the route each way.
+// probe the source, so the path view can show the route each way. A test that
+// measures voice places a call instead of the pings: the agent at the other
+// end answers it for as long as the test exists.
 //
 // The definition names agents, never addresses: an agent resolves its peer's
 // address from the signed test bundle, the way a hostname target resolves in
@@ -36,6 +39,16 @@ const (
 	// MaxSourceAgents bounds the agents one test makes probe its target.
 	MaxSourceAgents = 20
 
+	// MeasureParam is what the agents measure: the round trips of pings, or
+	// how a phone call between them would sound.
+	MeasureParam = "measure"
+	MeasurePing  = "ping"
+	MeasureVoice = "voice"
+	// VoicePortParam is the UDP port that the called agent answers on. The
+	// default is the one IANA keeps for RTP.
+	VoicePortParam   = "port"
+	DefaultVoicePort = 5004
+
 	// Forward is a source agent's probes toward the target agent; Reverse is
 	// the target agent's probes back toward the source.
 	Forward = "forward"
@@ -49,6 +62,9 @@ type AgentTest struct {
 	Target  string   // the target agent's id
 	Sources []string // the source agents' ids, sorted
 	Both    bool     // the target agent probes the source back
+	// VoicePort is the UDP port that a called agent answers on; 0 for a test
+	// that pings.
+	VoicePort int
 }
 
 // ParseAgentTest reads an agent test's participants from its definition.
@@ -88,7 +104,35 @@ func ParseAgentTest(target string, params map[string]string) (AgentTest, error) 
 	default:
 		return AgentTest{}, fmt.Errorf("params.%s must be %s or %s", DirectionParam, DirectionOneWay, DirectionBoth)
 	}
+	switch params[MeasureParam] {
+	case "", MeasurePing:
+	case MeasureVoice:
+		port, err := voicePort(params[VoicePortParam])
+		if err != nil {
+			return AgentTest{}, err
+		}
+		test.VoicePort = port
+	default:
+		return AgentTest{}, fmt.Errorf("params.%s must be %s or %s", MeasureParam, MeasurePing, MeasureVoice)
+	}
 	return test, nil
+}
+
+func voicePort(raw string) (int, error) {
+	if raw == "" {
+		return DefaultVoicePort, nil
+	}
+	// An agent without extra rights cannot listen below 1024.
+	port, err := strconv.Atoi(raw)
+	if err != nil || port < 1024 || port > 65535 {
+		return 0, fmt.Errorf("params.%s must be a UDP port from 1024 to 65535", VoicePortParam)
+	}
+	return port, nil
+}
+
+// Answers reports whether agentID answers the calls of this test.
+func (a AgentTest) Answers(agentID string) bool {
+	return a.VoicePort != 0 && (agentID == a.Target || a.Both && agentID == a.Sources[0])
 }
 
 // Participants lists every agent that probes in this test.
@@ -118,8 +162,7 @@ func (a AgentTest) Role(agentID string) (peer, direction string, ok bool) {
 func normalizeAgentTest(s Spec) Spec {
 	s.Target = strings.ToLower(s.Target)
 	raw, ok := s.Params[SourceAgentsParam]
-	direction, hasDirection := s.Params[DirectionParam]
-	if !ok && !hasDirection {
+	if len(s.Params) == 0 {
 		return s
 	}
 	params := maps.Clone(s.Params)
@@ -133,8 +176,10 @@ func normalizeAgentTest(s Spec) Spec {
 		slices.Sort(ids)
 		params[SourceAgentsParam] = strings.Join(ids, ",")
 	}
-	if hasDirection {
-		params[DirectionParam] = strings.ToLower(strings.TrimSpace(direction))
+	for _, name := range []string{DirectionParam, MeasureParam, VoicePortParam} {
+		if value, given := params[name]; given {
+			params[name] = strings.ToLower(strings.TrimSpace(value))
+		}
 	}
 	s.Params = params
 	return s

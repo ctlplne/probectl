@@ -807,6 +807,28 @@ export const ar: Partial<Catalog> = {
   'planes.flow.range.24h': 'آخر 24 ساعة',
   'planes.flow.range.168h': 'آخر 7 أيام',
   'planes.flow.view.placeholder': 'أكثر المواقع ازدحامًا اليوم',
+  'planes.flow.limit.note':
+    'تسمح القاعدة بـ {limit}. الخط المستوي هو هذا الحد، والآخر هو كل حركة البيانات التي تحسبها القاعدة. وفي الأسفل من يولّدها.',
+  'planes.flow.limit.all': 'الكل',
+  'planes.flow.limit.line': 'حدّ القاعدة',
+  'targets.inside.ask':
+    'يبدو أن {address} عنوان داخل شبكتك. هل يُسمح لهذا الاختبار بالوصول إليه؟ يحتفظ سجل التدقيق بإجابتك.',
+  'targets.inside.admin':
+    'يبدو أن {address} عنوان داخل شبكتك. لا يمكن إلا لمسؤول أن يسمح لاختبار بالوصول إليه، لذا ينتظر هذا الاختبار حتى يسمح أحدهم بذلك.',
+  'targets.inside.back': 'لا، سأغيّره',
+  'targets.inside.yes': 'نعم، أنشئه',
+  'targets.inside.anyway': 'أنشئه على أي حال',
+  'targets.inside.title': 'هل تسمح لـ {name} بالدخول إلى شبكتك؟',
+  'targets.inside.why':
+    '{address} داخل شبكة خاصة، ولا يصل إليه اختبار إلا حين يسمح مسؤول بذلك. ويحتفظ سجل التدقيق بأنك سمحت به.',
+  'targets.inside.no': 'إلغاء',
+  'targets.inside.allow': 'السماح',
+  'targets.inside.allowed': 'يمكن لـ {name} الدخول إلى شبكتك',
+  'targets.inside.soon': 'يطبّق وكلاؤه ذلك خلال دقيقة.',
+  'targets.inside.agents':
+    'أُعدّ هؤلاء الوكلاء للبقاء خارج الشبكات الخاصة. ثبّتهم من جديد واسمح بذلك هناك، أو اضبط test_sync.allow_private_targets: true في ملفهم.',
+  'incidents.room.tools':
+    'أدوات أخرى: من المسؤول، وما فعله بحركة بياناتك، وحزمة لمزوّدك، وتقرير مكتوب',
   'planes.flow.explorer': 'ادمج حقولًا أكثر في المستكشف',
   'command.copy': 'نسخ',
   'command.copied': 'تم النسخ',
@@ -1866,7 +1888,7 @@ export const ar: Partial<Catalog> = {
   'onboarding.progress.ready': '{label}: تم',
   'onboarding.progress.credential': 'أمر التثبيت',
   'onboarding.progress.credential.created':
-    'لقد أنشأت واحدًا. شغّله على حاسوب وستتبعه الخطوات التالية.',
+    'لديك واحد. تقول الخطوات التالية ما إذا كان وكيل قد استخدمه.',
   'onboarding.progress.credential.waiting': 'أنشئ واحدًا أدناه ضمن إضافة وكيل اختبار.',
   'onboarding.progress.connected': 'الوكيل متصل',
   'onboarding.progress.connected.ready': 'وصل وكيل إلى هذا الخادم.',
@@ -1882,7 +1904,7 @@ export const ar: Partial<Catalog> = {
   'onboarding.progress.finding.waiting': 'ستظهر في هذه الصفحة.',
   'onboarding.planeChooser.title': 'ما يمكن لـ probectl مراقبته',
   'onboarding.planeChooser.description':
-    'لكل منها برنامج صغير خاص يرسل ما يراه. ابدأ بالاختبارات وأضف البقية متى أردت.',
+    'لكل منها برنامج صغير خاص يرسل ما يراه: وكيل للاختبارات، وجامع لما سواها. ابدأ بالاختبارات وأضف البقية متى أردت.',
   'onboarding.field.prerequisites': 'يحتاج إلى',
   'onboarding.field.firstSignal': 'سترى',
   'onboarding.producer.open': 'فتح',
@@ -2123,6 +2145,7 @@ export const ar: Partial<Catalog> = {
   'links.cancel': 'إلغاء',
   'addAgent.title': 'إضافة وكيل اختبار',
   'addAgent.name': 'الاسم',
+  'addAgent.nameExample': 'مثل branch-office',
   'addAgent.nameHint':
     'الاسم الذي تعرضه هذه الوحدة، مثل الموقع الذي يوجد فيه. إذا تُرك فارغاً يُستخدم اسم ذلك الجهاز.',
   'addAgent.host': 'أين سيعمل',
@@ -2179,7 +2202,7 @@ export const ar: Partial<Catalog> = {
   'onboarding.test.intervalHint': '10 أو أكثر.',
   'onboarding.test.allowPrivate': 'السماح بعنوان داخل شبكتك',
   'onboarding.test.allowPrivateHint':
-    'مطلوب لـ 127.0.0.1 وللعناوين داخل شبكتك. المسؤولون وحدهم يمكنهم ذلك، ويُحفظ في سجل التدقيق. ويجب أن يسمح الوكيل بذلك أيضًا: يسأل أمر التثبيت عن هذا، والملف الذي كتبته بنفسك يحتاج إلى test_sync.allow_private_targets: true.',
+    'لعناوين مثل 10.0.0.5 و127.0.0.1. المسؤولون وحدهم يمكنهم ذلك، ويُحفظ في سجل التدقيق.',
   'onboarding.test.configHint': 'يجلب وكلاؤك هذا الاختبار من تلقاء أنفسهم ويبدؤونه خلال نحو دقيقة.',
   'onboarding.test.privateTargets.single':
     'تثبيت لمستأجر واحد: أنت تشغّل مستوى التحكم هذا والوكيل معًا، لذا تسمح الكتلة بالأهداف الخاصة ويعمل اختبار 127.0.0.1. تبقى القيمة الافتراضية للوكيل false؛ وهذا الإعداد يفعّلها بشكل ظاهر.',

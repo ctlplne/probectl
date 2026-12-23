@@ -46,6 +46,10 @@ type Bundle struct {
 	// reported none is absent. Omitted when no agent test names an agent, so
 	// a tenant without agent tests signs the same bytes as before.
 	Peers map[string]string `json:"peers,omitempty"`
+	// CallKey proves a call test's packets (testspec.MeasureVoice) to the agent
+	// that answers them: it belongs to the tenant, and only its agents get it,
+	// over mTLS. Omitted when no enabled test calls an agent.
+	CallKey []byte `json:"call_key,omitempty"`
 }
 
 // Signed is the wire form: the canonical bundle bytes plus the detached

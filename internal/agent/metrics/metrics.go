@@ -356,17 +356,18 @@ func (r *Runtime) UnsupportedUpdate() {
 // one of its tests can be refused for (G9). Whole-bundle reasons keep the last
 // verified set; per-test reasons drop that test only.
 var TestSyncRefusalReasons = []string{
-	"bad_signature",        // bundle: signature does not verify against testsync.pub
-	"malformed",            // bundle: undecodable
-	"stale_version",        // bundle: version not newer than the applied one (replay/rollback)
-	"foreign_tenant",       // bundle: names a tenant other than the certificate's
-	"over_cap",             // bundle: more tests than test_sync.max_tests
-	"type_not_allowed",     // test: canary type not compiled in or not in test_sync.allowed_types
-	"private_target",       // test: private/loopback/link-local target not allowed by this agent
-	"interval_below_floor", // test: interval under test_sync.min_interval
-	"peer_address_unknown", // test: the agent it probes has not said where it is
-	"needs_browser",        // test: renders a page, and this agent has no browser
-	"invalid_test",         // test: the canary refused its definition
+	"bad_signature",         // bundle: signature does not verify against testsync.pub
+	"malformed",             // bundle: undecodable
+	"stale_version",         // bundle: version not newer than the applied one (replay/rollback)
+	"foreign_tenant",        // bundle: names a tenant other than the certificate's
+	"over_cap",              // bundle: more tests than test_sync.max_tests
+	"type_not_allowed",      // test: canary type not compiled in or not in test_sync.allowed_types
+	"private_target",        // test: private/loopback/link-local target not allowed by this agent
+	"interval_below_floor",  // test: interval under test_sync.min_interval
+	"peer_address_unknown",  // test: the agent it probes has not said where it is
+	"call_port_unavailable", // test: this agent cannot listen on the port that others call it on
+	"needs_browser",         // test: renders a page, and this agent has no browser
+	"invalid_test",          // test: the canary refused its definition
 }
 
 // SetTestSyncVersion records the central test-set version now applied.

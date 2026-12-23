@@ -255,14 +255,16 @@ describe('first-run onboarding journey (JOURNEY-001)', () => {
     await user.type(within(firstTest).getByLabelText('Test name'), 'my own computer')
     await user.clear(within(firstTest).getByLabelText('Target'))
     await user.type(within(firstTest).getByLabelText('Target'), '127.0.0.1')
-    await user.click(inside)
     expect(within(firstTest).getByText(/Only administrators may, and the audit log/)).toBeVisible()
-    // G9: the agent's own policy still gates private targets; say so up front.
-    expect(
-      within(firstTest).getByText(/test_sync\.allow_private_targets: true/i),
-    ).toBeInTheDocument()
-
+    expect(inside).not.toBeChecked()
+    // Nobody finds out from a failing test that it may not go there: it is asked before.
     await user.click(within(firstTest).getByRole('button', { name: /create first test/i }))
+    expect(await within(firstTest).findByRole('alert')).toHaveTextContent(
+      /^127\.0\.0\.1 looks like an address inside your network/,
+    )
+    await user.click(
+      within(firstTest).getByRole('button', { name: /^(Yes, create it|Create it anyway)$/ }),
+    )
 
     expect(await screen.findByText(/my own computer is enabled/i)).toBeInTheDocument()
     // G9: enrolled agents pull the test; the handout is the agent's own bound.
@@ -301,13 +303,13 @@ describe('first-run onboarding journey (JOURNEY-001)', () => {
     await user.click(within(agent).getByRole('button', { name: 'Make the install command' }))
 
     expect(await screen.findByText(/pjt_onboarding_agent/)).toBeInTheDocument()
-    expect(screen.getByText(/You have made one\. Run it on a computer/)).toBeInTheDocument()
+    expect(screen.getByText(/You have made one\. The next steps say/)).toBeInTheDocument()
 
     firstRender.unmount()
     vi.stubGlobal('fetch', fetchStub)
     renderApp('/', { me: onboardingWriter })
 
-    expect(await screen.findByText(/You have made one\. Run it on a computer/)).toBeInTheDocument()
+    expect(await screen.findByText(/You have made one\. The next steps say/)).toBeInTheDocument()
     expect(screen.queryByText(/pjt_onboarding_agent/)).not.toBeInTheDocument()
     expect(capture.enroll).toMatchObject({ ttl_seconds: 3600 })
   })

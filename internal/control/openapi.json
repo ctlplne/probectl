@@ -31906,7 +31906,7 @@
       },
       "Test": {
         "type": "object",
-        "description": "A stored test. Older a2a definitions may still be listed, but new a2a tests are refused; use brokered sessions instead. An agent test (type agent) names one of the tenant's agents as its target and lists the agents that probe it in params.source_agents (agent ids separated by commas, at most 20). Each source pings the target agent's advertised address and traces the route to it; with params.direction both (one source only) the target also probes the source, so the path view shows the route each way. An agent test may name only the tenant's own agents.",
+        "description": "A stored test. Older a2a definitions may still be listed, but new a2a tests are refused; use brokered sessions instead. An agent test (type agent) names one of the tenant's agents as its target and lists the agents that probe it in params.source_agents (agent ids separated by commas, at most 20). Each source pings the target agent's advertised address and traces the route to it; with params.direction both (one source only) the target also probes the source, so the path view shows the route each way. With params.measure voice each source places a voice call instead of the pings, and the target agent answers it on the UDP port params.port (5004 by default) for as long as the test is enabled. An agent test may name only the tenant's own agents.",
         "properties": {
           "name": {"type": "string", "minLength": 1, "maxLength": 200},
           "type": {
@@ -31942,7 +31942,7 @@
         "description": "Whether agents will run the test. will_not_run: every agent refuses the definition (a private or loopback target without params.allow_private_targets). refused: at least one agent reported refusing it after applying the tenant's test set.",
         "properties": {
           "state": {"type": "string", "enum": ["ok", "will_not_run", "refused"]},
-          "reason": {"type": "string", "description": "The agent admission reason, for example private_target, type_not_allowed, needs_browser or interval_below_floor."},
+          "reason": {"type": "string", "description": "The agent admission reason, for example private_target, type_not_allowed, needs_browser, call_port_unavailable or interval_below_floor."},
           "detail": {"type": "string", "description": "What to change so agents run the test."},
           "refusing_agents": {
             "type": "array",
@@ -31967,7 +31967,7 @@
           "last_run_at": {"type": "string", "format": "date-time"},
           "agents_reporting": {"type": "integer", "minimum": 0},
           "agents_failing": {"type": "integer", "minimum": 0},
-          "latency_ms": {"type": "number", "description": "Mean duration of the passing agents' latest runs."},
+          "latency_ms": {"type": "number", "description": "Mean round trip of the passing agents' latest runs. For a test that measures no round trip, such as a web test, how long the run took."},
           "loss_ratio": {"type": "number", "minimum": 0, "maximum": 1, "description": "The highest packet loss among the agents' latest runs, when the test type measures it."},
           "last_error": {"type": "string", "description": "The newest error among failing agents."},
           "problem": {"type": "string", "description": "The same error in words, such as: the name shop.example does not exist."},

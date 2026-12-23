@@ -190,7 +190,12 @@ export interface WatchSubject {
   value?: string
   /** Name to show; the subject's display name. */
   name?: string
+  /** A test that measures round trips. How long its run takes says nothing about them. */
+  sendsPackets?: boolean
 }
+
+const RUN_TIME = 'probectl_probe_duration_seconds'
+const ROUND_TRIP = 'probectl_probe_rtt_avg_ms'
 
 function scoped(subject: WatchSubject): Record<string, string> | undefined {
   return subject.key && subject.value ? { [subject.key]: subject.value } : undefined
@@ -214,21 +219,21 @@ export function presetFor(kind: WatchKind, subject: WatchSubject): RulePreset | 
     case 'test-slow':
       return {
         name: who ? `${who} slow` : 'Any test slow',
-        metric: 'probectl_probe_duration_seconds',
+        ...(subject.sendsPackets
+          ? { metric: ROUND_TRIP, threshold: 100, thresholdUnit: 'milliseconds' }
+          : { metric: RUN_TIME, threshold: 1, thresholdUnit: 'seconds' }),
         match,
         comparison: 'gt',
-        threshold: 1,
         severity: 'warning',
         forN: 3,
         watching: who
           ? `Test ${who} takes longer than the threshold`
           : 'Any test takes longer than the threshold',
-        thresholdUnit: 'seconds',
       }
     case 'test-unusual':
       return {
         name: who ? `${who} slower than usual` : 'Any test slower than usual',
-        metric: 'probectl_probe_duration_seconds',
+        metric: subject.sendsPackets ? ROUND_TRIP : RUN_TIME,
         match,
         type: 'baseline',
         comparison: 'gt',

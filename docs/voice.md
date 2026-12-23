@@ -1,9 +1,9 @@
 # Voice / RTP tests
 
 > - **Kind:** Concept
-> - **What it is:** Two test types for phone systems. The `sip` test asks a phone server whether it is alive. The `voice` test sends a simulated phone call of Real-time Transport Protocol ([RTP](glossary.md#rtp)) packets to a target that echoes them, then scores the path with a mean opinion score ([MOS](glossary.md#mos)), a [jitter](glossary.md#jitter) figure and a loss figure.
+> - **What it is:** Two test types for phone systems. The `sip` test asks a phone server whether it is alive. The `voice` test sends a simulated phone call of Real-time Transport Protocol ([RTP](glossary.md#rtp)) packets to another of your [sensors](glossary.md#sensor), or to any target that echoes them, then scores the path with a mean opinion score ([MOS](glossary.md#mos)), a [jitter](glossary.md#jitter) figure and a loss figure.
 > - **Why it exists:** A ping tells you a path is up. It does not tell you whether a call over that path would sound good. The voice test sends packets shaped like a real call and scores what comes back, so you can see call quality before a user complains.
-> - **Use it when:** You need to measure call quality between a [sensor](glossary.md#sensor) and a phone system, a media gateway or any echo service on User Datagram Protocol ([UDP](glossary.md#tcp-and-udp)). Also use it to learn what the scores mean and what they do not mean.
+> - **Use it when:** You need to measure call quality between two offices, or between a sensor and a phone system, a media gateway or any echo service on User Datagram Protocol ([UDP](glossary.md#tcp-and-udp)). Also use it to learn what the scores mean and what they do not mean.
 > - **Read before:** [Active testing](features/active-testing.md) — how tests are created, scheduled and run.
 > - **Read after:** [Deploying agents](deploying-agents.md) — where to place the sensor that runs the test.
 
@@ -51,8 +51,8 @@ call sounds bad when those packets arrive late, arrive unevenly or do not arrive
 The `voice` test is a stunt double for a call. Nobody talks. The
 [sensor](glossary.md#sensor) sends RTP packets of the same size and at the same
 rate as a real call, marks them with the same priority tag, and sends them to a
-target that sends every packet back. From the returning packets it computes
-three numbers:
+target that sends every packet back: another of your sensors, which does that by
+itself, or an echo service. From the returning packets it computes three numbers:
 
 - **MOS** (mean opinion score). The [MOS](glossary.md#mos) is a call-quality
   score. The test computes it with a simplified version of the E-model in
@@ -94,7 +94,8 @@ A run has three steps. All of them happen in the sensor, in
    packet, the loss, the RFC 3550 jitter and then the E-model (next section).
 
 A target that does not echo produces zero matched packets. The test then fails
-with `no RTP echoes from <address> (<n> sent) — voice path unmeasurable`. The
+with `nothing came back from <address> (<n> packets sent): what listens there must
+send every packet back, which a phone server does not do`. The
 result keeps `packets.sent`, `packets.received` and `loss.ratio` (which is 1),
 and omits every `voice.*` metric. The test never invents a score for a silent
 target ([`TestVoiceNoEcho`](../internal/canary/voice_integration_test.go)).
@@ -142,7 +143,43 @@ and G.729 scores below G.711
 ([`voice_test.go`](../internal/canary/voice_test.go),
 [`voice_integration_test.go`](../internal/canary/voice_integration_test.go)).
 
-## Create a voice test
+## Call another of your sensors
+
+The simplest far end of a call is a sensor of your own, in the other office for example.
+Nothing has to be set up there. In the console, choose **Targets & Tests → New test**, the
+type **Voice call**, **Another of your agents** as the far end, the agent to call and the
+agents that call it. From the command line, with the IDs that `probectl agent list` shows:
+
+```sh
+probectl test create --name "call hq to branch" --type agent --target <agent to call> \
+  --param source_agents=<calling agent>,<another one> --param measure=voice
+```
+
+It is an [agent test](path-discovery.md#agent-to-agent-paths) that places a call in place
+of its pings, so its route is traced as well. `codec`, `duration_seconds` and `dscp` mean the
+same as below, and `port` is the UDP port that the called sensor answers on: 5004 unless
+you choose another from 1024 to 65535. A firewall between the two has to let that port
+through.
+
+**Who gets an answer.** The called sensor listens only while an enabled test calls it. It
+sends back only packets that prove themselves with the call key of its [tenant](glossary.md#tenant), and says
+nothing to all others, so nobody can find it by asking or make it send traffic elsewhere.
+The [control plane](glossary.md#control-plane) derives that key for each tenant, and puts it
+into the signed test set that only the tenant's sensors get, over [mTLS](glossary.md#mtls) ([`voice_answer.go`](../internal/canary/voice_answer.go),
+[`source.go`](../internal/testsync/source.go)). The proof takes the place of the first 16
+bytes of sound, so the packets keep the size of a real call. A sensor whose
+`test_sync.allowed_types` leaves out `voice` neither calls nor answers.
+
+A sensor that cannot listen, because something else on its computer uses the port, says so:
+the test shows **Refused by agents** with `call_port_unavailable`. A call that gets no
+answer at all fails with `the agent at <address> did not answer the call`, and names the
+port. Sensors older than v0.7.11 do not know the setting: they ping, and do not answer.
+
+[`TestCallsBetweenAgentsRealStack`](../internal/testsync/call_realstack_integration_test.go)
+runs this on the shipped programs for two tenants on one machine, and shows that the key of
+one tenant opens nothing at the other's sensor.
+
+## Create a voice test to an echo
 
 The example below follows one test: a sensor in your [tenant](glossary.md#tenant)
 measures a media server at `pbx.example.com`, UDP port 5004.
@@ -207,12 +244,12 @@ The integration test uses a loopback socket that copies
 every datagram back
 ([`TestVoiceRTPEcho`](../internal/canary/voice_integration_test.go)).
 
-The agent-to-agent (a2a) responder cannot serve as a voice target. It drops every
+The brokered agent-to-agent (a2a) responder cannot serve as a voice target. It drops every
 datagram that lacks a valid message-authentication code for its session, so it
 never echoes RTP packets
-([`serveUDP`](../internal/canary/a2a.go)). Run a UDP echo service next to the
-phone system or on a host in the far site. Place the sensor as
-[Deploying agents](deploying-agents.md) describes.
+([`serveUDP`](../internal/canary/a2a.go)). Where you can place a sensor, call that sensor
+instead ([above](#call-another-of-your-sensors)); otherwise run a UDP echo service next to the
+phone system or on a host in the far site.
 
 ### DSCP marking
 
@@ -258,8 +295,10 @@ The result-detail page in the web interface shows MOS first, as a coloured badge
 it are the R-factor, jitter, loss with the packet counts, the one-way estimate,
 the average RTT, and a line that names the codec, the model and the one-way
 method ([`ResultDetail.tsx`](../web/src/routes/ResultDetail.tsx)). For a run with
-no echoes it shows `no echoes — voice path unmeasurable` in place of the MOS and
-keeps the packet counts. The form for a new test offers both types
+no echoes it shows `nothing came back, so there is nothing to score` in place of the MOS and
+keeps the packet counts. The history above it draws how a call would have sounded over
+time, with jitter, round trip and loss one choice away
+([`TestHistory.tsx`](../web/src/routes/TestHistory.tsx)). The form for a new test offers both types
 ([`testForm.ts`](../web/src/routes/testForm.ts)).
 
 The model label stays on every result so a computed score is never mistaken for

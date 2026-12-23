@@ -28,6 +28,7 @@ import { flattenAgents, useAgentNames, useAgents } from '../../api/agents'
 import { useFlowTop, type FlowTopRow } from '../../api/planes'
 import type { Test } from '../../api/tests'
 import { useAllTests } from './useAllTests'
+import { sendsPackets } from '../testForm'
 import {
   alignSeries,
   flowRateQuery,
@@ -105,6 +106,10 @@ export function CustomPanel({
   )
 }
 
+/** The latency of a test that sends packets is its round trip: its run also waits between them. */
+const measureOf = (metric: CustomTestMetric, test: Test | undefined): CustomTestMetric =>
+  metric === 'latency' && test && sendsPackets(test) ? 'rtt' : metric
+
 function TestMetricPanel({
   panel,
   metric,
@@ -121,7 +126,9 @@ function TestMetricPanel({
   // api-error-covered: names — part of the ID stays
   const names = useAgentNames()
   const results = useQueries({
-    queries: testIDs.map((testID) => testMetricSeriesQuery(testID, metric, window)),
+    queries: testIDs.map((testID) =>
+      testMetricSeriesQuery(testID, measureOf(metric, testsByID.get(testID)), window),
+    ),
   })
   const loading = results.some((r) => r.isLoading)
   const unavailable = results.some((r) => isApiStatus(r.error, 503))
@@ -204,7 +211,9 @@ function TestGridPanel({
   // api-error-covered: names — part of the ID stays
   const names = useAgentNames()
   const results = useQueries({
-    queries: testIDs.map((testID) => testMetricSeriesQuery(testID, metric, window)),
+    queries: testIDs.map((testID) =>
+      testMetricSeriesQuery(testID, measureOf(metric, testsByID.get(testID)), window),
+    ),
   })
   if (results.some((r) => r.isLoading)) return <LoadingState />
   if (results.some((r) => isApiStatus(r.error, 503)))

@@ -15,3 +15,8 @@ import "syscall"
 func dialControl(_ int) func(network, address string, c syscall.RawConn) error {
 	return nil
 }
+
+// listenControl is a no-op off Linux, for the same reason.
+func listenControl(_ int) func(network, address string, c syscall.RawConn) error {
+	return nil
+}

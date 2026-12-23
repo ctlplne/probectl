@@ -58,7 +58,8 @@ describe('agent-to-agent tests', () => {
     )
     const from = within(dialog).getByRole('group', { name: 'Probe from' })
     expect(within(from).queryByLabelText(/agent-1/)).not.toBeInTheDocument()
-    await user.click(within(from).getByLabelText('branch-1 (198.51.100.10)'))
+    // Of two agents, the other one probes.
+    expect(within(from).getByLabelText('branch-1 (198.51.100.10)')).toBeChecked()
     await user.selectOptions(within(dialog).getByLabelText('Direction'), 'both')
     expect(create).toBeEnabled()
     await user.click(create)
@@ -75,7 +76,7 @@ describe('agent-to-agent tests', () => {
   test('say what is missing before they can be saved', () => {
     const ok = { target: AGENT_1, sources: [BRANCH_1], direction: 'both' as const }
     expect(agentTestProblem(ok)).toBe('')
-    expect(agentTestProblem({ ...ok, target: '' })).toMatch(/agent to test toward/)
+    expect(agentTestProblem({ ...ok, target: '' })).toMatch(/agent at the far end/)
     expect(agentTestProblem({ ...ok, sources: [] })).toMatch(/at least one agent/)
     expect(agentTestProblem({ ...ok, sources: [BRANCH_1, 'other'] })).toMatch(/exactly one/)
     expect(

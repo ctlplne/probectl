@@ -1272,8 +1272,8 @@ func (tn *rcaTenant) renderCitedTestTags(t *testing.T, st *shipped.Stack, other 
 		Expect: []string{"Ask probectl"},
 		Absent: other.identifiers(),
 		Steps: []testsupport.RenderStep{
-			{Click: "Ask", Expect: []string{"Built-in · local/air-gapped", "Show current test tags"}, Absent: []string{"customer-" + tn.mark}},
-			{Click: "Show current test tags", ExpectWithin: `section[aria-label="Current test tags"]`,
+			{Click: "Ask", Expect: []string{"Built-in · local/air-gapped", "Show the tags of these tests"}, Absent: []string{"customer-" + tn.mark}},
+			{Click: "Show the tags of these tests", ExpectWithin: `section[aria-label="Current test tags"]`,
 				Expect: []string{"Current tags for cited test metrics are loaded separately after this answer", "Tag revision", revision,
 					"Test " + tn.testID, "rca_customer", "customer-" + tn.mark}},
 		},
@@ -1306,7 +1306,7 @@ func (tn *rcaTenant) renderAsk(t *testing.T, st *shipped.Stack, other *rcaTenant
 	if tn.prefix == prefixB {
 		// The routing-only answer has no probe citation even though its test
 		// has a current tag. It must not present that tag or a lookup control.
-		page.Absent = append(page.Absent, "Show current test tags", "customer-"+tn.mark)
+		page.Absent = append(page.Absent, "Show the tags of these tests", "customer-"+tn.mark)
 	}
 	res := testsupport.RenderUI(t, page)
 	tn.keep([]byte(res.Text))

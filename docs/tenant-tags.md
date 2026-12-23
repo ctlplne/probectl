@@ -573,7 +573,7 @@ For the independent admission of complete reports, see
 
 ## Current tags on synthetic results
 
-The latest-result detail in the web interface offers **Show current test tags**
+The latest-result detail in the web interface offers **Show the tags of these tests**
 when you hold `tags.read` and `test.read` and the displayed results carry an
 exact `probectl.test.id` attribute
 ([`TestResultTagContext.tsx`](../web/src/routes/TestResultTagContext.tsx)). A

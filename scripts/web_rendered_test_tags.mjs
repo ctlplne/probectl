@@ -496,7 +496,7 @@ export async function runTestTagContextChecks({
             if (mode === "ready") {
               await dialog
                 .getByRole("button", {
-                  name: "Show current test tags",
+                  name: "Show the tags of these tests",
                   exact: true,
                 })
                 .click();
@@ -519,7 +519,7 @@ export async function runTestTagContextChecks({
               });
               await dialog
                 .getByRole("button", {
-                  name: "Refresh current test tags",
+                  name: "Read the tags again",
                   exact: true,
                 })
                 .click();
@@ -607,7 +607,7 @@ export async function runTestTagContextChecks({
               record.no_disclosure =
                 (await dialog
                   .getByRole("button", {
-                    name: "Show current test tags",
+                    name: "Show the tags of these tests",
                     exact: true,
                   })
                   .count()) === 0 &&

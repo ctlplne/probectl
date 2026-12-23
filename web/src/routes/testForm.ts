@@ -155,7 +155,8 @@ export interface TestDraft {
   runOn: string[]
   dns: { record: string; servers: string; transport: string; dnssec: boolean }
   http: { method: string; status: string; text: string; follow: boolean; body: string }
-  voice: { codec: string; seconds: number }
+  /** The far end of a call: another agent, which answers by itself, or an echo at the target. */
+  voice: { codec: string; seconds: number; far: 'agent' | 'echo' }
   sip: { transport: string }
   recording: ChromeRecording | null
   /** Words the last page of a recording must show. */
@@ -182,7 +183,7 @@ export const emptyDraft: TestDraft = {
   runOn: [],
   dns: { record: 'A', servers: '', transport: 'udp', dnssec: false },
   http: { method: 'GET', status: '', text: '', follow: true, body: '' },
-  voice: { codec: 'g711', seconds: 3 },
+  voice: { codec: 'g711', seconds: 3, far: 'agent' },
   sip: { transport: 'udp' },
   recording: null,
   ending: '',
@@ -190,11 +191,29 @@ export const emptyDraft: TestDraft = {
   agents: emptyAgentTest,
 }
 
+/** Tests that send packets and measure how long each answer takes. */
+const SENDS_PACKETS = new Set(['icmp', 'udp', 'tcp', 'voice', 'sip', 'agent'])
+export const sendsPackets = (test: { type?: string }): boolean => SENDS_PACKETS.has(test.type ?? '')
+
+export const callsAgent = (draft: TestDraft): boolean =>
+  draft.kind === 'voice' && draft.voice.far === 'agent'
+
 export const nameServersOf = (draft: TestDraft): string[] =>
   draft.kind === 'dns' ? [...new Set(draft.dns.servers.split(/[\s,]+/).filter(Boolean))] : []
 
+type Names = ReadonlyMap<string, string>
+const NOBODY: Names = new Map()
+
+/** Which agents are at the two ends: "hq to branch". */
+function endsOf({ sources, target }: AgentTestChoice, names: Names): string {
+  const from = sources.map((id) => names.get(id) ?? '').filter(Boolean)
+  const to = names.get(target)
+  if (!to || from.length === 0) return ''
+  return `${from.length > 2 ? `${from.length} agents` : from.join(' and ')} to ${to}`
+}
+
 /** The name a test gets when a person gives none: what it looks at. */
-export function suggestedName(draft: TestDraft): string {
+export function suggestedName(draft: TestDraft, names = NOBODY): string {
   const target = draft.recording?.startURL ?? draft.target.trim()
   let host = target
   try {
@@ -202,8 +221,13 @@ export function suggestedName(draft: TestDraft): string {
   } catch {
     // Not a web address: the target is the name.
   }
+  if (callsAgent(draft)) {
+    const ends = endsOf(draft.agents, names)
+    return ends && `Call from ${ends}`
+  }
   switch (draft.kind) {
     case 'agent':
+      return endsOf(draft.agents, names)
     case 'noop':
       return ''
     case 'dns':
@@ -220,9 +244,9 @@ export function suggestedName(draft: TestDraft): string {
 }
 
 /** Why a draft is not a test yet, or nothing. */
-export function draftProblem(draft: TestDraft): string {
+export function draftProblem(draft: TestDraft, names = NOBODY): string {
   if (draft.kind === 'browser-recorded' && !draft.recording) return 'Add the recording first.'
-  if (!draft.name.trim() && !suggestedName(draft)) return 'Give the test a name.'
+  if (!draft.name.trim() && !suggestedName(draft, names)) return 'Give the test a name.'
   return ''
 }
 
@@ -242,14 +266,14 @@ function pageScript(name: string, url: string): string {
  * each name server, so that each server's answers and failures stay its own.
  * It throws on API steps that are not a list.
  */
-export function testRequests(draft: TestDraft): TestInput[] {
+export function testRequests(draft: TestDraft, names = NOBODY): TestInput[] {
   const { kind } = draft
-  const name = draft.name.trim() || suggestedName(draft)
-  const target =
-    kind === 'agent' ? draft.agents.target : (draft.recording?.startURL ?? draft.target.trim())
+  const name = draft.name.trim() || suggestedName(draft, names)
+  const toAgent = kind === 'agent' || callsAgent(draft)
+  const target = toAgent ? draft.agents.target : (draft.recording?.startURL ?? draft.target.trim())
   const params: Record<string, string> = {}
   if (draft.allowPrivate) params.allow_private_targets = 'true'
-  if (draft.runOn.length > 0 && kind !== 'agent') params.run_on_agents = draft.runOn.join(',')
+  if (draft.runOn.length > 0 && !toAgent) params.run_on_agents = draft.runOn.join(',')
 
   switch (kind) {
     case 'agent':
@@ -265,6 +289,10 @@ export function testRequests(draft: TestDraft): TestInput[] {
       break
     }
     case 'voice':
+      if (toAgent)
+        Object.assign(params, agentTestParams({ ...draft.agents, direction: 'one_way' }), {
+          measure: 'voice',
+        })
       if (draft.voice.codec !== 'g711') params.codec = draft.voice.codec
       if (draft.voice.seconds !== 3) params.duration_seconds = String(draft.voice.seconds)
       break
@@ -309,7 +337,7 @@ export function testRequests(draft: TestDraft): TestInput[] {
     const all = { ...params, ...extra }
     return {
       name,
-      type: kind.startsWith('browser') ? 'browser' : kind,
+      type: kind.startsWith('browser') ? 'browser' : toAgent ? 'agent' : kind,
       target,
       interval_seconds: draft.interval,
       timeout_seconds: kind.startsWith('browser') ? 60 : 3,

@@ -7,7 +7,12 @@
 package agent
 
 import (
+	"bytes"
+	"context"
+	"net"
+	"strconv"
 	"testing"
+	"time"
 
 	"github.com/ctlplne/probectl/internal/canary"
 	"github.com/ctlplne/probectl/internal/testspec"
@@ -126,4 +131,97 @@ func keys(m map[string]*centralTest) []string {
 		out = append(out, k)
 	}
 	return out
+}
+
+// An agent answers calls on the port of each test that calls it, for as long
+// as the applied bundle has such a test, and on no other.
+func TestAgentAnswersCallsWhileATestCallsIt(t *testing.T) {
+	f := newSyncFixture(t, func(c *TestSyncConfig) { c.AllowPrivateTargets = true })
+	f.host.agentID = selfAgent
+	f.sync.reg.Register("voice", canary.NewVoice)
+	f.sync.allowed["voice"] = true
+	t.Cleanup(f.host.calls.close)
+
+	const (
+		callsSelf = "10000000-0000-4000-8000-000000000011"
+		callsPeer = "10000000-0000-4000-8000-000000000012"
+		elsewhere = "10000000-0000-4000-8000-000000000013"
+	)
+	port := freeUDPPort(t)
+	call := map[string]string{
+		testspec.MeasureParam: testspec.MeasureVoice, testspec.VoicePortParam: strconv.Itoa(port),
+		canary.AllowPrivateParam: "true", "duration_seconds": "1",
+	}
+	key := bytes.Repeat([]byte{7}, 32)
+	peers := map[string]string{selfAgent: "127.0.0.1", peerAgent: "127.0.0.1", otherAgent: "127.0.0.1"}
+	accept := func(epoch int64, tests ...testsync.Test) {
+		t.Helper()
+		bundle := testsync.Bundle{TenantID: syncTenant, Epoch: epoch, Tests: tests, Peers: peers, CallKey: key}
+		if err := f.sync.accept(f.sign(bundle), false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// ring calls the port as another agent of the tenant would.
+	ring := func() bool {
+		t.Helper()
+		c, err := canary.NewVoice(canary.Config{Target: net.JoinHostPort("127.0.0.1", strconv.Itoa(port)),
+			Timeout: 200 * time.Millisecond, Params: map[string]string{canary.AllowPrivateParam: "true", "duration_seconds": "1"}, CallKey: key})
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := c.Run(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return res.Success
+	}
+
+	accept(2, agentTestDef(callsPeer, peerAgent, selfAgent, "", call), agentTestDef(elsewhere, peerAgent, otherAgent, testspec.DirectionBoth, call))
+	if ring() {
+		t.Fatal("answers although no test calls this agent")
+	}
+	caller, runs := f.host.central[callsPeer]
+	if want := net.JoinHostPort("127.0.0.1", strconv.Itoa(port)); !runs || caller.sched.target != want || len(f.host.central) != 1 {
+		t.Fatalf("central tests = %v, want one that calls %s", keys(f.host.central), want)
+	}
+	accept(3, agentTestDef(callsSelf, selfAgent, peerAgent, "", call))
+	if !ring() {
+		t.Fatal("does not answer the calls of a test that calls it")
+	}
+	if len(f.host.central) != 0 || len(f.sync.refused) != 0 {
+		t.Fatalf("a called agent runs %v and refuses %v, want neither", keys(f.host.central), f.sync.refused)
+	}
+	accept(4)
+	if ring() {
+		t.Fatal("still answers after the test is gone")
+	}
+
+	// It says why it cannot answer: the port is somebody else's, or its own
+	// settings leave out voice tests.
+	taken, err := net.ListenPacket("udp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer taken.Close()
+	refusedAs := func(want string) {
+		t.Helper()
+		if len(f.sync.refused) != 1 || f.sync.refused[0].GetTestId() != callsSelf || f.sync.refused[0].GetReason() != want {
+			t.Fatalf("refused = %v, want %s", f.sync.refused, want)
+		}
+	}
+	accept(5, agentTestDef(callsSelf, selfAgent, peerAgent, "", call))
+	refusedAs("call_port_unavailable")
+	f.sync.allowed["voice"] = false
+	accept(6, agentTestDef(callsSelf, selfAgent, peerAgent, "", call))
+	refusedAs("type_not_allowed")
+}
+
+func freeUDPPort(t *testing.T) int {
+	t.Helper()
+	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	return conn.LocalAddr().(*net.UDPAddr).Port
 }

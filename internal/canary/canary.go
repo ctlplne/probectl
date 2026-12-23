@@ -46,6 +46,9 @@ type Config struct {
 	// such as object-store artifact prefixes. Result identity is still stamped
 	// by the runtime when records are buffered/emitted.
 	TenantID string `json:"tenant_id,omitempty"`
+	// CallKey is set when a voice test calls another agent of the tenant: the
+	// proof that its packets carry (voice_answer.go). It never leaves the agent.
+	CallKey []byte `json:"-"`
 	// AllowInsecureSkipVerify is retained only so older in-process callers
 	// continue to compile. NewHTTP ignores this legacy opt-in and always rejects
 	// insecure_skip_verify=true; certificate verification cannot be disabled.

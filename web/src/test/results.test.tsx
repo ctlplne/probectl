@@ -249,6 +249,20 @@ const testsList = [
     created_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',
   },
+  // Its target is an agent; its results name the address that was called.
+  {
+    id: 't-call',
+    tenant_id: 't',
+    name: 'call to branch',
+    type: 'agent',
+    target: '22222222-2222-4222-8222-222222222222',
+    interval_seconds: 60,
+    timeout_seconds: 3,
+    params: { source_agents: '11111111-1111-4111-8111-111111111111', measure: 'voice' },
+    enabled: true,
+    created_at: '',
+    updated_at: '',
+  },
 ]
 
 function resultsBackend(
@@ -313,14 +327,16 @@ describe('synthetic result views (S-FE5)', () => {
     vi.stubGlobal('fetch', fetcher)
     renderApp('/targets', { me: { permissions: ['test.read', 'tags.read'] } })
     const dialog = await openResults('app http')
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Show current test tags' }))
+    await userEvent.click(
+      within(dialog).getByRole('button', { name: 'Show the tags of these tests' }),
+    )
     expect(await within(dialog).findByText('9007199254740993')).toBeDefined()
     const fullValue = within(dialog).getByText(value)
     expect(fullValue.getAttribute('data-tag-value-full')).not.toBeNull()
     expect(inputs).toEqual([{ test_ids: ['t1'] }])
     expect(await axe(dialog)).toHaveNoViolations()
     denied = true
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Refresh current test tags' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Read the tags again' }))
     expect(
       await within(dialog).findByText(/Current test tag context could not be loaded/),
     ).toBeDefined()
@@ -333,7 +349,9 @@ describe('synthetic result views (S-FE5)', () => {
     vi.stubGlobal('fetch', fetcher)
     renderApp('/targets', { me: { permissions: ['test.read', 'tags.read'] } })
     const dialog = await openResults('app http')
-    expect(within(dialog).queryByRole('button', { name: 'Show current test tags' })).toBeNull()
+    expect(
+      within(dialog).queryByRole('button', { name: 'Show the tags of these tests' }),
+    ).toBeNull()
     expect(state.requests.some((request) => request.includes('/tags/tests/resolve'))).toBe(false)
   })
 
@@ -344,7 +362,9 @@ describe('synthetic result views (S-FE5)', () => {
     vi.stubGlobal('fetch', fetcher)
     renderApp('/targets', { me: { permissions: ['test.read'] } })
     const dialog = await openResults('app http')
-    expect(within(dialog).queryByRole('button', { name: 'Show current test tags' })).toBeNull()
+    expect(
+      within(dialog).queryByRole('button', { name: 'Show the tags of these tests' }),
+    ).toBeNull()
     expect(state.requests.some((request) => request.includes('/tags/tests/resolve'))).toBe(false)
   })
 
@@ -527,11 +547,23 @@ describe('synthetic result views (S-FE5)', () => {
     expect(await axe(dialog)).toHaveNoViolations()
   })
 
+  test('a test between agents shows its results, whatever address they name', async () => {
+    const voice = resultFixtures().find((r) => r.type === 'voice')!
+    const own = { ...voice, target: '10.20.0.7', attributes: { 'probectl.test.id': 't-call' } }
+    const other = { ...own, agent_id: 'a9', attributes: { 'probectl.test.id': 'another' } }
+    const { fetcher } = resultsBackend([own, other])
+    vi.stubGlobal('fetch', fetcher)
+    renderApp('/targets')
+    const dialog = await openResults('call to branch')
+    expect(within(dialog).getByLabelText('Show')).toHaveDisplayValue('How a call would sound')
+    expect(within(dialog).getAllByText('MOS')).toHaveLength(1)
+  })
+
   test('silent voice shows measured total loss without inventing quality or delay', async () => {
     const items = resultFixtures()
     const voice = items.find((r) => r.type === 'voice')!
     voice.success = false
-    voice.error = 'no RTP echoes — voice path unmeasurable'
+    voice.error = 'nothing came back from pbx:5004 (150 packets sent)'
     voice.metrics = { 'loss.ratio': 1, 'packets.sent': 50, 'packets.received': 0 }
     const { fetcher } = resultsBackend(items)
     vi.stubGlobal('fetch', fetcher)
@@ -540,7 +572,9 @@ describe('synthetic result views (S-FE5)', () => {
 
     expect(within(dialog).getByText(/loss 100%/)).toBeDefined()
     expect(within(dialog).getByText(/0\/50 packets/)).toBeDefined()
-    expect(within(dialog).getByText('— (no echoes — voice path unmeasurable)')).toBeDefined()
+    expect(
+      within(dialog).getByText('— (nothing came back, so there is nothing to score)'),
+    ).toBeDefined()
     expect(within(dialog).queryByText(/R-factor/)).toBeNull()
     expect(within(dialog).getByText(/one-way est\. — · RTT avg —/)).toBeDefined()
     expect(await axe(dialog)).toHaveNoViolations()

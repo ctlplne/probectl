@@ -819,7 +819,7 @@ plane needs `PROBECTL_TESTSYNC_SIGNING_KEY_FILE`.
 | `test_sync.enabled` | on when the public key file exists | `false` keeps the agent on local canaries. `true` without a readable key refuses startup (fail closed) |
 | `test_sync.public_key_file` | `<dir of tls.cert_file>/testsync.pub` | the deployment's test-bundle public key (PEM) that every bundle must verify against |
 | `test_sync.interval` | `30s` | pull cadence; a heartbeat that reports a newer set pulls sooner |
-| `test_sync.allowed_types` | every canary type compiled into the agent | central tests of any other type are refused (`type_not_allowed`); an empty entry refuses startup |
+| `test_sync.allowed_types` | every canary type compiled into the agent | central tests of any other type are refused (`type_not_allowed`); an empty entry refuses startup. Without `voice` the agent also answers no [calls of other agents](voice.md#call-another-of-your-sensors), so it never opens a port for them |
 | `test_sync.allow_private_targets` | `false` | `false` refuses a central test with a literal private, loopback, link-local or `localhost` target, and a test that carries the per-test `allow_private_targets` override (`private_target`). `true` honors the audited per-test override as for local tests; a private target without the override is still refused (`private_target`). See [When to set `allow_private_targets: true`](#when-to-set-allow_private_targets-true) |
 | `test_sync.min_interval` | `10s` | central tests scheduled more often, or with an interval of zero or less, are refused (`interval_below_floor`) |
 | `test_sync.max_tests` | `200` | a bundle with more tests is refused whole (`over_cap`); the agent keeps its last verified set |
@@ -876,6 +876,7 @@ The agent counts refusals on its metrics endpoint as
 | `private_target` | one test | a private target that this agent does not allow |
 | `interval_below_floor` | one test | an interval of zero or less, or under `test_sync.min_interval` |
 | `peer_address_unknown` | one test | an agent-to-agent test whose other agent has not reported an address |
+| `call_port_unavailable` | one test | other agents call this one in a [voice test](voice.md#call-another-of-your-sensors), and it cannot listen on that UDP port |
 | `needs_browser` | one test | the test renders its page, and this agent has no browser |
 | `invalid_test` | one test | the canary refused its definition, or the ID is malformed or repeated |
 
