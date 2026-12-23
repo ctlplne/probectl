@@ -142,7 +142,7 @@ func proveAssessmentServed(t *testing.T, withSample bool) {
 	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: socket.Certificate().Raw}), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	to := time.Now().UTC()
+	to := time.Now().UTC().Truncate(time.Millisecond)
 	from := to.AddDate(0, 0, -14)
 	for lane, tenant := range f.tenants {
 		for _, theme := range []string{"light", "dark"} {
@@ -170,8 +170,8 @@ func proveAssessmentRendered(t *testing.T, f *roleExplanationAPIFixture, socket 
 	spec.Steps = []testsupport.RenderStep{
 		{Click: "Build a client report (preview)", Role: "checkbox", Expect: []string{"Report period"}},
 		{Select: "[aria-label='Client report configuration'] select >> nth=0", Value: "assessment"},
-		{Fill: "label:text-is('Assessment start') + div input", Value: from.Format(time.RFC3339Nano)},
-		{Fill: "label:text-is('Assessment end') + div input", Value: to.Format(time.RFC3339Nano)},
+		{Fill: "label:text-is('Assessment start') + div input", Value: datetimeLocalUTC(from)},
+		{Fill: "label:text-is('Assessment end') + div input", Value: datetimeLocalUTC(to)},
 		{Fill: "label:text-is('Assessment prepared by') + div input", Value: preparer},
 	}
 	if topology.FlowSourceID != "" {

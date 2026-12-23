@@ -23,6 +23,7 @@ import {
   Select,
   Table,
 } from '../components'
+import { TimeField } from '../time/TimeField'
 import { CapacityMemberAssumptions } from './CapacityMemberAssumptions'
 import styles from './flowExplorer.module.css'
 
@@ -222,29 +223,28 @@ export function CapacityForecastCheck() {
                 />
               </>
             )}
-            <Field
+            <TimeField
               label="Forecast training from"
               required
               disabled={busy}
-              hint="Inclusive RFC3339 instant with timezone."
               value={input.from}
-              onChange={(event) => change('from', event.target.value)}
+              onChange={(instant) => change('from', instant)}
             />
-            <Field
+            <TimeField
               label="Forecast training to"
               required
               disabled={busy}
-              hint="Exclusive RFC3339 instant; the complete window is preserved."
+              hint="Not included."
               value={input.to}
-              onChange={(event) => change('to', event.target.value)}
+              onChange={(instant) => change('to', instant)}
             />
-            <Field
+            <TimeField
               label="Forecast horizon"
               required
               disabled={busy}
-              hint="RFC3339 instant later than training end."
+              hint="Later than the end of the training."
               value={input.until}
-              onChange={(event) => change('until', event.target.value)}
+              onChange={(instant) => change('until', instant)}
             />
             <Field
               label="Forecast threshold (bps)"

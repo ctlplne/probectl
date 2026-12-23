@@ -9,6 +9,7 @@ import { useAuth } from '../auth/useAuth'
 import { usePeeringContexts, usePeeringEstimate, usePeeringInterfaces } from '../api/peering'
 import type { PeeringEstimateInput, PeeringEstimateResponse } from '../api/sdk.gen'
 import { Button, Card, CardBody, CardHeader, ErrorState, Field, Select, Table } from '../components'
+import { TimeField } from '../time/TimeField'
 import { peeringGbps } from './peeringValues'
 import styles from './flowExplorer.module.css'
 
@@ -240,21 +241,21 @@ function PeeringEstimateForm({ identity }: { identity: string }) {
               { value: 'outbound', label: 'Outbound · egress transit, destination path' },
             ]}
           />
-          <Field
-            label="Peering from (RFC3339, optional)"
+          <TimeField
+            label="Peering from (optional)"
             value={from}
-            onChange={(event) => {
+            onChange={(instant) => {
               changed()
-              setFrom(event.target.value)
+              setFrom(instant)
             }}
-            hint="Blank bounds use the last hour. Fractional seconds are preserved."
+            hint="Without times, the last hour is used."
           />
-          <Field
-            label="Peering to (RFC3339, optional)"
+          <TimeField
+            label="Peering to (optional)"
             value={to}
-            onChange={(event) => {
+            onChange={(instant) => {
               changed()
-              setTo(event.target.value)
+              setTo(instant)
             }}
           />
           <Field

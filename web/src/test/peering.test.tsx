@@ -18,6 +18,7 @@ import type {
 import { PeeringEstimateCard } from '../routes/PeeringEstimateCard'
 import { peeringGbps } from '../routes/peeringValues'
 import { defaultFetch, jsonResponse, pathOf } from './fetchStub'
+import { pickTime } from './pickWindow'
 
 const contextID = '22222222-2222-4222-8222-222222222222'
 const interfaceID = '33333333-3333-4333-8333-333333333333'
@@ -127,10 +128,10 @@ async function fill() {
     ['Peer ASN', '4294967295'],
     ['IX ID', '9223372036854775807'],
     ['IX LAN ID', '9007199254740993'],
-    ['Peering from (RFC3339, optional)', '2026-11-01T00:00:00.123456789Z'],
-    ['Peering to (RFC3339, optional)', '2026-11-01T00:05:00.123456790Z'],
   ])
     fireEvent.change(screen.getByRole('textbox', { name }), { target: { value } })
+  pickTime(screen.getByLabelText('Peering from (optional)'), '2026-11-01T00:00:00.123Z')
+  pickTime(screen.getByLabelText('Peering to (optional)'), '2026-11-01T00:05:00.123Z')
 }
 
 for (const theme of ['light', 'dark']) {
@@ -157,8 +158,8 @@ for (const theme of ['light', 'dark']) {
       const result = await screen.findByRole('region', { name: 'Peering estimate result' })
       expect(seen?.ix_id).toBe('9223372036854775807')
       expect(seen?.ix_lan_id).toBe('9007199254740993')
-      expect(seen?.from).toBe('2026-11-01T00:00:00.123456789Z')
-      expect(seen?.to).toBe('2026-11-01T00:05:00.123456790Z')
+      expect(seen?.from).toBe('2026-11-01T00:00:00.123Z')
+      expect(seen?.to).toBe('2026-11-01T00:05:00.123Z')
       expect(within(result).getByText('101.000 Gbps')).toBeInTheDocument()
       expect(within(result).getByText('184467440737095516160000')).toBeInTheDocument()
       expect(within(result).getByText(/Partial routing evidence/)).toBeInTheDocument()

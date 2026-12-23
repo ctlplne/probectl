@@ -28,6 +28,7 @@ import {
   useScimTokens,
   type ScimToken,
 } from '../../api/identity'
+import { TimeField } from '../../time/TimeField'
 import { DateTime } from '../../time/DateTime'
 import { useAuth } from '../../auth/useAuth'
 import { useI18n } from '../../i18n/useI18n'
@@ -134,12 +135,11 @@ export function ScimCard() {
     setCreatedToken('')
     let expiresAt: string | undefined
     if (tokenExpiry) {
-      const parsed = new Date(tokenExpiry)
-      if (!Number.isFinite(parsed.getTime()) || parsed.getTime() <= Date.now()) {
+      if (Date.parse(tokenExpiry) <= Date.now()) {
         setTokenError('SCIM token expiry must be a future date and time.')
         return
       }
-      expiresAt = parsed.toISOString()
+      expiresAt = tokenExpiry
     }
     const manages =
       tokenReach === 'everyday'
@@ -180,12 +180,11 @@ export function ScimCard() {
             onChange={(e) => setTokenName(e.target.value)}
             placeholder="okta"
           />
-          <Field
+          <TimeField
             label="SCIM token expiry"
-            type="datetime-local"
             hint="Optional. The identity provider must rotate the token before this date and time."
             value={tokenExpiry}
-            onChange={(e) => setTokenExpiry(e.target.value)}
+            onChange={setTokenExpiry}
           />
           <Select
             label="SCIM token manages"
@@ -208,6 +207,9 @@ export function ScimCard() {
             Create SCIM token
           </Button>
         </form>
+        {tokenReach === 'most' && roles.isError ? (
+          <ErrorState description="Could not load the roles. Reload the page, or choose Viewer and Editor." />
+        ) : null}
         {createdToken ? (
           <p role="status" className={styles.editionsLede}>
             One-time SCIM token: <code>{createdToken}</code>{' '}

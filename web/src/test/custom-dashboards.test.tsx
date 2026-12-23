@@ -450,7 +450,7 @@ test('the dashboards page lists custom boards and offers to build one', async ()
     'href',
     `/dashboards/custom/${BOARD}`,
   )
-  expect(screen.getByText('4 panels')).toBeInTheDocument()
+  expect(screen.getByText('Panels: 4')).toBeInTheDocument()
   expect(screen.getByRole('link', { name: 'Build a dashboard' })).toHaveAttribute(
     'href',
     '/dashboards/custom/new',

@@ -24,6 +24,7 @@ import { Button, Card, CardBody, CardHeader, Field, Select, Table } from '../com
 import { RoutingTransferPolicyEvidence } from '../components/RoutingTransferReviewDialog'
 import { useAuth } from '../auth/useAuth'
 import { DateTime } from '../time/DateTime'
+import { TimeField } from '../time/TimeField'
 import styles from './flowExplorer.module.css'
 
 type Execute = <T>(
@@ -203,28 +204,26 @@ export function CapacityRoutingTransfer({
                 onChange={(e) => change(setMode, e.target.value)}
               />
               {mode === 'bill' ? (
-                <Field
-                  label="Instant in both billing periods"
+                <TimeField
+                  label="A time within both billing periods"
                   required
-                  hint="RFC3339 with timezone."
                   value={at}
-                  onChange={(e) => change(setAt, e.target.value)}
+                  onChange={(instant) => change(setAt, instant)}
                 />
               ) : (
                 <>
-                  <Field
+                  <TimeField
                     label="Observation start"
                     required
-                    hint="Inclusive RFC3339 instant."
                     value={from}
-                    onChange={(e) => change(setFrom, e.target.value)}
+                    onChange={(instant) => change(setFrom, instant)}
                   />
-                  <Field
+                  <TimeField
                     label="Observation end"
                     required
-                    hint="Exclusive RFC3339 instant."
+                    hint="Not included."
                     value={to}
-                    onChange={(e) => change(setTo, e.target.value)}
+                    onChange={(instant) => change(setTo, instant)}
                   />
                 </>
               )}
@@ -322,19 +321,18 @@ function ProbeComparisonFields({
           </div>
         )
       })}
-      <Field
+      <TimeField
         label="Probe window start"
         required
-        hint="Inclusive RFC3339 instant."
         value={probe.from}
-        onChange={(e) => onChange({ ...probe, from: e.target.value })}
+        onChange={(from) => onChange({ ...probe, from })}
       />
-      <Field
+      <TimeField
         label="Probe window end"
         required
-        hint="Exclusive RFC3339 instant."
+        hint="Not included."
         value={probe.to}
-        onChange={(e) => onChange({ ...probe, to: e.target.value })}
+        onChange={(to) => onChange({ ...probe, to })}
       />
       <Select
         label="Routing objective"

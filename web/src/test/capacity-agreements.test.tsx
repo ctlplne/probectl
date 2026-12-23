@@ -26,6 +26,7 @@ import type {
 } from '../api/sdk.gen'
 import { CapacityAgreementsPage } from '../routes/CapacityAgreementsPage'
 import { defaultFetch, jsonResponse, pathOf } from './fetchStub'
+import { pickTime } from './pickWindow'
 
 const base = '/v1/flows/capacity/agreements'
 const transferPath = '/v1/flows/routing-transfer-estimate'
@@ -341,9 +342,7 @@ function measuredBill(tenant: string): CapacityAgreementBill {
   }
 }
 async function fillBill() {
-  fireEvent.change(screen.getByLabelText('Instant within billing period'), {
-    target: { value: '2026-10-15T12:00:00.123456789+05:45' },
-  })
+  pickTime(screen.getByLabelText('A time within the billing period'), '2026-10-15T12:00:00+05:45')
   fireEvent.change(screen.getByLabelText('Member 1 physical upper bound (bps)'), {
     target: { value: '18446744073709551615' },
   })
@@ -382,7 +381,7 @@ test.each(['light', 'dark'])(
       const result = await screen.findByRole('region', { name: 'Measured billing result' })
       expect(sent).toEqual({
         version,
-        at: '2026-10-15T12:00:00.123456789+05:45',
+        at: '2026-10-15T06:15:00.000Z',
         maximum_poll_gap: '5m',
         invoiced: '-0.000000000000000000000000000001',
         physical_bounds: [
@@ -522,15 +521,15 @@ function fillForecast() {
   for (const [label, value] of [
     ['Forecast routing context ID', item('red').definition.target.context_id!],
     ['Forecast canonical interface ID', item('red').definition.target.interface_id!],
-    ['Forecast training from', '2026-10-01T00:00:00.123456789Z'],
-    ['Forecast training to', '2026-10-15T00:00:00.123456789Z'],
-    ['Forecast horizon', '2026-10-20T00:00:00.123456789Z'],
     ['Forecast threshold (bps)', '9007199254740993.000000000000000001'],
     ['Forecast member 1 routing context ID', item('red').definition.target.context_id!],
     ['Forecast member 1 interface ID', item('red').definition.target.interface_id!],
     ['Forecast member 1 physical bound (bps)', '18446744073709551615'],
   ])
     fireEvent.change(screen.getByLabelText(label), { target: { value } })
+  pickTime(screen.getByLabelText('Forecast training from'), '2026-10-01T00:00:00.123Z')
+  pickTime(screen.getByLabelText('Forecast training to'), '2026-10-15T00:00:00.123Z')
+  pickTime(screen.getByLabelText('Forecast horizon'), '2026-10-20T00:00:00.123Z')
 }
 
 test.each(['light', 'dark'])(
@@ -558,7 +557,7 @@ test.each(['light', 'dark'])(
       fireEvent.click(screen.getByRole('button', { name: 'Forecast runout' }))
       const region = await screen.findByRole('region', { name: 'Measured forecast result' })
       expect(sent?.capacity_bps).toBe('9007199254740993.000000000000000001')
-      expect(sent?.from).toBe('2026-10-01T00:00:00.123456789Z')
+      expect(sent?.from).toBe('2026-10-01T00:00:00.123Z')
       expect(sent?.physical_bounds[0].max_bps).toBe('18446744073709551615')
       expect(
         within(region).getByText('9007199254740993000000000000000001 / 1000000000000000000'),
@@ -827,12 +826,13 @@ test('monthly SLA keeps exact observed populations and discards late tenant resu
   })
   await waitFor(() => expect(screen.getByRole('button', { name: 'Open red WAN' })).toBeEnabled())
   fireEvent.click(screen.getByRole('button', { name: 'Open red WAN' }))
-  fireEvent.change(await screen.findByLabelText(/SLA billing-period instant/), {
-    target: { value: '2026-10-15T00:00:00Z' },
-  })
+  pickTime(
+    await screen.findByLabelText('A time within the billing period to check'),
+    '2026-10-15T00:00:00Z',
+  )
   fireEvent.click(screen.getByRole('button', { name: 'Calculate monthly SLA' }))
   await waitFor(() => expect(late).toBeDefined())
-  expect(sent).toEqual({ version, at: '2026-10-15T00:00:00Z' })
+  expect(sent).toEqual({ version, at: '2026-10-15T00:00:00.000Z' })
   fireEvent.click(screen.getByRole('button', { name: 'Switch financial tenant' }))
   await screen.findByRole('button', { name: 'Open blue WAN' })
   await act(async () => {
@@ -841,9 +841,10 @@ test('monthly SLA keeps exact observed populations and discards late tenant resu
   expect(screen.queryByRole('region', { name: 'Monthly SLA result' })).not.toBeInTheDocument()
   expect(screen.queryByText('red-complete-original-digest')).not.toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Open blue WAN' }))
-  fireEvent.change(await screen.findByLabelText(/SLA billing-period instant/), {
-    target: { value: '2026-10-15T00:00:00Z' },
-  })
+  pickTime(
+    await screen.findByLabelText('A time within the billing period to check'),
+    '2026-10-15T00:00:00Z',
+  )
   fireEvent.click(screen.getByRole('button', { name: 'Calculate monthly SLA' }))
   const displayed = await screen.findByRole('region', { name: 'Monthly SLA result' })
   expect(within(displayed).getByText('500001')).toBeInTheDocument()
@@ -856,20 +857,23 @@ test('monthly SLA keeps exact observed populations and discards late tenant resu
     within(displayed).getByText(/unknown coverage or an unfinished period/),
   ).toBeInTheDocument()
   fireEvent.click(screen.getByRole('button', { name: 'Add selected agreement to claim' }))
-  fireEvent.change(screen.getByLabelText(/Claim selection 1 billing-period instant/), {
-    target: { value: '2026-10-15T00:00:00Z' },
-  })
+  pickTime(
+    screen.getByLabelText('Claim selection 1: a time within the billing period'),
+    '2026-10-15T00:00:00Z',
+  )
   fireEvent.click(screen.getByRole('button', { name: 'Prepare grouped claim draft' }))
   await screen.findByRole('region', { name: 'Grouped carrier claim draft' })
   expect(sentClaim).toEqual({
-    selections: [{ agreement_id: 'blue-agreement', version, at: '2026-10-15T00:00:00Z' }],
+    selections: [{ agreement_id: 'blue-agreement', version, at: '2026-10-15T00:00:00.000Z' }],
   })
   fireEvent.click(screen.getByRole('button', { name: 'Withdraw financial permission' }))
   expect(
     screen.queryByRole('region', { name: 'Grouped carrier claim draft' }),
   ).not.toBeInTheDocument()
   expect(screen.queryByRole('region', { name: 'Monthly SLA result' })).not.toBeInTheDocument()
-  expect(screen.queryByLabelText(/SLA billing-period instant/)).not.toBeInTheDocument()
+  expect(
+    screen.queryByLabelText('A time within the billing period to check'),
+  ).not.toBeInTheDocument()
 })
 
 test('signed carrier report saves exact revisions and discards a late tenant response', async () => {
@@ -1046,8 +1050,8 @@ async function submitTransfer(tenant: string, prefix: string) {
   enter('Exact destination prefix', prefix)
   enter('Proposed local preference', '120')
   enter('Comparison window', 'observed')
-  enter('Observation start', comparisonStart)
-  enter('Observation end', comparisonEnd)
+  pickTime(form.getByLabelText('Observation start'), comparisonStart)
+  pickTime(form.getByLabelText('Observation end'), comparisonEnd)
   fireEvent.click(form.getByRole('button', { name: 'Estimate transfer' }))
 }
 
@@ -1081,8 +1085,8 @@ test('estimates exact-prefix transfer costs with the selected immutable revision
       destination_prefix: prefix,
       local_preference: 120,
       maximum_poll_gap: '5m',
-      observed_from: comparisonStart,
-      observed_to: comparisonEnd,
+      observed_from: new Date(comparisonStart).toISOString(),
+      observed_to: new Date(comparisonEnd).toISOString(),
       source: {
         agreement_id: 'red-agreement',
         agreement_version: version,

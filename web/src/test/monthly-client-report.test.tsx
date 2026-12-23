@@ -9,6 +9,7 @@ import { screen, within, waitFor, fireEvent } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderApp } from './renderApp'
 import { defaultFetch, jsonResponse, pathOf } from './fetchStub'
+import { pickTime } from './pickWindow'
 
 for (const tenant of [
   '00000000-0000-0000-0000-000000000001',
@@ -40,8 +41,8 @@ for (const tenant of [
       within(editor).getByRole('combobox', { name: 'Report period' }),
       'assessment',
     )
-    await user.type(within(editor).getByLabelText('Assessment start'), '2026-10-01T00:00:00Z')
-    await user.type(within(editor).getByLabelText('Assessment end'), '2026-10-15T00:00:00Z')
+    pickTime(within(editor).getByLabelText('Assessment start'), '2026-10-01T00:00:00Z')
+    pickTime(within(editor).getByLabelText('Assessment end'), '2026-10-15T00:00:00Z')
     await user.type(within(editor).getByLabelText('Assessment prepared by'), 'Example MSP')
     expect(screen.getByRole('button', { name: 'Save dashboard' })).toBeDisabled()
     expect(screen.getByText('Assessment reports require topology read permission.')).toBeVisible()
@@ -268,8 +269,8 @@ for (const tenant of [
       within(editor).getByRole('combobox', { name: 'Report period' }),
       'assessment',
     )
-    await user.type(within(editor).getByLabelText('Assessment start'), '2026-10-01T00:00:00Z')
-    await user.type(within(editor).getByLabelText('Assessment end'), '2026-10-15T00:00:00Z')
+    pickTime(within(editor).getByLabelText('Assessment start'), '2026-10-01T00:00:00Z')
+    pickTime(within(editor).getByLabelText('Assessment end'), '2026-10-15T00:00:00Z')
     await user.type(within(editor).getByLabelText('Assessment prepared by'), 'Example MSP')
     await user.click(screen.getByRole('button', { name: 'Save dashboard' }))
     await waitFor(() => expect(saved).toHaveLength(3))
@@ -277,8 +278,8 @@ for (const tenant of [
       client_report: {
         period: 'assessment',
         assessment: {
-          from: '2026-10-01T00:00:00Z',
-          to: '2026-10-15T00:00:00Z',
+          from: '2026-10-01T00:00:00.000Z',
+          to: '2026-10-15T00:00:00.000Z',
           preparer: 'Example MSP',
         },
       },

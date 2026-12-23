@@ -6,6 +6,7 @@
 
 import type { ClientReportDefinition, ClientReportCapacityTarget } from '../api/dashboardReporting'
 import { Button, Field, Select } from '../components'
+import { TimeField } from '../time/TimeField'
 import styles from './dashboards.module.css'
 
 function emptyTarget(): ClientReportCapacityTarget {
@@ -30,6 +31,12 @@ export function MonthlyClientReportEditor({
   disabled: boolean
   canCapacity: boolean
 }) {
+  function changeAssessment(next: Partial<NonNullable<ClientReportDefinition['assessment']>>) {
+    onChange({
+      ...value,
+      assessment: { from: '', to: '', preparer: '', ...value.assessment, ...next },
+    })
+  }
   function changeTarget(index: number, next: ClientReportCapacityTarget) {
     onChange({
       ...value,
@@ -84,38 +91,29 @@ export function MonthlyClientReportEditor({
       </div>
       {value.period === 'assessment' && (
         <div className={styles.reportingControls}>
-          {(['from', 'to', 'preparer'] as const).map((key) => (
-            <Field
-              key={key}
-              label={
-                {
-                  from: 'Assessment start',
-                  to: 'Assessment end',
-                  preparer: 'Assessment prepared by',
-                }[key]
-              }
-              required
-              disabled={disabled}
-              value={value.assessment?.[key] ?? ''}
-              hint={
-                key === 'preparer'
-                  ? 'The MSP or operator preparing this report.'
-                  : 'RFC3339 with timezone; end is exclusive and must be in the past.'
-              }
-              onChange={(event) =>
-                onChange({
-                  ...value,
-                  assessment: {
-                    from: '',
-                    to: '',
-                    preparer: '',
-                    ...value.assessment,
-                    [key]: event.target.value,
-                  },
-                })
-              }
-            />
-          ))}
+          <TimeField
+            label="Assessment start"
+            required
+            disabled={disabled}
+            value={value.assessment?.from ?? ''}
+            onChange={(from) => changeAssessment({ from })}
+          />
+          <TimeField
+            label="Assessment end"
+            required
+            disabled={disabled}
+            value={value.assessment?.to ?? ''}
+            hint="Not included, and in the past."
+            onChange={(to) => changeAssessment({ to })}
+          />
+          <Field
+            label="Assessment prepared by"
+            required
+            disabled={disabled}
+            value={value.assessment?.preparer ?? ''}
+            hint="The MSP or operator preparing this report."
+            onChange={(event) => changeAssessment({ preparer: event.target.value })}
+          />
         </div>
       )}
       {value.period === 'month_to_date' && (

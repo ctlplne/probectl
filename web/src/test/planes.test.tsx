@@ -197,16 +197,16 @@ describe('plane workspaces', () => {
     expect(within(flowQuality).queryByRole('table')).not.toBeInTheDocument()
     const topTalkers = await screen.findByRole('table', { name: /flow top talkers/i })
     expect(within(topTalkers).getByText('10.0.0.10')).toBeInTheDocument()
-    expect(within(topTalkers).getByText('Observed by 2 exporters')).toBeInTheDocument()
-    expect(within(topTalkers).getByText('Observed by 1 exporter')).toBeInTheDocument()
+    expect(within(topTalkers).getByText('2 routers')).toBeInTheDocument()
+    expect(within(topTalkers).getByText('1 router')).toBeInTheDocument()
     expect(
       within(topTalkers).getByRole('button', {
-        name: 'View 2 contributing exporters for 10.0.0.10 → checkout',
+        name: 'Show them: the 2 routers that saw 10.0.0.10 → checkout',
       }),
     ).toBeInTheDocument()
     expect(
       within(topTalkers).getByRole('button', {
-        name: 'View contributing exporter for 10.0.0.20 → payments',
+        name: 'Show it: the router that saw 10.0.0.20 → payments',
       }),
     ).toBeInTheDocument()
     const mobileTopTalkers = document.querySelector<HTMLElement>('[data-flow-top-mobile]')
@@ -221,8 +221,8 @@ describe('plane workspaces', () => {
         expect(record.querySelector(`[data-flow-top-field="${field}"]`)).toBeInTheDocument()
       }
     }
-    expect(within(mobileTopTalkers).getByText('Observed by 2 exporters')).toBeInTheDocument()
-    expect(within(mobileTopTalkers).getByText('Observed by 1 exporter')).toBeInTheDocument()
+    expect(within(mobileTopTalkers).getByText('2 routers')).toBeInTheDocument()
+    expect(within(mobileTopTalkers).getByText('1 router')).toBeInTheDocument()
     expect(mobileTopTalkers.querySelectorAll('[data-flow-exporter-action]')).toHaveLength(2)
 
     await userEvent.click(screen.getByRole('tab', { name: 'Device' }))
@@ -713,7 +713,7 @@ describe('plane workspaces', () => {
     expect(screen.getByText(/showing 2 of 2 contributors/i)).toBeInTheDocument()
     const table = screen.getByRole('table', { name: /flow top talkers/i })
     expect(within(table).getByText('10.0.0.10')).toBeInTheDocument()
-    expect(within(table).getByText('Observed by 2 exporters')).toBeInTheDocument()
+    expect(within(table).getByText('2 routers')).toBeInTheDocument()
   })
 
   test('localizes flow observation multiplicity without implying deduplication', async () => {
@@ -721,17 +721,17 @@ describe('plane workspaces', () => {
     const spanishTable = await screen.findByRole('table', {
       name: 'Principales conversadores de flujo',
     })
-    expect(within(spanishTable).getByText('Observado por 2 exportadores')).toBeInTheDocument()
-    expect(within(spanishTable).getByText('Observado por 1 exportador')).toBeInTheDocument()
+    expect(within(spanishTable).getByText('2 routers')).toBeInTheDocument()
+    expect(within(spanishTable).getByText('1 router')).toBeInTheDocument()
     expect(within(spanishTable).queryByText(/deduplic/i)).not.toBeInTheDocument()
     const spanishMobile = document.querySelector<HTMLElement>('[data-flow-top-mobile]')
     if (!spanishMobile) throw new Error('missing Spanish mobile Flow top-talkers list')
     expect(spanishMobile).toHaveAttribute('aria-label', 'Principales conversadores de flujo')
-    expect(within(spanishMobile).getByText('Observado por 2 exportadores')).toBeInTheDocument()
-    expect(within(spanishMobile).getByText('Observado por 1 exportador')).toBeInTheDocument()
+    expect(within(spanishMobile).getByText('2 routers')).toBeInTheDocument()
+    expect(within(spanishMobile).getByText('1 router')).toBeInTheDocument()
     expect(
       within(spanishTable).getByRole('button', {
-        name: 'Ver los 2 exportadores contribuyentes de 10.0.0.10 → checkout',
+        name: 'Mostrar los 2 routers que vieron 10.0.0.10 → checkout',
       }),
     ).toBeInTheDocument()
     spanish.unmount()
@@ -740,16 +740,16 @@ describe('plane workspaces', () => {
     const arabicTable = await screen.findByRole('table', {
       name: 'أعلى متحدثي التدفق',
     })
-    expect(within(arabicTable).getByText('شوهد بواسطة 2 مُصدّرين')).toBeInTheDocument()
-    expect(within(arabicTable).getByText('شوهد بواسطة مُصدّر واحد')).toBeInTheDocument()
+    expect(within(arabicTable).getByText('2 موجّهات')).toBeInTheDocument()
+    expect(within(arabicTable).getByText('موجّه واحد')).toBeInTheDocument()
     const arabicMobile = document.querySelector<HTMLElement>('[data-flow-top-mobile]')
     if (!arabicMobile) throw new Error('missing Arabic mobile Flow top-talkers list')
     expect(arabicMobile).toHaveAttribute('aria-label', 'أعلى متحدثي التدفق')
-    expect(within(arabicMobile).getByText('شوهد بواسطة 2 مُصدّرين')).toBeInTheDocument()
-    expect(within(arabicMobile).getByText('شوهد بواسطة مُصدّر واحد')).toBeInTheDocument()
+    expect(within(arabicMobile).getByText('2 موجّهات')).toBeInTheDocument()
+    expect(within(arabicMobile).getByText('موجّه واحد')).toBeInTheDocument()
     expect(
       within(arabicTable).getByRole('button', {
-        name: 'عرض 2 مُصدّرين مساهمين في 10.0.0.10 → checkout',
+        name: 'عرض الموجّهات (2) التي رأت 10.0.0.10 → checkout',
       }),
     ).toBeInTheDocument()
   })
@@ -782,11 +782,11 @@ describe('plane workspaces', () => {
     renderApp('/planes/flow')
     const table = await screen.findByRole('table', { name: /flow top talkers/i })
     expect(within(table).getByText('Exporter identity unavailable')).toBeInTheDocument()
-    expect(within(table).queryByText(/observed by 0 exporters/i)).not.toBeInTheDocument()
+    expect(within(table).queryByText('0 routers')).not.toBeInTheDocument()
     const mobile = document.querySelector<HTMLElement>('[data-flow-top-mobile]')
     if (!mobile) throw new Error('missing mobile Flow top-talkers list')
     expect(within(mobile).getByText('Exporter identity unavailable')).toBeInTheDocument()
-    expect(within(mobile).queryByText(/observed by 0 exporters/i)).not.toBeInTheDocument()
+    expect(within(mobile).queryByText('0 routers')).not.toBeInTheDocument()
     expect(document.querySelector('[data-flow-exporter-action]')).not.toBeInTheDocument()
   })
 
@@ -802,7 +802,7 @@ describe('plane workspaces', () => {
 
     const table = await screen.findByRole('table', { name: /flow top talkers/i })
     const inspect = within(table).getByRole('button', {
-      name: /view 2 contributing exporters for 10\.0\.0\.10.*checkout/i,
+      name: /the 2 routers that saw 10\.0\.0\.10.*checkout/i,
     })
     inspect.focus()
     expect(inspect).toHaveFocus()
@@ -826,9 +826,7 @@ describe('plane workspaces', () => {
       expect(within(updatedTable).queryByText('10.0.0.10')).not.toBeInTheDocument()
       expect(within(updatedTable).queryByText('10.0.0.20')).not.toBeInTheDocument()
     })
-    expect(
-      screen.queryByRole('button', { name: /view .*contributing exporter/i }),
-    ).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /that saw/ })).not.toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: /clear filters/i }))
     expect(screen.getByLabelText('Show by')).toHaveValue('exporter')
     await waitFor(() => {
@@ -913,7 +911,7 @@ describe('plane workspaces', () => {
       const table = await screen.findByRole('table', { name: /flow top talkers/i })
       await user.click(
         within(table).getByRole('button', {
-          name: new RegExp(`view 2 contributing exporters for ${value}`, 'i'),
+          name: new RegExp(`the 2 routers that saw ${value}`, 'i'),
         }),
       )
 

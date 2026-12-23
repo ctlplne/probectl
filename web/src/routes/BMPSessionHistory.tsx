@@ -22,6 +22,7 @@ import {
 } from '../components'
 import type { Column } from '../components'
 import { DateTime } from '../time/DateTime'
+import { TimeField } from '../time/TimeField'
 import styles from './planes.module.css'
 
 const labels = {
@@ -171,11 +172,7 @@ const sourceFields = [
   { name: 'collector_agent_id', label: 'Listener agent ID', required: true },
   { name: 'source_ref', label: 'Router source reference', required: true },
 ] as const
-const filterFields = [
-  { name: 'peer', label: 'Neighbor IP address' },
-  { name: 'from', label: 'Start time (RFC 3339)' },
-  { name: 'to', label: 'End time (RFC 3339)' },
-] as const
+const peerField = { name: 'peer', label: 'Neighbor IP address' } as const
 const rangeFields = [
   { name: 'statistic', label: 'BMP gauge type' },
   { name: 'afi', label: 'Address family (AFI)' },
@@ -191,6 +188,8 @@ function SessionHistoryControls({ tenant }: { tenant: string }) {
     filters: string
     submission: number
   } | null>(null)
+  const [from, setFrom] = useState('')
+  const [to, setTo] = useState('')
   const [pages, setPages] = useState([''])
   const cursor = pages.at(-1) ?? ''
   const history = useQuery({
@@ -219,10 +218,12 @@ function SessionHistoryControls({ tenant }: { tenant: string }) {
       source_ref: value('source_ref'),
     })
     const filters = new URLSearchParams()
-    for (const field of [...filterFields, ...rangeFields]) {
+    for (const field of [peerField, ...rangeFields]) {
       const filter = value(field.name)
       if (filter) filters.set(field.name, filter)
     }
+    if (from) filters.set('from', from)
+    if (to) filters.set('to', to)
     setPages([''])
     const router = value('router_id')
     setSelection((previous) => ({
@@ -236,9 +237,11 @@ function SessionHistoryControls({ tenant }: { tenant: string }) {
     <div className={styles.visualStack}>
       <form className={styles.visualStack} onSubmit={submit}>
         <div className={styles.panelGrid}>
-          {[...sourceFields, ...filterFields].map((field) => (
+          {[...sourceFields, peerField].map((field) => (
             <Field key={field.name} {...field} />
           ))}
+          <TimeField label="Start time (optional)" value={from} onChange={setFrom} />
+          <TimeField label="End time (optional)" value={to} onChange={setTo} />
         </div>
         <details>
           <summary>Compare a RIB gauge with an expected range</summary>

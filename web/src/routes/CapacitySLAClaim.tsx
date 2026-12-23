@@ -10,6 +10,7 @@ import { appPath } from '../lib/links'
 import type { DashboardView } from '../api/dashboardReporting'
 import type { CapacityAgreement, CarrierSLAClaimDraft, CarrierSLASelection } from '../api/sdk.gen'
 import { Button, Card, CardBody, CardHeader, Field } from '../components'
+import { TimeField } from '../time/TimeField'
 import styles from './flowExplorer.module.css'
 import { CompleteSLATable } from './CompleteSLATable'
 
@@ -99,19 +100,17 @@ export function CapacitySLAClaim({
               <p>
                 Agreement {selection.agreement_id}, revision {selection.version}.
               </p>
-              <Field
-                label={`Claim selection ${index + 1} billing-period instant`}
+              <TimeField
+                label={`Claim selection ${index + 1}: a time within the billing period`}
                 required
                 disabled={busy}
                 value={selection.at}
-                hint="RFC3339 with timezone. Select the complete recorded billing period."
-                onChange={(event) => {
+                hint="The recorded billing day and time zone select the complete month."
+                onChange={(at) => {
                   setResult(undefined)
                   setSavedReport(undefined)
                   setSelections((old) =>
-                    old.map((value, i) =>
-                      i === index ? { ...value, at: event.target.value } : value,
-                    ),
+                    old.map((value, i) => (i === index ? { ...value, at } : value)),
                   )
                 }}
               />

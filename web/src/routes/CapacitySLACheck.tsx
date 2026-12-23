@@ -6,7 +6,8 @@
 
 import { useEffect, useState, type FormEvent } from 'react'
 import type { CapacityAgreement, CarrierSLAStatement } from '../api/sdk.gen'
-import { Button, Card, CardBody, CardHeader, Field } from '../components'
+import { Button, Card, CardBody, CardHeader } from '../components'
+import { TimeField } from '../time/TimeField'
 import styles from './flowExplorer.module.css'
 import { CompleteSLATable } from './CompleteSLATable'
 
@@ -66,14 +67,14 @@ export function CapacitySLACheck({
           completion, not physical repair time. Financial terms do not grant telemetry access.
         </p>
         <form className={styles.stack} onSubmit={calculate}>
-          <Field
-            label="SLA billing-period instant"
+          <TimeField
+            label="A time within the billing period to check"
             required
             disabled={busy}
             value={at}
-            hint="RFC3339 with timezone. The recorded billing day and timezone select the complete month."
-            onChange={(event) => {
-              setAt(event.target.value)
+            hint="The recorded billing day and time zone select the complete month."
+            onChange={(instant) => {
+              setAt(instant)
               setResult(undefined)
             }}
           />

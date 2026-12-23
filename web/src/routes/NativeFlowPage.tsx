@@ -56,6 +56,7 @@ import { FlowServiceSources } from './FlowServiceSources'
 import { PeeringEstimateCard } from './PeeringEstimateCard'
 import { flowRoleResultReadable } from './flowRoleSourcePolicy'
 import { observedIPs } from './entityObservedIPs'
+import { TimeField } from '../time/TimeField'
 import { Page } from './RoutePage'
 import styles from './flowExplorer.module.css'
 
@@ -542,15 +543,15 @@ function FlowWorkspace({ identity }: { identity: string }) {
                 />
               ) : (
                 <>
-                  <Field
-                    label="Current from (RFC3339)"
+                  <TimeField
+                    label="Current from"
                     value={plan.from ?? ''}
-                    onChange={(event) => patchPlan({ from: event.target.value })}
+                    onChange={(from) => patchPlan({ from })}
                   />
-                  <Field
-                    label="Current to (RFC3339)"
+                  <TimeField
+                    label="Current to"
                     value={plan.to ?? ''}
-                    onChange={(event) => patchPlan({ to: event.target.value })}
+                    onChange={(to) => patchPlan({ to })}
                   />
                 </>
               )}
@@ -574,23 +575,23 @@ function FlowWorkspace({ identity }: { identity: string }) {
               />
               {definition.comparison?.mode === 'absolute' && (
                 <>
-                  <Field
-                    label="Previous from (RFC3339)"
+                  <TimeField
+                    label="Previous from"
                     value={definition.comparison.from ?? ''}
-                    onChange={(event) =>
+                    onChange={(from) =>
                       setDefinition({
                         ...definition,
-                        comparison: { ...definition.comparison!, from: event.target.value },
+                        comparison: { ...definition.comparison!, from },
                       })
                     }
                   />
-                  <Field
-                    label="Previous to (RFC3339)"
+                  <TimeField
+                    label="Previous to"
                     value={definition.comparison.to ?? ''}
-                    onChange={(event) =>
+                    onChange={(to) =>
                       setDefinition({
                         ...definition,
-                        comparison: { ...definition.comparison!, to: event.target.value },
+                        comparison: { ...definition.comparison!, to },
                       })
                     }
                   />

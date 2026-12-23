@@ -23,6 +23,7 @@ import {
   Select,
   Table,
 } from '../components'
+import { TimeField } from '../time/TimeField'
 import { Page } from './RoutePage'
 import { CapacityBillCheck } from './CapacityBillCheck'
 import { CapacitySLACheck } from './CapacitySLACheck'
@@ -355,11 +356,10 @@ function AgreementWorkspace({
                 value={readVersion}
                 onChange={(e) => setReadVersion(e.target.value)}
               />
-              <Field
+              <TimeField
                 label="Effective instant to read"
-                hint="RFC3339 with timezone; fractional seconds are preserved."
                 value={effectiveAt}
-                onChange={(e) => setEffectiveAt(e.target.value)}
+                onChange={setEffectiveAt}
               />
             </div>
             <div className={styles.actions}>
@@ -490,12 +490,11 @@ function AgreementWorkspace({
                   value={draft.reference}
                   onChange={(e) => change('reference', e.target.value)}
                 />
-                <Field
+                <TimeField
                   label="Effective from"
-                  hint="RFC3339, including timezone and any recorded fractional seconds."
                   required
                   value={draft.valid_from}
-                  onChange={(e) => change('valid_from', e.target.value)}
+                  onChange={(instant) => change('valid_from', instant)}
                 />
                 <Select
                   label="Agreement target"

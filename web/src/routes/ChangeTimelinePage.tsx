@@ -16,13 +16,14 @@ import {
   CardBody,
   EmptyState,
   ErrorState,
-  Field,
   LoadingState,
   Table,
   type Column,
 } from '../components'
 import { useI18n } from '../i18n/useI18n'
 import { DateTime } from '../time/DateTime'
+import { TimeField } from '../time/TimeField'
+import { useTime } from '../time/useTime'
 import { Page } from './RoutePage'
 import { RoutingChangeMetadata } from './RoutingChangeMetadata'
 import { ChangeEffects } from './ChangeEffects'
@@ -44,12 +45,17 @@ export function ChangeTimelinePage() {
 
 function CurrentChangeTimeline({ identity }: { identity: string }) {
   const { t } = useI18n()
+  const { format } = useTime()
   const { permissions } = useAuth()
   const [params, setParams] = useSearchParams()
-  const [initial] = useState(() => ({
-    from: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
-    to: new Date().toISOString(),
-  }))
+  // The last day, up to the end of this minute.
+  const [initial] = useState(() => {
+    const to = Math.ceil(Date.now() / 60_000) * 60_000
+    return {
+      from: new Date(to - 24 * 60 * 60 * 1000).toISOString(),
+      to: new Date(to).toISOString(),
+    }
+  })
   const from = params.get('changes_from') ?? initial.from
   const to = params.get('changes_to') ?? initial.to
   const [draft, setDraft] = useState({ from, to })
@@ -114,6 +120,7 @@ function CurrentChangeTimeline({ identity }: { identity: string }) {
         <Card>
           <CardBody>
             <form
+              className="grid gap-4 md:grid-cols-[1fr_1fr_auto] md:items-center"
               onSubmit={(event) => {
                 event.preventDefault()
                 const next = new URLSearchParams(params)
@@ -126,21 +133,23 @@ function CurrentChangeTimeline({ identity }: { identity: string }) {
                 move(0)
               }}
             >
-              <Field
+              <TimeField
                 label={t('changes.timeline.from')}
                 value={draft.from}
-                onChange={(event) => setDraft({ ...draft, from: event.target.value })}
+                onChange={(instant) => setDraft({ ...draft, from: instant })}
                 required
               />
-              <Field
+              <TimeField
                 label={t('changes.timeline.to')}
                 value={draft.to}
-                onChange={(event) => setDraft({ ...draft, to: event.target.value })}
+                onChange={(instant) => setDraft({ ...draft, to: instant })}
                 required
               />
               <Button type="submit">{t('changes.timeline.apply')}</Button>
             </form>
-            <p>{t('changes.timeline.window', { from, to })}</p>
+            <p className="mt-3 text-caption text-muted-foreground">
+              {t('changes.timeline.window', { from: format(from).text, to: format(to).text })}
+            </p>
           </CardBody>
         </Card>
         {!permissions.includes('change.read') ? (
@@ -164,7 +173,10 @@ function CurrentChangeTimeline({ identity }: { identity: string }) {
                 />
               }
             />
-            <nav aria-label={t('changes.timeline.pages')}>
+            <nav
+              aria-label={t('changes.timeline.pages')}
+              className="flex flex-wrap items-center gap-3"
+            >
               <Button onClick={() => move(index - 1)} disabled={index === 0 || result.isFetching}>
                 {t('changes.timeline.previous')}
               </Button>

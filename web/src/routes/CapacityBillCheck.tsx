@@ -12,6 +12,7 @@ import type {
   CapacityPhysicalBound,
 } from '../api/sdk.gen'
 import { Button, Card, CardBody, CardHeader, Field } from '../components'
+import { TimeField } from '../time/TimeField'
 import styles from './flowExplorer.module.css'
 import { CapacityMemberAssumptions } from './CapacityMemberAssumptions'
 
@@ -92,14 +93,14 @@ export function CapacityBillCheck({
             historical tag membership is not reconstructed.
           </p>
           <div className={styles.grid}>
-            <Field
-              label="Instant within billing period"
+            <TimeField
+              label="A time within the billing period"
               required
               disabled={busy}
-              hint="RFC3339 with timezone; the complete billing month is selected using the recorded day and timezone."
+              hint="The recorded billing day and time zone select the complete month."
               value={at}
-              onChange={(e) => {
-                setAt(e.target.value)
+              onChange={(instant) => {
+                setAt(instant)
                 setResult(undefined)
               }}
             />
