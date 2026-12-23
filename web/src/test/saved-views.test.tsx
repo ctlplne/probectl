@@ -129,16 +129,16 @@ describe('saved list views', () => {
 
   test('Incidents save and restore status/severity presets without losing the incident deep link', async () => {
     const { views } = stubSavedViews()
-    renderApp('/incidents?incident_status=open&incident_severity=warning', {
+    renderApp('/incidents?incident_status=all&incident_severity=warning', {
       me: { permissions: ['agent.write'] },
     })
     expect(await screen.findByRole('button', { name: /checkout latency burn/i })).toBeDefined()
 
-    await userEvent.type(screen.getByLabelText('View name'), 'Open warning')
+    await userEvent.type(screen.getByLabelText('View name'), 'All warnings')
     await userEvent.click(screen.getByRole('button', { name: 'Save view' }))
     await waitFor(() =>
       expect(views.get('incidents')?.[0].filters).toEqual({
-        incident_status: 'open',
+        incident_status: 'all',
         incident_severity: 'warning',
       }),
     )
@@ -147,7 +147,7 @@ describe('saved list views', () => {
     expect(await screen.findByText('No matching incidents')).toBeDefined()
 
     await userEvent.selectOptions(screen.getByLabelText('Saved views'), 'incidents-1')
-    expect(screen.getByLabelText('Status')).toHaveValue('open')
+    expect(screen.getByLabelText('Status')).toHaveValue('all')
     expect(screen.getByLabelText('Severity')).toHaveValue('warning')
   })
 

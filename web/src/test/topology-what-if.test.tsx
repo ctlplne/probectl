@@ -207,7 +207,7 @@ describe('topology blast-radius workspace (X10)', () => {
   test('incident evidence pivots into an automatic observe-only preview in two interactions', async () => {
     const fetcher = topologyStub()
     vi.stubGlobal('fetch', fetcher)
-    renderWithLocation('/incidents?incident_status=open')
+    renderWithLocation('/incidents?incident_status=all')
 
     let interactions = 0
     const signalButtons = await screen.findAllByRole('button', { name: 'API flow saturation' })
@@ -239,11 +239,11 @@ describe('topology blast-radius workspace (X10)', () => {
       from: FROM,
       to: TO,
       filters: {
-        incident_status: 'open',
+        incident_status: 'all',
         topology_source_evidence: 'inc-blast:0',
       },
       selection: { kind: 'entity', id: 'service:api' },
-      returnTo: '/incidents?incident_status=open&incident=inc-blast',
+      returnTo: '/incidents?incident_status=all&incident=inc-blast',
     })
     expect(url.searchParams.get('login_tenant')).toBe('00000000-0000-4000-8000-000000000001')
     const contextOnly = new URLSearchParams(url.search)

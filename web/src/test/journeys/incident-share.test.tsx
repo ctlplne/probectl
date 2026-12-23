@@ -139,7 +139,7 @@ describe('J2 cited incident sharing', () => {
       }),
     )
 
-    const first = renderApp('/incidents?incident_status=open', {
+    const first = renderApp('/incidents?incident_status=all', {
       me: { permissions: ['incident.read', 'ai.query'] },
     })
     const room = await screen.findByRole('region', {
@@ -186,7 +186,7 @@ describe('J2 cited incident sharing', () => {
     expect(createBody.context).toEqual({
       from: new Date(incident.started_at).toISOString(),
       to: new Date(incident.last_seen_at).toISOString(),
-      filters: { incident_status: 'open' },
+      filters: { incident_status: 'all' },
       selection: { kind: 'evidence', id: 'inc-share:1' },
     })
     expect(JSON.stringify(createBody)).not.toContain(tenantID)
@@ -202,7 +202,7 @@ describe('J2 cited incident sharing', () => {
       name: /unified five-plane incident room/i,
     })
     expect(within(replay).getByText(/fixed, tenant-authorized snapshot/i)).toBeInTheDocument()
-    expect(within(replay).getByText('incident_status=open')).toBeInTheDocument()
+    expect(within(replay).getByText('incident_status=all')).toBeInTheDocument()
     expect(within(replay).getByText('inc-share:1')).toBeInTheDocument()
     expect(within(replay).getByText(/more-specific route likely shifted/i)).toBeInTheDocument()
     expect(within(replay).getByText(/built-in.*local\/air-gapped/i)).toBeInTheDocument()
@@ -255,7 +255,7 @@ describe('J2 cited incident sharing', () => {
       context: {
         from: incident.started_at,
         to: incident.last_seen_at,
-        filters: { incident_status: 'open' },
+        filters: { incident_status: 'all' },
         selection: { kind: 'evidence', id: 'inc-share:1' },
       },
       answer: { ...answer, tenant: '' },

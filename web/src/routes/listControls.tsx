@@ -136,11 +136,13 @@ const sameFilters = (a: Record<string, string>, b: Record<string, string>) =>
   Object.keys(a).length === Object.keys(b).length &&
   Object.entries(a).every(([key, value]) => b[key] === value)
 
+// The page leaves out what it shows anyway (filtersForSave). "All" stays: on a
+// page that starts with the open incidents it is a choice of its own.
 function cleanFilters(filters: Record<string, string>) {
   const out: Record<string, string> = {}
   for (const [key, value] of Object.entries(filters)) {
     const v = value.trim()
-    if (v && v !== 'all') out[key] = v
+    if (v) out[key] = v
   }
   return out
 }

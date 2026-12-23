@@ -117,13 +117,13 @@ describe('native cross-plane pivots', () => {
       }),
     )
 
-    renderWithNavigation('/incidents?incident_status=open')
+    renderWithNavigation('/incidents?incident_status=all')
     await userEvent.click(await screen.findByRole('button', { name: /cross-plane packet loss/i }))
 
     let url = currentURL()
     expect(parsePivotContext(url.searchParams).context.incidentId).toBe('inc-context')
     expect(parsePivotContext(url.searchParams).context.filters).toMatchObject({
-      incident_status: 'open',
+      incident_status: 'all',
     })
 
     await userEvent.click(screen.getByRole('button', { name: /explain this view/i }))
@@ -134,8 +134,8 @@ describe('native cross-plane pivots', () => {
       incidentId: 'inc-context',
       from: '2026-07-14T10:00:00.000Z',
       to: '2026-07-14T10:05:00.000Z',
-      filters: { incident_status: 'open' },
-      returnTo: '/incidents?incident_status=open&incident=inc-context',
+      filters: { incident_status: 'all' },
+      returnTo: '/incidents?incident_status=all&incident=inc-context',
     })
     expect(url.searchParams.get('login_tenant')).toBe('00000000-0000-4000-8000-000000000001')
     const contextOnly = new URLSearchParams(url.search)
@@ -204,7 +204,7 @@ describe('native cross-plane pivots', () => {
       }),
     )
 
-    renderWithNavigation('/incidents?incident_status=open')
+    renderWithNavigation('/incidents?incident_status=all')
     await userEvent.click(await screen.findByRole('button', { name: /stored-signal incident/i }))
     await userEvent.click(screen.getByRole('button', { name: /explain this view/i }))
     await screen.findByText('The BGP route changed.')
