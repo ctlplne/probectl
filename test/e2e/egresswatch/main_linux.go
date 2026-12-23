@@ -27,14 +27,19 @@ import (
 
 var resolver = netip.MustParseAddr("127.0.0.11")
 
+// poke tries to leave the network once by address and once by name, for the watch to see.
+func poke() {
+	if c, err := net.DialTimeout("tcp", "192.0.2.1:9", 300*time.Millisecond); err == nil {
+		_ = c.Close()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	_, _ = net.DefaultResolver.LookupHost(ctx, "phone-home.invalid")
+}
+
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == "-poke" {
-		if c, err := net.DialTimeout("tcp", "192.0.2.1:9", 300*time.Millisecond); err == nil {
-			_ = c.Close()
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-		defer cancel()
-		_, _ = net.DefaultResolver.LookupHost(ctx, "phone-home.invalid")
+		poke()
 		return
 	}
 	all := binary.NativeEndian.Uint16(binary.BigEndian.AppendUint16(nil, syscall.ETH_P_ALL))
