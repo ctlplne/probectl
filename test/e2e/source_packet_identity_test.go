@@ -21,38 +21,8 @@ func (p *releaseFlowReport) preparePacketIdentity(t *testing.T, cli func(...stri
 	if address == "" {
 		t.Fatal("real packet metadata requires the existing mTLS evidence listener")
 	}
-	csr, key, err := crypto.CreateCSR("release-packet-evidence")
-	if err != nil {
-		t.Fatal("create owned packet evidence CSR:", err)
-	}
-	defer clear(key)
-	token := mintEnrollTokenTTL(t, cli, p.tenant, agent, hostname, "10m")
-	var registration struct {
-		TenantID string           `json:"tenant_id"`
-		AgentID  string           `json:"agent_id"`
-		Plane    string           `json:"plane"`
-		SVID     *enroll.Identity `json:"svid"`
-	}
-	p.api.json(t, http.StatusCreated, http.MethodPost, "/v1/collectors/register",
-		map[string]string{"token": token, "plane": "entity", "hostname": hostname, "csr_pem": string(csr)}, &registration)
-	if registration.TenantID != p.tenant || registration.AgentID != agent || registration.Plane != "entity" ||
-		registration.SVID == nil || registration.SVID.SPIFFEID != crypto.EntitySPIFFEID(p.tenant, agent) || registration.SVID.CertPEM == "" {
-		t.Fatal("packet evidence registration changed its exact raw collector tenant, agent or restricted identity")
-	}
-	trust, err := os.ReadFile(ca)
-	if err != nil {
-		t.Fatal("read public packet evidence server CA:", err)
-	}
-	directory := t.TempDir()
+	directory := registerIdentity(t, p.api, cli, p.tenant, agent, "entity", hostname, ca)
 	certFile, keyFile, caFile := filepath.Join(directory, "cert.pem"), filepath.Join(directory, "key.pem"), filepath.Join(directory, "server-ca.pem")
-	for _, file := range []struct {
-		path string
-		body []byte
-	}{{certFile, []byte(registration.SVID.CertPEM)}, {keyFile, key}, {caFile, trust}} {
-		if err := os.WriteFile(file.path, file.body, 0o600); err != nil {
-			t.Fatal("write owned packet evidence identity file:", err)
-		}
-	}
 	env["PROBECTL_FLOW_EVIDENCE_CONTROL_ADDR"] = address
 	env["PROBECTL_FLOW_EVIDENCE_ROTATE_URL"] = p.api.base + "/enroll/agent/rotate"
 	env["PROBECTL_FLOW_EVIDENCE_CERT_FILE"] = certFile
@@ -60,4 +30,41 @@ func (p *releaseFlowReport) preparePacketIdentity(t *testing.T, cli func(...stri
 	env["PROBECTL_FLOW_EVIDENCE_CA_FILE"] = caFile
 	env["PROBECTL_FLOW_EVIDENCE_SERVER_NAME"] = "localhost"
 	env["PROBECTL_FLOW_EVIDENCE_EXPORTERS"] = "127.0.0.1"
+}
+
+// registerIdentity redeems a pinned one-time token for a collector's own
+// certificate on one plane, and returns the directory with cert.pem, key.pem and
+// server-ca.pem. The key never leaves this host.
+func registerIdentity(t *testing.T, tenantAPI api, cli func(...string) string, tenant, agent, plane, hostname, ca string) string {
+	t.Helper()
+	csr, key, err := crypto.CreateCSR(hostname)
+	if err != nil {
+		t.Fatal("create the collector's CSR:", err)
+	}
+	defer clear(key)
+	token := mintEnrollTokenTTL(t, cli, tenant, agent, hostname, "10m")
+	var registration struct {
+		TenantID string           `json:"tenant_id"`
+		AgentID  string           `json:"agent_id"`
+		Plane    string           `json:"plane"`
+		SVID     *enroll.Identity `json:"svid"`
+	}
+	tenantAPI.json(t, http.StatusCreated, http.MethodPost, "/v1/collectors/register",
+		map[string]string{"token": token, "plane": plane, "hostname": hostname, "csr_pem": string(csr)}, &registration)
+	want := map[string]string{"entity": crypto.EntitySPIFFEID(tenant, agent), "ebpf": crypto.EBPFSPIFFEID(tenant, agent)}[plane]
+	if registration.TenantID != tenant || registration.AgentID != agent || registration.Plane != plane ||
+		registration.SVID == nil || registration.SVID.SPIFFEID != want || registration.SVID.CertPEM == "" {
+		t.Fatal("registration changed the collector's exact tenant, agent or restricted identity")
+	}
+	trust, err := os.ReadFile(ca)
+	if err != nil {
+		t.Fatal("read the public server CA:", err)
+	}
+	directory := t.TempDir()
+	for name, body := range map[string][]byte{"cert.pem": []byte(registration.SVID.CertPEM), "key.pem": key, "server-ca.pem": trust} {
+		if err := os.WriteFile(filepath.Join(directory, name), body, 0o600); err != nil {
+			t.Fatal("write the collector's identity:", err)
+		}
+	}
+	return directory
 }

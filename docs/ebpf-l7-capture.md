@@ -482,7 +482,7 @@ becomes route `/contracts/{id}/drawings`; under `headers` the literal segment `/
 
 ### Step 5: raise the floor and watch the posture
 
-A tenant admin raises or lowers the floor with the CLI. This command prints the usage the binary reports:
+A tenant admin raises or lowers the floor with the CLI. After raising it, wait half a minute and then restart the agents. The control plane keeps a tenant's floor in memory for 30 seconds, and a running agent never takes a looser one. This command prints the usage the binary reports:
 
 ```sh
 probectl ebpf set-l7-policy -h
@@ -592,6 +592,7 @@ in the DaemonSet a `cgroup:` entry names the path under that mount *(unverified:
 | `ebpf L7 TLS capture off` with a tenant mismatch; posture `refused_consent` | The consent tenant is not this agent's tenant ([`l7policy.go:358-361`](../internal/ebpf/l7policy.go)). | Set `l7_capture_consent_tenant` to the agent's `tenant_id`. |
 | `ebpf L7 capture REFUSED: consented live capture requires the control-plane channel`; `probectl_ebpf_l7_capture_channel_refused` 1 | No `control_plane` block, an identity that does not load, a certificate naming another tenant or agent, or a control plane that could not record the posture ([`runtime.go:284-300,401-405,424-432`](../internal/ebpf/runtime.go)). | Fix the channel. A deferred start retries on the next policy check. |
 | `ebpf L7 capture REFUSED by the tenant's redaction floor`; posture `refused_floor`; `probectl_ebpf_l7_capture_floor_refused` 1 | The local `l7_capture_redaction` is looser than the tenant's floor, or the floor tightened while the agent ran ([`l7floor.go:183-186,289-298`](../internal/ebpf/l7floor.go)). | Set the local mode to the floor or stricter, or have a tenant admin opt the tenant into the looser mode. |
+| `ebpf L7 TLS capture NOT attached` with `set BPF on CPU 1: file exists`; posture `attach_failed` | A known problem of this release: on a node with more than one CPU, attaching under `CAP_BPF` and `CAP_PERFMON` fails at the second CPU. | No setting avoids it. Capture stays off and the posture says so. Flow capture and the service map go on. |
 | `ebpf L7 TLS capture NOT attached`; posture `attach_failed`; `probectl_ebpf_l7_attach_failures_total` rises | No TLS library was found or attachable, or the symbols did not resolve ([`runtime.go:435-443`](../internal/ebpf/runtime.go)). | See [TLS library uprobe coverage](#tls-library-uprobe-coverage). |
 | `requested` 1 and `active` 0 | Capture was asked for and is not running, for any reason above ([`main.go:143-147`](../cmd/probectl-ebpf-agent/main.go)). | Read the agent log and the posture state. |
 | The agent refuses L7 for an `exe:` scope entry | The agent lacks `CAP_SYS_PTRACE` ([`l7scope.go:88-99`](../internal/ebpf/l7scope.go)). | Use `pid:` or `cgroup:`, or run on the consented Helm path. |

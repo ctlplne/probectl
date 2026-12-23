@@ -64,6 +64,8 @@ When a replica receives `SIGTERM` or `SIGINT` (the operating-system signals that
 
 `/healthz` stays `200` the whole time. The process is alive but no longer accepting work, so the two probes mean different things on purpose ([`drain_test.go`](../internal/control/drain_test.go)). The defaults for both keys are in [Configuration](configuration.md).
 
+`make e2e-kubernetes` checks this on a real cluster. It restarts the shipped chart with two replicas while a client keeps asking through the Service, and fails if one request fails ([`rolling_restart_test.go`](../test/e2e/rolling_restart_test.go)).
+
 ### 3. The replacement becomes ready
 
 A new replica answers `/readyz` with `200` once its database answers a ping within three seconds. An anonymous caller sees `{"status":"ready"}` or `{"status":"not_ready"}`. An authenticated caller also sees cluster, audit-retention and alerting health, and `volatile_stores` when the deployment keeps memory-backed telemetry ([`handlers.go`](../internal/control/handlers.go)). The chart probes `/readyz` every 10 seconds after an initial 5 ([`deployment.yaml`](../deploy/helm/probectl/templates/deployment.yaml)).

@@ -678,9 +678,17 @@ images: ## Build multi-arch images for all components (Buildx).
 e2e: ## U-054/TQ-03 black-box e2e: the release image in session auth (real Dex), two-tenant HTTPS writes/reads, mTLS canary, flow boundary. CI (verify-all) + nightly.
 	@./scripts/with_integration_stack_lock.sh e2e env PROBECTL_E2E=1 $(GO) test -count=1 -v -timeout 30m -run '^TestE2E$$' ./test/...
 
+.PHONY: e2e-fips
+e2e-fips: ## The same black-box e2e against the FIPS image with GODEBUG=fips140=only: the process stops at the first algorithm FIPS 140-3 does not approve.
+	@./scripts/with_integration_stack_lock.sh e2e env PROBECTL_E2E=1 PROBECTL_E2E_FIPS=1 $(GO) test -count=1 -v -timeout 40m -run '^TestE2E$$' ./test/e2e
+
 .PHONY: wifi-receipt
 wifi-receipt: ## F46 on a Mac that is on Wi-Fi: two tenants' endpoint agents read the real wireless link, and a passing run writes its receipt. Needs the services of test-integration.
 	PROBECTL_HARDWARE_RECEIPT=$(CURDIR)/test/hardware-proofs/macos-wifi.json $(GO) test -count=1 -v -tags integration -timeout 15m -run '^TestMacEndpointsReportTheirOwnWiFi$$' ./internal/endpoint
+
+.PHONY: e2e-kubernetes
+e2e-kubernetes: ## F28 on two kind clusters: a rollout verifies the image agents really run, and a control-plane restart fails no request (needs docker, kind, kubectl, helm).
+	@./scripts/with_integration_stack_lock.sh e2e env PROBECTL_E2E_KIND=1 $(GO) test -count=1 -v -timeout 50m -run '^TestKubernetesRollout$$' ./test/e2e
 
 .PHONY: soak
 soak: ## The endurance test: one control plane under load for DURATION (default 2h), two busy tenants and a quiet one, judged by the rules in docs/scale-gate.md. Needs the services of test-integration and the built console. Writes soak/verdict.md.

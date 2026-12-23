@@ -39,7 +39,7 @@ func (c *controlImage) startEgressWatch(t *testing.T, name string, publish ...st
 		"{{range .IPAM.Config}}{{.Subnet}} {{end}}", c.network)) {
 		w.subnets = append(w.subnets, netip.MustParsePrefix(subnet))
 	}
-	args := []string{"run", "-d", "--name", w.name, "--network", c.network, "--user", "0",
+	args := []string{"run", "-d", "--name", w.name, "--network", c.network, "--network-alias", name, "--user", "0",
 		"--cap-drop", "ALL", "--cap-add", "NET_RAW", "--read-only", "-v", c.work + ":" + containerWorkDir + ":ro",
 		"--entrypoint", w.bin}
 	for _, p := range publish {
@@ -93,7 +93,13 @@ func (w *egressWatch) staysInside(t *testing.T, who, configuration string) {
 	if out := w.outside(t, configuration); len(out) != 0 {
 		t.Fatalf("%s tried to leave its network by default: %s", who, strings.Join(out, ", "))
 	}
-	t.Logf("%s reached only its own services: %s", who, strings.Join(w.contacts(t)[1:], ", "))
+	var reached []string
+	for _, line := range w.contacts(t)[1:] {
+		if !strings.Contains(line, " 127.0.0.") { // Docker's resolver answers there, on a new port each time
+			reached = append(reached, line)
+		}
+	}
+	t.Logf("%s reached only its own services: %s", who, strings.Join(reached, ", "))
 	runCmd(t, ".", nil, "docker", "run", "--rm", "--network", "container:"+w.name,
 		"--volumes-from", w.name, "--entrypoint", w.bin, w.image, "-poke")
 	waitFor(t, "the watch to see a planted attempt", 10*time.Second, func() bool {

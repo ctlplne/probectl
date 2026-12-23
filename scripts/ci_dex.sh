@@ -26,8 +26,11 @@
 #                                   container on it reaches the issuer in-network
 #   PROBECTL_TEST_DEX_HOST          the issuer's host name (default localhost):
 #                                   Dex's network alias and a certificate SAN.
-#                                   The host side still reaches 127.0.0.1:5556
-#                                   and resolves the name to it itself.
+#                                   The host side still reaches 127.0.0.1 and
+#                                   resolves the name to it itself.
+#   PROBECTL_TEST_DEX_PORT          the issuer's port, in the container and on
+#                                   loopback alike (default 5556), so a run does
+#                                   not collide with another Dex on this host.
 set -euo pipefail
 
 dir="${1:-.ci-dex}"
@@ -37,7 +40,9 @@ name="${PROBECTL_TEST_DEX_CONTAINER:-probectl-test-dex}"
 redirect="${PROBECTL_TEST_DEX_REDIRECT_URL:-https://localhost:18443/auth/callback}"
 host="${PROBECTL_TEST_DEX_HOST:-localhost}"
 case "${host}" in *[!A-Za-z0-9.-]* | "") echo "PROBECTL_TEST_DEX_HOST must be a DNS name" >&2; exit 2 ;; esac
-issuer="https://${host}:5556/dex"
+port="${PROBECTL_TEST_DEX_PORT:-5556}"
+case "${port}" in *[!0-9]* | "") echo "PROBECTL_TEST_DEX_PORT must be a port number" >&2; exit 2 ;; esac
+issuer="https://${host}:${port}/dex"
 sans="DNS:localhost,IP:127.0.0.1"
 if [ "${host}" != localhost ]; then sans="DNS:${host},${sans}"; fi
 
@@ -67,7 +72,7 @@ issuer: ${issuer}
 storage:
   type: memory
 web:
-  https: 0.0.0.0:5556
+  https: 0.0.0.0:${port}
   tlsCert: /etc/dex/server.crt
   tlsKey: /etc/dex/server.key
 oauth2:
@@ -93,7 +98,7 @@ YAML
 } >"${dir}/config.yaml"
 
 docker rm -f "${name}" >/dev/null 2>&1 || true
-docker run -d --name "${name}" -p 127.0.0.1:5556:5556 \
+docker run -d --name "${name}" -p "127.0.0.1:${port}:${port}" \
   --user "$(id -u):$(id -g)" \
   -e DEX_CLIENT_SECRET="${secret}" \
   -v "${dir}:/etc/dex:ro" \
@@ -104,7 +109,7 @@ if [ -n "${PROBECTL_TEST_DEX_NETWORK:-}" ]; then
 fi
 
 for i in $(seq 1 40); do
-  if curl -fsS --cacert "${dir}/ca.crt" --resolve "${host}:5556:127.0.0.1" "${issuer}/.well-known/openid-configuration" >/dev/null 2>&1; then
+  if curl -fsS --cacert "${dir}/ca.crt" --resolve "${host}:${port}:127.0.0.1" "${issuer}/.well-known/openid-configuration" >/dev/null 2>&1; then
     break
   fi
   if [ "$i" = 40 ]; then

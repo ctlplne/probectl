@@ -38,6 +38,11 @@ const containerWorkDir = "/e2e"
 // SAN on its certificate, and a name this test resolves to loopback itself.
 const dexHost = "dex"
 
+// fipsOnly runs the control plane from the FIPS image with the module enforced:
+// in this mode Go refuses every algorithm that FIPS 140-3 does not approve, and
+// the process stops where one is used (docs/hardening.md).
+func fipsOnly() bool { return os.Getenv("PROBECTL_E2E_FIPS") == "1" }
+
 // releaseImage returns the probectl-control image under test. CI builds it in
 // the job exactly as build-images and image-scan do and passes the tag in
 // PROBECTL_E2E_IMAGE; without it the test builds the same image itself, from
@@ -48,11 +53,14 @@ func releaseImage(t *testing.T, root, project string) string {
 		return image
 	}
 	tag := project + "/probectl-control:e2e"
-	runCmd(t, root, nil, "docker", "buildx", "build", "--load",
+	args := []string{"buildx", "build", "--load",
 		"-f", "deploy/docker/Dockerfile",
 		"--build-arg", "COMPONENT=probectl-control",
-		"--build-arg", "EDITION=core",
-		"-t", tag, ".")
+		"--build-arg", "EDITION=core"}
+	if fipsOnly() {
+		args = append(args, "--build-arg", "GOFIPS140=v1.0.0", "--build-arg", "GO_TAGS=probectl_fips")
+	}
+	runCmd(t, root, nil, "docker", append(args, "-t", tag, ".")...)
 	t.Cleanup(func() { _ = exec.Command("docker", "image", "rm", "-f", tag).Run() })
 	return tag
 }
@@ -202,7 +210,7 @@ func readEnvFile(t *testing.T, path string) map[string]string {
 // startDex starts the real OIDC IdP with scripts/ci_dex.sh — the same script,
 // image digest and password users the integration lane signs in through — on
 // the run's network, so the control-plane container reaches the issuer
-// in-network while this test reaches it on 127.0.0.1:5556.
+// in-network while this test reaches it on the same port of 127.0.0.1.
 func startDex(t *testing.T, root, dir, network, container, redirect string) map[string]string {
 	t.Helper()
 	t.Cleanup(func() {
@@ -215,6 +223,7 @@ func startDex(t *testing.T, root, dir, network, container, redirect string) map[
 		"PROBECTL_TEST_DEX_CONTAINER=" + container,
 		"PROBECTL_TEST_DEX_NETWORK=" + network,
 		"PROBECTL_TEST_DEX_HOST=" + dexHost,
+		"PROBECTL_TEST_DEX_PORT=" + freeTCPPort(t),
 		"PROBECTL_TEST_DEX_REDIRECT_URL=" + redirect,
 		"GITHUB_ENV=/dev/null", // the script's exports are for CI steps, not for this run
 	}, "./scripts/ci_dex.sh", dir)
@@ -258,18 +267,13 @@ func newHTTPS(t *testing.T, jar http.CookieJar, caFiles ...string) *http.Client 
 
 var formAction = regexp.MustCompile(`(?is)<form[^>]*\baction="([^"]*)"`)
 
-// ssoSignIn signs email in to tenant for real, headless: the control plane's
+type releaseSession struct{ Token, Cookie string }
+
+// ssoSignInSession signs email in to tenant for real, headless: the control plane's
 // /auth/login, Dex's own password form, the authorization-code + PKCE
 // exchange back on /auth/callback, and the session cookie that sets. It then
 // mints, from that session, the tenant-bound API token every later request
 // presents — the production path an operator's CLI token takes.
-type releaseSession struct{ Token, Cookie string }
-
-func ssoSignIn(t *testing.T, apiBase string, caFiles []string, tenant, email, password string, scopes []string) string {
-	t.Helper()
-	return ssoSignInSession(t, apiBase, caFiles, tenant, email, password, scopes).Token
-}
-
 func ssoSignInSession(t *testing.T, apiBase string, caFiles []string, tenant, email, password string, scopes []string) releaseSession {
 	t.Helper()
 	jar, err := cookiejar.New(nil)
@@ -561,4 +565,23 @@ func (a api) doQuiet(method, path string) (int, error) {
 	_, _ = io.Copy(io.Discard, resp.Body)
 	_ = resp.Body.Close()
 	return resp.StatusCode, nil
+}
+
+// assertFIPSEnforced requires the running control plane itself to report the
+// validated module, enforced.
+func assertFIPSEnforced(t *testing.T, reader api) {
+	t.Helper()
+	var editions struct {
+		FIPS struct {
+			BuildTag       bool `json:"build_tag"`
+			ModuleActive   bool `json:"module_active"`
+			Enforced       bool `json:"enforced"`
+			SelfTestPassed bool `json:"self_test_passed"`
+		} `json:"fips"`
+	}
+	body := reader.json(t, http.StatusOK, http.MethodGet, "/v1/editions", nil, &editions)
+	if f := editions.FIPS; !f.BuildTag || !f.ModuleActive || !f.Enforced || !f.SelfTestPassed {
+		t.Fatalf("the control plane does not run with the validated module enforced: %.600s", body)
+	}
+	t.Log("the FIPS image runs with fips140=only: module active, enforced, self-test passed")
 }

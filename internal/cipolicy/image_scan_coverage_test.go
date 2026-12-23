@@ -131,7 +131,7 @@ func TestEveryImageScanBlocks(t *testing.T) {
 func TestImageWorkWaitsForExistingEarlyBuilds(t *testing.T) {
 	ci := readWorkflow(t, "ci.yml")
 	needs := jobNeeds(t, ci)
-	for _, job := range []string{"build-images", "image-scan", "e2e"} {
+	for _, job := range []string{"build-images", "image-scan", "e2e", "kubernetes-rollout"} {
 		for _, prerequisite := range []string{"no-devauth-in-release", "web-build"} {
 			if !gatesOn(job, prerequisite, needs, map[string]bool{}) {
 				t.Errorf("%s can start before existing %s compile checks", job, prerequisite)
@@ -172,9 +172,9 @@ func TestImageConsumersReuseVerifiedProducerBytes(t *testing.T) {
 	if err := yaml.Unmarshal([]byte(readWorkflow(t, "ci.yml")), &workflow); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"image-scan", "e2e"} {
+	for _, name := range []string{"image-scan", "e2e", "kubernetes-rollout"} {
 		component := `"$COMPONENT"`
-		if name == "e2e" {
+		if name != "image-scan" {
 			component = "probectl-control"
 		}
 		var commands []string
