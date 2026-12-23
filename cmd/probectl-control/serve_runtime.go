@@ -691,7 +691,7 @@ func (rt *serveRuntime) startLifecycleAndServe() error {
 	channelDeps.InternalClient = control.AlertInternalClient(rt.db.Pool(), rt.cfg.AlertWebhookCAFile)
 	rt.srv.WithAlertChannelDeps(channelDeps)
 	if sup, ok := control.BuildAlertEvaluatorSupervisor(rt.db.Pool(), rt.tsdbWriter, channelDeps,
-		rt.cfg.AlertEvalInterval, control.AlertSink(rt.correlator, rt.log, control.ProbeAlertDescriber(rt.db.Pool(), rt.latestResults)), rt.log,
+		rt.cfg.AlertEvalInterval, control.AlertSink(rt.correlator, rt.log, control.ProbeAlertDescriber(rt.db.Pool(), rt.latestResults, rt.topoStore)), rt.log,
 		func(tenant string, src control.AlertStateSource) { rt.srv.WithAlertState(tenant, src) },
 		func(tenant string) { rt.srv.WithoutAlertState(tenant) },
 		control.AlertTagDependencies{Gate: rt.fairGate, FlowStore: rt.flowStore, Queries: rt.srv, IncidentWindow: rt.cfg.IncidentWindow, IncidentObserver: control.NotifyObserver(rt.dispatcher, rt.log)}); ok {

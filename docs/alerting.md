@@ -100,7 +100,20 @@ the fleet view shows online, 0 for one it shows offline. An agent that never
 connected has no series ([`agent_liveness.go`](../internal/control/agent_liveness.go)).
 The device agent writes `probectl_device_reachable` on every poll, including a
 failed one, and derives the error increase from the cumulative counters; see
-[Device telemetry](device-telemetry.md).
+[Device telemetry](device-telemetry.md). That series is named by the device's
+address alone: a poll that failed cannot know the device's name, and a good poll
+must write to the same series for the alert to end.
+
+<a id="when-an-alert-ends"></a>
+**When an alert ends.** An alert ends when its own series says that all is well. That
+holds across a restart too: the next evaluator takes over what its predecessor
+had fired, and tells the channels if it has recovered meanwhile. Some series never
+come back, so the evaluator also ends the alert of a test that was deleted or
+switched off, of an agent that was removed, and of anything that has sent nothing
+for a day. The message then says that it is no longer measured, and why. A test
+that runs once an hour, or an agent that is offline, does not end an alert:
+nobody knows yet that all is well ([`engine.go`](../internal/alert/engine.go),
+[`alert_describe.go`](../internal/control/alert_describe.go)).
 
 ### Rule fields
 

@@ -36,6 +36,7 @@ type seriesState struct {
 	lastReason string
 	since      time.Time // first firing of the current episode
 	lastSeen   time.Time // last evaluation of this series
+	askedGone  time.Time // when somebody last looked whether its subject still exists
 
 	// lastEvaluationState deduplicates the durable receipt stream to state
 	// transitions. Baseline warmup is the one exception: each bounded warmup

@@ -356,6 +356,12 @@ func DeviceMetricToSeries(m *devicev1.DeviceMetric) tsdb.Series {
 			labels[promName] = v
 		}
 	}
+	if m.GetName() == device.MetricReachable {
+		// A poll that failed does not know the device's name. With the name on the good ones
+		// only, the two would be two series, and an alert that a failure raised would never see
+		// the device answer again.
+		delete(labels, deviceLabelNames[otel.AttrDeviceName])
+	}
 	now := time.Now().UnixMilli()
 	tms := m.GetTimeUnixNano() / int64(time.Millisecond)
 	if tms == 0 {

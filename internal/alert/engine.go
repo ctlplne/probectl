@@ -84,6 +84,8 @@ type Engine struct {
 	dependencyRouter  DependencyRouter
 	dependencyRules   map[string]bool
 	seasonalPublisher SeasonalPublisher
+	gone              GoneCheck
+	started           time.Time
 
 	mu     sync.Mutex
 	states map[string]*seriesState
@@ -248,6 +250,16 @@ func WithEvaluationSink(fn EvaluationSink) EngineOption {
 	return func(e *Engine) { e.evaluationSink = fn }
 }
 
+// GoneCheck says why a series that fired will never be measured again, in words that follow the
+// name of its subject, or nothing while it still may be. silent is how long it has sent nothing.
+type GoneCheck func(ctx context.Context, metric string, labels map[string]string, silent time.Duration) string
+
+// WithGoneCheck ends the alerts of tests and agents that no longer exist. Without it an alert ends
+// only when its own series says so.
+func WithGoneCheck(fn GoneCheck) EngineOption {
+	return func(e *Engine) { e.gone = fn }
+}
+
 func WithSeasonalPublisher(fn SeasonalPublisher) EngineOption {
 	return func(e *Engine) { e.seasonalPublisher = fn }
 }
@@ -268,6 +280,7 @@ func NewEngine(source MetricSource, notifier *Notifier, log *slog.Logger, opts .
 	for _, opt := range opts {
 		opt(e)
 	}
+	e.started = e.clock()
 	return e
 }
 
@@ -299,7 +312,7 @@ func (en *Engine) Evaluate(ctx context.Context, rule Rule) ([]Alert, error) {
 	}
 	if len(read.Samples) == 0 {
 		en.recordNoData(ctx, rule, read.TagSelection)
-		return en.resolveRestoredTraps(ctx, rule), nil
+		return append(en.resolveRestoredTraps(ctx, rule), en.resolveGone(ctx, rule, nil)...), nil
 	}
 	en.mu.Lock()
 	delete(en.noDataRules, rule.ID)
@@ -330,7 +343,8 @@ func (en *Engine) Evaluate(ctx context.Context, rule Rule) ([]Alert, error) {
 		}
 	}
 	en.pruneDepartedQueryGroups(departed)
-	return append(acted, en.resolveRestoredTraps(ctx, rule)...), nil
+	acted = append(acted, en.resolveRestoredTraps(ctx, rule)...)
+	return append(acted, en.resolveGone(ctx, rule, read.Samples)...), nil
 }
 
 // deliver sends one acted alert to the rule's channels and the alert sink.
@@ -441,6 +455,76 @@ func (en *Engine) resolveRestoredTraps(ctx context.Context, rule Rule) []Alert {
 			en.onResolve(d.key) // drop the persisted notification + op rows
 		}
 		acted = append(acted, a)
+	}
+	return acted
+}
+
+// askGoneEvery spaces the questions about one silent series, and is the shortest silence that
+// raises one: a series that is measured is read again at the next pass.
+const askGoneEvery = time.Minute
+
+// resolveGone ends the episodes whose series is over for good, because its test was deleted or
+// its agent removed. Such a series sends nothing more, so the state machine would hold it firing
+// for ever. One that is only late keeps firing: nobody knows yet that it is well.
+func (en *Engine) resolveGone(ctx context.Context, rule Rule, measured []Sample) []Alert {
+	if en.gone == nil || rule.Type == Trap || selectedSourceMetric(rule.Metric) || rule.HasSeasonalSource || en.needsDependencyRouting(rule) {
+		return nil
+	}
+	type silentSeries struct {
+		key    string
+		labels map[string]string
+		silent time.Duration
+	}
+	now, prefix := en.clock(), rule.ID+"|"
+	seen := make(map[string]bool, len(measured))
+	for _, s := range measured {
+		seen[stateKey(rule.ID, s.Labels)] = true
+	}
+	var ask []silentSeries
+	en.mu.Lock()
+	for key, st := range en.states {
+		if st.ruleID == rule.ID && st.firing && !seen[key] && now.Sub(st.lastSeen) >= askGoneEvery && now.Sub(st.askedGone) >= askGoneEvery {
+			st.askedGone = now
+			ask = append(ask, silentSeries{key, st.labels, now.Sub(st.lastSeen)})
+		}
+	}
+	for key := range en.restoredNotify {
+		// An episode of an earlier evaluator, whose series this one has never read.
+		if labels := labelsFromStateKey(key, prefix); strings.HasPrefix(key, prefix) && !seen[key] && labels != nil && now.Sub(en.started) >= askGoneEvery {
+			ask = append(ask, silentSeries{key, labels, now.Sub(en.started)})
+		}
+	}
+	en.mu.Unlock()
+	sort.Slice(ask, func(i, j int) bool { return ask[i].key < ask[j].key })
+	var acted []Alert
+	for _, series := range ask {
+		why := en.gone(ctx, rule.Metric, series.labels, series.silent)
+		if why == "" {
+			continue
+		}
+		en.mu.Lock()
+		delete(en.states, series.key)
+		delete(en.restoredNotify, series.key)
+		delete(en.restored, series.key) // a silence or an acknowledgment ends with its episode
+		en.mu.Unlock()
+		over := en.alert(rule, Sample{Labels: series.labels}, StateResolved, why)
+		en.recordEvaluation(ctx, &EvaluationReceipt{
+			ContractVersion:  EvaluationReceiptVersion,
+			Fingerprint:      evaluationFingerprint(rule.ID, series.labels),
+			RuleID:           rule.ID,
+			RuleRevision:     ruleRevision(rule),
+			State:            EvaluationResolved,
+			ObservedAt:       over.At,
+			Expectation:      EvaluationExpectation{Kind: rule.Type, Comparison: rule.Comparison, Threshold: floatRef(rule.Threshold)},
+			RequiredBreaches: requiredBreaches(rule),
+			Reason:           why,
+			Labels:           receiptLabels(series.labels),
+		})
+		en.deliver(ctx, rule, over)
+		if en.onResolve != nil {
+			en.onResolve(series.key)
+		}
+		acted = append(acted, over)
 	}
 	return acted
 }

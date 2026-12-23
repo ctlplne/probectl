@@ -242,3 +242,92 @@ func TestASilenceOutlivesARestart(t *testing.T) {
 		t.Fatalf("active = %+v, want the silence and the acknowledgment", active)
 	}
 }
+
+// TestAnAlertOfSomethingThatIsGoneEnds: a deleted test or a removed agent sends nothing more, so
+// its alert used to fire for ever. One whose test only runs seldom keeps firing until it says
+// that it is well.
+func TestAnAlertOfSomethingThatIsGoneEnds(t *testing.T) {
+	f := newFailoverFixture()
+	rule := thresholdRule()
+	rule.ForN = 1
+	labels := map[string]string{"target": "db", "tenant_id": "t-a"}
+	other := map[string]string{"target": "web", "tenant_id": "t-a"}
+	f.src.samples = []Sample{sample(1, labels), sample(1, other)}
+	asked, gone := 0, false
+	check := func(_ context.Context, metric string, series map[string]string, silent time.Duration) string {
+		asked++
+		if metric != rule.Metric || series["target"] != "db" || silent < askGoneEvery {
+			t.Errorf("asked about %s of %v after %s", metric, series, silent)
+		}
+		if gone {
+			return "is no longer measured: the test was deleted"
+		}
+		return ""
+	}
+	evaluate := func(en *Engine) []Alert {
+		t.Helper()
+		acted, err := en.Evaluate(t.Context(), rule)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return acted
+	}
+	begin := func() (*Engine, chan string) {
+		en, forgotten := f.leader(), make(chan string, 4)
+		WithGoneCheck(check)(en)
+		en.started = f.now
+		en.SetResolveHook(func(key string) { forgotten <- key })
+		return en, forgotten
+	}
+
+	en, forgotten := begin()
+	if acted := evaluate(en); len(acted) != 2 {
+		t.Fatalf("both must fire: %+v", acted)
+	}
+	f.src.samples = []Sample{sample(1, other)}
+	if evaluate(en); asked != 0 {
+		t.Fatal("a series that was read a moment ago is not silent")
+	}
+	f.now = f.now.Add(2 * time.Minute)
+	for range 3 { // the same minute: one question is enough
+		if acted := evaluate(en); len(acted) != 0 {
+			t.Fatalf("a test that is only late keeps firing: %+v", acted)
+		}
+	}
+	if asked != 1 || len(en.Active()) != 2 {
+		t.Fatalf("asked %d times with %d alerts, want once and both", asked, len(en.Active()))
+	}
+
+	// A new evaluator never saw the series at all.
+	next, told := begin()
+	next.RestoreNotifications(f.persisted)
+	gone = true
+	f.now = f.now.Add(2 * time.Minute)
+	for name, each := range map[string]struct {
+		en        *Engine
+		forgotten chan string
+	}{"the evaluator that saw it fire": {en, forgotten}, "the one after a restart": {next, told}} {
+		acted := evaluate(each.en)
+		if len(acted) != 1 || acted[0].State != StateResolved || acted[0].Labels["target"] != "db" || acted[0].Reason != "is no longer measured: the test was deleted" {
+			t.Fatalf("%s: %+v, want the end of db's alert", name, acted)
+		}
+		if key := <-each.forgotten; key != stateKey(rule.ID, labels) {
+			t.Fatalf("%s forgot %q", name, key)
+		}
+		if active := each.en.Active(); len(active) != 1 || active[0].Labels["target"] != "web" {
+			t.Fatalf("%s: active %+v, want only web", name, active)
+		}
+		if acted := evaluate(each.en); len(acted) != 0 {
+			t.Fatalf("%s told it twice: %+v", name, acted)
+		}
+	}
+
+	// Nothing at all is measured any more: the rule's last test is gone too.
+	f.src.samples = nil
+	check = func(context.Context, string, map[string]string, time.Duration) string { return "is no longer measured" }
+	WithGoneCheck(check)(en)
+	f.now = f.now.Add(2 * time.Minute)
+	if acted := evaluate(en); len(acted) != 1 || acted[0].Labels["target"] != "web" {
+		t.Fatalf("the last one: %+v", acted)
+	}
+}

@@ -71,7 +71,11 @@ func TestAnIncidentEndsWhenEverythingInItIsOver(t *testing.T) {
 		return byTarget
 	}
 	var told []string
-	ender := NewIncidentEnder(f.pool, 10*time.Minute, 24*time.Hour, func(_ context.Context, inc incident.Incident) { told = append(told, inc.Target) }, f.server.log)
+	ender := NewIncidentEnder(f.pool, 10*time.Minute, 24*time.Hour, func(_ context.Context, inc incident.Incident) {
+		if inc.TenantID == owner || inc.TenantID == other { // it looks after every tenant, also those of other tests
+			told = append(told, inc.Target)
+		}
+	}, f.server.log)
 	ender.now = func() time.Time { return now }
 	look := func() {
 		t.Helper()

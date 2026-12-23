@@ -307,7 +307,10 @@ func BuildAlertEvaluator(pool *pgxpool.Pool, writer any, deps alert.ChannelDeps,
 	source = alertTagMetricSource{MetricSource: source, pool: pool, tenant: tenant.String(), deps: tagDeps}
 	// D-61: trap rules read the tenant's stored traps through the same
 	// tenant-bound pool; the source is bound to this evaluator's tenant.
-	opts := []alert.EngineOption{alert.WithTrapSource(trapSource{traps: store.NewDeviceTraps(pool), tenant: tenant.String()})}
+	opts := []alert.EngineOption{
+		alert.WithTrapSource(trapSource{traps: store.NewDeviceTraps(pool), tenant: tenant.String()}),
+		alert.WithGoneCheck(alertSubjectGone(pool, tenant, log)),
+	}
 	if tagDeps.Queries != nil {
 		opts = append(opts, alert.WithDependencyRouter(tagDeps.Queries.alertDependencyRouter(tenant, dependencyIncidentPublication{window: tagDeps.IncidentWindow, observer: tagDeps.IncidentObserver})))
 		opts = append(opts, alert.WithSeasonalPublisher(tagDeps.Queries.publishSeasonalAlert(tenant, tagDeps.IncidentWindow, tagDeps.IncidentObserver)))

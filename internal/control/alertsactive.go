@@ -7,10 +7,12 @@
 package control
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -154,8 +156,15 @@ func (s *Server) namedAlerts(r *http.Request, active []alert.ActiveAlert) ([]nam
 			return nil, err
 		}
 	}
+	var devices map[string]string
+	if p := auth.PrincipalFrom(r.Context()); p != nil && slices.ContainsFunc(active, func(a alert.ActiveAlert) bool { return a.Labels["device"] != "" }) {
+		devices = deviceNames(s.topo, p.TenantID)
+	}
 	for i, a := range active {
 		about := namesOf(a.Metric, a.Labels, testNames[a.Labels["test_id"]], agentNames[a.Labels["agent_id"]])
+		if device := a.Labels["device"]; device != "" && about.Name == "" {
+			about.Name = devicePort(cmp.Or(a.Labels["device_name"], devices[device]), a.Labels)
+		}
 		out[i].Subject, out[i].MeasuredBy = about.Name, about.Agent
 		out[i].Sentence = alert.Sentence(alert.Alert{RuleName: a.RuleName, Metric: a.Metric, Labels: a.Labels, Reason: a.Reason, About: about})
 		if a.IncidentID == "" {

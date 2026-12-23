@@ -7,9 +7,12 @@
 package control
 
 import (
+	"cmp"
 	"context"
+	"log/slog"
 	"net/url"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -19,6 +22,7 @@ import (
 	"github.com/ctlplne/probectl/internal/otel"
 	"github.com/ctlplne/probectl/internal/store"
 	"github.com/ctlplne/probectl/internal/tenancy"
+	"github.com/ctlplne/probectl/internal/topology"
 )
 
 // AlertDescriber may give an alert's incident signal a better title and
@@ -29,13 +33,18 @@ const maxErrorInTitle = 120
 
 // ProbeAlertDescriber names a synthetic test alert after its test and the
 // newest error that test's agent reported, so an incident reads "checkout
-// failing: connection refused" instead of "Test failing firing 10.0.0.5".
-func ProbeAlertDescriber(pool *pgxpool.Pool, latest *LatestResults) AlertDescriber {
+// failing: connection refused" instead of "Test failing firing 10.0.0.5". An
+// alert about a device carries the name that the device gave itself.
+func ProbeAlertDescriber(pool *pgxpool.Pool, latest *LatestResults, topo topology.Store) AlertDescriber {
 	return func(ctx context.Context, a alert.Alert) (string, string) {
+		about := aboutAlert(ctx, pool, latest, topo, a)
+		if a.Labels["device"] != "" && about.Name != "" && a.Metric != alert.TrapMetric {
+			a.About = about
+			return alertSignalTitle(a, about.Name), alert.Sentence(a)
+		}
 		if !strings.HasPrefix(a.Metric, "probectl_probe_") {
 			return "", ""
 		}
-		about := aboutAlert(ctx, pool, latest, a)
 		if a.Labels["test_id"] != "" {
 			if about.Name == "" {
 				return "", ""
@@ -52,7 +61,7 @@ func ProbeAlertDescriber(pool *pgxpool.Pool, latest *LatestResults) AlertDescrib
 // AlertAbout names what an alert is about for the people who are told of it, and the page that
 // shows it.
 func (s *Server) AlertAbout(ctx context.Context, a alert.Alert) alert.About {
-	about := aboutAlert(ctx, s.pool, s.latestResults, a)
+	about := aboutAlert(ctx, s.pool, s.latestResults, s.topo, a)
 	origin := s.consoleOrigin(ctx, a.TenantID)
 	if origin == "" {
 		return about
@@ -91,7 +100,7 @@ func (s *Server) consoleOrigin(ctx context.Context, tenant string) string {
 
 // aboutAlert reads the names of an alert's test and agent inside the alert's own tenant, and the
 // newest error from that tenant's part of the results.
-func aboutAlert(ctx context.Context, pool *pgxpool.Pool, latest *LatestResults, a alert.Alert) alert.About {
+func aboutAlert(ctx context.Context, pool *pgxpool.Pool, latest *LatestResults, topo topology.Store, a alert.Alert) alert.About {
 	var testName, target, agentName string
 	testID, agentID := a.Labels["test_id"], a.Labels["agent_id"]
 	if a.TenantID == "" {
@@ -114,10 +123,38 @@ func aboutAlert(ctx context.Context, pool *pgxpool.Pool, latest *LatestResults, 
 	}
 	out := namesOf(a.Metric, a.Labels, testName, agentName)
 	out.Target = target
+	if device := a.Labels["device"]; device != "" && out.Name == "" {
+		out.Name = devicePort(cmp.Or(a.Labels["device_name"], deviceNames(topo, a.TenantID)[device]), a.Labels)
+	}
 	if testID != "" && a.State != alert.StateResolved {
 		out.Detail = shortError(latestProbeError(latest, a.TenantID, testID, agentID))
 	}
 	return out
+}
+
+// deviceNames are the names that the tenant's devices gave themselves, by address.
+func deviceNames(topo topology.Store, tenant string) map[string]string {
+	if topo == nil {
+		return nil
+	}
+	graph, err := topo.ForTenant(tenant)
+	if err != nil {
+		return nil
+	}
+	names := map[string]string{}
+	for _, device := range devicesFromSnapshot(graph.Latest()) {
+		if device.Name != device.Address {
+			names[device.Address] = device.Name
+		}
+	}
+	return names
+}
+
+func devicePort(name string, labels map[string]string) string {
+	if port := labels["if_name"]; name != "" && port != "" {
+		return name + " " + port
+	}
+	return name
 }
 
 // namesOf says what an alert is about and who measured it, from the names of its test and agent.
@@ -220,4 +257,46 @@ func describeProbeAlert(a alert.Alert, name, errText string) (string, string) {
 		return title, errText
 	}
 	return title, said + ". It answered: " + errText
+}
+
+// goneAfterSilence ends an alert whose series has sent nothing for so long that nobody can say
+// any more whether it is well. It is as long as an incident waits for something new.
+const goneAfterSilence = 24 * time.Hour
+
+// alertSubjectGone looks inside the tenant whether the test and the agent of a silent series still
+// exist. A test that only runs seldom, or an agent that is offline, still does.
+func alertSubjectGone(pool *pgxpool.Pool, tenant tenancy.ID, log *slog.Logger) alert.GoneCheck {
+	return func(ctx context.Context, _ string, labels map[string]string, silent time.Duration) string {
+		why := ""
+		err := tenancy.InTenant(tenancy.WithTenant(ctx, tenant), pool, func(ctx context.Context, sc tenancy.Scope) error {
+			if id := labels["test_id"]; id != "" {
+				switch test, err := (store.Tests{}).Get(ctx, sc, id); {
+				case isNotFoundAPIError(err):
+					why = "is no longer measured: the test was deleted"
+					return nil
+				case err != nil:
+					return err
+				case !test.Enabled:
+					why = "is no longer measured: the test is switched off"
+					return nil
+				}
+			}
+			if id := labels["agent_id"]; id != "" {
+				if _, err := (store.Agents{}).Get(ctx, sc, id); isNotFoundAPIError(err) {
+					why = "is no longer measured: its agent was removed"
+				} else if err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+		if err != nil {
+			log.Warn("could not check whether a silent alert's test still exists", "tenant_id", tenant.String(), "error", err)
+			return ""
+		}
+		if why == "" && silent >= goneAfterSilence {
+			why = "is no longer measured: nothing came for a day"
+		}
+		return why
+	}
 }

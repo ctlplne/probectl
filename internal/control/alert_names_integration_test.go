@@ -11,6 +11,7 @@ package control
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -20,6 +21,7 @@ import (
 	"github.com/ctlplne/probectl/internal/alert"
 	"github.com/ctlplne/probectl/internal/store"
 	"github.com/ctlplne/probectl/internal/tenancy"
+	"github.com/ctlplne/probectl/internal/topology"
 )
 
 // TestAnAlertNamesWhatItIsAbout: a firing alert names its test, its agent and its open incident, in
@@ -65,7 +67,7 @@ func TestAnAlertNamesWhatItIsAbout(t *testing.T) {
 			Metric: "probectl_probe_duration_seconds", Value: 3.01, Reason: "took 3.01 s, more than 2 s", At: now,
 			Labels: map[string]string{"test_id": testID, "agent_id": agents[tenant], "server_address": "shop.example", "canary_type": "http"}}
 	}
-	sink := AlertSink(BuildCorrelator(f.pool, time.Minute, f.server.log), f.server.log, ProbeAlertDescriber(f.pool, nil))
+	sink := AlertSink(BuildCorrelator(f.pool, time.Minute, f.server.log), f.server.log, ProbeAlertDescriber(f.pool, nil, nil))
 	for _, tenant := range f.tenants {
 		a := slow(tenant, tests[tenant])
 		sink(t.Context(), a)
@@ -128,7 +130,86 @@ func TestAnAlertNamesWhatItIsAbout(t *testing.T) {
 			t.Errorf("a message of %s names a foreign test: %+v", name, foreign)
 		}
 	}
+
+	// A device goes by the name that it gave itself, in its own tenant.
+	graph := topology.NewMemoryStore()
+	f.server.topo = graph
+	for i, tenant := range f.tenants {
+		devices, err := graph.ForTenant(tenant)
+		if err != nil {
+			t.Fatal(err)
+		}
+		devices.ObserveDevice(topology.DeviceInput{Address: "192.0.2.1", Name: []string{"edge-berlin", "edge-lagos"}[i]}, now)
+	}
+	down := func(tenant string) alert.Alert {
+		return alert.Alert{TenantID: tenant, RuleID: "r-device", RuleName: "Device unreachable", State: alert.StateFiring, Metric: alert.DeviceReachableMetric,
+			Reason: "does not answer", Labels: map[string]string{"device": "192.0.2.1", "agent_id": agents[tenant]}}
+	}
+	describe := ProbeAlertDescriber(f.pool, nil, graph)
+	for i, tenant := range f.tenants {
+		name := []string{"edge-berlin", "edge-lagos"}[i]
+		title, summary := describe(t.Context(), down(tenant))
+		if title != "Device unreachable on "+name || summary != name+" does not answer" || f.server.AlertAbout(t.Context(), down(tenant)).Name != name {
+			t.Errorf("a device of tenant %d: %q, %q", i, title, summary)
+		}
+	}
+
 	if about := f.server.AlertAbout(t.Context(), alert.Alert{TenantID: owner, RuleID: "incident-0d000000-0000-4000-8000-000000000001"}); about.Link != "https://probectl.example:8443/ui/incidents?incident=0d000000-0000-4000-8000-000000000001" {
 		t.Errorf("an incident message links to %q", about.Link)
+	}
+}
+
+// TestAnAlertEndsWithItsTest: the alert of a deleted or switched-off test, or of a removed agent,
+// ends, and one whose series is only silent for a while does not. Both are decided inside the
+// tenant: a test of the neighbor is no test at all.
+func TestAnAlertEndsWithItsTest(t *testing.T) {
+	f := newRoleExplanationAPIFixture(t)
+	type subject struct{ kept, off, agent string }
+	made := map[string]subject{}
+	for i, tenant := range f.tenants {
+		f.in(tenant, func(ctx context.Context, sc tenancy.Scope) error {
+			var made1 subject
+			for _, enabled := range []bool{true, false} {
+				test, err := (store.Tests{}).Create(ctx, sc, store.TestInput{Name: fmt.Sprintf("enabled %t", enabled), Type: "http", Target: "https://shop.example",
+					IntervalSeconds: 3600, TimeoutSeconds: 3, Enabled: enabled})
+				if err != nil {
+					return err
+				}
+				if enabled {
+					made1.kept = test.ID
+				} else {
+					made1.off = test.ID
+				}
+			}
+			id := []string{"0b000000-0000-4000-8000-0000000000a1", "0b000000-0000-4000-8000-0000000000b1"}[i]
+			_, err := (store.Agents{}).Register(ctx, sc, id, "a", "a", "v1", "spiffe://probectl/tenant/"+tenant+"/agent/"+id, []string{"http"})
+			made1.agent = id
+			made[tenant] = made1
+			return err
+		})
+	}
+	const deleted, off, removed = "is no longer measured: the test was deleted", "is no longer measured: the test is switched off", "is no longer measured: its agent was removed"
+	for i, tenant := range f.tenants {
+		own, foreign := made[tenant], made[f.tenants[1-i]]
+		gone := alertSubjectGone(f.pool, tenancy.ID(tenant), f.server.log)
+		for _, tc := range []struct {
+			test, agent string
+			silent      time.Duration
+			want        string
+		}{
+			{own.kept, own.agent, 3 * time.Hour, ""}, // an hourly test
+			{own.kept, own.agent, 24 * time.Hour, "is no longer measured: nothing came for a day"},
+			{own.off, own.agent, time.Minute, off},
+			{"0b000000-0000-4000-8000-00000000dead", own.agent, time.Minute, deleted},
+			{foreign.kept, own.agent, time.Minute, deleted},
+			{"", "0b000000-0000-4000-8000-00000000dead", time.Minute, removed},
+			{own.kept, foreign.agent, time.Minute, removed},
+			{"", "", time.Hour, ""},
+		} {
+			labels := map[string]string{"test_id": tc.test, "agent_id": tc.agent}
+			if got := gone(t.Context(), alert.ProbeSuccessMetric, labels, tc.silent); got != tc.want {
+				t.Errorf("tenant %d, %v silent for %s: %q, want %q", i, labels, tc.silent, got, tc.want)
+			}
+		}
 	}
 }

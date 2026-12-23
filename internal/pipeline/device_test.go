@@ -8,12 +8,14 @@ package pipeline
 
 import (
 	"context"
+	"maps"
 	"testing"
 	"time"
 
 	"google.golang.org/protobuf/proto"
 
 	"github.com/ctlplne/probectl/internal/bus"
+	"github.com/ctlplne/probectl/internal/device"
 	devicev1 "github.com/ctlplne/probectl/internal/gen/probectl/device/v1"
 	"github.com/ctlplne/probectl/internal/store/tsdb"
 )
@@ -73,5 +75,23 @@ func TestDeviceConsumerEndToEnd(t *testing.T) {
 	time.Sleep(20 * time.Millisecond)
 	if n := w.Len(); n != 1 {
 		t.Fatalf("garbage changed the store: %d series", n)
+	}
+}
+
+// TestAGoodPollAndAFailedOneAreOneSeries: only a poll that worked knows the device's name. An
+// alert that a failed poll raised ends only when a good one writes to the same series.
+func TestAGoodPollAndAFailedOneAreOneSeries(t *testing.T) {
+	poll := func(name string, value float64) map[string]string {
+		return DeviceMetricToSeries(&devicev1.DeviceMetric{TenantId: "t1", AgentId: "a1", DeviceAddress: "192.0.2.1", DeviceName: name,
+			Source: device.SourceSNMP, Name: device.MetricReachable, Value: value}).Labels
+	}
+	good, failed := poll("edge-1", 1), poll("", 0)
+	if !maps.Equal(good, failed) || good["device"] != "192.0.2.1" || good["agent_id"] != "a1" {
+		t.Fatalf("a good poll writes %v and a failed one %v", good, failed)
+	}
+	// Everything else is only ever read from a device that answered, and keeps its name.
+	load := DeviceMetricToSeries(&devicev1.DeviceMetric{TenantId: "t1", DeviceAddress: "192.0.2.1", DeviceName: "edge-1", Source: device.SourceSNMP, Name: "probectl.device.cpu.utilization"})
+	if load.Labels["device_name"] != "edge-1" {
+		t.Fatalf("labels %v", load.Labels)
 	}
 }
