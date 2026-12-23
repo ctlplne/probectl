@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
@@ -430,7 +431,7 @@ func (s *Server) resolvePrincipalSessionWith(
 		p, err := resolveBearer(r, token)
 		if err != nil {
 			notePrincipalFailure(r.Context(), err)
-			s.logResolveFailure("bearer token resolve failed", err)
+			s.logResolveFailure(r.Context(), "bearer token resolve failed", err)
 			return nil
 		}
 		if tenant := customerHostTenant(r.Context()); tenant != "" && p != nil && tenant != p.TenantID {
@@ -453,7 +454,7 @@ func (s *Server) resolvePrincipalSessionWith(
 	}
 	if err != nil {
 		notePrincipalFailure(r.Context(), err)
-		s.logResolveFailure("session resolve failed", err)
+		s.logResolveFailure(r.Context(), "session resolve failed", err)
 		return nil
 	}
 	if replacement != "" {
@@ -556,8 +557,8 @@ func (s *Server) principalWithSubjectAttributes(
 		return nil
 	}
 	if err := loadAttributes(ctx, p); err != nil {
-		s.log.Warn("subject attribute load failed; authentication refused",
-			"tenant_id", p.TenantID, "user_id", p.UserID, "error", err)
+		s.logResolveFailure(ctx, "subject attribute load failed; authentication refused", err,
+			"tenant_id", p.TenantID, "user_id", p.UserID)
 		return nil
 	}
 	return p
@@ -1280,11 +1281,12 @@ func credentialStoreUnreachable(err error) bool {
 // logResolveFailure logs a failed credential resolution. A quarantined
 // tenant's every request fails this way, and its cause is already logged
 // (and audited) by the quarantine supervisor, so it is logged at debug
-// rather than a warning per request (DPR-383).
-func (s *Server) logResolveFailure(msg string, err error) {
-	if errors.Is(err, tenancy.ErrTenantQuarantined) {
-		s.log.Debug(msg, "error", err)
-		return
+// rather than a warning per request (DPR-383). So is a caller who hung up: a
+// closed page is no credential that failed.
+func (s *Server) logResolveFailure(ctx context.Context, msg string, err error, about ...any) {
+	level := slog.LevelWarn
+	if errors.Is(err, tenancy.ErrTenantQuarantined) || errors.Is(ctx.Err(), context.Canceled) {
+		level = slog.LevelDebug
 	}
-	s.log.Warn(msg, "error", err)
+	s.log.Log(ctx, level, msg, append(about, "error", err)...)
 }

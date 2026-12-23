@@ -7,13 +7,19 @@
 package control
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/ctlplne/probectl/internal/apierror"
+	"github.com/ctlplne/probectl/internal/logging"
 )
 
 func TestHTTPStatusMapping(t *testing.T) {
@@ -75,5 +81,59 @@ func TestAPIHandlerMapsErrors(t *testing.T) {
 				t.Errorf("plain error leaked detail to client: %q", body.Error.Message)
 			}
 		})
+	}
+}
+
+// TestACallerWhoLeavesIsNoServerError: closing a page stops its queries. A
+// query that fails for any other reason stays a 500 in the log.
+func TestACallerWhoLeavesIsNoServerError(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		left bool
+		err  error
+		want int
+	}{
+		{"the caller left", true, fmt.Errorf("list tests: %w", context.Canceled), statusClientClosedRequest},
+		{"the caller left, and something else broke", true, errors.New("disk full"), http.StatusInternalServerError},
+		{"the server stopped a query of its own", false, fmt.Errorf("list tests: %w", context.Canceled), http.StatusInternalServerError},
+		{"the caller left before a refusal", true, apierror.NotFound("no such test"), http.StatusNotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var log bytes.Buffer
+			ctx, cancel := context.WithCancel(logging.WithLogger(t.Context(), slog.New(slog.NewTextHandler(&log, nil))))
+			defer cancel()
+			if tc.left {
+				cancel()
+			}
+			rec := httptest.NewRecorder()
+			writeError(rec, httptest.NewRequest(http.MethodGet, "/v1/tests", nil).WithContext(ctx), tc.err)
+			if rec.Code != tc.want {
+				t.Errorf("status = %d, want %d", rec.Code, tc.want)
+			}
+			if logged := strings.Contains(log.String(), "level=ERROR"); logged != (tc.want == http.StatusInternalServerError) {
+				t.Errorf("logged as an error: %v\n%s", logged, log.String())
+			}
+		})
+	}
+}
+
+// TestAClosedPageIsNoFailedCredential: a warning about a credential must mean
+// one that was refused, or nobody will read them.
+func TestAClosedPageIsNoFailedCredential(t *testing.T) {
+	for _, left := range []bool{false, true} {
+		var log bytes.Buffer
+		server := &Server{log: slog.New(slog.NewTextHandler(&log, nil))}
+		ctx, cancel := context.WithCancel(t.Context())
+		if left {
+			cancel()
+		}
+		server.logResolveFailure(ctx, "session resolve failed", errors.New("commit tenant tx: conn closed"), "tenant_id", "red")
+		cancel()
+		if warned := strings.Contains(log.String(), "level=WARN"); warned == left {
+			t.Errorf("caller left %v: warned %v\n%s", left, warned, log.String())
+		}
+		if !left && !strings.Contains(log.String(), "tenant_id=red") {
+			t.Errorf("the warning lost its tenant: %s", log.String())
+		}
 	}
 }

@@ -7,6 +7,7 @@
 package control
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -70,6 +71,10 @@ func (h apiHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// statusClientClosedRequest is what an access log shows for a request whose
+// caller hung up. Nobody receives it, and it has no name in net/http.
+const statusClientClosedRequest = 499
+
 // writeError maps err to an HTTP status and JSON envelope. A non-domain error is
 // treated as 500 and its detail is logged but never returned to the client.
 func writeError(w http.ResponseWriter, r *http.Request, err error) {
@@ -106,6 +111,13 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 		}
 	}
 	status := httpStatus(domain.Kind)
+	if status >= http.StatusInternalServerError && r.Context().Err() != nil && errors.Is(err, context.Canceled) {
+		// The caller hung up, such as a page that was closed, and that stopped its
+		// query. It is no fault of the server, so it is not logged or counted as one.
+		log.Debug("the caller left before the answer", "error", err.Error())
+		w.WriteHeader(statusClientClosedRequest)
+		return
+	}
 	if status >= http.StatusInternalServerError {
 		// Server-side failures are logged with full detail; readiness/unavailable
 		// is expected and transient, so it stays at debug to avoid probe spam.
