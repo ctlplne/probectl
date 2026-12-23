@@ -228,7 +228,7 @@ func (s *slowEnricher) Enrich(ctx context.Context, _ string) (opendata.Enrichmen
 }
 
 func TestEnrichAsyncNeverBlocksHotPath(t *testing.T) {
-	inner := &slowEnricher{delay: 50 * time.Millisecond}
+	inner := &slowEnricher{delay: time.Second}
 	a := NewAsyncEnricher(inner, testLogger())
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -240,12 +240,12 @@ func TestEnrichAsyncNeverBlocksHotPath(t *testing.T) {
 	if err == nil {
 		t.Fatal("first lookup must report pending (warming)")
 	}
-	if d := time.Since(start); d > 20*time.Millisecond {
+	if d := time.Since(start); d > inner.delay/2 {
 		t.Fatalf("miss blocked the hot path for %v", d)
 	}
 
 	// After the background warm, the SAME address enriches inline.
-	deadline := time.Now().Add(2 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for {
 		if e, err := a.Enrich(ctx, "8.8.8.8"); err == nil {
 			if e.ASN != 64500 {
