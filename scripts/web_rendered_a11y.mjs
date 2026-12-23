@@ -2416,12 +2416,25 @@ async function targetAndTabChecks(page) {
           ? ` "${el.textContent.trim().slice(0, 48)}"`
           : "",
       ].join("");
-    const focusVisible = (el) => {
+    const ringed = (el) => {
       const style = getComputedStyle(el);
       const outline =
         Number.parseFloat(style.outlineWidth || "0") > 0 &&
         style.outlineStyle !== "none";
       return outline || style.boxShadow !== "none";
+    };
+    // A field draws one ring, on the shell around its control. The shell counts
+    // only when focus itself changes it: a permanent shadow shows nobody where
+    // the focus is.
+    const focusVisible = (el) => {
+      if (ringed(el)) return true;
+      const shell = el.closest(".control-shell");
+      if (!shell || !ringed(shell)) return false;
+      const focused = getComputedStyle(shell).boxShadow;
+      el.blur();
+      const resting = getComputedStyle(shell).boxShadow;
+      el.focus({ preventScroll: true });
+      return focused !== resting;
     };
     const unobscured = (el) => {
       const r = el.getBoundingClientRect();
@@ -2479,6 +2492,8 @@ async function nativeDisabledControlChecks(browser) {
     await page.setContent(`<!doctype html><html lang="en"><head><title>Native control proof</title><style>
       button { min-width: 40px; min-height: 32px; }
       button:focus-visible { outline: 2px solid black; outline-offset: 2px; }
+      .control-shell input { min-height: 32px; border: 0; outline: none; }
+      .control-shell:focus-within { box-shadow: 0 0 0 2px black; }
     </style></head><body><main>
       <fieldset disabled><legend><button id="legend-enabled">Legend action</button></legend>
         <button id="inherited">Inherited disabled</button>
@@ -2486,6 +2501,7 @@ async function nativeDisabledControlChecks(browser) {
       </fieldset>
       <button id="direct" disabled tabindex="0">Direct disabled</button>
       <button id="enabled">Enabled action</button>
+      <div class="control-shell" id="shell"><input id="shelled" aria-label="Shelled field"></div>
     </main></body></html>`);
     const nativeState = await page.evaluate(
       () =>
@@ -2538,12 +2554,18 @@ async function nativeDisabledControlChecks(browser) {
       element.style.height = "";
       element.style.outline = "none";
     });
+    // A shell with a ring that focus does not change is no indicator either.
+    await page.$eval("#shell", (element) => {
+      element.style.boxShadow = "0 0 0 2px black";
+    });
     const focus = await targetAndTabChecks(page);
     if (
-      !focus.some(
-        (message) =>
-          message.includes("#enabled") &&
-          message.includes("no visible focus indicator"),
+      !["#enabled", "#shelled"].every((id) =>
+        focus.some(
+          (message) =>
+            message.includes(id) &&
+            message.includes("no visible focus indicator"),
+        ),
       )
     ) {
       throw new Error("enabled focus-indicator guard did not fire");

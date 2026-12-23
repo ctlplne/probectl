@@ -158,3 +158,10 @@
 .control-shell :focus-visible {
   outline: none;
 }
+
+/* High-contrast modes draw no shadows, so there the control keeps its own ring. */
+@media (forced-colors: active) {
+  .control-shell :focus-visible {
+    outline: var(--focus-ring-width) solid;
+  }
+}
