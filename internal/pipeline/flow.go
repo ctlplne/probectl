@@ -43,7 +43,7 @@ type FlowEnricher interface {
 // records on the way in (once, at ingest — not at query time).
 type FlowConsumer struct {
 	bus                bus.Bus
-	store              flowstore.Store
+	flowStore          flowstore.Store
 	enrich             FlowEnricher
 	topic              string
 	group              string
@@ -102,7 +102,7 @@ func NewFlowConsumer(b bus.Bus, st flowstore.Store, enrich FlowEnricher, log *sl
 		log = slog.Default()
 	}
 	return &FlowConsumer{
-		bus: b, store: st, enrich: enrich, topic: bus.FlowEventsTopic, group: FlowGroup, log: log,
+		bus: b, flowStore: st, enrich: enrich, topic: bus.FlowEventsTopic, group: FlowGroup, log: log,
 		maxRetries: 3, retryBase: 50 * time.Millisecond, sleep: sleepCtx,
 		ledger: newIntegrityLedger("flow"),
 	}
@@ -156,10 +156,10 @@ func (c *FlowConsumer) Run(ctx context.Context) error {
 			wg.Add(1)
 			go func(s laneSub) {
 				defer wg.Done()
-				h := func(hctx context.Context, msg bus.Message) error {
-					return c.handleLane(hctx, msg, s.topic, s.laneTenant)
+				h := func(hctx context.Context, msgs []bus.Message) []error {
+					return c.handleBatch(hctx, msgs, s.topic, s.laneTenant)
 				}
-				if err := c.bus.Subscribe(ctx2, s.topic, s.group, h); err != nil && ctx2.Err() == nil {
+				if err := bus.SubscribeBatch(ctx2, c.bus, s.topic, s.group, h); err != nil && ctx2.Err() == nil {
 					errs <- err
 					cancel()
 				}
@@ -176,7 +176,8 @@ func (c *FlowConsumer) Run(ctx context.Context) error {
 	}
 	c.log.Info("flow pipeline consumer starting", "topic", c.topic, "group", c.group,
 		"enrichment", c.enrich != nil)
-	if err := c.bus.Subscribe(ctx, c.topic, c.group, c.handle); err != nil && ctx.Err() == nil {
+	h := func(hctx context.Context, msgs []bus.Message) []error { return c.handleBatch(hctx, msgs, c.topic, "") }
+	if err := bus.SubscribeBatch(ctx, c.bus, c.topic, c.group, h); err != nil && ctx.Err() == nil {
 		c.log.Error("flow subscription failed", "error", err.Error())
 		return err
 	}
@@ -228,22 +229,101 @@ func (c *FlowConsumer) handle(ctx context.Context, msg bus.Message) error {
 // jittered backoff and, on exhaustion, dead-letter the ORIGINAL bytes — real
 // parity with the result + device pipelines (CORRECT-010).
 func (c *FlowConsumer) handleLane(ctx context.Context, msg bus.Message, laneTopic, laneTenant string) error {
+	return c.handleBatch(ctx, []bus.Message{msg}, laneTopic, laneTenant)[0]
+}
+
+// maxFlowWriteRows bounds what one write of several messages holds in memory.
+const maxFlowWriteRows = 20_000
+
+// handleBatch does the work of handleLane for all the messages that wait, and stores
+// the flows of one tenant with one write. The store groups small writes and makes each
+// of them wait for its group, so a consumer that wrote message after message stored
+// five of them a second at best, however fast the machine was, and never caught up
+// with a second collector. When a write of several messages fails, each goes alone.
+func (c *FlowConsumer) handleBatch(ctx context.Context, msgs []bus.Message, laneTopic, laneTenant string) []error {
+	errs := make([]error, len(msgs))
+	evidence := context.WithValue(ctx, routeEvidenceDeadline{}, time.Now().Add(routeEvidencePatience(len(msgs))))
+	var order []string
+	byTenant := map[string][]int{}
+	admitted := make([]*flowDelivery, len(msgs))
+	for i, msg := range msgs {
+		admitted[i], errs[i] = c.admit(ctx, evidence, msg, laneTenant)
+		if admitted[i] == nil {
+			continue // it was refused and accounted for, or it must come again
+		}
+		tenant := admitted[i].tenant
+		if byTenant[tenant] == nil {
+			order = append(order, tenant)
+		}
+		byTenant[tenant] = append(byTenant[tenant], i)
+	}
+	for _, tenant := range order {
+		for rest := byTenant[tenant]; len(rest) > 0; {
+			together, rows := 1, len(admitted[rest[0]].flows)
+			for together < len(rest) && rows+len(admitted[rest[together]].flows) <= maxFlowWriteRows {
+				rows += len(admitted[rest[together]].flows)
+				together++
+			}
+			c.storeTogether(ctx, tenant, laneTopic, rest[:together], admitted, errs)
+			rest = rest[together:]
+		}
+	}
+	return errs
+}
+
+func (c *FlowConsumer) storeTogether(ctx context.Context, tenant, laneTopic string, positions []int, admitted []*flowDelivery, errs []error) {
+	if len(positions) > 1 {
+		var flows []*flowv1.FlowRecord
+		var captures []flowCaptureProjection
+		for _, at := range positions {
+			d := admitted[at]
+			flows = append(flows, d.flows...)
+			if c.captures != nil {
+				captures = append(captures, d.captures...)
+			}
+		}
+		err := c.projectAndInsertFlowRows(ctx, tenant, flows, captures)
+		if err == nil || unknownWriteOutcome(ctx, err) {
+			for _, at := range positions {
+				if errs[at] = err; err == nil {
+					errs[at] = c.stored(ctx, admitted[at])
+				}
+			}
+			return
+		}
+	}
+	for _, at := range positions {
+		errs[at] = c.store(ctx, admitted[at], laneTopic)
+	}
+}
+
+// flowDelivery is one message whose flows may be stored for its verified tenant.
+type flowDelivery struct {
+	msg      bus.Message
+	tenant   string
+	flows    []*flowv1.FlowRecord
+	captures []flowCaptureProjection
+}
+
+// admit does everything up to the store. It returns nothing for a message that was
+// refused and accounted for, and an error for one that must come again.
+func (c *FlowConsumer) admit(ctx, evidence context.Context, msg bus.Message, laneTenant string) (*flowDelivery, error) {
 	c.ledger.addReceived(1)
 	if refuse, held := refuseSharedOrQuarantined(ctx, c.log, c.group, msg, laneTenant); held != nil {
-		return held
+		return nil, held
 	} else if refuse {
 		c.rejected.Add(1)
 		c.ledger.addTenantRejected(1)
-		return nil
+		return nil, nil
 	}
 	var batch flowv1.FlowBatch
 	if err := proto.Unmarshal(msg.Value, &batch); err != nil {
 		c.ledger.addMalformed(1)
 		c.log.Error("dropping malformed flow batch", "error", err.Error())
-		return nil
+		return nil, nil
 	}
 	if len(batch.Flows) == 0 {
-		return nil
+		return nil, nil
 	}
 	ids := make([]Identity, len(batch.Flows))
 	for i, f := range batch.Flows {
@@ -258,7 +338,7 @@ func (c *FlowConsumer) handleLane(ctx context.Context, msg bus.Message, laneTopi
 			"claimed_tenant", ids[0].Tenant, "agent_id", ids[0].Agent,
 			"lane_tenant", laneTenant, "rows", len(batch.Flows),
 			"rejected_total", c.rejected.Load(), "error", verr.Error())
-		return nil
+		return nil, nil
 	}
 	if overwritten {
 		c.overwritten.Add(1)
@@ -270,28 +350,37 @@ func (c *FlowConsumer) handleLane(ctx context.Context, msg bus.Message, laneTopi
 	if c.gate != nil && !c.gate.AdmitN(ctx, tenant, fairness.MeterFlowEvents, int64(len(batch.Flows))) {
 		c.ledger.addFairnessShed(1)
 		c.log.Debug("flow batch shed by fairness bounds", "tenant_id", tenant, "rows", len(batch.Flows))
-		return nil
+		return nil, nil
 	}
 	// Resolve first-ingestion metadata without granting route authority. Fingerprinting
 	// precedes even the authoritative tenant restamp: the producer attested
 	// the original protobuf, including unknown fields and original claims.
-	captures, err := c.resolveFlowCaptures(ctx, tenant, batch.Flows)
+	captures, err := c.resolveFlowCaptures(evidence, tenant, batch.Flows)
 	if err != nil {
-		return err // no partially projected raw batch is acknowledged or stored
+		return nil, err // no partially projected raw batch is acknowledged or stored
 	}
-	// CORRECT-010: retry with jittered backoff; exhaustion routes the ORIGINAL
-	// bytes to the flow DLQ — never a silent drop. Meter only what actually
-	// lands, so a dead-lettered batch is not counted as stored.
-	if err := c.projectAndInsertFlowRows(ctx, tenant, batch.Flows, captures); err != nil {
+	return &flowDelivery{msg: msg, tenant: tenant, flows: batch.Flows, captures: captures}, nil
+}
+
+// store writes the flows of one message. CORRECT-010: retry with jittered backoff;
+// exhaustion routes the ORIGINAL bytes to the flow DLQ — never a silent drop.
+func (c *FlowConsumer) store(ctx context.Context, d *flowDelivery, laneTopic string) error {
+	if err := c.projectAndInsertFlowRows(ctx, d.tenant, d.flows, d.captures); err != nil {
 		if unknownWriteOutcome(ctx, err) {
 			return err
 		}
-		return c.deadLetter(ctx, msg, laneTopic, tenant, err)
+		return c.deadLetter(ctx, d.msg, laneTopic, d.tenant, err)
 	}
+	return c.stored(ctx, d)
+}
+
+// stored accounts for a message whose flows landed. Only that is metered, so a
+// dead-lettered batch is not counted as stored.
+func (c *FlowConsumer) stored(ctx context.Context, d *flowDelivery) error {
 	c.ledger.addStored(1)
 	// Metering (S-T3): stored flow events, tagged by the VERIFIED tenant.
-	if err := usage.RecordEvent(ctx, tenant, msg.DeliveryID,
-		usage.Delta{Meter: usage.MeterFlowEvents, Value: int64(len(batch.Flows))}); err != nil {
+	if err := usage.RecordEvent(ctx, d.tenant, d.msg.DeliveryID,
+		usage.Delta{Meter: usage.MeterFlowEvents, Value: int64(len(d.flows))}); err != nil {
 		return bus.RetryableDelivery(err)
 	}
 	return nil
@@ -301,7 +390,7 @@ func (c *FlowConsumer) handleLane(ctx context.Context, msg bus.Message, laneTopi
 func (c *FlowConsumer) insertWithRetry(ctx context.Context, rows []flowstore.Row) error {
 	var err error
 	for attempt := 0; ; attempt++ {
-		if err = c.store.Insert(ctx, rows); err == nil {
+		if err = c.flowStore.Insert(ctx, rows); err == nil {
 			return nil
 		}
 		if attempt >= c.maxRetries || ctx.Err() != nil {

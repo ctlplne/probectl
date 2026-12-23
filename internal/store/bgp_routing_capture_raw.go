@@ -34,7 +34,7 @@ type flowRoutingCapture struct {
 // Some flows get a reference and no receipt, unless they were captured before:
 // those of an exporter that nobody assigned to a routing context, those that come
 // while the tenant's capture storage is full, and those that the batch had no time
-// for (WithPatience). Readers treat a missing receipt as unavailable. Flow storage
+// for (Until). Readers treat a missing receipt as unavailable. Flow storage
 // must not wait for, or stop because of, evidence that does not exist.
 func (service *BGPRoutingFlowCaptures) StageRaw(ctx context.Context, sender string, witnesses []entity.FlowCaptureWitness, budget BGPRoutingBudget) ([]BGPRoutingCaptureReference, error) {
 	return service.capture(ctx, sender, witnesses, budget, false)
@@ -67,16 +67,15 @@ func (service *BGPRoutingFlowCaptures) capture(ctx context.Context, sender strin
 		rows[i] = flowRoutingCapture{key: key, witness: witness}
 	}
 	ctx = tenancy.WithSiloTableLock(ctx)
-	late := service.lateAfter()
 	generation, now, pending, err := service.sortFlows(ctx, rows, authenticated)
 	if err != nil {
 		return nil, err
 	}
 	if pending > 0 {
-		if err := service.lookUpRoutes(ctx, sender, rows, budget, authenticated, now, late); err != nil {
+		if err := service.lookUpRoutes(ctx, sender, rows, budget, authenticated, now); err != nil {
 			return nil, err
 		}
-		if err := service.retain(ctx, sender, rows, generation, budget, authenticated, now, late); err != nil {
+		if err := service.retain(ctx, sender, rows, generation, budget, authenticated, now); err != nil {
 			return nil, err
 		}
 	}
@@ -128,7 +127,7 @@ func (service *BGPRoutingFlowCaptures) sortFlows(ctx context.Context, rows []flo
 	return generation, now, pending, err
 }
 
-func (service *BGPRoutingFlowCaptures) lookUpRoutes(ctx context.Context, sender string, rows []flowRoutingCapture, budget BGPRoutingBudget, authenticated bool, now time.Time, late func() bool) error {
+func (service *BGPRoutingFlowCaptures) lookUpRoutes(ctx context.Context, sender string, rows []flowRoutingCapture, budget BGPRoutingBudget, authenticated bool, now time.Time) error {
 	operation := budget
 	operation.MemoryBytes -= int64(len(rows)) * 512
 	operation.WorkUnits -= int64(len(rows)) * 4096
@@ -145,7 +144,7 @@ func (service *BGPRoutingFlowCaptures) lookUpRoutes(ctx context.Context, sender 
 				rows[i].objects = objects
 				continue
 			}
-			if late() {
+			if service.late() {
 				rows[i].ref = unretainedCapture(rows[i].key, now)
 				continue
 			}
@@ -180,7 +179,7 @@ func (service *BGPRoutingFlowCaptures) lookUpRoutes(ctx context.Context, sender 
 	})
 }
 
-func (service *BGPRoutingFlowCaptures) retain(ctx context.Context, sender string, rows []flowRoutingCapture, generation int64, budget BGPRoutingBudget, authenticated bool, now time.Time, late func() bool) error {
+func (service *BGPRoutingFlowCaptures) retain(ctx context.Context, sender string, rows []flowRoutingCapture, generation int64, budget BGPRoutingBudget, authenticated bool, now time.Time) error {
 	return tenancy.InTenant(ctx, service.pool, func(ctx context.Context, sc tenancy.Scope) error {
 		// Epoch preparation performs its ordinary fenced INSERT before the
 		// audit lock. The transaction retains that tenant writer lease through
@@ -193,7 +192,7 @@ func (service *BGPRoutingFlowCaptures) retain(ctx context.Context, sender string
 			if rows[i].ref.Key != ([32]byte{}) {
 				continue
 			}
-			if late() {
+			if service.late() {
 				rows[i].ref = unretainedCapture(rows[i].key, now)
 				continue
 			}

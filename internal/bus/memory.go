@@ -286,6 +286,37 @@ func (m *Memory) Publish(ctx context.Context, topic string, key, value []byte) e
 // messages to handler until ctx is canceled. Two subscribers in the same group
 // SPLIT the topic; two subscribers in different groups each receive all of it.
 func (m *Memory) Subscribe(ctx context.Context, topic, group string, handler Handler) error {
+	return m.consume(ctx, topic, group, func(ctx context.Context, _ <-chan Message, first Message) {
+		m.deliver(ctx, handler, first)
+		m.doneInFlight()
+	})
+}
+
+// SubscribeBatch is Subscribe for a handler that takes all the messages that wait.
+func (m *Memory) SubscribeBatch(ctx context.Context, topic, group string, handler BatchHandler) error {
+	return m.consume(ctx, topic, group, func(ctx context.Context, waiting <-chan Message, first Message) {
+		msgs := []Message{first}
+		for more := true; more && len(msgs) < maxBatchMessages; {
+			select {
+			case msg := <-waiting:
+				msgs = append(msgs, msg)
+			default:
+				more = false
+			}
+		}
+		eachKey(msgs, func(positions []int) {
+			for i, err := range recoverBatch(ctx, handler, pick(msgs, positions), &m.handlerPanic) {
+				if err != nil { // it goes the way of a message that failed on its own
+					m.handlerErr.Add(1)
+					m.deliver(ctx, handler.one, msgs[positions[i]])
+				}
+				m.doneInFlight()
+			}
+		})
+	})
+}
+
+func (m *Memory) consume(ctx context.Context, topic, group string, take func(ctx context.Context, waiting <-chan Message, first Message)) error {
 	ch := make(chan Message, m.bufSize)
 	m.mu.Lock()
 	if m.closed {
@@ -325,8 +356,7 @@ func (m *Memory) Subscribe(ctx context.Context, topic, group string, handler Han
 					case <-ctx.Done():
 						return
 					case msg := <-ch:
-						m.deliver(ctx, handler, msg)
-						m.doneInFlight()
+						take(ctx, ch, msg)
 					}
 				}
 			}()
@@ -346,8 +376,7 @@ func (m *Memory) Subscribe(ctx context.Context, topic, group string, handler Han
 			// (the in-process analog of Kafka's uncommitted-offset redelivery),
 			// then counted as lost if the handler keeps failing. The handler that
 			// has already accounted for a message (its own DLQ etc.) returns nil.
-			m.deliver(ctx, handler, msg)
-			m.doneInFlight()
+			take(ctx, ch, msg)
 		}
 	}
 }

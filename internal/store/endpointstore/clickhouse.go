@@ -295,7 +295,7 @@ func (c *ClickHouse) Insert(ctx context.Context, events []Event) error {
 				return fmt.Errorf("endpointstore: encode: %w", err)
 			}
 		}
-		query := "INSERT INTO " + table + " SETTINGS async_insert=1, wait_for_async_insert=1 FORMAT JSONEachRow"
+		query := "INSERT INTO " + table + " SETTINGS " + chclient.GroupedInsert + " FORMAT JSONEachRow"
 		if err := c.execAt(ctx, target.BaseURL, query, nil, &body); err != nil {
 			return err
 		}

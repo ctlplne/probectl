@@ -33,7 +33,7 @@ type BGPRoutingFlowCaptures struct {
 	rpki *opendata.Enricher
 	log  *slog.Logger
 
-	patience time.Duration
+	until time.Time
 }
 
 func NewBGPRoutingFlowCaptures(pool *pgxpool.Pool) *BGPRoutingFlowCaptures {
@@ -46,20 +46,16 @@ func (service *BGPRoutingFlowCaptures) WithLog(log *slog.Logger) *BGPRoutingFlow
 	return service
 }
 
-// WithPatience bounds how long one batch may look for route evidence. The rest of the
-// batch then goes without. Zero waits for all of it.
-func (service *BGPRoutingFlowCaptures) WithPatience(patience time.Duration) *BGPRoutingFlowCaptures {
-	service.patience = patience
-	return service
+// Until returns the service for a batch that may look for route evidence until a time. The
+// rest of the batch then goes without. The zero time waits for all of it.
+func (service BGPRoutingFlowCaptures) Until(at time.Time) *BGPRoutingFlowCaptures {
+	service.until = at
+	return &service
 }
 
-// lateAfter returns a function that says when the batch that starts now took too long.
-func (service *BGPRoutingFlowCaptures) lateAfter() func() bool {
-	if service.patience <= 0 {
-		return func() bool { return false }
-	}
-	until := time.Now().Add(service.patience)
-	return func() bool { return time.Now().After(until) }
+// late says whether the time to look for route evidence is over.
+func (service *BGPRoutingFlowCaptures) late() bool {
+	return !service.until.IsZero() && time.Now().After(service.until)
 }
 
 // CaptureAuthenticated seals the capture of one flow.

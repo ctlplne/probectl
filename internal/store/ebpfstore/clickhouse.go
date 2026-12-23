@@ -288,9 +288,7 @@ func (c *ClickHouse) Insert(ctx context.Context, edges []Edge) error {
 				return fmt.Errorf("ebpfstore: encode: %w", err)
 			}
 		}
-		// SCALE-006: async_insert coalesces the many small eBPF batches server-side
-		// instead of minting a part each; wait_for_async_insert keeps it durable.
-		if err := c.execAt(ctx, t.BaseURL, "INSERT INTO "+table+" SETTINGS async_insert=1, wait_for_async_insert=1 FORMAT JSONEachRow", nil, &buf); err != nil {
+		if err := c.execAt(ctx, t.BaseURL, "INSERT INTO "+table+" SETTINGS "+chclient.GroupedInsert+" FORMAT JSONEachRow", nil, &buf); err != nil {
 			return err
 		}
 	}

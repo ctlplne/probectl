@@ -113,10 +113,11 @@ Their fields read `unavailable`, like every other flow without evidence:
 - **Flows of a router that nobody assigned to a routing context.** They can
   never have evidence, and cost no extra work. This is every flow until you
   [assign an exporter](flow.md#optional-exporter-evidence-channel).
-- **Flows that come too fast.** Looking up a route takes a few milliseconds. The
-  control plane spends at most a quarter of a second on the routes of one batch,
-  and stores the rest of the batch without them. A quiet router gets evidence
-  for every flow, a busy one for a part of them.
+- **Flows that come too fast.** Looking up a route takes a few milliseconds. While
+  the control plane keeps up, it spends up to five seconds on the routes of what
+  arrived. When more than eight messages wait, all of them share one second, and the
+  rest of their flows is stored without routes. A quiet router gets evidence for
+  every flow, a very busy one for a part of them.
 - **Flows that find the storage full.** Beyond `PROBECTL_BGP_CAPTURE_STATE_BYTES`
   a tenant's flows are stored without evidence, the control plane logs `the
   storage for route evidence is full`, and looks again five minutes later.

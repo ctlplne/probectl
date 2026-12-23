@@ -28,7 +28,10 @@ travels the same path on every deployment:
    and log, path and endpoint rows, and [Postgres](../glossary.md#postgres) for
    state ([`otlp.go`](../../internal/pipeline/otlp.go) line 29,
    [`otlpsignals.go`](../../internal/pipeline/otlpsignals.go) line 45,
-   [Helm README](../../deploy/helm/README.md)).
+   [Helm README](../../deploy/helm/README.md)). A small write to ClickHouse waits for
+   others to join it, so the flow consumer stores all the messages of a tenant that
+   wait with one write ([`flow.go`](../../internal/pipeline/flow.go) `handleBatch`).
+   The more that waits, the more goes at once, and a burst drains.
 4. If a store stays down past a consumer's retry budget, the consumer parks the
    record on a dead-letter topic. [Dead-letter replay](dead-letter-replay.md)
    covers that path.

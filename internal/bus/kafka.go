@@ -462,6 +462,36 @@ func markable(firstFail map[topicPartition]int64, outcomes []recordOutcome) []*k
 // redelivered on the next rebalance/restart; the committed offset never jumps a
 // failure.
 func (k *Kafka) Subscribe(ctx context.Context, topic, group string, handler Handler) error {
+	return k.consume(ctx, topic, group, func(ctx context.Context, msgs []Message) []error {
+		errs := make([]error, len(msgs))
+		for i, msg := range msgs {
+			// ING-40: recover a handler panic into an error so a poison record fails
+			// (offset left uncommitted → redelivered, bounded by the firstFail ceiling
+			// + at-least-once restart) instead of crashing this consumer goroutine and
+			// the whole process. Counted on handlerPanic; logged without the payload.
+			errs[i] = recoverHandler(ctx, handler, msg, &k.handlerPanic)
+		}
+		return errs
+	})
+}
+
+// SubscribeBatch is Subscribe for a handler that takes all the records of a key
+// that one poll brought. Order within a key, delivery and commits are the same.
+func (k *Kafka) SubscribeBatch(ctx context.Context, topic, group string, handler BatchHandler) error {
+	return k.consume(ctx, topic, group, func(ctx context.Context, msgs []Message) []error {
+		errs := make([]error, len(msgs))
+		eachKey(msgs, func(positions []int) {
+			for i, err := range recoverBatch(ctx, handler, pick(msgs, positions), &k.handlerPanic) {
+				errs[positions[i]] = err
+			}
+		})
+		return errs
+	})
+}
+
+// consume polls until ctx is canceled. run gets what one worker takes of a poll, in
+// order, and answers for each record.
+func (k *Kafka) consume(ctx context.Context, topic, group string, run BatchHandler) error {
 	resetOffset := kgo.NewOffset().AtStart()
 	if k.consumeFromEnd {
 		resetOffset = kgo.NewOffset().AtEnd()
@@ -487,23 +517,24 @@ func (k *Kafka) Subscribe(ctx context.Context, topic, group string, handler Hand
 	defer stopWatch()
 	go k.watch(watchCtx, k.kafkaLag(cl, topic, group))
 
-	// process runs the handler and reports whether it succeeded. A handler error
-	// is counted (HandlerErrors); whether its offset may be committed is decided
-	// by markable, never here. Handlers that have already accounted for a message
-	// (their own DLQ etc.) return nil; a non-nil error means "not safely handled".
-	process := func(r *kgo.Record) bool {
-		// ING-40: recover a handler panic into an error so a poison record fails
-		// (offset left uncommitted → redelivered, bounded by the firstFail ceiling
-		// + at-least-once restart) instead of crashing this consumer goroutine and
-		// the whole process. Counted on handlerPanic; logged without the payload.
-		if herr := recoverHandler(ctx, handler, Message{
-			Topic: r.Topic, Key: r.Key, Value: r.Value,
-			DeliveryID: fmt.Sprintf("kafka:%s:%d:%d@%d", r.Topic, r.Partition, r.Offset, r.Timestamp.UnixMilli()),
-		}, &k.handlerPanic); herr != nil {
-			k.handlerErr.Add(1)
-			return false
+	// process runs the handler on some records of a poll and notes which succeeded.
+	// A handler error is counted (HandlerErrors); whether its offset may be committed
+	// is decided by markable, never here. Handlers that have already accounted for a
+	// message (their own DLQ etc.) return nil; a non-nil error means "not safely
+	// handled".
+	process := func(recs []*kgo.Record, positions []int, outcomes []recordOutcome) {
+		msgs := make([]Message, len(positions))
+		for i, at := range positions {
+			r := recs[at]
+			msgs[i] = Message{Topic: r.Topic, Key: r.Key, Value: r.Value,
+				DeliveryID: fmt.Sprintf("kafka:%s:%d:%d@%d", r.Topic, r.Partition, r.Offset, r.Timestamp.UnixMilli())}
 		}
-		return true
+		for i, err := range run(ctx, msgs) {
+			if err != nil {
+				k.handlerErr.Add(1)
+			}
+			outcomes[positions[i]] = recordOutcome{rec: recs[positions[i]], ok: err == nil}
+		}
 	}
 
 	// firstFail is the session-scoped per-partition commit ceiling (ING-12): once
@@ -527,9 +558,11 @@ func (k *Kafka) Subscribe(ctx context.Context, topic, group string, handler Hand
 		outcomes := make([]recordOutcome, len(recs))
 
 		if k.workers <= 1 {
-			for i, r := range recs {
-				outcomes[i] = recordOutcome{rec: r, ok: process(r)}
+			all := make([]int, len(recs))
+			for i := range recs {
+				all[i] = i
 			}
+			process(recs, all, outcomes)
 		} else {
 			// SCALE-001: shard the batch by key across bounded workers — records
 			// sharing a key stay FIFO (per-tenant order holds), distinct keys run
@@ -548,9 +581,7 @@ func (k *Kafka) Subscribe(ctx context.Context, topic, group string, handler Hand
 				wg.Add(1)
 				go func(idxs []int) {
 					defer wg.Done()
-					for _, i := range idxs {
-						outcomes[i] = recordOutcome{rec: recs[i], ok: process(recs[i])}
-					}
+					process(recs, idxs, outcomes)
 				}(idxs)
 			}
 			wg.Wait()

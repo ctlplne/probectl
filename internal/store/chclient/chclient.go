@@ -39,6 +39,14 @@ import (
 	"github.com/ctlplne/probectl/internal/crypto"
 )
 
+// GroupedInsert are the settings of a small write. ClickHouse puts the writes that
+// arrive together into one part instead of minting one for each (SCALE-006), and it
+// answers when the part is stored, so the retry and dead-letter contract still sees
+// real failures. Each writer waits for its group. The server's own window of up to
+// 200 ms would hold a consumer that writes message after message to a few messages a
+// second, however fast the machine is; this one leaves room for about forty.
+const GroupedInsert = "async_insert=1, wait_for_async_insert=1, async_insert_busy_timeout_ms=20"
+
 // MaxResponseBytes bounds how many bytes a single ClickHouse HTTP response body
 // is read into memory on the result-read path (RED-003a / SCALE-001). The
 // ClickHouse endpoint is authenticated infrastructure, but a huge or malicious

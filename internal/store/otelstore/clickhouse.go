@@ -473,7 +473,7 @@ func (c *ClickHouse) WriteSpans(ctx context.Context, spans []Span) error {
 					return fmt.Errorf("otelstore: encode span: %w", err)
 				}
 			}
-			insert := "INSERT INTO " + table + " SETTINGS async_insert=1, wait_for_async_insert=1 FORMAT JSONEachRow"
+			insert := "INSERT INTO " + table + " SETTINGS " + chclient.GroupedInsert + " FORMAT JSONEachRow"
 			if err := c.execInsertChunk(ctx, t.BaseURL, insert, &buf, len(chunk), c.spans); err != nil {
 				return err
 			}
@@ -589,7 +589,7 @@ func (c *ClickHouse) WriteLogs(ctx context.Context, recs []LogRecord) error {
 					return fmt.Errorf("otelstore: encode log: %w", err)
 				}
 			}
-			insert := "INSERT INTO " + table + " SETTINGS async_insert=1, wait_for_async_insert=1 FORMAT JSONEachRow"
+			insert := "INSERT INTO " + table + " SETTINGS " + chclient.GroupedInsert + " FORMAT JSONEachRow"
 			if err := c.execInsertChunk(ctx, t.BaseURL, insert, &buf, len(chunk), c.logs); err != nil {
 				return err
 			}

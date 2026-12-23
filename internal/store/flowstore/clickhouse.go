@@ -603,7 +603,8 @@ func (c *ClickHouse) Insert(ctx context.Context, rows []Row) error {
 			// don't mint a part per insert (the part-explosion that wedges
 			// ClickHouse at NetFlow volumes). wait_for_async_insert keeps the call
 			// synchronous-to-durable so the retry+DLQ contract (CORRECT-010) still
-			// sees real failures.
+			// sees real failures. The server's own window is kept here: the consumer
+			// stores all the flows that wait with one write (pipeline.handleBatch).
 			insert := "INSERT INTO " + table + " SETTINGS async_insert=1, wait_for_async_insert=1 FORMAT JSONEachRow"
 			if err := c.exec(ctx, t.BaseURL, insert, nil, &buf); err != nil {
 				return err

@@ -185,6 +185,14 @@ func (b *routedBus) Subscribe(ctx context.Context, topic, group string, handler 
 	return target.Subscribe(ctx, topic, group, handler)
 }
 
+func (b *routedBus) SubscribeBatch(ctx context.Context, topic, group string, handler BatchHandler) error {
+	target, err := b.busFor(ctx, topic)
+	if err != nil {
+		return err
+	}
+	return SubscribeBatch(ctx, target, topic, group, handler)
+}
+
 // Close closes every bus at once, each draining what it buffered.
 func (b *routedBus) Close() error {
 	buses := b.all()

@@ -400,6 +400,44 @@ func (n *NATS) Stats() PublishStats {
 // JetStream cannot distinguish those classes, so the application enforces the
 // poison bound and the server permits redelivery.
 func (n *NATS) Subscribe(ctx context.Context, topic, group string, handler Handler) error {
+	return n.consume(ctx, topic, group, func(ctx context.Context, _ jetstream.MessagesContext, first jetstream.Msg) {
+		n.handleMessage(ctx, first, handler)
+	})
+}
+
+func (n *NATS) handleMessage(ctx context.Context, delivered jetstream.Msg, handler Handler) {
+	msg, info := natsMessage(delivered)
+	n.settle(ctx, delivered, info, recoverHandler(ctx, handler, msg, &n.handlerPanic))
+}
+
+// SubscribeBatch is Subscribe for a handler that takes all the messages that wait.
+func (n *NATS) SubscribeBatch(ctx context.Context, topic, group string, handler BatchHandler) error {
+	return n.consume(ctx, topic, group, func(ctx context.Context, waiting jetstream.MessagesContext, first jetstream.Msg) {
+		delivered := []jetstream.Msg{first}
+		for len(delivered) < maxBatchMessages {
+			next, err := waiting.Next(jetstream.NextMaxWait(natsBatchWait))
+			if err != nil {
+				break // nothing waits, or the loop sees the same error at its next turn
+			}
+			delivered = append(delivered, next)
+		}
+		msgs, infos := make([]Message, len(delivered)), make([]natsDelivery, len(delivered))
+		for i, each := range delivered {
+			msgs[i], infos[i] = natsMessage(each)
+		}
+		eachKey(msgs, func(positions []int) {
+			for i, err := range recoverBatch(ctx, handler, pick(msgs, positions), &n.handlerPanic) {
+				at := positions[i]
+				n.settle(ctx, delivered[at], infos[at], err)
+			}
+		})
+	})
+}
+
+// natsBatchWait is how long a batch waits for one more message that is on its way.
+const natsBatchWait = 2 * time.Millisecond
+
+func (n *NATS) consume(ctx context.Context, topic, group string, take func(ctx context.Context, waiting jetstream.MessagesContext, first jetstream.Msg)) error {
 	if n.producerNamespace != "" {
 		return errors.New("bus: nats tenant producer cannot subscribe")
 	}
@@ -451,43 +489,44 @@ func (n *NATS) Subscribe(ctx context.Context, topic, group string, handler Handl
 			}
 			return fmt.Errorf("bus: nats fetch on %s: %w", topic, err)
 		}
-		n.handleMessage(ctx, msg, handler)
+		take(ctx, iter, msg)
 	}
 	return nil
 }
 
-// handleMessage runs the handler for one delivered message and tells the server
-// what to do next (ING-12). On success it acks. On a handler error it counts the
-// error and, while the record is still BELOW its delivery bound, NAKs it for a
-// delayed redelivery (at-least-once for transient errors). Once the bound is
-// reached an ordinary error is poison and TERMINATED. A dead-letter outage is
-// a recoverable infrastructure failure, so its message stays pending with a
-// longer retry delay. A non-positive bound leaves ordinary poison unbounded.
-func (n *NATS) handleMessage(ctx context.Context, msg jetstream.Msg, handler Handler) {
-	// The delivery count is what bounds redelivery.
-	var numDelivered uint64 = 1
-	var streamSeq uint64
-	var deliveryStream string
-	var taken time.Time
-	if md, err := msg.Metadata(); err == nil {
-		streamSeq, taken = md.Sequence.Stream, md.Timestamp
-		deliveryStream = md.Stream
-		if md.NumDelivered > 0 {
-			numDelivered = md.NumDelivered
-		}
-	}
+// natsDelivery is what the server says about one delivery of a message. The
+// delivery count is what bounds redelivery.
+type natsDelivery struct{ count, streamSeq uint64 }
+
+func natsMessage(msg jetstream.Msg) (Message, natsDelivery) {
+	info := natsDelivery{count: 1}
 	m := Message{Topic: msg.Subject(), Value: msg.Data()}
-	if deliveryStream != "" && streamSeq != 0 {
-		m.DeliveryID = fmt.Sprintf("nats:%s:%d@%d", deliveryStream, streamSeq, taken.UnixMilli())
+	if md, err := msg.Metadata(); err == nil {
+		info.streamSeq = md.Sequence.Stream
+		if md.NumDelivered > 0 {
+			info.count = md.NumDelivered
+		}
+		if md.Stream != "" && info.streamSeq != 0 {
+			m.DeliveryID = fmt.Sprintf("nats:%s:%d@%d", md.Stream, info.streamSeq, md.Timestamp.UnixMilli())
+		}
 	}
 	if h := msg.Headers().Get(natsKeyHeader); h != "" {
 		m.Key = []byte(h)
 	}
-	// ING-40: recover a handler panic into an error so a poison record takes the
-	// same Nak/Term bounded-redelivery path (counted in HandlerLost once the
-	// delivery bound is hit) instead of crashing this consumer goroutine and the
-	// whole process. Counted on handlerPanic; logged without the payload.
-	if herr := recoverHandler(ctx, handler, m, &n.handlerPanic); herr != nil {
+	return m, info
+}
+
+// settle tells the server what to do with one delivered message after the handler
+// answered (ING-12). On success it acks. On a handler error it counts the error
+// and, while the record is still BELOW its delivery bound, NAKs it for a delayed
+// redelivery (at-least-once for transient errors). Once the bound is reached an
+// ordinary error is poison and TERMINATED. A dead-letter outage is a recoverable
+// infrastructure failure, so its message stays pending with a longer retry delay.
+// A non-positive bound leaves ordinary poison unbounded. A panic arrives here as
+// an error (ING-40), so a poison record is bounded the same way.
+func (n *NATS) settle(ctx context.Context, msg jetstream.Msg, info natsDelivery, herr error) {
+	numDelivered, streamSeq := info.count, info.streamSeq
+	if herr != nil {
 		n.handlerErr.Add(1)
 		if numDelivered == 1 {
 			// No payload or raw error: the source may contain tenant secrets. The

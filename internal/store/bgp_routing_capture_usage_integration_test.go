@@ -103,7 +103,7 @@ func TestFlowsWithoutRouteEvidenceCostNothing(t *testing.T) {
 	}
 
 	// No time, or no room: the flows are stored without evidence, and nothing fails.
-	if refs := stage(NewBGPRoutingFlowCaptures(f.pool).WithPatience(time.Nanosecond), routingViewBudget(), flows("hurry", assigned, 5)); unretained(refs) != 5 {
+	if refs := stage(NewBGPRoutingFlowCaptures(f.pool).Until(time.Now()), routingViewBudget(), flows("hurry", assigned, 5)); unretained(refs) != 5 {
 		t.Errorf("a batch without time kept %d flows", 5-unretained(refs))
 	}
 	_, used := stored(f.tenants[0])
