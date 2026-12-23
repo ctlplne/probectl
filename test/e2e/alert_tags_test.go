@@ -57,7 +57,8 @@ func proveReleaseAlertTagCriteria(t *testing.T, root, certificate string, tenant
 					"expect": []string{name},
 					"absent": []string{foreignName, seeded[1-lane].TagFilter.OwnerUserID},
 					"steps": []map[string]any{
-						{"click": "Test tag criteria for " + name, "expectWithin": criteria, "expect": []string{"Current test tags: " + name}},
+						{"click": "Actions for " + name, "within": "table:has-text('Fires when')"},
+						{"click": "Change the tests it watches", "role": "menuitem", "expectWithin": criteria, "expect": []string{"Current test tags: " + name}},
 						{"click": "Load current criteria", "within": criteria, "expectWithin": criteria,
 							"expect": []string{"Saved binding revision", seeded[lane].TagFilter.OwnerUserID}},
 						{"click": "Clear tag filter", "within": criteria, "expectWithin": confirmation,
