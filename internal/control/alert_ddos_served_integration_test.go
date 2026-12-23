@@ -108,9 +108,9 @@ func TestScheduledDDoSEditorAndReceiptServedInBothThemes(t *testing.T) {
 				testsupport.RenderUI(t, testsupport.RenderSpec{
 					URL: socket.URL + "/ui/incidents?incident=" + url.QueryEscape(incidentID), Cookies: []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: cookie}},
 					TrustCertFiles: []string{ca}, CAFile: ca, Theme: theme, Accessibility: true, TimeoutMs: 60000,
-					Expect: []string{"alert.ddos_assessment"}, Absent: []string{names[1-lane]},
+					Expect: []string{"What was seen"}, Absent: []string{names[1-lane]},
 					Steps: []testsupport.RenderStep{
-						{Click: name, Within: "table:has-text('alert.ddos_assessment')", Expect: []string{"Traffic pressure receipt"}},
+						{Click: name, Within: "section[aria-label='Traffic']", Expect: []string{"alert.ddos_assessment", "Traffic pressure receipt"}},
 						{Click: "Show original traffic evidence", Expect: []string{"First qualifying window", "Second qualifying window", ddosFixtureAmount, "TCP SYN pressure", windows.Previous.Before.Start.Format(time.RFC3339)}},
 					},
 				})

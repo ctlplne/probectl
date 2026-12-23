@@ -135,7 +135,7 @@ describe('Admin > Identity & access > API tokens', () => {
   test('lists what each token may do, and revokes one', async () => {
     const user = userEvent.setup()
     open()
-    const table = await screen.findByRole('table', { name: 'API tokens' }, { timeout: 5000 })
+    const table = await screen.findByRole('table', { name: 'API tokens' })
     expect(within(table).getByRole('row', { name: /nightly/ })).toHaveTextContent('read everything')
     expect(within(table).getByRole('row', { name: /odd/ })).toHaveTextContent('cost.read')
     expect(within(table).queryByText('old')).toBeNull()
@@ -151,9 +151,7 @@ describe('Admin > Identity & access > API tokens', () => {
   test('makes a token that can do no more than its use needs, and shows how to use it', async () => {
     const user = userEvent.setup()
     open()
-    await user.click(
-      await screen.findByRole('button', { name: 'Create a token' }, { timeout: 5000 }),
-    )
+    await user.click(await screen.findByRole('button', { name: 'Create a token' }))
     const dialog = await screen.findByRole('dialog', { name: 'Create a token' })
     await user.click(within(dialog).getByRole('button', { name: 'Create a token' }))
     expect(within(dialog).getByText('Give it a name.')).toBeInTheDocument()
@@ -201,9 +199,7 @@ describe('Admin > Identity & access > API tokens', () => {
 
   test('says who can make one to those who cannot', async () => {
     open(['directory.read'])
-    expect(
-      await screen.findByRole('heading', { name: 'API tokens' }, { timeout: 5000 }),
-    ).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'API tokens' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Create a token' })).toBeNull()
   })
 })

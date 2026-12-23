@@ -518,9 +518,7 @@ describe('unified incident room', () => {
 
     await userEvent.click(screen.getByRole('link', { name: /admin & settings/i }))
     // Remediation proposals live under Admin > Operations & support.
-    await userEvent.click(
-      await screen.findByRole('link', { name: 'Operations & support' }, { timeout: 5000 }),
-    )
+    await userEvent.click(await screen.findByRole('link', { name: 'Operations & support' }))
     expect(await screen.findByText(/ai remediation proposals/i)).toBeInTheDocument()
     expect(screen.getByText(/review rca/i)).toBeInTheDocument()
     expect(screen.getByText(/advisory-only/i)).toBeInTheDocument()

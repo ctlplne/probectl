@@ -89,9 +89,9 @@ func TestScheduledFieldEditorAndReceiptServedInBothThemes(t *testing.T) {
 				testsupport.RenderUI(t, testsupport.RenderSpec{
 					URL: socket.URL + "/ui/incidents?incident=" + url.QueryEscape(incidentID), Cookies: []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: cookie}},
 					TrustCertFiles: []string{ca}, CAFile: ca, Theme: theme, Accessibility: true, TimeoutMs: 60000,
-					Expect: []string{"alert.field_change"}, Absent: []string{names[1-lane]},
+					Expect: []string{"What was seen"}, Absent: []string{names[1-lane]},
 					Steps: []testsupport.RenderStep{
-						{Click: name, Within: "table:has-text('alert.field_change')", Expect: []string{"Field comparison receipt"}},
+						{Click: name, Within: "section[aria-label='Traffic']", Expect: []string{"alert.field_change", "Field comparison receipt"}},
 						{Click: "Show exact field evidence", Expect: []string{"Entered top set", scheduledFieldAmount, "Outside top set", "First excluded amount 10", windows.Before.Start.Format(time.RFC3339)}},
 					},
 				})

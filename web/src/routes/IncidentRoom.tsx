@@ -1049,24 +1049,24 @@ function PlaneEvidence({
       key: 'evidence',
       header: t('incidents.room.column.evidence'),
       render: (row) => (
-        <Button
-          size="sm"
-          className="h-auto whitespace-normal py-1 text-start"
-          variant={selectedID === row.id ? 'primary' : 'ghost'}
-          aria-pressed={selectedID === row.id}
-          onClick={() => onSelect(row.id)}
-        >
-          <span className="flex flex-col items-start">
+        <div className="flex flex-col items-start">
+          <Button
+            size="sm"
+            className="h-auto whitespace-normal py-1 text-start"
+            variant={selectedID === row.id ? 'primary' : 'ghost'}
+            aria-pressed={selectedID === row.id}
+            onClick={() => onSelect(row.id)}
+          >
             {row.signal.title || row.signal.kind}
-            {agentNames.has(row.signal.attributes?.agent_id ?? '') ? (
-              <span className="opacity-80">
-                {t('incidents.room.measuredBy', {
-                  agent: agentNames.get(row.signal.attributes?.agent_id ?? '') ?? '',
-                })}
-              </span>
-            ) : null}
-          </span>
-        </Button>
+          </Button>
+          {agentNames.has(row.signal.attributes?.agent_id ?? '') ? (
+            <span className="px-3 text-caption text-muted-foreground">
+              {t('incidents.room.measuredBy', {
+                agent: agentNames.get(row.signal.attributes?.agent_id ?? '') ?? '',
+              })}
+            </span>
+          ) : null}
+        </div>
       ),
     },
     {

@@ -97,9 +97,8 @@ describe('adding a test agent (JOURNEY-002)', () => {
 
     expect(within(dialog).getByRole('status')).toHaveTextContent(/^Waiting/)
     backend.agent = { name: 'branch office', hostname: 'branch office', status: 'online' }
-    await waitFor(
-      () => expect(within(dialog).getByRole('status')).toHaveTextContent('Onlinebranch office'),
-      { timeout: 5_000 },
+    await waitFor(() =>
+      expect(within(dialog).getByRole('status')).toHaveTextContent('Onlinebranch office'),
     )
     expect(within(dialog).getByRole('button', { name: 'Create its first test' })).toBeVisible()
   }, 15_000)
