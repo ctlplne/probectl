@@ -607,6 +607,7 @@ type failoverTenant struct {
 //     on /readyz, the CLI and the console; the stale node receives no row.
 //   - The old region is re-cloned as a standby of the new primary. An endpoint
 //     naming that standby is refused as a half-finished failover.
+//   - Each tenant's audit chain verifies in both regions, from before the loss to after it.
 func TestShippedRegionFailoverPromotesReplicaAndFencesStalePrimary(t *testing.T) {
 	stamp := strconv.FormatInt(time.Now().UnixNano(), 36)
 	lab := newPGLab(t, stamp)
@@ -657,7 +658,7 @@ func TestShippedRegionFailoverPromotesReplicaAndFencesStalePrimary(t *testing.T)
 			fmt.Sprintf(`{"slug":%q,"name":%q,"isolation_model":"pooled"}`, tenant.slug, tenant.slug))
 		tenant.id = created.ID
 		tenant.cookie = stack.SignIn(t, tenant.id, email, tenant.slug)
-		tenant.token = stack.APIToken(t, tenant.cookie, "tenant.read", "test.read", "test.write", "diagnostics.read")
+		tenant.token = stack.APIToken(t, tenant.cookie, "tenant.read", "test.read", "test.write", "diagnostics.read", "audit.read")
 		tenants[i] = tenant
 	}
 	A, B := tenants[0], tenants[1]
@@ -898,5 +899,13 @@ func TestShippedRegionFailoverPromotesReplicaAndFencesStalePrimary(t *testing.T)
 	listedA, listedB := regionB.tests(t, A.token), regionA.tests(t, B.token)
 	if len(listedA) != 2 || listedA[post.Name] != post.ID || len(listedB) != 2 || listedB[final.Name] != final.ID {
 		t.Fatalf("the promoted primary must hold exactly the acknowledged tests: tenant A %v, tenant B %v", listedA, listedB)
+	}
+
+	// --- Runbook step 8: every tenant's audit chain holds across the failover --
+	// Step 7 restores telemetry from an off-region backup: scripts/backup_restore_drill.sh walks it.
+	for _, region := range regions {
+		for _, tenant := range tenants {
+			region.cli(t, tenant.token, nil, "audit", "verify") // a broken chain ends the command with an error
+		}
 	}
 }

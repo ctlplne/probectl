@@ -206,14 +206,17 @@ refuses to write to it.
 The standby carries the metadata database only. If the lost region held your
 [ClickHouse](../glossary.md#clickhouse) telemetry or object store, restore them in the surviving region from
 your off-region backups, and re-point the control plane's ClickHouse host. The
-steps are in [Backup and restore](../ops/backup-restore.md#restoring).
+steps are in [Backup and restore](../ops/backup-restore.md#restoring). The isolated drill
+(`make backup-restore-drill-isolated`) walks them against empty stores, as the surviving
+region has them.
 
 ## 8. Verify the audit chain
 
 Before audit pruning resumes, verify the audit log: `GET /v1/audit/verify`, or
 `probectl audit verify`
 (route in [`v1.go`](../../internal/control/v1.go)). How to read the verdict is in
-[Read and verify the log](../audit.md#read-and-verify-the-log).
+[Read and verify the log](../audit.md#read-and-verify-the-log). The integration test does it
+for each tenant in both regions, after the old region has rejoined.
 
 ## Watch-outs
 
