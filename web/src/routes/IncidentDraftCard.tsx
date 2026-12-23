@@ -14,6 +14,7 @@ import type {
 import { useAuth } from '../auth/useAuth'
 import { Badge, Button, Card, CardBody, CardHeader, ErrorState, Select } from '../components'
 import { IncidentWindowPicker } from './IncidentWindowPicker'
+import { windowOf } from './incidentWindow'
 import type { MessageKey } from '../i18n/messages'
 import { useI18n } from '../i18n/useI18n'
 import styles from './flowExplorer.module.css'
@@ -98,10 +99,7 @@ function DraftForm({
 }) {
   const { t } = useI18n()
   const [kind, setKind] = useState<IncidentDraftKind>('postmortem')
-  const [incidentWindow] = useState(() => ({
-    from: incident.started_at,
-    to: incident.last_seen_at,
-  }))
+  const [incidentWindow] = useState(() => windowOf(incident))
   const [from, setFrom] = useState(incidentWindow.from)
   const [to, setTo] = useState(incidentWindow.to)
   const [impact, setImpact] = useState(false)

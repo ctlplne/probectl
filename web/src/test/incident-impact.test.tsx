@@ -30,11 +30,12 @@ const permissions = [
 const incident: Incident = {
   id,
   tenant_id: 'red',
-  status: 'open',
+  status: 'resolved',
   severity: 'warning',
   title: 'Owned incident',
   started_at: '2026-11-01T00:00:00Z',
   last_seen_at: '2026-11-01T00:01:00Z',
+  resolved_at: '2026-11-01T00:01:00Z',
   signal_count: 1,
 }
 

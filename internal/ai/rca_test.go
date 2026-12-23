@@ -131,7 +131,7 @@ func TestAnalyzeRemoteModelCannotCallSinglePlaneEvidenceCorroborated(t *testing.
 			t.Errorf("silent planes %v omitted %q", ans.SilentPlanes, want)
 		}
 	}
-	if slices.Contains(ans.SilentPlanes, "bgp") || !strings.Contains(ans.RootCause, "unverified rather than clean") {
+	if slices.Contains(ans.SilentPlanes, "bgp") || !strings.Contains(ans.RootCause, silenceIsNoProof) {
 		t.Fatalf("single-plane headline or silence is misleading: %+v", ans)
 	}
 }

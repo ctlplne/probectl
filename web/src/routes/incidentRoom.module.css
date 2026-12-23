@@ -80,6 +80,23 @@
   font-size: var(--font-size-data);
 }
 
+/* What few people need is folded away, and looks like one more card that can be opened. */
+.tools > summary {
+  padding: var(--space-4) var(--space-5);
+  border: 1px solid hsl(var(--border));
+  border-radius: var(--radius-panel);
+  color: hsl(var(--brand-accent));
+  background: hsl(var(--card));
+  font-weight: var(--font-weight-semibold);
+  cursor: pointer;
+}
+
+.toolsList {
+  display: grid;
+  gap: var(--space-4);
+  padding-top: var(--space-4);
+}
+
 .coverageGap,
 .coverageWarning,
 .safety {

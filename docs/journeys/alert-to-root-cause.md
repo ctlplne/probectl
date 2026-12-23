@@ -183,7 +183,10 @@ incident. The incident room shows the same incident as:
   **Servers and laptops** (which includes extended Berkeley Packet Filter,
   [eBPF](../glossary.md#ebpf), data). A last line names the groups that recorded nothing;
 - **What was changed before**, the nearest first;
-- **What it touches**, **Details** of what you choose, and **What to do next**.
+- **What it touches**, **Details** of what you choose, and **What to do next**. A rule about
+  traffic names its router, site or network here, for people who may read flows;
+- **More tools**, folded: whose fault it is, what it did to your traffic, a pack for your
+  carrier, a written report.
 
 Labels are from `incidents.room.*` in
 [`messages.ts`](../../web/src/i18n/messages.ts); the layout is in

@@ -16,6 +16,7 @@ import type {
 } from '../api/sdk.gen'
 import { Button, Card, CardBody, CardHeader, ErrorState, Field, Table } from '../components'
 import { IncidentWindowPicker } from './IncidentWindowPicker'
+import { windowOf } from './incidentWindow'
 import { DateTime } from '../time/DateTime'
 import styles from './flowExplorer.module.css'
 
@@ -52,29 +53,10 @@ export function IncidentImpactCard({ incident }: { incident: Incident }) {
   )
 }
 
-// The impact window ends when the incident was last seen, or a minute after it
-// started when it has only been seen once (an empty window compares nothing).
-function impactWindowEnd(incident: Incident): string {
-  const started = Date.parse(incident.started_at),
-    last = Date.parse(incident.last_seen_at)
-  if (
-    incident.last_seen_at !== incident.started_at &&
-    Number.isFinite(started) &&
-    Number.isFinite(last) &&
-    last >= started
-  )
-    return incident.last_seen_at
-  const end = Math.max(last, started + 60_000)
-  return Number.isFinite(end) ? new Date(end).toISOString() : incident.last_seen_at
-}
-
 function IncidentImpactForm({ incident }: { incident: Incident }) {
   const { permissions } = useAuth()
   const exportEvidence = useExportIncidentEvidence(incident.id)
-  const [incidentWindow] = useState(() => ({
-    from: incident.started_at,
-    to: impactWindowEnd(incident),
-  }))
+  const [incidentWindow] = useState(() => windowOf(incident))
   const [from, setFrom] = useState(incidentWindow.from)
   const [to, setTo] = useState(incidentWindow.to)
   const [customer, setCustomer] = useState('')

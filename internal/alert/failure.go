@@ -6,7 +6,10 @@
 
 package alert
 
-import "regexp"
+import (
+	"regexp"
+	"strings"
+)
 
 // failures are what the network libraries report, and what it means. The first match wins, so the
 // precise ones come first.
@@ -28,7 +31,42 @@ var failures = []struct {
 	{regexp.MustCompile(`connection refused`), "nothing listens there"},
 	{regexp.MustCompile(`no route to host|network is unreachable|host is down`), "the agent has no way to it"},
 	{regexp.MustCompile(`connection reset by peer`), "the other side cut the connection"},
+	{regexp.MustCompile(`(\S+) is .+, and this test may not ask those`), "$1 is inside a private network, and this test may not go there"},
+	{regexp.MustCompile(`nothing came back from (\S+) \(\d+ packets sent\)`), "nothing came back from $1"},
+	{regexp.MustCompile(`the agent at (\S+) did not answer the call`), "the agent at $1 did not answer the call"},
 	{regexp.MustCompile(`i/o timeout|deadline exceeded|Client\.Timeout|TLS handshake timeout`), "no answer in time"},
+}
+
+// checks are what to look at first, by what PlainFailure says. The first match wins.
+var checks = []struct{ said, look string }{
+	{"does not exist", "how the name is spelled, and whether the name server of your agents knows it"},
+	{"no name server gave an address", "whether the agents reach their name server, and whether it answers"},
+	{"the name server could not find out", "the name server: it knows the name, and cannot get the answer"},
+	{"the name server does not answer this agent", "whether the name server lets this agent ask"},
+	{"has no record of this kind", "the kind of record that the test asks for"},
+	{"its certificate has expired", "the certificate on the server, and the clock of the agent"},
+	{"its certificate is for", "whether the address is one that the certificate names"},
+	{"has signed its certificate", "whether the certificate comes from your own authority: the test then needs its file"},
+	{"it answered with status 5", "the log of the server itself: it answers, and fails"},
+	{"it answered with status", "the address, and whether the page asks for a login"},
+	{"nothing listens", "whether the service runs, and whether it listens on that port"},
+	{"the agent has no way to it", "the route and the firewall between the agent and the target"},
+	{"the other side cut the connection", "a firewall or a proxy on the way, and the log of the server"},
+	{"this test may not go there", "whether it should: an administrator can allow it for this test"},
+	{"did not answer the call", "whether a firewall on the way lets its UDP port through"},
+	{"nothing came back from", "whether something there sends the packets back"},
+	{"no answer in time", "whether the target is up, and whether a firewall on the way drops the packets"},
+}
+
+// FirstCheck says what to look at first when a test fails in a way that is known, as the end of
+// "What to check first: ". It is "" for everything else.
+func FirstCheck(said string) string {
+	for _, c := range checks {
+		if strings.Contains(said, c.said) {
+			return c.look
+		}
+	}
+	return ""
 }
 
 // PlainFailure says in words why a test failed. What it does not know stays as it was reported.

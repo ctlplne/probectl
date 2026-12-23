@@ -111,6 +111,52 @@ describe('unified incident room', () => {
     ).toBeInTheDocument()
   })
 
+  test('names the router that a traffic rule watches', async () => {
+    const base = defaultFetch()
+    const about = {
+      ...incident,
+      target: 'query:rule-1:abc',
+      signals: [
+        {
+          ...incident.signals[0],
+          plane: 'flow',
+          target: 'query:rule-1:abc',
+          attributes: { rule_id: 'rule-1', query_view_id: 'rule-view' },
+        },
+      ],
+    }
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = pathOf(input)
+      if (path === '/v1/incidents') return jsonResponse({ items: [about] })
+      if (path === '/v1/incidents/inc-1') return jsonResponse(about)
+      if (path === '/v1/flow-senders')
+        return jsonResponse({
+          items: [{ address: '198.51.100.1', name: 'hq-edge-1', created_at: '', updated_at: '' }],
+          collectors: [],
+        })
+      if (path === '/v1/explorer/flow-views/rule-view')
+        return jsonResponse({
+          id: 'rule-view',
+          definition: {
+            name: 'hq-edge-1 over 500 Kbps',
+            plan: {
+              filter: {
+                mode: 'include',
+                match: 'all',
+                conditions: [{ field: 'exporter', op: 'eq', values: ['198.51.100.1'] }],
+              },
+            },
+          },
+        })
+      return base(input, init)
+    })
+    renderApp('/incidents?incident=inc-1', {
+      me: { permissions: ['incident.read', 'ai.query', 'flow.read'] },
+    })
+    expect(await screen.findByText('hq-edge-1')).toBeInTheDocument()
+    expect(screen.queryByText(/query:rule-1/)).toBeNull()
+  })
+
   test('names who measured a finding, and leaves out what does not fit the incident', async () => {
     const base = defaultFetch()
     const [seen] = incident.signals
@@ -335,13 +381,13 @@ describe('unified incident room', () => {
     // A rule about traffic has no target that a reader would know.
     expect(within(table).getByRole('button', { name: 'Uplink over 500 Mbps' })).toBeInTheDocument()
     expect(within(table).queryByText(/query:/)).toBeNull()
-    expect(screen.getByText(/Not shown: 1 over, 1 minor/)).toBeInTheDocument()
+    expect(screen.getByText(/Not shown: 1 that ended, 1 minor/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Show all' }))
     const all = await screen.findByRole('table', {
       name: 'Incidents by severity and recent activity',
     })
     expect(within(all).getAllByRole('row')).toHaveLength(5)
-    expect(within(all).getByText('over, lasted 20m 0s')).toBeInTheDocument()
+    expect(within(all).getByText('ended after 20m 0s')).toBeInTheDocument()
   })
 
   test('a link opens its incident although the list is narrowed to others', async () => {

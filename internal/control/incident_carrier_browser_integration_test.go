@@ -67,9 +67,10 @@ func TestCarrierBrowserDownloadsPinnedTenantEvidenceInBothThemes(t *testing.T) {
 					URL:            socket.URL + "/ui/incidents?incident=" + url.QueryEscape(proof.ids[tenant]),
 					Cookies:        []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: cookie}},
 					TrustCertFiles: []string{ca}, CAFile: ca, Theme: theme, Accessibility: true,
-					Expect: []string{"Carrier ticket pack", "separate trusted channel", "probectl-incident-" + proof.ids[tenant] + "-carrier.json --trusted-key-fingerprint"},
+					Expect: []string{"What to do next"},
 					Absent: []string{proof.ids[foreign]},
 					Steps: []testsupport.RenderStep{
+						{Click: incidentToolsFold, Summary: true, Expect: []string{"Carrier ticket pack", "separate trusted channel", "probectl-incident-" + proof.ids[tenant] + "-carrier.json --trusted-key-fingerprint"}},
 						{Select: `select[name="carrier-window"]`, Value: "custom"},
 						{Fill: `input[name="carrier-window-from"]`, Value: testsupport.DatetimeLocalUTC(window.From)},
 						{Fill: `input[name="carrier-window-to"]`, Value: testsupport.DatetimeLocalUTC(window.To)},

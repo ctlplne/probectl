@@ -42,11 +42,12 @@ export interface FlowSenderInput {
 
 const KEY = ['flows', 'senders']
 
-export function useFlowSenders() {
+export function useFlowSenders(enabled = true) {
   return useQuery({
     queryKey: KEY,
     queryFn: () => apiFetch<FlowSendersResponse>('/flow-senders'),
     refetchInterval: 30_000,
+    enabled,
   })
 }
 

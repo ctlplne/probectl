@@ -170,6 +170,8 @@ export function AlertDetail({
     <Modal open onClose={onClose} title={alert.rule_name}>
       <div className="flex flex-col gap-3 pb-4">
         <p className="text-title">{alertSentence(alert)}</p>
+        {alert.first_check ? <p>What to check first: {alert.first_check}.</p> : null}
+        {alert.metric === savedQueryAlertMetric ? <AlertQueryGroupPanel alert={alert} /> : null}
         <p className={styles.badgeStack}>
           <Badge tone={stateTone(state)}>{STATE_WORDS[state]}</Badge>
           <Badge tone={severityTone(alert.severity)}>{alert.severity}</Badge>
@@ -202,7 +204,10 @@ export function AlertDetail({
             </ButtonLink>
           ) : null}
           {trafficView && permissions.includes('flow.read') ? (
-            <ButtonLink to={trafficOfView(trafficView, rangeSince(alert.since))} size="sm">
+            <ButtonLink
+              to={trafficOfView(trafficView, rangeSince(alert.since), alert.rule_id)}
+              size="sm"
+            >
               See the traffic
             </ButtonLink>
           ) : null}
@@ -279,7 +284,6 @@ export function AlertDetail({
         <ErrorState description="Could not load the incidents that this alert may belong to." />
       ) : null}
 
-      {alert.metric === savedQueryAlertMetric ? <AlertQueryGroupPanel alert={alert} /> : null}
       <AlertHistory alert={alert} evaluations={evaluations} />
       <AlertHandling
         alert={alert}
@@ -353,7 +357,7 @@ function AlertHistory({
       ) : (
         <>
           <ol className={styles.evaluationTimeline} aria-label="Deterministic evaluation receipts">
-            {evaluations.data.items.map((receipt) => (
+            {stepsOf(evaluations.data.items).map(({ receipt, since, checks }) => (
               <li
                 key={`${receipt.fingerprint}:${receipt.observed_at}:${receipt.state}`}
                 className={styles.evaluationReceipt}
@@ -362,7 +366,14 @@ function AlertHistory({
                   <Badge tone={evaluationTone(receipt.state)}>
                     {EVALUATION_WORDS[receipt.state]}
                   </Badge>
-                  <DateTime value={receipt.observed_at} />
+                  {checks > 1 ? (
+                    <span>
+                      <DateTime value={since} /> to <DateTime value={receipt.observed_at} />,{' '}
+                      {checks} checks
+                    </span>
+                  ) : (
+                    <DateTime value={receipt.observed_at} />
+                  )}
                 </div>
                 <span>{receipt.reason}</span>
                 <details>
@@ -396,6 +407,23 @@ function AlertHistory({
       )}
     </section>
   )
+}
+
+/**
+ * The steps of an alert, the oldest first. The checks that only learn what is usual are one step,
+ * and the check after it fired, which finds it still firing, is none.
+ */
+function stepsOf(items: AlertEvaluationReceipt[]) {
+  const steps: { receipt: AlertEvaluationReceipt; since: string; checks: number }[] = []
+  for (const receipt of items) {
+    const last = steps.at(-1)
+    if (receipt.state === 'steady' && last?.receipt.state === 'firing') continue
+    if (receipt.state === 'warming' && last?.receipt.state === 'warming') {
+      last.receipt = receipt
+      last.checks++
+    } else steps.push({ receipt, since: receipt.observed_at, checks: 1 })
+  }
+  return steps
 }
 
 function ReceiptNumbers({

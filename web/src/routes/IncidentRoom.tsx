@@ -60,6 +60,7 @@ import type { Answer, Evidence } from '../api/ai'
 import { appPath } from '../lib/links'
 import { isApiStatus } from '../api/client'
 import { useAgentNames } from './agentTests'
+import { useTrafficSubject } from './trafficSubject'
 import { useAuth } from '../auth/useAuth'
 import { canRunInstantTest } from '../api/instantTests'
 import { InstantTestRunDialog } from './InstantTestRunDialog'
@@ -179,6 +180,13 @@ export function IncidentRoom({
   const [params, setParams] = useSearchParams()
   const location = useLocation()
   const incident = useIncident(incidentSnapshot ? undefined : incidentId)
+  // A traffic rule keeps its router, site or network in its query.
+  const subjects = useTrafficSubject(
+    sharedArtifactID
+      ? undefined
+      : (incidentSnapshot ?? incident.data)?.signals?.find((one) => one.attributes?.query_view_id)
+          ?.attributes?.query_view_id,
+  )
   const changes = useIncidentChanges(incidentSnapshot ? undefined : incidentId)
   const resolve = useResolveIncident(incidentId)
   const reopen = useReopenIncident(incidentId)
@@ -332,7 +340,7 @@ export function IncidentRoom({
 
   const canPropose = Boolean(remediations.data)
   const remediationError = remediations.isError && !isApiStatus(remediations.error, 404)
-  const entities = entityValues(inc, (id) => agentNames.get(id))
+  const entities = [...new Set([...subjects, ...entityValues(inc, (id) => agentNames.get(id))])]
   const target = readableTarget(inc)
   // A test on demand helps where a test saw the trouble, and not where only traffic was counted.
   const aboutTests = signalRows.some((row) => planeGroupID(row.signal.plane) === 'synthetic')
@@ -857,11 +865,16 @@ export function IncidentRoom({
         </div>
       </div>
 
-      {!sharedArtifactID ? <IncidentVerdictCard incident={roomIncident} /> : null}
-      {!sharedArtifactID ? <IncidentImpactCard incident={roomIncident} /> : null}
-      {!sharedArtifactID ? <IncidentCarrierCard incident={roomIncident} /> : null}
-      {!sharedArtifactID && !incidentSnapshot ? (
-        <IncidentDraftCard incident={roomIncident} />
+      {!sharedArtifactID ? (
+        <details className={styles.tools}>
+          <summary>{t('incidents.room.tools')}</summary>
+          <div className={styles.toolsList}>
+            <IncidentVerdictCard incident={roomIncident} />
+            <IncidentImpactCard incident={roomIncident} />
+            <IncidentCarrierCard incident={roomIncident} />
+            {!incidentSnapshot ? <IncidentDraftCard incident={roomIncident} /> : null}
+          </div>
+        </details>
       ) : null}
 
       {!sharedArtifactID ? (

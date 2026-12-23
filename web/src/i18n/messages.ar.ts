@@ -1463,7 +1463,7 @@ export const ar: Partial<Catalog> = {
   'alerts.rule.editTitle': 'تحرير القاعدة: {name}',
   'alerts.rule.createTitle': 'إنشاء قاعدة تنبيه',
   'traffic.rule.title': 'تتجاوز الحركة معدّلًا',
-  'traffic.rule.name': '{what} فوق {mbps} ميغابت/ث',
+  'traffic.rule.name': '{what} فوق {rate}',
   'traffic.rule.of': 'حركة',
   'traffic.rule.of.network': 'شبكة أو عنوان',
   'traffic.rule.of.router': 'موجّه',

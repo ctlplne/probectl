@@ -295,6 +295,7 @@ export function useFlowTop(
   limit = 10,
   filters: FlowFilter[] = [],
   bucket = '3m',
+  enabled = true,
 ) {
   const encodedFilters = filters.map((filter) => `${filter.field}:${filter.value}`)
   return useQuery({
@@ -304,6 +305,7 @@ export function useFlowTop(
       encodedFilters.forEach((filter) => params.append('filter', filter))
       return apiFetch<FlowTopResponse>(`/flows/top?${params.toString()}`)
     },
+    enabled,
   })
 }
 

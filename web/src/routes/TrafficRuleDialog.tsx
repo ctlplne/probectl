@@ -9,6 +9,7 @@ import { useFlowSenders } from '../api/flowSenders'
 import { useCreateTrafficRule } from '../api/trafficRules'
 import type { AlertRule } from '../api/alerts'
 import { Button, ErrorState, Field, Modal, Select, useToast } from '../components'
+import { formatScaledBitRate } from '../i18n/number'
 import { useI18n } from '../i18n/useI18n'
 import { ChannelPicker } from './NotificationChannels'
 import { bytesFor, filterFor, trafficView, type TrafficOf } from './trafficRule'
@@ -17,7 +18,7 @@ type Kind = TrafficOf['kind']
 
 /** "Tell me when this carries more than so many megabits a second." */
 export function TrafficRuleDialog({ onClose }: { onClose: () => void }) {
-  const { t } = useI18n()
+  const { locale, t } = useI18n()
   const { push } = useToast()
   const senders = useFlowSenders() // api-error-covered: senders — without the list, a router is typed in by its address
   const create = useCreateTrafficRule()
@@ -59,7 +60,10 @@ export function TrafficRuleDialog({ onClose }: { onClose: () => void }) {
     setTried(true)
     if (!filter || !(rate > 0)) return
     const seconds = Number(minutes) * 60
-    const name = t('traffic.rule.name', { what: named ?? '', mbps })
+    const name = t('traffic.rule.name', {
+      what: named ?? '',
+      rate: formatScaledBitRate(rate * 1_000_000, locale),
+    })
     create.mutate(
       {
         name,

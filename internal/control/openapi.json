@@ -15856,6 +15856,10 @@
                             "type": "string",
                             "description": "What was measured, with its unit and the limit of the rule, and why the test fails when it said so. It is left out when the reason is a sentence of its own."
                           },
+                          "first_check": {
+                            "type": "string",
+                            "description": "What to look at first, when the test fails in a way that is known. It is advice, not a finding."
+                          },
                           "rule_id": {
                             "type": "string"
                           },

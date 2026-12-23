@@ -14,6 +14,14 @@ export const FLOW_RANGES = {
   '24h': { seconds: 86_400, bucket: '1h', bucketSeconds: 3_600 },
   '168h': { seconds: 604_800, bucket: '6h', bucketSeconds: 21_600 },
 } as const
+/** One line can be drawn more finely than six, and a short peak then stays a peak. */
+export const FLOW_FINELY: Record<FlowRange, { bucket: string; bucketSeconds: number }> = {
+  '15m': { bucket: '1m', bucketSeconds: 60 },
+  '1h': { bucket: '1m', bucketSeconds: 60 },
+  '6h': { bucket: '5m', bucketSeconds: 300 },
+  '24h': { bucket: '15m', bucketSeconds: 900 },
+  '168h': { bucket: '2h', bucketSeconds: 7_200 },
+}
 export type FlowRange = keyof typeof FLOW_RANGES
 export const FLOW_RANGE_KEYS = Object.keys(FLOW_RANGES) as FlowRange[]
 
@@ -37,6 +45,8 @@ export interface FlowView {
   by: FlowGroupBy
   range: FlowRange
   filters: FlowFilter[]
+  /** The limit of the rule that this traffic is about, in bits a second. */
+  limit?: number
 }
 
 const FIELDS: ReadonlySet<string> = new Set<FlowFilterField>([
@@ -48,6 +58,7 @@ const FIELDS: ReadonlySet<string> = new Set<FlowFilterField>([
 export function flowViewFrom(read: (key: string) => string | null | undefined): FlowView {
   const by = read('flow_by') as FlowGroupBy
   const range = read('flow_range') as FlowRange
+  const limit = Number(read('flow_limit'))
   return {
     by: FLOW_GROUPS.includes(by) ? by : 'src',
     range: FLOW_RANGE_KEYS.includes(range) ? range : '1h',
@@ -58,11 +69,12 @@ export function flowViewFrom(read: (key: string) => string | null | undefined): 
         return { field: field as FlowFilterField, value: decodeSafely(value ?? '') }
       })
       .filter((one) => FIELDS.has(one.field) && one.value !== ''),
+    ...(limit > 0 ? { limit } : {}),
   }
 }
 
 /** Only what differs from the first view, so a plain address stays plain. */
-export function flowViewParams({ by, range, filters }: FlowView): Record<string, string> {
+export function flowViewParams({ by, range, filters, limit }: FlowView): Record<string, string> {
   return {
     ...(by === 'src' ? {} : { flow_by: by }),
     ...(range === '1h' ? {} : { flow_range: range }),
@@ -73,12 +85,18 @@ export function flowViewParams({ by, range, filters }: FlowView): Record<string,
             .map((one) => `${one.field}:${encodeURIComponent(one.value)}`)
             .join('|'),
         }),
+    ...(limit ? { flow_limit: String(Math.round(limit)) } : {}),
   }
 }
 
-/** The traffic page on the traffic that a rule adds up: its query is a saved view. */
-export const trafficOfView = (viewID: string, range: FlowRange = '1h') =>
-  `/planes/flow?${new URLSearchParams({ traffic_of: viewID, flow_range: range })}`
+/** The traffic page on the traffic that a rule adds up: its query is a saved view, and the rule
+ * says how much is too much. */
+export const trafficOfView = (viewID: string, range: FlowRange = '1h', ruleID = '') =>
+  `/planes/flow?${new URLSearchParams({
+    traffic_of: viewID,
+    flow_range: range,
+    ...(ruleID ? { rule: ruleID } : {}),
+  })}`
 
 function decodeSafely(value: string): string {
   try {
@@ -94,8 +112,13 @@ function decodeSafely(value: string): string {
  * they are left out as long as something else is there. A slice in between in which
  * nothing was recorded is a gap in the line, not a straight line across it.
  */
-export function flowRateSeries(answer: FlowTopResponse, range: FlowRange, asOf: number) {
-  const { seconds, bucketSeconds } = FLOW_RANGES[range]
+export function flowRateSeries(
+  answer: FlowTopResponse,
+  range: FlowRange,
+  asOf: number,
+  bucketSeconds: number = FLOW_RANGES[range].bucketSeconds,
+) {
+  const { seconds } = FLOW_RANGES[range]
   const points = answer.series ?? []
   const all = withoutHoles([...new Set(points.map((point) => point.ts))].sort(), bucketSeconds)
   const whole = all.filter((ts) => {
@@ -113,6 +136,25 @@ export function flowRateSeries(answer: FlowTopResponse, range: FlowRange, asOf: 
           .map((point) => [point.ts, (point.bytes * 8) / bucketSeconds]),
       )
       return { row, values: timestamps.map((ts) => values.get(ts) ?? null) }
+    }),
+  }
+}
+
+/** The grouping with the fewest groups that together are all the traffic of the filters. */
+export function wholeBy(filters: FlowFilter[]): FlowGroupBy {
+  const field = filters.length === 1 ? filters[0].field : undefined
+  return field === 'exporter' || field === 'site' ? field : 'protocol'
+}
+
+/** All of it as one line, in the slices of FLOW_FINELY. */
+export function totalRate(answer: FlowTopResponse, range: FlowRange, asOf: number) {
+  const fine = FLOW_FINELY[range].bucketSeconds
+  const { timestamps, series } = flowRateSeries(answer, range, asOf, fine)
+  return {
+    timestamps,
+    values: timestamps.map((_, at) => {
+      const there = series.map(({ values }) => values[at]).filter((value) => value !== null)
+      return there.length > 0 ? there.reduce((sum, value) => sum + value, 0) : null
     }),
   }
 }

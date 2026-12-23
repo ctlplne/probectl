@@ -171,6 +171,16 @@ export function getAlertQuerySource(tenantID: string, ruleID: string, signal: Ab
   )
 }
 
+/** What a rule about traffic waits for, for someone who may read its query. */
+export function useAlertQuerySource(tenantID: string, ruleID: string | null, enabled: boolean) {
+  return useQuery({
+    queryKey: ['alerts', 'query-source', tenantID, ruleID],
+    queryFn: ({ signal }) => getAlertQuerySource(tenantID, ruleID!, signal),
+    enabled: enabled && Boolean(ruleID),
+    retry: false,
+  })
+}
+
 export function putAlertQuerySource(
   tenantID: string,
   ruleID: string,
@@ -367,6 +377,8 @@ export interface ActiveAlert {
   measured_by?: string
   /** What was measured, with its unit and the limit of the rule. */
   sentence?: string
+  /** What to look at first, when the failure is a known one. Advice, not a finding. */
+  first_check?: string
   fingerprint: string
   evaluation_fingerprint: string
   rule_id: string

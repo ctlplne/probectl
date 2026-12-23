@@ -108,6 +108,83 @@ describe('the traffic view', () => {
     await waitFor(() => expect(ran).toHaveLength(1)) // nobody had to press a button
   })
 
+  test('draws all the traffic of a rule against its limit, until somebody looks at other traffic', async () => {
+    const minute = Math.floor(Date.now() / 60_000) * 60_000
+    const ago = (minutes: number) => new Date(minute - minutes * 60_000).toISOString()
+    const asked: URLSearchParams[] = []
+    const base = defaultFetch()
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = pathOf(input)
+      if (path === '/v1/flow-senders')
+        return jsonResponse({ items: [sender('192.0.2.10', 'hq-edge-1', 'HQ')], collectors: [] })
+      if (path === '/v1/explorer/flow-views/rule-view')
+        return jsonResponse({
+          id: 'rule-view',
+          version: 1,
+          owner_id: 'someone',
+          definition: {
+            name: 'hq-edge-1 over 500 Kbps',
+            plan: {
+              view: 'table',
+              group_by: [],
+              filter: {
+                mode: 'include',
+                match: 'all',
+                conditions: [{ field: 'exporter', op: 'eq', values: ['192.0.2.10'] }],
+              },
+            },
+          },
+        })
+      if (path === '/v1/alerts/rules/rule-1/query-source')
+        return jsonResponse({
+          rule_id: 'rule-1',
+          configured: true,
+          stale_revision: false,
+          rule_updated_at: at(0),
+          lookback_seconds: 60,
+          source: {
+            view_id: 'rule-view',
+            view_version: '1',
+            every_seconds: 60,
+            // 500 Kbps, as the bytes of a minute
+            condition: {
+              mode: 'threshold',
+              metric: 'bytes:total',
+              comparison: 'gt',
+              threshold: '3750000',
+            },
+          },
+        })
+      if (path === '/v1/flows/top') {
+        const query = new URL(String(input), 'https://x.invalid').searchParams
+        asked.push(query)
+        const key = query.get('by') === 'exporter' ? '192.0.2.10' : '10.0.0.7'
+        const row = { key, bytes: 9_000_000, packets: 9, flows: 3 }
+        return jsonResponse({
+          items: [row],
+          series: [3, 2].map((minutes) => ({ ...row, bytes: 4_800_000, ts: ago(minutes) })),
+          series_limit: 1,
+          measured_seconds: 3_600,
+        })
+      }
+      return base(input, init)
+    })
+    const user = userEvent.setup()
+    const me = { permissions: ['flow.read', 'ai.query', 'alert.read', 'flow.views.read'] }
+    renderApp('/planes/flow?traffic_of=rule-view&rule=rule-1', { me })
+
+    expect(await screen.findByText(/The rule allows 500 Kbps\./)).toBeVisible()
+    // One line for everything that the rule counts, minute by minute, and one for its limit.
+    expect(asked.map(String).some((one) => /by=exporter.*bucket=1m/.test(one))).toBe(true)
+    expect(screen.getAllByText('The limit of the rule').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('640 Kbps').length).toBeGreaterThan(0)
+    expect(screen.getAllByText('500 Kbps').length).toBeGreaterThan(0)
+    // The router goes by its name, and without it this is no longer the traffic of the rule.
+    await user.click(screen.getByRole('button', { name: /hq-edge-1/ }))
+    await waitFor(() => expect(screen.queryByText(/The rule allows/)).toBeNull())
+    expect(asked.at(-1)?.getAll('filter')).toEqual([])
+  })
+
   test('ranks sites, names routers, and is saved and opened again', async () => {
     const calls: string[] = []
     let views: Record<string, unknown>[] = []

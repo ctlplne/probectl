@@ -29,6 +29,9 @@ import (
 	"github.com/ctlplne/probectl/internal/testsupport"
 )
 
+// incidentToolsFold holds the tools of an incident that few people need.
+const incidentToolsFold = "More tools: whose fault it is, what it did to your traffic, a pack for your carrier, a written report"
+
 // This uses modeled captures and the real tenant session, production UI,
 // authority snapshot and signed downloaded evidence. Physical flow and
 // a positive retained weekly baseline have separate release proofs.
@@ -63,8 +66,9 @@ func TestIncidentImpactBrowserDownloadsCompleteOwnedEvidenceInBothThemes(t *test
 				testsupport.RenderUI(t, testsupport.RenderSpec{
 					URL:     socket.URL + "/ui/incidents?incident=" + url.QueryEscape(incidents[tenant]),
 					Cookies: []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: cookie}}, TrustCertFiles: []string{ca}, CAFile: ca,
-					Theme: theme, Accessibility: true, Expect: []string{"Traffic and customer impact"}, Absent: []string{"customer-" + foreign},
+					Theme: theme, Accessibility: true, Expect: []string{"What to do next"}, Absent: []string{"customer-" + foreign},
 					Steps: []testsupport.RenderStep{
+						{Click: incidentToolsFold, Summary: true, Expect: []string{"Traffic and customer impact"}},
 						{Select: `select[name="impact-window"]`, Value: "custom"},
 						{Fill: `input[name="impact-window-from"]`, Value: testsupport.DatetimeLocalUTC(from)},
 						{Fill: `input[name="impact-window-to"]`, Value: testsupport.DatetimeLocalUTC(to)},

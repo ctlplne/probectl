@@ -396,23 +396,25 @@ test('saved-query editor clears old tenant criteria and retains write-only expli
 
 test('current group inspection exposes useful exact facts only in the current tenant scope', async () => {
   const calls = backend(),
-    user = userEvent.setup(),
     view = fixture(false, true)
-  await user.click(screen.getByRole('button', { name: 'Ask now' }))
+  // Nobody has to ask: who may read the traffic sees at once how it looks now.
   await screen.findByText('64512')
   expect(screen.getByText(exact)).toBeInTheDocument()
-  expect(screen.getByText(/^above .*bps, averaged over 5 minutes$/)).toBeInTheDocument()
+  expect(
+    screen.getByText(
+      /^Right now it is .*bps, averaged over 5 minutes\. The rule fires above .*bps\.$/,
+    ),
+  ).toBeVisible()
   expect(screen.getByText(/not what was seen when the alert fired/)).toBeInTheDocument()
   view.rerender(identity('tenant-b'))
   expect(screen.queryByText('64512')).toBeNull()
-  await user.click(screen.getByRole('button', { name: 'Ask now' }))
   await screen.findByText('64513')
   expect(
     calls.filter((call) => call.path.includes('/query-group?')).map((call) => call.tenant),
   ).toEqual(['tenant-a', 'tenant-b'])
   view.rerender(identity('tenant-b', ['alert.read']))
   expect(screen.queryByText('64513')).toBeNull()
-  expect(screen.queryByRole('button', { name: 'Ask now' })).toBeNull()
+  expect(screen.queryByText(/Right now it is/)).toBeNull()
 })
 
 test('stale saved-query source explicitly rebinds its current exact revision', async () => {

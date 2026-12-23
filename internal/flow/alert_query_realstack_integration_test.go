@@ -142,7 +142,7 @@ func proveNativeSavedQueryAlerts(t *testing.T, st *shipped.Stack, addr string, l
 				proofs[j].lane.sendAlertWire(t, proofs[j].high, sequence)
 			}
 			sequence++
-			testsupport.RenderUI(t, testsupport.RenderSpec{URL: st.BaseURL + "/ui/alerts", Cookies: []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: p.lane.cookie}}, TrustCertFiles: st.TrustCerts(), CAFile: st.CAFile, Theme: theme, Accessibility: true, Expect: []string{p.rule.Name}, Absent: []string{other.rule.Name}, Steps: []testsupport.RenderStep{{Click: "Details for " + p.rule.Name, Expect: []string{"How it looks now"}}, {Click: "Ask now", Expect: []string{nativeAlertSource, "Exact value", "changes nothing about the rule"}}}})
+			testsupport.RenderUI(t, testsupport.RenderSpec{URL: st.BaseURL + "/ui/alerts", Cookies: []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: p.lane.cookie}}, TrustCertFiles: st.TrustCerts(), CAFile: st.CAFile, Theme: theme, Accessibility: true, Expect: []string{p.rule.Name}, Absent: []string{other.rule.Name}, Steps: []testsupport.RenderStep{{Click: "Details for " + p.rule.Name, Expect: []string{"Right now it is", "The rule fires above"}}, {Click: "The numbers", Summary: true, Expect: []string{nativeAlertSource, "Exact value", "not what was seen when the alert fired"}}}})
 		}
 	}
 	// Continued low traffic keeps the group present while every high input ages

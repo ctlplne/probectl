@@ -103,7 +103,8 @@ func TestAnAlertNamesWhatItIsAbout(t *testing.T) {
 			own, stray = stray, own
 		}
 		name, agent := []string{"Checkout", "Payroll"}[i], []string{"branch-berlin", "branch-lagos"}[i]
-		if own.Subject != name || own.MeasuredBy != agent || own.Sentence != name+" took 3.01 s, more than 2 s: the name shop.example does not exist" {
+		if own.Subject != name || own.MeasuredBy != agent || own.Sentence != name+" took 3.01 s, more than 2 s: the name shop.example does not exist" ||
+			!strings.HasPrefix(own.FirstCheck, "how the name is spelled") {
 			t.Errorf("%s: %+v", name, own)
 		}
 		if stray.Subject != "" || stray.Sentence != "shop.example took 3.01 s, more than 2 s" || stray.IncidentID != "" {

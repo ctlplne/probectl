@@ -6,6 +6,8 @@
 
 // Preset evidence windows around an incident, shared by the incident tools.
 
+import type { Incident } from '../api/incidents'
+
 export type WindowPreset = 'incident' | 'pad15' | 'pad60' | 'lastHour' | 'custom'
 
 const MINUTE = 60_000
@@ -13,6 +15,19 @@ const MINUTE = 60_000
 function shifted(iso: string, ms: number): string {
   const t = Date.parse(iso)
   return Number.isFinite(t) ? new Date(t + ms).toISOString() : iso
+}
+
+/** The time that an incident covers: until it ended, and until now while it is open. That is a
+ * minute at least, because nothing was measured in an empty window. */
+export function windowOf(
+  incident: Pick<Incident, 'status' | 'started_at' | 'last_seen_at' | 'resolved_at'>,
+  now = Date.now(),
+): { from: string; to: string } {
+  const from = incident.started_at
+  const open = incident.status === 'open'
+  const end = open ? new Date(now).toISOString() : (incident.resolved_at ?? incident.last_seen_at)
+  const least = Math.min(Date.parse(from) + MINUTE, now)
+  return { from, to: Date.parse(end) < least ? new Date(least).toISOString() : end }
 }
 
 /** The window a preset names around the incident (the card's own default for 'incident'). */

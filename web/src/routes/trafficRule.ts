@@ -4,6 +4,7 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
+import type { AlertQuerySourceState } from '../api/alerts'
 import type { FlowQueryFilterGroup } from '../api/flowExplorer'
 import type { FlowQueryViewDefinition } from '../api/flowViews'
 import type { FlowSender } from '../api/flowSenders'
@@ -179,6 +180,21 @@ export function attackLimits(input: FlowDDoSAssessmentInput): AttackLimits {
     mbps: rate(input.bytes_floor, 8) / 1_000_000,
     ...(input.packets_floor === NEVER ? {} : { pps: rate(input.packets_floor, 1) }),
   }
+}
+
+/** The limit of a rule in bits a second, or nothing when it waits for something else. */
+export function limitOf({ source, lookback_seconds: seconds }: AlertQuerySourceState) {
+  const condition = source?.condition
+  if (condition?.ddos) return attackLimits(condition.ddos).mbps * 1_000_000
+  if (
+    condition?.mode !== 'threshold' ||
+    condition.metric !== 'bytes:total' ||
+    !(condition.comparison === 'gt' || condition.comparison === 'gte') ||
+    !seconds
+  )
+    return undefined
+  const bits = (Number(condition.threshold) * 8) / seconds
+  return bits > 0 ? bits : undefined
 }
 
 export const VENDORS = {

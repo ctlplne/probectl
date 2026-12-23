@@ -13,6 +13,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/ctlplne/probectl/internal/alert"
 )
 
 // BuiltinModel is probectl's default synthesis backend: a deterministic,
@@ -215,6 +217,9 @@ func incidentSynthesis(incidentID string, ranked []Evidence) (Synthesis, bool) {
 	}
 	happened := "What happened: " + describe(seen) + "."
 	if cause < 0 {
+		if look := alert.FirstCheck(describe(seen)); look != "" {
+			happened += " What to check first: " + look + "."
+		}
 		out.RootCause, out.Confidence = happened+" Nothing that was recorded before it explains it.", ConfidenceLow
 	} else {
 		likeliest := ranked[cause]
@@ -481,8 +486,12 @@ func silenceSentence(silent []string) string {
 	if last := len(words) - 1; last > 0 {
 		list = strings.Join(words[:last], ", ") + " or " + words[last]
 	}
-	return " Nothing was recorded about " + list + " in this window: that is unverified rather than clean."
+	return " Nothing was recorded about " + list + " in this window. " + silenceIsNoProof
 }
+
+// silenceIsNoProof ends every headline that names a plane without a signal: such a plane is
+// unverified rather than clean.
+const silenceIsNoProof = "That is no proof that nothing happened there."
 
 // confidenceFor: corroboration across planes + a strong, cause-likely primary
 // raise confidence; a lone weak signal stays low.

@@ -423,6 +423,8 @@ Ordinary rule reads expose `has_tag_filter` only. Full criteria are read separat
 
 The rule sums bytes over whole minutes, checks once a minute, and compares with your rate in megabits a second. Behind it are an ordinary saved Explorer view and a [saved-query rule](#saved-explorer-query-alerts-preview); the console makes both together, and takes the view back when the rule is refused ([`trafficRules.ts`](../web/src/api/trafficRules.ts)). It needs `alert.write`, `flow.read` and `ai.query`. A site or a router is counted by the routers' addresses at the time you save, so save the rule again after you add a router to the site. Two routers that report the same flow count it twice, as on every flow page: for traffic between sites, name one router.
 
+When it fires, the alert says how much the traffic is now and how much the rule allows, to people who may read flows; to everybody else it says only that the limit is passed. **See the traffic**, on the alert and on its incident, opens the traffic page on exactly what the rule adds up: one line for all of it, a flat line for the limit, and below them who makes it ([`FlowTraffic.tsx`](../web/src/routes/FlowTraffic.tsx)). Over the last hour the line has a point for every minute, so a short peak stays a peak.
+
 To hear about an attack instead of a busy link, use **Security → Attack detection**, see [Scheduled DDoS pressure](#scheduled-ddos-pressure).
 
 ## Saved Explorer query alerts (preview)

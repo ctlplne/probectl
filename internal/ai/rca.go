@@ -344,7 +344,7 @@ func (a *Analyzer) Analyze(ctx context.Context, p *auth.Principal, q Question) (
 	if len(seenPlanes) == 1 && len(syn.Silent) > 0 && syn.Confidence == ConfidenceHigh {
 		syn.Confidence = ConfidenceMedium
 	}
-	if len(syn.Silent) > 0 && !strings.Contains(syn.RootCause, "unverified rather than clean") {
+	if len(syn.Silent) > 0 && !strings.Contains(syn.RootCause, silenceIsNoProof) {
 		syn.RootCause += silenceSentence(syn.Silent)
 	}
 

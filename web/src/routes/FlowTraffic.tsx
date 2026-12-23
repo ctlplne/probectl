@@ -7,6 +7,7 @@
 import { useEffect, useMemo } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useFlowQueryView } from '../api/flowViews'
+import { useAlertQuerySource } from '../api/alerts'
 import { useFlowSenders } from '../api/flowSenders'
 import {
   useFlowTop,
@@ -37,17 +38,21 @@ import { useI18n } from '../i18n/useI18n'
 import { useTime } from '../time/useTime'
 import { FlowSankeyView } from '../viz/PlaneRelationships'
 import {
+  FLOW_FINELY,
   FLOW_GROUPS,
   FLOW_RANGES,
   FLOW_RANGE_KEYS,
   flowRateSeries,
   flowViewFrom,
   flowViewParams,
+  totalRate,
+  wholeBy,
   type FlowRange,
   type FlowView,
 } from './flowView'
 import { SavedViews } from './listControls'
-import { pageFilters } from './trafficRule'
+import { limitOf, pageFilters } from './trafficRule'
+import { filterWords } from './trafficSubject'
 import styles from './planes.module.css'
 
 const ROWS = 10
@@ -102,26 +107,33 @@ export function FlowTraffic() {
  * the Explorer, which runs it at once. */
 function TrafficOfRule({ viewID }: { viewID: string }) {
   const { t } = useI18n()
-  const { tenant, user } = useAuth()
+  const { tenant, user, permissions } = useAuth()
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const { range } = flowViewFrom((key) => params.get(key))
   const saved = useFlowQueryView(viewID, `${tenant.id}:${user.id}`)
   // api-error-covered: senders — without the names of the sites, the Explorer shows the same traffic
   const senders = useFlowSenders()
+  // api-error-covered: rule — without the limit the page shows the traffic alone
+  const rule = useAlertQuerySource(
+    tenant.id,
+    params.get('rule'),
+    ['alert.read', 'ai.query', 'flow.read'].every((one) => permissions.includes(one)),
+  )
   const view = saved.data
-  const waiting = senders.isPending
+  const waiting = senders.isPending || rule.isLoading
   const routers = senders.data?.items
+  const limit = rule.data && limitOf(rule.data)
   useEffect(() => {
     if (!view || waiting) return
     const filters = pageFilters(view.definition.plan?.filter, routers ?? [])
     void navigate(
       filters
-        ? `/planes/flow?${new URLSearchParams(flowViewParams({ by: 'pair', range, filters }))}`
+        ? `/planes/flow?${new URLSearchParams(flowViewParams({ by: 'pair', range, filters, limit }))}`
         : `/explore?native_flow=1&run=1&flow_view=${encodeURIComponent(viewID)}`,
       { replace: true },
     )
-  }, [navigate, range, routers, view, viewID, waiting])
+  }, [limit, navigate, range, routers, view, viewID, waiting])
   return saved.isError ? (
     <ErrorState description={saved.error.message} />
   ) : (
@@ -134,11 +146,13 @@ function TopTraffic() {
   const { format } = useTime()
   const [params, setParams] = useSearchParams()
   const view = useMemo(() => flowViewFrom((key) => params.get(key)), [params])
-  const { by, range, filters } = view
+  const { by, range, filters, limit } = view
   const show = (next: Partial<FlowView>) => {
     const out = new URLSearchParams(params)
-    for (const key of ['flow_by', 'flow_range', 'flow_filters']) out.delete(key)
-    for (const [key, value] of Object.entries(flowViewParams({ ...view, ...next })))
+    for (const key of ['flow_by', 'flow_range', 'flow_filters', 'flow_limit']) out.delete(key)
+    // A limit is for the traffic of its rule, and for no other.
+    const kept = next.filters ? { ...view, limit: undefined } : view
+    for (const [key, value] of Object.entries(flowViewParams({ ...kept, ...next })))
       out.set(key, value)
     setParams(out, { replace: true })
   }
@@ -148,6 +162,21 @@ function TopTraffic() {
     () => (top.data ? flowRateSeries(top.data, range, top.dataUpdatedAt) : undefined),
     [top.data, top.dataUpdatedAt, range],
   )
+  // api-error-covered: whole — the page then shows the largest contributors, without the limit
+  const whole = useFlowTop(
+    wholeBy(filters),
+    range,
+    ROWS,
+    filters,
+    FLOW_FINELY[range].bucket,
+    limit !== undefined,
+  )
+  const total = useMemo(
+    () => (limit && whole.data ? totalRate(whole.data, range, whole.dataUpdatedAt) : undefined),
+    [limit, range, whole.data, whole.dataUpdatedAt],
+  )
+  // api-error-covered: senders — a router then goes by its address
+  const senders = useFlowSenders()
   const measured = top.data?.measured_seconds ?? FLOW_RANGES[range].seconds
   const averageRate = (row: FlowTopRow) => (row.bytes * 8) / measured
   const most = Math.max(...rows.map((row) => row.bytes), 1)
@@ -304,12 +333,12 @@ function TopTraffic() {
                 className={styles.filterChip}
                 aria-label={t('planes.flow.filter.remove', {
                   field: filter.field,
-                  value: filter.value,
+                  value: filterWords(filter, senders.data?.items ?? []),
                 })}
                 onClick={() => show({ filters: filters.filter((one) => one !== filter) })}
               >
                 <span>{t(filterLabel(filter.field))}</span>
-                <strong>{filter.value}</strong>
+                <strong>{filterWords(filter, senders.data?.items ?? [])}</strong>
                 <span aria-hidden="true">×</span>
               </Button>
             ))
@@ -340,7 +369,26 @@ function TopTraffic() {
           />
         ) : (
           <div className={styles.visualStack}>
-            {chart && chart.timestamps.length > 0 && chart.series.length > 0 ? (
+            {limit && whole.isPending ? (
+              <LoadingState label={t('planes.flow.top.loading')} />
+            ) : limit && total && total.timestamps.length > 0 ? (
+              <>
+                <p>{t('planes.flow.limit.note', { limit: formatScaledBitRate(limit, locale) })}</p>
+                <TimeSeries
+                  timestamps={total.timestamps}
+                  series={[
+                    { label: t('planes.flow.limit.all'), values: total.values },
+                    {
+                      label: t('planes.flow.limit.line'),
+                      values: total.timestamps.map(() => limit),
+                    },
+                  ]}
+                  label={t('planes.flow.series.label')}
+                  plotHeight="calc(var(--space-8) * 7)"
+                  formatValue={(value) => formatScaledBitRate(value, locale)}
+                />
+              </>
+            ) : chart && chart.timestamps.length > 0 && chart.series.length > 0 ? (
               <TimeSeries
                 timestamps={chart.timestamps}
                 series={chart.series.map(({ row, values }) => ({

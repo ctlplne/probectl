@@ -121,9 +121,10 @@ describe('the traffic behind an incident', () => {
   })
 
   test('opens the saved view of a traffic rule', () => {
-    const fired = { ...alert('firing', 0, 'query:r1:abc'), attributes: { query_view_id: 'v 1' } }
+    const attributes = { query_view_id: 'v 1', rule_id: 'r1' }
+    const fired = { ...alert('firing', 0, 'query:r1:abc'), attributes }
     expect(trafficHref(incident([fired], { target: 'query:r1:abc' }), now)).toBe(
-      '/planes/flow?traffic_of=v+1&flow_range=6h',
+      '/planes/flow?traffic_of=v+1&flow_range=6h&rule=r1',
     )
   })
 

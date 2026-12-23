@@ -52,7 +52,7 @@ func TestBuiltinNamesThePlanesThatSaidNothing(t *testing.T) {
 		}
 	}
 	// And it has to say so in words, not only in a field a UI might ignore.
-	if !strings.Contains(syn.RootCause, "unverified rather than clean") {
+	if !strings.Contains(syn.RootCause, silenceIsNoProof) {
 		t.Errorf("the headline must say the silent layers are unverified: %q", syn.RootCause)
 	}
 	// A verdict resting on one plane while others were silent cannot be high.
@@ -100,7 +100,7 @@ func TestBuiltinSaysNothingWhenEveryPlaneSpoke(t *testing.T) {
 	if len(syn.Silent) != 0 {
 		t.Errorf("nothing should be silent, got %v", syn.Silent)
 	}
-	if strings.Contains(syn.RootCause, "unverified rather than clean") {
+	if strings.Contains(syn.RootCause, silenceIsNoProof) {
 		t.Errorf("no caveat belongs on a fully corroborated verdict: %q", syn.RootCause)
 	}
 }

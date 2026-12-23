@@ -120,6 +120,8 @@ type namedAlert struct {
 	Subject    string `json:"subject,omitempty"`
 	MeasuredBy string `json:"measured_by,omitempty"`
 	Sentence   string `json:"sentence,omitempty"`
+	// FirstCheck is what to look at first, when the failure is a known one.
+	FirstCheck string `json:"first_check,omitempty"`
 }
 
 // namedAlerts names the test, the agent and the open incident of each firing alert, all of them
@@ -175,7 +177,9 @@ func (s *Server) namedAlerts(r *http.Request, active []alert.ActiveAlert) ([]nam
 		out[i].Sentence = alert.Sentence(alert.Alert{RuleName: a.RuleName, Metric: a.Metric, Labels: a.Labels, Reason: a.Reason, About: about})
 		if testID := a.Labels["test_id"]; testID != "" && out[i].Sentence != "" {
 			if why := latestProbeError(results, testID, a.Labels["agent_id"]); why != "" {
-				out[i].Sentence += ": " + shortError(alert.PlainFailure(why))
+				said := shortError(alert.PlainFailure(why))
+				out[i].Sentence += ": " + said
+				out[i].FirstCheck = alert.FirstCheck(said)
 			}
 		}
 		if a.IncidentID == "" {

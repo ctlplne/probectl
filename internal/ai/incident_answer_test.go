@@ -104,6 +104,9 @@ func TestTheTimeOfAnErrorIsNotSaid(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if !strings.Contains(ans.RootCause, " What to check first: how the name is spelled, ") {
+		t.Errorf("a known failure without what to look at: %q", ans.RootCause)
+	}
 	var said []string
 	for _, finding := range ans.Findings {
 		said = append(said, finding.Statement)

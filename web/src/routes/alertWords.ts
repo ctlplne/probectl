@@ -122,17 +122,24 @@ function windowText(seconds: number): string {
   return formatCount(seconds, 'second', 'seconds')
 }
 
-/** The limit of a flow rule. A total over a window reads as the average that it means. */
-export function flowLimit(metric: string, limit: number, seconds?: number): string {
+/** An amount of a flow rule. A total over a window reads as the average that it means. */
+export function flowAmount(metric: string, amount: number, seconds?: number): string {
   const [measure, calculation] = metric.split(':')
   const averaged = calculation === 'total' && seconds
-  const over = averaged ? `, averaged over ${windowText(seconds)}` : ''
-  const value = averaged ? limit / seconds : limit
+  const value = averaged ? amount / seconds : amount
   if (measure === 'bps' || (measure === 'bytes' && averaged))
-    return `${formatScaledBitRate(measure === 'bps' ? value : value * 8)}${over}`
+    return formatScaledBitRate(measure === 'bps' ? value : value * 8)
   if (measure === 'pps' || (measure === 'packets' && averaged))
-    return `${formatDecimal(value, undefined, { maximumFractionDigits: 1 })} packets a second${over}`
-  return `${formatDecimal(limit, undefined, { maximumFractionDigits: 3 })} ${measure}`
+    return `${formatDecimal(value, undefined, { maximumFractionDigits: 1 })} packets a second`
+  return `${formatDecimal(amount, undefined, { maximumFractionDigits: 3 })} ${measure}`
+}
+
+/** The same with the window that it is the average of. */
+export function flowLimit(metric: string, limit: number, seconds?: number): string {
+  const [measure, calculation] = metric.split(':')
+  const averaged =
+    calculation === 'total' && seconds && ['bytes', 'packets', 'bps', 'pps'].includes(measure)
+  return `${flowAmount(metric, limit, seconds)}${averaged ? `, averaged over ${windowText(seconds)}` : ''}`
 }
 
 /** The test, device or agent an alert is about. */

@@ -779,6 +779,31 @@ describe('alerting surface (S-FE1)', () => {
     ).toBeDefined()
   })
 
+  test('says what to check first, and what happened without the checks that changed nothing', async () => {
+    const { state, fetcher } = alertsBackend()
+    state.active = [{ ...state.active[0], first_check: 'whether the service runs' }]
+    vi.stubGlobal('fetch', async (...args: Parameters<typeof fetch>) => {
+      const response = await fetcher(...args)
+      if (!String(args[0]).includes('/evaluations?')) return response
+      const payload = (await response.json()) as { items: Record<string, unknown>[] }
+      const fired = payload.items[1]
+      const check = (state: string, observed_at: string) => ({ ...fired, state, observed_at })
+      const learned = [1, 2, 3].map((minute) => check('warming', `2026-06-04T11:0${minute}:00Z`))
+      const steady = check('steady', '2026-06-04T12:01:00Z')
+      return jsonResponse({ ...payload, items: [...learned, fired, steady] })
+    })
+    renderApp('/alerts', { me: { permissions: ['alert.read'] } })
+    await screen.findByRole('table', { name: 'Active alerts' })
+    await userEvent.click(screen.getAllByRole('button', { name: /^Details for / })[0])
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('What to check first: whether the service runs.')).toBeVisible()
+    const steps = within(
+      await within(dialog).findByRole('list', { name: 'Deterministic evaluation receipts' }),
+    ).getAllByText(/^(learning what is usual|still firing|fired)$/)
+    expect(steps.map((step) => step.textContent)).toEqual(['learning what is usual', 'fired'])
+    expect(within(dialog).getByText(/, 3 checks$/)).toHaveTextContent(/11:01.* to .*11:03/)
+  })
+
   test('hourly receipts distinguish minute zero from an unavailable minute', async () => {
     const { fetcher } = alertsBackend()
     vi.stubGlobal('fetch', async (...args: Parameters<typeof fetch>) => {
@@ -1257,7 +1282,9 @@ describe('alerting surface (S-FE1)', () => {
     const mayRead = renderApp('/alerts', { me: { permissions: ['alert.read', 'flow.read'] } })
     await userEvent.click(await screen.findByRole('button', { name: /^Details for / }))
     const link = await screen.findByRole('link', { name: 'See the traffic' })
-    expect(link.getAttribute('href')).toMatch(/^\/planes\/flow\?traffic_of=view-7&flow_range=\w+$/)
+    expect(link.getAttribute('href')).toMatch(
+      /^\/planes\/flow\?traffic_of=view-7&flow_range=\w+&rule=[\w-]+$/,
+    )
     mayRead.unmount()
 
     vi.stubGlobal('fetch', fetcher)

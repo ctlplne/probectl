@@ -89,10 +89,9 @@ export function rangeSince(began: string, now = Date.now()): FlowRange {
 
 /** Where to see the traffic that an incident is about, or nothing when no traffic can be named. */
 export function trafficHref(incident: Incident, now = Date.now()): string | undefined {
-  const view = incident.signals?.find((each) => each.attributes?.query_view_id)?.attributes
-    ?.query_view_id
+  const rule = incident.signals?.find((each) => each.attributes?.query_view_id)?.attributes
   const range = rangeSince(incident.started_at, now)
-  if (view) return trafficOfView(view, range)
+  if (rule) return trafficOfView(rule.query_view_id, range, rule.rule_id)
   const filters = trafficFilters(
     readableTarget(incident) || (incident.title.match(NETWORK)?.[0] ?? ''),
   )

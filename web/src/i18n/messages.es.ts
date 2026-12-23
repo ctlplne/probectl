@@ -1543,7 +1543,7 @@ export const es: Catalog = {
   'alerts.rule.editTitle': 'Editar regla: {name}',
   'alerts.rule.createTitle': 'Crear regla de alerta',
   'traffic.rule.title': 'El tráfico supera una tasa',
-  'traffic.rule.name': '{what} por encima de {mbps} Mbps',
+  'traffic.rule.name': '{what} por encima de {rate}',
   'traffic.rule.of': 'Tráfico de',
   'traffic.rule.of.network': 'una red o dirección',
   'traffic.rule.of.router': 'un router',

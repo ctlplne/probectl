@@ -114,7 +114,7 @@ export function ExplainView({
     <div className={styles.explain}>
       {!initialAnswer ? (
         <>
-          <Button variant="secondary" onClick={explain} disabled={!canExplain || ask.isPending}>
+          <Button variant="primary" onClick={explain} disabled={!canExplain || ask.isPending}>
             {ask.isPending ? 'Explaining…' : action}
           </Button>
           {!canExplain ? (
@@ -180,8 +180,9 @@ const ExplanationInspector = forwardRef<
       (citation) => citation.evidence_id,
     ),
   )
+  // The numbers of the citations go up in the order in which they are read.
   const evidence = [
-    ...answer.evidence.filter((item) => cited.has(item.id)),
+    ...[...cited].flatMap((id) => answer.evidence.filter((item) => item.id === id)),
     ...answer.evidence.filter((item) => !cited.has(item.id)),
   ]
   const selectEvidence = (id: string) => {

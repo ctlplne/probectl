@@ -297,8 +297,9 @@ func assertDraftBrowser(t *testing.T, f *roleExplanationAPIFixture, base, ca str
 					URL:            base + "/ui/incidents?incident=" + url.QueryEscape(incidents[tenant]),
 					Cookies:        []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: cookie}},
 					TrustCertFiles: []string{ca}, CAFile: ca, Theme: theme, Accessibility: true,
-					Expect: []string{"Incident drafts", labels[tenant]}, Absent: []string{labels[foreign], incidents[foreign]},
+					Expect: []string{labels[tenant]}, Absent: []string{labels[foreign], incidents[foreign]},
 					Steps: []testsupport.RenderStep{
+						{Click: incidentToolsFold, Summary: true, Expect: []string{"Incident drafts"}},
 						{Click: "Generate draft", Expect: []string{"Draft ready.", "Download signed source"}},
 						{Click: "View cited evidence", Summary: true, Within: `section:has(> h3:text-is("Timeline"))`, Expect: []string{"/title"}},
 						{Click: "Download signed source", Download: download},

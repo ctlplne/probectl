@@ -9,6 +9,7 @@ import { useAuth } from '../auth/useAuth'
 import { useExportIncidentEvidence, type Incident } from '../api/incidents'
 import { Button, Card, CardBody, CardHeader, ErrorState } from '../components'
 import { IncidentWindowPicker } from './IncidentWindowPicker'
+import { windowOf } from './incidentWindow'
 import styles from './flowExplorer.module.css'
 
 const required = [
@@ -47,10 +48,7 @@ export function IncidentCarrierCard({ incident }: { incident: Incident }) {
 function CarrierForm({ incident }: { incident: Incident }) {
   const exportEvidence = useExportIncidentEvidence(incident.id)
   const filename = `probectl-incident-${incident.id}-carrier.json`
-  const [incidentWindow] = useState(() => ({
-    from: incident.started_at,
-    to: incident.last_seen_at,
-  }))
+  const [incidentWindow] = useState(() => windowOf(incident))
   const [from, setFrom] = useState(incidentWindow.from)
   const [to, setTo] = useState(incidentWindow.to)
   const [busy, setBusy] = useState(false)
