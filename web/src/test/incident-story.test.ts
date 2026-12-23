@@ -107,6 +107,8 @@ describe('the traffic behind an incident', () => {
     ['198.51.100.5→203.0.113.9:0', 'src:198.51.100.5|dst:203.0.113.9'],
     ['[2001:db8::9]:443', 'dst:2001%3Adb8%3A%3A9|port:443'],
     ['2001:db8::9', 'dst:2001%3Adb8%3A%3A9'],
+    ['203.0.113.0/24', 'dst:203.0.113.0%2F24'],
+    ['2001:db8::/32', 'dst:2001%3Adb8%3A%3A%2F32'],
   ])('%s', (target, filters) => {
     const url = new URL(href(target) ?? '', 'http://x.invalid')
     expect(url.pathname).toBe('/planes/flow')
@@ -125,8 +127,8 @@ describe('the traffic behind an incident', () => {
     )
   })
 
-  test.each(['checkout.example.com', '203.0.113.0/24', 'agent:hq', ''])(
-    'offers nothing for %j, which names no address',
+  test.each(['checkout.example.com', 'agent:hq', ''])(
+    'offers nothing for %j, which names no address and no network',
     (target) => {
       expect(href(target)).toBeUndefined()
     },

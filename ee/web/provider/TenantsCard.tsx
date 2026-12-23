@@ -245,7 +245,6 @@ function TenantProvisionForm({
           value={name}
           onChange={(e) => onName(e.target.value)}
           placeholder="Acme Industries"
-          hint="The customer, as they call themselves."
           required
           disabled={readOnly}
         />
@@ -256,14 +255,12 @@ function TenantProvisionForm({
           value={slug}
           onChange={(e) => onSlug(e.target.value)}
           placeholder="acme"
-          hint="A short name for commands and exports. It stays."
           required
           disabled={readOnly}
         />
       </span>
       <Select
         label="Isolation"
-        hint={ISOLATION[isolation as keyof typeof ISOLATION]}
         value={isolation}
         onChange={(e) => onIsolation(e.target.value)}
         disabled={readOnly}
@@ -287,6 +284,10 @@ function TenantProvisionForm({
       <Button type="submit" variant="primary" disabled={readOnly}>
         Provision
       </Button>
+      <p className={styles.formNote} role="status">
+        {ISOLATION[isolation as keyof typeof ISOLATION]} The slug is a short
+        name for commands and exports, and it stays.
+      </p>
     </form>
   );
 }

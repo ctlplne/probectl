@@ -92,6 +92,15 @@
   flex-wrap: wrap;
 }
 
+.formNote {
+  flex-basis: 100%;
+}
+
+.logo {
+  max-height: var(--space-8);
+}
+
+.formNote,
 .note {
   margin: 0;
   color: hsl(var(--muted-foreground));

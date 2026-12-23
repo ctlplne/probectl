@@ -175,7 +175,11 @@ export function TenantBrandEditor({
       />
       {brand.logo_data_uri ? (
         <div className={styles.row}>
-          <img src={brand.logo_data_uri} alt="The logo" className="max-h-8" />
+          <img
+            src={brand.logo_data_uri}
+            alt="The logo"
+            className={styles.logo}
+          />
           <Button
             type="button"
             disabled={locked}
@@ -198,13 +202,15 @@ export function TenantBrandEditor({
         onChange={(e) => setColors(withMainColor(colors ?? {}, e.target.value))}
       />
       {main ? (
-        <Button
-          type="button"
-          disabled={locked}
-          onClick={() => setColors(withoutMainColor(colors ?? {}))}
-        >
-          Back to probectl's color
-        </Button>
+        <div>
+          <Button
+            type="button"
+            disabled={locked}
+            onClick={() => setColors(withoutMainColor(colors ?? {}))}
+          >
+            Back to probectl's color
+          </Button>
+        </div>
       ) : null}
       <details>
         <summary>All colors, for a complete palette</summary>

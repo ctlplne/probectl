@@ -189,11 +189,13 @@ function GrafanaSteps({
           <p className="pb-2">{t('tokens.grafana.url')}</p>
           <CommandBlock label={t('tokens.grafana.url')} code={`${server}/v1/grafana`} />
         </li>
-        <li className="flex flex-col gap-2">
-          <p>{t('tokens.grafana.header')}</p>
-          <CommandBlock label={t('tokens.grafana.header')} code="Authorization" />
-          <p>{t('tokens.grafana.value')}</p>
-          <CommandBlock label={t('tokens.grafana.value')} code={`Bearer ${token}`} />
+        <li>
+          <div className="flex flex-col gap-2">
+            <p>{t('tokens.grafana.header')}</p>
+            <CommandBlock label={t('tokens.grafana.header')} code="Authorization" />
+            <p>{t('tokens.grafana.value')}</p>
+            <CommandBlock label={t('tokens.grafana.value')} code={`Bearer ${token}`} />
+          </div>
         </li>
         <li>{t('tokens.grafana.test')}</li>
         <li>

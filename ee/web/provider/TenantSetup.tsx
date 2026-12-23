@@ -58,35 +58,37 @@ export function TenantSetup({
             </Button>
           </li>
         ) : null}
-        <li className="flex flex-col gap-3">
-          <p>
-            Name the customer's first administrator. That happens on the server,
-            because nobody who is signed in here may open a way into a
-            customer's data.
-          </p>
-          <Field
-            label="Their email"
-            type="email"
-            value={email}
-            placeholder="ada@acme.example"
-            hint="The address they sign in with at your identity provider."
-            onChange={(event) => setEmail(event.target.value)}
-          />
-          <Select
-            label="How probectl runs"
-            value={place}
-            onChange={(event) =>
-              setPlace(event.target.value as keyof typeof PLACES)
-            }
-            options={Object.entries(PLACES).map(([value, { label }]) => ({
-              value,
-              label,
-            }))}
-          />
-          <CommandBlock
-            label="Run this on the server"
-            code={`${PLACES[place].run} bootstrap-admin -tenant ${tenant.id} -email ${named ? email.trim() : "<their email>"}`}
-          />
+        <li>
+          <div className="flex flex-col gap-3">
+            <p>
+              Name the customer's first administrator. That happens on the
+              server, because nobody who is signed in here may open a way into a
+              customer's data.
+            </p>
+            <Field
+              label="Their email"
+              type="email"
+              value={email}
+              placeholder="ada@acme.example"
+              hint="The address they sign in with at your identity provider."
+              onChange={(event) => setEmail(event.target.value)}
+            />
+            <Select
+              label="How probectl runs"
+              value={place}
+              onChange={(event) =>
+                setPlace(event.target.value as keyof typeof PLACES)
+              }
+              options={Object.entries(PLACES).map(([value, { label }]) => ({
+                value,
+                label,
+              }))}
+            />
+            <CommandBlock
+              label="Run this on the server"
+              code={`${PLACES[place].run} bootstrap-admin -tenant ${tenant.id} -email ${named ? email.trim() : "<their email>"}`}
+            />
+          </div>
         </li>
         <li>
           <p className="pb-2">
