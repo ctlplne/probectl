@@ -7,8 +7,10 @@
 package control
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"testing"
 	"time"
 
@@ -73,6 +75,16 @@ func TestCoverageEvidenceConsumerRejectsForgeryAndRetriesBindingOutage(t *testin
 	msg.Key = nil
 	if err := c.handleLane(t.Context(), msg, tenantA); !errors.Is(err, bus.ErrRetryableDelivery) || binding.tenant != tenantA {
 		t.Fatalf("silo lane did not bind authoritative tenant: err=%v tenant=%s", err, binding.tenant)
+	}
+	// A consumer that is stopping leaves the record to the broker as well, and says nothing: an
+	// error in the log at every restart would teach people to skip those that mean something.
+	var said bytes.Buffer
+	c.log = slog.New(slog.NewTextHandler(&said, nil))
+	stopping, stop := context.WithCancel(t.Context())
+	stop()
+	retries := CoverageEvidenceRetryTotal()
+	if err := c.handleLane(stopping, msg, tenantA); !errors.Is(err, bus.ErrRetryableDelivery) || said.Len() != 0 || CoverageEvidenceRetryTotal() != retries {
+		t.Fatalf("a stopping consumer: err=%v, %d retries more, log %q", err, CoverageEvidenceRetryTotal()-retries, said.String())
 	}
 	if err := c.Run(t.Context()); err == nil {
 		t.Fatal("consumer ran without a database")

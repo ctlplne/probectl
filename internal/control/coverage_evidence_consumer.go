@@ -86,7 +86,7 @@ func (c *CoverageEvidenceConsumer) handleLane(ctx context.Context, msg bus.Messa
 	tenant, _, err := pipeline.VerifyBatchTenant(ctx, c.binding, laneTenant,
 		[]pipeline.Identity{{Tenant: result.GetTenantId(), Agent: result.GetAgentId(), Version: result.GetAgentVersion()}})
 	if errors.Is(err, pipeline.ErrBindingUnavailable) {
-		return c.retry(err, result.GetTenantId())
+		return c.retry(ctx, err, result.GetTenantId())
 	}
 	if err != nil {
 		pipeline.RecordTenantRejection()
@@ -117,7 +117,7 @@ func (c *CoverageEvidenceConsumer) handleLane(ctx context.Context, msg bus.Messa
 		return nil
 	}
 	if err != nil {
-		return c.retry(err, tenant)
+		return c.retry(ctx, err, tenant)
 	}
 	if !accepted {
 		pipeline.RecordTenantRejection()
@@ -137,7 +137,10 @@ func coverageResultEventTime(result *resultv1.Result, receivedAt time.Time) (tim
 	return at, true
 }
 
-func (c *CoverageEvidenceConsumer) retry(err error, tenant string) error {
+func (c *CoverageEvidenceConsumer) retry(ctx context.Context, err error, tenant string) error {
+	if ctx.Err() != nil {
+		return bus.RetryableDelivery(err) // the consumer is stopping, and nothing is wrong with the store
+	}
 	coverageEvidenceRetryTotal.Add(1)
 	c.log.Error("coverage evidence: durable write unavailable; broker record pending",
 		"tenant_id", tenant, "error", err)
