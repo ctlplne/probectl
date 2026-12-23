@@ -30,38 +30,7 @@ is_excluded() {
   esac
 }
 
-comment_prefix() {
-  case "$1" in
-    *.py) printf '#';;
-    *.go|*.ts|*.tsx) printf '//';;
-    *) return 1 ;;
-  esac
-}
-
-# The license zone of a tracked path: "client" for the MPL-2.0 tree, "core"
-# for everything else the tool covers.
-zone_of() {
-  case "$1" in
-    pkg/*|proto/*|examples/*) printf 'client' ;;
-    *) printf 'core' ;;
-  esac
-}
-
 # REUSE-IgnoreStart
-has_header() {
-  local file="$1" prefix="$2" zone="$3"
-  if [ "${zone}" = "client" ]; then
-    grep -Fqx "${prefix} SPDX-License-Identifier: MPL-2.0" "${file}" &&
-      grep -Fqx "${prefix} This Source Code Form is subject to the terms of the Mozilla Public" "${file}" &&
-      grep -Fqx "${prefix} License, v. 2.0. If a copy of the MPL was not distributed with this" "${file}" &&
-      grep -Fqx "${prefix} file, You can obtain one at https://mozilla.org/MPL/2.0/." "${file}"
-  else
-    grep -Fqx "${prefix} SPDX-License-Identifier: BUSL-1.1" "${file}" &&
-      grep -Fqx "${prefix} Use of this source code is governed by the Business Source License 1.1" "${file}" &&
-      grep -Fqx "${prefix} in the LICENSE file at the root of this repository; on its Change Date" "${file}" &&
-      grep -Fqx "${prefix} each version converts to the Mozilla Public License 2.0." "${file}"
-  fi
-}
 
 write_header() {
   local prefix="$1" zone="$2"
@@ -82,6 +51,17 @@ write_header() {
       "${prefix} each version converts to the Mozilla Public License 2.0." \
       ""
   fi
+}
+
+# Which of the files lack a line of their header. One search for each line covers all of them: a
+# process for each file took ten minutes on a busy machine.
+lacking() {
+  local prefix="$1" zone="$2" line
+  shift 2
+  [ $# -gt 0 ] || return 0
+  while IFS= read -r line; do
+    [ -z "${line}" ] || [ "${line}" = "${prefix}" ] || printf '%s\0' "$@" | xargs -0 grep -LFx -e "${line}" -- || true
+  done < <(write_header "${prefix}" "${zone}") | sort -u
 }
 
 apply_one() {
@@ -122,22 +102,30 @@ checked=0
 changed=0
 missing=()
 missing_count=0
-while IFS= read -r -d '' file; do
-  is_excluded "${file}" && continue
-  prefix="$(comment_prefix "${file}")"
-  zone="$(zone_of "${file}")"
-  checked=$((checked + 1))
-  if has_header "${file}" "${prefix}" "${zone}"; then
-    continue
-  fi
-  if [ "${MODE}" = "--check" ]; then
-    missing+=("${file}")
-    missing_count=$((missing_count + 1))
-    continue
-  fi
-  apply_one "${file}" "${prefix}" "${zone}"
-  changed=$((changed + 1))
-done < <(git ls-files -z -- '*.go' '*.ts' '*.tsx' '*.py')
+# The license zone of a tracked path is "client" for the MPL-2.0 tree and "core" for everything
+# else the tool covers. Python comments start with #, the others with //.
+for zone in core client; do
+  for prefix in '//' '#'; do
+    files=()
+    while IFS= read -r -d '' file; do
+      is_excluded "${file}" && continue
+      case "${file}" in pkg/*|proto/*|examples/*) [ "${zone}" = client ] || continue ;; *) [ "${zone}" = core ] || continue ;; esac
+      case "${file}" in *.py) [ "${prefix}" = '#' ] || continue ;; *) [ "${prefix}" = '//' ] || continue ;; esac
+      files+=("${file}")
+    done < <(git ls-files -z -- '*.go' '*.ts' '*.tsx' '*.py')
+    checked=$((checked + ${#files[@]}))
+    [ "${#files[@]}" -gt 0 ] || continue
+    while IFS= read -r file; do
+      if [ "${MODE}" = "--check" ]; then
+        missing+=("${file}")
+        missing_count=$((missing_count + 1))
+      else
+        apply_one "${file}" "${prefix}" "${zone}"
+        changed=$((changed + 1))
+      fi
+    done < <(lacking "${prefix}" "${zone}" "${files[@]}")
+  done
+done
 
 if [ "${missing_count}" -gt 0 ]; then
   echo "license header gate: ${missing_count} source file(s) missing the SPDX identifier + notice of their license zone (BUSL-1.1 core, MPL-2.0 pkg/ proto/ examples/):" >&2
