@@ -210,9 +210,9 @@ func assertDDoSIncidentReport(t *testing.T, stack *shipped.Stack, reviewer, sibl
 			URL:            stack.BaseURL + "/ui/incidents?incident=" + url.QueryEscape(receipt.IncidentID),
 			TrustCertFiles: stack.TrustCerts(), CAFile: stack.CAFile, Accessibility: true, Theme: theme,
 			Cookies: []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: reviewer.cookie}},
-			Expect:  []string{"alert.ddos_assessment"},
+			Expect:  []string{"What was seen"},
 			Steps: []testsupport.RenderStep{
-				{Click: "Sustained traffic red", Within: "table:has-text('alert.ddos_assessment')", Expect: []string{"Traffic pressure receipt"}},
+				{Click: "Sustained traffic red", Within: "section[aria-label='Traffic']", Expect: []string{"alert.ddos_assessment", "Traffic pressure receipt"}},
 				{Click: "Show original traffic evidence", Expect: []string{"First qualifying window"}},
 				{Click: "Open DDoS incident report", Expect: []string{"Top observed source addresses by bytes", "600000", "8000.000 bits per second", "FlowSpec · approved"}},
 			},

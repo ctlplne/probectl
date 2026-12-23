@@ -147,8 +147,8 @@ func TestBrowserCanaryEnforcesSSRFGuardAtConstruction(t *testing.T) {
 	} {
 		if _, err := New(canary.Config{Type: Type, Target: target}); err == nil {
 			t.Fatalf("target %s should be denied", target)
-		} else if !strings.Contains(err.Error(), canary.AllowPrivateParam) && !strings.Contains(err.Error(), "denied") {
-			t.Fatalf("error should explain SSRF guard/override, got %v", err)
+		} else if !strings.Contains(err.Error(), canary.AllowPrivateParam) && !strings.Contains(err.Error(), "write it as an ordinary IP address") {
+			t.Fatalf("the error should say what to do about it, got %v", err)
 		}
 	}
 }
@@ -278,7 +278,7 @@ func TestRenderedBrowserPreservesScriptTargetGuard(t *testing.T) {
 		Type: Type, Target: "http://169.254.169.254/latest/meta-data",
 		Params: map[string]string{DriverParam: DriverBrowser},
 	})
-	if err == nil || !strings.Contains(err.Error(), "denied") {
+	if err == nil || !strings.Contains(err.Error(), "this test may not ask those") {
 		t.Fatalf("rendered driver accepted metadata target: %v", err)
 	}
 }

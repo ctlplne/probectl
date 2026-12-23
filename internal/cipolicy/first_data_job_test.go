@@ -43,7 +43,7 @@ func TestFirstDataRunsOnEveryPush(t *testing.T) {
 	script := string(raw)
 	for _, want := range []string{
 		`require_server_side="${PROBECTL_FIRST_DATA_REQUIRE_SERVER_SIDE:-0}"`,
-		`[ "$require_server_side" != 1 ] || printf '%s' "$body" | grep -q "$test_id"`,
+		`[ "$require_server_side" != 1 ] || grep -q "$test_id" <<<"$body"`,
 	} {
 		if !strings.Contains(script, want) {
 			t.Errorf("G4(a): scripts/first_data.sh must honor PROBECTL_FIRST_DATA_REQUIRE_SERVER_SIDE (%q missing)", want)
