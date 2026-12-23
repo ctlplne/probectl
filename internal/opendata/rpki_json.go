@@ -280,7 +280,13 @@ func rpkiGeneration(value any) (time.Time, error) {
 		}
 		observed = time.Unix(seconds, 0).UTC()
 	}
-	if encoded, exists := metadata["generatedTime"]; exists {
+	// Routinator writes generatedTime. rpki-client, whose export the public lists
+	// republish, writes buildtime.
+	for _, key := range []string{"generatedTime", "buildtime"} {
+		encoded, exists := metadata[key]
+		if !exists {
+			continue
+		}
 		text, ok := encoded.(string)
 		if !ok {
 			return time.Time{}, errRPKIJSON
