@@ -58,6 +58,19 @@ export function useCreateTest() {
   })
 }
 
+export function useUpdateTest() {
+  const qc = useQueryClient()
+  return useMutation({
+    mutationFn: ({ id, input }: { id: string; input: TestInput }) =>
+      apiFetch<Test>(`/tests/${id}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: key }),
+  })
+}
+
 export function useDeleteTest() {
   const qc = useQueryClient()
   return useMutation({

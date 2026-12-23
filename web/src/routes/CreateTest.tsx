@@ -5,11 +5,12 @@
 // each version converts to the Mozilla Public License 2.0.
 
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { useNavigate } from 'react-router-dom'
 import { ApiError } from '../api/client'
 import { useCreateTest, type Test } from '../api/tests'
 import { useAuth } from '../auth/useAuth'
 import { Button, Field, Modal, Select, TextArea, useToast } from '../components'
+import { CommandBlock } from '../components/CommandBlock'
 import { useI18n } from '../i18n/useI18n'
 import { AgentTestFields } from './AgentTestFields'
 import { agentTestProblem, useAgentList } from './agentTests'
@@ -146,19 +147,19 @@ export function CreateTestModal({
             error={refused?.target === draft.target ? refused.reason : undefined}
             onChange={(event) => change({ target: event.target.value })}
             placeholder={info.example}
-            hint={
-              <>
-                {info.hint ?? `${info.target}, such as ${info.example}`}
-                {info.help ? (
-                  <>
-                    {' '}
-                    <Link to={info.help.to}>{info.help.text}</Link>
-                  </>
-                ) : null}
-              </>
-            }
+            hint={info.hint ?? `${info.target}, such as ${info.example}`}
           />
         )}
+        {info.setup ? (
+          <details>
+            <summary>How to set one up</summary>
+            <div className="flex flex-col gap-2 pt-2">
+              <p className={styles.fieldHint}>{info.setup.text}</p>
+              <CommandBlock label="Echo at the far end" code={info.setup.code} />
+              <p className={styles.fieldHint}>{info.setup.note}</p>
+            </div>
+          </details>
+        ) : null}
         {needsBrowser(kind) ? <BrowserNote /> : null}
         {kind === 'dns' ? <DNSFields draft={draft} onChange={change} /> : null}
         {kind === 'browser-api' ? (
@@ -201,7 +202,7 @@ export function CreateTestModal({
               />
               <span>{t('onboarding.test.allowPrivate')}</span>
             </label>
-            <p className={styles.fieldHint}>{t('targets.create.allowPrivateHint')}</p>
+            <p className={styles.fieldHint}>{t('onboarding.test.allowPrivateHint')}</p>
           </div>
         ) : null}
         <MoreOptions draft={draft} onChange={change} />

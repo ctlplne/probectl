@@ -65,28 +65,28 @@ func (g *TargetGuard) CheckIP(ip netip.Addr) error {
 	case !a.IsValid():
 		return fmt.Errorf("canary: invalid target address")
 	case a.IsLoopback():
-		return deniedErr(a, "loopback")
+		return deniedErr(a, "the agent's own computer")
 	case a.IsLinkLocalUnicast(): // includes 169.254.169.254 (cloud metadata)
-		return deniedErr(a, "link-local / cloud-metadata")
+		return deniedErr(a, "a link-local address, where clouds hand out credentials")
 	case a.IsLinkLocalMulticast(), a.IsMulticast():
-		return deniedErr(a, "multicast")
+		return deniedErr(a, "a multicast address")
 	case a.IsPrivate(): // RFC1918 / fc00::/7
-		return deniedErr(a, "private (RFC1918/ULA)")
+		return deniedErr(a, "a private address")
 	case a.IsUnspecified():
-		return deniedErr(a, "unspecified")
+		return deniedErr(a, "no address of a computer")
 	case a.Is4() && zeroNet.Contains(a):
 		// SEC-007: the WHOLE "this network" block, not just 0.0.0.0 — on
 		// Linux, 0.x.y.z destinations reach localhost (the 0/8 kernel quirk),
 		// so they are loopback-bypass smuggles.
-		return deniedErr(a, "this-network (0.0.0.0/8)")
+		return deniedErr(a, "in 0.0.0.0/8, which leads to the agent's own computer")
 	case a.Is4() && cgnat.Contains(a):
-		return deniedErr(a, "carrier-grade NAT (RFC6598)")
+		return deniedErr(a, "an address that carriers share (100.64.0.0/10)")
 	case a.Is4() && (protocolAssignments.Contains(a) || benchmarking.Contains(a) || reservedFuture.Contains(a)):
 		// IANA marks these ranges non-globally reachable. Some operators
 		// route them internally, so probes need the audited override.
-		return deniedErr(a, "special-use IPv4")
+		return deniedErr(a, "in a range set aside for special use")
 	case a.Is4() && a == netip.AddrFrom4([4]byte{255, 255, 255, 255}):
-		return deniedErr(a, "broadcast")
+		return deniedErr(a, "the broadcast address")
 	}
 	return nil
 }
@@ -99,9 +99,10 @@ var (
 	reservedFuture      = netip.MustParsePrefix("240.0.0.0/4")
 )
 
-func deniedErr(a netip.Addr, class string) error {
-	return fmt.Errorf("canary: target %s is denied by the SSRF guard (%s); "+
-		"an admin may set %s=true on the test (audited)", a, class, AllowPrivateParam)
+// deniedErr is read by the person whose test failed. The console recognizes "this test may not
+// ask those" and offers to allow it (web/src/routes/privateTarget.ts).
+func deniedErr(a netip.Addr, what string) error {
+	return fmt.Errorf("%s is %s, and this test may not ask those; an administrator can allow it on the test (%s=true)", a, what, AllowPrivateParam)
 }
 
 // CheckHost validates a host BEFORE any resolution: a literal IP is checked
@@ -122,8 +123,7 @@ func (g *TargetGuard) CheckHost(host string) error {
 		return g.CheckIP(a)
 	}
 	if numericIPLike(host) {
-		return fmt.Errorf("canary: ambiguous numeric target %q is denied by the SSRF guard "+
-			"(use the canonical IP form)", host)
+		return fmt.Errorf("%q could be read as more than one address; write it as an ordinary IP address", host)
 	}
 	return nil
 }

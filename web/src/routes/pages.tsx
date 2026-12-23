@@ -40,6 +40,7 @@ import { InstantTestRunDialog } from './InstantTestRunDialog'
 import { RowActionsMenu } from '../components/RowActionsMenu'
 import { TestLastRun, TestLatency, TestLoss, TestStatus } from './TestHealthCells'
 import { agentTestSummary, useAgentList } from './agentTests'
+import { ChangeTestModal } from './ChangeTest'
 import { CreateTestModal } from './CreateTest'
 
 // --- Targets & Tests (live /v1/tests CRUD) ---
@@ -90,6 +91,7 @@ export function TargetsPage() {
   const [resultsFor, setResultsFor] = useState<Test | null>(null)
   const [instantFor, setInstantFor] = useState<Test | null>(null)
   const [codeFor, setCodeFor] = useState<Test | null>(null)
+  const [changing, setChanging] = useState<{ test: Test; allowPrivate?: boolean } | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<Test | null>(null)
   const [params, setParams] = useSearchParams()
   const defaults = { q: '', type: 'all', enabled: 'all', test_id: '' }
@@ -102,6 +104,7 @@ export function TargetsPage() {
   const { permissions, tenant } = useAuth()
   const canRunInstant = canRunInstantTest(permissions)
   const canCreateTest = permissions.includes('test.write')
+  const canAllowPrivate = permissions.includes('test.allow_private')
   const registryPending = requestedTestID ? exactTest.isPending : isPending
   const registryError = requestedTestID ? exactTest.error : error
   // Agent tests name agents by ID; the list shows their names.
@@ -160,6 +163,13 @@ export function TargetsPage() {
             ]
           : []),
         {
+          label: 'Change',
+          ariaLabel: `Change ${test.name}`,
+          onSelect: () => setChanging({ test }),
+          disabled: !canCreateTest,
+          disabledReason: 'Requires test.write permission',
+        },
+        {
           label: t('testCode.copy'),
           ariaLabel: `${t('testCode.copy')}: ${test.name}`,
           onSelect: () => setCodeFor(test),
@@ -210,7 +220,20 @@ export function TargetsPage() {
           <code className={styles.testTarget}>{t.target || '—'}</code>
         ),
     },
-    { key: 'status', header: 'Status', render: (t) => <TestStatus test={t} /> },
+    {
+      key: 'status',
+      header: 'Status',
+      render: (t) => (
+        <TestStatus
+          test={t}
+          onAllowPrivate={
+            canCreateTest && canAllowPrivate
+              ? () => setChanging({ test: t, allowPrivate: true })
+              : undefined
+          }
+        />
+      ),
+    },
     { key: 'last_run', header: 'Last run', render: (t) => <TestLastRun test={t} /> },
     { key: 'latency', header: 'Latency', render: (t) => <TestLatency test={t} /> },
     { key: 'loss', header: 'Loss', numeric: true, render: (t) => <TestLoss test={t} /> },
@@ -437,12 +460,20 @@ export function TargetsPage() {
 
       <AuthoringPanel />
 
+      {changing ? (
+        <ChangeTestModal
+          test={changing.test}
+          allowPrivate={changing.allowPrivate}
+          canAllowPrivate={canAllowPrivate}
+          onClose={() => setChanging(null)}
+        />
+      ) : null}
       <CreateTestModal
         open={creating && canCreateTest}
         onClose={() => setCreating(false)}
         onCreated={setResultsFor}
         canCreate={canCreateTest}
-        canAllowPrivate={permissions.includes('test.allow_private')}
+        canAllowPrivate={canAllowPrivate}
       />
       {codeFor ? <TestAsCode test={codeFor} onClose={() => setCodeFor(null)} /> : null}
       {instantFor && canRunInstant ? (

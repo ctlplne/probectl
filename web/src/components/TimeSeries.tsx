@@ -12,6 +12,7 @@ import type uPlot from 'uplot'
 import { DateTime } from '../time/DateTime'
 import { useTime } from '../time/useTime'
 import { formatPlotCoordinate } from '../lib/chartNumbers'
+import { loneReadings } from '../lib/loneReadings'
 import { axisTimes } from '../lib/timeAxis'
 import { useI18n } from '../i18n/useI18n'
 import {
@@ -413,6 +414,11 @@ export function TimeSeries({
             spanGaps: false,
             points: {
               show: singleTimestamp && (timeStyle === 'line' || entry.emphasis === 'total'),
+              // A line needs two neighbors. A reading without any would not show at all.
+              filter: (_u: uPlot, _index: number, show: boolean) =>
+                show || (timeStyle !== 'line' && entry.emphasis !== 'total')
+                  ? null
+                  : loneReadings(data[index + 1] as (number | null)[]),
             },
             value: (_u: uPlot, raw: number | null) => (raw == null ? '—' : format(raw)),
           })),

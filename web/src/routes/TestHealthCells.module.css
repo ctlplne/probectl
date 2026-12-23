@@ -1,5 +1,6 @@
 .status {
   display: inline-grid;
+  justify-items: start;
   gap: var(--space-1);
 }
 

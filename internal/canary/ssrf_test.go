@@ -165,7 +165,7 @@ func TestCanaryFactoriesEnforceGuard(t *testing.T) {
 			if err == nil {
 				t.Fatal("factory accepted a denied target")
 			}
-			if !strings.Contains(err.Error(), AllowPrivateParam) && !strings.Contains(err.Error(), "denied") {
+			if !strings.Contains(err.Error(), AllowPrivateParam) && !strings.Contains(err.Error(), "more than one address") {
 				t.Fatalf("error should explain the guard/override: %v", err)
 			}
 		})
@@ -208,8 +208,8 @@ func TestHTTPCanaryRejectsDeniedTargetsBeforeAmbientProxy(t *testing.T) {
 			if err == nil {
 				t.Fatal("factory accepted a denied HTTP target")
 			}
-			if !strings.Contains(err.Error(), "denied") {
-				t.Fatalf("error should explain the SSRF guard, got %v", err)
+			if !strings.Contains(err.Error(), "may not ask those") && !strings.Contains(err.Error(), "more than one address") {
+				t.Fatalf("error should say why the target is refused, got %v", err)
 			}
 		})
 	}

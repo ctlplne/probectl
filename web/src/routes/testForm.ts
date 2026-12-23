@@ -32,8 +32,8 @@ interface KindInfo {
   target: string
   example: string
   hint?: string
-  /** A page of the docs for what the target needs. */
-  help?: { text: string; to: string }
+  /** How the far end is set up, when the target needs something of its own. */
+  setup?: { text: string; code: string; note: string }
 }
 
 export const TEST_KINDS: KindInfo[] = [
@@ -93,7 +93,11 @@ export const TEST_KINDS: KindInfo[] = [
     target: 'Host and port',
     example: 'far-office.example.com:5004',
     hint: 'What listens there must send every packet back. A phone server does not do that.',
-    help: { text: 'How to set one up', to: '/docs/voice#what-the-target-must-do' },
+    setup: {
+      text: 'A plain UDP echo does that. On a Linux computer at the far end, with socat from its packages, one line starts one:',
+      code: 'socat -T 30 UDP4-LISTEN:5004,fork,reuseaddr,range=10.0.0.0/8 PIPE',
+      note: 'Set range to the network of your agents, so that nobody else gets an answer. The target is then that computer, with :5004 behind its name.',
+    },
   },
   {
     kind: 'agent',

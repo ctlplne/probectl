@@ -31811,12 +31811,13 @@
               "browser",
               "noop",
               "voice",
-              "sip"
+              "sip",
+              "agent"
             ]
           },
           "target": {
             "type": "string",
-            "description": "Required for all types except noop. An http target is a full http or https URL. A tcp, udp or voice target is host:port, or a host with params.port. A sip target is a host, with a port when it is not the usual one (5060, or 5061 with params.transport tls). An icmp or dns target is one host name or IP address. For browser tests this is the start URL unless params.script supplies start_url. A target no agent could probe is refused with 422; an edit may leave one saved earlier as it is."
+            "description": "Required for all types except noop. An agent target is the ID of one of the tenant's own agents, which the others measure to. An http target is a full http or https URL. A tcp, udp or voice target is host:port, or a host with params.port. A sip target is a host, with a port when it is not the usual one (5060, or 5061 with params.transport tls). An icmp or dns target is one host name or IP address. For browser tests this is the start URL unless params.script supplies start_url. A target no agent could probe is refused with 422; an edit may leave one saved earlier as it is."
           },
           "interval_seconds": {
             "type": "integer",

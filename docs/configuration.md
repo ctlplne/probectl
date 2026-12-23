@@ -801,7 +801,7 @@ report on the agent's own row and returns it in each test's `run_check`, which
 `GET /v1/tests` and the Targets & Tests page show as **Refused by agents** with
 the reason. A test aimed at a private or loopback address without the per-test
 `allow_private_targets` exception reads **Won't run** as soon as it is saved,
-because every agent refuses it.
+because every agent refuses it. The page offers **Allow it** to somebody who may.
 
 `probectl-agent enroll` and first-boot enrollment write the public key as
 `testsync.pub` beside `cert.pem`, and so does every identity rotation. An agent

@@ -2247,6 +2247,13 @@ export const API_CALL_CONTRACTS = [
   },
   {
     file: 'api/tests.ts',
+    method: 'PUT',
+    path: '`/tests/${id}`',
+    response: 'Test',
+    generated: 'UpdateTestResponse',
+  },
+  {
+    file: 'api/tests.ts',
     method: 'DELETE',
     path: '`/tests/${id}`',
     response: 'void',

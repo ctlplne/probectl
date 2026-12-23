@@ -6035,7 +6035,7 @@ export interface TestRequest {
   params?: { [key: string]: string }
   target?: string
   timeout_seconds?: number
-  type: "icmp" | "tcp" | "udp" | "dns" | "http" | "browser" | "noop" | "voice" | "sip"
+  type: "icmp" | "tcp" | "udp" | "dns" | "http" | "browser" | "noop" | "voice" | "sip" | "agent"
 }
 
 export interface TestRunCheck {

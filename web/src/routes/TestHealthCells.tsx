@@ -5,16 +5,42 @@
 // each version converts to the Mozilla Public License 2.0.
 
 import { Link } from 'react-router-dom'
-import { Sparkline, StatusDot } from '../components'
+import { Button, Sparkline, StatusDot } from '../components'
 import type { Test } from '../api/tests'
 import { useTime } from '../time/useTime'
 import { useI18n } from '../i18n/useI18n'
 import { relativeAge } from '../time/relative'
+import { privateAddressOf } from './privateTarget'
 import styles from './TestHealthCells.module.css'
 
+/** A test stopped at an address inside a network: what happened, and the way to allow it. */
+function PrivateAddress({ address, onAllow }: { address: string; onAllow?: () => void }) {
+  return (
+    <>
+      <small className={styles.reason}>
+        {address ? `${address} is` : 'The target is'} inside a private network, and this test may
+        not ask those yet.
+      </small>
+      {onAllow ? (
+        <Button size="sm" variant="secondary" onClick={onAllow}>
+          Allow it
+        </Button>
+      ) : null}
+    </>
+  )
+}
+
 /** The status an operator should believe: disabled, won't run, failing, passing or no data. */
-export function TestStatus({ test }: { test: Test }) {
+export function TestStatus({
+  test,
+  onAllowPrivate,
+}: {
+  test: Test
+  /** For somebody who may let a test ask private addresses. */
+  onAllowPrivate?: () => void
+}) {
   if (!test.enabled) return <StatusDot tone="neutral" label="Disabled" />
+  const privateAddress = privateAddressOf(test)
   const check = test.run_check?.state === 'ok' ? undefined : test.run_check
   const reason = check?.reason?.replace(/_/g, ' ')
   const health = test.health
@@ -37,6 +63,8 @@ export function TestStatus({ test }: { test: Test }) {
           <Link className={styles.reason} to="/admin?section=fleet&add_agent=browser">
             Add an agent with a browser
           </Link>
+        ) : privateAddress !== undefined ? (
+          <PrivateAddress address={privateAddress} onAllow={onAllowPrivate} />
         ) : (
           <small className={styles.reason}>{reason}</small>
         )}
@@ -63,7 +91,11 @@ export function TestStatus({ test }: { test: Test }) {
                 : 'Failing'
             }
           />
-          {health.last_error ? <small className={styles.reason}>{health.last_error}</small> : null}
+          {privateAddress !== undefined ? (
+            <PrivateAddress address={privateAddress} onAllow={onAllowPrivate} />
+          ) : health.last_error ? (
+            <small className={styles.reason}>{health.last_error}</small>
+          ) : null}
           {note}
         </span>
       )

@@ -50,7 +50,7 @@ describe('test health cells', () => {
       />,
     )
     expect(screen.getByText("Won't run")).toBeInTheDocument()
-    expect(screen.getByText('private target')).toBeInTheDocument()
+    expect(screen.getByText(/The target is inside a private network/)).toBeInTheDocument()
     expect(screen.queryByText(/enabled|passing/i)).not.toBeInTheDocument()
   })
 

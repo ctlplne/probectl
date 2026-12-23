@@ -509,7 +509,7 @@ scheme is plain. The stand-in answering `503` on another path produced
 `"http.status": 503`. Without the override, the plugin refused the target (SSRF, server-side request forgery):
 
 ```text
-http: canary: target 127.0.0.1 is denied by the SSRF guard (loopback); an admin may set allow_private_targets=true on the test (audited)
+http: 127.0.0.1 is the agent's own computer, and this test may not ask those; an administrator can allow it on the test (allow_private_targets=true)
 ```
 
 **5. Alert on it.** The test's series carry `test_id`, so a rule can watch one
@@ -586,6 +586,19 @@ Two test parameters tune path-change alerts: `path_change_alerts` (`true` or
 other value. [Path discovery](../path-discovery.md) explains what a change is.
 A third, `path_dscp` (0 to 63, or a name such as `EF`), marks the path probes
 so the route shows where the network re-marks that traffic class.
+
+## Change a test
+
+In **Targets & Tests**, the menu of a test has **Change**: its name, its target, how often
+it runs, how long it waits for an answer, and whether it runs at all. What belongs to its
+type, such as the status it expects, stays as it is. The sensors take the change over with
+their next test set, within a minute. Through the API, `PUT /v1/tests/{id}` takes the
+whole test, so send every field you want to keep.
+
+A test that stopped at a private address says so in the list. Somebody who holds
+`test.allow_private` sees **Allow it** there, which opens the same dialog with the box
+ticked. The sensor's own settings must allow it too
+([Configuration](../configuration.md#when-to-set-allow_private_targets-true)).
 
 ## Run a saved test now
 

@@ -76,7 +76,7 @@ func TestDNSTraceDelegationDialsAreSSRFGuarded(t *testing.T) {
 		t.Fatalf("NewDNS: %v", err)
 	}
 	res, _ := guarded.Run(context.Background())
-	if res.Success || !strings.Contains(res.Error, "SSRF guard") {
+	if res.Success || !strings.Contains(res.Error, "may not ask those") {
 		t.Fatalf("a trace hop into loopback must be refused by the SSRF guard, got success=%v error=%q", res.Success, res.Error)
 	}
 

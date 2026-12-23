@@ -21,7 +21,7 @@ import (
 func TestA2AInitiatorRefusesPrivateResponder(t *testing.T) {
 	_, err := RunA2AInitiator(context.Background(), "udp", "127.0.0.1:65000", 4,
 		200*time.Millisecond, "peer", "sess-x", NewTargetGuard(false))
-	if err == nil || !strings.Contains(err.Error(), "SSRF guard") {
+	if err == nil || !strings.Contains(err.Error(), "may not ask those") {
 		t.Fatalf("loopback responder: err = %v, want an SSRF-guard refusal", err)
 	}
 }

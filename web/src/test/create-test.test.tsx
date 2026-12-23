@@ -229,9 +229,9 @@ describe('creating a test', () => {
     const user = userEvent.setup()
     const dialog = await openForm(user)
     await user.selectOptions(within(dialog).getByLabelText('Type'), 'voice')
-    expect(within(dialog).getByRole('link', { name: 'How to set one up' })).toHaveAttribute(
-      'href',
-      '/docs/voice#what-the-target-must-do',
+    await user.click(within(dialog).getByText('How to set one up'))
+    expect(within(dialog).getByLabelText('Echo at the far end')).toHaveTextContent(
+      'socat -T 30 UDP4-LISTEN:5004,fork,reuseaddr',
     )
     await user.selectOptions(within(dialog).getByLabelText('Type'), 'sip')
     expect(within(dialog).getByText(/No call is placed and no phone rings/)).toBeVisible()
