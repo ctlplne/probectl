@@ -61,6 +61,7 @@ var verdictSurfaceKinds = map[string]string{
 	"GET /v1/changes":                    verdictSurface,
 	"GET /v1/compliance":                 verdictSurface,
 	"GET /v1/cost/summary":               verdictSurface,
+	"GET /v1/cost/links":                 verdictSurface,
 	"GET /v1/coverage/debt":              verdictSurface,
 	"GET /v1/coverage/vantages":          verdictSurface,
 	"GET /v1/device/collection-outcomes": verdictSurface,
