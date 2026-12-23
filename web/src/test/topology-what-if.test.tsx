@@ -216,9 +216,7 @@ describe('topology blast-radius workspace (X10)', () => {
     const signalButtons = await screen.findAllByRole('button', { name: 'API flow saturation' })
     await userEvent.click(signalButtons.at(-1) as HTMLElement)
     interactions += 1
-    await userEvent.click(
-      await screen.findByRole('link', { name: 'See what depends on api' }),
-    )
+    await userEvent.click(await screen.findByRole('link', { name: 'See what depends on api' }))
     interactions += 1
 
     expect(await screen.findByText(/predicted impact · observe-only dry-run/i)).toBeInTheDocument()
