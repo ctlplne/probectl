@@ -68,7 +68,10 @@ function alertsBackend() {
         metric: 'probectl_result_rtt_ms',
         labels: { target: 'db', tenant_id: 't' },
         value: 250,
-        reason: 'probectl_result_rtt_ms=250 gt 100',
+        reason: 'answered in 250 ms on average, more than 100 ms',
+        subject: 'Database',
+        sentence: 'Database answered in 250 ms on average, more than 100 ms',
+        measured_by: 'branch',
         since,
         last_seen_at: since,
       } as ActiveAlert,
@@ -183,7 +186,7 @@ function alertsBackend() {
             expectation: { kind: 'threshold', comparison: 'gt', threshold: 100 },
             breach_count: 0,
             required_breaches: 1,
-            reason: 'probectl_result_rtt_ms=80 gt 100',
+            reason: 'answered in 80 ms on average',
             labels: { target: 'db' },
           },
           {
@@ -197,7 +200,7 @@ function alertsBackend() {
             expectation: { kind: 'threshold', comparison: 'gt', threshold: 100 },
             breach_count: 1,
             required_breaches: 1,
-            reason: 'probectl_result_rtt_ms=250 gt 100',
+            reason: 'answered in 250 ms on average, more than 100 ms',
             tag_selection: {
               target_kind: 'test',
               tag_revision: '9007199254740993',
@@ -551,7 +554,7 @@ describe('alerting surface (S-FE1)', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
     await userEvent.click(screen.getAllByRole('button', { name: /^Details for / })[0])
     const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByRole('button', { name: 'Silence' })).toBeDisabled()
+    expect(within(dialog).getByRole('button', { name: 'Mute' })).toBeDisabled()
     expect(within(dialog).getByRole('button', { name: 'Acknowledge' })).toBeDisabled()
     expect(state.requests.filter((r) => r.method !== 'GET')).toHaveLength(0)
   })
@@ -586,7 +589,7 @@ describe('alerting surface (S-FE1)', () => {
 
     // Both firing series render with severity badges.
     const table = await screen.findByRole('table', { name: 'Active alerts' })
-    expect(within(table).getByText(/target=db/)).toBeDefined()
+    expect(within(table).getByText(/^Database answered in 250 ms/)).toBeDefined()
     expect(within(table).getAllByText('rtt high').length).toBe(2)
     expect(within(table).getByText('critical')).toBeDefined()
 
@@ -743,10 +746,12 @@ describe('alerting surface (S-FE1)', () => {
     const timeline = await within(dialog).findByRole('list', {
       name: 'Deterministic evaluation receipts',
     })
-    expect(within(timeline).getByText('firing')).toBeDefined()
+    expect(within(timeline).getByText('fired')).toBeDefined()
     expect(within(timeline).queryByText('Metadata revision used')).toBeNull()
     expect(within(timeline).queryByText('9007199254740993')).toBeNull()
-    expect(within(dialog).getByText(/Metadata selection evidence is withheld/)).toBeDefined()
+    expect(
+      within(dialog).getByText(/Which tests a rule picks by their tags is withheld/),
+    ).toBeDefined()
   })
 
   test('hourly receipts distinguish minute zero from an unavailable minute', async () => {
@@ -813,25 +818,32 @@ describe('alerting surface (S-FE1)', () => {
 
     // Open the detail for the db series.
     expect(
-      within(await screen.findByRole('table', { name: 'Active alerts' })).getByText(/target=db/),
+      within(await screen.findByRole('table', { name: 'Active alerts' })).getByText(
+        /^Database answered in 250 ms/,
+      ),
     ).toBeDefined()
     await userEvent.click(screen.getAllByRole('button', { name: /^Details for / })[0])
     const dialog = await screen.findByRole('dialog')
     const timeline = await within(dialog).findByRole('list', {
       name: 'Deterministic evaluation receipts',
     })
-    expect(within(timeline).getByText('normal')).toBeDefined()
-    expect(within(timeline).getByText('firing')).toBeDefined()
-    expect(within(timeline).getAllByText('gt 100')).toHaveLength(2)
-    expect(within(timeline).getByText('0 / 1 breaches')).toBeDefined()
-    expect(within(timeline).getByText('1 / 1 breaches')).toBeDefined()
+    // It starts with what happened, who measured it and what to do next.
+    expect(
+      within(dialog).getByText('Database answered in 250 ms on average, more than 100 ms.'),
+    ).toBeDefined()
+    expect(within(dialog).getByText(/measured by branch/)).toBeDefined()
+    expect(within(timeline).getByText('fine')).toBeDefined()
+    expect(within(timeline).getByText('fired')).toBeDefined()
+    expect(within(timeline).getAllByText('fires above 100')).toHaveLength(2)
+    expect(within(timeline).getByText('0 of 1')).toBeDefined()
+    expect(within(timeline).getByText('1 of 1')).toBeDefined()
     expect(within(timeline).getByText('Metadata revision used')).toBeDefined()
     expect(within(timeline).getByText('9007199254740993')).toBeDefined()
     expect(within(timeline).getByText('Selection as of')).toBeDefined()
     expect(dialog).not.toHaveTextContent('tenant_id')
 
-    // Silence -> the API was called and the UI reflects the engine's answer.
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Silence' }))
+    // Mute -> the API was called and the UI reflects the engine's answer.
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Mute' }))
     await waitFor(() => {
       expect(
         state.requests.some(
@@ -839,18 +851,18 @@ describe('alerting surface (S-FE1)', () => {
         ),
       ).toBe(true)
     })
-    expect(await within(dialog).findByText('Silenced until')).toBeDefined()
-    expect(within(dialog).getByRole('button', { name: 'Unsilence' })).toBeDefined()
+    expect(await within(dialog).findByText(/^Muted until/)).toBeDefined()
+    expect(within(dialog).getByRole('button', { name: 'Unmute' })).toBeDefined()
 
     // Acknowledge -> identity comes from the server response, not the client.
     await userEvent.click(within(dialog).getByRole('button', { name: 'Acknowledge' }))
     expect((await within(dialog).findAllByText(/dev@probectl\.local/)).length).toBeGreaterThan(0)
 
-    // The list reflects engine state after refetch: one silenced badge.
+    // The list reflects engine state after refetch: one muted badge.
     await userEvent.click(within(dialog).getByRole('button', { name: /close/i }))
     await waitFor(() => {
       expect(
-        within(screen.getByRole('table', { name: 'Active alerts' })).getByText('silenced'),
+        within(screen.getByRole('table', { name: 'Active alerts' })).getByText('muted'),
       ).toBeDefined()
     })
   })
@@ -863,7 +875,9 @@ describe('alerting surface (S-FE1)', () => {
     })
 
     expect(
-      within(await screen.findByRole('table', { name: 'Active alerts' })).getByText(/target=db/),
+      within(await screen.findByRole('table', { name: 'Active alerts' })).getByText(
+        /^Database answered in 250 ms/,
+      ),
     ).toBeDefined()
     await openCustomRuleForm()
     const dialog = await screen.findByRole('dialog')
@@ -1186,17 +1200,28 @@ describe('alerting surface (S-FE1)', () => {
     })
   })
 
-  test('asks why an alert fires, with the question filled in', async () => {
-    const { fetcher } = alertsBackend()
-    vi.stubGlobal('fetch', fetcher)
+  test('asks why an alert fires, and the answer comes without another click', async () => {
+    const { fetcher, state } = alertsBackend()
+    state.active[0].incident_id = 'inc-db'
+    const asked: unknown[] = []
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      if (!String(input).endsWith('/v1/ai/ask')) return fetcher(input, init)
+      asked.push(JSON.parse(String(init?.body)))
+      return Promise.resolve(jsonResponse({ error: { message: 'no answer here' } }, 503))
+    })
     renderApp('/alerts', { me: { permissions: ['alert.read', 'ai.query'] } })
     const table = await screen.findByRole('table', { name: 'Active alerts' })
     await userEvent.click(within(table).getAllByRole('button', { name: /^Actions for/ })[0])
     expect(within(table).queryByRole('menuitem', { name: /^Mute/ })).toBeNull()
     await userEvent.click(within(table).getByRole('menuitem', { name: 'Ask why' }))
     expect(await screen.findByLabelText('Your question')).toHaveValue(
-      'Why does "rtt high" fire on target=db?',
+      'Why does "rtt high" fire on Database?',
     )
+    await waitFor(() => expect(asked).toHaveLength(1))
+    expect(asked[0]).toEqual({
+      question: 'Why does "rtt high" fire on Database?',
+      subject: { incident_id: 'inc-db' },
+    })
   })
 
   test('mutes one firing alert for an hour from its row', async () => {
@@ -1219,7 +1244,9 @@ describe('alerting surface (S-FE1)', () => {
       me: { permissions: ['alert.read', 'alert.write', 'incident.read', 'incident.write'] },
     })
     expect(
-      within(await screen.findByRole('table', { name: 'Active alerts' })).getByText(/target=db/),
+      within(await screen.findByRole('table', { name: 'Active alerts' })).getByText(
+        /^Database answered in 250 ms/,
+      ),
     ).toBeDefined()
 
     // The client never selects a tenant — identity is the session, the server

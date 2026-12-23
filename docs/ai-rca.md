@@ -596,7 +596,7 @@ The Go renderer and the TypeScript renderer both check themselves against the
 shared fixtures in [`test/fixtures/ai-handoff/`](../test/fixtures/ai-handoff/)
 (`TestRenderHandoffMatchesSharedGoldenContract`).
 
-**Explain this view.** The button appears in the incident room, Explorer, Path,
+**Explain this view.** The button (**Explain this incident** in the incident room) appears in the incident room, Explorer, Path,
 Topology and each tab of the Planes page
 ([`IncidentRoom.tsx`](../web/src/routes/IncidentRoom.tsx) line 537,
 [`ExplorerPage.tsx`](../web/src/routes/ExplorerPage.tsx) line 1030,

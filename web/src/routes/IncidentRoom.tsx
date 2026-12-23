@@ -574,10 +574,11 @@ export function IncidentRoom({
 
       <ExplainView
         surface="incident"
+        action={t('incidents.explain')}
         question={questionForIncident(roomIncident)}
         subject={{
           incident_id: roomIncident.id,
-          target: incidentTarget(roomIncident),
+          target: readableTarget(roomIncident),
           prefix: roomIncident.prefix,
         }}
         pivotContext={{
@@ -668,21 +669,6 @@ export function IncidentRoom({
             </div>
           </CardBody>
         </Card>
-      ) : null}
-
-      {!sharedArtifactID ? <IncidentVerdictCard incident={roomIncident} /> : null}
-      {!sharedArtifactID ? <IncidentImpactCard incident={roomIncident} /> : null}
-      {!sharedArtifactID ? <IncidentCarrierCard incident={roomIncident} /> : null}
-      {!sharedArtifactID && !incidentSnapshot ? (
-        <IncidentDraftCard incident={roomIncident} />
-      ) : null}
-
-      {!sharedArtifactID ? (
-        <InvestigationJournal
-          incidentID={roomIncident.id}
-          checkpointSource={checkpointSource}
-          canWrite={canWriteIncident}
-        />
       ) : null}
 
       <Card>
@@ -842,6 +828,21 @@ export function IncidentRoom({
           ) : null}
         </div>
       </div>
+
+      {!sharedArtifactID ? <IncidentVerdictCard incident={roomIncident} /> : null}
+      {!sharedArtifactID ? <IncidentImpactCard incident={roomIncident} /> : null}
+      {!sharedArtifactID ? <IncidentCarrierCard incident={roomIncident} /> : null}
+      {!sharedArtifactID && !incidentSnapshot ? (
+        <IncidentDraftCard incident={roomIncident} />
+      ) : null}
+
+      {!sharedArtifactID ? (
+        <InvestigationJournal
+          incidentID={roomIncident.id}
+          checkpointSource={checkpointSource}
+          canWrite={canWriteIncident}
+        />
+      ) : null}
     </section>
   )
 }

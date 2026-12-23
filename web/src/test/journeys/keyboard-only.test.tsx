@@ -338,7 +338,7 @@ describe('J1-J6 keyboard-only completion', () => {
         return base(input, init)
       }),
     )
-    renderApp('/incidents?incident_status=open', {
+    renderApp('/incidents?incident_status=open&incident=30000000-0000-4000-8000-000000000001', {
       me: { permissions: ['incident.read', 'ai.query'] },
     })
     const room = await screen.findByRole('region', { name: /unified five-plane incident room/i })
@@ -347,11 +347,11 @@ describe('J1-J6 keyboard-only completion', () => {
     // clock timeline — the marker and the evidence row share one selection.
     const clock = within(room).getByRole('list', { name: /one time axis/i })
     await activate(user, within(clock).getByRole('button', { name: /HTTP latency above SLO/i }))
-    await activate(user, within(room).getByRole('button', { name: /explain this view/i }))
+    await activate(user, within(room).getByRole('button', { name: /explain this incident/i }))
     const explanation = await within(room).findByRole('region', {
       name: /explanation inspector/i,
     })
-    await activate(user, within(explanation).getAllByRole('link', { name: 'E-synthetic' })[0])
+    await activate(user, within(explanation).getAllByRole('link', { name: /^1: / })[0])
     await runPaletteCommand(user, 'Share cited incident RCA')
 
     await waitFor(() => expect(writeText).toHaveBeenCalledOnce())

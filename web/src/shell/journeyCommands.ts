@@ -231,7 +231,7 @@ export const JOURNEY_KEYBOARD_ACTIONS: readonly JourneyKeyboardAction[] = [
   {
     journey: 'J2',
     action: 'Select evidence and generate cited RCA',
-    shortcut: 'Tab to evidence → Enter; Tab to Explain this view → Enter',
+    shortcut: 'Tab to evidence → Enter; Tab to Explain this incident → Enter',
     result: 'The selected evidence and server-authored reasoning provenance remain visible.',
   },
   {

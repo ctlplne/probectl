@@ -119,7 +119,9 @@ test('runs a saved incident test on eligible agents, retries safely and renders 
     }
   })
 
-  renderApp('/incidents', { me: { permissions: ['incident.read', ...launchPermissions] } })
+  renderApp('/incidents?incident=30000000-0000-4000-8000-000000000001', {
+    me: { permissions: ['incident.read', ...launchPermissions] },
+  })
   await user.click(await screen.findByRole('button', { name: 'Run a test now' }))
   const dialog = within(screen.getByRole('dialog', { name: 'Run a test now' }))
   const queue = dialog.getByRole('button', { name: 'Queue test' })
@@ -330,7 +332,9 @@ test('an agent test runs on demand only on the agents it names', async () => {
         return fallback(input, init)
     }
   })
-  renderApp('/incidents', { me: { permissions: ['incident.read', ...launchPermissions] } })
+  renderApp('/incidents?incident=30000000-0000-4000-8000-000000000001', {
+    me: { permissions: ['incident.read', ...launchPermissions] },
+  })
   await user.click(await screen.findByRole('button', { name: 'Run a test now' }))
   const dialog = within(screen.getByRole('dialog', { name: 'Run a test now' }))
   await user.selectOptions(

@@ -91,7 +91,11 @@ export function CommandPalette({
     }
     const readOnly = isExplicitlyReadOnly(permissions)
     const disabledFor = (availability: JourneyAvailability) => {
-      if (availability === 'incident-open' && location.pathname !== '/incidents')
+      if (
+        availability === 'incident-open' &&
+        (location.pathname !== '/incidents' ||
+          !(parsedPivot.context.incidentId || currentParams.get('incident')))
+      )
         return t('command.unavailable.incident')
       if (availability === 'path-open' && location.pathname !== '/path')
         return t('command.unavailable.path')

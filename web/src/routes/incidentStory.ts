@@ -16,6 +16,8 @@ export function readableTarget(incident: Pick<Incident, 'target' | 'prefix'>): s
 }
 
 export interface IncidentStory {
+  /** What the first signal measured or saw, unless the incident's name says it already. */
+  what?: string
   /** 'going' while an alert in it fires, 'stopped' once every one is over; without alerts 'seen'. */
   state: 'going' | 'stopped' | 'seen'
   seconds: number
@@ -53,6 +55,7 @@ export function storyOf(
       ),
   )
   const state = alerts.length === 0 ? 'seen' : fires ? 'going' : 'stopped'
+  const what = signals.find((each) => !isEnd(each) && each.summary)?.summary ?? ''
   const open = incident.status === 'open'
   const before = changes
     .map((each) => ({
@@ -62,6 +65,7 @@ export function storyOf(
     }))
     .find((each) => each.earlier && each.title && each.seconds <= LIKELY)
   return {
+    ...(what && !incident.title.includes(what) ? { what } : {}),
     state: open || state !== 'going' ? state : 'stopped',
     seconds: seconds(incident.started_at, open && state === 'going' ? now : incident.last_seen_at),
     also: [
@@ -76,7 +80,9 @@ export function trafficHref(incident: Incident, now = Date.now()): string | unde
   const view = incident.signals?.find((each) => each.attributes?.query_view_id)?.attributes
     ?.query_view_id
   if (view) return `/explore?native_flow=1&flow_view=${encodeURIComponent(view)}`
-  const filters = trafficFilters(readableTarget(incident))
+  const filters = trafficFilters(
+    readableTarget(incident) || (incident.title.match(NETWORK)?.[0] ?? ''),
+  )
   if (filters.length === 0) return undefined
   const back = seconds(incident.started_at, now) + 300
   const range = FLOW_RANGE_KEYS.find((key) => FLOW_RANGES[key].seconds >= back) ?? '168h'
@@ -84,8 +90,12 @@ export function trafficHref(incident: Incident, now = Date.now()): string | unde
   return `/planes/flow?${params}`
 }
 
-/** "10.0.0.5→203.0.113.9:443", "203.0.113.9:443", "[2001:db8::1]:443" or one address. */
+/** A network such as 192.0.2.0/24 or 2001:db8::/32. A traffic rule's incident is named after it. */
+const NETWORK = /(?:\d{1,3}(?:\.\d{1,3}){3}\/\d{1,2}|[0-9a-f]{1,4}:[0-9a-f:]+\/\d{1,3})/i
+
+/** "10.0.0.5→203.0.113.9:443", "203.0.113.9:443", "[2001:db8::1]:443", one address or a network. */
 function trafficFilters(target: string): FlowFilter[] {
+  if (target.match(NETWORK)?.[0] === target) return [{ field: 'dst', value: target }]
   const [from, to] = target.includes('→') ? target.split('→') : [undefined, target]
   const service = /^\[?([0-9a-f:.]+?)\]?(?::(\d+))?$/i
   const whole = to && isAddress(to) ? { address: to, port: undefined } : undefined

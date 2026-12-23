@@ -31,6 +31,7 @@ export function IncidentStory({
   const more = story.also.length - NAMED
   return (
     <div className="flex flex-col gap-2 pb-4 text-body">
+      {story.what ? <p className="text-title">{asSentence(story.what)}</p> : null}
       <p>
         {t(
           story.state === 'seen' && story.seconds < 1
@@ -75,4 +76,9 @@ export function IncidentStory({
       ) : null}
     </div>
   )
+}
+
+function asSentence(text: string): string {
+  const upper = text.charAt(0).toUpperCase() + text.slice(1)
+  return /[.!?…]$/.test(upper) ? upper : `${upper}.`
 }

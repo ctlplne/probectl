@@ -360,7 +360,13 @@ export type AlertRuleInput = Omit<
 >
 
 export interface ActiveAlert {
+  /** The open incident that holds it, for somebody who may read incidents. */
   incident_id?: string
+  /** The test or the agent by name. */
+  subject?: string
+  measured_by?: string
+  /** What was measured, with its unit and the limit of the rule. */
+  sentence?: string
   fingerprint: string
   evaluation_fingerprint: string
   rule_id: string

@@ -172,7 +172,7 @@ describe('J2 unified incident room', () => {
       }),
     )
 
-    renderApp('/incidents', {
+    renderApp('/incidents?incident=inc-room', {
       me: { tenant_id: incident.tenant_id, permissions: ['incident.read', 'ai.query'] },
     })
 
@@ -204,14 +204,14 @@ describe('J2 unified incident room', () => {
     const inspector = within(room).getByLabelText(/incident evidence inspector/i)
     expect(within(inspector).getByText(/egress traffic shifted/i)).toBeInTheDocument()
 
-    await user.click(within(room).getByRole('button', { name: /explain this view/i }))
+    await user.click(within(room).getByRole('button', { name: /explain this incident/i }))
     const inlineRCA = await within(room).findByRole('region', {
       name: /explanation inspector/i,
     })
     expect(within(inlineRCA).getByText(/export-policy change likely/i)).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: /ask \(ai\)/i })).not.toBeInTheDocument()
 
-    await user.click(within(inlineRCA).getAllByRole('link', { name: 'E-bgp' })[0])
+    await user.click(within(inlineRCA).getAllByRole('link', { name: /^1: / })[0])
     const bgpPlane = within(room).getByRole('region', { name: /bgp & routing/i })
     const bgpRow = within(bgpPlane).getByRole('button', {
       name: /unexpected more-specific route/i,

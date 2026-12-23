@@ -139,7 +139,7 @@ describe('J2 cited incident sharing', () => {
       }),
     )
 
-    const first = renderApp('/incidents?incident_status=all', {
+    const first = renderApp('/incidents?incident_status=all&incident=inc-share', {
       me: { permissions: ['incident.read', 'ai.query'] },
     })
     const room = await screen.findByRole('region', {
@@ -152,11 +152,11 @@ describe('J2 cited incident sharing', () => {
     await user.click(
       within(flowPlane).getByRole('button', { name: /traffic shifted to transit-b/i }),
     )
-    await user.click(within(room).getByRole('button', { name: /explain this view/i }))
+    await user.click(within(room).getByRole('button', { name: /explain this incident/i }))
     const explanation = await within(room).findByRole('region', {
       name: /explanation inspector/i,
     })
-    await user.click(within(explanation).getAllByRole('link', { name: 'E-bgp' })[0])
+    await user.click(within(explanation).getAllByRole('link', { name: /^1: / })[0])
     await user.click(await within(room).findByRole('button', { name: /copy cited share link/i }))
 
     await waitFor(() => expect(clipboardWrite).toHaveBeenCalledTimes(1))
@@ -206,7 +206,7 @@ describe('J2 cited incident sharing', () => {
     expect(within(replay).getByText('inc-share:1')).toBeInTheDocument()
     expect(within(replay).getByText(/more-specific route likely shifted/i)).toBeInTheDocument()
     expect(within(replay).getByText(/built-in.*local\/air-gapped/i)).toBeInTheDocument()
-    expect(within(replay).getAllByRole('link', { name: 'E-bgp' }).length).toBeGreaterThan(0)
+    expect(within(replay).getAllByRole('link', { name: /^1: / }).length).toBeGreaterThan(0)
     // Scoped to the plane region — the clock marker shares this accessible
     // name and, by design, the same pressed selection state.
     const replayBgpPlane = within(replay).getByRole('region', { name: /bgp & routing/i })

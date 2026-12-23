@@ -5,7 +5,7 @@
 // each version converts to the Mozilla Public License 2.0.
 
 import { useEffect, useMemo } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import styles from './incidents.module.css'
 import { Page } from './RoutePage'
 import {
@@ -87,19 +87,20 @@ export function IncidentsPage() {
       minor: severity === 'notable' ? wanted.length - shown.length : 0,
     }
   }, [incidents.data, query, severity, status])
-  // A link names its incident, whatever the list is narrowed to.
-  const requestedIncident = parsedPivot.context.incidentId ?? params.get('incident')
-  const selected =
-    (requestedIncident && incidents.data?.some((incident) => incident.id === requestedIncident)
-      ? requestedIncident
-      : filteredIncidents[0]?.id) ?? null
+  // A link names its incident, whatever the list is narrowed to. The server decides whether
+  // this person may open it, so one that is too old for the list opens too.
+  const opened = parsedPivot.context.incidentId ?? params.get('incident')
   const activeFilters = filtersForSave(params, defaults)
-  const returnParams = new URLSearchParams(activeFilters)
-  if (selected) returnParams.set('incident', selected)
+  /** The list as it is narrowed now, or one incident with this list behind it. */
+  const hrefOf = (incidentID?: string | null) => {
+    const query = new URLSearchParams(activeFilters)
+    if (incidentID) query.set('incident', incidentID)
+    return query.size > 0 ? `/incidents?${query.toString()}` : '/incidents'
+  }
   const pivotContext: PivotContext = {
     ...parsedPivot.context,
     filters: { ...parsedPivot.context.filters, ...activeFilters },
-    returnTo: returnParams.size > 0 ? `/incidents?${returnParams.toString()}` : '/incidents',
+    returnTo: hrefOf(opened),
   }
 
   useEffect(() => {
@@ -107,6 +108,21 @@ export function IncidentsPage() {
       setParams(replacePivotContext(params, parsedPivot.context), { replace: true })
     }
   }, [incidents.data, params, parsedPivot, setParams])
+
+  // The palette's "Open incident RCA" means the newest one that matters.
+  const newest = params.get('task') === 'incident-rca' ? filteredIncidents[0]?.id : undefined
+  useEffect(() => {
+    if (opened || !newest) return
+    const next = new URLSearchParams(params)
+    next.delete('task')
+    next.set('incident', newest)
+    setParams(next, { replace: true })
+  }, [newest, opened, params, setParams])
+
+  // The list may have been scrolled far down when an incident was opened from it.
+  useEffect(() => {
+    if (opened) window.scrollTo({ top: 0 })
+  }, [opened])
 
   if (timeline && !shareID) return <ChangeTimelinePage />
 
@@ -157,9 +173,11 @@ export function IncidentsPage() {
         from: incident.started_at,
         to: incident.last_seen_at,
         selection: undefined,
+        returnTo: hrefOf(incident.id),
       }),
     )
-    next.delete('incident')
+    // The context expires after a while. The incident that is open must not.
+    next.set('incident', incident.id)
     setParams(next)
   }
 
@@ -182,7 +200,6 @@ export function IncidentsPage() {
               variant="ghost"
               className="h-auto justify-start whitespace-normal py-1 text-start text-foreground"
               onClick={() => selectIncident(r)}
-              aria-pressed={selected === r.id}
             >
               {r.title || target || r.id}
             </Button>
@@ -227,6 +244,17 @@ export function IncidentsPage() {
       render: (r) => r.signal_count,
     },
   ]
+
+  if (opened) {
+    return (
+      <Page title={t('incidents.page.title')} subtitle={t('incidents.page.subtitle')}>
+        <p>
+          <Link to={hrefOf()}>{t('incidents.back')}</Link>
+        </p>
+        <IncidentRoom incidentId={opened} pivotContext={pivotContext} />
+      </Page>
+    )
+  }
 
   return (
     <Page
@@ -332,7 +360,6 @@ export function IncidentsPage() {
               </Button>
             </p>
           ) : null}
-          {selected ? <IncidentRoom incidentId={selected} pivotContext={pivotContext} /> : null}
         </div>
       )}
     </Page>

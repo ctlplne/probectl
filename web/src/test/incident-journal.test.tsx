@@ -112,7 +112,7 @@ describe('tenant-local incident investigation journal', () => {
       incidentJournalFetch(() => jsonResponse({ items: [], truncated: false, limit: 200 })),
     )
 
-    renderApp('/incidents', { locale: 'es', ...journalOperator })
+    renderApp('/incidents?incident=inc-journal', { locale: 'es', ...journalOperator })
 
     expect(await screen.findByText('Diario de investigación')).toBeInTheDocument()
     expect(screen.getByText(/no puede ejecutar herramientas ni remediación/)).toBeInTheDocument()
@@ -158,7 +158,7 @@ describe('tenant-local incident investigation journal', () => {
       }),
     )
 
-    renderApp('/incidents', journalOperator)
+    renderApp('/incidents?incident=inc-journal', journalOperator)
     expect(await screen.findByText('No journal entries yet')).toBeInTheDocument()
     await user.type(
       screen.getByLabelText('Investigation note'),
@@ -207,8 +207,8 @@ describe('tenant-local incident investigation journal', () => {
       }),
     )
 
-    renderApp('/incidents', journalOperator)
-    await user.click(await screen.findByRole('button', { name: 'Explain this view' }))
+    renderApp('/incidents?incident=inc-journal', journalOperator)
+    await user.click(await screen.findByRole('button', { name: 'Explain this incident' }))
     await user.click(await screen.findByRole('button', { name: 'Copy cited share link' }))
     // WEB-07: the generated share link must carry the /ui basename or it 404s.
     expect(
@@ -261,7 +261,7 @@ describe('tenant-local incident investigation journal', () => {
         }),
       ),
     )
-    renderApp('/incidents', journalOperator)
+    renderApp('/incidents?incident=inc-journal', journalOperator)
     expect(await screen.findByText(/Showing the first 200 entries/)).toBeInTheDocument()
     expect(
       screen.getByText(/cited evidence is no longer authorized or available/i),
@@ -273,7 +273,7 @@ describe('tenant-local incident investigation journal', () => {
       'fetch',
       incidentJournalFetch(() => jsonResponse({ error: { code: 'internal' } }, 500)),
     )
-    renderApp('/incidents', journalOperator)
+    renderApp('/incidents?incident=inc-journal', journalOperator)
     expect(
       await screen.findByText('Journal unavailable', undefined, { timeout: 4000 }),
     ).toBeInTheDocument()

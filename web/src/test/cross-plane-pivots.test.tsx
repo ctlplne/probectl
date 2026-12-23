@@ -126,7 +126,7 @@ describe('native cross-plane pivots', () => {
       incident_status: 'all',
     })
 
-    await userEvent.click(screen.getByRole('button', { name: /explain this view/i }))
+    await userEvent.click(screen.getByRole('button', { name: /explain this incident/i }))
     url = currentURL()
     const roomContext = parsePivotContext(url.searchParams).context
     expect(url.pathname).toBe('/incidents')
@@ -143,7 +143,7 @@ describe('native cross-plane pivots', () => {
     expect(contextOnly.toString().toLowerCase()).not.toContain('tenant')
 
     await screen.findByText('The BGP route changed.')
-    await userEvent.click(screen.getAllByRole('link', { name: 'E-BGP-1' })[0])
+    await userEvent.click(screen.getAllByRole('link', { name: /^1: / })[0])
     expect(parsePivotContext(currentURL().searchParams).context.selection).toEqual({
       kind: 'evidence',
       id: 'inc-context:0',
@@ -206,9 +206,9 @@ describe('native cross-plane pivots', () => {
 
     renderWithNavigation('/incidents?incident_status=all')
     await userEvent.click(await screen.findByRole('button', { name: /stored-signal incident/i }))
-    await userEvent.click(screen.getByRole('button', { name: /explain this view/i }))
+    await userEvent.click(screen.getByRole('button', { name: /explain this incident/i }))
     await screen.findByText('The BGP route changed.')
-    await userEvent.click(screen.getAllByRole('link', { name: 'E-BGP-1' })[0])
+    await userEvent.click(screen.getAllByRole('link', { name: /^1: / })[0])
 
     expect(parsePivotContext(currentURL().searchParams).context.selection).toEqual({
       kind: 'evidence',

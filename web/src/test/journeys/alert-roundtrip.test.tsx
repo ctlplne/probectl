@@ -275,10 +275,12 @@ describe('alert-to-postmortem round trip (X11)', () => {
     const evaluationTimeline = await within(dialog).findByRole('list', {
       name: 'Deterministic evaluation receipts',
     })
-    expect(evaluationTimeline).toHaveTextContent('firing')
-    expect(evaluationTimeline).toHaveTextContent('gt 100')
-    expect(evaluationTimeline).toHaveTextContent('2 / 2 breaches')
+    expect(evaluationTimeline).toHaveTextContent('fired')
+    expect(evaluationTimeline).toHaveTextContent('fires above 100')
+    expect(evaluationTimeline).toHaveTextContent('2 of 2')
 
+    await userEvent.type(within(dialog).getByLabelText('Note (optional)'), 'Looking into it')
+    interactions += 1
     await userEvent.click(within(dialog).getByRole('button', { name: 'Acknowledge' }))
     interactions += 1
     await waitFor(() =>
@@ -290,12 +292,12 @@ describe('alert-to-postmortem round trip (X11)', () => {
     )
 
     dialog = screen.getByRole('dialog', { name: 'Database latency' })
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Silence' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Mute' }))
     interactions += 1
     await waitFor(() =>
       expect(
         within(screen.getByRole('list', { name: 'Immutable alert operation receipts' })).getByText(
-          'silenced',
+          'muted',
         ),
       ).toBeInTheDocument(),
     )
@@ -304,9 +306,8 @@ describe('alert-to-postmortem round trip (X11)', () => {
       name: 'Immutable alert operation receipts',
     })
     expect(receipts).toHaveTextContent('operator@probectl.test')
-    expect(receipts).toHaveTextContent('Investigating the firing alert')
-    expect(receipts).toHaveTextContent('Expiry:')
-    expect(receipts).toHaveTextContent('Delivery: not_applicable')
+    expect(receipts).toHaveTextContent('Looking into it')
+    expect(receipts).toHaveTextContent(/, until /)
     expect(receipts).toHaveTextContent('audit:41:ack-hash')
     expect(receipts).toHaveTextContent('audit:42:silence-hash')
 
@@ -315,9 +316,7 @@ describe('alert-to-postmortem round trip (X11)', () => {
     expect(delivery).toHaveTextContent('INC0012345')
     expect(delivery).toHaveTextContent('connector:servicenow:INC0012345')
 
-    await userEvent.click(
-      within(dialog).getByRole('link', { name: 'Open incident & postmortem context' }),
-    )
+    await userEvent.click(within(dialog).getByRole('link', { name: 'Open the incident' }))
     interactions += 1
     expect(await screen.findByRole('heading', { name: 'Incidents' })).toBeInTheDocument()
     expect(interactions).toBeLessThanOrEqual(8)
@@ -360,7 +359,7 @@ describe('alert-to-postmortem round trip (X11)', () => {
     expect(currentURL().searchParams.get('alert')).toBe('eval:roundtrip-series')
 
     const incidentLink = await within(dialog).findByRole('link', {
-      name: 'Open incident & postmortem context',
+      name: 'Open the incident',
     })
     const incidentURL = new URL(
       incidentLink.getAttribute('href') ?? '/',
@@ -381,15 +380,9 @@ describe('alert-to-postmortem round trip (X11)', () => {
     expect(within(activeTable).getByText('firing')).toBeInTheDocument()
     await userEvent.click(within(activeTable).getByRole('button', { name: /^Details for / }))
     const dialog = await screen.findByRole('dialog', { name: 'Database latency' })
-    expect(await within(dialog).findByText('silence expired · firing resumed')).toBeInTheDocument()
-    const blocked = within(dialog)
-      .getByText('Connector delivery blocked')
-      .closest('[role="status"]')
-    expect(blocked).not.toBeNull()
-    expect(within(blocked as HTMLElement).getAllByRole('link')).toHaveLength(1)
-    expect(within(blocked as HTMLElement).getByRole('link')).toHaveAttribute(
-      'href',
-      '/docs/api#oncall-setup',
-    )
+    expect(await within(dialog).findByText('was muted, fires again')).toBeInTheDocument()
+    const unconnected = within(dialog).getByText(/no ticketing or paging tool is connected/)
+    expect(within(unconnected).getAllByRole('link')).toHaveLength(1)
+    expect(within(unconnected).getByRole('link')).toHaveAttribute('href', '/docs/api#oncall-setup')
   })
 })

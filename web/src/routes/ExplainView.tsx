@@ -22,6 +22,8 @@ import styles from './explainView.module.css'
 
 export interface ExplainViewProps {
   surface: string
+  /** What the button says. */
+  action?: string
   question: string
   subject?: Record<string, string | undefined>
   pivotContext: PivotContext
@@ -72,6 +74,7 @@ export function ReasoningBadge({ answer }: { answer: Answer }) {
 
 export function ExplainView({
   surface,
+  action = 'Explain this view',
   question,
   subject,
   pivotContext,
@@ -112,7 +115,7 @@ export function ExplainView({
       {!initialAnswer ? (
         <>
           <Button variant="secondary" onClick={explain} disabled={!canExplain || ask.isPending}>
-            {ask.isPending ? 'Explaining…' : 'Explain this view'}
+            {ask.isPending ? 'Explaining…' : action}
           </Button>
           {!canExplain ? (
             <p className={styles.insufficient}>ai.query is required to explain this view.</p>
@@ -135,26 +138,33 @@ export function ExplainView({
 
 function CitationLinks({
   citations,
+  evidence,
   onSelect,
 }: {
   citations: Citation[]
-  onSelect?: (evidenceID: string) => void
+  /** In the order of the list below, which numbers them. */
+  evidence: Evidence[]
+  onSelect: (evidenceID: string) => void
 }) {
   return (
     <span className={styles.citations} aria-label="Exact evidence citations">
-      {citations.map((citation) => (
-        <a
-          key={citation.evidence_id}
-          href={`#ev-${citation.evidence_id}`}
-          onClick={(event) => {
-            event.preventDefault()
-            document.getElementById(`ev-${citation.evidence_id}`)?.focus()
-            onSelect?.(citation.evidence_id)
-          }}
-        >
-          {citation.evidence_id}
-        </a>
-      ))}
+      {citations.map(({ evidence_id: id }) => {
+        const number = evidence.findIndex((item) => item.id === id) + 1
+        return (
+          <a
+            key={id}
+            href={`#ev-${id}`}
+            aria-label={`${number}: ${evidence[number - 1]?.title ?? id}`}
+            onClick={(event) => {
+              event.preventDefault()
+              document.getElementById(`ev-${id}`)?.focus()
+              onSelect(id)
+            }}
+          >
+            {number}
+          </a>
+        )
+      })}
     </span>
   )
 }
@@ -165,6 +175,15 @@ const ExplanationInspector = forwardRef<
 >(function ExplanationInspector({ answer, onEvidenceSelect }, ref) {
   const claims = resolveClaims(answer)
   const insufficient = answer.insufficient_evidence || !claims.rootResolved
+  const cited = new Set(
+    [...claims.rootCitations, ...claims.findings.flatMap((finding) => finding.citations)].map(
+      (citation) => citation.evidence_id,
+    ),
+  )
+  const evidence = [
+    ...answer.evidence.filter((item) => cited.has(item.id)),
+    ...answer.evidence.filter((item) => !cited.has(item.id)),
+  ]
   const selectEvidence = (id: string) => {
     const evidence = answer.evidence.find((item) => item.id === id)
     if (evidence) onEvidenceSelect?.(evidence)
@@ -191,12 +210,18 @@ const ExplanationInspector = forwardRef<
           {claims.rootResolved ? (
             <div className={styles.claim}>
               <p>{answer.root_cause}</p>
-              <CitationLinks citations={claims.rootCitations} onSelect={selectEvidence} />
+              <CitationLinks
+                citations={claims.rootCitations}
+                evidence={evidence}
+                onSelect={selectEvidence}
+              />
             </div>
           ) : (
             <p className={styles.insufficient} role="status">
-              Insufficient evidence: no causal headline with exact, authorized citations can be
-              shown for this view.
+              {/* The server itself writes the reason of an abstention. A claim that lost its
+                  citations is a model's, and stays out. */}
+              {(answer.insufficient_evidence && answer.root_cause) ||
+                'Insufficient evidence: no causal headline with exact, authorized citations can be shown for this view.'}
             </p>
           )}
 
@@ -205,7 +230,11 @@ const ExplanationInspector = forwardRef<
               {claims.findings.map((finding, index) => (
                 <li key={`${index}-${finding.statement}`} className={styles.claim}>
                   <p>{finding.statement}</p>
-                  <CitationLinks citations={finding.citations} onSelect={selectEvidence} />
+                  <CitationLinks
+                    citations={finding.citations}
+                    evidence={evidence}
+                    onSelect={selectEvidence}
+                  />
                 </li>
               ))}
             </ol>
@@ -218,8 +247,8 @@ const ExplanationInspector = forwardRef<
             </p>
           ) : null}
 
-          {answer.evidence.length > 0 ? (
-            <EvidenceList evidence={answer.evidence} />
+          {evidence.length > 0 ? (
+            <EvidenceList evidence={evidence} cited={cited.size} />
           ) : insufficient ? null : (
             <p className={styles.insufficient}>No authorized evidence was returned.</p>
           )}
@@ -229,28 +258,46 @@ const ExplanationInspector = forwardRef<
   )
 })
 
-function EvidenceList({ evidence }: { evidence: Evidence[] }) {
+function EvidenceList({ evidence, cited }: { evidence: Evidence[]; cited: number }) {
+  // Without a citation nothing stands out, so everything is shown.
+  const shown = cited > 0 ? cited : evidence.length
   return (
     <div className={styles.evidenceBlock}>
       <h3>Authorized evidence</h3>
-      <ul className={styles.evidence}>
-        {evidence.map((item) => (
-          <li key={item.id} id={`ev-${item.id}`} tabIndex={-1}>
-            <code>{item.id}</code>
-            <span>{item.title || item.summary || item.ref || item.domain}</span>
-            <Badge tone="neutral">{item.plane || item.domain}</Badge>
-            {item.occurred_at ? <DateTime value={item.occurred_at} /> : null}
-            {item.fields?.path_health ? (
-              <details>
-                <summary>Original path observations</summary>
-                <pre className={styles.rawEvidence} aria-label="Complete original path evidence">
-                  {JSON.stringify(item.fields.path_health, null, 2)}
-                </pre>
-              </details>
-            ) : null}
-          </li>
-        ))}
-      </ul>
+      <EvidenceItems evidence={evidence.slice(0, shown)} />
+      {evidence.length > shown ? (
+        <details>
+          <summary>{evidence.length - shown} more that were read and not cited</summary>
+          <EvidenceItems evidence={evidence.slice(shown)} />
+        </details>
+      ) : null}
     </div>
+  )
+}
+
+function EvidenceItems({ evidence }: { evidence: Evidence[] }) {
+  return (
+    <ul className={styles.evidence}>
+      {evidence.map((item) => (
+        <li key={item.id} id={`ev-${item.id}`} tabIndex={-1}>
+          <span>
+            {item.title || item.summary || item.ref || item.domain}
+            {item.title && item.summary ? (
+              <span className="block text-caption text-muted-foreground">{item.summary}</span>
+            ) : null}
+          </span>
+          <Badge tone="neutral">{item.plane || item.domain}</Badge>
+          {item.occurred_at ? <DateTime value={item.occurred_at} /> : null}
+          {item.fields?.path_health ? (
+            <details>
+              <summary>Original path observations</summary>
+              <pre className={styles.rawEvidence} aria-label="Complete original path evidence">
+                {JSON.stringify(item.fields.path_health, null, 2)}
+              </pre>
+            </details>
+          ) : null}
+        </li>
+      ))}
+    </ul>
   )
 }

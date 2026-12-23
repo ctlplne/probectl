@@ -210,6 +210,9 @@ describe('topology blast-radius workspace (X10)', () => {
     renderWithLocation('/incidents?incident_status=all')
 
     let interactions = 0
+    const incidentButton = await screen.findByRole('button', { name: 'API saturation' })
+    await userEvent.click(incidentButton)
+    interactions += 1
     const signalButtons = await screen.findAllByRole('button', { name: 'API flow saturation' })
     await userEvent.click(signalButtons.at(-1) as HTMLElement)
     interactions += 1

@@ -27,8 +27,7 @@ export function incidentTarget(incident: Incident): string {
 }
 
 export function questionForIncident(incident: Incident): string {
-  const label = incident.title || incidentTarget(incident)
-  return `What caused incident ${incident.id}: ${label}?`
+  return `What is behind "${incident.title || incidentTarget(incident)}"?`
 }
 
 function signalSummary(s: Signal): string {

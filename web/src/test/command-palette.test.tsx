@@ -141,7 +141,7 @@ describe('command palette (keyboard-first)', () => {
     expect(
       await screen.findByRole('dialog', { name: /checkout latency burn/i }),
     ).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Silence' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Mute' })).toBeInTheDocument()
 
     await user.keyboard('{Escape}')
     await user.keyboard('{Meta>}k{/Meta}')

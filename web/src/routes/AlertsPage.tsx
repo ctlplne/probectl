@@ -28,9 +28,6 @@ import {
 import { severityTone } from '../api/incidents'
 import {
   alertStateOf,
-  useAlertEvaluations,
-  useAlertWorkflow,
-  useAckAlert,
   useActiveAlerts,
   useAlertRules,
   useDeleteMaintenanceWindow,
@@ -42,13 +39,9 @@ import {
   useSilenceAlert,
   useTestOncallConnector,
   type ActiveAlert,
-  type AlertActionResponse,
-  type AlertEvaluationExpectation,
-  type AlertEvaluationState,
   type AlertRule,
   type AlertRuleInput,
   type AlertTrapMatch,
-  type AlertWorkflowOperation,
   type ChannelSpec,
   type ChannelType,
   type MaintenanceRecurrence,
@@ -57,24 +50,32 @@ import {
   type OncallInboundWebhook,
   type OncallOutboundConnector,
 } from '../api/alerts'
-import { useIncidents, type Incident } from '../api/incidents'
 import { useNotificationChannels } from '../api/notificationChannels'
 import { RowActionsMenu, type RowAction } from '../components/RowActionsMenu'
 import { DateTime } from '../time/DateTime'
-import { formatDecimal } from '../i18n/number'
 import { useI18n } from '../i18n/useI18n'
 import { FilterBar, SavedViews } from './listControls'
 import { filterValue, filtersForSave, setURLFilters } from './urlFilters'
 import { CodeExportPanel } from './CodeExportPanel'
 import { alertRuleAsCode, maintenanceWindowAsCode } from './codeExport'
-import { pivotHref } from './pivotContext'
 import { useAuth } from '../auth/useAuth'
 import { AlertTagFilterDialog } from './AlertTagFilterDialog'
 import { AlertDependencyDialog } from './AlertDependencyDialog'
 import { AlertQuerySourceDialog } from './AlertQuerySourceDialog'
 import { AlertPathHealthSourceDialog } from './AlertPathHealthSourceDialog'
 import { AlertSeasonalSourceDialog } from './AlertSeasonalSourceDialog'
-import { AlertQueryGroupPanel } from './AlertQueryGroupPanel'
+import { AlertDetail } from './AlertDetail'
+import {
+  STATE_WORDS,
+  alertSentence,
+  askAboutAlert,
+  fallsToZero,
+  labelText,
+  limitText,
+  providerLabel,
+  stateTone,
+  watchedThing,
+} from './alertWords'
 import { detectedTimeZone } from '../time/zone'
 import { ChannelPicker, NotificationChannelsCard } from './NotificationChannels'
 import { TrafficRuleDialog } from './TrafficRuleDialog'
@@ -85,16 +86,6 @@ import {
   pathHealthAlertMetric,
   seasonalFlowAlertMetric,
 } from '../api/alerts'
-
-const trapAlertMetric = 'probectl_device_trap'
-
-function labelText(labels?: Record<string, string>): string {
-  if (!labels) return ''
-  return Object.entries(labels)
-    .filter(([k]) => k !== 'tenant_id') // the tenant is ambient (always-visible indicator)
-    .map(([k, v]) => `${k}=${v}`)
-    .join(', ')
-}
 
 const CHANNEL_KINDS: Record<ChannelType, string> = {
   webhook: 'webhook',
@@ -119,21 +110,6 @@ const COMPARED: Record<NonNullable<AlertRule['comparison']>, string> = {
   lte: 'at most',
 }
 
-const PROVIDERS: Record<string, string> = {
-  halopsa: 'HaloPSA',
-  pagerduty: 'PagerDuty',
-  servicenow: 'ServiceNow',
-  teams: 'Microsoft Teams',
-}
-
-function providerLabel(provider: string): string {
-  if (PROVIDERS[provider]) return PROVIDERS[provider]
-  return provider
-    .split(/[-_]/)
-    .map((s) => (s ? s[0].toUpperCase() + s.slice(1) : s))
-    .join(' ')
-}
-
 function dateTimeInputValue(iso?: string): string {
   if (!iso) return ''
   const d = new Date(iso)
@@ -148,57 +124,15 @@ function dateTimeInputToISO(value: string, timezone: string): string {
   return new Date(value).toISOString()
 }
 
-/** What a rule or an alert is about, in words where there are some. */
-function watchedThing(metric: string): string {
-  if (metric === savedQueryAlertMetric) return 'Flow traffic'
-  if (metric === pathHealthAlertMetric) return 'Errors on a test’s path'
-  if (metric === seasonalFlowAlertMetric) return 'Flow traffic, against its usual pattern'
-  if (metric === trapAlertMetric) return 'An SNMP trap'
-  return watchMetricLabel(metric) ?? metric
-}
-
-/** What it means when a metric that is only ever 1 or 0 falls to 0. */
-const FALLS: Record<string, string> = {
-  probectl_probe_success: 'A test run fails',
-  probectl_agent_up: 'An agent is offline',
-  probectl_device_reachable: 'A device does not answer its poll',
-  probectl_device_if_oper_status: 'An interface is down',
-}
-
-function fallsToZero(r: AlertRule): string | undefined {
-  return r.type === 'threshold' && r.comparison === 'lt' && r.threshold === 1
-    ? FALLS[r.metric]
-    : undefined
-}
-
 function ruleCondition(r: AlertRule): string {
   if (r.metric === savedQueryAlertMetric) return 'as its flow query says'
   if (r.metric === pathHealthAlertMetric) return 'climbing faster than the rule allows'
   if (r.type === 'trap') return trapCondition(r.trap)
-  if (r.type === 'threshold') return `${COMPARED[r.comparison ?? 'gt']} ${r.threshold ?? 0}`
+  if (r.type === 'threshold')
+    return `${COMPARED[r.comparison ?? 'gt']} ${limitText(r.metric, r.threshold ?? 0)}`
   if (r.has_seasonal_source) return 'outside its usual pattern for the time of day'
   if (r.metric === seasonalFlowAlertMetric) return 'choose a saved flow view to resume'
   return `more than ${r.sensitivity ?? 3} times its usual spread from normal`
-}
-
-/** What the alert's metric says now, in words where a number would say nothing. */
-function alertReading(a: ActiveAlert): string {
-  return a.value === 0 && FALLS[a.metric]
-    ? FALLS[a.metric]
-    : `${watchedThing(a.metric)}: ${formatDecimal(a.value, undefined, { maximumFractionDigits: 3 })}`
-}
-
-/** The test, device or agent an alert is about. */
-function alertSubject(a: ActiveAlert): string {
-  const labels = a.labels ?? {}
-  const device = labels.device_name ?? labels.device
-  if (device) return [device, labels.if_name].filter(Boolean).join(' ')
-  return (
-    labels.test_name ??
-    labels.server_address ??
-    labels.agent_name ??
-    (a.metric === savedQueryAlertMetric ? a.rule_name : labelText(a.labels) || a.rule_name)
-  )
 }
 
 /** trapCondition summarizes a trap rule's match for the rule list (D-61). */
@@ -281,552 +215,6 @@ function activeMaintenanceForAlert(
 ): MaintenanceWindow[] {
   const now = Date.now()
   return windows.filter((w) => maintenanceMatchesAlert(w, a) && activeWindowEnd(w, now))
-}
-
-/** stateTone maps an active alert's display state to a Badge tone. */
-function stateTone(s: 'firing' | 'silenced' | 'acked'): 'danger' | 'neutral' | 'info' {
-  if (s === 'firing') return 'danger'
-  if (s === 'acked') return 'info'
-  return 'neutral'
-}
-
-function evaluationTone(
-  state: AlertEvaluationState,
-): 'danger' | 'neutral' | 'info' | 'success' | 'warning' {
-  if (state === 'firing' || state === 'steady') return 'danger'
-  if (state === 'pending' || state === 'warming') return 'warning'
-  if (state === 'normal' || state === 'resolved') return 'success'
-  if (state === 'no_data') return 'neutral'
-  return 'info'
-}
-
-function evaluationExpectation(expectation: AlertEvaluationExpectation): string {
-  if (expectation.kind === 'threshold') {
-    return `${expectation.comparison ?? 'comparison unavailable'} ${expectation.threshold ?? 'threshold unavailable'}`
-  }
-  if (expectation.seasonal) {
-    const calendar = expectation.seasonal.calendar
-    const day = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'][
-      calendar.weekday
-    ]
-    const hour = `${String(calendar.hour).padStart(2, '0')}:00`
-    const slot = seasonalBandSlot(calendar.cadence, hour, day, calendar.minute)
-    const population =
-      calendar.cadence === 'hourly'
-        ? `${calendar.training_periods ?? 0} matching hours`
-        : `${calendar.training_days.length} comparable dates`
-    const phase = calendar.provisional ? ' · Provisional band' : ''
-    const lower = expectation.seasonal.exact?.lower ?? expectation.lower?.toLocaleString()
-    const upper = expectation.seasonal.exact?.upper ?? expectation.upper?.toLocaleString()
-    if (lower !== undefined && upper !== undefined) {
-      return `${slot} ${calendar.timezone} · ${lower} – ${upper} · ${population}${phase}`
-    }
-  }
-  if (expectation.lower !== undefined && expectation.upper !== undefined) {
-    return `${expectation.lower.toLocaleString()} – ${expectation.upper.toLocaleString()} (mean ${expectation.mean?.toLocaleString() ?? 'unavailable'}, σ ${expectation.stddev?.toLocaleString() ?? 'unavailable'})`
-  }
-  return 'Baseline band is still warming'
-}
-
-function seasonalBandSlot(
-  cadence: string | undefined,
-  hour: string,
-  day: string,
-  minute?: number | null,
-) {
-  if (cadence === 'hourly') {
-    return minute == null ? 'Hourly band' : `Minute ${String(minute).padStart(2, '0')} each hour`
-  }
-  if (cadence === 'daily') return `${hour} each day`
-  return `${day} ${hour}`
-}
-
-/** ActiveAlertDetail shows one firing series with its operator actions —
- *  everything rendered comes from the engine response, never client state. */
-function linkedIncidentForAlert(alert: ActiveAlert, incidents: Incident[]): Incident | undefined {
-  const targets = new Set(
-    [alert.labels?.target, alert.labels?.server_address, alert.labels?.service]
-      .map((value) => value?.trim().toLowerCase())
-      .filter((value): value is string => Boolean(value)),
-  )
-  return incidents.find((incident) => {
-    const target = (incident.target || incident.prefix || '').trim().toLowerCase()
-    return (
-      targets.has(target) || incident.title.toLowerCase().includes(alert.rule_name.toLowerCase())
-    )
-  })
-}
-
-function ActiveAlertDetail({
-  alert,
-  onClose,
-  returnTo,
-}: {
-  alert: ActiveAlert
-  onClose: () => void
-  returnTo: string
-}) {
-  const { push } = useToast()
-  const { permissions } = useAuth()
-  const canWrite = permissions.includes('alert.write')
-  const silence = useSilenceAlert()
-  const ack = useAckAlert()
-  // api-error-covered: silence, ack — act() converts rejected mutateAsync
-  // promises into an accessible danger toast shared by all alert actions.
-  const incidents = useIncidents()
-  const oncall = useOncallStatus()
-  const [minutes, setMinutes] = useState('60')
-  const [operationReason, setOperationReason] = useState('Investigating the firing alert')
-  const state = alertStateOf(alert)
-  const evaluations = useAlertEvaluations(alert.rule_id, alert.evaluation_fingerprint)
-  const receiptIncident = evaluations.data?.items
-    .slice()
-    .reverse()
-    .find((item) => item.state === 'firing' && item.expectation.seasonal?.incident_id)?.expectation
-    .seasonal?.incident_id
-  const linkedIncidentID = permissions.includes('incident.read')
-    ? (alert.incident_id ??
-      receiptIncident ??
-      linkedIncidentForAlert(alert, incidents.data ?? [])?.id)
-    : undefined
-  const canReadSelection = ['tags.read', 'test.read', 'metrics.read'].every((key) =>
-    permissions.includes(key),
-  )
-  const selectionAccess = canReadSelection ? evaluations.data?.tag_selection_access : 'withheld'
-  const workflow = useAlertWorkflow(alert.fingerprint, linkedIncidentID)
-  const dependency = workflow.data?.dependency
-  const operationReceipts = useMemo(() => {
-    const receipts = [...(workflow.data?.operations ?? [])]
-    const append = (
-      response: AlertActionResponse | undefined,
-      action: AlertWorkflowOperation['action'],
-      expiresAt?: string,
-    ) => {
-      if (!response?.audit_ref || receipts.some((item) => item.audit_ref === response.audit_ref)) {
-        return
-      }
-      receipts.push({
-        action,
-        actor: response.operation_actor,
-        reason: response.operation_reason,
-        started_at: response.operation_started_at,
-        expires_at: expiresAt,
-        delivery_status: 'not_applicable',
-        audit_ref: response.audit_ref,
-      })
-    }
-    append(ack.data, 'acknowledged')
-    append(
-      silence.data,
-      silence.data?.silenced_until ? 'silenced' : 'unsilenced',
-      silence.data?.silenced_until,
-    )
-    return receipts
-  }, [ack.data, silence.data, workflow.data?.operations])
-  const incidentHref = linkedIncidentID
-    ? pivotHref('/incidents', {
-        incidentId: linkedIncidentID,
-        from: alert.since,
-        to: alert.last_seen_at,
-        filters: {},
-        returnTo,
-      })
-    : undefined
-
-  const act = (fn: () => Promise<unknown>, ok: string) => {
-    void fn()
-      .then(() => push({ tone: 'success', title: ok, message: alert.rule_name }))
-      .catch((e) => push({ tone: 'danger', title: 'Action failed', message: (e as Error).message }))
-  }
-
-  return (
-    <Modal open onClose={onClose} title={alert.rule_name}>
-      <dl className={styles.kv}>
-        <dt>State</dt>
-        <dd>
-          <Badge tone={stateTone(state)}>{state}</Badge>{' '}
-          <Badge tone={severityTone(alert.severity)}>{alert.severity}</Badge>
-        </dd>
-        <dt>Reason</dt>
-        <dd>{alert.reason}</dd>
-        <dt>Metric</dt>
-        <dd>
-          {alert.metric === savedQueryAlertMetric
-            ? 'Saved Explorer query'
-            : alert.metric === pathHealthAlertMetric
-              ? 'Owned path error climb'
-              : alert.metric === seasonalFlowAlertMetric
-                ? 'Seasonal saved flow measure'
-                : alert.metric}
-          {alert.labels && labelText(alert.labels) ? ` {${labelText(alert.labels)}}` : ''}
-        </dd>
-        <dt>Value</dt>
-        <dd>
-          {alert.metric === savedQueryAlertMetric
-            ? alert.value === 1
-              ? 'Condition met'
-              : 'Condition not met'
-            : alert.value_withheld
-              ? 'Open the evaluation receipt with flow access'
-              : alert.value}
-        </dd>
-        <dt>Firing since</dt>
-        <dd>
-          <DateTime value={alert.since} />
-        </dd>
-        {alert.silenced_until ? (
-          <>
-            <dt>Silenced until</dt>
-            <dd>
-              <DateTime value={alert.silenced_until} />
-            </dd>
-          </>
-        ) : null}
-        {alert.acked_by ? (
-          <>
-            <dt>Acknowledged</dt>
-            <dd>
-              {alert.acked_by} at <DateTime value={alert.acked_at} />
-            </dd>
-          </>
-        ) : null}
-        <dt>Evaluation actor</dt>
-        <dd>probectl evaluator</dd>
-        <dt>Evaluation reference</dt>
-        <dd>
-          <code>engine:{alert.fingerprint}</code>
-        </dd>
-      </dl>
-
-      {!canWrite ? <p>Requires alert.write permission to silence or acknowledge alerts.</p> : null}
-      <div className={styles.actionsRow}>
-        <Field
-          label="Operator reason"
-          value={operationReason}
-          onChange={(event) => setOperationReason(event.target.value)}
-          hint="Stored with the durable operation and immutable audit receipt."
-        />
-        <Select
-          label="Silence for"
-          value={minutes}
-          onChange={(e) => setMinutes(e.target.value)}
-          options={[
-            { value: '15', label: '15 minutes' },
-            { value: '60', label: '1 hour' },
-            { value: '240', label: '4 hours' },
-            { value: '1440', label: '24 hours' },
-          ]}
-        />
-        <Button
-          variant="secondary"
-          disabled={!canWrite || silence.isPending}
-          onClick={() =>
-            act(
-              () =>
-                silence.mutateAsync({
-                  fingerprint: alert.fingerprint,
-                  minutes: Number(minutes),
-                  reason: operationReason,
-                }),
-              'Alert silenced',
-            )
-          }
-        >
-          Silence
-        </Button>
-        {alert.silenced_until ? (
-          <Button
-            variant="ghost"
-            disabled={!canWrite || silence.isPending}
-            onClick={() =>
-              act(
-                () =>
-                  silence.mutateAsync({
-                    fingerprint: alert.fingerprint,
-                    minutes: 0,
-                    reason: operationReason,
-                  }),
-                'Silence cleared',
-              )
-            }
-          >
-            Unsilence
-          </Button>
-        ) : null}
-        <Button
-          variant="secondary"
-          disabled={!canWrite || ack.isPending || !!alert.acked_by}
-          onClick={() =>
-            act(
-              () => ack.mutateAsync({ fingerprint: alert.fingerprint, reason: operationReason }),
-              'Alert acknowledged',
-            )
-          }
-        >
-          {alert.acked_by ? 'Acknowledged' : 'Acknowledge'}
-        </Button>
-      </div>
-
-      {incidents.isError ? (
-        <ErrorState description="Could not load incident correlation for this alert." />
-      ) : null}
-      {oncall.isError ? (
-        <ErrorState description="Could not load on-call connector readiness." />
-      ) : null}
-
-      {alert.metric === savedQueryAlertMetric ? <AlertQueryGroupPanel alert={alert} /> : null}
-      <section className={styles.evaluations} aria-label="Alert evaluation timeline">
-        <div className={styles.evaluationIntro}>
-          <div>
-            <h3>Why this alert fired</h3>
-            <p className={styles.muted}>
-              Server-authored threshold or baseline transitions for this authorized series. This is
-              bounded evaluator math, not a generic event or log feed.
-            </p>
-          </div>
-          {evaluations.data ? (
-            <Badge tone={evaluations.data.freshness === 'current' ? 'success' : 'warning'}>
-              {evaluations.data.freshness}
-            </Badge>
-          ) : null}
-        </div>
-        {evaluations.isLoading ? (
-          <LoadingState label="Loading evaluation receipts…" />
-        ) : evaluations.isError ? (
-          <ErrorState description="Could not load this rule's tenant-scoped evaluation receipts." />
-        ) : !evaluations.data?.persistence_running ? (
-          <div className={styles.workflowBlocked} role="status">
-            <strong>Evaluation history unavailable</strong>
-            <span>
-              The evaluator can still fire alerts, but the local Postgres receipt store is not
-              running.
-            </span>
-          </div>
-        ) : (
-          <>
-            {evaluations.data.freshness === 'stale' ? (
-              <div className={styles.workflowBlocked} role="status">
-                <strong>Evaluation history is stale</strong>
-                <span>
-                  The newest transition is older than two evaluator intervals. Check evaluator
-                  readiness before treating it as current truth.
-                </span>
-              </div>
-            ) : null}
-            <ol
-              className={styles.evaluationTimeline}
-              aria-label="Deterministic evaluation receipts"
-            >
-              {evaluations.data.items.map((receipt) => (
-                <li
-                  key={`${receipt.fingerprint}:${receipt.observed_at}:${receipt.state}`}
-                  className={styles.evaluationReceipt}
-                >
-                  <div className={styles.receiptHeading}>
-                    <Badge tone={evaluationTone(receipt.state)}>
-                      {receipt.state.replace('_', ' ')}
-                    </Badge>
-                    <DateTime value={receipt.observed_at} />
-                  </div>
-                  <strong>{receipt.reason}</strong>
-                  <dl className={styles.evaluationFacts}>
-                    <dt>Observed</dt>
-                    <dd>
-                      {receipt.expectation.seasonal?.exact?.current ??
-                        receipt.observed_value?.toLocaleString() ??
-                        (alert.value_withheld && receipt.state !== 'no_data'
-                          ? 'Requires current flow source access'
-                          : 'no data')}
-                    </dd>
-                    <dt>Expected</dt>
-                    <dd>
-                      {alert.value_withheld &&
-                      !receipt.expectation.seasonal &&
-                      !receipt.warmup_required
-                        ? 'Requires current flow source access'
-                        : evaluationExpectation(receipt.expectation)}
-                    </dd>
-                    <dt>Debounce</dt>
-                    <dd>
-                      {receipt.breach_count} / {receipt.required_breaches} breaches
-                    </dd>
-                    {selectionAccess === 'available' && receipt.tag_selection ? (
-                      <>
-                        <dt>Metadata revision used</dt>
-                        <dd>{receipt.tag_selection.tag_revision}</dd>
-                        <dt>Selection as of</dt>
-                        <dd>
-                          <DateTime value={receipt.tag_selection.as_of} />
-                        </dd>
-                      </>
-                    ) : null}
-                    {receipt.warmup_required ? (
-                      <>
-                        <dt>Warmup</dt>
-                        <dd>
-                          {receipt.warmup_samples ?? 0} / {receipt.warmup_required} samples
-                        </dd>
-                      </>
-                    ) : null}
-                  </dl>
-                </li>
-              ))}
-            </ol>
-            {evaluations.data.items.length === 0 ? (
-              <p className={styles.muted}>
-                No retained state transition exists for this series yet.
-                {!evaluations.data.evaluator_running ? ' The tenant evaluator is not running.' : ''}
-              </p>
-            ) : null}
-            {selectionAccess === 'withheld' ? (
-              <p className={styles.muted}>
-                Metadata selection evidence is withheld under current source read grants.
-              </p>
-            ) : null}
-            <p className={styles.muted}>
-              Retention: {evaluations.data.retention.max_per_series} per series,{' '}
-              {evaluations.data.retention.max_per_rule} per rule,{' '}
-              {evaluations.data.retention.expires_days} days.
-              {evaluations.data.truncated ? ' This response was truncated to its read limit.' : ''}
-            </p>
-          </>
-        )}
-      </section>
-
-      <section className={styles.workflow} aria-label="Alert operator workflow">
-        <h3>Alert → postmortem workflow</h3>
-        <p className={styles.muted}>
-          Engine truth, durable operator actions, delivery receipts, and the linked incident in one
-          place. An expired silence disappears from current state and evaluation visibly returns to
-          firing.
-        </p>
-        {workflow.isLoading ? (
-          <LoadingState label="Loading durable alert receipts…" />
-        ) : workflow.isError ? (
-          <div className={styles.workflowBlocked} role="alert">
-            <strong>Workflow receipts unavailable</strong>
-            <span>The alert still evaluates; retry from the active-alert list.</span>
-          </div>
-        ) : (
-          <>
-            {!workflow.data?.persistence_running ? (
-              <div className={styles.workflowBlocked} role="status">
-                <strong>Durable receipts blocked</strong>
-                <Link to="/docs/api#alerting-setup">Wire the Postgres alert store</Link>
-              </div>
-            ) : null}
-            {dependency ? (
-              <section className={styles.postmortemContext} aria-label="Notification dependency">
-                <h4>Notification dependency</h4>
-                <Badge tone={dependency.state === 'held' ? 'info' : 'neutral'}>
-                  {dependency.state.replace(/_/g, ' ')}
-                </Badge>
-                <p>{dependency.reason}</p>
-                <span>Collection and detection remain active.</span>
-                {dependency.as_of && dependency.fresh_until ? (
-                  <span>
-                    Checked <DateTime value={dependency.as_of} /> · evidence valid until{' '}
-                    <DateTime value={dependency.fresh_until} />
-                  </span>
-                ) : null}
-                {dependency.evidence_id ? <code>Evidence: {dependency.evidence_id}</code> : null}
-                {(dependency.causes ?? []).map((cause) => (
-                  <Link
-                    key={cause.incident_id}
-                    to={pivotHref('/incidents', {
-                      incidentId: cause.incident_id,
-                      from: cause.observed_at,
-                      to: dependency.as_of ?? alert.last_seen_at,
-                      filters: {},
-                      returnTo,
-                    })}
-                  >
-                    {dependency.state === 'held'
-                      ? 'Held under upstream incident'
-                      : 'Current upstream incident'}{' '}
-                    {cause.incident_id}
-                  </Link>
-                ))}
-              </section>
-            ) : null}
-            <ol className={styles.receipts} aria-label="Immutable alert operation receipts">
-              {operationReceipts.map((operation) => {
-                const expired =
-                  operation.action === 'silenced' &&
-                  operation.expires_at &&
-                  Date.parse(operation.expires_at) <= Date.now() &&
-                  !alert.silenced_until
-                return (
-                  <li key={operation.audit_ref}>
-                    <div className={styles.receiptHeading}>
-                      <Badge tone={expired ? 'neutral' : 'info'}>
-                        {expired ? 'silence expired · firing resumed' : operation.action}
-                      </Badge>
-                      <code>{operation.audit_ref}</code>
-                    </div>
-                    <span>Actor: {operation.actor}</span>
-                    <span>Reason: {operation.reason}</span>
-                    <span>
-                      Started: <DateTime value={operation.started_at} />
-                    </span>
-                    <span>
-                      Expiry:{' '}
-                      {operation.expires_at ? <DateTime value={operation.expires_at} /> : 'resolve'}
-                    </span>
-                    <span>Delivery: {operation.delivery_status}</span>
-                  </li>
-                )
-              })}
-            </ol>
-            {operationReceipts.length === 0 ? (
-              <p className={styles.muted}>No operator action receipts yet.</p>
-            ) : null}
-
-            <div className={styles.postmortemContext}>
-              <h4>Linked incident + postmortem context</h4>
-              {incidentHref && workflow.data?.incident ? (
-                <>
-                  <Link to={incidentHref}>Open incident &amp; postmortem context</Link>
-                  <span>
-                    {workflow.data.incident.id} · {workflow.data.incident.status}
-                  </span>
-                </>
-              ) : (
-                <>
-                  <span>No tenant-authorized incident is linked yet.</span>
-                  <Link to="/incidents">Inspect incident correlation</Link>
-                </>
-              )}
-            </div>
-
-            <div className={styles.deliveryReceipts} aria-label="On-call and ticket receipts">
-              <h4>On-call / ticket receipt</h4>
-              {(workflow.data?.deliveries ?? []).map((delivery) => (
-                <div key={delivery.receipt_ref}>
-                  <Badge tone={delivery.status === 'open' ? 'success' : 'neutral'}>
-                    {delivery.status}
-                  </Badge>
-                  <span>{providerLabel(delivery.connector)}</span>
-                  <span>External: {delivery.external_ref || 'accepted without external id'}</span>
-                  <code>{delivery.receipt_ref}</code>
-                </div>
-              ))}
-              {(workflow.data?.deliveries.length ?? 0) === 0 ? (
-                <div className={styles.workflowBlocked} role="status">
-                  <strong>
-                    {oncall.data?.configured && workflow.data?.connector_running
-                      ? 'Delivery pending or unavailable'
-                      : 'Connector delivery blocked'}
-                  </strong>
-                  <Link to="/docs/api#oncall-setup">Configure or inspect notification routing</Link>
-                </div>
-              ) : null}
-            </div>
-          </>
-        )}
-      </section>
-    </Modal>
-  )
 }
 
 /** RuleForm creates or edits one alert rule (server-validated; errors surface
@@ -1409,7 +797,14 @@ export function AlertsPage() {
   const items = useMemo(() => {
     const needle = query.trim().toLowerCase()
     return (activeItems ?? []).filter((a) => {
-      const haystack = [a.rule_name, a.metric, labelText(a.labels), a.reason]
+      const haystack = [
+        a.rule_name,
+        a.metric,
+        labelText(a.labels),
+        a.reason,
+        a.sentence,
+        a.measured_by,
+      ]
         .join(' ')
         .toLowerCase()
       return (
@@ -1480,15 +875,7 @@ export function AlertsPage() {
     )
 
   const canAsk = permissions.includes('ai.query')
-  const askWhy = (a: ActiveAlert) => {
-    const about = alertSubject(a)
-    const target = a.labels?.server_address ?? a.labels?.device ?? ''
-    const question =
-      about === a.rule_name
-        ? `Why does "${about}" fire?`
-        : `Why does "${a.rule_name}" fire on ${about}?`
-    void navigate(`/ask?${new URLSearchParams({ question, ...(target ? { target } : {}) })}`)
-  }
+  const askWhy = (a: ActiveAlert) => void navigate(askAboutAlert(a), { state: { ask: true } })
 
   const activeColumns: Column<ActiveAlert>[] = [
     {
@@ -1498,7 +885,7 @@ export function AlertsPage() {
         const activeWindows = activeMaintenanceForAlert(a, maintenanceWindows)
         return (
           <span className={styles.badgeStack}>
-            <Badge tone={stateTone(alertStateOf(a))}>{alertStateOf(a)}</Badge>
+            <Badge tone={stateTone(alertStateOf(a))}>{STATE_WORDS[alertStateOf(a)]}</Badge>
             {activeWindows.length > 0 ? <Badge tone="info">maintenance</Badge> : null}
           </span>
         )
@@ -1515,10 +902,12 @@ export function AlertsPage() {
       header: 'What',
       render: (a) => (
         <span title={labelText(a.labels)}>
-          {alertSubject(a) === a.rule_name ? watchedThing(a.metric) : alertSubject(a)}
-          {alertSubject(a) === a.rule_name ? null : (
-            <span className="block text-caption text-muted-foreground">{alertReading(a)}</span>
-          )}
+          {alertSentence(a)}
+          {a.measured_by ? (
+            <span className="block text-caption text-muted-foreground">
+              measured by {a.measured_by}
+            </span>
+          ) : null}
         </span>
       ),
     },
@@ -1928,11 +1317,7 @@ export function AlertsPage() {
         <OncallRoutingCard />
       </div>
       {detailAlert ? (
-        <ActiveAlertDetail
-          alert={detailAlert}
-          onClose={closeAlertDetail}
-          returnTo={detailReturnTo}
-        />
+        <AlertDetail alert={detailAlert} onClose={closeAlertDetail} returnTo={detailReturnTo} />
       ) : null}
       {queryEditing ? (
         <AlertQuerySourceDialog

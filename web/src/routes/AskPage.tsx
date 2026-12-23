@@ -4,8 +4,8 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
-import { useEffect, useMemo, useState, type FormEvent } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import styles from './ask.module.css'
 import { Page } from './RoutePage'
 import {
@@ -128,9 +128,26 @@ export function AskPage() {
     setParams,
   ])
 
+  const ready = !pivot.incidentId || (!contextIncident.isPending && authorizedContextIncident)
+  // A button elsewhere in the console that says "Ask" has asked: the answer comes at once. Only
+  // the click carries that, so a link or a bookmark fills the question in and waits.
+  const location = useLocation()
+  const asked = (location.state as { ask?: boolean } | null)?.ask === true
+  const answered = useRef(false)
+  useEffect(() => {
+    if (!asked || !ready || answered.current || !prefillQuestion) return
+    answered.current = true
+    send(prefillQuestion)
+    setParams(params, { replace: true, state: null }) // a reload does not ask again
+  })
+
   function onSubmit(e: FormEvent) {
     e.preventDefault()
-    const q = question.trim()
+    send(question)
+  }
+
+  function send(text: string) {
+    const q = text.trim()
     const subject: Record<string, string> = {}
     if (incidentID) subject.incident_id = incidentID
     if (target) subject.target = target
@@ -177,15 +194,7 @@ export function AskPage() {
                   )
                 })}
               </div>
-              <Button
-                type="submit"
-                disabled={
-                  ask.isPending ||
-                  (Boolean(pivot.incidentId) &&
-                    (contextIncident.isPending || !authorizedContextIncident)) ||
-                  question.trim() === ''
-                }
-              >
+              <Button type="submit" disabled={ask.isPending || !ready || question.trim() === ''}>
                 {ask.isPending ? t('ask.submit.pending') : t('ask.submit')}
               </Button>
             </div>
@@ -406,7 +415,10 @@ export function AnswerView({
         <CardBody>
           {rootCauseGrounded ? <p className={styles.rootCause}>{answer.root_cause}</p> : null}
           {answer.insufficient_evidence ? (
-            <p className={styles.note}>{t('ask.note.insufficient')}</p>
+            // The server itself writes the reason of an abstention, never a model.
+            <p className={styles.note}>
+              {t('ask.note.insufficient')} {answer.root_cause}
+            </p>
           ) : null}
           {!rootCauseGrounded ? (
             <p className={styles.note} role="status">

@@ -116,7 +116,7 @@ Operators resolve or reopen an incident with `PATCH /v1/incidents/{id}`; each ch
 
 ## What the incident room reads
 
-The incident room asks for a cited answer with the **Explain this view** button ([`ExplainView.tsx`](../web/src/routes/ExplainView.tsx)). The evidence export and snapshot creation do not use that button. Each builds its own question on the server from the incident's target, prefix or title ([`incidentevidence.go`](../internal/control/incidentevidence.go) lines 71-75; [`incidentshare.go`](../internal/control/incidentshare.go) lines 112-119).
+The incident room asks for a cited answer with the **Explain this incident** button ([`ExplainView.tsx`](../web/src/routes/ExplainView.tsx)). The evidence export and snapshot creation do not use that button. Each builds its own question on the server from the incident's target, prefix or title ([`incidentevidence.go`](../internal/control/incidentevidence.go) lines 71-75; [`incidentshare.go`](../internal/control/incidentshare.go) lines 112-119).
 
 The incident analysis reads the **current** topology graph, not the graph at incident time, because its question sets no `At` instant ([`incidentevidence.go`](../internal/control/incidentevidence.go) line 75). An old incident can therefore show a graph that changed since. [Topology](topology.md) explains the versioned graph.
 

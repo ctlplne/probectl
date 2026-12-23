@@ -84,10 +84,17 @@ describe('unified incident room', () => {
     renderApp('/incidents')
 
     await screen.findByRole('heading', { name: /incidents/i })
-    // The incident appears in the list as a selectable button.
-    await screen.findByRole('button', { name: /high loss to 192\.0\.2\.10/i })
+    // The list stands alone; an incident opens on a page of its own, with a way back.
+    const open = await screen.findByRole('button', { name: /high loss to 192\.0\.2\.10/i })
+    expect(screen.queryByRole('list', { name: /incident evidence on one time axis/i })).toBeNull()
+    await userEvent.click(open)
+    expect(screen.getByRole('link', { name: 'All incidents' })).toHaveAttribute(
+      'href',
+      '/incidents',
+    )
+    expect(screen.queryByRole('table', { name: /incidents by severity/i })).toBeNull()
 
-    // The first incident is auto-selected; its unified clock overlays both planes.
+    // Its unified clock overlays both planes.
     const timeline = await screen.findByRole('list', {
       name: /incident evidence on one time axis/i,
     })
@@ -144,7 +151,7 @@ describe('unified incident room', () => {
       return base(input, init)
     })
     vi.stubGlobal('fetch', fetchMock)
-    renderApp('/incidents', {
+    renderApp('/incidents?incident=inc-1', {
       me: { permissions: ['incident.read', 'incident.write', 'ai.query'] },
     })
 
@@ -212,7 +219,7 @@ describe('unified incident room', () => {
         return base(input, init)
       }),
     )
-    renderApp('/incidents', { me: { permissions: ['incident.write'] } })
+    renderApp('/incidents?incident=inc-1', { me: { permissions: ['incident.write'] } })
 
     await screen.findByRole('list', { name: /incident evidence on one time axis/i })
     await userEvent.click(screen.getByRole('button', { name: /^resolve$/i }))
@@ -236,7 +243,7 @@ describe('unified incident room', () => {
       return jsonResponse({ error: { code: 'not_found', message: 'no route' } }, 404)
     })
     vi.stubGlobal('fetch', fetchMock)
-    renderApp('/incidents?incident_status=all', { me: { permissions: ['incident.read'] } })
+    renderApp('/incidents?incident=inc-1', { me: { permissions: ['incident.read'] } })
 
     const control = await screen.findByRole('button', { name: new RegExp(`^${action}$`, 'i') })
     expect(control).toBeDisabled()
@@ -302,6 +309,36 @@ describe('unified incident room', () => {
     ).toBeInTheDocument()
   })
 
+  test('an incident that is older than the list opens from its link', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const path = pathOf(input)
+        if (path === '/v1/incidents')
+          return jsonResponse({ items: [{ ...incident, id: 'inc-9', title: 'another' }] })
+        if (path === '/v1/incidents/inc-1') return jsonResponse(incident)
+        return jsonResponse({ error: { code: 'not_found', message: 'no route' } }, 404)
+      }),
+    )
+    renderApp('/incidents?incident=inc-1&incident_severity=critical')
+    expect(
+      await screen.findByRole('heading', { name: /high loss to 192\.0\.2\.10/i }),
+    ).toBeInTheDocument()
+    // The way back keeps what the list was narrowed to.
+    expect(screen.getByRole('link', { name: 'All incidents' })).toHaveAttribute(
+      'href',
+      '/incidents?incident_severity=critical',
+    )
+  })
+
+  test('the newest incident that matters opens from the palette', async () => {
+    stubIncidents([{ ...incident, id: 'inc-0', status: 'resolved', title: 'older' }, incident])
+    renderApp('/incidents?task=incident-rca')
+    expect(
+      await screen.findByRole('heading', { name: /high loss to 192\.0\.2\.10/i }),
+    ).toBeInTheDocument()
+  })
+
   test('says that nothing is wrong when nothing is open', async () => {
     stubIncidents([{ ...incident, status: 'resolved' }])
     renderApp('/incidents')
@@ -312,9 +349,11 @@ describe('unified incident room', () => {
   test('the incidents page has no axe violations', async () => {
     stubIncidents()
     const { container } = renderApp('/incidents')
+    const open = await screen.findByRole('button', { name: /high loss to 192\.0\.2\.10/i })
+    expect(await axe(container)).toHaveNoViolations()
+    await userEvent.click(open)
     await screen.findByRole('list', { name: /incident evidence on one time axis/i })
-    const results = await axe(container)
-    expect(results).toHaveNoViolations()
+    expect(await axe(container)).toHaveNoViolations()
   })
 
   test('runs cited RCA inline and files an observe-only remediation proposal', async () => {
@@ -399,7 +438,7 @@ describe('unified incident room', () => {
     await userEvent.click(
       await screen.findByRole('button', { name: /high loss to 192\.0\.2\.10/i }),
     )
-    await userEvent.click(await screen.findByRole('button', { name: /explain this view/i }))
+    await userEvent.click(await screen.findByRole('button', { name: /explain this incident/i }))
 
     const inlineRCA = await screen.findByRole('region', {
       name: /explanation inspector/i,
@@ -407,7 +446,7 @@ describe('unified incident room', () => {
     expect(within(inlineRCA).getByText(/most likely root cause/i)).toBeInTheDocument()
     expect(screen.queryByRole('heading', { name: /ask \(ai\)/i })).not.toBeInTheDocument()
     expect(askCalls[0]).toMatchObject({
-      question: expect.stringContaining('incident inc-1'),
+      question: 'What is behind "high loss to 192.0.2.10"?',
       subject: { surface: 'incident', incident_id: 'inc-1', target: '192.0.2.10' },
     })
     expect(JSON.stringify(askCalls[0])).not.toContain('tenant_id')

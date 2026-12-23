@@ -94,8 +94,8 @@ describe('Explain this view', () => {
         return fallback(input, init)
       }),
     )
-    renderAt('/incidents')
-    const action = await screen.findByRole('button', { name: 'Explain this view' })
+    renderAt('/incidents?incident=30000000-0000-4000-8000-000000000001')
+    const action = await screen.findByRole('button', { name: 'Explain this incident' })
     expect(action).toBeDisabled()
     expect(screen.getByText(/ai.query is required to explain this view/i)).toBeInTheDocument()
     await userEvent.click(action)
@@ -103,7 +103,7 @@ describe('Explain this view', () => {
   })
 
   test.each([
-    ['/incidents', 'Incidents'],
+    ['/incidents?incident=30000000-0000-4000-8000-000000000001', 'Incidents'],
     ['/path', 'Path'],
     ['/topology', 'Topology'],
     ['/planes/bgp', 'BGP'],
@@ -113,7 +113,9 @@ describe('Explain this view', () => {
   ])('%s exposes the same in-place explanation action', async (path) => {
     stubExplain()
     renderAt(path)
-    expect(await screen.findByRole('button', { name: 'Explain this view' })).toBeInTheDocument()
+    expect(
+      await screen.findByRole('button', { name: /^Explain this (view|incident)$/ }),
+    ).toBeInTheDocument()
   })
 
   test('sends the current X3 context without resetting the view or selecting a tenant', async () => {
@@ -158,7 +160,7 @@ describe('Explain this view', () => {
     })
     expect(JSON.stringify(asks[0]).toLowerCase()).not.toContain('tenant')
 
-    await userEvent.click(within(inspector).getAllByRole('link', { name: 'E-route' })[0])
+    await userEvent.click(within(inspector).getAllByRole('link', { name: /^1: / })[0])
     expect(document.activeElement?.id).toBe('ev-E-route')
     expect(screen.getByTestId('route-location').textContent).toBe(before)
     expect(await axe(container)).toHaveNoViolations()
@@ -194,7 +196,7 @@ describe('Explain this view', () => {
     ).toBeInTheDocument()
     const groundedFinding = within(inspector).getByText(/route changed inside the selected window/i)
     expect(
-      within(groundedFinding.closest('li')!).getByRole('link', { name: 'E-route' }),
+      within(groundedFinding.closest('li')!).getByRole('link', { name: /^1: / }),
     ).toBeInTheDocument()
     expect(
       within(inspector).getByText(/2 unresolved causal claims suppressed/i),
