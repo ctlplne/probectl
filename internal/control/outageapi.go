@@ -17,10 +17,13 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"strconv"
 	"time"
 
 	"google.golang.org/protobuf/proto"
 
+	"github.com/ctlplne/probectl/internal/apierror"
 	"github.com/ctlplne/probectl/internal/bus"
 	"github.com/ctlplne/probectl/internal/config"
 	resultv1 "github.com/ctlplne/probectl/internal/gen/probectl/result/v1"
@@ -28,6 +31,7 @@ import (
 	"github.com/ctlplne/probectl/internal/opendata"
 	"github.com/ctlplne/probectl/internal/outage"
 	"github.com/ctlplne/probectl/internal/pipeline"
+	"github.com/ctlplne/probectl/internal/publicdata"
 )
 
 // BuildOutageFeeds builds the shared external-event store + refresher.
@@ -66,10 +70,10 @@ func BuildOutage(cfg *config.Config, store *outage.Store, enricher *opendata.Enr
 	var resolve outage.Resolver
 	if enricher != nil {
 		resolve = enricherResolver(enricher)
-	} else if log != nil {
+	} else if log != nil && !cfg.PublicDataConsole {
 		log.Info("outage view: scope resolution off (no IP enricher) — vantage detection and impact correlation degraded")
 	}
-	return outage.NewEngine(store, resolve), true
+	return outage.NewEngine(store, resolve).WithScopeSource(enricher.NamesNetworks), true
 }
 
 // enricherResolver adapts the S15 open-data enricher into the outage scope
@@ -86,7 +90,7 @@ func enricherResolver(en *opendata.Enricher) outage.Resolver {
 			return outage.Scope{}, false
 		}
 		if e.ASN != 0 {
-			return outage.Scope{Kind: outage.ScopeASN, Code: fmt.Sprintf("AS%d", e.ASN), Name: e.ASName}, true
+			return outage.Scope{Kind: outage.ScopeASN, Code: fmt.Sprintf("AS%d", e.ASN), Name: opendata.NetworkTitle(e.ASName)}, true
 		}
 		if e.CountryCode != "" {
 			return outage.Scope{Kind: outage.ScopeCountry, Code: e.CountryCode}, true
@@ -126,13 +130,19 @@ func (s *Server) handleOutages(w http.ResponseWriter, r *http.Request) error {
 		writeJSON(w, http.StatusOK, map[string]any{"outage_running": false})
 		return nil
 	}
-	snap := s.outageEngine.Snapshot(tid)
-	feedsEnabled := s.outageFeeds != nil
+	ask, err := parseOutageQuestion(r.URL.Query())
+	if err != nil {
+		return err
+	}
+	snap := s.outageEngine.Snapshot(tid, ask)
+	feedsEnabled := s.outageFeeds != nil && s.publicDataOn(publicdata.Outages)
 	resp := map[string]any{
 		"outage_running":   true,
 		"feeds_enabled":    feedsEnabled,
 		"scope_resolution": snap.ScopeResolution,
 		"events":           snap.Events,
+		"events_total":     snap.Total,
+		"tested":           snap.Tested,
 		"vantage_events":   snap.Vantage,
 		"coverage_notes":   outageCoverageNotes(feedsEnabled, snap.ScopeResolution),
 	}
@@ -143,17 +153,41 @@ func (s *Server) handleOutages(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+const (
+	outageEventsDefault = 100
+	outageEventsMost    = 500
+)
+
+func parseOutageQuestion(query url.Values) (outage.Question, error) {
+	ask := outage.Question{Text: query.Get("q"), Limit: outageEventsDefault}
+	if len(ask.Text) > 100 {
+		return ask, apierror.Validation("q may have at most 100 characters")
+	}
+	var err error
+	if raw := query.Get("ongoing"); raw != "" {
+		if ask.Ongoing, err = strconv.ParseBool(raw); err != nil {
+			return ask, apierror.Validation("ongoing must be true or false")
+		}
+	}
+	if raw := query.Get("limit"); raw != "" {
+		if ask.Limit, err = strconv.Atoi(raw); err != nil || ask.Limit < 1 || ask.Limit > outageEventsMost {
+			return ask, apierror.Validation(fmt.Sprintf("limit must be between 1 and %d", outageEventsMost))
+		}
+	}
+	return ask, nil
+}
+
 // outageCoverageNotes states what the view can and cannot see (the S47a
 // watch-out: never overclaim coverage vs a vendor-owned global fleet).
 func outageCoverageNotes(feedsEnabled, scopeResolution bool) []string {
 	notes := []string{
-		"coverage = your vantage points + public open-data feeds — probectl does not operate a global probe fleet",
+		"This page shows what your own tests see and what public outage reports say. probectl has no test points of its own around the world.",
 	}
 	if !feedsEnabled {
-		notes = append(notes, "external feeds are disabled (PROBECTL_OUTAGE_FEEDS_ENABLED) — the view shows only your own vantage detections")
+		notes = append(notes, "Public outage reports are off, so this page shows only what your own tests see.")
 	}
 	if !scopeResolution {
-		notes = append(notes, "IP scope enrichment is off (configure an ASN or country PROBECTL_FLOW_ENRICH_* source) — vantage detection and impact correlation are unavailable")
+		notes = append(notes, "probectl does not know which network an address belongs to, so it cannot tell which of your tests an outage touches. Turn on the names of networks.")
 	}
 	return notes
 }

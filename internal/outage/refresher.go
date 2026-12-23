@@ -11,6 +11,8 @@ import (
 	"log/slog"
 	"sync"
 	"time"
+
+	"github.com/ctlplne/probectl/internal/publicdata"
 )
 
 // FeedHealth is one feed's runtime + provenance view (the API's feed block):
@@ -71,6 +73,9 @@ func (r *Refresher) Refresh(ctx context.Context) {
 	for _, f := range r.feeds {
 		name := f.Descriptor().Name
 		events, err := f.Fetch(ctx, since)
+		if ctx.Err() != nil {
+			return // turned off, or the server stops: what came back is not wanted
+		}
 		r.mu.Lock()
 		h := r.health[name]
 		if err != nil {
@@ -99,17 +104,15 @@ func (r *Refresher) Health() []FeedHealth {
 	return out
 }
 
-// Run refreshes immediately, then on the interval until ctx is done.
-func (r *Refresher) Run(ctx context.Context) error {
-	r.Refresh(ctx)
-	t := time.NewTicker(r.interval)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-t.C:
-			r.Refresh(ctx)
+// Run refreshes while the feeds are on: at once, and then on the interval. When they are
+// turned off, the events they brought go with them.
+func (r *Refresher) Run(ctx context.Context, on *publicdata.Switch) error {
+	return on.Loop(ctx, r.interval, r.Refresh, func() {
+		r.store.Clear()
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		for _, h := range r.health {
+			h.Status, h.LastError, h.LastSuccess, h.Events = "pending", "", time.Time{}, 0
 		}
-	}
+	})
 }

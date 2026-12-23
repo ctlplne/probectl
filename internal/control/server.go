@@ -49,6 +49,7 @@ import (
 	"github.com/ctlplne/probectl/internal/outage"
 	"github.com/ctlplne/probectl/internal/path"
 	"github.com/ctlplne/probectl/internal/promapi"
+	"github.com/ctlplne/probectl/internal/publicdata"
 	"github.com/ctlplne/probectl/internal/remediation"
 	"github.com/ctlplne/probectl/internal/rum"
 	"github.com/ctlplne/probectl/internal/slo"
@@ -310,6 +311,13 @@ type Server struct {
 	// reports feeds_enabled=false.
 	outageEngine *outage.Engine
 	outageFeeds  *outage.Refresher
+	// publicData holds the switches of the shared public data sources. publicRoutes reads the
+	// public route tables on the replica that owns the job; nil elsewhere.
+	publicData   *publicdata.Board
+	publicRoutes atomic.Pointer[BGPVisibilitySupervisor]
+	// peeringDirectory answers where networks meet; it is asked only while
+	// peeringDirectoryOn says so.
+	peeringDirectory *opendata.PeeringDirectory
 
 	// RUM convergence (S47b). Set via WithRUM; nil engine = ingest answers
 	// 503 and /v1/rum reports rum_running=false. rumApps maps app keys to
@@ -604,7 +612,7 @@ func New(cfg *config.Config, log *slog.Logger, pinger store.Pinger, pool *pgxpoo
 	v := version.Get()
 	s := &Server{cfg: cfg, log: log, pinger: pinger, pool: pool, pathStore: pathStore, discover: discover,
 		flowStore: flowstore.NewMemory(), otelStore: otelstore.NewMemory(), deviceOps: device.NewMemoryOpsStore(), inventoryViews: inventory.NewMemoryViewStore(), flowQueryFilters: flow.NewMemoryQueryFilterStore(cfg.FlowQueryLibraryBytes), startedAt: time.Now(),
-		requireMFA: cfg.RequireMFA, metrics: metrics.New(v.Version, v.Commit),
+		requireMFA: cfg.RequireMFA, metrics: metrics.New(v.Version, v.Commit), peeringDirectory: opendata.NewPeeringDirectory(nil),
 		scimLimiter: newKeyLimiter(scimDefaultRatePerMin), scimMaxUsers: scimDefaultMaxUsersPerTenant,
 		scimMaxGroups:   scimDefaultMaxGroupsPerTenant,
 		irRevealLimiter: newKeyLimiter(3)}

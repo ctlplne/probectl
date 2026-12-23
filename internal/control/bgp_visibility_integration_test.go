@@ -202,7 +202,7 @@ func TestBGPVisibilityHistoryServedInBothThemes(t *testing.T) {
 				testsupport.RenderUI(t, testsupport.RenderSpec{
 					URL: socket.URL + "/ui/planes/bgp", Cookies: []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: cookie}},
 					TrustCertFiles: []string{ca}, CAFile: ca, Theme: theme, Accessibility: true, TimeoutMs: 60000,
-					Steps: []testsupport.RenderStep{{Click: "Open prefix visibility", Expect: want,
+					Steps: []testsupport.RenderStep{{Click: "Open 192.0.2.0/24"}, {Click: "How many networks saw it, over time", Summary: true, Expect: want,
 						ExpectWithin: "table:has(caption:text-is('Collector coverage for 192.0.2.0/24'))",
 						Absent:       []string{fmt.Sprintf("AS%d (4)", 64497-lane)}}},
 				})

@@ -7,8 +7,11 @@
 package outage
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -46,15 +49,33 @@ type AffectedTest struct {
 type EventView struct {
 	Event
 	Ongoing       bool           `json:"ongoing"`
+	Tested        bool           `json:"tested,omitempty"`         // the caller tests something there
 	EvidenceStale bool           `json:"evidence_stale,omitempty"` // vantage episode has no result in the current window
 	Affected      []AffectedTest `json:"affected_tests,omitempty"`
 }
 
+// Question narrows the outages of others that a Snapshot lists.
+type Question struct {
+	Text    string // part of a name, or a code such as AS64500 or BR; empty = any
+	Ongoing bool   // only what is still going on
+	Limit   int    // at most this many; 0 = all of them
+}
+
+// TestedScope is a network or country that a tenant's tests reach.
+type TestedScope struct {
+	Scope    Scope  `json:"scope"`
+	Targets  int    `json:"targets"` // with a result within the window
+	Failing  int    `json:"failing"`
+	Reported string `json:"reported,omitempty"` // an outage there that others report right now, by its id
+}
+
 // Snapshot is one tenant's collective outage view (the /v1/outages payload).
 type Snapshot struct {
-	Events          []EventView `json:"events"`           // external feeds, caller-correlated
-	Vantage         []EventView `json:"vantage_events"`   // detected from the tenant's OWN vantages
-	ScopeResolution bool        `json:"scope_resolution"` // false = enrichment off, correlation degraded
+	Events          []EventView   `json:"events"`           // external feeds, caller-correlated, what matters to the caller first
+	Total           int           `json:"events_total"`     // how many of them match, listed or not
+	Vantage         []EventView   `json:"vantage_events"`   // detected from the tenant's OWN vantages
+	Tested          []TestedScope `json:"tested"`           // where the tenant's tests go, trouble first
+	ScopeResolution bool          `json:"scope_resolution"` // false = enrichment off, correlation degraded
 }
 
 // Engine joins the shared external store with per-tenant vantage telemetry.
@@ -63,6 +84,7 @@ type Engine struct {
 	mu      sync.Mutex
 	store   *Store // shared external events; nil = feeds disabled
 	resolve Resolver
+	scoped  func() bool // whether resolve can answer right now; nil = whenever it is set
 	tenants map[string]*tenantState
 	clock   func() time.Time
 }
@@ -89,6 +111,13 @@ type sample struct {
 // detection still works); resolve may be nil (scope resolution off).
 func NewEngine(store *Store, resolve Resolver) *Engine {
 	return &Engine{store: store, resolve: resolve, tenants: map[string]*tenantState{}, clock: time.Now}
+}
+
+// WithScopeSource tells the engine how to learn whether addresses can be placed in a network
+// or country right now: the source that does it can be turned on and off.
+func (e *Engine) WithScopeSource(on func() bool) *Engine {
+	e.scoped = on
+	return e
 }
 
 func (e *Engine) tenant(id string) *tenantState {
@@ -229,9 +258,9 @@ func (e *Engine) evaluateVantageLocked(tenant string, ts *tenantState, scope Sco
 		Scope:      scope,
 		Severity:   "warning",
 		Confidence: minF(0.9, ratio), // your own vantages, but a small sample — capped
-		Title:      fmt.Sprintf("Vantage-detected outage: %s", scopeLabel(scope)),
-		Summary: fmt.Sprintf("%d of %d observed targets in %s failing over the last %s",
-			failing, observed, scopeLabel(scope), vantageWindow),
+		Title:      fmt.Sprintf("Several of your tests to %s fail", scopeLabel(scope)),
+		Summary: fmt.Sprintf("%d of the %d targets you test there failed in the last %.0f minutes.",
+			failing, observed, vantageWindow.Minutes()),
 		Start: start.UTC(),
 	}
 	ts.active[key] = &ne
@@ -278,10 +307,9 @@ func (e *Engine) correlateExternalLocked(tenant string, ts *tenantState, scope S
 			Plane:    "outage",
 			Kind:     "outage.external_correlated",
 			Severity: incident.SeverityWarning,
-			Title:    fmt.Sprintf("Test failure correlates with %s", ev.Title),
-			Summary: fmt.Sprintf("%s test against %s is failing while %s reports: %s",
-				canaryType, target, ev.Source, ev.Summary),
-			Target: target,
+			Title:    fmt.Sprintf("A test fails where an outage is reported: %s", scopeLabel(ev.Scope)),
+			Summary:  fmt.Sprintf("The %s test of %s fails. Reported there: %s", canaryType, target, ev.Summary),
+			Target:   target,
 			Attributes: map[string]string{
 				"outage.event_id":   ev.ID,
 				"outage.source":     ev.Source,
@@ -309,34 +337,39 @@ func (e *Engine) pruneCorrelatedLocked(ts *tenantState, now time.Time) {
 	_ = now
 }
 
-// Snapshot renders the collective view for ONE tenant: shared external
-// events annotated with this tenant's affected tests, plus the tenant's own
-// vantage detections. Nothing from any other tenant is reachable from here.
-func (e *Engine) Snapshot(tenant string) Snapshot {
+// Snapshot renders the collective view for ONE tenant: where its tests go, the shared
+// external events that the question asks for, annotated with this tenant's affected tests,
+// and the tenant's own vantage detections. Nothing from any other tenant is reachable from
+// here.
+func (e *Engine) Snapshot(tenant string, ask Question) Snapshot {
 	now := e.clock()
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	ts := e.tenant(tenant)
 
-	snap := Snapshot{ScopeResolution: e.resolve != nil, Events: []EventView{}, Vantage: []EventView{}}
+	snap := Snapshot{ScopeResolution: e.resolve != nil && (e.scoped == nil || e.scoped()), Events: []EventView{}, Vantage: []EventView{}}
+	tested := testedLocked(ts, now)
 	if e.store != nil {
 		for _, ev := range e.store.All() {
-			snap.Events = append(snap.Events, EventView{
-				Event:    ev,
-				Ongoing:  ev.Ongoing(now),
-				Affected: affectedLocked(ts, ev, now),
-			})
+			v := EventView{Event: ev, Ongoing: ev.Ongoing(now)}
+			if there := tested[ev.Scope.Key()]; there != nil {
+				v.Tested, v.Affected = true, affectedLocked(ts, ev, now)
+				if v.Ongoing {
+					there.Reported = ev.ID
+				}
+			}
+			if ask.matches(v) {
+				snap.Events = append(snap.Events, v)
+			}
+		}
+		sort.SliceStable(snap.Events, func(i, j int) bool { return snap.Events[i].before(snap.Events[j]) })
+		if snap.Total = len(snap.Events); ask.Limit > 0 && snap.Total > ask.Limit {
+			snap.Events = snap.Events[:ask.Limit]
 		}
 	}
-	freshScopes := map[string]bool{}
-	for _, obs := range ts.targets {
-		observed, _, _, _ := obs.windowStats(now)
-		if observed {
-			freshScopes[obs.scope.Key()] = true
-		}
-	}
+	snap.Tested = listTested(tested)
 	for _, ev := range ts.active {
-		v := EventView{Event: *ev, Ongoing: true, EvidenceStale: !freshScopes[ev.Scope.Key()], Affected: affectedLocked(ts, *ev, now)}
+		v := EventView{Event: *ev, Ongoing: true, Tested: true, EvidenceStale: tested[ev.Scope.Key()] == nil, Affected: affectedLocked(ts, *ev, now)}
 		snap.Vantage = append(snap.Vantage, v)
 	}
 	snap.Vantage = append(snap.Vantage, historyViews(ts.history)...)
@@ -347,6 +380,71 @@ func (e *Engine) Snapshot(tenant string) Snapshot {
 		return snap.Vantage[i].Start.After(snap.Vantage[j].Start)
 	})
 	return snap
+}
+
+func (q Question) matches(v EventView) bool {
+	if q.Ongoing && !v.Ongoing {
+		return false
+	}
+	text := strings.ToLower(strings.TrimSpace(q.Text))
+	code := strings.ToLower(v.Scope.Code)
+	return text == "" || code == text || code == "as"+text || strings.Contains(strings.ToLower(v.Scope.Name), text)
+}
+
+var severityRank = map[string]int{"critical": 0, "warning": 1}
+
+// before puts what the caller tests first, then what is still going on, then the worst.
+func (v EventView) before(other EventView) bool {
+	if v.Tested != other.Tested {
+		return v.Tested
+	}
+	if v.Ongoing != other.Ongoing {
+		return v.Ongoing
+	}
+	mine, known := severityRank[v.Severity]
+	if !known {
+		mine = len(severityRank)
+	}
+	theirs, known := severityRank[other.Severity]
+	if !known {
+		theirs = len(severityRank)
+	}
+	return mine < theirs // the store lists the newest first
+}
+
+// testedLocked groups the targets with a recent result by where they are.
+func testedLocked(ts *tenantState, now time.Time) map[string]*TestedScope {
+	out := map[string]*TestedScope{}
+	for _, obs := range ts.targets {
+		observed, failing, _, _ := obs.windowStats(now)
+		if !observed {
+			continue
+		}
+		there := out[obs.scope.Key()]
+		if there == nil {
+			there = &TestedScope{Scope: obs.scope}
+			out[obs.scope.Key()] = there
+		}
+		there.Targets++
+		if failing {
+			there.Failing++
+		}
+	}
+	return out
+}
+
+func listTested(tested map[string]*TestedScope) []TestedScope {
+	out := make([]TestedScope, 0, len(tested))
+	for _, there := range tested {
+		out = append(out, *there)
+	}
+	slices.SortFunc(out, func(a, b TestedScope) int {
+		if (a.Reported != "") != (b.Reported != "") {
+			return cmp.Compare(b.Reported, a.Reported)
+		}
+		return cmp.Or(cmp.Compare(b.Failing, a.Failing), cmp.Compare(scopeLabel(a.Scope), scopeLabel(b.Scope)))
+	})
+	return out
 }
 
 func historyViews(history []Event) []EventView {

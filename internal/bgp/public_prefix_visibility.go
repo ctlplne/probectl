@@ -34,6 +34,13 @@ type PublicPrefixVisibility struct {
 	VisiblePeers   int                      `json:"visible_peers"`
 	AmbiguousPeers int                      `json:"ambiguous_origin_peers"`
 	Origins        []PublicVisibilityOrigin `json:"origins"`
+	// MoreSpecifics are the smaller routes inside the prefix. TooManySpecifics says that
+	// there are more of them than are followed.
+	MoreSpecifics    []PublicNearbyRoute `json:"more_specifics,omitempty"`
+	TooManySpecifics bool                `json:"too_many_specifics,omitempty"`
+	// Covering is the smallest larger route around the prefix, as the full table had it. An
+	// address without a route of its own is reached by that one.
+	Covering *PublicNearbyRoute `json:"covering,omitempty"`
 }
 
 type publicVisibilityOriginSet struct {
@@ -48,14 +55,17 @@ type PrefixVisibilityProjection struct {
 	population int
 	continuous bool
 	failure    string
-	active     map[PublicVisibilityPeer]map[RoutePrefix]publicVisibilityOriginSet
+	active     peerRoutes
+	inside     map[netip.Prefix]peerRoutes // smaller routes within the prefix
+	insideOver bool
+	around     *PublicNearbyRoute
 }
 
 var ErrPublicVisibilityBaseline = errors.New("bgp: unusable prefix visibility baseline")
 
 func newPrefixVisibilityProjection(prefix netip.Prefix, at time.Time, population int) *PrefixVisibilityProjection {
 	return &PrefixVisibilityProjection{prefix: prefix, from: at.UTC(), through: at.UTC(), continuous: true,
-		population: population, active: make(map[PublicVisibilityPeer]map[RoutePrefix]publicVisibilityOriginSet)}
+		population: population, active: peerRoutes{}}
 }
 
 func (p *PrefixVisibilityProjection) disrupt(reason string) {
@@ -63,13 +73,6 @@ func (p *PrefixVisibilityProjection) disrupt(reason string) {
 		p.continuous = false
 		p.failure = reason
 	}
-}
-
-func (p *PrefixVisibilityProjection) retain(peer PublicVisibilityPeer, route RoutePrefix, origin publicVisibilityOriginSet) {
-	if p.active[peer] == nil {
-		p.active[peer] = make(map[RoutePrefix]publicVisibilityOriginSet)
-	}
-	p.active[peer][route] = origin
 }
 
 func publicVisibilityOrigins(path RouteASPath) publicVisibilityOriginSet {
@@ -112,30 +115,39 @@ func (p *PrefixVisibilityProjection) Point() PublicPrefixVisibility {
 	}
 	out.Availability = "available"
 	out.EligiblePeers = p.population
+	out.VisiblePeers, out.AmbiguousPeers, out.Origins = p.active.count()
+	out.MoreSpecifics, out.TooManySpecifics, out.Covering = p.moreSpecifics(), p.insideOver, p.around
+	return out
+}
+
+// count says how many peers have a route, how many of those do not name one clear
+// origin, and which origins they name.
+func (routes peerRoutes) count() (visible, ambiguous int, origins []PublicVisibilityOrigin) {
 	counts := map[uint32]int{}
-	for _, routes := range p.active {
-		if len(routes) == 0 {
+	for _, kept := range routes {
+		if len(kept) == 0 {
 			continue
 		}
-		out.VisiblePeers++
+		visible++
 		peerOrigins := map[uint32]bool{}
-		ambiguous := false
-		for _, origin := range routes {
-			ambiguous = ambiguous || origin.unknown
+		unclear := false
+		for _, origin := range kept {
+			unclear = unclear || origin.unknown
 			for _, asn := range origin.values {
 				peerOrigins[asn] = true
 			}
 		}
-		if ambiguous || len(peerOrigins) != 1 {
-			out.AmbiguousPeers++
+		if unclear || len(peerOrigins) != 1 {
+			ambiguous++
 		}
 		for asn := range peerOrigins {
 			counts[asn]++
 		}
 	}
+	origins = make([]PublicVisibilityOrigin, 0, len(counts))
 	for asn, count := range counts {
-		out.Origins = append(out.Origins, PublicVisibilityOrigin{ASN: asn, Peers: count})
+		origins = append(origins, PublicVisibilityOrigin{ASN: asn, Peers: count})
 	}
-	slices.SortFunc(out.Origins, func(a, b PublicVisibilityOrigin) int { return cmp.Compare(a.ASN, b.ASN) })
-	return out
+	slices.SortFunc(origins, func(a, b PublicVisibilityOrigin) int { return cmp.Compare(a.ASN, b.ASN) })
+	return visible, ambiguous, origins
 }

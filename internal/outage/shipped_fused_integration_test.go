@@ -127,7 +127,7 @@ func TestShippedOutageFusesOwnedVantagesWithLastGoodMirror(t *testing.T) {
 		testsupport.RenderUI(t, testsupport.RenderSpec{
 			URL: stack.BaseURL + "/ui/outages", CAFile: stack.CAFile, TrustCertFiles: stack.TrustCerts(),
 			Cookies: []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: lane.cookie}},
-			Expect:  append([]string{"Internet outages", "Fixture transit", "Feed health & provenance", "failed"}, lane.targets...),
+			Expect:  append([]string{"Internet outages", "An outage is reported in Fixture transit", "2 of 2 failing", "Where the reports come from", "failed"}, lane.targets...),
 			Absent:  lanes[1-i].targets,
 			Theme:   []string{"light", "dark"}[i],
 		})
@@ -149,6 +149,9 @@ func expectedOutageScope(view outageReceipt, targets []string, stamp int64) bool
 		return false
 	}
 	external, local := view.Events[0], view.Vantage[0]
+	if len(view.Tested) != 1 || view.Tested[0].Targets != 2 || view.Tested[0].Reported != external.ID || !external.Tested {
+		return false
+	}
 	if external.Source != "ioda" || external.Start.Unix() != stamp || local.Source != "vantage" ||
 		external.Scope.Code != "AS64496" || local.Scope.Code != "AS64496" || !external.Ongoing || !local.Ongoing {
 		return false

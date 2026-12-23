@@ -30,6 +30,7 @@
   "PROBECTL_SECURITY_CONTACT"
   "PROBECTL_OBJECTSTORE_DIR"
   "PROBECTL_AUDIT_SPOOL_DIR"
+  "PROBECTL_PUBLIC_DATA_DIR"
   "PROBECTL_OBJECTSTORE_MODE"
   "PROBECTL_OBJECTSTORE_S3_ENDPOINT"
   "PROBECTL_OBJECTSTORE_S3_BUCKET"
@@ -242,6 +243,8 @@ metadata:
   labels:
     {{- include "probectl.labels" . | nindent 4 }}
 data:
+  # The volume for public route tables and lists (control.publicData).
+  PROBECTL_PUBLIC_DATA_DIR: /var/cache/probectl/public-data
   {{- if ((.Values.audit | default dict).worm | default dict).enabled }}
   # DPR-116: signed, write-once audit segments on their own object-lock volume,
   # independent of where tenant artifacts live.

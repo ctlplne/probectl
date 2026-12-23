@@ -371,15 +371,17 @@ that touch this page, and who starts each one.
 | Path | Who triggers it | Default | TLS handling |
 | --- | --- | --- | --- |
 | A probe to its target | A test you define, run by a sensor in your network. | No test runs until one exists. The guard refuses private targets unless the test overrides ([`ssrf.go`](../internal/canary/ssrf.go) lines 40, 59-93). | Only some probes use TLS. The [HTTP](glossary.md#http) probe over `https` verifies the certificate and fails on a bad chain; `insecure_skip_verify=true` is refused ([`http.go`](../internal/canary/http.go)). A [DNS](glossary.md#dns) test with `transport` `dot` uses TLS 1.2 or later, and `doh` requires HTTPS with certificate validation and rejects redirects ([`dns.go`](../internal/canary/dns.go)). The [TCP](glossary.md#tcp-and-udp), UDP, [ICMP](glossary.md#icmp) and voice probes import no TLS ([`tcp.go`](../internal/canary/tcp.go), [`udp.go`](../internal/canary/udp.go), [`icmp.go`](../internal/canary/icmp.go), [`voice.go`](../internal/canary/voice.go)), and DNS over [UDP](glossary.md#tcp-and-udp) (User Datagram Protocol) is plain. TCP is Transmission Control Protocol. |
-| Public outage feeds (IODA, the Internet Outage Detection and Analysis project, and Cloudflare Radar) | The control plane's refresher, once at start and then every refresh interval, only when you set `PROBECTL_OUTAGE_FEEDS_ENABLED`. Direct Radar needs `PROBECTL_OUTAGE_RADAR_TOKEN`; a mirror can serve Radar without it ([`outageapi.go`](../internal/control/outageapi.go), [`feeds.go`](../internal/outage/feeds.go)). | Off ([`config.go`](../internal/config/config.go)). | The hardened client validates certificates ([`feeds.go`](../internal/outage/feeds.go)). `PROBECTL_OUTAGE_MIRROR` loads feeds from a local directory or your own HTTPS server instead. The Cloudflare token is never forwarded to the mirror; [`outage.md`](outage.md#what-leaves-your-network) owns that detail. |
-| [ASN](glossary.md#asn) lookup through Team Cymru | The control plane, when you set `PROBECTL_FLOW_ENRICH_ASN`. | Off ([`config.go`](../internal/config/config.go) line 1308). | Plain [DNS](glossary.md#dns) TXT queries through the host's resolver, so no TLS applies ([`enrichment.go`](../internal/control/enrichment.go) line 85). Two query names: `<reversed-IP>.origin.asn.cymru.com` (`origin6` for IPv6) and `AS<asn>.asn.cymru.com` ([`cymru.go`](../internal/opendata/cymru.go) lines 50-51, 86-98, 133-134). The probe or flow addresses you look up leave in clear DNS. `PROBECTL_FLOW_ENRICH_ASN_FILE` replaces it with a local file and no lookup (`enrichment.go` lines 69-85). |
+| Public outage feeds (IODA, the Internet Outage Detection and Analysis project, and Cloudflare Radar) | The control plane's refresher, once at start and then every refresh interval, only once someone turned them on, in the console or with `PROBECTL_OUTAGE_FEEDS_ENABLED`. Direct Radar needs `PROBECTL_OUTAGE_RADAR_TOKEN`; a mirror can serve Radar without it ([`outageapi.go`](../internal/control/outageapi.go), [`feeds.go`](../internal/outage/feeds.go)). | Off ([`config.go`](../internal/config/config.go)). | The hardened client validates certificates ([`feeds.go`](../internal/outage/feeds.go)). `PROBECTL_OUTAGE_MIRROR` loads feeds from a local directory or your own HTTPS server instead. The Cloudflare token is never forwarded to the mirror; [`outage.md`](outage.md#what-leaves-your-network) owns that detail. |
+| [ASN](glossary.md#asn) lookup through Team Cymru | The control plane, once someone turned **Names of networks** on in the console or set `PROBECTL_FLOW_ENRICH_ASN`. | Off ([`config.go`](../internal/config/config.go) line 1308). | Plain [DNS](glossary.md#dns) TXT queries through the host's resolver, so no TLS applies ([`enrichment.go`](../internal/control/enrichment.go) line 85). Two query names: `<reversed-IP>.origin.asn.cymru.com` (`origin6` for IPv6) and `AS<asn>.asn.cymru.com` ([`cymru.go`](../internal/opendata/cymru.go) lines 50-51, 86-98, 133-134). The probe or flow addresses you look up leave in clear DNS. `PROBECTL_FLOW_ENRICH_ASN_FILE` replaces it with a local file and no lookup (`enrichment.go` lines 69-85). |
 | `probectl vantage deploy` | You, from your own shell. | Plan only; `--apply` is explicit. | probectl opens no connection; Terraform and your cloud credentials do ([`vantage.go`](../internal/cli/vantage.go) lines 57-77). |
 
 Keys, defaults and the full list live in [Configuration](configuration.md#collective-internet-outage-view).
 The outage view needs scope resolution (IP to ASN or country) to correlate your
-results with public events. Set `PROBECTL_OUTAGE_FEEDS_ENABLED=true` to add the
-public feeds. Set `PROBECTL_FLOW_ENRICH_ASN=true` for the Cymru lookup, or use
-the local ASN file for no egress:
+results with public events. Turn **Internet outages** and **Names of networks** on in
+the console, on the Internet outages page. On a server that hosts several
+organizations, the operator does it with settings: `PROBECTL_OUTAGE_FEEDS_ENABLED=true`
+adds the public feeds, and `PROBECTL_FLOW_ENRICH_ASN=true` the Cymru lookup, or the
+local ASN file for no egress:
 
 ```sh
 export PROBECTL_OUTAGE_FEEDS_ENABLED=true
@@ -439,7 +441,7 @@ Check these before you claim outside-in coverage:
 | A branch probe of an internal host fails to start. | The private-target guard refuses it. | Set `allow_private_targets` to `true` on that test (needs `test.allow_private`). |
 | `execution_cadence.state` stays `unknown`. | No `test_id` on the result, or an interval mismatch. | Read `reason`; add `test_id` to the local canary. |
 | `truncated: true`. | More than `candidate_limit` agent-by-test rows. | Do not treat the snapshot as complete. |
-| `coverage_notes` says enrichment is off. | No IP-to-ASN source is configured. | Set an enrichment source above. |
+| `coverage_notes` says that networks have no names. | No IP-to-ASN source is on. | Turn **Names of networks** on, or set an enrichment source above. |
 
 ## Source map
 

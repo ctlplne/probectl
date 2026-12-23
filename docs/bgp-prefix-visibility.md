@@ -1,11 +1,54 @@
 # BGP prefix visibility preview
 
 > - **Kind:** How-to
-> - **What it is:** The steps to measure how many well-connected peers of a public route collector currently see one of your address blocks, and which origin networks they see announcing it, using archives you fetch and store yourself.
-> - **Why it exists:** Your own routers cannot tell you whether the rest of the internet still carries your route. A drop in the number of public peers that see your prefix is an early sign of a withdrawal, a filter or a hijack, so probectl counts the peers and keeps the evidence for every count.
-> - **Use it when:** You want to watch a prefix from outside your network, you need to supply the public archives to the [control plane](glossary.md#control-plane), or you need the route, command or limit behind a visibility reading.
+> - **What it is:** How to look up any address block on the public internet and watch your own: who announces it, how many well-connected networks see it, what changed, and an [incident](glossary.md#incident) when someone else announces it.
+> - **Why it exists:** Your own routers cannot tell you what the rest of the internet does with your route. Another network that announces your block, a smaller piece of it, or a drop in who sees it all happen outside your network, so probectl reads what public route collectors recorded and keeps the evidence for every answer.
+> - **Use it when:** You want to look up a route, you want to be told about a hijack of your prefix, you need to supply the public archives to the [control plane](glossary.md#control-plane) yourself, or you need the route, command or limit behind a reading.
 > - **Read before:** [BGP and routing monitoring](bgp.md), for the routing plane, its event types, how it checks the [tenant](glossary.md#tenant) of every event and where public data fits.
 > - **Read after:** [AS-path history](bgp-as-path-history.md), to see the full paths behind the same monitor, and [Configuration](configuration.md#control-plane-probectl-control), for the two settings below.
+
+## From the console
+
+Open **Planes**, then **[BGP](glossary.md#bgp)**.
+
+1. The first time, turn on **Public routes** right there. It is off until an
+   administrator turns it on, and it says what leaves your network: nothing about
+   you, not even the prefix you look up. The control plane then downloads whole
+   route tables, about 1.5 GB a day, while there is a prefix to follow.
+2. Type a prefix such as `203.0.113.0/24`, or an address, and press **Look up**. An
+   address stands for the block it is routed in, a /24 for IPv4 and a /48 for IPv6.
+   The very first look takes a few minutes, because the control plane reads the whole
+   table and finds the prefix there. It keeps the table, so every later prefix takes
+   seconds. The answer says who announces it, how many networks see it, whether the announcement
+   agrees with the signed route origins ([RPKI](glossary.md#rpki)), the paths in use
+   and what changed in the last 24 hours. A block without a route of its own is often
+   part of a larger one: the answer then names the larger block and who announces it.
+3. Press **Watch this prefix** to be told when something is wrong. The networks that
+   announce it today are filled in as the ones that may. You then hear when another
+   network announces it or a part of it, when an announcement breaks the signed
+   route origins, when nobody sees it, and when fewer networks see it than you set.
+
+The tables come every 15 minutes, so you hear within about 20 minutes. Each finding
+opens or joins an incident. It is a signal: probectl does not
+act on routing.
+
+| You see | It means |
+| --- | --- |
+| Someone else announces it | A network that is not on your list announces the prefix or a smaller piece of it. Routers prefer the smaller piece, so its traffic goes there |
+| RPKI invalid | The network that announces it is not the one the owner signed for, or the piece is smaller than the owner allows |
+| Nobody sees it | No network with a full table has a route |
+| Part of a larger block | It has no route of its own. The larger block carries its traffic, which is normal for a block that was only looked up |
+| Few networks see it | Fewer than the share you set |
+| Gap in the table | An archive was missing. The next full table comes within two hours |
+
+A server that hosts several organizations does not offer the switch. Its operator
+sets `PROBECTL_BGP_VISIBILITY_FETCH=true` instead. Reading a full table needs about
+450 MB of memory at its peak, so the source refuses to start in a container that may
+use less than 1 GB, which is the [Helm](glossary.md#helm) chart's default. The chart
+keeps the tables in a volume of their own, `control.publicData`.
+
+The rest of this page is for the command line, the [API](glossary.md#api), and
+servers that must not download anything by themselves.
 
 ## What it measures
 
@@ -41,14 +84,15 @@ every peer ([`public_visibility_baseline.go:222-229`](../internal/bgp/public_vis
 
 ## How it works
 
-Two processes cooperate through a directory of files. They share no network
-connection. The fetch process has no access to any tenant's prefixes or watch
-set; only the supervisor reads them
+The supervisor in the control plane reads archives from a directory. Either it
+downloads them there itself, when the source is on, or you put them there. In both
+cases a download names a collector and a clock and never a prefix, and only the
+supervisor reads any tenant's prefixes
 ([`bgp_visibility_supervisor.go:41-43`](../internal/control/bgp_visibility_supervisor.go), `:255-288`).
 
 | Step | Who | What happens | Evidence |
 | --- | --- | --- | --- |
-| 1. Fetch | `probectl-control public-mrt-fetch`, run by you | Downloads one archive over [HTTPS](glossary.md#tls) ([HTTP](glossary.md#http) over [TLS](glossary.md#tls)) from `archive.routeviews.org`, hashes the compressed bytes while writing them, and seals the file and a `receipt.json` in the cache directory. A file already in the cache is verified and reused. | [`public_mrt.go:20-45`](../cmd/probectl-control/public_mrt.go), [`public_mrt_cache.go:53-111`](../internal/opendata/public_mrt_cache.go) |
+| 1. Fetch | The supervisor when the source is on, else `probectl-control public-mrt-fetch`, run by you | Downloads one archive over [HTTPS](glossary.md#tls) ([HTTP](glossary.md#http) over [TLS](glossary.md#tls)) from `archive.routeviews.org`, hashes the compressed bytes while writing them, and seals the file and a `receipt.json` in the cache directory. A file already in the cache is verified and reused. | [`public_mrt.go:20-45`](../cmd/probectl-control/public_mrt.go), [`public_mrt_cache.go:53-111`](../internal/opendata/public_mrt_cache.go) |
 | 2. Read | The visibility supervisor inside `probectl-control serve` | Wakes every minute, collects the exact prefixes that every active tenant monitors, and reads each sealed archive once for that whole set. | [`bgp_visibility_supervisor.go:95-113`](../internal/control/bgp_visibility_supervisor.go), `:255-288` |
 | 3. Publish | The same supervisor | Writes each result to each monitoring tenant in that tenant's own database transaction, under a [Postgres](glossary.md#postgres) row policy ([RLS](glossary.md#rls)) keyed on `tenant_id`. An exact retry changes nothing. | `bgp_visibility_supervisor.go:325-339`, [`bgp_visibility_publish.go:24-88`](../internal/control/bgp_visibility_publish.go) |
 | 4. Alert | The same transaction | Compares the new point with the previous one and opens or joins an [incident](glossary.md#incident) when visibility fell. | `bgp_visibility_publish.go:54-87` |
@@ -66,7 +110,20 @@ The supervisor is registered as the singleton lease job
 [`singleton.go:120`](../internal/cluster/singleton.go)). The code comment says
 one replica owns the job (`bgp_visibility_supervisor.go:43`).
 
-## Walk through: watch `203.0.113.0/24`
+The first read of a full table takes a pass over all of it. The supervisor lays the
+table out again next to the archive while it reads, in blocks with an index
+([`public_table.go`](../internal/bgp/public_table.go)), and then finds any prefix in a
+few milliseconds. The layout holds the archive's own records and its digest, takes about
+200 MB, and is made again when it is missing or damaged. In a cache that the control
+plane may not write to, every read passes over the archive.
+
+When the supervisor downloads, it keeps the current full table and the updates after
+it, and removes older ones. It downloads nothing while nobody watches a prefix.
+
+## Walk through: watch `203.0.113.0/24` with archives you supply
+
+Use this on a server that must not reach the internet, or when you want to decide
+about every download.
 
 This example uses one tenant, one collector (`route-views.eqix`) and the
 reserved example prefix `203.0.113.0/24` throughout. The commands are the ones
@@ -107,7 +164,8 @@ Sources: [`public_mrt.go:21-27`](../cmd/probectl-control/public_mrt.go),
 Fetch every baseline at each two-hour UTC boundary and every update file every
 15 minutes. The supervisor waits five minutes past the nominal end of each file
 before it reads it (`bgp_visibility_supervisor.go:27`, `:181`). Run the fetch on
-a schedule you control. probectl never fetches by itself.
+a schedule you control. With these two keys set, the control plane downloads
+nothing by itself.
 
 Keep each baseline together with all of its update files. If an update file is
 missing or invalid, the supervisor marks a gap for that collector and stops
@@ -143,7 +201,7 @@ A monitor names one exact prefix and the [alert](glossary.md#alert) rules for it
 `alert.write` permission:
 
 ```sh
-probectl bgp visibility-set --body '{"prefix":"203.0.113.0/24","minimum_visible_basis_points":9000,"alert_on_partial":true,"alert_on_loss":true}'
+probectl bgp visibility-set --body '{"prefix":"203.0.113.0/24","minimum_visible_basis_points":9000,"expected_origins":[64500],"alert_on_origin":true,"alert_on_rpki_invalid":true,"alert_on_partial":true,"alert_on_loss":true}'
 ```
 
 | Field | Rule |
@@ -152,6 +210,9 @@ probectl bgp visibility-set --body '{"prefix":"203.0.113.0/24","minimum_visible_
 | `minimum_visible_basis_points` | 1 to 10000. A basis point is 0.01 percent, so 9000 means 90 percent |
 | `alert_on_partial` | Alert when visibility falls from at or above the threshold to below it |
 | `alert_on_loss` | Alert when visibility falls from some peers to zero peers |
+| `expected_origins` | Up to 32 AS numbers: the networks that may announce the prefix or a part of it. Empty means that any may |
+| `alert_on_origin` | Alert when any other network announces the prefix or a smaller route inside it. Needs `expected_origins` |
+| `alert_on_rpki_invalid` | Alert when an announcement of the prefix or of a smaller route inside it is RPKI invalid. Needs a current list of signed route origins: the **Signed route origins** source, or your own [validator's export](opendata-sources.md#local-rpki-validator-input) |
 
 Saving the same prefix again updates its rules. A tenant holds at most 128
 monitors, and the control plane serves at most 2048 distinct prefixes across
@@ -161,8 +222,7 @@ all tenants together
 tenants take turns adding a prefix, so one tenant with many cannot push out
 another with few; the prefixes that did not fit are not watched, and the log
 names the tenant and how many. A prefix two tenants watch counts once. The Planes page, under BGP,
-holds the same controls in its **Public prefix visibility** card
-([`BGPVisibilityPanel.tsx`](../web/src/routes/BGPVisibilityPanel.tsx)).
+holds the same controls ([`WatchedPrefixes.tsx`](../web/src/routes/WatchedPrefixes.tsx)).
 Delete a monitor with `probectl bgp visibility-remove MONITOR_ID`
 (permission `alert.write`). Deleting it also deletes its visibility history
 and its AS-path history, because both tables reference the monitor with
@@ -196,7 +256,7 @@ routes are registered in [`v1.go:126-132`](../internal/control/v1.go).
 
 | Route | CLI | Permission | Notes |
 | --- | --- | --- | --- |
-| `GET /v1/bgp/visibility` | `bgp visibility-list` | `events.read` | At most 128 monitors, ordered by prefix |
+| `GET /v1/bgp/visibility` | `bgp visibility-list` | `events.read` | At most 128 monitors, ordered by prefix. Each has its `latest` observation, the `origins` that announce it now with their name and RPKI verdict, and its open `findings`. `larger` is the smallest route around the prefix, as of the last full table, and `smaller` holds the first 20 of the `smaller_count` routes inside it |
 | `PUT /v1/bgp/visibility` | `bgp visibility-set` | `alert.write` | Body limit 4096 bytes |
 | `GET /v1/bgp/visibility/{id}` | `bgp visibility MONITOR_ID` | `events.read` | Observation history, below |
 | `DELETE /v1/bgp/visibility/{id}` | `bgp visibility-remove MONITOR_ID` | `alert.write` | Returns 204 |
@@ -220,7 +280,6 @@ collectors that share one clock page without skipping a point (the SQL (Structur
 `coverage` (`retained_points` or `no_retained_points`), `effective_limit` and,
 when more points remain, `next_cursor`
 ([`bgp_visibility.go:34-40`, `:137-164`](../internal/control/bgp_visibility.go)).
-The console's **Load earlier observations** button sends that cursor.
 
 ### One observation
 
@@ -269,6 +328,17 @@ the new count is above 0 and below it. The test is
 40 eligible peers and a 9000 basis point threshold, 36 visible peers pass and
 35 do not, because 35 × 10000 = 350000 is less than 9000 × 40 = 360000.
 
+Who announces the prefix is judged on every new point with counts, for the prefix
+and for the smaller routes inside it, up to 256 of them
+([`bgp_origin_findings.go`](../internal/control/bgp_origin_findings.go)). An origin
+outside `expected_origins` is the finding `unexpected_origin` and raises
+`bgp.possible_hijack` (severity `critical`). An announcement that the current list
+of signed route origins does not allow is the finding `rpki_invalid` and raises
+`bgp.rpki_invalid` (severity `warning`). A finding stays on the monitor, with the
+time it began, for as long as it is true. It is reported once, on the first point
+that is recent and newer than the monitor. Changing what the monitor expects or
+reports starts it afresh.
+
 The signal carries the prefix, monitor ID, collector, both digests, both
 counts and the policy. A matching audit record `bgp.visibility.alert` is
 written in the same transaction
@@ -315,7 +385,8 @@ Each read and write is scoped by tenant in the database, not in the handler.
 
 | Symptom | Cause | What to do |
 | --- | --- | --- |
-| `coverage` is `no_retained_points` | No archive covers the monitor yet | Fetch the baseline and updates, then wait one minute |
+| **Public routes** is on but shows a reason | The last download or read failed. The text says why: the publisher did not answer, the way out is closed, or the server may use too little memory | Fix what it names. The control plane tries again every minute |
+| `coverage` is `no_retained_points` | No archive covers the monitor yet | With the source on, wait a few minutes after it was turned on, or some seconds later on. Else fetch the baseline and updates, then wait one minute |
 | Points show `archive_gap` | A needed update file is missing, invalid or was not sealed | Fetch it again with the same `-at`. The series restarts at the next baseline |
 | Points show `empty_cohort` | No peer sent a full table | Pick another collector |
 | No alert after a real loss | The loss is older than 30 minutes, or the baseline or eligible-peer count changed | Read the history. Alerts need a comparable previous point |

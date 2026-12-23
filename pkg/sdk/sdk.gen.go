@@ -781,6 +781,17 @@ type BGPIRRSourcePosture struct {
 	ValidUntil   string               `json:"valid_until,omitempty"`
 }
 
+// Something wrong with who announces a watched prefix, as of the latest look.
+type BGPOriginFinding struct {
+	Asn       int    `json:"asn"`
+	Collector string `json:"collector"`
+	Kind      string `json:"kind"`
+	Peers     int    `json:"peers"`
+	Prefix    string `json:"prefix"`
+	Since     string `json:"since"`
+	Told      bool   `json:"told"`
+}
+
 type BGPRPKICoveringAssertion struct {
 	Asn       int    `json:"asn"`
 	MaxLength int    `json:"max_length"`
@@ -886,23 +897,30 @@ type BGPVisibilityHistory struct {
 }
 
 type BGPVisibilityMonitor struct {
-	AlertOnLoss               bool   `json:"alert_on_loss"`
-	AlertOnPartial            bool   `json:"alert_on_partial"`
-	CreatedAt                 string `json:"created_at"`
-	Id                        string `json:"id"`
-	MinimumVisibleBasisPoints int    `json:"minimum_visible_basis_points"`
-	Prefix                    string `json:"prefix"`
+	AlertOnLoss               bool               `json:"alert_on_loss"`
+	AlertOnOrigin             bool               `json:"alert_on_origin"`
+	AlertOnPartial            bool               `json:"alert_on_partial"`
+	AlertOnRpkiInvalid        bool               `json:"alert_on_rpki_invalid"`
+	CreatedAt                 string             `json:"created_at"`
+	ExpectedOrigins           []int              `json:"expected_origins"`
+	Findings                  []BGPOriginFinding `json:"findings"`
+	Id                        string             `json:"id"`
+	MinimumVisibleBasisPoints int                `json:"minimum_visible_basis_points"`
+	Prefix                    string             `json:"prefix"`
 }
 
 type BGPVisibilityMonitorInput struct {
 	AlertOnLoss               *bool  `json:"alert_on_loss,omitempty"`
+	AlertOnOrigin             *bool  `json:"alert_on_origin,omitempty"`
 	AlertOnPartial            *bool  `json:"alert_on_partial,omitempty"`
+	AlertOnRpkiInvalid        *bool  `json:"alert_on_rpki_invalid,omitempty"`
+	ExpectedOrigins           []int  `json:"expected_origins,omitempty"`
 	MinimumVisibleBasisPoints int    `json:"minimum_visible_basis_points"`
 	Prefix                    string `json:"prefix"`
 }
 
 type BGPVisibilityMonitorList struct {
-	Items []BGPVisibilityMonitor `json:"items"`
+	Items []BGPWatchedPrefix `json:"items"`
 }
 
 type BGPVisibilityObservation struct {
@@ -922,6 +940,40 @@ type BGPVisibilityObservation struct {
 type BGPVisibilityOrigin struct {
 	Asn   int `json:"asn"`
 	Peers int `json:"peers"`
+}
+
+// A network that announces the watched prefix.
+type BGPWatchedOrigin struct {
+	Asn   int    `json:"asn"`
+	Name  string `json:"name,omitempty"`
+	Peers int    `json:"peers"`
+	Rpki  string `json:"rpki"`
+}
+
+// A monitored prefix with how it looks right now.
+type BGPWatchedPrefix struct {
+	AlertOnLoss               bool                     `json:"alert_on_loss"`
+	AlertOnOrigin             bool                     `json:"alert_on_origin"`
+	AlertOnPartial            bool                     `json:"alert_on_partial"`
+	AlertOnRpkiInvalid        bool                     `json:"alert_on_rpki_invalid"`
+	CreatedAt                 string                   `json:"created_at"`
+	ExpectedOrigins           []int                    `json:"expected_origins"`
+	Findings                  []BGPOriginFinding       `json:"findings"`
+	Id                        string                   `json:"id"`
+	Larger                    BGPWatchedRoute          `json:"larger,omitzero"`
+	Latest                    BGPVisibilityObservation `json:"latest,omitzero"`
+	MinimumVisibleBasisPoints int                      `json:"minimum_visible_basis_points"`
+	Origins                   []BGPWatchedOrigin       `json:"origins"`
+	Prefix                    string                   `json:"prefix"`
+	Smaller                   []BGPWatchedRoute        `json:"smaller"`
+	SmallerCount              int                      `json:"smaller_count"`
+	SmallerMore               bool                     `json:"smaller_more"`
+}
+
+// A route near a monitored prefix: larger is the smallest one around it, which carries a prefix that has no route of its own, and smaller ones are inside it.
+type BGPWatchedRoute struct {
+	Origins []BGPWatchedOrigin `json:"origins"`
+	Prefix  string             `json:"prefix"`
 }
 
 type BMPConnectionLifecycle struct {
@@ -4696,6 +4748,16 @@ type NetBoxTagPreviewTarget struct {
 	TargetKind        string `json:"target_kind"`
 }
 
+type NetworkName struct {
+	Asn  int    `json:"asn"`
+	Name string `json:"name"`
+}
+
+type NetworkNameList struct {
+	Configured bool          `json:"configured"`
+	Items      []NetworkName `json:"items"`
+}
+
 // An OpenTelemetry sender's token, without the secret.
 type OTLPTokenInfo struct {
 	CreatedAt  string `json:"created_at"`
@@ -4927,6 +4989,29 @@ type PathVantageList struct {
 	Items []PathVantage `json:"items"`
 }
 
+type PeeringCandidate struct {
+	Asn           int               `json:"asn"`
+	BitsPerSecond float64           `json:"bits_per_second"`
+	BytesIn       int               `json:"bytes_in"`
+	BytesOut      int               `json:"bytes_out"`
+	Exchanges     int               `json:"exchanges"`
+	Name          string            `json:"name"`
+	Policy        string            `json:"policy,omitempty"`
+	Shared        []PeeringExchange `json:"shared"`
+}
+
+type PeeringCandidateList struct {
+	DirectoryError string             `json:"directory_error,omitempty"`
+	DirectoryOn    bool               `json:"directory_on"`
+	IngestRunning  bool               `json:"ingest_running"`
+	Items          []PeeringCandidate `json:"items"`
+	NetworksKnown  bool               `json:"networks_known"`
+	OwnAsn         int                `json:"own_asn,omitempty"`
+	OwnExchanges   []PeeringExchange  `json:"own_exchanges"`
+	OwnName        string             `json:"own_name,omitempty"`
+	WindowSeconds  int                `json:"window_seconds"`
+}
+
 type PeeringEstimateCoverage struct {
 	CompleteObservedInputs        bool `json:"complete_observed_inputs"`
 	CompleteRoutingClassification bool `json:"complete_routing_classification"`
@@ -4983,6 +5068,11 @@ type PeeringEstimateTarget struct {
 	ValidUntil        string   `json:"valid_until,omitempty"`
 }
 
+type PeeringExchange struct {
+	Id   int    `json:"id"`
+	Name string `json:"name"`
+}
+
 type PeeringRateEstimate struct {
 	BitsPerSecondDenominator string `json:"bits_per_second_denominator"`
 	BitsPerSecondNumerator   string `json:"bits_per_second_numerator"`
@@ -5036,6 +5126,29 @@ type ProspectProviderAccessInput struct {
 	AccessRevision     int  `json:"access_revision"`
 	Allowed            bool `json:"allowed"`
 	EngagementRevision int  `json:"engagement_revision"`
+}
+
+type PublicDataList struct {
+	Changeable bool               `json:"changeable"`
+	Items      []PublicDataSource `json:"items"`
+	Reason     string             `json:"reason,omitempty"`
+}
+
+// One shared public data source. It is fetched once for the whole server and holds nothing of a tenant's.
+type PublicDataSource struct {
+	ChangedAt   string `json:"changed_at,omitempty"`
+	ChangedBy   string `json:"changed_by,omitempty"`
+	DecidedBy   string `json:"decided_by"`
+	Detail      string `json:"detail,omitempty"`
+	Items       int    `json:"items"`
+	LastSuccess string `json:"last_success,omitempty"`
+	On          bool   `json:"on"`
+	Source      string `json:"source"`
+	Status      string `json:"status,omitempty"`
+}
+
+type PublicDataSwitch struct {
+	On bool `json:"on"`
 }
 
 // A safe, non-executing action within the self-hosted deployment.
@@ -7485,7 +7598,7 @@ func (c *Client) GetBmpSessionHistory(ctx context.Context, req GetBmpSessionHist
 	return &out, nil
 }
 
-// List the tenant's monitored BGP prefixes
+// List the tenant's watched BGP prefixes and how each looks right now
 type ListBgpVisibilityMonitorsRequest struct {
 }
 
@@ -7499,7 +7612,7 @@ func (c *Client) ListBgpVisibilityMonitors(ctx context.Context, req ListBgpVisib
 	return &out, nil
 }
 
-// Set the visibility monitor and alert choices for an exact prefix
+// Watch an exact prefix and choose what to report about it
 type SaveBgpVisibilityMonitorRequest struct {
 	Body *BGPVisibilityMonitorInput `json:"-"`
 }
@@ -10663,6 +10776,32 @@ func (c *Client) ListFlowIngestQuality(ctx context.Context, req ListFlowIngestQu
 	return &out, nil
 }
 
+// List the networks worth peering with: those that most traffic goes to and comes from
+type ListPeeringCandidatesRequest struct {
+	OwnAsn *string `json:"-"`
+	Window *string `json:"-"`
+	Limit  *int    `json:"-"`
+}
+
+func (c *Client) ListPeeringCandidates(ctx context.Context, req ListPeeringCandidatesRequest) (*PeeringCandidateList, error) {
+	path := "/v1/flows/peering-candidates"
+	query := url.Values{}
+	if req.OwnAsn != nil {
+		query.Set("own_asn", formatQueryValue(*req.OwnAsn))
+	}
+	if req.Window != nil {
+		query.Set("window", formatQueryValue(*req.Window))
+	}
+	if req.Limit != nil {
+		query.Set("limit", formatQueryValue(*req.Limit))
+	}
+	var out PeeringCandidateList
+	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // Estimate hypothetical peering over owned observed transit traffic
 type EstimateFlowPeeringRequest struct {
 	Body *PeeringEstimateInput `json:"-"`
@@ -12128,6 +12267,24 @@ func (c *Client) GetOpenDataEnrichment(ctx context.Context, req GetOpenDataEnric
 	return out, nil
 }
 
+// Look up what networks are called, by number
+type ListNetworkNamesRequest struct {
+	Asn *string `json:"-"`
+}
+
+func (c *Client) ListNetworkNames(ctx context.Context, req ListNetworkNamesRequest) (*NetworkNameList, error) {
+	path := "/v1/opendata/networks"
+	query := url.Values{}
+	if req.Asn != nil {
+		query.Set("asn", formatQueryValue(*req.Asn))
+	}
+	var out NetworkNameList
+	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
 // List OTLP bearer token metadata for the caller's tenant
 type ListOtlpTokensRequest struct {
 }
@@ -12244,13 +12401,25 @@ func (c *Client) OtlpTraces(ctx context.Context, req OtlpTracesRequest) (map[str
 	return out, nil
 }
 
-// Collective internet-outage view (S47a)
+// Internet outages, and whether they touch what you test
 type GetOutagesRequest struct {
+	Q       *string `json:"-"`
+	Ongoing *bool   `json:"-"`
+	Limit   *int    `json:"-"`
 }
 
 func (c *Client) GetOutages(ctx context.Context, req GetOutagesRequest) (map[string]any, error) {
 	path := "/v1/outages"
 	query := url.Values{}
+	if req.Q != nil {
+		query.Set("q", formatQueryValue(*req.Q))
+	}
+	if req.Ongoing != nil {
+		query.Set("ongoing", formatQueryValue(*req.Ongoing))
+	}
+	if req.Limit != nil {
+		query.Set("limit", formatQueryValue(*req.Limit))
+	}
 	var out map[string]any
 	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {
 		return nil, err
@@ -12280,6 +12449,40 @@ func (c *Client) PromRemoteWrite(ctx context.Context, req PromRemoteWriteRequest
 	path := "/v1/prometheus/write"
 	query := url.Values{}
 	return c.doJSON(ctx, http.MethodPost, path, query, nil, nil)
+}
+
+// List the shared public data sources and whether each is on
+type ListPublicDataRequest struct {
+}
+
+func (c *Client) ListPublicData(ctx context.Context, req ListPublicDataRequest) (*PublicDataList, error) {
+	path := "/v1/public-data"
+	query := url.Values{}
+	var out PublicDataList
+	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Turn a shared public data source on or off for the whole server
+type SwitchPublicDataRequest struct {
+	Source string            `json:"-"`
+	Body   *PublicDataSwitch `json:"-"`
+}
+
+func (c *Client) SwitchPublicData(ctx context.Context, req SwitchPublicDataRequest) (*PublicDataSource, error) {
+	path := "/v1/public-data/{source}"
+	if req.Source == "" {
+		return nil, fmt.Errorf("source is required")
+	}
+	path = strings.ReplaceAll(path, "{source}", url.PathEscape(req.Source))
+	query := url.Values{}
+	var out PublicDataSource
+	if err := c.doJSON(ctx, http.MethodPut, path, query, req.Body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // Preview the scope of a local scrubbing diversion

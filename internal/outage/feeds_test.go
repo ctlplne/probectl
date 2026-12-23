@@ -9,11 +9,14 @@ package outage
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -49,7 +52,7 @@ func (f *fakeDoer) Do(req *http.Request) (*http.Response, error) {
 // Recorded-fixture style payloads (shape per the public APIs; values synthetic).
 const iodaFixture = `{"data": [
   {"entity": {"type": "asn", "code": "174", "name": "Cogent"}, "start": 1780660800, "duration": 0, "score": 620, "datasource": "bgp"},
-  {"entity": {"type": "country", "code": "br", "name": "Brazil"}, "start": 1780660800, "duration": 1800, "score": 80, "datasource": "ping-slash24"},
+  {"entity": {"type": "country", "code": "br", "name": "Brazil"}, "start": 1780660800, "duration": 1800, "score": 900, "datasource": "ping-slash24"},
   {"location": "AS3356", "location_name": "Lumen", "start": 1780660800, "duration": 0, "score": 20, "datasource": "bgp"},
   {"entity": {"type": "asn", "code": "999"}, "start": 0, "duration": 0, "score": 50, "datasource": "bgp"},
   {"start": 1780660800, "score": 10, "datasource": "bgp"}
@@ -95,12 +98,75 @@ func TestIODAFetchNormalizes(t *testing.T) {
 		t.Errorf("country scope wrong: %+v", country.Scope)
 	}
 	if country.Severity != "warning" || country.End.IsZero() {
-		t.Errorf("score 80 + duration must map warning/ended, got %s end=%v", country.Severity, country.End)
+		t.Errorf("30%% for half an hour must map warning/ended, got %s end=%v", country.Severity, country.End)
 	}
 
 	flat := events[2]
 	if flat.Scope.Kind != ScopeASN || flat.Scope.Code != "AS3356" || flat.Severity != "info" {
 		t.Errorf("flat-location item wrong: %+v", flat)
+	}
+}
+
+// iodaAnswers stands in for the service: it answers what it is asked for, in the shape that
+// the service has. The events are made up.
+type iodaAnswers struct {
+	events map[string]string // entity type → events
+	asked  []url.Values
+}
+
+func (f *iodaAnswers) Do(req *http.Request) (*http.Response, error) {
+	q := req.URL.Query()
+	f.asked = append(f.asked, q)
+	body := `{"type":"outages.events","error":null,"data":[` + f.events[q.Get("entityType")] + `]}`
+	return &http.Response{StatusCode: http.StatusOK, Body: io.NopCloser(strings.NewReader(body))}, nil
+}
+
+func TestIODAReadsWhatTheServiceSends(t *testing.T) {
+	now := time.Now()
+	event := func(place, name, signal string, began, length time.Duration, missing float64) string {
+		return fmt.Sprintf(`{"location":%q,"start":%d,"duration":%d,"uncertainty":null,"method":"median","datasource":%q,"status":0,"fraction":null,"score":%f,"location_name":%q,"overlaps_window":true}`,
+			place, now.Add(-began).Unix(), int(length.Seconds()), signal, missing*length.Minutes(), name)
+	}
+	service := &iodaAnswers{events: map[string]string{
+		"asn": strings.Join([]string{
+			event("asn/64500", "AS64500 (EXAMPLE-NET)", "bgp", time.Hour, time.Hour+3*time.Minute, 82), // up to the newest measurement
+			event("asn/64501", "AS64501 (SMALL-NET)", "ping-slash24", 2*time.Hour, time.Hour, 28),
+			event("asn/64502", "AS64502", "merit-nt", 5*time.Hour, 15*time.Minute, 97),
+		}, ","),
+		"country": event("country/BR", "Brazil", "bgp", 30*time.Minute, 30*time.Minute, 51),
+	}}
+	events, err := NewIODA(service).Fetch(t.Context(), now.Add(-48*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, e := range events {
+		got = append(got, fmt.Sprintf("%s %s %.2f ongoing=%t: %s", scopeLabel(e.Scope), e.Severity, e.Confidence, e.Ongoing(now), e.Summary))
+	}
+	want := []string{
+		"Brazil (BR) critical 0.51 ongoing=true: About 51% of its addresses had no public route.",
+		"EXAMPLE-NET (AS64500) critical 0.82 ongoing=true: About 82% of its addresses had no public route.",
+		"SMALL-NET (AS64501) warning 0.28 ongoing=false: About 28% of its address blocks did not answer.",
+		"AS64502 warning 0.97 ongoing=false: About 97% of the background traffic that normally comes from it was missing.",
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("read:\n%s\nwant:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	for _, q := range service.asked {
+		// Without this order the service begins with the oldest events of the last weeks.
+		if q.Get("orderBy") != "time/desc" || q.Get("limit") == "" || q.Get("from") == "" || q.Get("until") == "" {
+			t.Errorf("asked for %v", q)
+		}
+	}
+
+	// Places that no address can be put in are left out, also when a mirror holds them.
+	service.events = map[string]string{
+		"asn":     event("geoasn/64500-BR", "EXAMPLE-NET -- Brazil", "bgp", time.Hour, time.Hour, 82),
+		"country": event("asn/64500", "AS64500 (EXAMPLE-NET)", "bgp", time.Hour, time.Hour, 82),
+	}
+	service.events["asn"] += "," + service.events["country"]
+	if events, err := NewIODA(service).Fetch(t.Context(), now.Add(-48*time.Hour)); err != nil || len(events) != 1 {
+		t.Errorf("a mirror's answer gave %d events (%v), want the one network once", len(events), err)
 	}
 }
 

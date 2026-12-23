@@ -161,12 +161,12 @@ func TestRPKISnapshotRefusesDisabledAmbiguousAndExpiredSourcesBeyondIPCache(t *t
 			t.Fatal("unadmitted validation published partial source evidence", verdict, proof, err)
 		}
 	}
-	en.setEnabled(loaded.Descriptor().Name, false)
+	en.SetEnabled(loaded.Descriptor().Name, false)
 	disabled := en.RPKI(now)
 	if disabled.Enabled || disabled.Current || sameRPKITestGeneration(current, disabled) {
 		t.Fatal("disabled RPKI source survived address cache", disabled)
 	}
-	en.setEnabled(loaded.Descriptor().Name, true)
+	en.SetEnabled(loaded.Descriptor().Name, true)
 	stale := en.RPKI(now.Add(2 * time.Hour))
 	if stale.Current || sameRPKITestGeneration(current, stale) {
 		t.Fatal("expired validator source survived snapshot identity", stale)

@@ -10,6 +10,8 @@ import (
 	"context"
 	"errors"
 	"net/netip"
+	"reflect"
+	"slices"
 	"strconv"
 	"time"
 
@@ -30,8 +32,12 @@ func (s *Server) publishBGPVisibility(ctx context.Context, tenant tenancy.ID, id
 		return tenancy.ErrNoTenant
 	}
 	ctx = tenancy.WithSiloTableLock(tenancy.WithTenant(ctx, tenant))
-	var emitted *incident.Incident
-	var opened bool
+	type outcome struct {
+		incident *incident.Incident
+		opened   bool
+	}
+	var emitted []outcome
+	list := s.openDataEnricher.RPKI(time.Now())
 	err := tenancy.InTenant(ctx, s.pool, func(ctx context.Context, sc tenancy.Scope) error {
 		if err := tenancy.AcquireTenantWriteLease(ctx, sc); err != nil {
 			return err
@@ -51,40 +57,76 @@ func (s *Server) publishBGPVisibility(ctx context.Context, tenant tenancy.ID, id
 		}
 		storage := store.BGPVisibility{}
 		added, err := storage.Record(ctx, sc, id, point)
-		if err != nil || !added || !eligibleForAlert || point.Counts == nil || point.ObservedAt.Before(monitor.CreatedAt) {
+		if err != nil || !added || point.Counts == nil {
 			return err
 		}
-		prior, err := storage.Previous(ctx, sc, id, point)
-		if errors.Is(err, pgx.ErrNoRows) {
+		// A point from before the watch began, or one read late, says how things are. It is
+		// no reason to tell anyone.
+		tell := eligibleForAlert && !point.ObservedAt.Before(monitor.CreatedAt)
+		findings := originFindings(ctx, monitor, point, list)
+		var signals []incident.Signal
+		if tell {
+			signals = tellOriginFindings(ctx, tenant, monitor, point, findings, list)
+		}
+		if nearby := nearbyRoutes(point); !slices.Equal(findings, monitor.Findings) || !reflect.DeepEqual(nearby, monitor.Nearby) {
+			if err := storage.SetLook(ctx, sc, id, findings, nearby); err != nil {
+				return err
+			}
+		}
+		if !tell {
 			return nil
 		}
-		if err != nil {
+		prior, err := storage.Previous(ctx, sc, id, point)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
-		kind := bgpVisibilityAlertKind(monitor, prior, point)
-		if kind == "" {
+		if err == nil {
+			if kind := bgpVisibilityAlertKind(monitor, prior, point); kind != "" {
+				signals = append(signals, bgpVisibilityAlertSignal(tenant, monitor, point, kind))
+			}
+		}
+		if len(signals) == 0 {
 			return nil
 		}
 		if _, err := sc.Q.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('incident:'||$1::text,0))`, tenant.String()); err != nil {
 			return err
 		}
+		var wasOpened bool
 		correlator := incident.NewCorrelator(pgIncidentTxStore{scope: sc}, window, s.log,
-			incident.WithObserver(func(_ context.Context, _ *incident.Incident, wasOpened bool) { opened = wasOpened }))
-		signal := bgpVisibilityAlertSignal(tenant, monitor, point, kind)
-		emitted, err = correlator.Ingest(ctx, signal)
-		if err != nil {
-			return err
+			incident.WithObserver(func(_ context.Context, _ *incident.Incident, opened bool) { wasOpened = opened }))
+		for _, signal := range signals {
+			found, err := correlator.Ingest(ctx, signal)
+			if err != nil {
+				return err
+			}
+			if found == nil || found.ID == "" || found.TenantID != tenant.String() {
+				return store.ErrBGPVisibilityInput
+			}
+			emitted = append(emitted, outcome{found, wasOpened})
+			if err := audit.TenantRecord(ctx, sc, "system", "bgp.visibility.alert", monitor.ID,
+				map[string]any{"incident_id": found.ID, "kind": signal.Kind, "prefix": signal.Prefix, "archive_sha256": point.ArchiveSHA256}); err != nil {
+				return err
+			}
 		}
-		if emitted == nil || emitted.ID == "" || emitted.TenantID != tenant.String() {
-			return store.ErrBGPVisibilityInput
-		}
-		return audit.TenantRecord(ctx, sc, "system", "bgp.visibility.alert", monitor.ID,
-			map[string]any{"incident_id": emitted.ID, "kind": kind, "archive_sha256": point.ArchiveSHA256})
+		return nil
 	})
-	if err == nil && emitted != nil && observer != nil {
-		observer(ctx, emitted, opened)
+	if err != nil || observer == nil {
+		return err
 	}
-	return err
+	for _, each := range emitted {
+		observer(ctx, each.incident, each.opened)
+	}
+	return nil
+}
+
+// nearbyRoutes says what is around a prefix and inside it, which explains a prefix that has no
+// route of its own.
+func nearbyRoutes(point store.BGPVisibilityObservation) store.BGPNearbyRoutes {
+	out := store.BGPNearbyRoutes{Larger: point.Covering, SmallerCount: len(point.MoreSpecifics), SmallerMore: point.TooManySpecifics}
+	if out.SmallerCount > 0 {
+		out.Smaller = point.MoreSpecifics[:min(out.SmallerCount, store.MaxBGPNearbyRoutes)]
+	}
+	return out
 }
 
 func bgpVisibilityAlertKind(monitor store.BGPVisibilityMonitor, prior, point store.BGPVisibilityObservation) string {

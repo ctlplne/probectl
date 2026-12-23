@@ -10,7 +10,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"net/netip"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -36,8 +38,49 @@ type BGPVisibilityMonitor struct {
 	MinimumVisibleBasisPoints int          `json:"minimum_visible_basis_points"`
 	AlertOnPartial            bool         `json:"alert_on_partial"`
 	AlertOnLoss               bool         `json:"alert_on_loss"`
-	CreatedAt                 time.Time    `json:"created_at"`
+	// ExpectedOrigins are the networks that may announce the prefix or a part of it.
+	// AlertOnOrigin reports any other one that does.
+	ExpectedOrigins []uint32 `json:"expected_origins"`
+	AlertOnOrigin   bool     `json:"alert_on_origin"`
+	// AlertOnRPKIInvalid reports an announcement that breaks the signed route origins.
+	AlertOnRPKIInvalid bool               `json:"alert_on_rpki_invalid"`
+	Findings           []BGPOriginFinding `json:"findings"`
+	Nearby             BGPNearbyRoutes    `json:"-"`
+	CreatedAt          time.Time          `json:"created_at"`
 }
+
+// BGPNearbyRoutes are the routes around a watched prefix and inside it, as of the last look.
+type BGPNearbyRoutes struct {
+	Larger *bgp.PublicNearbyRoute `json:"larger,omitempty"` // the smallest one around the prefix
+	// Smaller holds the first MaxBGPNearbyRoutes of SmallerCount routes. SmallerMore says that
+	// there are more than are counted.
+	Smaller      []bgp.PublicNearbyRoute `json:"smaller,omitempty"`
+	SmallerCount int                     `json:"smaller_count,omitempty"`
+	SmallerMore  bool                    `json:"smaller_more,omitempty"`
+}
+
+// MaxBGPNearbyRoutes bounds the smaller routes that are kept with a watched prefix.
+const MaxBGPNearbyRoutes = 20
+
+// BGPOriginFinding is something wrong with who announces a watched prefix, as of the last look.
+type BGPOriginFinding struct {
+	Kind      string       `json:"kind"` // "unexpected_origin" or "rpki_invalid"
+	Prefix    netip.Prefix `json:"prefix"`
+	ASN       uint32       `json:"asn"`
+	Collector string       `json:"collector"`
+	Peers     int          `json:"peers"`
+	Since     time.Time    `json:"since"`
+	// Told says that it was reported, so that a lasting problem is reported once.
+	Told bool `json:"told"`
+}
+
+const (
+	BGPUnexpectedOrigin = "unexpected_origin"
+	BGPRPKIInvalid      = "rpki_invalid"
+)
+
+// MaxBGPExpectedOrigins bounds the networks one watched prefix may name.
+const MaxBGPExpectedOrigins = 32
 
 type BGPVisibilityCounts struct {
 	EligiblePeers        int                          `json:"eligible_peers"`
@@ -58,9 +101,15 @@ type BGPVisibilityObservation struct {
 	MinimumPeerRoutes int                  `json:"minimum_peer_routes"`
 	Availability      string               `json:"availability"`
 	Counts            *BGPVisibilityCounts `json:"counts,omitempty"`
+	// MoreSpecifics are the smaller routes inside the prefix at this point, and Covering is
+	// the larger one around it. They are kept with the monitor, not with its history.
+	MoreSpecifics    []bgp.PublicNearbyRoute `json:"-"`
+	TooManySpecifics bool                    `json:"-"`
+	Covering         *bgp.PublicNearbyRoute  `json:"-"`
 }
 
-const bgpVisibilityMonitorColumns = `id::text,prefix::text,minimum_visible_basis_points,alert_on_partial,alert_on_loss,created_at`
+const bgpVisibilityMonitorColumns = `id::text,prefix::text,minimum_visible_basis_points,alert_on_partial,alert_on_loss,
+ expected_origins,alert_on_origin,alert_on_rpki_invalid,findings,nearby,created_at`
 
 func (BGPVisibility) ListMonitors(ctx context.Context, sc tenancy.Scope) ([]BGPVisibilityMonitor, error) {
 	if err := verifyBGPVisibilityScope(ctx, sc); err != nil {
@@ -91,9 +140,16 @@ func (BGPVisibility) SaveMonitor(ctx context.Context, sc tenancy.Scope, monitor 
 		return BGPVisibilityMonitor{}, err
 	}
 	if !monitor.Prefix.IsValid() || monitor.Prefix != monitor.Prefix.Masked() || monitor.Prefix.Addr().Is4In6() ||
-		monitor.MinimumVisibleBasisPoints < 1 || monitor.MinimumVisibleBasisPoints > 10000 {
+		monitor.MinimumVisibleBasisPoints < 1 || monitor.MinimumVisibleBasisPoints > 10000 ||
+		len(monitor.ExpectedOrigins) > MaxBGPExpectedOrigins || slices.Contains(monitor.ExpectedOrigins, 0) ||
+		monitor.AlertOnOrigin && len(monitor.ExpectedOrigins) == 0 {
 		return BGPVisibilityMonitor{}, ErrBGPVisibilityInput
 	}
+	origins := make([]int64, 0, len(monitor.ExpectedOrigins))
+	for _, asn := range monitor.ExpectedOrigins {
+		origins = append(origins, int64(asn))
+	}
+	slices.Sort(origins)
 	if err := tenancy.AcquireTenantWriteLease(ctx, sc); err != nil {
 		return BGPVisibilityMonitor{}, err
 	}
@@ -109,11 +165,72 @@ func (BGPVisibility) SaveMonitor(ctx context.Context, sc tenancy.Scope, monitor 
 		return BGPVisibilityMonitor{}, ErrBGPVisibilityInput
 	}
 	return scanBGPVisibilityMonitor(sc.Q.QueryRow(ctx, `INSERT INTO bgp_visibility_monitors
- (tenant_id,prefix,minimum_visible_basis_points,alert_on_partial,alert_on_loss) VALUES ($1,$2,$3,$4,$5)
+ (tenant_id,prefix,minimum_visible_basis_points,alert_on_partial,alert_on_loss,expected_origins,alert_on_origin,alert_on_rpki_invalid)
+ VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
  ON CONFLICT (tenant_id,prefix) DO UPDATE SET minimum_visible_basis_points=EXCLUDED.minimum_visible_basis_points,
- alert_on_partial=EXCLUDED.alert_on_partial,alert_on_loss=EXCLUDED.alert_on_loss RETURNING `+bgpVisibilityMonitorColumns,
-		sc.Tenant.String(), monitor.Prefix, monitor.MinimumVisibleBasisPoints, monitor.AlertOnPartial, monitor.AlertOnLoss))
+ alert_on_partial=EXCLUDED.alert_on_partial,alert_on_loss=EXCLUDED.alert_on_loss,expected_origins=EXCLUDED.expected_origins,
+ alert_on_origin=EXCLUDED.alert_on_origin,alert_on_rpki_invalid=EXCLUDED.alert_on_rpki_invalid,
+ findings=CASE WHEN (bgp_visibility_monitors.expected_origins,bgp_visibility_monitors.alert_on_origin,bgp_visibility_monitors.alert_on_rpki_invalid)
+  IS DISTINCT FROM (EXCLUDED.expected_origins,EXCLUDED.alert_on_origin,EXCLUDED.alert_on_rpki_invalid) THEN NULL ELSE bgp_visibility_monitors.findings END
+ RETURNING `+bgpVisibilityMonitorColumns,
+		sc.Tenant.String(), monitor.Prefix, monitor.MinimumVisibleBasisPoints, monitor.AlertOnPartial, monitor.AlertOnLoss,
+		origins, monitor.AlertOnOrigin, monitor.AlertOnRPKIInvalid))
 }
+
+// SetLook records what is wrong with who announces the prefix, and which routes are near it,
+// as of the last look.
+func (BGPVisibility) SetLook(ctx context.Context, sc tenancy.Scope, id string, findings []BGPOriginFinding, nearby BGPNearbyRoutes) error {
+	if err := verifyBGPVisibilityScope(ctx, sc); err != nil {
+		return err
+	}
+	if !bgpVisibilityID(id) {
+		return ErrBGPVisibilityInput
+	}
+	wrong, err := json.Marshal(findings)
+	if err != nil {
+		return err
+	}
+	near, err := json.Marshal(nearby)
+	if err != nil {
+		return err
+	}
+	_, err = sc.Q.Exec(ctx, `UPDATE bgp_visibility_monitors SET findings=$3::jsonb,nearby=$4::jsonb WHERE tenant_id=$1 AND id=$2`,
+		sc.Tenant.String(), id, wrong, near)
+	return err
+}
+
+// Latest returns the newest observation of every monitor that has one, by monitor.
+func (BGPVisibility) Latest(ctx context.Context, sc tenancy.Scope) (map[string]BGPVisibilityObservation, error) {
+	if err := verifyBGPVisibilityScope(ctx, sc); err != nil {
+		return nil, err
+	}
+	rows, err := sc.Q.Query(ctx, `SELECT monitor.id::text,`+bgpVisibilityPointColumns+` FROM bgp_visibility_monitors monitor
+ CROSS JOIN LATERAL (SELECT * FROM bgp_visibility_points point WHERE point.tenant_id=monitor.tenant_id AND point.monitor_id=monitor.id
+  ORDER BY point.observed_at DESC,point.source,point.collector LIMIT 1) latest
+ WHERE monitor.tenant_id=$1`, sc.Tenant.String())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]BGPVisibilityObservation{}
+	for rows.Next() {
+		var id string
+		point, err := scanBGPVisibilityObservation(prefixedRow{rows, &id})
+		if err != nil {
+			return nil, err
+		}
+		out[id] = point
+	}
+	return out, rows.Err()
+}
+
+// prefixedRow scans a leading column besides those a scan function knows.
+type prefixedRow struct {
+	row   pgx.Row
+	first any
+}
+
+func (r prefixedRow) Scan(into ...any) error { return r.row.Scan(append([]any{r.first}, into...)...) }
 
 func (BGPVisibility) DeleteMonitor(ctx context.Context, sc tenancy.Scope, id string) error {
 	if err := verifyBGPVisibilityScope(ctx, sc); err != nil {
@@ -146,12 +263,33 @@ func BGPVisibilityMonitorInScope(ctx context.Context, sc tenancy.Scope, id strin
 func scanBGPVisibilityMonitor(row pgx.Row) (BGPVisibilityMonitor, error) {
 	var out BGPVisibilityMonitor
 	var prefix string
-	err := row.Scan(&out.ID, &prefix, &out.MinimumVisibleBasisPoints, &out.AlertOnPartial, &out.AlertOnLoss, &out.CreatedAt)
+	var origins []int64
+	var findings, nearby []byte
+	err := row.Scan(&out.ID, &prefix, &out.MinimumVisibleBasisPoints, &out.AlertOnPartial, &out.AlertOnLoss,
+		&origins, &out.AlertOnOrigin, &out.AlertOnRPKIInvalid, &findings, &nearby, &out.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return BGPVisibilityMonitor{}, ErrBGPVisibilityMissing
 	}
 	if err != nil {
 		return BGPVisibilityMonitor{}, err
+	}
+	out.ExpectedOrigins = make([]uint32, 0, len(origins))
+	for _, asn := range origins {
+		if asn < 1 || asn > math.MaxUint32 {
+			return BGPVisibilityMonitor{}, ErrBGPVisibilityInput
+		}
+		out.ExpectedOrigins = append(out.ExpectedOrigins, uint32(asn))
+	}
+	out.Findings = []BGPOriginFinding{}
+	if len(findings) > 0 {
+		if err := json.Unmarshal(findings, &out.Findings); err != nil {
+			return BGPVisibilityMonitor{}, err
+		}
+	}
+	if len(nearby) > 0 {
+		if err := json.Unmarshal(nearby, &out.Nearby); err != nil {
+			return BGPVisibilityMonitor{}, err
+		}
 	}
 	out.Prefix, err = netip.ParsePrefix(prefix)
 	return out, err

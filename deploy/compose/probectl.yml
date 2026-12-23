@@ -258,6 +258,9 @@ services:
       # live under the same operator-owned persistent volume. Lifecycle
       # export/erase inventories and deletes this exact tenant-prefixed store.
       PROBECTL_OBJECTSTORE_DIR: ${PROBECTL_OBJECTSTORE_DIR:-/var/lib/probectl/objects}
+      # Public route tables and lists, once someone turns a public data source on.
+      # About 1 GB, and no loss: they are downloaded again.
+      PROBECTL_PUBLIC_DATA_DIR: ${PROBECTL_PUBLIC_DATA_DIR:-/var/lib/probectl/public-data}
       # FX-48 (F33): a sensitive read served while the writer is fenced during
       # a failover seals its audit event here before it is served, so a
       # restarted control plane replays it instead of losing it.

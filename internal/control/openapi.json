@@ -283,6 +283,26 @@
         }
       }
     },
+    "/v1/flows/peering-candidates": {
+      "get": {
+        "operationId": "listPeeringCandidates",
+        "x-probectl-lifecycle": {"stage": "preview"},
+        "summary": "List the networks worth peering with: those that most traffic goes to and comes from",
+        "x-required-permission": "flow.read",
+        "tags": ["flows"],
+        "parameters": [
+          {"$ref": "#/components/parameters/TenantHeader"},
+          {"name": "own_asn", "in": "query", "description": "Your network's number. It leaves your own network out and finds the exchanges where both of you are.", "schema": {"type": "string", "maxLength": 12}},
+          {"name": "window", "in": "query", "description": "How far back to count, such as 24h.", "schema": {"type": "string", "default": "24h"}},
+          {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "maximum": 50, "default": 25}}
+        ],
+        "responses": {
+          "200": {"description": "The networks, most traffic first", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PeeringCandidateList"}}}},
+          "400": {"$ref": "#/components/responses/ErrorResponse"}
+        },
+        "x-probectl-pagination": {"mode": "bounded", "max_items": 50, "reason": "A ranking of the largest networks, not a listing of all."}
+      }
+    },
     "/v1/flows/peering-estimate": {
       "post": {
         "operationId": "estimateFlowPeering",
@@ -7681,7 +7701,7 @@
       "get": {
         "operationId": "listBGPVisibilityMonitors",
         "x-probectl-lifecycle": {"stage": "preview"},
-        "summary": "List the tenant's monitored BGP prefixes",
+        "summary": "List the tenant's watched BGP prefixes and how each looks right now",
         "x-required-permission": "events.read",
         "tags": ["bgp"],
         "parameters": [{"$ref": "#/components/parameters/TenantHeader"}],
@@ -7698,7 +7718,7 @@
       "put": {
         "operationId": "saveBGPVisibilityMonitor",
         "x-probectl-lifecycle": {"stage": "preview"},
-        "summary": "Set the visibility monitor and alert choices for an exact prefix",
+        "summary": "Watch an exact prefix and choose what to report about it",
         "x-required-permission": "alert.write",
         "tags": ["bgp"],
         "parameters": [{"$ref": "#/components/parameters/TenantHeader"}],
@@ -14378,14 +14398,43 @@
       "get": {
         "x-required-permission": "metrics.read",
         "operationId": "getOutages",
-        "summary": "Collective internet-outage view (S47a)",
+        "summary": "Internet outages, and whether they touch what you test",
         "tags": [
           "outage"
         ],
-        "description": "The collective internet-outage view for the caller's tenant: shared public outage events (IODA / Cloudflare Radar — opt-in feeds, ingested once) annotated with THIS tenant's affected tests, the tenant's own vantage-detected outages, per-feed health + AUP provenance, and coverage notes. Honesty contract: coverage = your vantage points + public open data — probectl does not operate a global probe fleet; scope_resolution=false reports that IP enrichment is off and correlation is degraded; outage_running=false distinguishes an unwired engine.",
+        "description": "Says whether a provider is down or only you: tested lists the networks and countries that the tenant's tests reach, with how many of those tests fail and whether an outage is reported there right now. events holds the outages that public sources report (shared and fetched once, off until somebody turns them on), each with the tenant's own affected tests; what the tenant tests comes first, then what is still going on, then the worst. vantage_events holds the outages that the tenant's own tests show. probectl has no test points of its own around the world: it sees what your tests and public sources see. scope_resolution=false means that no source says which network an address belongs to, so outages cannot be compared with your tests. outage_running=false means that the server does not run this view.",
         "parameters": [
           {
             "$ref": "#/components/parameters/TenantHeader"
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Lists only outages of networks and countries whose name contains this, or whose code is this, such as cloudflare, AS64500 or BR.",
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            }
+          },
+          {
+            "name": "ongoing",
+            "in": "query",
+            "description": "true lists only what is still going on.",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "How many outages to list. events_total says how many match.",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 500,
+              "default": 100
+            }
           }
         ],
         "responses": {
@@ -14404,6 +14453,51 @@
                     },
                     "scope_resolution": {
                       "type": "boolean"
+                    },
+                    "events_total": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "description": "How many reported outages match, listed or not."
+                    },
+                    "tested": {
+                      "type": "array",
+                      "description": "The networks and countries that the tenant's tests reach, those with trouble first.",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "scope",
+                          "targets",
+                          "failing"
+                        ],
+                        "properties": {
+                          "scope": {
+                            "type": "object",
+                            "properties": {
+                              "kind": {
+                                "type": "string"
+                              },
+                              "code": {
+                                "type": "string"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "targets": {
+                            "type": "integer",
+                            "description": "Targets there with a result in the last 15 minutes."
+                          },
+                          "failing": {
+                            "type": "integer",
+                            "description": "How many of them mostly fail."
+                          },
+                          "reported": {
+                            "type": "string",
+                            "description": "The id of an outage that a public source reports there right now."
+                          }
+                        }
+                      }
                     },
                     "events": {
                       "type": "array",
@@ -14466,6 +14560,10 @@
                           },
                           "ongoing": {
                             "type": "boolean"
+                          },
+                          "tested": {
+                            "type": "boolean",
+                            "description": "The tenant has a test there."
                           },
                           "affected_tests": {
                             "type": "array",
@@ -14553,8 +14651,8 @@
         },
         "x-probectl-pagination": {
           "mode": "bounded",
-          "max_items": 4096,
-          "reason": "Outage view is bounded by per-tenant target/history/correlation caps and feed retention."
+          "max_items": 500,
+          "reason": "limit bounds the reported outages, and per-tenant caps bound the rest."
         }
       }
     },
@@ -16485,6 +16583,61 @@
             }
           }
         }
+      }
+    },
+    "/v1/public-data": {
+      "get": {
+        "operationId": "listPublicData",
+        "x-probectl-lifecycle": {"stage": "preview"},
+        "summary": "List the shared public data sources and whether each is on",
+        "x-required-permission": "governance.read",
+        "tags": ["operability"],
+        "parameters": [{"$ref": "#/components/parameters/TenantHeader"}],
+        "responses": {
+          "200": {"description": "Every source with its state", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PublicDataList"}}}}
+        },
+        "x-probectl-pagination": {"mode": "bounded", "max_items": 16, "reason": "There is a fixed set of sources."}
+      }
+    },
+    "/v1/public-data/{source}": {
+      "put": {
+        "operationId": "switchPublicData",
+        "x-probectl-lifecycle": {"stage": "preview"},
+        "summary": "Turn a shared public data source on or off for the whole server",
+        "description": "Every source is off until someone turns it on. Turning one on lets the server fetch from its publisher. Only a server that hosts one tenant allows it here, and a setting on the server wins. The change leaves an audit record.",
+        "x-required-permission": "governance.write",
+        "tags": ["operability"],
+        "parameters": [
+          {"$ref": "#/components/parameters/TenantHeader"},
+          {"name": "source", "in": "path", "required": true, "schema": {"type": "string", "enum": ["networks", "outages", "routes", "route-origins", "threats"]}}
+        ],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PublicDataSwitch"}}}},
+        "responses": {
+          "200": {"description": "The source in its new state", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PublicDataSource"}}}},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "404": {"$ref": "#/components/responses/ErrorResponse"},
+          "409": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "503": {"$ref": "#/components/responses/ErrorResponse"}
+        }
+      }
+    },
+    "/v1/opendata/networks": {
+      "get": {
+        "operationId": "listNetworkNames",
+        "x-probectl-lifecycle": {"stage": "preview"},
+        "summary": "Look up what networks are called, by number",
+        "x-required-permission": "events.read",
+        "tags": ["operability"],
+        "parameters": [
+          {"$ref": "#/components/parameters/TenantHeader"},
+          {"name": "asn", "in": "query", "required": true, "description": "Up to 64 network numbers, separated by commas.", "schema": {"type": "string", "maxLength": 1024}}
+        ],
+        "responses": {
+          "200": {"description": "The names that are known", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NetworkNameList"}}}},
+          "400": {"$ref": "#/components/responses/ErrorResponse"}
+        },
+        "x-probectl-pagination": {"mode": "bounded", "max_items": 64, "reason": "A caller asks for at most 64 networks at a time."}
       }
     },
     "/v1/opendata/enrichment": {
@@ -38459,26 +38612,163 @@
           "prefix": {"type": "string", "description": "Canonical IPv4 or IPv6 CIDR."},
           "minimum_visible_basis_points": {"type": "integer", "minimum": 1, "maximum": 10000},
           "alert_on_partial": {"type": "boolean"},
-          "alert_on_loss": {"type": "boolean"}
+          "alert_on_loss": {"type": "boolean"},
+          "expected_origins": {"type": "array", "maxItems": 32, "description": "The networks that may announce the prefix or a part of it, by number.",
+            "items": {"type": "integer", "minimum": 1, "maximum": 4294967295}},
+          "alert_on_origin": {"type": "boolean", "description": "Report any other network that announces the prefix or a part of it. Needs expected_origins."},
+          "alert_on_rpki_invalid": {"type": "boolean", "description": "Report an announcement that breaks the signed route origins (RPKI invalid)."}
+        }
+      },
+      "BGPOriginFinding": {
+        "type": "object",
+        "description": "Something wrong with who announces a watched prefix, as of the latest look.",
+        "required": ["kind", "prefix", "asn", "collector", "peers", "since", "told"],
+        "properties": {
+          "kind": {"type": "string", "enum": ["unexpected_origin", "rpki_invalid"]},
+          "prefix": {"type": "string", "description": "The prefix that is announced: the watched one or a part of it."},
+          "asn": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+          "collector": {"type": "string"},
+          "peers": {"type": "integer", "minimum": 1, "maximum": 65535, "description": "How many of the collector's networks see it."},
+          "since": {"type": "string", "format": "date-time"},
+          "told": {"type": "boolean", "description": "Whether an incident reported it."}
         }
       },
       "BGPVisibilityMonitor": {
         "type": "object",
-        "required": ["id", "prefix", "minimum_visible_basis_points", "alert_on_partial", "alert_on_loss", "created_at"],
+        "required": ["id", "prefix", "minimum_visible_basis_points", "alert_on_partial", "alert_on_loss",
+          "expected_origins", "alert_on_origin", "alert_on_rpki_invalid", "findings", "created_at"],
         "properties": {
           "id": {"type": "string", "format": "uuid"},
           "prefix": {"type": "string"},
           "minimum_visible_basis_points": {"type": "integer", "minimum": 1, "maximum": 10000},
           "alert_on_partial": {"type": "boolean"},
           "alert_on_loss": {"type": "boolean"},
+          "expected_origins": {"type": "array", "maxItems": 32, "items": {"type": "integer", "minimum": 1, "maximum": 4294967295}},
+          "alert_on_origin": {"type": "boolean"},
+          "alert_on_rpki_invalid": {"type": "boolean"},
+          "findings": {"type": "array", "items": {"$ref": "#/components/schemas/BGPOriginFinding"}},
           "created_at": {"type": "string", "format": "date-time"}
+        }
+      },
+      "BGPWatchedOrigin": {
+        "type": "object",
+        "description": "A network that announces the watched prefix.",
+        "required": ["asn", "peers", "rpki"],
+        "properties": {
+          "asn": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+          "name": {"type": "string", "description": "What the network is called, when the public names of networks are on."},
+          "peers": {"type": "integer", "minimum": 1, "maximum": 65535},
+          "rpki": {"type": "string", "enum": ["valid", "invalid", "not_found", "unknown"],
+            "description": "Whether the signed route origins allow it. unknown: there is no current list to compare with."}
+        }
+      },
+      "BGPWatchedPrefix": {
+        "description": "A monitored prefix with how it looks right now.",
+        "allOf": [
+          {"$ref": "#/components/schemas/BGPVisibilityMonitor"},
+          {"type": "object", "required": ["origins", "smaller", "smaller_count", "smaller_more"], "properties": {
+            "latest": {"$ref": "#/components/schemas/BGPVisibilityObservation"},
+            "origins": {"type": "array", "maxItems": 4096, "items": {"$ref": "#/components/schemas/BGPWatchedOrigin"}},
+            "larger": {"$ref": "#/components/schemas/BGPWatchedRoute"},
+            "smaller": {"type": "array", "maxItems": 20, "description": "The first of the routes inside the prefix.", "items": {"$ref": "#/components/schemas/BGPWatchedRoute"}},
+            "smaller_count": {"type": "integer", "minimum": 0, "description": "How many routes there are inside the prefix."},
+            "smaller_more": {"type": "boolean", "description": "There are more routes inside the prefix than are counted."}}}
+        ]
+      },
+      "BGPWatchedRoute": {
+        "type": "object",
+        "description": "A route near a monitored prefix: larger is the smallest one around it, which carries a prefix that has no route of its own, and smaller ones are inside it.",
+        "required": ["prefix", "origins"],
+        "properties": {
+          "prefix": {"type": "string"},
+          "origins": {"type": "array", "items": {"$ref": "#/components/schemas/BGPWatchedOrigin"}}
         }
       },
       "BGPVisibilityMonitorList": {
         "type": "object",
         "required": ["items"],
         "properties": {"items": {"type": "array", "maxItems": 128, "items": {
-          "$ref": "#/components/schemas/BGPVisibilityMonitor"}}}
+          "$ref": "#/components/schemas/BGPWatchedPrefix"}}}
+      },
+      "PublicDataSource": {
+        "type": "object",
+        "description": "One shared public data source. It is fetched once for the whole server and holds nothing of a tenant's.",
+        "required": ["source", "on", "decided_by", "items"],
+        "properties": {
+          "source": {"type": "string", "enum": ["networks", "outages", "routes", "route-origins", "threats"]},
+          "on": {"type": "boolean"},
+          "decided_by": {"type": "string", "enum": ["server", "console"], "description": "server: a setting on the server decides, and the console cannot change it."},
+          "changed_by": {"type": "string"},
+          "changed_at": {"type": "string", "format": "date-time"},
+          "status": {"type": "string", "enum": ["starting", "ok", "failed"], "description": "How fetching goes. Present while the source is on."},
+          "detail": {"type": "string", "description": "What it is doing, or why it failed."},
+          "items": {"type": "integer", "format": "int64", "minimum": 0, "description": "How much it holds: addresses looked up, outages, prefixes followed, signed origins or known addresses."},
+          "last_success": {"type": "string", "format": "date-time"}
+        }
+      },
+      "PublicDataList": {
+        "type": "object",
+        "required": ["items", "changeable"],
+        "properties": {
+          "items": {"type": "array", "maxItems": 16, "items": {"$ref": "#/components/schemas/PublicDataSource"}},
+          "changeable": {"type": "boolean", "description": "Whether sources may be switched here at all. Only a server that hosts one tenant allows it."},
+          "reason": {"type": "string", "description": "Why they may not."}
+        }
+      },
+      "PublicDataSwitch": {
+        "type": "object",
+        "required": ["on"],
+        "properties": {"on": {"type": "boolean"}}
+      },
+      "NetworkName": {
+        "type": "object",
+        "required": ["asn", "name"],
+        "properties": {
+          "asn": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+          "name": {"type": "string"}
+        }
+      },
+      "NetworkNameList": {
+        "type": "object",
+        "required": ["items", "configured"],
+        "properties": {
+          "items": {"type": "array", "maxItems": 64, "items": {"$ref": "#/components/schemas/NetworkName"}},
+          "configured": {"type": "boolean", "description": "Whether a source that knows the names is on."}
+        }
+      },
+      "PeeringExchange": {
+        "type": "object",
+        "required": ["id", "name"],
+        "properties": {"id": {"type": "integer", "minimum": 1}, "name": {"type": "string"}}
+      },
+      "PeeringCandidate": {
+        "type": "object",
+        "required": ["asn", "name", "bytes_in", "bytes_out", "bits_per_second", "shared", "exchanges"],
+        "properties": {
+          "asn": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+          "name": {"type": "string"},
+          "bytes_in": {"type": "integer", "format": "int64", "minimum": 0, "description": "From that network to you."},
+          "bytes_out": {"type": "integer", "format": "int64", "minimum": 0, "description": "From you to that network."},
+          "bits_per_second": {"type": "number", "description": "Both directions together, averaged over the window."},
+          "policy": {"type": "string", "description": "Whether the network says that it peers, in PeeringDB's words: Open, Selective, Restrictive or No."},
+          "shared": {"type": "array", "items": {"$ref": "#/components/schemas/PeeringExchange"}, "description": "The exchanges where both of you are. Needs own_asn."},
+          "exchanges": {"type": "integer", "minimum": 0, "description": "How many exchanges that network is at."}
+        }
+      },
+      "PeeringCandidateList": {
+        "type": "object",
+        "required": ["items", "window_seconds", "ingest_running", "networks_known", "directory_on", "own_exchanges"],
+        "properties": {
+          "items": {"type": "array", "maxItems": 50, "items": {"$ref": "#/components/schemas/PeeringCandidate"}},
+          "window_seconds": {"type": "integer", "format": "int64"},
+          "ingest_running": {"type": "boolean"},
+          "networks_known": {"type": "boolean", "description": "Whether the flow names networks at all."},
+          "directory_on": {"type": "boolean", "description": "Whether PeeringDB may be asked."},
+          "directory_error": {"type": "string"},
+          "own_asn": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+          "own_name": {"type": "string"},
+          "own_exchanges": {"type": "array", "items": {"$ref": "#/components/schemas/PeeringExchange"}}
+        }
       },
       "BGPVisibilityCounts": {
         "type": "object",
@@ -44716,8 +45006,8 @@
           },
           "reference_mode": {
             "type": "string",
-            "enum": ["weekly_representative"],
-            "description": "Use one actual representative reference from the four preceding weeks. Five- and ten-second flow-only volume that continues the observed weekly growth band needs independent corroboration, including when it reaches more addresses in a protected prefix. Omitting this mode selects the same clock in the preceding week."
+            "enum": ["weekly_representative", "fixed_limit"],
+            "description": "weekly_representative uses one actual representative reference from the four preceding weeks. Five- and ten-second flow-only volume that continues the observed weekly growth band needs independent corroboration, including when it reaches more addresses in a protected prefix. fixed_limit compares with nothing: traffic above a floor counts, whatever last week was like, so it works from the first minute of flow data; it needs windows of 60, 120 or 300 seconds, takes no application and ignores growth_basis_points. Omitting this mode selects the same clock in the preceding week."
           },
           "direction": {
             "type": "string",
@@ -44809,8 +45099,8 @@
           },
           "reference_mode": {
             "type": "string",
-            "enum": ["weekly_representative"],
-            "description": "Use one actual representative reference from the four preceding weeks. Omitting this selects the same clock in the preceding week."
+            "enum": ["weekly_representative", "fixed_limit"],
+            "description": "weekly_representative: one actual representative reference from the four preceding weeks. fixed_limit: the floors decided alone, and before only says what was measured a week earlier, zero when nothing was. Omitted: the same clock in the preceding week."
           },
           "direction": {
             "type": "string",

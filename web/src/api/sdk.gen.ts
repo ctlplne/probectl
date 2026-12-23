@@ -689,6 +689,16 @@ export interface BGPIRRSourcePosture {
   valid_until?: string
 }
 
+export interface BGPOriginFinding {
+  asn: number
+  collector: string
+  kind: "unexpected_origin" | "rpki_invalid"
+  peers: number
+  prefix: string
+  since: string
+  told: boolean
+}
+
 export interface BGPRPKICoveringAssertion {
   asn: number
   max_length: number
@@ -794,8 +804,12 @@ export interface BGPVisibilityHistory {
 
 export interface BGPVisibilityMonitor {
   alert_on_loss: boolean
+  alert_on_origin: boolean
   alert_on_partial: boolean
+  alert_on_rpki_invalid: boolean
   created_at: string
+  expected_origins: number[]
+  findings: BGPOriginFinding[]
   id: string
   minimum_visible_basis_points: number
   prefix: string
@@ -803,13 +817,16 @@ export interface BGPVisibilityMonitor {
 
 export interface BGPVisibilityMonitorInput {
   alert_on_loss?: boolean
+  alert_on_origin?: boolean
   alert_on_partial?: boolean
+  alert_on_rpki_invalid?: boolean
+  expected_origins?: number[]
   minimum_visible_basis_points: number
   prefix: string
 }
 
 export interface BGPVisibilityMonitorList {
-  items: BGPVisibilityMonitor[]
+  items: BGPWatchedPrefix[]
 }
 
 export interface BGPVisibilityObservation {
@@ -829,6 +846,37 @@ export interface BGPVisibilityObservation {
 export interface BGPVisibilityOrigin {
   asn: number
   peers: number
+}
+
+export interface BGPWatchedOrigin {
+  asn: number
+  name?: string
+  peers: number
+  rpki: "valid" | "invalid" | "not_found" | "unknown"
+}
+
+export interface BGPWatchedPrefix {
+  alert_on_loss: boolean
+  alert_on_origin: boolean
+  alert_on_partial: boolean
+  alert_on_rpki_invalid: boolean
+  created_at: string
+  expected_origins: number[]
+  findings: BGPOriginFinding[]
+  id: string
+  larger?: BGPWatchedRoute
+  latest?: BGPVisibilityObservation
+  minimum_visible_basis_points: number
+  origins: BGPWatchedOrigin[]
+  prefix: string
+  smaller: BGPWatchedRoute[]
+  smaller_count: number
+  smaller_more: boolean
+}
+
+export interface BGPWatchedRoute {
+  origins: BGPWatchedOrigin[]
+  prefix: string
 }
 
 export interface BMPConnectionLifecycle {
@@ -2976,7 +3024,7 @@ export interface FlowDDoSAssessment {
   detection?: FlowDDoSDetection
   direction: "ingress" | "egress"
   prefix: string
-  reference_mode?: "weekly_representative"
+  reference_mode?: "weekly_representative" | "fixed_limit"
   version: string
   view_id: string
 }
@@ -2991,7 +3039,7 @@ export interface FlowDDoSAssessmentInput {
   packets_floor: string
   period_seconds: number
   prefix: string
-  reference_mode?: "weekly_representative"
+  reference_mode?: "weekly_representative" | "fixed_limit"
   required_exporters?: string[]
   vector_share_basis_points: number
   version: string
@@ -4524,6 +4572,16 @@ export interface NetBoxTagPreviewTarget {
   target_kind: "exporter" | "device" | "interface" | "prefix" | "agent" | "test"
 }
 
+export interface NetworkName {
+  asn: number
+  name: string
+}
+
+export interface NetworkNameList {
+  configured: boolean
+  items: NetworkName[]
+}
+
 export interface OTLPTokenInfo {
   created_at: string
   id: string
@@ -4744,6 +4802,29 @@ export interface PathVantageList {
   items: PathVantage[]
 }
 
+export interface PeeringCandidate {
+  asn: number
+  bits_per_second: number
+  bytes_in: number
+  bytes_out: number
+  exchanges: number
+  name: string
+  policy?: string
+  shared: PeeringExchange[]
+}
+
+export interface PeeringCandidateList {
+  directory_error?: string
+  directory_on: boolean
+  ingest_running: boolean
+  items: PeeringCandidate[]
+  networks_known: boolean
+  own_asn?: number
+  own_exchanges: PeeringExchange[]
+  own_name?: string
+  window_seconds: number
+}
+
 export interface PeeringEstimateCoverage {
   complete_observed_inputs: boolean
   complete_routing_classification: boolean
@@ -4796,6 +4877,11 @@ export interface PeeringEstimateTarget {
   reason: string
   router_id?: string
   valid_until?: string
+}
+
+export interface PeeringExchange {
+  id: number
+  name: string
 }
 
 export interface PeeringRateEstimate {
@@ -4851,6 +4937,28 @@ export interface ProspectProviderAccessInput {
   access_revision: number
   allowed: boolean
   engagement_revision: number
+}
+
+export interface PublicDataList {
+  changeable: boolean
+  items: PublicDataSource[]
+  reason?: string
+}
+
+export interface PublicDataSource {
+  changed_at?: string
+  changed_by?: string
+  decided_by: "server" | "console"
+  detail?: string
+  items: number
+  last_success?: string
+  on: boolean
+  source: "networks" | "outages" | "routes" | "route-origins" | "threats"
+  status?: "starting" | "ok" | "failed"
+}
+
+export interface PublicDataSwitch {
+  on: boolean
 }
 
 export interface ReadinessAction {
@@ -7483,6 +7591,14 @@ export interface ListFlowIngestQualityRequest {
 
 export type ListFlowIngestQualityResponse = FlowIngestQualityResponse
 
+export interface ListPeeringCandidatesRequest {
+  ownAsn?: string
+  window?: string
+  limit?: number
+}
+
+export type ListPeeringCandidatesResponse = PeeringCandidateList
+
 export interface EstimateFlowPeeringRequest {
   body: PeeringEstimateInput
 }
@@ -8007,6 +8123,12 @@ export interface GetOpenDataEnrichmentRequest {
 
 export type GetOpenDataEnrichmentResponse = JsonObject
 
+export interface ListNetworkNamesRequest {
+  asn: string
+}
+
+export type ListNetworkNamesResponse = NetworkNameList
+
 export interface ListOtlpTokensRequest {
 }
 
@@ -8046,6 +8168,9 @@ export interface OtlpTracesRequest {
 export type OtlpTracesResponse = JsonObject
 
 export interface GetOutagesRequest {
+  q?: string
+  ongoing?: boolean
+  limit?: number
 }
 
 export type GetOutagesResponse = JsonObject
@@ -8060,6 +8185,18 @@ export interface PromRemoteWriteRequest {
 }
 
 export type PromRemoteWriteResponse = void
+
+export interface ListPublicDataRequest {
+}
+
+export type ListPublicDataResponse = PublicDataList
+
+export interface SwitchPublicDataRequest {
+  source: "networks" | "outages" | "routes" | "route-origins" | "threats"
+  body: PublicDataSwitch
+}
+
+export type SwitchPublicDataResponse = PublicDataSource
 
 export interface PreviewDiversionRequest {
   body: RemediationDiversionPreviewInput
@@ -10272,6 +10409,15 @@ export class ProbectlSDKClient {
     return this.requestJSON<ListFlowIngestQualityResponse>("GET", path, query, undefined)
   }
 
+  async listPeeringCandidates(request: ListPeeringCandidatesRequest = {}): Promise<ListPeeringCandidatesResponse> {
+    let path = "/v1/flows/peering-candidates"
+    const query = new URLSearchParams()
+    if (request.ownAsn !== undefined) query.set("own_asn", String(request.ownAsn))
+    if (request.window !== undefined) query.set("window", String(request.window))
+    if (request.limit !== undefined) query.set("limit", String(request.limit))
+    return this.requestJSON<ListPeeringCandidatesResponse>("GET", path, query, undefined)
+  }
+
   async estimateFlowPeering(request: EstimateFlowPeeringRequest): Promise<EstimateFlowPeeringResponse> {
     let path = "/v1/flows/peering-estimate"
     const query = new URLSearchParams()
@@ -10836,6 +10982,13 @@ export class ProbectlSDKClient {
     return this.requestJSON<GetOpenDataEnrichmentResponse>("GET", path, query, undefined)
   }
 
+  async listNetworkNames(request: ListNetworkNamesRequest): Promise<ListNetworkNamesResponse> {
+    let path = "/v1/opendata/networks"
+    const query = new URLSearchParams()
+    if (request.asn !== undefined) query.set("asn", String(request.asn))
+    return this.requestJSON<ListNetworkNamesResponse>("GET", path, query, undefined)
+  }
+
   async listOtlpTokens(): Promise<ListOtlpTokensResponse> {
     let path = "/v1/otlp-tokens"
     const query = new URLSearchParams()
@@ -10878,9 +11031,12 @@ export class ProbectlSDKClient {
     return this.requestJSON<OtlpTracesResponse>("GET", path, query, undefined)
   }
 
-  async getOutages(): Promise<GetOutagesResponse> {
+  async getOutages(request: GetOutagesRequest = {}): Promise<GetOutagesResponse> {
     let path = "/v1/outages"
     const query = new URLSearchParams()
+    if (request.q !== undefined) query.set("q", String(request.q))
+    if (request.ongoing !== undefined) query.set("ongoing", String(request.ongoing))
+    if (request.limit !== undefined) query.set("limit", String(request.limit))
     return this.requestJSON<GetOutagesResponse>("GET", path, query, undefined)
   }
 
@@ -10895,6 +11051,19 @@ export class ProbectlSDKClient {
     let path = "/v1/prometheus/write"
     const query = new URLSearchParams()
     await this.request("POST", path, query, undefined)
+  }
+
+  async listPublicData(): Promise<ListPublicDataResponse> {
+    let path = "/v1/public-data"
+    const query = new URLSearchParams()
+    return this.requestJSON<ListPublicDataResponse>("GET", path, query, undefined)
+  }
+
+  async switchPublicData(request: SwitchPublicDataRequest): Promise<SwitchPublicDataResponse> {
+    let path = "/v1/public-data/{source}"
+    path = path.replace("{source}", encodeURIComponent(String(request.source)))
+    const query = new URLSearchParams()
+    return this.requestJSON<SwitchPublicDataResponse>("PUT", path, query, request.body)
   }
 
   async previewDiversion(request: PreviewDiversionRequest): Promise<PreviewDiversionResponse> {

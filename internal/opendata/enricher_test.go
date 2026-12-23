@@ -132,7 +132,7 @@ func TestEnricherSkipsDisabledSource(t *testing.T) {
 		return nil
 	}}
 	en.Register(src)
-	en.setEnabled("src", false)
+	en.SetEnabled("src", false)
 
 	e, err := en.Enrich(context.Background(), "1.1.1.1")
 	if err != nil {

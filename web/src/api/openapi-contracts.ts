@@ -1476,7 +1476,7 @@ export const API_CALL_CONTRACTS = [
   {
     file: 'api/outages.ts',
     method: 'GET',
-    path: '/outages',
+    path: '`/outages?${query.toString()}`',
     response: 'OutagesResponse',
     generated: 'GetOutagesResponse',
     reason:
@@ -2188,6 +2188,62 @@ export const API_CALL_CONTRACTS = [
     generated: 'GetMeResponse',
     reason:
       'The UI identity view includes tenant/user timezone fields that are not yet present in OpenAPI Me.',
+  },
+  {
+    file: 'api/peers.ts',
+    method: 'GET',
+    path: '`/flows/peering-candidates?${query.toString()}`',
+    response: 'PeeringCandidateList',
+    generated: 'ListPeeringCandidatesResponse',
+  },
+  {
+    file: 'api/publicData.ts',
+    method: 'GET',
+    path: '/public-data',
+    response: 'PublicDataList',
+    generated: 'ListPublicDataResponse',
+  },
+  {
+    file: 'api/publicData.ts',
+    method: 'PUT',
+    path: '`/public-data/${encodeURIComponent(source)}`',
+    response: 'PublicDataSource',
+    generated: 'SwitchPublicDataResponse',
+  },
+  {
+    file: 'api/watchedPrefixes.ts',
+    method: 'GET',
+    path: '/bgp/visibility',
+    response: 'BGPVisibilityMonitorList',
+    generated: 'ListBgpVisibilityMonitorsResponse',
+  },
+  {
+    file: 'api/watchedPrefixes.ts',
+    method: 'PUT',
+    path: '/bgp/visibility',
+    response: 'BGPVisibilityMonitor',
+    generated: 'SaveBgpVisibilityMonitorResponse',
+  },
+  {
+    file: 'api/watchedPrefixes.ts',
+    method: 'DELETE',
+    path: '`/bgp/visibility/${encodeURIComponent(id)}`',
+    response: 'void',
+    generated: 'DeleteBgpVisibilityMonitorResponse',
+  },
+  {
+    file: 'api/watchedPrefixes.ts',
+    method: 'GET',
+    path: '`/bgp/visibility/${encodeURIComponent(id)}/paths?${query.toString()}`',
+    response: 'BGPASPathHistory',
+    generated: 'GetBgpasPathHistoryResponse',
+  },
+  {
+    file: 'api/watchedPrefixes.ts',
+    method: 'GET',
+    path: "`/opendata/networks?asn=${asked.join(',')}`",
+    response: 'NetworkNameList',
+    generated: 'ListNetworkNamesResponse',
   },
 ] as const satisfies readonly APICallContract[]
 

@@ -60,7 +60,7 @@ func TestPublishedServiceClassificationKeepsSpecificityConflictsAndCurrentSource
 	if got := en.LocalServiceRanges(t.Context(), "192.0.2.7", at.Add(25*time.Hour)); ClassifyServiceRanges(got, at.Add(25*time.Hour)).Status != "unknown" {
 		t.Fatal("expired source became authoritative")
 	}
-	en.setEnabled(source.Descriptor().Name, false)
+	en.SetEnabled(source.Descriptor().Name, false)
 	if value := ClassifyServiceRanges(en.LocalServiceRanges(t.Context(), "192.0.2.7", at), at); value.Status != "unknown" {
 		t.Fatal("disabled local source still classified traffic", value)
 	}

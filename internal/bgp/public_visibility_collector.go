@@ -7,8 +7,8 @@
 package bgp
 
 import (
-	"compress/bzip2"
 	"context"
+	"errors"
 	"fmt"
 	"net/netip"
 	"slices"
@@ -85,7 +85,7 @@ func ReadPublicVisibilityCollector(ctx context.Context, cache *opendata.PublicMR
 		return nil, err
 	}
 	defer file.Close()
-	baseline, err := ReadPublicVisibilityBaseline(ctx, bzip2.NewReader(file), archive, policy, prefixes)
+	baseline, err := readPublicTable(ctx, file, receipt.SHA256, archive, policy, prefixes)
 	if err != nil {
 		return nil, err
 	}
@@ -127,7 +127,8 @@ func (series *PublicVisibilityCollector) Advance(ctx context.Context, cache *ope
 	}
 	defer file.Close()
 	staged := publicVisibilityInterval{remaining: series.intervalBudget, after: series.observed, window: receipt.ArchiveClock,
-		through: receipt.ArchiveClock.Add(request.Cadence), rosters: series.rosters, projections: series.projections}
+		through: receipt.ArchiveClock.Add(request.Cadence), rosters: series.rosters, projections: series.projections,
+		lengths: newWatchedLengths(series.projections)}
 	if series.paths != nil {
 		staged.pathRemaining = series.pathBudget
 		staged.pathUpdates = []PublicArchivePathUpdate{}
@@ -135,7 +136,7 @@ func (series *PublicVisibilityCollector) Advance(ctx context.Context, cache *ope
 	if series.latest.Kind == string(opendata.PublicMRTUpdates) {
 		staged.continuityFloor = series.through
 	}
-	if _, _, err := StageMRTUpdates(ctx, bzip2.NewReader(file), archive, staged.stage); err != nil {
+	if err := readPublicUpdates(ctx, file, receipt.SHA256, archive, staged.stage); err != nil {
 		return err
 	}
 	if err := ctx.Err(); err != nil {
@@ -180,6 +181,23 @@ type publicVisibilityOperation struct {
 	route      RoutePrefix
 	origin     publicVisibilityOriginSet
 	withdraw   bool
+	inside     bool // the route is a smaller one within the projection's prefix
+}
+
+func (operation publicVisibilityOperation) apply() {
+	projection := operation.projection
+	switch {
+	case operation.inside && operation.withdraw:
+		projection.forget(operation.peer, operation.route)
+	case operation.inside:
+		if routes := projection.follow(operation.route.Prefix); routes != nil {
+			routes.retain(operation.peer, operation.route, operation.origin)
+		}
+	case operation.withdraw:
+		delete(projection.active[operation.peer], operation.route)
+	default:
+		projection.active.retain(operation.peer, operation.route, operation.origin)
+	}
 }
 
 type publicVisibilityInterval struct {
@@ -189,6 +207,7 @@ type publicVisibilityInterval struct {
 	latest                 time.Time
 	rosters                [2]map[PublicVisibilityPeer]bool
 	projections            map[netip.Prefix]*PrefixVisibilityProjection
+	lengths                watchedLengths
 	operations             []publicVisibilityOperation
 	disrupted              [2]bool
 	pathRemaining          int64
@@ -197,11 +216,7 @@ type publicVisibilityInterval struct {
 
 func (interval *publicVisibilityInterval) commit() time.Time {
 	for _, operation := range interval.operations {
-		if operation.withdraw {
-			delete(operation.projection.active[operation.peer], operation.route)
-		} else {
-			operation.projection.retain(operation.peer, operation.route, operation.origin)
-		}
+		operation.apply()
 	}
 	coveredThrough := interval.through
 	if interval.latest.After(coveredThrough) {
@@ -271,15 +286,33 @@ func (interval *publicVisibilityInterval) stageRoutes(ctx context.Context, peer 
 		if projection != nil {
 			interval.retainPathUpdate(peer, route, update, operationIndex+index, withdraw)
 		}
-		if projection == nil || !projection.continuous || !interval.rosters[family][peer] || interval.disrupted[family] {
+		if !interval.rosters[family][peer] || interval.disrupted[family] {
 			continue
 		}
-		interval.remaining -= 256 + int64(len(origin.values))*8
-		if interval.remaining < 0 {
-			return ErrMRTBudget
+		if err := interval.stageOperation(publicVisibilityOperation{projection: projection, peer: peer, route: route, origin: origin, withdraw: withdraw}); err != nil {
+			return err
 		}
-		interval.operations = append(interval.operations, publicVisibilityOperation{projection, peer, route, origin, withdraw})
+		var failed error
+		interval.lengths.around(route.Prefix, func(watched netip.Prefix) {
+			failed = errors.Join(failed, interval.stageOperation(publicVisibilityOperation{projection: interval.projections[watched],
+				peer: peer, route: route, origin: origin, withdraw: withdraw, inside: true}))
+		})
+		if failed != nil {
+			return failed
+		}
 	}
+	return nil
+}
+
+func (interval *publicVisibilityInterval) stageOperation(operation publicVisibilityOperation) error {
+	if operation.projection == nil || !operation.projection.continuous {
+		return nil
+	}
+	interval.remaining -= 256 + int64(len(operation.origin.values))*8
+	if interval.remaining < 0 {
+		return ErrMRTBudget
+	}
+	interval.operations = append(interval.operations, operation)
 	return nil
 }
 

@@ -80,7 +80,7 @@ func TestPeeringDBIXPrefixesKeepCompletePopulationClockAndOwnedMatches(t *testin
 	if err != nil || expired.Current || len(expiredMatches) != 0 || expired.SameGeneration(before) {
 		t.Fatal("stale IX cache retained current evidence", expiredMatches, err)
 	}
-	en.setEnabled(source.Descriptor().Name, false)
+	en.SetEnabled(source.Descriptor().Name, false)
 	if en.IXPrefixes(time.Now()).Current {
 		t.Fatal("disabled IX cache retained current evidence")
 	}

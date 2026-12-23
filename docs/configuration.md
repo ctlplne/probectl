@@ -165,7 +165,8 @@ HTTPS directly, including behind an ingress.
 | `PROBECTL_AGENT_TLS_CA_FILE`        | (none)                                                            | certificate authority ([CA](glossary.md#ca)) bundle that signs agent client certificates (PEM)       |
 | `PROBECTL_AGENT_MAX_RECEIVE_BYTES` | `16777216` | Positive, operator-raiseable [gRPC](glossary.md#grpc) message byte admission, range 1–2147483647. The default admits a complete 100000-probe Internet Control Message Protocol ([ICMP](glossary.md#icmp)) network-error population, including IPv6 responders. Increase together with public routing operation budgets for larger original Multi-threaded Routing Toolkit ([MRT](glossary.md#mrt)) records. Per-tenant evidence byte admission still applies. |
 | `PROBECTL_BGP_VISIBILITY_CACHE_DIR` | empty | Absolute opt-in path to the shared [public MRT archive cache](bgp-prefix-visibility.md). The control plane opens local files. |
-| `PROBECTL_BGP_VISIBILITY_COLLECTORS` | empty | Comma-separated list of one to three published [RouteViews](glossary.md#ris-and-routeviews) collectors. Setting either visibility key starts the supervisor, and it needs both. Collectors must be 1–3 unique entries; otherwise startup fails with `configure BGP visibility: …`. |
+| `PROBECTL_BGP_VISIBILITY_COLLECTORS` | empty | Comma-separated list of one to three published [RouteViews](glossary.md#ris-and-routeviews) collectors. Setting either visibility key starts the supervisor, and without `PROBECTL_BGP_VISIBILITY_FETCH` it needs both. Collectors must be 1–3 unique entries; otherwise startup fails with `configure BGP visibility: …`. |
+| `PROBECTL_BGP_VISIBILITY_FETCH` | `false` | `true` makes the control plane download the route tables it reads and remove old ones: about 1.5 GB a day for one collector while a prefix is watched. It then reads `route-views4` and stores under `PROBECTL_PUBLIC_DATA_DIR` unless the two keys above say otherwise. Needs a server that may use 1 GB of memory. See [public data sources](#public-data-sources). |
 | `PROBECTL_BMP_SESSION_SIGNALS_ENABLED` | `true` | Enable observed session-loss and flap findings from [authorized BMP session history](bgp-session-history.md). |
 | `PROBECTL_BMP_SESSION_FLAP_THRESHOLD` | `2` | Confirmed peer losses on the same continuous Border Gateway Protocol ([BGP](glossary.md#bgp)) Monitoring Protocol ([BMP](glossary.md#bmp)) source required for a flap finding. Range 2–100. |
 | `PROBECTL_BMP_SESSION_FLAP_WINDOW_MINUTES` | `5` | Window for those confirmed losses. Range 1–1440 minutes. |
@@ -1373,7 +1374,29 @@ The listener assumes `probectl_bmp_revocation_reader`, which can execute only `p
 | [RIR](glossary.md#rir) delegated-stats | `allocation` | `PROBECTL_FLOW_ENRICH_RIR_DIR=<dir>` | RIR, allocation country, status and date from uncompressed local delegated-extended statistics. Files are parsed once with no egress. A directory without usable IPv4 or IPv6 records leaves the source unavailable |
 | PeeringDB | `ixp` | `PROBECTL_FLOW_ENRICH_IXP=true` | IXP/facility presence via the PeeringDB REST API (outbound HTTPS); cached per ASN for 24 hours, up to 65,536 entries; requires `PROBECTL_FLOW_ENRICH_ASN` or `PROBECTL_FLOW_ENRICH_ASN_FILE` |
 
-The table lists the primary switch for each source. The remaining `PROBECTL_FLOW_ENRICH_*` keys (cache size, the IX prefix and membership files, the RPKI, IRR and service-range files, and their age and budget limits) are in the [Flow collector](#flow-collector-probectl-flow-agent) table.
+#### Public data sources
+
+An administrator of an install that hosts one organization can turn five shared sources on and off in the console, under **Admin**, **Data & retention**, **Public data**, and on the pages that need them. Every one is off until someone does, the console says first what leaves the network, and each change is audited as `public_data.switch`. The same switches are `GET /v1/public-data` and `PUT /v1/public-data/{source}`, or `probectl public-data list` and `probectl public-data set SOURCE --body '{"on":true}'`. They need `governance.read` and `governance.write`.
+
+| Source | What it brings | Settings that decide it instead |
+| ------ | -------------- | ------------------------------- |
+| `networks` | Names of networks from Team Cymru; where networks meet from PeeringDB, asked only about the networks on the [peering list](flow-routing-and-peering.md#networks-worth-peering-with) | `PROBECTL_FLOW_ENRICH_ASN`, `PROBECTL_FLOW_ENRICH_ASN_FILE` |
+| `outages` | [Internet outages](outage.md) that others measured | `PROBECTL_OUTAGE_FEEDS_ENABLED` |
+| `routes` | [Public routes](bgp-prefix-visibility.md) | `PROBECTL_BGP_VISIBILITY_FETCH`, `PROBECTL_BGP_VISIBILITY_CACHE_DIR`, `PROBECTL_BGP_VISIBILITY_COLLECTORS` |
+| `route-origins` | The public list of [signed route origins](opendata-sources.md#public-rpki-list-rpki-list) | `PROBECTL_RPKI_LIST_ENABLED`, `PROBECTL_FLOW_ENRICH_RPKI_FILE` |
+| `threats` | [Threat feeds](threat-intel.md) | `PROBECTL_THREATINTEL_ENABLED` |
+
+A setting that names a source wins, whether it says on or off, and the console then shows the source as decided by the server. The multi-tenant and regulated profiles, and an install with a second tenant, leave every source to the settings.
+
+| Variable | Default | Purpose |
+| -------- | ------- | ------- |
+| `PROBECTL_PUBLIC_DATA_CONSOLE` | `true` | `false` takes the switches away from the console. Set it on a server that must never reach outside. |
+| `PROBECTL_PUBLIC_DATA_DIR` | `probectl-public-data` in the system's temporary directory | Absolute path for what is downloaded. It needs about 1 GB while public routes are on. |
+| `PROBECTL_RPKI_LIST_ENABLED` | `false` | `true` downloads the public list of signed route origins. It cannot be combined with `PROBECTL_FLOW_ENRICH_RPKI_FILE`. Needs a server that may use 1 GB of memory. |
+| `PROBECTL_RPKI_LIST_URL` | `https://rpki.cloudflare.com/rpki.json` | Where the list is: any `https` address that serves an export of rpki-client or Routinator, such as your own validator. |
+| `PROBECTL_RPKI_LIST_REFRESH` | `2h` | How often it is downloaded. At least `10m`. |
+
+The first table above lists the primary switch for each source of address context. The remaining `PROBECTL_FLOW_ENRICH_*` keys (cache size, the IX prefix and membership files, the RPKI, IRR and service-range files, and their age and budget limits) are in the [Flow collector](#flow-collector-probectl-flow-agent) table.
 
 The `Enricher` runs every enabled source over an IP and merges the results. It caches per IP and degrades gracefully: a source that is disabled, failing, slow or panicking is logged, marked `degraded` or `disabled`, and skipped, so a partial enrichment is returned and a down dataset never breaks a core path. A source whose configured local data cannot be loaded (a missing `.mmdb`, an empty statistics directory) is registered `unavailable` with the load error and never invoked, so a broken path shows in `GET /v1/threat/intel/status` instead of vanishing. Sources run in registration order: the geo, RIR and ASN local files, then the Cymru DNS fallback, then the local IX prefix and membership files, and PeeringDB last because it keys on the ASN that the local file or Cymru resolves ([`enrichment.go`](../internal/control/enrichment.go)). `GET /v1/opendata/enrichment?ip=<addr>` (CLI: `probectl opendata enrich --query ip=<addr>`) returns the merged context for one IP with per-source provenance. Each source's descriptor records its license, commercial-use rating and attribution so that the operator or MSP can check them. probectl does not enforce the rating, and [Open-data provenance](opendata-aup.md) explains how to read it ([`source.go`](../internal/opendata/source.go)). All fetches use TLS with certificate validation, and fetched content is untrusted. Open data is loaded once and shared across tenants; the consuming record scopes enrichment per tenant.
 

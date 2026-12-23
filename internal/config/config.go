@@ -31,6 +31,7 @@ import (
 	"github.com/ctlplne/probectl/internal/bus"
 	"github.com/ctlplne/probectl/internal/cluster"
 	"github.com/ctlplne/probectl/internal/crypto"
+	"github.com/ctlplne/probectl/internal/publicdata"
 	"github.com/ctlplne/probectl/internal/secrets"
 	"github.com/ctlplne/probectl/internal/siem"
 )
@@ -925,8 +926,20 @@ type Config struct {
 
 	// Public BGP visibility reads only this local collector archive cache.
 	// Both fields are empty by default, which leaves the supervisor disabled.
-	BGPVisibilityCacheDir       string
-	BGPVisibilityCollectors     []string
+	BGPVisibilityCacheDir   string
+	BGPVisibilityCollectors []string
+	// BGPVisibilityFetch makes the supervisor download the archives it reads.
+	BGPVisibilityFetch bool
+	// The public list of signed route origins, downloaded whole (off by default).
+	RPKIListEnabled bool
+	RPKIListURL     string
+	RPKIListRefresh time.Duration
+	// PublicDataConsole lets the administrator of a single-tenant install turn shared
+	// public data sources on in the console. PublicDataFixed holds the sources that a
+	// setting decides. PublicDataDir keeps what is downloaded.
+	PublicDataConsole           bool
+	PublicDataFixed             map[publicdata.Source]bool
+	PublicDataDir               string
 	BMPSessionSignalsEnabled    bool
 	BMPSessionFlapThreshold     int
 	BMPSessionFlapWindowMinutes int
@@ -1659,6 +1672,7 @@ func loadFeaturePlaneConfig(l *loader, cfg *Config) {
 	cfg.OutageMirror = l.feedMirror("PROBECTL_OUTAGE_MIRROR")
 	cfg.BGPVisibilityCacheDir = l.str("PROBECTL_BGP_VISIBILITY_CACHE_DIR", "")
 	cfg.BGPVisibilityCollectors = l.list("PROBECTL_BGP_VISIBILITY_COLLECTORS")
+	loadPublicDataConfig(l, cfg)
 	cfg.BMPSessionSignalsEnabled = l.boolean("PROBECTL_BMP_SESSION_SIGNALS_ENABLED", true)
 	cfg.BMPSessionFlapThreshold = l.intRange("PROBECTL_BMP_SESSION_FLAP_THRESHOLD", 2, 2, 100)
 	cfg.BMPSessionFlapWindowMinutes = l.intRange("PROBECTL_BMP_SESSION_FLAP_WINDOW_MINUTES", 5, 1, 1440)

@@ -26,6 +26,8 @@ import {
   type Column,
 } from '../components'
 import { useEndpoints, type EndpointView } from '../api/endpoints'
+import { useWatchedPrefixes } from '../api/watchedPrefixes'
+import { useAuth } from '../auth/useAuth'
 import {
   useBgpEvents,
   useDeviceConfigs,
@@ -59,7 +61,6 @@ import {
   type PlaneID,
 } from './pivotContext'
 import { ExplainView } from './ExplainView'
-import { BGPVisibilityPanel } from './BGPVisibilityPanel'
 import { BMPSessionHistory } from './BMPSessionHistory'
 import { IdentityConflictsCard } from './IdentityConflictsCard'
 import { DevicesCard, InterfacesCard } from '../components/DeviceHealthCards'
@@ -71,6 +72,8 @@ import { DeviceConfigPolicyAction } from './DeviceConfigPolicyDialog'
 import { DevicePhysicalInventoryCard } from './DevicePhysicalInventoryCard'
 import { ConfigArchiveBinding } from '../components/ConfigArchiveBinding'
 import { findPreviousConfig } from './configDiff'
+import { PeersCard } from './PeersCard'
+import { WatchedPrefixes } from './WatchedPrefixes'
 
 interface Plane {
   id: PlaneID
@@ -129,8 +132,10 @@ export function PlanesPage() {
   const requestedConfigID = params.get('config') ?? undefined
   const requestedPreviousConfigID = params.get('previous_config') ?? undefined
   const { locale, t } = useI18n()
+  const { tenant } = useAuth()
   const active: PlaneID = isPlaneID(plane) ? plane : 'bgp'
   const topology = useTopology()
+  const watched = useWatchedPrefixes(tenant.id) // api-error-covered: watched — the BGP tab says that the prefixes did not load
   const bgpEvents = useBgpEvents(50)
   const endpoints = useEndpoints()
   const topTalkers = useFlowTop('src', '1h', 10)
@@ -166,6 +171,9 @@ export function PlanesPage() {
   // A source can report a hijack before any route of it is on the map.
   const routingAnomalies = bgpEvents.data?.items.length ?? 0
   const onlyAnomalies = routingEdges.length === 0 && routingAnomalies > 0
+  // Without routers of your own, the public tables are what routing is known from.
+  const followed = (watched.data?.items ?? []).filter((item) => item.latest).length
+  const onlyPublic = routingEdges.length === 0 && !onlyAnomalies && followed > 0
   const requestConfigComparison = useCallback(
     (currentID: string, previousID: string) => {
       const next = new URLSearchParams(params)
@@ -221,16 +229,18 @@ export function PlanesPage() {
         <div className={styles.overview} data-plane-overview>
           <PlaneStat
             title={t('planes.stat.bgp.title')}
-            value={routingEdges.length || routingAnomalies}
+            value={routingEdges.length || routingAnomalies || followed}
             detail={
               onlyAnomalies
                 ? t('planes.stat.bgp.anomalies')
-                : t('planes.stat.bgp.detail', {
-                    prefixes: compact(prefixNodes.length, locale),
-                    ases: compact(asNodes.length, locale),
-                  })
+                : onlyPublic
+                  ? t('planes.stat.bgp.followed')
+                  : t('planes.stat.bgp.detail', {
+                      prefixes: compact(prefixNodes.length, locale),
+                      ases: compact(asNodes.length, locale),
+                    })
             }
-            tone={onlyAnomalies ? 'warning' : toneForCount(routingEdges.length)}
+            tone={onlyAnomalies ? 'warning' : toneForCount(routingEdges.length || followed)}
             onOpen={() => setActive('bgp')}
             locale={locale}
           />
@@ -444,9 +454,12 @@ function BGPPanel({
   ]
   return (
     <section id="plane-panel-bgp" role="tabpanel" className={styles.panelGrid}>
-      <BGPEventsCard events={events} isLoading={eventsLoading} isError={eventsError} />
-      <BGPVisibilityPanel />
-      <BMPSessionHistory />
+      <div className={`${styles.fullRow} ${styles.planeContent}`}>
+        <WatchedPrefixes />
+        <BGPEventsCard events={events} isLoading={eventsLoading} isError={eventsError} />
+        <PeersCard />
+        <BMPSessionHistory />
+      </div>
       <Card>
         <CardHeader
           title={t('planes.bgp.card.title')}

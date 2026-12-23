@@ -160,6 +160,12 @@ control:
   slo:
     existingConfigMap: ""
     mountPath: /etc/probectl/slo
+  # Room for the public route tables and lists that the control plane downloads once
+  # someone turns a public data source on (docs/configuration.md#public-data-sources).
+  # It needs about 1Gi with public routes on, and no backup: it is downloaded again.
+  publicData:
+    sizeLimit: 2Gi
+    existingClaim: "" # a claim keeps the tables across restarts; the default is an emptyDir
   # Operator-provided volumes for the control container — any other file the
   # control plane must read — mirroring the analyzer and browser workloads.
   extraVolumes: []
@@ -424,7 +430,7 @@ resources:
     memory: 128Mi
   limits:
     cpu: "1"
-    memory: 512Mi
+    memory: 1Gi # a full public route table takes about 450Mi while it is read
 
 # SUP-19: every init/stage container (migrate, stage-credentials, export-agent-ca,
 # stage-probectl, backup/restore job steps) carries explicit requests+limits, so a

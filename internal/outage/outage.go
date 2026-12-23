@@ -114,6 +114,13 @@ func (s *Store) SetEvents(source string, events []Event) {
 	s.bySource[source] = kept
 }
 
+// Clear forgets every event: the feeds were turned off.
+func (s *Store) Clear() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.bySource = map[string][]Event{}
+}
+
 // All returns every retained external event, newest start first.
 func (s *Store) All() []Event {
 	s.mu.RLock()

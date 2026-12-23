@@ -7,6 +7,7 @@
 package opendata
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"errors"
@@ -41,6 +42,7 @@ type RPKISnapshot struct {
 type RPKIVRPs struct {
 	snapshot RPKISnapshot
 	maxAge   time.Duration
+	origin   string // the web address a list was downloaded from; empty for the operator's own file
 }
 
 // LoadRPKIVRPs reads only an explicitly supplied regular local validator
@@ -76,10 +78,13 @@ func LoadRPKIVRPs(ctx context.Context, path string, maxAge time.Duration, memory
 	if !before.Mode().IsRegular() || before.Size() > limit {
 		return nil, ErrRPKIVRPBudget
 	}
-	raw, err := io.ReadAll(io.LimitReader(f, limit+1))
-	if err != nil {
+	// A full export passes 100 MB: read it into one buffer of its size, which spares
+	// the copies of a buffer that grows.
+	whole := bytes.NewBuffer(make([]byte, 0, before.Size()+bytes.MinRead))
+	if _, err := whole.ReadFrom(io.LimitReader(f, limit+1)); err != nil {
 		return nil, err
 	}
+	raw := whole.Bytes()
 	if int64(len(raw)) > limit || int64(len(raw)) > workUnits/8 {
 		return nil, ErrRPKIVRPBudget
 	}

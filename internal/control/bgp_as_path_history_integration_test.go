@@ -194,8 +194,8 @@ func TestBGPASPathHistoryBrowserUsesBothScopedSources(t *testing.T) {
 					Cookies: []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: cookie}}, TrustCertFiles: []string{ca},
 					CAFile: ca, Theme: theme, Accessibility: true, TimeoutMs: 60000,
 					Steps: []testsupport.RenderStep{
-						{Click: "Open prefix visibility"},
-						{Click: "Open AS-path history", Expect: []string{"route-views.eqix", "loc rib", "Upstream changed", "Path length changed"},
+						{Click: "Open 198.19.0.0/24"},
+						{Click: "Every recorded path", Summary: true, Expect: []string{"route-views.eqix", "loc rib", "Upstream changed", "Path length changed"},
 							ExpectWithin: "table:has(caption:text-is('AS-path timeline for 198.19.0.0/24'))"},
 						{Click: "Path change", Expect: []string{"AS64496", "AS64499", "AS64500 → AS64500", "Archive SHA-256", "Visibility incident"},
 							ExpectWithin: "[role='dialog']"},

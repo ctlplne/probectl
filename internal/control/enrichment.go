@@ -130,9 +130,9 @@ func (s *Server) handleOpenDataEnrichment(w http.ResponseWriter, r *http.Request
 	if _, err := netip.ParseAddr(ip); err != nil {
 		return apierror.BadRequest("ip must be a valid IPv4 or IPv6 address")
 	}
-	if s.openDataEnricher == nil {
+	if !s.openDataEnricher.Active() {
 		// Off by choice is not an outage: there is nothing to retry (DPR-1105).
-		writeJSON(w, http.StatusOK, openDataOff{IP: ip, Detail: "No open-data source is turned on. An operator sets a PROBECTL_FLOW_ENRICH_* source (docs/configuration.md)."})
+		writeJSON(w, http.StatusOK, openDataOff{IP: ip, Detail: "No public data source that describes addresses is turned on. An administrator turns on the names of networks under Admin, Public data; an operator can set a PROBECTL_FLOW_ENRICH_* source."})
 		return nil
 	}
 	e, err := s.openDataEnricher.Enrich(r.Context(), ip)

@@ -4,7 +4,7 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { apiFetch } from './client'
 
 /**
@@ -42,6 +42,7 @@ export interface OutageEvent {
   end?: string
   evidence_url?: string
   ongoing: boolean
+  tested?: boolean
   evidence_stale?: boolean
   affected_tests?: AffectedTest[]
 }
@@ -58,19 +59,41 @@ export interface FeedHealth {
   url: string
 }
 
+/** A network or country that your tests reach. */
+export interface TestedScope {
+  scope: OutageScope
+  targets: number
+  failing: number
+  /** The id of an outage that a public source reports there right now. */
+  reported?: string
+}
+
 export interface OutagesResponse {
   outage_running: boolean
   feeds_enabled?: boolean
   scope_resolution?: boolean
+  tested?: TestedScope[]
   events?: OutageEvent[]
+  events_total?: number
   vantage_events?: OutageEvent[]
   feeds?: FeedHealth[]
   coverage_notes?: string[]
 }
 
-export function useOutages() {
+export interface OutageQuestion {
+  /** Part of a network's or country's name, or its code. */
+  q: string
+  /** Only what is still going on. */
+  ongoing: boolean
+}
+
+export function useOutages(ask: OutageQuestion) {
+  const query = new URLSearchParams({ ongoing: String(ask.ongoing), limit: '50' })
+  if (ask.q) query.set('q', ask.q)
   return useQuery({
-    queryKey: ['outages'],
-    queryFn: () => apiFetch<OutagesResponse>('/outages'),
+    queryKey: ['outages', ask.q, ask.ongoing],
+    queryFn: ({ signal }) => apiFetch<OutagesResponse>(`/outages?${query.toString()}`, { signal }),
+    placeholderData: keepPreviousData,
+    refetchInterval: 60_000,
   })
 }

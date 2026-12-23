@@ -66,9 +66,9 @@ func TestPublicPrefixVisibilityCountsDistinctEligiblePeersAcrossWithdrawals(t *t
 	set := RouteASPath{Path: ASPathReconstruction{Segments: []ASPathSegment{{Kind: 1, Values: []uint32{64501, 64502}}}}}
 	roster := map[PublicVisibilityPeer]bool{peerA: true, peerB: true, partial: false}
 	projection := newPrefixVisibilityProjection(prefix, at, 2)
-	projection.retain(peerA, pathA, publicVisibilityOrigins(known))
-	projection.retain(peerA, pathB, publicVisibilityOrigins(known))
-	projection.retain(peerB, pathC, publicVisibilityOrigins(set))
+	projection.active.retain(peerA, pathA, publicVisibilityOrigins(known))
+	projection.active.retain(peerA, pathB, publicVisibilityOrigins(known))
+	projection.active.retain(peerB, pathC, publicVisibilityOrigins(set))
 	series := PublicVisibilityCollector{next: at, cadence: time.Minute,
 		projections: map[netip.Prefix]*PrefixVisibilityProjection{prefix: projection}}
 	point := projection.Point()

@@ -307,6 +307,9 @@ func (s *Server) governanceRoutes() []apiRoute {
 		{http.MethodPut, "/v1/governance/policy", s.handleGovernancePolicyPut, permGovernanceWrite},
 		{http.MethodGet, "/v1/ai/consent", s.handleAIConsentGet, permGovernanceRead},
 		{http.MethodPut, "/v1/ai/consent", s.handleAIConsentPut, permGovernanceWrite},
+		{http.MethodGet, "/v1/public-data", s.handleListPublicData, permGovernanceRead},
+		{http.MethodPut, "/v1/public-data/{source}", s.handleSwitchPublicData, permGovernanceWrite},
+		{http.MethodGet, "/v1/opendata/networks", s.handleNetworkNames, ai.PermEventsRead},
 		{http.MethodGet, "/v1/ebpf/l7-capture-policy", s.handleL7CapturePolicyGet, permGovernanceRead},
 		{http.MethodPut, "/v1/ebpf/l7-capture-policy", s.handleL7CapturePolicyPut, permGovernanceWrite},
 	}
@@ -467,6 +470,7 @@ func (s *Server) flowRoutes() []apiRoute {
 		{http.MethodPost, "/v1/flows/capacity/agreements/{id}/check", s.handleCapacityAgreementBill, permFlowAgreementsRead},
 		{http.MethodPost, "/v1/flows/capacity/agreements/{id}/sla", s.handleCarrierSLA, permFlowAgreementsRead},
 		{http.MethodPost, "/v1/flows/capacity/sla-claims", s.handleCarrierSLAClaim, permFlowAgreementsRead},
+		{http.MethodGet, "/v1/flows/peering-candidates", s.handlePeeringCandidates, permFlowRead},
 		{http.MethodPost, "/v1/flows/peering-estimate", s.handlePeeringEstimate, permFlowRead},
 		{http.MethodPost, "/v1/flows/routing-transfer-estimate", s.handleRoutingTransferEstimate, permFlowAgreementsRead},
 		{http.MethodGet, "/v1/flows/anomalies", s.handleFlowAnomalies, permFlowRead},

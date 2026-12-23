@@ -59,11 +59,13 @@ flowchart LR
 
 The steps, in the order data moves:
 
-1. **Fetch public events (only if enabled).** At startup the [control plane](glossary.md#control-plane)
-   builds the feeds only when `PROBECTL_OUTAGE_FEEDS_ENABLED` is true
-   ([`outageapi.go:38-41`](../internal/control/outageapi.go)). It then starts one
-   refresher goroutine ([`serve_runtime.go:283-288`](../cmd/probectl-control/serve_runtime.go)).
-   The refresher fetches once at startup and again on every refresh tick
+1. **Fetch public events (only if turned on).** They are off until an administrator
+   turns **Internet outages** on in the console, on this page or under Admin, or the
+   operator sets `PROBECTL_OUTAGE_FEEDS_ENABLED`
+   ([Public data sources](configuration.md#public-data-sources)). While they are on,
+   one refresher goroutine of the [control plane](glossary.md#control-plane)
+   ([`serve_runtime.go:283-288`](../cmd/probectl-control/serve_runtime.go))
+   fetches at once and again on every refresh tick. Turning them off forgets their events
    ([`refresher.go:103-114`](../internal/outage/refresher.go)). Nothing else
    triggers a fetch: a browser or [API](glossary.md#api) (application programming interface) request never does. See
    [What leaves your network](#what-leaves-your-network).
@@ -182,7 +184,7 @@ constants ([`feeds.go:39-41`](../internal/outage/feeds.go)).
 
 | Feed | Needs | How it maps to events |
 | --- | --- | --- |
-| `ioda` | nothing | Entity type `asn` becomes scope `asn`; `country` becomes `country`; `region`, `county` and `continent` become `region`. Severity: score 500 or more is `critical`, 50 or more is `warning`, below is `info`. Confidence is the score divided by 200, capped at 1 ([`feeds.go:160-239`](../internal/outage/feeds.go)) |
+| `ioda` | nothing | The newest 2,000 events of whole countries and the newest 2,000 of whole networks. IODA's score is the share of the normal signal that was missing, in percent, times the minutes it lasted, so the share is what the event reports: 50 percent or more is `critical`, 20 percent or more is `warning`, below is `info`, and the confidence is the share. Missing background traffic alone is a weak sign and is never `critical`. An event that reaches IODA's newest measurement is ongoing. Regions, and a network's part in one country, are left out, because no address can be placed in them ([`feeds.go`](../internal/outage/feeds.go)) |
 | `cloudflare_radar` | an API token for direct Cloudflare access, or an operator mirror | Each annotation expands into one event per ASN and per country, at most 8 per annotation. Severity is `critical` for a `NATIONWIDE` outage and `warning` otherwise. Confidence is fixed at 0.9 ([`feeds.go:330-402`](../internal/outage/feeds.go)) |
 
 Without a token or a mirror the Radar feed is omitted and the control plane logs that
@@ -191,8 +193,9 @@ If no feed can be built, feeds stay off ([`outageapi.go:48-51`](../internal/cont
 
 ### What leaves your network
 
-probectl never calls out by default. The outbound fetch exists only when you
-set `PROBECTL_OUTAGE_FEEDS_ENABLED`; the default is in
+probectl never calls out by default. The outbound fetch exists only once someone
+turned the feeds on, in the console or with `PROBECTL_OUTAGE_FEEDS_ENABLED`; the
+default is in
 [Configuration](configuration.md#collective-internet-outage-view)
 ([`config.go:1505`](../internal/config/config.go),
 [`outageapi.go:33-41`](../internal/control/outageapi.go),
@@ -201,8 +204,8 @@ This is the registered no-phone-home claim; see [Guardrails](guardrails.md#g7-2-
 
 What a fetch sends:
 
-- **IODA:** a GET to the IODA events endpoint with `from` and `until` as Unix
-  seconds. No credential ([`feeds.go:127-134`](../internal/outage/feeds.go)).
+- **IODA:** two GETs to the IODA events endpoint, one for countries and one for
+  networks, with `from` and `until` as Unix seconds, the order and a limit. No credential ([`feeds.go:127-134`](../internal/outage/feeds.go)).
 - **Radar:** a GET to the Radar annotations endpoint with a date range and
   `limit=100`, and your token in an `Authorization: Bearer` header, never in
   the URL ([`feeds.go:294-302`](../internal/outage/feeds.go)). The support
@@ -294,14 +297,25 @@ Two tests prove the isolation: `TestSnapshotAffectedTestsAndTenantIsolation`
 
 ## The response
 
-`GET /v1/outages` returns this object ([`outageapi.go:131-143`](../internal/control/outageapi.go)).
+`GET /v1/outages` takes three optional parameters. They choose which reported
+outages are listed, and nothing else:
+
+| Parameter | Default | Meaning |
+| --- | --- | --- |
+| `q` | none | Only networks and countries whose name contains this, or whose code is this: `cloudflare`, `AS64500`, `BR` |
+| `ongoing` | `false` | `true` lists only what is still going on |
+| `limit` | 100 | 1 to 500. `events_total` says how many match |
+
+It returns this object ([`outageapi.go:131-143`](../internal/control/outageapi.go)).
 
 | Field | Meaning |
 | --- | --- |
 | `outage_running` | `false` when the engine is switched off. The body is then only this field ([`outageapi.go:125-128`](../internal/control/outageapi.go)) |
 | `feeds_enabled` | `true` when the feed refresher is attached |
 | `scope_resolution` | `false` when no enricher is attached, so vantage detection and correlation are off |
-| `events` | Shared external events, each with `ongoing` and the caller's `affected_tests` |
+| `tested` | The networks and countries that the caller's tests reached in the last 15 minutes, trouble first: how many `targets`, how many of them are `failing`, and in `reported` the ID of an outage that a public source reports there right now |
+| `events` | Shared external events, each with `ongoing`, `tested` when the caller has a test there, and the caller's `affected_tests`. What the caller tests comes first, then what is still going on, then the worst, then the newest |
+| `events_total` | How many external events match, listed or not |
 | `vantage_events` | The caller's own detections: live first, then history, newest first ([`engine.go:334-340`](../internal/outage/engine.go)) |
 | `coverage_notes` | Plain-language limits, below |
 | `feeds` | Present only when feeds are enabled: name, `status` (`ok`, `failed`, `pending`), `last_success`, `last_error`, `events`, license, attribution, `commercial_use`, `url` ([`refresher.go:18-28`](../internal/outage/refresher.go)) |
@@ -318,15 +332,15 @@ healthy.
 
 | State | `coverage_notes` adds | The console shows |
 | --- | --- | --- |
-| Feeds off | `external feeds are disabled (PROBECTL_OUTAGE_FEEDS_ENABLED) ...` | A hint that points at the opt-in key |
-| No enricher | `IP scope enrichment is off (configure an ASN or country PROBECTL_FLOW_ENRICH_* source) ...` | The coverage note, and the quiet empty state when events are empty |
-| Both off, and no events | both notes above | **Outage detection not configured**: an unavailable-coverage state, not a quiet window |
+| Feeds off | `Public outage reports are off ...` | The switch for **Internet outages**, with what it sends out |
+| Networks have no names | `probectl does not know which network an address belongs to ...` | The switch for **Names of networks**, with what it sends out |
+| Both off, and no events | both notes above | Both switches, and no quiet window that would claim that all is well |
 | Engine off | none: the body is `{"outage_running": false}` | The unwired state |
 | A feed failed | none; the feed's `status` is `failed` | A degraded state, and the feed health table |
 
 Sources: [`outageapi.go:148-159`](../internal/control/outageapi.go),
 [`OutagesPage.tsx:40-125`](../web/src/routes/OutagesPage.tsx), and the test
-`empty source readiness` ([`outages.test.tsx:165-196`](../web/src/test/outages.test.tsx)).
+`offers what is off` ([`outages.test.tsx:165-196`](../web/src/test/outages.test.tsx)).
 An enabled enrichment source that yields no ASN or country still leaves the
 engine with nothing to join on ([`enrichment.go`](../internal/control/enrichment.go)).
 
@@ -400,10 +414,10 @@ because the test does not run in the unit lane.
 | Symptom | Cause | What to do |
 | --- | --- | --- |
 | `outage_running` is `false` | `PROBECTL_OUTAGE_ENABLED` is off | Enable it. The console shows the unwired state |
-| `feeds_enabled` is `false` and `events` is empty | Feeds are off by default | Set `PROBECTL_OUTAGE_FEEDS_ENABLED`, after reading the license table above |
+| `feeds_enabled` is `false` and `events` is empty | Feeds are off by default | Turn **Internet outages** on in the console, or set `PROBECTL_OUTAGE_FEEDS_ENABLED`, after reading the license table above |
 | No Radar events | No direct token or mirror, so the feed is omitted. The log says `cloudflare_radar omitted` | Set `PROBECTL_OUTAGE_RADAR_TOKEN` for direct access, or configure a mirror |
 | A feed shows `failed` | The fetch errored, the [HTTP](glossary.md#http) (Hypertext Transfer Protocol) status was not 200, or the body did not decode | Read `last_error`. The last good events stay in the view |
-| `scope_resolution` is `false` | No enricher, so no result gets a scope | Enable an ASN or country source in [Open-data enrichment](configuration.md#open-data-enrichment) |
+| `scope_resolution` is `false` | No enricher, so no result gets a scope | Turn **Names of networks** on in the console, or enable an ASN or country source in [Open-data enrichment](configuration.md#open-data-enrichment) |
 | A vantage outage never fires | Fewer than two distinct failing targets in one scope, or fewer than two samples per target in 15 minutes | Expected. One failing target is a job for ordinary alerting |
 | A vantage outage stays open after all tests go silent | Silence does not prove recovery; the episode remains open but `evidence_stale` becomes true after the 15-minute observation window, and the console labels it **evidence stale** | Restore the test stream; a new result reevaluates the episode |
 | Events vanish after a restart | The store and engine are in memory | They refill after the first successful refresh and new results |

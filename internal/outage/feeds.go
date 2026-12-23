@@ -114,8 +114,8 @@ func (f *ioda) Descriptor() opendata.Descriptor {
 	}
 }
 
-// iodaEvent mirrors the v2 API event shape, decoded defensively: both the
-// entity object and the flat location fields are accepted.
+// iodaEvent mirrors one event of the v2 API, decoded defensively. The API names a place in
+// location ("asn/64500", "country/BR"); a mirror may hold an entity object instead.
 type iodaEvent struct {
 	Entity struct {
 		Type string `json:"type"`
@@ -125,15 +125,46 @@ type iodaEvent struct {
 	Location     string  `json:"location"`
 	LocationName string  `json:"location_name"`
 	Start        int64   `json:"start"`    // unix seconds
-	Duration     int64   `json:"duration"` // seconds; 0 = ongoing
+	Duration     int64   `json:"duration"` // seconds, up to the newest measurement while it lasts
 	Score        float64 `json:"score"`
 	Datasource   string  `json:"datasource"`
 }
 
+// iodaPage is how many events one request asks for, the newest first. Two busy days hold
+// about two thousand events of single networks.
+const iodaPage = 2000
+
 func (f *ioda) Fetch(ctx context.Context, since time.Time) ([]Event, error) {
-	q := url.Values{}
-	q.Set("from", strconv.FormatInt(since.Unix(), 10))
-	q.Set("until", strconv.FormatInt(time.Now().Unix(), 10))
+	until := time.Now()
+	var out []Event
+	seen := map[string]bool{}
+	// Regions, and the part of a network in one country, are left out: no address can be
+	// placed in them, and the country and the whole network are listed anyway.
+	for _, kind := range []string{"country", "asn"} {
+		events, err := f.ask(ctx, kind, since, until)
+		if err != nil {
+			return nil, err
+		}
+		for _, ev := range events {
+			e, ok := f.normalize(ev, until)
+			if !ok || seen[e.ID] { // malformed, or a mirror that answers both requests alike
+				continue
+			}
+			seen[e.ID] = true
+			out = append(out, e)
+		}
+	}
+	return out, nil
+}
+
+func (f *ioda) ask(ctx context.Context, kind string, since, until time.Time) ([]iodaEvent, error) {
+	q := url.Values{
+		"entityType": {kind},
+		"from":       {strconv.FormatInt(since.Unix(), 10)},
+		"until":      {strconv.FormatInt(until.Unix(), 10)},
+		"orderBy":    {"time/desc"}, // the default order begins with the oldest and never gets to today
+		"limit":      {strconv.Itoa(iodaPage)},
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, f.base+"?"+q.Encode(), nil)
 	if err != nil {
 		return nil, err
@@ -152,40 +183,35 @@ func (f *ioda) Fetch(ctx context.Context, since time.Time) ([]Event, error) {
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxFeedBody)).Decode(&body); err != nil {
 		return nil, fmt.Errorf("outage ioda: decode: %w", err)
 	}
-	var out []Event
-	for _, ev := range body.Data {
-		e, ok := f.normalize(ev)
-		if !ok {
-			continue // malformed item — skip, never fail the batch
-		}
-		out = append(out, e)
-	}
-	return out, nil
+	return body.Data, nil
 }
 
-func (f *ioda) normalize(ev iodaEvent) (Event, bool) {
+func (f *ioda) normalize(ev iodaEvent, until time.Time) (Event, bool) {
 	typ, code, name := ev.Entity.Type, ev.Entity.Code, ev.Entity.Name
 	if code == "" {
 		code, name = ev.Location, ev.LocationName
+		if kind, rest, found := strings.Cut(code, "/"); found {
+			typ, code = kind, rest
+		}
 	}
 	scope, ok := iodaScope(typ, code, name)
 	if !ok || ev.Start <= 0 {
 		return Event{}, false
 	}
 	start := time.Unix(ev.Start, 0).UTC()
+	length := time.Duration(ev.Duration) * time.Second
 	var end time.Time
-	if ev.Duration > 0 {
-		end = start.Add(time.Duration(ev.Duration) * time.Second)
+	if over := start.Add(length); length > 0 && over.Before(until.Add(-iodaDelay)) {
+		end = over
 	}
-	title := fmt.Sprintf("Internet outage: %s", scopeLabel(scope))
-	summary := fmt.Sprintf("IODA %s signal, score %.0f", ev.Datasource, ev.Score)
+	severity, confidence, summary := iodaMeasure(ev.Datasource, ev.Score, length)
 	return Event{
 		ID:         fmt.Sprintf("ioda:%s:%s:%d", ev.Datasource, scope.Key(), ev.Start),
 		Source:     "ioda",
 		Scope:      scope,
-		Severity:   iodaSeverity(ev.Score),
-		Confidence: minF(1, ev.Score/iodaScoreSaturation),
-		Title:      title,
+		Severity:   severity,
+		Confidence: confidence,
+		Title:      "Internet outage: " + scopeLabel(scope),
 		Summary:    summary,
 		Start:      start,
 		End:        end,
@@ -193,20 +219,48 @@ func (f *ioda) normalize(ev iodaEvent) (Event, bool) {
 	}, true
 }
 
-// iodaScoreSaturation maps IODA's open-ended scores onto 0..1 confidence —
-// a documented heuristic, not a vendor-calibrated probability.
-const iodaScoreSaturation = 200.0
+// iodaDelay is how old IODA's newest measurement may be. An event that reaches it is still
+// going on.
+const iodaDelay = 10 * time.Minute
 
-func iodaSeverity(score float64) string {
-	switch {
-	case score >= 500:
-		return "critical"
-	case score >= 50:
-		return "warning"
-	default:
-		return "info"
-	}
+// iodaSignals says what was missing, for each kind of measurement.
+var iodaSignals = map[string]string{
+	"bgp":          "About %.0f%% of its addresses had no public route.",
+	"ping-slash24": "About %.0f%% of its address blocks did not answer.",
+	"merit-nt":     "About %.0f%% of the background traffic that normally comes from it was missing.",
 }
+
+// iodaMeasure reads IODA's score: the share of the normal signal that was missing, in percent,
+// times the minutes it lasted. A mirror may give a score without a length, which only says that
+// more is worse.
+func iodaMeasure(signal string, score float64, length time.Duration) (severity string, confidence float64, summary string) {
+	if length < time.Minute {
+		severity = "info"
+		switch {
+		case score >= 500:
+			severity = "critical"
+		case score >= 50:
+			severity = "warning"
+		}
+		return severity, minF(1, score/iodaScoreSaturation), fmt.Sprintf("IODA %s signal, score %.0f", signal, score)
+	}
+	missing := minF(100, score/length.Minutes())
+	severity = "info"
+	switch {
+	case missing >= 50 && signal != "merit-nt": // silence in the background traffic is a weak sign
+		severity = "critical"
+	case missing >= 20:
+		severity = "warning"
+	}
+	text, known := iodaSignals[signal]
+	if !known {
+		text = "About %.0f%% of its normal " + strings.ReplaceAll(signal, "%", "") + " signal was missing."
+	}
+	return severity, missing / 100, fmt.Sprintf(text, missing)
+}
+
+// iodaScoreSaturation maps a score without a length onto 0..1 confidence.
+const iodaScoreSaturation = 200.0
 
 func iodaScope(typ, code, name string) (Scope, bool) {
 	if code == "" {
@@ -214,11 +268,18 @@ func iodaScope(typ, code, name string) (Scope, bool) {
 	}
 	switch strings.ToLower(typ) {
 	case "asn":
-		return Scope{Kind: ScopeASN, Code: asCode(code), Name: name}, true
+		scope := Scope{Kind: ScopeASN, Code: asCode(code), Name: name}
+		// "AS64500 (EXAMPLE-NET)" names the network and repeats its number.
+		if inner, found := strings.CutPrefix(name, scope.Code); found {
+			scope.Name = strings.TrimSuffix(strings.TrimPrefix(inner, " ("), ")")
+		}
+		return scope, true
 	case "country":
 		return Scope{Kind: ScopeCountry, Code: strings.ToUpper(code), Name: name}, true
 	case "region", "county", "continent":
 		return Scope{Kind: ScopeRegion, Code: code, Name: name}, true
+	case "geoasn":
+		return Scope{}, false // a network within one country: the whole network is listed too
 	case "":
 		// Flat location field: "AS174" or a country code.
 		if strings.HasPrefix(strings.ToUpper(code), "AS") {

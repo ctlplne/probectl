@@ -44,13 +44,13 @@ them.
 
 ### In the console
 
-Open **Planes**, then **[BGP](glossary.md#bgp)** (Border Gateway Protocol), then the **Public prefix visibility** card.
-Select a prefix and choose **Open AS-path history**. The timeline lists
+Open **Planes**, then **[BGP](glossary.md#bgp)** (Border Gateway Protocol), look up a prefix or open one from
+**Watched prefixes**, and open **Every recorded path** below the answer. The timeline lists
 observed paths. Filter by **Path source**, **History range** (last 24 hours,
 7 days, 30 days, which is the default, or all retained observations) or
 **Vantage**, then select an event to see its previous and current paths and
 their original evidence
-([`BGPVisibilityPanel.tsx:190`](../web/src/routes/BGPVisibilityPanel.tsx),
+([`RouteLookupCard.tsx`](../web/src/routes/RouteLookupCard.tsx),
 [`BGPASPathHistory.tsx`](../web/src/routes/BGPASPathHistory.tsx)).
 
 ### Over the API
@@ -176,7 +176,7 @@ has the fetch command, cadence and limits.
 
 ## RPKI posture for an owned prefix
 
-Choose **Open RPKI posture** on the monitor and select the routing context that
+Open **Signed origins, as your own routers see them** below the answer and select the routing context that
 owns the same network in your inventory. The view reads only complete, current, owned,
 router-selected routes (the Loc-RIB views). Per-neighbor routes stay in the
 path history above

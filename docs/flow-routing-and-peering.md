@@ -401,6 +401,29 @@ combine it with your own interface-role and routing evidence
 [`peering_target.go:30-35`](../internal/control/peering_target.go)). The
 membership snapshot is a peering-estimate input. It is not a session claim.
 
+## Networks worth peering with
+
+**Planes**, then **BGP**, lists the networks that most of your traffic goes to and
+comes from. Meeting one of them directly, at an exchange where you both are, can be
+cheaper and faster than going through a provider. Enter your own AS number to leave
+your network out and to see where you meet.
+
+The list adds up your [flow](glossary.md#netflow) records by the AS number at the other
+end, in both directions, and leaves out numbers that no network on the internet can
+have ([`peering_candidates.go`](../internal/control/peering_candidates.go)). The
+numbers come from your routers, if they export them, or from the names of networks.
+Names, policies and exchanges come from [PeeringDB](opendata-sources.md#peeringdb-directory),
+which is asked only once someone turned **Names of networks** on.
+
+```sh
+probectl flow peers --query own_asn=64500 --query window=168h
+```
+
+`GET /v1/flows/peering-candidates` takes `own_asn`, `window` (default `24h`) and
+`limit` (1 to 50, default 25) and needs `flow.read`. The rates are averages over the
+window. For the 95th-percentile rate of one candidate at one exchange, use the
+peering estimate below.
+
 ## Preview peering estimate
 
 A **peering estimate** answers: if I connect to this exchange and exchange

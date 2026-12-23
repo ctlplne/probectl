@@ -93,17 +93,21 @@ suppression window of their own, which only holds back repeats.
 Enabling threat-intel makes outbound fetches. That crosses probectl's default
 of zero outbound calls, the no-phone-home rule (guardrail
 [G7-2](guardrails.md#g7-2--no-phone-home-ever)), so the feature stays off until
-you set `PROBECTL_THREATINTEL_ENABLED`. [Configuration](configuration.md#threat-intel-enrichment)
-holds the key's default and the other keys.
+someone turns it on: an administrator, with **Addresses known from attacks** under
+Admin, Data & retention, or the operator, with `PROBECTL_THREATINTEL_ENABLED`.
+[Configuration](configuration.md#public-data-sources) says who may do which and holds
+the keys.
 
-With the flag unset, `BuildThreatIntel` returns `(nil, nil, false)`
-([`threatintel.go:32-35`](../internal/control/threatintel.go)). The control
-plane then starts no refresher, builds no consumer and contacts no feed
-([`serve_runtime.go:935-938`](../cmd/probectl-control/serve_runtime.go)). The
-test `TestBuildThreatIntelGating` covers this
-([`threatintel_test.go:112-126`](../internal/control/threatintel_test.go)).
+While it is off, the [control plane](glossary.md#control-plane) contacts no feed and knows no indicator. Turning
+it off drops the indicators it had. With `PROBECTL_PUBLIC_DATA_CONSOLE=false` and the
+flag unset, `BuildThreatIntel` returns `(nil, nil, false)`
+([`threatintel.go:32-35`](../internal/control/threatintel.go)), and nothing of it is
+built at all. The tests `TestBuildThreatIntelGating`
+([`threatintel_test.go:112-126`](../internal/control/threatintel_test.go)) and
+`TestALoopFetchesOnlyWhileItsSwitchIsOn`
+([`publicdata_test.go`](../internal/publicdata/publicdata_test.go)) cover this.
 
-When the flag is set, these are the outbound fetches. There are no others in
+While it is on, these are the outbound fetches. There are no others in
 the feed code, because `lineFeed.Fetch` is its only network call
 ([`intelsource.go:47-61`](../internal/opendata/intelsource.go)).
 

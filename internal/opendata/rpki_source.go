@@ -14,6 +14,9 @@ import (
 )
 
 func (p *RPKIVRPs) Descriptor() Descriptor {
+	if p.origin != "" {
+		return Descriptor{Name: RPKIListName, Kind: KindRPKI, Cadence: rpkiListCadence, AUP: rpkiListAUP(p.origin)}
+	}
 	return Descriptor{Name: "rpki-vrp-file", Kind: KindRPKI, Cadence: p.maxAge, AUP: AUP{License: "Operator-supplied validator export; underlying TAL/repository terms apply", URL: "https://www.rfc-editor.org/rfc/rfc6811", CommercialUse: CommercialUnknown, Redistribution: "Operator remains responsible for applicable source terms; no dataset is distributed by this reader"}}
 }
 

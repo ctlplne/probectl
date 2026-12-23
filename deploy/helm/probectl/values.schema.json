@@ -348,6 +348,13 @@
             "mountPath": { "type": "string", "pattern": "^/" }
           }
         },
+        "publicData": {
+          "type": "object",
+          "properties": {
+            "sizeLimit": { "type": "string" },
+            "existingClaim": { "type": "string" }
+          }
+        },
         "extraVolumes": { "type": "array" },
         "extraVolumeMounts": { "type": "array" },
         "authMode": { "type": "string", "enum": ["session", "dev"] },

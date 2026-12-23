@@ -24,10 +24,18 @@ import (
 	"github.com/ctlplne/probectl/internal/tenancy"
 )
 
-func TestOutageCoverageNoteNamesAllScopeSourceOptions(t *testing.T) {
+func TestOutageCoverageNotesSayWhatToTurnOn(t *testing.T) {
 	notes := strings.Join(outageCoverageNotes(false, false), " | ")
-	if !strings.Contains(notes, "PROBECTL_FLOW_ENRICH_*") || strings.Contains(notes, "PROBECTL_FLOW_ENRICH_ASN)") {
-		t.Fatalf("scope coverage note incorrectly names one enrichment switch: %s", notes)
+	for _, want := range []string{"Public outage reports are off", "Turn on the names of networks"} {
+		if !strings.Contains(notes, want) {
+			t.Errorf("the notes do not say %q: %s", want, notes)
+		}
+	}
+	if strings.Contains(notes, "PROBECTL_") {
+		t.Errorf("the notes send the reader to a server setting: %s", notes)
+	}
+	if all := outageCoverageNotes(true, true); len(all) != 1 {
+		t.Errorf("with everything on, only the honest limit remains, got %v", all)
 	}
 }
 
@@ -138,10 +146,10 @@ func TestOutagesEndpointCorrelatesAndIsolates(t *testing.T) {
 	}
 	// The no-global-fleet honesty note always rides the payload.
 	joined := strings.Join(resp.Notes, " | ")
-	if !strings.Contains(joined, "global probe fleet") {
+	if !strings.Contains(joined, "no test points of its own around the world") {
 		t.Fatalf("coverage notes must state the fleet honesty, got %q", joined)
 	}
-	if !strings.Contains(joined, "PROBECTL_OUTAGE_FEEDS_ENABLED") {
+	if !strings.Contains(joined, "Public outage reports are off") {
 		t.Fatalf("feeds-off note missing: %q", joined)
 	}
 }
@@ -276,7 +284,7 @@ func TestOutageConsumerFallsBackToServerAddress(t *testing.T) {
 	if err := oc.handle(context.Background(), bus.Message{Key: bus.TenantKey("t1", "agent-1"), Value: raw}); err != nil {
 		t.Fatal(err)
 	}
-	snap := eng.Snapshot("t1")
+	snap := eng.Snapshot("t1", outage.Question{})
 	if !snap.ScopeResolution {
 		t.Fatal("resolver wired — scope_resolution must be true")
 	}

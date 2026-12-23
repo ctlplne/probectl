@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/ctlplne/probectl/internal/apierror"
+	"github.com/ctlplne/probectl/internal/bgp"
 	"github.com/ctlplne/probectl/internal/store"
 	"github.com/ctlplne/probectl/internal/tenancy"
 )
@@ -25,11 +26,47 @@ type saveBGPVisibilityMonitor struct {
 	MinimumVisibleBasisPoints int          `json:"minimum_visible_basis_points"`
 	AlertOnPartial            bool         `json:"alert_on_partial"`
 	AlertOnLoss               bool         `json:"alert_on_loss"`
+	ExpectedOrigins           []uint32     `json:"expected_origins"`
+	AlertOnOrigin             bool         `json:"alert_on_origin"`
+	AlertOnRPKIInvalid        bool         `json:"alert_on_rpki_invalid"`
+}
+
+// watchedPrefix is a monitor with how its prefix looks right now.
+type watchedPrefix struct {
+	store.BGPVisibilityMonitor
+	Latest  *store.BGPVisibilityObservation `json:"latest,omitempty"`
+	Origins []watchedOrigin                 `json:"origins"`
+	// Larger is the smallest route around the prefix. It carries a prefix that has no route
+	// of its own.
+	Larger *watchedRoute `json:"larger,omitempty"`
+	// Smaller are the first of SmallerCount routes inside the prefix. SmallerMore says that
+	// there are more than are counted.
+	Smaller      []watchedRoute `json:"smaller"`
+	SmallerCount int            `json:"smaller_count"`
+	SmallerMore  bool           `json:"smaller_more"`
+}
+
+// watchedRoute is a route around a watched prefix or inside it.
+type watchedRoute struct {
+	Prefix  netip.Prefix    `json:"prefix"`
+	Origins []watchedOrigin `json:"origins"`
+}
+
+// watchedOrigin is a network that announces the prefix, as of the latest look. RPKI is
+// "valid", "invalid", "not_found", or "unknown" without a current list of signed origins.
+type watchedOrigin struct {
+	ASN   uint32 `json:"asn"`
+	Name  string `json:"name,omitempty"`
+	Peers int    `json:"peers"`
+	RPKI  string `json:"rpki"`
 }
 
 type bgpVisibilityMonitors struct {
-	Items []store.BGPVisibilityMonitor `json:"items"`
+	Items []watchedPrefix `json:"items"`
 }
+
+// networkNamesBudget bounds how long an answer may wait for the names of networks.
+const networkNamesBudget = 1500 * time.Millisecond
 
 type bgpVisibilityHistory struct {
 	Monitor        store.BGPVisibilityMonitor       `json:"monitor"`
@@ -72,17 +109,74 @@ func (s *Server) handleListBGPVisibility(w http.ResponseWriter, r *http.Request)
 	if s.pool == nil {
 		return apierror.Unavailable("BGP visibility storage is unavailable")
 	}
-	var out bgpVisibilityMonitors
+	var monitors []store.BGPVisibilityMonitor
+	var latest map[string]store.BGPVisibilityObservation
 	err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
 		var err error
-		out.Items, err = (store.BGPVisibility{}).ListMonitors(ctx, sc)
+		if monitors, err = (store.BGPVisibility{}).ListMonitors(ctx, sc); err != nil {
+			return err
+		}
+		latest, err = (store.BGPVisibility{}).Latest(ctx, sc)
 		return err
 	})
 	if err != nil {
 		return bgpVisibilityAPIError(err)
 	}
-	writeJSON(w, http.StatusOK, out)
+	writeJSON(w, http.StatusOK, bgpVisibilityMonitors{Items: s.watchedPrefixes(r.Context(), monitors, latest)})
 	return nil
+}
+
+// watchedPrefixes puts each monitor beside its latest look: who announces the prefix, what
+// those networks are called and whether they may.
+func (s *Server) watchedPrefixes(ctx context.Context, monitors []store.BGPVisibilityMonitor, latest map[string]store.BGPVisibilityObservation) []watchedPrefix {
+	list := s.openDataEnricher.RPKI(time.Now())
+	out := make([]watchedPrefix, 0, len(monitors))
+	var announced [][]watchedOrigin
+	judge := func(prefix netip.Prefix, origins []bgp.PublicVisibilityOrigin) []watchedOrigin {
+		judged := make([]watchedOrigin, 0, len(origins))
+		for _, origin := range origins {
+			judged = append(judged, watchedOrigin{ASN: origin.ASN, Peers: origin.Peers, RPKI: originVerdict(ctx, list, prefix, origin.ASN)})
+		}
+		announced = append(announced, judged)
+		return judged
+	}
+	for _, monitor := range monitors {
+		item := watchedPrefix{BGPVisibilityMonitor: monitor, Origins: []watchedOrigin{}, Smaller: []watchedRoute{},
+			SmallerCount: monitor.Nearby.SmallerCount, SmallerMore: monitor.Nearby.SmallerMore}
+		if point, ok := latest[monitor.ID]; ok {
+			item.Latest = &point
+			if point.Counts != nil {
+				item.Origins = judge(monitor.Prefix, point.Counts.Origins)
+			}
+		}
+		if larger := monitor.Nearby.Larger; larger != nil {
+			item.Larger = &watchedRoute{Prefix: larger.Prefix, Origins: judge(larger.Prefix, larger.Origins)}
+		}
+		for _, smaller := range monitor.Nearby.Smaller {
+			item.Smaller = append(item.Smaller, watchedRoute{Prefix: smaller.Prefix, Origins: judge(smaller.Prefix, smaller.Origins)})
+		}
+		out = append(out, item)
+	}
+	var asns []uint32
+	for _, origins := range announced {
+		for _, origin := range origins {
+			asns = append(asns, origin.ASN)
+		}
+	}
+	names := s.networkNames(ctx, asns)
+	for _, origins := range announced {
+		for i := range origins {
+			origins[i].Name = names[origins[i].ASN]
+		}
+	}
+	return out
+}
+
+// networkNames looks names up within a budget that a page does not feel.
+func (s *Server) networkNames(ctx context.Context, asns []uint32) map[uint32]string {
+	ctx, cancel := context.WithTimeout(ctx, networkNamesBudget)
+	defer cancel()
+	return s.openDataEnricher.NetworkNames(ctx, asns)
 }
 
 func (s *Server) handleSaveBGPVisibility(w http.ResponseWriter, r *http.Request) error {
@@ -98,12 +192,14 @@ func (s *Server) handleSaveBGPVisibility(w http.ResponseWriter, r *http.Request)
 		var err error
 		out, err = (store.BGPVisibility{}).SaveMonitor(ctx, sc, store.BGPVisibilityMonitor{
 			Prefix: input.Prefix, MinimumVisibleBasisPoints: input.MinimumVisibleBasisPoints,
-			AlertOnPartial: input.AlertOnPartial, AlertOnLoss: input.AlertOnLoss})
+			AlertOnPartial: input.AlertOnPartial, AlertOnLoss: input.AlertOnLoss, ExpectedOrigins: input.ExpectedOrigins,
+			AlertOnOrigin: input.AlertOnOrigin, AlertOnRPKIInvalid: input.AlertOnRPKIInvalid})
 		return err
 	})
 	if err != nil {
 		return bgpVisibilityAPIError(err)
 	}
+	s.publicRoutes.Load().Wake() // a new prefix is read now, not at the next minute
 	writeJSON(w, http.StatusOK, out)
 	return nil
 }

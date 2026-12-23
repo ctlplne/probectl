@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ctlplne/probectl/internal/opendata"
+	"github.com/ctlplne/probectl/internal/publicdata"
 )
 
 type aupStatus struct {
@@ -63,6 +64,10 @@ func (s *Server) WithOpenDataStatus(en *opendata.Enricher, store *opendata.IOCSt
 	return s
 }
 
+func (s *Server) threatIntelRunning() bool {
+	return s.intelRefresher != nil && s.publicDataOn(publicdata.Threats)
+}
+
 // handleThreatIntelStatus serves the operator's AUP + feed-health matrix. The
 // payload is shared-source metadata only; there are no tenant-owned indicators,
 // flows, detections, or documents in this response.
@@ -71,8 +76,8 @@ func (s *Server) handleThreatIntelStatus(w http.ResponseWriter, r *http.Request)
 		return err
 	}
 	resp := openDataStatusResponse{
-		OpenDataEnabled:    s.openDataEnricher != nil,
-		ThreatIntelEnabled: s.intelRefresher != nil,
+		OpenDataEnabled:    s.openDataEnricher.Active(),
+		ThreatIntelEnabled: s.threatIntelRunning(),
 		OpenDataSources:    []openDataSourceStatus{},
 		ThreatIntelFeeds:   []threatIntelFeedStatus{},
 	}
@@ -84,7 +89,7 @@ func (s *Server) handleThreatIntelStatus(w http.ResponseWriter, r *http.Request)
 			resp.OpenDataSources = append(resp.OpenDataSources, openDataStatusFrom(st.Descriptor, st.Health))
 		}
 	}
-	if s.intelRefresher != nil {
+	if s.threatIntelRunning() {
 		for _, st := range s.intelRefresher.Status() {
 			resp.ThreatIntelFeeds = append(resp.ThreatIntelFeeds, threatIntelStatusFrom(st.Descriptor, st.Health, st.IOCCount))
 		}

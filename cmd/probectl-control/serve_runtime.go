@@ -49,6 +49,7 @@ import (
 	"github.com/ctlplne/probectl/internal/path"
 	"github.com/ctlplne/probectl/internal/pipeline"
 	"github.com/ctlplne/probectl/internal/promapi"
+	"github.com/ctlplne/probectl/internal/publicdata"
 	"github.com/ctlplne/probectl/internal/rum"
 	"github.com/ctlplne/probectl/internal/secrets"
 	"github.com/ctlplne/probectl/internal/slo"
@@ -102,6 +103,7 @@ type serveRuntime struct {
 
 	flowEnricher pipeline.FlowEnricher
 	ipEnricher   *opendata.Enricher
+	publicData   *publicdata.Board
 	a2aBroker    *a2a.Broker
 	testSync     *testsync.Source
 
@@ -156,7 +158,10 @@ func runServe(cfg *config.Config, db *store.DB, log *slog.Logger, st *serveStore
 	rt := newServeRuntime(cfg, db, log, st, secretsResolver)
 	defer rt.stop()
 
-	rt.configureFlowEnrichment()
+	rt.startPublicData()
+	if err := rt.configureFlowEnrichment(); err != nil {
+		return err
+	}
 	if err := rt.buildServeEngines(); err != nil {
 		return err
 	}
@@ -224,16 +229,25 @@ func newServeRuntime(cfg *config.Config, db *store.DB, log *slog.Logger, st *ser
 	}
 }
 
-func (rt *serveRuntime) configureFlowEnrichment() {
+func (rt *serveRuntime) configureFlowEnrichment() error {
 	en, ok := control.BuildEnrichment(rt.cfg, rt.log)
 	if !ok {
-		return
+		if !rt.cfg.PublicDataConsole && !rt.cfg.RPKIListEnabled {
+			return nil
+		}
+		en = opendata.NewEnricher(rt.log, opendata.WithCacheMaxEntries(rt.cfg.FlowEnrichCacheMax))
+	}
+	if err := rt.followNetworkSources(en); err != nil {
+		return err
 	}
 	async := pipeline.NewAsyncEnricher(en, rt.log)
 	rt.flowEnricher = async
 	rt.ipEnricher = en
 	rt.g.Go(func() error { return async.Run(rt.gctx) })
-	rt.log.Info("open-data enrichment enabled", "mode", "async")
+	if ok {
+		rt.log.Info("open-data enrichment enabled", "mode", "async")
+	}
+	return nil
 }
 
 func (rt *serveRuntime) buildServeEngines() error {
@@ -286,14 +300,17 @@ func (rt *serveRuntime) buildServeEngines() error {
 		return err
 	}
 
-	outageStore, outageRefresher, outageFeedsOn := control.BuildOutageFeeds(rt.cfg, rt.log)
+	outageStore, outageRefresher, outageFeedsOn := control.BuildOutageFeeds(rt.buildable(), rt.log)
 	rt.outageRefresher, rt.outageFeedsOn = outageRefresher, outageFeedsOn
 	rt.outageEngine, rt.outageOn = control.BuildOutage(rt.cfg, outageStore, rt.ipEnricher, rt.log)
 	if rt.outageFeedsOn {
-		rt.g.Go(func() error { return rt.outageRefresher.Run(rt.gctx) })
+		rt.publicData.Watch(publicdata.Outages, control.OutageFeedsHealth(rt.outageRefresher))
+		rt.loop(func(ctx context.Context) error {
+			return rt.outageRefresher.Run(ctx, rt.publicData.Switch(publicdata.Outages))
+		})
 	}
 	if rt.outageOn {
-		rt.log.Info("outage view enabled", "feeds", rt.outageFeedsOn, "scope_resolution", rt.ipEnricher != nil)
+		rt.log.Info("outage view enabled", "feeds", rt.publicData.Switch(publicdata.Outages).On(), "scope_resolution", rt.ipEnricher.NamesNetworks())
 	}
 
 	rt.rumEngine, rt.rumApps, rt.rumOn, err = control.BuildRUM(rt.cfg, rt.log)
@@ -365,6 +382,7 @@ func (rt *serveRuntime) buildAPIServer() error {
 		WithCMDB(rt.cmdbResolver).
 		WithTLSPosture(rt.tlsPostures).
 		WithOpenDataStatus(rt.ipEnricher, rt.iocStore, rt.iocRefresher).
+		WithPublicData(rt.publicData).
 		WithEndpointViews(rt.endpointViews).
 		WithLatestResults(rt.latestResults).
 		WithCoverageEvidence().
@@ -939,7 +957,7 @@ func (rt *serveRuntime) startSignalConsumers() error {
 	if err := rt.startSIEM(); err != nil {
 		return err
 	}
-	if err := rt.startBGPVisibility(); err != nil {
+	if err := rt.startPublicRoutes(); err != nil {
 		return err
 	}
 	rt.startThreatIntel()
@@ -974,20 +992,6 @@ func (rt *serveRuntime) startSignalConsumers() error {
 		})
 	})
 	return nil
-}
-
-func (rt *serveRuntime) startBGPVisibility() error {
-	if rt.cfg.BGPVisibilityCacheDir == "" && len(rt.cfg.BGPVisibilityCollectors) == 0 {
-		return nil
-	}
-	visibility, err := control.NewBGPVisibilitySupervisor(rt.srv, rt.cfg.BGPVisibilityCacheDir,
-		rt.cfg.BGPVisibilityCollectors, rt.cfg.IncidentWindow, control.NotifyObserver(rt.dispatcher, rt.log))
-	if err != nil {
-		return fmt.Errorf("configure BGP visibility: %w", err)
-	}
-	return rt.singletons.Register("bgp-public-prefix-visibility", func(ctx context.Context, _ cluster.LeaseToken) error {
-		return visibility.Run(ctx)
-	})
 }
 
 func (rt *serveRuntime) startSIEM() error {
@@ -1034,16 +1038,21 @@ func (rt *serveRuntime) startThreatIntel() {
 	if !rt.threatIntelOn {
 		return
 	}
-	rt.g.Go(func() error { return rt.iocRefresher.Run(rt.gctx) })
+	rt.publicData.Watch(publicdata.Threats, control.ThreatFeedsHealth(rt.iocRefresher))
+	rt.loop(func(ctx context.Context) error {
+		return rt.iocRefresher.Run(ctx, rt.publicData.Switch(publicdata.Threats))
+	})
 	ioc := control.NewIOCConsumer(rt.resultBus, rt.correlator, rt.iocStore, rt.log).
 		WithSIEM(rt.siemSink).
 		WithMutes(store.NewDetectionMuted(rt.db.Pool()))
 	rt.resultSinks = append(rt.resultSinks, control.ResultSink{Name: "threat-intel-ip", Fn: ioc.SinkResult})
-	rt.log.Info("threat-intel enrichment enabled", "refresh", rt.cfg.ThreatIntelRefresh)
+	if rt.publicData.Switch(publicdata.Threats).On() {
+		rt.log.Info("threat-intel enrichment enabled", "refresh", rt.cfg.ThreatIntelRefresh)
+	}
 }
 
 func (rt *serveRuntime) configureThreatIntel() {
-	rt.iocStore, rt.iocRefresher, rt.threatIntelOn = control.BuildThreatIntel(rt.cfg, rt.log)
+	rt.iocStore, rt.iocRefresher, rt.threatIntelOn = control.BuildThreatIntel(rt.buildable(), rt.log)
 }
 
 func (rt *serveRuntime) startNDR() error {

@@ -82,7 +82,7 @@ internal/   a2a (broker for agent-to-agent measurement sessions) · agent (agent
             opendata (open-data enrichment) · otel (OpenTelemetry semantic-convention mapping) ·
             outage (collective internet-outage view) · path (ECMP and MPLS aware path discovery) ·
             perf (load and perf harness) · pipeline (result pipeline from bus to time-series store) ·
-            preflight (deployment self-check) · promapi (Prometheus-compatible API surfaces) ·
+            preflight (deployment self-check) · promapi (Prometheus-compatible API surfaces) · publicdata (switches of the shared public data sources) ·
             redactpat (shared secret and PII recognition patterns) ·
             remediation (core model and seam for guarded remediation) · reporting (bounded tenant report artifacts) ·
             rum (real-user monitoring) · schema (offline schema lints) ·

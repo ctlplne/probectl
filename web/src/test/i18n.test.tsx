@@ -61,7 +61,7 @@ function outageFixture(): OutagesResponse {
 function stubWith(resp: OutagesResponse) {
   return vi.fn((input: RequestInfo | URL) => {
     const url = requestURL(input)
-    if (url.endsWith('/v1/outages')) return jsonResponse(resp)
+    if (url.includes('/v1/outages?')) return jsonResponse(resp)
     return jsonResponse({ error: { code: 'not_found', message: 'not found' } }, 404)
   }) as unknown as typeof fetch
 }
@@ -208,9 +208,9 @@ describe('i18n catalog', () => {
     const existingLocalizedBanned = [
       'Targets & Tests',
       'Internet outages',
-      'Collective outage view',
-      'External outage events',
-      'Vantage-detected outages',
+      'Outages reported around the world',
+      'Networks that your tests reach',
+      'Reported outages',
       'No outage signals',
       'Search commands',
       'No matching commands',
@@ -485,11 +485,11 @@ describe('i18n catalog', () => {
     expect(document.documentElement.lang).toBe('es')
     expect(document.documentElement.dir).toBe('ltr')
 
-    const events = await screen.findByRole('table', { name: 'Eventos externos de cortes' })
-    expect(within(events).getByText('Corte')).toBeInTheDocument()
+    const events = await screen.findByRole('table', { name: 'Cortes informados' })
+    expect(within(events).getByText('Qué falta')).toBeInTheDocument()
     expect(within(events).getByText('critica')).toBeInTheDocument()
     expect(within(events).getByText('en curso')).toBeInTheDocument()
-    expect(within(events).getByRole('link', { name: 'evidencia' })).toHaveAttribute(
+    expect(within(events).getByRole('link', { name: 'Verlo en IODA' })).toHaveAttribute(
       'href',
       'https://ioda.inetintel.cc.gatech.edu/asn/64500',
     )
@@ -517,11 +517,11 @@ describe('i18n catalog', () => {
     expect(document.documentElement.lang).toBe('ar-eg')
     expect(document.documentElement.dir).toBe('rtl')
 
-    const events = await screen.findByRole('table', { name: 'أحداث الانقطاع الخارجية' })
-    expect(within(events).getByText('الانقطاع')).toBeInTheDocument()
+    const events = await screen.findByRole('table', { name: 'الانقطاعات المُبلَّغ عنها' })
+    expect(within(events).getByText('ما المفقود')).toBeInTheDocument()
     expect(within(events).getByText('حرجة')).toBeInTheDocument()
     expect(within(events).getByText('مستمر')).toBeInTheDocument()
-    expect(within(events).getByRole('link', { name: 'الدليل' })).toHaveAttribute(
+    expect(within(events).getByRole('link', { name: 'اطّلع عليه في IODA' })).toHaveAttribute(
       'href',
       'https://ioda.inetintel.cc.gatech.edu/asn/64500',
     )

@@ -18,6 +18,7 @@ import (
 	"github.com/ctlplne/probectl/internal/auth"
 	"github.com/ctlplne/probectl/internal/device"
 	"github.com/ctlplne/probectl/internal/flow"
+	"github.com/ctlplne/probectl/internal/outage"
 	"github.com/ctlplne/probectl/internal/store"
 	"github.com/ctlplne/probectl/internal/store/otelstore"
 	"github.com/ctlplne/probectl/internal/tenancy"
@@ -424,7 +425,7 @@ func (s *Server) onboardingEngineReadiness(
 	}
 	outageData := false
 	if metricsRead && s.outageEngine != nil {
-		snapshot := s.outageEngine.Snapshot(tenant)
+		snapshot := s.outageEngine.Snapshot(tenant, outage.Question{Limit: 1})
 		outageData = len(snapshot.Events) > 0 || len(snapshot.Vantage) > 0
 	}
 
@@ -444,9 +445,9 @@ func (s *Server) onboardingEngineReadiness(
 		authorizedEngineReadiness(engineReadiness("carbon", s.carbonEngine != nil, metricsRead && s.carbonEngine != nil && s.carbonEngine.Summary(tenant).TotalBytes > 0, "/cost"), metricsRead),
 		authorizedEngineReadiness(engineReadiness("tls-posture", s.tlsPostures != nil, threatRead && s.tlsPostures != nil && s.tlsPostures.Len(tenant) > 0, "/security"), threatRead),
 		authorizedEngineReadiness(engineReadiness("ct-correlation", ctActive && s.tlsPostures != nil, ctActive && threatRead && s.tlsPostures != nil && s.tlsPostures.Len(tenant) > 0, "/security"), threatRead),
-		authorizedEngineReadiness(engineReadiness("threat-intel", s.intelRefresher != nil, threatIntelHasData, "/security"), threatRead),
+		authorizedEngineReadiness(engineReadiness("threat-intel", s.threatIntelRunning(), threatIntelHasData, "/security"), threatRead),
 		authorizedEngineReadiness(engineReadiness("ndr", ndrActive && (s.pool != nil || s.detections != nil), threatHasData, "/security"), threatRead),
-		authorizedEngineReadiness(engineReadiness("threat-detections", ndrActive || s.intelRefresher != nil, threatHasData, "/security"), threatRead),
+		authorizedEngineReadiness(engineReadiness("threat-detections", ndrActive || s.threatIntelRunning(), threatHasData, "/security"), threatRead),
 		authorizedEngineReadiness(engineReadiness("endpoint-dem", s.endpointViews != nil, endpointHasData, "/endpoints"), allowed(permAgentRead)),
 		authorizedEngineReadiness(engineReadiness("secrets", s.secretsHealth != nil, directoryRead && s.secretsHealth != nil && len(s.secretsHealth.Health()) > 0, "/admin?section=identity"), directoryRead),
 		authorizedEngineReadiness(engineReadiness("cmdb", s.cmdb != nil, false, "/admin?section=tags"), allowed(permCMDBRead)),

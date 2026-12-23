@@ -11,6 +11,8 @@ import (
 	"log/slog"
 	"sync"
 	"time"
+
+	"github.com/ctlplne/probectl/internal/publicdata"
 )
 
 // IntelRefresher periodically refreshes a set of threat-intel feeds into an
@@ -50,6 +52,9 @@ func (r *IntelRefresher) Refresh(ctx context.Context) int {
 	for _, s := range r.sources {
 		name := s.Descriptor().Name
 		iocs, err := s.Fetch(ctx)
+		if ctx.Err() != nil {
+			return r.store.Count() // turned off, or the server stops: what came back is not wanted
+		}
 		if err != nil {
 			r.recordFailure(name, err)
 			r.log.Warn("threat-intel feed refresh failed (keeping last-good)", "source", name, "error", err)
@@ -123,17 +128,16 @@ func (r *IntelRefresher) Status() []IntelFeedStatus {
 	return out
 }
 
-// Run refreshes immediately, then on the configured interval until ctx is done.
-func (r *IntelRefresher) Run(ctx context.Context) error {
-	r.Refresh(ctx)
-	t := time.NewTicker(r.interval)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-t.C:
-			r.Refresh(ctx)
+// Run refreshes while the feeds are on: at once, and then on the configured interval. When
+// they are turned off, every indicator goes with them.
+func (r *IntelRefresher) Run(ctx context.Context, on *publicdata.Switch) error {
+	return on.Loop(ctx, r.interval, func(ctx context.Context) { r.Refresh(ctx) }, func() {
+		r.mu.Lock()
+		r.lastGood = map[string][]IOC{}
+		for name := range r.health {
+			r.health[name] = Health{Enabled: true, Status: "ok"}
 		}
-	}
+		r.mu.Unlock()
+		r.store.Load(nil)
+	})
 }

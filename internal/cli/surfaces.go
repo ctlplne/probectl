@@ -193,12 +193,12 @@ var surfaceCommands = map[string]surfaceCommand{
 	"bgp": {Name: "bgp", Summary: "BGP/routing events", Ops: map[string]apiOp{
 		"events":            {Method: http.MethodGet, Path: "/v1/bgp/events", Description: "list tenant BGP/routing events"},
 		"setup":             {Method: http.MethodPost, Path: "/v1/collectors/register", Description: "register a tenant BGP source/collector"},
-		"visibility-list":   {Method: http.MethodGet, Path: "/v1/bgp/visibility", Columns: []string{"id", "prefix", "minimum_visible_basis_points", "alert_on_partial", "alert_on_loss"}, Description: "list monitored prefixes"},
+		"visibility-list":   {Method: http.MethodGet, Path: "/v1/bgp/visibility", Columns: []string{"id", "prefix", "origins", "findings", "alert_on_origin", "alert_on_rpki_invalid", "alert_on_partial", "alert_on_loss"}, Description: "the watched prefixes, who announces each and what is wrong"},
 		"visibility":        {Method: http.MethodGet, Path: "/v1/bgp/visibility/{id}", Columns: []string{"observed_at", "collector", "availability", "minimum_peer_routes", "counts"}, ArgName: "id", ExactJSON: true, Description: "read one monitored prefix's collector history"},
 		"session-history":   {Method: http.MethodGet, Path: "/v1/bgp/sessions/{router_id}", Columns: []string{"observed_at", "kind", "sequence", "connection_id", "coverage_gap"}, ArgName: "router_id", ExactJSON: true, Description: "read authenticated router BMP session history"},
 		"path-history":      {Method: http.MethodGet, Path: "/v1/bgp/visibility/{id}/paths", Columns: []string{"id", "observed_at", "kind", "vantage", "operation"}, ArgName: "id", ExactJSON: true, Description: "read monitored AS paths by vantage and original time"},
 		"rpki-posture":      {Method: http.MethodGet, Path: "/v1/bgp/visibility/{id}/rpki-posture", ArgName: "id", ExactJSON: true, Description: "read RPKI posture for an owned monitored prefix with --query context_id=,prefix_id=,intended_asn="},
-		"visibility-set":    {Method: http.MethodPut, Path: "/v1/bgp/visibility", ExactJSON: true, MaxBodyBytes: 4096, Description: "save an exact prefix and its visibility alert settings"},
+		"visibility-set":    {Method: http.MethodPut, Path: "/v1/bgp/visibility", ExactJSON: true, MaxBodyBytes: 4096, Description: "watch an exact prefix and choose what to report about it (--body '{\"prefix\":\"192.0.2.0/24\",\"minimum_visible_basis_points\":9500,\"expected_origins\":[64500],\"alert_on_origin\":true,\"alert_on_rpki_invalid\":true,\"alert_on_loss\":true}')"},
 		"visibility-remove": {Method: http.MethodDelete, Path: "/v1/bgp/visibility/{id}", ArgName: "id", Description: "remove one monitor and its visibility history"},
 	}},
 	"carbon": {Name: "carbon", Summary: "carbon and energy estimates", Ops: map[string]apiOp{
@@ -435,6 +435,7 @@ var surfaceCommands = map[string]surfaceCommand{
 		"top":       {Method: http.MethodGet, Path: "/v1/flows/top", Description: "pivot top contributors with observed-by exporter counts and bucketed history; --query by=src|dst|pair|src_asn|dst_asn|as_name|src_country|dst_country|port|protocol|exporter|site; repeat --query filter=field:value to narrow"},
 		"capacity":  {Method: http.MethodGet, Path: "/v1/flows/capacity", Columns: []string{"ts", "exporter", "iface", "bps", "pps"}},
 		"anomalies": {Method: http.MethodGet, Path: "/v1/flows/anomalies", Columns: []string{"ts", "exporter", "iface", "current_bps", "baseline_bps", "sigma", "model"}},
+		"peers":     {Method: http.MethodGet, Path: "/v1/flows/peering-candidates", Columns: []string{"asn", "name", "bits_per_second", "bytes_in", "bytes_out", "policy", "exchanges"}, Description: "the networks worth peering with: those that most traffic goes to and comes from (--query own_asn=64500 --query window=24h)"},
 	}},
 	"flow-sender": {Name: "flow-sender", Summary: "the routers your flow collectors take flow from", Ops: map[string]apiOp{
 		"list":   {Method: http.MethodGet, Path: "/v1/flow-senders", Columns: []string{"address", "name", "site", "updated_at"}, Description: "the routers added in the console; --output json also has the collectors, with the address and ports a router sends to"},
@@ -556,7 +557,7 @@ var surfaceCommands = map[string]surfaceCommand{
 		"traces":       {Method: http.MethodGet, Path: "/v1/otlp/traces"},
 	}},
 	"outage": {Name: "outage", Summary: "internet outage view", Ops: map[string]apiOp{
-		"list": {Method: http.MethodGet, Path: "/v1/outages"},
+		"list": {Method: http.MethodGet, Path: "/v1/outages", Description: "outages that public sources and your own tests show, and the networks your tests reach; --query q=cloudflare,ongoing=true,limit=20"},
 	}},
 	"oncall": {Name: "oncall", Summary: "on-call alert and incident view", Ops: map[string]apiOp{
 		"status":         {Method: http.MethodGet, Path: "/v1/oncall/status"},
@@ -694,7 +695,12 @@ var surfaceCommands = map[string]surfaceCommand{
 		"unmute":       {Method: http.MethodDelete, Path: "/v1/threat/mutes/{id}", ArgName: "id", Description: "end a mute; the next detection is raised again"},
 	}},
 	"opendata": {Name: "opendata", Summary: "open-data enrichment lookup", Ops: map[string]apiOp{
-		"enrich": {Method: http.MethodGet, Path: "/v1/opendata/enrichment", Description: "open-data context for one IP (--query ip=<addr>)"},
+		"enrich":   {Method: http.MethodGet, Path: "/v1/opendata/enrichment", Description: "open-data context for one IP (--query ip=<addr>)"},
+		"networks": {Method: http.MethodGet, Path: "/v1/opendata/networks", Columns: []string{"asn", "name"}, Description: "what networks are called (--query asn=64500,64501)"},
+	}},
+	"public-data": {Name: "public-data", Summary: "the shared public data the server may fetch", Ops: map[string]apiOp{
+		"list": {Method: http.MethodGet, Path: "/v1/public-data", Columns: []string{"source", "on", "decided_by", "status", "items", "last_success", "detail"}, Description: "every source, whether it is on and how it is doing"},
+		"set":  {Method: http.MethodPut, Path: "/v1/public-data/{source}", ArgName: "source", Description: "turn a source on or off for the whole server: networks, outages, routes, route-origins or threats (--body '{\"on\":true}')"},
 	}},
 	"tls": {Name: "tls", Summary: "TLS/certificate posture", Ops: map[string]apiOp{
 		"posture": {Method: http.MethodGet, Path: "/v1/tls/posture", Columns: []string{"target", "state", "severity", "tls_version", "cipher", "freshness", "observed_at"}},

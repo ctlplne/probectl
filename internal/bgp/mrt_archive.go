@@ -48,7 +48,19 @@ type MRTBaseline struct {
 // It sees bounded records in file order rather than a materialized full RIB.
 func StageMRTBaseline(ctx context.Context, reader io.Reader, budget MRTArchiveBudget,
 	stage func(context.Context, MRTPeerIndex, MRTRIBRecord) error) (MRTBaseline, error) {
-	if reader == nil || stage == nil || !budget.valid() {
+	if stage == nil {
+		return MRTBaseline{}, ErrMRTBudget
+	}
+	return stageMRTBaselineRecords(ctx, reader, budget, func(ctx context.Context, index MRTPeerIndex, rib MRTRIBRecord, _ []byte) error {
+		return stage(ctx, index, rib)
+	})
+}
+
+// stageMRTBaselineRecords also hands each record over as it stood in the archive. The bytes
+// are valid during the call only.
+func stageMRTBaselineRecords(ctx context.Context, reader io.Reader, budget MRTArchiveBudget,
+	stage func(context.Context, MRTPeerIndex, MRTRIBRecord, []byte) error) (MRTBaseline, error) {
+	if reader == nil || !budget.valid() {
 		return MRTBaseline{}, ErrMRTBudget
 	}
 	stream := mrtArchiveReader{source: reader, limits: budget}
@@ -69,7 +81,7 @@ func StageMRTBaseline(ctx context.Context, reader io.Reader, budget MRTArchiveBu
 			return MRTBaseline{}, stream.recordError(raw, err)
 		}
 		rib.ArchiveRecord = stream.records
-		if err := stage(ctx, index, rib); err != nil {
+		if err := stage(ctx, index, rib, raw); err != nil {
 			return MRTBaseline{}, err
 		}
 	}

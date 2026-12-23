@@ -6,6 +6,137 @@
 
 import flowExplorerSchema from './flowExplorerSchema.json'
 
+const PUBLIC_DATA = {
+  changeable: true,
+  items: [
+    {
+      source: 'networks',
+      on: true,
+      decided_by: 'console',
+      changed_by: 'ada@example.test',
+      changed_at: '2026-12-22T09:00:00Z',
+      status: 'ok',
+      items: 412,
+      last_success: '2026-12-23T00:14:00Z',
+    },
+    { source: 'outages', on: false, decided_by: 'console', items: 0 },
+    {
+      source: 'routes',
+      on: true,
+      decided_by: 'console',
+      status: 'starting',
+      detail: 'downloading the table of 00:00 UTC from route-views2',
+      items: 2,
+    },
+    { source: 'route-origins', on: true, decided_by: 'server', status: 'ok', items: 1052053 },
+    {
+      source: 'threats',
+      on: true,
+      decided_by: 'console',
+      status: 'failed',
+      detail: 'dial tcp: no route to host',
+      items: 0,
+    },
+  ],
+}
+
+const WATCHED_PREFIXES = [
+  {
+    id: '7f000000-0000-4000-8000-000000000001',
+    prefix: '203.0.113.0/24',
+    minimum_visible_basis_points: 9500,
+    alert_on_partial: true,
+    alert_on_loss: true,
+    alert_on_origin: true,
+    alert_on_rpki_invalid: true,
+    expected_origins: [64500],
+    findings: [
+      {
+        kind: 'unexpected_origin',
+        prefix: '203.0.113.128/25',
+        asn: 64666,
+        collector: 'route-views2',
+        peers: 2,
+        since: '2026-12-22T23:05:00Z',
+        told: true,
+      },
+    ],
+    created_at: '2026-12-20T08:00:00Z',
+    origins: [{ asn: 64500, name: 'Example Net', peers: 17, rpki: 'valid' }],
+    larger: {
+      prefix: '203.0.112.0/22',
+      origins: [{ asn: 64510, name: 'Carrier', peers: 17, rpki: 'not_found' }],
+    },
+    smaller: [{ prefix: '203.0.113.128/25', origins: [{ asn: 64666, peers: 2, rpki: 'invalid' }] }],
+    smaller_count: 1,
+    smaller_more: false,
+    latest: {
+      source: 'routeviews',
+      collector: 'route-views2',
+      observed_at: '2026-12-23T00:15:00Z',
+      baseline_clock: '2026-12-23T00:00:00Z',
+      archive_clock: '2026-12-23T00:00:00Z',
+      baseline_sha256: 'a'.repeat(64),
+      archive_sha256: 'b'.repeat(64),
+      policy_version: 'routeviews-full-table-v1',
+      minimum_peer_routes: 800000,
+      availability: 'available',
+      counts: {
+        eligible_peers: 17,
+        visible_peers: 17,
+        ambiguous_origin_peers: 0,
+        origins: [{ asn: 64500, peers: 17 }],
+      },
+    },
+  },
+  {
+    id: '7f000000-0000-4000-8000-000000000002',
+    prefix: '2001:db8::/32',
+    minimum_visible_basis_points: 9500,
+    alert_on_partial: false,
+    alert_on_loss: false,
+    alert_on_origin: false,
+    alert_on_rpki_invalid: false,
+    expected_origins: [],
+    findings: [],
+    created_at: '2026-12-23T00:10:00Z',
+    origins: [],
+    smaller: [],
+    smaller_count: 0,
+    smaller_more: false,
+  },
+]
+
+const PEERING_CANDIDATES = {
+  window_seconds: 86_400,
+  ingest_running: true,
+  networks_known: true,
+  directory_on: true,
+  own_exchanges: [{ id: 1, name: 'Alpha-IX' }],
+  items: [
+    {
+      asn: 64500,
+      name: 'Example Net',
+      bytes_in: 2_160_000_000_000,
+      bytes_out: 108_000_000_000,
+      bits_per_second: 210_000_000,
+      policy: 'Open',
+      shared: [{ id: 1, name: 'Alpha-IX' }],
+      exchanges: 12,
+    },
+    {
+      asn: 64501,
+      name: 'Backup Service',
+      bytes_in: 10_800_000_000,
+      bytes_out: 540_000_000_000,
+      bits_per_second: 51_000_000,
+      policy: 'Selective',
+      shared: [],
+      exchanges: 3,
+    },
+  ],
+}
+
 export function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -1322,6 +1453,27 @@ function coldFixture(path: string): Response | null {
       return jsonResponse({ items: [] })
     case '/v1/flow-senders':
       return jsonResponse({ items: [], collectors: [] })
+    case '/v1/public-data':
+      return jsonResponse({
+        changeable: true,
+        items: PUBLIC_DATA.items.map(({ source }) => ({
+          source,
+          on: false,
+          decided_by: 'console',
+          items: 0,
+        })),
+      })
+    case '/v1/bgp/visibility':
+      return jsonResponse({ items: [] })
+    case '/v1/flows/peering-candidates':
+      return jsonResponse({
+        ...PEERING_CANDIDATES,
+        items: [],
+        own_exchanges: [],
+        ingest_running: false,
+        networks_known: false,
+        directory_on: false,
+      })
     case '/v1/flows/ingest-quality':
       return jsonResponse({
         contract_version: 'probectl.flow-ingest-quality/v1',
@@ -2978,6 +3130,17 @@ export function fixtureFetch(
       })
     }
     if (path === '/v1/flows/top') return jsonResponse(flowFixtureTop(input))
+    if (path === '/v1/public-data') return jsonResponse(PUBLIC_DATA)
+    if (path === '/v1/bgp/visibility') return jsonResponse({ items: WATCHED_PREFIXES })
+    if (path === '/v1/flows/peering-candidates') return jsonResponse(PEERING_CANDIDATES)
+    if (path === '/v1/opendata/networks')
+      return jsonResponse({
+        configured: true,
+        items: [
+          { asn: 64500, name: 'Example Net' },
+          { asn: 64666, name: 'Stranger' },
+        ],
+      })
     if (path === '/v1/flow-senders')
       return jsonResponse({
         items: [

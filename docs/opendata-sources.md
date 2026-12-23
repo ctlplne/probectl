@@ -34,7 +34,7 @@ Guardrail G7-10 ([guardrails](guardrails.md#g7-10--open-data-and-threat-intellig
 
 ## Open-data enrichment
 
-Each row below is one source. The key column names the setting that turns the source on. [Configuration](configuration.md#open-data-enrichment) holds each key's default and format, and this page does not repeat them. Every source is **off** until its key is set, and `BuildEnrichment` builds nothing when no key is set.
+Each row below is one source. The key column names the setting that turns the source on. [Configuration](configuration.md#open-data-enrichment) holds each key's default and format, and this page does not repeat them. Every source is **off** until its key is set or, for the ones that [the console can switch](configuration.md#public-data-sources), until an administrator turns it on. While a source is off, nothing is asked of it, and what it had brought is forgotten when it is turned off.
 
 | Source (status `name`) | Reads from | Protocol | When it runs | What it sends out | Key |
 | --- | --- | --- | --- | --- | --- |
@@ -73,7 +73,7 @@ flowchart LR
 
 **What happens inside.** The source builds a query name from the address and asks the resolver for its TXT record ([`cymru.go`](../internal/opendata/cymru.go), lines 51 and 88-103). An IPv4 address `a.b.c.d` becomes `d.c.b.a.origin.asn.cymru.com`. An IPv6 address becomes its reversed nibbles under `origin6.asn.cymru.com`. When the answer names an AS number and the AS name is still blank, a second query asks for `AS<number>.asn.cymru.com` (line 134). An address with no mapping is not an error (lines 53-56).
 
-**What leaves your network.** The looked-up address, in the query name. The AS number, in the second query name. The queries go through Go's default resolver, which uses the host's resolver settings ([`enrichment.go`](../internal/control/enrichment.go), line 85). With this source on, the shared enricher resolves every address it is given. **Flow ingest sends flow addresses:** when a flow record's AS number or country is blank, `enrichRecord` asks the enricher about its source and destination address ([`flow.go`](../internal/pipeline/flow.go), lines 341-367), through `AsyncEnricher` ([`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go), line 229). So with `PROBECTL_FLOW_ENRICH_ASN=true`, addresses from your flows leave the network as DNS queries. The outage engine adds one address per synthetic result: the peer address, or else the target host ([`outageapi.go`](../internal/control/outageapi.go), lines 77-96 and 218-222). A caller who passes `?ip=` adds that address ([`enrichment.go`](../internal/control/enrichment.go), line 138). The code requests no [DNSSEC](glossary.md#dnssec) validation and uses no encrypted transport. Anyone who sees the resolver's traffic sees the address.
+**What leaves your network.** The looked-up address, in the query name. The AS number, in the second query name. Private, shared, link-local and other addresses that are not the public internet's are never asked about ([`public_address.go`](../internal/opendata/public_address.go)). The queries go through Go's default resolver, which uses the host's resolver settings ([`enrichment.go`](../internal/control/enrichment.go), line 85). With this source on, the shared enricher resolves every public address it is given. **Flow ingest sends flow addresses:** when a flow record's AS number or country is blank, `enrichRecord` asks the enricher about its source and destination address ([`flow.go`](../internal/pipeline/flow.go), lines 341-367), through `AsyncEnricher` ([`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go), line 229). So with `PROBECTL_FLOW_ENRICH_ASN=true`, the public addresses in your flows leave the network as DNS queries. The outage engine adds one address per synthetic result: the peer address, or else the target host ([`outageapi.go`](../internal/control/outageapi.go), lines 77-96 and 218-222). A caller who passes `?ip=` adds that address ([`enrichment.go`](../internal/control/enrichment.go), line 138). The code requests no [DNSSEC](glossary.md#dnssec) validation and uses no encrypted transport. Anyone who sees the resolver's traffic sees the address.
 
 **Default state.** Off. `PROBECTL_FLOW_ENRICH_ASN` defaults to `false` ([`config.go`](../internal/config/config.go), line 1308). The comment on the field says why: the lookup is an outbound dependency, so it is opt-in and off by default (lines 495-503). To keep addresses inside your network, set `PROBECTL_FLOW_ENRICH_ASN_FILE` instead. When that key is set, `BuildEnrichment` does not register Team Cymru at all, even if `PROBECTL_FLOW_ENRICH_ASN` is also `true` (lines 69-87).
 
@@ -121,7 +121,7 @@ Both are off by default. `PROBECTL_OUTAGE_FEEDS_ENABLED` is `false` ([`config.go
 
 | Feed | Sends out | Terms recorded in code | Commercial use |
 | --- | --- | --- | --- |
-| IODA (`ioda`) | `GET` to `api.ioda.inetintel.cc.gatech.edu/v2/outages/events` with `from` and `until` times (`feeds.go`, lines 41 and 128-131) | Georgia Tech Research Corporation data copyright notice, all rights reserved; attribution "IODA, Georgia Institute of Technology" (lines 99-108) | `unknown` |
+| IODA (`ioda`) | `GET` to `api.ioda.inetintel.cc.gatech.edu/v2/outages/events` with `from` and `until` times, one for countries and one for networks (`feeds.go`, lines 41 and 128-131) | Georgia Tech Research Corporation data copyright notice, all rights reserved; attribution "IODA, Georgia Institute of Technology" (lines 99-108) | `unknown` |
 | Cloudflare Radar (`cloudflare_radar`) | `GET` to `api.cloudflare.com/client/v4/radar/annotations/outages` with `dateRange`, `limit` and a `Bearer` token (lines 42 and 295-303) | CC BY-NC 4.0 (non-commercial); attribution "Cloudflare Radar" (lines 258-267) | `restricted` |
 
 The direct Radar feed is left out, with a log line, when no token or mirror is set. A configured mirror receives no Cloudflare bearer.
@@ -248,13 +248,31 @@ The service index is consulted apart from the asynchronous ASN and geo warming, 
 
 An automated real-stack test covers this path: a refresh from an operator-hosted mirror, an import at restart, labels on flows from shipped collectors in the raw and hourly tables, a refresh on change, a failed refresh that leaves the cache unchanged, and expiry. It runs against documents the test serves, not the real publishers ([`opendata_enrichment_shipped_integration_test.go`](../internal/flow/opendata_enrichment_shipped_integration_test.go), line 408). It needs the integration stack and was not run for this page.
 
+## Public RPKI list (`rpki-list`)
+
+**What it does.** It lets the control plane judge routes without a validator of your own. It downloads the whole public list of signed route origins and compares routes with it here.
+
+**What happens inside.** [`rpki_list.go`](../internal/opendata/rpki_list.go) downloads the list from `PROBECTL_RPKI_LIST_URL` over HTTPS, by default Cloudflare's public copy of what rpki-client validated, every `PROBECTL_RPKI_LIST_REFRESH`. The download is about 6 MB, holds about a million records and takes about 150 MB of memory. The reader is the one for a [local export](#local-rpki-validator-input), so the same rules hold: one bad row rejects the list. A list without a build time from the last 12 hours is refused, and the last good one stays until it is that old itself. Then every verdict is `unknown`.
+
+**What leaves your network.** A request for the list. It names no address, prefix or network of yours.
+
+**Default state.** Off. Turn on **Signed route origins** in the console, or set `PROBECTL_RPKI_LIST_ENABLED=true`. If `PROBECTL_FLOW_ENRICH_RPKI_FILE` names your own export, that stays the only source: two lists could contradict each other.
+
+## Public route tables
+
+[Prefix visibility](bgp-prefix-visibility.md) reads the full route tables that the University of Oregon's [RouteViews](glossary.md#ris-and-routeviews) Project publishes. With **Public routes** on, or `PROBECTL_BGP_VISIBILITY_FETCH=true`, the control plane downloads them: a table of about 90 MB every two hours and an update file of about 4 MB every 15 minutes, only while someone watches a prefix. The request names the collector and the clock and carries nothing else.
+
+## PeeringDB directory
+
+The list of [networks worth peering with](flow-routing-and-peering.md#networks-worth-peering-with) asks PeeringDB for the name, the peering policy and the exchanges of the networks on it, in two requests, once a day for each network ([`peering_directory.go`](../internal/opendata/peering_directory.go)). The requests carry AS numbers: those of the networks you exchange the most traffic with, and your own if you entered it. It is asked only while **Names of networks** is on in the console or `PROBECTL_FLOW_ENRICH_IXP` is `true`. After a refusal it is left alone for five minutes.
+
 ## Local RPKI validator input
 
 **What it does.** It lets the control plane check a route (a prefix and its [origin AS](glossary.md#origin-as)) against the validated [ROA](glossary.md#roa) (Route Origin Authorization) payloads (VRPs) from a validator you already run. [RPKI](glossary.md#rpki) (Resource Public Key Infrastructure) is the signed registry of which network may originate a prefix, and a ROA is one signed record in it.
 
 **What happens inside.** `PROBECTL_FLOW_ENRICH_RPKI_FILE` names a JSON export. At start the loader reads the file once and makes no network request. It rejects the whole file for any malformed row, a duplicate JSON key or trailing input, and for a file that changed while it was read ([`rpki_vrps.go`](../internal/opendata/rpki_vrps.go), lines 49-101). It accepts the full IPv4 and IPv6 population, including AS0 denials and 32-bit AS numbers. The `PROBECTL_FLOW_ENRICH_RPKI_MEMORY_BYTES` and `PROBECTL_FLOW_ENRICH_RPKI_WORK_UNITS` budgets admit the complete file, and an input over budget is rejected, never clipped (lines 53-85).
 
-The source clock comes from `metadata.generated` (Unix seconds), `metadata.generatedTime` (RFC 3339), or both. When both are present, their whole seconds must agree ([`rpki_json.go`](../internal/opendata/rpki_json.go), lines 266-295). This matches the shape of [Routinator's JSON output](https://routinator.docs.nlnetlabs.nl/en/latest/output-formats.html) *(unverified here: the code does not cite Routinator, and this page does not check how Routinator behaves)*. A raw ROA array is readable but has no generation clock, so it cannot establish freshness. A generation time in the future rejects the file (`rpki_vrps.go`, lines 99-101). Copying the file, changing its modification time, restarting or reading it never renews the clock.
+The source clock comes from `metadata.generated` (Unix seconds), `metadata.generatedTime` (RFC 3339, as Routinator writes it) or `metadata.buildtime` (RFC 3339, as rpki-client writes it). When more than one is present, their whole seconds must agree ([`rpki_json.go`](../internal/opendata/rpki_json.go), lines 266-295). This matches the shape of [Routinator's JSON output](https://routinator.docs.nlnetlabs.nl/en/latest/output-formats.html) *(unverified here: the code does not cite Routinator, and this page does not check how Routinator behaves)*. A raw ROA array is readable but has no generation clock, so it cannot establish freshness. A generation time in the future rejects the file (`rpki_vrps.go`, lines 99-101). Copying the file, changing its modification time, restarting or reading it never renews the clock.
 
 **The verdicts.** For a canonical prefix and a known origin, `Validate` collects every covering VRP and returns one verdict ([`rpki_vrps.go`](../internal/opendata/rpki_vrps.go), lines 108-153; [RFC 6811](https://www.rfc-editor.org/rfc/rfc6811)):
 

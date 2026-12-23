@@ -147,7 +147,8 @@ flow records:
   (`<reversed-octets>.origin.asn.cymru.com`), and one `AS<number>.asn.cymru.com`
   for the AS name ([`cymru.go`](../../internal/opendata/cymru.go), lines 91, 98 and
   133-134; [`enrichment.go`](../../internal/control/enrichment.go) line 85). The
-  same enricher resolves every address handed to it: flow-record addresses, the
+  same enricher resolves every public address handed to it, and never a private or
+  other internal one: flow-record addresses, the
   peer and target addresses of your outage probes
   ([`outageapi.go`](../../internal/control/outageapi.go) lines 77-96 and 218-222),
   and any address passed to `GET /v1/opendata/enrichment?ip=`
@@ -280,6 +281,13 @@ With the engine switched off, the endpoint returns `{"outage_running": false}`
 
 ## Run it
 
+On an install that hosts one organization, turn the sources on in the console: under
+**Admin**, **Data & retention**, **Public data**, or on the page that needs one.
+Each says first what leaves your network
+([Public data sources](../configuration.md#public-data-sources)). The rest of this
+section is for the operator of a server that hosts several, or that must not reach
+outside.
+
 One example follows both features. A control plane at `https://control.example:8443`
 serves tenant `example`. Enrichment uses the local-file ASN key so addresses stay
 inside your network. The outage feeds come from a mirror you host. The CLI reads
@@ -318,7 +326,8 @@ What the code does with those commands:
   ([`surfaces.go`](../../internal/cli/surfaces.go), line 505), which needs the
   `metrics.read` permission ([`v1.go`](../../internal/control/v1.go), line 176). The
   JSON holds `outage_running`, `feeds_enabled`, a boolean `scope_resolution`,
-  `events` (public events annotated with your affected tests), `vantage_events`
+  `tested` (the networks that your tests reach, and whether an outage is reported
+  there), `events` (public events annotated with your affected tests), `vantage_events`
   (your own detected outages), `coverage_notes`, and `feeds` when feeds are on
   ([`outageapi.go`](../../internal/control/outageapi.go), lines 131-141).
 

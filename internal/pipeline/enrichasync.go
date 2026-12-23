@@ -39,6 +39,7 @@ type AsyncEnricher struct {
 
 	mu    sync.Mutex
 	cache map[string]asyncEntry
+	seen  uint64 // the sources' generation the cache was filled in
 	ttl   time.Duration
 	max   int
 
@@ -73,6 +74,12 @@ func NewAsyncEnricher(inner FlowEnricher, log *slog.Logger) *AsyncEnricher {
 
 // Enrich implements FlowEnricher: cache hit inline, miss → background warm.
 func (a *AsyncEnricher) Enrich(_ context.Context, addr string) (opendata.Enrichment, error) {
+	if sources, ok := a.inner.(switchedSources); ok {
+		if !sources.Active() {
+			return opendata.Enrichment{IP: addr}, nil // every source is off: there is nothing to ask
+		}
+		a.forgetBefore(sources.Generation())
+	}
 	a.mu.Lock()
 	ent, ok := a.cache[addr]
 	if ok && a.now().Before(ent.exp) {
@@ -88,6 +95,21 @@ func (a *AsyncEnricher) Enrich(_ context.Context, addr string) (opendata.Enrichm
 		a.dropped.Add(1) // enrichment lags: shed the warm, never the record
 	}
 	return opendata.Enrichment{}, ErrEnrichPending
+}
+
+// switchedSources is an enricher whose sources can be turned on and off while the server runs.
+type switchedSources interface {
+	Active() bool
+	Generation() uint64
+}
+
+// forgetBefore drops the cache when a source was switched since it was filled.
+func (a *AsyncEnricher) forgetBefore(generation uint64) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.seen != generation {
+		a.seen, a.cache = generation, map[string]asyncEntry{}
+	}
 }
 
 // Run drains the warm queue with a small worker pool until ctx ends.

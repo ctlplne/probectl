@@ -47,6 +47,7 @@ import { useSecretsHealth, type SecretBackendHealth } from '../../api/secrets'
 import { RemediationCard, KeysCard } from './AdminCards'
 import { LifecycleCard, SupportCard, EditionsCard } from './LifecycleCards'
 import { EgressAllowlistCard } from './EgressAllowlistCard'
+import { PublicDataCard } from '../PublicData'
 import { AIConsentCard } from './AIConsentCard'
 import { ProspectEngagementCard } from './ProspectEngagementCard'
 import { IdentityCard } from './IdentityCard'
@@ -1079,6 +1080,7 @@ function TenantAdminPage() {
           ) : null}
           {section === 'data' ? (
             <>
+              <PublicDataCard />
               <LifecycleCard />
               <AIConsentCard />
               <SIEMPostureCard />

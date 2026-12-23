@@ -23,6 +23,10 @@ const monitor = {
   minimum_visible_basis_points: 9500,
   alert_on_partial: true,
   alert_on_loss: true,
+  expected_origins: [],
+  alert_on_origin: false,
+  alert_on_rpki_invalid: false,
+  findings: [],
   created_at: at,
 }
 const current = {

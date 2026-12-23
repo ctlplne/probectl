@@ -188,6 +188,8 @@ services:
       # real session auth applies and this rule stops binding. For the full
       # production shape, see docs/install.md and dex-demo.yml.
       PROBECTL_HTTP_ADDR: "127.0.0.1:8443"
+      # Public route tables and lists, once someone turns a public data source on.
+      PROBECTL_PUBLIC_DATA_DIR: /var/lib/probectl/public-data
       PROBECTL_TLS_CERT_FILE: /certs/tls.crt
       PROBECTL_TLS_KEY_FILE: /certs/tls.key
       # TEN-01: serve as the least-privilege login the pg-appuser one-shot made;
