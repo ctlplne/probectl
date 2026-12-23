@@ -121,7 +121,7 @@ REVOKE probectl_app, probectl_provider FROM probectl_audit_maintenance;
 
 **Who this affects:** every install with open incidents, most of all one that mirrors them to PagerDuty, Opsgenie or a ticket tool.
 
-**What changed:** only a person or a ticket could close an incident, so after some weeks the list held everything that had ever happened. An incident now ends when every alert in it has recovered, or after 24 hours without anything new when it holds something whose end nobody reports, such as a detection or a route change.
+**What changed:** only a person or a ticket could close an incident, so after some weeks the list held everything that had ever happened. An incident now ends when every [alert](glossary.md#alert) in it has recovered, or after 24 hours without anything new when it holds something whose end nobody reports, such as a detection or a route change.
 
 **After the upgrade:** the old incidents that are over close within the first minutes, up to 500 a minute for each [tenant](glossary.md#tenant), and the pages and tickets that follow them close too. The timeline of each incident stays.
 
