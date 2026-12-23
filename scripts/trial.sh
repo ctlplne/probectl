@@ -184,7 +184,8 @@ if [ "$command" = samples ] || [ -n "$(saved PROBECTL_TRIAL_OTLP_TOKEN)" ]; then
   collector sample-flows flow PROBECTL_TRIAL_FLOW_ID
   collector sample-devices device PROBECTL_TRIAL_DEVICE_ID
   collector sample-laptop endpoint PROBECTL_TRIAL_LAPTOP_ID
-  keep PROBECTL_TRIAL_OTLP_TOKEN "$(api POST /v1/otlp-tokens '{"name":"sample-shop"}' | field token)"
+  [ -n "$(saved PROBECTL_TRIAL_OTLP_TOKEN)" ] ||
+    keep PROBECTL_TRIAL_OTLP_TOKEN "$(api POST /v1/otlp-tokens '{"name":"sample-shop"}' | field token)"
   work_token PROBECTL_TRIAL_FLOW_TOKEN sample-flows flow.senders.collect
   work_token PROBECTL_TRIAL_DEVICE_TOKEN sample-devices device.discovery.collect
   if [[ "$(api GET /v1/flow-senders)" != *'"198.18.0.2"'* ]]; then
