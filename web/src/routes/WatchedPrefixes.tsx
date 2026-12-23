@@ -11,6 +11,7 @@ import {
   useSaveWatchedPrefix,
   useWatchedPrefixes,
 } from '../api/watchedPrefixes'
+import { useNotificationChannels } from '../api/notificationChannels'
 import type { BGPWatchedPrefix } from '../api/sdk.gen'
 import { useAuth } from '../auth/useAuth'
 import {
@@ -26,6 +27,7 @@ import {
   LoadingState,
   Modal,
   Table,
+  useToast,
   type BadgeTone,
 } from '../components'
 import { RowActionsMenu } from '../components/RowActionsMenu'
@@ -54,7 +56,10 @@ export function WatchedPrefixes() {
   const [opened, setOpened] = useState('')
   const [watching, setWatching] = useState('')
   if (!permissions.includes('events.read')) return null
-  const items = list.data?.items ?? []
+  // What somebody watches comes first. The rest was only looked up once.
+  const items = [...(list.data?.items ?? [])].sort(
+    (a, b) => Number(isWatched(b)) - Number(isWatched(a)),
+  )
   const watched = items.find((item) => item.id === watching)
   return (
     <>
@@ -213,6 +218,11 @@ function PrefixTable({
 function WatchDialog({ item, onClose }: { item: BGPWatchedPrefix; onClose: () => void }) {
   const { t } = useI18n()
   const save = useSaveWatchedPrefix()
+  const { push } = useToast()
+  // api-error-covered: channels — the prefix can be watched without knowing who hears about it
+  const channels = useNotificationChannels()
+  const nobodyHears =
+    channels.data?.items.every((channel) => (channel.incidents ?? 'none') === 'none') ?? false
   const already = isWatched(item)
   const expected =
     item.expected_origins.length > 0 ? item.expected_origins : item.origins.map((o) => o.asn)
@@ -244,7 +254,12 @@ function WatchDialog({ item, onClose }: { item: BGPWatchedPrefix; onClose: () =>
         alert_on_loss: gone,
         alert_on_partial: few,
       },
-      { onSuccess: onClose },
+      {
+        onSuccess: () => {
+          push({ tone: 'success', title: t('route.watch.saved', { prefix: item.prefix }) })
+          onClose()
+        },
+      },
     )
   }
 
@@ -282,6 +297,11 @@ function WatchDialog({ item, onClose }: { item: BGPWatchedPrefix; onClose: () =>
         <p className="text-caption text-muted-foreground">
           {t('route.watch.speed')} <Link to="/alerts">{t('route.watch.who')}</Link>
         </p>
+        {nobodyHears ? (
+          <p role="status" className="text-data text-status-warning">
+            {t('route.watch.nobody')}
+          </p>
+        ) : null}
         {save.isError ? (
           <ErrorState description={t('route.watch.failed', { reason: save.error.message })} />
         ) : null}

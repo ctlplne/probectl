@@ -12,15 +12,25 @@ import {
   type AlertEvaluationState,
   type AlertRule,
 } from '../api/alerts'
+import type { AlertQuerySourceState } from '../api/sdk.gen'
 import {
+  formatCount,
   formatDecimal,
   formatPercentValue,
   formatRatioPercent,
   formatScaledBitRate,
 } from '../i18n/number'
 import { WATCH_METRICS, watchMetricLabel } from './alertWatch'
+import { attackLimits } from './trafficRule'
 
 const trapAlertMetric = 'probectl_device_trap'
+
+export const COMPARED: Record<string, string> = {
+  gt: 'above',
+  gte: 'at least',
+  lt: 'below',
+  lte: 'at most',
+}
 
 export function labelText(labels?: Record<string, string>): string {
   if (!labels) return ''
@@ -89,6 +99,42 @@ export function limitText(metric: string, value: number): string {
   }
 }
 
+/** What a rule about flow traffic waits for: "above 50 Mbps, averaged over 5 minutes". */
+export function sourceCondition(state: AlertQuerySourceState): string {
+  const { source, lookback_seconds: seconds } = state
+  if (!source) return 'choose a saved flow view to resume'
+  if (state.stale_revision)
+    return 'on hold: its saved flow view was changed. Choose "Change the flow query" to go on.'
+  const { mode, metric = '', comparison, threshold, ddos } = source.condition
+  if (ddos) {
+    const limits = attackLimits(ddos)
+    const packets = limits.pps ? ` or ${formatDecimal(limits.pps)} packets a second` : ''
+    return `an attack on ${limits.prefix}: above ${formatScaledBitRate(limits.mbps * 1_000_000)}${packets}`
+  }
+  if (mode === 'new_group') return 'something new appears in its saved flow view'
+  if (mode !== 'threshold') return 'changing against the time before'
+  return `${COMPARED[comparison ?? 'gt']} ${flowLimit(metric, Number(threshold), seconds)}`
+}
+
+function windowText(seconds: number): string {
+  if (seconds % 3600 === 0) return formatCount(seconds / 3600, 'hour', 'hours')
+  if (seconds % 60 === 0) return formatCount(seconds / 60, 'minute', 'minutes')
+  return formatCount(seconds, 'second', 'seconds')
+}
+
+/** The limit of a flow rule. A total over a window reads as the average that it means. */
+function flowLimit(metric: string, limit: number, seconds?: number): string {
+  const [measure, calculation] = metric.split(':')
+  const averaged = calculation === 'total' && seconds
+  const over = averaged ? `, averaged over ${windowText(seconds)}` : ''
+  const value = averaged ? limit / seconds : limit
+  if (measure === 'bps' || (measure === 'bytes' && averaged))
+    return `${formatScaledBitRate(measure === 'bps' ? value : value * 8)}${over}`
+  if (measure === 'pps' || (measure === 'packets' && averaged))
+    return `${formatDecimal(value, undefined, { maximumFractionDigits: 1 })} packets a second${over}`
+  return `${formatDecimal(limit, undefined, { maximumFractionDigits: 3 })} ${measure}`
+}
+
 /** The test, device or agent an alert is about. */
 export function alertSubject(a: ActiveAlert): string {
   if (a.subject) return a.subject
@@ -102,10 +148,12 @@ export function alertSubject(a: ActiveAlert): string {
   )
 }
 
-/** What was measured, as a sentence. */
+/** What was measured, as a sentence. It starts with a name, which stays as it was given, or with
+ *  the reason. */
 export function alertSentence(a: ActiveAlert): string {
-  const said = a.sentence ?? a.reason
-  const text = said ? said.charAt(0).toUpperCase() + said.slice(1) : watchedThing(a.metric)
+  const text =
+    a.sentence ||
+    (a.reason ? a.reason.charAt(0).toUpperCase() + a.reason.slice(1) : watchedThing(a.metric))
   return /[.!?…]$/.test(text) ? text : `${text}.`
 }
 

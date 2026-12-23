@@ -4,7 +4,7 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
-import { useEffect, useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
 import {
   useAPITokens,
@@ -35,7 +35,7 @@ import { RowActionsMenu } from '../../components/RowActionsMenu'
 import { useI18n } from '../../i18n/useI18n'
 import { DateTime } from '../../time/DateTime'
 import { downloadFile } from '../../viz/pathCsv'
-import { defaultControlPlaneURL } from '../enrollment'
+import { defaultControlPlaneURL, isThisComputer } from '../enrollment'
 import grafanaDashboard from './grafanaDashboard.json'
 import { TOKEN_USES, tokenSnippets, tokenUseOf, type TokenUse } from './tokenUses'
 
@@ -169,6 +169,46 @@ function saveGrafanaDashboard() {
   )
 }
 
+/** What to click and paste in Grafana, in its own words for its own fields. The file is for those
+ *  who keep Grafana's settings in one. */
+function GrafanaSteps({
+  server,
+  token,
+  children,
+}: {
+  server: string
+  token: string
+  children: ReactNode
+}) {
+  const { t } = useI18n()
+  return (
+    <>
+      <ol className="flex list-decimal flex-col gap-4 ps-5">
+        <li>{t('tokens.grafana.open')}</li>
+        <li>
+          <p className="pb-2">{t('tokens.grafana.url')}</p>
+          <CommandBlock label={t('tokens.grafana.url')} code={`${server}/v1/grafana`} />
+        </li>
+        <li className="flex flex-col gap-2">
+          <p>{t('tokens.grafana.header')}</p>
+          <CommandBlock label={t('tokens.grafana.header')} code="Authorization" />
+          <p>{t('tokens.grafana.value')}</p>
+          <CommandBlock label={t('tokens.grafana.value')} code={`Bearer ${token}`} />
+        </li>
+        <li>{t('tokens.grafana.test')}</li>
+        <li>
+          <p className="pb-2">{t('tokens.dashboard')}</p>
+          <Button onClick={saveGrafanaDashboard}>{t('tokens.dashboard.save')}</Button>
+        </li>
+      </ol>
+      <details>
+        <summary>{t('tokens.grafana.file')}</summary>
+        <div className="pt-2">{children}</div>
+      </details>
+    </>
+  )
+}
+
 function CreateTokenDialog({ onClose }: { onClose: () => void }) {
   const { t } = useI18n()
   const { tenant } = useAuth()
@@ -178,6 +218,7 @@ function CreateTokenDialog({ onClose }: { onClose: () => void }) {
   const [days, setDays] = useState('90')
   const [tried, setTried] = useState(false)
   const [made, setMade] = useState<CreatedAPIToken>()
+  const [server, setServer] = useState(defaultControlPlaneURL)
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -189,24 +230,32 @@ function CreateTokenDialog({ onClose }: { onClose: () => void }) {
     )
   }
 
-  if (made)
+  if (made) {
+    const snippets = tokenSnippets(use, server, tenant.id, made.token).map((each) => (
+      <div key={each.key} className="flex flex-col gap-2">
+        <p>{t(`tokens.snippet.${each.key}`)}</p>
+        <CommandBlock label={t(`tokens.snippet.${each.key}`)} code={each.code} />
+      </div>
+    ))
     return (
       <Modal open title={t('tokens.made.title')} onClose={onClose}>
         <div className="flex flex-col gap-4">
           <p>{t('tokens.made.once')}</p>
           <CommandBlock label={t('tokens.made.token')} code={made.token} />
-          {tokenSnippets(use, defaultControlPlaneURL(), tenant.id, made.token).map((each) => (
-            <div key={each.key} className="flex flex-col gap-2">
-              <p>{t(`tokens.snippet.${each.key}`)}</p>
-              <CommandBlock label={t(`tokens.snippet.${each.key}`)} code={each.code} />
-            </div>
-          ))}
+          <Field
+            label={t('tokens.server')}
+            type="url"
+            value={server}
+            onChange={(event) => setServer(event.target.value.trim())}
+            hint={t(isThisComputer(server) ? 'tokens.server.local' : 'tokens.server.hint')}
+          />
           {use === 'grafana' ? (
-            <div className="flex flex-col items-start gap-2">
-              <p>{t('tokens.dashboard')}</p>
-              <Button onClick={saveGrafanaDashboard}>{t('tokens.dashboard.save')}</Button>
-            </div>
-          ) : null}
+            <GrafanaSteps server={server} token={made.token}>
+              {snippets}
+            </GrafanaSteps>
+          ) : (
+            snippets
+          )}
           <p className="text-caption text-muted-foreground">{t('tokens.made.ownCA')}</p>
           <div>
             <Button variant="primary" onClick={onClose}>
@@ -216,6 +265,7 @@ function CreateTokenDialog({ onClose }: { onClose: () => void }) {
         </div>
       </Modal>
     )
+  }
   return (
     <Modal open title={t('tokens.create')} onClose={onClose}>
       <form className="flex flex-col gap-4" onSubmit={submit}>

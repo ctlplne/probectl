@@ -358,6 +358,7 @@ function LaptopHistory({ agentID, wifi }: { agentID: string; wifi?: DEMResult })
       ) : (
         <TimeSeries
           label={title}
+          plotHeight="calc(var(--space-8) * 6)"
           yRange={range}
           timestamps={aligned.timestamps}
           series={lines.map((line, i) => ({

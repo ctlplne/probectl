@@ -271,6 +271,11 @@ function NetworkTable({
           },
         ]}
       />
+      {items.some((item) => item.rule.enabled && (item.rule.channels ?? []).length === 0) ? (
+        <p role="status" className="pt-3 text-data text-status-warning">
+          {t('attack.told.warning')}
+        </p>
+      ) : null}
       {blocking ? <BlockDialog item={blocking} onClose={() => setBlocking(undefined)} /> : null}
       {removing ? (
         <ConfirmDialog

@@ -382,5 +382,6 @@ func (s *Server) readAlertQuerySource(ctx context.Context, actor *auth.Principal
 	}
 	input := source.Source.Input()
 	out.Configured, out.Source, out.NextAt, out.StaleRevision = true, &input, source.NextAt, view.Version != source.Source.ViewVersion
+	out.LookbackSeconds = view.Definition.Time.LookbackSeconds
 	return out, nil
 }

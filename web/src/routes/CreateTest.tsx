@@ -391,6 +391,12 @@ function RecordingFields({ draft, onChange }: PartProps) {
               Left out, because a test cannot repeat it: {recording.skipped.join(', ')}.
             </p>
           ) : null}
+          {recording.waitedFor.length > 0 ? (
+            <p className={styles.fieldHint} role="status">
+              Chrome also waited for {recording.waitedFor.join(', ')}. A test waits by itself, and
+              checks words: write what the last page should say below.
+            </p>
+          ) : null}
         </fieldset>
       ) : null}
       <Field

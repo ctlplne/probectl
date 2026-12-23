@@ -363,6 +363,7 @@ describe('Planes > BGP', () => {
     await user.type(networks, 'AS64500, 64501')
     await user.click(within(dialog).getByRole('button', { name: 'Save' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(await screen.findByText('Watching 203.0.113.0/24')).toBeInTheDocument()
     expect(saved).toEqual([
       {
         prefix: '203.0.113.0/24',

@@ -538,8 +538,12 @@ number of distinct exporters that saw it. Several exporters on one path can
 see the same traffic, so the totals are not de-duplicated across exporters.
 **Planes → Flow** ranks the same answer over the last 15 minutes to 7 days, with
 average rates and a chart in bits per second. What it shows is in its address, and a
-saved view of it opens with the time it is opened at. It offers a **View exporter**
-or **View N exporters** action on a positive count. It switches the same query to `by=exporter` and
+saved view of it opens with the time it is opened at. An average is taken over the time
+that was measured, not over the whole window: after a day of use, "the last 7 days" is
+one day of traffic, and the page says so. `measured_seconds` in the answer is that time;
+`/v1/flows/peering-candidates` has it too. A stretch without any record is a gap in the
+chart. The page offers a **View exporter**
+or **View N exporters** action on a positive count, which switches the same query to `by=exporter` and
 changes no total ([`messages.ts`](../web/src/i18n/messages.ts)). When a chart
 holds a single time bucket, the plot pads the axis by 30 seconds on each side
 for display only and adds no sample

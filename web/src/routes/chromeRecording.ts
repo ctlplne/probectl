@@ -21,6 +21,8 @@ export interface ChromeRecording {
   steps: BrowserStep[]
   /** What the recording holds that a test does not repeat, in words. */
   skipped: string[]
+  /** What the recording waited for without saying what it should show. */
+  waitedFor: string[]
 }
 
 export class RecordingError extends Error {}
@@ -54,6 +56,7 @@ export function parseChromeRecording(text: string): ChromeRecording {
     throw new RecordingError('This file has no steps. In Chrome, export the recording as JSON.')
   const steps: BrowserStep[] = []
   const skipped = new Set<string>()
+  const waitedFor = new Set<string>()
   let startURL = ''
   for (const raw of recording.steps as RecordedStep[]) {
     const type = textOf(raw?.type)
@@ -83,6 +86,8 @@ export function parseChromeRecording(text: string): ChromeRecording {
       // Chrome's "Add assertion": the recording says what the page must show.
       const words = assertedWords(raw.properties)
       steps.push({ name: `Check for "${words}"`, action: 'assert_text', value: words })
+    } else if (type === 'waitForElement' && raw.selectors) {
+      waitedFor.add(labelOf(raw.selectors))
     } else if (!HARMLESS.has(type)) {
       skipped.add(type || 'a step without a type')
     }
@@ -95,6 +100,7 @@ export function parseChromeRecording(text: string): ChromeRecording {
     startURL,
     steps,
     skipped: [...skipped],
+    waitedFor: [...waitedFor],
   }
 }
 

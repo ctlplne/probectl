@@ -337,6 +337,7 @@ export interface AlertQuerySourceInput {
 
 export interface AlertQuerySourceState {
   configured: boolean
+  lookback_seconds?: number
   next_at?: string
   rule_id: string
   rule_updated_at: string

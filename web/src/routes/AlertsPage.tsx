@@ -51,6 +51,8 @@ import {
   type OncallOutboundConnector,
 } from '../api/alerts'
 import { useNotificationChannels } from '../api/notificationChannels'
+import type { AlertQuerySourceState } from '../api/sdk.gen'
+import { useRuleSources } from '../api/trafficRules'
 import { RowActionsMenu, type RowAction } from '../components/RowActionsMenu'
 import { DateTime } from '../time/DateTime'
 import { useI18n } from '../i18n/useI18n'
@@ -66,6 +68,7 @@ import { AlertPathHealthSourceDialog } from './AlertPathHealthSourceDialog'
 import { AlertSeasonalSourceDialog } from './AlertSeasonalSourceDialog'
 import { AlertDetail } from './AlertDetail'
 import {
+  COMPARED,
   STATE_WORDS,
   alertSentence,
   askAboutAlert,
@@ -73,10 +76,13 @@ import {
   labelText,
   limitText,
   providerLabel,
+  sourceCondition,
   stateTone,
   watchedThing,
 } from './alertWords'
+import { useTime } from '../time/useTime'
 import { detectedTimeZone } from '../time/zone'
+import { fromZonedInput, toZonedInput } from '../time/zonedInput'
 import { ChannelPicker, NotificationChannelsCard } from './NotificationChannels'
 import { TrafficRuleDialog } from './TrafficRuleDialog'
 import { WatchChooser } from './WatchChooser'
@@ -103,29 +109,12 @@ function channelLabel(c: ChannelSpec): string {
   return CHANNEL_KINDS[c.type]
 }
 
-const COMPARED: Record<NonNullable<AlertRule['comparison']>, string> = {
-  gt: 'above',
-  gte: 'at least',
-  lt: 'below',
-  lte: 'at most',
-}
+/** A time as the field for it writes it in a zone, to the minute. */
+const minuteIn = (zone: string, iso?: string) => (iso ? toZonedInput(iso, zone).slice(0, 16) : '')
 
-function dateTimeInputValue(iso?: string): string {
-  if (!iso) return ''
-  const d = new Date(iso)
-  if (Number.isNaN(d.getTime())) return ''
-  const local = new Date(d.getTime() - d.getTimezoneOffset() * 60_000)
-  return local.toISOString().slice(0, 16)
-}
-
-function dateTimeInputToISO(value: string, timezone: string): string {
-  if (!value) return ''
-  if (timezone === 'UTC') return new Date(`${value}:00Z`).toISOString()
-  return new Date(value).toISOString()
-}
-
-function ruleCondition(r: AlertRule): string {
-  if (r.metric === savedQueryAlertMetric) return 'as its flow query says'
+function ruleCondition(r: AlertRule, source?: AlertQuerySourceState): string {
+  if (r.metric === savedQueryAlertMetric)
+    return source ? sourceCondition(source) : 'as its saved flow view says'
   if (r.metric === pathHealthAlertMetric) return 'climbing faster than the rule allows'
   if (r.type === 'trap') return trapCondition(r.trap)
   if (r.type === 'threshold')
@@ -594,18 +583,13 @@ function MaintenanceWindowForm({
 }) {
   const { push } = useToast()
   const save = useSaveMaintenanceWindow()
-  const localZone = detectedTimeZone()
-  const zoneOptions =
-    localZone === 'UTC'
-      ? [{ value: 'UTC', label: 'UTC' }]
-      : [
-          { value: localZone, label: localZone },
-          { value: 'UTC', label: 'UTC' },
-        ]
+  // The zone of this page first, because the table shows the window in it.
+  const { timeZone } = useTime()
+  const zones = [...new Set([timeZone, detectedTimeZone(), 'UTC'])]
   const [name, setName] = useState(window?.name ?? '')
-  const [startsAt, setStartsAt] = useState(dateTimeInputValue(window?.starts_at))
-  const [endsAt, setEndsAt] = useState(dateTimeInputValue(window?.ends_at))
-  const [timezone, setTimezone] = useState(localZone)
+  const [startsAt, setStartsAt] = useState(minuteIn(timeZone, window?.starts_at))
+  const [endsAt, setEndsAt] = useState(minuteIn(timeZone, window?.ends_at))
+  const [timezone, setTimezone] = useState(timeZone)
   const [recurrence, setRecurrence] = useState<MaintenanceRecurrence | 'none'>(
     window?.recurrence || 'none',
   )
@@ -619,8 +603,8 @@ function MaintenanceWindowForm({
     const input: MaintenanceWindowInput = {
       id: window?.id,
       name: name.trim(),
-      starts_at: dateTimeInputToISO(startsAt, timezone),
-      ends_at: dateTimeInputToISO(endsAt, timezone),
+      starts_at: fromZonedInput(startsAt, timezone),
+      ends_at: fromZonedInput(endsAt, timezone),
       recurrence: recurrence === 'none' ? undefined : recurrence,
       rule_ids: ruleIDs,
       match: parseMatch(match),
@@ -668,7 +652,7 @@ function MaintenanceWindowForm({
             label="Time zone"
             value={timezone}
             onChange={(e) => setTimezone(e.target.value)}
-            options={zoneOptions}
+            options={zones.map((zone) => ({ value: zone, label: zone }))}
           />
           <Select
             label="Recurrence"
@@ -947,6 +931,9 @@ export function AlertsPage() {
     },
   ]
 
+  const flowRules = (rules.data ?? []).filter((r) => r.metric === savedQueryAlertMetric)
+  const sources = useRuleSources(flowRules) // api-error-covered: sources — a rule whose source is hidden from this person says that it follows a saved view
+  const sourceOf = new Map(flowRules.map((r, index) => [r.id, sources[index]?.data]))
   const channels = useNotificationChannels() // api-error-covered: channels — the channels card says that they did not load
   const channelNames = new Map((channels.data?.items ?? []).map((c) => [c.id, c.name]))
   const tellsWhom = (r: AlertRule) =>
@@ -1028,7 +1015,9 @@ export function AlertsPage() {
         <span title={r.metric}>
           {fallsToZero(r) ?? watchedThing(r.metric)}
           {fallsToZero(r) ? null : (
-            <span className="block text-caption text-muted-foreground">{ruleCondition(r)}</span>
+            <span className="block text-caption text-muted-foreground">
+              {ruleCondition(r, sourceOf.get(r.id))}
+            </span>
           )}
         </span>
       ),
@@ -1101,15 +1090,25 @@ export function AlertsPage() {
     },
     {
       key: 'scope',
-      header: 'Quiet',
+      header: 'Keeps quiet',
       render: (w) => maintenanceScope(w, rules.data ?? []),
     },
-    { key: 'reason', header: 'Reason', render: (w) => w.reason || 'none' },
-    { key: 'actor', header: 'Actor', render: (w) => w.created_by || 'unavailable' },
     {
-      key: 'audit',
-      header: 'Audit reference',
-      render: (w) => (w.audit_ref ? <code>{w.audit_ref}</code> : 'persistence unavailable'),
+      key: 'reason',
+      header: 'Reason',
+      render: (w) => (
+        <span>
+          {w.reason || 'none'}
+          <span className="block text-caption text-muted-foreground">
+            by {w.created_by || 'somebody'}
+            {w.audit_ref ? (
+              <code className="block wrap-anywhere">{w.audit_ref}</code>
+            ) : (
+              ', and kept only until the server restarts'
+            )}
+          </span>
+        </span>
+      ),
     },
     {
       key: 'actions',
@@ -1530,9 +1529,10 @@ function OncallRoutingCard() {
             ) : null}
             {!status.data?.configured ? (
               <p>
-                None is set up. The server&apos;s operator can connect{' '}
-                {(status.data?.supported_providers ?? []).map(providerLabel).join(', ')}.{' '}
-                <Link to="/docs/api#oncall-setup">How to connect one</Link>
+                Nothing opens tickets yet. To be paged or messaged, add a channel above: that needs
+                nobody else. A ticketing tool (
+                {(status.data?.supported_providers ?? []).map(providerLabel).join(', ')}) is
+                connected on the server. <Link to="/docs/api#oncall-setup">How to connect one</Link>
               </p>
             ) : null}
             {status.data?.configured ? (

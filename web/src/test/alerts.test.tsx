@@ -657,6 +657,31 @@ describe('alerting surface (S-FE1)', () => {
     })
   })
 
+  test('a window is written and shown in the zone of the page', async () => {
+    const { state, fetcher } = alertsBackend()
+    vi.stubGlobal('fetch', fetcher)
+    renderApp('/alerts', {
+      me: { permissions: ['alert.read', 'alert.write'], time_zone: 'Asia/Kolkata' },
+    })
+    await screen.findByRole('table', { name: 'Maintenance windows' })
+    await userEvent.click(await screen.findByRole('button', { name: 'Schedule window' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByLabelText('Time zone')).toHaveValue('Asia/Kolkata')
+    await userEvent.type(within(dialog).getByLabelText('Name'), 'night work')
+    fireEvent.change(within(dialog).getByLabelText('Starts at'), {
+      target: { value: '2026-06-05T01:00' },
+    })
+    fireEvent.change(within(dialog).getByLabelText('Ends at'), {
+      target: { value: '2026-06-05T02:30' },
+    })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Schedule window' }))
+    await waitFor(() => expect(state.maintenance.some((w) => w.name === 'night work')).toBe(true))
+    expect(state.maintenance.find((w) => w.name === 'night work')).toMatchObject({
+      starts_at: '2026-06-04T19:30:00.000Z',
+      ends_at: '2026-06-04T21:00:00.000Z',
+    })
+  })
+
   test('exports alert rules and maintenance windows as redacted YAML', async () => {
     const { fetcher } = alertsBackend()
     vi.stubGlobal('fetch', fetcher)

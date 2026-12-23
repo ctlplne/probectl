@@ -421,12 +421,13 @@ type AlertQuerySourceInput struct {
 
 // Configuration state only; contains no captured credentials or private baseline. Configured does not assert successful background evaluation.
 type AlertQuerySourceState struct {
-	Configured    bool                   `json:"configured"`
-	NextAt        string                 `json:"next_at,omitempty"`
-	RuleId        string                 `json:"rule_id"`
-	RuleUpdatedAt string                 `json:"rule_updated_at"`
-	Source        *AlertQuerySourceInput `json:"source,omitempty"`
-	StaleRevision bool                   `json:"stale_revision"`
+	Configured      bool                   `json:"configured"`
+	LookbackSeconds int                    `json:"lookback_seconds,omitempty"`
+	NextAt          string                 `json:"next_at,omitempty"`
+	RuleId          string                 `json:"rule_id"`
+	RuleUpdatedAt   string                 `json:"rule_updated_at"`
+	Source          *AlertQuerySourceInput `json:"source,omitempty"`
+	StaleRevision   bool                   `json:"stale_revision"`
 }
 
 // For a saved-query rule, supply query_source instead of metric, type, comparison, threshold, match, baseline or trap fields. The server derives the Boolean predicate rule and verifies complete source cost and current authority before persistence. path_health_source selects the fixed Boolean path-error condition instead of metric/type/threshold fields and is mutually exclusive with query_source.

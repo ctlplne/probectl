@@ -14345,6 +14345,11 @@
                     "summary": {
                       "type": "object",
                       "properties": {
+                        "data_since": {
+                          "type": "string",
+                          "format": "date-time",
+                          "description": "The hour of the first flow that the totals count. The trend keeps only the last week of them."
+                        },
                         "total_bytes": {
                           "type": "integer"
                         },
@@ -34329,6 +34334,12 @@
           },
           "stale_revision": {
             "type": "boolean"
+          },
+          "lookback_seconds": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 60,
+            "description": "The window that the saved view reads each time. A threshold on a total counts what fell into it. Absent for a view with fixed times, and in the answer to a change."
           }
         },
         "description": "Configuration state only; contains no captured credentials or private baseline. Configured does not assert successful background evaluation."

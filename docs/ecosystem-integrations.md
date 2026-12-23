@@ -99,21 +99,25 @@ it as a Prometheus data source with no plugin. The
 1. In probectl, open **Admin → Identity & access → API tokens** and choose
    **Create a token**, for **Grafana**. The token can read measurements and
    traffic, and nothing else. Making one needs the `security.keys` permission.
-2. The next page shows the token once, with the data source written out. Save it
-   in Grafana as `provisioning/datasources/probectl.yaml` and restart Grafana.
-   Or add a data source of type Prometheus by hand: the URL is
-   `https://probectl.example.com/v1/grafana`, the HTTP method `POST`, and the
-   header `Authorization` has the value `Bearer <token>`.
-3. Choose **Save the dashboard** on the same page, and import the file in Grafana
+2. The next page shows the token once. Check **Address of this server** there:
+   it must be the address that Grafana reaches, which is not `localhost` when
+   Grafana runs in a container or on another computer.
+3. Follow the steps on that page. In Grafana, open Connections, Data sources,
+   Add new data source, and choose Prometheus. Paste the Prometheus server URL,
+   `https://probectl.example.com/v1/grafana`. Under HTTP headers, add the header
+   `Authorization` with the value `Bearer <token>`, then choose Save & test.
+   Nothing has to be restarted. (The names are those of Grafana 11.) If you keep
+   Grafana's settings in files, **Set it up with a file instead** has the same
+   data source for `provisioning/datasources/probectl.yaml`.
+4. Choose **Save the dashboard** on the same page, and import the file in Grafana
    under Dashboards, New, Import. The same file is in the repository as
    [`probectl-network.json`](../deploy/grafana/dashboards/probectl-network.json).
    It charts traffic by service and by site, the largest senders, receivers and
    networks, your tests, interfaces and agents.
-4. If a private [CA](glossary.md#ca) (certificate authority) issued the control plane's certificate,
-   configure Grafana to trust that CA in the data source's [TLS](glossary.md#tls) (Transport Layer Security)
-   settings. Do not turn certificate checking off. The location of that setting
-   is Grafana's *(unverified: Grafana is outside this repository)*.
-5. Save and test the data source.
+5. If a private [CA](glossary.md#ca) (certificate authority) issued the control plane's certificate,
+   choose Add self-signed certificate under the data source's [TLS](glossary.md#tls) (Transport Layer Security)
+   settings, and paste the certificate of that CA. Do not turn certificate
+   checking off.
 
 A script can make the token too: `POST /v1/api-tokens` with the scopes
 `metrics.read`, `flow.read`, `test.read` and `agent.read`, or `probectl api-tokens

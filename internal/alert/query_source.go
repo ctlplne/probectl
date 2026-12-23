@@ -47,6 +47,9 @@ type QuerySourceState struct {
 	Source        *QuerySourceInput `json:"source,omitempty"`
 	NextAt        *time.Time        `json:"next_at,omitempty"`
 	StaleRevision bool              `json:"stale_revision"`
+	// LookbackSeconds is the window that the saved view reads each time. A threshold on a total
+	// counts what fell into it.
+	LookbackSeconds int64 `json:"lookback_seconds,omitempty"`
 }
 
 func NormalizeQuerySourceInput(input QuerySourceInput) (QuerySourceInput, error) {

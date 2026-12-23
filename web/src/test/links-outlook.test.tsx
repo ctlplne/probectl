@@ -76,9 +76,10 @@ test('says which links are full, which fill up and when, and hides the calm ones
 test('says why no link has a date yet', async () => {
   openCapacity({ items: [link('new', { state: 'young', days: 1, busy_percent: 3 })] })
   expect(await screen.findByText(/a date takes 4 days of readings/)).toBeVisible()
-  expect(screen.getByRole('table', { name: 'Links that fill up' })).toHaveTextContent(
-    'Too early to say',
-  )
+  const table = screen.getByRole('table', { name: 'Links that fill up' })
+  expect(table).toHaveTextContent('In 3 days, when there are enough readings')
+  expect(table).toHaveTextContent('not known yet')
+  expect(table).not.toHaveTextContent('steady')
 })
 
 test('says that metrics kept in memory never give a date', async () => {

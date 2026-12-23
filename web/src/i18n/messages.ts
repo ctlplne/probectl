@@ -522,6 +522,10 @@ const en = {
   'route.watch.who': 'Choose who gets a message',
   'route.watch.save': 'Save',
   'route.watch.failed': 'The prefix could not be saved: {reason}',
+  'route.watch.saved': 'Watching {prefix}',
+  'route.watch.nobody': 'No channel hears about incidents yet, so a finding shows only here.',
+  'attack.told.warning':
+    'Where it says “nobody”, an attack shows only on this page. Choose who is told in the menu of the row.',
   'route.list.title': 'Watched prefixes',
   'route.list.description':
     'Every prefix that someone looked up or watches, as a public collector sees it.',
@@ -1620,14 +1624,26 @@ const en = {
   'tokens.made.once': 'Copy it now. It is not shown again.',
   'tokens.made.token': 'Token',
   'tokens.made.ownCA':
-    'If your server uses a certificate from your own authority, the tool must trust that authority: --cacert for curl, PROBECTL_CA_FILE for Terraform, the TLS settings of the data source in Grafana.',
+    'If your server uses a certificate from your own authority, the tool must trust that authority: --cacert for curl, PROBECTL_CA_FILE for Terraform, Add self-signed certificate under TLS settings in Grafana.',
   'tokens.made.done': 'Done',
   'tokens.dashboard':
-    'Last, import this dashboard in Grafana (Dashboards, New, Import). It shows traffic by service and site, the largest senders and networks, tests, interfaces and agents.',
+    'Import this dashboard in Grafana (Dashboards, New, Import). It shows traffic by service and site, the largest senders and networks, tests, interfaces and agents.',
   'tokens.dashboard.save': 'Save the dashboard',
+  'tokens.server': 'Address of this server',
+  'tokens.server.hint': 'As that tool reaches it. Change it here, and the lines below follow.',
+  'tokens.server.local':
+    'This address works only on this computer. For a tool on another one, or in a container, put a name or an IP address here that it can reach.',
+  'tokens.grafana.open':
+    'In Grafana, open Connections, Data sources, Add new data source, and choose Prometheus.',
+  'tokens.grafana.url': 'Paste this as the Prometheus server URL.',
+  'tokens.grafana.header':
+    'Under Authentication, open HTTP headers and choose Add header. Its name:',
+  'tokens.grafana.value': 'And its value, which holds the token:',
+  'tokens.grafana.test': 'Choose Save & test. Grafana says that it reached the data source.',
+  'tokens.grafana.file': 'Set it up with a file instead',
   'tokens.snippet.curl': 'A first call: your first five tests.',
   'tokens.snippet.grafana':
-    'Save this in Grafana as provisioning/datasources/probectl.yaml and restart Grafana. Or add a Prometheus data source by hand with the same address, method and header.',
+    'Save this in Grafana as provisioning/datasources/probectl.yaml and restart Grafana.',
   'tokens.snippet.terraformEnv':
     'Set these where Terraform runs, for example as secrets of your pipeline.',
   'tokens.snippet.terraform':
@@ -2172,7 +2188,7 @@ const en = {
   'links.last': 'Last month',
   'links.used.in': '{rate} in',
   'links.used.out': '{rate} out',
-  'links.measured': '{share} of the time measured',
+  'links.measured': 'worked out from the {share} of the month that was measured',
   'links.unmeasured': 'Not measured',
   'links.actions': 'Actions',
   'links.actions.for': 'Actions for {name}',
@@ -3364,6 +3380,11 @@ const es: Record<MessageKey, string> = {
   'route.watch.who': 'Elegir quién recibe un mensaje',
   'route.watch.save': 'Guardar',
   'route.watch.failed': 'No se pudo guardar el prefijo: {reason}',
+  'route.watch.saved': 'Vigilando {prefix}',
+  'route.watch.nobody':
+    'Ningún canal recibe avisos de incidentes todavía, así que un hallazgo solo se ve aquí.',
+  'attack.told.warning':
+    'Donde dice «a nadie», un ataque solo se ve en esta página. Elija a quién avisar en el menú de la fila.',
   'route.list.title': 'Prefijos vigilados',
   'route.list.description':
     'Cada prefijo que alguien consultó o vigila, según lo ve un recolector público.',
@@ -4478,14 +4499,26 @@ const es: Record<MessageKey, string> = {
   'tokens.made.once': 'Cópielo ahora. No se volverá a mostrar.',
   'tokens.made.token': 'Token',
   'tokens.made.ownCA':
-    'Si su servidor usa un certificado de su propia autoridad, la herramienta debe confiar en ella: --cacert en curl, PROBECTL_CA_FILE en Terraform, los ajustes TLS de la fuente de datos en Grafana.',
+    'Si tu servidor usa un certificado de tu propia autoridad, la herramienta debe confiar en ella: --cacert en curl, PROBECTL_CA_FILE en Terraform, Add self-signed certificate en TLS settings en Grafana.',
   'tokens.made.done': 'Listo',
   'tokens.dashboard':
-    'Por último, importe este panel en Grafana (Dashboards, New, Import). Muestra el tráfico por servicio y sede, los mayores emisores y redes, las pruebas, las interfaces y los agentes.',
+    'Importa este panel en Grafana (Dashboards, New, Import). Muestra el tráfico por servicio y sitio, los mayores emisores y redes, las pruebas, las interfaces y los agentes.',
   'tokens.dashboard.save': 'Guardar el panel',
+  'tokens.server': 'Dirección de este servidor',
+  'tokens.server.hint':
+    'Tal como la alcanza esa herramienta. Cámbiala aquí y las líneas de abajo cambian con ella.',
+  'tokens.server.local':
+    'Esta dirección solo funciona en este equipo. Para una herramienta en otro equipo, o en un contenedor, pon aquí un nombre o una dirección IP que pueda alcanzar.',
+  'tokens.grafana.open':
+    'En Grafana, abre Connections, Data sources, Add new data source y elige Prometheus.',
+  'tokens.grafana.url': 'Pega esto como Prometheus server URL.',
+  'tokens.grafana.header': 'En Authentication, abre HTTP headers y elige Add header. Su nombre:',
+  'tokens.grafana.value': 'Y su valor, que contiene el token:',
+  'tokens.grafana.test': 'Elige Save & test. Grafana dice que alcanzó la fuente de datos.',
+  'tokens.grafana.file': 'Configurarlo con un archivo',
   'tokens.snippet.curl': 'Una primera llamada: sus cinco primeras pruebas.',
   'tokens.snippet.grafana':
-    'Guárdelo en Grafana como provisioning/datasources/probectl.yaml y reinicie Grafana. O añada a mano una fuente de datos Prometheus con la misma dirección, método y cabecera.',
+    'Guarda esto en Grafana como provisioning/datasources/probectl.yaml y reinicia Grafana.',
   'tokens.snippet.terraformEnv':
     'Defínalos donde se ejecuta Terraform, por ejemplo como secretos de su pipeline.',
   'tokens.snippet.terraform':
@@ -5036,7 +5069,7 @@ const es: Record<MessageKey, string> = {
   'links.last': 'Mes pasado',
   'links.used.in': '{rate} de entrada',
   'links.used.out': '{rate} de salida',
-  'links.measured': '{share} del tiempo medido',
+  'links.measured': 'calculado con el {share} del mes que se midió',
   'links.unmeasured': 'Sin medir',
   'links.actions': 'Acciones',
   'links.actions.for': 'Acciones para {name}',
@@ -6192,6 +6225,10 @@ const ar: Record<MessageKey, string> = {
   'route.watch.who': 'اختر من تصله رسالة',
   'route.watch.save': 'حفظ',
   'route.watch.failed': 'تعذّر حفظ البادئة: {reason}',
+  'route.watch.saved': 'تتم مراقبة {prefix}',
+  'route.watch.nobody': 'لا تتلقى أي قناة إشعارات الحوادث بعد، لذا لن يظهر أي اكتشاف إلا هنا.',
+  'attack.told.warning':
+    'حيث يظهر «لا أحد»، لن يظهر الهجوم إلا في هذه الصفحة. اختر من يتم إبلاغه من قائمة الصف.',
   'route.list.title': 'البادئات المراقَبة',
   'route.list.description': 'كل بادئة بحث عنها أحد أو يراقبها، كما يراها جامع عام.',
   'route.list.empty.title': 'لا بادئات بعد',
@@ -7264,14 +7301,25 @@ const ar: Record<MessageKey, string> = {
   'tokens.made.once': 'انسخه الآن. لن يُعرض مرة أخرى.',
   'tokens.made.token': 'الرمز',
   'tokens.made.ownCA':
-    'إن كان خادمك يستخدم شهادة من سلطتك الخاصة فيجب أن تثق بها الأداة: ‎--cacert في curl، وPROBECTL_CA_FILE في Terraform، وإعدادات TLS لمصدر البيانات في Grafana.',
+    'إذا كان خادمك يستخدم شهادة من جهتك الخاصة، فيجب أن تثق بها الأداة: ‎--cacert في curl، وPROBECTL_CA_FILE في Terraform، وAdd self-signed certificate ضمن TLS settings في Grafana.',
   'tokens.made.done': 'تم',
   'tokens.dashboard':
-    'أخيرًا، استورد لوحة المعلومات هذه في Grafana (Dashboards ثم New ثم Import). تعرض حركة المرور حسب الخدمة والموقع، وأكبر المرسلين والشبكات، والاختبارات والواجهات والوكلاء.',
+    'استورد هذه اللوحة في Grafana ‏(Dashboards ثم New ثم Import). تعرض الحركة حسب الخدمة والموقع، وأكبر المرسلين والشبكات، والاختبارات والواجهات والوكلاء.',
   'tokens.dashboard.save': 'حفظ لوحة المعلومات',
+  'tokens.server': 'عنوان هذا الخادم',
+  'tokens.server.hint': 'كما تصل إليه تلك الأداة. غيّره هنا فتتغير الأسطر أدناه معه.',
+  'tokens.server.local':
+    'يعمل هذا العنوان على هذا الحاسوب فقط. لأداة على حاسوب آخر أو داخل حاوية، ضع هنا اسمًا أو عنوان IP يمكنها الوصول إليه.',
+  'tokens.grafana.open':
+    'في Grafana، افتح Connections ثم Data sources ثم Add new data source واختر Prometheus.',
+  'tokens.grafana.url': 'الصق هذا في Prometheus server URL.',
+  'tokens.grafana.header': 'ضمن Authentication، افتح HTTP headers واختر Add header. اسمه:',
+  'tokens.grafana.value': 'وقيمته التي تحمل الرمز:',
+  'tokens.grafana.test': 'اختر Save & test. سيقول Grafana إنه وصل إلى مصدر البيانات.',
+  'tokens.grafana.file': 'الإعداد بملف بدلًا من ذلك',
   'tokens.snippet.curl': 'أول نداء: أول خمسة اختبارات لديك.',
   'tokens.snippet.grafana':
-    'احفظه في Grafana باسم provisioning/datasources/probectl.yaml ثم أعد تشغيل Grafana. أو أضف يدويًا مصدر بيانات Prometheus بالعنوان والطريقة والترويسة نفسها.',
+    'احفظ هذا في Grafana باسم provisioning/datasources/probectl.yaml وأعد تشغيل Grafana.',
   'tokens.snippet.terraformEnv': 'اضبطها حيث يعمل Terraform، مثلًا كأسرار في خط الأنابيب.',
   'tokens.snippet.terraform':
     'ثم ابدأ إعداداتك بهذا. ويعطيك «انسخ كشيفرة» في قائمة أي اختبار البقية.',
@@ -7802,7 +7850,7 @@ const ar: Record<MessageKey, string> = {
   'links.last': 'الشهر الماضي',
   'links.used.in': '{rate} دخولًا',
   'links.used.out': '{rate} خروجًا',
-  'links.measured': 'قيس {share} من الوقت',
+  'links.measured': 'محسوبة من {share} من الشهر التي جرى قياسها',
   'links.unmeasured': 'غير مقاس',
   'links.actions': 'الإجراءات',
   'links.actions.for': 'إجراءات {name}',

@@ -27,6 +27,7 @@ v0.6.6 was never published ([Verifying release artifacts](ops/verify-artifacts.m
 | v0.7.11 | [Flow tables change their engine once](#0711-flow-tables-change-their-engine-once) | You store flows in [ClickHouse](glossary.md#clickhouse) | [`first_write.go`](../internal/store/flowstore/first_write.go) |
 | v0.7.11 | [The audit clean-up login needs one role](#0711-the-audit-clean-up-login-needs-one-role) | You provisioned the `probectl_audit_maintenance` database login yourself, as the [Helm](glossary.md#helm) chart asks | [`0303`](../migrations/0303_audit_maintenance_role_reach.sql) |
 | v0.7.11 | [Incidents that are over close by themselves](#0711-incidents-that-are-over-close-by-themselves) | You have open [incidents](glossary.md#incident), and pages or tickets that follow them | [`incident_endings.go`](../internal/control/incident_endings.go) |
+| v0.7.11 | [Alert messages are written for people](#0711-alert-messages-are-written-for-people) | A script reads the subject or the text of an [alert](glossary.md#alert) message, or a rule of yours matches `probectl_device_reachable` by `device_name` | [`words.go`](../internal/alert/words.go) |
 | v0.7.11 | [A detection override keeps what it leaves out](#0711-a-detection-override-keeps-what-it-leaves-out) | You have rule files in `PROBECTL_NDR_RULES_DIR` that change a shipped rule | [`rules.go`](../internal/threat/rules.go) |
 | v0.7.0 | [Historical audit records](#historical-audit-records-during-upgrade) | Upgrading from v0.6.5 | [`audit.go`](../internal/audit/audit.go) |
 | v0.7.0 | [Per-tenant quarantine by default](#070-per-tenant-quarantine-by-default) | `siloed_isolation` license with a siloed or hybrid [tenant](glossary.md#tenant) | [`config.go`](../internal/config/config.go), [`0130_tenant_quarantine.sql`](../migrations/0130_tenant_quarantine.sql) |
@@ -126,6 +127,18 @@ REVOKE probectl_app, probectl_provider FROM probectl_audit_maintenance;
 **After the upgrade:** the old incidents that are over close within the first minutes, up to 500 a minute for each [tenant](glossary.md#tenant), and the pages and tickets that follow them close too. The timeline of each incident stays.
 
 **To keep the old behavior,** set `PROBECTL_INCIDENT_QUIET_AFTER=0` before you upgrade.
+
+### 0.7.11: alert messages are written for people
+
+**Release:** v0.7.11. Evidence: [`words.go`](../internal/alert/words.go), [`device.go`](../internal/pipeline/device.go).
+
+**Who this affects:** everyone who is told of alerts, and most of all a script that reads the messages.
+
+**What changed:** a message used to be the rule's name and a line such as `probectl_result_rtt_ms = 3010 gt 2000`. It now says what happened to what, as in "checkout took 3.01 s, more than 2 s", with the address, the agent that measured it, the severity and a link to the console. The `reason` of the webhook and of `/v1/alerts/active` is that sentence too. The other fields of the webhook keep their names and values, and so does its signature.
+
+An alert also ends when its test is deleted or switched off, when its agent is removed, and when nothing was measured for 24 hours. The message about it says so.
+
+**Before upgrading:** let a script read `rule`, `state`, `metric`, `value` and `threshold` of the webhook instead of the text of `reason`. The metric `probectl_device_reachable` no longer carries the label `device_name`, because a device that does not answer cannot say its name: a rule that matches on it must match on `device`, the address.
 
 ### 0.7.11: a detection override keeps what it leaves out
 

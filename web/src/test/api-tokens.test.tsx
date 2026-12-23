@@ -167,9 +167,21 @@ describe('Admin > Identity & access > API tokens', () => {
       expires_in_hours: 2160,
     })
     expect(within(made).getByLabelText('Token')).toHaveTextContent(token)
-    expect(within(made).getByLabelText(/provisioning\/datasources/)).toHaveTextContent(
-      `httpHeaderValue1: Bearer ${token}`,
+    // The steps are for Grafana's own form; the address is the one that Grafana can reach.
+    const address = within(made).getByLabelText('Address of this server')
+    await user.clear(address)
+    await user.type(address, 'https://localhost:8443')
+    expect(within(made).getByText(/works only on this computer/)).toBeInTheDocument()
+    await user.clear(address)
+    await user.type(address, 'https://noc.example')
+    expect(within(made).getByLabelText(/as the Prometheus server URL/)).toHaveTextContent(
+      'https://noc.example/v1/grafana',
     )
+    expect(within(made).getByLabelText(/choose Add header/)).toHaveTextContent('Authorization')
+    expect(within(made).getByLabelText(/holds the token/)).toHaveTextContent(`Bearer ${token}`)
+    const file = within(made).getByLabelText(/provisioning\/datasources/)
+    expect(file).toHaveTextContent('url: https://noc.example/v1/grafana')
+    expect(file).toHaveTextContent(`httpHeaderValue1: Bearer ${token}`)
     const saved: Blob[] = []
     vi.stubGlobal(
       'URL',

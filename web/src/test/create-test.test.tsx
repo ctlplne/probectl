@@ -70,7 +70,7 @@ describe('a recording from Chrome', () => {
   })
 
   test('keeps what the recording says the page must show', () => {
-    const { steps, skipped } = parseChromeRecording(
+    const { steps, skipped, waitedFor } = parseChromeRecording(
       JSON.stringify({
         title: 'Shop',
         steps: [
@@ -85,6 +85,8 @@ describe('a recording from Chrome', () => {
       { name: 'Check for "Welcome"', action: 'assert_text', value: 'Welcome' },
     ])
     expect(skipped).toEqual([])
+    // Without words there is nothing to check, and the form says so.
+    expect(waitedFor).toEqual(['h1'])
   })
 
   test('that is not one says what to do', () => {

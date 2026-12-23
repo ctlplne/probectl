@@ -33,6 +33,7 @@ export interface CarbonMethodology {
 }
 
 export interface CarbonSummary {
+  data_since?: string
   total_bytes: number
   total_kwh: number
   total_gco2e: number

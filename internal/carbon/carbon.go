@@ -83,6 +83,9 @@ type Methodology struct {
 
 // Summary is one tenant's carbon picture (the /v1/carbon payload).
 type Summary struct {
+	// DataSince is the hour of the first flow that the totals count. The trend keeps only the
+	// last week of them.
+	DataSince   time.Time                 `json:"data_since,omitzero"`
 	TotalBytes  uint64                    `json:"total_bytes"`
 	TotalKWh    float64                   `json:"total_kwh"`
 	TotalGCO2e  float64                   `json:"total_gco2e"`
@@ -113,6 +116,7 @@ type tenantCarbon struct {
 	byService map[string]*Agg
 	byTeam    map[string]*Agg
 	trend     map[time.Time]*TrendPoint
+	since     time.Time
 }
 
 // NewEngine builds the engine over the SAME attribution mapper the cost
@@ -166,6 +170,9 @@ func (e *Engine) Observe(tenant string, f cost.FlowSample) {
 	bump(tc.byTeam, team, f.Bytes, kwh, gco2e)
 
 	hour := f.At.UTC().Truncate(time.Hour)
+	if tc.since.IsZero() || hour.Before(tc.since) {
+		tc.since = hour
+	}
 	tp, ok := tc.trend[hour]
 	if !ok {
 		tp = &TrendPoint{Hour: hour}
@@ -220,6 +227,7 @@ func (e *Engine) Summary(tenant string) Summary {
 	tc := e.tenant(tenant)
 
 	s := Summary{
+		DataSince: tc.since,
 		ByClass:   map[cost.TrafficClass]Agg{},
 		ByService: map[string]Agg{},
 		ByTeam:    map[string]Agg{},

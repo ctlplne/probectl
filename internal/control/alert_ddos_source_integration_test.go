@@ -115,6 +115,9 @@ func TestScheduledDDoSUsesAdjacentOwnedWindowsAndSuppressesOneBurst(t *testing.T
 		if err := json.Unmarshal(raw, &state); err != nil || state.NextAt == nil || !state.NextAt.Equal(last.After.End.Add(5*time.Minute)) {
 			t.Fatal("the tenant schedule did not reach its exact next clock", err)
 		}
+		if state.LookbackSeconds != 300 {
+			t.Fatalf("the source says a window of %d seconds; its view reads 300", state.LookbackSeconds)
+		}
 		for _, item := range getSeasonalFlowReceipts(t, socket, f.tokens[tenant], rules[i].ID).Items {
 			if item.Reason != "the traffic stays above its limits" {
 				continue

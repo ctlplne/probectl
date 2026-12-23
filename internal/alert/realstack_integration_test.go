@@ -785,7 +785,10 @@ func (tn *alertTenant) renderAlerts(t *testing.T, st *shipped.Stack, firing []al
 		spec.Absent = append(spec.Absent, "No active alerts")
 	}
 	if details {
-		spec.Steps = []testsupport.RenderStep{{Click: "Details for " + firing[0].Name, Expect: []string{firing[0].Name, "firing", alertMetric}}}
+		spec.Steps = []testsupport.RenderStep{
+			{Click: "Details for " + firing[0].Name, Expect: []string{firing[0].Name, "firing"}},
+			{Click: "Technical details", Summary: true, Expect: []string{alertMetric}},
+		}
 	}
 	testsupport.RenderUI(t, spec)
 }

@@ -121,7 +121,9 @@ export function LinksOutlookCard() {
                   header: 'Each week',
                   numeric: true,
                   render: (row) =>
-                    row.percent_per_week === 0 ? (
+                    row.state === 'young' ? (
+                      <span className="text-muted-foreground">not known yet</span>
+                    ) : row.percent_per_week === 0 ? (
                       <span className="text-muted-foreground">steady</span>
                     ) : (
                       <span dir="ltr" className="whitespace-nowrap">
@@ -143,7 +145,9 @@ export function LinksOutlookCard() {
                         </span>
                       </span>
                     ) : row.state === 'young' ? (
-                      <span className="text-muted-foreground">Too early to say</span>
+                      <span className="text-muted-foreground">
+                        {`In ${inMoreDays(outlook.data.need_days - row.days)}, when there are enough readings`}
+                      </span>
                     ) : (
                       <span className="text-muted-foreground">Not within a year</span>
                     ),
@@ -161,6 +165,8 @@ export function LinksOutlookCard() {
     </Card>
   )
 }
+
+const inMoreDays = (days: number) => (days <= 1 ? 'a day' : `${Math.ceil(days)} days`)
 
 /** How full, against the line that counts as full. */
 function Use({ percent, threshold }: { percent: number; threshold: number }) {

@@ -7,9 +7,11 @@
 package carbon
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"net/netip"
+	"strings"
 	"testing"
 	"time"
 
@@ -162,5 +164,23 @@ func TestZeroGridDefaultsAndCustomCoefficients(t *testing.T) {
 	s := e.Summary("t1")
 	if math.Abs(s.TotalGCO2e-0.06*50) > 1e-9 {
 		t.Fatalf("custom grid intensity must apply: %v", s.TotalGCO2e)
+	}
+}
+
+// TestTotalsSaySinceWhen: the totals count every flow, the trend only the last week of them, and
+// each tenant has its own beginning.
+func TestTotalsSaySinceWhen(t *testing.T) {
+	e := NewEngine(nil, Coefficients{})
+	first := time.Date(2026, 12, 1, 9, 40, 0, 0, time.UTC)
+	for hour := range 9 * 24 {
+		e.Observe("t1", cost.FlowSample{Src: "10.0.0.1", Dst: "10.0.0.2", Bytes: 1, At: first.Add(time.Duration(hour) * time.Hour)})
+	}
+	e.Observe("t2", cost.FlowSample{Src: "10.0.0.1", Dst: "10.0.0.2", Bytes: 1, At: first.Add(24 * time.Hour)})
+	one, two := e.Summary("t1"), e.Summary("t2")
+	if !one.DataSince.Equal(first.Truncate(time.Hour)) || one.TotalBytes != 9*24 || !two.DataSince.Equal(first.Add(24*time.Hour).Truncate(time.Hour)) {
+		t.Fatalf("since %s and %s, %d bytes", one.DataSince, two.DataSince, one.TotalBytes)
+	}
+	if raw, err := json.Marshal(e.Summary("quiet")); err != nil || strings.Contains(string(raw), "data_since") {
+		t.Fatalf("a tenant without flows has no beginning: %s, %v", raw, err)
 	}
 }

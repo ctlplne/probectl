@@ -10,7 +10,8 @@ import { cn } from '../lib/cn'
 import { Button } from './Button'
 import { Icon } from './Icon'
 
-/** Lines to run or paste somewhere else, with a button that copies them all. Prose wraps. */
+/** Lines to run or paste somewhere else, with a button that copies them all. A long line wraps
+ *  on the page, and is copied as the one line it is. */
 export function CommandBlock({
   label,
   code,
@@ -30,8 +31,8 @@ export function CommandBlock({
       {heading ? <span className="text-label font-medium">{label}</span> : null}
       <pre
         className={cn(
-          'w-full overflow-x-auto rounded-panel border border-border bg-muted p-3 text-caption',
-          prose ? 'whitespace-pre-wrap font-sans' : 'font-mono',
+          'w-full whitespace-pre-wrap rounded-panel border border-border bg-muted p-3 text-caption wrap-anywhere',
+          prose ? 'font-sans' : 'font-mono',
         )}
         dir="ltr"
         tabIndex={0}

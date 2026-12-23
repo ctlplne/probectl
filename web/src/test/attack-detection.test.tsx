@@ -7,6 +7,9 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest'
+import type { AlertQueryCondition } from '../api/sdk.gen'
+import { alertSentence, sourceCondition } from '../routes/alertWords'
+import type { ActiveAlert } from '../api/alerts'
 import {
   attackCondition,
   attackLimits,
@@ -42,6 +45,61 @@ describe('traffic rules', () => {
   test('megabits a second are bytes in a window', () => {
     expect(bytesFor(100, 60)).toBe('750000000')
     expect(bytesFor(0.5, 300)).toBe('18750000')
+  })
+
+  const over = (metric: string, threshold: string, seconds?: number, stale = false) =>
+    sourceCondition({
+      rule_id: 'r1',
+      rule_updated_at: at,
+      configured: true,
+      stale_revision: stale,
+      lookback_seconds: seconds,
+      source: {
+        view_id: 'v1',
+        view_version: '1',
+        every_seconds: 60,
+        condition: { mode: 'threshold', metric, comparison: 'gt', threshold },
+      },
+    })
+  const waits = (condition: AlertQueryCondition) =>
+    sourceCondition({
+      rule_id: 'r1',
+      rule_updated_at: at,
+      configured: true,
+      stale_revision: false,
+      source: { view_id: 'v1', view_version: '1', every_seconds: 60, condition },
+    })
+
+  test('the list of rules says the rate that was typed in, not the bytes that it became', () => {
+    expect(over('bytes:total', bytesFor(50, 300), 300)).toBe(
+      'above 50 Mbps, averaged over 5 minutes',
+    )
+    expect(over('packets:total', '600000', 60)).toBe(
+      'above 10,000 packets a second, averaged over 1 minute',
+    )
+    expect(over('bps:p99', '20000000', 300)).toBe('above 20 Mbps')
+    expect(over('pps:max', '1500')).toBe('above 1,500 packets a second')
+    // A view with fixed times has no window to average over.
+    expect(over('bytes:total', '1000')).toBe('above 1,000 bytes')
+    expect(over('bytes:total', '1000', 300, true)).toMatch(/^on hold/)
+    expect(
+      waits({
+        mode: 'ddos_assessment',
+        ddos: attackCondition('1', { prefix: '203.0.113.0/24', mbps: 500, pps: 90_000 }),
+      }),
+    ).toBe('an attack on 203.0.113.0/24: above 500 Mbps or 90,000 packets a second')
+    expect(waits({ mode: 'new_group' })).toMatch(/something new/)
+    expect(waits({ mode: 'field_change' })).toMatch(/against the time before/)
+  })
+
+  test('a sentence keeps the name of a test as it was given', () => {
+    const alert = { metric: 'probectl_probe_success', reason: 'fails' } as ActiveAlert
+    expect(alertSentence({ ...alert, sentence: 'checkout page fails' })).toBe(
+      'checkout page fails.',
+    )
+    expect(alertSentence({ ...alert, reason: 'the traffic stays above its limits' })).toBe(
+      'The traffic stays above its limits.',
+    )
   })
 
   test('which traffic a rule adds up', () => {
@@ -226,6 +284,13 @@ describe('rules about traffic in the console', () => {
     expect(row).toHaveTextContent('normal')
     expect(row).toHaveTextContent('500 Mbps')
     expect(row).toHaveTextContent('NOC')
+    expect(screen.queryByText(/an attack shows only on this page/)).toBeNull()
+  })
+
+  test('says that nobody hears of an attack on a network without a channel', async () => {
+    rules = [{ ...rule, channels: [] }]
+    open()
+    expect(await screen.findByText(/an attack shows only on this page/)).toBeInTheDocument()
   })
 
   test('protects a network: the view and the rule go together', async () => {
@@ -304,7 +369,8 @@ describe('rules about traffic in the console', () => {
   test('tells when a site carries more than a rate', async () => {
     const user = userEvent.setup()
     renderApp('/alerts', { me: { tenant_id: 't', permissions } })
-    await screen.findByRole('table', { name: 'Alert rules' })
+    const table = await screen.findByRole('table', { name: 'Alert rules' })
+    expect(await within(table).findByText(/an attack on .*above 500 Mbps/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Create rule' }))
     const chooser = await screen.findByRole('dialog', { name: 'What do you want to watch?' })
     await user.click(within(chooser).getByRole('radio', { name: /traffic goes over a rate/i }))
