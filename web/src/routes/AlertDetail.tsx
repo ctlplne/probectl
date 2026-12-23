@@ -24,6 +24,7 @@ import {
 } from '../api/alerts'
 import { severityTone, useIncidents, type Incident } from '../api/incidents'
 import { useAuth } from '../auth/useAuth'
+import { ButtonLink } from '../components/ButtonLink'
 import {
   Badge,
   Button,
@@ -35,6 +36,8 @@ import {
   useToast,
 } from '../components'
 import { formatDuration } from '../i18n/number'
+import { trafficOfView } from './flowView'
+import { rangeSince } from './incidentStory'
 import { useI18n } from '../i18n/useI18n'
 import { DateTime } from '../time/DateTime'
 import { AlertQueryGroupPanel } from './AlertQueryGroupPanel'
@@ -115,6 +118,8 @@ export function AlertDetail({
       })
     : undefined
 
+  const trafficView = alert.labels?.query_view_id
+
   const operations = useMemo(() => {
     const receipts = [...(workflow.data?.operations ?? [])]
     const append = (
@@ -191,7 +196,16 @@ export function AlertDetail({
           </p>
         ) : null}
         <p className={styles.actionsRow}>
-          {incidentHref ? <Link to={incidentHref}>Open the incident</Link> : null}
+          {incidentHref ? (
+            <ButtonLink to={incidentHref} size="sm">
+              Open the incident
+            </ButtonLink>
+          ) : null}
+          {trafficView && permissions.includes('flow.read') ? (
+            <ButtonLink to={trafficOfView(trafficView, rangeSince(alert.since))} size="sm">
+              See the traffic
+            </ButtonLink>
+          ) : null}
           {permissions.includes('ai.query') ? (
             <Button
               size="sm"

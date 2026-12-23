@@ -6,7 +6,13 @@
 
 import type { ChangeCandidate, Incident, Signal } from '../api/incidents'
 import type { FlowFilter } from '../api/planes'
-import { FLOW_RANGES, FLOW_RANGE_KEYS, flowViewParams, trafficOfView } from './flowView'
+import {
+  FLOW_RANGES,
+  FLOW_RANGE_KEYS,
+  flowViewParams,
+  trafficOfView,
+  type FlowRange,
+} from './flowView'
 
 /** What an incident is about, for a reader. Some rules only have an internal key. */
 export function readableTarget(incident: Pick<Incident, 'target' | 'prefix'>): string {
@@ -75,12 +81,17 @@ export function storyOf(
   }
 }
 
+/** The shortest range of the traffic page that still holds what began at a time. */
+export function rangeSince(began: string, now = Date.now()): FlowRange {
+  const back = seconds(began, now) + 300
+  return FLOW_RANGE_KEYS.find((key) => FLOW_RANGES[key].seconds >= back) ?? '168h'
+}
+
 /** Where to see the traffic that an incident is about, or nothing when no traffic can be named. */
 export function trafficHref(incident: Incident, now = Date.now()): string | undefined {
   const view = incident.signals?.find((each) => each.attributes?.query_view_id)?.attributes
     ?.query_view_id
-  const back = seconds(incident.started_at, now) + 300
-  const range = FLOW_RANGE_KEYS.find((key) => FLOW_RANGES[key].seconds >= back) ?? '168h'
+  const range = rangeSince(incident.started_at, now)
   if (view) return trafficOfView(view, range)
   const filters = trafficFilters(
     readableTarget(incident) || (incident.title.match(NETWORK)?.[0] ?? ''),

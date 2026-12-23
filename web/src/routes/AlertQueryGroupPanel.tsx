@@ -9,6 +9,7 @@ import { useAuth } from '../auth/useAuth'
 import { getAlertQueryGroup, type ActiveAlert, type AlertQueryGroupInspection } from '../api/alerts'
 import { Button, ErrorState, LoadingState } from '../components'
 import { DateTime } from '../time/DateTime'
+import { COMPARED, flowLimit } from './alertWords'
 import styles from './alerts.module.css'
 
 type State =
@@ -64,46 +65,52 @@ function GroupContents({
       if (!controller.signal.aborted) setState({ kind: 'error' })
     }
   }
+  // A total over the window reads as the rate that the rule was written with.
+  const limit = (value = '') => {
+    if (state.kind !== 'ready') return value
+    const { condition, from, to } = state.value
+    return flowLimit(
+      condition.metric ?? '',
+      Number(value),
+      (Date.parse(to) - Date.parse(from)) / 1000,
+    )
+  }
   return (
-    <section aria-label="Current saved-query group" className={styles.evaluations}>
-      <h3>Current query group</h3>
+    <section aria-label="How it looks now" className={styles.evaluations}>
+      <h3>How it looks now</h3>
       <p>
-        This is a fresh source query under your current grants, not a historical firing receipt. It
-        does not change the alert baseline or schedule.
+        This asks the same question of the traffic again, now. It is not what was seen when the
+        alert fired, and it changes nothing about the rule.
       </p>
       {canRead ? (
         <Button disabled={state.kind === 'loading'} onClick={() => void load()}>
-          Inspect current group
+          Ask now
         </Button>
       ) : (
         <p>
-          Inspecting source facts requires alert.read, ai.query, flow.read and the saved query's
-          current source permissions.
+          That takes the permissions alert.read, ai.query and flow.read, and those of the saved
+          query.
         </p>
       )}
-      {state.kind === 'loading' ? <LoadingState label="Reading complete current source…" /> : null}
+      {state.kind === 'loading' ? <LoadingState label="Asking…" /> : null}
       {state.kind === 'error' ? (
-        <ErrorState description="Current group facts are unavailable. Check source revision, current grants and complete coverage. Previous details have been cleared." />
+        <ErrorState description="No answer now. The saved query may have changed, you may no longer be allowed to read it, or a part of the traffic could not be read." />
       ) : null}
       {state.kind === 'ready' ? (
         <>
           <dl className={styles.kv}>
-            <dt>Current query time</dt>
+            <dt>Asked at</dt>
             <dd>
               <DateTime value={state.value.at} />
             </dd>
-            <dt>Selected window</dt>
+            <dt>Traffic from</dt>
             <dd>
               <DateTime value={state.value.from} /> to <DateTime value={state.value.to} />
             </dd>
-            <dt>Saved revision</dt>
+            <dt>Version of the query</dt>
             <dd>{state.value.view_version}</dd>
-            <dt>Current selection</dt>
-            <dd>
-              {state.value.present
-                ? 'Group is present'
-                : 'Group is absent from the current complete selection'}
-            </dd>
+            <dt>Still in the answer</dt>
+            <dd>{state.value.present ? 'Yes' : 'No'}</dd>
             {Object.entries(state.value.dimensions ?? {}).map(([key, value]) => (
               <Fragment key={key}>
                 <dt>{key}</dt>
@@ -112,21 +119,23 @@ function GroupContents({
             ))}
             {state.value.exact_value !== undefined ? (
               <>
-                <dt>Exact current value</dt>
+                <dt>Now</dt>
+                <dd>{limit(state.value.exact_value)}</dd>
+                <dt>Exact value</dt>
                 <dd>{state.value.exact_value}</dd>
               </>
             ) : null}
-            <dt>Current condition</dt>
+            <dt>The rule</dt>
             <dd>
               {state.value.condition.mode === 'threshold'
-                ? `${state.value.condition.metric} ${state.value.condition.comparison} ${state.value.condition.threshold}`
-                : 'New group in the selected top set'}
+                ? `${COMPARED[state.value.condition.comparison ?? 'gt']} ${limit(state.value.condition.threshold)}`
+                : 'Something new among the largest'}
             </dd>
-            <dt>Current condition met</dt>
+            <dt>Past it now</dt>
             <dd>
               {state.value.condition_met ? 'Yes' : 'No'}
               {!state.value.baseline_initialized && state.value.condition.mode === 'new_group'
-                ? ' (initial baseline warming)'
+                ? ' (still learning what is usual)'
                 : ''}
             </dd>
           </dl>

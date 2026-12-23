@@ -123,7 +123,7 @@ function windowText(seconds: number): string {
 }
 
 /** The limit of a flow rule. A total over a window reads as the average that it means. */
-function flowLimit(metric: string, limit: number, seconds?: number): string {
+export function flowLimit(metric: string, limit: number, seconds?: number): string {
   const [measure, calculation] = metric.split(':')
   const averaged = calculation === 'total' && seconds
   const over = averaged ? `, averaged over ${windowText(seconds)}` : ''

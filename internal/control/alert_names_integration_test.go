@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/ctlplne/probectl/internal/alert"
+	"github.com/ctlplne/probectl/internal/otel"
 	"github.com/ctlplne/probectl/internal/store"
 	"github.com/ctlplne/probectl/internal/tenancy"
 	"github.com/ctlplne/probectl/internal/topology"
@@ -84,6 +85,11 @@ func TestAnAlertNamesWhatItIsAbout(t *testing.T) {
 	}
 
 	f.server.alertingActive = true
+	f.server.latestResults = NewLatestResults(0)
+	for _, tenant := range f.tenants {
+		f.server.latestResults.Record(tenant, ResultView{Type: "http", Target: "https://shop.example", AgentID: agents[tenant], ObservedAt: now,
+			Error: `Get "https://shop.example": dial tcp: lookup shop.example on 127.0.0.11:53: no such host`, Attributes: map[string]string{otel.AttrTestID: tests[tenant]}})
+	}
 	for i, tenant := range f.tenants {
 		var listed struct {
 			Items []namedAlert `json:"items"`
@@ -97,7 +103,7 @@ func TestAnAlertNamesWhatItIsAbout(t *testing.T) {
 			own, stray = stray, own
 		}
 		name, agent := []string{"Checkout", "Payroll"}[i], []string{"branch-berlin", "branch-lagos"}[i]
-		if own.Subject != name || own.MeasuredBy != agent || own.Sentence != name+" took 3.01 s, more than 2 s" {
+		if own.Subject != name || own.MeasuredBy != agent || own.Sentence != name+" took 3.01 s, more than 2 s: the name shop.example does not exist" {
 			t.Errorf("%s: %+v", name, own)
 		}
 		if stray.Subject != "" || stray.Sentence != "shop.example took 3.01 s, more than 2 s" || stray.IncidentID != "" {

@@ -157,8 +157,14 @@ func (s *Server) namedAlerts(r *http.Request, active []alert.ActiveAlert) ([]nam
 		}
 	}
 	var devices map[string]string
-	if p := auth.PrincipalFrom(r.Context()); p != nil && slices.ContainsFunc(active, func(a alert.ActiveAlert) bool { return a.Labels["device"] != "" }) {
-		devices = deviceNames(s.topo, p.TenantID)
+	var results []ResultView
+	if p := auth.PrincipalFrom(r.Context()); p != nil {
+		if slices.ContainsFunc(active, func(a alert.ActiveAlert) bool { return a.Labels["device"] != "" }) {
+			devices = deviceNames(s.topo, p.TenantID)
+		}
+		if slices.ContainsFunc(active, func(a alert.ActiveAlert) bool { return a.Labels["test_id"] != "" }) {
+			results = s.latestResults.List(p.TenantID)
+		}
 	}
 	for i, a := range active {
 		about := namesOf(a.Metric, a.Labels, testNames[a.Labels["test_id"]], agentNames[a.Labels["agent_id"]])
@@ -167,6 +173,11 @@ func (s *Server) namedAlerts(r *http.Request, active []alert.ActiveAlert) ([]nam
 		}
 		out[i].Subject, out[i].MeasuredBy = about.Name, about.Agent
 		out[i].Sentence = alert.Sentence(alert.Alert{RuleName: a.RuleName, Metric: a.Metric, Labels: a.Labels, Reason: a.Reason, About: about})
+		if testID := a.Labels["test_id"]; testID != "" && out[i].Sentence != "" {
+			if why := latestProbeError(results, testID, a.Labels["agent_id"]); why != "" {
+				out[i].Sentence += ": " + shortError(alert.PlainFailure(why))
+			}
+		}
 		if a.IncidentID == "" {
 			out[i].IncidentID = incidents[firing[i]]
 		}

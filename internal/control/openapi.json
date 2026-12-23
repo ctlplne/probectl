@@ -15854,7 +15854,7 @@
                           },
                           "sentence": {
                             "type": "string",
-                            "description": "What was measured, with its unit and the limit of the rule. It is left out when the reason is a sentence of its own."
+                            "description": "What was measured, with its unit and the limit of the rule, and why the test fails when it said so. It is left out when the reason is a sentence of its own."
                           },
                           "rule_id": {
                             "type": "string"

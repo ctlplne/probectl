@@ -433,7 +433,7 @@ The rule uses the normal debounce, severity, delivery, acknowledgement and incid
 
 A revised, deleted or private source, a revoked owner, incomplete coverage, a timeout or a cost refusal withholds evaluation, and none of them resolves a firing group. Use **Bind current revision** and save to resume. A changed view, condition, owner or credential ceiling starts a new baseline.
 
-Create with `POST /v1/alerts` using `name` and `query_source`. Inspect or rebind with `GET`, `PUT` and `DELETE /v1/alerts/rules/{id}/query-source`. CLI: `probectl alert query-source`, `query-source-set` and `query-source-clear`. MCP: `alert_query_create`, `alert_query_source_get`, `alert_query_source_set` and `alert_query_source_clear`. **Inspect current group** in alert details runs a fresh query for the opaque group handle with `GET /v1/alerts/rules/{id}/query-group?group=HANDLE`, `probectl alert query-group ID --query group=HANDLE` or `alert_query_group_get`. It is labelled a fresh query, never a historical firing receipt.
+Create with `POST /v1/alerts` using `name` and `query_source`. Inspect or rebind with `GET`, `PUT` and `DELETE /v1/alerts/rules/{id}/query-source`. CLI: `probectl alert query-source`, `query-source-set` and `query-source-clear`. MCP: `alert_query_create`, `alert_query_source_get`, `alert_query_source_set` and `alert_query_source_clear`. **Ask now** in alert details runs a fresh query for the opaque group handle with `GET /v1/alerts/rules/{id}/query-group?group=HANDLE`, `probectl alert query-group ID --query group=HANDLE` or `alert_query_group_get`. It is labelled a fresh query, never a historical firing receipt.
 
 This extension is labelled preview in the Alerts page and in the product contract.
 

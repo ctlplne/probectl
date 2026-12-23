@@ -139,6 +139,9 @@ func (s *LatestResults) Record(tenant string, rv ResultView) {
 
 // List returns the tenant's latest results, newest first (stable on ties).
 func (s *LatestResults) List(tenant string) []ResultView {
+	if s == nil {
+		return nil
+	}
 	out, _ := s.ListWithTruncation(tenant)
 	return out
 }

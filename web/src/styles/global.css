@@ -64,6 +64,12 @@
     text-underline-offset: 0.16em;
   }
 
+  /* A link that nobody dressed still looks like a link. */
+  main a[href]:not([class]),
+  [role='dialog'] a[href]:not([class]) {
+    text-decoration: underline;
+  }
+
   ::selection {
     background: hsl(var(--brand-accent) / 0.22);
   }

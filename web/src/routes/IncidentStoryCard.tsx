@@ -4,9 +4,9 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
-import { Link } from 'react-router-dom'
 import type { ChangeCandidate, Incident } from '../api/incidents'
 import { useAuth } from '../auth/useAuth'
+import { ButtonLink } from '../components/ButtonLink'
 import { formatDuration } from '../i18n/number'
 import { useI18n } from '../i18n/useI18n'
 import { useTime } from '../time/useTime'
@@ -71,7 +71,9 @@ export function IncidentStory({
       ) : null}
       {traffic ? (
         <p>
-          <Link to={traffic}>{t('incidents.story.traffic')}</Link>
+          <ButtonLink to={traffic} size="sm">
+            {t('incidents.story.traffic')}
+          </ButtonLink>
         </p>
       ) : null}
     </div>

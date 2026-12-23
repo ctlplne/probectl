@@ -1249,6 +1249,23 @@ describe('alerting surface (S-FE1)', () => {
     })
   })
 
+  test('an alert about traffic leads to that traffic, for who may read it', async () => {
+    const { state, fetcher } = alertsBackend()
+    state.active = [{ ...state.active[0], labels: { query_view_id: 'view-7', query_group: 'g' } }]
+    vi.stubGlobal('fetch', fetcher)
+    const mayRead = renderApp('/alerts', { me: { permissions: ['alert.read', 'flow.read'] } })
+    await userEvent.click(await screen.findByRole('button', { name: /^Details for / }))
+    const link = await screen.findByRole('link', { name: 'See the traffic' })
+    expect(link.getAttribute('href')).toMatch(/^\/planes\/flow\?traffic_of=view-7&flow_range=\w+$/)
+    mayRead.unmount()
+
+    vi.stubGlobal('fetch', fetcher)
+    renderApp('/alerts', { me: { permissions: ['alert.read'] } })
+    await userEvent.click(await screen.findByRole('button', { name: /^Details for / }))
+    expect(await screen.findByRole('dialog')).toBeVisible()
+    expect(screen.queryByRole('link', { name: 'See the traffic' })).not.toBeInTheDocument()
+  })
+
   test('mutes one firing alert for an hour from its row', async () => {
     const { state, fetcher } = alertsBackend()
     vi.stubGlobal('fetch', fetcher)

@@ -127,7 +127,7 @@ func aboutAlert(ctx context.Context, pool *pgxpool.Pool, latest *LatestResults, 
 		out.Name = devicePort(cmp.Or(a.Labels["device_name"], deviceNames(topo, a.TenantID)[device]), a.Labels)
 	}
 	if testID != "" && a.State != alert.StateResolved {
-		out.Detail = shortError(alert.PlainFailure(latestProbeError(latest, a.TenantID, testID, agentID)))
+		out.Detail = shortError(alert.PlainFailure(latestProbeError(latest.List(a.TenantID), testID, agentID)))
 	}
 	return out
 }
@@ -214,12 +214,9 @@ func capitalized(text string) string {
 
 // latestProbeError is the newest failing result's error for the test (on the
 // alert's agent when it has one) in the tenant's own result partition.
-func latestProbeError(latest *LatestResults, tenant, testID, agentID string) string {
-	if latest == nil {
-		return ""
-	}
+func latestProbeError(results []ResultView, testID, agentID string) string {
 	var best ResultView
-	for _, rv := range latest.List(tenant) {
+	for _, rv := range results {
 		if rv.Success || rv.Error == "" || rv.Attributes[otel.AttrTestID] != testID {
 			continue
 		}
