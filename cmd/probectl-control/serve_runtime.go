@@ -734,11 +734,13 @@ func (rt *serveRuntime) startLifecycleAndServe() error {
 // discovery. Ingest, API, and edition wiring continue to use rt.ebpfStore so
 // every production Insert remains protected by the durable writer fence.
 // registerIncidentJobs tells the tenants' channels about incidents, sends them their
-// summaries, and ends the incidents in which everything is over.
+// summaries, sends test results to the tenants' OpenTelemetry receivers, and ends the
+// incidents in which everything is over.
 func (rt *serveRuntime) registerIncidentJobs(channels alert.ChannelDeps) error {
 	jobs := map[string]func(context.Context) error{
 		"incident-messages": control.NewIncidentMessenger(rt.db.Pool(), channels, rt.log).Run,
 		"channel-summaries": control.NewChannelSummaries(rt.srv, channels, rt.log).Run,
+		"otlp-exports":      control.NewOTLPExporter(rt.srv, channels, rt.log).Run,
 	}
 	if rt.cfg.IncidentQuietAfter > 0 {
 		ended := func(ctx context.Context, inc incident.Incident) {

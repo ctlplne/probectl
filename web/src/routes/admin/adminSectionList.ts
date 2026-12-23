@@ -24,7 +24,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     id: 'fleet',
     title: 'Agents & collectors',
     keywords:
-      'agents enroll token collector register rollout upgrade fleet flow ingest quality device collection outcomes',
+      'agents enroll token collector register rollout upgrade fleet flow ingest quality device collection outcomes opentelemetry otlp otel export stream collector send results',
   },
   {
     id: 'identity',

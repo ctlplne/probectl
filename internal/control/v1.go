@@ -138,11 +138,6 @@ func (s *Server) apiRoutes() []apiRoute {
 		{http.MethodDelete, "/v1/bgp/visibility/{id}", s.handleDeleteBGPVisibility, permAlertWrite},
 		{http.MethodGet, "/v1/ebpf/service-map", s.handleEBPFServiceMap, ai.PermTopologyRead},
 		// D-43/D-64: the tenant's L7 capture redaction floor — a core setting.
-		{http.MethodGet, "/v1/otlp/traces", s.handleOTLPTraces, permMetricsRead},
-		{http.MethodGet, "/v1/otlp/logs", s.handleOTLPLogs, permMetricsRead},
-		{http.MethodGet, "/v1/otlp-tokens", s.handleOTLPTokenList, permMetricsRead},
-		{http.MethodPost, "/v1/otlp-tokens", s.handleOTLPTokenCreate, permMetricsWrite},
-		{http.MethodDelete, "/v1/otlp-tokens/{id}", s.handleOTLPTokenRevoke, permMetricsWrite},
 		{http.MethodGet, "/v1/grafana/api/v1/query", s.handlePromQuery, ai.PermMetricsRead},
 		{http.MethodPost, "/v1/grafana/api/v1/query", s.handlePromQuery, ai.PermMetricsRead},
 		{http.MethodGet, "/v1/grafana/api/v1/query_range", s.handlePromQueryRange, ai.PermMetricsRead},
@@ -285,8 +280,25 @@ func (s *Server) apiRoutes() []apiRoute {
 	routes = append(routes, s.costMapsRoutes()...)
 	routes = append(routes, s.segmentationPolicyRoutes()...)
 	routes = append(routes, s.governanceRoutes()...)
+	routes = append(routes, s.otlpRoutes()...)
 	routes = append(routes, s.inventoryViewRoutes()...)
 	return append(routes, s.interfaceRoleRoutes()...)
+}
+
+// otlpRoutes serves OpenTelemetry coming in, which needs a token, and the tenant's test
+// results going out.
+func (s *Server) otlpRoutes() []apiRoute {
+	return []apiRoute{
+		{http.MethodGet, "/v1/otlp/traces", s.handleOTLPTraces, permMetricsRead},
+		{http.MethodGet, "/v1/otlp/logs", s.handleOTLPLogs, permMetricsRead},
+		{http.MethodGet, "/v1/otlp-tokens", s.handleOTLPTokenList, permMetricsRead},
+		{http.MethodPost, "/v1/otlp-tokens", s.handleOTLPTokenCreate, permMetricsWrite},
+		{http.MethodDelete, "/v1/otlp-tokens/{id}", s.handleOTLPTokenRevoke, permMetricsWrite},
+		{http.MethodGet, "/v1/otlp-export", s.handleGetOTLPExport, permMetricsRead},
+		{http.MethodPut, "/v1/otlp-export", s.handlePutOTLPExport, permMetricsWrite},
+		{http.MethodDelete, "/v1/otlp-export", s.handleDeleteOTLPExport, permMetricsWrite},
+		{http.MethodPost, "/v1/otlp-export/test", s.handleTestOTLPExport, permMetricsWrite},
+	}
 }
 
 // inventoryViewRoutes serves what a user saved of a list: its filters, never its rows.

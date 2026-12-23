@@ -67,6 +67,7 @@ import { NetBoxTagPreviewCard } from './NetBoxTagPreviewCard'
 import { NMSImportCard } from './NMSImportCard'
 import { HierarchyCard } from './HierarchyCard'
 import { OpenTelemetryCard } from './OpenTelemetryCard'
+import { OTelExportCard } from './OTelExportCard'
 import { SIEMPostureCard } from './SIEMPostureCard'
 import { RolloutCard } from './RolloutCard'
 
@@ -1051,6 +1052,7 @@ function TenantAdminPage() {
               <FlowIngestQualityCard />
               <DeviceCollectionOutcomesCard />
               <OpenTelemetryCard />
+              <OTelExportCard />
             </>
           ) : null}
           {section === 'identity' ? (

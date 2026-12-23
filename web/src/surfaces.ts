@@ -1058,6 +1058,27 @@ export const SURFACES: SurfaceDecl[] = [
     liveReceipt: FEDERATED_NON_LIVE_RECEIPT,
   },
   {
+    capability: "Test results to the tenant's own OpenTelemetry receiver",
+    featureIds: ['F12'],
+    sprint: 'S22',
+    kind: 'native',
+    route: '/admin',
+    evidence: [
+      'openapi:/v1/otlp-export',
+      'openapi:/v1/otlp-export/test',
+      'cli:probectl otlp export',
+      'file:web/src/routes/admin/OTelExportCard.tsx',
+    ],
+    liveReceipt: {
+      status: 'live-green',
+      evidence: [
+        'ci:.github/workflows/ci.yml:make test-integration',
+        'test:internal/control/otlp_export_integration_test.go:TestTestResultsGoToEachTenantsOwnOpenTelemetryReceiver',
+      ],
+      note: "Two tenants on real Postgres: each receiver gets its own tenant's results once and under the names people gave, one that was away gets what it missed, and a stored key never comes back.",
+    },
+  },
+  {
     capability: 'OTLP ingest/export (OpenTelemetry interop)',
     featureIds: ['F12'],
     sprint: 'S22',

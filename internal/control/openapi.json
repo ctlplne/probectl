@@ -20354,6 +20354,153 @@
         }
       }
     },
+    "/v1/otlp-export": {
+      "get": {
+        "x-required-permission": "metrics.read",
+        "operationId": "getOTLPExport",
+        "summary": "Read where the tenant sends its test results",
+        "description": "Where this tenant sends its test results as OpenTelemetry metrics, and how the last ones went. The header's value is never returned. configured is false until somebody sets a destination. Requires metrics.read.",
+        "tags": [
+          "otlp"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The destination, or configured=false.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OTLPExport"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      },
+      "put": {
+        "x-required-permission": "metrics.write",
+        "operationId": "putOTLPExport",
+        "summary": "Send the tenant's test results to an OpenTelemetry receiver",
+        "description": "Sends every result of every test and laptop from now on to an OpenTelemetry receiver of the tenant's own, over HTTP as protobuf: probectl.probe.success, probectl.probe.duration and probectl.metric.<name>, with the names of the test and the agent. They go out about a minute after they were measured. A receiver that was away gets up to an hour of what it missed. The address must be on a public host, or on an internal destination that a tenant admin approved. Leave secret out to keep the stored one; it is kept only while the address and the header stay the same. The change is audited (otlp.export_update). Requires metrics.write.",
+        "tags": [
+          "otlp"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OTLPExportRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The saved destination.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OTLPExport"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "422": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      },
+      "delete": {
+        "x-required-permission": "metrics.write",
+        "operationId": "deleteOTLPExport",
+        "summary": "Stop sending test results",
+        "description": "Forgets the destination and its key. Audited (otlp.export_delete). Requires metrics.write.",
+        "tags": [
+          "otlp"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Nothing is sent any more."
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
+    "/v1/otlp-export/test": {
+      "post": {
+        "x-required-permission": "metrics.write",
+        "operationId": "testOTLPExport",
+        "summary": "Send one made-up result to the receiver",
+        "description": "Sends one measurement of a test called \"A test message from probectl\" and waits for the receiver's answer. Audited (otlp.export_test). Requires metrics.write.",
+        "tags": [
+          "otlp"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "The receiver took it.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OTLPExportTest"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "503": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
     "/v1/otlp-tokens": {
       "get": {
         "x-required-permission": "metrics.read",
@@ -38240,6 +38387,89 @@
           }
         },
         "description": "Server-authored sovereignty state. Clients must not infer locality from model names or configuration text."
+      },
+      "OTLPExport": {
+        "type": "object",
+        "required": [
+          "configured",
+          "has_secret",
+          "enabled"
+        ],
+        "properties": {
+          "configured": {
+            "type": "boolean"
+          },
+          "endpoint": {
+            "type": "string"
+          },
+          "header": {
+            "type": "string",
+            "description": "The header that the receiver knows the tenant by."
+          },
+          "has_secret": {
+            "type": "boolean",
+            "description": "Whether that header has a value. The value is never returned."
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "last_sent_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "failed_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the last results did not arrive. Absent after some did."
+          },
+          "problem": {
+            "type": "string",
+            "description": "Why they did not arrive."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "OTLPExportRequest": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "endpoint"
+        ],
+        "properties": {
+          "endpoint": {
+            "type": "string",
+            "maxLength": 2048,
+            "description": "The https address that takes OpenTelemetry over HTTP, such as https://collector.example.com:4318. /v1/metrics is added unless it is there."
+          },
+          "header": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "The one header that the receiver asks for, such as Authorization or X-Api-Key. Authorization when only a secret is given."
+          },
+          "secret": {
+            "type": "string",
+            "maxLength": 4096,
+            "description": "The whole value of that header, such as Bearer followed by a token."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Defaults to true. A destination that is off keeps its settings and gets nothing; what is measured meanwhile is not sent later."
+          }
+        }
+      },
+      "OTLPExportTest": {
+        "type": "object",
+        "required": [
+          "accepted"
+        ],
+        "properties": {
+          "accepted": {
+            "type": "boolean"
+          }
+        }
       },
       "OTLPTokenInfo": {
         "type": "object",

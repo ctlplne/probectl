@@ -3539,6 +3539,16 @@ export function fixtureFetch(
     if (path === '/v1/egress-allowlist' && (init?.method ?? 'GET') === 'GET')
       return jsonResponse({ items: [] })
     if (path === '/v1/ai/consent') return jsonResponse({ ai_remote_egress: false })
+    if (path === '/v1/otlp-export')
+      return jsonResponse({
+        configured: true,
+        endpoint: 'https://collector.acme.example:4318',
+        header: 'Authorization',
+        has_secret: true,
+        enabled: true,
+        last_sent_at: '2026-06-04T12:00:00Z',
+        updated_at: '2026-06-01T08:00:00Z',
+      })
     if (path === '/v1/identity/saml' && (init?.method ?? 'GET') === 'GET')
       return jsonResponse({
         configured: false,

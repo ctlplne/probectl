@@ -2108,6 +2108,37 @@ const en = {
   'policies.description':
     'Roles decide first. These rules then narrow or widen a role by attributes of the person or the thing, such as a department.',
   'people.readonly': 'You can look here. Changing anything takes the directory.write permission.',
+  'otelOut.title': 'Send test results to OpenTelemetry',
+  'otelOut.description':
+    'Every result of every test and laptop also goes to your own collector, or to the service you use for monitoring, as OpenTelemetry metrics.',
+  'otelOut.off': 'Off',
+  'otelOut.failing': 'Not arriving',
+  'otelOut.sending': 'Arriving',
+  'otelOut.waiting': 'Waiting for results',
+  'otelOut.error': 'These settings could not be loaded.',
+  'otelOut.last': 'Results last arrived:',
+  'otelOut.never':
+    'Nothing has been sent yet. Results go out about a minute after they are measured.',
+  'otelOut.problem':
+    'The last ones did not arrive: {problem}. They are tried again every minute, for up to an hour back.',
+  'otelOut.endpoint': 'Where to send them',
+  'otelOut.endpoint.hint':
+    'The https address that takes OpenTelemetry over HTTP. A collector listens on port 4318; a service shows its address in its OpenTelemetry instructions.',
+  'otelOut.header': 'Header (optional)',
+  'otelOut.header.hint': 'The one your receiver asks for, such as Authorization or x-api-key.',
+  'otelOut.secret': 'Its value',
+  'otelOut.secret.hint':
+    'All of it, for example Bearer and the token. It is stored encrypted and never shown again.',
+  'otelOut.secret.kept': 'Leave it empty to keep the stored one.',
+  'otelOut.enabled': 'Send results',
+  'otelOut.tested': 'A test message arrived.',
+  'otelOut.save': 'Save and try it',
+  'otelOut.saving': 'Trying it…',
+  'otelOut.test': 'Send a test message',
+  'otelOut.remove': 'Stop and forget',
+  'otelOut.remove.title': 'Stop sending test results?',
+  'otelOut.remove.body':
+    'The address and its key are deleted. What was sent already stays at the receiver.',
   'addAgent.title': 'Add a test agent',
   'addAgent.name': 'Name',
   'addAgent.nameHint':
@@ -4877,6 +4908,37 @@ const es: Record<MessageKey, string> = {
   'policies.description':
     'Primero deciden los roles. Estas reglas los limitan o amplían según atributos de la persona o del recurso, como un departamento.',
   'people.readonly': 'Aquí puede mirar. Cambiar algo requiere el permiso directory.write.',
+  'otelOut.title': 'Enviar resultados de pruebas a OpenTelemetry',
+  'otelOut.description':
+    'Cada resultado de cada prueba y portátil va también a su propio colector, o al servicio que usa para monitorizar, como métricas de OpenTelemetry.',
+  'otelOut.off': 'Desactivado',
+  'otelOut.failing': 'No llegan',
+  'otelOut.sending': 'Llegan',
+  'otelOut.waiting': 'Esperando resultados',
+  'otelOut.error': 'No se pudo cargar esta configuración.',
+  'otelOut.last': 'Últimos resultados recibidos:',
+  'otelOut.never':
+    'Aún no se ha enviado nada. Los resultados salen aproximadamente un minuto después de medirse.',
+  'otelOut.problem':
+    'Los últimos no llegaron: {problem}. Se reintentan cada minuto, hasta una hora atrás.',
+  'otelOut.endpoint': 'Adónde enviarlos',
+  'otelOut.endpoint.hint':
+    'La dirección https que acepta OpenTelemetry por HTTP. Un colector escucha en el puerto 4318; un servicio muestra su dirección en sus instrucciones de OpenTelemetry.',
+  'otelOut.header': 'Cabecera (opcional)',
+  'otelOut.header.hint': 'La que pide su receptor, como Authorization o x-api-key.',
+  'otelOut.secret': 'Su valor',
+  'otelOut.secret.hint':
+    'Completo, por ejemplo Bearer y el token. Se guarda cifrado y no se vuelve a mostrar.',
+  'otelOut.secret.kept': 'Déjelo vacío para conservar el guardado.',
+  'otelOut.enabled': 'Enviar resultados',
+  'otelOut.tested': 'Llegó un mensaje de prueba.',
+  'otelOut.save': 'Guardar y probar',
+  'otelOut.saving': 'Probando…',
+  'otelOut.test': 'Enviar un mensaje de prueba',
+  'otelOut.remove': 'Detener y olvidar',
+  'otelOut.remove.title': '¿Dejar de enviar resultados?',
+  'otelOut.remove.body':
+    'Se eliminan la dirección y su clave. Lo ya enviado permanece en el receptor.',
   'addAgent.title': 'Añadir un agente de pruebas',
   'addAgent.name': 'Nombre',
   'addAgent.nameHint':
@@ -7555,6 +7617,33 @@ const ar: Record<MessageKey, string> = {
   'policies.description':
     'تقرر الأدوار أولًا. ثم تضيّق هذه القواعد الدور أو توسعه حسب سمات الشخص أو المورد، مثل القسم.',
   'people.readonly': 'يمكنك الاطلاع هنا. أما تغيير أي شيء فيحتاج إلى صلاحية directory.write.',
+  'otelOut.title': 'إرسال نتائج الاختبارات إلى OpenTelemetry',
+  'otelOut.description':
+    'تُرسل كل نتيجة من كل اختبار وحاسوب أيضًا إلى المجمّع الخاص بكم، أو إلى الخدمة التي تستخدمونها للمراقبة، كمقاييس OpenTelemetry.',
+  'otelOut.off': 'متوقف',
+  'otelOut.failing': 'لا تصل',
+  'otelOut.sending': 'تصل',
+  'otelOut.waiting': 'في انتظار النتائج',
+  'otelOut.error': 'تعذر تحميل هذه الإعدادات.',
+  'otelOut.last': 'آخر وصول للنتائج:',
+  'otelOut.never': 'لم يُرسل شيء بعد. تخرج النتائج بعد نحو دقيقة من قياسها.',
+  'otelOut.problem': 'لم تصل الأخيرة: {problem}. تُعاد المحاولة كل دقيقة، حتى ساعة مضت.',
+  'otelOut.endpoint': 'إلى أين تُرسل',
+  'otelOut.endpoint.hint':
+    'عنوان https الذي يستقبل OpenTelemetry عبر HTTP. يستمع المجمّع على المنفذ 4318، وتعرض الخدمة عنوانها في تعليمات OpenTelemetry لديها.',
+  'otelOut.header': 'الترويسة (اختياري)',
+  'otelOut.header.hint': 'التي يطلبها المستقبِل، مثل Authorization أو x-api-key.',
+  'otelOut.secret': 'قيمتها',
+  'otelOut.secret.hint': 'كاملة، مثل Bearer ثم الرمز. تُحفظ مشفرة ولا تُعرض مجددًا.',
+  'otelOut.secret.kept': 'اتركه فارغًا للاحتفاظ بالقيمة المحفوظة.',
+  'otelOut.enabled': 'إرسال النتائج',
+  'otelOut.tested': 'وصلت رسالة اختبار.',
+  'otelOut.save': 'حفظ وتجربة',
+  'otelOut.saving': 'جار التجربة…',
+  'otelOut.test': 'إرسال رسالة اختبار',
+  'otelOut.remove': 'إيقاف ونسيان',
+  'otelOut.remove.title': 'إيقاف إرسال نتائج الاختبارات؟',
+  'otelOut.remove.body': 'يُحذف العنوان ومفتاحه. وما أُرسل بالفعل يبقى لدى المستقبِل.',
   'addAgent.title': 'إضافة وكيل اختبار',
   'addAgent.name': 'الاسم',
   'addAgent.nameHint':

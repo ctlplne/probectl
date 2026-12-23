@@ -4801,6 +4801,29 @@ type NotificationChannelTest struct {
 	Type     string `json:"type"`
 }
 
+type OTLPExport struct {
+	Configured bool   `json:"configured"`
+	Enabled    bool   `json:"enabled"`
+	Endpoint   string `json:"endpoint,omitempty"`
+	FailedAt   string `json:"failed_at,omitempty"`
+	HasSecret  bool   `json:"has_secret"`
+	Header     string `json:"header,omitempty"`
+	LastSentAt string `json:"last_sent_at,omitempty"`
+	Problem    string `json:"problem,omitempty"`
+	UpdatedAt  string `json:"updated_at,omitempty"`
+}
+
+type OTLPExportRequest struct {
+	Enabled  *bool  `json:"enabled,omitempty"`
+	Endpoint string `json:"endpoint"`
+	Header   string `json:"header,omitempty"`
+	Secret   string `json:"secret,omitempty"`
+}
+
+type OTLPExportTest struct {
+	Accepted bool `json:"accepted"`
+}
+
 // An OpenTelemetry sender's token, without the secret.
 type OTLPTokenInfo struct {
 	CreatedAt  string `json:"created_at"`
@@ -12411,6 +12434,59 @@ func (c *Client) ListNetworkNames(ctx context.Context, req ListNetworkNamesReque
 	}
 	var out NetworkNameList
 	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Read where the tenant sends its test results
+type GetOtlpExportRequest struct {
+}
+
+func (c *Client) GetOtlpExport(ctx context.Context, req GetOtlpExportRequest) (*OTLPExport, error) {
+	path := "/v1/otlp-export"
+	query := url.Values{}
+	var out OTLPExport
+	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Send the tenant's test results to an OpenTelemetry receiver
+type PutOtlpExportRequest struct {
+	Body *OTLPExportRequest `json:"-"`
+}
+
+func (c *Client) PutOtlpExport(ctx context.Context, req PutOtlpExportRequest) (*OTLPExport, error) {
+	path := "/v1/otlp-export"
+	query := url.Values{}
+	var out OTLPExport
+	if err := c.doJSON(ctx, http.MethodPut, path, query, req.Body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Stop sending test results
+type DeleteOtlpExportRequest struct {
+}
+
+func (c *Client) DeleteOtlpExport(ctx context.Context, req DeleteOtlpExportRequest) error {
+	path := "/v1/otlp-export"
+	query := url.Values{}
+	return c.doJSON(ctx, http.MethodDelete, path, query, nil, nil)
+}
+
+// Send one made-up result to the receiver
+type TestOtlpExportRequest struct {
+}
+
+func (c *Client) TestOtlpExport(ctx context.Context, req TestOtlpExportRequest) (*OTLPExportTest, error) {
+	path := "/v1/otlp-export/test"
+	query := url.Values{}
+	var out OTLPExportTest
+	if err := c.doJSON(ctx, http.MethodPost, path, query, nil, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil

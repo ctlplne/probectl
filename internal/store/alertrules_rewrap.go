@@ -11,6 +11,8 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/ctlplne/probectl/internal/alert"
 	"github.com/ctlplne/probectl/internal/apierror"
 	"github.com/ctlplne/probectl/internal/tenancy"
@@ -120,6 +122,58 @@ func (AlertRules) RewrapEnvelopeSecrets(ctx context.Context, s tenancy.Scope, ac
 				return stats, err
 			}
 		}
+	}
+	return stats, nil
+}
+
+// rewrapSealed seals one column's secrets again under the active deployment key. read
+// answers the tenant's rows as (id, sealed); write puts back $3 for tenant $1 and id $2.
+func rewrapSealed(ctx context.Context, s tenancy.Scope, name string, aad []byte, activeKeyID, fromKeyID string, dryRun, verifyOpen bool, read, write string) (EnvelopeRewrapStats, error) {
+	stats := EnvelopeRewrapStats{Store: name}
+	rows, err := s.Q.Query(ctx, read, s.Tenant.String())
+	if err != nil {
+		return stats, err
+	}
+	type sealed struct{ ID, Secret string }
+	found, err := pgx.CollectRows(rows, pgx.RowToStructByPos[sealed])
+	if err != nil {
+		return stats, err
+	}
+	for _, c := range found {
+		stats.RowsScanned++
+		keyID, ok := tenantcrypto.DeploymentEnvelopeKeyID(c.Secret)
+		if !ok {
+			continue
+		}
+		stats.ValuesScanned++
+		if keyID == activeKeyID {
+			stats.Active++
+			if verifyOpen {
+				if _, err := tenantcrypto.Open(ctx, s.Tenant.String(), c.Secret, aad); err != nil {
+					return stats, err
+				}
+				stats.Verified++
+			}
+			continue
+		}
+		if fromKeyID != "" && keyID != fromKeyID {
+			continue
+		}
+		stats.Matched++
+		if dryRun {
+			continue
+		}
+		rewrapped, err := tenantcrypto.RewrapDeploymentEnvelope(ctx, s.Tenant.String(), c.Secret, aad)
+		if err != nil {
+			return stats, err
+		}
+		if newKeyID, ok := tenantcrypto.DeploymentEnvelopeKeyID(rewrapped); !ok || newKeyID != activeKeyID {
+			return stats, apierror.Internal("key rotation could not complete").Wrap(fmt.Errorf("%s: rewrap produced key id %q (want active %q)", name, newKeyID, activeKeyID))
+		}
+		if _, err := s.Q.Exec(ctx, write, s.Tenant.String(), c.ID, rewrapped); err != nil {
+			return stats, err
+		}
+		stats.Rewrapped++
 	}
 	return stats, nil
 }

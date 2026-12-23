@@ -33,7 +33,7 @@ and [federation](../glossary.md#federation) are defined in the glossary.
 | A pager, chat or ticket tool: PagerDuty, Opsgenie, Slack, Teams, ServiceNow, Jira, Autotask, HaloPSA or a generic [PSA](../glossary.md#psa) (professional services automation) tool | F27, delivered | Mirrors each [incident](../glossary.md#incident) outward. probectl stays the record of the incident. | [On-call and ITSM](../oncall-itsm.md) |
 | A [CMDB](../glossary.md#cmdb): ServiceNow or NetBox | F30, delivered | Reads configuration items for incidents and agents. It never writes. | [Ecosystem integrations](../ecosystem-integrations.md#link-incidents-to-your-cmdb) |
 | A secret store, through a reference such as `vault:kv/netops/snmp#auth` | F31, delivered (Vault-compatible KV v2) | Resolves the real value when it is needed, so config files hold no secret. | [Secrets integration](../secrets.md) |
-| An OpenTelemetry collector that receives your telemetry | F12, delivered | Exports [OTLP](../glossary.md#otlp) (OpenTelemetry Protocol) to the collector you name. | [OTLP exposure](../otlp.md) |
+| An OpenTelemetry collector, or a service that takes OpenTelemetry | F12, delivered | Sends a [tenant](../glossary.md#tenant)'s test results there as [OTLP](../glossary.md#otlp) (OpenTelemetry Protocol) metrics. A tenant admin sets it up in the console. The operator can also forward everything that comes in. | [OTLP export](../otlp.md#export) |
 | A remote AI model | F13, delivered | Sends data only after the operator acknowledges it and the [tenant](../glossary.md#tenant) consents, and records each call. | [Remote-AI egress](../ai-egress.md) |
 
 ## What probectl takes in
@@ -67,7 +67,8 @@ and [federation](../glossary.md#federation) are defined in the glossary.
 
 **Outbound connections are off until you configure them.** SIEM export needs
 `PROBECTL_SIEM_ENABLED=true`, connectors need `PROBECTL_NOTIFY_CONNECTORS`, CMDB
-lookups need `PROBECTL_CMDB_PROVIDER`, OTLP export needs an endpoint, and the
+lookups need `PROBECTL_CMDB_PROVIDER`, OTLP export needs an endpoint (the
+operator's, or one that a tenant admin gives), and the
 syslog receiver needs a listen address. Each key's default is in
 [Configuration](../configuration.md). The control plane builds none of these
 senders while its key is empty

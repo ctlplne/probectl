@@ -278,52 +278,7 @@ func resolveSavedChannels(ctx context.Context, s tenancy.Scope, rules []alert.Ru
 // RewrapEnvelopeSecrets re-seals the secrets of channels from a retired deployment key to the
 // active one, inside the tenant's scope.
 func (NotificationChannels) RewrapEnvelopeSecrets(ctx context.Context, s tenancy.Scope, activeKeyID, fromKeyID string, dryRun, verifyOpen bool) (EnvelopeRewrapStats, error) {
-	stats := EnvelopeRewrapStats{Store: "notification_channels.spec"}
-	rows, err := s.Q.Query(ctx, `SELECT id::text, spec->>'secret' FROM notification_channels WHERE tenant_id = $1 AND spec->>'secret' LIKE 'dv1:%' ORDER BY id`, s.Tenant.String())
-	if err != nil {
-		return stats, err
-	}
-	type sealed struct{ ID, Secret string }
-	found, err := pgx.CollectRows(rows, pgx.RowToStructByPos[sealed])
-	if err != nil {
-		return stats, err
-	}
-	for _, c := range found {
-		stats.RowsScanned++
-		keyID, ok := tenantcrypto.DeploymentEnvelopeKeyID(c.Secret)
-		if !ok {
-			continue
-		}
-		stats.ValuesScanned++
-		if keyID == activeKeyID {
-			stats.Active++
-			if verifyOpen {
-				if _, err := tenantcrypto.Open(ctx, s.Tenant.String(), c.Secret, notificationChannelAAD); err != nil {
-					return stats, err
-				}
-				stats.Verified++
-			}
-			continue
-		}
-		if fromKeyID != "" && keyID != fromKeyID {
-			continue
-		}
-		stats.Matched++
-		if dryRun {
-			continue
-		}
-		rewrapped, err := tenantcrypto.RewrapDeploymentEnvelope(ctx, s.Tenant.String(), c.Secret, notificationChannelAAD)
-		if err != nil {
-			return stats, err
-		}
-		if newKeyID, ok := tenantcrypto.DeploymentEnvelopeKeyID(rewrapped); !ok || newKeyID != activeKeyID {
-			return stats, apierror.Internal("key rotation could not complete").Wrap(fmt.Errorf("notification_channels: rewrap produced key id %q (want active %q)", newKeyID, activeKeyID))
-		}
-		if _, err := s.Q.Exec(ctx, `UPDATE notification_channels SET spec = jsonb_set(spec, '{secret}', to_jsonb($3::text)) WHERE tenant_id = $1 AND id = $2`,
-			s.Tenant.String(), c.ID, rewrapped); err != nil {
-			return stats, err
-		}
-		stats.Rewrapped++
-	}
-	return stats, nil
+	return rewrapSealed(ctx, s, "notification_channels.spec", notificationChannelAAD, activeKeyID, fromKeyID, dryRun, verifyOpen,
+		`SELECT id::text, spec->>'secret' FROM notification_channels WHERE tenant_id = $1 AND spec->>'secret' LIKE 'dv1:%' ORDER BY id`,
+		`UPDATE notification_channels SET spec = jsonb_set(spec, '{secret}', to_jsonb($3::text)) WHERE tenant_id = $1 AND id::text = $2`)
 }

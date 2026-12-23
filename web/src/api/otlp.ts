@@ -82,3 +82,69 @@ export function useRevokeOTLPToken() {
     onSuccess: () => client.invalidateQueries({ queryKey: ['otlp-tokens'] }),
   })
 }
+
+/** Where the tenant's test results go, as OpenTelemetry metrics. */
+export interface OTLPExport {
+  configured: boolean
+  endpoint?: string
+  /** The header that the receiver knows the tenant by. Its value never comes back. */
+  header?: string
+  has_secret: boolean
+  enabled: boolean
+  last_sent_at?: string
+  failed_at?: string
+  problem?: string
+  updated_at?: string
+}
+
+export interface OTLPExportInput {
+  endpoint: string
+  header?: string
+  /** Left out, the stored one stays. */
+  secret?: string
+  enabled: boolean
+}
+
+export interface OTLPExportTest {
+  accepted: boolean
+}
+
+const exportKey = ['otlp-export']
+
+export function useOTLPExport(enabled: boolean) {
+  return useQuery({
+    queryKey: exportKey,
+    queryFn: () => apiFetch<OTLPExport>('/otlp-export'),
+    enabled,
+    refetchInterval: 30_000,
+  })
+}
+
+export function useSaveOTLPExport() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: (input: OTLPExportInput) =>
+      apiFetch<OTLPExport>('/otlp-export', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(input),
+      }),
+    onSuccess: (saved) => client.setQueryData(exportKey, saved),
+  })
+}
+
+export function useTestOTLPExport() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => apiFetch<OTLPExportTest>('/otlp-export/test', { method: 'POST' }),
+    onSettled: () => client.invalidateQueries({ queryKey: exportKey }),
+  })
+}
+
+export function useDeleteOTLPExport() {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: () => apiFetch<void>('/otlp-export', { method: 'DELETE' }),
+    onSuccess: () => client.invalidateQueries({ queryKey: exportKey }),
+  })
+}

@@ -19,7 +19,7 @@ speak OTLP in both directions:
 - the **receiver** (`internal/otel/otlp`) takes pushes from a stock
   OpenTelemetry Collector (OpenTelemetry's relay program, which receives, batches
   and forwards telemetry) or an OBI agent;
-- the **exporter** forwards telemetry to a collector that you name;
+- the **exporter** forwards telemetry to a collector that you name, for the whole server or for one tenant's test results;
 - the **conversion** turns a probectl probe result into OTLP metrics.
 
 OTLP ingest exists for correlation. probectl keeps enough of each span and log
@@ -416,6 +416,64 @@ that dials a certificate without the name fails verification and retries. That
 is the correct behaviour, and it looks like a broken endpoint.
 
 ## Export
+
+Telemetry can leave in two ways.
+
+| | A tenant's test results | Everything that came in |
+| --- | --- | --- |
+| Who sets it up | The tenant's admin, in the console, the [API](glossary.md#api) or the command line | The operator, in the server's settings |
+| What goes out | Every result of the tenant's own tests and laptops | Each ingested OTLP batch, and each probe result |
+| Restart needed | No | Yes |
+
+### Send a tenant's test results
+
+Open **Admin & Settings → Agents & collectors → Send test results to
+OpenTelemetry**. Give the `https` address of a collector or of the service you
+use for monitoring, and the header it asks for, if any. **Save and try it**
+stores the destination, sends one test message and says whether it arrived. You
+need the `metrics.write` permission.
+
+```sh
+probectl otlp set-export --body '{"endpoint":"https://collector.example.com:4318","header":"Authorization","secret":"Bearer <token>"}'
+probectl otlp test-export
+probectl otlp export
+```
+
+The API is `GET`, `PUT` and `DELETE /v1/otlp-export`, and `POST
+/v1/otlp-export/test`.
+
+**What the receiver gets.** OTLP over HTTP as protobuf, at `/v1/metrics` of the
+address unless it already ends there. Every measurement is a gauge:
+
+| Metric | Unit | Value |
+| --- | --- | --- |
+| `probectl.probe.success` | `1` | 1 when the test worked, else 0 |
+| `probectl.probe.duration` | `ns` | how long it took |
+| `probectl.metric.<name>` | none | everything else that the test measured, such as `probectl.metric.rtt.avg.ms` with dots written as underscores |
+
+Each carries the resource attributes `probectl.tenant.id`, `probectl.test.id`,
+`probectl.test.name`, `probectl.agent.id`, `probectl.agent.name`,
+`probectl.canary.type` and `server.address`, as far as they apply.
+
+**When.** The control plane reads new results from the metrics store every 30
+seconds and sends those that are at least a minute old, because a result takes
+a moment to arrive there. One that arrives later than that is not sent. Nothing
+from before the destination was set, or from while it was off, is sent.
+
+**When the receiver is away.** The results stay in the metrics store and are
+tried again every minute. Afterwards the receiver gets what it missed, up to an
+hour back. The card says why they do not arrive. One tenant's receiver never
+holds up another's.
+
+**What keeps it safe.** The address must be on a public host, or on an
+[internal destination](oncall-itsm.md) that a tenant admin approved; the
+connection checks the certificate and follows no redirect. The header's value
+is sealed with the tenant's key, never comes back, and stays only while the
+address and the header do. Changes are audited as `otlp.export_update`,
+`otlp.export_delete` and `otlp.export_test`. The code is
+[`otlp_export.go`](../internal/control/otlp_export.go).
+
+### Forward everything, as the operator
 
 OTLP export forwards telemetry to a collector you operate.
 

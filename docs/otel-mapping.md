@@ -118,6 +118,7 @@ The probe result: the active-testing signal from a [canary](glossary.md#canary).
 | Family | Registered keys |
 | --- | --- |
 | Test definition | `probectl.test.id` (stable join to the test definition; also the `test_id` label), `probectl.test.interval_seconds` (effective interval on the agent; not a label) |
+| Names, only where a tenant [sends its results out](otlp.md#send-a-tenants-test-results) | `probectl.test.name`, `probectl.agent.name`: what people call the test and the agent. A probe cannot supply them. |
 | Network peer | `network.peer.address`, `network.peer.port`, `network.protocol.version` |
 | HTTP | `http.response.status_code`, `http.request.method`, `url.full` |
 | [TLS](glossary.md#tls) (Transport Layer Security) | `tls.protocol.version`, `tls.cipher.suite`, `probectl.tls.resumed`, `probectl.tls.verification_disabled`, `probectl.tls.server.verified`, `.subject`, `.issuer`, `.not_before`, `.not_after`, `.san`, `.chain`, `.cert` (each under `probectl.tls.server.`) |

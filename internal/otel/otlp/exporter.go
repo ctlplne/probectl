@@ -34,6 +34,13 @@ type ExporterConfig struct {
 	Token    string      // bearer token, sent as "Authorization: Bearer <token>"
 	TLS      *tls.Config // TLS for the connection (required unless Insecure)
 	Insecure bool        // dev/test only: plaintext transport (never in production)
+
+	// Client carries an HTTP export instead of a client of its own, and Header is what the
+	// receiver knows the sender by, where that is not a bearer token. HTTP only.
+	Client interface {
+		Do(*http.Request) (*http.Response, error)
+	}
+	Header map[string]string
 }
 
 // GRPCExporter exports OTLP metrics, traces, and logs over OTLP/gRPC
@@ -103,7 +110,10 @@ func (e *GRPCExporter) Close() error { return e.conn.Close() }
 type HTTPExporter struct {
 	url    string
 	token  string
-	client *http.Client
+	header map[string]string
+	client interface {
+		Do(*http.Request) (*http.Response, error)
+	}
 }
 
 // NewHTTPExporter builds an OTLP/HTTP exporter. Remote endpoints require
@@ -130,11 +140,14 @@ func NewHTTPExporter(cfg ExporterConfig) (*HTTPExporter, error) {
 	} else if endpoint.Scheme != "https" {
 		return nil, errors.New("otlp: HTTP exporter requires HTTPS unless insecure loopback mode is explicit")
 	}
+	if cfg.Client != nil {
+		return &HTTPExporter{url: cfg.Endpoint, token: cfg.Token, header: cfg.Header, client: cfg.Client}, nil
+	}
 	tr := http.DefaultTransport.(*http.Transport).Clone()
 	if cfg.TLS != nil {
 		tr.TLSClientConfig = cfg.TLS
 	}
-	return &HTTPExporter{url: cfg.Endpoint, token: cfg.Token, client: &http.Client{
+	return &HTTPExporter{url: cfg.Endpoint, token: cfg.Token, header: cfg.Header, client: &http.Client{
 		Transport:     tr,
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}}, nil
@@ -185,13 +198,23 @@ func (e *HTTPExporter) post(ctx context.Context, url string, req proto.Message) 
 	if e.token != "" {
 		httpReq.Header.Set("Authorization", "Bearer "+e.token)
 	}
+	for name, value := range e.header {
+		httpReq.Header.Set(name, value)
+	}
 	resp, err := e.client.Do(httpReq)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("otlp: export rejected: %s", resp.Status)
+		return &StatusError{Status: resp.StatusCode}
 	}
 	return nil
+}
+
+// StatusError is a receiver's refusal.
+type StatusError struct{ Status int }
+
+func (e *StatusError) Error() string {
+	return fmt.Sprintf("otlp: export rejected: %d %s", e.Status, http.StatusText(e.Status))
 }

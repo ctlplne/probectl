@@ -26,13 +26,6 @@ import (
 // sample times in (after, through]. A step query can repeat old values at its
 // evaluation times, which would fabricate seasonal training observations.
 func (u *Upstream) ReadRawSamples(ctx context.Context, sel Selector, after, through time.Time, maxBytes int64) ([]ResultSeries, error) {
-	if u == nil {
-		return nil, errors.New("promapi: invalid raw-sample admission")
-	}
-	target, err := u.route(ctx, sel)
-	if err != nil {
-		return nil, err
-	}
 	if !ValidMetricName(sel.Metric) {
 		return nil, errors.New("promapi: raw samples require an exact metric")
 	}
@@ -41,8 +34,47 @@ func (u *Upstream) ReadRawSamples(ctx context.Context, sel Selector, after, thro
 			return nil, errors.New("promapi: raw samples require exact label matchers")
 		}
 	}
+	return u.readRawSamples(ctx, sel, after, through, maxBytes)
+}
+
+// rawFamily selects every metric of the tenant whose name begins with prefix.
+func rawFamily(tenant, prefix string) (Selector, error) {
+	if !ValidMetricName(prefix) {
+		return Selector{}, errors.New("promapi: a metric family needs a prefix")
+	}
+	sel, err := ParseSelector(`{__name__=~"` + prefix + `.+"}`)
+	return ForceTenant(sel, tenant), err
+}
+
+// ReadRawFamily is ReadRawSamples for all of the tenant's metrics whose names begin with
+// prefix.
+func (u *Upstream) ReadRawFamily(ctx context.Context, tenant, prefix string, after, through time.Time, maxBytes int64) ([]ResultSeries, error) {
+	sel, err := rawFamily(tenant, prefix)
+	if err != nil {
+		return nil, err
+	}
+	return u.readRawSamples(ctx, sel, after, through, maxBytes)
+}
+
+// RawFamily is the same over the metrics that the control plane keeps itself.
+func RawFamily(snapshot []tsdb.Series, tenant, prefix string, after, through time.Time) ([]ResultSeries, error) {
+	sel, err := rawFamily(tenant, prefix)
+	if err != nil {
+		return nil, err
+	}
+	return collect(snapshot, sel, after.UnixMilli()+1, through.UnixMilli(), math.MaxInt)
+}
+
+func (u *Upstream) readRawSamples(ctx context.Context, sel Selector, after, through time.Time, maxBytes int64) ([]ResultSeries, error) {
+	if u == nil {
+		return nil, errors.New("promapi: invalid raw-sample admission")
+	}
+	target, err := u.route(ctx, sel)
+	if err != nil {
+		return nil, err
+	}
 	duration := through.Sub(after)
-	if u == nil || maxBytes <= 0 || maxBytes == math.MaxInt64 || after.IsZero() || duration <= 0 ||
+	if maxBytes <= 0 || maxBytes == math.MaxInt64 || after.IsZero() || duration <= 0 ||
 		!through.Add(-duration).Equal(after) || after.Nanosecond()%int(time.Millisecond) != 0 || through.Nanosecond()%int(time.Millisecond) != 0 {
 		return nil, errors.New("promapi: invalid raw-sample admission")
 	}

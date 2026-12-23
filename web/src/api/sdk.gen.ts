@@ -4625,6 +4625,29 @@ export interface NotificationChannelTest {
   type: "webhook" | "email" | "slack" | "teams" | "pagerduty" | "opsgenie"
 }
 
+export interface OTLPExport {
+  configured: boolean
+  enabled: boolean
+  endpoint?: string
+  failed_at?: string
+  has_secret: boolean
+  header?: string
+  last_sent_at?: string
+  problem?: string
+  updated_at?: string
+}
+
+export interface OTLPExportRequest {
+  enabled?: boolean
+  endpoint: string
+  header?: string
+  secret?: string
+}
+
+export interface OTLPExportTest {
+  accepted: boolean
+}
+
 export interface OTLPTokenInfo {
   created_at: string
   id: string
@@ -8207,6 +8230,27 @@ export interface ListNetworkNamesRequest {
 
 export type ListNetworkNamesResponse = NetworkNameList
 
+export interface GetOtlpExportRequest {
+}
+
+export type GetOtlpExportResponse = OTLPExport
+
+export interface PutOtlpExportRequest {
+  body: OTLPExportRequest
+}
+
+export type PutOtlpExportResponse = OTLPExport
+
+export interface DeleteOtlpExportRequest {
+}
+
+export type DeleteOtlpExportResponse = void
+
+export interface TestOtlpExportRequest {
+}
+
+export type TestOtlpExportResponse = OTLPExportTest
+
 export interface ListOtlpTokensRequest {
 }
 
@@ -11098,6 +11142,30 @@ export class ProbectlSDKClient {
     const query = new URLSearchParams()
     if (request.asn !== undefined) query.set("asn", String(request.asn))
     return this.requestJSON<ListNetworkNamesResponse>("GET", path, query, undefined)
+  }
+
+  async getOtlpExport(): Promise<GetOtlpExportResponse> {
+    let path = "/v1/otlp-export"
+    const query = new URLSearchParams()
+    return this.requestJSON<GetOtlpExportResponse>("GET", path, query, undefined)
+  }
+
+  async putOtlpExport(request: PutOtlpExportRequest): Promise<PutOtlpExportResponse> {
+    let path = "/v1/otlp-export"
+    const query = new URLSearchParams()
+    return this.requestJSON<PutOtlpExportResponse>("PUT", path, query, request.body)
+  }
+
+  async deleteOtlpExport(): Promise<DeleteOtlpExportResponse> {
+    let path = "/v1/otlp-export"
+    const query = new URLSearchParams()
+    await this.request("DELETE", path, query, undefined)
+  }
+
+  async testOtlpExport(): Promise<TestOtlpExportResponse> {
+    let path = "/v1/otlp-export/test"
+    const query = new URLSearchParams()
+    return this.requestJSON<TestOtlpExportResponse>("POST", path, query, undefined)
   }
 
   async listOtlpTokens(): Promise<ListOtlpTokensResponse> {
