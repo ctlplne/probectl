@@ -19,7 +19,7 @@ export function Card({ className, children, ...rest }: HTMLAttributes<HTMLDivEle
   return (
     <section
       className={cn(
-        'rounded-panel border border-border bg-card text-card-foreground shadow-elevation1',
+        'min-w-0 rounded-panel border border-border bg-card text-card-foreground shadow-elevation1',
         className,
       )}
       {...rest}

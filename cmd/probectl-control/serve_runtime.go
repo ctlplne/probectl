@@ -23,6 +23,7 @@ import (
 
 	"github.com/ctlplne/probectl/internal/a2a"
 	"github.com/ctlplne/probectl/internal/agenttransport"
+	"github.com/ctlplne/probectl/internal/alert"
 	"github.com/ctlplne/probectl/internal/audit"
 	"github.com/ctlplne/probectl/internal/bus"
 	"github.com/ctlplne/probectl/internal/carbon"
@@ -703,6 +704,9 @@ func (rt *serveRuntime) startLifecycleAndServe() error {
 	} else {
 		rt.log.Warn("ALERTING INACTIVE: no query backend wired in this profile — stored rules will NOT evaluate")
 	}
+	if err := rt.registerIncidentJobs(channelDeps); err != nil {
+		return err
+	}
 	if reports, ok := control.BuildDashboardReportSupervisor(rt.db.Pool(), time.Minute, rt.log); ok {
 		reports.WithReportSources(rt.srv)
 		if err := rt.singletons.Register("dashboard-report-scheduler", func(ctx context.Context, token cluster.LeaseToken) error {
@@ -729,6 +733,31 @@ func (rt *serveRuntime) startLifecycleAndServe() error {
 // lifecycleEBPFStore exposes the concrete backend only to lifecycle capability
 // discovery. Ingest, API, and edition wiring continue to use rt.ebpfStore so
 // every production Insert remains protected by the durable writer fence.
+// registerIncidentJobs tells the tenants' channels about incidents, sends them their
+// summaries, and ends the incidents in which everything is over.
+func (rt *serveRuntime) registerIncidentJobs(channels alert.ChannelDeps) error {
+	jobs := map[string]func(context.Context) error{
+		"incident-messages": control.NewIncidentMessenger(rt.db.Pool(), channels, rt.log).Run,
+		"channel-summaries": control.NewChannelSummaries(rt.srv, channels, rt.log).Run,
+	}
+	if rt.cfg.IncidentQuietAfter > 0 {
+		ended := func(ctx context.Context, inc incident.Incident) {
+			if rt.dispatcher != nil {
+				rt.dispatcher.Resolved(ctx, inc, "probectl")
+			}
+		}
+		jobs["incident-endings"] = control.NewIncidentEnder(rt.db.Pool(), rt.cfg.IncidentWindow, rt.cfg.IncidentQuietAfter, ended, rt.log).Run
+	}
+	for name, run := range jobs {
+		if err := rt.singletons.Register(name, func(ctx context.Context, token cluster.LeaseToken) error {
+			return run(tenancy.WithTxGuard(ctx, cluster.LeaseGuard(token)))
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (rt *serveRuntime) lifecycleEBPFStore() ebpfstore.Store {
 	return ebpfstore.UnderlyingStore(rt.ebpfStore)
 }

@@ -184,6 +184,18 @@ func (p pgIncidentTxStore) OpenIncidents(ctx context.Context, tenant string) ([]
 	return out, nil
 }
 
+func (p pgIncidentTxStore) OpenIncidentsHolding(ctx context.Context, tenant string, end incident.Signal) ([]*incident.Incident, error) {
+	if err := p.requireTenant(tenant); err != nil {
+		return nil, err
+	}
+	rs, err := store.Incidents{}.OpenIncidentsHolding(ctx, p.scope, end)
+	out := make([]*incident.Incident, 0, len(rs))
+	for i := range rs {
+		out = append(out, &rs[i])
+	}
+	return out, err
+}
+
 func (p pgIncidentStore) Create(ctx context.Context, inc *incident.Incident) (*incident.Incident, error) {
 	var created *incident.Incident
 	err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(inc.TenantID)), p.pool,
@@ -434,6 +446,7 @@ func signalFromAlert(a alert.Alert) incident.Signal {
 		Target:     target,
 		OccurredAt: a.At,
 		Attributes: attributes,
+		Ends:       a.State == alert.StateResolved,
 	}
 }
 
@@ -442,7 +455,7 @@ func signalFromAlert(a alert.Alert) incident.Signal {
 func alertSignalTitle(a alert.Alert, target string) string {
 	title := a.RuleName
 	if target != "" && !strings.Contains(target, ":"+a.RuleID+":") {
-		title += " on " + target
+		title += " on " + strings.TrimPrefix(target, "agent:")
 	}
 	if a.State == alert.StateResolved {
 		title += " (resolved)"

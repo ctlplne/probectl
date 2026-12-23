@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -44,6 +45,12 @@ type Store interface {
 	Create(ctx context.Context, inc *Incident) (*Incident, error)
 	AppendSignal(ctx context.Context, tenant, incidentID string, sig Signal) (*Incident, error)
 	ActiveCorrelationOverrides(ctx context.Context, tenant string, sig Signal) ([]CorrelationOverride, error)
+}
+
+// RecoveryStore finds the open incidents that hold an alert, by a signal that ends it,
+// most recently active first.
+type RecoveryStore interface {
+	OpenIncidentsHolding(ctx context.Context, tenant string, end Signal) ([]*Incident, error)
 }
 
 // TransactionalStore can serialize the read-correlate-create sequence in the
@@ -360,6 +367,10 @@ func (c *Correlator) ingestWithStore(ctx context.Context, st Store, sig Signal,
 		// intent could suppress the very alert they detached.
 		return nil, false, fmt.Errorf("incident: load correlation overrides: %w", err)
 	}
+	if holding, ok := st.(RecoveryStore); ok && sig.Ends {
+		updated, err := c.endWithStore(ctx, st, holding, sig, overrides)
+		return updated, false, err
+	}
 	open, err := st.OpenIncidents(ctx, sig.TenantID)
 	if err != nil {
 		return nil, false, fmt.Errorf("incident: load open incidents: %w", err)
@@ -402,6 +413,31 @@ func (c *Correlator) ingestWithStore(ctx context.Context, st Store, sig Signal,
 	c.log.Info("opened incident",
 		"incident_id", created.ID, "plane", sig.Plane, "kind", sig.Kind, "tenant_id", sig.TenantID)
 	return updated, true, nil
+}
+
+// endWithStore adds the end of an alert to the incident that holds the alert. Without one
+// (a person closed it meanwhile) there is nothing to end, and good news is no incident.
+func (c *Correlator) endWithStore(ctx context.Context, st Store, holding RecoveryStore, sig Signal, overrides []CorrelationOverride) (*Incident, error) {
+	found, err := holding.OpenIncidentsHolding(ctx, sig.TenantID, sig)
+	if err != nil {
+		return nil, fmt.Errorf("incident: find the incident of a recovered alert: %w", err)
+	}
+	for _, inc := range found {
+		if excludedByOverride(inc.ID, overrides) {
+			continue
+		}
+		sig = withCorrelationExplanation(sig, inc, c.window, overrides)
+		sig.Attributes["correlation.reason"] = "end_of_an_alert_in_this_incident"
+		sig.Attributes["correlation.rule"] = "alert_recovery_v1"
+		updated, err := st.AppendSignal(ctx, sig.TenantID, inc.ID, sig)
+		if err != nil {
+			return nil, fmt.Errorf("incident: append recovery: %w", err)
+		}
+		c.log.Info("recovery joined its incident", "incident_id", inc.ID, "plane", sig.Plane, "tenant_id", sig.TenantID)
+		return updated, nil
+	}
+	c.log.Info("an alert recovered whose incident is closed already", "plane", sig.Plane, "tenant_id", sig.TenantID)
+	return nil, nil
 }
 
 func (c *Correlator) resolveStoreIdentity(ctx context.Context, st Store, sig Signal, source *AuthenticatedIdentitySource) (Signal, error) {
@@ -447,10 +483,15 @@ func withCorrelationExplanation(sig Signal, parent *Incident, window time.Durati
 	sig.Attributes = cloneAttributes(sig.Attributes)
 	sig.Attributes["correlation.state"] = "grouped"
 	sig.Attributes["correlation.parent_incident_id"] = parent.ID
-	if sig.IdentityLookupAttempted {
+	switch {
+	case sig.IdentityLookupAttempted:
 		sig.Attributes["correlation.reason"] = "within_window_and_same_verified_entity"
 		sig.Attributes["correlation.rule"] = "verified_entity_context_v1"
-	} else {
+	case repeats(parent, sig) && !withinWindow(sig.OccurredAt, parent.StartedAt, parent.LastSeenAt, window):
+		sig.Attributes["correlation.reason"] = "same_finding_on_same_target_again"
+		sig.Attributes["correlation.rule"] = "repeated_finding_v1"
+		window = sig.RepeatWithin
+	default:
 		sig.Attributes["correlation.reason"] = "within_window_and_shared_target_or_prefix"
 		sig.Attributes["correlation.rule"] = "time_target_prefix_v1"
 	}
@@ -552,6 +593,18 @@ func (m *MemoryStore) OpenIncidents(_ context.Context, tenant string) ([]*Incide
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].LastSeenAt.After(out[j].LastSeenAt) })
 	return out, nil
+}
+
+// OpenIncidentsHolding returns the open incidents with a signal of the alert that end ends.
+func (m *MemoryStore) OpenIncidentsHolding(ctx context.Context, tenant string, end Signal) ([]*Incident, error) {
+	open, err := m.OpenIncidents(ctx, tenant)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.DeleteFunc(open, func(inc *Incident) bool {
+		return !slices.ContainsFunc(inc.Signals, func(s Signal) bool {
+			return !s.Ends && s.Target == end.Target && s.Attributes["rule_id"] == end.Attributes["rule_id"]
+		})
+	}), err
 }
 
 // Create stores a new incident with a generated id.

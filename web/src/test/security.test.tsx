@@ -225,7 +225,7 @@ describe('TLS/cert posture surface (S-FE2)', () => {
     vi.stubGlobal('fetch', fetcher)
     renderApp('/security')
 
-    expect(await screen.findByText('2,048 IOCs')).toBeDefined()
+    expect(await screen.findByText('known bad: 2,048')).toBeDefined()
     const feeds = within(await screen.findByRole('table', { name: 'Threat-intel feed status' }))
     expect(feeds.getByText('feodo_tracker')).toBeDefined()
     expect(feeds.getByText(/allowed · abuse\.ch CC0/)).toBeDefined()

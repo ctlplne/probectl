@@ -7,6 +7,7 @@
 import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import styles from './security.module.css'
+import { AttackDetectionCard } from './AttackDetection'
 import { Page } from './RoutePage'
 import {
   Badge,
@@ -348,47 +349,47 @@ function ThreatIntelStatusCard() {
   const status = useThreatIntelStatus()
 
   const feedColumns: Column<ThreatIntelFeedStatus>[] = [
-    { key: 'name', header: 'Feed', render: (s) => s.name },
+    { key: 'name', header: 'List', render: (s) => s.name },
     { key: 'status', header: 'Status', render: (s) => <SourceStatusBadge source={s} /> },
-    { key: 'count', header: 'IOCs', numeric: true, render: (s) => s.ioc_count.toLocaleString() },
-    { key: 'cadence', header: 'Cadence', render: (s) => cadenceLabel(s.cadence_seconds) },
-    { key: 'aup', header: 'AUP', render: (s) => <AUPCell source={s} /> },
+    { key: 'count', header: 'Entries', numeric: true, render: (s) => s.ioc_count.toLocaleString() },
+    { key: 'cadence', header: 'Every', render: (s) => cadenceLabel(s.cadence_seconds) },
+    { key: 'aup', header: 'Terms', render: (s) => <AUPCell source={s} /> },
     {
       key: 'last_success',
-      header: 'Last good',
+      header: 'Last loaded',
       render: (s) => <SourceLastSuccess value={s.last_success} />,
     },
-    { key: 'last_error', header: 'Last error', render: (s) => s.last_error || '—' },
+    { key: 'last_error', header: 'Problem', render: (s) => s.last_error || '—' },
   ]
 
   const sourceColumns: Column<OpenDataSourceStatus>[] = [
     { key: 'name', header: 'Source', render: (s) => s.name },
     { key: 'kind', header: 'Kind', render: (s) => s.kind },
     { key: 'status', header: 'Status', render: (s) => <SourceStatusBadge source={s} /> },
-    { key: 'cadence', header: 'Cadence', render: (s) => cadenceLabel(s.cadence_seconds) },
-    { key: 'aup', header: 'AUP', render: (s) => <AUPCell source={s} /> },
+    { key: 'cadence', header: 'Every', render: (s) => cadenceLabel(s.cadence_seconds) },
+    { key: 'aup', header: 'Terms', render: (s) => <AUPCell source={s} /> },
     {
       key: 'last_success',
-      header: 'Last good',
+      header: 'Last loaded',
       render: (s) => <SourceLastSuccess value={s.last_success} />,
     },
-    { key: 'last_error', header: 'Last error', render: (s) => s.last_error || '—' },
+    { key: 'last_error', header: 'Problem', render: (s) => s.last_error || '—' },
   ]
 
   return (
     <Card>
       <CardHeader
-        title="Open-data & intel sources"
+        title="Public data and lists of known bad addresses"
         actions={
           status.data ? (
             <div className={styles.actionsRow}>
               <Badge tone={status.data.threat_intel_enabled ? 'success' : 'neutral'}>
-                intel {status.data.threat_intel_enabled ? 'on' : 'off'}
+                lists {status.data.threat_intel_enabled ? 'on' : 'off'}
               </Badge>
               <Badge tone={status.data.open_data_enabled ? 'success' : 'neutral'}>
-                open-data {status.data.open_data_enabled ? 'on' : 'off'}
+                public data {status.data.open_data_enabled ? 'on' : 'off'}
               </Badge>
-              <Badge tone="neutral">{status.data.ioc_count.toLocaleString()} IOCs</Badge>
+              <Badge tone="neutral">known bad: {status.data.ioc_count.toLocaleString()}</Badge>
             </div>
           ) : null
         }
@@ -411,7 +412,7 @@ function ThreatIntelStatusCard() {
             />
             {status.data.open_data_sources.length > 0 ? (
               <>
-                <h2 className={styles.sectionTitle}>Open-data sources</h2>
+                <h2 className={styles.sectionTitle}>Public data</h2>
                 <Table
                   caption="Open-data source status"
                   columns={sourceColumns}
@@ -803,6 +804,7 @@ export function SecurityPage() {
       subtitle="Threat triage and certificate posture from observed traffic — signals, never blocks."
     >
       <div className={styles.stack}>
+        <AttackDetectionCard />
         <ThreatIntelStatusCard />
         <DetectionRulesCard />
         <DetectionsCard />

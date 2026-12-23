@@ -1,0 +1,140 @@
+// SPDX-License-Identifier: BUSL-1.1
+//
+// Use of this source code is governed by the Business Source License 1.1
+// in the LICENSE file at the root of this repository; on its Change Date
+// each version converts to the Mozilla Public License 2.0.
+
+import { describe, expect, test } from 'vitest'
+import type { ChangeCandidate, Incident, Signal } from '../api/incidents'
+import { readableTarget, storyOf, trafficHref } from '../routes/incidentStory'
+
+const at = (minute: number) => new Date(Date.UTC(2026, 0, 1, 10, minute)).toISOString()
+const alert = (state: string, minute: number, target = '192.0.2.10', title = 'checkout failing') =>
+  ({
+    plane: 'network',
+    kind: `alert.${state}`,
+    severity: 'critical',
+    title: state === 'resolved' ? `${title} (resolved)` : title,
+    target,
+    attributes: { rule_id: 'r1' },
+    occurred_at: at(minute),
+  }) as Signal
+const incident = (signals: Signal[], extra: Partial<Incident> = {}): Incident => ({
+  id: 'i1',
+  tenant_id: 't',
+  status: 'open',
+  severity: 'critical',
+  title: 'checkout failing',
+  target: '192.0.2.10',
+  started_at: signals[0].occurred_at,
+  last_seen_at: signals[signals.length - 1].occurred_at,
+  signal_count: signals.length,
+  signals,
+  ...extra,
+})
+const now = Date.parse(at(90))
+
+describe('the story of an incident', () => {
+  test('goes on while one of its alerts fires', () => {
+    const story = storyOf(
+      incident([alert('firing', 0), alert('firing', 5, '192.0.2.20'), alert('resolved', 20)]),
+      [],
+      now,
+    )
+    expect(story).toMatchObject({ state: 'going', seconds: 90 * 60 })
+  })
+
+  test('stopped when its last alert did, not when it was closed', () => {
+    const story = storyOf(
+      incident([alert('firing', 0), alert('resolved', 20)], {
+        status: 'resolved',
+        resolved_at: at(30),
+      }),
+      [],
+      now,
+    )
+    expect(story).toMatchObject({ state: 'stopped', seconds: 20 * 60, also: [] })
+  })
+
+  test('fires again after it recovered', () => {
+    const signals = [alert('firing', 0), alert('resolved', 20), alert('firing', 25)]
+    expect(storyOf(incident(signals), [], now).state).toBe('going')
+  })
+
+  test('names what else was seen, each once, and the change before it', () => {
+    const hijack = {
+      ...alert('x', 3),
+      plane: 'bgp',
+      kind: 'bgp.possible_hijack',
+      title: 'possible hijack of 192.0.2.0/24',
+    }
+    const change = (minute: number, title: string) =>
+      ({
+        event: { id: title, title, occurred_at: at(minute) },
+        score: 1,
+        reason: '',
+      }) as unknown as ChangeCandidate
+    const story = storyOf(
+      incident([alert('firing', 0), hijack, { ...hijack, occurred_at: at(4) }]),
+      [
+        change(8, 'after it began'),
+        change(-600, 'yesterday’s news'),
+        change(-5, 'checkout v41 deployed'),
+      ],
+      now,
+    )
+    expect(story.also).toEqual(['possible hijack of 192.0.2.0/24'])
+    expect(story.change).toEqual({ title: 'checkout v41 deployed', seconds: 300 })
+  })
+
+  test('a detection was only seen: nobody says when it ends', () => {
+    const seen = { ...alert('x', 0), plane: 'threat', kind: 'ndr.beaconing' }
+    expect(storyOf(incident([seen, { ...seen, occurred_at: at(60) }]), [], now)).toMatchObject({
+      state: 'seen',
+      seconds: 3600,
+    })
+  })
+})
+
+describe('the traffic behind an incident', () => {
+  const href = (target: string, started = 60) =>
+    trafficHref(incident([alert('firing', started, target)], { target }), now)
+
+  test.each([
+    ['198.51.100.5→203.0.113.9:443', 'src:198.51.100.5|dst:203.0.113.9|port:443'],
+    ['203.0.113.9:443', 'dst:203.0.113.9|port:443'],
+    ['203.0.113.9', 'dst:203.0.113.9'],
+    ['198.51.100.5→203.0.113.9:0', 'src:198.51.100.5|dst:203.0.113.9'],
+    ['[2001:db8::9]:443', 'dst:2001%3Adb8%3A%3A9|port:443'],
+    ['2001:db8::9', 'dst:2001%3Adb8%3A%3A9'],
+  ])('%s', (target, filters) => {
+    const url = new URL(href(target) ?? '', 'http://x.invalid')
+    expect(url.pathname).toBe('/planes/flow')
+    expect(url.searchParams.get('flow_filters')).toBe(filters)
+  })
+
+  test('looks back far enough to hold the beginning', () => {
+    expect(href('203.0.113.9', 60)).not.toContain('flow_range') // half an hour ago: the last hour
+    expect(href('203.0.113.9', 0)).toContain('flow_range=6h')
+  })
+
+  test('opens the saved view of a traffic rule', () => {
+    const fired = { ...alert('firing', 0, 'query:r1:abc'), attributes: { query_view_id: 'v 1' } }
+    expect(trafficHref(incident([fired], { target: 'query:r1:abc' }), now)).toBe(
+      '/explore?native_flow=1&flow_view=v%201',
+    )
+  })
+
+  test.each(['checkout.example.com', '203.0.113.0/24', 'agent:hq', ''])(
+    'offers nothing for %j, which names no address',
+    (target) => {
+      expect(href(target)).toBeUndefined()
+    },
+  )
+})
+
+test('a target is shown only when a reader can use it', () => {
+  expect(readableTarget({ target: 'query:58c6:e78c' })).toBe('')
+  expect(readableTarget({ target: 'agent:hq' })).toBe('hq')
+  expect(readableTarget({ target: '', prefix: '192.0.2.0/24' })).toBe('192.0.2.0/24')
+})

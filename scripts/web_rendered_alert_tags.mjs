@@ -116,6 +116,7 @@ function fixtureSource(mode) {
       if (path === '/v1/alerts') return json({ alerting_active: true, items: [{ id, tenant_id: mode === 'foreign' ? 'foreign-tenant' : state.tenant, name: 'Tag criterion rule', enabled: false, metric: 'probectl_probe_duration_seconds', type: 'threshold', comparison: 'gt', threshold: 1, severity: 'warning', has_tag_filter: true, channels: [], created_at: '2026-11-03T00:00:00Z', updated_at: '2026-11-03T00:00:00Z' }] });
       if (path === '/v1/alerts/active') return json({ items: mode === 'foreign' ? [] : [{ fingerprint: 'active-fixture', evaluation_fingerprint: 'eval:fixture', rule_id: id, rule_name: 'Tag criterion rule', severity: 'warning', metric: 'probectl_probe_duration_seconds', value: 2, reason: 'fixture threshold', labels: { test_id: 'owned-fixture' }, since: '2026-11-03T00:00:00Z', last_seen_at: '2026-11-03T01:00:00Z' }], evaluator_running: true });
       if (path === '/v1/alerts/maintenance') return json({ items: [] });
+      if (path === '/v1/notification-channels') return json({ items: [], email_ready: false });
       if (path === '/v1/alerts/' + id + '/evaluations') {
         state.receipt_requests.push({method, path, tenant: new Headers(init?.headers).get('X-Probectl-Tenant'), query: url.search});
         const allowed = mode === 'ready' || mode === 'read-only';
@@ -369,9 +370,15 @@ export async function runAlertTagChecks({
             await detail.press("Escape");
             await detail.waitFor({ state: "hidden" });
           }
-          const opener = page.getByRole("button", {
-            name: "Test tag criteria for Tag criterion rule",
-            exact: true,
+          await page
+            .getByRole("table", { name: "Alert rules", exact: true })
+            .getByRole("button", {
+              name: "Actions for Tag criterion rule",
+              exact: true,
+            })
+            .click();
+          const opener = page.getByRole("menuitem", {
+            name: /^(Change the tests it watches|Only for tests with a tag)$/,
           });
           if (mode === "missing-grant") {
             record.no_disclosure = (await opener.count()) === 0;

@@ -451,6 +451,9 @@ type Config struct {
 	// Incidents (S17): the time window within which related signals correlate
 	// into one incident.
 	IncidentWindow time.Duration
+	// IncidentQuietAfter ends an incident by itself: with nothing new for this long, or
+	// one IncidentWindow after its last alert stopped. Zero leaves that to people.
+	IncidentQuietAfter time.Duration
 
 	// SecurityContact (S19) is advertised at /.well-known/security.txt (RFC 9116)
 	// as this deployment's vulnerability-disclosure contact (e.g.
@@ -1511,6 +1514,10 @@ func loadTelemetryStoreConfig(l *loader, cfg *Config, chScopeDefault bool) {
 		l.errf("PROBECTL_ALERT_SMTP_USERNAME and PROBECTL_ALERT_SMTP_PASSWORD must be set together")
 	}
 	cfg.IncidentWindow = l.dur("PROBECTL_INCIDENT_WINDOW", 10*time.Minute)
+	cfg.IncidentQuietAfter = l.dur("PROBECTL_INCIDENT_QUIET_AFTER", 24*time.Hour)
+	if cfg.IncidentQuietAfter != 0 && cfg.IncidentQuietAfter < time.Hour {
+		l.errf("PROBECTL_INCIDENT_QUIET_AFTER must be at least 1h, or 0 to leave every incident open until a person resolves it")
+	}
 }
 
 func loadAuthIngressConfig(l *loader, cfg *Config) {

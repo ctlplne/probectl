@@ -687,3 +687,78 @@ func TestAllRulesKeepsDisabledRulesForReadBack(t *testing.T) {
 		t.Fatalf("AllRules() must keep the disabled rule, sorted, reported off: %+v", all)
 	}
 }
+
+// Monitoring, time and routing protocols repeat like a clock because that is their job,
+// and so do the tenant's own tests. None of them is a callback, unless threat-intel knows
+// the destination.
+func TestWhatRepeatsByDesignIsNoBeacon(t *testing.T) {
+	intel := opendata.NewIOCStore()
+	intel.Load([]opendata.IOC{{Type: opendata.IOCTypeIP, Value: "203.0.113.66",
+		Source: "feodo_tracker", Category: opendata.CategoryBotnetC2, Confidence: 90, License: "abuse.ch CC0"}})
+	fire := func(e *Engine, tenant, dst string, port uint16, before func(at time.Time)) *incident.Signal {
+		var found *incident.Signal
+		for i := range 12 {
+			at := t0.Add(time.Duration(i) * time.Minute)
+			if before != nil {
+				before(at)
+			}
+			for _, s := range e.ObserveFlow(tenant, FlowObservation{Src: "10.0.0.5", Dst: dst, DstPort: port, Bytes: 90, At: at}) {
+				if s.Kind == "ndr.beaconing" {
+					found = &s
+				}
+			}
+		}
+		return found
+	}
+	for name, flow := range map[string]struct {
+		dst  string
+		port uint16
+	}{
+		"an SNMP poll": {"10.0.0.1", 161}, "NetFlow to a collector": {"10.0.0.9", 2055}, "time from the internet": {"203.0.113.123", 123},
+		"a BGP session": {"203.0.113.1", 179}, "a ping": {"203.0.113.8", 2048},
+	} {
+		if s := fire(testEngine(t, intel, nil), "t1", flow.dst, flow.port, nil); s != nil {
+			t.Errorf("%s was reported as beaconing: %s", name, s.Summary)
+		}
+	}
+	if fire(testEngine(t, intel, nil), "t1", "203.0.113.66", 123, nil) == nil {
+		t.Error("a listed command server on the NTP port went unreported")
+	}
+
+	// One tenant tests a website every minute. Its own traffic is quiet; the same
+	// traffic of another tenant, who has no such test, is not.
+	engine := testEngine(t, nil, nil)
+	probe := func(at time.Time) { engine.ObserveProbe("t1", "203.0.113.80", 443, at) }
+	if s := fire(engine, "t1", "203.0.113.80", 443, probe); s != nil {
+		t.Errorf("the tenant's own test was reported as beaconing: %s", s.Summary)
+	}
+	if fire(engine, "t2", "203.0.113.80", 443, nil) == nil {
+		t.Error("one tenant's test silenced another tenant's detection")
+	}
+	if fire(engine, "t1", "203.0.113.80", 8443, nil) == nil {
+		t.Error("a test on one port silenced another port")
+	}
+}
+
+// Inside the network a steady caller is nearly always a health check. It stays on the
+// Security page as information; only a call to the outside is a warning.
+func TestAnInternalBeaconIsInformation(t *testing.T) {
+	severity := func(dst string) incident.Severity {
+		engine := testEngine(t, nil, nil)
+		for i := range 12 {
+			for _, s := range engine.ObserveFlow("t1", FlowObservation{Src: "10.0.0.5", Dst: dst, DstPort: 8080, Bytes: 90, At: t0.Add(time.Duration(i) * time.Minute)}) {
+				if s.Kind == "ndr.beaconing" {
+					return s.Severity
+				}
+			}
+		}
+		return ""
+	}
+	for dst, want := range map[string]incident.Severity{
+		"10.0.0.9": incident.SeverityInfo, "198.18.2.10": incident.SeverityInfo, "203.0.113.9": incident.SeverityWarning,
+	} {
+		if got := severity(dst); got != want {
+			t.Errorf("beaconing to %s is %q, want %q", dst, got, want)
+		}
+	}
+}

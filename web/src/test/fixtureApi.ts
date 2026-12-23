@@ -1119,6 +1119,69 @@ export function assertNoDoublePrefix(input: RequestInfo | URL): void {
   }
 }
 
+// One protected network under attack: the rule, what it reads, and its last minute.
+const sampleTrafficRule = {
+  id: '40000000-0000-4000-8000-000000000010',
+  tenant_id: '00000000-0000-0000-0000-000000000001',
+  name: 'Attack on 203.0.113.0/24',
+  enabled: true,
+  metric: 'probectl_explorer_query_condition',
+  type: 'threshold',
+  comparison: 'gte',
+  threshold: 1,
+  for_n: 1,
+  severity: 'critical',
+  channels: [{ type: 'saved', channel_id: '40000000-0000-4000-8000-000000000011' }],
+  created_at: '2026-06-01T08:00:00Z',
+  updated_at: '2026-06-01T08:00:00Z',
+}
+const sampleTrafficCondition = {
+  version: '1',
+  prefix: '203.0.113.0/24',
+  direction: 'ingress',
+  reference_mode: 'fixed_limit',
+  period_seconds: 60,
+  growth_basis_points: 10000,
+  bytes_floor: '7500000000',
+  packets_floor: '1',
+  min_observed_records: 1,
+  min_observed_addresses: 2,
+  vector_share_basis_points: 10000,
+}
+const sampleTrafficSource = {
+  rule_id: sampleTrafficRule.id,
+  rule_updated_at: sampleTrafficRule.updated_at,
+  configured: true,
+  stale_revision: false,
+  source: {
+    view_id: '40000000-0000-4000-8000-000000000013',
+    view_version: '1',
+    every_seconds: 60,
+    condition: { mode: 'ddos_assessment', ddos: sampleTrafficCondition },
+  },
+}
+const sampleTrafficWindow = {
+  from: '2026-06-04T11:58:00Z',
+  to: '2026-06-04T11:59:00Z',
+  source: 'raw',
+  resolution_seconds: 60,
+  bytes: '15750000000',
+  packets: '14000000',
+  sampled: true,
+  observed_records: 1200,
+  observed_addresses: 240,
+  citation: 'flow:fixture-window',
+}
+const sampleTrafficAssessment = {
+  view_id: sampleTrafficSource.source.view_id,
+  version: '1',
+  prefix: sampleTrafficCondition.prefix,
+  direction: 'ingress',
+  reference_mode: 'fixed_limit',
+  before: { ...sampleTrafficWindow, bytes: '600000000', packets: '800000' },
+  after: sampleTrafficWindow,
+}
+
 export type FixtureProfile = 'populated' | 'cold'
 
 export interface FixtureOptions {
@@ -1552,6 +1615,11 @@ function coldFixture(path: string): Response | null {
       return jsonResponse({ items: [], collector_running: true, window: '1h0m0s' })
     case '/v1/alerts/active':
       return jsonResponse({ items: [], evaluator_running: true })
+    case '/v1/alerts':
+    case '/v1/alerts/maintenance':
+      return jsonResponse({ items: [] })
+    case '/v1/notification-channels':
+      return jsonResponse({ items: [], email_ready: true })
     case '/v1/threat/detections':
       return jsonResponse({ items: [], detections_running: true })
     case '/v1/endpoints':
@@ -2433,7 +2501,47 @@ export function fixtureFetch(
         created_at: '2026-06-04T12:06:00Z',
         expires_at: '2026-06-11T12:06:00Z',
       })
-    if (path === '/v1/alerts') return jsonResponse({ items: [] })
+    if (path === '/v1/alerts') return jsonResponse({ items: [sampleTrafficRule] })
+    if (path === '/v1/alerts/rules/40000000-0000-4000-8000-000000000010/query-source')
+      return jsonResponse(sampleTrafficSource)
+    if (path === '/v1/explorer/flow-views/40000000-0000-4000-8000-000000000013/ddos-assessment')
+      return jsonResponse(sampleTrafficAssessment)
+    if (path === '/v1/notification-channels')
+      return jsonResponse({
+        items: [
+          {
+            id: sampleTrafficRule.channels[0].channel_id,
+            name: 'NOC',
+            type: 'slack',
+            to: 'hooks.slack.example',
+            recipients: [],
+            has_secret: false,
+            summary: 'none',
+            summary_time_zone: 'UTC',
+            incidents: 'warning',
+            used_by: [sampleTrafficRule.name],
+            created_at: '2026-06-01T08:00:00Z',
+            updated_at: '2026-06-01T08:00:00Z',
+          },
+          {
+            id: '40000000-0000-4000-8000-000000000012',
+            name: 'Night duty',
+            type: 'email',
+            to: '',
+            recipients: ['noc@acme.example'],
+            has_secret: false,
+            summary: 'none',
+            summary_time_zone: 'UTC',
+            incidents: 'critical',
+            used_by: [],
+            created_at: '2026-06-01T08:00:00Z',
+            updated_at: '2026-06-01T08:00:00Z',
+            failed_at: '2026-06-04T11:50:00Z',
+            problem: 'the receiver answered with status 550',
+          },
+        ],
+        email_ready: true,
+      })
     if (path === '/v1/alerts/maintenance')
       return jsonResponse({ items: [], evaluator_running: true })
     if (path === '/v1/alerts/active')

@@ -311,7 +311,7 @@ describe('alert-to-postmortem round trip (X11)', () => {
     expect(receipts).toHaveTextContent('audit:42:silence-hash')
 
     const delivery = within(dialog).getByLabelText('On-call and ticket receipts')
-    expect(delivery).toHaveTextContent('Servicenow')
+    expect(delivery).toHaveTextContent('ServiceNow')
     expect(delivery).toHaveTextContent('INC0012345')
     expect(delivery).toHaveTextContent('connector:servicenow:INC0012345')
 

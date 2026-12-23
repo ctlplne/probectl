@@ -14,9 +14,12 @@
 package alert
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/ctlplne/probectl/internal/promapi"
 )
@@ -61,10 +64,49 @@ const (
 // ChannelSpec configures one notification destination on a rule. The webhook
 // Secret (HMAC key) is sensitive and is redacted from API responses.
 type ChannelSpec struct {
-	Type       string   `json:"type"` // "webhook" | "email" | "slack" | "teams" | "pagerduty" | "opsgenie"
+	Type       string   `json:"type"` // "webhook" | "email" | "slack" | "teams" | "pagerduty" | "opsgenie" | "saved"
 	URL        string   `json:"url,omitempty"`
 	Secret     string   `json:"secret,omitempty"`
 	Recipients []string `json:"recipients,omitempty"`
+	// ChannelID names one of the tenant's notification channels (type "saved").
+	ChannelID string `json:"channel_id,omitempty"`
+}
+
+// ChannelSaved is a channel that the tenant set up once and rules use by its id. Whoever loads
+// a rule for delivery puts the channel itself in its place.
+const ChannelSaved = "saved"
+
+// Validate checks that a channel says where its messages go.
+func (c ChannelSpec) Validate() error {
+	switch c.Type {
+	case ChannelSaved:
+		if id, err := uuid.Parse(c.ChannelID); err != nil || id.String() != c.ChannelID || c.URL != "" || c.Secret != "" || len(c.Recipients) != 0 {
+			return errors.New("(saved) names one notification channel by channel_id and nothing else")
+		}
+		return nil
+	case "webhook":
+		if strings.TrimSpace(c.URL) == "" {
+			return errors.New("(webhook) requires a url")
+		}
+	case "email":
+		if len(c.Recipients) == 0 {
+			return errors.New("(email) requires recipients")
+		}
+	case ChannelSlack, ChannelTeams:
+		if strings.TrimSpace(c.URL) == "" {
+			return fmt.Errorf("(%s) requires its incoming webhook url", c.Type)
+		}
+	case ChannelPagerDuty, ChannelOpsgenie:
+		if strings.TrimSpace(c.Secret) == "" {
+			return fmt.Errorf("(%s) requires its integration key", c.Type)
+		}
+	default:
+		return errors.New("type must be webhook, email, slack, teams, pagerduty, opsgenie or saved")
+	}
+	if c.ChannelID != "" {
+		return errors.New("channel_id goes with type saved")
+	}
+	return nil
 }
 
 // TrapMetric is the series name a trap rule carries in its metric field and
@@ -223,25 +265,8 @@ func (r Rule) validateDelivery() error {
 		return fmt.Errorf("alert: for_n and renotify_seconds must be non-negative")
 	}
 	for i, c := range r.Channels {
-		switch c.Type {
-		case "webhook":
-			if strings.TrimSpace(c.URL) == "" {
-				return fmt.Errorf("alert: channel %d (webhook) requires a url", i)
-			}
-		case "email":
-			if len(c.Recipients) == 0 {
-				return fmt.Errorf("alert: channel %d (email) requires recipients", i)
-			}
-		case ChannelSlack, ChannelTeams:
-			if strings.TrimSpace(c.URL) == "" {
-				return fmt.Errorf("alert: channel %d (%s) requires its incoming webhook url", i, c.Type)
-			}
-		case ChannelPagerDuty, ChannelOpsgenie:
-			if strings.TrimSpace(c.Secret) == "" {
-				return fmt.Errorf("alert: channel %d (%s) requires its integration key", i, c.Type)
-			}
-		default:
-			return fmt.Errorf("alert: channel %d type must be webhook, email, slack, teams, pagerduty or opsgenie", i)
+		if err := c.Validate(); err != nil {
+			return fmt.Errorf("alert: channel %d %w", i, err)
 		}
 	}
 	return nil

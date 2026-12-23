@@ -63,21 +63,27 @@ func TestSeasonalEditorServedKeepsBothTenantsAndThemes(t *testing.T) {
 				selector := "[role=dialog]"
 				cadence := []anomaly.SeasonalCadence{anomaly.SeasonalHourly, anomaly.SeasonalDaily}[lane]
 				direction := []alert.SeasonalDirection{alert.SeasonalAbove, alert.SeasonalBelow}[lane]
-				open := "Seasonal baseline for " + names[lane]
-				modal := open
+				const rules = "table:has-text('Fires when')"
+				menu, modal := "Actions for "+names[lane], "Seasonal baseline for "+names[lane]
+				action := "Learn a daily or weekly pattern"
+				if theme == "dark" { // the light pass gave the rule its pattern
+					action = "Change the usual pattern"
+				}
 				testsupport.RenderUI(t, testsupport.RenderSpec{
 					URL: socket.URL + "/ui/alerts", Cookies: []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: cookie}},
 					TrustCertFiles: []string{ca}, CAFile: ca, Theme: theme, Accessibility: true, TimeoutMs: 60000,
 					Expect: []string{"Active alerts", names[lane]}, Absent: []string{names[1-lane]},
 					Steps: []testsupport.RenderStep{
-						{Click: open, ExpectWithin: selector, Expect: []string{modal, "Learning cadence", "Alert when values go", "Timezone", "Minimum change", "Holiday dates"}},
+						{Click: menu, Within: rules},
+						{Click: action, Role: "menuitem", ExpectWithin: selector, Expect: []string{modal, "Learning cadence", "Alert when values go", "Timezone", "Minimum change", "Holiday dates"}},
 						{Select: selector + " label:text-is('Learning cadence') + div select", Value: string(cadence)},
 						{Select: selector + " label:text-is('Alert when values go') + div select", Value: string(direction)},
 						{Fill: selector + " label:text-is('Timezone') + div input", Value: zones[lane]},
 						{Fill: selector + " label:text-is('Minimum change') + div input", Value: "1000.5"},
 						{Fill: selector + " label:text-is('Holiday dates') + div textarea", Value: holidays[lane]},
-						{Click: "Save seasonal baseline", Within: selector, Gone: true, Expect: []string{"Seasonal baseline (set)"}},
-						{Click: open, ExpectWithin: selector, Expect: []string{"Clear seasonal baseline"}},
+						{Click: "Save seasonal baseline", Within: selector, Gone: true, Expect: []string{"outside its usual pattern"}},
+						{Click: menu, Within: rules},
+						{Click: "Change the usual pattern", Role: "menuitem", ExpectWithin: selector, Expect: []string{"Clear seasonal baseline"}},
 					},
 					Controls: []testsupport.RenderControl{{Role: "textbox", Name: "Timezone", Within: selector},
 						{Role: "spinbutton", Name: "Minimum change", Within: selector}, {Role: "textbox", Name: "Holiday dates", Within: selector}},

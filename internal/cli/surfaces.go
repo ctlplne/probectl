@@ -442,6 +442,13 @@ var surfaceCommands = map[string]surfaceCommand{
 		"save":   {Method: http.MethodPut, Path: "/v1/flow-senders/{address}", ArgName: "address", Description: "take flow from a router, or rename it (--body '{\"name\":\"hq-edge-1\",\"site\":\"HQ\"}')"},
 		"remove": {Method: http.MethodDelete, Path: "/v1/flow-senders/{address}", ArgName: "address", Description: "stop taking flow from a router"},
 	}},
+	"notification-channel": {Name: "notification-channel", Summary: "where you hear from probectl: Slack, Teams, mail, a pager or a webhook", Ops: map[string]apiOp{
+		"list":   {Method: http.MethodGet, Path: "/v1/notification-channels", Columns: []string{"id", "name", "type", "to", "incidents", "used_by", "problem"}, Description: "the channels, which rules send to each and how the last message went"},
+		"create": {Method: http.MethodPost, Path: "/v1/notification-channels", Description: "add a channel (--body '{\"name\":\"NOC\",\"type\":\"slack\",\"url\":\"https://hooks.slack.com/services/...\",\"incidents\":\"warning\"}'; keep a secret out of the shell history with --body-file)"},
+		"update": {Method: http.MethodPut, Path: "/v1/notification-channels/{id}", ArgName: "id", Description: "change a channel; leave url or secret out to keep the stored one"},
+		"remove": {Method: http.MethodDelete, Path: "/v1/notification-channels/{id}", ArgName: "id", Description: "remove a channel that no rule uses"},
+		"test":   {Method: http.MethodPost, Path: "/v1/notification-channels/{id}/test", ArgName: "id", Description: "send a test message, or the summary with --body '{\"message\":\"summary\"}', and say whether it arrived"},
+	}},
 	"governance": {Name: "governance", Summary: "data-governance policy (tenant self-service + provider)", Ops: map[string]apiOp{
 		"policy":     {Method: http.MethodGet, Path: "/v1/governance/policy", Description: "read the calling tenant's own governance policy incl ai_remote_egress (Enterprise governance feature)"},
 		"set-policy": {Method: http.MethodPut, Path: "/v1/governance/policy", Description: "set the calling tenant's own governance policy incl ai_remote_egress; audited in the tenant chain"},

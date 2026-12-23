@@ -13,7 +13,8 @@
 #                   fraction), window_s
 #   beaconing:      min_samples (intervals before judging), max_jitter (stddev/
 #                   mean of inter-arrival; lower = more regular), min_interval_s,
-#                   max_interval_s
+#                   max_interval_s; lists.periodic_ports (protocols that repeat
+#                   by design: judged only when threat-intel lists the destination)
 #   egress_volume:  min_samples (observations to build the baseline),
 #                   spike_factor (bytes vs EWMA baseline that fires), min_bytes
 #   egress_intel:   min_confidence (IOC feed confidence floor)
@@ -55,7 +56,7 @@ rules:
       window_s: 600
 
   - id: ndr-beaconing-default
-    version: 1
+    version: 2
     kind: beaconing
     name: Periodic beaconing
     description: >
@@ -71,6 +72,33 @@ rules:
       max_jitter: 0.12
       min_interval_s: 5
       max_interval_s: 3600
+    lists:
+      periodic_ports:
+        - "0" # traffic without ports, such as a ping's answer
+        - "53" # DNS: the dns_dga and dns_exfil rules read the names
+        - "123" # NTP
+        - "161" # SNMP polls
+        - "162" # SNMP traps
+        - "179" # BGP
+        - "500" # IPsec
+        - "514" # syslog
+        - "1812" # RADIUS
+        - "1813" # RADIUS accounting
+        - "2048" # a ping, as flow records number it
+        - "2055" # NetFlow
+        - "3784" # BFD
+        - "3785" # BFD echo
+        - "4317" # OpenTelemetry over gRPC
+        - "4318" # OpenTelemetry over HTTP
+        - "4500" # IPsec behind NAT
+        - "4739" # IPFIX
+        - "4784" # BFD over several hops
+        - "5060" # SIP
+        - "5061" # SIP over TLS
+        - "6343" # sFlow
+        - "6514" # syslog over TLS
+        - "9995" # NetFlow
+        - "9996" # NetFlow
 
   - id: ndr-egress-volume-default
     version: 1

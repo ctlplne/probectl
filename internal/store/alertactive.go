@@ -26,8 +26,9 @@ import (
 type AlertActiveState struct{}
 
 // Replace atomically swaps the tenant's active set for items and records the
-// evaluator heartbeat. Call it inside InTenant (one transaction).
-func (AlertActiveState) Replace(ctx context.Context, s tenancy.Scope, items []alert.ActiveAlert, evaluatedAt time.Time, interval time.Duration) error {
+// evaluator heartbeat: when it looked, and since when this evaluator runs. Call it
+// inside InTenant (one transaction).
+func (AlertActiveState) Replace(ctx context.Context, s tenancy.Scope, items []alert.ActiveAlert, evaluatedAt, runningSince time.Time, interval time.Duration) error {
 	if _, err := s.Q.Exec(ctx, `DELETE FROM alert_active_state`); err != nil {
 		return fmt.Errorf("alert active state: clear: %w", err)
 	}
@@ -51,11 +52,11 @@ func (AlertActiveState) Replace(ctx context.Context, s tenancy.Scope, items []al
 		seconds = 30
 	}
 	if _, err := s.Q.Exec(ctx, `
-		INSERT INTO alert_evaluator_status (tenant_id, evaluated_at, interval_seconds, updated_at)
-		VALUES (current_setting('probectl.tenant_id')::uuid, $1, $2, now())
-		ON CONFLICT (tenant_id) DO UPDATE SET
-		  evaluated_at = EXCLUDED.evaluated_at, interval_seconds = EXCLUDED.interval_seconds, updated_at = now()`,
-		evaluatedAt, seconds); err != nil {
+		INSERT INTO alert_evaluator_status (tenant_id, evaluated_at, interval_seconds, running_since, updated_at)
+		VALUES (current_setting('probectl.tenant_id')::uuid, $1, $2, $3, now())
+		ON CONFLICT (tenant_id) DO UPDATE SET evaluated_at = EXCLUDED.evaluated_at,
+		  interval_seconds = EXCLUDED.interval_seconds, running_since = EXCLUDED.running_since, updated_at = now()`,
+		evaluatedAt, seconds, runningSince); err != nil {
 		return fmt.Errorf("alert active state: heartbeat: %w", err)
 	}
 	return nil
@@ -90,6 +91,18 @@ func (AlertActiveState) List(ctx context.Context, s tenancy.Scope) ([]alert.Acti
 		out = append(out, a)
 	}
 	return out, rows.Err()
+}
+
+// Settled reports whether one evaluator has judged the tenant's rules without a break
+// since before. Only then does an empty active set mean that nothing is wrong: right
+// after a restart a rule still has to see its series again.
+func (AlertActiveState) Settled(ctx context.Context, s tenancy.Scope, now, before time.Time) (settled bool, err error) {
+	err = s.Q.QueryRow(ctx, `SELECT COALESCE(running_since <= $3 AND evaluated_at > $2::timestamptz - make_interval(secs => 3 * interval_seconds), false)
+		FROM alert_evaluator_status WHERE tenant_id = $1`, s.Tenant.String(), now, before).Scan(&settled)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	return settled, err
 }
 
 // Status returns the evaluator heartbeat for the tenant; ok=false when the

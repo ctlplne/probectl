@@ -8,10 +8,13 @@ package alert
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 
 	"github.com/ctlplne/probectl/internal/branding"
+	"github.com/ctlplne/probectl/internal/crypto"
 )
 
 // ChannelDeps are the shared dependencies a rule's channels are built from (an
@@ -51,20 +54,69 @@ func (n *Notifier) Deliver(ctx context.Context, rule Rule, a Alert) int {
 	}
 	delivered := 0
 	for i, spec := range rule.Channels {
-		ch, err := n.build(ctx, rule.TenantID, spec)
-		if err != nil {
-			n.log.Warn("alert channel unavailable; skipping",
-				"rule", rule.Name, "channel_index", i, "type", spec.Type, "error", err)
-			continue
-		}
-		if err := ch.Notify(ctx, a); err != nil {
+		if err := n.send(ctx, rule.TenantID, spec, a); err != nil {
 			n.log.Warn("alert delivery failed; skipping",
-				"rule", rule.Name, "type", ch.Type(), "error", err)
+				"rule", rule.Name, "channel_index", i, "type", spec.Type, "error", err)
 			continue
 		}
 		delivered++
 	}
 	return delivered
+}
+
+func (n *Notifier) send(ctx context.Context, tenantID string, spec ChannelSpec, a Alert) error {
+	ch, err := n.build(ctx, tenantID, spec)
+	if err != nil {
+		return err
+	}
+	return ch.Notify(ctx, a)
+}
+
+// Send delivers one message to one channel of a tenant. The error may name the destination,
+// which can hold a secret: show DeliveryProblem to people instead.
+func (n *Notifier) Send(ctx context.Context, tenantID string, spec ChannelSpec, a Alert) error {
+	if tenantID == "" || a.TenantID != tenantID {
+		return errors.New("alert: a message belongs to the tenant of its channel")
+	}
+	if n.deps.Brand != nil {
+		ctx = branding.WithOutput(ctx, n.deps.Brand(ctx, tenantID))
+	}
+	return n.send(ctx, tenantID, spec, a)
+}
+
+// ErrNoMail means that the server has no way to send mail.
+var ErrNoMail = errors.New("email channel requested but no mail sender is configured")
+
+// StatusError is a receiver's refusal.
+type StatusError struct {
+	Channel string
+	Status  int
+}
+
+func (e *StatusError) Error() string { return fmt.Sprintf("%s status %d", e.Channel, e.Status) }
+
+// DeliveryProblem says in a few words why a message did not arrive, and never where it was
+// going: an address can hold a secret.
+func DeliveryProblem(err error) string {
+	var refused *StatusError
+	var name *net.DNSError
+	var timeout net.Error
+	switch {
+	case err == nil:
+		return ""
+	case errors.Is(err, ErrNoMail):
+		return "this server is not set up to send mail"
+	case errors.As(err, &refused):
+		return fmt.Sprintf("the receiver answered with status %d", refused.Status)
+	case errors.As(err, &name):
+		return "the receiver's name does not resolve"
+	case crypto.IsCertificateError(err):
+		return "the receiver's certificate is not trusted"
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &timeout) && timeout.Timeout():
+		return "the receiver did not answer in time"
+	default:
+		return "the receiver could not be reached"
+	}
 }
 
 func (n *Notifier) build(ctx context.Context, tenantID string, spec ChannelSpec) (Channel, error) {
@@ -83,7 +135,7 @@ func (n *Notifier) build(ctx context.Context, tenantID string, spec ChannelSpec)
 		return NewWebhookChannel(spec.URL, spec.Secret, client), nil
 	case "email":
 		if n.deps.Mail == nil {
-			return nil, fmt.Errorf("email channel requested but no mail sender is configured")
+			return nil, ErrNoMail
 		}
 		return NewEmailChannel(spec.Recipients, n.deps.Mail), nil
 	case ChannelSlack, ChannelTeams, ChannelPagerDuty, ChannelOpsgenie:

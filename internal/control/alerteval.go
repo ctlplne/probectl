@@ -522,7 +522,7 @@ func (s *AlertEvaluatorSupervisor) Sync(ctx context.Context) error {
 		if !ok {
 			continue
 		}
-		s.evaluators[id] = &tenantEvaluator{ev: ev, tenant: tid}
+		s.evaluators[id] = &tenantEvaluator{ev: ev, tenant: tid, started: time.Now().UTC()}
 		if s.register != nil {
 			s.register(id, ev.Engine())
 		}
@@ -760,6 +760,7 @@ type tenantEvaluator struct {
 	tenant       tenancy.ID
 	sharedMu     sync.Mutex
 	lastFastPoll time.Time // owned by the fast polling loop
+	started      time.Time
 }
 
 // reloadShared pulls the persisted operator state and maintenance windows into
@@ -816,7 +817,7 @@ func (s *AlertEvaluatorSupervisor) publishShared(ctx context.Context, te *tenant
 	defer te.sharedMu.Unlock()
 	active := te.ev.Engine().Active()
 	err := tenancy.InTenant(tenancy.WithTenant(ctx, te.tenant), s.pool, func(ctx context.Context, sc tenancy.Scope) error {
-		return (store.AlertActiveState{}).Replace(ctx, sc, active, time.Now().UTC(), s.interval)
+		return (store.AlertActiveState{}).Replace(ctx, sc, active, time.Now().UTC(), te.started, s.interval)
 	})
 	if err != nil {
 		s.log.Warn("alert shared state publish failed", "tenant", te.tenant.String(), "error", err.Error())

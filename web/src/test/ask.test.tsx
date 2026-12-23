@@ -136,15 +136,17 @@ describe('AI assistant surface', () => {
       2,
     )
     expect(screen.getByText(/high confidence/i)).toBeTruthy()
-    expect(screen.getAllByText(/root cause grounded/i).length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText(/^backed by evidence/i).length).toBeGreaterThanOrEqual(1)
     expect(screen.getByText(/built-in · local\/air-gapped/i)).toBeTruthy()
-    expect(screen.getByText(/root cause cited:/i)).toBeTruthy()
-    expect(screen.getByRole('heading', { name: /investigation plan/i })).toBeTruthy()
+    expect(screen.getAllByText('Evidence:').length).toBeGreaterThanOrEqual(1)
+    // Evidence is numbered; its internal id means nothing to a reader.
+    expect(screen.queryByText('E1')).toBeNull()
+    expect(screen.getByRole('heading', { name: 'Where it looked' })).toBeTruthy()
     expect(screen.getByText(/check correlated incidents/i)).toBeTruthy()
     expect(screen.getByText(/RBAC denied this read/i)).toBeTruthy()
     expect(screen.getByText(/source is not configured/i)).toBeTruthy()
     // Trust summary spells out the grounding breadth.
-    expect(screen.getByText(/grounded in 2 signals across 2 planes: bgp, metrics/i)).toBeTruthy()
+    expect(screen.getByText(/from 2 signals across 2 planes: bgp, metrics/i)).toBeTruthy()
 
     fireEvent.click(screen.getByRole('button', { name: /yes, helpful/i }))
     await screen.findByText(/thanks/i)
@@ -203,7 +205,7 @@ describe('AI assistant surface', () => {
     fireEvent.click(screen.getByRole('button', { name: /^ask$/i }))
 
     expect(await screen.findByText(/did not find enough evidence/i)).toBeInTheDocument()
-    expect(screen.getAllByText(/root cause ungrounded/i).length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText(/not backed by evidence/i).length).toBeGreaterThanOrEqual(1)
     expect(screen.getByText(/built-in · local\/air-gapped/i)).toBeInTheDocument()
     expect(screen.queryByText(/cannot read properties of null/i)).not.toBeInTheDocument()
   })
@@ -220,7 +222,7 @@ describe('AI assistant surface', () => {
     expect(screen.getByText(/cited in finding 2/i)).toBeTruthy()
 
     // Clicking a citation moves focus to the exact cited signal.
-    fireEvent.click(screen.getAllByRole('link', { name: 'E1' })[0])
+    fireEvent.click(screen.getAllByRole('link', { name: /^1: / })[0])
     expect(document.activeElement?.id).toBe('ev-E1')
 
     // Raw signal detail is available for drill-down.
@@ -344,7 +346,7 @@ describe('AI assistant surface', () => {
     fireEvent.click(screen.getByRole('button', { name: /^ask$/i }))
     await screen.findByText(/treat the cited findings as the source of truth/i)
 
-    expect(screen.getAllByText(/root cause ungrounded/i).length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText(/not backed by evidence/i).length).toBeGreaterThanOrEqual(1)
     expect(screen.getAllByText(/degraded fallback/i).length).toBeGreaterThanOrEqual(1)
     expect(screen.getByText(/treat the cited findings as the source of truth/i)).toBeTruthy()
     expect(screen.getByText(/used a degraded fallback path/i)).toBeTruthy()

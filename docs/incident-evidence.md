@@ -68,7 +68,10 @@ A silenced alert stops both its notifications and its incident signal, while the
    - The signal is close in time. It may arrive up to one window before the incident started and up to one window after its last activity. `PROBECTL_INCIDENT_WINDOW` sets the window; [Configuration](configuration.md) holds the default.
    - The signal shares a target or prefix: the same target, an address inside the other's prefix (either direction), or overlapping prefixes ([`correlate.go`](../internal/incident/correlate.go) `targetsRelated`).
    - Two services on one host stay apart. A synthetic test alert names the probed port (`10.0.0.5:5432`), and a TLS finding names its URL, so two failures on different ports of one address are two incidents. A signal that names only the host (an address from BGP, a device, an [eBPF](glossary.md#ebpf) edge) still joins any of them.
-6. No match opens a new incident. An alert's incident is titled after its test and the newest error that test reported, for example `checkout failing: connection refused`. A rule other than the default `Test failing` stays named, as in `checkout failing (service down): connection refused`, so two rules on one test stay apart ([`alert_describe.go`](../internal/control/alert_describe.go)); other alerts name the rule and the target. An incident's severity is the highest severity among its signals ([`incident.go`](../internal/incident/incident.go) lines 59-67; [`correlator.go`](../internal/incident/correlator.go) line 589).
+6. Two kinds of signal look further than the window:
+   - **The end of an alert** joins the open incident that holds the alert, whether the test failed for five minutes or for five days. When a person has already resolved that incident, the recovery is only logged: good news alone opens no incident.
+   - **A detection that comes back** joins its open incident for 24 hours after its last signal, when title and target are the same. A detector reports a steady caller about once an hour, and that is one incident, not one an hour ([`correlate.go`](../internal/incident/correlate.go) `repeats`).
+7. No match opens a new incident. An alert's incident is titled after its test and the newest error that test reported, for example `checkout failing: connection refused`. A rule other than the default `Test failing` stays named, as in `checkout failing (service down): connection refused`, so two rules on one test stay apart ([`alert_describe.go`](../internal/control/alert_describe.go)); other alerts name the rule and the target. An incident's severity is the highest severity among its signals ([`incident.go`](../internal/incident/incident.go) lines 59-67; [`correlator.go`](../internal/incident/correlator.go) line 589).
 
 When a signal or an incident went through an authenticated entity lookup that could not resolve a device, the two join only if they carry the same resolved context and entity. A reused private address never joins them ([`correlate.go`](../internal/incident/correlate.go) lines 22-35).
 
@@ -77,6 +80,18 @@ The join is the payoff. A loss alert on `192.0.2.10` and a BGP possible-hijack o
 Every HTTPS result re-observes the same certificate, so an unchanged TLS finding on the same target is sent once an hour, not once per probe ([`finding_repeats.go`](../internal/control/finding_repeats.go)).
 
 The bus delivers events at least once, and analyzers re-run. So every signal carries a content fingerprint of its tenant, plane, kind, target, prefix, time, text and attributes, and an event already on the timeline changes nothing ([`incident.go`](../internal/incident/incident.go) lines 104-132; [`correlator.go`](../internal/incident/correlator.go) lines 576-582; [`store/incidents.go`](../internal/store/incidents.go) line 497).
+
+### How an incident ends
+
+Nobody has to clean up what ended by itself. Once a minute, one control-plane replica closes the incidents in which everything is over ([`incident_endings.go`](../internal/control/incident_endings.go)):
+
+| `resolution` | When | Example |
+| --- | --- | --- |
+| `alerts_over` | Every alert in it has stopped, and one `PROBECTL_INCIDENT_WINDOW` has passed since. An alert that comes and goes within that time stays one incident. | A test failed from 10:00 to 10:20. The incident ends at 10:30, and shows 10:20 as its end. |
+| `quiet` | It holds something whose end nobody reports (a detection, a route change, or an alert whose rule was deleted), none of its alerts fires, and nothing new came for `PROBECTL_INCIDENT_QUIET_AFTER`. | A host stopped its hourly calls yesterday. |
+| `person` | A person resolved it, or its ticket was closed. | |
+
+An incident never ends while one of its alerts fires, silenced or not. Right after a restart no alert fires yet, so incidents with alerts wait until the rules have been judged for a full window again. When a person opens an incident again, it stays open until something new happens in it or a person resolves it. An ending closes the incident's page or ticket, tells the [notification channels](alerting.md#channels) that heard of its beginning, and is audited as `incident.resolve` by `system`. `PROBECTL_INCIDENT_QUIET_AFTER=0` turns all of this off.
 
 ### Caps
 

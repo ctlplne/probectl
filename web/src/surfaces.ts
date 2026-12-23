@@ -438,6 +438,47 @@ export const SURFACES: SurfaceDecl[] = [
     liveReceipt: STATIC_NATIVE_RECEIPT,
   },
   {
+    capability: 'Notification channels: named once, used by rules and told about incidents',
+    featureIds: ['F8', 'F27'],
+    sprint: 'S-FE1',
+    kind: 'native',
+    route: '/alerts',
+    evidence: [
+      'openapi:/v1/notification-channels',
+      'openapi:/v1/notification-channels/{id}/test',
+      'cli:probectl notification-channel list',
+      'file:web/src/routes/NotificationChannels.tsx',
+    ],
+    liveReceipt: {
+      status: 'live-green',
+      evidence: [
+        'ci:.github/workflows/ci.yml:make test-integration',
+        'test:internal/control/notification_channels_integration_test.go:TestChannelsNamedOnceServeRulesAndHearAboutIncidents',
+      ],
+      note: 'Two tenants on real Postgres: a rule and an incident reach the channel of their own tenant only, a stored key never comes back, and a channel that a rule uses cannot be removed.',
+    },
+  },
+  {
+    capability: 'Attack detection for a protected network, with the router lines to stop it',
+    featureIds: ['F8', 'F17'],
+    sprint: 'FX-18',
+    kind: 'native',
+    route: '/security',
+    evidence: [
+      'openapi:/v1/explorer/flow-views/{id}/ddos-assessment',
+      'file:web/src/routes/AttackDetection.tsx',
+      'file:web/src/routes/trafficRule.ts',
+    ],
+    liveReceipt: {
+      status: 'live-green',
+      evidence: [
+        'ci:.github/workflows/ci.yml:make test-integration',
+        'test:internal/control/alert_ddos_fixed_limit_integration_test.go:TestAFixedLimitFindsAnAttackWithoutAWeekOfHistory',
+      ],
+      note: 'The rule behind the card finds an attack on real stores without a week of history. The router lines are for a person to run; probectl changes no router.',
+    },
+  },
+  {
     capability: 'TLS/cert posture inventory + trustctl handoff',
     featureIds: ['F36'],
     sprint: 'S-FE2',

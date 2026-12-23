@@ -259,11 +259,13 @@ export function clearAlertTagFilter(tenantID: string, ruleID: string, signal: Ab
  * engine's updated view and the list re-polls the engine.
  */
 
-/** Where a rule delivers: an https webhook, email, or a Slack, Teams, PagerDuty or Opsgenie integration. */
-export type ChannelType = 'webhook' | 'email' | 'slack' | 'teams' | 'pagerduty' | 'opsgenie'
+/** Where a rule sends: one of the tenant's notification channels by id, or an address of its own. */
+export type ChannelType =
+  'webhook' | 'email' | 'slack' | 'teams' | 'pagerduty' | 'opsgenie' | 'saved'
 
 export interface ChannelSpec {
   type: ChannelType
+  channel_id?: string
   url?: string
   secret?: string
   recipients?: string[]
@@ -626,24 +628,6 @@ export function useDeleteMaintenanceWindow() {
       void qc.invalidateQueries({ queryKey: ['alerts', 'maintenance'] })
       void qc.invalidateQueries({ queryKey: ['alerts', 'active'] })
     },
-  })
-}
-
-export function useTestAlertChannel() {
-  return useMutation({
-    mutationFn: ({
-      ruleName,
-      metric,
-      channel,
-    }: {
-      ruleName: string
-      metric: string
-      channel: ChannelSpec
-    }) =>
-      apiFetch<{ accepted: boolean; type: string }>(
-        '/alerts/test-channel',
-        jsonInit('POST', { rule_name: ruleName, metric, channel }),
-      ),
   })
 }
 

@@ -52,6 +52,16 @@ const FIXTURE_REQUESTS: readonly FixtureContractRequest[] = [
   { method: 'GET', path: '/v1/alerts' },
   { method: 'GET', path: '/v1/alerts/active' },
   { method: 'GET', path: '/v1/alerts/maintenance' },
+  { method: 'GET', path: '/v1/notification-channels' },
+  {
+    method: 'GET',
+    path: '/v1/alerts/rules/40000000-0000-4000-8000-000000000010/query-source',
+  },
+  {
+    method: 'POST',
+    path: '/v1/explorer/flow-views/40000000-0000-4000-8000-000000000013/ddos-assessment',
+    body: {},
+  },
   {
     method: 'GET',
     path: '/v1/alerts/40000000-0000-4000-8000-000000000001/evaluations',

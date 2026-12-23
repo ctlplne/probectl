@@ -507,6 +507,12 @@ var subjectPostgresTablePolicies = map[string]subjectTablePolicy{
 	// under its own durable lease, after validating the destructive selector.
 	"flow_snapshots":       {plane: "flow_query_cache", disposition: subjectTableDerivedFlowCache},
 	"flow_snapshot_epochs": {plane: "flow_query_cache", disposition: subjectTableDerivedFlowCache},
+	// A channel can be a person's mailbox or pager.
+	"notification_channels": {
+		plane: "postgres:notification_channels", disposition: subjectTableDeleteMatches,
+		contains: []string{"name", "spec"},
+	},
+	"incident_messages": {plane: "postgres:incident_messages", disposition: subjectTableNoSubject},
 	// Routers and the sites they stand at. They name no person.
 	"flow_senders": {plane: "postgres:flow_senders", disposition: subjectTableNoSubject},
 	"flow_ingest_quality_receipts": {

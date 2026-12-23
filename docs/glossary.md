@@ -711,7 +711,8 @@ each change to firing or resolved goes to the correlator as a signal
 An incident is one tenant's group of related signals from any plane. A new
 signal joins an open incident when it falls inside the time window and matches
 its target or prefix ([`internal/incident/correlate.go:18-30`](../internal/incident/correlate.go)).
-An incident is `open` or `resolved` ([`incident.go:75-78`](../internal/incident/incident.go)).
+An incident is `open` or `resolved` ([`incident.go:75-78`](../internal/incident/incident.go)),
+and ends by itself once everything in it is over.
 [Incident evidence](incident-evidence.md) describes the incident view.
 
 ### HA

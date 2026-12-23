@@ -29,6 +29,7 @@ import (
 	"fmt"
 	"math"
 	"net/netip"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -212,6 +213,7 @@ type tenantState struct {
 	egress   map[string]*ewmaState    // by rule|src
 	lateral  map[string]*lateralState // by rule|src
 	suppress map[string]time.Time     // rule|entity -> quiet-until
+	probed   map[string]time.Time     // dst:port of the tenant's own tests -> last sent
 }
 
 // entityKey names one entity's history under one rule.
@@ -238,6 +240,7 @@ func (e *Engine) tenant(id string) *tenantState {
 			egress:   map[string]*ewmaState{},
 			lateral:  map[string]*lateralState{},
 			suppress: map[string]time.Time{},
+			probed:   map[string]time.Time{},
 		}
 		e.tenants[id] = ts
 	}
@@ -487,7 +490,11 @@ func (e *Engine) observeBeacon(tenant string, ts *tenantState, obs FlowObservati
 	}
 	var out []incident.Signal
 	key := obs.Src + "→" + obs.Dst + ":" + strconv.Itoa(int(obs.DstPort))
+	intel := e.bestIntel(obs.Dst)
 	for _, rule := range e.rules[KindBeaconing] {
+		if intel == nil && ts.periodicByDesign(rule, obs) {
+			continue
+		}
 		id := entityKey(rule, key)
 		st, ok := ts.beacon[id]
 		if !ok {
@@ -535,16 +542,51 @@ func (e *Engine) observeBeacon(tenant string, ts *tenantState, obs FlowObservati
 				conf = 1
 			}
 		}
-		if m := e.bestIntel(obs.Dst); m != nil {
+		if intel != nil {
 			conf += 20
-			addIntelEvidence(evidence, *m)
+			addIntelEvidence(evidence, *intel)
 		}
-		out = append(out, e.signal(tenant, rule, key, rule.Name,
+		sig := e.signal(tenant, rule, key, rule.Name,
 			fmt.Sprintf("%s calls %s:%d every %.0fs (jitter %.1f%%) — C2-heartbeat pattern",
 				obs.Src, obs.Dst, obs.DstPort, mean, 100*jitter),
-			conf, obs.At, evidence))
+			conf, obs.At, evidence)
+		if intel == nil && isInternal(obs.Dst) {
+			sig.Severity = incident.SeverityInfo // most likely a health check or a poller: worth a look, not a page
+		}
+		out = append(out, sig)
 	}
 	return out
+}
+
+// ObserveProbe notes where one of the tenant's own tests went. A test repeats like a
+// clock, and must not be taken for a callback.
+func (e *Engine) ObserveProbe(tenant, peer string, port uint16, at time.Time) {
+	if tenant == "" || peer == "" || len(e.rules[KindBeaconing]) == 0 {
+		return
+	}
+	ts := e.tenant(tenant)
+	ts.mu.Lock()
+	defer ts.mu.Unlock()
+	ts.probed[probeKey(peer, port)] = at
+	evictStalest(ts.probed, e.maxEntities, func(v time.Time) time.Time { return v })
+}
+
+func probeKey(peer string, port uint16) string {
+	if ip, ok := parseEntityAddr(peer); ok {
+		peer = ip.Unmap().String()
+	}
+	return peer + "|" + strconv.Itoa(int(port))
+}
+
+// periodicByDesign reports traffic whose job is to repeat: what the tenant's own tests
+// send, and the protocols in the rule's periodic_ports list (time, monitoring, routing).
+func (ts *tenantState) periodicByDesign(rule DetectionRule, obs FlowObservation) bool {
+	if slices.Contains(rule.Lists["periodic_ports"], strconv.Itoa(int(obs.DstPort))) {
+		return true
+	}
+	last, ok := ts.probed[probeKey(obs.Dst, obs.DstPort)]
+	longest := time.Duration(rule.Threshold("max_interval_s", 3600)) * time.Second
+	return ok && obs.At.Sub(last) <= 2*longest
 }
 
 func (e *Engine) observeEgressVolume(tenant string, ts *tenantState, obs FlowObservation) []incident.Signal {
@@ -869,7 +911,11 @@ func registeredDomain(name string) string {
 // (fc00::/7) is already covered by IsPrivate.
 var cgnatPrefix = netip.MustParsePrefix("100.64.0.0/10")
 
-// isInternal reports whether addr is private/loopback/link-local/ULA/CGNAT.
+// labPrefix is the range that RFC 2544 sets aside for test networks. It is never on the
+// internet, and labs and some VPN clients number their inside with it.
+var labPrefix = netip.MustParsePrefix("198.18.0.0/15")
+
+// isInternal reports whether addr is private/loopback/link-local/ULA/CGNAT, or a lab's.
 // Non-IP entities (hostnames from eBPF edges) are treated as internal —
 // they are resolved service names inside the cluster.
 func isInternal(addr string) bool {
@@ -880,7 +926,8 @@ func isInternal(addr string) bool {
 		// the egress detectors on it would be a false positive.
 		return true
 	}
-	return ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || cgnatPrefix.Contains(ip.Unmap())
+	ip = ip.Unmap()
+	return ip.IsPrivate() || ip.IsLoopback() || ip.IsLinkLocalUnicast() || cgnatPrefix.Contains(ip) || labPrefix.Contains(ip)
 }
 
 // parseEntityAddr parses a flow entity that may be a bare IP (IPv4, or IPv6 in

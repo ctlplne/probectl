@@ -4909,6 +4909,269 @@
         }
       }
     },
+    "/v1/notification-channels": {
+      "get": {
+        "x-required-permission": "alert.read",
+        "operationId": "listNotificationChannels",
+        "x-probectl-pagination": {
+          "mode": "bounded",
+          "max_items": 100,
+          "reason": "A tenant may have at most 100 channels, so the whole list is returned."
+        },
+        "summary": "List the places this tenant hears from probectl",
+        "description": "The tenant's notification channels by name: what kind each is, where it goes (a host or mail addresses, never the whole address, which can hold a secret), which alert rules send to it, how severe an incident must be for it to hear about one, and how its last message went. Requires alert.read.",
+        "tags": [
+          "alerts"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The channels.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationChannelList"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      },
+      "post": {
+        "x-required-permission": "alert.write",
+        "operationId": "createNotificationChannel",
+        "summary": "Add a notification channel",
+        "description": "Adds a channel that alert rules can name (a rule's channel of type saved) and that can hear about incidents. The secret is sealed with the tenant's key and never returned. An address on the internal network must be approved first (Admin, Internal destinations). Audited in the same transaction. Requires alert.write.",
+        "tags": [
+          "alerts"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationChannelInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The new channel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationChannel"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "409": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "422": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
+    "/v1/notification-channels/{id}": {
+      "put": {
+        "x-required-permission": "alert.write",
+        "operationId": "updateNotificationChannel",
+        "summary": "Change a notification channel",
+        "description": "Replaces the channel. Leave url or secret out to keep the stored one; a secret is kept only while the address stays the same. Every rule that names the channel uses the change from its next message on. Audited in the same transaction. Requires alert.write.",
+        "tags": [
+          "alerts"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotificationChannelInput"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The channel.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationChannel"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "409": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "422": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      },
+      "delete": {
+        "x-required-permission": "alert.write",
+        "operationId": "deleteNotificationChannel",
+        "summary": "Remove a notification channel",
+        "description": "Removes a channel that no alert rule names. 409 names a rule that still does. Audited in the same transaction. Requires alert.write.",
+        "tags": [
+          "alerts"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed."
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "409": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
+    "/v1/notification-channels/{id}/test": {
+      "post": {
+        "x-required-permission": "alert.write",
+        "operationId": "testNotificationChannel",
+        "summary": "Send a test message to a channel",
+        "description": "Sends one message, or with message summary the summary that the channel gets, up to this moment, and waits for the receiver's answer. 503 says why it did not arrive, without naming the address. Audited. Requires alert.write.",
+        "tags": [
+          "alerts"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "message": {
+                    "type": "string",
+                    "enum": [
+                      "test",
+                      "summary"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "The receiver took the message.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationChannelTest"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "503": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
     "/v1/oncall/status": {
       "get": {
         "x-required-permission": "incident.read",
@@ -32375,6 +32638,229 @@
           "items"
         ]
       },
+      "NotificationChannel": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "type",
+          "to",
+          "recipients",
+          "has_secret",
+          "incidents",
+          "summary",
+          "summary_time_zone",
+          "used_by",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "webhook",
+              "email",
+              "slack",
+              "teams",
+              "pagerduty",
+              "opsgenie"
+            ]
+          },
+          "to": {
+            "type": "string",
+            "description": "The host it sends to, or the mail addresses. Empty for the public PagerDuty and Opsgenie services."
+          },
+          "recipients": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "string"
+            }
+          },
+          "has_secret": {
+            "type": "boolean"
+          },
+          "incidents": {
+            "type": "string",
+            "enum": [
+              "none",
+              "critical",
+              "warning",
+              "info"
+            ],
+            "description": "The least severe incident it hears about. Incidents that an alert rule raised are left out: a rule tells the channels chosen in it."
+          },
+          "summary": {
+            "type": "string",
+            "enum": [
+              "none",
+              "daily",
+              "weekly",
+              "monthly"
+            ],
+            "description": "How often it gets a summary of the network: incidents, tests, traffic and missing agents. It goes out at 8 in the morning, a weekly one on Monday, a monthly one on the first."
+          },
+          "summary_time_zone": {
+            "type": "string",
+            "description": "The time zone of that morning."
+          },
+          "summary_next_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "summary_sent_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the last summary arrived."
+          },
+          "used_by": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "string"
+            },
+            "description": "The alert rules that send to it, by name."
+          },
+          "last_sent_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "failed_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When the last message did not arrive. Absent after one that did."
+          },
+          "problem": {
+            "type": "string",
+            "description": "Why it did not arrive."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "NotificationChannelList": {
+        "type": "object",
+        "required": [
+          "items",
+          "email_ready"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "maxItems": 100,
+            "items": {
+              "$ref": "#/components/schemas/NotificationChannel"
+            }
+          },
+          "email_ready": {
+            "type": "boolean",
+            "description": "Whether this server is set up to send mail."
+          }
+        }
+      },
+      "NotificationChannelInput": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "name",
+          "type"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "webhook",
+              "email",
+              "slack",
+              "teams",
+              "pagerduty",
+              "opsgenie"
+            ]
+          },
+          "url": {
+            "type": "string",
+            "description": "The webhook, or the incoming-webhook address of a Slack or Teams channel. Optional for PagerDuty and Opsgenie: their public service is the default."
+          },
+          "secret": {
+            "type": "string",
+            "description": "The key a webhook is signed with, the PagerDuty routing key or the Opsgenie API key."
+          },
+          "recipients": {
+            "type": "array",
+            "maxItems": 50,
+            "items": {
+              "type": "string"
+            },
+            "description": "For email."
+          },
+          "incidents": {
+            "type": "string",
+            "enum": [
+              "none",
+              "critical",
+              "warning",
+              "info"
+            ],
+            "default": "none"
+          },
+          "summary": {
+            "type": "string",
+            "enum": [
+              "none",
+              "daily",
+              "weekly",
+              "monthly"
+            ],
+            "description": "How often it should get a summary of the network. It is read with the rights that whoever saves the channel has when it is sent. A pager takes none."
+          },
+          "summary_time_zone": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "The time zone of the morning it goes out, such as Europe/Berlin. UTC when left out."
+          }
+        }
+      },
+      "NotificationChannelTest": {
+        "type": "object",
+        "required": [
+          "accepted",
+          "type"
+        ],
+        "properties": {
+          "accepted": {
+            "type": "boolean"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "webhook",
+              "email",
+              "slack",
+              "teams",
+              "pagerduty",
+              "opsgenie"
+            ]
+          }
+        }
+      },
       "ChannelSpec": {
         "type": "object",
         "required": [
@@ -32389,9 +32875,10 @@
               "slack",
               "teams",
               "pagerduty",
-              "opsgenie"
+              "opsgenie",
+              "saved"
             ],
-            "description": "webhook and email as before; slack and teams post to an incoming-webhook url; pagerduty (Events API v2) and opsgenie (Alerts API) page with the integration key in secret and resolve the page when the alert resolves."
+            "description": "saved names one of the tenant's notification channels by channel_id; every other type carries its own address. webhook and email as before; slack and teams post to an incoming-webhook url; pagerduty (Events API v2) and opsgenie (Alerts API) page with the integration key in secret and resolve the page when the alert resolves."
           },
           "url": {
             "type": "string",
@@ -32400,6 +32887,11 @@
           "secret": {
             "type": "string",
             "description": "Webhook HMAC secret, or the PagerDuty routing key or Opsgenie API key; sealed at rest and redacted (***) in responses."
+          },
+          "channel_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "For type saved: the notification channel. Give nothing else."
           },
           "recipients": {
             "type": "array",
@@ -34036,7 +34528,7 @@
           "kind",
           "title"
         ],
-        "description": "One panel. test_metric charts one measurement for 1-10 of the tenant's tests (latency, availability, loss or rtt); stat shows one live count (open_incidents, firing_alerts, failing_tests or agents_online); alerts lists firing alerts, optionally only those for up to 10 tests; flow_top shows the top talkers in the window.",
+        "description": "One panel. test_metric charts one measurement for 1-10 of the tenant's tests (latency, availability, loss or rtt); test_grid shows the average of the same measurements in a colored grid, a row for each test and a column for each agent; stat shows one live count (open_incidents, firing_alerts, failing_tests or agents_online); alerts lists firing alerts, optionally only those for up to 10 tests; flow_top lists the largest traffic in the window and flow_chart draws it over time, both split by src, dst, pair, port, as_name or site (flow_top defaults to pair).",
         "properties": {
           "id": {
             "type": "string",
@@ -34047,9 +34539,11 @@
             "type": "string",
             "enum": [
               "test_metric",
+              "test_grid",
               "stat",
               "alerts",
-              "flow_top"
+              "flow_top",
+              "flow_chart"
             ]
           },
           "title": {
@@ -34075,7 +34569,13 @@
               "open_incidents",
               "firing_alerts",
               "failing_tests",
-              "agents_online"
+              "agents_online",
+              "src",
+              "dst",
+              "pair",
+              "port",
+              "as_name",
+              "site"
             ],
             "description": "Required for test_metric and stat; refused for alerts and flow_top."
           },
@@ -35190,7 +35690,17 @@
           },
           "resolved_at": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "description": "When it ended. An incident that ended by itself carries the time of its last signal."
+          },
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "person",
+              "alerts_over",
+              "quiet"
+            ],
+            "description": "How it ended: a person resolved it, every alert in it stopped, or nothing new came for PROBECTL_INCIDENT_QUIET_AFTER. Absent while it is open."
           },
           "signal_count": {
             "type": "integer",

@@ -113,7 +113,8 @@ The Jira entry above carries `project` and `resolve_transition` in the query str
 - Each connector has an ID of the form `<provider>-<n>`, counted per provider in configuration order for that tenant ([`oncallapi.go:378-396`](../internal/control/oncallapi.go)).
 - `POST /v1/oncall/test` with `{"connector_id":"jira-1"}`, or `probectl oncall test`, sends a **real** open request to that connector. It needs `incident.write` ([`v1.go:83`](../internal/control/v1.go)). It writes the `notify.test_delivery` audit record first, then sends an incident titled `probectl test delivery` ([`oncallapi.go:162-217`](../internal/control/oncallapi.go)). It stores no link and never resolves, so the page or ticket it creates stays open until you close it in the provider.
 - The status list reports `supported_providers` without `psa` ([`oncallapi.go:82`](../internal/control/oncallapi.go)), although `psa` is a supported connector.
-- The console's Alerts page links to **Docs & API → Notification routing setup** for the offline prerequisites ([`AlertsPage.tsx:755`](../web/src/routes/AlertsPage.tsx), [`ApiDocsPage.tsx:743`](../web/src/routes/ApiDocsPage.tsx)).
+- The **Tickets and paging** card at the end of the console's Alerts page shows the connectors of your tenant and sends a test. While none is set up it links to **Docs & API → Notification routing setup** for the offline prerequisites ([`AlertsPage.tsx`](../web/src/routes/AlertsPage.tsx), [`ApiDocsPage.tsx`](../web/src/routes/ApiDocsPage.tsx)).
+- To send incidents to a chat, a pager, a mailbox or a webhook without a server setting, a tenant sets up its own [notification channels](alerting.md#channels). The connectors on this page add tickets and status sync.
 
 ## Transport security and secrets
 

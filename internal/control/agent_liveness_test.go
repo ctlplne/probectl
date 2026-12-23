@@ -7,6 +7,7 @@
 package control
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -57,6 +58,9 @@ func TestLivenessAlertsNameTheAgentOrDeviceInTheIncident(t *testing.T) {
 		sig := signalFromAlert(alert.Alert{Metric: tc.metric, Labels: tc.labels, RuleName: "r", State: alert.StateFiring})
 		if sig.Plane != tc.plane || sig.Target != tc.want {
 			t.Fatalf("%s: plane %q target %q, want %q %q", tc.metric, sig.Plane, sig.Target, tc.plane, tc.want)
+		}
+		if want := "r on " + strings.TrimPrefix(tc.want, "agent:"); sig.Title != want {
+			t.Errorf("%s: title %q, want %q", tc.metric, sig.Title, want)
 		}
 	}
 }

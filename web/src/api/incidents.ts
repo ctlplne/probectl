@@ -83,6 +83,8 @@ export interface Incident {
   started_at: string
   last_seen_at: string
   resolved_at?: string
+  /** How it ended: by a person, because every alert is over, or because nothing new came. */
+  resolution?: 'person' | 'alerts_over' | 'quiet'
   signal_count: number
   signals?: Signal[]
   signals_truncated?: boolean

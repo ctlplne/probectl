@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: BUSL-1.1
+//
+// Use of this source code is governed by the Business Source License 1.1
+// in the LICENSE file at the root of this repository; on its Change Date
+// each version converts to the Mozilla Public License 2.0.
+
+import type { ChangeCandidate, Incident, Signal } from '../api/incidents'
+import type { FlowFilter } from '../api/planes'
+import { FLOW_RANGES, FLOW_RANGE_KEYS, flowViewParams } from './flowView'
+
+/** What an incident is about, for a reader. Some rules only have an internal key. */
+export function readableTarget(incident: Pick<Incident, 'target' | 'prefix'>): string {
+  const target = incident.target ?? ''
+  if (/^(query|path-error):/.test(target)) return ''
+  return target.replace(/^agent:/, '') || incident.prefix || ''
+}
+
+export interface IncidentStory {
+  /** 'going' while an alert in it fires, 'stopped' once every one is over; without alerts 'seen'. */
+  state: 'going' | 'stopped' | 'seen'
+  seconds: number
+  /** What else was seen, each thing once, without the one that the incident is named after. */
+  also: string[]
+  /** The most likely change shortly before it began, and how long before. */
+  change?: { title: string; seconds: number }
+}
+
+const seconds = (from: string, to: string | number) =>
+  Math.max(0, (new Date(to).getTime() - new Date(from).getTime()) / 1000)
+
+/** A change is named as a likely cause when it came at most two hours before. */
+const LIKELY = 7_200
+
+const isAlert = (signal: Signal) => signal.kind.startsWith('alert.')
+const isEnd = (signal: Signal) => signal.kind === 'alert.resolved'
+const subject = (signal: Signal) => `${signal.attributes?.rule_id ?? ''}|${signal.target ?? ''}`
+
+export function storyOf(
+  incident: Incident,
+  changes: ChangeCandidate[],
+  now = Date.now(),
+): IncidentStory {
+  const signals = [...(incident.signals ?? [])].sort((a, b) =>
+    a.occurred_at.localeCompare(b.occurred_at),
+  )
+  const alerts = signals.filter(isAlert)
+  const fires = alerts.some(
+    (alert) =>
+      !isEnd(alert) &&
+      !alerts.some(
+        (end) =>
+          isEnd(end) && subject(end) === subject(alert) && end.occurred_at >= alert.occurred_at,
+      ),
+  )
+  const state = alerts.length === 0 ? 'seen' : fires ? 'going' : 'stopped'
+  const open = incident.status === 'open'
+  const before = changes
+    .map((each) => ({
+      title: each.event.title,
+      seconds: seconds(each.event.occurred_at, incident.started_at),
+      earlier: each.event.occurred_at <= incident.started_at,
+    }))
+    .find((each) => each.earlier && each.title && each.seconds <= LIKELY)
+  return {
+    state: open || state !== 'going' ? state : 'stopped',
+    seconds: seconds(incident.started_at, open && state === 'going' ? now : incident.last_seen_at),
+    also: [
+      ...new Set(signals.filter((each) => !isEnd(each) && each.title).map((each) => each.title)),
+    ].filter((title) => title !== incident.title),
+    ...(before ? { change: { title: before.title, seconds: before.seconds } } : {}),
+  }
+}
+
+/** Where to see the traffic that an incident is about, or nothing when no traffic can be named. */
+export function trafficHref(incident: Incident, now = Date.now()): string | undefined {
+  const view = incident.signals?.find((each) => each.attributes?.query_view_id)?.attributes
+    ?.query_view_id
+  if (view) return `/explore?native_flow=1&flow_view=${encodeURIComponent(view)}`
+  const filters = trafficFilters(readableTarget(incident))
+  if (filters.length === 0) return undefined
+  const back = seconds(incident.started_at, now) + 300
+  const range = FLOW_RANGE_KEYS.find((key) => FLOW_RANGES[key].seconds >= back) ?? '168h'
+  const params = new URLSearchParams(flowViewParams({ by: 'pair', range, filters }))
+  return `/planes/flow?${params}`
+}
+
+/** "10.0.0.5→203.0.113.9:443", "203.0.113.9:443", "[2001:db8::1]:443" or one address. */
+function trafficFilters(target: string): FlowFilter[] {
+  const [from, to] = target.includes('→') ? target.split('→') : [undefined, target]
+  const service = /^\[?([0-9a-f:.]+?)\]?(?::(\d+))?$/i
+  const whole = to && isAddress(to) ? { address: to, port: undefined } : undefined
+  const parts = whole ?? { address: to?.match(service)?.[1], port: to?.match(service)?.[2] }
+  if (!parts.address || !isAddress(parts.address)) return []
+  return [
+    ...(from && isAddress(from) ? [{ field: 'src', value: from } as const] : []),
+    { field: 'dst', value: parts.address } as const,
+    ...(parts.port && parts.port !== '0' ? [{ field: 'port', value: parts.port } as const] : []),
+  ]
+}
+
+function isAddress(text: string): boolean {
+  return (
+    /^\d{1,3}(\.\d{1,3}){3}$/.test(text) ||
+    (/^[0-9a-f:]+$/i.test(text) && text.split(':').length > 2)
+  )
+}

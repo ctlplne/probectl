@@ -142,12 +142,15 @@ func attributionSuffix(ctx context.Context) string {
 }
 
 func slackMessage(ctx context.Context, a Alert) map[string]any {
-	text := alertSummary(ctx, a) + attributionSuffix(ctx)
+	text := slackEscape(alertSummary(ctx, a) + attributionSuffix(ctx))
 	return map[string]any{"text": text, "unfurl_links": false, "unfurl_media": false}
 }
 
 func teamsMessage(ctx context.Context, a Alert) map[string]any {
-	blocks := []map[string]any{{"type": "RichTextBlock", "inlines": []map[string]string{{"type": "TextRun", "text": alertSummary(ctx, a)}}}}
+	return teamsCard(ctx, []map[string]any{{"type": "RichTextBlock", "inlines": []map[string]string{{"type": "TextRun", "text": alertSummary(ctx, a)}}}})
+}
+
+func teamsCard(ctx context.Context, blocks []map[string]any) map[string]any {
 	if line := branding.Output(ctx).AttributionLine(); line != "" {
 		blocks = append(blocks, map[string]any{"type": "TextBlock", "text": "[" + branding.Attribution + "](" + branding.AttributionURL + ")", "wrap": true})
 	}
@@ -237,7 +240,7 @@ func (c *integrationChannel) post(ctx context.Context, url string, headers map[s
 	defer func() { _ = resp.Body.Close() }()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("%s status %d", c.kind, resp.StatusCode)
+		return &StatusError{Channel: c.kind, Status: resp.StatusCode}
 	}
 	return nil
 }

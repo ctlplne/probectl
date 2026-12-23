@@ -22,8 +22,17 @@ import (
 type Incidents struct{}
 
 const incidentCols = `id::text, tenant_id::text, status, severity, title, target, prefix,
-	started_at, last_seen_at, resolved_at, signal_count,
+	started_at, last_seen_at, resolved_at, resolution, signal_count,
 	entity_context_id::text, entity_id::text, identity_lookup_attempted`
+
+// incidentColsOf names the same columns of one table in a join.
+func incidentColsOf(table string) string {
+	columns := strings.Split(incidentCols, ",")
+	for i, column := range columns {
+		columns[i] = table + "." + strings.TrimSpace(column)
+	}
+	return strings.Join(columns, ", ")
+}
 
 const correlationOverrideCols = `id::text, tenant_id::text, source_incident_id::text,
 	detached_incident_id::text, source_signal_id::text, plane, kind, target, prefix,
@@ -34,7 +43,7 @@ func scanIncident(row interface{ Scan(...any) error }, inc *incident.Incident) e
 	var status, severity string
 	var contextID, entityID *string
 	if err := row.Scan(&inc.ID, &inc.TenantID, &status, &severity, &inc.Title, &inc.Target,
-		&inc.Prefix, &inc.StartedAt, &inc.LastSeenAt, &inc.ResolvedAt, &inc.SignalCount,
+		&inc.Prefix, &inc.StartedAt, &inc.LastSeenAt, &inc.ResolvedAt, &inc.Resolution, &inc.SignalCount,
 		&contextID, &entityID, &inc.IdentityLookupAttempted); err != nil {
 		return err
 	}
@@ -72,6 +81,17 @@ func (Incidents) Create(ctx context.Context, s tenancy.Scope, in incident.Incide
 func (Incidents) OpenIncidents(ctx context.Context, s tenancy.Scope) ([]incident.Incident, error) {
 	return queryIncidents(ctx, s, `SELECT `+incidentCols+`
 		FROM incidents WHERE status = 'open' ORDER BY last_seen_at DESC LIMIT 200`)
+}
+
+// OpenIncidentsHolding returns the tenant's open incidents with a signal of the alert that
+// end ends: the same rule about the same target. Most recently active first.
+func (Incidents) OpenIncidentsHolding(ctx context.Context, s tenancy.Scope, end incident.Signal) ([]incident.Incident, error) {
+	return queryIncidents(ctx, s, `SELECT `+incidentCols+` FROM incidents
+		WHERE tenant_id = $1 AND status = 'open' AND EXISTS (
+		  SELECT 1 FROM incident_signals s WHERE s.tenant_id = $1 AND s.incident_id = incidents.id
+		    AND s.kind LIKE 'alert.%' AND s.kind <> 'alert.resolved'
+		    AND s.attributes->>'rule_id' = $2 AND s.target = $3)
+		ORDER BY last_seen_at DESC LIMIT 20`, s.Tenant.String(), end.Attributes["rule_id"], end.Target)
 }
 
 // DefaultIncidentListLimit bounds an unqualified incident list read.
@@ -551,8 +571,8 @@ func (Incidents) AppendSignal(ctx context.Context, s tenancy.Scope, incidentID s
 func (Incidents) Resolve(ctx context.Context, s tenancy.Scope, id string) (*incident.Incident, error) {
 	var inc incident.Incident
 	err := scanIncident(s.Q.QueryRow(ctx,
-		`UPDATE incidents SET status = 'resolved', resolved_at = now()
-		 WHERE id = $1 RETURNING `+incidentCols, id), &inc)
+		`UPDATE incidents SET status = 'resolved', resolved_at = now(), resolution = $2
+		 WHERE id = $1 RETURNING `+incidentCols, id, string(incident.ResolvedByPerson)), &inc)
 	if err != nil {
 		return nil, notFound("incident", err)
 	}
@@ -560,11 +580,12 @@ func (Incidents) Resolve(ctx context.Context, s tenancy.Scope, id string) (*inci
 }
 
 // Reopen marks an incident open again after an explicit human decision. It does
-// not erase history; resolved_at is cleared while the original timeline stays.
+// not erase history; resolved_at is cleared while the original timeline stays. It
+// then ends by itself only after something new has happened in it.
 func (Incidents) Reopen(ctx context.Context, s tenancy.Scope, id string) (*incident.Incident, error) {
 	var inc incident.Incident
 	err := scanIncident(s.Q.QueryRow(ctx,
-		`UPDATE incidents SET status = 'open', resolved_at = NULL
+		`UPDATE incidents SET status = 'open', resolved_at = NULL, resolution = '', reopened_at = now()
 		 WHERE id = $1 RETURNING `+incidentCols, id), &inc)
 	if err != nil {
 		return nil, notFound("incident", err)

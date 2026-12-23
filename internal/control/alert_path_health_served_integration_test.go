@@ -85,7 +85,8 @@ func TestPathHealthAlertSourceExportStaysInServedTenantDialog(t *testing.T) {
 					TrustCertFiles: []string{ca}, CAFile: ca, Theme: theme, Accessibility: true,
 					Expect: []string{names[lane], "Stored rules will not fire"}, Absent: []string{names[1-lane], proof.tests[f.tenants[1-lane]]},
 					Steps: []testsupport.RenderStep{
-						{Click: "Path-error source", Expect: []string{"Path-error source: " + names[lane]}},
+						{Click: "Actions for " + names[lane], Within: "table:has-text('Fires when')"},
+						{Click: "Change the path", Role: "menuitem", Expect: []string{"Path-error source: " + names[lane]}},
 						{Click: "Read current path source", Within: dialog, ExpectWithin: dialog, Expect: []string{"Original error counter"}},
 						{Click: "Export current source as code", Summary: true, Within: dialog, ExpectWithin: yaml, Expect: []string{proof.tests[tenant], f.interfaceID, metric}},
 					},

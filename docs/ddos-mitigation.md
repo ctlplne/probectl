@@ -17,6 +17,8 @@ A DDoS attack sends more traffic at a destination than it can handle. Three rout
 | **FlowSpec** | Discard only the traffic that matches a protocol and optional exact ports towards the prefix. A FlowSpec rule is a BGP route that carries a packet match and an action instead of a destination to reach ([`flowspec_profile.go`](../ee/remediation/flowspec_profile.go) lines 111-130) ([`flowspec_preview.go`](../ee/remediation/flowspec_preview.go) line 88). | A candidate rule, the matching and whole-prefix traffic, and optionally a time-limited handoff. |
 | **Routing transfer** | Prefer another upstream for one exact prefix, using FRRouting policy commands ([`routing_transfer_frr.go`](../ee/remediation/routing_transfer_frr.go) lines 51-52). | The policy commands, the rollback commands and the peak traffic that would move. |
 
+To drop one attacked address on your own router at once, in any edition and without a review, see [Stop it on your own router](ddos-response-runbook.md#stop-it-on-your-own-router).
+
 A scrubbing diversion is a fourth kind of review. It is covered in [Preview scrubbing diversion](remediation.md#preview-scrubbing-diversion).
 
 Every review follows the same six steps. The service that does the work is `ee/remediation`, an Enterprise feature (see [Edition, audit and tenant scope](#edition-audit-and-tenant-scope)). Its core types are in [`internal/remediation`](../internal/remediation/).

@@ -7,6 +7,7 @@
 import { useEffect, useMemo, useState, type ReactElement } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
 import styles from './dashboards.module.css'
+import { SummaryButton } from './NotificationChannels'
 import { Page } from './RoutePage'
 import { CustomDashboardsCard } from './customDashboards/CustomDashboardsCard'
 import {
@@ -356,6 +357,7 @@ export function DashboardsPage() {
     <Page
       title="Dashboards"
       subtitle="Curated operating view across active tests, routing, flow, device, eBPF, cost, threat, and tenant health."
+      actions={<SummaryButton />}
     >
       <section className={styles.scopeBar} aria-label="Dashboard scope and preset">
         <div className={styles.presetGroup} aria-label="Dashboard preset">

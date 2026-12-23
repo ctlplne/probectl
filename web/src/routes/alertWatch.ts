@@ -68,6 +68,7 @@ export type WatchKind =
   | 'interface-down'
   | 'interface-errors'
   | 'interface-full'
+  | 'traffic-rate'
   | 'flow-query'
   | 'path-errors'
   | 'seasonal-flow'
@@ -136,6 +137,11 @@ export const WATCH_OPTIONS: WatchOption[] = [
     title: 'An interface fills up',
     description: 'Alert when an interface uses more of its speed than a share you set.',
     subject: 'device',
+  },
+  {
+    kind: 'traffic-rate',
+    title: 'Traffic goes over a rate',
+    description: 'Alert when a site, a router, a network or a service carries more than you allow.',
   },
   {
     kind: 'flow-query',

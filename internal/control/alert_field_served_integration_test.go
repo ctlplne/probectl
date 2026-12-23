@@ -43,6 +43,7 @@ func TestScheduledFieldEditorAndReceiptServedInBothThemes(t *testing.T) {
 	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: socket.Certificate().Raw}), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	testsupport.ClearOfBoundary(t, 24*time.Hour)
 	windows, err := anomaly.FlowFieldCompletedWindows(time.Now(), anomaly.FlowFieldCompleteWeek, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -119,7 +120,8 @@ func renderScheduledFieldEditor(t *testing.T, origin, ca, cookie, theme, name, s
 			{Fill: field("Top keys", "input"), Value: "2"},
 			{Fill: field("Minimum traffic amount", "input"), Value: "50"},
 			{Click: create, Within: dialog, Gone: true, Expect: []string{name}},
-			{Click: "Saved query source", Within: "tr:has-text('" + name + "')", ExpectWithin: dialog, Expect: []string{"Load current source"}},
+			{Click: "Actions for " + name, Within: "table:has-text('Fires when')"},
+			{Click: "Change the flow query", Role: "menuitem", ExpectWithin: dialog, Expect: []string{"Load current source"}},
 			{Click: "Load current source", Within: dialog, Expect: []string{"Bound revision", "Top keys"}},
 		},
 		Controls: []testsupport.RenderControl{{Role: "combobox", Name: "Saved query", Within: dialog}, {Role: "combobox", Name: "Condition", Within: dialog}},

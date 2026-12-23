@@ -37,6 +37,10 @@ type detectionOutputs struct {
 	log        *slog.Logger
 }
 
+// detectionRepeats is how long an open incident takes in the same detection again. A
+// detector fires about once an hour while the behavior lasts.
+const detectionRepeats = 24 * time.Hour
+
 var detectionsMuted atomic.Int64
 
 // RegisterDetectionMetrics publishes the count of muted detections.
@@ -57,6 +61,7 @@ func (o detectionOutputs) raise(ctx context.Context, sig incident.Signal) (incid
 			return "", false
 		}
 	}
+	sig.RepeatWithin = detectionRepeats
 	if o.correlator != nil {
 		inc, err := o.correlator.Ingest(ctx, sig)
 		if err != nil {

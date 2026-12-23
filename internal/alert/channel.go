@@ -7,18 +7,14 @@
 package alert
 
 import (
-	"bytes"
 	"context"
 	"crypto/tls"
-	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"io"
 	"mime"
 	"net"
 	"net/http"
 	"net/smtp"
-	neturl "net/url"
 	"strings"
 	"time"
 	"unicode"
@@ -63,43 +59,13 @@ func NewWebhookChannel(url, secret string, client Doer) *WebhookChannel {
 func (w *WebhookChannel) Type() string { return "webhook" }
 
 func (w *WebhookChannel) Notify(ctx context.Context, a Alert) error {
-	// Guardrail 12: a webhook destination is tenant-controlled, so it must be
-	// HTTPS. A plaintext http:// endpoint is refused (the SSRF-guarded dialer
-	// additionally blocks loopback/private/metadata addresses at connect time).
-	if u, perr := neturl.Parse(w.url); perr != nil || !strings.EqualFold(u.Scheme, "https") {
-		return fmt.Errorf("webhook: url must be https")
-	}
 	payload := a.Payload()
 	if brand := branding.Output(ctx); brand.Customer != nil {
 		payload.Brand = brand.DisplayName()
 		payload.PoweredBy = branding.Attribution
 		payload.PoweredByURL = branding.AttributionURL
 	}
-	body, err := json.Marshal(payload)
-	if err != nil {
-		return err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, w.url, bytes.NewReader(body))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("User-Agent", "probectl-alerting")
-	if w.secret != "" {
-		// HMAC via internal/crypto (FIPS-swappable; never a direct crypto/hmac).
-		sig := crypto.Sign([]byte(w.secret), body)
-		req.Header.Set(SignatureHeader, "sha256="+hex.EncodeToString(sig))
-	}
-	resp, err := w.client.Do(req)
-	if err != nil {
-		return fmt.Errorf("webhook: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("webhook status %d", resp.StatusCode)
-	}
-	return nil
+	return w.postJSON(ctx, payload)
 }
 
 // MailSender sends email with a plaintext body. The SMTP sender can add a

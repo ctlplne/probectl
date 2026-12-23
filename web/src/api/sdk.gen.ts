@@ -1481,9 +1481,10 @@ export interface ChangeGitLabPush {
 }
 
 export interface ChannelSpec {
+  channel_id?: string
   recipients?: string[]
   secret?: string
-  type: "webhook" | "email" | "slack" | "teams" | "pagerduty" | "opsgenie"
+  type: "webhook" | "email" | "slack" | "teams" | "pagerduty" | "opsgenie" | "saved"
   url?: string
 }
 
@@ -1725,8 +1726,8 @@ export interface CustomDashboardList {
 
 export interface CustomDashboardPanel {
   id?: string
-  kind: "test_metric" | "stat" | "alerts" | "flow_top"
-  metric?: "latency" | "availability" | "loss" | "rtt" | "open_incidents" | "firing_alerts" | "failing_tests" | "agents_online"
+  kind: "test_metric" | "test_grid" | "stat" | "alerts" | "flow_top" | "flow_chart"
+  metric?: "latency" | "availability" | "loss" | "rtt" | "open_incidents" | "firing_alerts" | "failing_tests" | "agents_online" | "src" | "dst" | "pair" | "port" | "as_name" | "site"
   test_ids?: string[]
   title: string
   width?: "half" | "full"
@@ -3599,6 +3600,7 @@ export interface Incident {
   id?: string
   last_seen_at?: string
   prefix?: string
+  resolution?: "person" | "alerts_over" | "quiet"
   resolved_at?: string
   severity?: "info" | "warning" | "critical"
   signal_count?: number
@@ -4580,6 +4582,47 @@ export interface NetworkName {
 export interface NetworkNameList {
   configured: boolean
   items: NetworkName[]
+}
+
+export interface NotificationChannel {
+  created_at: string
+  failed_at?: string
+  has_secret: boolean
+  id: string
+  incidents: "none" | "critical" | "warning" | "info"
+  last_sent_at?: string
+  name: string
+  problem?: string
+  recipients: string[]
+  summary: "none" | "daily" | "weekly" | "monthly"
+  summary_next_at?: string
+  summary_sent_at?: string
+  summary_time_zone: string
+  to: string
+  type: "webhook" | "email" | "slack" | "teams" | "pagerduty" | "opsgenie"
+  updated_at: string
+  used_by: string[]
+}
+
+export interface NotificationChannelInput {
+  incidents?: "none" | "critical" | "warning" | "info"
+  name: string
+  recipients?: string[]
+  secret?: string
+  summary?: "none" | "daily" | "weekly" | "monthly"
+  summary_time_zone?: string
+  type: "webhook" | "email" | "slack" | "teams" | "pagerduty" | "opsgenie"
+  url?: string
+}
+
+export interface NotificationChannelList {
+  email_ready: boolean
+  items: NotificationChannel[]
+}
+
+export interface NotificationChannelTest {
+  accepted: boolean
+  type: "webhook" | "email" | "slack" | "teams" | "pagerduty" | "opsgenie"
 }
 
 export interface OTLPTokenInfo {
@@ -8101,6 +8144,37 @@ export interface VerifyNmsImportBeforeApplyRequest {
 
 export type VerifyNmsImportBeforeApplyResponse = JsonObject
 
+export interface ListNotificationChannelsRequest {
+}
+
+export type ListNotificationChannelsResponse = NotificationChannelList
+
+export interface CreateNotificationChannelRequest {
+  body: NotificationChannelInput
+}
+
+export type CreateNotificationChannelResponse = NotificationChannel
+
+export interface UpdateNotificationChannelRequest {
+  id: string
+  body: NotificationChannelInput
+}
+
+export type UpdateNotificationChannelResponse = NotificationChannel
+
+export interface DeleteNotificationChannelRequest {
+  id: string
+}
+
+export type DeleteNotificationChannelResponse = void
+
+export interface TestNotificationChannelRequest {
+  id: string
+  body?: JsonObject
+}
+
+export type TestNotificationChannelResponse = NotificationChannelTest
+
 export interface GetOnboardingProgressRequest {
 }
 
@@ -10955,6 +11029,39 @@ export class ProbectlSDKClient {
     path = path.replace("{id}", encodeURIComponent(String(request.id)))
     const query = new URLSearchParams()
     return this.requestJSON<VerifyNmsImportBeforeApplyResponse>("POST", path, query, request.body)
+  }
+
+  async listNotificationChannels(): Promise<ListNotificationChannelsResponse> {
+    let path = "/v1/notification-channels"
+    const query = new URLSearchParams()
+    return this.requestJSON<ListNotificationChannelsResponse>("GET", path, query, undefined)
+  }
+
+  async createNotificationChannel(request: CreateNotificationChannelRequest): Promise<CreateNotificationChannelResponse> {
+    let path = "/v1/notification-channels"
+    const query = new URLSearchParams()
+    return this.requestJSON<CreateNotificationChannelResponse>("POST", path, query, request.body)
+  }
+
+  async updateNotificationChannel(request: UpdateNotificationChannelRequest): Promise<UpdateNotificationChannelResponse> {
+    let path = "/v1/notification-channels/{id}"
+    path = path.replace("{id}", encodeURIComponent(String(request.id)))
+    const query = new URLSearchParams()
+    return this.requestJSON<UpdateNotificationChannelResponse>("PUT", path, query, request.body)
+  }
+
+  async deleteNotificationChannel(request: DeleteNotificationChannelRequest): Promise<DeleteNotificationChannelResponse> {
+    let path = "/v1/notification-channels/{id}"
+    path = path.replace("{id}", encodeURIComponent(String(request.id)))
+    const query = new URLSearchParams()
+    await this.request("DELETE", path, query, undefined)
+  }
+
+  async testNotificationChannel(request: TestNotificationChannelRequest): Promise<TestNotificationChannelResponse> {
+    let path = "/v1/notification-channels/{id}/test"
+    path = path.replace("{id}", encodeURIComponent(String(request.id)))
+    const query = new URLSearchParams()
+    return this.requestJSON<TestNotificationChannelResponse>("POST", path, query, request.body)
   }
 
   async getOnboardingProgress(): Promise<GetOnboardingProgressResponse> {

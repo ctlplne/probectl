@@ -236,13 +236,77 @@ describe('unified incident room', () => {
       return jsonResponse({ error: { code: 'not_found', message: 'no route' } }, 404)
     })
     vi.stubGlobal('fetch', fetchMock)
-    renderApp('/incidents', { me: { permissions: ['incident.read'] } })
+    renderApp('/incidents?incident_status=all', { me: { permissions: ['incident.read'] } })
 
     const control = await screen.findByRole('button', { name: new RegExp(`^${action}$`, 'i') })
     expect(control).toBeDisabled()
     expect(screen.getByText(/incident.write is required to resolve or reopen/i)).toBeInTheDocument()
     await userEvent.click(control)
     expect(fetchMock.mock.calls.some(([, init]) => init?.method === 'PATCH')).toBe(false)
+  })
+
+  test('lists what is open and matters, and says what it leaves out', async () => {
+    const user = userEvent.setup()
+    stubIncidents([
+      incident,
+      {
+        ...incident,
+        id: 'inc-2',
+        title: 'Agent offline on agent:hq',
+        target: 'agent:hq',
+        status: 'resolved',
+        resolution: 'alerts_over',
+        started_at: '2026-01-01T00:00:00Z',
+        resolved_at: '2026-01-01T00:20:00Z',
+      },
+      { ...incident, id: 'inc-3', title: 'Periodic beaconing', severity: 'info' },
+      {
+        ...incident,
+        id: 'inc-4',
+        title: 'Uplink over 500 Mbps',
+        target: 'query:58c68040:e78c7edb',
+      },
+    ])
+    renderApp('/incidents')
+    const table = await screen.findByRole('table', {
+      name: 'Incidents by severity and recent activity',
+    })
+    expect(within(table).getAllByRole('row')).toHaveLength(3)
+    // A rule about traffic has no target that a reader would know.
+    expect(within(table).getByRole('button', { name: 'Uplink over 500 Mbps' })).toBeInTheDocument()
+    expect(within(table).queryByText(/query:/)).toBeNull()
+    expect(screen.getByText(/Not shown: 1 over, 1 minor/)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Show all' }))
+    const all = await screen.findByRole('table', {
+      name: 'Incidents by severity and recent activity',
+    })
+    expect(within(all).getAllByRole('row')).toHaveLength(5)
+    expect(within(all).getByText('over, lasted 20m 0s')).toBeInTheDocument()
+  })
+
+  test('a link opens its incident although the list is narrowed to others', async () => {
+    const over = { ...incident, status: 'resolved', resolution: 'quiet' }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const path = pathOf(input)
+        if (path === '/v1/incidents')
+          return jsonResponse({ items: [{ ...incident, id: 'inc-9', title: 'another' }, over] })
+        if (path === '/v1/incidents/inc-1') return jsonResponse(over)
+        return jsonResponse({ error: { code: 'not_found', message: 'no route' } }, 404)
+      }),
+    )
+    renderApp('/incidents?incident=inc-1')
+    expect(
+      await screen.findByText(/It closed by itself, because nothing new came for a long time/),
+    ).toBeInTheDocument()
+  })
+
+  test('says that nothing is wrong when nothing is open', async () => {
+    stubIncidents([{ ...incident, status: 'resolved' }])
+    renderApp('/incidents')
+    expect(await screen.findByText('Nothing is wrong right now')).toBeInTheDocument()
+    expect(screen.queryByRole('table')).toBeNull()
   })
 
   test('the incidents page has no axe violations', async () => {

@@ -131,6 +131,9 @@ func marshalChannels(c []alert.ChannelSpec) string {
 
 // Create inserts an alert rule in the caller's tenant.
 func (AlertRules) Create(ctx context.Context, s tenancy.Scope, in alert.Rule) (*alert.Rule, error) {
+	if err := requireSavedChannels(ctx, s, in); err != nil {
+		return nil, err
+	}
 	sealed, err := sealChannelSecrets(ctx, s.Tenant.String(), in.Channels)
 	if err != nil {
 		return nil, err
@@ -233,11 +236,18 @@ func listEnabledAlertRules(ctx context.Context, s tenancy.Scope, selection strin
 		}
 		out = append(out, r)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows.Close()
+	return out, resolveSavedChannels(ctx, s, out)
 }
 
 // Update replaces an alert rule's mutable fields.
 func (AlertRules) Update(ctx context.Context, s tenancy.Scope, id string, in alert.Rule) (*alert.Rule, error) {
+	if err := requireSavedChannels(ctx, s, in); err != nil {
+		return nil, err
+	}
 	sealed, err := sealChannelSecrets(ctx, s.Tenant.String(), in.Channels)
 	if err != nil {
 		return nil, err

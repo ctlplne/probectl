@@ -22,7 +22,7 @@ not licensed ([Remediation](remediation.md#edition-and-licence-gating)).
 
 | Stage | What happens | Who acts | Home |
 | --- | --- | --- | --- |
-| 1. Detect | A saved flow query rule compares two adjacent completed windows with the same two windows one week earlier. Two qualifying windows open one incident. | The alert evaluator | [Configure short-window detection](#configure-short-window-detection) |
+| 1. Detect | A rule reads two adjacent completed windows. Either both are above a limit you set, or both grew against the same two windows one week earlier. Two qualifying windows open one incident. | The alert evaluator | [Attack detection](alerting.md#scheduled-ddos-pressure) for a fixed limit, [Configure short-window detection](#configure-short-window-detection) for the weekly comparison |
 | 2. Confirm | You read the original traffic evidence and the DDoS incident report. | You | [Confirm the incident](#confirm-the-incident) |
 | 3. Review | You file a routing proposal. A different person approves it from an interactive session. | Two people | [Review a response](#review-a-response) |
 | 4. Carry out | You apply the change through your router or your provider. probectl sends nothing. | You | Your change process |
@@ -325,6 +325,49 @@ lines 194-242).
 
 For `192.0.2.10`, the report names the vector (for example `tcp_syn_pressure`),
 the confidence, the two 5-second windows, and the largest source addresses.
+
+## Stop it on your own router
+
+This is the fast way out, and it is in every edition. It gives up one address
+to save the rest of the network: your router throws away everything that goes
+to the attacked address, so that address is down for everyone, and your
+firewall, servers and other customers get their capacity back.
+
+1. Open **Security → Attack detection**, and choose **Block it on your router**
+   in the menu of the network under attack. The page names the addresses that
+   received the most in the last five minutes, and starts with the first one.
+2. Pick your router: Cisco IOS XE or IOS XR, Juniper Junos, Arista EOS, MikroTik
+   RouterOS 7, Fortinet FortiGate, or Linux. The page writes the lines that drop
+   the address, and below them the lines that undo it
+   ([`trafficRule.ts`](../web/src/routes/trafficRule.ts)). For Cisco IOS XE and
+   `192.0.2.10`:
+
+   ```text
+   configure terminal
+   ip route 192.0.2.10 255.255.255.255 Null0
+   end
+   ```
+
+3. Copy the lines and run them on the router where the attack comes in.
+   probectl never connects to a router to change it.
+4. Send your provider the message that the page has ready. Your own drop route
+   does not empty your internet link: the attack still arrives at your router.
+   Only your provider can drop it before that, either by hand or with their
+   blackhole community, see [below](#use-a-published-transit-rtbh-template).
+5. When the attack is over, run the undo lines, and tell your provider to lift
+   the block. The card shows the network as **normal** again after a full
+   minute below the limit. While the address is blocked, a router that counts
+   traffic before it drops it still reports the attack, so watch that number
+   before you undo the block.
+
+The lines follow each vendor's own reference:
+[Cisco](https://sec.cloudapps.cisco.com/security/center/resources/ipv6_remotely_triggered_black_hole),
+[Juniper](https://www.juniper.net/documentation/en_US/junos/topics/example/policy-discard-interface.html),
+[Arista](https://www.arista.com/en/um-eos/eos-ipv4),
+[MikroTik](https://help.mikrotik.com/docs/spaces/ROS/pages/30474256/Moving+from+ROSv6+to+v7+with+examples) and
+[Fortinet](https://docs.fortinet.com/document/fortigate/7.0.11/cli-reference/566620/config-router-static).
+The tests compare the lines with these references and do not run them on the
+vendors' devices, so try them on one address first.
 
 ## Review a response
 

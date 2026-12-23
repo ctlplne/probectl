@@ -5,7 +5,7 @@
 // each version converts to the Mozilla Public License 2.0.
 
 import { useEffect, useId, useMemo, useState, type FormEvent } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import styles from './alerts.module.css'
 import { Page } from './RoutePage'
 import {
@@ -40,7 +40,6 @@ import {
   useSaveMaintenanceWindow,
   useSaveAlertRule,
   useSilenceAlert,
-  useTestAlertChannel,
   useTestOncallConnector,
   type ActiveAlert,
   type AlertActionResponse,
@@ -59,7 +58,10 @@ import {
   type OncallOutboundConnector,
 } from '../api/alerts'
 import { useIncidents, type Incident } from '../api/incidents'
+import { useNotificationChannels } from '../api/notificationChannels'
+import { RowActionsMenu, type RowAction } from '../components/RowActionsMenu'
 import { DateTime } from '../time/DateTime'
+import { formatDecimal } from '../i18n/number'
 import { useI18n } from '../i18n/useI18n'
 import { FilterBar, SavedViews } from './listControls'
 import { filterValue, filtersForSave, setURLFilters } from './urlFilters'
@@ -73,6 +75,9 @@ import { AlertQuerySourceDialog } from './AlertQuerySourceDialog'
 import { AlertPathHealthSourceDialog } from './AlertPathHealthSourceDialog'
 import { AlertSeasonalSourceDialog } from './AlertSeasonalSourceDialog'
 import { AlertQueryGroupPanel } from './AlertQueryGroupPanel'
+import { detectedTimeZone } from '../time/zone'
+import { ChannelPicker, NotificationChannelsCard } from './NotificationChannels'
+import { TrafficRuleDialog } from './TrafficRuleDialog'
 import { WatchChooser } from './WatchChooser'
 import { WATCH_METRICS, presetFor, watchMetricLabel, type RulePreset } from './alertWatch'
 import {
@@ -80,6 +85,8 @@ import {
   pathHealthAlertMetric,
   seasonalFlowAlertMetric,
 } from '../api/alerts'
+
+const trapAlertMetric = 'probectl_device_trap'
 
 function labelText(labels?: Record<string, string>): string {
   if (!labels) return ''
@@ -89,37 +96,42 @@ function labelText(labels?: Record<string, string>): string {
     .join(', ')
 }
 
-function recipientsText(raw: string): string[] {
-  return raw
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean)
+const CHANNEL_KINDS: Record<ChannelType, string> = {
+  webhook: 'webhook',
+  email: 'email',
+  slack: 'Slack',
+  teams: 'Microsoft Teams',
+  pagerduty: 'PagerDuty',
+  opsgenie: 'Opsgenie',
+  saved: 'a removed channel',
 }
 
-function channelSummary(channels?: ChannelSpec[]): string {
-  if (!channels || channels.length === 0) return 'none'
-  return channels
-    .map((c) => {
-      if (c.type === 'webhook') return `webhook ${c.secret ? '(signed)' : '(unsigned)'}`
-      return `email ${c.recipients?.length ?? 0}`
-    })
-    .join(', ')
+/** A channel written into a rule itself. */
+function channelLabel(c: ChannelSpec): string {
+  if (c.type === 'email') return (c.recipients ?? []).join(', ')
+  return CHANNEL_KINDS[c.type]
+}
+
+const COMPARED: Record<NonNullable<AlertRule['comparison']>, string> = {
+  gt: 'above',
+  gte: 'at least',
+  lt: 'below',
+  lte: 'at most',
+}
+
+const PROVIDERS: Record<string, string> = {
+  halopsa: 'HaloPSA',
+  pagerduty: 'PagerDuty',
+  servicenow: 'ServiceNow',
+  teams: 'Microsoft Teams',
 }
 
 function providerLabel(provider: string): string {
-  if (provider === 'halopsa') return 'HaloPSA'
+  if (PROVIDERS[provider]) return PROVIDERS[provider]
   return provider
     .split(/[-_]/)
     .map((s) => (s ? s[0].toUpperCase() + s.slice(1) : s))
     .join(' ')
-}
-
-function detectedTimeZone(): string {
-  try {
-    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
-  } catch {
-    return 'UTC'
-  }
 }
 
 function dateTimeInputValue(iso?: string): string {
@@ -136,11 +148,57 @@ function dateTimeInputToISO(value: string, timezone: string): string {
   return new Date(value).toISOString()
 }
 
-function splitCSV(value: string): string[] {
-  return value
-    .split(',')
-    .map((s) => s.trim())
-    .filter(Boolean)
+/** What a rule or an alert is about, in words where there are some. */
+function watchedThing(metric: string): string {
+  if (metric === savedQueryAlertMetric) return 'Flow traffic'
+  if (metric === pathHealthAlertMetric) return 'Errors on a test’s path'
+  if (metric === seasonalFlowAlertMetric) return 'Flow traffic, against its usual pattern'
+  if (metric === trapAlertMetric) return 'An SNMP trap'
+  return watchMetricLabel(metric) ?? metric
+}
+
+/** What it means when a metric that is only ever 1 or 0 falls to 0. */
+const FALLS: Record<string, string> = {
+  probectl_probe_success: 'A test run fails',
+  probectl_agent_up: 'An agent is offline',
+  probectl_device_reachable: 'A device does not answer its poll',
+  probectl_device_if_oper_status: 'An interface is down',
+}
+
+function fallsToZero(r: AlertRule): string | undefined {
+  return r.type === 'threshold' && r.comparison === 'lt' && r.threshold === 1
+    ? FALLS[r.metric]
+    : undefined
+}
+
+function ruleCondition(r: AlertRule): string {
+  if (r.metric === savedQueryAlertMetric) return 'as its flow query says'
+  if (r.metric === pathHealthAlertMetric) return 'climbing faster than the rule allows'
+  if (r.type === 'trap') return trapCondition(r.trap)
+  if (r.type === 'threshold') return `${COMPARED[r.comparison ?? 'gt']} ${r.threshold ?? 0}`
+  if (r.has_seasonal_source) return 'outside its usual pattern for the time of day'
+  if (r.metric === seasonalFlowAlertMetric) return 'choose a saved flow view to resume'
+  return `more than ${r.sensitivity ?? 3} times its usual spread from normal`
+}
+
+/** What the alert's metric says now, in words where a number would say nothing. */
+function alertReading(a: ActiveAlert): string {
+  return a.value === 0 && FALLS[a.metric]
+    ? FALLS[a.metric]
+    : `${watchedThing(a.metric)}: ${formatDecimal(a.value, undefined, { maximumFractionDigits: 3 })}`
+}
+
+/** The test, device or agent an alert is about. */
+function alertSubject(a: ActiveAlert): string {
+  const labels = a.labels ?? {}
+  const device = labels.device_name ?? labels.device
+  if (device) return [device, labels.if_name].filter(Boolean).join(' ')
+  return (
+    labels.test_name ??
+    labels.server_address ??
+    labels.agent_name ??
+    (a.metric === savedQueryAlertMetric ? a.rule_name : labelText(a.labels) || a.rule_name)
+  )
 }
 
 /** trapCondition summarizes a trap rule's match for the rule list (D-61). */
@@ -181,12 +239,17 @@ function recurrenceLabel(r?: MaintenanceRecurrence): string {
   return 'one-time'
 }
 
-function maintenanceScope(w: MaintenanceWindow): string {
+function maintenanceScope(w: MaintenanceWindow, rules: AlertRule[]): string {
   const parts = []
-  if (w.rule_ids && w.rule_ids.length > 0) parts.push(`rules ${w.rule_ids.join(', ')}`)
+  if (w.rule_ids && w.rule_ids.length > 0)
+    parts.push(
+      w.rule_ids
+        .map((id) => rules.find((rule) => rule.id === id)?.name ?? 'a removed rule')
+        .join(', '),
+    )
   if (w.match && Object.keys(w.match).length > 0)
     parts.push(formatMatch(w.match).replace(/\n/g, ', '))
-  return parts.length > 0 ? parts.join('; ') : 'all alerts'
+  return parts.length > 0 ? parts.join('; ') : 'every alert'
 }
 
 function activeWindowEnd(w: MaintenanceWindow, at = Date.now()): string | null {
@@ -781,8 +844,6 @@ function RuleForm({
   const { t } = useI18n()
   const { push } = useToast()
   const save = useSaveAlertRule()
-  const testChannel = useTestAlertChannel()
-  const initialChannel = rule?.channels?.[0]
   const [name, setName] = useState(rule?.name ?? preset?.name ?? '')
   const [metric, setMetric] = useState(rule?.metric ?? preset?.metric ?? '')
   const [customMetric, setCustomMetric] = useState(!preset)
@@ -812,65 +873,17 @@ function RuleForm({
   )
   const [severity, setSeverity] = useState(rule?.severity ?? preset?.severity ?? 'warning')
   const [forN, setForN] = useState(String(rule?.for_n ?? preset?.forN ?? '1'))
-  const [renotify, setRenotify] = useState(String(rule?.renotify_seconds ?? '0'))
+  const [renotify, setRenotify] = useState(String((rule?.renotify_seconds ?? 0) / 60)) // minutes
   const [enabled, setEnabled] = useState(rule?.enabled ?? true)
-  const [channelType, setChannelType] = useState<ChannelType | 'none'>(
-    initialChannel?.type ?? 'none',
+  // A rule tells the channels chosen here by name. One that was written into the rule itself,
+  // by an earlier version or through the API, stays until someone takes it out.
+  const [told, setTold] = useState(
+    (rule?.channels ?? []).flatMap((c) => (c.type === 'saved' && c.channel_id ? c.channel_id : [])),
   )
-  const [channelURL, setChannelURL] = useState(initialChannel?.url ?? '')
-  const [channelSecret, setChannelSecret] = useState(initialChannel?.secret ?? '')
-  const [recipients, setRecipients] = useState(initialChannel?.recipients?.join(', ') ?? '')
+  const [inline, setInline] = useState((rule?.channels ?? []).filter((c) => c.type !== 'saved'))
 
-  const currentChannel = (): ChannelSpec | null => {
-    switch (channelType) {
-      case 'none':
-        return null
-      case 'email':
-        return { type: 'email', recipients: recipientsText(recipients) }
-      case 'webhook':
-      case 'slack':
-      case 'teams':
-      case 'pagerduty':
-      case 'opsgenie':
-        return {
-          type: channelType,
-          ...(channelURL.trim() ? { url: channelURL.trim() } : {}),
-          ...(channelSecret.trim() ? { secret: channelSecret.trim() } : {}),
-        }
-    }
-  }
-
-  const canTestChannel = () => {
-    const ch = currentChannel()
-    if (!ch) return false
-    if (ch.type === 'email') return (ch.recipients?.length ?? 0) > 0
-    if (ch.type === 'pagerduty' || ch.type === 'opsgenie') return !!ch.secret
-    return !!ch.url
-  }
-
-  const testCurrentChannel = () => {
-    const channel = currentChannel()
-    if (!channel) return
-    testChannel.mutate(
-      {
-        ruleName: name || 'probectl test alert',
-        metric: metric || 'probectl_test_delivery',
-        channel,
-      },
-      {
-        onSuccess: () =>
-          push({ tone: 'success', title: 'Test delivery sent', message: channel.type }),
-        onError: (err) =>
-          push({ tone: 'danger', title: 'Test delivery failed', message: err.message }),
-      },
-    )
-  }
-
-  // DPR-291: the form edits a rule's first channel only and has no field for
-  // label matchers. An update replaces the whole rule, so saving dropped every
-  // other channel and widened a matched rule to every series of its metric.
-  // What the form does not show is carried through unchanged.
-  const keptChannels = rule?.channels?.slice(1) ?? []
+  // The form has no field for label matchers. An update replaces the whole rule, so what the
+  // form does not show is carried through unchanged.
   const keptMatch =
     rule?.match && Object.keys(rule.match).length > 0 ? rule.match : (preset?.match ?? undefined)
 
@@ -886,7 +899,6 @@ function RuleForm({
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    const channel = currentChannel()
     const input: AlertRuleInput = {
       name,
       metric,
@@ -895,8 +907,11 @@ function RuleForm({
       type,
       severity,
       for_n: Number(forN) || 1,
-      renotify_seconds: Number(renotify) || 0,
-      channels: [...(channel ? [channel] : []), ...keptChannels],
+      renotify_seconds: Math.round(Number(renotify) * 60) || 0,
+      channels: [
+        ...told.map((channel_id): ChannelSpec => ({ type: 'saved', channel_id })),
+        ...inline,
+      ],
       ...(type === 'threshold'
         ? { comparison: comparison, threshold: Number(threshold) }
         : type === 'baseline'
@@ -1106,133 +1121,34 @@ function RuleForm({
         <Field
           label={t('alerts.rule.renotify')}
           type="number"
+          min={0}
+          step="any"
           value={renotify}
           onChange={(e) => setRenotify(e.target.value)}
           hint={t('alerts.rule.renotifyHint')}
         />
         <div className={styles.formSection}>
-          <Select
-            label={t('alerts.rule.deliveryChannel')}
-            value={channelType}
-            onChange={(e) => setChannelType(e.target.value as typeof channelType)}
-            options={[
-              { value: 'none', label: t('alerts.rule.channelNone') },
-              { value: 'slack', label: 'Slack' },
-              { value: 'teams', label: 'Microsoft Teams' },
-              { value: 'pagerduty', label: 'PagerDuty' },
-              { value: 'opsgenie', label: 'Opsgenie' },
-              { value: 'webhook', label: t('alerts.rule.channelWebhook') },
-              { value: 'email', label: t('alerts.rule.channelEmail') },
-            ]}
-          />
-          <p className={styles.muted}>
-            ServiceNow, Jira and PSA tickets open from incidents: see Notification routing below.
-          </p>
-          {channelType === 'slack' || channelType === 'teams' ? (
-            <Field
-              label={
-                channelType === 'slack'
-                  ? 'Slack incoming webhook URL'
-                  : 'Teams incoming webhook URL'
-              }
-              value={channelURL}
-              onChange={(e) => setChannelURL(e.target.value)}
-              placeholder={
-                channelType === 'slack'
-                  ? 'https://hooks.slack.com/services/…'
-                  : 'https://…webhook.office.com/…'
-              }
-              required
-            />
-          ) : null}
-          {channelType === 'pagerduty' || channelType === 'opsgenie' ? (
-            <>
-              <Field
-                label={
-                  channelType === 'pagerduty'
-                    ? 'PagerDuty integration (routing) key'
-                    : 'Opsgenie API key'
-                }
-                type="password"
-                value={channelSecret}
-                onChange={(e) => setChannelSecret(e.target.value)}
-                required={initialChannel?.secret !== '***'}
-                hint={
-                  initialChannel?.secret === '***'
-                    ? t('alerts.rule.secretStoredHint')
-                    : 'Stored sealed; the page resolves when the alert resolves.'
-                }
-              />
-              <Field
-                label="API endpoint (optional)"
-                value={channelURL}
-                onChange={(e) => setChannelURL(e.target.value)}
-                placeholder={
-                  channelType === 'pagerduty'
-                    ? 'https://events.pagerduty.com/v2/enqueue'
-                    : 'https://api.eu.opsgenie.com/v2/alerts'
-                }
-                hint="Leave empty for the provider's public endpoint; set it for an EU account."
-              />
-            </>
-          ) : null}
-          {channelType === 'webhook' ? (
-            <>
-              <Field
-                label={t('alerts.rule.webhookUrl')}
-                value={channelURL}
-                onChange={(e) => setChannelURL(e.target.value)}
-                placeholder="https://hooks.example/alerts"
-              />
-              <Field
-                label={t('alerts.rule.webhookSecret')}
-                type="password"
-                value={channelSecret}
-                onChange={(e) => setChannelSecret(e.target.value)}
-                hint={
-                  initialChannel?.secret === '***'
-                    ? t('alerts.rule.secretStoredHint')
-                    : t('alerts.rule.secretNewHint')
-                }
-              />
-            </>
-          ) : null}
-          {channelType === 'email' ? (
-            <Field
-              label={t('alerts.rule.recipients')}
-              value={recipients}
-              onChange={(e) => setRecipients(e.target.value)}
-              placeholder="ops@example.com, noc@example.com"
-            />
-          ) : null}
-          {keptMatch || keptChannels.length > 0 ? (
+          <ChannelPicker value={told} onChange={setTold} />
+          {inline.length > 0 ? (
             <p className={styles.muted}>
-              {t('alerts.rule.keptUnshown', {
-                match: keptMatch
-                  ? Object.entries(keptMatch)
-                      .map(([k, v]) => `${k}=${v}`)
-                      .join(', ')
-                  : '—',
-                channels: String(keptChannels.length),
+              {t('alerts.rule.inline', { channels: inline.map(channelLabel).join(', ') })}{' '}
+              <Button type="button" size="sm" variant="ghost" onClick={() => setInline([])}>
+                {t('alerts.rule.inline.remove')}
+              </Button>
+            </p>
+          ) : null}
+          {keptMatch ? (
+            <p className={styles.muted}>
+              {t('alerts.rule.only', {
+                match: Object.entries(keptMatch)
+                  .map(([k, v]) => `${k}=${v}`)
+                  .join(', '),
               })}
             </p>
           ) : null}
-          {channelType !== 'none' ? (
-            <div className={styles.actionsRow}>
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={testChannel.isPending || !canTestChannel()}
-                onClick={testCurrentChannel}
-              >
-                {t('alerts.rule.testChannel')}
-              </Button>
-              <span className={styles.muted}>{t('alerts.rule.secretsWriteOnly')}</span>
-            </div>
-          ) : null}
         </div>
         <div className={styles.actionsRow}>
-          <Button type="submit" disabled={save.isPending}>
+          <Button type="submit" variant="primary" disabled={save.isPending}>
             {rule ? t('alerts.rule.saveChanges') : t('alerts.rule.createRule')}
           </Button>
           <Button type="button" variant="ghost" onClick={onClose}>
@@ -1305,7 +1221,8 @@ function MaintenanceWindowForm({
   const [recurrence, setRecurrence] = useState<MaintenanceRecurrence | 'none'>(
     window?.recurrence || 'none',
   )
-  const [ruleIDs, setRuleIDs] = useState(window?.rule_ids?.join(', ') ?? '')
+  const rules = useAlertRules()
+  const [ruleIDs, setRuleIDs] = useState(window?.rule_ids ?? [])
   const [match, setMatch] = useState(formatMatch(window?.match))
   const [reason, setReason] = useState(window?.reason ?? '')
 
@@ -1317,7 +1234,7 @@ function MaintenanceWindowForm({
       starts_at: dateTimeInputToISO(startsAt, timezone),
       ends_at: dateTimeInputToISO(endsAt, timezone),
       recurrence: recurrence === 'none' ? undefined : recurrence,
-      rule_ids: splitCSV(ruleIDs),
+      rule_ids: ruleIDs,
       match: parseMatch(match),
       reason: reason.trim(),
     }
@@ -1376,22 +1293,42 @@ function MaintenanceWindowForm({
             ]}
           />
         </div>
-        <Field
-          label="Rule IDs"
-          value={ruleIDs}
-          onChange={(e) => setRuleIDs(e.target.value)}
-          placeholder="r1, r2"
-        />
-        <TextAreaField
-          label="Match labels"
-          value={match}
-          onChange={setMatch}
-          placeholder="target=db"
-          hint="One key=value per line."
-        />
+        <fieldset className="flex flex-col gap-2">
+          <legend className="pb-2 font-semibold">Which rules stay quiet</legend>
+          <p className={styles.muted}>Every rule, unless you tick some.</p>
+          {rules.isError ? <ErrorState description="Could not load the rules." /> : null}
+          <div className="flex max-h-48 flex-col gap-2 overflow-auto">
+            {(rules.data ?? []).map((rule) => (
+              <label key={rule.id} className={styles.check}>
+                <input
+                  type="checkbox"
+                  checked={ruleIDs.includes(rule.id)}
+                  onChange={(e) =>
+                    setRuleIDs(
+                      e.target.checked
+                        ? [...ruleIDs, rule.id]
+                        : ruleIDs.filter((id) => id !== rule.id),
+                    )
+                  }
+                />{' '}
+                {rule.name}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <details open={match !== ''}>
+          <summary>Only for some targets</summary>
+          <TextAreaField
+            label="Match labels"
+            value={match}
+            onChange={setMatch}
+            placeholder="target=db"
+            hint="One key=value per line, as an alert's details show them."
+          />
+        </details>
         <TextAreaField label="Reason" value={reason} onChange={setReason} />
         <div className={styles.actionsRow}>
-          <Button type="submit" disabled={save.isPending}>
+          <Button type="submit" variant="primary" disabled={save.isPending}>
             {window ? 'Save window' : 'Schedule window'}
           </Button>
           <Button type="button" variant="ghost" onClick={onClose}>
@@ -1418,6 +1355,7 @@ const ALERT_CONTEXT_PARAMS = [
  *  (filter, detail, silence, acknowledge) over the durable rule config. */
 export function AlertsPage() {
   const { permissions, tenant, user } = useAuth()
+  const navigate = useNavigate()
   const metadataScope = JSON.stringify([tenant.id, user.id, permissions.slice().sort()])
   const canReadMetadata = ['alert.read', 'tags.read', 'test.read', 'metrics.read'].every((key) =>
     permissions.includes(key),
@@ -1457,6 +1395,7 @@ export function AlertsPage() {
     scope: string
   } | null>(null)
   const [creating, setCreating] = useState(false)
+  const [trafficRule, setTrafficRule] = useState(false)
   const [choosing, setChoosing] = useState(false)
   const [creatingPreset, setCreatingPreset] = useState<RulePreset | null>(null)
   const [editingWindow, setEditingWindow] = useState<MaintenanceWindow | null>(null)
@@ -1524,6 +1463,33 @@ export function AlertsPage() {
     setParams(next, { replace: true })
   }, [items, params, setParams])
 
+  const silence = useSilenceAlert()
+  const mute = (a: ActiveAlert, minutes: number) =>
+    silence.mutate(
+      { fingerprint: a.fingerprint, minutes },
+      {
+        onSuccess: () =>
+          push({
+            tone: 'success',
+            title:
+              minutes === 0 ? 'Unmuted' : minutes === 60 ? 'Muted for an hour' : 'Muted for a day',
+            message: a.rule_name,
+          }),
+        onError: (e) => push({ tone: 'danger', title: 'That did not work', message: e.message }),
+      },
+    )
+
+  const canAsk = permissions.includes('ai.query')
+  const askWhy = (a: ActiveAlert) => {
+    const about = alertSubject(a)
+    const target = a.labels?.server_address ?? a.labels?.device ?? ''
+    const question =
+      about === a.rule_name
+        ? `Why does "${about}" fire?`
+        : `Why does "${a.rule_name}" fire on ${about}?`
+    void navigate(`/ask?${new URLSearchParams({ question, ...(target ? { target } : {}) })}`)
+  }
+
   const activeColumns: Column<ActiveAlert>[] = [
     {
       key: 'state',
@@ -1546,75 +1512,158 @@ export function AlertsPage() {
     { key: 'rule', header: 'Rule', render: (a) => a.rule_name },
     {
       key: 'series',
-      header: 'Series',
-      render: (a) =>
-        `${a.metric === savedQueryAlertMetric ? 'Saved Explorer query' : a.metric === pathHealthAlertMetric ? 'Owned path error climb' : a.metric}${labelText(a.labels) ? ` {${labelText(a.labels)}}` : ''}`,
+      header: 'What',
+      render: (a) => (
+        <span title={labelText(a.labels)}>
+          {alertSubject(a) === a.rule_name ? watchedThing(a.metric) : alertSubject(a)}
+          {alertSubject(a) === a.rule_name ? null : (
+            <span className="block text-caption text-muted-foreground">{alertReading(a)}</span>
+          )}
+        </span>
+      ),
     },
-    { key: 'value', header: 'Value', numeric: true, render: (a) => String(a.value) },
     { key: 'since', header: 'Since', render: (a) => <DateTime value={a.since} /> },
     {
       key: 'actions',
       header: <span className="sr-only">Actions</span>,
       align: 'end',
       render: (a) => (
-        <Button
-          size="sm"
-          variant="ghost"
-          aria-label={`Details for ${a.rule_name}`}
-          onClick={() => openAlertDetail(a)}
-        >
-          Details
-        </Button>
+        <span className="inline-flex items-center gap-1">
+          <Button
+            size="sm"
+            variant="ghost"
+            aria-label={`Details for ${a.rule_name}`}
+            onClick={() => openAlertDetail(a)}
+          >
+            Details
+          </Button>
+          {canWrite || canAsk ? (
+            <RowActionsMenu
+              label={`Actions for ${a.rule_name}`}
+              actions={[
+                ...(canAsk ? [{ label: 'Ask why', onSelect: () => askWhy(a) }] : []),
+                ...(!canWrite
+                  ? []
+                  : a.silenced_until
+                    ? [{ label: 'Unmute', onSelect: () => mute(a, 0) }]
+                    : [
+                        { label: 'Mute for an hour', onSelect: () => mute(a, 60) },
+                        { label: 'Mute for a day', onSelect: () => mute(a, 1440) },
+                      ]),
+              ]}
+            />
+          ) : null}
+        </span>
       ),
     },
   ]
 
+  const channels = useNotificationChannels() // api-error-covered: channels — the channels card says that they did not load
+  const channelNames = new Map((channels.data?.items ?? []).map((c) => [c.id, c.name]))
+  const tellsWhom = (r: AlertRule) =>
+    (r.channels ?? []).map((c) =>
+      c.type === 'saved' && channels.data
+        ? (channelNames.get(c.channel_id ?? '') ?? CHANNEL_KINDS.saved)
+        : c.type === 'saved'
+          ? '…'
+          : channelLabel(c),
+    )
+
+  const ruleActions = (r: AlertRule): RowAction[] => {
+    const query = r.metric === savedQueryAlertMetric
+    const path = r.metric === pathHealthAlertMetric
+    const flow = r.metric === seasonalFlowAlertMetric
+    const actions: RowAction[] = [
+      { label: 'Edit', onSelect: () => setEditing(r), disabled: !canWrite },
+    ]
+    if (query) actions.push({ label: 'Change the flow query', onSelect: () => setQueryEditing(r) })
+    if (path) actions.push({ label: 'Change the path', onSelect: () => setPathEditing(r) })
+    if (
+      r.type === 'baseline' &&
+      !r.has_tag_filter &&
+      !r.has_dependency_policy &&
+      (canWrite ||
+        (permissions.includes('alert.read') &&
+          (flow
+            ? permissions.includes('flow.read') && permissions.includes('ai.query')
+            : permissions.includes('metrics.read'))))
+    )
+      actions.push({
+        label: r.has_seasonal_source
+          ? 'Change the usual pattern'
+          : 'Learn a daily or weekly pattern',
+        onSelect: () => setSeasonalEditing({ rule: r, scope: metadataScope }),
+      })
+    if (
+      !query &&
+      !path &&
+      !flow &&
+      r.type !== 'trap' &&
+      !r.has_seasonal_source &&
+      (canReadMetadata || canWrite)
+    )
+      actions.push({
+        label: r.has_tag_filter ? 'Change the tests it watches' : 'Only for tests with a tag',
+        onSelect: () => setMetadataEditing({ rule: r, scope: metadataScope }),
+      })
+    if (!flow && !r.has_seasonal_source && (permissions.includes('alert.read') || canWrite))
+      actions.push({
+        label: r.has_dependency_policy
+          ? 'Change what it depends on'
+          : 'Hold it when a device upstream fails',
+        onSelect: () => setDependencyEditing({ rule: r, scope: metadataScope }),
+      })
+    if (!r.has_seasonal_source)
+      actions.push({
+        label: 'View as YAML',
+        onSelect: () =>
+          path
+            ? setPathEditing(r)
+            : setCodeExport({ title: `Export as code: ${r.name}`, code: alertRuleAsCode(r) }),
+      })
+    actions.push({
+      label: 'Delete',
+      tone: 'danger',
+      disabled: !canWrite,
+      onSelect: () => setConfirming({ kind: 'rule', id: r.id, name: r.name }),
+    })
+    return actions
+  }
+
   const ruleColumns: Column<AlertRule>[] = [
-    { key: 'name', header: 'Name', render: (r) => r.name },
+    { key: 'name', header: 'Name', render: (r) => <strong>{r.name}</strong> },
     {
       key: 'metric',
-      header: 'Metric',
-      render: (r) =>
-        r.metric === savedQueryAlertMetric ? (
-          'Saved Explorer query'
-        ) : r.metric === pathHealthAlertMetric ? (
-          'Owned path error climb'
-        ) : watchMetricLabel(r.metric) ? (
-          <span className={styles.metricCell}>
-            <span>{watchMetricLabel(r.metric)}</span>
-            <code>{r.metric}</code>
-          </span>
-        ) : (
-          r.metric
-        ),
-    },
-    {
-      key: 'condition',
-      header: 'Condition',
-      render: (r) =>
-        r.metric === savedQueryAlertMetric
-          ? 'Saved grouped condition'
-          : r.metric === pathHealthAlertMetric
-            ? 'Current minimum error-rate climb'
-            : r.type === 'trap'
-              ? trapCondition(r.trap)
-              : r.type === 'threshold'
-                ? `${r.comparison ?? 'gt'} ${r.threshold ?? 0}`
-                : r.has_seasonal_source
-                  ? 'Seasonal baseline'
-                  : r.metric === seasonalFlowAlertMetric
-                    ? 'Select a saved flow view to resume'
-                    : `baseline ±${r.sensitivity ?? 3}σ`,
+      header: 'Fires when',
+      render: (r) => (
+        <span title={r.metric}>
+          {fallsToZero(r) ?? watchedThing(r.metric)}
+          {fallsToZero(r) ? null : (
+            <span className="block text-caption text-muted-foreground">{ruleCondition(r)}</span>
+          )}
+        </span>
+      ),
     },
     {
       key: 'severity',
       header: 'Severity',
       render: (r) => <Badge tone={severityTone(r.severity)}>{r.severity}</Badge>,
     },
-    { key: 'delivery', header: 'Delivery', render: (r) => channelSummary(r.channels) },
+    {
+      key: 'delivery',
+      header: 'Tells',
+      render: (r) => {
+        const names = tellsWhom(r)
+        return names.length > 0 ? (
+          names.join(', ')
+        ) : (
+          <span className="text-muted-foreground">nobody</span>
+        )
+      },
+    },
     {
       key: 'enabled',
-      header: 'Enabled',
+      header: 'State',
       render: (r) => (
         <Badge tone={r.enabled ? 'success' : 'neutral'}>{r.enabled ? 'on' : 'off'}</Badge>
       ),
@@ -1623,88 +1672,7 @@ export function AlertsPage() {
       key: 'actions',
       header: <span className="sr-only">Actions</span>,
       align: 'end',
-      render: (r) => (
-        <>
-          <Button size="sm" variant="ghost" disabled={!canWrite} onClick={() => setEditing(r)}>
-            Edit
-          </Button>
-          {r.metric !== seasonalFlowAlertMetric &&
-          !r.has_seasonal_source &&
-          (permissions.includes('alert.read') || canWrite) ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              aria-label={`Dependency settings for ${r.name}`}
-              onClick={() => setDependencyEditing({ rule: r, scope: metadataScope })}
-            >
-              Dependency context{r.has_dependency_policy ? ' · configured' : ''}
-            </Button>
-          ) : null}
-          {r.metric === savedQueryAlertMetric ? (
-            <Button size="sm" variant="ghost" onClick={() => setQueryEditing(r)}>
-              Saved query source
-            </Button>
-          ) : null}
-          {r.metric === pathHealthAlertMetric ? (
-            <Button size="sm" variant="ghost" onClick={() => setPathEditing(r)}>
-              Path-error source
-            </Button>
-          ) : null}
-          {r.type === 'baseline' &&
-          !r.has_tag_filter &&
-          !r.has_dependency_policy &&
-          (canWrite ||
-            (permissions.includes('alert.read') &&
-              (r.metric === seasonalFlowAlertMetric
-                ? permissions.includes('flow.read') && permissions.includes('ai.query')
-                : permissions.includes('metrics.read')))) ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              aria-label={`Seasonal baseline for ${r.name}`}
-              onClick={() => setSeasonalEditing({ rule: r, scope: metadataScope })}
-            >
-              Seasonal baseline{r.has_seasonal_source ? ' (set)' : ''}
-            </Button>
-          ) : null}
-          {r.metric !== savedQueryAlertMetric &&
-          r.metric !== pathHealthAlertMetric &&
-          r.metric !== seasonalFlowAlertMetric &&
-          r.type !== 'trap' &&
-          !r.has_seasonal_source &&
-          (canReadMetadata || canWrite) ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              aria-label={`Test tag criteria for ${r.name}`}
-              onClick={() => setMetadataEditing({ rule: r, scope: metadataScope })}
-            >
-              Test tags{r.has_tag_filter ? ' (set)' : ''}
-            </Button>
-          ) : null}
-          {!r.has_seasonal_source ? (
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() =>
-                r.metric === pathHealthAlertMetric
-                  ? setPathEditing(r)
-                  : setCodeExport({ title: `Export as code: ${r.name}`, code: alertRuleAsCode(r) })
-              }
-            >
-              View as YAML
-            </Button>
-          ) : null}
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={!canWrite}
-            onClick={() => setConfirming({ kind: 'rule', id: r.id, name: r.name })}
-          >
-            Delete
-          </Button>
-        </>
-      ),
+      render: (r) => <RowActionsMenu label={`Actions for ${r.name}`} actions={ruleActions(r)} />,
     },
   ]
 
@@ -1742,7 +1710,11 @@ export function AlertsPage() {
         </span>
       ),
     },
-    { key: 'scope', header: 'Scope', render: maintenanceScope },
+    {
+      key: 'scope',
+      header: 'Quiet',
+      render: (w) => maintenanceScope(w, rules.data ?? []),
+    },
     { key: 'reason', header: 'Reason', render: (w) => w.reason || 'none' },
     { key: 'actor', header: 'Actor', render: (w) => w.created_by || 'unavailable' },
     {
@@ -1790,7 +1762,7 @@ export function AlertsPage() {
   ]
 
   return (
-    <Page title="Alerts" subtitle="Firing alerts (engine truth) and the rules that drive them.">
+    <Page title="Alerts" subtitle="What is wrong now, what to watch for, and who hears about it.">
       <div className={styles.stack}>
         {!canWrite ? (
           <p>
@@ -1889,37 +1861,6 @@ export function AlertsPage() {
 
         <Card>
           <CardHeader
-            title="Maintenance windows"
-            actions={
-              <Button disabled={!canWrite} onClick={() => setCreatingWindow(true)}>
-                Schedule window
-              </Button>
-            }
-          />
-          <CardBody>
-            {maintenance.isLoading ? (
-              <LoadingState label="Loading maintenance windows…" />
-            ) : maintenance.isError ? (
-              <ErrorState description="Could not load maintenance windows." />
-            ) : (
-              <Table
-                caption="Maintenance windows"
-                columns={maintenanceColumns}
-                rows={maintenanceWindows}
-                rowKey={(w) => w.id}
-                empty={
-                  <EmptyState
-                    title="No maintenance windows"
-                    description="Scheduled suppressions for planned work appear here."
-                  />
-                }
-              />
-            )}
-          </CardBody>
-        </Card>
-
-        <Card>
-          <CardHeader
             title="Alert rules"
             actions={
               <>
@@ -1943,7 +1884,40 @@ export function AlertsPage() {
                 empty={
                   <EmptyState
                     title="No alert rules"
-                    description="Create a rule to start alerting on any probectl metric."
+                    description="Create a rule to hear when something goes wrong."
+                  />
+                }
+              />
+            )}
+          </CardBody>
+        </Card>
+
+        <NotificationChannelsCard />
+
+        <Card>
+          <CardHeader
+            title="Maintenance windows"
+            actions={
+              <Button disabled={!canWrite} onClick={() => setCreatingWindow(true)}>
+                Schedule window
+              </Button>
+            }
+          />
+          <CardBody>
+            {maintenance.isLoading ? (
+              <LoadingState label="Loading maintenance windows…" />
+            ) : maintenance.isError ? (
+              <ErrorState description="Could not load maintenance windows." />
+            ) : (
+              <Table
+                caption="Maintenance windows"
+                columns={maintenanceColumns}
+                rows={maintenanceWindows}
+                rowKey={(w) => w.id}
+                empty={
+                  <EmptyState
+                    title="No maintenance windows"
+                    description="Scheduled suppressions for planned work appear here."
                   />
                 }
               />
@@ -1987,6 +1961,7 @@ export function AlertsPage() {
           onClose={() => setChoosing(false)}
           onChoose={(kind, subject) => {
             setChoosing(false)
+            if (kind === 'traffic-rate') return setTrafficRule(true)
             if (kind === 'flow-query') return setQueryEditing(true)
             if (kind === 'path-errors') return setPathEditing(true)
             if (kind === 'seasonal-flow') return setSeasonalEditing({ scope: metadataScope })
@@ -1995,6 +1970,7 @@ export function AlertsPage() {
           }}
         />
       ) : null}
+      {trafficRule ? <TrafficRuleDialog onClose={() => setTrafficRule(false)} /> : null}
       {creating ? (
         <RuleForm
           preset={creatingPreset ?? undefined}
@@ -2149,7 +2125,10 @@ function OncallRoutingCard() {
 
   return (
     <Card>
-      <CardHeader title="Notification routing" />
+      <CardHeader
+        title="Tickets and paging"
+        description="Connections that this server's operator set up: they open a ticket or page someone for every incident, and close it again."
+      />
       <CardBody>
         {!canTest ? <p>Requires incident.write permission to send connector tests.</p> : null}
         {status.isLoading ? (
@@ -2158,51 +2137,47 @@ function OncallRoutingCard() {
           <ErrorState description="Could not load notification routing." />
         ) : (
           <div className={styles.routingStack}>
-            <p className={styles.notice}>
-              <Badge tone={status.data?.configured ? 'success' : 'neutral'}>
-                {status.data?.configured ? 'configured' : 'off'}
-              </Badge>
-              {status.data?.summary}
-            </p>
-            <p className={styles.muted}>
-              Provider choices:{' '}
-              {(status.data?.supported_providers ?? []).map(providerLabel).join(', ')}
-            </p>
-            {!status.data?.configured || !status.data.dispatcher_running ? (
+            {status.data?.configured && !status.data.dispatcher_running ? (
               <div className={styles.workflowBlocked} role="status">
-                <strong>Notification delivery blocked</strong>
-                <span>
-                  {status.data?.configured
-                    ? 'Connectors exist, but the dispatcher is unavailable.'
-                    : 'No tenant-routed connector is configured.'}
-                </span>
-                <Link to="/docs/api#oncall-setup">Open notification-routing setup</Link>
+                <strong>Nothing is sent right now</strong>
+                <span>Connections are set up, but the part that sends is not running.</span>
               </div>
             ) : null}
-            <Table
-              caption="Incident connectors"
-              columns={outboundColumns}
-              rows={status.data?.outbound ?? []}
-              rowKey={(c) => c.id}
-              empty={
-                <EmptyState
-                  title="No incident connectors"
-                  description="Configured connectors for this tenant appear here with redacted endpoints and credentials."
+            {!status.data?.configured ? (
+              <p>
+                None is set up. The server&apos;s operator can connect{' '}
+                {(status.data?.supported_providers ?? []).map(providerLabel).join(', ')}.{' '}
+                <Link to="/docs/api#oncall-setup">How to connect one</Link>
+              </p>
+            ) : null}
+            {status.data?.configured ? (
+              <>
+                <Table
+                  caption="Incident connectors"
+                  columns={outboundColumns}
+                  rows={status.data?.outbound ?? []}
+                  rowKey={(c) => c.id}
+                  empty={
+                    <EmptyState
+                      title="No incident connectors"
+                      description="Configured connectors for this tenant appear here with redacted endpoints and credentials."
+                    />
+                  }
                 />
-              }
-            />
-            <Table
-              caption="Inbound status webhooks"
-              columns={inboundColumns}
-              rows={status.data?.inbound ?? []}
-              rowKey={(c) => c.id}
-              empty={
-                <EmptyState
-                  title="No inbound status webhooks"
-                  description="Inbound resolution sync credentials for this tenant appear here."
+                <Table
+                  caption="Inbound status webhooks"
+                  columns={inboundColumns}
+                  rows={status.data?.inbound ?? []}
+                  rowKey={(c) => c.id}
+                  empty={
+                    <EmptyState
+                      title="No inbound status webhooks"
+                      description="Inbound resolution sync credentials for this tenant appear here."
+                    />
+                  }
                 />
-              }
-            />
+              </>
+            ) : null}
           </div>
         )}
       </CardBody>

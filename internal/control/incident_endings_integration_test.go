@@ -1,0 +1,165 @@
+// SPDX-License-Identifier: BUSL-1.1
+//
+// Use of this source code is governed by the Business Source License 1.1
+// in the LICENSE file at the root of this repository; on its Change Date
+// each version converts to the Mozilla Public License 2.0.
+
+//go:build integration
+
+package control
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/ctlplne/probectl/internal/alert"
+	"github.com/ctlplne/probectl/internal/incident"
+	"github.com/ctlplne/probectl/internal/store"
+	"github.com/ctlplne/probectl/internal/tenancy"
+)
+
+// An incident ends by itself once everything in it is over, and not a minute earlier: not
+// while an alert still fires, not while it may flap, not right after a restart, and not
+// after a person opened it again.
+func TestAnIncidentEndsWhenEverythingInItIsOver(t *testing.T) {
+	f := newRoleExplanationAPIFixture(t)
+	owner, other := f.tenants[0], f.tenants[1]
+	now := time.Now()
+	correlator := BuildCorrelator(f.pool, 10*time.Minute, f.server.log)
+	sink := AlertSink(correlator, f.server.log)
+	alertAbout := func(tenant, host string) alert.Alert {
+		return alert.Alert{TenantID: tenant, RuleID: "rule-down", RuleName: "Test failing", Metric: alert.ProbeSuccessMetric,
+			Severity: alert.SeverityCritical, Labels: map[string]string{"server_address": host}}
+	}
+	send := func(tenant, host string, state alert.State, ago time.Duration) {
+		t.Helper()
+		a := alertAbout(tenant, host)
+		a.State, a.At = state, time.Now().Add(-ago)
+		sink(t.Context(), a)
+	}
+	detect := func(tenant, target string, ago time.Duration) {
+		t.Helper()
+		if _, err := correlator.Ingest(t.Context(), incident.Signal{TenantID: tenant, Plane: "threat", Kind: "ndr.beaconing", Severity: incident.SeverityWarning,
+			Title: "Periodic beaconing", Target: target, OccurredAt: time.Now().Add(-ago)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// evaluator publishes what fires, as the leader does after every pass.
+	evaluator := func(tenant string, since time.Duration, hosts ...string) {
+		t.Helper()
+		f.in(tenant, func(ctx context.Context, sc tenancy.Scope) error {
+			var active []alert.ActiveAlert
+			for _, host := range hosts {
+				a := alertAbout(tenant, host)
+				active = append(active, alert.ActiveAlert{Fingerprint: "fp-" + host, RuleID: a.RuleID, RuleName: a.RuleName, Severity: a.Severity,
+					Metric: a.Metric, Labels: a.Labels, Since: now.Add(-time.Hour), LastSeenAt: now})
+			}
+			return (store.AlertActiveState{}).Replace(ctx, sc, active, now, now.Add(-since), 30*time.Second)
+		})
+	}
+	read := func(tenant string) map[string]incident.Incident {
+		t.Helper()
+		byTarget := map[string]incident.Incident{}
+		f.in(tenant, func(ctx context.Context, sc tenancy.Scope) error {
+			all, _, err := (store.Incidents{}).List(ctx, sc, 100)
+			for _, inc := range all {
+				byTarget[inc.Target] = inc
+			}
+			return err
+		})
+		return byTarget
+	}
+	var told []string
+	ender := NewIncidentEnder(f.pool, 10*time.Minute, 24*time.Hour, func(_ context.Context, inc incident.Incident) { told = append(told, inc.Target) }, f.server.log)
+	ender.now = func() time.Time { return now }
+	look := func() {
+		t.Helper()
+		if err := ender.look(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const (
+		recovered  = "192.0.2.1"
+		failing    = "192.0.2.2"
+		justNow    = "192.0.2.3"
+		mixed      = "192.0.2.4"
+		forgotten  = "192.0.2.5"
+		reopened   = "192.0.2.6"
+		oldFinding = "10.0.0.5→203.0.113.1:443"
+		newFinding = "10.0.0.5→203.0.113.2:443"
+	)
+	send(owner, recovered, alert.StateFiring, 3*time.Hour)
+	send(owner, recovered, alert.StateResolved, time.Hour)
+	send(owner, failing, alert.StateFiring, 72*time.Hour)
+	send(owner, justNow, alert.StateFiring, 3*time.Hour)
+	send(owner, justNow, alert.StateResolved, 5*time.Minute)
+	send(owner, mixed, alert.StateFiring, 3*time.Hour)
+	detect(owner, mixed, 3*time.Hour)
+	send(owner, mixed, alert.StateResolved, 2*time.Hour)
+	send(owner, forgotten, alert.StateFiring, 26*time.Hour) // its rule was deleted: nobody reported the end
+	send(owner, reopened, alert.StateFiring, 5*time.Hour)
+	send(owner, reopened, alert.StateResolved, 4*time.Hour)
+	detect(owner, oldFinding, 25*time.Hour)
+	detect(owner, newFinding, 23*time.Hour)
+	// The other tenant has the same rule about the same address, and it still fails.
+	send(other, recovered, alert.StateFiring, 3*time.Hour)
+	evaluator(other, time.Hour, recovered)
+
+	// The control plane started a minute ago. No alert fires yet, which says nothing.
+	evaluator(owner, time.Minute)
+	look()
+	for target, inc := range read(owner) {
+		if ended := inc.Status == incident.StatusResolved; ended != (target == oldFinding) {
+			t.Errorf("right after a restart the incident about %s is %s", target, inc.Status)
+		}
+	}
+
+	evaluator(owner, time.Hour, failing)
+	look()
+	got := read(owner)
+	for target, want := range map[string]incident.Resolution{recovered: incident.ResolvedAlertsOver, reopened: incident.ResolvedAlertsOver,
+		forgotten: incident.ResolvedQuiet, oldFinding: incident.ResolvedQuiet, failing: "", justNow: "", mixed: "", newFinding: ""} {
+		inc := got[target]
+		if inc.Resolution != want || (inc.Status == incident.StatusResolved) != (want != "") {
+			t.Errorf("the incident about %s is %s by %q, want %q", target, inc.Status, inc.Resolution, want)
+		}
+	}
+	if inc := got[recovered]; inc.SignalCount != 2 || inc.ResolvedAt == nil || !inc.ResolvedAt.Equal(inc.LastSeenAt) {
+		t.Errorf("the recovered incident is %+v, want it to end when the alert did", inc)
+	}
+	if len(told) != 4 {
+		t.Errorf("told about %v, want the four that ended", told)
+	}
+	if inc := read(other)[recovered]; inc.Status != incident.StatusOpen {
+		t.Errorf("one tenant's quiet ended another tenant's incident: %+v", inc)
+	}
+
+	// A person opens one again: it stays open until something new happens in it.
+	f.in(owner, func(ctx context.Context, sc tenancy.Scope) error {
+		_, err := (store.Incidents{}).Reopen(ctx, sc, got[reopened].ID)
+		if err != nil {
+			return err
+		}
+		var recorded int
+		if err := sc.Q.QueryRow(ctx, `SELECT count(*) FROM audit_events WHERE tenant_id = $1 AND action = 'incident.resolve' AND actor = 'system'`,
+			sc.Tenant.String()).Scan(&recorded); err != nil {
+			return err
+		}
+		if recorded != 4 {
+			t.Errorf("%d endings in the audit stream, want 4", recorded)
+		}
+		return nil
+	})
+	look()
+	if inc := read(owner)[reopened]; inc.Status != incident.StatusOpen || inc.Resolution != "" {
+		t.Errorf("a reopened incident was closed again: %+v", inc)
+	}
+	send(owner, reopened, alert.StateResolved, 0) // the test recovered again meanwhile
+	now = now.Add(2 * time.Hour)
+	evaluator(owner, time.Hour, failing)
+	look()
+	if inc := read(owner)[reopened]; inc.Status != incident.StatusResolved || inc.SignalCount != 3 {
+		t.Errorf("after something new the reopened incident is %+v, want it to end", inc)
+	}
+}

@@ -1589,6 +1589,7 @@ type ChangeGitLabPush struct {
 }
 
 type ChannelSpec struct {
+	ChannelId  string   `json:"channel_id,omitempty"`
 	Recipients []string `json:"recipients,omitempty"`
 	Secret     string   `json:"secret,omitempty"`
 	Type       string   `json:"type"`
@@ -1837,7 +1838,7 @@ type CustomDashboardList struct {
 	Items []CustomDashboard `json:"items"`
 }
 
-// One panel. test_metric charts one measurement for 1-10 of the tenant's tests (latency, availability, loss or rtt); stat shows one live count (open_incidents, firing_alerts, failing_tests or agents_online); alerts lists firing alerts, optionally only those for up to 10 tests; flow_top shows the top talkers in the window.
+// One panel. test_metric charts one measurement for 1-10 of the tenant's tests (latency, availability, loss or rtt); test_grid shows the average of the same measurements in a colored grid, a row for each test and a column for each agent; stat shows one live count (open_incidents, firing_alerts, failing_tests or agents_online); alerts lists firing alerts, optionally only those for up to 10 tests; flow_top lists the largest traffic in the window and flow_chart draws it over time, both split by src, dst, pair, port, as_name or site (flow_top defaults to pair).
 type CustomDashboardPanel struct {
 	Id      string   `json:"id,omitempty"`
 	Kind    string   `json:"kind"`
@@ -3762,6 +3763,7 @@ type Incident struct {
 	Id                   string                        `json:"id,omitempty"`
 	LastSeenAt           string                        `json:"last_seen_at,omitempty"`
 	Prefix               string                        `json:"prefix,omitempty"`
+	Resolution           string                        `json:"resolution,omitempty"`
 	ResolvedAt           string                        `json:"resolved_at,omitempty"`
 	Severity             string                        `json:"severity,omitempty"`
 	SignalCount          int                           `json:"signal_count,omitempty"`
@@ -4756,6 +4758,47 @@ type NetworkName struct {
 type NetworkNameList struct {
 	Configured bool          `json:"configured"`
 	Items      []NetworkName `json:"items"`
+}
+
+type NotificationChannel struct {
+	CreatedAt       string   `json:"created_at"`
+	FailedAt        string   `json:"failed_at,omitempty"`
+	HasSecret       bool     `json:"has_secret"`
+	Id              string   `json:"id"`
+	Incidents       string   `json:"incidents"`
+	LastSentAt      string   `json:"last_sent_at,omitempty"`
+	Name            string   `json:"name"`
+	Problem         string   `json:"problem,omitempty"`
+	Recipients      []string `json:"recipients"`
+	Summary         string   `json:"summary"`
+	SummaryNextAt   string   `json:"summary_next_at,omitempty"`
+	SummarySentAt   string   `json:"summary_sent_at,omitempty"`
+	SummaryTimeZone string   `json:"summary_time_zone"`
+	To              string   `json:"to"`
+	Type            string   `json:"type"`
+	UpdatedAt       string   `json:"updated_at"`
+	UsedBy          []string `json:"used_by"`
+}
+
+type NotificationChannelInput struct {
+	Incidents       string   `json:"incidents,omitempty"`
+	Name            string   `json:"name"`
+	Recipients      []string `json:"recipients,omitempty"`
+	Secret          string   `json:"secret,omitempty"`
+	Summary         string   `json:"summary,omitempty"`
+	SummaryTimeZone string   `json:"summary_time_zone,omitempty"`
+	Type            string   `json:"type"`
+	Url             string   `json:"url,omitempty"`
+}
+
+type NotificationChannelList struct {
+	EmailReady bool                  `json:"email_ready"`
+	Items      []NotificationChannel `json:"items"`
+}
+
+type NotificationChannelTest struct {
+	Accepted bool   `json:"accepted"`
+	Type     string `json:"type"`
 }
 
 // An OpenTelemetry sender's token, without the secret.
@@ -12204,6 +12247,90 @@ func (c *Client) VerifyNmsImportBeforeApply(ctx context.Context, req VerifyNmsIm
 		return nil, err
 	}
 	return out, nil
+}
+
+// List the places this tenant hears from probectl
+type ListNotificationChannelsRequest struct {
+}
+
+func (c *Client) ListNotificationChannels(ctx context.Context, req ListNotificationChannelsRequest) (*NotificationChannelList, error) {
+	path := "/v1/notification-channels"
+	query := url.Values{}
+	var out NotificationChannelList
+	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Add a notification channel
+type CreateNotificationChannelRequest struct {
+	Body *NotificationChannelInput `json:"-"`
+}
+
+func (c *Client) CreateNotificationChannel(ctx context.Context, req CreateNotificationChannelRequest) (*NotificationChannel, error) {
+	path := "/v1/notification-channels"
+	query := url.Values{}
+	var out NotificationChannel
+	if err := c.doJSON(ctx, http.MethodPost, path, query, req.Body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Change a notification channel
+type UpdateNotificationChannelRequest struct {
+	Id   string                    `json:"-"`
+	Body *NotificationChannelInput `json:"-"`
+}
+
+func (c *Client) UpdateNotificationChannel(ctx context.Context, req UpdateNotificationChannelRequest) (*NotificationChannel, error) {
+	path := "/v1/notification-channels/{id}"
+	if req.Id == "" {
+		return nil, fmt.Errorf("id is required")
+	}
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(req.Id))
+	query := url.Values{}
+	var out NotificationChannel
+	if err := c.doJSON(ctx, http.MethodPut, path, query, req.Body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Remove a notification channel
+type DeleteNotificationChannelRequest struct {
+	Id string `json:"-"`
+}
+
+func (c *Client) DeleteNotificationChannel(ctx context.Context, req DeleteNotificationChannelRequest) error {
+	path := "/v1/notification-channels/{id}"
+	if req.Id == "" {
+		return fmt.Errorf("id is required")
+	}
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(req.Id))
+	query := url.Values{}
+	return c.doJSON(ctx, http.MethodDelete, path, query, nil, nil)
+}
+
+// Send a test message to a channel
+type TestNotificationChannelRequest struct {
+	Id   string          `json:"-"`
+	Body *map[string]any `json:"-"`
+}
+
+func (c *Client) TestNotificationChannel(ctx context.Context, req TestNotificationChannelRequest) (*NotificationChannelTest, error) {
+	path := "/v1/notification-channels/{id}/test"
+	if req.Id == "" {
+		return nil, fmt.Errorf("id is required")
+	}
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(req.Id))
+	query := url.Values{}
+	var out NotificationChannelTest
+	if err := c.doJSON(ctx, http.MethodPost, path, query, req.Body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // Read first-run onboarding checklist progress

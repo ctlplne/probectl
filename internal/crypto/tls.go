@@ -535,3 +535,13 @@ func origin(u *url.URL) string {
 	}
 	return scheme + "://" + host + ":" + port
 }
+
+// IsCertificateError reports whether a connection failed because the other side's certificate
+// was not accepted.
+func IsCertificateError(err error) bool {
+	var refused *tls.CertificateVerificationError
+	var authority x509.UnknownAuthorityError
+	var host x509.HostnameError
+	var invalid x509.CertificateInvalidError
+	return errors.As(err, &refused) || errors.As(err, &authority) || errors.As(err, &host) || errors.As(err, &invalid)
+}

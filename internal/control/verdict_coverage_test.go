@@ -113,6 +113,7 @@ var verdictSurfaceKinds = map[string]string{
 	"GET /v1/device-discovery/collectors":                  recordSurface,
 	"GET /v1/device-discovery/devices":                     recordSurface,
 	"GET /v1/flow-senders":                                 recordSurface,
+	"GET /v1/notification-channels":                        recordSurface,
 	"GET /v1/public-data":                                  recordSurface,
 	"GET /v1/opendata/networks":                            recordSurface,
 	"GET /v1/custom-dashboards":                            recordSurface,

@@ -152,7 +152,7 @@ func TestShippedIncidentsPageAndTicketOnlyTheirTenantsProviders(t *testing.T) {
 		testsupport.RenderUI(t, testsupport.RenderSpec{
 			URL: stack.BaseURL + "/ui/alerts", CAFile: stack.CAFile, TrustCertFiles: stack.TrustCerts(),
 			Cookies: []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: lane.cookie}},
-			Expect:  []string{"Notification routing", lane.desk.host},
+			Expect:  []string{"Tickets and paging", lane.desk.host},
 			Absent:  append([]string{sibling.desk.host}, append(lane.desk.secrets(), sibling.desk.secrets()...)...),
 			Theme:   []string{"light", "dark"}[i],
 		})

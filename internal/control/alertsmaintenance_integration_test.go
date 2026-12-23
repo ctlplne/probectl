@@ -264,7 +264,7 @@ func TestReplicaAlertActionsCommitWithAuditAndPreserveOperatorState(t *testing.T
 	srv.sharedAlerts = pgSharedAlertStore{pool: db.Pool()}
 	for _, tenant := range []string{blocked, other} {
 		err := tenancy.InTenant(tenancy.WithTenant(t.Context(), tenancy.ID(tenant)), db.Pool(), func(ctx context.Context, sc tenancy.Scope) error {
-			return (store.AlertActiveState{}).Replace(ctx, sc, []alert.ActiveAlert{*newStubAlertState().items["fp-1"]}, time.Now(), 30*time.Second)
+			return (store.AlertActiveState{}).Replace(ctx, sc, []alert.ActiveAlert{*newStubAlertState().items["fp-1"]}, time.Now(), time.Now(), 30*time.Second)
 		})
 		if err != nil {
 			t.Fatal(err)

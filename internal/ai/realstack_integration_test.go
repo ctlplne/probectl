@@ -1289,7 +1289,7 @@ func (tn *rcaTenant) renderCitedTestTags(t *testing.T, st *shipped.Stack, other 
 
 func (tn *rcaTenant) renderAsk(t *testing.T, st *shipped.Stack, other *rcaTenant) {
 	t.Helper()
-	expect := []string{"Ask probectl", "Built-in · local/air-gapped", "root cause grounded", "Root cause cited:", "Evidence", "bgp"}
+	expect := []string{"Ask probectl", "Built-in · local/air-gapped", "backed by evidence", "Evidence:", "Where it looked", "bgp"}
 	if tn.prefix == prefixA {
 		expect = append(expect, prefixA, "AS"+strconv.Itoa(hijackerA), tn.ruleName, "network", "metrics")
 	} else {

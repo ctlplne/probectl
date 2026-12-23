@@ -130,7 +130,7 @@ func (s *Server) authorizeFlowViewDefinitionContext(ctx context.Context, p *auth
 			}
 			return mapFlowViewError(flow.ErrQueryViewStaleTag)
 		}
-		return apierror.Validation("saved flow query definition is invalid")
+		return apierror.Validation("the saved flow query is not valid: " + err.Error())
 	}
 	var resolved flow.ResolvedQueryFilters
 	if bound {
@@ -409,7 +409,7 @@ func (s *Server) saveFlowViewDefinition(ctx context.Context, p *auth.Principal, 
 		if errors.Is(err, flow.ErrQueryViewConflict) || errors.Is(err, flow.ErrQueryViewBudget) {
 			return flow.SavedQueryView{}, mapFlowViewError(err)
 		}
-		return flow.SavedQueryView{}, apierror.Validation("saved flow query definition is invalid")
+		return flow.SavedQueryView{}, apierror.Validation("the saved flow query is not valid: " + err.Error())
 	}
 	if bound {
 		resolved, resolveErr := flow.ResolveQueryFiltersWithVocabulary(ctx, p.TenantID,

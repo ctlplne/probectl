@@ -287,6 +287,21 @@ export function AnswerView({
     g.items.sort((a, b) => (b.occurred_at ?? '').localeCompare(a.occurred_at ?? '')),
   )
   const planes = groups.map((g) => g.plane)
+  const numbers = new Map(groups.flatMap((g) => g.items).map((e, i) => [e.id, i + 1]))
+  const citation = (id: string) => (
+    <a
+      key={id}
+      href={`#ev-${id}`}
+      className={styles.cite}
+      aria-label={`${numbers.get(id)}: ${answer.evidence.find((e) => e.id === id)?.title ?? id}`}
+      onClick={(ev) => {
+        ev.preventDefault()
+        focusEvidence(id)
+      }}
+    >
+      {numbers.get(id)}
+    </a>
+  )
 
   useEffect(() => {
     if (
@@ -410,19 +425,7 @@ export function AnswerView({
           {rootCauseCitations.length > 0 ? (
             <p className={[styles.cites, styles.rootCites].join(' ')}>
               <span className={styles.citeLabel}>{t('ask.rootCauseCited')}</span>
-              {rootCauseCitations.map((c) => (
-                <a
-                  key={c.evidence_id}
-                  href={`#ev-${c.evidence_id}`}
-                  className={styles.cite}
-                  onClick={(ev) => {
-                    ev.preventDefault()
-                    focusEvidence(c.evidence_id)
-                  }}
-                >
-                  {c.evidence_id}
-                </a>
-              ))}
+              {rootCauseCitations.map((c) => citation(c.evidence_id))}
             </p>
           ) : null}
           <p className={styles.provenance}>
@@ -450,42 +453,6 @@ export function AnswerView({
         </CardBody>
       </Card>
 
-      {investigationPlan.length > 0 ? (
-        <Card>
-          <CardHeader title={t('ask.investigation.title')} />
-          <CardBody>
-            <ol className={styles.plan} aria-label={t('ask.investigation.aria')}>
-              {investigationPlan.map((step) => (
-                <li key={`${step.step}-${step.domain}`} className={styles.planStep}>
-                  <div className={styles.planTopline}>
-                    <span className={styles.planIndex}>{step.step}</span>
-                    <span className={styles.planDomain}>{step.domain}</span>
-                    <Badge tone={planTone(step.status)}>{planStatusLabel(step.status, t)}</Badge>
-                    {step.read_only ? <Badge tone="neutral">{t('ask.plan.readOnly')}</Badge> : null}
-                  </div>
-                  <p className={styles.planGoal}>{step.goal}</p>
-                  <p className={styles.planMeta}>
-                    {[
-                      formatCount(
-                        step.evidence_count ?? 0,
-                        t('ask.signal.singular'),
-                        t('ask.signal.plural'),
-                        locale,
-                      ),
-                      step.node_id ? t('ask.plan.node', { id: step.node_id }) : '',
-                      step.reason ?? '',
-                      step.truncated ? t('ask.plan.truncated') : '',
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </p>
-                </li>
-              ))}
-            </ol>
-          </CardBody>
-        </Card>
-      ) : null}
-
       {groundedFindings.length > 0 ? (
         <Card>
           <CardHeader title={t('ask.findings.title')} />
@@ -496,19 +463,7 @@ export function AnswerView({
                   <p className={styles.statement}>{f.statement}</p>
                   <p className={styles.cites}>
                     <span className={styles.citeLabel}>{t('ask.cited')}</span>
-                    {f.citations.map((c) => (
-                      <a
-                        key={c.evidence_id}
-                        href={`#ev-${c.evidence_id}`}
-                        className={styles.cite}
-                        onClick={(ev) => {
-                          ev.preventDefault()
-                          focusEvidence(c.evidence_id)
-                        }}
-                      >
-                        {c.evidence_id}
-                      </a>
-                    ))}
+                    {f.citations.map((c) => citation(c.evidence_id))}
                   </p>
                 </li>
               ))}
@@ -543,7 +498,7 @@ export function AnswerView({
                           .filter(Boolean)
                           .join(' ')}
                       >
-                        <span className={styles.evId}>{e.id}</span>
+                        <span className={styles.evId}>{numbers.get(e.id)}</span>
                         <div className={styles.evBody}>
                           <div className={styles.evRow}>
                             {e.severity ? <Badge tone="neutral">{e.severity}</Badge> : null}
@@ -578,6 +533,42 @@ export function AnswerView({
                 </ul>
               </section>
             ))}
+          </CardBody>
+        </Card>
+      ) : null}
+
+      {investigationPlan.length > 0 ? (
+        <Card>
+          <CardHeader title={t('ask.investigation.title')} />
+          <CardBody>
+            <ol className={styles.plan} aria-label={t('ask.investigation.aria')}>
+              {investigationPlan.map((step) => (
+                <li key={`${step.step}-${step.domain}`} className={styles.planStep}>
+                  <div className={styles.planTopline}>
+                    <span className={styles.planIndex}>{step.step}</span>
+                    <span className={styles.planDomain}>{step.domain}</span>
+                    <Badge tone={planTone(step.status)}>{planStatusLabel(step.status, t)}</Badge>
+                    {step.read_only ? <Badge tone="neutral">{t('ask.plan.readOnly')}</Badge> : null}
+                  </div>
+                  <p className={styles.planGoal}>{step.goal}</p>
+                  <p className={styles.planMeta}>
+                    {[
+                      formatCount(
+                        step.evidence_count ?? 0,
+                        t('ask.signal.singular'),
+                        t('ask.signal.plural'),
+                        locale,
+                      ),
+                      step.node_id ? t('ask.plan.node', { id: step.node_id }) : '',
+                      step.reason ?? '',
+                      step.truncated ? t('ask.plan.truncated') : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </p>
+                </li>
+              ))}
+            </ol>
           </CardBody>
         </Card>
       ) : null}

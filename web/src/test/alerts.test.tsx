@@ -9,6 +9,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderApp } from './renderApp'
 import { jsonResponse } from './fetchStub'
+import type { NotificationChannel } from '../api/sdk.gen'
 import type {
   ActiveAlert,
   AlertDependencyWorkflow,
@@ -19,6 +20,23 @@ import type {
 /** A stateful stub standing in for the S16 backend: rules CRUD + an "engine"
  *  whose silence/ack mutations return engine truth (the UI must render what
  *  the engine answered, never its own derived state). */
+function channelNamed(name: string, type: NotificationChannel['type']): NotificationChannel {
+  return {
+    id: `c-${name}`,
+    name,
+    type,
+    to: 'hooks.example',
+    recipients: [],
+    has_secret: false,
+    incidents: 'none',
+    summary: 'none',
+    summary_time_zone: 'UTC',
+    used_by: [],
+    created_at: '2026-06-04T11:00:00Z',
+    updated_at: '2026-06-04T11:00:00Z',
+  }
+}
+
 function alertsBackend() {
   const since = '2026-06-04T12:00:00Z'
   const now = Date.now()
@@ -121,7 +139,8 @@ function alertsBackend() {
       ],
       supported_providers: ['pagerduty', 'opsgenie', 'slack', 'teams', 'servicenow', 'jira'],
     },
-    channelTests: [] as Record<string, unknown>[],
+    channels: [channelNamed('NOC', 'slack')],
+    channelTests: [] as string[],
     connectorTests: [] as string[],
     workflowDependency: undefined as AlertDependencyWorkflow | undefined,
     workflowOperations: [] as Array<{
@@ -314,9 +333,32 @@ function alertsBackend() {
       state.maintenance = state.maintenance.filter((x) => x.id !== maintenanceMatch[1])
       return new Response(null, { status: 204 })
     }
-    if (url.endsWith('/v1/alerts/test-channel') && method === 'POST') {
-      state.channelTests.push(body)
-      return jsonResponse({ accepted: true, type: (body.channel as { type?: string })?.type }, 202)
+    if (url.endsWith('/v1/notification-channels')) {
+      if (method === 'GET') return jsonResponse({ items: state.channels, email_ready: false })
+      const { url: address, secret, ...input } = body as { url?: string; secret?: string }
+      const added = {
+        ...channelNamed('', 'slack'),
+        ...input,
+        id: `c${state.channels.length + 1}`,
+        to: address ? new URL(address).host : '',
+        has_secret: Boolean(secret),
+      }
+      state.channels.push(added)
+      return jsonResponse(added, 201)
+    }
+    const channelMatch = url.match(/\/v1\/notification-channels\/([^/]+)(\/test)?$/)
+    if (channelMatch) {
+      const channel = state.channels.find((each) => each.id === channelMatch[1])
+      if (channelMatch[2]) {
+        state.channelTests.push(`${channelMatch[1]} ${String(body.message)}`)
+        return jsonResponse({ accepted: true, type: channel?.type }, 202)
+      }
+      if (method === 'DELETE') {
+        state.channels = state.channels.filter((each) => each !== channel)
+        return new Response(null, { status: 204 })
+      }
+      Object.assign(channel!, body)
+      return jsonResponse(channel)
     }
     if (url.endsWith('/v1/oncall/status') && method === 'GET') {
       return jsonResponse(state.oncall)
@@ -380,6 +422,13 @@ function alertsBackend() {
   return { state, fetcher }
 }
 
+/** Opens the menu of a rule's row and gives the item with that name. */
+async function ruleAction(rule: string, name: string) {
+  const table = await screen.findByRole('table', { name: 'Alert rules' })
+  await userEvent.click(within(table).getByRole('button', { name: `Actions for ${rule}` }))
+  return within(table).getByRole('menuitem', { name })
+}
+
 /** Create rule opens "what do you want to watch"; a custom metric opens the full form. */
 async function openCustomRuleForm() {
   await userEvent.click(screen.getByRole('button', { name: 'Create rule' }))
@@ -402,8 +451,7 @@ describe('alerting surface (S-FE1)', () => {
         permissions: ['alert.read', 'alert.write', 'tags.read', 'test.read', 'metrics.read'],
       },
     })
-    const button = await screen.findByRole('button', { name: 'Test tag criteria for rtt high' })
-    await userEvent.click(button)
+    await userEvent.click(await ruleAction('rtt high', 'Only for tests with a tag'))
     const dialog = await screen.findByRole('dialog', { name: 'Current test tags: rtt high' })
     expect(within(dialog).getByRole('button', { name: 'Load current criteria' })).toBeEnabled()
     expect(state.requests.filter((r) => r.method !== 'GET')).toHaveLength(0)
@@ -485,12 +533,15 @@ describe('alerting surface (S-FE1)', () => {
     await screen.findByRole('table', { name: 'Alert rules' })
     expect(screen.getByRole('button', { name: 'Create rule' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Schedule window' })).toBeDisabled()
-    for (const tableName of ['Alert rules', 'Maintenance windows']) {
-      const table = screen.getByRole('table', { name: tableName })
-      expect(within(table).getByRole('button', { name: 'Edit' })).toBeDisabled()
-      expect(within(table).getByRole('button', { name: 'Delete' })).toBeDisabled()
-      expect(within(table).getByRole('button', { name: 'View as YAML' })).toBeEnabled()
-    }
+    const windows = screen.getByRole('table', { name: 'Maintenance windows' })
+    expect(within(windows).getByRole('button', { name: 'Edit' })).toBeDisabled()
+    expect(within(windows).getByRole('button', { name: 'Delete' })).toBeDisabled()
+    expect(within(windows).getByRole('button', { name: 'View as YAML' })).toBeEnabled()
+    expect(await ruleAction('rtt high', 'Edit')).toBeDisabled()
+    expect(screen.getByRole('menuitem', { name: 'Delete' })).toBeDisabled()
+    expect(screen.getByRole('menuitem', { name: 'View as YAML' })).toBeEnabled()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('button', { name: 'Add a channel' })).not.toBeInTheDocument()
     expect(
       within(screen.getByRole('table', { name: 'Incident connectors' })).getByRole('button', {
         name: 'Test',
@@ -554,7 +605,7 @@ describe('alerting surface (S-FE1)', () => {
 
     // The rules table shows the configured rule.
     expect(
-      within(screen.getByRole('table', { name: 'Alert rules' })).getByText('gt 100'),
+      within(screen.getByRole('table', { name: 'Alert rules' })).getByText('above 100'),
     ).toBeDefined()
   })
 
@@ -586,7 +637,7 @@ describe('alerting surface (S-FE1)', () => {
     })
     await userEvent.selectOptions(within(dialog).getByLabelText('Time zone'), 'UTC')
     await userEvent.selectOptions(within(dialog).getByLabelText('Recurrence'), 'weekly')
-    await userEvent.type(within(dialog).getByLabelText('Rule IDs'), 'r1')
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: 'rtt high' }))
     await userEvent.type(within(dialog).getByLabelText('Match labels'), 'target=db')
     await userEvent.type(within(dialog).getByLabelText('Reason'), 'kernel upgrade')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Schedule window' }))
@@ -610,8 +661,7 @@ describe('alerting surface (S-FE1)', () => {
       me: { permissions: ['alert.read', 'alert.write', 'incident.read', 'incident.write'] },
     })
 
-    const rulesTable = await screen.findByRole('table', { name: 'Alert rules' })
-    await userEvent.click(within(rulesTable).getByRole('button', { name: 'View as YAML' }))
+    await userEvent.click(await ruleAction('rtt high', 'View as YAML'))
     let dialog = await screen.findByRole('dialog', { name: /export as code: rtt high/i })
     expect(dialog).toHaveTextContent('kind: AlertRule')
     expect(dialog).toHaveTextContent('url: "https://hooks.example/alerts"')
@@ -636,8 +686,7 @@ describe('alerting surface (S-FE1)', () => {
     })
 
     // The row Delete only OPENS the gate; a single click deletes nothing.
-    const rulesTable = await screen.findByRole('table', { name: 'Alert rules' })
-    await userEvent.click(within(rulesTable).getByRole('button', { name: 'Delete' }))
+    await userEvent.click(await ruleAction('rtt high', 'Delete'))
     let dialog = await screen.findByRole('dialog', { name: /delete alert rule rtt high/i })
     await userEvent.click(within(dialog).getByRole('button', { name: /cancel/i }))
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
@@ -646,7 +695,7 @@ describe('alerting surface (S-FE1)', () => {
     ).toBe(false)
 
     // Confirming in the dialog is what actually deletes.
-    await userEvent.click(within(rulesTable).getByRole('button', { name: 'Delete' }))
+    await userEvent.click(await ruleAction('rtt high', 'Delete'))
     dialog = await screen.findByRole('dialog', { name: /delete alert rule rtt high/i })
     await userEvent.click(within(dialog).getByRole('button', { name: /^delete$/i }))
     await waitFor(() =>
@@ -655,7 +704,9 @@ describe('alerting surface (S-FE1)', () => {
       ).toBe(true),
     )
     await waitFor(() =>
-      expect(within(rulesTable).queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument(),
+      expect(
+        within(screen.getByRole('table', { name: 'Alert rules' })).queryByText('rtt high'),
+      ).not.toBeInTheDocument(),
     )
 
     // Maintenance windows are gated identically.
@@ -861,11 +912,7 @@ describe('alerting surface (S-FE1)', () => {
     const form = await screen.findByRole('dialog')
     expect(within(form).getByText('Test legacy-tcp fails')).toBeInTheDocument()
     expect(within(form).queryByLabelText('Metric')).not.toBeInTheDocument()
-    await userEvent.selectOptions(within(form).getByLabelText('Delivery channel'), 'slack')
-    await userEvent.type(
-      within(form).getByLabelText('Slack incoming webhook URL'),
-      'https://hooks.slack.example/T/B/x',
-    )
+    await userEvent.click(await within(form).findByRole('checkbox', { name: 'NOC Slack' }))
     await userEvent.click(within(form).getByRole('button', { name: 'Create rule' }))
     await waitFor(() => expect(state.rules.length).toBe(2))
     const created = state.rules[1]
@@ -874,7 +921,9 @@ describe('alerting surface (S-FE1)', () => {
     expect(created.match).toEqual({ test_id: '84a4f3df-a503-4ee8-8d80-3679dba2a2ef' })
     expect(created.comparison).toBe('lt')
     expect(created.threshold).toBe(1)
-    expect(created.channels).toEqual([{ type: 'slack', url: 'https://hooks.slack.example/T/B/x' }])
+    expect(created.channels).toEqual([{ type: 'saved', channel_id: 'c-NOC' }])
+    const rules = screen.getByRole('table', { name: 'Alert rules' })
+    expect(await within(rules).findByText('NOC')).toBeInTheDocument()
   })
 
   // G7 (blind test): a test can alert on being slower than its own normal,
@@ -989,14 +1038,12 @@ describe('alerting surface (S-FE1)', () => {
       me: { permissions: ['alert.read', 'alert.write', 'incident.read', 'incident.write'] },
     })
 
-    const rules = await screen.findByRole('table', { name: 'Alert rules' })
-    await userEvent.click(within(rules).getByRole('button', { name: 'Edit' }))
+    await userEvent.click(await ruleAction('rtt high', 'Edit'))
     const dialog = await screen.findByRole('dialog')
     expect(
-      within(dialog).getByText(
-        'Kept unchanged on save: label match target=db; 1 more delivery channel(s).',
-      ),
+      within(dialog).getByText('Only this rule also sends to: webhook, noc@example.com.'),
     ).toBeInTheDocument()
+    expect(within(dialog).getByText('Only where target=db.')).toBeInTheDocument()
     await userEvent.clear(within(dialog).getByLabelText('Threshold'))
     await userEvent.type(within(dialog).getByLabelText('Threshold'), '150')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }))
@@ -1031,7 +1078,7 @@ describe('alerting surface (S-FE1)', () => {
     })
 
     const connectors = await screen.findByRole('table', { name: 'Incident connectors' })
-    const pagerDuty = within(connectors).getByRole('row', { name: /Pagerduty/ })
+    const pagerDuty = within(connectors).getByRole('row', { name: /PagerDuty/ })
     const halo = within(connectors).getByRole('row', { name: /HaloPSA/ })
     expect(within(pagerDuty).getByText('current tenant')).toBeDefined()
     expect(within(pagerDuty).getByText('events.pagerduty.com')).toBeDefined()
@@ -1046,23 +1093,123 @@ describe('alerting surface (S-FE1)', () => {
     const dialog = await screen.findByRole('dialog')
     await userEvent.type(within(dialog).getByLabelText('Name'), 'webhook delivery')
     await userEvent.type(within(dialog).getByLabelText('Metric'), 'probectl_result_loss_pct')
-    await userEvent.selectOptions(within(dialog).getByLabelText('Delivery channel'), 'webhook')
+    // A channel can be made on the spot. Its key is typed once and never comes back.
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add a channel' }))
+    await userEvent.selectOptions(within(dialog).getByLabelText('Send to'), 'webhook')
+    await userEvent.type(within(dialog).getAllByLabelText('Name')[1], 'Desk')
+    await userEvent.type(within(dialog).getByLabelText('Address'), 'https://hooks.example/alerts')
     await userEvent.type(
-      within(dialog).getByLabelText('Webhook URL'),
-      'https://hooks.example/alerts',
+      within(dialog).getByLabelText('Signing key (optional)'),
+      'super-' + 'secret',
     )
-    await userEvent.type(within(dialog).getByLabelText('Webhook secret'), 'super-secret')
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Test channel' }))
-    await waitFor(() => expect(state.channelTests.length).toBe(1))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save and send a test' }))
+    expect(await within(dialog).findByText('The test arrived.')).toBeInTheDocument()
+    expect(state.channelTests).toEqual(['c2 test'])
     expect(screen.queryByText('super-secret')).toBeNull()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+    expect(await within(dialog).findByRole('checkbox', { name: 'Desk Webhook' })).toBeChecked()
 
     await userEvent.click(within(dialog).getByRole('button', { name: 'Create rule' }))
     await waitFor(() => expect(state.rules.length).toBe(2))
-    expect(state.rules[1].channels?.[0]).toMatchObject({
-      type: 'webhook',
-      url: 'https://hooks.example/alerts',
-      secret: 'super-secret',
+    expect(state.rules[1].channels).toEqual([{ type: 'saved', channel_id: 'c2' }])
+  })
+
+  test('names what each channel hears and why the last message did not arrive', async () => {
+    const { state, fetcher } = alertsBackend()
+    state.channels = [
+      { ...channelNamed('NOC', 'slack'), incidents: 'warning', used_by: ['rtt high'] },
+      {
+        ...channelNamed('Pager', 'pagerduty'),
+        failed_at: '2026-06-04T12:00:00Z',
+        problem: 'the receiver answered with status 502',
+      },
+    ]
+    vi.stubGlobal('fetch', fetcher)
+    renderApp('/alerts', { me: { permissions: ['alert.read', 'alert.write'] } })
+    const table = await screen.findByRole('table', { name: 'Notification channels' })
+    const noc = within(table).getByRole('row', { name: /NOC/ })
+    expect(noc).toHaveTextContent('Rules: rtt high')
+    expect(noc).toHaveTextContent('Warning and critical incidents')
+    const pager = within(table).getByRole('row', { name: /Pager/ })
+    expect(pager).toHaveTextContent('nothing yet: choose it in a rule')
+    expect(pager).toHaveTextContent('the receiver answered with status 502')
+    await userEvent.click(within(table).getByRole('button', { name: 'Actions for Pager' }))
+    await userEvent.click(within(table).getByRole('menuitem', { name: 'Remove' }))
+    const confirm = await screen.findByRole('dialog', { name: 'Remove Pager?' })
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Remove' }))
+    await waitFor(() => expect(state.channels.map((each) => each.name)).toEqual(['NOC']))
+  })
+
+  test('a channel can get a summary, and one can be sent at once', async () => {
+    const { state, fetcher } = alertsBackend()
+    state.channels = [
+      channelNamed('Pager', 'pagerduty'),
+      { ...channelNamed('NOC', 'slack'), summary: 'daily' },
+    ]
+    vi.stubGlobal('fetch', fetcher)
+    renderApp('/alerts', { me: { permissions: ['alert.read', 'alert.write'] } })
+    const table = await screen.findByRole('table', { name: 'Notification channels' })
+    expect(within(table).getByRole('row', { name: /NOC/ })).toHaveTextContent(
+      'a summary every morning',
+    )
+    await userEvent.click(within(table).getByRole('button', { name: 'Actions for NOC' }))
+    await userEvent.click(within(table).getByRole('menuitem', { name: 'Send the summary now' }))
+    expect(await screen.findByText('The summary arrived.')).toBeInTheDocument()
+    expect(state.channelTests).toEqual(['c-NOC summary'])
+    // A pager is no place for something to read.
+    await userEvent.click(within(table).getByRole('button', { name: 'Actions for Pager' }))
+    expect(within(table).queryByRole('menuitem', { name: 'Send the summary now' })).toBeNull()
+    await userEvent.click(within(table).getByRole('menuitem', { name: 'Edit' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Edit Pager' })
+    expect(within(dialog).queryByLabelText(/summary of your network/)).toBeNull()
+  })
+
+  test('Dashboards offer a summary by mail', async () => {
+    const { state, fetcher } = alertsBackend()
+    vi.stubGlobal('fetch', fetcher)
+    renderApp('/dashboards', { me: { permissions: ['metrics.read', 'alert.read', 'alert.write'] } })
+    await userEvent.click(await screen.findByRole('button', { name: 'Send me a summary' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Send me a summary' })
+    await userEvent.type(within(dialog).getByLabelText('Mail addresses'), 'noc@example.com')
+    expect(within(dialog).getByLabelText('How often')).toHaveValue('weekly')
+    expect(within(dialog).queryByLabelText('Also tell it about incidents')).toBeNull()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save and send one now' }))
+    expect(await within(dialog).findByText('The summary arrived.')).toBeInTheDocument()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+    expect(await screen.findByText('The summary is on its way')).toBeInTheDocument()
+    expect(state.channels.at(-1)).toMatchObject({
+      name: 'Summary',
+      type: 'email',
+      recipients: ['noc@example.com'],
+      incidents: 'none',
+      summary: 'weekly',
     })
+  })
+
+  test('asks why an alert fires, with the question filled in', async () => {
+    const { fetcher } = alertsBackend()
+    vi.stubGlobal('fetch', fetcher)
+    renderApp('/alerts', { me: { permissions: ['alert.read', 'ai.query'] } })
+    const table = await screen.findByRole('table', { name: 'Active alerts' })
+    await userEvent.click(within(table).getAllByRole('button', { name: /^Actions for/ })[0])
+    expect(within(table).queryByRole('menuitem', { name: /^Mute/ })).toBeNull()
+    await userEvent.click(within(table).getByRole('menuitem', { name: 'Ask why' }))
+    expect(await screen.findByLabelText('Your question')).toHaveValue(
+      'Why does "rtt high" fire on target=db?',
+    )
+  })
+
+  test('mutes one firing alert for an hour from its row', async () => {
+    const { state, fetcher } = alertsBackend()
+    vi.stubGlobal('fetch', fetcher)
+    renderApp('/alerts', { me: { permissions: ['alert.read', 'alert.write'] } })
+    const table = await screen.findByRole('table', { name: 'Active alerts' })
+    await userEvent.click(within(table).getAllByRole('button', { name: /^Actions for/ })[0])
+    await userEvent.click(within(table).getByRole('menuitem', { name: 'Mute for an hour' }))
+    await waitFor(() => expect(state.active[0].silenced_until).toBeDefined())
+    expect(state.active[1].silenced_until).toBeUndefined()
+    await userEvent.click(within(table).getAllByRole('button', { name: /^Actions for/ })[0])
+    expect(within(table).getByRole('menuitem', { name: 'Unmute' })).toBeInTheDocument()
   })
 
   test('tenant scoping: the page renders only what the tenant-scoped API returns and never sends tenant params', async () => {

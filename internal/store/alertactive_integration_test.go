@@ -37,7 +37,7 @@ func TestAlertActiveStateReplaceListStatusIsolation(t *testing.T) {
 	items := []alert.ActiveAlert{{Fingerprint: "fp1", RuleID: "r1", RuleName: "checkout-down", Severity: alert.SeverityCritical,
 		Metric: "probectl_probe_success", Labels: map[string]string{"canary_type": "http"}, Value: 0, Reason: "0 < 1", Since: now, LastSeenAt: now}}
 	inTenant(ctx, t, pool, a.ID, func(ctx context.Context, sc tenancy.Scope) error {
-		return (AlertActiveState{}).Replace(ctx, sc, items, now, 30*time.Second)
+		return (AlertActiveState{}).Replace(ctx, sc, items, now, now, 30*time.Second)
 	})
 	inTenant(ctx, t, pool, a.ID, func(ctx context.Context, sc tenancy.Scope) error {
 		got, err := (AlertActiveState{}).List(ctx, sc)
@@ -64,7 +64,7 @@ func TestAlertActiveStateReplaceListStatusIsolation(t *testing.T) {
 		return nil
 	})
 	inTenant(ctx, t, pool, a.ID, func(ctx context.Context, sc tenancy.Scope) error {
-		if err := (AlertActiveState{}).Replace(ctx, sc, nil, now.Add(time.Minute), 30*time.Second); err != nil {
+		if err := (AlertActiveState{}).Replace(ctx, sc, nil, now.Add(time.Minute), now, 30*time.Second); err != nil {
 			return err
 		}
 		got, err := (AlertActiveState{}).List(ctx, sc)

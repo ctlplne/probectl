@@ -366,6 +366,9 @@ func (tn *alertTenant) createRuleInConsole(t *testing.T, st *shipped.Stack) stri
 	t.Helper()
 	field := func(label string) string { return `[role=dialog] label:text-is("` + label + `") + div input` }
 	choice := func(label string) string { return `[role=dialog] label:text-is("` + label + `") + div select` }
+	channel := func(label, tag string) string {
+		return `[role=dialog] fieldset label:text-is("` + label + `") + div ` + tag
+	}
 	testsupport.RenderUI(t, testsupport.RenderSpec{
 		URL:            st.BaseURL + "/ui/alerts",
 		Cookies:        []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: tn.cookie}},
@@ -381,10 +384,15 @@ func (tn *alertTenant) createRuleInConsole(t *testing.T, st *shipped.Stack) stri
 			{Select: choice("Comparison"), Value: "lt"},
 			{Fill: field("Threshold"), Value: "1"},
 			{Select: choice("Severity"), Value: "critical"},
-			{Select: choice("Delivery channel"), Value: "webhook"},
-			{Fill: field("Webhook URL"), Value: tn.hookURL()},
-			{Fill: field("Webhook secret"), Value: tn.secret},
-			{Click: "Create rule", Within: "[role=dialog]", Expect: []string{"Rule created", tn.hookRule.Name, "webhook (signed)"}},
+			// The channel is made on the spot, and from then on the rule names it.
+			{Click: "Add a channel", Within: "[role=dialog]", Expect: []string{"Send to"}},
+			{Select: channel("Send to", "select"), Value: "webhook"},
+			{Fill: channel("Name", "input"), Value: "Desk " + tn.mark},
+			{Fill: channel("Signing key (optional)", "input"), Value: tn.secret},
+			{Fill: channel("Address", "input"), Value: tn.hookURL()},
+			{Select: channel("Also tell it about incidents", "select"), Value: "none"},
+			{Click: "Save", Within: "[role=dialog] fieldset", Expect: []string{"Desk " + tn.mark}},
+			{Click: "Create rule", Within: "[role=dialog]", Expect: []string{"Rule created", tn.hookRule.Name, "Desk " + tn.mark}},
 		},
 	})
 	return tn.findRule(t, st, tn.hookRule.Name)
@@ -597,15 +605,16 @@ func checkSecretsSealed(t *testing.T, st *shipped.Stack, secrets ...string) {
 	}
 	defer pool.Close()
 	var all string
-	if err := pool.QueryRow(context.Background(), `SELECT coalesce(string_agg(channels::text, ' '), '') FROM alert_rules`).Scan(&all); err != nil {
-		t.Fatalf("read alert_rules: %v", err)
+	if err := pool.QueryRow(context.Background(), `SELECT coalesce((SELECT string_agg(channels::text, ' ') FROM alert_rules), '') ||
+		coalesce((SELECT string_agg(row_to_json(c)::text, ' ') FROM notification_channels c), '')`).Scan(&all); err != nil {
+		t.Fatalf("read the channels: %v", err)
 	}
 	if !strings.Contains(all, "webhook") {
 		t.Fatalf("alert_rules holds no webhook channel: %.300s", all)
 	}
 	for _, s := range secrets {
 		if strings.Contains(all, s) {
-			t.Errorf("alert_rules stores a webhook secret in the clear (%d chars)", len(s))
+			t.Errorf("a stored channel holds a webhook secret in the clear (%d chars)", len(s))
 		}
 	}
 }

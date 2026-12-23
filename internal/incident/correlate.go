@@ -21,6 +21,9 @@ func related(inc *Incident, sig Signal, window time.Duration) bool {
 	if inc.Status != StatusOpen {
 		return false
 	}
+	if repeats(inc, sig) {
+		return true
+	}
 	if !withinWindow(sig.OccurredAt, inc.StartedAt, inc.LastSeenAt, window) {
 		return false
 	}
@@ -34,6 +37,13 @@ func related(inc *Incident, sig Signal, window time.Duration) bool {
 			inc.IdentityEntityID == sig.IdentityEntityID
 	}
 	return targetsRelated(inc.Target, inc.Prefix, sig.Target, sig.Prefix)
+}
+
+// repeats reports whether sig is the finding that inc is about, seen again.
+func repeats(inc *Incident, sig Signal) bool {
+	return sig.RepeatWithin > 0 && !inc.IdentityLookupAttempted && !sig.IdentityLookupAttempted &&
+		inc.Target != "" && inc.Target == sig.Target && inc.Title == sig.Title &&
+		withinWindow(sig.OccurredAt, inc.StartedAt, inc.LastSeenAt, sig.RepeatWithin)
 }
 
 // withinWindow allows a signal up to window before the incident started and up to

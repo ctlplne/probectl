@@ -134,6 +134,7 @@ func collectEnvelopeRewrap(ctx context.Context, cfg *config.Config, db *store.DB
 	// retired key stays live for every tenant's SSO secret while verify reports
 	// success. Both per-tenant stores are walked in the SAME tenant scope.
 	idpTotal := store.EnvelopeRewrapStats{Store: "tenant_idp.client_secret_sealed"}
+	channelTotal := store.EnvelopeRewrapStats{Store: "notification_channels.spec"}
 	for _, tn := range tenants {
 		if err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tn.ID)), db.Pool(), func(ctx context.Context, sc tenancy.Scope) error {
 			stats, err := (store.AlertRules{}).RewrapEnvelopeSecrets(ctx, sc, activeKeyID, fromKeyID, dryRun, verifyOpen)
@@ -146,6 +147,11 @@ func collectEnvelopeRewrap(ctx context.Context, cfg *config.Config, db *store.DB
 				return err
 			}
 			idpTotal.Add(idpStats)
+			channelStats, err := (store.NotificationChannels{}).RewrapEnvelopeSecrets(ctx, sc, activeKeyID, fromKeyID, dryRun, verifyOpen)
+			if err != nil {
+				return err
+			}
+			channelTotal.Add(channelStats)
 			return nil
 		}); err != nil {
 			return receipt, err
@@ -155,6 +161,8 @@ func collectEnvelopeRewrap(ctx context.Context, cfg *config.Config, db *store.DB
 	receipt.Total.Add(alertTotal)
 	receipt.Stores = append(receipt.Stores, idpTotal)
 	receipt.Total.Add(idpTotal)
+	receipt.Stores = append(receipt.Stores, channelTotal)
+	receipt.Total.Add(channelTotal)
 
 	// FX-48 (F34): each tenant's pseudonym key is sealed with the same
 	// deployment envelope on its provider-owned governance row.

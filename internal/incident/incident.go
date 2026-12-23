@@ -77,6 +77,17 @@ const (
 	StatusResolved Status = "resolved"
 )
 
+// Resolution says how an incident ended. It is empty while the incident is open.
+type Resolution string
+
+const (
+	ResolvedByPerson Resolution = "person"
+	// ResolvedAlertsOver means that every alert in it had stopped.
+	ResolvedAlertsOver Resolution = "alerts_over"
+	// ResolvedQuiet means that nothing new had come for the quiet time.
+	ResolvedQuiet Resolution = "quiet"
+)
+
 // Signal is one plane's observation fed into correlation. Plane and Kind are
 // free-form strings so new planes need no code change here; Target and Prefix are
 // the correlation keys (a host/IP/URL and/or a CIDR); Attributes carries arbitrary
@@ -93,6 +104,13 @@ type Signal struct {
 	Prefix     string            `json:"prefix,omitempty"`
 	Attributes map[string]string `json:"attributes,omitempty"`
 	OccurredAt time.Time         `json:"occurred_at"`
+	// RepeatWithin is how long after its last signal an open incident takes in the same
+	// finding again: same title, same target. A detection comes back for as long as the
+	// behavior lasts, often later than the correlation window. Zero means the window.
+	RepeatWithin time.Duration `json:"-"`
+	// Ends marks the end of an alert. It joins the open incident that holds the alert,
+	// however long ago that began, and never opens one of its own.
+	Ends bool `json:"-"`
 	// Server-resolved correlation authority is persisted in dedicated columns.
 	// Free-form Attributes and bus payloads may contain claimed IDs but never
 	// populate these fields at the Ingest boundary.
@@ -203,6 +221,7 @@ type Incident struct {
 	StartedAt               time.Time  `json:"started_at"`
 	LastSeenAt              time.Time  `json:"last_seen_at"`
 	ResolvedAt              *time.Time `json:"resolved_at,omitempty"`
+	Resolution              Resolution `json:"resolution,omitempty"`
 	SignalCount             int        `json:"signal_count"`
 	IdentityContextID       string     `json:"-"`
 	IdentityEntityID        string     `json:"-"`

@@ -29,7 +29,8 @@ flowchart LR
   O[(alert_ops, alert_maintenance_windows)] -. read each pass .-> E
   N[(alert_notifications)] -. restored on leader change .-> E
   E -- state transitions --> V[(alert_evaluation_receipts)]
-  E -- notify --> C[webhook / email]
+  E -- notify --> C[notification channels]
+  I -- "every 15 s" --> C
   E -- sink --> I[incident correlator]
   E -- publish each pass --> S[(alert_active_state + alert_evaluator_status)]
   S --> A["/v1/alerts/active, /v1/alerts/maintenance"]
@@ -86,8 +87,8 @@ evaluations in a row (`for_n` 2) before it fires.
 | Interface errors increasing | `probectl_device_if_errors_increase` | An interface counts new input or output errors since its previous poll (`gt` 0). | warning |
 
 The rules carry no notification channels: the alert shows on the Alerts page
-and its incident on the Incidents page. Add a channel to a rule, or turn on
-notification routing, to page someone.
+and its incident on the Incidents page. Add a [channel](#channels) and choose
+it in a rule, or let it hear about incidents, to page someone.
 
 A tenant gets the pack once, when it is created. Tenants that existed before
 were given it by migration `0286_default_alert_rules.sql`. A rule you edit or
@@ -115,7 +116,7 @@ failed one, and derives the error increase from the cumulative counters; see
 | `for_n` | **Debounce**: consecutive breaching evaluations before the rule fires. | `0` or unset acts as 1. A negative value is refused ("for_n and renotify_seconds must be non-negative"). |
 | `renotify_seconds` | How often a still-firing alert may repeat its notification. | `0` means notify once per episode. A negative value is refused. |
 | `severity` | `info`, `warning` or `critical`. | Defaults to `warning`. |
-| `channels` | Where to send notifications. | `webhook` or `email`, see below. |
+| `channels` | Where to send notifications. | `{"type":"saved","channel_id":"…"}` for a saved channel, or a channel written into the rule itself, see [Channels](#channels). |
 
 The metric name and match keys are checked as bare identifiers, so a rule cannot inject a second selector and escape the tenant pin ([`rule.go`](../internal/alert/rule.go), [`alerts.go`](../internal/control/alerts.go)). Full create, read, update and delete live at `/v1/alerts`, guarded by the `alert.read` and `alert.write` permissions ([RBAC](glossary.md#rbac-and-abac) role grants). A rule that is saved while the evaluator is off still stores, and the response carries a `Warning` header that says it is not evaluated.
 
@@ -124,6 +125,26 @@ The metric name and match keys are checked as bare identifiers, so a rule cannot
 State moves `ok`, then `pending`, then `firing`. The `for_n` debounce keeps one noisy sample from paging anyone. While firing, a rule with channels records a notification time after at least one channel succeeds, then repeats only every `renotify_seconds`; a rule with no channels still records its incident-sink action. It sends one `resolved` notification on recovery. Evaluation runs per series (per label set), so one rule covers many targets independently.
 
 ### Channels
+
+A **notification channel** is a name for one place where people read messages: a Slack or Microsoft Teams channel, PagerDuty, Opsgenie, a group of email addresses, or a webhook of your own. Set it up once under **Alerts → Notification channels**, press **Save and send a test**, and from then on choose it by name in any rule. When the address or its key changes, you change it in one place.
+
+A channel can also hear about [incidents](glossary.md#incident): none, **warning and critical**, or **critical only**. The control plane looks every 15 seconds, and sends one message when an incident opens and one when it is resolved ([`incident_messages.go`](../internal/control/incident_messages.go)). An incident that only alert rules raised is left out, because those rules have told their own channels. Incidents that were open before the channel asked are left out too. A message that does not arrive is tried five times, each time after a longer wait.
+
+| What you want | Console | API and CLI |
+| --- | --- | --- |
+| See the channels, which rules use each and whether the last message arrived | **Notification channels** on the Alerts page | `GET /v1/notification-channels`, `probectl notification-channel list` |
+| Add or change one | **Add a channel**, or **Edit** in its menu | `POST /v1/notification-channels`, `PUT /v1/notification-channels/{id}`, `probectl notification-channel create` and `update` |
+| Send a test | **Send a test** in its menu | `POST /v1/notification-channels/{id}/test`, `probectl notification-channel test ID` |
+| Get a summary every day, week or month | **Also send it a summary of your network**, in the same dialog; **Send me a summary** on the Dashboards page | `"summary": "weekly"` in the same request |
+| Get that summary now | **Send the summary now** in its menu | `probectl notification-channel test ID --body '{"message":"summary"}'` |
+| Remove one | **Remove** in its menu. A channel that a rule still uses stays, and the message names the rules | `DELETE /v1/notification-channels/{id}`, `probectl notification-channel remove ID` |
+
+Reading needs `alert.read`, and every change and test needs `alert.write` and leaves an audit record. A secret address or key is sealed at rest and never comes back: an answer names only the host of an address and says whether a key is set. Whoever changes the address must enter the key again, so nobody can send a stored key to an address of their own ([`notification_channels.go`](../internal/control/notification_channels.go)). The channels of one tenant are never visible to another (migration `0318`, forced [RLS](glossary.md#rls)).
+
+<a id="summaries"></a>
+**Summaries.** A mailbox, a Slack or Teams channel or a webhook can also get a summary of the network: what went wrong and for how long, which tests failed and how often, how much traffic there was and whose, and which agents are missing now. It goes out at 8 in the morning in the time zone of whoever set it up: every day, every Monday for the last seven days, or on the first for the last month. A summary is read with the rights that this person has when it is sent, so it never tells more than they may read, and it stops when they leave. Saving the channel makes you that person. One that does not arrive is tried again every half hour, and the channel says why. A pager takes alerts only ([`channel_summary.go`](../internal/control/channel_summary.go), migration `0320`).
+
+A rule can also carry a channel of its own, written into the rule through the API or the CLI: `{"type":"webhook","url":"…"}` instead of `{"type":"saved","channel_id":"…"}`. The console shows such a channel as **Only this rule also sends to**, keeps it when you save the rule, and can remove it.
 
 A rule delivers through zero or more channels. The notifier tries each channel on its own: one failing or misconfigured channel is logged and skipped, and never blocks the others. If **every configured channel fails** on a firing notification, the engine keeps that series eligible and retries at its next evaluation; a seasonal rule needs a fresh cited observation. It persists a zero last-notified time so a new evaluator leader can retry too. If any channel succeeds, the attempt counts as delivered and an individual failed channel is not retried separately. Resolved notifications are still best effort ([`notifier.go`](../internal/alert/notifier.go), [`engine.go`](../internal/alert/engine.go), [`dependency_delivery.go`](../internal/alert/dependency_delivery.go), [`seasonal_evaluation.go`](../internal/alert/seasonal_evaluation.go)).
 
@@ -135,7 +156,7 @@ A rule delivers through zero or more channels. The notifier tries each channel o
 
 **PagerDuty and Opsgenie.** A page through the PagerDuty Events API v2 (the secret is the integration, or routing, key) or the Opsgenie Alerts API (the secret is the API key). Each series of a rule gets a stable key, so when the alert resolves the same page is resolved or the same Opsgenie alert is closed. The URL is optional: leave it empty for the public endpoint, or set the EU endpoint. The key is sealed at rest like a webhook secret and redacted in responses.
 
-The rule form starts from **what you want to watch** (a test failing, getting slow or slower than usual, an agent, a device or interface, a saved flow query, a path's errors, a seasonal flow baseline, or a custom metric) and fills in the metric and condition; it shows the metric name only under **Use a custom metric**, with a picker of the metrics the control plane writes.
+The rule form starts from **what you want to watch** (a test failing, getting slow or slower than usual, an agent, a device or interface, traffic over a rate, a saved flow query, a path's errors, a seasonal flow baseline, or a custom metric) and fills in the metric and condition; it shows the metric name only under **Use a custom metric**, with a picker of the metrics the control plane writes.
 
 **Webhook safety.** A webhook URL is tenant-supplied, so the control plane applies a server-side request forgery (SSRF) guard twice. It refuses a non-`https://`, private, loopback, link-local or metadata destination when the rule is saved, and again when the connection opens, against the address the name resolves to ([`alerts.go`](../internal/control/alerts.go), [`tls.go`](../internal/crypto/tls.go)). With `HTTPS_PROXY`, a hostname destination fails closed: the proxy could resolve it to a private address even when the control plane resolves it publicly. `NO_PROXY` permits a direct, guarded connection; a public literal-IP destination can use the proxy. Certificates are always validated. A receiver behind an enterprise [CA](glossary.md#ca) is trusted with `PROBECTL_ALERT_WEBHOOK_CA_FILE`, and an SMTP relay with `PROBECTL_ALERT_SMTP_CA_FILE` ([Configuration](configuration.md)).
 
@@ -145,7 +166,7 @@ What an approval does not change: the endpoint must still use `https://` with a 
 
 The same guard covers every URL a channel carries: a Slack or Teams incoming webhook, and a PagerDuty or Opsgenie endpoint override.
 
-Per-rule channels are half of notification. Incident-level paging, chat and ticketing connectors (PagerDuty, Opsgenie, Slack, Teams, ServiceNow, Jira, [PSA](glossary.md#psa) tools) also ride the incident pipeline, configured for the deployment: see [On-call and ticketing connectors](oncall-itsm.md).
+Tickets need more than a message: ServiceNow, Jira and [PSA](glossary.md#psa) connectors open a ticket for an incident and follow its status, and whoever runs the deployment configures them. See [On-call and ticketing connectors](oncall-itsm.md).
 
 <a id="alerting-engine"></a>
 
@@ -213,7 +234,7 @@ Every route below is tenant-scoped through the caller's credential. The permissi
 | `POST /v1/alerts/maintenance` | `alert.write` | Create or update a window: `{name, starts_at, ends_at, recurrence, match, rule_ids}`. |
 | `POST /v1/alerts/maintenance/preview` | `alert.read` | Preview matching saved or draft windows over a range of at most 90 days. |
 | `DELETE /v1/alerts/maintenance/{id}` | `alert.write` | Remove a window. |
-| `POST /v1/alerts/test-channel` | `alert.write` | Test one channel with the same guard as saving a rule. |
+| `POST /v1/alerts/test-channel` | `alert.write` | Test a channel that is written into a rule, with the same guard as saving the rule. A saved channel has its own test, see [Channels](#channels). |
 | `GET`, `POST /v1/alerts`; `GET`, `PUT`, `DELETE /v1/alerts/{id}` | read or write | Rule CRUD. |
 
 Rule extensions use `GET`, `PUT` and `DELETE /v1/alerts/rules/{id}/<source>` for `seasonal-source`, `tag-filter`, `query-source`, `path-health-source` and `dependency-policy`, and `GET` for `query-group`, `field-receipt` and `ddos-receipt`. Reads need `alert.read`, and writes and clears need `alert.write`.
@@ -324,7 +345,9 @@ Only a tenant-authorized `incident.write` caller can create or reverse an overri
 
 `/alerts` shows the active-alert table (state and severity filters) over the durable rules and maintenance windows. An alert's detail is one workbench: engine state, the state timeline from the receipts, silence and acknowledge actions, operator receipts, connector and ticket delivery status and the linked incident. The open detail is keyed in the page URL and looked up in the unfiltered active list, so it stays open when a filter would hide the row ([`AlertsPage.tsx`](../web/src/routes/AlertsPage.tsx) lines 1336, 1359-1360). The active list polls every 15 seconds ([`alerts.ts`](../web/src/api/alerts.ts)).
 
-Without `alert.write` the console disables rule and maintenance controls and says so, and silence and acknowledge need the same permission ([`AlertsPage.tsx`](../web/src/routes/AlertsPage.tsx)). Connector tests need `incident.write`. The rule form edits one channel and has no label-match field. A rule set through the API or CLI with label matchers or more channels keeps them when the form saves.
+**What** names the test, agent, device or interface that is firing, and the menu of a row mutes the alert for an hour or a day. The rules table says in words when each rule fires and which channels it tells. A maintenance window picks its rules by name; label filters sit under **Only for some targets**.
+
+Without `alert.write` the console disables rule, channel and maintenance controls and says so, and silence and acknowledge need the same permission ([`AlertsPage.tsx`](../web/src/routes/AlertsPage.tsx)). Connector tests need `incident.write`. The rule form has no label-match field: it shows label matchers that came through the API or CLI, and keeps them when it saves.
 
 ## Owned interface path-health alerts
 
@@ -371,6 +394,21 @@ A threshold or baseline rule can select its tests by current tenant tag criteria
 
 Ordinary rule reads expose `has_tag_filter` only. Full criteria are read separately. Setting a filter needs `alert.write` plus the tag, test and metric read grants ([`alert_tag_filter.go`](../internal/control/alert_tag_filter.go)). A missing or invalid source never becomes an unfiltered or healthy result; an authorized empty selection is `no_data`. Criteria are part of subject export and verified erasure. Trap rules have no tag filter. MCP tools: `alert_tag_filter_get`, `alert_tag_filter_set` and `alert_tag_filter_clear` (the clear takes `confirmed: true`). Tags are described in [Tenant tags](tenant-tags.md).
 
+## Traffic over a rate
+
+"Tell me when a site carries more than 500 Mbps." Choose **Create rule → Traffic goes over a rate** and say what to add up, how much is too much, and whether to average over one or five minutes:
+
+| Traffic of | What is added up |
+| --- | --- |
+| a network or address | everything to it, from it, or both ways |
+| a router | what that router reports |
+| a site | what every router of the site reports |
+| a service | both ways on one port |
+
+The rule sums bytes over whole minutes, checks once a minute, and compares with your rate in megabits a second. Behind it are an ordinary saved Explorer view and a [saved-query rule](#saved-explorer-query-alerts-preview); the console makes both together, and takes the view back when the rule is refused ([`trafficRules.ts`](../web/src/api/trafficRules.ts)). It needs `alert.write`, `flow.read` and `ai.query`. A site or a router is counted by the routers' addresses at the time you save, so save the rule again after you add a router to the site. Two routers that report the same flow count it twice, as on every flow page: for traffic between sites, name one router.
+
+To hear about an attack instead of a busy link, use **Security → Attack detection**, see [Scheduled DDoS pressure](#scheduled-ddos-pressure).
+
 ## Saved Explorer query alerts (preview)
 
 Choose **Create query alert** in Alerts, select a saved Explorer query and its exact revision, then choose a per-group threshold or a **new group** condition. The threshold is an exact decimal string, so wide counters never round through a floating-point value. In the API and CLI the metric key must exist in the saved plan, for example `bytes:total`. New-group mode warms on the first complete selected top set without firing, and a newly selected group stays breaching while it remains in that set.
@@ -393,7 +431,9 @@ Read a cited receipt with `GET /v1/alerts/rules/{id}/field-receipt`, `probectl a
 
 DDoS means distributed denial of service: traffic from many sources that overwhelms a target.
 
-In the query-alert editor, pick a flow view with a moving lookback of at least 60 seconds and choose **Sustained DDoS pressure**. **Observation window** can be 5 or 10 seconds for fast evaluation, and views with 60, 120 or 300 second lookbacks also offer their full window ([`ddos.go`](../internal/anomaly/ddos.go)). The saved filters and the protected prefix define the traffic. Enter byte and packet floors for one window, and set the minimum seconds between reads to the window width, or a whole multiple.
+**The short way.** Open **Security → Attack detection → Protect a network**, name one of your networks and the rate that is too much for it, and choose who is told. The form shows the network's busiest five minutes of the last day to choose by. The card then shows each protected network with the traffic that comes in now and whether it is normal, above the limit or under attack. Two full minutes above the limit are an attack, so you hear after two to three minutes, and one minute below ends it. **Block it on your router** gives you the lines to run yourself, see [DDoS response runbook](ddos-response-runbook.md#stop-it-on-your-own-router). Behind the card is the rule that the rest of this section describes, with `reference_mode` `fixed_limit` and a 60-second window ([`AttackDetection.tsx`](../web/src/routes/AttackDetection.tsx)).
+
+**Every setting.** In the query-alert editor, pick a flow view with a moving lookback of at least 60 seconds and choose **Sustained DDoS pressure**. **Observation window** can be 5 or 10 seconds for fast evaluation, and views with 60, 120 or 300 second lookbacks also offer their full window ([`ddos.go`](../internal/anomaly/ddos.go)). The saved filters and the protected prefix define the traffic. Enter byte and packet floors for one window, and set the minimum seconds between reads to the window width, or a whole multiple.
 
 The evaluator reads two adjacent completed windows and the same two UTC windows of the reference week, so a rule needs that week of flow. **Traffic reference: none** (`reference_mode` `fixed_limit`) needs none: two adjacent windows above a minimum are an attack, whatever kind of traffic each held, and a window without a flow of the protected prefix is quiet. A persistent qualifying vector opens one incident and writes its measurements and next clock in one tenant transaction. A single qualifying window opens nothing, and a complete normal read ends a sustained episode. Unavailable source coverage keeps the episode. The incident's DDoS report ranks up to 20 observed source addresses by bytes ([`incident_ddos_report.go`](../internal/control/incident_ddos_report.go) line 167). Detection here is a signal: probectl does not block traffic. The method and timing are in [DDoS detection benchmark](ddos-detection-benchmark.md), and the response steps are in [DDoS response runbook](ddos-response-runbook.md).
 

@@ -126,7 +126,7 @@ func TestShippedHTTPSCanariesExposeOnlyOwnedCertificatePosture(t *testing.T) {
 		var cli observedTLSInventory
 		stack.MustCLI(t, map[string]string{"PROBECTL_API_TOKEN": lane.token}, &cli, "tls", "posture")
 		checkTLSInventory(t, lane, cli)
-		expect := []string{"Certificate inventory", lane.target, "Threat-intel feed status", "SSLBL CC0 1.0", "1 IOCs", "degraded"}
+		expect := []string{"Certificate inventory", lane.target, "Threat-intel feed status", "SSLBL CC0 1.0", "known bad: 1", "degraded"}
 		absent := []string{sibling.target}
 		if lane.shouldWarn {
 			expect = append(expect, hash)

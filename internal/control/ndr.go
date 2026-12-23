@@ -18,6 +18,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"time"
 
 	"golang.org/x/sync/errgroup"
@@ -235,14 +236,19 @@ func (cs *NDRConsumer) handleResultLane(ctx context.Context, msg bus.Message, la
 	return cs.SinkResult(ctx, &r)
 }
 
-// SinkResult feeds one DECODED dns result (shared immutable — never mutated).
+// SinkResult feeds one DECODED result (shared immutable — never mutated): where the
+// test went, so that it is not taken for a callback, and the name a DNS test asked for.
 func (cs *NDRConsumer) SinkResult(ctx context.Context, r *resultv1.Result) error {
-	if r.GetCanaryType() != "dns" && r.GetCanaryType() != "dnstrace" {
-		return nil
-	}
 	tenant := r.GetTenantId()
 	if tenant == "" {
 		return nil // unscoped records are dropped, never guessed (guardrail 1)
+	}
+	attrs := r.GetAttributes()
+	port, _ := strconv.ParseUint(firstNonEmptyString(attrs["network.peer.port"], attrs["server.port"], strconv.FormatUint(uint64(r.GetServerPort()), 10)), 10, 16)
+	cs.engine.ObserveProbe(tenant, firstNonEmptyString(attrs["network.peer.address"], r.GetServerAddress()),
+		uint16(port), time.Unix(0, r.GetStartTimeUnixNano()))
+	if r.GetCanaryType() != "dns" && r.GetCanaryType() != "dnstrace" {
+		return nil
 	}
 	source := r.GetAgentId()
 	if source == "" {

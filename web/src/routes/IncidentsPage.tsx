@@ -25,19 +25,15 @@ import { SampleTourLink } from '../demo/SampleTourLink'
 import { DateTime } from '../time/DateTime'
 import { FilterBar, SavedViews } from './listControls'
 import { filterValue, filtersForSave, setURLFilters } from './urlFilters'
+import { formatDuration } from '../i18n/number'
 import { useI18n } from '../i18n/useI18n'
 import type { MessageKey } from '../i18n/messages'
 import { parsePivotContext, replacePivotContext, type PivotContext } from './pivotContext'
 import { IncidentRoom } from './IncidentRoom'
 import { ChangeTimelinePage } from './ChangeTimelinePage'
+import { readableTarget } from './incidentStory'
 
 type TFn = (key: MessageKey, vars?: Record<string, string | number>) => string
-
-function incidentStatusLabel(status: string, t: TFn) {
-  if (status === 'open') return t('incidents.status.open')
-  if (status === 'resolved') return t('incidents.status.resolvedLabel')
-  return status
-}
 
 function incidentSeverityLabel(severity: string, t: TFn) {
   if (severity === 'critical') return t('severity.critical')
@@ -47,7 +43,7 @@ function incidentSeverityLabel(severity: string, t: TFn) {
 }
 
 export function IncidentsPage() {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   // Deep-link support (?incident=<id>): other surfaces (threat triage S-FE3,
   // alerts) pivot straight into a specific incident's timeline.
   const [params, setParams] = useSearchParams()
@@ -55,10 +51,10 @@ export function IncidentsPage() {
   const timeline = params.get('view') === 'changes'
   const incidents = useIncidents(!shareID && !timeline)
   const shared = useIncidentShare(shareID)
-  const defaults = { incident_q: '', incident_status: 'all', incident_severity: 'all' }
+  const defaults = { incident_q: '', incident_status: 'open', incident_severity: 'notable' }
   const query = filterValue(params, 'incident_q')
-  const status = filterValue(params, 'incident_status', 'all')
-  const severity = filterValue(params, 'incident_severity', 'all')
+  const status = filterValue(params, 'incident_status', defaults.incident_status)
+  const severity = filterValue(params, 'incident_severity', defaults.incident_severity)
   const parsedPivot = useMemo(
     () =>
       parsePivotContext(params, {
@@ -71,22 +67,30 @@ export function IncidentsPage() {
   )
   const setFilter = (patch: Record<string, string>) =>
     setURLFilters(params, setParams, defaults, patch)
-  const filteredIncidents = useMemo(() => {
+  const { filteredIncidents, over, minor } = useMemo(() => {
     const needle = query.trim().toLowerCase()
-    return (incidents.data ?? []).filter((inc) => {
-      const haystack = [inc.title, inc.target ?? '', inc.prefix ?? '', inc.status, inc.severity]
+    const found = (incidents.data ?? []).filter((inc) =>
+      [inc.title, inc.target ?? '', inc.prefix ?? '', inc.status, inc.severity]
         .join(' ')
         .toLowerCase()
-      return (
-        (!needle || haystack.includes(needle)) &&
-        (status === 'all' || inc.status === status) &&
-        (severity === 'all' || inc.severity === severity)
-      )
-    })
+        .includes(needle),
+    )
+    const wanted = found.filter((inc) => status === 'all' || inc.status === status)
+    const shown = wanted.filter(
+      (inc) =>
+        severity === 'all' ||
+        (severity === 'notable' ? inc.severity !== 'info' : inc.severity === severity),
+    )
+    return {
+      filteredIncidents: shown,
+      over: status === 'open' ? found.length - wanted.length : 0,
+      minor: severity === 'notable' ? wanted.length - shown.length : 0,
+    }
   }, [incidents.data, query, severity, status])
+  // A link names its incident, whatever the list is narrowed to.
   const requestedIncident = parsedPivot.context.incidentId ?? params.get('incident')
   const selected =
-    (requestedIncident && filteredIncidents.some((incident) => incident.id === requestedIncident)
+    (requestedIncident && incidents.data?.some((incident) => incident.id === requestedIncident)
       ? requestedIncident
       : filteredIncidents[0]?.id) ?? null
   const activeFilters = filtersForSave(params, defaults)
@@ -169,38 +173,58 @@ export function IncidentsPage() {
     },
     {
       key: 'title',
-      header: t('incidents.column.incident'),
-      render: (r) => (
-        <Button variant="ghost" onClick={() => selectIncident(r)} aria-pressed={selected === r.id}>
-          {r.title || r.target || r.id}
-        </Button>
-      ),
+      header: t('incidents.column.what'),
+      render: (r) => {
+        const target = readableTarget(r)
+        return (
+          <span className="flex flex-col items-start">
+            <Button
+              variant="ghost"
+              className="h-auto justify-start whitespace-normal py-1 text-start text-foreground"
+              onClick={() => selectIncident(r)}
+              aria-pressed={selected === r.id}
+            >
+              {r.title || target || r.id}
+            </Button>
+            {target && !r.title.includes(target) ? (
+              <span
+                className={`${styles.target} px-3 text-caption text-muted-foreground`}
+                dir="ltr"
+              >
+                {target}
+              </span>
+            ) : null}
+          </span>
+        )
+      },
     },
     {
-      key: 'target',
-      header: t('incidents.column.target'),
-      render: (r) => <span className={styles.target}>{r.target || r.prefix || '—'}</span>,
-    },
-    {
-      key: 'status',
-      header: t('incidents.column.status'),
-      render: (r) => (
-        <StatusDot
-          tone={r.status === 'open' ? 'warning' : 'success'}
-          label={incidentStatusLabel(r.status, t)}
-        />
-      ),
+      key: 'when',
+      header: t('incidents.column.when'),
+      render: (r) => {
+        const open = r.status === 'open'
+        const lasted = formatDuration(
+          (new Date(open ? Date.now() : (r.resolved_at ?? r.last_seen_at)).getTime() -
+            new Date(r.started_at).getTime()) /
+            1000,
+          locale,
+        )
+        return (
+          <span className="flex flex-col items-start gap-1">
+            <DateTime value={r.started_at} />
+            <StatusDot
+              tone={open ? 'warning' : 'success'}
+              label={t(open ? 'incidents.when.open' : 'incidents.when.over', { lasted })}
+            />
+          </span>
+        )
+      },
     },
     {
       key: 'signals',
       header: t('incidents.column.signals'),
       numeric: true,
       render: (r) => r.signal_count,
-    },
-    {
-      key: 'last_seen',
-      header: t('incidents.column.lastActivity'),
-      render: (r) => <DateTime value={r.last_seen_at} />,
     },
   ]
 
@@ -242,6 +266,7 @@ export function IncidentsPage() {
           value={severity}
           onChange={(e) => setFilter({ incident_severity: e.target.value })}
           options={[
+            { value: 'notable', label: t('incidents.filter.notable') },
             { value: 'all', label: t('incidents.filter.allSeverities') },
             { value: 'critical', label: t('incidents.filter.critical') },
             { value: 'warning', label: t('incidents.filter.warning') },
@@ -254,8 +279,8 @@ export function IncidentsPage() {
           onApply={(filters) =>
             setURLFilters(params, setParams, defaults, {
               incident_q: filters.incident_q ?? '',
-              incident_status: filters.incident_status ?? 'all',
-              incident_severity: filters.incident_severity ?? 'all',
+              incident_status: filters.incident_status ?? defaults.incident_status,
+              incident_severity: filters.incident_severity ?? defaults.incident_severity,
             })
           }
           placeholder={t('incidents.saved.placeholder')}
@@ -272,20 +297,41 @@ export function IncidentsPage() {
           headingLevel={2}
           action={<SampleTourLink />}
         />
-      ) : filteredIncidents.length === 0 ? (
-        <EmptyState
-          title={t('incidents.empty.noMatchTitle')}
-          description={t('incidents.empty.noMatchDescription')}
-          headingLevel={2}
-        />
       ) : (
         <div className={styles.layout}>
-          <Table
-            caption={t('incidents.table.caption')}
-            columns={columns}
-            rows={filteredIncidents}
-            rowKey={(r) => r.id}
-          />
+          {filteredIncidents.length > 0 ? (
+            <Table
+              caption={t('incidents.table.caption')}
+              columns={columns}
+              rows={filteredIncidents}
+              rowKey={(r) => r.id}
+            />
+          ) : !query && status === 'open' ? (
+            <EmptyState title={t('incidents.quiet.title')} headingLevel={2} />
+          ) : (
+            <EmptyState
+              title={t('incidents.empty.noMatchTitle')}
+              description={t('incidents.empty.noMatchDescription')}
+              headingLevel={2}
+            />
+          )}
+          {over + minor > 0 ? (
+            <p className="text-caption text-muted-foreground">
+              {t('incidents.hidden', {
+                list: [
+                  ...(over > 0 ? [t('incidents.hidden.over', { count: over })] : []),
+                  ...(minor > 0 ? [t('incidents.hidden.minor', { count: minor })] : []),
+                ].join(', '),
+              })}{' '}
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() => setFilter({ incident_status: 'all', incident_severity: 'all' })}
+              >
+                {t('incidents.showAll')}
+              </Button>
+            </p>
+          ) : null}
           {selected ? <IncidentRoom incidentId={selected} pivotContext={pivotContext} /> : null}
         </div>
       )}

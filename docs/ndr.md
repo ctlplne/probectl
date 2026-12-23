@@ -106,7 +106,7 @@ file. Each threshold is also the fallback the code uses when a new rule omits th
 | --- | --- | --- | --- | --- |
 | `dns_dga` | `ndr-dns-dga-default` | DNS lookups, per source | At least `min_names` distinct names are in the window, and at least `ratio` of them look generated. A name looks generated when the Shannon entropy of its first label is at least `entropy` bits per character and the label is at least 10 characters long. | `min_names` 20, `entropy` 3.8, `ratio` 0.5, `window_s` 600 |
 | `dns_exfil` | `ndr-dns-exfil-default` | DNS lookups, per source and registered domain | At least `min_queries` queries to subdomains of one registered domain are in the window, their name bytes total at least `qname_bytes`, and the share of distinct subdomains is at least `unique_ratio`. | `min_queries` 30, `qname_bytes` 4096, `unique_ratio` 0.9, `window_s` 600 |
-| `beaconing` | `ndr-beaconing-default` | Flows, per source, destination and port | The history holds `min_samples` intervals, the mean interval sits between `min_interval_s` and `max_interval_s`, and the [jitter](glossary.md#jitter) is at most `max_jitter`. | `min_samples` 8, `max_jitter` 0.12, `min_interval_s` 5, `max_interval_s` 3600, `internal_penalty` 30 |
+| `beaconing` | `ndr-beaconing-default` | Flows, per source, destination and port | The history holds `min_samples` intervals, the mean interval sits between `min_interval_s` and `max_interval_s`, and the [jitter](glossary.md#jitter) is at most `max_jitter`. | `min_samples` 8, `max_jitter` 0.12, `min_interval_s` 5, `max_interval_s` 3600, `internal_penalty` 30, `periodic_ports` 25 protocols |
 | `egress_volume` | `ndr-egress-volume-default` | Flows to external destinations, per source | The source has sent at least `min_samples` flows, a flow is at least `min_bytes` and at least `spike_factor` times the source's own baseline. | `min_samples` 12, `spike_factor` 10, `min_bytes` 10485760 |
 | `egress_intel` | `ndr-egress-intel-default` | Flows to external destinations | The destination matches a threat-intel indicator of at least `min_confidence`, or its autonomous system number is in `lists.bad_asns`. | `min_confidence` 50, `bad_asns` empty |
 | `lateral` | `ndr-lateral-default` | Flows between two internal hosts, per source | A source reaches at least `fanout` distinct internal destinations in the window, on a port in `lists.ports`, ignoring destinations the topology map already lists as its neighbours. | `fanout` 10, `window_s` 300, `ports` 22, 445, 3389, 5985, 5986 |
@@ -118,7 +118,7 @@ The code clamps the result to 0 to 100. The formulas are in [`ndr.go`](../intern
 | --- | --- | --- | --- | --- |
 | `dns_dga` | warning | 50 | 1h | base + 40 × (share of generated names), truncated (line 390) |
 | `dns_exfil` | critical | 55 | 1h | base + 30 × unique ratio + 10 (line 450) |
-| `beaconing` | warning | 40 | 1h | base + 25 × (1 − jitter ÷ `max_jitter`); minus `internal_penalty` for a private destination, never below 1; plus 20 when threat-intel lists the destination (lines 519 to 540) |
+| `beaconing` | warning, info for a private destination | 40 | 1h | base + 25 × (1 − jitter ÷ `max_jitter`); minus `internal_penalty` for a private destination, never below 1; plus 20 when threat-intel lists the destination (lines 519 to 540) |
 | `egress_volume` | warning | 35 | 30m | base + the smaller of 30 and 3 × (bytes ÷ baseline) (line 589) |
 | `egress_intel` | critical | 60 | 30m | base + the indicator's confidence ÷ 3; or base + 20 for a bad autonomous system (lines 618 and 626) |
 | `lateral` | critical | 50 | 30m | base + the smaller of 30 and (fan-out − `fanout` + 10) (line 713) |
@@ -142,8 +142,10 @@ Rule ids, severities, base confidences and suppression windows come from the sam
 - **`beaconing`** looks for a metronome. Jitter here means the coefficient of variation of the gaps between
   callbacks: the standard deviation divided by the mean ([`intervalStats`](../internal/threat/ndr.go) line 804). Malware that phones home to a command-and-control (C2)
   server tends to be regular, and a person browsing is not. A flow from a host to itself, or to a loopback address, never counts
-  ([`selfTraffic`](../internal/threat/ndr.go) line 909). A private destination still fires but carries `beacon.scope=internal` and a lower score, because
-  keepalives and pollers look identical ([`TestInternalBeaconIsScoredDown`](../internal/threat/ndr_test.go)).
+  ([`selfTraffic`](../internal/threat/ndr.go) line 909). Much honest traffic is a metronome too, so three kinds of it are left alone or played down, unless threat-intel lists the destination:
+  - Protocols whose job is to repeat: time, monitoring, routing, tunnels, telephony and pings. `lists.periodic_ports` names their ports, and you can change the list.
+  - probectl's own tests. Every result says which address and port the test went to, and calls to it are quiet for two hours after the last run ([`ObserveProbe`](../internal/threat/ndr.go)). A test of one tenant never quiets another tenant. The memory is that of one replica, so with several a test may still be reported.
+  - A private destination still fires, but as information, with `beacon.scope=internal` and a lower score, because keepalives and health checks look identical ([`TestInternalBeaconIsScoredDown`](../internal/threat/ndr_test.go)).
 - **`egress_volume`** compares each flow with the source's own EWMA (exponentially weighted moving average, a running average that
   weights recent flows more). The weight is fixed at 0.2. The engine updates the baseline after it judges the flow, so a spike cannot raise its own bar
   (lines 589 to 598).
@@ -151,7 +153,7 @@ Rule ids, severities, base confidences and suppression windows come from the sam
   [Threat-intel enrichment](threat-intel.md). Without that enrichment, only `lists.bad_asns` can match. An autonomous system number
   arrives only on device flow records, so eBPF flows never match `bad_asns` (lines 344 to 350 of [`control/ndr.go`](../internal/control/ndr.go)).
 - **`lateral`** watches east-west traffic, host to host inside the network, as opposed to north-south traffic that enters or leaves it. Both ends must be internal and different. A non-IP name, such as a
-  [Kubernetes](glossary.md#kubernetes) service name, counts as internal, and so does the shared address space `100.64.0.0/10` ([`isInternal`](../internal/threat/ndr.go) line 875).
+  [Kubernetes](glossary.md#kubernetes) service name, counts as internal, and so do the shared address space `100.64.0.0/10` and the lab range `198.18.0.0/15` ([`isInternal`](../internal/threat/ndr.go) line 875).
   An empty `lists.ports` watches every port (line 756).
 
 ## False-positive management is the product

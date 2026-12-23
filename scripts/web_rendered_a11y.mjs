@@ -700,6 +700,8 @@ function apiPayload(path, method, pagePath = "") {
   if (path === "/v1/incidents/inc-dashboard/journal")
     return json({ items: [], truncated: false, limit: 200 });
   if (path === "/v1/alerts") return json({ items: [] });
+  if (path === "/v1/notification-channels")
+    return json({ items: [], email_ready: true });
   if (path === "/v1/explorer/schema")
     return json({
       templates: explorerTemplates,

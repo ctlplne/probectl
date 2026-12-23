@@ -18,7 +18,7 @@
  * component and a constant breaks fast refresh (react-refresh/only-export-components).
  */
 export const controlShell = [
-  'flex h-control w-full items-center gap-2 rounded-control border bg-card px-3',
+  'control-shell flex h-control w-full items-center gap-2 rounded-control border bg-card px-3',
   'text-data text-foreground transition-colors duration-fast ease-standard',
   'focus-within:ring-2 focus-within:ring-focus focus-within:ring-offset-2',
   'focus-within:ring-offset-background',

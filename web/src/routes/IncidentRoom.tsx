@@ -65,9 +65,11 @@ import { InvestigationJournal } from './InvestigationJournal'
 import { IncidentImpactCard } from './IncidentImpactCard'
 import { IncidentCarrierCard } from './IncidentCarrierCard'
 import { IncidentDraftCard } from './IncidentDraftCard'
+import { IncidentStory } from './IncidentStoryCard'
 import { IncidentVerdictCard } from './IncidentVerdictCard'
 import { EntityCurrentPivot } from './EntityCurrentPivot'
 import { observedIPs } from './entityObservedIPs'
+import { readableTarget } from './incidentStory'
 
 interface PlaneGroup {
   id: string
@@ -504,6 +506,23 @@ export function IncidentRoom({
                   {t('instant.run')}
                 </Button>
               ) : null}
+              {sharedArtifactID ? null : inc.status === 'open' ? (
+                <Button
+                  variant="secondary"
+                  onClick={resolveIncident}
+                  disabled={!canWriteIncident || resolve.isPending}
+                >
+                  {t('incidents.action.resolve')}
+                </Button>
+              ) : (
+                <Button
+                  variant="secondary"
+                  onClick={reopenIncident}
+                  disabled={!canWriteIncident || reopen.isPending}
+                >
+                  {t('incidents.action.reopen')}
+                </Button>
+              )}
               {inc.status === 'open' ? (
                 <Badge tone="warning">{t('incidents.status.open')}</Badge>
               ) : (
@@ -513,6 +532,7 @@ export function IncidentRoom({
           }
         />
         <CardBody>
+          <IncidentStory incident={inc} changes={changes.data ?? []} />
           <dl className={styles.summaryGrid}>
             <div>
               <dt>{t('incidents.meta.severity')}</dt>
@@ -522,7 +542,7 @@ export function IncidentRoom({
             </div>
             <div>
               <dt>{t('incidents.meta.target')}</dt>
-              <dd>{inc.target || inc.prefix || '—'}</dd>
+              <dd>{readableTarget(inc) || '—'}</dd>
             </div>
             <div>
               <dt>{t('incidents.meta.signals')}</dt>
@@ -816,23 +836,6 @@ export function IncidentRoom({
                         : t('incidents.action.propose')}
                     </Button>
                   ) : null}
-                  {inc.status === 'open' ? (
-                    <Button
-                      variant="secondary"
-                      onClick={resolveIncident}
-                      disabled={!canWriteIncident || resolve.isPending}
-                    >
-                      {t('incidents.action.resolve')}
-                    </Button>
-                  ) : (
-                    <Button
-                      variant="secondary"
-                      onClick={reopenIncident}
-                      disabled={!canWriteIncident || reopen.isPending}
-                    >
-                      {t('incidents.action.reopen')}
-                    </Button>
-                  )}
                 </div>
               </CardBody>
             </Card>
