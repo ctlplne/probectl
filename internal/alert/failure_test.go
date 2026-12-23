@@ -1,0 +1,34 @@
+// SPDX-License-Identifier: BUSL-1.1
+//
+// Use of this source code is governed by the Business Source License 1.1
+// in the LICENSE file at the root of this repository; on its Change Date
+// each version converts to the Mozilla Public License 2.0.
+
+package alert
+
+import "testing"
+
+func TestAFailureIsSaidInWords(t *testing.T) {
+	for reported, want := range map[string]string{
+		`Get "https://no-such-site.trial.test/": dial tcp: lookup no-such-site.trial.test on 127.0.0.11:53: no such host`: "the name no-such-site.trial.test does not exist",
+		`dial tcp: lookup shop.example: i/o timeout`: "no name server gave an address for shop.example",
+		`dns rcode NXDOMAIN with 0 answers`:          "the name does not exist",
+		`dns rcode NOERROR with 0 answers`:           "the name has no record of this kind",
+		`Get "https://shop.example/": tls: failed to verify certificate: x509: certificate has expired or is not yet valid: current time 2026-12-23T10:00:00Z is after 2026-12-01T00:00:00Z`: "its certificate has expired or is not valid yet",
+		`Get "https://a.example/": tls: failed to verify certificate: x509: certificate is valid for b.example, c.example, not a.example`:                                                    "its certificate is for b.example, c.example and not for a.example",
+		`Get "https://a.example/": tls: failed to verify certificate: x509: certificate signed by unknown authority`:                                                                         "nobody that this agent trusts has signed its certificate",
+		`unexpected HTTP status 503 (want 200-399)`:                                                               "it answered with status 503, expected was 200-399",
+		`Get "http://10.0.0.5:8080/": dial tcp 10.0.0.5:8080: connect: connection refused`:                        "nothing listens at 10.0.0.5:8080",
+		`Get "https://shop.example/": context deadline exceeded (Client.Timeout exceeded while awaiting headers)`: "no answer in time",
+		`read tcp 10.0.0.2:51000->10.0.0.5:443: read: connection reset by peer`:                                   "the other side cut the connection",
+		`dial tcp 10.9.9.9:443: connect: no route to host`:                                                        "the agent has no way to it",
+		// These are words already.
+		`100% packet loss`: `100% packet loss`,
+		`the page does not contain "Welcome" (512 bytes read)`: `the page does not contain "Welcome" (512 bytes read)`,
+		``: ``,
+	} {
+		if got := PlainFailure(reported); got != want {
+			t.Errorf("%s\n  is said as %q, want %q", reported, got, want)
+		}
+	}
+}

@@ -6,7 +6,7 @@
 
 import type { ChangeCandidate, Incident, Signal } from '../api/incidents'
 import type { FlowFilter } from '../api/planes'
-import { FLOW_RANGES, FLOW_RANGE_KEYS, flowViewParams } from './flowView'
+import { FLOW_RANGES, FLOW_RANGE_KEYS, flowViewParams, trafficOfView } from './flowView'
 
 /** What an incident is about, for a reader. Some rules only have an internal key. */
 export function readableTarget(incident: Pick<Incident, 'target' | 'prefix'>): string {
@@ -79,13 +79,13 @@ export function storyOf(
 export function trafficHref(incident: Incident, now = Date.now()): string | undefined {
   const view = incident.signals?.find((each) => each.attributes?.query_view_id)?.attributes
     ?.query_view_id
-  if (view) return `/explore?native_flow=1&flow_view=${encodeURIComponent(view)}`
+  const back = seconds(incident.started_at, now) + 300
+  const range = FLOW_RANGE_KEYS.find((key) => FLOW_RANGES[key].seconds >= back) ?? '168h'
+  if (view) return trafficOfView(view, range)
   const filters = trafficFilters(
     readableTarget(incident) || (incident.title.match(NETWORK)?.[0] ?? ''),
   )
   if (filters.length === 0) return undefined
-  const back = seconds(incident.started_at, now) + 300
-  const range = FLOW_RANGE_KEYS.find((key) => FLOW_RANGES[key].seconds >= back) ?? '168h'
   const params = new URLSearchParams(flowViewParams({ by: 'pair', range, filters }))
   return `/planes/flow?${params}`
 }

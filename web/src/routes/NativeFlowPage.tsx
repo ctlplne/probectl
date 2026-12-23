@@ -175,6 +175,16 @@ function FlowWorkspace({ identity }: { identity: string }) {
   const canWrite = permissions.includes('flow.views.write')
   const dirty = JSON.stringify(definition) !== JSON.stringify(saved?.definition)
   const waitingForSaved = Boolean(params.get('flow_view') && params.get('flow_view') !== saved?.id)
+  // Opened to see an answer: the query runs at once, and its answer comes before the tools.
+  const [answerFirst] = useState(() => params.get('run') === '1')
+  const ran = useRef(false)
+  useEffect(() => {
+    if (!answerFirst || ran.current || !saved) return
+    ran.current = true
+    void execute()
+    // Only the first arrival of the saved query starts it.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [answerFirst, saved])
 
   function discardRetainedRoleResult() {
     const current = result && (isFlowComparison(result) ? result.flow?.current : result.flow)
@@ -408,6 +418,116 @@ function FlowWorkspace({ identity }: { identity: string }) {
     }
   }
 
+  const answer = (
+    <>
+      {result && !roleReadable && (
+        <ErrorState
+          title="Interface role access changed"
+          description="Run a fresh query with current access to this tenant and its source planes."
+        />
+      )}
+      {result && primary && (
+        <Card>
+          <CardHeader
+            title="Frozen flow results"
+            description={`Source ${primary.source}; resolution ${primary.resolution_seconds}s; ${primary.total_groups} matching groups${primary.detail_limited ? '; detail selection limited by this query' : ''}.`}
+          />
+          <CardBody className={styles.stack}>
+            <p>
+              Current period: {primary.query.from} – {primary.query.to}
+              {previous ? `; previous: ${previous.query.from} – ${previous.query.to}` : ''}.
+            </p>
+            {primary.coverage && (
+              <p>
+                Retained coverage: {primary.coverage.resolution_seconds}s;{' '}
+                {primary.coverage.complete_inputs
+                  ? 'complete input fields'
+                  : 'legacy field coverage'}
+                .
+              </p>
+            )}
+            {primary.tag_revision && (
+              <p>
+                Tenant tag revision {primary.tag_revision}. Tag rules label retained history at
+                query time; a fresh query after a rule change may show different labels with the
+                same traffic totals. Unmatched means no uniquely owned exporter has a tag value.
+              </p>
+            )}
+            <FlowRoleSources key={primary.role_digest} result={primary} />
+            <FlowVisuals
+              current={primary}
+              previous={previous}
+              onDrill={drill}
+              display={definition.display}
+            />
+            <FlowResultTable
+              key={`${result.flow_paging?.snapshot_id}:${result.flow_paging?.offset}`}
+              result={result}
+              onDrill={drill}
+            />
+            <EntityCurrentPivot ips={currentPivotIPs} source="explorer" />
+            <div className={styles.actions}>
+              <Button
+                disabled={busy || !history.length}
+                onClick={() => {
+                  void movePage('previous')
+                }}
+              >
+                Previous snapshot page
+              </Button>
+              <span role="status">
+                Selected {result.flow_paging?.selected_rows ?? primary.rows.length} groups; page
+                offset {result.flow_paging?.offset ?? 0}
+              </span>
+              <Button
+                disabled={busy || !result.flow_paging?.more}
+                onClick={() => {
+                  void movePage('next')
+                }}
+              >
+                Next snapshot page
+              </Button>
+              <Button
+                disabled={!result.flow_paging}
+                onClick={() => {
+                  try {
+                    apiDownload(
+                      `/explorer/flow-snapshots/${encodeURIComponent(result.flow_paging!.snapshot_id)}/csv`,
+                    )
+                  } catch (cause) {
+                    setError(cause instanceof Error ? cause.message : 'Download refused.')
+                  }
+                }}
+              >
+                Download all selected rows as CSV
+              </Button>
+            </div>
+            {result.flow_paging && (
+              <p>
+                Snapshot expires {result.flow_paging.expires_at}. CSV includes all selected rows,
+                global Other and totals.
+              </p>
+            )}
+            <FlowExactSummary
+              title="Current global totals"
+              row={{ group: {}, other: false, metrics: primary.totals }}
+            />
+            <FlowExactSummary title="Current detail Other" row={primary.other} />
+            {previous && (
+              <>
+                <FlowExactSummary
+                  title="Previous global totals"
+                  row={{ group: {}, other: false, metrics: previous.totals }}
+                />
+                <FlowExactSummary title="Previous detail Other" row={previous.other} />
+              </>
+            )}
+          </CardBody>
+        </Card>
+      )}
+    </>
+  )
+
   return (
     <Page
       title="Flow explorer"
@@ -419,6 +539,8 @@ function FlowWorkspace({ identity }: { identity: string }) {
       }
     >
       <div className={styles.stack}>
+        {answerFirst ? answer : null}
+        {answerFirst && busy && !result ? <LoadingState label="Reading the traffic" /> : null}
         <FlowViewLibrary
           identity={identity}
           selectedID={params.get('flow_view') ?? undefined}
@@ -720,111 +842,7 @@ function FlowWorkspace({ identity }: { identity: string }) {
           expression={plan.filter ?? {}}
           onApply={(filter) => patchPlan({ filter })}
         />
-        {result && !roleReadable && (
-          <ErrorState
-            title="Interface role access changed"
-            description="Run a fresh query with current access to this tenant and its source planes."
-          />
-        )}
-        {result && primary && (
-          <Card>
-            <CardHeader
-              title="Frozen flow results"
-              description={`Source ${primary.source}; resolution ${primary.resolution_seconds}s; ${primary.total_groups} matching groups${primary.detail_limited ? '; detail selection limited by this query' : ''}.`}
-            />
-            <CardBody className={styles.stack}>
-              <p>
-                Current period: {primary.query.from} – {primary.query.to}
-                {previous ? `; previous: ${previous.query.from} – ${previous.query.to}` : ''}.
-              </p>
-              {primary.coverage && (
-                <p>
-                  Retained coverage: {primary.coverage.resolution_seconds}s;{' '}
-                  {primary.coverage.complete_inputs
-                    ? 'complete input fields'
-                    : 'legacy field coverage'}
-                  .
-                </p>
-              )}
-              {primary.tag_revision && (
-                <p>
-                  Tenant tag revision {primary.tag_revision}. Tag rules label retained history at
-                  query time; a fresh query after a rule change may show different labels with the
-                  same traffic totals. Unmatched means no uniquely owned exporter has a tag value.
-                </p>
-              )}
-              <FlowRoleSources key={primary.role_digest} result={primary} />
-              <FlowVisuals
-                current={primary}
-                previous={previous}
-                onDrill={drill}
-                display={definition.display}
-              />
-              <FlowResultTable
-                key={`${result.flow_paging?.snapshot_id}:${result.flow_paging?.offset}`}
-                result={result}
-                onDrill={drill}
-              />
-              <EntityCurrentPivot ips={currentPivotIPs} source="explorer" />
-              <div className={styles.actions}>
-                <Button
-                  disabled={busy || !history.length}
-                  onClick={() => {
-                    void movePage('previous')
-                  }}
-                >
-                  Previous snapshot page
-                </Button>
-                <span role="status">
-                  Selected {result.flow_paging?.selected_rows ?? primary.rows.length} groups; page
-                  offset {result.flow_paging?.offset ?? 0}
-                </span>
-                <Button
-                  disabled={busy || !result.flow_paging?.more}
-                  onClick={() => {
-                    void movePage('next')
-                  }}
-                >
-                  Next snapshot page
-                </Button>
-                <Button
-                  disabled={!result.flow_paging}
-                  onClick={() => {
-                    try {
-                      apiDownload(
-                        `/explorer/flow-snapshots/${encodeURIComponent(result.flow_paging!.snapshot_id)}/csv`,
-                      )
-                    } catch (cause) {
-                      setError(cause instanceof Error ? cause.message : 'Download refused.')
-                    }
-                  }}
-                >
-                  Download all selected rows as CSV
-                </Button>
-              </div>
-              {result.flow_paging && (
-                <p>
-                  Snapshot expires {result.flow_paging.expires_at}. CSV includes all selected rows,
-                  global Other and totals.
-                </p>
-              )}
-              <FlowExactSummary
-                title="Current global totals"
-                row={{ group: {}, other: false, metrics: primary.totals }}
-              />
-              <FlowExactSummary title="Current detail Other" row={primary.other} />
-              {previous && (
-                <>
-                  <FlowExactSummary
-                    title="Previous global totals"
-                    row={{ group: {}, other: false, metrics: previous.totals }}
-                  />
-                  <FlowExactSummary title="Previous detail Other" row={previous.other} />
-                </>
-              )}
-            </CardBody>
-          </Card>
-        )}
+        {answerFirst ? null : answer}
       </div>
     </Page>
   )

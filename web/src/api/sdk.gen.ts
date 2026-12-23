@@ -6013,6 +6013,7 @@ export interface TestHealth {
   last_run_at?: string
   latency_ms?: number
   loss_ratio?: number
+  problem?: string
   recent: JsonObject[]
   state: "passing" | "failing" | "no_data"
 }

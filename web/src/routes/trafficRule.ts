@@ -7,6 +7,7 @@
 import type { FlowQueryFilterGroup } from '../api/flowExplorer'
 import type { FlowQueryViewDefinition } from '../api/flowViews'
 import type { FlowSender } from '../api/flowSenders'
+import type { FlowFilter } from '../api/planes'
 import type { FlowDDoSAssessmentInput } from '../api/sdk.gen'
 import { prefixMeant } from './routeLookup'
 
@@ -46,6 +47,44 @@ export function filterFor(
         ? either('src_port', 'dst_port', 'eq', [String(what.port)])
         : undefined
   }
+}
+
+/**
+ * The same traffic in the filters of the traffic page, or nothing when they cannot say it. It is
+ * filterFor read backwards.
+ */
+export function pageFilters(
+  filter: FlowQueryFilterGroup | undefined,
+  senders: FlowSender[],
+): FlowFilter[] | undefined {
+  if (!filter) return []
+  const [first, second, ...more] = filter.conditions ?? []
+  if (!first || more.length > 0 || filter.mode === 'exclude') return undefined
+  if (filter.groups?.length || filter.saved?.length) return undefined
+  const values = first.values ?? []
+  if (second) {
+    const samePort =
+      filter.match === 'any' &&
+      first.field === 'src_port' &&
+      second.field === 'dst_port' &&
+      values.length === 1 &&
+      second.values?.length === 1 &&
+      second.values[0] === values[0]
+    return samePort ? [{ field: 'port', value: values[0] }] : undefined
+  }
+  if (first.field === 'exporter' && values.length > 1) {
+    const there = senders.filter((each) => values.includes(each.address))
+    const site = there[0]?.site ?? ''
+    const whole = senders.filter((each) => (each.site ?? '') === site)
+    return site !== '' &&
+      there.length === values.length &&
+      whole.length === values.length &&
+      there.every((each) => each.site === site)
+      ? [{ field: 'site', value: site }]
+      : undefined
+  }
+  const field = ({ exporter: 'exporter', dst_addr: 'dst', src_addr: 'src' } as const)[first.field]
+  return field && values.length === 1 ? [{ field, value: values[0] }] : undefined
 }
 
 function one(field: string, op: string, values: string[]): FlowQueryFilterGroup {

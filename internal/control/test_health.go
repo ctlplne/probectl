@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ctlplne/probectl/internal/alert"
 	"github.com/ctlplne/probectl/internal/canary"
 	"github.com/ctlplne/probectl/internal/otel"
 	"github.com/ctlplne/probectl/internal/store"
@@ -116,6 +117,7 @@ type testHealth struct {
 	LatencyMs       *float64          `json:"latency_ms,omitempty"`
 	LossRatio       *float64          `json:"loss_ratio,omitempty"`
 	LastError       string            `json:"last_error,omitempty"`
+	Problem         string            `json:"problem,omitempty"` // LastError in words
 	Recent          []testHealthPoint `json:"recent"`
 }
 
@@ -152,7 +154,7 @@ func testHealths(latest, recent []ResultView, ids map[string]bool) map[string]*t
 		if !rv.Success {
 			h.AgentsFailing++
 			if rv.Error != "" && !rv.ObservedAt.Before(errorAt[id]) {
-				h.LastError, errorAt[id] = rv.Error, rv.ObservedAt
+				h.LastError, h.Problem, errorAt[id] = rv.Error, alert.PlainFailure(rv.Error), rv.ObservedAt
 			}
 		} else if rv.DurationMs > 0 {
 			latencySum[id] += rv.DurationMs

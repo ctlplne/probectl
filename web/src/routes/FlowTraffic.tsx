@@ -4,8 +4,10 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
-import { useMemo } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { useEffect, useMemo } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { useFlowQueryView } from '../api/flowViews'
+import { useFlowSenders } from '../api/flowSenders'
 import {
   useFlowTop,
   type FlowFilter,
@@ -13,6 +15,7 @@ import {
   type FlowGroupBy,
   type FlowTopRow,
 } from '../api/planes'
+import { useAuth } from '../auth/useAuth'
 import {
   Badge,
   Button,
@@ -44,6 +47,7 @@ import {
   type FlowView,
 } from './flowView'
 import { SavedViews } from './listControls'
+import { pageFilters } from './trafficRule'
 import styles from './planes.module.css'
 
 const ROWS = 10
@@ -89,6 +93,43 @@ function filtersForRow(by: FlowGroupBy, row: FlowTopRow): FlowFilter[] {
 
 /** Who uses the network most: by site, router, address, service or network. */
 export function FlowTraffic() {
+  const [params] = useSearchParams()
+  const rule = params.get('traffic_of')
+  return rule ? <TrafficOfRule viewID={rule} /> : <TopTraffic />
+}
+
+/** Turns the query of a traffic rule into this page's own filters. What they cannot say opens in
+ * the Explorer, which runs it at once. */
+function TrafficOfRule({ viewID }: { viewID: string }) {
+  const { t } = useI18n()
+  const { tenant, user } = useAuth()
+  const navigate = useNavigate()
+  const [params] = useSearchParams()
+  const { range } = flowViewFrom((key) => params.get(key))
+  const saved = useFlowQueryView(viewID, `${tenant.id}:${user.id}`)
+  // api-error-covered: senders — without the names of the sites, the Explorer shows the same traffic
+  const senders = useFlowSenders()
+  const view = saved.data
+  const waiting = senders.isPending
+  const routers = senders.data?.items
+  useEffect(() => {
+    if (!view || waiting) return
+    const filters = pageFilters(view.definition.plan?.filter, routers ?? [])
+    void navigate(
+      filters
+        ? `/planes/flow?${new URLSearchParams(flowViewParams({ by: 'pair', range, filters }))}`
+        : `/explore?native_flow=1&run=1&flow_view=${encodeURIComponent(viewID)}`,
+      { replace: true },
+    )
+  }, [navigate, range, routers, view, viewID, waiting])
+  return saved.isError ? (
+    <ErrorState description={saved.error.message} />
+  ) : (
+    <LoadingState label={t('planes.flow.top.loading')} />
+  )
+}
+
+function TopTraffic() {
   const { locale, t } = useI18n()
   const { format } = useTime()
   const [params, setParams] = useSearchParams()

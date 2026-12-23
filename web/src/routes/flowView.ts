@@ -76,6 +76,10 @@ export function flowViewParams({ by, range, filters }: FlowView): Record<string,
   }
 }
 
+/** The traffic page on the traffic that a rule adds up: its query is a saved view. */
+export const trafficOfView = (viewID: string, range: FlowRange = '1h') =>
+  `/planes/flow?${new URLSearchParams({ traffic_of: viewID, flow_range: range })}`
+
 function decodeSafely(value: string): string {
   try {
     return decodeURIComponent(value)

@@ -30,10 +30,13 @@ export function resolveClaims(answer: Answer): ResolvedClaims {
 
   const rootCitations = answer.root_cause_citations ?? []
   const rootResolved = answer.root_cause_grounded === true && citationsResolve(rootCitations)
-  const findings = candidateFindings.filter((finding) => citationsResolve(finding.citations))
+  const resolved = candidateFindings.filter((finding) => citationsResolve(finding.citations))
+  // The sentence above the list has said some of them already.
+  const said = (statement: string) => answer.root_cause.includes(statement.replace(/^[^:"]+: /, ''))
+  const findings = rootResolved ? resolved.filter((finding) => !said(finding.statement)) : resolved
   const suppressedClaims =
     (rootResolved || answer.insufficient_evidence ? 0 : 1) +
-    (candidateFindings.length - findings.length)
+    (candidateFindings.length - resolved.length)
 
   return { rootCitations, rootResolved, findings, suppressedClaims }
 }

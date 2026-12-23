@@ -16,6 +16,7 @@ import {
   bytesFor,
   dropCommands,
   filterFor,
+  pageFilters,
   networkMeant,
   VENDORS,
   type Vendor,
@@ -120,6 +121,28 @@ describe('traffic rules', () => {
       conditions: [{ field: 'src_port', values: ['53'] }, { field: 'dst_port' }],
     })
     expect(at({ kind: 'service', port: 0 })).toBeUndefined()
+  })
+
+  test('the traffic page shows what a rule adds up', () => {
+    const shown = (what: Parameters<typeof filterFor>[0]) =>
+      pageFilters(filterFor(what, senders), senders)
+    expect(shown({ kind: 'router', address: '198.51.100.1' })).toEqual([
+      { field: 'exporter', value: '198.51.100.1' },
+    ])
+    expect(shown({ kind: 'site', site: 'HQ' })).toEqual([{ field: 'site', value: 'HQ' }])
+    expect(shown({ kind: 'network', prefix: '203.0.113.0/24', direction: 'to' })).toEqual([
+      { field: 'dst', value: '203.0.113.0/24' },
+    ])
+    expect(shown({ kind: 'network', prefix: '203.0.113.0/24', direction: 'from' })).toEqual([
+      { field: 'src', value: '203.0.113.0/24' },
+    ])
+    expect(shown({ kind: 'service', port: 53 })).toEqual([{ field: 'port', value: '53' }])
+    // All traffic needs no filter. Traffic from or to a network is more than the page can say.
+    expect(pageFilters(undefined, senders)).toEqual([])
+    expect(shown({ kind: 'network', prefix: '203.0.113.0/24', direction: 'both' })).toBeUndefined()
+    // A site that has another router since the rule was made is no longer what the rule adds up.
+    const grown = [...senders, { ...senders[0], address: '198.51.100.77' }]
+    expect(pageFilters(filterFor({ kind: 'site', site: 'HQ' }, senders), grown)).toBeUndefined()
   })
 
   test('the limits of an attack survive a round trip', () => {

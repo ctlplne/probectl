@@ -66,6 +66,48 @@ describe('the traffic view', () => {
     expect(flowRateSeries(young, '1h', Date.UTC(2026, 11, 23, 11, 1)).timestamps).toEqual([at(60)])
   })
 
+  test('opens on the traffic that a rule adds up, or hands it to the Explorer', async () => {
+    const calls: string[] = []
+    let filter: unknown = {
+      mode: 'include',
+      match: 'all',
+      conditions: [{ field: 'exporter', op: 'eq', values: ['192.0.2.10'] }],
+    }
+    const ran: string[] = []
+    const base = defaultFetch()
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = pathOf(input)
+      if (path === '/v1/flows/top') calls.push(new URL(String(input), 'https://x.invalid').search)
+      if (path === '/v1/flow-senders') return jsonResponse({ items: [], collectors: [] })
+      if (path === '/v1/explorer/flow-views/rule-view')
+        return jsonResponse({
+          id: 'rule-view',
+          version: 1,
+          owner_id: 'someone',
+          definition: { name: 'HQ over 200 Mbps', plan: { view: 'table', group_by: [], filter } },
+        })
+      if (path === '/v1/explorer/flow-views/rule-view/query') ran.push(path)
+      return base(input, init)
+    })
+    const me = { permissions: ['flow.read', 'ai.query', 'flow.views.read'] }
+    const first = renderApp('/planes/flow?traffic_of=rule-view&flow_range=6h', { me })
+    await waitFor(() => expect(calls.at(-1)).toMatch(/by=pair.*window=6h/))
+    expect(decodeURIComponent(calls.at(-1) ?? '')).toContain('exporter')
+    first.unmount()
+
+    filter = {
+      mode: 'include',
+      match: 'any',
+      conditions: [
+        { field: 'src_addr', op: 'cidr', values: ['192.0.2.0/24'] },
+        { field: 'dst_addr', op: 'cidr', values: ['192.0.2.0/24'] },
+      ],
+    }
+    renderApp('/planes/flow?traffic_of=rule-view', { me })
+    expect(await screen.findByRole('heading', { name: 'Flow explorer' })).toBeVisible()
+    await waitFor(() => expect(ran).toHaveLength(1)) // nobody had to press a button
+  })
+
   test('ranks sites, names routers, and is saved and opened again', async () => {
     const calls: string[] = []
     let views: Record<string, unknown>[] = []

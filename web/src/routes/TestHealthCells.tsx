@@ -93,9 +93,9 @@ export function TestStatus({
           />
           {privateAddress !== undefined ? (
             <PrivateAddress address={privateAddress} onAllow={onAllowPrivate} />
-          ) : health.last_error ? (
-            <small className={styles.reason}>{health.last_error}</small>
-          ) : null}
+          ) : (
+            <small className={styles.reason}>{health.problem ?? health.last_error}</small>
+          )}
           {note}
         </span>
       )

@@ -33,7 +33,7 @@ const maxErrorInTitle = 120
 
 // ProbeAlertDescriber names a synthetic test alert after its test and the
 // newest error that test's agent reported, so an incident reads "checkout
-// failing: connection refused" instead of "Test failing firing 10.0.0.5". An
+// failing: nothing listens there" instead of "Test failing firing 10.0.0.5". An
 // alert about a device carries the name that the device gave itself.
 func ProbeAlertDescriber(pool *pgxpool.Pool, latest *LatestResults, topo topology.Store) AlertDescriber {
 	return func(ctx context.Context, a alert.Alert) (string, string) {
@@ -127,7 +127,7 @@ func aboutAlert(ctx context.Context, pool *pgxpool.Pool, latest *LatestResults, 
 		out.Name = devicePort(cmp.Or(a.Labels["device_name"], deviceNames(topo, a.TenantID)[device]), a.Labels)
 	}
 	if testID != "" && a.State != alert.StateResolved {
-		out.Detail = shortError(latestProbeError(latest, a.TenantID, testID, agentID))
+		out.Detail = shortError(alert.PlainFailure(latestProbeError(latest, a.TenantID, testID, agentID)))
 	}
 	return out
 }

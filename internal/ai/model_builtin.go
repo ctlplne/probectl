@@ -226,7 +226,15 @@ func incidentSynthesis(incidentID string, ranked []Evidence) (Synthesis, bool) {
 	}
 	out.RootCauseCitations = append(out.RootCauseCitations, Citation{EvidenceID: seen.ID})
 	add("What happened: ", seen)
+	said := map[string]bool{describe(seen): true}
+	if cause >= 0 {
+		said[describe(ranked[cause])] = true
+	}
 	for i, e := range ranked {
+		if said[describe(e)] {
+			continue // another agent saw the same, and its evidence is in the list
+		}
+		said[describe(e)] = true
 		switch {
 		case i == noticed || i == cause || strings.EqualFold(e.Plane, "topology") || e.Fields["kind"] == "incident" && e.Fields["id"] == incidentID:
 		case recoveryEvidence(e):
@@ -470,15 +478,21 @@ func confidenceFor(primary Evidence, distinctPlanes int) Confidence {
 
 func describe(e Evidence) string {
 	switch {
-	case e.Title != "" && e.Summary != "":
-		return fmt.Sprintf("%q — %s", e.Title, e.Summary)
+	case e.Title != "" && e.Summary != "" && !strings.Contains(e.Title, e.Summary):
+		return quoted(e.Title) + " — " + e.Summary
 	case e.Title != "":
-		return fmt.Sprintf("%q", e.Title)
+		return quoted(e.Title)
 	case e.Summary != "":
 		return e.Summary
 	default:
 		return string(e.Domain) + " signal"
 	}
+}
+
+// quoted sets a title apart. A quotation mark inside it becomes a single one, so that nobody
+// reads a backslash.
+func quoted(title string) string {
+	return `"` + strings.ReplaceAll(title, `"`, "'") + `"`
 }
 
 func planeLabel(e Evidence) string {

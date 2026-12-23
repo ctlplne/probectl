@@ -6220,6 +6220,7 @@ type TestHealth struct {
 	LastRunAt       string           `json:"last_run_at,omitempty"`
 	LatencyMs       float64          `json:"latency_ms,omitempty"`
 	LossRatio       float64          `json:"loss_ratio,omitempty"`
+	Problem         string           `json:"problem,omitempty"`
 	Recent          []map[string]any `json:"recent"`
 	State           string           `json:"state"`
 }

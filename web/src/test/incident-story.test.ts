@@ -123,7 +123,7 @@ describe('the traffic behind an incident', () => {
   test('opens the saved view of a traffic rule', () => {
     const fired = { ...alert('firing', 0, 'query:r1:abc'), attributes: { query_view_id: 'v 1' } }
     expect(trafficHref(incident([fired], { target: 'query:r1:abc' }), now)).toBe(
-      '/explore?native_flow=1&flow_view=v%201',
+      '/planes/flow?traffic_of=v+1&flow_range=6h',
     )
   })
 

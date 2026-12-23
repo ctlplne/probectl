@@ -43,6 +43,7 @@ import { CommandBlock } from '../components/CommandBlock'
 import { RowActionsMenu, type RowAction } from '../components/RowActionsMenu'
 import { formatInteger, formatScaledBitRate } from '../i18n/number'
 import { useI18n } from '../i18n/useI18n'
+import { trafficOfView } from './flowView'
 import { ChannelPicker } from './NotificationChannels'
 import {
   ATTACK_WINDOW,
@@ -177,10 +178,7 @@ function NetworkTable({
     { label: t('attack.block'), onSelect: () => setBlocking(item) },
     {
       label: t('attack.traffic'),
-      onSelect: () =>
-        void navigate(
-          `/explore?native_flow=1&flow_view=${encodeURIComponent(item.source.source?.view_id ?? '')}`,
-        ),
+      onSelect: () => void navigate(trafficOfView(item.source.source?.view_id ?? '')),
     },
     ...(onEdit
       ? [

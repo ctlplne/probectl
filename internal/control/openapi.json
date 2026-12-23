@@ -31914,6 +31914,7 @@
           "latency_ms": {"type": "number", "description": "Mean duration of the passing agents' latest runs."},
           "loss_ratio": {"type": "number", "minimum": 0, "maximum": 1, "description": "The highest packet loss among the agents' latest runs, when the test type measures it."},
           "last_error": {"type": "string", "description": "The newest error among failing agents."},
+          "problem": {"type": "string", "description": "The same error in words, such as: the name shop.example does not exist."},
           "recent": {
             "type": "array",
             "maxItems": 20,
