@@ -2012,6 +2012,9 @@ const en = {
   'laptop.cause.network':
     'It is slow, and the cause is further out: the network beyond the provider, or the site itself.',
   'laptop.cause.unknown': 'It is slow, and the cause is not clear.',
+  'laptop.silent': 'not reporting',
+  'laptop.silent.detail':
+    'It does not report right now: it may be off, asleep or offline. This is what it saw last.',
   'laptop.fine': 'Nothing is wrong that it can see.',
   'laptop.fine.partly': 'Nothing is wrong in what it can measure.',
   'laptop.seen': 'Last report:',
@@ -4858,6 +4861,9 @@ const es: Record<MessageKey, string> = {
   'laptop.cause.network':
     'Va lento y la causa está más lejos: la red tras el proveedor o el propio sitio.',
   'laptop.cause.unknown': 'Va lento y la causa no está clara.',
+  'laptop.silent': 'sin informar',
+  'laptop.silent.detail':
+    'Ahora no informa: puede estar apagado, suspendido o sin conexión. Esto es lo último que vio.',
   'laptop.fine': 'No ve ningún problema.',
   'laptop.fine.partly': 'No hay problemas en lo que puede medir.',
   'laptop.seen': 'Último informe:',
@@ -7612,6 +7618,9 @@ const ar: Record<MessageKey, string> = {
   'laptop.cause.isp': 'البطء بسبب مزود الإنترنت.',
   'laptop.cause.network': 'هناك بطء والسبب أبعد: الشبكة بعد المزود أو الموقع نفسه.',
   'laptop.cause.unknown': 'هناك بطء والسبب غير واضح.',
+  'laptop.silent': 'لا يرسل تقارير',
+  'laptop.silent.detail':
+    'لا يرسل تقارير الآن: قد يكون مطفأ أو في وضع السكون أو غير متصل. هذا آخر ما رآه.',
   'laptop.fine': 'لا توجد مشكلة يمكنه رؤيتها.',
   'laptop.fine.partly': 'لا توجد مشكلة فيما يمكنه قياسه.',
   'laptop.seen': 'آخر تقرير:',

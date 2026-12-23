@@ -766,7 +766,8 @@ Wi-Fi, its local network, its internet provider and its VPN, each good, poor or
 bad, then the sites it checks. A chart below looks back up to a day at the
 Wi-Fi signal, the delays, the loss, the time to load each site, and when the
 VPN was on. **For support** holds the agent's ID, its own reasoning and why a
-part could not be measured.
+part could not be measured. A laptop that has not reported for ten minutes reads
+as **not reporting**, with what it saw last: it may be off, asleep or offline.
 
 | State | Wi-Fi signal | Local network and provider |
 | --- | --- | --- |

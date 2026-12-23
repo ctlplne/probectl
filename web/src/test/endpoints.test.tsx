@@ -15,8 +15,7 @@ import { laptopInstallCommand } from '../routes/enrollment'
 /** The sprint's named fixture: local-WiFi degradation attributed to WiFi —
  *  plus a privacy-minimized endpoint (no SSID / gateway IP collected) and a
  *  healthy one. */
-function endpointFixtures(): EndpointView[] {
-  const at = '2026-06-04T12:00:00Z'
+function endpointFixtures(at = new Date().toISOString()): EndpointView[] {
   return [
     {
       agent_id: 'laptop-anna',
@@ -226,6 +225,19 @@ describe('endpoint / WiFi DEM surface (S-FE4)', () => {
     }
     // The raw reason is there for whoever has to fix it, out of the way of everybody else.
     expect(within(dialog).getByText('last_mile: traceroute is unavailable')).not.toBeVisible()
+  })
+
+  test('a laptop that went silent has no verdict', async () => {
+    const { fetcher } = endpointsBackend([endpointFixtures('2026-06-04T12:00:00Z')[0]])
+    vi.stubGlobal('fetch', fetcher)
+    renderApp('/endpoints')
+    const fleet = await screen.findByRole('table', { name: 'Endpoint fleet' })
+    expect(within(fleet).getByText('not reporting')).toBeVisible()
+    expect(within(fleet).queryByText('slow: WiFi')).not.toBeInTheDocument()
+    await userEvent.click(within(fleet).getByRole('button', { name: 'Details' }))
+    const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText(/^It does not report right now/)).toBeVisible()
+    expect(within(dialog).getByText(/-82 dBm, 2\.4 GHz/)).toBeVisible()
   })
 
   test('says whether a VPN is in use, and for what', async () => {

@@ -153,6 +153,11 @@ export function attr(r: DEMResult | undefined, key: string): string | undefined 
   return r?.attributes?.[key]
 }
 
+/** A laptop that is asleep, off or offline says nothing. Its last words are then no verdict. */
+export function isSilent(view: EndpointView, now: number): boolean {
+  return now - Date.parse(view.last_seen_at) > 10 * 60_000
+}
+
 /** The parts of the way that a sample has no measurement of. */
 export function unmeasuredLayers(a?: DEMResult): Set<string> {
   return new Set(

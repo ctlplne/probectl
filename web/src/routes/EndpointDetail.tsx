@@ -22,7 +22,14 @@ import {
   retryMetricSeries,
   type CustomDashboardWindow,
 } from '../api/customDashboards'
-import { attr, metric, unmeasuredLayers, type DEMResult, type EndpointView } from '../api/endpoints'
+import {
+  attr,
+  isSilent,
+  metric,
+  unmeasuredLayers,
+  type DEMResult,
+  type EndpointView,
+} from '../api/endpoints'
 import type { MessageKey } from '../i18n/messages'
 import { formatDecimal, formatPercentValue, formatUnit } from '../i18n/number'
 import { useI18n } from '../i18n/useI18n'
@@ -190,9 +197,11 @@ export function EndpointDetail({ view, onClose }: { view: EndpointView; onClose:
       <div className="flex flex-col gap-4">
         <p className="text-body">
           <strong>
-            {view.slow
-              ? t(`laptop.cause.${causeKey(view.cause)}`)
-              : t(missing.size > 0 ? 'laptop.fine.partly' : 'laptop.fine')}
+            {isSilent(view, Date.now())
+              ? t('laptop.silent.detail')
+              : view.slow
+                ? t(`laptop.cause.${causeKey(view.cause)}`)
+                : t(missing.size > 0 ? 'laptop.fine.partly' : 'laptop.fine')}
           </strong>{' '}
           <span className="text-muted-foreground">
             {t('laptop.seen')} <DateTime value={view.last_seen_at} />

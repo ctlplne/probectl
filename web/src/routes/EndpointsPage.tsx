@@ -27,6 +27,7 @@ import {
   attr,
   causeLabel,
   causeTone,
+  isSilent,
   metric,
   unmeasuredLayers,
   useCreateEndpointSavedView,
@@ -52,7 +53,8 @@ function num(v: number | undefined, unit = '', digits = 1, locale = 'en'): strin
   return formatDecimal(v, locale, { maximumFractionDigits: digits })
 }
 
-function verdictBadge(v: EndpointView) {
+function verdictBadge(v: EndpointView, silent: string | undefined) {
+  if (silent) return <Badge tone="neutral">{silent}</Badge>
   if (!v.slow && unmeasuredLayers(v.attribution).size > 0) {
     return <Badge tone="neutral">partial coverage</Badge>
   }
@@ -128,7 +130,12 @@ export function EndpointsPage() {
   }
 
   const columns: Column<EndpointView>[] = [
-    { key: 'verdict', header: 'Verdict', render: (v) => verdictBadge(v) },
+    {
+      key: 'verdict',
+      header: 'Verdict',
+      render: (v) =>
+        verdictBadge(v, isSilent(v, endpoints.dataUpdatedAt) ? t('laptop.silent') : undefined),
+    },
     {
       key: 'agent',
       header: 'Endpoint',
