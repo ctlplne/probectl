@@ -936,6 +936,72 @@ func TestSCIMGroupFilterAndDuplicateConflict(t *testing.T) {
 	}
 }
 
+// TestDirectorySyncTakesOverAPersonWhoWasThereFirst: the first administrator, or somebody added in
+// the console, has an email address and no user name of a directory. An identity provider looks a
+// person up by user name before it creates one. It used to find nobody, and the creation that
+// followed was refused because the address was taken, so that person could never be synchronized.
+func TestDirectorySyncTakesOverAPersonWhoWasThereFirst(t *testing.T) {
+	h, db := setupAPI(t)
+	const email = "first.admin@example.test"
+	tenants := []string{freshTenant(t, db, "scimfirsta"), freshTenant(t, db, "scimfirstb")}
+	var ids, tokens [2]string
+	for i, tenant := range tenants {
+		if err := tenancy.InTenant(tenancy.WithTenant(t.Context(), tenancy.ID(tenant)), db.Pool(), func(ctx context.Context, sc tenancy.Scope) error {
+			person, err := (store.Users{}).Create(ctx, sc, email, "First Admin")
+			if err == nil {
+				ids[i] = person.ID
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		tokens[i] = scimToken(t, db, tenant, "okta")
+	}
+	lookup := func(i int, name string) []string {
+		t.Helper()
+		rec := scimReq(t, h, http.MethodGet, "/scim/v2/Users?"+url.Values{"filter": {`userName eq "` + name + `"`}}.Encode(), tokens[i], "")
+		var page struct {
+			Total     int `json:"totalResults"`
+			Resources []struct{ ID, UserName string }
+		}
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &page) != nil || page.Total != len(page.Resources) {
+			t.Fatalf("look %s up: %d %s", name, rec.Code, rec.Body)
+		}
+		var found []string
+		for _, each := range page.Resources {
+			if each.UserName != name {
+				t.Errorf("looked for %s, found %s", name, each.UserName)
+			}
+			found = append(found, each.ID)
+		}
+		return found
+	}
+	for i := range tenants {
+		if found := lookup(i, email); len(found) != 1 || found[0] != ids[i] {
+			t.Fatalf("tenant %d finds %v under the address, want its own %s", i, found, ids[i])
+		}
+	}
+
+	// The directory takes the first tenant's person over and calls them by its own name. From then
+	// on that name finds them, the address does not, and the other tenant sees no change.
+	body := `{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User"],"userName":"fadmin","externalId":"okta-1","active":true,"emails":[{"value":"` + email + `","primary":true}]}`
+	if rec := scimReq(t, h, http.MethodPut, "/scim/v2/Users/"+ids[0], tokens[0], body); rec.Code != http.StatusOK {
+		t.Fatalf("take over: %d %s", rec.Code, rec.Body)
+	}
+	if found := lookup(0, "fadmin"); len(found) != 1 || found[0] != ids[0] {
+		t.Errorf("the new name finds %v", found)
+	}
+	if found := lookup(0, email); len(found) != 0 {
+		t.Errorf("the address still finds %v, although the person has a user name", found)
+	}
+	if found := lookup(1, email); len(found) != 1 || found[0] != ids[1] {
+		t.Errorf("the other tenant's person changed: %v", found)
+	}
+	if found := lookup(1, "fadmin"); len(found) != 0 {
+		t.Errorf("the other tenant finds %v", found)
+	}
+}
+
 // A syntactically valid UUID from another tenant must fail just like a missing
 // user, and roll back the rename and replacement of existing members.
 func TestSCIMGroupForeignMemberPatchRollsBack(t *testing.T) {

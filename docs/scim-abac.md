@@ -298,6 +298,12 @@ The value must be one nonempty double-quoted string. `or`, `and`, `co`, `sw`, ot
 attributes and values with an embedded quote are rejected
 ([`scim.go`](../internal/control/scim.go) lines 737-798; test
 `TestSCIMUserFilterFailsClosedAUTHZ32`). An unsupported filter fails closed.
+
+A person who was there before the directory, such as the first administrator or somebody
+added in the console, has no user name of the directory yet and is shown under their email
+address. `userName eq` finds them by it, so the directory takes them over with its first
+`PUT` or `PATCH` instead of failing to create them (test
+`TestDirectorySyncTakesOverAPersonWhoWasThereFirst`).
 The server never widens it to a list of every resource.
 
 Paging: `startIndex` starts at 1 (lower values become 1). `count` has a default

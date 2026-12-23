@@ -218,7 +218,10 @@ type UserFilter struct {
 func (f UserFilter) clause(argN int) (string, []any) {
 	switch {
 	case f.UserName != "":
-		return fmt.Sprintf(" WHERE user_name = $%d", argN), []any{f.UserName}
+		// Whoever was there before the directory has no user name of it yet and is shown under
+		// the email address: the first administrator, or somebody added by hand. The directory
+		// must find them under that name, or it can neither create nor take them over.
+		return fmt.Sprintf(" WHERE user_name = $%[1]d OR (user_name IS NULL AND email = $%[1]d)", argN), []any{f.UserName}
 	case f.ExternalID != "":
 		return fmt.Sprintf(" WHERE external_id = $%d", argN), []any{f.ExternalID}
 	}
