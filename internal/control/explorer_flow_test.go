@@ -22,6 +22,7 @@ import (
 	"github.com/ctlplne/probectl/internal/auth"
 	"github.com/ctlplne/probectl/internal/flow"
 	"github.com/ctlplne/probectl/internal/store/flowstore"
+	"github.com/ctlplne/probectl/internal/tenancy"
 )
 
 // Keep the read-only UI preview's grammar on the same server-owned registry.
@@ -96,6 +97,41 @@ func TestExplorerFlowRecordsUseStoredFieldsAndExactAggregates(t *testing.T) {
 	foreign := doReq(srv, request)
 	if foreign.Code != http.StatusOK || !strings.Contains(foreign.Body.String(), "SECRET-OTHER-TENANT") || strings.Contains(foreign.Body.String(), "192.0.2.1") {
 		t.Fatalf("paired tenant query wrong: %d %s", foreign.Code, foreign.Body.String())
+	}
+}
+
+// A server without an object store keeps no pages. It still answers.
+func TestExplorerFlowAnswersWithoutAnObjectStore(t *testing.T) {
+	const tenant = "00000000-0000-0000-0000-000000000001"
+	at := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	store := flowstore.NewMemory()
+	rows := make([]flowstore.Row, 3)
+	for i := range rows {
+		rows[i] = flowstore.Row{TenantID: tenant, TS: at, SrcAddr: fmt.Sprintf("192.0.2.%d", i+1), BytesScaled: uint64(i + 1)}
+	}
+	if err := store.Insert(t.Context(), rows); err != nil {
+		t.Fatal(err)
+	}
+	srv := testServer(fakePinger{}).WithFlowStore(store).WithFlowSnapshotStorage(FlowSnapshotStorage{Router: tenancy.PooledRouter{}})
+	ask := func(path string, pageSize int) *httptest.ResponseRecorder {
+		query := ai.ExplorerQuery{Question: "Traffic by address", Source: ai.ExplorerFlow, From: at.Add(-time.Minute), To: at.Add(time.Minute), Dimensions: []string{"src_addr"}, Groupings: []string{"src_addr"}, Measures: []string{"bytes"}, Limit: 3, Flow: &flow.QueryPlan{RowLimit: 3, PageSize: pageSize}}
+		var body any = query
+		if path == "/v1/explorer/compare" {
+			body = explorerComparisonRequest{Query: query, PreviousFrom: at.Add(-3 * time.Minute), PreviousTo: at.Add(-time.Minute)}
+		}
+		encoded, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return doReq(srv, httptest.NewRequest(http.MethodPost, path, bytes.NewReader(encoded)))
+	}
+	for _, path := range []string{"/v1/explorer/query", "/v1/explorer/compare"} {
+		if rec := ask(path, 3); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "192.0.2.3") {
+			t.Errorf("%s: one page answered %d %s", path, rec.Code, rec.Body.String())
+		}
+		if rec := ask(path, 2); rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), "PROBECTL_OBJECTSTORE_DIR") {
+			t.Errorf("%s: two pages answered %d %s", path, rec.Code, rec.Body.String())
+		}
 	}
 }
 

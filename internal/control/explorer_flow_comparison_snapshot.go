@@ -119,7 +119,7 @@ func (s *Server) createFlowComparisonSnapshot(ctx context.Context, p *auth.Princ
 		return flowsnapshot.Input{Query: query, Header: metadata, Validity: proof, Rows: details, ValidUntil: until}, nil
 	})
 	if err != nil {
-		return explorerComparisonResult{}, flowSnapshotError(err)
+		return explorerComparisonResult{}, s.flowSnapshotRefusal(p.TenantID, err)
 	}
 	return decodeFlowComparisonSnapshotPage(page, flowstore.ExplorerQueryBudget(s.flowStore))
 }
@@ -149,7 +149,7 @@ func (s *Server) resumeFlowComparisonSnapshot(ctx context.Context, p *auth.Princ
 	}
 	page, err := s.flowSnapshots.Resume(ctx, scope, query.Flow.Cursor, s.flowSnapshotAuthorizer(p))
 	if err != nil {
-		return explorerComparisonResult{}, flowSnapshotError(err)
+		return explorerComparisonResult{}, s.flowSnapshotRefusal(p.TenantID, err)
 	}
 	return decodeFlowComparisonSnapshotPage(page, flowstore.ExplorerQueryBudget(s.flowStore))
 }

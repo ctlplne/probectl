@@ -90,6 +90,14 @@ func Reset() {
 	openers = map[string]Sealer{}
 }
 
+// Sealing reports whether new values are encrypted. It is false only in a keyless
+// development setup.
+func Sealing() bool {
+	mu.RLock()
+	defer mu.RUnlock()
+	return primary != nil
+}
+
 // Seal seals plaintext for a tenant via the primary sealer. With no primary
 // installed (keyless dev), the value is stored as-is — the pre-S-T6
 // behavior, kept honest by the self-describing format on the way back.

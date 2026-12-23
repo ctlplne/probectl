@@ -71,8 +71,18 @@ func flowSnapshotError(err error) error {
 	case errors.Is(err, flowsnapshot.ErrInvalidating):
 		return apierror.Unavailable("flow results are unavailable during a tenant lifecycle transition")
 	default:
-		return apierror.Unavailable("shared flow results are unavailable")
+		return apierror.Unavailable("shared flow results are unavailable").Wrap(err)
 	}
+}
+
+// flowSnapshotRefusal maps a failure to keep or read back a result. The caller learns
+// that it is unavailable, and the log tells the operator why.
+func (s *Server) flowSnapshotRefusal(tenant string, err error) error {
+	mapped := flowSnapshotError(err)
+	if refusal, ok := apierror.As(mapped); ok && refusal.Kind == apierror.KindUnavailable && refusal.Unwrap() != nil {
+		s.log.Warn("flow results could not be kept or read back", "tenant_id", tenant, "error", refusal.Unwrap())
+	}
+	return mapped
 }
 
 func (s *Server) createFlowSnapshot(ctx context.Context, p *auth.Principal, query ai.ExplorerQuery, plan flow.QueryPlan, versions map[string]int64) (explorerResult, error) {
@@ -125,7 +135,7 @@ func (s *Server) createFlowSnapshot(ctx context.Context, p *auth.Principal, quer
 		return flowsnapshot.Input{Query: frozenQuery, Header: header, Validity: proof, Rows: details, ValidUntil: until}, nil
 	})
 	if err != nil {
-		return explorerResult{}, flowSnapshotError(err)
+		return explorerResult{}, s.flowSnapshotRefusal(p.TenantID, err)
 	}
 	return decodeFlowSnapshotPage(page)
 }
@@ -162,7 +172,7 @@ func (s *Server) resumeFlowSnapshot(ctx context.Context, p *auth.Principal, quer
 	}
 	page, err := s.flowSnapshots.Resume(ctx, scope, cursor, s.flowSnapshotAuthorizer(p))
 	if err != nil {
-		return explorerResult{}, flowSnapshotError(err)
+		return explorerResult{}, s.flowSnapshotRefusal(p.TenantID, err)
 	}
 	return decodeFlowSnapshotPage(page)
 }

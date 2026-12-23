@@ -315,7 +315,7 @@ func (s *Server) recordFlowQuery(ctx context.Context, principal *auth.Principal,
 			return explorerResult{}, err
 		}
 	}
-	if s.flowSnapshots != nil {
+	if s.flowSnapshots.Keeps() {
 		return s.createFlowSnapshot(ctx, principal, query, plan, versions)
 	}
 	started := time.Now()
@@ -325,7 +325,7 @@ func (s *Server) recordFlowQuery(ctx context.Context, principal *auth.Principal,
 	}
 	result.SavedFilterVersions = versions
 	if len(result.Rows) > plan.PageSize {
-		return explorerResult{}, apierror.Unavailable("shared flow snapshot storage is required for paged results")
+		return explorerResult{}, flowPagesNotKept()
 	}
 	rows := flowExplorerRows(result.Rows, query)
 	if result.Other != nil {
@@ -333,6 +333,11 @@ func (s *Server) recordFlowQuery(ctx context.Context, principal *auth.Principal,
 	}
 	receipt := flowExplorerReceipt(query, result, time.Since(started))
 	return explorerResult{Query: query, Preview: ai.ExplorerPreview(query), Columns: explorerColumns(query), Rows: rows, Suggestions: explorerSuggestions(rows, query.Dimensions), EvidencePath: "/planes/flow", Execution: receipt, Flow: &result}, nil
+}
+
+// flowPagesNotKept refuses an answer of several pages on a server that keeps none.
+func flowPagesNotKept() error {
+	return apierror.Unavailable("this answer has more than one page, and this server does not keep pages: ask for fewer groups, or have its operator set PROBECTL_OBJECTSTORE_DIR")
 }
 
 func flowExplorerRows(input []flowstore.PlanRow, query ai.ExplorerQuery) []ai.Row {

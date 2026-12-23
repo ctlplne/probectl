@@ -82,7 +82,7 @@ func (s *Server) recordFlowComparison(ctx context.Context, principal *auth.Princ
 		return explorerComparisonResult{}, apierror.Validation(err.Error())
 	}
 	previous.Flow = &previousPlan
-	if s.flowSnapshots != nil {
+	if s.flowSnapshots.Keeps() {
 		return s.createFlowComparisonSnapshot(ctx, principal, current, previous, versions)
 	}
 	result, err := s.collectFlowComparison(ctx, principal, current, previous, versions)
@@ -94,7 +94,7 @@ func (s *Server) recordFlowComparison(ctx context.Context, principal *auth.Princ
 		return explorerComparisonResult{}, flowSnapshotError(err)
 	}
 	if len(groups) > plan.PageSize {
-		return explorerComparisonResult{}, apierror.Unavailable("shared flow snapshot storage is required for comparison paging")
+		return explorerComparisonResult{}, flowPagesNotKept()
 	}
 	result.Rows, err = alignExactFlowComparison(flowComparisonRows(result.Flow.Current), flowComparisonRows(result.Flow.Previous), current.Groupings, current.Measures, plan.RowLimit, flowstore.ExplorerQueryBudget(s.flowStore))
 	if err != nil {

@@ -303,7 +303,7 @@ func (s *Server) prepareFlowCSVContext(ctx context.Context, p *auth.Principal, i
 		return nil
 	})
 	if err != nil {
-		return nil, flowSnapshotError(err)
+		return nil, s.flowSnapshotRefusal(scope.TenantID, err)
 	}
 	success = true
 	return prepared, nil

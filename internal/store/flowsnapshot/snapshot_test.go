@@ -255,6 +255,33 @@ func createFixture(t *testing.T, s *Service, scope Scope, n, pageSize int) Page 
 	return page
 }
 
+// Pages are kept only with somewhere to put them and a key to seal them with.
+func TestKeepsNeedsAnObjectStoreAndEncryption(t *testing.T) {
+	key, err := crypto.Random(crypto.KeySize)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealer, err := tenantcrypto.NewEnvelopeSealer("qa-keeps", base64.StdEncoding.EncodeToString(key))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(tenantcrypto.Reset)
+	valid := func(context.Context, Scope, json.RawMessage) error { return nil }
+	service := func(objects objectstore.Store) *Service {
+		return &Service{repo: &memoryRepository{}, objects: objects, router: tenancy.PooledRouter{}, fence: fixtureFence{}, validate: valid}
+	}
+	if service(objectstore.NewMemory()).Keeps() {
+		t.Error("a server without a key keeps results in the clear")
+	}
+	tenantcrypto.SetPrimary(sealer)
+	if !service(objectstore.NewMemory()).Keeps() {
+		t.Error("a server with an object store and a key keeps nothing")
+	}
+	if service(nil).Keeps() || (*Service)(nil).Keeps() {
+		t.Error("a server without an object store claims to keep results")
+	}
+}
+
 func TestSnapshotsFiftyThousandRowsAcrossReplicasStayExactAndFrozen(t *testing.T) {
 	const selectedRows = 50000
 	s, _, objects := fixtureService(t)

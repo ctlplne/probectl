@@ -108,6 +108,12 @@ func (s *Service) readable() error {
 	return nil
 }
 
+// Keeps reports whether results can be kept between pages: that takes an object store
+// and encryption at rest. A server without them still answers, one page at a time.
+func (s *Service) Keeps() bool {
+	return s != nil && s.readable() == nil && tenantcrypto.Sealing()
+}
+
 func (s *Service) leased(ctx context.Context, tenant string, exclusive bool, fn func(context.Context) error) error {
 	if !canonicalID(tenant) {
 		return tenancy.ErrNoTenant
