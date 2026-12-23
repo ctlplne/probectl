@@ -7,10 +7,13 @@
 import { useState, type FormEvent } from 'react'
 import { useDeviceCollectors, useStreamDevice, type MonitoredDevice } from '../api/deviceDiscovery'
 import { useI18n } from '../i18n/useI18n'
+import { CollectorCredential } from '../routes/CollectorCredential'
 import { Button } from './Button'
+import { CommandBlock } from './CommandBlock'
 import { Field } from './Input'
 import { Modal } from './Modal'
 import { Select } from './Select'
+import { ErrorState, LoadingState } from './States'
 
 /** Where the makes that stream listen, unless someone moved it. */
 const USUAL_PORTS = [
@@ -24,21 +27,55 @@ const USUAL_PORTS = [
 /**
  * Turning on streaming telemetry for a device that is monitored already: which
  * credential, which port, and what the collector will then ask the device for.
+ * A device that was not added in the console is changed where it was added.
  */
 export function DeviceStreamingDialog({
+  address,
   device,
   name,
   onClose,
 }: {
+  /** The device's address, while the dialog is open. */
+  address: string | undefined
+  /** The device as the console knows it, when it was added here. */
   device: MonitoredDevice | undefined
   name: string
   onClose: () => void
 }) {
   const { t } = useI18n()
   return (
-    <Modal open={device !== undefined} onClose={onClose} title={t('device.stream.title', { name })}>
-      {device ? <StreamForm device={device} onClose={onClose} /> : null}
+    <Modal
+      open={address !== undefined}
+      onClose={onClose}
+      title={t('device.stream.title', { name })}
+    >
+      {device ? (
+        <StreamForm device={device} onClose={onClose} />
+      ) : address ? (
+        <OwnFile address={address} name={name} />
+      ) : null}
     </Modal>
+  )
+}
+
+/** A device of the collector's own file: the lines that stream it. */
+function OwnFile({ address, name }: { address: string; name: string }) {
+  const { t } = useI18n()
+  return (
+    <div className="flex flex-col gap-4">
+      <p className="text-data">{t('device.stream.own', { device: name })}</p>
+      <CommandBlock
+        label={t('device.stream.own.lines')}
+        code={[
+          `  - address: "${address}"`,
+          `    port: ${USUAL_PORTS[0].port}`,
+          '    transport: gnmi',
+          '    credential: gnmi',
+        ].join('\n')}
+      />
+      <p className="text-caption text-muted-foreground">{t('device.stream.tls')}</p>
+      <p className="text-caption text-muted-foreground">{t('device.stream.own.scan')}</p>
+    </div>
   )
 }
 
@@ -46,8 +83,8 @@ function StreamForm({ device, onClose }: { device: MonitoredDevice; onClose: () 
   const { t } = useI18n()
   const stream = useStreamDevice()
   const collectors = useDeviceCollectors()
-  // api-error-covered: collectors — the credential's name can still be typed
-  const known = (collectors.data?.find((one) => one.id === device.collector_id)?.credentials ?? [])
+  const collector = collectors.data?.find((one) => one.id === device.collector_id)
+  const known = (collector?.credentials ?? [])
     .filter((one) => one.transports.includes('gnmi'))
     .map((one) => one.name)
   const [picked, setPicked] = useState(device.stream?.credential ?? '')
@@ -82,14 +119,14 @@ function StreamForm({ device, onClose }: { device: MonitoredDevice; onClose: () 
           onChange={(event) => setPicked(event.target.value)}
           options={known.map((value) => ({ value, label: value }))}
         />
+      ) : collectors.isError ? (
+        <ErrorState description={t('device.discovery.error')} />
+      ) : collectors.isPending ? (
+        <LoadingState />
       ) : (
-        <Field
-          label={t('device.stream.credential')}
-          hint={t('device.stream.credentialHint')}
-          value={picked}
-          maxLength={128}
-          onChange={(event) => setPicked(event.target.value)}
-          required
+        <CollectorCredential
+          kind="gnmi"
+          collector={collector?.name || collector?.hostname || device.collector_id.slice(0, 8)}
         />
       )}
       <Select

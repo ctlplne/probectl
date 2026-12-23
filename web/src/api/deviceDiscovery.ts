@@ -13,7 +13,9 @@ export interface DeviceCollector {
   name: string
   hostname: string
   last_seen_at?: string
-  /** The credentials it has, by name, once it has asked for work. Never a secret. */
+  /** It has asked this server for work, so a scan can run on it. */
+  linked: boolean
+  /** The credentials it has, by name. Never a secret. Absent when it has not said. */
   credentials?: NamedCredential[]
 }
 
@@ -99,6 +101,9 @@ export function useDeviceCollectors() {
     queryKey: [...key, 'collectors'],
     queryFn: () =>
       apiFetch<{ items: DeviceCollector[] }>('/device-discovery/collectors').then((r) => r.items),
+    // Someone who is told to give a collector a login does it now, and looks here for its name.
+    refetchOnMount: 'always',
+    refetchInterval: 15_000,
   })
 }
 

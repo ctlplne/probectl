@@ -110,15 +110,17 @@ func (req *deviceDiscoveryJobRequest) clean(tenant string) error {
 	return nil
 }
 
-// deviceCollectorReport is what a device collector last said about itself.
+// deviceCollectorReport is what a device collector last said about itself. Credentials is nil for
+// one of a version that does not name them, and empty for one that has none.
 type deviceCollectorReport struct {
-	Credentials []device.NamedCredential `json:"credentials"`
+	Credentials []device.NamedCredential `json:"credentials,omitzero"`
 }
 
 // deviceCollectorView is a collector a scan can run on, with the names of the
 // credentials it has, so that nobody has to know them by heart.
 type deviceCollectorView struct {
 	store.Collector
+	Linked bool `json:"linked"` // it asked this server for work, so a scan can run on it
 	deviceCollectorReport
 }
 
@@ -127,12 +129,9 @@ func (s *Server) handleListDeviceCollectors(w http.ResponseWriter, r *http.Reque
 	if err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
 		known, err := (store.Collectors{}).List(ctx, sc, "device")
 		for _, c := range known {
-			view := deviceCollectorView{Collector: c}
-			if len(c.Report) != 0 {
+			view := deviceCollectorView{Collector: c, Linked: len(c.Report) != 0}
+			if view.Linked {
 				_ = json.Unmarshal(c.Report, &view.deviceCollectorReport)
-			}
-			if view.Credentials == nil {
-				view.Credentials = []device.NamedCredential{}
 			}
 			items = append(items, view)
 		}

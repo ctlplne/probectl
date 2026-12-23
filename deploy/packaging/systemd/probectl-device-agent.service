@@ -19,6 +19,9 @@ Group=probectl-device-agent
 # No capabilities at all: an empty bounding set, not just none granted.
 CapabilityBoundingSet=
 AmbientCapabilities=
+# Optional: device credentials (PROBECTL_DEVICE_CRED_<NAME>_*) and bus credentials, one
+# NAME=value a line. systemd reads it as root, so keep it root:root, mode 0600.
+EnvironmentFile=-/etc/probectl/device-agent.env
 ExecStart=/usr/bin/probectl-device-agent --config /etc/probectl/device-agent.yaml
 Restart=on-failure
 RestartSec=5s

@@ -5,7 +5,7 @@
 // each version converts to the Mozilla Public License 2.0.
 
 import { useMemo, useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import styles from './DeviceDiscoveryCard.module.css'
 import { Badge, type BadgeTone } from './Badge'
 import { Button } from './Button'
@@ -16,9 +16,11 @@ import { Select } from './Select'
 import { EmptyState, LoadingState } from './States'
 import { Table } from './Table'
 import { TextArea } from './TextArea'
+import { useToast } from './Toast'
 import { cn } from '../lib/cn'
 import { useAuth } from '../auth/useAuth'
 import { CollectorConsoleLink } from '../routes/CollectorConsoleLink'
+import { CollectorCredential } from '../routes/CollectorCredential'
 import { useI18n } from '../i18n/useI18n'
 import { formatDecimal } from '../i18n/number'
 import { DateTime } from '../time/DateTime'
@@ -121,6 +123,7 @@ const SNMP = { snmpv2c: 'SNMPv2c', snmpv3: 'SNMPv3' } as const
 
 function NewScanForm({ collectors }: { collectors: DeviceCollector[] }) {
   const { t } = useI18n()
+  const { push } = useToast()
   const create = useCreateDiscoveryJob()
   const [collector, setCollector] = useState(collectors[0]?.id ?? '')
   const [name, setName] = useState('')
@@ -134,13 +137,17 @@ function NewScanForm({ collectors }: { collectors: DeviceCollector[] }) {
     one.transports.flatMap((kind) => (kind === 'gnmi' ? [] : [{ name: one.name, kind }])),
   )
   const [picked, setPicked] = useState(0)
-  const typed = known.length === 0
+  // One that has not named them, because it never asked for work or is of an older version,
+  // may still have some: then the name is typed. One that says it has none is told how to get one.
+  const typed = chosen?.credentials === undefined
   const use = typed
     ? { name: credential.trim(), transport }
-    : {
-        name: known[Math.min(picked, known.length - 1)].name,
-        transport: known[Math.min(picked, known.length - 1)].kind,
-      }
+    : known.length > 0
+      ? {
+          name: known[Math.min(picked, known.length - 1)].name,
+          transport: known[Math.min(picked, known.length - 1)].kind,
+        }
+      : { name: '', transport }
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -155,14 +162,39 @@ function NewScanForm({ collectors }: { collectors: DeviceCollector[] }) {
         credentials: [use],
         rescan_hours: rescan,
       },
-      { onSuccess: () => setName('') },
+      {
+        onSuccess: () => {
+          push({
+            tone: 'success',
+            title: t('device.discovery.started', { name: name.trim() }),
+            message: t('device.discovery.startedHint'),
+          })
+          setName('')
+        },
+      },
     )
   }
+  const version = (
+    <Select
+      label={t('device.discovery.transport')}
+      value={transport}
+      onChange={(e) => setTransport(e.target.value as 'snmpv2c' | 'snmpv3')}
+      options={Object.entries(SNMP).map(([value, label]) => ({ value, label }))}
+    />
+  )
   return (
     <form className={styles.form} onSubmit={submit} aria-label={t('device.discovery.form.label')}>
       <div className={styles.grid}>
         <Select
           label={t('device.discovery.collector')}
+          hint={
+            <>
+              {t('device.discovery.collectorHint')}{' '}
+              <Link to="/admin?section=fleet&register_collector=device">
+                {t('device.discovery.anotherCollector')}
+              </Link>
+            </>
+          }
           value={collector}
           onChange={(e) => setCollector(e.target.value)}
           options={collectors.map((c) => ({ value: c.id, label: c.name }))}
@@ -200,16 +232,16 @@ function NewScanForm({ collectors }: { collectors: DeviceCollector[] }) {
               maxLength={128}
               onChange={(e) => setCredential(e.target.value)}
             />
-            <Select
-              label={t('device.discovery.transport')}
-              value={transport}
-              onChange={(e) => setTransport(e.target.value as 'snmpv2c' | 'snmpv3')}
-              options={Object.entries(SNMP).map(([value, label]) => ({ value, label }))}
-            />
+            {version}
           </div>
-          {chosen?.credentials?.length === 0 ? (
+          {chosen && !chosen.linked ? (
             <CollectorConsoleLink plane="device" collector={chosen.name || chosen.hostname} />
           ) : null}
+        </>
+      ) : known.length === 0 ? (
+        <>
+          <div className={styles.grid}>{version}</div>
+          <CollectorCredential kind={transport} collector={chosen.name || chosen.hostname} />
         </>
       ) : (
         <Select

@@ -1996,10 +1996,11 @@ export interface DeviceCollectionOutcomeResponse {
 export type DeviceCollectionOutcomeState = "ok_with_rows" | "healthy_empty" | "unsupported" | "failed" | "never_observed"
 
 export interface DeviceCollector {
-  credentials: NamedCredential[]
+  credentials?: NamedCredential[]
   hostname: string
   id: string
   last_seen_at?: string
+  linked: boolean
   name: string
 }
 

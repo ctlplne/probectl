@@ -203,21 +203,20 @@ export function DevicesCard() {
         </OneLine>
       ),
     },
-    ...(canStream && added.size > 0
+    ...(canStream && monitored.data
       ? [
           {
             key: 'actions',
             header: t('router.column.actions'),
             render: (r: DeviceRow) => {
               const own = added.get(r.key)
-              if (!own) return null
               const stop = () =>
-                stream.mutate({ jobID: own.job_id, address: own.address, credential: '' })
+                own && stream.mutate({ jobID: own.job_id, address: own.address, credential: '' })
               return (
                 <RowActionsMenu
                   label={t('router.actionsLabel', { name: r.deviceName || r.device })}
                   actions={
-                    own.stream
+                    own?.stream
                       ? [
                           { label: t('device.stream.change'), onSelect: () => setStreaming(r) },
                           { label: t('device.stream.stop'), onSelect: stop },
@@ -286,6 +285,7 @@ export function DevicesCard() {
         ) : null}
       </CardBody>
       <DeviceStreamingDialog
+        address={streaming?.device}
         device={streaming && added.get(streaming.key)}
         name={streaming?.deviceName || (streaming?.device ?? '')}
         onClose={() => setStreaming(undefined)}

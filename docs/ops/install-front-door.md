@@ -106,10 +106,11 @@ read -rs PROBECTL_API_TOKEN; printf '\n'; export PROBECTL_API_TOKEN
 **For flow, device and eBPF sensors: a [message bus](../glossary.md#message-bus).**
 These sensors publish to your bus instead of connecting to the
 control plane. Put the broker addresses in the intent, and stage the bus
-credentials on each host yourself as a systemd drop-in file
-(`/etc/systemd/system/probectl-<type>.service.d/*.conf`).
-[Deploying agents](../deploying-agents.md) shows the drop-in. Preflight checks
-that the drop-in exists; the installer never handles a bus credential.
+credentials on each host yourself: in `/etc/probectl/<type>.env` for a flow or device
+sensor, and in a systemd drop-in file
+(`/etc/systemd/system/probectl-<type>.service.d/*.conf`) for an eBPF sensor.
+[Deploying agents](../deploying-agents.md) shows both. Preflight checks
+that one of them exists; the installer never handles a bus credential.
 
 ## Worked example: two branch sites
 
@@ -402,7 +403,7 @@ over SSH against every Linux host and checks, read-only
 - at least 300 MB free under `/var`;
 - a clock within 300 seconds of the controller's;
 - a TCP route to the control plane;
-- the bus drop-in for flow, device and eBPF sensors;
+- the bus credentials of flow, device and eBPF sensors;
 - kernel [BTF](../glossary.md#btf) (BPF Type Format) type information for the eBPF sensor;
 - `cosign` on the host when the intent sets `host_cosign`.
 

@@ -86,3 +86,18 @@ func TestEBPFPackagedUnitHasNoDanglingSeccompReference(t *testing.T) {
 		t.Error("packaged eBPF unit must bound syscalls via an in-unit SystemCallFilter (OPS-006)")
 	}
 }
+
+// The console and docs/deploying-agents.md tell an operator to put a device's login, and the bus
+// login, into /etc/probectl/<collector>.env. The packaged units must read that file, may not need
+// it, and hold no value themselves.
+func TestCollectorUnitsReadTheirEnvironmentFile(t *testing.T) {
+	for _, collector := range []string{"device-agent", "flow-agent"} {
+		unit := readArtifact(t, "deploy/packaging/systemd/probectl-"+collector+".service")
+		if want := "\nEnvironmentFile=-/etc/probectl/" + collector + ".env\n"; strings.Count(unit, want) != 1 {
+			t.Errorf("the unit of %s does not read its optional environment file", collector)
+		}
+		if strings.Contains(unit, "\nEnvironment=") {
+			t.Errorf("the unit of %s carries a value of its own", collector)
+		}
+	}
+}

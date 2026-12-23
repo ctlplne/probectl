@@ -35080,7 +35080,7 @@
           "id",
           "name",
           "hostname",
-          "credentials"
+          "linked"
         ],
         "properties": {
           "id": {
@@ -35096,9 +35096,13 @@
             "type": "string",
             "format": "date-time"
           },
+          "linked": {
+            "type": "boolean",
+            "description": "It has asked this server for work, so a scan can run on it."
+          },
           "credentials": {
             "type": "array",
-            "description": "The device credentials this collector has, by name. Empty for a collector that has not asked for work since v0.7.11.",
+            "description": "The device credentials this collector has, by name. Empty when it has none, and absent when it has not said: it never asked for work, or it is older than v0.7.11.",
             "items": {
               "$ref": "#/components/schemas/NamedCredential"
             }

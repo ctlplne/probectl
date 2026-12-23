@@ -206,6 +206,7 @@ test('a device that is polled and streamed has one row for each interface, with 
 
 test('streaming is turned on and off where the device is listed', async () => {
   let stream: { credential: string; port: number } | undefined
+  let login: { name: string; transports: string[] }[] = []
   const asked: Record<string, unknown>[] = []
   openDevicePage(items, ['metrics.read', 'agent.read', 'agent.write'], (path, init) => {
     if (path === '/v1/device-discovery/devices')
@@ -230,10 +231,8 @@ test('streaming is turned on and off where the device is listed', async () => {
             id: 'collector-1',
             name: 'routers',
             hostname: 'r',
-            credentials: [
-              { name: 'community', transports: ['snmpv2c'] },
-              { name: 'reader', transports: ['gnmi'] },
-            ],
+            linked: true,
+            credentials: [{ name: 'community', transports: ['snmpv2c'] }, ...login],
           },
         ],
       }
@@ -246,11 +245,30 @@ test('streaming is turned on and off where the device is listed', async () => {
     return undefined
   })
   const devices = await screen.findByRole('table', { name: 'Device health samples' })
-  // Only a device that was added here can be changed here.
-  expect(within(rowOf(devices, 'edge-2')).queryByRole('button')).not.toBeInTheDocument()
-  fireEvent.click(await within(devices).findByRole('button', { name: 'Actions for edge-1' }))
-  fireEvent.click(screen.getByRole('menuitem', { name: 'Turn on streaming' }))
-  const dialog = await screen.findByRole('dialog', { name: 'Stream telemetry from edge-1' })
+  const turnOn = async (device: string) => {
+    fireEvent.click(await within(devices).findByRole('button', { name: `Actions for ${device}` }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Turn on streaming' }))
+    return screen.findByRole('dialog', { name: `Stream telemetry from ${device}` })
+  }
+  // A device of the collector's own file is changed there: the lines for it are here.
+  const own = await turnOn('edge-2')
+  expect(within(own).getByLabelText("Lines for the collector's file")).toHaveTextContent(
+    '- address: "10.0.0.2"',
+  )
+  expect(within(own).queryByRole('button', { name: 'Start streaming' })).toBeNull()
+  fireEvent.click(within(own).getByRole('button', { name: 'Close dialog' }))
+
+  // Without a user name and a password on the collector there is nothing to choose.
+  const without = await turnOn('edge-1')
+  expect(await within(without).findByText(/routers has no login for this yet/)).toBeInTheDocument()
+  expect(within(without).getByLabelText('Login for the collector')).toHaveTextContent(
+    'PROBECTL_DEVICE_CRED_GNMI_PASSWORD=',
+  )
+  expect(within(without).getByRole('button', { name: 'Start streaming' })).toBeDisabled()
+  fireEvent.click(within(without).getByRole('button', { name: 'Close dialog' }))
+
+  login = [{ name: 'reader', transports: ['gnmi'] }]
+  const dialog = await turnOn('edge-1')
   const credential = await within(dialog).findByLabelText<HTMLSelectElement>('Credential')
   expect([...credential.options].map((option) => option.text)).toEqual(['reader'])
   fireEvent.change(within(dialog).getByLabelText('Make of the device'), { target: { value: '3' } })

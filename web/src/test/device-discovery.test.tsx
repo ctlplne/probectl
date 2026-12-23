@@ -17,7 +17,7 @@ import { defaultFetch, jsonResponse, pathOf } from './fetchStub'
 afterEach(() => vi.unstubAllGlobals())
 
 const JOB = '55555555-5555-4555-8555-555555555555'
-const collector = { id: 'c1', name: 'branch-collector', hostname: 'dc-1' }
+const collector = { id: 'c1', name: 'branch-collector', hostname: 'dc-1', linked: true }
 
 function renderCard(permissions: string[]) {
   render(
@@ -197,7 +197,13 @@ test('the credentials that the collector has are offered by name', async () => {
                 { name: 'streaming', transports: ['gnmi'] },
               ],
             },
-            { id: 'c2', name: 'quiet', hostname: 'dc-2', credentials: [] },
+            { id: 'c2', name: 'quiet', hostname: 'dc-2', linked: false },
+            {
+              ...collector,
+              id: 'c3',
+              name: 'empty',
+              credentials: [{ name: 'streaming', transports: ['gnmi'] }],
+            },
           ],
         }),
       )
@@ -222,9 +228,24 @@ test('the credentials that the collector has are offered by name', async () => {
   await waitFor(() =>
     expect(posted[0]).toMatchObject({ credentials: [{ name: 'core', transport: 'snmpv3' }] }),
   )
+  expect(await screen.findByText('Scan started: branch')).toBeInTheDocument()
 
   // One that has never asked for work is told how, and its credential is typed.
   await userEvent.selectOptions(within(form).getByLabelText('Collector'), 'c2')
   expect(within(form).getByLabelText('SNMP credential name')).toBeInTheDocument()
   expect(within(form).getByText(/quiet has not asked for scans yet/)).toBeInTheDocument()
+
+  // One that has no login for SNMP is told where to put one. The scan waits for it.
+  await userEvent.selectOptions(within(form).getByLabelText('Collector'), 'c3')
+  expect(within(form).getByText(/empty has no login for this yet/)).toBeInTheDocument()
+  const lines = () => within(form).getByLabelText('Login for the collector')
+  expect(lines()).toHaveTextContent('PROBECTL_DEVICE_CRED_SNMP_COMMUNITY=<community>')
+  await userEvent.selectOptions(within(form).getByLabelText('SNMP version'), 'SNMPv3')
+  expect(lines()).toHaveTextContent('PROBECTL_DEVICE_CRED_SNMP_AUTH_PASS=')
+  await userEvent.type(within(form).getByLabelText('Name'), 'branch')
+  expect(within(form).getByRole('button', { name: 'Start scan' })).toBeDisabled()
+  expect(within(form).getByRole('link', { name: 'Add another collector' })).toHaveAttribute(
+    'href',
+    '/admin?section=fleet&register_collector=device',
+  )
 })

@@ -702,9 +702,6 @@ const en = {
   'device.stream.start': 'Start streaming',
   'device.stream.what':
     'The device then sends its interface counters and status every 30 seconds over gNMI. Polling goes on for the rest. The collector subscribes to:',
-  'device.stream.credential': 'Credential name',
-  'device.stream.credentialHint':
-    'This collector has said of none that it holds a user name and a password. Give the name it knows one by.',
   'device.stream.make': 'Make of the device',
   'device.stream.port': 'gNMI port',
   'device.stream.tls':
@@ -913,6 +910,19 @@ const en = {
     'Nothing after a few minutes? Check that the router can reach the collector, and that it sends from {address}.',
   'router.refusedMeanwhile':
     'Turned away meanwhile: {addresses}. If one of them is this router, close this and choose Allow next to it.',
+  'collectorCredential.why':
+    '{name} has no login for this yet. Put these lines, with your values, into /etc/probectl/device-agent.env on the computer where it runs, and restart it.',
+  'collectorCredential.lines': 'Login for the collector',
+  'collectorCredential.after':
+    'The values stay on that computer: this server only learns the name, {name}, which you can then choose here.',
+  'device.stream.own':
+    '{device} is in the configuration file of its collector, so it is streamed from there too. Add these lines to the devices in /etc/probectl/device-agent.yaml, with the right port and the name of a login, and restart the collector.',
+  'device.stream.own.lines': "Lines for the collector's file",
+  'device.stream.own.scan': 'Or add the device from a scan below: then the switch is here.',
+  'device.discovery.collectorHint': 'The program that scans, from where it runs.',
+  'device.discovery.anotherCollector': 'Add another collector',
+  'device.discovery.started': 'Scan started: {name}',
+  'device.discovery.startedHint': 'The list below says when devices have answered.',
   'collectorLink.flow.why':
     '{name} takes flow only from the routers in its own file. To let it take the routers added here, give it these settings and restart it.',
   'collectorLink.device.why':
@@ -3537,9 +3547,6 @@ const es: Record<MessageKey, string> = {
   'device.stream.start': 'Iniciar el envío continuo',
   'device.stream.what':
     'El dispositivo envía entonces los contadores y el estado de sus interfaces cada 30 segundos por gNMI. El sondeo sigue para lo demás. El colector se suscribe a:',
-  'device.stream.credential': 'Nombre de la credencial',
-  'device.stream.credentialHint':
-    'Este colector no ha indicado ninguna con usuario y contraseña. Escriba el nombre con el que conoce una.',
   'device.stream.make': 'Marca del dispositivo',
   'device.stream.port': 'Puerto gNMI',
   'device.stream.tls':
@@ -3748,6 +3755,21 @@ const es: Record<MessageKey, string> = {
     '¿Nada tras unos minutos? Compruebe que el router alcanza el colector y que envía desde {address}.',
   'router.refusedMeanwhile':
     'Rechazados entretanto: {addresses}. Si uno es este router, cierre esto y elija Permitir a su lado.',
+  'collectorCredential.why':
+    '{name} todavía no tiene credenciales para esto. Ponga estas líneas, con sus valores, en /etc/probectl/device-agent.env en el equipo donde se ejecuta y reinícielo.',
+  'collectorCredential.lines': 'Credenciales para el colector',
+  'collectorCredential.after':
+    'Los valores se quedan en ese equipo: este servidor solo conoce el nombre, {name}, que podrá elegir aquí.',
+  'device.stream.own':
+    '{device} está en el archivo de configuración de su colector, así que el envío continuo también se activa allí. Añada estas líneas a los dispositivos en /etc/probectl/device-agent.yaml, con el puerto correcto y el nombre de unas credenciales, y reinicie el colector.',
+  'device.stream.own.lines': 'Líneas para el archivo del colector',
+  'device.stream.own.scan':
+    'O añada el dispositivo desde una exploración de abajo: entonces el interruptor está aquí.',
+  'device.discovery.collectorHint': 'El programa que explora, desde donde se ejecuta.',
+  'device.discovery.anotherCollector': 'Añadir otro colector',
+  'device.discovery.started': 'Exploración iniciada: {name}',
+  'device.discovery.startedHint':
+    'La lista de abajo indica cuándo han respondido los dispositivos.',
   'collectorLink.flow.why':
     '{name} acepta flujo solo de los routers de su propio archivo. Para que acepte los routers añadidos aquí, dele estos ajustes y reinícielo.',
   'collectorLink.device.why':
@@ -6348,9 +6370,6 @@ const ar: Record<MessageKey, string> = {
   'device.stream.start': 'بدء البث',
   'device.stream.what':
     'يرسل الجهاز عندها عدادات واجهاته وحالتها كل 30 ثانية عبر gNMI. ويستمر الاستطلاع لما سواها. يشترك المجمّع في:',
-  'device.stream.credential': 'اسم بيانات الدخول',
-  'device.stream.credentialHint':
-    'لم يذكر هذا المجمّع أي بيانات فيها اسم مستخدم وكلمة مرور. اكتب الاسم الذي يعرفها به.',
   'device.stream.make': 'نوع الجهاز',
   'device.stream.port': 'منفذ gNMI',
   'device.stream.tls':
@@ -6552,6 +6571,19 @@ const ar: Record<MessageKey, string> = {
   'router.stuck': 'لا شيء بعد بضع دقائق؟ تأكد أن الموجّه يصل إلى المجمّع وأنه يرسل من {address}.',
   'router.refusedMeanwhile':
     'رُفض في هذه الأثناء: {addresses}. إذا كان أحدها هذا الموجّه، فأغلق هذا واختر سماح بجانبه.',
+  'collectorCredential.why':
+    'ليس لدى {name} بيانات دخول لهذا بعد. ضع هذه الأسطر بقيمك في ‎/etc/probectl/device-agent.env على الحاسوب الذي يعمل عليه، ثم أعد تشغيله.',
+  'collectorCredential.lines': 'بيانات دخول للمجمّع',
+  'collectorCredential.after':
+    'تبقى القيم على ذلك الحاسوب: لا يعرف هذا الخادم إلا الاسم {name}، ويمكنك اختياره هنا بعد ذلك.',
+  'device.stream.own':
+    '‏{device} موجود في ملف إعداد مجمّعه، لذا يُفعَّل البث من هناك أيضًا. أضف هذه الأسطر إلى الأجهزة في ‎/etc/probectl/device-agent.yaml بالمنفذ الصحيح واسم بيانات الدخول، ثم أعد تشغيل المجمّع.',
+  'device.stream.own.lines': 'أسطر لملف المجمّع',
+  'device.stream.own.scan': 'أو أضف الجهاز من عملية مسح أدناه: عندها يكون المفتاح هنا.',
+  'device.discovery.collectorHint': 'البرنامج الذي يجري المسح من مكان عمله.',
+  'device.discovery.anotherCollector': 'إضافة مجمّع آخر',
+  'device.discovery.started': 'بدأ المسح: {name}',
+  'device.discovery.startedHint': 'تُظهر القائمة أدناه متى أجابت الأجهزة.',
   'collectorLink.flow.why':
     'لا يقبل {name} التدفق إلا من الموجّهات في ملفه الخاص. ليقبل الموجّهات المضافة هنا، أعطه هذه الإعدادات وأعد تشغيله.',
   'collectorLink.device.why':

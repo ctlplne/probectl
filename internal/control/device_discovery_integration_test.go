@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -113,6 +114,27 @@ func TestDeviceDiscoveryScanReviewAddStaysInItsTenant(t *testing.T) {
 		return w, rec.Code
 	}
 
+	// What the console says of tenant A's collector: "false", then "true" once it asked for work,
+	// with the names of its credentials as soon as it says them.
+	says := func() string {
+		t.Helper()
+		var list struct {
+			Items []map[string]any `json:"items"`
+		}
+		rec := as(cookieA, http.MethodGet, "/v1/device-discovery/collectors", nil)
+		if err := json.Unmarshal(rec.Body.Bytes(), &list); err != nil || len(list.Items) != 1 || list.Items[0]["id"] != collectorA {
+			t.Fatalf("collectors = %d %s", rec.Code, rec.Body)
+		}
+		said, named := list.Items[0]["credentials"]
+		if !named {
+			return fmt.Sprint(list.Items[0]["linked"])
+		}
+		return fmt.Sprint(list.Items[0]["linked"], " ", said)
+	}
+	if got := says(); got != "false" {
+		t.Fatalf("a collector that never asked for work reads %q", got)
+	}
+
 	// The collector token can do nothing else.
 	if rec := bearer(tokA, http.MethodGet, "/v1/tests", nil); rec.Code != http.StatusForbidden {
 		t.Fatalf("collector token read tests: %d", rec.Code)
@@ -171,6 +193,21 @@ func TestDeviceDiscoveryScanReviewAddStaysInItsTenant(t *testing.T) {
 	}
 	if again, _ := pull(tokA, collectorA); len(again.Jobs) != 0 {
 		t.Fatalf("a running job was handed out twice: %+v", again)
+	}
+	if got := says(); got != "true" {
+		t.Fatalf("a collector of a version that does not name its credentials reads %q", got)
+	}
+	for said, want := range map[string]string{
+		`[]`: "true []",
+		`[{"name":"gnmi","transports":["gnmi"]}]`: "true [map[name:gnmi transports:[gnmi]]]",
+	} {
+		body := json.RawMessage(`{"collector_id":"` + collectorA + `","credentials":` + said + `}`)
+		if rec := bearer(tokA, http.MethodPost, "/v1/device-discovery/work", body); rec.Code != http.StatusOK {
+			t.Fatalf("pull with %s = %d %s", said, rec.Code, rec.Body)
+		}
+		if got := says(); got != want {
+			t.Fatalf("a collector that said %s reads %q, want %q", said, got, want)
+		}
 	}
 
 	// 3. The report keeps only addresses inside the ranges with the job's credentials.

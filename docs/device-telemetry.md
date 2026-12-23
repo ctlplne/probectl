@@ -835,8 +835,10 @@ command line (`probectl device-discovery collectors|list|create|get|run|review|d
 
 With each pull a collector says which credentials it has: their names and what each
 can be used for, never a secret ([`creds.go`](../internal/device/creds.go)). The form
-offers those. A collector that has never asked for work is shown with the settings it
-still needs, and the console makes its token.
+offers those. When the collector has none for the job, the form shows the lines to put
+into `/etc/probectl/device-agent.env` where it runs, and offers the new name as soon as
+the restarted collector has said it. A collector that has never asked for work is shown
+with the settings it still needs, and the console makes its token.
 
 The safety rules are the ones below: IPv4 that is on nobody's Internet only,
 1,024 hosts at most a scan, credentials by name. The control plane keeps only
@@ -874,8 +876,10 @@ it seen, so it shows online in the fleet before it polls anything.
 Polling asks once a minute. A device that speaks [gNMI](#gnmi-transport-security) can
 send its interface counters by itself, every 30 seconds. In **Planes → Device →
 Devices**, open the menu of a device that was added from a scan and choose **Turn on
-streaming**. Give the credential (a user name and a password on the collector) and the
-gNMI port; the form knows the usual port of the common makes. From its next pull the
+streaming**. Choose the credential (a user name and a password on the collector; the
+form shows the lines that add one) and the
+gNMI port; the form knows the usual port of the common makes. A device that is in the
+collector's own file has the same menu, which shows the lines for that file. From its next pull the
 collector subscribes to the interface counters and status besides polling, and each
 interface keeps one row with the newest reading of each value. The same from the
 command line:
@@ -1007,7 +1011,9 @@ The control plane stores no device credentials: no migration defines a table for
 them, and the agent resolves credentials locally, so the device agent path has
 nothing to encrypt at rest on the server. The secret lives in the agent's environment or in the secret backend.
 
-The default layout reads the environment. For a credential named `core-ro`
+The default layout reads the environment. The deb and the rpm start the agent with the
+values in `/etc/probectl/device-agent.env`, when that file exists: one `NAME=value` a line,
+owned by root with mode 0600. For a credential named `core-ro`
 (uppercased, with `-`/`.` mapped to `_`), the variables are
 `PROBECTL_DEVICE_CRED_CORE_RO_COMMUNITY` for SNMP v2c, `..._USERNAME` for SNMP v3
 and gNMI, `..._AUTH_PROTO` and `..._AUTH_PASS` and `..._PRIV_PROTO` and

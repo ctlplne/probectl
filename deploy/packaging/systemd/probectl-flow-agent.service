@@ -23,6 +23,9 @@ Group=probectl-flow-agent
 # No capabilities at all: an empty bounding set, not just none granted.
 CapabilityBoundingSet=
 AmbientCapabilities=
+# Optional: bus credentials (PROBECTL_FLOW_BUS_*), one
+# NAME=value a line. systemd reads it as root, so keep it root:root, mode 0600.
+EnvironmentFile=-/etc/probectl/flow-agent.env
 ExecStart=/usr/bin/probectl-flow-agent --config /etc/probectl/flow-agent.yaml
 Restart=on-failure
 RestartSec=5s

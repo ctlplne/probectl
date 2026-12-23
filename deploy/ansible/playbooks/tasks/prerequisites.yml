@@ -58,13 +58,24 @@
     patterns: "*.conf"
   register: probectl_preflight_dropin
 
-- name: Require the bus credential drop-in for a bus collector
+- name: Look for the environment file that the flow and device units read
+  when:
+    - probectl_preflight_bus_dropin | default(false) | bool
+    - probectl_agent_type in ['flow-agent', 'device-agent']
+  ansible.builtin.stat:
+    path: "/etc/probectl/{{ probectl_agent_type }}.env"
+  register: probectl_preflight_env
+
+- name: Require the bus credentials of a bus collector
   when: probectl_preflight_bus_dropin | default(false) | bool
   ansible.builtin.assert:
-    that: probectl_preflight_dropin.matched | default(0) > 0
+    that: >-
+      probectl_preflight_dropin.matched | default(0) > 0
+      or probectl_preflight_env.stat.exists | default(false)
     fail_msg: >-
-      No bus credential drop-in exists for probectl-{{ probectl_agent_type }}. Stage
-      /etc/systemd/system/probectl-{{ probectl_agent_type }}.service.d/bus.conf (root-owned, mode 0600)
+      No bus credentials exist for probectl-{{ probectl_agent_type }}. Stage
+      {{ '/etc/probectl/' ~ probectl_agent_type ~ '.env' if probectl_agent_type in ['flow-agent', 'device-agent']
+      else '/etc/systemd/system/probectl-' ~ probectl_agent_type ~ '.service.d/bus.conf' }} (root-owned, mode 0600)
       from your secret store with the collector's bus TLS and SASL environment, or set
       bus.credentials to "none" for an unauthenticated lab bus.
 

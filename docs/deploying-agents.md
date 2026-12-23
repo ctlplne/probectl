@@ -165,7 +165,7 @@ All five units set `NoNewPrivileges=true`, `ProtectSystem=strict`, `ProtectHome=
 
 #### Give a bus collector its credentials
 
-Flow, device, eBPF and endpoint collectors read their bus credentials from environment variables, never from the YAML file and never from the unit, so no secret appears in `systemctl show` or the journal. Stage them as a [systemd](glossary.md#systemd) drop-in. The installer's preflight looks for `/etc/systemd/system/probectl-<sensor>.service.d/*.conf` and its failure message names `bus.conf`, root-owned, mode `0600` ([`prerequisites.yml`](../deploy/ansible/playbooks/tasks/prerequisites.yml)). The installer never handles a bus credential.
+Flow, device, eBPF and endpoint collectors read their bus credentials from environment variables, never from the YAML file and never from the unit, so no secret appears in `systemctl show` or the journal. Stage them in a file that [systemd](glossary.md#systemd) reads: `/etc/probectl/<sensor>.env` for the flow and device collectors, and a drop-in for the others. The installer's preflight looks for that file or for `/etc/systemd/system/probectl-<sensor>.service.d/*.conf`, and its failure message names the one to make, root-owned, mode `0600` ([`prerequisites.yml`](../deploy/ansible/playbooks/tasks/prerequisites.yml)). The installer never handles a bus credential.
 
 SASL is the login layer Kafka uses on top of TLS. The variable names are the sensor's prefix plus a suffix. For the flow collector the prefix is `PROBECTL_FLOW_BUS`:
 
@@ -178,16 +178,10 @@ SASL is the login layer Kafka uses on top of TLS. The variable names are the sen
 
 The other prefixes are `PROBECTL_DEVICE_BUS`, `PROBECTL_EBPF_BUS`, `PROBECTL_ENDPOINT_BUS` and `PROBECTL_BMP_BUS`. [Configuration](configuration.md#agentbus-tlssasl-ebpf-endpoint-flow-and-device-agents) lists the full suffix set, including client certificates.
 
-Put the secret values in a root-owned file with mode `0600` and point the drop-in at it:
-
-```ini
-# /etc/systemd/system/probectl-flow-agent.service.d/bus.conf
-[Service]
-EnvironmentFile=/etc/probectl/flow-agent.bus.env
-```
+Put the secret values in a root-owned file with mode `0600`. The units of the flow and device collectors read `/etc/probectl/flow-agent.env` and `/etc/probectl/device-agent.env` when they exist, so there is nothing else to do for those two. For the others, point a drop-in at the file with an `EnvironmentFile=` line, such as `/etc/systemd/system/probectl-ebpf-agent.service.d/bus.conf`.
 
 ```sh
-# /etc/probectl/flow-agent.bus.env  (root:root, mode 0600)
+# /etc/probectl/flow-agent.env  (root:root, mode 0600)
 PROBECTL_FLOW_BUS_TLS_ENABLED=true
 PROBECTL_FLOW_BUS_TLS_CA_FILE=/etc/probectl/bus-ca.crt
 PROBECTL_FLOW_BUS_SASL_MECHANISM=scram-sha-512
@@ -195,7 +189,7 @@ PROBECTL_FLOW_BUS_SASL_USER=edge-flow-1
 PROBECTL_FLOW_BUS_SASL_PASSWORD=<from your secret store>
 ```
 
-The `EnvironmentFile=` directive comes from systemd, not from this repository *(unverified here: the repository's units only state that credentials come from the environment)*. Run `systemctl daemon-reload` after you add the drop-in.
+Run `systemctl daemon-reload` after you add a drop-in, and restart the collector after you change the file.
 
 ### A static binary you start yourself
 
@@ -438,7 +432,7 @@ Its flags are `-provider` (`aws_cloudwatch_export`, `azure_monitor_export` or `g
 | a synthetic agent cannot connect | the agent listener is off, or `control_plane.grpc_addr` is wrong | enable the listener and check the address; see [Agent enrollment and rotation](agent/enrollment.md) |
 | Fresh volume is not writable in a container | the volume is root-owned | mount under `/var/lib/probectl-agent` or `/var/lib/probectl` |
 | `helm install` refuses to render | one of the chart checks above failed | read the message; it names the value |
-| Installer preflight reports a missing drop-in | no `*.conf` in `probectl-<sensor>.service.d` | stage `bus.conf` as above |
+| Installer preflight reports missing bus credentials | no `/etc/probectl/<sensor>.env`, and no `*.conf` in `probectl-<sensor>.service.d` | stage the file as above |
 
 ## Image-integrity admission (Kubernetes)
 

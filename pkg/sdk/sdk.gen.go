@@ -2113,10 +2113,11 @@ type DeviceCollectionOutcomeResponse struct {
 type DeviceCollectionOutcomeState string
 
 type DeviceCollector struct {
-	Credentials []NamedCredential `json:"credentials"`
+	Credentials []NamedCredential `json:"credentials,omitempty"`
 	Hostname    string            `json:"hostname"`
 	Id          string            `json:"id"`
 	LastSeenAt  string            `json:"last_seen_at,omitempty"`
+	Linked      bool              `json:"linked"`
 	Name        string            `json:"name"`
 }
 
