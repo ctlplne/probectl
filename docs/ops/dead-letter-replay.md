@@ -46,6 +46,12 @@ consumers all use these numbers ([`flow.go`](../../internal/pipeline/flow.go) li
 lasts more than a fraction of a second therefore parks records. That is the
 design: the dead-letter topic, not the retry loop, absorbs an outage.
 
+Starting up is the exception. The result and device consumers ask the metrics
+store for an answer before they take their first record, and wait up to two
+minutes for one ([`metrics_store_wait.go`](../../cmd/probectl-control/metrics_store_wait.go)).
+The broker keeps the records meanwhile, so a host that restarts everything at once
+parks nothing. After two minutes they start anyway, and the log says so.
+
 After the last attempt fails, the consumer publishes the original key and
 payload to the dead-letter topic for the lane it read from, increments the
 counter and logs `store write exhausted retries — result dead-lettered

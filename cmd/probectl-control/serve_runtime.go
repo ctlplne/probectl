@@ -741,6 +741,7 @@ func (rt *serveRuntime) startIngestConsumers() {
 	}
 	rt.g.Go(func() error {
 		return superviseBusLaneRestart(rt.gctx, "result-pipeline", rt.log, func(ctx context.Context, snap busLaneSnapshot) error {
+			rt.awaitMetricsStore(ctx, "results")
 			return buildResultPipelineConsumer(rt.cfg, rt.resultBus, rt.ingestWriter, rt.log,
 				snap.namespaces, snap.tenants, rt.tenantBinding, rt.fairGate, rt.srv.Metrics()).Run(ctx)
 		})
@@ -781,6 +782,7 @@ func (rt *serveRuntime) startIngestConsumers() {
 	})
 	rt.g.Go(func() error {
 		return superviseBusLaneRestart(rt.gctx, "device-pipeline", rt.log, func(ctx context.Context, snap busLaneSnapshot) error {
+			rt.awaitMetricsStore(ctx, "device")
 			return pipeline.NewDeviceConsumer(rt.resultBus, rt.ingestWriter, rt.log).
 				WithFairness(rt.fairGate).
 				WithCardinalityCaps(rt.cfg.IngestMaxSeriesPerAgent, rt.cfg.IngestMaxSeriesPerTenant).
@@ -811,6 +813,10 @@ func (rt *serveRuntime) startIngestConsumers() {
 	})
 	rt.resultViewSinks = append(rt.resultViewSinks, control.ResultSink{
 		Name: "result-view", Fn: control.NewResultViewConsumer(rt.resultBus, rt.latestResults, rt.log).SinkResult})
+}
+
+func (rt *serveRuntime) awaitMetricsStore(ctx context.Context, lane string) {
+	awaitMetricsStore(ctx, rt.log, lane, tsdbReachabilityProbe(rt.promUpstream), metricsStoreWaitLimit, metricsStoreWaitPause)
 }
 
 func (rt *serveRuntime) startSLOAndComplianceConsumers() {
