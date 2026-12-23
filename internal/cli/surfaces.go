@@ -172,7 +172,7 @@ var surfaceCommands = map[string]surfaceCommand{
 		"tag-filter":               {Method: http.MethodGet, Path: "/v1/alerts/rules/{id}/tag-filter", ArgName: "id", ExactJSON: true, Description: "read current alert metadata selection under current source grants"},
 		"tag-filter-set":           {Method: http.MethodPut, Path: "/v1/alerts/rules/{id}/tag-filter", ArgName: "id", ExactJSON: true, MaxBodyBytes: 2 << 20, Description: "set a current owned test tag filter from a complete structured body"},
 		"tag-filter-clear":         {Method: http.MethodDelete, Path: "/v1/alerts/rules/{id}/tag-filter", ArgName: "id", Description: "explicitly clear metadata selection, preserving other rule settings"},
-		"active":                   {Method: http.MethodGet, Path: "/v1/alerts/active", Columns: []string{"rule_name", "severity", "metric", "value", "since"}},
+		"active":                   {Method: http.MethodGet, Path: "/v1/alerts/active", Columns: []string{"rule_name", "severity", "sentence", "measured_by", "since"}},
 		"workflow":                 {Method: http.MethodGet, Path: "/v1/alerts/active/{fingerprint}/workflow", ArgName: "fingerprint", Description: "show durable alert actions, incident context, and delivery receipts"},
 		"ack":                      {Method: http.MethodPost, Path: "/v1/alerts/active/ack"},
 		"silence":                  {Method: http.MethodPost, Path: "/v1/alerts/active/silence"},
@@ -576,7 +576,7 @@ var surfaceCommands = map[string]surfaceCommand{
 	}},
 	"oncall": {Name: "oncall", Summary: "on-call alert and incident view", Ops: map[string]apiOp{
 		"status":         {Method: http.MethodGet, Path: "/v1/oncall/status"},
-		"alerts":         {Method: http.MethodGet, Path: "/v1/alerts/active", Columns: []string{"rule_name", "severity", "metric", "value", "since"}},
+		"alerts":         {Method: http.MethodGet, Path: "/v1/alerts/active", Columns: []string{"rule_name", "severity", "sentence", "measured_by", "since"}},
 		"ack":            {Method: http.MethodPost, Path: "/v1/alerts/active/ack"},
 		"silence":        {Method: http.MethodPost, Path: "/v1/alerts/active/silence"},
 		"incidents":      {Method: http.MethodGet, Path: "/v1/incidents"},

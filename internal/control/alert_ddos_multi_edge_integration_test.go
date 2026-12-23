@@ -166,7 +166,7 @@ func testDDoSEdgeScope(t *testing.T, partialReference, required bool, sampling d
 			t.Fatal("the exact selected observations must be complete", err)
 		}
 		for _, item := range items {
-			if item.Reason != "Sustained flow traffic pressure" {
+			if item.Reason != "the traffic stays above its limits" {
 				continue
 			}
 			if lane != 0 || receipt != "" {

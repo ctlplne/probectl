@@ -104,11 +104,11 @@ func (s *Server) readAlertQueryRule(ctx context.Context, tenant string, rule ale
 		// Ordinary alert/incident readers receive an opaque group and Boolean
 		// predicate. Private query values/dimensions need current flow grants;
 		// a generic alert.read permission must not expose them implicitly.
-		value, reason := 0.0, "saved-query condition not met"
+		value := 0.0
 		if decision.Breached {
-			value, reason = 1, "saved-query condition met"
+			value = 1
 		}
-		samples = append(samples, alert.Sample{Labels: map[string]string{"query_group": decision.Key, "query_view_id": configuration.Source.ViewID}, Value: value, Reason: reason})
+		samples = append(samples, alert.Sample{Labels: map[string]string{"query_group": decision.Key, "query_view_id": configuration.Source.ViewID}, Value: value})
 	}
 	return alert.RuleMetricRead{Samples: samples, QuerySelection: &alert.QuerySelection{TenantID: tenant, RuleID: rule.ID, Binding: next.Binding, At: next.At, Complete: true}}, nil
 }

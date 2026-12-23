@@ -38,26 +38,37 @@ const (
 	defaultOpsgenieURL  = "https://api.opsgenie.com/v2/alerts"
 )
 
-// alertSummary is the one line every integration shows.
-func alertSummary(ctx context.Context, a Alert) string {
+// alertLines are what a chat or a pager shows: what happened, whose rule says so, and where to
+// look. The mark goes around the first line.
+func alertLines(ctx context.Context, a Alert, mark string) []string {
 	icon := "🔴"
 	if a.State == StateResolved {
 		icon = "✅"
 	}
-	line := fmt.Sprintf("%s %s %s — %s", icon, branding.Output(ctx).DisplayName(), a.State, a.RuleName)
-	if target := alertTarget(a); target != "" {
-		line += " on " + target
+	where := branding.Output(ctx).DisplayName()
+	if Sentence(a) != "" { // otherwise the first line starts with the rule's name
+		where += ", rule: " + a.RuleName
 	}
-	if a.Reason != "" {
-		line += ": " + a.Reason
+	if a.Severity != "" {
+		where += " (" + string(a.Severity) + ")"
 	}
-	return line
+	if a.About.Agent != "" {
+		where += ", measured by " + a.About.Agent
+	}
+	lines := []string{icon + " " + mark + headline(a) + mark, where}
+	if a.About.Link != "" {
+		lines = append(lines, a.About.Link)
+	}
+	return lines
 }
 
 // alertTarget names what the alert is about from its bounded labels.
 func alertTarget(a Alert) string {
 	for _, key := range []string{"server_address", "device_name", "device", "agent_name", "test_id"} {
 		if v := a.Labels[key]; v != "" {
+			if port := a.Labels["if_name"]; port != "" {
+				v += " " + port
+			}
 			return v
 		}
 	}
@@ -125,11 +136,11 @@ func (c *integrationChannel) Notify(ctx context.Context, a Alert) error {
 		auth := map[string]string{"Authorization": "GenieKey " + c.secret}
 		if a.State == StateResolved {
 			closeURL := c.url + "/" + neturl.PathEscape(alertDedupKey(a)) + "/close?identifierType=alias"
-			return c.post(ctx, closeURL, auth, map[string]any{"note": alertSummary(ctx, a)})
+			return c.post(ctx, closeURL, auth, map[string]any{"note": headline(a)})
 		}
 		return c.post(ctx, c.url, auth, map[string]any{
-			"message": truncate(alertSummary(ctx, a), 130), "alias": alertDedupKey(a),
-			"priority": opsgeniePriority(a.Severity), "description": alertSummary(ctx, a) + attributionSuffix(ctx),
+			"message": truncate(headline(a), 130), "alias": alertDedupKey(a),
+			"priority": opsgeniePriority(a.Severity), "description": strings.Join(alertLines(ctx, a, ""), "\n") + attributionSuffix(ctx),
 		})
 	}
 }
@@ -142,27 +153,44 @@ func attributionSuffix(ctx context.Context) string {
 }
 
 func slackMessage(ctx context.Context, a Alert) map[string]any {
-	text := slackEscape(alertSummary(ctx, a) + attributionSuffix(ctx))
+	text := slackEscape(strings.Join(alertLines(ctx, a, "*"), "\n") + attributionSuffix(ctx))
 	return map[string]any{"text": text, "unfurl_links": false, "unfurl_media": false}
 }
 
 func teamsMessage(ctx context.Context, a Alert) map[string]any {
-	return teamsCard(ctx, []map[string]any{{"type": "RichTextBlock", "inlines": []map[string]string{{"type": "TextRun", "text": alertSummary(ctx, a)}}}})
+	var blocks []map[string]any
+	for i, line := range alertLines(ctx, a, "") {
+		if line == a.About.Link {
+			break // the card has a button for it
+		}
+		weight := "Default"
+		if i == 0 {
+			weight = "Bolder"
+		}
+		blocks = append(blocks, teamsText(line, weight, "Default"))
+	}
+	return teamsCard(ctx, blocks, a.About.Link)
 }
 
-func teamsCard(ctx context.Context, blocks []map[string]any) map[string]any {
+// teamsText is a line that is shown as it is: a TextBlock would read a name as Markdown.
+func teamsText(text, weight, color string) map[string]any {
+	return map[string]any{"type": "RichTextBlock", "inlines": []map[string]string{{"type": "TextRun", "text": text, "weight": weight, "color": color}}}
+}
+
+func teamsCard(ctx context.Context, blocks []map[string]any, link string) map[string]any {
 	if line := branding.Output(ctx).AttributionLine(); line != "" {
 		blocks = append(blocks, map[string]any{"type": "TextBlock", "text": "[" + branding.Attribution + "](" + branding.AttributionURL + ")", "wrap": true})
 	}
+	card := map[string]any{
+		"$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+		"type":    "AdaptiveCard", "version": "1.2", "body": blocks,
+	}
+	if link != "" {
+		card["actions"] = []map[string]string{{"type": "Action.OpenUrl", "title": "Open it", "url": link}}
+	}
 	return map[string]any{
-		"type": "message",
-		"attachments": []map[string]any{{
-			"contentType": "application/vnd.microsoft.card.adaptive",
-			"content": map[string]any{
-				"$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
-				"type":    "AdaptiveCard", "version": "1.2", "body": blocks,
-			},
-		}},
+		"type":        "message",
+		"attachments": []map[string]any{{"contentType": "application/vnd.microsoft.card.adaptive", "content": card}},
 	}
 }
 
@@ -172,8 +200,11 @@ func pagerDutyEvent(ctx context.Context, routingKey string, a Alert) map[string]
 		event["event_action"] = "resolve"
 		return event
 	}
+	if a.About.Link != "" {
+		event["client"], event["client_url"] = branding.Output(ctx).DisplayName(), a.About.Link
+	}
 	payload := map[string]any{
-		"summary": truncate(alertSummary(ctx, a), 1024), "source": firstLabel(alertTarget(a), "probectl"),
+		"summary": truncate(headline(a), 1024), "source": firstLabel(alertTarget(a), "probectl"),
 		"severity": pagerDutySeverity(a.Severity), "custom_details": a.Labels,
 	}
 	event["payload"] = payload
@@ -207,13 +238,6 @@ func opsgeniePriority(s Severity) string {
 	default:
 		return "P5"
 	}
-}
-
-func truncate(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	return s[:n-1] + "…"
 }
 
 func (c *integrationChannel) post(ctx context.Context, url string, headers map[string]string, body any) error {

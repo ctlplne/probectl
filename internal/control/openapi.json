@@ -15837,7 +15837,19 @@
                           "incident_id": {
                             "type": "string",
                             "format": "uuid",
-                            "description": "The tenant incident already committed for this seasonal episode, when available."
+                            "description": "The open incident that holds this alert, for a caller who may read incidents."
+                          },
+                          "subject": {
+                            "type": "string",
+                            "description": "The name of the test or the agent that the alert is about. It is left out when only the labels name the subject, as for a device."
+                          },
+                          "measured_by": {
+                            "type": "string",
+                            "description": "The name of the agent whose measurement fires, when that is not the subject itself."
+                          },
+                          "sentence": {
+                            "type": "string",
+                            "description": "What was measured, with its unit and the limit of the rule. It is left out when the reason is a sentence of its own."
                           },
                           "rule_id": {
                             "type": "string"

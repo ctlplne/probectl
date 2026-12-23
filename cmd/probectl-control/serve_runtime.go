@@ -687,6 +687,7 @@ func (rt *serveRuntime) startLifecycleAndServe() error {
 		return err
 	}
 	channelDeps.Brand = rt.srv.OutputBrand
+	channelDeps.About = rt.srv.AlertAbout
 	channelDeps.InternalClient = control.AlertInternalClient(rt.db.Pool(), rt.cfg.AlertWebhookCAFile)
 	rt.srv.WithAlertChannelDeps(channelDeps)
 	if sup, ok := control.BuildAlertEvaluatorSupervisor(rt.db.Pool(), rt.tsdbWriter, channelDeps,

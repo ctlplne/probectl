@@ -442,7 +442,7 @@ func signalFromAlert(a alert.Alert) incident.Signal {
 		Kind:       "alert." + string(a.State),
 		Severity:   incident.Severity(a.Severity),
 		Title:      alertSignalTitle(a, target),
-		Summary:    a.Reason,
+		Summary:    firstNonEmptyString(alert.Sentence(a), a.Reason),
 		Target:     target,
 		OccurredAt: a.At,
 		Attributes: attributes,

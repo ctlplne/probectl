@@ -214,7 +214,7 @@ func TestAlertingRealStack(t *testing.T) {
 	// 4. A's target goes down.
 	A.target.down(t)
 	awaitHook(t, A, "firing", A.hookRule.ID, tenants)
-	awaitMail(t, relay, A.mail, A.mailRule.Name, "firing")
+	awaitMail(t, relay, A.mail, A.mailRule.Name, "critical")
 	time.Sleep(2 * evalInterval) // the rule's webhook is tried right after its mail
 	proxyNeverAsked(t, proxy, A.internalHost, "after A's email rule fired")
 	awaitRefusedDelivery(t, st, A)
@@ -238,7 +238,7 @@ func TestAlertingRealStack(t *testing.T) {
 	awaitHook(t, A, "resolved", A.hookRule.ID, tenants)
 	awaitMail(t, relay, A.mail, A.mailRule.Name, "resolved")
 	awaitHook(t, B, "firing", B.hookRule.ID, tenants)
-	awaitMail(t, relay, B.mail, B.mailRule.Name, "firing")
+	awaitMail(t, relay, B.mail, B.mailRule.Name, "critical")
 	shipped.Await(t, "A's active alerts clearing", 30*time.Second, func() bool { return len(A.active(t, st)) == 0 })
 	B.checkActive(t, st, B.rules, A)
 	A.checkActive(t, st, nil, B)
@@ -780,9 +780,8 @@ func (tn *alertTenant) renderAlerts(t *testing.T, st *shipped.Stack, firing []al
 	if len(firing) == 0 {
 		spec.Expect = append(spec.Expect, "No active alerts")
 	} else {
-		// The console leaves tenant_id out of the series (the tenant indicator
-		// is always visible), so the series is the tenant's own test and agent.
-		spec.Expect = append(spec.Expect, "critical", "test_id="+tn.testID, "agent_id="+tn.agent)
+		// The list says what fails in words. The names of the series are in the details.
+		spec.Expect = append(spec.Expect, "critical", "tcp "+tn.mark)
 		spec.Absent = append(spec.Absent, "No active alerts")
 	}
 	if details {
@@ -810,16 +809,26 @@ func awaitHook(t *testing.T, tn *alertTenant, state, ruleID string, everyone []*
 	}
 }
 
-func awaitMail(t *testing.T, relay *testsupport.SMTPServer, to, ruleName, state string) {
+func awaitMail(t *testing.T, relay *testsupport.SMTPServer, to, ruleName, tag string) {
 	t.Helper()
-	shipped.Await(t, fmt.Sprintf("a %s mail for %q to %s", state, ruleName, to), deliveryWithin, func() bool {
+	shipped.Await(t, fmt.Sprintf("a mail marked %s for %q to %s", tag, ruleName, to), deliveryWithin, func() bool {
 		for _, m := range relay.Messages() {
-			if containsAny(m.To, to) && strings.Contains(m.Data, ruleName) && strings.Contains(m.Data, "is "+state+".") {
+			subject, text := readMail(t, m)
+			if containsAny(m.To, to) && strings.HasPrefix(subject, "[probectl]["+tag+"] ") && strings.Contains(text, "- Rule: "+ruleName+"\n") {
 				return true
 			}
 		}
 		return false
 	})
+}
+
+func readMail(t *testing.T, m testsupport.SMTPMessage) (subject, text string) {
+	t.Helper()
+	subject, text, err := m.Read()
+	if err != nil {
+		t.Fatalf("a mail that a reader cannot open: %v\n%s", err, m.Data)
+	}
+	return subject, text
 }
 
 // checkDeliveries: the tenant's receiver got exactly one firing and one
@@ -878,9 +887,20 @@ func checkMail(t *testing.T, relay *testsupport.SMTPServer, a, b *alertTenant) {
 			if !containsAny(m.To, own.mail) {
 				continue
 			}
-			if !strings.Contains(m.Data, own.mailRule.Name) || strings.Contains(m.Data, other.mark) ||
-				!strings.Contains(m.Data, "[probectl][critical]") || !strings.Contains(m.Data, "Metric: "+alertMetric) {
-				t.Errorf("%s's mail is not about its own rule only: %q", own.slug, m.Data)
+			// It names the test, the agent and the rule in words, and links to the alert.
+			subject, text := readMail(t, m)
+			said := "[probectl][critical] tcp " + own.mark + " fails: "
+			if strings.HasPrefix(subject, "[probectl][resolved]") {
+				said = "[probectl][resolved] tcp " + own.mark + " works again"
+			}
+			if !strings.HasPrefix(subject, said) || strings.Contains(m.Data, other.mark) {
+				t.Errorf("%s's mail has the subject %q, want %q and nothing of %s", own.slug, subject, said, other.slug)
+			}
+			for _, want := range []string{"- Address: " + own.target.addr + "\n", "- Measured by: " + own.agentName + "\n",
+				"- Rule: " + own.mailRule.Name + "\n", "Open it: https://localhost:18443/ui/alerts?alert=eval%3A"} {
+				if !strings.Contains(text, want) {
+					t.Errorf("%s's mail lacks %q:\n%s", own.slug, want, text)
+				}
 			}
 		}
 		for _, s := range []string{a.secret, b.secret, relayPassword} {

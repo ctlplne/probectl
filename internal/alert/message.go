@@ -31,6 +31,8 @@ type Message struct {
 	Subject  string           `json:"subject"`
 	Lead     string           `json:"lead"`
 	Sections []MessageSection `json:"sections"`
+	// Link opens what the message is about in the console.
+	Link string `json:"link,omitempty"`
 }
 
 // MessageSection is a heading with lines under it, or with a word on why there are none.
@@ -64,7 +66,7 @@ func (n *Notifier) SendMessage(ctx context.Context, tenantID string, spec Channe
 	}
 	switch c := channel.(type) {
 	case *EmailChannel:
-		return c.sendMessage(ctx, m)
+		return c.sendMessage(ctx, " "+m.Subject, m)
 	case *WebhookChannel:
 		return c.postJSON(ctx, m)
 	case *integrationChannel:
@@ -72,7 +74,7 @@ func (n *Notifier) SendMessage(ctx context.Context, tenantID string, spec Channe
 		case ChannelSlack:
 			return c.post(ctx, c.url, nil, map[string]any{"text": slackEscape(m.text("*") + attributionSuffix(ctx)), "unfurl_links": false, "unfurl_media": false})
 		case ChannelTeams:
-			return c.post(ctx, c.url, nil, teamsCard(ctx, m.blocks()))
+			return c.post(ctx, c.url, nil, teamsCard(ctx, m.blocks(), m.Link))
 		}
 	}
 	return ErrNoReader
@@ -86,9 +88,15 @@ func slackEscape(text string) string {
 // text is the message for a reader of plain text. The mark goes around headings.
 func (m Message) text(mark string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s%s%s\n\n%s\n", mark, m.Subject, mark, m.Lead)
+	fmt.Fprintf(&b, "%s%s%s\n", mark, m.Subject, mark)
+	if m.Lead != "" {
+		fmt.Fprintf(&b, "\n%s\n", m.Lead)
+	}
 	for _, section := range m.Sections {
-		fmt.Fprintf(&b, "\n%s%s%s\n", mark, section.Title, mark)
+		b.WriteString("\n")
+		if section.Title != "" {
+			fmt.Fprintf(&b, "%s%s%s\n", mark, section.Title, mark)
+		}
 		for _, line := range section.Lines {
 			fmt.Fprintf(&b, "- %s: %s\n", line.Text, line.Value)
 		}
@@ -96,37 +104,37 @@ func (m Message) text(mark string) string {
 			b.WriteString(section.Note + "\n")
 		}
 	}
+	if m.Link != "" {
+		fmt.Fprintf(&b, "\nOpen it: %s\n", m.Link)
+	}
 	return b.String()
 }
 
 // blocks is the message as the body of a Teams card.
 func (m Message) blocks() []map[string]any {
-	run := func(text, weight, color string) map[string]any {
-		return map[string]any{"type": "RichTextBlock", "inlines": []map[string]string{{"type": "TextRun", "text": text, "weight": weight, "color": color}}}
-	}
-	out := []map[string]any{run(m.Subject, "Bolder", "Default"), run(m.Lead, "Default", "Default")}
+	out := []map[string]any{teamsText(m.Subject, "Bolder", "Default"), teamsText(m.Lead, "Default", "Default")}
 	for _, section := range m.Sections {
-		out = append(out, run(section.Title, "Bolder", "Default"))
+		out = append(out, teamsText(section.Title, "Bolder", "Default"))
 		for _, line := range section.Lines {
 			color := "Default"
 			if line.Bad {
 				color = "Attention"
 			}
-			out = append(out, run(line.Text+": "+line.Value, "Default", color))
+			out = append(out, teamsText(line.Text+": "+line.Value, "Default", color))
 		}
 		if section.Note != "" {
-			out = append(out, run(section.Note, "Default", "Default"))
+			out = append(out, teamsText(section.Note, "Default", "Default"))
 		}
 	}
 	return out
 }
 
-func (e *EmailChannel) sendMessage(ctx context.Context, m Message) error {
+func (e *EmailChannel) sendMessage(ctx context.Context, subject string, m Message) error {
 	if e.sender == nil {
 		return ErrNoMail
 	}
 	brand := branding.Output(ctx)
-	subject := "[" + brand.DisplayName() + "] " + m.Subject
+	subject = "[" + brand.DisplayName() + "]" + subject
 	text := m.text("")
 	if brand.Customer != nil {
 		text = brandedMailText(brand.CustomerName(), text)
@@ -136,8 +144,7 @@ func (e *EmailChannel) sendMessage(ctx context.Context, m Message) error {
 		return e.sender.Send(ctx, e.recipients, subject, text)
 	}
 	return sender.send(ctx, e.recipients, func(target io.Writer) error {
-		if _, err := fmt.Fprintf(target, "From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\n",
-			headerValue(sender.from), headerValue(strings.Join(e.recipients, ", ")), encodedSubject(subject)); err != nil {
+		if err := sender.writeHeaders(target, e.recipients, subject); err != nil {
 			return err
 		}
 		return writeAlternatives(target, text, m.html(brand))
@@ -178,10 +185,16 @@ func (m Message) html(brand branding.Branding) string {
 	var b strings.Builder
 	b.WriteString(`<!doctype html><html><body style="margin:0;padding:24px;background-color:#f4f2ee;font-family:-apple-system,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#231b16">` +
 		`<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center"><table role="presentation" width="640" cellpadding="0" cellspacing="0" style="max-width:640px;width:100%;background-color:#fffefa;border:1px solid #ddd8d0;border-radius:10px"><tr><td style="padding:24px">`)
-	fmt.Fprintf(&b, `<p style="margin:0 0 4px;color:#6a6058;font-size:13px">%s</p><h1 style="margin:0 0 12px;font-size:20px">%s</h1><p style="margin:0">%s</p>`,
-		html.EscapeString(brand.DisplayName()), html.EscapeString(m.Subject), html.EscapeString(m.Lead))
+	badge, foot := "", `<p style="margin:24px 0 0;font-size:13px"><a href="`+branding.AttributionURL+`" style="color:#6a6058">`+branding.Attribution+`</a></p>`
+	if brand.Customer != nil {
+		badge, foot = " "+attributionBadge, "" // under a customer's name the attribution stands beside it
+	}
+	fmt.Fprintf(&b, `<p style="margin:0 0 4px;color:#6a6058;font-size:13px">%s%s</p><h1 style="margin:0 0 12px;font-size:20px">%s</h1><p style="margin:0">%s</p>`,
+		html.EscapeString(brand.DisplayName()), badge, html.EscapeString(m.Subject), html.EscapeString(m.Lead))
 	for _, section := range m.Sections {
-		fmt.Fprintf(&b, `<h2 style="margin:24px 0 8px;font-size:16px">%s</h2>`, html.EscapeString(section.Title))
+		if section.Title != "" {
+			fmt.Fprintf(&b, `<h2 style="margin:24px 0 8px;font-size:16px">%s</h2>`, html.EscapeString(section.Title))
+		}
 		if len(section.Lines) > 0 {
 			b.WriteString(`<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse">`)
 			for _, line := range section.Lines {
@@ -198,7 +211,10 @@ func (m Message) html(brand branding.Branding) string {
 			fmt.Fprintf(&b, `<p style="margin:8px 0 0;color:#6a6058">%s</p>`, html.EscapeString(section.Note))
 		}
 	}
-	fmt.Fprintf(&b, `<p style="margin:24px 0 0;font-size:13px"><a href="%s" style="color:#6a6058">%s</a></p></td></tr></table></td></tr></table></body></html>`, branding.AttributionURL, branding.Attribution)
+	if m.Link != "" {
+		fmt.Fprintf(&b, `<p style="margin:24px 0 0"><a href="%s" style="color:#fffefa;background-color:#231b16;padding:8px 16px;border-radius:8px;text-decoration:none">Open it</a></p>`, html.EscapeString(m.Link))
+	}
+	b.WriteString(foot + `</td></tr></table></td></tr></table></body></html>`)
 	return b.String()
 }
 

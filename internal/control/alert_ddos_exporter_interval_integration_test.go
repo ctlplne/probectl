@@ -111,7 +111,7 @@ func testExporterIntervals(t *testing.T, originalClocks bool) {
 		if err != nil || got.QuerySelection == nil || !got.QuerySelection.Complete || len(got.Samples) != 1 {
 			t.Fatal("expected a scoped pressure episode with independent original counts", lane, err)
 		}
-		if len(items) != 1 || items[0].Reason != "Sustained flow traffic pressure" || !alert.ValidFieldDigest(items[0].Fingerprint) {
+		if len(items) != 1 || items[0].Reason != "the traffic stays above its limits" || !alert.ValidFieldDigest(items[0].Fingerprint) {
 			t.Fatal("missing original end-bucket receipt", lane, len(items))
 		}
 		ownReceipt[lane] = "/v1/alerts/rules/" + rule.ID + "/ddos-receipt?fingerprint=" + items[0].Fingerprint

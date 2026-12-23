@@ -24,6 +24,9 @@ type ChannelDeps struct {
 	HTTPClient Doer
 	Mail       MailSender
 	Brand      branding.Lookup
+	// About, when set, names what an alert is about: the test, the device and the agent of the
+	// alert's own tenant, and where the console shows it.
+	About func(ctx context.Context, a Alert) About
 	// InternalClient, when set, returns the client for a destination the
 	// rule's tenant approved as internal (nil when it approved none for that
 	// URL, so the default guarded client applies). It reads the tenant's own
@@ -53,6 +56,7 @@ func (n *Notifier) Deliver(ctx context.Context, rule Rule, a Alert) int {
 	if n.deps.Brand != nil && len(rule.Channels) != 0 && rule.TenantID != "" && rule.TenantID == a.TenantID {
 		ctx = branding.WithOutput(ctx, n.deps.Brand(ctx, a.TenantID))
 	}
+	a = n.introduce(ctx, rule.Channels, a)
 	delivered := 0
 	for i, spec := range rule.Channels {
 		if err := n.send(ctx, rule.TenantID, spec, a); err != nil {
@@ -63,6 +67,14 @@ func (n *Notifier) Deliver(ctx context.Context, rule Rule, a Alert) int {
 		delivered++
 	}
 	return delivered
+}
+
+// introduce names what the alert is about, once for all channels of a rule.
+func (n *Notifier) introduce(ctx context.Context, channels []ChannelSpec, a Alert) Alert {
+	if n.deps.About != nil && len(channels) != 0 && a.About == (About{}) {
+		a.About = n.deps.About(ctx, a)
+	}
+	return a
 }
 
 func (n *Notifier) send(ctx context.Context, tenantID string, spec ChannelSpec, a Alert) error {
@@ -82,7 +94,7 @@ func (n *Notifier) Send(ctx context.Context, tenantID string, spec ChannelSpec, 
 	if n.deps.Brand != nil {
 		ctx = branding.WithOutput(ctx, n.deps.Brand(ctx, tenantID))
 	}
-	return n.send(ctx, tenantID, spec, a)
+	return n.send(ctx, tenantID, spec, n.introduce(ctx, []ChannelSpec{spec}, a))
 }
 
 // ErrNoMail means that the server has no way to send mail.

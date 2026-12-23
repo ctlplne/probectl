@@ -422,11 +422,11 @@ func seasonalCalendarLabel(calendar anomaly.SeasonalEvidence) string {
 
 func exactSeasonalDecision(comparison *anomaly.SeasonalComparison, expectation EvaluationExpectation, direction SeasonalDirection) evaluationDecision {
 	if direction.breached(comparison.State) {
-		return evaluationDecision{breached: true, reason: "Saved flow measure outside its seasonal band", expectation: expectation}
+		return evaluationDecision{breached: true, reason: "the traffic is outside its usual range for this time", expectation: expectation}
 	}
-	reason := "Saved flow measure within its seasonal band"
+	reason := "the traffic is within its usual range for this time"
 	if comparison.State != anomaly.SeasonalNormal {
-		reason = "Saved flow measure crossed the unmonitored bound"
+		reason = "the traffic left its usual range on the side that the rule does not watch"
 	}
 	return evaluationDecision{reason: reason, expectation: expectation}
 }

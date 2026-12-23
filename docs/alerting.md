@@ -152,7 +152,10 @@ A rule delivers through zero or more channels. The notifier tries each channel o
 
 **Email.** Sent through the SMTP (Simple Mail Transfer Protocol) endpoint set by the `PROBECTL_ALERT_SMTP_*` keys, which [Configuration](configuration.md) documents. [TLS](glossary.md#tls) is mandatory: `starttls` refuses a server that does not offer STARTTLS, and `implicit` speaks SMTPS from the first byte. There is no plaintext mail mode ([`channel.go`](../internal/alert/channel.go)). With no SMTP address configured, a rule with an email channel is skipped with a logged warning, and `POST /v1/alerts/test-channel` reports the failure.
 
-**Slack and Microsoft Teams.** A post to the incoming-webhook URL you paste in: one line naming the state, the rule, what it is about and why ([`channel_integrations.go`](../internal/alert/channel_integrations.go)). On a branded tenant the Powered by probectl line is added.
+**Slack and Microsoft Teams.** A post to the incoming-webhook URL you paste in: what happened, the rule, who measured it and a link ([`channel_integrations.go`](../internal/alert/channel_integrations.go)). On a branded tenant the Powered by probectl line is added.
+
+<a id="what-a-message-says"></a>
+**What a message says.** Every channel but the webhook starts with one sentence for a person: *Checkout took 3.01 s, more than 2 s*, or *edge-1 Gi0/1 is up again*. It names the test, agent or device by the name you gave it, and says the value with its unit and the limit of the rule ([`words.go`](../internal/alert/words.go)). A mail repeats that sentence as its subject, after the severity or the word `resolved`, and adds the address, the agent that measured it, the rule, the time and a link to the alert. The names are read inside the alert's own tenant when the message goes out ([`alert_describe.go`](../internal/control/alert_describe.go)). The link uses the tenant's own domain, else the address that single sign-on comes back to (`PROBECTL_SAML_BASE_URL` or `PROBECTL_OIDC_REDIRECT_URL`); without any of them the message has no link. A webhook still gets the metric, the value and the limit as fields, because programs read them.
 
 **PagerDuty and Opsgenie.** A page through the PagerDuty Events API v2 (the secret is the integration, or routing, key) or the Opsgenie Alerts API (the secret is the API key). Each series of a rule gets a stable key, so when the alert resolves the same page is resolved or the same Opsgenie alert is closed. The URL is optional: leave it empty for the public endpoint, or set the EU endpoint. The key is sealed at rest like a webhook secret and redacted in responses.
 
@@ -225,7 +228,7 @@ Every route below is tenant-scoped through the caller's credential. The permissi
 
 | Route | Permission | Meaning |
 | --- | --- | --- |
-| `GET /v1/alerts/active` | `alert.read` | Every firing series for the caller's tenant, with operator state. `evaluator_running=false` separates "quiet" from "not evaluating". |
+| `GET /v1/alerts/active` | `alert.read` | Every firing series for the caller's tenant, with operator state, the names of its test (`subject`) and agent (`measured_by`), what was measured in words (`sentence`), and the open incident that holds it for a caller who may read incidents. `evaluator_running=false` separates "quiet" from "not evaluating". |
 | `GET /v1/alerts/{rule-id}/evaluations` | `alert.read` | Bounded state transitions for one rule. Optional `fingerprint` (the alert's `evaluation_fingerprint`) and `limit=1..100`. |
 | `GET /v1/alerts/active/{fingerprint}/workflow` | `alert.read` | Engine truth, immutable ack and silence receipts, an optional `incident_id` (which also needs `incident.read`, checked through ABAC), and persisted connector and ticket receipts. A missing fingerprint answers 404, and a reference to another tenant's data fails closed. |
 | `POST /v1/alerts/active/silence` | `alert.write` | `{fingerprint, duration_minutes, reason}`: suppress notifications until the deadline (`0` clears; at most 7 days). Returns the audit receipt. |

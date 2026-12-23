@@ -116,7 +116,7 @@ func TestScheduledDDoSUsesAdjacentOwnedWindowsAndSuppressesOneBurst(t *testing.T
 			t.Fatal("the tenant schedule did not reach its exact next clock", err)
 		}
 		for _, item := range getSeasonalFlowReceipts(t, socket, f.tokens[tenant], rules[i].ID).Items {
-			if item.Reason != "Sustained flow traffic pressure" {
+			if item.Reason != "the traffic stays above its limits" {
 				continue
 			}
 			if i != 0 || fingerprint != "" {

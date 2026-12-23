@@ -174,7 +174,7 @@ func verifyDDoSNetworkBackground(t *testing.T, vector anomaly.DDoSClass, scenari
 			t.Fatal("both lanes must have complete evaluated windows", err)
 		}
 		for _, item := range getSeasonalFlowReceipts(t, server, f.tokens[tenant], rule.ID).Items {
-			if item.Reason != "Sustained flow traffic pressure" {
+			if item.Reason != "the traffic stays above its limits" {
 				continue
 			}
 			if lane != 0 || positiveReceipt != "" {
@@ -344,7 +344,7 @@ func verifyDDoSApplicationAttribution(t *testing.T, scenario ddosSplitListenerHo
 			}
 		}
 		for _, item := range getSeasonalFlowReceipts(t, server, f.tokens[tenant], rule.ID).Items {
-			if item.Reason != "Sustained flow traffic pressure" {
+			if item.Reason != "the traffic stays above its limits" {
 				continue
 			}
 			if lane != 0 || positiveReceipt != "" {

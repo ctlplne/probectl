@@ -130,7 +130,7 @@ func assertShippedSustainedReceipt(t *testing.T, stack *shipped.Stack, lanes []*
 		var receipts alert.EvaluationsResult
 		lane.do(t, stack, http.MethodGet, "/v1/alerts/"+rules[i].ID+"/evaluations", nil, &receipts, http.StatusOK)
 		for _, receipt := range receipts.Items {
-			if receipt.Reason == "Sustained flow traffic pressure" {
+			if receipt.Reason == "the traffic stays above its limits" {
 				if fingerprints[i] != "" {
 					t.Fatal("one pair of observations opened multiple episodes")
 				}

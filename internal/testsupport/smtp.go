@@ -11,7 +11,11 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"errors"
+	"io"
+	"mime"
+	"mime/multipart"
 	"net"
+	"net/mail"
 	"os"
 	"strings"
 	"sync"
@@ -26,6 +30,33 @@ type SMTPMessage struct {
 	Data string   // the message, headers and body, dot-unstuffed
 	User string   // the AUTH PLAIN identity the session authenticated as
 	TLS  bool     // whether the session was TLS-secured when MAIL FROM arrived
+}
+
+// Read decodes a message the way a mail program that shows plain text does: the subject, and the
+// text of the first part.
+func (m SMTPMessage) Read() (subject, text string, err error) {
+	msg, err := mail.ReadMessage(strings.NewReader(m.Data))
+	if err != nil {
+		return "", "", err
+	}
+	if subject, err = new(mime.WordDecoder).DecodeHeader(msg.Header.Get("Subject")); err != nil {
+		return "", "", err
+	}
+	media, params, err := mime.ParseMediaType(msg.Header.Get("Content-Type"))
+	if err != nil {
+		return "", "", err
+	}
+	body := msg.Body
+	if strings.HasPrefix(media, "multipart/") {
+		// NextPart undoes the quoted-printable encoding of a part.
+		part, err := multipart.NewReader(msg.Body, params["boundary"]).NextPart()
+		if err != nil {
+			return "", "", err
+		}
+		body = part
+	}
+	raw, err := io.ReadAll(body)
+	return subject, strings.ReplaceAll(string(raw), "\r\n", "\n"), err
 }
 
 // SMTPServer is a small loopback mail relay for receipts that deliver real

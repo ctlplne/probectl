@@ -32,13 +32,13 @@ func TestProbeAlertSignalNamesTheServiceAndDropsStateNoise(t *testing.T) {
 }
 
 func TestDescribeProbeAlertUsesTheTestNameAndRealError(t *testing.T) {
-	a := alert.Alert{RuleName: "Test failing", Metric: alert.ProbeSuccessMetric, State: alert.StateFiring, Reason: "probectl_probe_success=0 lt 1"}
+	a := alert.Alert{RuleName: "Test failing", Metric: alert.ProbeSuccessMetric, State: alert.StateFiring, Reason: "fails"}
 	title, summary := describeProbeAlert(a, "legacy-tcp", "all 3 TCP connects to 127.0.0.1:1 failed")
-	if title != "legacy-tcp failing: all 3 TCP connects to 127.0.0.1:1 failed" || !strings.Contains(summary, "probectl_probe_success=0") {
+	if title != "legacy-tcp failing: all 3 TCP connects to 127.0.0.1:1 failed" || summary != "all 3 TCP connects to 127.0.0.1:1 failed" {
 		t.Fatalf("title %q summary %q", title, summary)
 	}
-	if title, _ := describeProbeAlert(a, "legacy-tcp", ""); title != "legacy-tcp failing" {
-		t.Fatalf("no-error title = %q", title)
+	if title, summary := describeProbeAlert(a, "legacy-tcp", ""); title != "legacy-tcp failing" || summary != "legacy-tcp fails" {
+		t.Fatalf("without an error: title %q summary %q", title, summary)
 	}
 	a.RuleName = "service down"
 	if title, _ := describeProbeAlert(a, "checkout", "refused"); title != "checkout failing (service down): refused" {
@@ -80,19 +80,37 @@ func TestFindingRepeatsAdmitOncePerIntervalPerTenant(t *testing.T) {
 // makes by itself share the metric of the tests, and their incidents say whose
 // they are.
 func TestALaptopsOwnCheckIsNotCalledATest(t *testing.T) {
-	name := func(id string) string { return map[string]string{"a1": "Ana's laptop"}[id] }
 	for _, tc := range []struct{ kind, agent, rule, state, want string }{
-		{"endpoint.attribution", "a1", alert.TestFailingRuleName, "firing", "Ana's laptop cannot reach https://example.com"},
-		{"endpoint.attribution", "a1", alert.TestFailingRuleName, "resolved", "Ana's laptop reaches https://example.com again"},
-		{"endpoint.attribution", "gone", alert.TestFailingRuleName, "firing", "A laptop cannot reach https://example.com"},
+		{"endpoint.attribution", "Ana's laptop", alert.TestFailingRuleName, "firing", "Ana's laptop cannot reach https://example.com"},
+		{"endpoint.attribution", "Ana's laptop", alert.TestFailingRuleName, "resolved", "Ana's laptop reaches https://example.com again"},
+		{"endpoint.attribution", "a laptop", alert.TestFailingRuleName, "firing", "A laptop cannot reach https://example.com"},
 		{"rum", "", alert.TestFailingRuleName, "firing", "Visitors see errors on https://example.com"},
-		{"endpoint.attribution", "a1", "My own rule", "firing", ""}, // a rule somebody named keeps its name
-		{"http", "a1", alert.TestFailingRuleName, "firing", ""},
+		{"endpoint.attribution", "Ana's laptop", "My own rule", "firing", ""}, // a rule somebody named keeps its name
+		{"http", "branch", alert.TestFailingRuleName, "firing", ""},
 	} {
 		title, _ := describeOwnCheck(alert.Alert{RuleName: tc.rule, State: alert.State(tc.state), Metric: alert.ProbeSuccessMetric,
-			Labels: map[string]string{"canary_type": tc.kind, "agent_id": tc.agent, "server_address": "https://example.com"}}, name)
+			Labels: map[string]string{"canary_type": tc.kind, "server_address": "https://example.com"}}, alert.About{Agent: tc.agent})
 		if title != tc.want {
 			t.Errorf("%s of %q (%s, %s): title %q, want %q", tc.kind, tc.agent, tc.rule, tc.state, title, tc.want)
 		}
+	}
+}
+
+// TestAnIncidentSaysWhatWasMeasured: the line under an incident is a sentence with a unit and the
+// limit, not the name of a metric.
+func TestAnIncidentSaysWhatWasMeasured(t *testing.T) {
+	slow := alert.Alert{RuleName: "Shop is slow", State: alert.StateFiring, Metric: "probectl_probe_duration_seconds", Value: 3.0059,
+		Reason: "took 3.01 s, more than 2 s"}
+	title, summary := describeProbeAlert(slow, "checkout", "")
+	if title != "checkout: Shop is slow" || summary != "checkout took 3.01 s, more than 2 s" {
+		t.Errorf("a slow test: %q, %q", title, summary)
+	}
+	if _, summary = describeProbeAlert(slow, "checkout", "status 500"); summary != "checkout took 3.01 s, more than 2 s. It answered: status 500" {
+		t.Errorf("a slow test that also failed: %q", summary)
+	}
+	device := signalFromAlert(alert.Alert{RuleName: "Device unreachable", State: alert.StateFiring, Metric: alert.DeviceReachableMetric,
+		Labels: map[string]string{"device": "10.0.0.1", "device_name": "edge-1"}, Reason: "does not answer"})
+	if device.Title != "Device unreachable on edge-1" || device.Summary != "edge-1 does not answer" {
+		t.Errorf("a device: %q, %q", device.Title, device.Summary)
 	}
 }

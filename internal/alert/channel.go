@@ -91,22 +91,18 @@ func (e *EmailChannel) Notify(ctx context.Context, a Alert) error {
 	if e.sender == nil {
 		return fmt.Errorf("email channel has no configured mail sender")
 	}
-	brand := branding.Output(ctx)
-	subject := fmt.Sprintf("[%s][%s] %s %s", brand.DisplayName(), a.Severity, a.RuleName, a.State)
-	observed := fmt.Sprint(a.Value)
-	if a.Metric == SeasonalFlowMetric {
-		observed = "Open the evaluation receipt with flow access"
+	tag := string(a.Severity)
+	if a.State == StateResolved {
+		tag = "resolved"
 	}
-	body := fmt.Sprintf("Rule %q is %s.\n\nMetric: %s\nValue: %s\nReason: %s\nWhen: %s\n",
-		a.RuleName, a.State, a.Metric, observed, a.Reason, a.At.UTC().Format(time.RFC3339))
-	if brand.Customer != nil {
-		if sender, ok := e.sender.(*SMTPSender); ok {
-			return sender.sendMessage(ctx, e.recipients, subject, body, brand.CustomerName())
-		}
-		body = brandedMailText(brand.CustomerName(), body)
-	}
-	return e.sender.Send(ctx, e.recipients, subject, body)
+	said := headline(a)
+	return e.sendMessage(ctx, "["+tag+"] "+truncate(said, maxMailSubject), Message{
+		Subject: said, Sections: []MessageSection{{Lines: facts(a)}}, Link: a.About.Link,
+	})
 }
+
+// maxMailSubject keeps a long answer of a test out of the subject line.
+const maxMailSubject = 160
 
 // SMTPTLSMode selects how the SMTP connection is secured. There is no
 // plaintext mode: alert mail carries incident detail, and a mail transport
@@ -267,36 +263,30 @@ func (s *SMTPSender) send(ctx context.Context, to []string, write func(io.Writer
 	return c.Quit()
 }
 
+// Send delivers a plaintext mail.
 func (s *SMTPSender) Send(ctx context.Context, to []string, subject, body string) error {
-	return s.sendMessage(ctx, to, subject, body, "")
-}
-
-func (s *SMTPSender) sendMessage(ctx context.Context, to []string, subject, body, customer string) error {
 	return s.send(ctx, to, func(target io.Writer) error {
-		msg := strings.Builder{}
-		// DPR-243: every header value is sanitized. A header is CRLF-delimited, so a
-		// value carrying \r or \n does not corrupt the header — it ENDS it and starts
-		// another one the attacker chooses (Bcc:, Reply-To:, or a whole second body).
-		// The subject is built from the rule name, which is tenant-supplied free text
-		// arriving through the rule-create API, so this is untrusted input reaching a
-		// protocol control surface: exactly guardrail 12's "fetched content
-		// untrusted", one layer up.
-		fmt.Fprintf(&msg, "From: %s\r\n", headerValue(s.from))
-		fmt.Fprintf(&msg, "To: %s\r\n", headerValue(strings.Join(to, ", ")))
-		fmt.Fprintf(&msg, "Subject: %s\r\n", encodedSubject(subject))
-		msg.WriteString("MIME-Version: 1.0\r\n")
-		if customer != "" {
-			if _, err := io.WriteString(target, msg.String()); err != nil {
-				return err
-			}
-			return writeBrandedMail(target, customer, body)
+		if err := s.writeHeaders(target, to, subject); err != nil {
+			return err
 		}
-		msg.WriteString("Content-Type: text/plain; charset=utf-8\r\n\r\n")
 		// The body needs no escaping for structure: Data() returns a
 		// textproto.DotWriter, which dot-stuffs, so a "\r\n.\r\n" in the body cannot
 		// end the DATA section early.
-		msg.WriteString(body)
-		_, err := io.WriteString(target, msg.String())
+		_, err := io.WriteString(target, "Content-Type: text/plain; charset=utf-8\r\n\r\n"+body)
 		return err
 	})
+}
+
+// writeHeaders writes the headers that every mail has.
+// DPR-243: every header value is sanitized. A header is CRLF-delimited, so a
+// value carrying \r or \n does not corrupt the header — it ENDS it and starts
+// another one the attacker chooses (Bcc:, Reply-To:, or a whole second body).
+// The subject is built from the rule name, which is tenant-supplied free text
+// arriving through the rule-create API, so this is untrusted input reaching a
+// protocol control surface: exactly guardrail 12's "fetched content
+// untrusted", one layer up.
+func (s *SMTPSender) writeHeaders(target io.Writer, to []string, subject string) error {
+	_, err := fmt.Fprintf(target, "From: %s\r\nTo: %s\r\nSubject: %s\r\nMIME-Version: 1.0\r\n",
+		headerValue(s.from), headerValue(strings.Join(to, ", ")), encodedSubject(subject))
+	return err
 }

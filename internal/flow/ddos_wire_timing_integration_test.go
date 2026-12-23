@@ -183,7 +183,7 @@ func measureShippedDDoSWireDelivery(t *testing.T, stack *shipped.Stack, operator
 			actor.do(t, stack, http.MethodGet, "/v1/alerts/"+rules[lane].ID+"/evaluations", nil, &list, http.StatusOK)
 			found := ""
 			for _, item := range list.Items {
-				if item.Reason == "Sustained flow traffic pressure" {
+				if item.Reason == "the traffic stays above its limits" {
 					if found != "" || lane != 0 {
 						t.Fatal("synthetic wire replay created a duplicate or sibling episode")
 					}

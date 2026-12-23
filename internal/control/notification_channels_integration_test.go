@@ -150,7 +150,7 @@ func TestChannelsNamedOnceServeRulesAndHearAboutIncidents(t *testing.T) {
 	raise(other, "outage.vantage_detected", "tests fail", incident.SeverityInfo) // another tenant's
 	look()
 	look()
-	if got, want := chat.heard(slack+"noc"), "🔴 probectl firing — AS64666 announces 203.0.113.0/24: because"; got != want {
+	if got, want := chat.heard(slack+"noc"), "🔴 *AS64666 announces 203.0.113.0/24: because*\nprobectl (critical)"; got != want {
 		t.Errorf("the channel heard %q, want %q once", got, want)
 	}
 	if got := chat.heard(slack + "rules"); got != "" {
@@ -180,7 +180,7 @@ func TestChannelsNamedOnceServeRulesAndHearAboutIncidents(t *testing.T) {
 	clock = clock.Add(time.Minute)
 	look()
 	look()
-	if got := chat.heard(slack + "noc"); strings.Count(got, "✅ probectl resolved — AS64666 announces 203.0.113.0/24") != 1 {
+	if got := chat.heard(slack + "noc"); strings.Count(got, "✅ *AS64666 announces 203.0.113.0/24 is over") != 1 {
 		t.Errorf("the end of it was told as %q", got)
 	}
 

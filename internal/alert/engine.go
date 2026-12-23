@@ -729,40 +729,17 @@ func (en *Engine) breached(rule Rule, st *seriesState, s Sample) evaluationDecis
 				warmupNeeded: evaluation.required,
 			}
 		}
-		reason := fmt.Sprintf("%s=%g is within its baseline band", rule.Metric, value)
-		if evaluation.anomalous {
-			reason = fmt.Sprintf("%s=%g deviates from its baseline (>%g sigma)", rule.Metric, value, rule.Sensitivity)
-			switch rule.Comparison {
-			case GT:
-				reason = fmt.Sprintf("%s=%g is above its usual %g (>%g sigma and at least %g%% higher)", rule.Metric, value, evaluation.mean, rule.Sensitivity, baselineMinChange*100)
-			case LT:
-				reason = fmt.Sprintf("%s=%g is below its usual %g (>%g sigma and at least %g%% lower)", rule.Metric, value, evaluation.mean, rule.Sensitivity, baselineMinChange*100)
-			}
-		}
 		return evaluationDecision{
 			breached:    evaluation.anomalous,
-			reason:      reason,
+			reason:      baselineReason(rule, value, evaluation.mean, evaluation.anomalous),
 			expectation: expectation, warmupSamples: evaluation.samples,
 			warmupNeeded: evaluation.required,
 		}
 	default: // Threshold
 		b := breaches(rule.Comparison, value, rule.Threshold)
-		reason := fmt.Sprintf("%s=%g %s %g", rule.Metric, value, rule.Comparison, rule.Threshold)
-		if rule.Metric == QueryMetric {
-			reason = "saved-query condition not met"
-			if b {
-				reason = "saved-query condition met"
-			}
-		}
-		if rule.Metric == PathHealthMetric {
-			reason = "owned interface minimum-rate condition not met"
-			if b {
-				reason = "owned interface minimum-rate condition met"
-			}
-		}
 		return evaluationDecision{
 			breached: b,
-			reason:   reason,
+			reason:   thresholdReason(rule, value, b),
 			expectation: EvaluationExpectation{
 				Kind: Threshold, Comparison: rule.Comparison, Threshold: floatRef(rule.Threshold),
 			},
@@ -873,11 +850,7 @@ func (en *Engine) transition(key string, rule Rule, st *seriesState, s Sample, d
 			// starts clean.
 			go en.onResolve(key)
 		}
-		reason := "value recovered"
-		if rule.Type == Trap {
-			reason = decision.reason // the clear trap, or the hold that ran out
-		}
-		return en.alert(rule, s, StateResolved, reason), true, EvaluationResolved
+		return en.alert(rule, s, StateResolved, recoveredReason(rule, s.Value, decision.reason)), true, EvaluationResolved
 	}
 	return Alert{}, false, EvaluationNormal
 }

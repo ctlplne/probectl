@@ -7,9 +7,11 @@
 package control
 
 import (
-	"cmp"
 	"context"
+	"net/url"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -28,37 +30,122 @@ const maxErrorInTitle = 120
 // ProbeAlertDescriber names a synthetic test alert after its test and the
 // newest error that test's agent reported, so an incident reads "checkout
 // failing: connection refused" instead of "Test failing firing 10.0.0.5".
-// The test is read inside the alert's own tenant scope and the error comes
-// from that tenant's partition of the result view.
 func ProbeAlertDescriber(pool *pgxpool.Pool, latest *LatestResults) AlertDescriber {
 	return func(ctx context.Context, a alert.Alert) (string, string) {
-		testID := a.Labels["test_id"]
-		if a.Metric == alert.ProbeSuccessMetric && testID == "" {
-			return describeOwnCheck(a, func(agentID string) string { return agentNameOf(ctx, pool, a.TenantID, agentID) })
-		}
-		if pool == nil || testID == "" || a.TenantID == "" || !strings.HasPrefix(a.Metric, "probectl_probe_") {
+		if !strings.HasPrefix(a.Metric, "probectl_probe_") {
 			return "", ""
 		}
-		var name string
+		about := aboutAlert(ctx, pool, latest, a)
+		if a.Labels["test_id"] != "" {
+			if about.Name == "" {
+				return "", ""
+			}
+			return describeProbeAlert(a, about.Name, about.Detail)
+		}
+		if a.Metric != alert.ProbeSuccessMetric {
+			return "", ""
+		}
+		return describeOwnCheck(a, about)
+	}
+}
+
+// AlertAbout names what an alert is about for the people who are told of it, and the page that
+// shows it.
+func (s *Server) AlertAbout(ctx context.Context, a alert.Alert) alert.About {
+	about := aboutAlert(ctx, s.pool, s.latestResults, a)
+	origin := s.consoleOrigin(ctx, a.TenantID)
+	if origin == "" {
+		return about
+	}
+	incidentID, isIncident := strings.CutPrefix(a.RuleID, "incident-")
+	switch {
+	case isIncident:
+		about.Link = origin + "/ui/incidents?" + url.Values{"incident": {incidentID}}.Encode()
+	case strings.HasPrefix(a.RuleID, "test"): // a trial message has no alert behind it
+		about.Link = origin + "/ui/alerts"
+	default:
+		about.Link = origin + "/ui/alerts?" + url.Values{"alert": {a.Reference()}}.Encode()
+	}
+	return about
+}
+
+// consoleOrigin is the address at which people open this tenant's console: the tenant's own
+// domain, or the one that sign-in comes back to. It is empty when the server was never told one.
+func (s *Server) consoleOrigin(ctx context.Context, tenant string) string {
+	if s.customerBranding != nil && tenant != "" {
+		if host, err := s.customerBranding.HostForTenant(ctx, tenant); err == nil && host != "" {
+			return "https://" + host
+		}
+	}
+	if s.cfg == nil {
+		return ""
+	}
+	if s.cfg.SAMLBaseURL != "" {
+		return s.cfg.SAMLBaseURL
+	}
+	if back, err := url.Parse(s.cfg.OIDCRedirectURL); err == nil && back.Scheme == "https" && back.Host != "" {
+		return "https://" + back.Host
+	}
+	return ""
+}
+
+// aboutAlert reads the names of an alert's test and agent inside the alert's own tenant, and the
+// newest error from that tenant's part of the results.
+func aboutAlert(ctx context.Context, pool *pgxpool.Pool, latest *LatestResults, a alert.Alert) alert.About {
+	var testName, target, agentName string
+	testID, agentID := a.Labels["test_id"], a.Labels["agent_id"]
+	if a.TenantID == "" {
+		return alert.About{}
+	}
+	if pool != nil && (testID != "" || agentID != "") {
 		_ = tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(a.TenantID)), pool, func(ctx context.Context, sc tenancy.Scope) error {
-			t, err := (store.Tests{}).Get(ctx, sc, testID)
-			if err == nil {
-				name = t.Name
+			if testID != "" {
+				if test, err := (store.Tests{}).Get(ctx, sc, testID); err == nil {
+					testName, target = test.Name, test.Target
+				}
+			}
+			if agentID != "" {
+				if agent, err := (store.Agents{}).Get(ctx, sc, agentID); err == nil {
+					agentName = agent.Name
+				}
 			}
 			return nil
 		})
-		if name == "" {
-			return "", ""
-		}
-		errText := latestProbeError(latest, a.TenantID, testID, a.Labels["agent_id"])
-		return describeProbeAlert(a, name, errText)
 	}
+	out := namesOf(a.Metric, a.Labels, testName, agentName)
+	out.Target = target
+	if testID != "" && a.State != alert.StateResolved {
+		out.Detail = shortError(latestProbeError(latest, a.TenantID, testID, agentID))
+	}
+	return out
+}
+
+// namesOf says what an alert is about and who measured it, from the names of its test and agent.
+func namesOf(metric string, labels map[string]string, testName, agentName string) alert.About {
+	switch kind := labels["canary_type"]; {
+	case metric == alert.AgentUpMetric:
+		return alert.About{Name: firstNonEmptyString(agentName, labels["agent_name"])}
+	case labels["test_id"] == "" && kind == "rum":
+		return alert.About{Agent: "the browsers of visitors"}
+	case labels["test_id"] == "" && strings.HasPrefix(kind, "endpoint."):
+		return alert.About{Agent: firstNonEmptyString(agentName, "a laptop")}
+	default:
+		return alert.About{Name: testName, Agent: agentName}
+	}
+}
+
+func shortError(text string) string {
+	runes := []rune(text)
+	if len(runes) <= maxErrorInTitle {
+		return text
+	}
+	return string(runes[:maxErrorInTitle-1]) + "…"
 }
 
 // describeOwnCheck names what a laptop or a visitor's browser measured by itself.
 // These checks share the metric of the tests, and "Test failing" would send
 // people looking for a test that does not exist.
-func describeOwnCheck(a alert.Alert, agentName func(string) string) (string, string) {
+func describeOwnCheck(a alert.Alert, about alert.About) (string, string) {
 	target, kind := a.Labels["server_address"], a.Labels["canary_type"]
 	if target == "" || a.RuleName != alert.TestFailingRuleName {
 		return "", ""
@@ -66,33 +153,26 @@ func describeOwnCheck(a alert.Alert, agentName func(string) string) (string, str
 	failing := a.State != alert.StateResolved
 	switch {
 	case strings.HasPrefix(kind, "endpoint."):
-		who := cmp.Or(agentName(a.Labels["agent_id"]), "A laptop")
+		who := capitalized(about.Agent)
 		if failing {
-			return who + " cannot reach " + target, "Measured by the laptop itself, not by a test. " + a.Reason
+			return who + " cannot reach " + target, "Measured by the laptop itself, not by a test."
 		}
-		return who + " reaches " + target + " again", a.Reason
+		return who + " reaches " + target + " again", "Measured by the laptop itself, not by a test."
 	case kind == "rum":
 		if failing {
-			return "Visitors see errors on " + target, "Reported by the browsers of visitors, not by a test. " + a.Reason
+			return "Visitors see errors on " + target, "Reported by the browsers of visitors, not by a test."
 		}
-		return "Visitors see no more errors on " + target, a.Reason
+		return "Visitors see no more errors on " + target, "Reported by the browsers of visitors, not by a test."
 	}
 	return "", ""
 }
 
-// agentNameOf reads an agent's name inside its own tenant.
-func agentNameOf(ctx context.Context, pool *pgxpool.Pool, tenant, id string) string {
-	if pool == nil || tenant == "" || id == "" {
-		return ""
+func capitalized(text string) string {
+	first, size := utf8.DecodeRuneInString(text)
+	if size == 0 {
+		return text
 	}
-	name := ""
-	_ = tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenant)), pool, func(ctx context.Context, sc tenancy.Scope) error {
-		if agent, err := (store.Agents{}).Get(ctx, sc, id); err == nil {
-			name = agent.Name
-		}
-		return nil
-	})
-	return name
+	return string(unicode.ToUpper(first)) + text[size:]
 }
 
 // latestProbeError is the newest failing result's error for the test (on the
@@ -123,21 +203,21 @@ func describeProbeAlert(a alert.Alert, name, errText string) (string, string) {
 	if a.RuleName != "" && a.RuleName != alert.TestFailingRuleName {
 		rule = " (" + a.RuleName + ")"
 	}
+	a.About.Name = name
+	said := alert.Sentence(a)
 	if a.State == alert.StateResolved {
-		return name + " recovered" + rule, a.Reason
+		return name + " recovered" + rule, said
 	}
 	title := name + ": " + a.RuleName
 	if a.Metric == alert.ProbeSuccessMetric {
 		title = name + " failing" + rule
 	}
-	summary := a.Reason
-	if errText != "" {
-		short := errText
-		if len(short) > maxErrorInTitle {
-			short = short[:maxErrorInTitle-1] + "…"
-		}
-		title += ": " + short
-		summary = errText + " (" + a.Reason + ")"
+	if errText == "" {
+		return title, said
 	}
-	return title, summary
+	title += ": " + shortError(errText)
+	if a.Metric == alert.ProbeSuccessMetric {
+		return title, errText
+	}
+	return title, said + ". It answered: " + errText
 }

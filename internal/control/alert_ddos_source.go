@@ -165,7 +165,7 @@ func (s *Server) publishAlertDDoSEpisode(ctx context.Context, sc tenancy.Scope, 
 		return seasonalIncidentPublication{}, err
 	}
 	signal := incident.Signal{TenantID: rule.TenantID, Plane: "flow", Kind: "alert.ddos_assessment", Severity: incident.Severity(rule.Severity),
-		Title: rule.Name, Summary: "Sustained flow traffic pressure", Target: "query:" + rule.ID + ":" + started.GroupKey, OccurredAt: current.After.To,
+		Title: rule.Name, Summary: "the traffic stays above its limits", Target: "query:" + rule.ID + ":" + started.GroupKey, OccurredAt: current.After.To,
 		Attributes: map[string]string{"rule_id": rule.ID, "query_view_id": current.ViewID, "query_group": started.GroupKey,
 			"probectl.alert.ddos.episode_id": started.SignalID, "probectl.alert.ddos.receipt_fingerprint": receipt}}
 	correlator := incident.NewCorrelator(pgIncidentTxStore{scope: sc}, window, s.log,
@@ -184,7 +184,7 @@ func (s *Server) publishAlertDDoSEpisode(ctx context.Context, sc tenancy.Scope, 
 	}
 	evaluation := alert.EvaluationReceipt{ContractVersion: alert.EvaluationReceiptVersion, Fingerprint: receipt, RuleID: rule.ID,
 		RuleRevision: rule.UpdatedAt.UTC().Format(time.RFC3339Nano), State: alert.EvaluationFiring, ObservedAt: current.After.To,
-		Expectation: alert.EvaluationExpectation{Kind: rule.Type}, BreachCount: 2, RequiredBreaches: 2, Reason: "Sustained flow traffic pressure"}
+		Expectation: alert.EvaluationExpectation{Kind: rule.Type}, BreachCount: 2, RequiredBreaches: 2, Reason: "the traffic stays above its limits"}
 	if err := (store.AlertEvaluations{}).AppendFlowReceipt(ctx, sc, store.AlertDDoSReceipt, rule.UpdatedAt, evaluation, body, memory); err != nil {
 		return seasonalIncidentPublication{}, err
 	}

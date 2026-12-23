@@ -292,7 +292,7 @@ func (s *Server) handleAlertChannelTest(w http.ResponseWriter, r *http.Request) 
 		Value:      2,
 		Threshold:  1,
 		Comparison: alert.GT,
-		Reason:     "probectl operator-triggered test delivery",
+		Reason:     "This is a test. Nothing is wrong.",
 		At:         time.Now().UTC(),
 	})
 	if delivered == 0 {

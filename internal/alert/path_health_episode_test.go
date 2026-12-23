@@ -23,7 +23,7 @@ func TestPathHealthAlertEngineHoldsUnprovenAndNotifiesOnceAcrossRestart(t *testi
 		if i == 1 {
 			want = 0
 		}
-		if err != nil || len(acted) != want || len(acted) == 1 && (acted[0].State != StateFiring || acted[0].Reason != "owned interface minimum-rate condition met") {
+		if err != nil || len(acted) != want || len(acted) == 1 && (acted[0].State != StateFiring || acted[0].Reason != "an interface on the path counts errors faster than the rule allows") {
 			t.Fatal("one owned port episode notified more than once", acted, err)
 		}
 	}

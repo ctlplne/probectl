@@ -136,7 +136,7 @@ func testFastDDoSApplicationCrowds(t *testing.T, protected netip.Addr) {
 	for lane, tenant := range f.tenants {
 		items := getSeasonalFlowReceipts(t, socket, f.tokens[tenant], ruleIDs[lane]).Items
 		for _, item := range items {
-			if item.Reason == "Sustained flow traffic pressure" {
+			if item.Reason == "the traffic stays above its limits" {
 				if lane != 0 || fingerprint != "" {
 					t.Fatal("healthy crowd alarm or duplicate execution crossed the scope")
 				}
@@ -273,7 +273,7 @@ func TestFastDDoSContinuesPastAnotherRuleWaitingOnTelemetry(t *testing.T) {
 	}
 	var receipt string
 	for _, item := range getSeasonalFlowReceipts(t, socket, f.tokens[owner], ruleIDs[0]).Items {
-		if item.Reason == "Sustained flow traffic pressure" {
+		if item.Reason == "the traffic stays above its limits" {
 			if receipt != "" {
 				t.Fatal("the independent rule emitted more than one episode")
 			}
@@ -300,7 +300,7 @@ func TestFastDDoSContinuesPastAnotherRuleWaitingOnTelemetry(t *testing.T) {
 		return evaluated
 	})
 	for _, item := range getSeasonalFlowReceipts(t, socket, f.tokens[sibling], ruleIDs[1]).Items {
-		if item.Reason == "Sustained flow traffic pressure" {
+		if item.Reason == "the traffic stays above its limits" {
 			t.Fatal("quiet sibling received an episode")
 		}
 	}
@@ -417,7 +417,7 @@ func TestFastDDoSContinuesPollingOtherTenantDuringStalledRead(t *testing.T) {
 	started := time.Now()
 	shipped.Await(t, "the second tenant polls again while the first tenant still waits", 8*time.Second, func() bool {
 		for _, item := range getSeasonalFlowReceipts(t, socket, f.tokens[readyTenant], rules[1]).Items {
-			if item.Reason == "Sustained flow traffic pressure" {
+			if item.Reason == "the traffic stays above its limits" {
 				if fingerprint != "" {
 					t.Fatal("the second polling round opened duplicate episodes")
 				}

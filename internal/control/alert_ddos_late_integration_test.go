@@ -126,7 +126,7 @@ func TestFastDDoSPreservesTheOriginalEpisodeWhenAnObservationArrivesOneWindowLat
 		}
 		var fingerprints []string
 		for _, receipt := range getSeasonalFlowReceipts(t, server, f.tokens[tenant], rules[lane].ID).Items {
-			if receipt.Reason == "Sustained flow traffic pressure" {
+			if receipt.Reason == "the traffic stays above its limits" {
 				fingerprints = append(fingerprints, receipt.Fingerprint)
 			}
 		}
@@ -146,7 +146,7 @@ func TestFastDDoSPreservesTheOriginalEpisodeWhenAnObservationArrivesOneWindowLat
 				t.Fatal("catch-up must resume current evaluation without emitting the recovered episode again", caughtUp.QuerySelection, err)
 			}
 			for _, receipt := range getSeasonalFlowReceipts(t, server, f.tokens[tenant], rules[0].ID).Items {
-				if receipt.Reason == "Sustained flow traffic pressure" && receipt.Fingerprint != fingerprints[0] {
+				if receipt.Reason == "the traffic stays above its limits" && receipt.Fingerprint != fingerprints[0] {
 					t.Fatal("duplicate receipt after catch-up", receipt.Fingerprint)
 				}
 			}

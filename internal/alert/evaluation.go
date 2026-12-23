@@ -148,6 +148,10 @@ func evaluationFingerprint(ruleID string, labels map[string]string) string {
 	return evaluationFingerprintForKey(stateKey(ruleID, receiptLabels(labels)))
 }
 
+// Reference names the alert's rule and series the way its evaluation receipts and the console's
+// address do. It carries no label and no tenant.
+func (a Alert) Reference() string { return evaluationFingerprint(a.RuleID, a.Labels) }
+
 func noDataEvaluationFingerprint(ruleID string) string {
 	return evaluationFingerprintForKey(ruleID + "|no-data")
 }

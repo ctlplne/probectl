@@ -104,12 +104,65 @@ func (s *Server) handleListActiveAlerts(w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, http.StatusOK, map[string]any{"items": []alert.ActiveAlert{}, "evaluator_running": false})
 		return nil
 	}
-	items := src.Active()
-	if items == nil {
-		items = []alert.ActiveAlert{}
+	items, err := s.namedAlerts(r, src.Active())
+	if err != nil {
+		return err
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "evaluator_running": alertStateRunning(src)})
 	return nil
+}
+
+// namedAlert is a firing alert with the names of what it is about. A series carries only IDs.
+type namedAlert struct {
+	alert.ActiveAlert
+	Subject    string `json:"subject,omitempty"`
+	MeasuredBy string `json:"measured_by,omitempty"`
+	Sentence   string `json:"sentence,omitempty"`
+}
+
+// namedAlerts names the test, the agent and the open incident of each firing alert, all of them
+// read inside the caller's tenant.
+func (s *Server) namedAlerts(r *http.Request, active []alert.ActiveAlert) ([]namedAlert, error) {
+	out := make([]namedAlert, len(active))
+	var tests, agents []string
+	firing := make([]store.FiringAlert, len(active))
+	for i, a := range active {
+		out[i].ActiveAlert = a
+		tests, agents = append(tests, a.Labels["test_id"]), append(agents, a.Labels["agent_id"])
+		firing[i] = store.FiringAlert{RuleID: a.RuleID, Target: signalFromAlert(alert.Alert{RuleID: a.RuleID, Metric: a.Metric, Labels: a.Labels}).Target}
+	}
+	var testNames, agentNames map[string]string
+	var incidents map[store.FiringAlert]string
+	if s.pool != nil && len(active) != 0 {
+		reason, err := s.decide(r.Context(), auth.PrincipalFrom(r.Context()), permIncidentRead, auth.RBACGlobal, nil)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
+			var err error
+			if testNames, err = (store.Tests{}).Names(ctx, sc, tests); err != nil {
+				return err
+			}
+			if agentNames, err = (store.Agents{}).Names(ctx, sc, agents); err != nil {
+				return err
+			}
+			if reason == auth.DecisionAllowed {
+				incidents, err = (store.Incidents{}).OpenHolding(ctx, sc, firing)
+			}
+			return err
+		}); err != nil {
+			return nil, err
+		}
+	}
+	for i, a := range active {
+		about := namesOf(a.Metric, a.Labels, testNames[a.Labels["test_id"]], agentNames[a.Labels["agent_id"]])
+		out[i].Subject, out[i].MeasuredBy = about.Name, about.Agent
+		out[i].Sentence = alert.Sentence(alert.Alert{RuleName: a.RuleName, Metric: a.Metric, Labels: a.Labels, Reason: a.Reason, About: about})
+		if a.IncidentID == "" {
+			out[i].IncidentID = incidents[firing[i]]
+		}
+	}
+	return out, nil
 }
 
 // silenceRequest is the silence action body. DurationMinutes 0 clears an

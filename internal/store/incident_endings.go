@@ -68,3 +68,33 @@ func (Incidents) EndOver(ctx context.Context, s tenancy.Scope, when IncidentEndi
 	RETURNING `+incidentColsOf("i"), s.Tenant.String(), when.Settled, when.Quiet, rules, targets, when.AlertsKnown, incidentsEndedAtOnce,
 		string(incident.ResolvedAlertsOver), string(incident.ResolvedQuiet))
 }
+
+// OpenHolding finds the open incident that each firing alert belongs to, by the rule and the
+// target that the alert's signal carries. An alert without one is left out.
+func (Incidents) OpenHolding(ctx context.Context, s tenancy.Scope, firing []FiringAlert) (map[FiringAlert]string, error) {
+	rules, targets := make([]string, len(firing)), make([]string, len(firing))
+	for i, a := range firing {
+		rules[i], targets[i] = a.RuleID, a.Target
+	}
+	rows, err := s.Q.Query(ctx, `SELECT DISTINCT ON (s.attributes->>'rule_id', s.target) s.attributes->>'rule_id', s.target, i.id::text
+	  FROM incidents i
+	  JOIN incident_signals s ON s.tenant_id = i.tenant_id AND s.incident_id = i.id AND s.kind LIKE 'alert.%'
+	  JOIN unnest($2::text[], $3::text[]) AS firing(rule_id, target)
+	    ON firing.rule_id = s.attributes->>'rule_id' AND firing.target = s.target
+	  WHERE i.tenant_id = $1 AND i.status = 'open'
+	  ORDER BY s.attributes->>'rule_id', s.target, s.occurred_at DESC, i.id`, s.Tenant.String(), rules, targets)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[FiringAlert]string{}
+	for rows.Next() {
+		var a FiringAlert
+		var id string
+		if err := rows.Scan(&a.RuleID, &a.Target, &id); err != nil {
+			return nil, err
+		}
+		out[a] = id
+	}
+	return out, rows.Err()
+}

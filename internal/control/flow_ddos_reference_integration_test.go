@@ -155,7 +155,7 @@ func testWeeklyDDoSReference(t *testing.T, growing, spread bool) {
 			t.Fatal("the weekly comparison lost the original clock or misclassified the tenant evidence", lane, result.Samples, err)
 		}
 		for _, item := range getSeasonalFlowReceipts(t, socket, f.tokens[rule.TenantID], rule.ID).Items {
-			if item.Reason == "Sustained flow traffic pressure" {
+			if item.Reason == "the traffic stays above its limits" {
 				if lane != 0 || fingerprint != "" {
 					t.Fatal("unexpected weekly-reference episode")
 				}
