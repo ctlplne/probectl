@@ -212,7 +212,7 @@ describe('Admin identity surface', () => {
     await waitFor(() =>
       expect(capture.tokenBody).toEqual({
         name: 'entra',
-        expires_at: new Date('2030-01-02T03:04').toISOString(),
+        expires_at: '2030-01-02T03:04:00.000Z',
         roles: ['viewer', 'editor'],
       }),
     )
