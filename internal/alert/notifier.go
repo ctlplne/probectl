@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/url"
 
 	"github.com/ctlplne/probectl/internal/branding"
 	"github.com/ctlplne/probectl/internal/crypto"
@@ -94,6 +95,16 @@ type StatusError struct {
 }
 
 func (e *StatusError) Error() string { return fmt.Sprintf("%s status %d", e.Channel, e.Status) }
+
+// transportError is why a request got no answer, without the address it went to. The
+// address of a webhook is its secret, and errors end up in logs.
+func transportError(err error) error {
+	var of *url.Error
+	if errors.As(err, &of) {
+		return of.Err
+	}
+	return err
+}
 
 // DeliveryProblem says in a few words why a message did not arrive, and never where it was
 // going: an address can hold a secret.

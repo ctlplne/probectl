@@ -226,7 +226,7 @@ func (c *integrationChannel) post(ctx context.Context, url string, headers map[s
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(raw))
 	if err != nil {
-		return err
+		return transportError(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "probectl-alerting")
@@ -235,7 +235,7 @@ func (c *integrationChannel) post(ctx context.Context, url string, headers map[s
 	}
 	resp, err := c.client.Do(req)
 	if err != nil {
-		return fmt.Errorf("%s: %w", c.kind, err)
+		return fmt.Errorf("%s: %w", c.kind, transportError(err))
 	}
 	defer func() { _ = resp.Body.Close() }()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
