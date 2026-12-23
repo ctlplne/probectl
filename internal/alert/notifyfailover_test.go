@@ -163,3 +163,82 @@ func TestResolveClearsPersistedNotificationState(t *testing.T) {
 		t.Fatalf("a new firing episode after resolve must notify afresh: total=%d, want 2", f.total)
 	}
 }
+
+// TestARecoveryDuringARestartIsTold: an alert that recovers while the control
+// plane restarts resolves at the first look of the new evaluator. Before, the
+// new one had not seen it fire and said nothing, so the page at the receiver
+// and the incident stayed open.
+func TestARecoveryDuringARestartIsTold(t *testing.T) {
+	f := newFailoverFixture()
+	rule := thresholdRule()
+	rule.ForN = 2
+	labels := map[string]string{"target": "db", "tenant_id": "t-a"}
+	a := f.leader()
+	for range 2 {
+		if _, err := a.Evaluate(t.Context(), rule); err != nil {
+			t.Fatal(err)
+		}
+	}
+	began := f.now
+	if len(f.persisted) != 1 {
+		t.Fatalf("the first evaluator kept %d episodes, want 1", len(f.persisted))
+	}
+
+	restart := func() (*Engine, chan string) {
+		en, forgotten := f.leader(), make(chan string, 2)
+		en.SetResolveHook(func(key string) { forgotten <- key })
+		en.RestoreNotifications(f.persisted)
+		return en, forgotten
+	}
+	f.now = f.now.Add(time.Minute)
+
+	// Still firing: it is the same episode, visible at once, and nobody is told again.
+	still, _ := restart()
+	if acted, err := still.Evaluate(t.Context(), rule); err != nil || len(acted) != 0 {
+		t.Fatalf("a firing alert that goes on: acted %v, %v", acted, err)
+	}
+	if active := still.Active(); len(active) != 1 || !active[0].Since.Equal(began) {
+		t.Fatalf("active after the restart = %+v, want the episode that began at %s", active, began)
+	}
+
+	// Recovered meanwhile: told once, and forgotten.
+	f.src.samples = []Sample{sample(0, labels)}
+	gone, forgotten := restart()
+	acted, err := gone.Evaluate(t.Context(), rule)
+	if err != nil || len(acted) != 1 || acted[0].State != StateResolved {
+		t.Fatalf("a recovered alert: acted %+v, %v; want one resolution", acted, err)
+	}
+	select {
+	case key := <-forgotten:
+		if key != stateKey(rule.ID, labels) {
+			t.Fatalf("forgot %q", key)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the persisted episode was not forgotten")
+	}
+	if acted, err := gone.Evaluate(t.Context(), rule); err != nil || len(acted) != 0 {
+		t.Fatalf("a second look: acted %+v, %v", acted, err)
+	}
+	if f.total != 1 {
+		t.Fatalf("told %d times that it fires, want once", f.total)
+	}
+}
+
+// TestASilenceOutlivesARestart: the acknowledgment and the silence of a firing
+// alert stay with it, and end with it.
+func TestASilenceOutlivesARestart(t *testing.T) {
+	f := newFailoverFixture()
+	rule := thresholdRule()
+	rule.ForN = 1
+	key := stateKey(rule.ID, map[string]string{"target": "db", "tenant_id": "t-a"})
+	en := f.leader()
+	en.RestoreNotifications(map[string]NotifyState{key: {FiringSince: f.now.Add(-time.Hour), LastNotified: f.now.Add(-time.Hour)}})
+	en.RestoreOps(map[string]RestoredOp{key: {SilencedUntil: f.now.Add(time.Hour), AckedBy: "ada@acme.example", AckedAt: f.now.Add(-time.Minute)}})
+	if _, err := en.Evaluate(t.Context(), rule); err != nil {
+		t.Fatal(err)
+	}
+	active := en.Active()
+	if len(active) != 1 || active[0].AckedBy != "ada@acme.example" || active[0].SilencedUntil == nil || !active[0].SilencedUntil.Equal(f.now.Add(time.Hour)) {
+		t.Fatalf("active = %+v, want the silence and the acknowledgment", active)
+	}
+}

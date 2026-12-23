@@ -152,7 +152,7 @@ func (en *Engine) RestoreOps(ops map[string]RestoredOp) {
 // applies the first time its series fires again: a still-firing renotify=0
 // alert is not re-notified after a singleton-leader failover, and a renotify>0
 // cadence resumes relative to the persisted last-notified instead of resetting
-// to now. Rows whose series never fires again are swept by the resolve hook.
+// to now. A series that has recovered meanwhile resolves at its first sample.
 func (en *Engine) RestoreNotifications(ns map[string]NotifyState) {
 	en.mu.Lock()
 	defer en.mu.Unlock()
@@ -599,8 +599,30 @@ func (en *Engine) evalSample(rule Rule, s Sample, selection *TagSelectionReceipt
 	return en.evalSampleLocked(stateKey(rule.ID, s.Labels), rule, s, selection)
 }
 
+// resumeEpisodeLocked continues an episode that a previous evaluator notified as
+// firing. The state machine resolves only what it saw fire, so without this an
+// alert that recovered while the control plane restarted would stay open at its
+// receiver, and its incident with it. Trap rules have their own way to do this
+// (resolveRestoredTraps), because their series can be gone altogether.
+func (en *Engine) resumeEpisodeLocked(key string, rule Rule, st *seriesState) {
+	notified, ok := en.restoredNotify[key]
+	if !ok || rule.Type == Trap || st.firing || notified.FiringSince.IsZero() {
+		return
+	}
+	delete(en.restoredNotify, key)
+	st.firing, st.since, st.lastNotified = true, notified.FiringSince, notified.LastNotified
+	if op, ok := en.restored[key]; ok {
+		delete(en.restored, key)
+		if op.SilencedUntil.After(en.clock()) {
+			st.silencedUntil = op.SilencedUntil
+		}
+		st.ackedBy, st.ackedAt = op.AckedBy, op.AckedAt
+	}
+}
+
 func (en *Engine) evalSampleLocked(key string, rule Rule, s Sample, selection *TagSelectionReceipt) (Alert, bool, *EvaluationReceipt, *pendingNotify) {
 	st := en.stateForKeyLocked(rule, key)
+	en.resumeEpisodeLocked(key, rule, st)
 	decision := en.breached(rule, st, s)
 
 	// Capture the rendered state the surface serves (engine truth).
