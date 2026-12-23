@@ -107,6 +107,11 @@ var KnownAttributes = map[string]bool{
 	"probectl.voice.model":            true,
 	"probectl.voice.method":           true,
 	"probectl.voice.one_way_estimate": true,
+	// probectl.* namespace: SIP canary specifics (no OTel standard).
+	"probectl.sip.transport":   true,
+	"probectl.sip.status_code": true,
+	"probectl.sip.reason":      true,
+	"probectl.sip.server":      true,
 	// probectl.* namespace: agent-to-agent mesh result specifics.
 	"probectl.a2a.role":          true,
 	"probectl.a2a.mode":          true,

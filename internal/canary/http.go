@@ -168,7 +168,7 @@ func (c *httpCanary) Run(ctx context.Context) (Result, error) {
 		"url.full":              c.redacted,
 		"http.request.method":   c.method,
 	}}
-	roots, err := c.trustRoots()
+	roots, err := trustRoots("http", c.caFile)
 	if err != nil {
 		return res, err // configuration fault (bad ca_file) → internal error
 	}
@@ -365,22 +365,26 @@ func (c *httpCanary) transport(roots *x509.CertPool, capture *tlsCapture) *http.
 		}).DialContext,
 	}
 	if c.scheme == "https" {
-		transport.TLSClientConfig = &tls.Config{
-			MinVersion: tls.VersionTLS12,
-			ServerName: c.host,
-			// We skip the runtime's own verification and verify manually in
-			// VerifyConnection so the cert chain is captured even when it is
-			// invalid (expired/untrusted) — S27 consumes the captured fields,
-			// and an invalid cert still fails the probe below.
-			InsecureSkipVerify: true,
-			VerifyConnection: func(cs tls.ConnectionState) error {
-				err := verifyPeer(cs, c.host, roots)
-				capture.store(cs, err == nil)
-				return err
-			},
-		}
+		transport.TLSClientConfig = capturingTLS(c.host, roots, capture)
 	}
 	return transport
+}
+
+// capturingTLS skips the runtime's own verification and verifies in
+// VerifyConnection, so the cert chain is captured even when it is invalid
+// (expired/untrusted): S27 consumes the captured fields, and an invalid cert
+// still fails the handshake, and with it the probe.
+func capturingTLS(host string, roots *x509.CertPool, capture *tlsCapture) *tls.Config {
+	return &tls.Config{
+		MinVersion:         tls.VersionTLS12,
+		ServerName:         host,
+		InsecureSkipVerify: true,
+		VerifyConnection: func(cs tls.ConnectionState) error {
+			err := verifyPeer(cs, host, roots)
+			capture.store(cs, err == nil)
+			return err
+		},
+	}
 }
 
 // posturePeek runs a RECORD-ONLY TLS handshake against the target that accepts
@@ -483,24 +487,24 @@ func drainHTTPBody(body io.Reader, maxBytes int64) (int64, error) {
 // API-supplied, so an unconstrained path lets a tenant admin read arbitrary
 // agent-filesystem PEM-ish files via probe behavior. No dir configured = the
 // parameter is refused outright (fail closed).
-func (c *httpCanary) trustRoots() (*x509.CertPool, error) {
-	if c.caFile == "" {
+func trustRoots(probe, caFile string) (*x509.CertPool, error) {
+	if caFile == "" {
 		return nil, nil
 	}
-	resolved, err := ResolveCAFile(c.caFile)
+	resolved, err := ResolveCAFile(caFile)
 	if err != nil {
 		return nil, err
 	}
 	pemBytes, err := os.ReadFile(resolved)
 	if err != nil {
-		return nil, fmt.Errorf("http: read ca_file: %w", err)
+		return nil, fmt.Errorf("%s: read ca_file: %w", probe, err)
 	}
 	pool, err := x509.SystemCertPool()
 	if err != nil || pool == nil {
 		pool = x509.NewCertPool()
 	}
 	if !pool.AppendCertsFromPEM(pemBytes) {
-		return nil, fmt.Errorf("http: ca_file %q has no usable certificates", c.caFile)
+		return nil, fmt.Errorf("%s: ca_file %q has no usable certificates", probe, caFile)
 	}
 	return pool, nil
 }

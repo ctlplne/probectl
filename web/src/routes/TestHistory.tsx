@@ -33,7 +33,7 @@ const WINDOWS: { value: CustomDashboardWindow; label: string }[] = [
   { value: '24h', label: 'Last 24 hours' },
 ]
 
-const SENDS_PACKETS = new Set(['icmp', 'udp', 'tcp', 'voice', 'agent'])
+const SENDS_PACKETS = new Set(['icmp', 'udp', 'tcp', 'voice', 'sip', 'agent'])
 
 /** One test over time, with a line for each agent that runs it. */
 export function TestHistory({ test }: { test: Test }) {

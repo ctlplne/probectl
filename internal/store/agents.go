@@ -587,7 +587,7 @@ func (Agents) ProducerReadiness(ctx context.Context, s tenancy.Scope, freshAfter
 			LEFT JOIN agents a ON CASE
 				WHEN p.id = 'synthetic' THEN
 					NOT (a.capabilities ? 'collector') OR
-					a.capabilities ?| ARRAY['icmp', 'tcp', 'udp', 'http', 'dns', 'browser', 'voice']
+					a.capabilities ?| ARRAY['icmp', 'tcp', 'udp', 'http', 'dns', 'browser', 'voice', 'sip']
 				ELSE a.capabilities ? p.id
 			END
 		)

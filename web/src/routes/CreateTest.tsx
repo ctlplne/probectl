@@ -5,7 +5,7 @@
 // each version converts to the Mozilla Public License 2.0.
 
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { ApiError } from '../api/client'
 import { useCreateTest, type Test } from '../api/tests'
 import { useAuth } from '../auth/useAuth'
@@ -146,7 +146,17 @@ export function CreateTestModal({
             error={refused?.target === draft.target ? refused.reason : undefined}
             onChange={(event) => change({ target: event.target.value })}
             placeholder={info.example}
-            hint={info.hint ?? `${info.target}, such as ${info.example}`}
+            hint={
+              <>
+                {info.hint ?? `${info.target}, such as ${info.example}`}
+                {info.help ? (
+                  <>
+                    {' '}
+                    <Link to={info.help.to}>{info.help.text}</Link>
+                  </>
+                ) : null}
+              </>
+            }
           />
         )}
         {needsBrowser(kind) ? <BrowserNote /> : null}
@@ -396,8 +406,8 @@ function RecordingFields({ draft, onChange }: PartProps) {
 
 /** The options of one type that most people never open. */
 function MoreOptions({ draft, onChange }: PartProps) {
-  const { kind, http, voice, dns } = draft
-  if (kind !== 'http' && kind !== 'voice' && kind !== 'dns') return null
+  const { kind, http, voice, sip, dns } = draft
+  if (kind !== 'http' && kind !== 'voice' && kind !== 'sip' && kind !== 'dns') return null
   return (
     <details>
       <summary className={styles.moreOptions}>More options</summary>
@@ -444,6 +454,18 @@ function MoreOptions({ draft, onChange }: PartProps) {
               <span>Follow redirects</span>
             </label>
           </>
+        ) : kind === 'sip' ? (
+          <Select
+            label="How it is reached"
+            hint="A phone company often asks for the encrypted one."
+            value={sip.transport}
+            onChange={(event) => onChange({ sip: { transport: event.target.value } })}
+            options={[
+              { value: 'udp', label: 'UDP, port 5060' },
+              { value: 'tcp', label: 'TCP, port 5060' },
+              { value: 'tls', label: 'Encrypted (TLS), port 5061' },
+            ]}
+          />
         ) : kind === 'voice' ? (
           <>
             <Select

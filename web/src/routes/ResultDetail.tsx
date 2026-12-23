@@ -20,7 +20,13 @@ import { browserStepCount } from '../lib/clientGuards'
 import type { Test } from '../api/tests'
 import { DateTime } from '../time/DateTime'
 import { useI18n } from '../i18n/useI18n'
-import { formatCount, formatDecimal, formatPercentValue, formatUnit } from '../i18n/number'
+import {
+  formatCount,
+  formatDecimal,
+  formatInteger,
+  formatPercentValue,
+  formatUnit,
+} from '../i18n/number'
 import { TestHistory } from './TestHistory'
 import { TestResultTagContext } from './TestResultTagContext'
 import { BrowserVitals } from './BrowserVitals'
@@ -218,6 +224,56 @@ function VoiceBreakdown({ r }: { r: LatestResult }) {
   )
 }
 
+/** What a phone server said, how fast, and who it says it is. */
+function SIPBreakdown({ r }: { r: LatestResult }) {
+  const { locale } = useI18n()
+  const status = a(r, 'probectl.sip.status_code')
+  // A server says so to every stranger, and it reads like a failure.
+  const refuses = r.success && Number(status) >= 400
+  const asked = m(r, 'packets.sent') ?? 0
+  const expiry = m(r, 'http.tls.cert_expiry_days')
+  const transport = a(r, 'probectl.sip.transport')?.toUpperCase()
+  return (
+    <dl className={styles.kv}>
+      <dt>Its answer</dt>
+      <dd>
+        {status ? (
+          <Badge tone={r.success ? 'success' : 'danger'}>
+            {`${status} ${a(r, 'probectl.sip.reason') ?? ''}`.trim()}
+          </Badge>
+        ) : (
+          'none'
+        )}
+        {refuses ? ' It works: a phone server says this to everyone it does not know.' : ''}
+      </dd>
+      <dt>Answered in</dt>
+      <dd>
+        {num(m(r, 'rtt.avg.ms'), 'ms', 1, locale)}
+        {asked > 1
+          ? ` on average, ${formatInteger(m(r, 'packets.received') ?? 0, locale)} of ${formatInteger(asked, locale)} times`
+          : ''}
+      </dd>
+      <dt>Reached at</dt>
+      <dd>
+        {a(r, 'server.address') ?? '—'}, port {a(r, 'server.port') ?? '—'}
+        {transport ? ` over ${transport}` : ''}
+      </dd>
+      {a(r, 'probectl.sip.server') ? (
+        <>
+          <dt>Calls itself</dt>
+          <dd>{a(r, 'probectl.sip.server')}</dd>
+        </>
+      ) : null}
+      {expiry !== undefined ? (
+        <>
+          <dt>Certificate</dt>
+          <dd>good for {formatCount(expiry, 'more day', 'more days', locale)}</dd>
+        </>
+      ) : null}
+    </dl>
+  )
+}
+
 interface BrowserStepRow {
   index: number
   name: string
@@ -349,6 +405,8 @@ function TypedBreakdown({ r }: { r: LatestResult }) {
       return <LatencyLoss r={r} />
     case 'voice':
       return <VoiceBreakdown r={r} />
+    case 'sip':
+      return <SIPBreakdown r={r} />
     case 'browser':
       return <BrowserBreakdown r={r} />
     default:

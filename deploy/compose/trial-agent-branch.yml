@@ -23,7 +23,7 @@ artifact_store:
 
 agent:
   hostname: "branch"
-  capabilities: ["icmp", "tcp", "udp", "dns", "http", "voice", "a2a"]
+  capabilities: ["icmp", "tcp", "udp", "dns", "http", "voice", "sip", "a2a"]
   labels:
     region: trial
     site: "branch"

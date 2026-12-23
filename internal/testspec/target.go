@@ -42,6 +42,11 @@ func CheckTarget(s Spec) error {
 		return checkHost(s.Target)
 	case "tcp", "udp", "voice":
 		return checkSocketTarget(s)
+	case "sip": // a phone server has a usual port, so none has to be given
+		if _, _, err := net.SplitHostPort(s.Target); err == nil {
+			return checkSocketTarget(s)
+		}
+		return checkHost(strings.Trim(s.Target, "[]"))
 	case "http":
 		return checkURLTarget(s.Target)
 	}

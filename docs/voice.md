@@ -1,11 +1,46 @@
 # Voice / RTP tests
 
 > - **Kind:** Concept
-> - **What it is:** The `voice` test type. It sends a simulated phone call of Real-time Transport Protocol ([RTP](glossary.md#rtp)) packets to a target that echoes them, then scores the path with a mean opinion score ([MOS](glossary.md#mos)), a [jitter](glossary.md#jitter) figure and a loss figure.
+> - **What it is:** Two test types for phone systems. The `sip` test asks a phone server whether it is alive. The `voice` test sends a simulated phone call of Real-time Transport Protocol ([RTP](glossary.md#rtp)) packets to a target that echoes them, then scores the path with a mean opinion score ([MOS](glossary.md#mos)), a [jitter](glossary.md#jitter) figure and a loss figure.
 > - **Why it exists:** A ping tells you a path is up. It does not tell you whether a call over that path would sound good. The voice test sends packets shaped like a real call and scores what comes back, so you can see call quality before a user complains.
 > - **Use it when:** You need to measure call quality between a [sensor](glossary.md#sensor) and a phone system, a media gateway or any echo service on User Datagram Protocol ([UDP](glossary.md#tcp-and-udp)). Also use it to learn what the scores mean and what they do not mean.
 > - **Read before:** [Active testing](features/active-testing.md) — how tests are created, scheduled and run.
 > - **Read after:** [Deploying agents](deploying-agents.md) — where to place the sensor that runs the test.
+
+## Check that a phone server answers
+
+Before a call can sound good, a phone server has to take it. The `sip` test asks the server,
+as phone systems ask each other: it sends an `OPTIONS` request of the Session
+Initiation Protocol ([SIP](glossary.md#sip)), waits for the answer and measures how long that
+took. No call is placed, no phone rings and nothing is registered, so the test needs no
+account on the server ([`sip.go`](../internal/canary/sip.go)).
+
+In the console, choose **Targets & Tests → New test**, the type **Phone server (SIP)**, and
+give the server's name. From the command line:
+
+```sh
+probectl test create --name "phone server" --type sip --target pbx.example.com
+```
+
+| Parameter | Default | Valid values | Meaning |
+| --- | --- | --- | --- |
+| `target` | none, required | a host, or `host:port` | The server. Without a port it is 5060, or 5061 over [TLS](glossary.md#tls). |
+| `transport` | `udp` | `udp`, `tcp`, `tls` | How the server is reached. TLS checks its certificate, like every TLS connection here. |
+| `count` | `3` | 1 to 100 | How often one run asks over UDP, where a packet can get lost. Over TCP and TLS a run asks once. |
+| `dscp` | `0` | 0 to 63 | The priority marking. |
+| `ca_file` | none | a file on the sensor | Your own certificate authority, as for [web tests](configuration.md#http-server-tests). |
+
+**Any answer below 500 says that the server works.** Many servers answer a stranger with
+`401 Unauthorized` or `403 Forbidden`. They are alive, and the result shows the words. An
+answer from 500 up, such as `503 Service Unavailable`, or no answer at all, fails the test.
+Asterisk 20 answers `401` and Kamailio 5.7 answers `403` with the settings they are installed
+with.
+
+The result carries `probectl.sip.status_code`, `probectl.sip.reason`, `probectl.sip.server`
+(what the server calls itself) and `probectl.sip.transport`, the round-trip and loss metrics
+of a [network test](features/active-testing.md#network-tests-and-agent-to-agent), and
+`sip.connect.ms` and `sip.tls.ms` over a connection. The certificate of a server reached
+over TLS joins the [certificate inventory](tls-observability.md).
 
 ## The idea
 
@@ -156,8 +191,19 @@ per-test override.
 
 ### What the target must do
 
-The target must send each datagram back to the sender unchanged. A plain UDP
-echo service does this. The integration test uses a loopback socket that copies
+The target must send each datagram back to the sender unchanged. A phone server does not do
+that: it answers only calls that were set up with it. A plain UDP echo service does. On a
+Linux computer at the far end, one line starts one, with `socat` from your distribution:
+
+```sh
+socat -T 30 UDP4-LISTEN:5004,fork,reuseaddr,range=10.0.0.0/8 PIPE
+```
+
+It returns whatever reaches it, so let only your sensors reach it: `range` is their network,
+and everybody else is refused. A voice test of the console then has the target
+`<that computer>:5004`.
+
+The integration test uses a loopback socket that copies
 every datagram back
 ([`TestVoiceRTPEcho`](../internal/canary/voice_integration_test.go)).
 
@@ -213,18 +259,18 @@ it are the R-factor, jitter, loss with the packet counts, the one-way estimate,
 the average RTT, and a line that names the codec, the model and the one-way
 method ([`ResultDetail.tsx`](../web/src/routes/ResultDetail.tsx)). For a run with
 no echoes it shows `no echoes — voice path unmeasurable` in place of the MOS and
-keeps the packet counts. The Targets page offers `voice` in its test-type list
-([`pages.tsx`](../web/src/routes/pages.tsx)).
+keeps the packet counts. The form for a new test offers both types
+([`testForm.ts`](../web/src/routes/testForm.ts)).
 
 The model label stays on every result so a computed score is never mistaken for
 a measured listening test.
 
 ## Known limits
 
-- **Transport only.** The test sends RTP and measures its transport. It does not
-  speak Session Initiation Protocol (SIP), register a phone, dial or tear down a
-  call, and it never carries real audio. It cannot see problems that exist only
-  in call signalling or in the codec software.
+- **No real call.** The voice test sends RTP and measures its transport, and the SIP
+  test asks whether the server answers. Neither registers a phone, dials or tears down a
+  call, or carries real audio. They cannot see problems that exist only
+  while a call is set up, or in the codec software.
 - **Narrowband codecs only.** `g711` and `g729`. Wideband codecs need a different
   model, which the test does not implement.
 - **Estimated delay.** One-way delay is half the RTT plus modeled terms, so an

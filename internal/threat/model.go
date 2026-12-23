@@ -50,7 +50,7 @@ type Certificate struct {
 // captured data (S13 HTTP synthetic / S21 eBPF L7), NEVER a fresh handshake.
 type TLSObservation struct {
 	Target     string            `json:"target"`
-	Source     string            `json:"source"`      // "http" (S13) | "ebpf" (S21)
+	Source     string            `json:"source"`      // "http" (S13) | "sip" | "ebpf" (S21)
 	TLSVersion string            `json:"tls_version"` // "1.3" | "1.2" | "1.1" | "1.0"
 	Cipher     string            `json:"cipher"`
 	Verified   *bool             `json:"verified,omitempty"` // chain verified by the capturer

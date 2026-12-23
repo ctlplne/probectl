@@ -34,7 +34,7 @@ An invalid or malformed configuration never reaches you. If step 3 fails, author
 | Field | Normalize does | Validate requires |
 | --- | --- | --- |
 | `name` | trims whitespace | 1 to 200 characters ([`spec.go:85-87`](../internal/testspec/spec.go)) |
-| `type` | trims and lowercases | one of `browser`, `dns`, `http`, `icmp`, `noop`, `tcp`, `udp`, `voice` ([`spec.go:37-40`](../internal/testspec/spec.go)); A2A uses brokered sessions instead |
+| `type` | trims and lowercases | one of `browser`, `dns`, `http`, `icmp`, `noop`, `sip`, `tcp`, `udp`, `voice` ([`spec.go:37-40`](../internal/testspec/spec.go)); A2A uses brokered sessions instead |
 | `target` | trims whitespace | non-empty for every type except `noop` ([`spec.go:91-101`](../internal/testspec/spec.go)) |
 | `interval_seconds` | `0` becomes 60 | 1 to 86400 ([`spec.go:102-104`](../internal/testspec/spec.go)) |
 | `timeout_seconds` | `0` becomes 3 | 1 to 300 ([`spec.go:105-107`](../internal/testspec/spec.go)) |

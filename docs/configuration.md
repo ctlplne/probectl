@@ -1097,6 +1097,10 @@ The `voice` canary streams [RTP](glossary.md#rtp) (Real-time Transport Protocol)
 | `duration_seconds` | `3` | 1 to 10 | length of the RTP stream |
 | `dscp` | `46` | 0 to 63 | DSCP marking. The default is 46, expedited forwarding |
 
+### Phone server (SIP) tests
+
+The `sip` canary asks a phone server whether it is alive, with an `OPTIONS` request. [Voice](voice.md#check-that-a-phone-server-answers) owns its parameters (`transport`, `count`, `dscp`, `port` and `ca_file`), what counts as an answer, and the result.
+
 ### DNS tests
 
 The `dns` canary queries DNS and reports resolution time, the answer and an optional [DNSSEC](glossary.md#dnssec) verdict. The `target` is the query name. The reply `timeout` defaults to 5 s. [Active testing](features/active-testing.md#dns-tests) owns the behaviour: the two modes, the four DNSSEC verdicts and the result metrics. The params come from [`dns.go`](../internal/canary/dns.go):
@@ -1127,7 +1131,7 @@ The `http` canary measures HTTP(S) availability with a response-time breakdown a
 | `body` | string | (none) | request body, for example for `POST` |
 | `expect_text` | up to 1,024 bytes | (none) | text that the page must contain, matched exactly. Without it the probe fails, although the status is right. Only the bytes that `max_body_bytes` allows are searched |
 | `max_body_bytes` | integer, 0 or more | `10485760` | bytes read per probe (10 MiB). The read only times the transfer |
-| `allow_private_targets` | `true`, `false` | `false` | **Private-target guard override.** Every canary (http, tcp, udp, icmp, dns, voice, browser) refuses loopback, RFC 1918 and ULA (unique local address), link-local (including the `169.254.169.254` cloud metadata address), carrier-grade NAT (network address translation), special-use IPv4 (`192.0.0.0/24`, `198.18.0.0/15`, `240.0.0.0/4`), multicast and numeric-encoded targets by default. It checks the **resolved** address at dial time, so a name that later resolves to an internal address is caught. `true` lifts the guard for that one test. It needs the admin-only `test.allow_private` permission, remains subject to tenant [ABAC](glossary.md#rbac-and-abac) deny policies and is written to the tenant audit trail |
+| `allow_private_targets` | `true`, `false` | `false` | **Private-target guard override.** Every canary (http, tcp, udp, icmp, dns, voice, sip, browser) refuses loopback, RFC 1918 and ULA (unique local address), link-local (including the `169.254.169.254` cloud metadata address), carrier-grade NAT (network address translation), special-use IPv4 (`192.0.0.0/24`, `198.18.0.0/15`, `240.0.0.0/4`), multicast and numeric-encoded targets by default. It checks the **resolved** address at dial time, so a name that later resolves to an internal address is caught. `true` lifts the guard for that one test. It needs the admin-only `test.allow_private` permission, remains subject to tenant [ABAC](glossary.md#rbac-and-abac) deny policies and is written to the tenant audit trail |
 
 The guard blocks SSRF (server-side request forgery): a test that makes your agent fetch an internal-only address. Lifting it is a per-test, admin-only, audited act. [When to set `allow_private_targets: true`](#when-to-set-allow_private_targets-true) says when to use it.
 

@@ -31805,12 +31805,13 @@
               "http",
               "browser",
               "noop",
-              "voice"
+              "voice",
+              "sip"
             ]
           },
           "target": {
             "type": "string",
-            "description": "Required for all types except noop. An http target is a full http or https URL. A tcp, udp or voice target is host:port, or a host with params.port. An icmp or dns target is one host name or IP address. For browser tests this is the start URL unless params.script supplies start_url. A target no agent could probe is refused with 422; an edit may leave one saved earlier as it is."
+            "description": "Required for all types except noop. An http target is a full http or https URL. A tcp, udp or voice target is host:port, or a host with params.port. A sip target is a host, with a port when it is not the usual one (5060, or 5061 with params.transport tls). An icmp or dns target is one host name or IP address. For browser tests this is the start URL unless params.script supplies start_url. A target no agent could probe is refused with 422; an edit may leave one saved earlier as it is."
           },
           "interval_seconds": {
             "type": "integer",
@@ -31848,7 +31849,7 @@
           "name": {"type": "string", "minLength": 1, "maxLength": 200},
           "type": {
             "type": "string",
-            "enum": ["icmp", "tcp", "udp", "dns", "http", "browser", "a2a", "agent", "noop", "voice"]
+            "enum": ["icmp", "tcp", "udp", "dns", "http", "browser", "a2a", "agent", "noop", "voice", "sip"]
           },
           "target": {"type": "string", "description": "What the test probes: a host, host:port or URL, or for an agent test the target agent's id."},
           "interval_seconds": {"type": "integer", "minimum": 1, "maximum": 86400},
@@ -39053,7 +39054,8 @@
               "http",
               "browser",
               "noop",
-              "voice"
+              "voice",
+              "sip"
             ]
           },
           "target": {

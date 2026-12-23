@@ -9,6 +9,7 @@ package control
 import (
 	"context"
 	"encoding/base64"
+	"slices"
 	"testing"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/ctlplne/probectl/internal/crypto"
 	resultv1 "github.com/ctlplne/probectl/internal/gen/probectl/result/v1"
 	"github.com/ctlplne/probectl/internal/incident"
+	"github.com/ctlplne/probectl/internal/threat"
 )
 
 // The TLS posture consumer analyzes an HTTPS result's CAPTURED TLS into a
@@ -63,5 +65,19 @@ func TestTLSPostureConsumerSignals(t *testing.T) {
 
 	if cs.analyzeAndRecord(context.Background(), &resultv1.Result{CanaryType: "icmp"}) != nil {
 		t.Error("a non-HTTP result should yield no posture signals")
+	}
+
+	// A phone server reached over TLS has a certificate that runs out, too.
+	r.CanaryType, r.ServerAddress = "sip", "pbx.example"
+	r.Attributes["network.protocol.name"] = "sip"
+	cs.postures = threat.NewPostureStore(0)
+	sigs = cs.analyzeAndRecord(context.Background(), r)
+	if !slices.ContainsFunc(sigs, func(s incident.Signal) bool {
+		return s.Kind == "tls.cert_expired" && s.Target == "pbx.example"
+	}) {
+		t.Errorf("a phone server's expired certificate raised %+v", sigs)
+	}
+	if kept := cs.postures.List("t"); len(kept) != 1 || kept[0].Source != "sip" {
+		t.Errorf("the inventory holds %+v", kept)
 	}
 }

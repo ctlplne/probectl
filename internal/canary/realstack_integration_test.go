@@ -33,7 +33,7 @@ import (
 )
 
 // TestSyntheticProbesRealStack is the real-stack receipt for HTTP tests (F4),
-// DNS tests (F5) and voice/RTP tests (F21): tests defined through the public
+// DNS tests (F5), voice/RTP and phone server tests (F21): tests defined through the public
 // API and CLI, run by the shipped agent, carried over the bus into the stores,
 // and read back through the API, the CLI and the console, for two tenants on
 // two lanes. It also drives the canary agent (F1) and the control plane's
@@ -46,22 +46,23 @@ import (
 // store, TLS everywhere, the real IdP, MSP license. Tenant A is pooled (the
 // shared lane), tenant B hybrid (a namespaced lane). The targets are local
 // stand-ins speaking the real protocols: an HTTP page, a DNS server
-// (github.com/miekg/dns) and an RTP echo.
+// (github.com/miekg/dns), an RTP echo and a phone server that, like most,
+// asks a stranger for a login.
 //
 //  1. Each tenant's admin defines an HTTP test through POST /v1/tests and a
-//     DNS and a voice test through `probectl test create`. Its shipped
-//     agent, enrolled with a one-time join token over mTLS, runs the three
+//     DNS, a voice and a phone server test through `probectl test create`. Its shipped
+//     agent, enrolled with a one-time join token over mTLS, runs the four
 //     tests by id (agents take tests from local configuration; there is no
 //     config push, docs/adr/config-push.md).
 //  2. Results reach the stores: the API's latest and history views carry each
 //     test's successful result with its type's metrics (HTTP status and
-//     timings, the DNS answer, MOS and R-factor), and Prometheus holds each
+//     timings, the DNS answer, MOS and R-factor, the phone server's words), and Prometheus holds each
 //     test's probectl_probe_success series under the tenant's id.
 //  3. The public surfaces, per tenant: GET /v1/tests, /v1/agents, /v1/me and
 //     /v1/results/latest|history, and `probectl test list`, `agent list`,
 //     `result latest`, `result history` and `me show`, each holding only the
 //     caller's tests, agent and results.
-//  4. The console: Targets & Tests lists the tenant's three tests, each test's
+//  4. The console: Targets & Tests lists the tenant's four tests, each test's
 //     Results view shows its agent's ok result, Admin lists its agent, and the
 //     API docs page loads the control plane's OpenAPI. The other tenant's
 //     tests never render.
@@ -76,6 +77,7 @@ func TestSyntheticProbesRealStack(t *testing.T) {
 	t.Cleanup(page.Close)
 	dnsAddr := serveDNSAnswers(t, "203.0.113.53")
 	echo := serveRTPEcho(t)
+	phone := servePhoneServer(t)
 
 	A := &synthTenant{slug: "syn-acme-" + run, name: "Synthetic Acme", model: "pooled", admin: "ada@acme.example"}
 	B := &synthTenant{slug: "syn-globex-" + run, name: "Synthetic Globex", model: "hybrid", admin: "bob@globex.example"}
@@ -92,9 +94,10 @@ func TestSyntheticProbesRealStack(t *testing.T) {
 		tn.http = tn.createTest(t, st, "http", page.URL+"/checkout?for="+tn.mark)
 		tn.dns = tn.createTestCLI(t, st, "dns", tn.mark+".example.test", "--param", "server="+dnsAddr, "--param", "transport=udp")
 		tn.voice = tn.createTestCLI(t, st, "voice", echo)
+		tn.sip = tn.createTestCLI(t, st, "sip", phone)
 		tn.agent = uuid.NewString()
 		tn.agentName = "syn-agent-" + tn.id[:8]
-		st.StartAgent(t, st.EnrollAgent(t, tn.id, tn.agent, tn.agentName), tn.agentName, []string{"http", "dns", "voice"},
+		st.StartAgent(t, st.EnrollAgent(t, tn.id, tn.agent, tn.agentName), tn.agentName, []string{"http", "dns", "voice", "sip"},
 			fmt.Sprintf(`canaries:
   - test_id: %q
     type: http
@@ -120,14 +123,21 @@ func TestSyntheticProbesRealStack(t *testing.T) {
     params:
       duration_seconds: "1"
       allow_private_targets: "true"
-`, tn.http.ID, tn.http.Target, tn.dns.ID, tn.dns.Target, dnsAddr, tn.voice.ID, tn.voice.Target))
+  - test_id: %q
+    type: sip
+    target: %q
+    interval: 2s
+    timeout: 3s
+    params:
+      allow_private_targets: "true"
+`, tn.http.ID, tn.http.Target, tn.dns.ID, tn.dns.Target, dnsAddr, tn.voice.ID, tn.voice.Target, tn.sip.ID, tn.sip.Target))
 	}
 
 	// 2. Results in the stores, for every test of every tenant.
 	for _, tn := range tenants {
-		shipped.Await(t, tn.slug+"'s three test results", 120*time.Second, func() bool {
+		shipped.Await(t, tn.slug+"'s four test results", 120*time.Second, func() bool {
 			got := tn.latest(t, st)
-			return got[tn.http.ID].Success && got[tn.dns.ID].Success && got[tn.voice.ID].Success
+			return got[tn.http.ID].Success && got[tn.dns.ID].Success && got[tn.voice.ID].Success && got[tn.sip.ID].Success
 		})
 		latest := tn.latest(t, st)
 		if r := latest[tn.http.ID]; r.Metrics["http.status"] != 200 || r.AgentID != tn.agent {
@@ -139,7 +149,10 @@ func TestSyntheticProbesRealStack(t *testing.T) {
 		if r := latest[tn.voice.ID]; r.Metrics["voice.mos"] < 4 || r.Metrics["voice.r_factor"] <= 0 {
 			t.Errorf("%s's voice result = %+v, want a clean call's MOS and R-factor", tn.slug, r)
 		}
-		for _, test := range []synthTest{tn.http, tn.dns, tn.voice} {
+		if r := latest[tn.sip.ID]; r.Attributes["probectl.sip.status_code"] != "401" || r.Attributes["probectl.sip.server"] != "Example PBX 7.1" || r.Metrics["loss.ratio"] != 0 {
+			t.Errorf("%s's phone server result = %+v, want the answer to a stranger", tn.slug, r)
+		}
+		for _, test := range tn.tests() {
 			// The TSDB rides its own consumer, behind the latest-result view.
 			shipped.Await(t, "Prometheus's probectl_probe_success series for "+tn.slug+"'s "+test.Type+" test", 60*time.Second, func() bool {
 				return promCount(t, fmt.Sprintf(`count(probectl_probe_success{tenant_id=%q,test_id=%q})`, tn.id, test.ID)) > 0
@@ -167,13 +180,13 @@ func TestSyntheticProbesRealStack(t *testing.T) {
 		}
 		var tests struct{ Items []synthTest }
 		tn.get(t, st, "/v1/tests", &tests)
-		if ids := testIDs(tests.Items); !ids[tn.http.ID] || !ids[tn.dns.ID] || !ids[tn.voice.ID] || ids[other.http.ID] {
+		if ids := testIDs(tests.Items); !ids[tn.http.ID] || !ids[tn.dns.ID] || !ids[tn.voice.ID] || !ids[tn.sip.ID] || ids[other.http.ID] {
 			t.Errorf("GET /v1/tests as %s = %v", tn.slug, ids)
 		}
 		var cliTests []synthTest
 		st.MustCLI(t, tn.env(), &cliTests, "test", "list")
-		if ids := testIDs(cliTests); len(ids) != 3 || !ids[tn.dns.ID] {
-			t.Errorf("probectl test list as %s = %v, want its three tests", tn.slug, ids)
+		if ids := testIDs(cliTests); len(ids) != 4 || !ids[tn.dns.ID] {
+			t.Errorf("probectl test list as %s = %v, want its four tests", tn.slug, ids)
 		}
 		var agents struct {
 			Items []struct{ ID, Name string }
@@ -224,9 +237,12 @@ func TestSyntheticProbesRealStack(t *testing.T) {
 		}
 		targets := console
 		targets.URL = st.BaseURL + "/ui/targets"
-		targets.Expect = []string{"Targets & Tests", tn.http.Name, tn.dns.Name, tn.voice.Name}
-		targets.Absent = []string{other.http.Name, other.dns.Name, other.voice.Name}
-		for _, test := range []synthTest{tn.http, tn.dns, tn.voice} {
+		targets.Expect = []string{"Targets & Tests"}
+		for _, test := range other.tests() {
+			targets.Absent = append(targets.Absent, test.Name)
+		}
+		for _, test := range tn.tests() {
+			targets.Expect = append(targets.Expect, test.Name)
 			targets.Steps = append(targets.Steps,
 				testsupport.RenderStep{Click: "Actions for " + test.Name},
 				testsupport.RenderStep{Click: "Results for " + test.Name, Role: "menuitem", Expect: []string{test.Name + " — latest results", tn.agent, "ok"}},
@@ -252,7 +268,11 @@ type synthTenant struct {
 	slug, name, model, admin       string
 	id, mark, cookie, token, agent string
 	agentName                      string
-	http, dns, voice               synthTest
+	http, dns, voice, sip          synthTest
+}
+
+func (tn *synthTenant) tests() []synthTest {
+	return []synthTest{tn.http, tn.dns, tn.voice, tn.sip}
 }
 
 type synthTest struct {
@@ -383,6 +403,34 @@ func serveRTPEcho(t *testing.T) string {
 				return
 			}
 			_, _ = pc.WriteTo(buf[:n], addr)
+		}
+	}()
+	return pc.LocalAddr().String()
+}
+
+// servePhoneServer is a phone server that answers every request of a stranger with 401, as
+// Asterisk does.
+func servePhoneServer(t *testing.T) string {
+	t.Helper()
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pc.Close() })
+	go func() {
+		buf := make([]byte, 4096)
+		for {
+			n, addr, err := pc.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			answer := []string{"SIP/2.0 401 Unauthorized", "Server: Example PBX 7.1", "Content-Length: 0"}
+			for line := range strings.SplitSeq(string(buf[:n]), "\r\n") {
+				if name, _, ok := strings.Cut(line, ":"); ok && (name == "Via" || name == "From" || name == "To" || name == "Call-ID" || name == "CSeq") {
+					answer = append(answer, line)
+				}
+			}
+			_, _ = pc.WriteTo([]byte(strings.Join(append(answer, "", ""), "\r\n")), addr)
 		}
 	}()
 	return pc.LocalAddr().String()

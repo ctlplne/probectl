@@ -185,6 +185,7 @@ func run() error {
 	reg.Register("dns", canary.NewDNS)
 	reg.Register("http", canary.NewHTTP)
 	reg.Register("voice", canary.NewVoice) // RTP MOS/jitter/loss (S47c)
+	reg.Register("sip", canary.NewSIP)
 	browserFactory, err := browsercanary.NewFactory(browsercanary.DriverConfig{
 		Driver:        cfg.Browser.Driver,
 		WorkerCommand: cfg.Browser.Worker.Command,

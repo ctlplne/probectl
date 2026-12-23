@@ -6000,7 +6000,7 @@ export interface Test {
   target?: string
   tenant_id: string
   timeout_seconds?: number
-  type: "icmp" | "tcp" | "udp" | "dns" | "http" | "browser" | "a2a" | "agent" | "noop" | "voice"
+  type: "icmp" | "tcp" | "udp" | "dns" | "http" | "browser" | "a2a" | "agent" | "noop" | "voice" | "sip"
   updated_at: string
 }
 
@@ -6033,7 +6033,7 @@ export interface TestRequest {
   params?: { [key: string]: string }
   target?: string
   timeout_seconds?: number
-  type: "icmp" | "tcp" | "udp" | "dns" | "http" | "browser" | "noop" | "voice"
+  type: "icmp" | "tcp" | "udp" | "dns" | "http" | "browser" | "noop" | "voice" | "sip"
 }
 
 export interface TestRunCheck {
@@ -6050,7 +6050,7 @@ export interface TestSpec {
   params?: { [key: string]: string }
   target?: string
   timeout_seconds?: number
-  type?: "icmp" | "tcp" | "udp" | "dns" | "http" | "browser" | "noop" | "voice"
+  type?: "icmp" | "tcp" | "udp" | "dns" | "http" | "browser" | "noop" | "voice" | "sip"
 }
 
 export interface TestTagContextInput {

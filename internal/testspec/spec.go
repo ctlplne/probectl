@@ -37,7 +37,7 @@ type Spec struct {
 // plus agent, which an agent runs with its icmp plugin toward a peer agent.
 var ValidTypes = map[string]bool{
 	"icmp": true, "tcp": true, "udp": true, "noop": true,
-	"dns": true, "http": true, "voice": true, "browser": true,
+	"dns": true, "http": true, "voice": true, "sip": true, "browser": true,
 	AgentType: true,
 }
 

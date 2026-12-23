@@ -624,7 +624,7 @@ test's `type` among its `capabilities`.
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `--name` | none, required | test name |
-| `--type` | none, required | `icmp`, `tcp`, `udp`, `dns`, `http`, `browser`, `a2a`, `noop` or `voice` |
+| `--type` | none, required | `icmp`, `tcp`, `udp`, `dns`, `http`, `browser`, `a2a`, `noop`, `voice` or `sip` |
 | `--target` | none | host, `host:port` or URL. Required except for `noop`. |
 | `--interval` | `60` | seconds between runs |
 | `--timeout` | `3` | seconds before a run counts as failed |

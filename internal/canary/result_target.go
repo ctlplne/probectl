@@ -23,6 +23,8 @@ func ConfiguredResultTarget(cfg Config) (string, error) {
 	switch cfg.Type {
 	case "icmp", "noop":
 		return cfg.Target, nil
+	case "sip":
+		return strings.TrimSpace(cfg.Target), nil
 	case "tcp", "udp", "voice":
 		host, port, err := splitTarget(cfg.Target, cfg.Params["port"])
 		if err != nil {

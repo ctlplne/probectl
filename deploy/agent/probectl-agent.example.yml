@@ -22,7 +22,7 @@ tls:
 
 agent:
   # hostname defaults to the OS hostname.
-  capabilities: ["noop", "icmp", "tcp", "udp", "dns", "http", "browser", "a2a"]
+  capabilities: ["noop", "icmp", "tcp", "udp", "dns", "http", "sip", "browser", "a2a"]
   # Operator-declared placement metadata for the local coverage cockpit. These
   # values are never inferred from IP addresses or sent to a geo service.
   labels:

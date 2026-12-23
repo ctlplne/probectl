@@ -92,7 +92,7 @@ Central tests have these fields. `probectl test create`, `POST /v1/tests` and
 | Field | Rule |
 | --- | --- |
 | `name` | Required, 1 to 200 characters, unique inside the tenant (a duplicate returns 409). |
-| `type` | One of `icmp`, `tcp`, `udp`, `dns`, `http`, `browser`, `voice`, `noop`. A2A uses brokered sessions. |
+| `type` | One of `icmp`, `tcp`, `udp`, `dns`, `http`, `browser`, `voice`, `sip`, `noop`. A2A uses brokered sessions. |
 | `target` | Required for every type except `noop`. Its form depends on the type. A target no sensor could probe, such as two hosts joined by an arrow or a `tcp` target with no port, is refused with HTTP 422 and the reason when you save the test ([`target.go`](../../internal/testspec/target.go)). A test saved before this check can still be paused or renamed. |
 | `interval_seconds` | 1 to 86400. Default 60. |
 | `timeout_seconds` | 1 to 300. Default 3. |
@@ -142,6 +142,7 @@ has the rules and the defaults, including the per-type timeout used when
 | `http` | One HTTP(S) request | A URL | The status matches `expect_status`. | `method`, `expect_status`, `follow_redirects`, `ca_file`, `body`, `max_body_bytes` |
 | `browser` | A scripted transaction | The start URL | Every step and assertion passes. | See [Browser / transaction synthetic](../browser-synthetic.md) |
 | `voice` | A simulated [RTP](../glossary.md#rtp) (Real-time Transport Protocol) call | `host:port` | At least one echo returns. | See [Voice / RTP tests](../voice.md) |
+| `sip` | An `OPTIONS` request to a phone server ([SIP](../glossary.md#sip)) | A host, with a port if it is not the usual one | The server answers with a status below 500. | `transport` `udp`, `tcp` or `tls`, `count` 1 to 100, `dscp` 0 to 63, `port`, `ca_file` |
 | `noop` | Nothing | None | Always. It exercises the sensor's schedule, buffer and delivery. | None |
 | `agent` | ICMP echo requests to another of your agents, and its path | The target agent's ID, with the probing agents in `source_agents` | At least one reply arrives, as for `icmp`. | `source_agents`, `direction` (`one_way` or `both`), and the `icmp` parameters |
 | `a2a` | Brokered two-way probes | Not a scheduled test | See [Agent-to-agent](#network-tests-and-agent-to-agent) | None |
@@ -552,7 +553,7 @@ present for a test that has run, so an empty view is not proof that a test never
 ran: check that the test is enabled and a sensor is connected, then wait one
 interval. The Targets & Tests screen reads the same routes
 ([`pages.tsx`](../../web/src/routes/pages.tsx)) and draws a typed view: an HTTP waterfall, a DNS breakdown, a latency-and-loss view
-for `icmp`, `tcp` and `udp`, voice and browser views, and a named-field fallback
+for `icmp`, `tcp` and `udp`, voice, phone server and browser views, and a named-field fallback
 so no type shows raw JSON ([`ResultDetail.tsx`](../../web/src/routes/ResultDetail.tsx)).
 
 The coverage and cadence routes use a separate bounded [PostgreSQL](../glossary.md#postgres) projection

@@ -125,6 +125,7 @@ The probe result: the active-testing signal from a [canary](glossary.md#canary).
 | [ICMP](glossary.md#icmp) (Internet Control Message Protocol) | `probectl.icmp.mode`, `probectl.icmp.dropped_seqs`, `probectl.icmp.drop_send_offsets_ms` |
 | [DNS](glossary.md#dns) (Domain Name System) | `probectl.dns.rcode`, `.answer`, `.dnssec`, `.trace`, `.qtype`, `.transport`, `.mode`, `.server` (each under `probectl.dns.`) |
 | Voice | `probectl.voice.codec`, `.model`, `.method`, `.one_way_estimate`, `.jitter_buffer_ms` (each under `probectl.voice.`) |
+| Phone server | `probectl.sip.transport`, `.status_code`, `.reason`, `.server` (each under `probectl.sip.`) |
 | Agent-to-agent | `probectl.a2a.role`, `.mode`, `.peer_agent_id` (each under `probectl.a2a.`) |
 
 Source: [`conventions.go`](../internal/otel/conventions.go).

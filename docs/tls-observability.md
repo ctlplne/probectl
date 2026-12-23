@@ -13,14 +13,15 @@ A **TLS handshake** is the opening exchange of an HTTPS connection. The server p
 
 probectl's [HTTP](glossary.md#http) synthetic test (a [canary](glossary.md#canary)) already performs that handshake every time it requests an HTTPS URL. The canary records what it saw as result attributes. The [control plane](glossary.md#control-plane) reads those attributes, analyzes them, and keeps the newest result per target. That is the whole feature: it reuses a handshake instead of making one.
 
-Each stored result is called a **posture**. Each posture carries a `source` that says which lane produced it. The code defines two values, in [`threat.TLSObservation`](../internal/threat/model.go) (`model.go:51`):
+Each stored result is called a **posture**. Each posture carries a `source` that says which lane produced it. The code defines three values, in [`threat.TLSObservation`](../internal/threat/model.go) (`model.go:51`):
 
 | `source` | Produced by | Sets `source` at |
 | --- | --- | --- |
 | `http` | The HTTPS synthetic test | [`observation.go:28`](../internal/threat/observation.go) |
+| `sip` | The [phone server test](voice.md#check-that-a-phone-server-answers), when it reaches the server over TLS | the same place |
 | `ebpf` | The [eBPF](glossary.md#ebpf) lane that reads [L7](glossary.md#l4-and-l7) (application-layer) call records | [`ebpftls.go:332`](../internal/control/ebpftls.go) and [`ebpftls.go:344`](../internal/control/ebpftls.go) |
 
-The two lanes behave very differently today. The `http` lane fills the inventory and raises [incident](glossary.md#incident) signals. The `ebpf` lane, as shipped, adds no rows from a live host. [Coverage by source](#coverage-by-source) has the proof.
+The lanes behave very differently today. The `http` and `sip` lanes fill the inventory and raise [incident](glossary.md#incident) signals. The `ebpf` lane, as shipped, adds no rows from a live host. [Coverage by source](#coverage-by-source) has the proof.
 
 ## How it works
 

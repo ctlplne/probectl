@@ -127,6 +127,7 @@ var supportedAgentCapabilities = map[string]struct{}{
 	"http":     {},
 	"icmp":     {},
 	"noop":     {},
+	"sip":      {},
 	"tcp":      {},
 	"udp":      {},
 	"voice":    {},

@@ -165,6 +165,13 @@ describe('what the form asks the server for', () => {
       draft({ kind: 'voice', target: 'pbx:5004', voice: { codec: 'g729', seconds: 5 } }),
     )
     expect(call.params).toEqual({ codec: 'g729', duration_seconds: '5' })
+    const [server] = testRequests(draft({ kind: 'sip', target: 'pbx.example.com' }))
+    expect(server).toMatchObject({ name: 'Phone server pbx.example.com', type: 'sip' })
+    expect(server.params).toBeUndefined()
+    const [trunk] = testRequests(
+      draft({ kind: 'sip', target: 'sip.example.com', sip: { transport: 'tls' } }),
+    )
+    expect(trunk.params).toEqual({ transport: 'tls' })
   })
 })
 
@@ -213,6 +220,30 @@ describe('creating a test', () => {
     })
     const results = await screen.findByRole('dialog', { name: /shop.example — latest results/ })
     expect(within(results).getByRole('region', { name: 'shop.example over time' })).toBeVisible()
+  })
+
+  test('asks a phone server, and says what a voice call needs at the other end', async () => {
+    const posted = backend()
+    const user = userEvent.setup()
+    const dialog = await openForm(user)
+    await user.selectOptions(within(dialog).getByLabelText('Type'), 'voice')
+    expect(within(dialog).getByRole('link', { name: 'How to set one up' })).toHaveAttribute(
+      'href',
+      '/docs/voice#what-the-target-must-do',
+    )
+    await user.selectOptions(within(dialog).getByLabelText('Type'), 'sip')
+    expect(within(dialog).getByText(/No call is placed and no phone rings/)).toBeVisible()
+    await user.type(within(dialog).getByLabelText('Target'), 'pbx.shop.example')
+    await user.click(within(dialog).getByText('More options'))
+    await user.selectOptions(within(dialog).getByLabelText('How it is reached'), 'tls')
+    await user.click(within(dialog).getByRole('button', { name: 'Create' }))
+    await waitFor(() => expect(posted).toHaveLength(1))
+    expect(posted[0]).toMatchObject({
+      name: 'Phone server pbx.shop.example',
+      type: 'sip',
+      target: 'pbx.shop.example',
+      params: { transport: 'tls' },
+    })
   })
 
   test('replays a login recorded in Chrome', async () => {

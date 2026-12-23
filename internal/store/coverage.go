@@ -75,7 +75,7 @@ func (Agents) CoverageProducers(ctx context.Context, s tenancy.Scope) (CoverageP
 				WHERE NOT (capabilities ? 'collector')
 				  AND (
 					jsonb_array_length(capabilities) = 0
-					OR capabilities ?| ARRAY['icmp', 'tcp', 'udp', 'http', 'dns', 'browser', 'voice']
+					OR capabilities ?| ARRAY['icmp', 'tcp', 'udp', 'http', 'dns', 'browser', 'voice', 'sip']
 				  )
 			) AS synthetic,
 			count(*) FILTER (

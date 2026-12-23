@@ -237,6 +237,18 @@ const testsList = [
     created_at: '2026-01-01T00:00:00Z',
     updated_at: '2026-01-01T00:00:00Z',
   },
+  {
+    id: 't8',
+    name: 'phone server',
+    type: 'sip',
+    target: 'pbx.acme.example',
+    interval_seconds: 60,
+    timeout_seconds: 3,
+    params: {},
+    enabled: true,
+    created_at: '2026-01-01T00:00:00Z',
+    updated_at: '2026-01-01T00:00:00Z',
+  },
 ]
 
 function resultsBackend(
@@ -462,6 +474,56 @@ describe('synthetic result views (S-FE5)', () => {
     expect(within(dialog).getByText(/one-way est\. 96\.5 ms/)).toBeDefined()
     // …and the model honesty: a computed score, never a measured one.
     expect(within(dialog).getByText(/g711 · itu-t-g107-e-model-simplified/)).toBeDefined()
+    expect(await axe(dialog)).toHaveNoViolations()
+  })
+
+  test('a phone server that refuses strangers is alive, and one that is out of order is not', async () => {
+    const answer = (over: Record<string, unknown>, attributes: Record<string, string>) => ({
+      agent_id: 'a1',
+      type: 'sip',
+      target: 'pbx.acme.example',
+      success: true,
+      observed_at: resultFixtures()[0].observed_at,
+      metrics: {
+        'packets.sent': 3,
+        'packets.received': 2,
+        'rtt.avg.ms': 12.3,
+        'loss.ratio': 1 / 3,
+      },
+      ...over,
+      attributes: {
+        'server.address': 'pbx.acme.example',
+        'server.port': '5060',
+        'probectl.sip.transport': 'udp',
+        ...attributes,
+      },
+    })
+    const refuses = { 'probectl.sip.status_code': '401', 'probectl.sip.reason': 'Unauthorized' }
+    const { fetcher } = resultsBackend([
+      answer({}, { ...refuses, 'probectl.sip.server': 'Example PBX 7.1' }),
+      answer(
+        {
+          agent_id: 'a2',
+          success: false,
+          error: 'the phone server answers 503 Service Unavailable',
+          metrics: { 'packets.sent': 1, 'http.tls.cert_expiry_days': 1 },
+        },
+        { 'probectl.sip.status_code': '503', 'probectl.sip.reason': 'Service Unavailable' },
+      ),
+    ])
+    vi.stubGlobal('fetch', fetcher)
+    renderApp('/targets')
+    const dialog = await openResults('phone server')
+
+    expect(within(dialog).getByText('401 Unauthorized')).toBeInTheDocument()
+    expect(within(dialog).getAllByText(/says this to everyone it does not know/)).toHaveLength(1)
+    expect(within(dialog).getByText('12.3 ms on average, 2 of 3 times')).toBeInTheDocument()
+    expect(
+      within(dialog).getAllByText('pbx.acme.example, port 5060 over UDP').length,
+    ).toBeGreaterThan(0)
+    expect(within(dialog).getByText('Example PBX 7.1')).toBeInTheDocument()
+    expect(within(dialog).getByText('503 Service Unavailable')).toBeInTheDocument()
+    expect(within(dialog).getByText('good for 1 more day')).toBeInTheDocument()
     expect(await axe(dialog)).toHaveNoViolations()
   })
 

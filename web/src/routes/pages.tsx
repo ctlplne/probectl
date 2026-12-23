@@ -44,7 +44,19 @@ import { CreateTestModal } from './CreateTest'
 
 // --- Targets & Tests (live /v1/tests CRUD) ---
 
-const TEST_TYPES = ['icmp', 'tcp', 'udp', 'dns', 'http', 'browser', 'voice', 'agent', 'a2a', 'noop']
+const TEST_TYPES = [
+  'icmp',
+  'tcp',
+  'udp',
+  'dns',
+  'http',
+  'browser',
+  'voice',
+  'sip',
+  'agent',
+  'a2a',
+  'noop',
+]
 
 /** The steps of a browser test, or none when its script cannot be read. */
 function browserActions(test: Test): string[] {

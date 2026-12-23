@@ -104,7 +104,7 @@ func JoinConfig(o JoinOptions) (*Config, error) {
 		TLS:          TLSConfig{CertFile: filepath.Join(identity, IdentityCertFile), KeyFile: filepath.Join(identity, IdentityKeyFile), CAFile: trust},
 		Identity:     IdentityConfig{Server: o.Server},
 		Enroll:       EnrollConfig{Server: o.Server, CAPin: o.CAPin, ExpectedTenant: o.ExpectedTenant},
-		Agent:        Meta{Hostname: o.Hostname, Capabilities: []string{"icmp", "tcp", "udp", "dns", "http", "voice", "a2a"}},
+		Agent:        Meta{Hostname: o.Hostname, Capabilities: []string{"icmp", "tcp", "udp", "dns", "http", "voice", "sip", "a2a"}},
 		Buffer:       BufferConfig{Dir: filepath.Join(state, "buffer")},
 		A2A:          A2AConfig{Enabled: true, AllowPrivateTargets: o.AllowPrivateTargets},
 		Path:         PathConfig{Enabled: true},

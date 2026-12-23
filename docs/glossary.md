@@ -632,6 +632,12 @@ DEM (digital experience monitoring) measures the whole path from a person's own
 device, through Wi-Fi and their internet provider, to the application.
 probectl's endpoint sensor does this. [Endpoint DEM](endpoint-dem.md) covers it.
 
+### SIP
+<!-- terms: SIP -->
+SIP (Session Initiation Protocol) sets up phone calls. Phones and phone servers use it to
+register, ring and hang up; the sound itself travels as [RTP](#rtp). probectl's `sip` test
+asks a phone server whether it is alive ([Voice](voice.md#check-that-a-phone-server-answers)).
+
 ### RTP
 <!-- terms: RTP -->
 RTP (Real-time Transport Protocol) carries voice and video media. probectl's

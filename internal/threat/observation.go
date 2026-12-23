@@ -14,18 +14,22 @@ import (
 	"time"
 )
 
-// FromCanaryAttributes builds a TLSObservation from the HTTP synthetic canary's
-// captured TLS attributes (S13's attachTLS, extended for S27). It REUSES the
-// already-captured handshake — it never opens a new connection. Returns ok=false
-// when the result carried no TLS (a non-HTTPS probe).
+// FromCanaryAttributes builds a TLSObservation from the captured TLS attributes
+// of a synthetic test (S13's attachTLS, extended for S27): a web address, or a
+// phone server reached over TLS. It REUSES the already-captured handshake — it
+// never opens a new connection. Returns ok=false when the result carried no TLS.
 func FromCanaryAttributes(target string, attrs map[string]string, observedAt time.Time) (TLSObservation, bool) {
 	version := attrs["tls.protocol.version"]
 	if version == "" {
 		return TLSObservation{}, false
 	}
+	source := "http"
+	if attrs["network.protocol.name"] == "sip" {
+		source = "sip"
+	}
 	obs := TLSObservation{
 		Target:     target,
-		Source:     "http",
+		Source:     source,
 		TLSVersion: version,
 		Cipher:     attrs["tls.cipher.suite"], // renamed from tls.cipher (ARCH-001: OTel standard name)
 		JA3:        attrs["tls.ja3"],
@@ -33,7 +37,7 @@ func FromCanaryAttributes(target string, attrs map[string]string, observedAt tim
 		ObservedAt: observedAt,
 		State:      PostureObserved,
 		Visibility: "synthetic_handshake",
-		Capture:    "http",
+		Capture:    source,
 		Confidence: 100,
 	}
 	if v, ok := attrs["probectl.tls.server.verified"]; ok {

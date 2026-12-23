@@ -62,6 +62,7 @@ fi
 for pair in \
   $'./internal/canary\tFuzzDNSDoHResponseSummary' \
   $'./internal/canary\tFuzzHTTPExpectAndDrain' \
+  $'./internal/canary\tFuzzSIPAnswer' \
   $'./internal/ebpf\tFuzzL4DecodeFlowSample'
 do
   if ! "$LIST" | grep -q "$pair"; then

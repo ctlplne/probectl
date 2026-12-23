@@ -16,6 +16,7 @@ export type TestKind =
   | 'tcp'
   | 'udp'
   | 'voice'
+  | 'sip'
   | 'agent'
   | 'browser-rendered'
   | 'browser-recorded'
@@ -31,6 +32,8 @@ interface KindInfo {
   target: string
   example: string
   hint?: string
+  /** A page of the docs for what the target needs. */
+  help?: { text: string; to: string }
 }
 
 export const TEST_KINDS: KindInfo[] = [
@@ -78,11 +81,19 @@ export const TEST_KINDS: KindInfo[] = [
     hint: 'The service must send back what it receives, as an echo service does.',
   },
   {
+    kind: 'sip',
+    label: 'Phone server (SIP): does it answer, and how fast',
+    target: 'Host name or IP address, with a port if it is not the usual one',
+    example: 'pbx.example.com',
+    hint: 'Its name or IP address, with a port if it is not the usual one. No call is placed and no phone rings.',
+  },
+  {
     kind: 'voice',
     label: 'Voice call: how a phone call would sound',
     target: 'Host and port',
-    example: 'pbx.example.com:5004',
-    hint: 'What is there must send the call back, as an echo extension or a reflector does.',
+    example: 'far-office.example.com:5004',
+    hint: 'What listens there must send every packet back. A phone server does not do that.',
+    help: { text: 'How to set one up', to: '/docs/voice#what-the-target-must-do' },
   },
   {
     kind: 'agent',
@@ -141,6 +152,7 @@ export interface TestDraft {
   dns: { record: string; servers: string; transport: string; dnssec: boolean }
   http: { method: string; status: string; text: string; follow: boolean; body: string }
   voice: { codec: string; seconds: number }
+  sip: { transport: string }
   recording: ChromeRecording | null
   /** Words the last page of a recording must show. */
   ending: string
@@ -167,6 +179,7 @@ export const emptyDraft: TestDraft = {
   dns: { record: 'A', servers: '', transport: 'udp', dnssec: false },
   http: { method: 'GET', status: '', text: '', follow: true, body: '' },
   voice: { codec: 'g711', seconds: 3 },
+  sip: { transport: 'udp' },
   recording: null,
   ending: '',
   apiSteps: DEFAULT_API_STEPS,
@@ -191,6 +204,8 @@ export function suggestedName(draft: TestDraft): string {
       return ''
     case 'dns':
       return host && `DNS ${host}`
+    case 'sip':
+      return host && `Phone server ${host}`
     case 'browser-rendered':
       return host && `Page ${host}`
     case 'browser-recorded':
@@ -248,6 +263,9 @@ export function testRequests(draft: TestDraft): TestInput[] {
     case 'voice':
       if (draft.voice.codec !== 'g711') params.codec = draft.voice.codec
       if (draft.voice.seconds !== 3) params.duration_seconds = String(draft.voice.seconds)
+      break
+    case 'sip':
+      if (draft.sip.transport !== 'udp') params.transport = draft.sip.transport
       break
     case 'dns':
       if (draft.dns.record !== 'A') params.type = draft.dns.record

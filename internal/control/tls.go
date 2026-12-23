@@ -124,9 +124,9 @@ func (cs *TLSPostureConsumer) SinkResult(ctx context.Context, r *resultv1.Result
 
 // analyzeAndRecord analyzes one result's captured TLS, retains the posture in
 // the inventory (clean or not — S-FE2), and returns the threat-plane signals
-// (nil for a non-HTTPS result or a clean posture).
+// (nil for a result without a TLS handshake or a clean posture).
 func (cs *TLSPostureConsumer) analyzeAndRecord(ctx context.Context, r *resultv1.Result) []incident.Signal {
-	if r.GetCanaryType() != "http" {
+	if r.GetCanaryType() != "http" && r.GetCanaryType() != "sip" {
 		return nil
 	}
 	obs, ok := threat.FromCanaryAttributes(r.GetServerAddress(), r.GetAttributes(), time.Unix(0, r.GetStartTimeUnixNano()))
