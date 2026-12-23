@@ -434,7 +434,7 @@ In the UI, open a saved flow query with a moving lookback of at least 60 seconds
 | `prefix` | a canonical network, not an IPv4-mapped IPv6 address |
 | `direction` | `ingress` or `egress` |
 | `period_seconds` | 5, 10, 60, 120 or 300 |
-| `reference_mode` | empty for the same clock in the previous week, or `weekly_representative` for a representative week chosen from the previous four |
+| `reference_mode` | empty for the same clock in the previous week, `weekly_representative` for a representative week chosen from the previous four, or `fixed_limit` to compare with nothing: traffic above a floor counts, whatever last week was like. A fixed limit works from the first minute of flow data. It needs windows of 60, 120 or 300 seconds, takes no application and ignores `growth_basis_points` |
 | `bytes_floor`, `packets_floor` | positive floors for one window |
 | `growth_basis_points`, `vector_share_basis_points` | the minimum traffic increase and the minimum share of a qualifying vector |
 | `min_observed_records`, `min_observed_addresses` | coverage floors, independent of the corrected byte and packet totals |

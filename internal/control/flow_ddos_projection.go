@@ -98,23 +98,38 @@ func assessCapturedDDoS(ctx context.Context, capture *reportFlowCapture, setting
 	if err != nil {
 		return empty, err
 	}
+	fixed := settings.Input.FixedLimit()
 	before, err := projectDDoSWindow(ctx, left, settings, scope, work/4)
+	if fixed && errors.Is(err, anomaly.ErrDDoSCoverage) {
+		before, err = quietDDoSWindow(left, settings, scope), nil // it decides nothing
+	}
 	if err != nil {
 		return empty, err
 	}
 	after, err := projectDDoSWindow(ctx, right, settings, scope, work/4)
+	if fixed && err != nil && withoutDDoSTraffic(right) {
+		after, err = quietDDoSWindow(right, settings, scope), nil
+	}
 	if err != nil {
 		return empty, err
 	}
 	// Cited reads reconstruct an already admitted receipt at its original clocks.
-	if !settings.Cited && !maps.Equal(before.samplingRates, after.samplingRates) {
+	if !settings.Cited && !fixed && !maps.Equal(before.samplingRates, after.samplingRates) {
 		return empty, errDDoSExporterSampling
 	}
 	reference, current := before.observation, after.observation
+	compared := before
+	if fixed {
+		compared = quietDDoSWindow(left, settings, scope)
+	}
 	limits := settings.thresholds()
-	finding, err := evaluateProjectedDDoS(ctx, before, after, limits, work/2)
+	finding, err := evaluateProjectedDDoS(ctx, compared, after, limits, work/2)
 	if err != nil {
 		return empty, err
+	}
+	if fixed && finding != nil {
+		// The receipt still says what was measured a week before.
+		finding.ReferenceBytes, finding.ReferencePackets = reference.Bytes, reference.Packets
 	}
 	finding, application, err := qualifyProjectedDDoS(ctx, reference, current, finding, settings.readApplication, limits, work/4)
 	if err != nil {
@@ -125,6 +140,27 @@ func assessCapturedDDoS(ctx context.Context, capture *reportFlowCapture, setting
 	}
 	return flow.DDoSAssessment{ViewID: settings.View.ID, Version: settings.View.Version, Prefix: settings.Target.String(),
 		Direction: settings.Input.Direction, ReferenceMode: settings.Input.ReferenceMode, Before: before.evidence, After: after.evidence, Detection: finding, Application: application}, ctx.Err()
+}
+
+// withoutDDoSTraffic reports whether a window was read completely and holds no flow of the
+// protected network.
+func withoutDDoSTraffic(captured capturedReportFlow) bool {
+	result := captured.Result
+	return result.Source == "raw" && result.Coverage != nil && result.Coverage.CompleteInputs && len(result.Rows) == 0 && result.OldestInput.IsZero()
+}
+
+// quietDDoSWindow is a window as if no flow of the protected network had been recorded.
+func quietDDoSWindow(captured capturedReportFlow, settings ddosAssessmentSettings, scope string) ddosProjectedWindow {
+	result := captured.Result
+	observed := anomaly.DDoSObservation{TenantID: captured.TenantID, Scope: scope, Target: settings.Target, Direction: settings.Input.Direction,
+		From: result.Query.From, To: result.Query.To, Citation: ddosWindowCitation(captured, scope), Complete: true,
+		Bytes: "0", Packets: "0", SYNOnlyPackets: "0", UDPPackets: "0"}
+	return ddosProjectedWindow{observation: observed, evidence: flow.DDoSWindowEvidence{From: observed.From, To: observed.To, Source: "raw",
+		ResolutionSeconds: max(result.ResolutionSeconds, 1), Bytes: observed.Bytes, Packets: observed.Packets, Citation: observed.Citation}}
+}
+
+func ddosWindowCitation(captured capturedReportFlow, scope string) string {
+	return captured.ID + ":" + captured.Version + ":" + captured.Result.Query.To.UTC().Format(time.RFC3339Nano) + ":" + scope
 }
 
 func evaluateProjectedDDoS(ctx context.Context, reference, current ddosProjectedWindow, limits anomaly.DDoSThresholds, work int64) (*anomaly.DDoSDetection, error) {
@@ -330,9 +366,8 @@ func projectDDoSWindowRows(ctx context.Context, captured capturedReportFlow, set
 			return empty, errDDoSSampleCoverage
 		}
 	}
-	citation := captured.ID + ":" + captured.Version + ":" + result.Query.To.UTC().Format(time.RFC3339Nano) + ":" + scope
 	observed := anomaly.DDoSObservation{TenantID: captured.TenantID, Scope: scope, Target: settings.Target, Direction: settings.Input.Direction,
-		From: result.Query.From, To: result.Query.To, Citation: citation, Complete: true,
+		From: result.Query.From, To: result.Query.To, Citation: ddosWindowCitation(captured, scope), Complete: true,
 		Bytes: totals.bytes.String(), Packets: totals.packets.String(), SYNOnlyPackets: totals.syn.String(), UDPPackets: totals.udp.String(),
 		UnclassifiedTCPPackets: totals.unclassifiedTCP.String(), UnclassifiedUDPPackets: totals.unclassifiedUDP.String(),
 		ObservedRecords: totals.records, ObservedAddresses: len(totals.addresses)}

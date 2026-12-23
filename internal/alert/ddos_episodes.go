@@ -70,9 +70,10 @@ func EvaluateDDoSEpisode(ctx context.Context, binding QueryGroupBinding, prior Q
 	if before == nil || after == nil {
 		return nil, next, ctx.Err()
 	}
-	shortWindow := anomaly.DDoSFastPeriod(input.PeriodSeconds)
+	// A fixed limit is about the protected network, whatever kind of traffic crosses it.
+	shortWindow, fixed := anomaly.DDoSFastPeriod(input.PeriodSeconds), input.FixedLimit()
 	groupName := string(after.Class) + "/" + after.Service
-	if shortWindow {
+	if shortWindow || fixed {
 		groupName = "protected_traffic_pressure"
 	}
 	group, err := fieldEpisodeKey(key, groupName, DDoSCondition, time.Time{})
@@ -84,7 +85,7 @@ func EvaluateDDoSEpisode(ctx context.Context, binding QueryGroupBinding, prior Q
 	twoSpecificVectors := shortWindow && before.Class != anomaly.DDoSVolumetric && after.Class != anomaly.DDoSVolumetric
 	sameVector := before.Class == after.Class && before.Service == after.Service
 	alreadyOpen := active[group]
-	if !sameVector && !twoSpecificVectors && (!shortWindow || !alreadyOpen) {
+	if !sameVector && !fixed && !twoSpecificVectors && (!shortWindow || !alreadyOpen) {
 		return nil, next, ctx.Err()
 	}
 	next.Keys = append(next.Keys, group)

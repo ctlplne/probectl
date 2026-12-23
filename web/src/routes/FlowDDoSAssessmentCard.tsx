@@ -168,12 +168,13 @@ export function DDoSAssessmentFields({
         options={[
           { value: '', label: 'Same time last week' },
           { value: 'weekly_representative', label: 'Representative week from the last four' },
+          { value: 'fixed_limit', label: 'None: the minimums below are the limit' },
         ]}
         value={input.reference_mode ?? ''}
         onChange={(event) =>
           update({
-            reference_mode:
-              event.target.value === 'weekly_representative' ? 'weekly_representative' : undefined,
+            reference_mode: (event.target.value ||
+              undefined) as FlowDDoSAssessmentInput['reference_mode'],
           })
         }
       />
@@ -334,10 +335,12 @@ export function DDoSAssessmentEvidence({
         </div>
       )}
       <dl className={styles.summary}>
-        <EvidenceWindow
-          label={result.reference_mode ? 'Representative original window' : 'Same time last week'}
-          evidence={result.before}
-        />
+        {result.reference_mode === 'fixed_limit' ? null : (
+          <EvidenceWindow
+            label={result.reference_mode ? 'Representative original window' : 'Same time last week'}
+            evidence={result.before}
+          />
+        )}
         <EvidenceWindow label="Latest completed window" evidence={result.after} />
       </dl>
     </>

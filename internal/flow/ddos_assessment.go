@@ -64,6 +64,14 @@ type DDoSWindowEvidence struct {
 
 const DDoSReferenceWeeklyRepresentative = "weekly_representative"
 
+// DDoSReferenceFixedLimit compares with nothing: traffic above a floor counts, whatever last
+// week was like. It works from the first minute of flow data, and it fits a network whose
+// owner knows how much it can take.
+const DDoSReferenceFixedLimit = "fixed_limit"
+
+// FixedLimit reports whether the floors decide alone.
+func (r DDoSAssessmentInput) FixedLimit() bool { return r.ReferenceMode == DDoSReferenceFixedLimit }
+
 func (r DDoSAssessmentInput) ReferenceWeeks() int {
 	if r.ReferenceMode == DDoSReferenceWeeklyRepresentative {
 		return 4
@@ -91,8 +99,16 @@ func (r DDoSAssessmentInput) ValidatedPrefix() (netip.Prefix, error) {
 	if !anomaly.ValidDDoSPeriod(r.PeriodSeconds) {
 		return netip.Prefix{}, errors.New("assessment windows must be 5, 10, 60, 120 or 300 seconds")
 	}
-	if r.ReferenceMode != "" && r.ReferenceMode != DDoSReferenceWeeklyRepresentative {
-		return netip.Prefix{}, errors.New("use the previous week or a representative weekly reference")
+	switch r.ReferenceMode {
+	case "", DDoSReferenceWeeklyRepresentative:
+	case DDoSReferenceFixedLimit:
+		// A few seconds without traffic say nothing, and an application's demand is judged
+		// against its own past.
+		if anomaly.DDoSFastPeriod(r.PeriodSeconds) || r.Application != nil {
+			return netip.Prefix{}, errors.New("a fixed limit needs windows of 60, 120 or 300 seconds and takes no application")
+		}
+	default:
+		return netip.Prefix{}, errors.New("use the previous week, a representative weekly reference or a fixed limit")
 	}
 	if app := r.Application; app != nil {
 		if r.Direction != "ingress" || !target.IsSingleIP() || app.Port == 0 ||
