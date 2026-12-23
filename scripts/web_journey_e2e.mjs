@@ -246,13 +246,21 @@ async function main() {
       await runJourney(browser, baseURL, canonicalJourneys[1], async (page) => {
         await goto(page, baseURL, "/incidents");
         await page
+          .getByRole("table", {
+            name: "Incidents by severity and recent activity",
+            exact: true,
+          })
+          .getByRole("button")
+          .first()
+          .click();
+        await page
           .getByRole("region", {
             name: "Unified five-plane incident room",
             exact: true,
           })
           .waitFor();
         await page
-          .getByRole("button", { name: "Explain this view", exact: true })
+          .getByRole("button", { name: "Explain this incident", exact: true })
           .click();
         await page
           .getByRole("region", { name: "Explanation inspector", exact: true })
@@ -272,7 +280,7 @@ async function main() {
         await command.press("Enter");
         await expectText(page, "Secure share link copied");
         return [
-          "incident opens with correlated evidence",
+          "the newest incident opens from the list with correlated evidence",
           "grounded RCA renders inside the incident",
           "server-authored cited snapshot is created and copied",
         ];

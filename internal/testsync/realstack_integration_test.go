@@ -133,7 +133,7 @@ func TestCentralTestsReachAgentsRealStack(t *testing.T) {
 			// is ticked after it.
 			{Select: `select:has(option[value="http"])`, Value: "http"},
 			{Fill: `label:text-is("Target") + div input`, Value: A.target},
-			{Fill: `label:text-is("Interval seconds") + div input`, Value: "10"},
+			{Fill: `label:text-is("Every (seconds)") + div input`, Value: "10"},
 			{Click: "Allow this test to probe private or loopback addresses", Role: "checkbox"},
 			{Click: "Create first test", Expect: []string{A.testName + " is enabled"}},
 		},
