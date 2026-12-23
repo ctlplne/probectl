@@ -840,7 +840,7 @@ probe. Set it to `true` only where one operator owns both ends:
   gives no one else reach into your network. The shipped evaluation canaries
   ([`eval-agent.yml`](../deploy/compose/eval-agent.yml),
   [`eval-browser-agent.yml`](../deploy/compose/eval-browser-agent.yml)) set it
-  and say why. The First-run setup page hands out a `test_sync:` block with
+  and say why. The Get started page hands out a `test_sync:` block with
   `true` when `GET /v1/onboarding/progress` reports `deployment_profile:
   single` ([`onboardingapi.go:67-73`](../internal/control/onboardingapi.go),
   [`agentTestSync.ts`](../web/src/routes/agentTestSync.ts)).
@@ -848,7 +848,7 @@ probe. Set it to `true` only where one operator owns both ends:
   ([MSP](glossary.md#msp))** (`multi-tenant` or `regulated`) keep `false` in
   every agent config probectl hands out. There, the agent-side guard stops the
   MSP's control plane from making a customer's agent probe that customer's
-  internal network. First-run setup shows `false` for these profiles, and also
+  internal network. Get started shows `false` for these profiles, and also
   when the profile is unknown. A customer who owns an agent's network may still
   set `true` in that agent's own config.
 

@@ -69,7 +69,7 @@ describe('cold start — the first thirty minutes', () => {
     vi.stubGlobal('fetch', coldFetch())
     renderApp('/onboarding')
 
-    const heading = await screen.findByRole('heading', { name: /first-run setup/i })
+    const heading = await screen.findByRole('heading', { name: 'Get started' })
     expect(heading).toBeInTheDocument()
     expect(screen.queryByText(/all set|setup complete/i)).toBeNull()
   })

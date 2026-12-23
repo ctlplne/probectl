@@ -177,21 +177,21 @@ func onboardingProducerReadiness(rows []store.ProducerReadiness, allowed func(st
 		switch {
 		case row.Healthy:
 			readiness.State = onboardingReady
-			readiness.Detail = "producer heartbeat is current"
+			readiness.Detail = "it reports"
 			readiness.NextAction = producerSurface(row.ID)
 		case row.Connected:
-			readiness.Detail = "producer heartbeat is stale"
+			readiness.Detail = "it has stopped reporting"
 		case row.Registered:
-			readiness.Detail = "producer is registered but has not connected"
+			readiness.Detail = "it is registered and has not reported yet"
 		default:
-			readiness.Detail = "producer is not registered"
+			readiness.Detail = "nothing is connected yet"
 		}
 		requiredPermission := permAgentWrite
 		if row.Healthy {
 			requiredPermission = producerSurfacePermission(row.ID)
 		}
 		if !allowed(requiredPermission) {
-			readiness.Detail += "; request " + requiredPermission + " for the next action"
+			readiness.Detail += "; the next step takes the " + requiredPermission + " permission"
 			readiness.NextAction = "/onboarding"
 		}
 		out = append(out, readiness)
@@ -334,19 +334,19 @@ func (s *Server) planeLedgersHaveData(ctx context.Context, tenant string, metric
 // is off says which setting turns it on (DPR-1102).
 func engineReadiness(id string, wired, hasData bool, nextAction string) onboardingReadiness {
 	if !wired {
-		return onboardingReadiness{ID: id, State: onboardingBlocked, Detail: "engine is not configured", NextAction: nextAction}
+		return onboardingReadiness{ID: id, State: onboardingBlocked, Detail: "it needs a setting", NextAction: nextAction}
 	}
 	if !hasData {
-		return onboardingReadiness{ID: id, State: onboardingQuiet, Detail: "engine is running and waiting for tenant data", NextAction: nextAction}
+		return onboardingReadiness{ID: id, State: onboardingQuiet, Detail: "it runs, and nothing has arrived yet", NextAction: nextAction}
 	}
-	return onboardingReadiness{ID: id, State: onboardingReady, Detail: "engine has tenant data", NextAction: nextAction}
+	return onboardingReadiness{ID: id, State: onboardingReady, Detail: "it has data", NextAction: nextAction}
 }
 
 func runningEngineReadiness(id string, running bool, nextAction string) onboardingReadiness {
 	if !running {
-		return onboardingReadiness{ID: id, State: onboardingBlocked, Detail: "engine is not configured", NextAction: nextAction}
+		return onboardingReadiness{ID: id, State: onboardingBlocked, Detail: "it needs a setting", NextAction: nextAction}
 	}
-	return onboardingReadiness{ID: id, State: onboardingReady, Detail: "engine is running", NextAction: nextAction}
+	return onboardingReadiness{ID: id, State: onboardingReady, Detail: "it runs", NextAction: nextAction}
 }
 
 func authorizedEngineReadiness(readiness onboardingReadiness, allowed bool) onboardingReadiness {
@@ -355,7 +355,7 @@ func authorizedEngineReadiness(readiness onboardingReadiness, allowed bool) onbo
 	}
 	return onboardingReadiness{
 		ID: readiness.ID, State: onboardingBlocked,
-		Detail:     "not authorized to inspect this engine; request the matching tenant permission",
+		Detail:     "you may not see this one: ask for the matching permission",
 		NextAction: "/onboarding",
 	}
 }
@@ -421,7 +421,7 @@ func (s *Server) onboardingEngineReadiness(
 
 	alerting := engineReadiness("alerting", s.alertingActive, s.alertingActive, "/alerts")
 	if s.alertingActive {
-		alerting.Detail = "alert evaluator is running"
+		alerting.Detail = "alert rules are being checked"
 	}
 	outageData := false
 	if metricsRead && s.outageEngine != nil {

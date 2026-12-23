@@ -37,7 +37,7 @@ function onboardingFetch(
     producers: ['synthetic', 'flow', 'bgp', 'device', 'ebpf', 'endpoint'].map((id) => ({
       id,
       state: 'blocked',
-      detail: 'producer is not registered',
+      detail: 'nothing is connected yet',
       next_action:
         id === 'synthetic' ? '/onboarding#first-run-agent' : `/admin?register_collector=${id}`,
     })),
@@ -45,7 +45,7 @@ function onboardingFetch(
       {
         id: 'synthetic-results',
         state: 'quiet',
-        detail: 'engine is running and waiting for tenant data',
+        detail: 'it runs, and nothing has arrived yet',
         next_action: '/targets',
       },
     ],
@@ -147,23 +147,23 @@ describe('first-run onboarding journey (JOURNEY-001)', () => {
     renderApp('/', {
       me: { permissions: ['agent.read', 'test.read', 'directory.read'] },
     })
-    expect(await screen.findByRole('heading', { name: /first-run setup/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Get started' })).toBeInTheDocument()
 
     const agent = cardByHeading(/add a test agent/i)
     expect(within(agent).getByRole('button', { name: 'Make the install command' })).toBeDisabled()
-    expect(within(agent).getByText(/request agent\.write/i)).toBeInTheDocument()
+    expect(within(agent).getByText(/takes the agent\.write permission/)).toBeInTheDocument()
 
     const firstTest = cardByHeading(/create the first test/i)
     expect(within(firstTest).getByRole('button', { name: /create first test/i })).toBeDisabled()
-    expect(within(firstTest).getByText(/request test\.write/i)).toBeInTheDocument()
+    expect(within(firstTest).getByText(/takes the test\.write permission/)).toBeInTheDocument()
 
     const invite = cardByHeading(/invite teammates/i)
-    expect(within(invite).getByRole('button', { name: /create scim token/i })).toBeDisabled()
-    expect(within(invite).getByText(/request directory\.write/i)).toBeInTheDocument()
+    expect(within(invite).getByRole('button', { name: 'Add people' })).toBeDisabled()
+    expect(within(invite).getByText(/takes the directory\.write permission/)).toBeInTheDocument()
     expect(capture).toEqual({})
   })
 
-  test('starts at / and completes agent, first-test, and teammate provisioning without tenant spoofing', async () => {
+  test('starts at / and completes agent and first test without tenant spoofing', async () => {
     const user = userEvent.setup()
     const capture: {
       enroll?: Record<string, unknown>
@@ -175,7 +175,7 @@ describe('first-run onboarding journey (JOURNEY-001)', () => {
 
     renderApp('/', { me: onboardingWriter })
 
-    expect(await screen.findByRole('heading', { name: /first-run setup/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Get started' })).toBeInTheDocument()
 
     const agent = cardByHeading(/add a test agent/i)
     await user.type(within(agent).getByLabelText('Name'), 'edge first')
@@ -209,10 +209,6 @@ describe('first-run onboarding journey (JOURNEY-001)', () => {
 
     expect(await screen.findByText(/checkout-health is enabled/i)).toBeInTheDocument()
 
-    const invite = cardByHeading(/invite teammates/i)
-    await user.click(within(invite).getByRole('button', { name: /create scim token/i }))
-
-    expect(await screen.findByDisplayValue('scim_once_visible')).toBeInTheDocument()
     expect(capture.enroll).toMatchObject({ name: 'edge first', ttl_seconds: 3600 })
     expect(capture.enroll).not.toHaveProperty('tenant_id')
     expect(capture.test).toMatchObject({
@@ -224,13 +220,16 @@ describe('first-run onboarding journey (JOURNEY-001)', () => {
       params: {},
       enabled: true,
     })
-    expect(capture.invite).toEqual({
-      name: 'first-run-teammates',
-      roles: ['viewer', 'editor'],
-    })
     expect(capture.enroll).not.toHaveProperty('tenant_id')
     expect(capture.test).not.toHaveProperty('tenant_id')
-    expect(capture.invite).not.toHaveProperty('tenant_id')
+
+    // People are added where their roles are, not with a token on this page.
+    await user.click(
+      within(cardByHeading(/invite teammates/i)).getByRole('button', { name: 'Add people' }),
+    )
+    expect(
+      await screen.findByRole('heading', { name: 'People and roles' }, { timeout: 5000 }),
+    ).toBeInTheDocument()
   })
 
   test('makes the default loopback SSRF exception explicit, tenant-scoped, and per-test', async () => {
@@ -239,10 +238,10 @@ describe('first-run onboarding journey (JOURNEY-001)', () => {
     vi.stubGlobal('fetch', onboardingFetch(capture))
 
     renderApp('/', { me: onboardingWriter })
-    expect(await screen.findByRole('heading', { name: /first-run setup/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Get started' })).toBeInTheDocument()
     const firstTest = cardByHeading(/create the first test/i)
     expect(await within(firstTest).findByDisplayValue('127.0.0.1')).toBeInTheDocument()
-    expect(within(firstTest).getByText(/admin-only, tenant-scoped/i)).toBeInTheDocument()
+    expect(within(firstTest).getByText(/Only administrators may, and the audit log/)).toBeVisible()
     // G9: the agent's own policy still gates private targets; say so up front.
     expect(
       within(firstTest).getByText(/test_sync\.allow_private_targets: true/i),
@@ -252,9 +251,7 @@ describe('first-run onboarding journey (JOURNEY-001)', () => {
 
     expect(await screen.findByText(/first-loopback-check is enabled/i)).toBeInTheDocument()
     // G9: enrolled agents pull the test; the handout is the agent's own bound.
-    expect(
-      screen.getByText(/enrolled agents of this tenant pull this test automatically/i),
-    ).toBeInTheDocument()
+    expect(screen.getByText(/Your agents fetch this test by themselves/)).toBeInTheDocument()
     // D-57: the pre-G9 local canaries block is gone; the handout is test_sync.
     expect(screen.queryByText(/canaries:/)).not.toBeInTheDocument()
     expect(screen.queryByText(/test_id: "test_onboarding"/i)).not.toBeInTheDocument()
@@ -278,7 +275,7 @@ describe('first-run onboarding journey (JOURNEY-001)', () => {
     vi.stubGlobal('fetch', fetchStub)
 
     const firstRender = renderApp('/', { me: onboardingWriter })
-    expect(await screen.findByRole('heading', { name: /first-run setup/i })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Get started' })).toBeInTheDocument()
 
     const agent = cardByHeading(/add a test agent/i)
     await user.clear(within(agent).getByLabelText('Address of this server'))
@@ -290,7 +287,7 @@ describe('first-run onboarding journey (JOURNEY-001)', () => {
 
     expect(await screen.findByText(/pjt_onboarding_agent/)).toBeInTheDocument()
     expect(
-      screen.getByText(/a token exists; it counts once an agent connects/i),
+      screen.getByText(/You have made one\. It counts once an agent has used it/),
     ).toBeInTheDocument()
 
     firstRender.unmount()
@@ -298,13 +295,13 @@ describe('first-run onboarding journey (JOURNEY-001)', () => {
     renderApp('/', { me: onboardingWriter })
 
     expect(
-      await screen.findByText(/a token exists; it counts once an agent connects/i),
+      await screen.findByText(/You have made one\. It counts once an agent has used it/),
     ).toBeInTheDocument()
     expect(screen.queryByText(/pjt_onboarding_agent/)).not.toBeInTheDocument()
     expect(capture.enroll).toMatchObject({ ttl_seconds: 3600 })
   })
 
-  test('guides every producer plane and routes flow through tenant-scoped collector registration', async () => {
+  test('says what it can watch, and leads routers and laptops to their own dialogs', async () => {
     const user = userEvent.setup()
     const capture: {
       enroll?: Record<string, unknown>
@@ -317,13 +314,17 @@ describe('first-run onboarding journey (JOURNEY-001)', () => {
     renderApp('/', { me: onboardingWriter })
 
     expect(
-      await screen.findByRole('heading', { name: /choose a producer plane/i }),
+      await screen.findByRole('heading', { name: 'What probectl can watch' }),
     ).toBeInTheDocument()
-    for (const plane of ['Synthetic', 'Flow', 'BGP', 'Device', 'eBPF', 'Endpoint']) {
+    for (const plane of ['Tests', 'Traffic', 'Internet routes', 'Devices', 'Servers', 'Laptops']) {
       expect(screen.getByRole('heading', { name: plane })).toBeInTheDocument()
     }
+    // A new install is not broken: nothing is connected yet, and nothing says "blocked".
+    expect(await screen.findAllByText('not connected')).toHaveLength(6)
+    expect(screen.queryByText(/blocked/)).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add a laptop' })).toBeEnabled()
     expect(screen.getByText(/CAP_BPF/)).toBeInTheDocument()
-    expect(screen.getByText(/Planes > Flow shows top talkers/i)).toBeInTheDocument()
+    expect(screen.getByText(/Planes > Flow shows top talkers/)).toBeInTheDocument()
 
     // Routers are what sends flow. Without a collector there is nothing to send to, so the
     // dialog leads to that first.
@@ -336,7 +337,7 @@ describe('first-run onboarding journey (JOURNEY-001)', () => {
     )
     const dialog = await screen.findByRole('dialog', { name: /register collector/i })
     expect(within(dialog).getByLabelText(/collector plane/i)).toHaveValue('flow')
-    expect(within(dialog).getByText(/NetFlow\/IPFIX\/sFlow/i)).toBeInTheDocument()
+    expect(within(dialog).getByText(/NetFlow, IPFIX or sFlow/)).toBeInTheDocument()
     await user.type(within(dialog).getByLabelText(/collector label/i), 'edge-flow-first')
     await user.click(within(dialog).getByRole('button', { name: /register collector/i }))
 

@@ -67,7 +67,7 @@ on the agent instead, where the control plane cannot reach:
   default false), the same SSRF guard local tests have. Shipped agent configs
   turn it on only for single-tenant (sovereign) installs, where the operator
   owns both ends: the evaluation canaries, and the `test_sync:` block the
-  First-run setup page hands out when the deployment profile is `single`.
+  Get started page hands out when the deployment profile is `single`.
   MSP-hosted (`multi-tenant`/`regulated`) agent configs keep false, because
   there this guard is what stops the hosted control plane from making a
   customer's agent probe that customer's internal network (decision D-57; the

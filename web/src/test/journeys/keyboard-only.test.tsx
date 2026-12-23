@@ -86,14 +86,14 @@ function installJourneyFetch() {
           readiness(
             'synthetic',
             operational ? 'ready' : 'blocked',
-            operational ? 'producer heartbeat is current' : 'producer is not registered',
+            operational ? 'it reports' : 'nothing is connected yet',
           ),
         ],
         engines: [
           readiness(
             'synthetic-results',
             operational ? 'ready' : 'quiet',
-            operational ? 'engine has tenant data' : 'engine is waiting for tenant data',
+            operational ? 'it has data' : 'it runs, and nothing has arrived yet',
           ),
         ],
       })
@@ -271,14 +271,14 @@ describe('J1-J6 keyboard-only completion', () => {
     renderApp('/onboarding', {
       me: { permissions: ['agent.read', 'agent.write', 'test.write', 'directory.write'] },
     })
-    expect(await screen.findByText(/0 of 4 readiness steps/i)).toBeInTheDocument()
+    expect(await screen.findByText(/0 of 4 steps done/)).toBeInTheDocument()
 
     const server = screen.getByLabelText<HTMLInputElement>('Address of this server')
     server.focus()
     server.setSelectionRange(0, server.value.length)
     await user.keyboard('https://control.example:8443')
     await activate(user, screen.getByRole('button', { name: /make the install command/i }))
-    expect(await screen.findByText(/0 of 4 readiness steps/i)).toBeInTheDocument()
+    expect(await screen.findByText(/0 of 4 steps done/)).toBeInTheDocument()
     const agentCard = screen.getByRole('heading', { name: /add a test agent/i }).closest('section')!
     await activate(user, await within(agentCard).findByRole('button', { name: 'Copy' }))
     const testCard = screen
@@ -286,8 +286,8 @@ describe('J1-J6 keyboard-only completion', () => {
       .closest('section')!
     await activate(user, within(testCard).getByRole('button', { name: /create first test/i }))
 
-    expect(await screen.findByText(/4 of 4 readiness steps/i)).toBeInTheDocument()
-    await activate(user, screen.getByRole('button', { name: /view first finding/i }))
+    expect(await screen.findByText(/4 of 4 steps done/)).toBeInTheDocument()
+    await activate(user, screen.getByRole('button', { name: 'Open the results' }))
     expect(await screen.findByRole('heading', { name: /targets & tests/i })).toBeInTheDocument()
     stopPointerWatch()
   })
@@ -448,7 +448,7 @@ describe('J1-J6 keyboard-only completion', () => {
     stopPointerWatch()
   })
 
-  test('J6 completes ranked provider operations in eight keyboard actions after MFA', async () => {
+  test('J6 completes ranked provider operations in nine keyboard actions after MFA', async () => {
     const user = userEvent.setup()
     const stopPointerWatch = watchPointerEvents()
     const stub = providerJourneyFetch()
@@ -475,6 +475,10 @@ describe('J1-J6 keyboard-only completion', () => {
     name.focus()
     await user.keyboard('Silo Co')
     await activate(user, screen.getByRole('button', { name: /^provision$/i }))
+    // What is left to set up comes by itself, and Escape puts it away.
+    await screen.findByRole('dialog', { name: /set up/i })
+    await user.keyboard('{Escape}')
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
 
     const exportLink = within(nav).getByRole('link', { name: /export usage csv/i })
     exportLink.addEventListener('click', (event) => event.preventDefault(), { once: true })

@@ -213,7 +213,7 @@ async function main() {
     results.push(
       await runJourney(browser, baseURL, canonicalJourneys[0], async (page) => {
         await goto(page, baseURL, "/onboarding");
-        await expectText(page, "0 of 4 readiness steps");
+        await expectText(page, "0 of 4 steps done");
         // Over plain http the page cannot know the server's https address.
         await page
           .getByLabel("Address of this server", { exact: true })
@@ -227,16 +227,16 @@ async function main() {
         await page
           .getByRole("button", { name: "Create first test", exact: true })
           .click();
-        await expectText(page, "4 of 4 readiness steps");
+        await expectText(page, "4 of 4 steps done");
         await expectText(page, "ICMP check healthy — 127.0.0.1");
         await page
-          .getByRole("button", { name: "View first finding", exact: true })
+          .getByRole("button", { name: "Open the results", exact: true })
           .click();
         await page
           .getByRole("heading", { name: "Targets & Tests", exact: true })
           .waitFor();
         return [
-          "credential setup is distinct from operational readiness",
+          "making the install command does not count as a step done",
           "named first finding is reached and opens the tenant-scoped targets surface",
         ];
       }),

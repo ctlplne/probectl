@@ -22,7 +22,7 @@ customers can do J4 before J1, because J1 needs a [tenant](glossary.md#tenant) t
 
 | Journey | Your goal | Page | What you have at the end |
 | --- | --- | --- | --- |
-| J1 | Go from a running [control plane](glossary.md#control-plane) to first data. | [Onboarding: from zero to first data](journeys/onboarding.md) | A tenant with one enrolled [sensor](glossary.md#sensor), one test, a first result and a named first-finding receipt on the First-run setup page. |
+| J1 | Go from a running [control plane](glossary.md#control-plane) to first data. | [Onboarding: from zero to first data](journeys/onboarding.md) | A tenant with one enrolled [sensor](glossary.md#sensor), one test, a first result and a named first-finding receipt on the Get started page. |
 | J2 | Go from a page to a root cause. | [From alert to root cause](journeys/alert-to-root-cause.md) | An [incident](glossary.md#incident) with a cited probable cause, the evidence confirmed on the rewound topology graph, and the [alert](glossary.md#alert) acknowledged. |
 | J3 | Catch a routing or security threat. | [Catch a routing or security threat](journeys/threat-response.md) | One correlated incident exported to your security information and event management ([SIEM](glossary.md#siem)) system, and a human-gated remediation proposal waiting in `proposed` for a decision. |
 | J4 | Stand up and isolate a tenant (MSP or provider). | [Stand up and isolate a tenant](journeys/tenant-setup.md) | An isolated, metered tenant with its own users, optional customer branding, and no implicit provider access to its telemetry. |

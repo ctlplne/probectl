@@ -1923,14 +1923,14 @@ export function fixtureFetch(
           producerReadiness(
             'synthetic',
             operational ? 'ready' : 'blocked',
-            operational ? 'fixture producer heartbeat is current' : 'producer is not registered',
+            operational ? 'it reports' : 'nothing is connected yet',
             operational ? '/targets' : '/onboarding#first-run-agent',
           ),
           ...['flow', 'bgp', 'device', 'ebpf', 'endpoint'].map((id) =>
             producerReadiness(
               id,
               'blocked',
-              'fixture producer is not registered',
+              'nothing is connected yet',
               `/admin?register_collector=${id}`,
             ),
           ),
@@ -1939,7 +1939,7 @@ export function fixtureFetch(
           producerReadiness(
             'synthetic-results',
             operational ? 'ready' : 'quiet',
-            operational ? 'fixture engine has tenant data' : 'engine is waiting for tenant data',
+            operational ? 'it has data' : 'it runs, and nothing has arrived yet',
             '/targets',
           ),
         ],

@@ -20,7 +20,6 @@ import {
   StatusDot,
 } from '../components'
 import { useOnboardingProgress, type CollectorPlane, type OnboardingReadiness } from '../api/agents'
-import { useCreateScimToken, type CreatedScimToken } from '../api/identity'
 import { useCreateTest, type Test } from '../api/tests'
 import { Page } from './RoutePage'
 import { AddTestAgent } from './AddTestAgent'
@@ -32,7 +31,7 @@ import type { BadgeTone } from '../components'
 import { useTime } from '../time/useTime'
 import { useAuth } from '../auth/useAuth'
 
-const FIRST_TEST_TYPES = ['http', 'dns', 'icmp', 'tcp']
+const FIRST_TEST_TYPES = ['http', 'dns', 'icmp', 'tcp'] as const
 
 type ProducerPlane = {
   id: 'synthetic' | CollectorPlane
@@ -160,7 +159,6 @@ export function OnboardingPage() {
   const canReadProgress = permissions.includes('agent.read')
   const onboardingProgress = useOnboardingProgress({ enabled: canReadProgress })
   const createTest = useCreateTest()
-  const createInvite = useCreateScimToken()
 
   const [testName, setTestName] = useState('first-loopback-check')
   const [testType, setTestType] = useState('icmp')
@@ -172,8 +170,6 @@ export function OnboardingPage() {
   const [allowPrivateTargets, setAllowPrivateTargets] = useState(true)
   const [createdTest, setCreatedTest] = useState<Test | null>(null)
 
-  const [inviteName, setInviteName] = useState('first-run-teammates')
-  const [inviteToken, setInviteToken] = useState<CreatedScimToken | null>(null)
   const canCreateTest = permissions.includes('test.write')
   const canInvite = permissions.includes('directory.write')
 
@@ -285,20 +281,8 @@ export function OnboardingPage() {
     )
   }
 
-  function submitInvite(e: FormEvent) {
-    e.preventDefault()
-    if (!canInvite) return
-    createInvite.mutate(
-      // Enough to invite a team. A token that reaches Administrator is made in Admin.
-      { name: inviteName.trim() || 'first-run-teammates', roles: ['viewer', 'editor'] },
-      {
-        onSuccess: (token) => {
-          setInviteToken(token)
-          void onboardingProgress.refetch()
-        },
-      },
-    )
-  }
+  const stateOf = (id: ProducerPlane['id']): OnboardingReadiness['state'] =>
+    persistedProgress?.producers.find((item) => item.id === id)?.state ?? 'blocked'
 
   function choosePlane(plane: ProducerPlane) {
     const nextAction = persistedProgress?.producers.find(
@@ -308,6 +292,11 @@ export function OnboardingPage() {
     if (plane.id === 'flow') {
       // Says what to do without a collector, and otherwise adds a router to one that is there.
       void navigate('/planes/flow?connect=router')
+      return
+    }
+    if (plane.id === 'endpoint' && nextAction?.startsWith('/admin')) {
+      // One command for each laptop. A collector on the message bus is for a whole fleet.
+      void navigate('/endpoints?add=laptop')
       return
     }
     if (nextAction && nextAction !== '/onboarding#first-run-agent') {
@@ -419,86 +408,6 @@ export function OnboardingPage() {
         </Card>
       ) : null}
 
-      <section className={styles.planeChooser} aria-labelledby="plane-chooser-title">
-        <div className={styles.sectionIntro}>
-          <h2 id="plane-chooser-title">{t('onboarding.planeChooser.title')}</h2>
-          <p>{t('onboarding.planeChooser.description')}</p>
-        </div>
-        <div className={styles.planeGrid}>
-          {PRODUCER_PLANES.map((plane) => (
-            <Card key={plane.id} className={styles.planeCard}>
-              <CardHeader
-                title={t(plane.titleKey)}
-                description={t(plane.producerKey)}
-                actions={
-                  <Badge
-                    tone={readinessTone(
-                      persistedProgress?.producers.find((item) => item.id === plane.id)?.state ??
-                        'blocked',
-                    )}
-                  >
-                    {persistedProgress?.producers.find((item) => item.id === plane.id)?.state ??
-                      'blocked'}
-                  </Badge>
-                }
-              />
-              <CardBody className={styles.planeBody}>
-                {persistedProgress?.producers.find((item) => item.id === plane.id) ? (
-                  <StatusDot
-                    tone={readinessTone(
-                      persistedProgress.producers.find((item) => item.id === plane.id)!.state,
-                    )}
-                    label={persistedProgress.producers.find((item) => item.id === plane.id)!.detail}
-                  />
-                ) : null}
-                <dl className={styles.planeFacts}>
-                  <dt>{t('onboarding.field.prerequisites')}</dt>
-                  <dd>{t(plane.prerequisitesKey)}</dd>
-                  <dt>{t('onboarding.field.firstSignal')}</dt>
-                  <dd>{t(plane.firstSignalKey)}</dd>
-                </dl>
-                <Button
-                  variant={plane.id === 'synthetic' ? 'primary' : 'secondary'}
-                  onClick={() => choosePlane(plane)}
-                  disabled={
-                    persistedProgress?.producers.find((item) => item.id === plane.id)
-                      ?.next_action === '/onboarding'
-                  }
-                >
-                  <Icon name={plane.id === 'synthetic' ? 'targets' : 'admin'} />{' '}
-                  {plane.id !== 'flow' &&
-                  persistedProgress?.producers.find((item) => item.id === plane.id)?.state ===
-                    'ready'
-                    ? t('onboarding.producer.open')
-                    : t(plane.actionKey)}
-                </Button>
-              </CardBody>
-            </Card>
-          ))}
-        </div>
-      </section>
-
-      <section className={styles.engineReadiness} aria-labelledby="engine-readiness-title">
-        <div className={styles.sectionIntro}>
-          <h2 id="engine-readiness-title">{t('onboarding.engines.title')}</h2>
-          <p>{t('onboarding.engines.description')}</p>
-        </div>
-        <ul className={styles.engineList} role="list">
-          {(persistedProgress?.engines ?? []).map((engine) => (
-            <li key={engine.id} className={styles.engineItem}>
-              <div>
-                <strong>{engine.id}</strong>
-                <span>{engine.detail}</span>
-              </div>
-              <Badge tone={readinessTone(engine.state)}>{engine.state}</Badge>
-              <Button variant="secondary" onClick={() => void navigate(engine.next_action)}>
-                {t('onboarding.engines.nextAction')}
-              </Button>
-            </li>
-          ))}
-        </ul>
-      </section>
-
       <div className={styles.grid}>
         <Card id="first-run-agent">
           <CardHeader
@@ -534,7 +443,10 @@ export function OnboardingPage() {
                   setTestTarget(firstTestTargetPlaceholder(next))
                   setAllowPrivateTargets(false)
                 }}
-                options={FIRST_TEST_TYPES.map((type) => ({ value: type, label: type }))}
+                options={FIRST_TEST_TYPES.map((type) => ({
+                  value: type,
+                  label: t(`onboarding.test.type.${type}`),
+                }))}
               />
               <Field
                 label={t('onboarding.test.target')}
@@ -588,22 +500,30 @@ export function OnboardingPage() {
                 />
                 <code>{createdTest.target}</code>
                 <p className={styles.configIntro}>{t('onboarding.test.configHint')}</p>
-                <p className={styles.fieldHint} data-private-targets-handout={handoutAllowsPrivate}>
-                  {t(privateTargetsNote)}
-                </p>
-                <pre className={styles.configSnippet}>
-                  <code>{testSyncYAML}</code>
-                </pre>
-                <Button
-                  variant="secondary"
-                  onClick={() => void navigator.clipboard?.writeText(testSyncYAML)}
-                >
-                  <Icon name="check" /> {t('onboarding.test.copyConfig')}
-                </Button>
-                <code>probectl-agent -config /etc/probectl/agent.yml</code>
                 <Button variant="secondary" onClick={() => void navigate('/targets')}>
                   <Icon name="targets" /> {t('onboarding.test.openTests')}
                 </Button>
+                <details>
+                  <summary>{t('onboarding.test.byHand')}</summary>
+                  <div className={styles.receipt}>
+                    <p
+                      className={styles.fieldHint}
+                      data-private-targets-handout={handoutAllowsPrivate}
+                    >
+                      {t(privateTargetsNote)}
+                    </p>
+                    <pre className={styles.configSnippet}>
+                      <code>{testSyncYAML}</code>
+                    </pre>
+                    <Button
+                      variant="secondary"
+                      onClick={() => void navigator.clipboard?.writeText(testSyncYAML)}
+                    >
+                      <Icon name="check" /> {t('onboarding.test.copyConfig')}
+                    </Button>
+                    <code>probectl-agent -config /etc/probectl/agent.yml</code>
+                  </div>
+                </details>
               </div>
             ) : null}
           </CardBody>
@@ -613,52 +533,101 @@ export function OnboardingPage() {
           <CardHeader
             title={t('onboarding.invite.title')}
             description={t('onboarding.invite.description')}
-            actions={
-              inviteToken ? <Badge tone="success">{t('onboarding.agent.tokenReady')}</Badge> : null
-            }
           />
-          <CardBody>
-            <form className={styles.form} onSubmit={submitInvite}>
-              <Field
-                label={t('onboarding.invite.name')}
-                value={inviteName}
-                onChange={(e) => setInviteName(e.target.value)}
-              />
-              <Button
-                type="submit"
-                variant="primary"
-                disabled={createInvite.isPending || !canInvite}
-              >
-                <Icon name="admin" />{' '}
-                {createInvite.isPending
-                  ? t('onboarding.invite.creating')
-                  : t('onboarding.invite.create')}
-              </Button>
-              {!canInvite ? (
-                <p className={styles.fieldHint}>
-                  {t('onboarding.permission.required', { permission: 'directory.write' })}
-                </p>
-              ) : null}
-              {createInvite.isError ? (
-                <p className={styles.error} role="alert">
-                  {createInvite.error.message}
-                </p>
-              ) : null}
-            </form>
-            {inviteToken ? (
-              <div className={styles.receipt}>
-                <Field label={t('onboarding.invite.token')} value={inviteToken.token} readOnly />
-                <Button
-                  variant="secondary"
-                  onClick={() => void navigator.clipboard?.writeText(inviteToken.token)}
-                >
-                  <Icon name="check" /> {t('onboarding.invite.copyToken')}
-                </Button>
-              </div>
-            ) : null}
+          <CardBody className={styles.form}>
+            <Button disabled={!canInvite} onClick={() => void navigate('/admin?section=identity')}>
+              <Icon name="admin" /> {t('onboarding.invite.action')}
+            </Button>
+            {canInvite ? null : (
+              <p className={styles.fieldHint}>
+                {t('onboarding.permission.required', { permission: 'directory.write' })}
+              </p>
+            )}
           </CardBody>
         </Card>
       </div>
+
+      <section className={styles.planeChooser} aria-labelledby="plane-chooser-title">
+        <div className={styles.sectionIntro}>
+          <h2 id="plane-chooser-title">{t('onboarding.planeChooser.title')}</h2>
+          <p>{t('onboarding.planeChooser.description')}</p>
+        </div>
+        <div className={styles.planeGrid}>
+          {PRODUCER_PLANES.map((plane) => (
+            <Card key={plane.id} className={styles.planeCard}>
+              <CardHeader
+                title={t(plane.titleKey)}
+                description={t(plane.producerKey)}
+                actions={
+                  <Badge
+                    tone={
+                      stateOf(plane.id) === 'blocked' ? 'neutral' : readinessTone(stateOf(plane.id))
+                    }
+                  >
+                    {t(`onboarding.state.${stateOf(plane.id)}`)}
+                  </Badge>
+                }
+              />
+              <CardBody className={styles.planeBody}>
+                {persistedProgress?.producers.find((item) => item.id === plane.id) ? (
+                  <StatusDot
+                    tone={
+                      stateOf(plane.id) === 'blocked' ? 'neutral' : readinessTone(stateOf(plane.id))
+                    }
+                    label={persistedProgress.producers.find((item) => item.id === plane.id)!.detail}
+                  />
+                ) : null}
+                <dl className={styles.planeFacts}>
+                  <dt>{t('onboarding.field.prerequisites')}</dt>
+                  <dd>{t(plane.prerequisitesKey)}</dd>
+                  <dt>{t('onboarding.field.firstSignal')}</dt>
+                  <dd>{t(plane.firstSignalKey)}</dd>
+                </dl>
+                <Button
+                  variant={plane.id === 'synthetic' ? 'primary' : 'secondary'}
+                  onClick={() => choosePlane(plane)}
+                  disabled={
+                    persistedProgress?.producers.find((item) => item.id === plane.id)
+                      ?.next_action === '/onboarding'
+                  }
+                >
+                  <Icon name={plane.id === 'synthetic' ? 'targets' : 'admin'} />{' '}
+                  {plane.id !== 'flow' &&
+                  persistedProgress?.producers.find((item) => item.id === plane.id)?.state ===
+                    'ready'
+                    ? t('onboarding.producer.open')
+                    : t(plane.actionKey)}
+                </Button>
+              </CardBody>
+            </Card>
+          ))}
+        </div>
+      </section>
+
+      <details className={styles.engineReadiness}>
+        <summary>{t('onboarding.engines.title')}</summary>
+        <p>{t('onboarding.engines.description')}</p>
+        <ul className={styles.engineList} role="list">
+          {(persistedProgress?.engines ?? []).map((engine) => (
+            <li key={engine.id} className={styles.engineItem}>
+              <div>
+                <strong>{engine.id}</strong>
+                <span>{engine.detail}</span>
+              </div>
+              <Badge tone={engine.state === 'blocked' ? 'neutral' : readinessTone(engine.state)}>
+                {t(
+                  engine.state === 'blocked'
+                    ? 'onboarding.state.off'
+                    : `onboarding.state.${engine.state}`,
+                )}
+              </Badge>
+              <Button variant="secondary" onClick={() => void navigate(engine.next_action)}>
+                {t('onboarding.engines.nextAction')}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </details>
     </Page>
   )
 }

@@ -73,19 +73,17 @@ describe('J1 install to first real insight', () => {
             readiness(
               'synthetic',
               operational ? 'ready' : 'blocked',
-              operational ? 'producer heartbeat is current' : 'producer is not registered',
+              operational ? 'it reports' : 'nothing is connected yet',
             ),
             ...['flow', 'bgp', 'device', 'ebpf', 'endpoint'].map((id) =>
-              readiness(id, 'blocked', 'producer is not registered'),
+              readiness(id, 'blocked', 'nothing is connected yet'),
             ),
           ],
           engines: [
             readiness(
               'synthetic-results',
               operational ? 'ready' : 'quiet',
-              operational
-                ? 'engine has tenant data'
-                : 'engine is running and waiting for tenant data',
+              operational ? 'it has data' : 'it runs, and nothing has arrived yet',
             ),
           ],
         })
@@ -123,15 +121,15 @@ describe('J1 install to first real insight', () => {
     const firstRender = renderApp('/onboarding', {
       me: { permissions: ['agent.read', 'agent.write', 'test.write', 'directory.write'] },
     })
-    expect(await screen.findByText(/0 of 4 readiness steps/i)).toBeInTheDocument()
-    expect(screen.getByText(/waiting for the enrolled producer to connect/i)).toBeInTheDocument()
+    expect(await screen.findByText(/0 of 4 steps done/)).toBeInTheDocument()
+    expect(screen.getByText(/No agent has reached this server yet/)).toBeInTheDocument()
 
     // Over HTTPS this holds the address of the page; the test page has none to offer.
     const server = screen.getByLabelText('Address of this server')
     await user.clear(server)
     await user.type(server, 'https://control.example:8443')
     await user.click(screen.getByRole('button', { name: /make the install command/i }))
-    expect(await screen.findByText(/0 of 4 readiness steps/i)).toBeInTheDocument()
+    expect(await screen.findByText(/0 of 4 steps done/)).toBeInTheDocument()
     const agentCard = screen.getByRole('heading', { name: /add a test agent/i }).closest('section')!
     await user.click(await within(agentCard).findByRole('button', { name: 'Copy' }))
 
@@ -140,10 +138,10 @@ describe('J1 install to first real insight', () => {
       .closest('section')!
     expect(within(testCard).getByLabelText(/type/i)).toHaveValue('icmp')
     expect(within(testCard).getByLabelText(/^target$/i)).toHaveValue('127.0.0.1')
-    expect(within(testCard).getByText(/minimum 10 seconds/i)).toBeInTheDocument()
+    expect(within(testCard).getByText(/10 or more/)).toBeInTheDocument()
     await user.click(within(testCard).getByRole('button', { name: /create first test/i }))
 
-    expect(await screen.findByText(/4 of 4 readiness steps/i)).toBeInTheDocument()
+    expect(await screen.findByText(/4 of 4 steps done/)).toBeInTheDocument()
     expect(screen.getByText('ICMP check healthy — 127.0.0.1')).toBeInTheDocument()
 
     firstRender.unmount()
@@ -151,9 +149,9 @@ describe('J1 install to first real insight', () => {
     renderApp('/onboarding', {
       me: { permissions: ['agent.read', 'agent.write', 'test.write', 'directory.write'] },
     })
-    expect(await screen.findByText(/4 of 4 readiness steps/i)).toBeInTheDocument()
+    expect(await screen.findByText(/4 of 4 steps done/)).toBeInTheDocument()
     expect(screen.getByText('ICMP check healthy — 127.0.0.1')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: /view first finding/i }))
+    await user.click(screen.getByRole('button', { name: 'Open the results' }))
     expect(await screen.findByRole('heading', { name: /targets & tests/i })).toBeInTheDocument()
 
     assertRequestsUseSessionTenant(requests, '00000000-0000-0000-0000-000000000001')

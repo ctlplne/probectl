@@ -28,8 +28,8 @@ The journey has six steps. Each step leaves a state you can check.
 | 2. Tenant | Pick the tenant the data will belong to. | A tenant universally unique identifier (UUID) you will use in every later step. | [Stand up and isolate a tenant](tenant-setup.md) |
 | 3. Admin and token | Grant the first admin, then mint an application programming interface ([API](../glossary.md#api)) token. | A role-bound user and a token that `probectl me show` accepts. | [Getting started, steps 1 and 2](../getting-started.md#step-1-grant-the-first-admin) |
 | 4. Sensor | Mint an [enrollment token](../glossary.md#enrollment-token), then enroll one sensor. | `enrolled: spiffe://probectl/tenant/<tenant>/agent/<agent>`, then a connected sensor. | [Getting started, step 3](../getting-started.md#step-3-enroll-the-first-sensor), [Agent enrollment](../agent/enrollment.md) |
-| 5. Test | Create one test. | A test ID, and the sensor running it within its pull interval. | [Getting started, step 4](../getting-started.md#step-4-create-the-first-test), or the First-run setup page |
-| 6. Result | Read the first result and the first finding. | `success: true` for your target, and four of four readiness steps. | [Getting started, step 5](../getting-started.md#step-5-read-the-first-result) and below |
+| 5. Test | Create one test. | A test ID, and the sensor running it within its pull interval. | [Getting started, step 4](../getting-started.md#step-4-create-the-first-test), or the Get started page |
+| 6. Result | Read the first result and the first finding. | `success: true` for your target, and four of four steps done. | [Getting started, step 5](../getting-started.md#step-5-read-the-first-result) and below |
 
 The tenant is named by the credential you hold, not by the request. The
 enrollment token names the sensor's tenant, and the API token names the user's
@@ -115,7 +115,7 @@ certificate whose Secure Production Identity Framework for Everyone ([SPIFFE](..
 After that the sensor connects over [mTLS](../glossary.md#mtls) (mutual
 [TLS](../glossary.md#tls)) to the sensor listener.
 
-In the web user interface (UI), First-run setup, **Add a test agent**, makes one
+In the web user interface (UI), Get started, **Add a test agent**, makes one
 command that does all of this on the sensor's host (permission `agent.write`).
 For your own tooling, mint the token with the command below.
 The control-host database-direct form and its flags are in
@@ -136,15 +136,15 @@ approved waves instead, use the [install front door](../ops/install-front-door.m
 
 You should see `enrolled: spiffe://probectl/tenant/<tenant>/agent/<agent>`.
 Start the sensor with its configuration. The sensor is connected when the
-**Agent connected** line on the First-run setup page turns ready (see
+**Agent connected** line on the Get started page is done (see
 [Step 6](#step-6-read-the-first-result-and-the-first-finding)).
 
 ## Step 5: create the first test
 
 A test tells the tenant's sensors what to measure. Create it in either place:
 
-- **Web UI:** open **Get started** in the left navigation, which is the First-run
-  setup page at `/ui/onboarding`. The **Create the first test** card defaults to
+- **Web UI:** open **Get started** in the left navigation, at `/ui/onboarding`. The
+  **Create the first test** card defaults to
   an [ICMP](../glossary.md#icmp) (Internet Control Message Protocol) check of
   `127.0.0.1`, every 60 seconds. The interval field refuses less than 10
   seconds. Choose **Create first test**
@@ -171,9 +171,11 @@ you change the probe type, so a public target never inherits it
 written to the audit trail
 ([Configuration](../configuration.md#when-to-set-allow_private_targets-true)).
 
-The sensor-side half depends on the deployment profile, which the First-run
-setup page reads from `deployment_profile` in `GET /v1/onboarding/progress`. It
-shows a `test_sync:` block for the sensor configuration. The server reports only
+**Add a test agent** asks whether the sensor's tests may reach private addresses. For a
+sensor whose configuration file you wrote yourself, that half depends on the deployment
+profile, which the Get started page reads from `deployment_profile` in `GET
+/v1/onboarding/progress`. After you create the test it shows a `test_sync:` block for
+that file. The server reports only
 `single`, `multi-tenant` and `regulated` and omits any other value
 ([`onboardingapi.go`](../../internal/control/onboardingapi.go) lines 156 to
 166). Which value the block carries for each profile, and why, is in
@@ -196,31 +198,33 @@ shows `"success": true`. A failed probe is also a result, with `"success":
 false`. The fields are listed in
 [Getting started, step 5](../getting-started.md#step-5-read-the-first-result).
 
-The First-run setup page shows the same progress from server-side state.
+The Get started page shows the same progress from server-side state.
 `probectl onboarding progress` calls the same route,
 `GET /v1/onboarding/progress` (permission `agent.read`,
 [`v1.go`](../../internal/control/v1.go) line 60). The page counts four
-readiness steps, and the count ignores token and test creation; the minted
-token shows in its own Setup (not counted) group
+steps, and the count ignores token and test creation; the **Install command**
+has a place of its own, before them
 ([`onboardingapi.go`](../../internal/control/onboardingapi.go) lines 261 to
 273). Results are read in the `allowed(permTestRead) && s.latestResults != nil` branch of the handler:
 
 | Step on the page | Counts when |
 | --- | --- |
 | **Agent connected** | a sensor of the tenant has completed an authenticated registration or heartbeat |
-| **Producer healthy** | a sensor is online with a heartbeat less than 2 minutes old (`onboardingHeartbeatFreshness`) |
-| **First result** | the tenant has at least one result. The server reads results only when the caller holds `test.read` and the result collector is running; otherwise this step and **First finding** stay not ready. |
-| **First finding** | the newest result becomes the finding receipt |
+| **It keeps reporting** | a sensor is online with a heartbeat less than 2 minutes old (`onboardingHeartbeatFreshness`) |
+| **First answer** | the tenant has at least one result. The server reads results only when the caller holds `test.read` and the result collector is running; otherwise this step and **Ready to read** stay open. |
+| **Ready to read** | the newest result is on the page |
 
 The receipt is a title such as `ICMP check healthy — 127.0.0.1`
-(`<TYPE> check <healthy|failed> — <target>`). Its **View first finding** button
-opens the targets page. The page also has a producer chooser and an engine
-readiness list. When your role lacks the permission to inspect a plane, the
-server appends `request <permission> for the next action` to that plane's
+(`<TYPE> check <healthy|failed> — <target>`). Its **Open the results** button
+opens the targets page. Below, **What probectl can watch** has a card for each
+kind of sensor, and **What this server runs** opens a list of its engines. A
+sensor kind without a sensor reads *not connected*, and an engine without its
+setting reads *off*. When your role lacks the permission to inspect a plane, the
+server appends `the next step takes the <permission> permission` to that plane's
 detail and points its next action back at `/onboarding`, instead of showing
 whether the plane has data. Every other next action opens the page that shows the
 plane, which also says which setting turns it on when it is off ([`onboardingapi.go`](../../internal/control/onboardingapi.go)
-lines 168 to 216). The **Token minted (setup only)** line is not one of the four.
+lines 168 to 216). Making an install command is not one of the four.
 
 ## Optional: see the map and add a second plane
 
@@ -237,14 +241,14 @@ catalogs every other sensor and the channel each one uses.
 | You see | Why | What to do |
 | --- | --- | --- |
 | `/readyz` returns 503 | The database is not answering. | Fix the database first; see [Install](../install.md). |
-| Empty dashboards, `/readyz` green | No sensor has connected. | Open First-run setup and find the first step that is not ready. |
+| Empty dashboards, `/readyz` green | No sensor has connected. | Open Get started and find the first step that is not done. |
 | The token mints but **Agent connected** never turns ready | The sensor never redeemed it, or cannot reach the sensor listener. | Check [Getting started, step 3](../getting-started.md#step-3-enroll-the-first-sensor) and the [failure table](../getting-started.md#failure-modes). |
 | The test exists but no result arrives | The sensor refused it (`type_not_allowed` or `private_target`), or has no `testsync.pub`. | See the [failure table](../getting-started.md#failure-modes) and [Central tests](../configuration.md#central-tests-test_sync). |
 | A hosted install refuses the `127.0.0.1` test | Profile is not `single`, so the handed-out block has `allow_private_targets: false`. | Use a public target. |
 
 ## You are done when
 
-The First-run setup page shows **4 of 4 readiness steps** and a named finding
+The Get started page shows **4 of 4 steps done** and a named finding
 receipt. A minted token or a saved test alone does not complete it. The loop is
 then proven for your tenant: a sensor observed, the control plane consumed it,
 and the API served it back. The web journey gate asserts the budget for this

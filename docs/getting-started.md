@@ -662,7 +662,7 @@ no separate `test_id` field.
 
 Two more places show the same progress:
 
-- **First-run setup** in the web UI, at `/ui/onboarding`. It reads
+- **Get started** in the web UI, at `/ui/onboarding`. It reads
   `GET /v1/onboarding/progress` (CLI: `probectl onboarding progress`) and counts
   four operational milestones: an authenticated sensor connection, a fresh
   producer heartbeat, the first tenant-scoped result and a
@@ -686,7 +686,7 @@ Two more places show the same progress:
 | `error: request failed: Get "https://localhost:8443/v1/results/latest": dial tcp [::1]:8443: connect: connection refused` (real CLI output with no control plane listening) | The CLI uses `PROBECTL_API_URL`, default `https://localhost:8443`, and nothing answers there. | Set `PROBECTL_API_URL` or `--url`. Check the stack with `curl --cacert ./ca.crt https://control.example:8443/readyz`. |
 | `probectl-agent: parse config: agent config: apiVersion is required (want "probectl.io/agent/v1"; schema_version: 1 is accepted as a compatibility alias)` (real output) | The sensor configuration has no `apiVersion` line. | Add `apiVersion: probectl.io/agent/v1` as the first key. |
 | The API rejects a token that is correct | `X-Probectl-Tenant` names a different tenant than the token's tenant, and the control plane rejects the token ([`auth.go`](../internal/control/auth.go) line 506). | Remove the header or set it to the token's tenant. |
-| Dashboards are empty and `/readyz` is green | No sensor has connected. | Check step 3. In the web UI, open First-run setup to see which milestone is missing. |
+| Dashboards are empty and `/readyz` is green | No sensor has connected. | Check step 3. In the web UI, open Get started to see which step is missing. |
 | A test never produces a result | The sensor refuses the test with `type_not_allowed` or `private_target`, or it has no `testsync.pub`. | Check the sensor's `test_sync` policy and that `testsync.pub` sits beside `cert.pem` ([Central tests](configuration.md#central-tests-test_sync)). |
 | `tls: unknown certificate authority` after a rebuild of the evaluation stack | The identity volume holds a certificate from a CA the new database does not have. | Tear down with the profiles named, as shown above, and start again. |
 

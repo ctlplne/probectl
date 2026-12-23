@@ -5,6 +5,7 @@
 // each version converts to the Mozilla Public License 2.0.
 
 import { useMemo, useState, type FormEvent } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import styles from './security.module.css'
 import { Page } from './RoutePage'
 import {
@@ -89,7 +90,19 @@ export function EndpointsPage() {
   const [detailID, setDetailID] = useState<string | null>(null)
   const { t } = useI18n()
   const { permissions } = useAuth()
-  const [adding, setAdding] = useState(false)
+  // The first page leads straight to the dialog with ?add=laptop.
+  const [params, setParams] = useSearchParams()
+  const adding = params.get('add') === 'laptop'
+  const setAdding = (open: boolean) =>
+    setParams(
+      (now) => {
+        const next = new URLSearchParams(now)
+        if (open) next.set('add', 'laptop')
+        else next.delete('add')
+        return next
+      },
+      { replace: true },
+    )
   const endpointFilters = useMemo(() => ({ q: needle, cause }), [needle, cause])
   const endpoints = useEndpoints(endpointFilters)
   const savedViews = useEndpointSavedViews()

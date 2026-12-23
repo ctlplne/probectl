@@ -155,11 +155,11 @@ describe('i18n catalog', () => {
   })
 
   test('Spanish collector guidance preserves señal in onboarding and registration', () => {
-    expect(messages.es['onboarding.planeChooser.description']).toContain('primera señal')
-    expect(messages.es['onboarding.field.firstSignal']).toBe('Primera señal')
+    expect(messages.es['onboarding.progress.healthy.ready']).toContain('señal')
+    expect(messages.es['onboarding.progress.healthy.waiting']).toContain('señales')
     expect(messages.es['admin.collectorDialog.guidance']).toContain('Primera señal:')
-    expect(messages.es['onboarding.planeChooser.description']).not.toMatch(/\bsenal\b/i)
-    expect(messages.es['onboarding.field.firstSignal']).not.toMatch(/\bsenal\b/i)
+    expect(messages.es['onboarding.progress.healthy.ready']).not.toMatch(/\bsenal\b/i)
+    expect(messages.es['onboarding.progress.healthy.waiting']).not.toMatch(/\bsenal/i)
     expect(messages.es['admin.collectorDialog.guidance']).not.toMatch(/\bsenal\b/i)
   })
 
@@ -278,9 +278,9 @@ describe('i18n catalog', () => {
       'Where it looked',
       'Raw signal',
       'Was this answer helpful?',
-      'First-run setup',
-      'Choose a producer plane',
-      'Enroll an agent',
+      'Get started',
+      'What probectl can watch',
+      'Add a test agent',
       'Create the first test',
       'Invite teammates',
       'Related signals across planes',
@@ -334,12 +334,12 @@ describe('i18n catalog', () => {
 
   test.each([
     ['/ask', 'es', 'Preguntar (IA)', 'ltr'],
-    ['/onboarding', 'es', 'Configuracion inicial', 'ltr'],
+    ['/onboarding', 'es', 'Comenzar', 'ltr'],
     ['/incidents', 'es', 'Incidentes', 'ltr'],
     ['/admin', 'es', 'Admin y ajustes', 'ltr'],
     ['/provider', 'es', 'Plano proveedor no habilitado', 'ltr'],
     ['/ask', 'ar-EG', 'اسأل (الذكاء الاصطناعي)', 'rtl'],
-    ['/onboarding', 'ar-EG', 'إعداد التشغيل الأول', 'rtl'],
+    ['/onboarding', 'ar-EG', 'البدء', 'rtl'],
     ['/incidents', 'ar-EG', 'الحوادث', 'rtl'],
     ['/admin', 'ar-EG', 'الإدارة والإعدادات', 'rtl'],
     ['/provider', 'ar-EG', 'مستوى المزوّد غير مفعّل', 'rtl'],
