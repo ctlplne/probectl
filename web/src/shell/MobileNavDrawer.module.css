@@ -2,7 +2,7 @@
   position: fixed;
   inset: 0;
   z-index: var(--z-modal);
-  background: hsl(var(--foreground) / 0.4);
+  background: hsl(var(--scrim));
   display: flex;
   align-items: stretch;
   justify-content: flex-start;

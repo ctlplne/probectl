@@ -47,7 +47,7 @@ export function DetailDrawer({
 
   return createPortal(
     <div
-      className="fixed inset-0 z-modal flex justify-end bg-foreground/40 animate-overlay-in"
+      className="fixed inset-0 z-modal flex justify-end bg-scrim animate-overlay-in"
       onMouseDown={onClose}
     >
       <div

@@ -69,6 +69,15 @@ describe('theme color contrast', () => {
     expect(checked).toBeGreaterThanOrEqual(2 * pairs.length)
   })
 
+  test('the page behind a dialog gets darker in both themes, never lighter', () => {
+    const css = readFileSync(join(process.cwd(), 'src/styles/tokens.css'), 'utf8')
+    for (const selector of ['color-scheme: light', "[data-theme='dark']"]) {
+      const tokens = colorTokens(css, selector)
+      const lightness = (name: string) => Number(/ ([\d.]+)%(?: \/|$)/.exec(tokens[name])?.[1])
+      expect(lightness('--scrim')).toBeLessThan(lightness('--background'))
+    }
+  })
+
   test('bad deployment override fixtures fail the same contrast gate', () => {
     // White body text on warm paper, a brand orange too light to carry its own
     // label, and chart series indistinguishable from the card behind them.

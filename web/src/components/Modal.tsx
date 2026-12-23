@@ -44,7 +44,7 @@ export function Modal({
       className="fixed inset-0 z-modal flex items-start justify-center p-4 pt-[var(--layout-dialog-inset-block)]"
       onMouseDown={onClose}
     >
-      <div className="absolute inset-0 bg-foreground/40 animate-overlay-in" aria-hidden="true" />
+      <div className="absolute inset-0 bg-scrim animate-overlay-in" aria-hidden="true" />
       <div
         ref={dialogRef}
         className={cn(
