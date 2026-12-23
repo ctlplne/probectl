@@ -546,6 +546,13 @@ export async function runTestTagContextChecks({
                   throw Error(
                     "static dialog has no unique named scroll region",
                   );
+                // Without results the dialog fits a phone held upright. Held
+                // sideways it does not, and must scroll by keyboard.
+                if (viewport.name === "mobile")
+                  await page.setViewportSize({
+                    width: viewport.height,
+                    height: viewport.width,
+                  });
                 await dialog
                   .getByRole("button", { name: "Close dialog", exact: true })
                   .focus();
@@ -565,7 +572,7 @@ export async function runTestTagContextChecks({
                   before.max_y > 0 ? "y" : before.max_x > 0 ? "x" : null;
                 if (viewport.name === "mobile" && axis === null)
                   throw Error(
-                    "original mobile scroll reproduction no longer overflows",
+                    "the dialog no longer overflows a phone held sideways",
                   );
                 if (axis) {
                   await page.keyboard.press(
@@ -595,6 +602,7 @@ export async function runTestTagContextChecks({
                   end_y: node.scrollTop,
                 }));
                 record.scroll_keyboard = { ...before, ...after };
+                await page.setViewportSize(viewport);
               }
               record.no_disclosure =
                 (await dialog
