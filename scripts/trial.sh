@@ -30,6 +30,13 @@ say() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 die() { printf 'trial: %s\n' "$*" >&2; exit 1; }
 saved() { sed -n "s/^$1=//p" "$env_file" 2>/dev/null | tail -1 | tr -d "'"; }
 keep() { [ -n "$(saved "$1")" ] || printf "%s='%s'\n" "$1" "$2" >> "$env_file"; }
+# forget_samples: the sample senders' IDs and tokens name rows of this trial's database, so
+# they go when it goes. Kept, the next trial would refuse everything its samples send.
+forget_samples() {
+  [ -f "$env_file" ] || return 0
+  (umask 077 && grep -vE '^PROBECTL_TRIAL_((FLOW|DEVICE|LAPTOP)_ID|(OTLP|FLOW|DEVICE)_TOKEN)=' "$env_file" > "$env_file.new" || true)
+  mv "$env_file.new" "$env_file"
+}
 sql() { "${base[@]}" exec -T postgres psql -U probectl -d "$1" -qtA -v ON_ERROR_STOP=1; }
 control() { "${stack[@]}" exec -T -e PROBECTL_LOG_LEVEL=error control /usr/local/bin/app "$@"; }
 # agent_id NAME: that agent's ID once it has enrolled, else empty.
@@ -101,7 +108,7 @@ command="${1:-up}"
 case "$command" in
   up) ;;
   stop) "${project[@]}" stop; echo "Stopped. Your data is kept: ./scripts/trial.sh starts it again."; exit 0 ;;
-  down) "${project[@]}" down -v --remove-orphans; echo "Removed the trial and everything it stored."; exit 0 ;;
+  down) "${project[@]}" down -v --remove-orphans; forget_samples; echo "Removed the trial and everything it stored."; exit 0 ;;
   token)
     running control || die "the trial is not running. Start it with ./scripts/trial.sh"
     user="$(printf "SELECT id FROM users WHERE email='%s';" "$email" | sql probectl)"
@@ -176,7 +183,9 @@ if [ -n "$fresh" ]; then
   for _ in $(seq 1 45); do [[ "$(api GET /v1/results/latest)" == *'"result_id"'* ]] && break; sleep 2; done
 fi
 
-# Samples stay with the trial once added: a later start brings them up too.
+# Samples stay with the trial once added: a later start brings them up too, unless the
+# database they were added to is gone.
+[ -z "$(saved PROBECTL_TRIAL_FLOW_ID)" ] || [ -n "$(agent_id sample-flows)" ] || forget_samples
 if [ "$command" = samples ] || [ -n "$(saved PROBECTL_TRIAL_OTLP_TOKEN)" ]; then
   stack+=(-f deploy/compose/trial-samples.yml)
   say "Adding the sample senders"
