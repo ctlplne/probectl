@@ -126,7 +126,9 @@ describe('Admin identity surface', () => {
     renderApp('/admin?section=identity', {
       me: { permissions: ['directory.read', 'directory.write'] },
     })
-    expect(await screen.findByText(/identity administration/i)).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { name: 'Directory sync (SCIM)' }),
+    ).toBeInTheDocument()
     return capture
   }
 
@@ -316,12 +318,12 @@ describe('Admin identity surface', () => {
     expect(screen.getByText('contractor write guard')).toBeInTheDocument()
   })
 
-  test('a11y: identity administration card has no axe violations', async () => {
+  test('a11y: the identity cards have no axe violations', async () => {
     vi.stubGlobal('fetch', identityFetch({}))
     const { container } = renderApp('/admin?section=identity', {
       me: { permissions: ['directory.read', 'directory.write'] },
     })
-    await screen.findByText(/identity administration/i)
+    await screen.findByRole('heading', { name: 'Directory sync (SCIM)' })
     // TQ-12: scan only once the async-loaded surfaces have settled. The card's
     // SCIM-token and ABAC-policy tables arrive on separate fetches; running axe
     // on a half-populated card trips a transient violation under the full
@@ -353,7 +355,7 @@ test('a directory viewer can inspect identity but cannot submit or confirm mutat
   const backend = identityFetch(capture)
   vi.stubGlobal('fetch', backend)
   renderApp('/admin?section=identity', { me: { permissions: ['directory.read'] } })
-  expect(await screen.findByText(/Read-only directory/)).toBeInTheDocument()
+  expect(await screen.findByText(/takes the directory\.write permission/)).toBeInTheDocument()
   const tokenTable = await screen.findByRole('table', { name: 'SCIM bearer tokens' })
   expect(await within(tokenTable).findByText('okta')).toBeInTheDocument()
   for (const name of ['Save OIDC settings', 'Grant', 'Create SCIM token', 'Create ABAC policy']) {

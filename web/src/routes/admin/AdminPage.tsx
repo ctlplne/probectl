@@ -51,7 +51,10 @@ import { PublicDataCard } from '../PublicData'
 import { AIConsentCard } from './AIConsentCard'
 import { APITokensCard } from './APITokensCard'
 import { ProspectEngagementCard } from './ProspectEngagementCard'
-import { IdentityCard } from './IdentityCard'
+import { AccessPoliciesCard } from './AccessPoliciesCard'
+import { OidcCard } from './OidcCard'
+import { PeopleCard } from './PeopleCard'
+import { ScimCard } from './ScimCard'
 import { SamlCard } from './SamlCard'
 import { EntityRegistryCard } from './EntityRegistryCard'
 import { TenantTagsCard } from './TenantTagsCard'
@@ -1052,9 +1055,12 @@ function TenantAdminPage() {
           ) : null}
           {section === 'identity' ? (
             <>
-              <IdentityCard />
-              <APITokensCard />
+              <PeopleCard />
+              <OidcCard />
               <SamlCard />
+              <APITokensCard />
+              <ScimCard />
+              <AccessPoliciesCard />
               <KeysCard />
               <SecretBackendsCard />
               <Suspense fallback={null}>

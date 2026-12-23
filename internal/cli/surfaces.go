@@ -465,7 +465,7 @@ var surfaceCommands = map[string]surfaceCommand{
 		"settings":     {Method: http.MethodGet, Path: "/v1/identity/settings"},
 		"set-settings": {Method: http.MethodPut, Path: "/v1/identity/settings"},
 		"saml":         {Method: http.MethodGet, Path: "/v1/identity/saml", Description: "the tenant's SAML IdP and the service provider URLs to register at it"},
-		"set-saml":     {Method: http.MethodPut, Path: "/v1/identity/saml", Description: "set the SAML IdP (--body '{\"idp_metadata_xml\":\"<EntityDescriptor ...>\"}'); assertions must be signed"},
+		"set-saml":     {Method: http.MethodPut, Path: "/v1/identity/saml", Description: "set the SAML IdP (--body '{\"idp_metadata_xml\":\"<EntityDescriptor ...>\",\"base_url\":\"https://probectl.example.com\"}'); assertions must be signed"},
 		"remove-saml":  {Method: http.MethodDelete, Path: "/v1/identity/saml", Description: "remove the SAML IdP; sign-in falls back to OIDC"},
 	}},
 	"incident": {Name: "incident", Summary: "incidents and correlations", Ops: map[string]apiOp{

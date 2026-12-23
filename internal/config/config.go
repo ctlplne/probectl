@@ -1572,12 +1572,8 @@ func loadAuthIngressConfig(l *loader, cfg *Config) {
 		}
 	}
 	cfg.SAMLBaseURL = strings.TrimRight(l.str("PROBECTL_SAML_BASE_URL", ""), "/")
-	if cfg.SAMLBaseURL != "" {
-		u, err := url.Parse(cfg.SAMLBaseURL)
-		if err != nil || u.Scheme != "https" || u.Hostname() == "" || u.User != nil ||
-			u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
-			l.errf("PROBECTL_SAML_BASE_URL must be an HTTPS origin such as https://probectl.example.com (no path, query or credentials)")
-		}
+	if cfg.SAMLBaseURL != "" && !HTTPSOrigin(cfg.SAMLBaseURL) {
+		l.errf("PROBECTL_SAML_BASE_URL must be an HTTPS origin such as https://probectl.example.com (no path, query or credentials)")
 	}
 	cfg.SecurityContact = l.str("PROBECTL_SECURITY_CONTACT", "")
 	cfg.OTLPExportEndpoint = l.str("PROBECTL_OTLP_EXPORT_ENDPOINT", "")
@@ -3773,4 +3769,10 @@ func isLoopbackHost(host string) bool {
 	}
 	addr, err := netip.ParseAddr(strings.Trim(host, "[]"))
 	return err == nil && addr.Unmap().IsLoopback()
+}
+
+// HTTPSOrigin says whether address is one: https, a host and maybe a port, and nothing else.
+func HTTPSOrigin(address string) bool {
+	u, err := url.Parse(address)
+	return err == nil && u.Scheme == "https" && u.Hostname() != "" && u.User == nil && u.Path == "" && u.RawQuery == "" && u.Fragment == ""
 }

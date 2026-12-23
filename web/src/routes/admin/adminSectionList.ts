@@ -30,7 +30,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     id: 'identity',
     title: 'Identity & access',
     keywords:
-      'sso oidc scim abac rbac roles users people directory keys byok envelope secrets vault backends break-glass consent provider access',
+      'sso oidc saml okta entra login sign-in password invite scim abac rbac roles users people directory api tokens keys byok envelope secrets vault backends break-glass consent provider access',
   },
   {
     id: 'inventory',

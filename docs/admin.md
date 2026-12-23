@@ -194,7 +194,7 @@ SCIM, no control-host access and no SQL:
 
 | Surface | How |
 | --- | --- |
-| UI | **Admin & Settings**, the **Identity administration** card. The **Grant a role** form takes an email, a role and a scope. The **People & roles** table lists each person, and each role on a person has a remove button ([`IdentityCard.tsx`](../web/src/routes/admin/IdentityCard.tsx) lines 533-600). |
+| UI | **Admin & Settings → Identity & access → People and roles**. The **Grant a role** form takes an email, a role and a scope. Somebody new is added, and the page shows what to send them: where to sign in, and with which login. probectl keeps no passwords, so that login has to know them too. The table lists each person, and each role on a person has a remove button ([`PeopleCard.tsx`](../web/src/routes/admin/PeopleCard.tsx)). |
 | API | `GET` and `POST /v1/directory/users`, `GET /v1/directory/roles`, `POST /v1/directory/users/{id}/roles`, `DELETE /v1/directory/users/{id}/roles/{role}` |
 | CLI | `probectl directory users`, `roles`, `create-user`, `grant <id>`, `revoke <id> <role>` |
 
@@ -241,7 +241,7 @@ access](features/identity-and-access.md#hierarchy-and-delegated-administration).
 
 An identity provider can create and remove users and map groups to roles over
 [SCIM](glossary.md#scim) 2.0 at `/scim/v2/...`, authenticated by a per-tenant
-bearer token. The **Identity administration** card creates and revokes those
+bearer token. The **Directory sync (SCIM)** card creates and revokes those
 tokens: `/v1/directory/scim-tokens`, or `probectl scim tokens`, `create-token`
 and `revoke-token <id>`. A token can be limited to the roles you name, and then
 cannot touch an administrator. The control plane shows the plaintext once and stores
@@ -347,8 +347,8 @@ default, including `PROBECTL_SESSION_TTL` and `PROBECTL_SESSION_IDLE_TIMEOUT`,
 is in [Configuration](configuration.md#sso--rbac).
 
 **A tenant can use its own provider.** A tenant administrator
-(`directory.write`) sets it in the **Identity administration** card, with `PUT
-/v1/identity/settings`, or with `probectl identity settings` and `set-settings`
+(`directory.write`) sets it in the card **Your own login: OpenID Connect**, with
+`PUT /v1/identity/settings`, or with `probectl identity settings` and `set-settings`
 ([`tenantidpapi.go`](../internal/control/tenantidpapi.go)):
 
 | Field | Rule |

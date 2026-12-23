@@ -49,7 +49,7 @@ describe('per-tenant keys / BYOK (S-T6)', () => {
     vi.stubGlobal('fetch', defaultFetch())
     renderApp('/admin?section=identity')
     // Anchor on a sibling card so the page is fully rendered first.
-    expect(await screen.findByText('Identity administration')).toBeInTheDocument()
+    expect(await screen.findByText('People and roles')).toBeInTheDocument()
     expect(screen.queryByText(/encryption keys/i)).not.toBeInTheDocument()
   })
 

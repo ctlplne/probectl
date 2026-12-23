@@ -20,28 +20,39 @@ SAML user is created with no roles, as with OIDC, and an admin grants access.
 
 ## Turn it on
 
-The [control plane](../glossary.md#control-plane) needs to know its public [HTTPS](../glossary.md#tls) origin, so the IdP can be
-told where to send people back. Set `PROBECTL_SAML_BASE_URL`, for example
-`https://probectl.example.com`. A tenant on its own branded host uses that
-host instead, and needs no setting.
+As a tenant admin with the `directory.write` permission, open **Admin →
+Identity & access → Your own login: SAML**. No server setting and no restart is
+needed.
 
-Then, as a tenant admin with the `directory.write` permission:
-
-1. Open **Admin → Identity → SAML sign-in**. It shows this tenant's
-   **Entity ID (audience)** and **Assertion consumer service** URL, and links
-   the service provider metadata. Register these at your IdP as a new SAML
-   application, or give it the metadata URL.
-2. Paste the IdP's metadata (XML) into **Identity provider metadata**. It must
+1. Check **Address people sign in at**. It starts with the address you have the
+   console open at. The IdP is told to send people back there, so it has to be
+   the [HTTPS](../glossary.md#tls) address that everybody uses.
+2. Register the two values below it at your IdP as a new SAML application: the
+   **Entity ID (audience)** and the **Assertion consumer service URL**.
+3. Paste the IdP's metadata (XML) into **Identity provider metadata**. It must
    describe one IdP with an HTTPS single sign-on service using the
    HTTP-Redirect binding and a signing certificate, or it is refused.
-3. Leave **Sign this tenant in with SAML** ticked and save.
+4. Leave **Sign this tenant in with SAML** ticked and save. The same two values
+   can now be opened as a metadata file, for an IdP that prefers one.
 
-The same is available on the [API](../glossary.md#api) (`GET`, `PUT` and `DELETE /v1/identity/saml`)
+The address comes from the first of these that is set:
+
+| Where | Who decides |
+| --- | --- |
+| The tenant's own branded host, for sign-ins that start there | The provider, with the tenant's domain |
+| `PROBECTL_SAML_BASE_URL`, such as `https://probectl.example.com` | The operator, for every tenant. The console then shows no address field, and the [API](../glossary.md#api) refuses another address. |
+| `base_url` in the tenant's SAML settings | The tenant's admin, for this tenant only |
+
+The [control plane](../glossary.md#control-plane) never takes the address from a
+request's host name, because whoever sends the request chooses that.
+
+The same is available on the API (`GET`, `PUT` and `DELETE /v1/identity/saml`)
 and the command line:
 
 ```bash
 probectl identity saml
-probectl identity set-saml --body "$(jq -n --rawfile m idp-metadata.xml '{idp_metadata_xml: $m}')"
+probectl identity set-saml --body "$(jq -n --rawfile m idp-metadata.xml \
+  '{idp_metadata_xml: $m, base_url: "https://probectl.example.com"}')"
 probectl identity remove-saml
 ```
 
@@ -92,7 +103,7 @@ the signed assertion and the browser's own request, not by a session cookie.
 
 | What you see | Cause | Fix |
 | --- | --- | --- |
-| `SAML sign-in needs PROBECTL_SAML_BASE_URL` | No public origin is set and the request is not on a branded host. | Set `PROBECTL_SAML_BASE_URL`. |
+| `SAML sign-in needs the address that people sign in at` | Nobody gave one, and the request is not on a branded host. | Save it with the tenant's SAML settings, or set `PROBECTL_SAML_BASE_URL`. |
 | `SAML sign-in is not configured for this tenant` | SAML is off or not set for the tenant. | Turn it on in Admin → Identity. |
 | `SAML sign-in refused: the assertion is not signed` | The IdP signs only the response. | Tell the IdP to sign the assertion. |
 | `SAML sign-in refused: the IdP sent a transient NameID` | The NameID format is transient. | Send a persistent or email NameID. |
@@ -104,13 +115,14 @@ the signed assertion and the browser's own request, not by a session cookie.
 
 | Key | Meaning |
 | --- | --- |
-| `PROBECTL_SAML_BASE_URL` | The control plane's public HTTPS origin for SAML service provider URLs. Empty turns SAML off outside branded hosts. |
+| `PROBECTL_SAML_BASE_URL` | The control plane's public HTTPS origin for every tenant's SAML service provider URLs. Left empty, each tenant's admin gives the address. |
 
 The proof is `TestSAMLSignInIsTenantBoundSignedAndSingleUse` (real
 [PostgreSQL](../glossary.md#postgres) and a real SAML IdP: admin setup through the API, `/auth/login`
 hand-off, SP-initiated sign-in to a session, then a replay, another tenant's
 consumer service, an unsolicited response and an unsigned assertion all
-refused), and the `TestSAML*` tests in
+refused), `TestATenantAdminGivesTheAddressOfItsSAMLSignIn` (the same without the
+operator's setting, with requests that name another host), and the `TestSAML*` tests in
 [`saml_test.go`](../../internal/auth/saml_test.go), including a signed
 response around an unsigned assertion, which the underlying library alone
 would accept.

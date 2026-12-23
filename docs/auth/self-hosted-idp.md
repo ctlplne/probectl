@@ -167,7 +167,7 @@ Two kinds of IdP exist, and they are reached differently on purpose.
 
 | | Deployment IdP | Tenant IdP |
 | --- | --- | --- |
-| Set by | The operator: `PROBECTL_OIDC_ISSUER`, `PROBECTL_OIDC_CLIENT_ID`, `PROBECTL_OIDC_CLIENT_SECRET`, `PROBECTL_OIDC_REDIRECT_URL`, `PROBECTL_OIDC_CA_FILE` | A tenant admin: **Admin & Settings → Identity administration**, `PUT /v1/identity/settings`, or `probectl identity set-settings` |
+| Set by | The operator: `PROBECTL_OIDC_ISSUER`, `PROBECTL_OIDC_CLIENT_ID`, `PROBECTL_OIDC_CLIENT_SECRET`, `PROBECTL_OIDC_REDIRECT_URL`, `PROBECTL_OIDC_CA_FILE` | A tenant admin: **Admin & Settings → Identity & access → Your own login: OpenID Connect**, `PUT /v1/identity/settings`, or `probectl identity set-settings` |
 | Used when | No enabled tenant row exists | An enabled tenant row exists; it wins for that tenant |
 | Address it may have | In-cluster [DNS](../glossary.md#dns), RFC1918 (private), or loopback | A public address only |
 | Outbound client | `DeploymentIDPClient`: verified TLS, optional [CA](../glossary.md#ca) bundle ([`oidc.go:63-65`](../../internal/auth/oidc.go)) | `GuardedHTTPClient`: verified TLS plus a dialer that refuses reserved addresses ([`oidc.go:39`](../../internal/auth/oidc.go)) |

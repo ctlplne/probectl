@@ -281,7 +281,7 @@ role, and deactivating a user deletes their sessions at once
 ([SCIM and ABAC](../scim-abac.md#deprovision--immediate-revocation)). A user who
 signs in without a SCIM group or a grant has no roles
 ([Self-hosted identity provider](../auth/self-hosted-idp.md)). You can also use
-`probectl scim create-token`, the console's **Identity administration** card, or
+`probectl scim create-token`, the console's **Directory sync (SCIM)** card, or
 `probectl-control scim-token`.
 
 ## Step 7: export usage for billing

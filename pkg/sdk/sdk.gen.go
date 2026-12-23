@@ -6100,6 +6100,8 @@ type TenantKeyList struct {
 
 type TenantSAMLSettings struct {
 	AcsUrl         string `json:"acs_url,omitempty"`
+	BaseUrl        string `json:"base_url,omitempty"`
+	BaseUrlFixed   bool   `json:"base_url_fixed"`
 	Configured     bool   `json:"configured"`
 	EmailAttribute string `json:"email_attribute,omitempty"`
 	Enabled        bool   `json:"enabled"`
@@ -6108,11 +6110,13 @@ type TenantSAMLSettings struct {
 	LoginUrl       string `json:"login_url,omitempty"`
 	NameAttribute  string `json:"name_attribute,omitempty"`
 	SpEntityId     string `json:"sp_entity_id,omitempty"`
+	SpPath         string `json:"sp_path"`
 	Unavailable    string `json:"unavailable,omitempty"`
 	UpdatedAt      string `json:"updated_at,omitempty"`
 }
 
 type TenantSAMLSettingsRequest struct {
+	BaseUrl        string `json:"base_url,omitempty"`
 	EmailAttribute string `json:"email_attribute,omitempty"`
 	Enabled        *bool  `json:"enabled,omitempty"`
 	IdpMetadataXml string `json:"idp_metadata_xml"`

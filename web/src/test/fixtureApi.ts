@@ -3543,6 +3543,9 @@ export function fixtureFetch(
       return jsonResponse({
         configured: false,
         enabled: false,
+        base_url: 'https://probectl.test',
+        base_url_fixed: true,
+        sp_path: '/auth/saml/00000000-0000-0000-0000-000000000001',
         sp_entity_id:
           'https://probectl.test/auth/saml/00000000-0000-0000-0000-000000000001/metadata',
         acs_url: 'https://probectl.test/auth/saml/00000000-0000-0000-0000-000000000001/acs',

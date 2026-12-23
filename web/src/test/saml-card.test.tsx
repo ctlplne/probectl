@@ -17,6 +17,9 @@ afterEach(() => vi.unstubAllGlobals())
 
 const TENANT = '00000000-0000-0000-0000-000000000001'
 const sp = {
+  base_url: 'https://probectl.test',
+  base_url_fixed: true,
+  sp_path: `/auth/saml/${TENANT}`,
   sp_entity_id: `https://probectl.test/auth/saml/${TENANT}/metadata`,
   acs_url: `https://probectl.test/auth/saml/${TENANT}/acs`,
   login_url: `https://probectl.test/auth/saml/${TENANT}/login`,
@@ -103,22 +106,60 @@ test('an admin sees what to register, pastes IdP metadata and turns SAML on', as
   expect(screen.getByText('On')).toBeInTheDocument()
 })
 
-test('a reader without directory.write cannot change SAML, and a missing base URL is explained', async () => {
+test('without an address from the operator, the admin gives it here', async () => {
+  const fallback = defaultFetch()
+  const path = `/auth/saml/${TENANT}`
+  const puts: Record<string, unknown>[] = []
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+    if (pathOf(input) !== '/v1/identity/saml') return fallback(input, init)
+    if (init?.method !== 'PUT')
+      return Promise.resolve(jsonResponse({ configured: false, enabled: false, sp_path: path }))
+    const body = JSON.parse(String(init.body)) as Record<string, unknown>
+    puts.push(body)
+    return Promise.resolve(
+      jsonResponse({
+        ...body,
+        configured: true,
+        idp_entity_id: 'https://idp.example/metadata',
+        sp_path: path,
+        sp_entity_id: `${String(body.base_url)}${path}/metadata`,
+        updated_at: '2026-12-23T10:00:00Z',
+      }),
+    )
+  })
+  renderCard(['directory.read', 'directory.write'])
+  // It starts with the address of the console itself, and says when others cannot use that.
+  const address = await screen.findByLabelText('Address people sign in at')
+  expect(address).toHaveValue(window.location.origin)
+  expect(screen.getByText(/works only on this computer/)).toBeInTheDocument()
+  await userEvent.clear(address)
+  await userEvent.type(address, 'https://probectl.acme.example/')
+  const entity = `https://probectl.acme.example${path}/metadata`
+  expect(screen.getByLabelText('Entity ID (audience)')).toHaveTextContent(entity)
+  expect(screen.getByLabelText('Assertion consumer service URL (HTTP POST)')).toHaveTextContent(
+    `https://probectl.acme.example${path}/acs`,
+  )
+  // Nothing serves the file before the address is saved.
+  expect(screen.queryByRole('link', { name: 'Open these as a metadata file' })).toBeNull()
+  await userEvent.click(screen.getByLabelText('Identity provider metadata (XML)'))
+  await userEvent.paste(metadata)
+  await userEvent.click(screen.getByRole('button', { name: 'Save SAML settings' }))
+  await waitFor(() => expect(puts).toHaveLength(1))
+  expect(puts[0]).toMatchObject({ base_url: 'https://probectl.acme.example', enabled: true })
+  expect(
+    await screen.findByRole('link', { name: 'Open these as a metadata file' }),
+  ).toHaveAttribute('href', entity)
+})
+
+test('a reader without directory.write cannot change SAML', async () => {
   const fallback = defaultFetch()
   vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
     if (pathOf(input) === '/v1/identity/saml')
-      return Promise.resolve(
-        jsonResponse({
-          configured: false,
-          enabled: false,
-          unavailable:
-            "SAML sign-in needs PROBECTL_SAML_BASE_URL, the control plane's public HTTPS origin",
-        }),
-      )
+      return Promise.resolve(jsonResponse({ configured: false, enabled: false }))
     return fallback(input, init)
   })
   renderCard(['directory.read'])
-  expect(await screen.findByText(/needs PROBECTL_SAML_BASE_URL/)).toBeInTheDocument()
+  expect(await screen.findByLabelText('Address people sign in at')).toBeDisabled()
   expect(screen.getByLabelText('Identity provider metadata (XML)')).toBeDisabled()
   expect(screen.queryByRole('button', { name: 'Save SAML settings' })).toBeNull()
 })

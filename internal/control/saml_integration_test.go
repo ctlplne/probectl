@@ -233,6 +233,82 @@ func TestSAMLSignInIsTenantBoundSignedAndSingleUse(t *testing.T) {
 	}
 }
 
+// A tenant admin gives the address that people sign in at, so SAML needs no setting of the
+// operator and no restart. The Host of a request never decides it, another tenant is not
+// affected, and the operator's own address goes first.
+func TestATenantAdminGivesTheAddressOfItsSAMLSignIn(t *testing.T) {
+	srv, db := setupSessionAPI(t, auth.Identity{})
+	srv.cfg.SAMLBaseURL = ""
+	h := srv.Handler()
+	tenant, other := freshTenant(t, db, "saml-own"), freshTenant(t, db, "saml-other")
+	idp := samlidp.New(t)
+	admin := createUserWithPerms(t, db, tenant, "root@saml-own.test", nil, "directory.read", "directory.write")
+	sess, err := srv.sessions.Issue(t.Context(), auth.Session{TenantID: tenant, UserID: admin, Email: "root@saml-own.test", ExpiresAt: time.Now().Add(time.Hour)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cookie := &http.Cookie{Name: auth.SessionCookie, Value: sess}
+	call := func(method, address string, want int) (settings samlSettingsResponse) {
+		t.Helper()
+		body := ""
+		if method == http.MethodPut {
+			raw, _ := json.Marshal(map[string]any{"idp_metadata_xml": string(idp.Metadata), "base_url": address})
+			body = string(raw)
+		}
+		rec := sessionReq(t, h, method, "/v1/identity/saml", cookie, body)
+		if next := sessionCookieFrom(rec); next != nil {
+			cookie.Value = next.Value
+		}
+		if rec.Code != want {
+			t.Fatalf("%s with address %q = %d %s, want %d", method, address, rec.Code, rec.Body, want)
+		}
+		if want == http.StatusOK {
+			if err := json.Unmarshal(rec.Body.Bytes(), &settings); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return settings
+	}
+	path := "/auth/saml/" + tenant
+	if got := call(http.MethodGet, "", http.StatusOK); got.SPPath != path || got.BaseURL != "" || got.BaseURLFixed || got.SPEntityID != "" || got.Unavailable == "" {
+		t.Fatalf("before anybody gave an address: %+v", got)
+	}
+	for _, bad := range []string{"http://probectl.own.test", "https://probectl.own.test/console", "https://me@probectl.own.test", "probectl.own.test"} {
+		call(http.MethodPut, bad, http.StatusUnprocessableEntity)
+	}
+	got := call(http.MethodPut, "https://probectl.own.test:8443/", http.StatusOK)
+	if got.BaseURL != "https://probectl.own.test:8443" || got.BaseURLFixed || got.SPEntityID != "https://probectl.own.test:8443"+path+"/metadata" || got.Unavailable != "" {
+		t.Fatalf("saved: %+v", got)
+	}
+
+	// Whatever host a request names, the provider is told the saved address.
+	metadata := func(tenant string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "https://evil.test/auth/saml/"+tenant+"/metadata", nil)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec
+	}
+	rec := metadata(tenant)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "https://probectl.own.test:8443"+path+"/acs") || strings.Contains(rec.Body.String(), "evil.test") {
+		t.Fatalf("metadata = %d %s", rec.Code, rec.Body)
+	}
+	if rec := metadata(other); rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("metadata of a tenant without an address = %d %s, want 503", rec.Code, rec.Body)
+	}
+	idp.Register(t, rec.Body.Bytes())
+	browser := &samlBrowser{t: t, h: h, tenant: tenant}
+	if done := browser.post(tenant, idp.SignIn(t, browser.start()), nil); done.Code != http.StatusSeeOther || sessionCookieFrom(done) == nil {
+		t.Fatalf("sign-in at the saved address = %d %s", done.Code, done.Body)
+	}
+
+	srv.cfg.SAMLBaseURL = "https://operator.test"
+	if got := call(http.MethodGet, "", http.StatusOK); got.BaseURL != "https://operator.test" || !got.BaseURLFixed || got.SPEntityID != "https://operator.test"+path+"/metadata" {
+		t.Fatalf("with the operator's address: %+v", got)
+	}
+	call(http.MethodPut, "https://probectl.own.test:8443", http.StatusUnprocessableEntity)
+	call(http.MethodPut, "", http.StatusOK)
+}
+
 func samlInResponseTo(t *testing.T, encoded string) string {
 	t.Helper()
 	raw, err := base64.StdEncoding.DecodeString(encoded)

@@ -16,11 +16,17 @@ export interface TenantSAMLSettings {
   email_attribute?: string
   name_attribute?: string
   updated_at?: string
-  /** What the IdP admin registers for this tenant, on this host. */
+  /** The address people sign in at; empty until somebody gives it. */
+  base_url?: string
+  /** The operator, or the tenant's own domain, decides the address. */
+  base_url_fixed: boolean
+  /** This tenant's part of every address below: they all start with base_url and this. */
+  sp_path: string
+  /** What the IdP admin registers for this tenant. */
   sp_entity_id?: string
   acs_url?: string
   login_url?: string
-  /** Why the service provider URLs cannot be computed (no base URL). */
+  /** Why the addresses above are missing. */
   unavailable?: string
 }
 
@@ -29,6 +35,7 @@ export interface TenantSAMLSettingsInput {
   email_attribute?: string
   name_attribute?: string
   enabled?: boolean
+  base_url?: string
 }
 
 const key = ['identity', 'saml']

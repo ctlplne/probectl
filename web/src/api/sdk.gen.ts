@@ -5895,6 +5895,8 @@ export interface TenantKeyList {
 
 export interface TenantSAMLSettings {
   acs_url?: string
+  base_url?: string
+  base_url_fixed: boolean
   configured: boolean
   email_attribute?: string
   enabled: boolean
@@ -5903,11 +5905,13 @@ export interface TenantSAMLSettings {
   login_url?: string
   name_attribute?: string
   sp_entity_id?: string
+  sp_path: string
   unavailable?: string
   updated_at?: string
 }
 
 export interface TenantSAMLSettingsRequest {
+  base_url?: string
   email_attribute?: string
   enabled?: boolean
   idp_metadata_xml: string

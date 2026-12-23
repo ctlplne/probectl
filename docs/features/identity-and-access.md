@@ -129,7 +129,7 @@ token. Roles arrive in one of three ways:
    ([`scim.go:299`, `318`, `324-333`](../../internal/control/scim.go)). When the
    revocation succeeds, the user's next request fails.
 2. **A tenant administrator** grants a role in the product: **Admin → Identity
-   → People & roles**, `/v1/directory/users`, or `probectl directory`
+   & access → People and roles**, `/v1/directory/users`, or `probectl directory`
    ([`v1.go:243-247`](../../internal/control/v1.go)). The last active administrator of a
    tenant cannot be removed through the directory or SCIM user/group routes
    ([`directoryapi.go`](../../internal/control/directoryapi.go),

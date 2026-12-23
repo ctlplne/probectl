@@ -18,6 +18,7 @@ import (
 
 	"github.com/ctlplne/probectl/internal/apierror"
 	"github.com/ctlplne/probectl/internal/auth"
+	"github.com/ctlplne/probectl/internal/config"
 	"github.com/ctlplne/probectl/internal/store"
 	"github.com/ctlplne/probectl/internal/tenancy"
 )
@@ -40,6 +41,9 @@ type samlSettingsRequest struct {
 	EmailAttribute string `json:"email_attribute"`
 	NameAttribute  string `json:"name_attribute"`
 	Enabled        *bool  `json:"enabled"`
+	// BaseURL is the address people sign in at. Where the operator set
+	// PROBECTL_SAML_BASE_URL it can only be left out or the same.
+	BaseURL string `json:"base_url"`
 }
 
 type samlSettingsResponse struct {
@@ -50,6 +54,12 @@ type samlSettingsResponse struct {
 	EmailAttribute string     `json:"email_attribute"`
 	NameAttribute  string     `json:"name_attribute"`
 	UpdatedAt      *time.Time `json:"updated_at,omitempty"`
+	// BaseURL is the address people sign in at, empty until somebody gives it, and
+	// BaseURLFixed that the operator or the tenant's own domain decides it. Every
+	// address below is BaseURL, then SPPath.
+	BaseURL      string `json:"base_url,omitempty"`
+	BaseURLFixed bool   `json:"base_url_fixed"`
+	SPPath       string `json:"sp_path"`
 	// What the IdP admin registers for this tenant, on this host.
 	SPEntityID  string `json:"sp_entity_id,omitempty"`
 	ACSURL      string `json:"acs_url,omitempty"`
@@ -59,36 +69,42 @@ type samlSettingsResponse struct {
 
 // samlEndpoints are a tenant's service provider URLs: on the tenant's own
 // brand host when the request came in there, otherwise on
-// PROBECTL_SAML_BASE_URL. A request Host is never trusted otherwise.
+// PROBECTL_SAML_BASE_URL, otherwise at the address that the tenant's admin gave.
+// A request Host is never trusted otherwise.
 type samlEndpoints struct {
+	base            string
+	fixed           bool // by the operator or the tenant's own domain
 	entityID, login string
 	acs             url.URL
 }
 
-func (s *Server) samlEndpointsFor(r *http.Request, tenant string) (samlEndpoints, error) {
+func samlPath(tenant string) string { return "/auth/saml/" + tenant }
+
+func (s *Server) samlEndpointsFor(r *http.Request, tenant string, settings *store.TenantSAML) (samlEndpoints, error) {
 	mapped, err := s.brandLoginTenant(r)
 	if err != nil {
 		return samlEndpoints{}, err
 	}
-	var base *url.URL
+	out := samlEndpoints{fixed: true}
 	switch {
 	case mapped != "" && mapped != tenant:
 		return samlEndpoints{}, apierror.NotFound("sign-in tenant unavailable on this host")
 	case mapped != "":
-		base = &url.URL{Scheme: "https", Host: r.Host}
+		out.base = "https://" + r.Host
 	case s.cfg != nil && s.cfg.SAMLBaseURL != "":
-		if base, err = url.Parse(s.cfg.SAMLBaseURL); err != nil {
-			return samlEndpoints{}, apierror.Unavailable("PROBECTL_SAML_BASE_URL is not usable")
-		}
+		out.base = s.cfg.SAMLBaseURL
+	case settings != nil && settings.BaseURL != "":
+		out.base, out.fixed = settings.BaseURL, false
 	default:
-		return samlEndpoints{}, apierror.Unavailable("SAML sign-in needs PROBECTL_SAML_BASE_URL, the control plane's public HTTPS origin")
+		return samlEndpoints{}, apierror.Unavailable("SAML sign-in needs the address that people sign in at: save it with the tenant's SAML settings, or set PROBECTL_SAML_BASE_URL")
 	}
-	prefix := base.String() + "/auth/saml/" + tenant
+	prefix := out.base + samlPath(tenant)
 	acs, err := url.Parse(prefix + "/acs")
 	if err != nil {
 		return samlEndpoints{}, err
 	}
-	return samlEndpoints{entityID: prefix + "/metadata", login: prefix + "/login", acs: *acs}, nil
+	out.entityID, out.login, out.acs = prefix+"/metadata", prefix+"/login", *acs
+	return out, nil
 }
 
 func (s *Server) loadTenantSAML(ctx context.Context, tenant string) (*store.TenantSAML, error) {
@@ -134,7 +150,7 @@ func (s *Server) tenantSAMLProvider(r *http.Request, tenant string) (*auth.SAMLS
 	if !settings.Enabled {
 		return nil, apierror.NotFound("SAML sign-in is not configured for this tenant")
 	}
-	ep, err := s.samlEndpointsFor(r, tenant)
+	ep, err := s.samlEndpointsFor(r, tenant, settings)
 	if err != nil {
 		return nil, err
 	}
@@ -161,7 +177,7 @@ func (s *Server) samlLoginFor(ctx context.Context, tenant string) (string, error
 	if !settings.Enabled {
 		return "", nil
 	}
-	return "/auth/saml/" + tenant + "/login", nil
+	return samlPath(tenant) + "/login", nil
 }
 
 func samlTenantParam(r *http.Request) (string, error) {
@@ -262,13 +278,21 @@ func (s *Server) handleSAMLACS(w http.ResponseWriter, r *http.Request) error {
 }
 
 // handleSAMLMetadata serves the tenant's service provider metadata for the
-// IdP admin; it works before any IdP is configured.
+// IdP admin; where the operator or a brand host decides the address, it works
+// before any IdP is configured.
 func (s *Server) handleSAMLMetadata(w http.ResponseWriter, r *http.Request) error {
 	tenant, err := samlTenantParam(r)
 	if err != nil {
 		return err
 	}
-	ep, err := s.samlEndpointsFor(r, tenant)
+	var settings *store.TenantSAML
+	if s.pool != nil && (s.cfg == nil || s.cfg.SAMLBaseURL == "") {
+		settings, err = s.loadTenantSAML(r.Context(), tenant)
+		if de, ok := apierror.As(err); err != nil && (!ok || de.Kind != apierror.KindNotFound) {
+			return err
+		}
+	}
+	ep, err := s.samlEndpointsFor(r, tenant, settings)
 	if err != nil {
 		return err
 	}
@@ -282,22 +306,23 @@ func (s *Server) handleSAMLMetadata(w http.ResponseWriter, r *http.Request) erro
 }
 
 func (s *Server) samlSettingsResponse(r *http.Request, tenant string, settings *store.TenantSAML) samlSettingsResponse {
-	out := samlSettingsResponse{}
+	out := samlSettingsResponse{SPPath: samlPath(tenant)}
 	if settings != nil {
 		updated := settings.UpdatedAt
 		out = samlSettingsResponse{
 			Configured: true, Enabled: settings.Enabled, IDPEntityID: settings.IDPEntityID,
 			IDPMetadataXML: settings.IDPMetadataXML, EmailAttribute: settings.EmailAttribute,
-			NameAttribute: settings.NameAttribute, UpdatedAt: &updated,
+			NameAttribute: settings.NameAttribute, UpdatedAt: &updated, SPPath: out.SPPath,
 		}
 	}
-	ep, err := s.samlEndpointsFor(r, tenant)
+	ep, err := s.samlEndpointsFor(r, tenant, settings)
 	if err != nil {
 		if de, ok := apierror.As(err); ok {
 			out.Unavailable = de.Message
 		}
 		return out
 	}
+	out.BaseURL, out.BaseURLFixed = ep.base, ep.fixed
 	out.SPEntityID, out.ACSURL, out.LoginURL = ep.entityID, ep.acs.String(), ep.login
 	return out
 }
@@ -344,6 +369,13 @@ func (s *Server) handlePutSAMLSettings(w http.ResponseWriter, r *http.Request) e
 	if len(in.EmailAttribute) > 256 || len(in.NameAttribute) > 256 {
 		return apierror.Validation("attribute names are at most 256 characters")
 	}
+	in.BaseURL = strings.TrimRight(strings.TrimSpace(in.BaseURL), "/")
+	if in.BaseURL != "" && (len(in.BaseURL) > 512 || !config.HTTPSOrigin(in.BaseURL)) {
+		return apierror.Validation("base_url is the HTTPS address that people sign in at, such as https://probectl.example.com, without a path")
+	}
+	if s.cfg != nil && s.cfg.SAMLBaseURL != "" && in.BaseURL != "" && in.BaseURL != s.cfg.SAMLBaseURL {
+		return apierror.Validation("the operator decides the address that people sign in at: " + s.cfg.SAMLBaseURL)
+	}
 	idp, err := auth.ParseIDPMetadata([]byte(in.IDPMetadataXML))
 	if err != nil {
 		return apierror.Validation(err.Error())
@@ -357,13 +389,13 @@ func (s *Server) handlePutSAMLSettings(w http.ResponseWriter, r *http.Request) e
 		var err error
 		settings, err = (store.TenantSAMLs{}).Put(ctx, sc, store.TenantSAMLInput{
 			IDPMetadataXML: in.IDPMetadataXML, IDPEntityID: idp.EntityID,
-			EmailAttribute: in.EmailAttribute, NameAttribute: in.NameAttribute, Enabled: enabled,
+			EmailAttribute: in.EmailAttribute, NameAttribute: in.NameAttribute, Enabled: enabled, BaseURL: in.BaseURL,
 		})
 		if err != nil {
 			return err
 		}
 		return s.recordAudit(ctx, sc, r, "identity.saml_update", sc.Tenant.String(), map[string]any{
-			"idp_entity_id": idp.EntityID, "enabled": enabled,
+			"idp_entity_id": idp.EntityID, "enabled": enabled, "base_url": in.BaseURL,
 		})
 	}); err != nil {
 		return err

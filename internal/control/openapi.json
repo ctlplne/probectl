@@ -11139,7 +11139,7 @@
         "x-required-permission": "directory.read",
         "operationId": "getTenantSAMLSettings",
         "summary": "Read the tenant's SAML identity provider",
-        "description": "A tenant's SAML 2.0 identity provider. Sign-in is SP-initiated from /auth/saml/{tenant}/login (and /auth/login hands a SAML tenant there); the IdP posts back to /auth/saml/{tenant}/acs. Every assertion must carry its own valid signature from a certificate in this metadata, be addressed to this tenant's service provider, answer the request the browser started and be used once; encrypted assertions and transient NameIDs are refused. The verified identity is bound and provisioned exactly as for OIDC. The response also carries the service provider entity ID, ACS URL and login URL to register at the IdP, computed for the host the request arrived on; unavailable says why they cannot be computed (no PROBECTL_SAML_BASE_URL). Requires directory.read.",
+        "description": "A tenant's SAML 2.0 identity provider. Sign-in is SP-initiated from /auth/saml/{tenant}/login (and /auth/login hands a SAML tenant there); the IdP posts back to /auth/saml/{tenant}/acs. Every assertion must carry its own valid signature from a certificate in this metadata, be addressed to this tenant's service provider, answer the request the browser started and be used once; encrypted assertions and transient NameIDs are refused. The verified identity is bound and provisioned exactly as for OIDC. The response also carries the service provider entity ID, ACS URL and login URL to register at the IdP, which start with base_url: the tenant's own domain when the request arrived there, else the operator's PROBECTL_SAML_BASE_URL, else the address saved with these settings. unavailable says that nobody gave one yet. Requires directory.read.",
         "tags": [
           "identity"
         ],
@@ -35197,6 +35197,11 @@
           "enabled": {
             "type": "boolean",
             "description": "Defaults to true. A disabled IdP keeps its settings and signs no one in."
+          },
+          "base_url": {
+            "type": "string",
+            "maxLength": 512,
+            "description": "The HTTPS address that people sign in at, such as https://probectl.example.com, without a path. The IdP is told to send them back there. Leave it out where the operator set PROBECTL_SAML_BASE_URL, which decides."
           }
         }
       },
@@ -35204,7 +35209,9 @@
         "type": "object",
         "required": [
           "configured",
-          "enabled"
+          "enabled",
+          "base_url_fixed",
+          "sp_path"
         ],
         "properties": {
           "configured": {
@@ -35228,6 +35235,18 @@
           "updated_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "base_url": {
+            "type": "string",
+            "description": "The address that people sign in at. Absent until somebody gives it."
+          },
+          "base_url_fixed": {
+            "type": "boolean",
+            "description": "True where the operator or the tenant's own domain decides that address."
+          },
+          "sp_path": {
+            "type": "string",
+            "description": "This tenant's part of the addresses below: each is base_url, then this, then /metadata, /acs or /login."
           },
           "sp_entity_id": {
             "type": "string",

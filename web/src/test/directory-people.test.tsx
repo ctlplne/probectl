@@ -7,7 +7,7 @@
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, test, vi } from 'vitest'
-import { defaultFetch } from './fetchStub'
+import { defaultFetch, jsonResponse, pathOf } from './fetchStub'
 import { renderApp } from './renderApp'
 
 /** DPR-027: a tenant administrator manages people and roles in Admin → Identity
@@ -29,6 +29,45 @@ describe('people & roles', () => {
     await userEvent.click(within(form).getByRole('button', { name: 'Grant' }))
     const row = await within(table).findByText('ada@example.com')
     expect(row.closest('tr')).toHaveTextContent('editor')
+  })
+
+  test('says what to tell a new person, and nothing for one who can sign in already', async () => {
+    const backend = defaultFetch()
+    const settings: Record<string, unknown>[] = [
+      { source: 'environment', configured: true, issuer: 'https://login.acme.example/realms/a' },
+      { source: 'none', configured: false },
+    ]
+    for (const oidc of settings) {
+      vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+        pathOf(input) === '/v1/identity/settings' && (init?.method ?? 'GET') === 'GET'
+          ? Promise.resolve(jsonResponse(oidc))
+          : backend(input, init),
+      )
+      const { unmount } = renderApp('/admin?section=identity', {
+        me: { permissions: ['directory.read', 'directory.write', 'audit.read'] },
+      })
+      const form = await screen.findByRole('form', { name: 'Grant a role' })
+      await waitFor(() => expect(within(form).getByRole('button')).toBeEnabled())
+      const add = async (email: string) => {
+        await userEvent.type(within(form).getByLabelText('Teammate email'), email)
+        await userEvent.click(within(form).getByRole('button', { name: 'Grant' }))
+      }
+      if (oidc.configured) {
+        await add('bo@example.com')
+        const message = await screen.findByLabelText('Message to send')
+        expect(message).toHaveTextContent('You can now use probectl for Acme Industries.')
+        expect(message).toHaveTextContent(
+          '/auth/login?tenant=00000000-0000-0000-0000-000000000001 and sign in as bo@example.com.',
+        )
+        expect(screen.getByText(/goes through login\.acme\.example/)).toBeInTheDocument()
+        await add('operator@probectl.test')
+        await waitFor(() => expect(screen.queryByLabelText('Message to send')).toBeNull())
+      } else {
+        await add('cy@example.com')
+        expect(await screen.findByText(/cannot sign in yet/)).toBeInTheDocument()
+      }
+      unmount()
+    }
   })
 
   test('grants and revokes a role, and refuses to remove the last administrator', async () => {

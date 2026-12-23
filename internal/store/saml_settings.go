@@ -18,13 +18,15 @@ import (
 // TenantSAML is a tenant's SAML 2.0 identity provider (blind test G2). The
 // metadata is public: it names the IdP and carries its signing certificates.
 type TenantSAML struct {
-	TenantID       string    `json:"tenant_id"`
-	IDPMetadataXML string    `json:"idp_metadata_xml"`
-	IDPEntityID    string    `json:"idp_entity_id"`
-	EmailAttribute string    `json:"email_attribute"`
-	NameAttribute  string    `json:"name_attribute"`
-	Enabled        bool      `json:"enabled"`
-	UpdatedAt      time.Time `json:"updated_at"`
+	TenantID       string `json:"tenant_id"`
+	IDPMetadataXML string `json:"idp_metadata_xml"`
+	IDPEntityID    string `json:"idp_entity_id"`
+	EmailAttribute string `json:"email_attribute"`
+	NameAttribute  string `json:"name_attribute"`
+	Enabled        bool   `json:"enabled"`
+	// BaseURL is the address people sign in at, when the tenant's admin gave one.
+	BaseURL   string    `json:"base_url"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // TenantSAMLInput is the writable part, validated by the API first.
@@ -34,6 +36,7 @@ type TenantSAMLInput struct {
 	EmailAttribute string
 	NameAttribute  string
 	Enabled        bool
+	BaseURL        string
 }
 
 // TenantSAMLs stores one SAML IdP per tenant; every statement filters on the
@@ -45,10 +48,10 @@ func (TenantSAMLs) Get(ctx context.Context, s tenancy.Scope) (*TenantSAML, error
 	var t TenantSAML
 	err := s.Q.QueryRow(ctx, `
 		SELECT tenant_id::text, idp_metadata_xml, idp_entity_id, email_attribute,
-		       name_attribute, enabled, updated_at
+		       name_attribute, enabled, base_url, updated_at
 		  FROM tenant_saml_settings
 		 WHERE tenant_id = $1`, s.Tenant.String()).Scan(&t.TenantID, &t.IDPMetadataXML, &t.IDPEntityID,
-		&t.EmailAttribute, &t.NameAttribute, &t.Enabled, &t.UpdatedAt)
+		&t.EmailAttribute, &t.NameAttribute, &t.Enabled, &t.BaseURL, &t.UpdatedAt)
 	if err != nil {
 		return nil, notFound("SAML identity provider", err)
 	}
@@ -62,16 +65,17 @@ func (TenantSAMLs) Put(ctx context.Context, s tenancy.Scope, in TenantSAMLInput)
 	}
 	if _, err := s.Q.Exec(ctx, `
 		INSERT INTO tenant_saml_settings
-		       (tenant_id, idp_metadata_xml, idp_entity_id, email_attribute, name_attribute, enabled)
-		VALUES ($1, $2, $3, $4, $5, $6)
+		       (tenant_id, idp_metadata_xml, idp_entity_id, email_attribute, name_attribute, enabled, base_url)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)
 		ON CONFLICT (tenant_id) DO UPDATE SET
 		       idp_metadata_xml = EXCLUDED.idp_metadata_xml,
 		       idp_entity_id    = EXCLUDED.idp_entity_id,
 		       email_attribute  = EXCLUDED.email_attribute,
 		       name_attribute   = EXCLUDED.name_attribute,
 		       enabled          = EXCLUDED.enabled,
+		       base_url         = EXCLUDED.base_url,
 		       updated_at       = now()`,
-		s.Tenant.String(), in.IDPMetadataXML, in.IDPEntityID, in.EmailAttribute, in.NameAttribute, in.Enabled); err != nil {
+		s.Tenant.String(), in.IDPMetadataXML, in.IDPEntityID, in.EmailAttribute, in.NameAttribute, in.Enabled, in.BaseURL); err != nil {
 		return nil, err
 	}
 	return TenantSAMLs{}.Get(ctx, s)

@@ -17,7 +17,9 @@ import {
   LoadingState,
   TextArea,
 } from '../../components'
+import { CommandBlock } from '../../components/CommandBlock'
 import { useAuth } from '../../auth/useAuth'
+import { useI18n } from '../../i18n/useI18n'
 import { DateTime } from '../../time/DateTime'
 import {
   useRemoveTenantSAMLSettings,
@@ -25,6 +27,7 @@ import {
   useTenantSAMLSettings,
   type TenantSAMLSettings,
 } from '../../api/saml'
+import { isThisComputer } from '../enrollment'
 import { AdminQueryError } from './AdminQueryError'
 
 /**
@@ -38,13 +41,11 @@ export function SamlCard() {
   const canRead = permissions.includes('directory.read')
   const canWrite = permissions.includes('directory.write')
   const settings = useTenantSAMLSettings(canRead)
+  const { t } = useI18n()
   if (!canRead) return null
   return (
     <Card>
-      <CardHeader
-        title="SAML sign-in"
-        description="Sign this tenant's users in through a SAML 2.0 identity provider such as Okta, Microsoft Entra ID, ADFS, Google Workspace or Keycloak. When it is on, the normal sign-in link goes there. Assertions must be signed; encrypted assertions are not accepted."
-      />
+      <CardHeader title={t('saml.title')} description={t('saml.description')} />
       <CardBody className={styles.stack}>
         {settings.isLoading ? (
           <LoadingState label="Loading SAML settings…" />
@@ -79,6 +80,9 @@ function SamlSettingsForm({
   const [nameAttribute, setNameAttribute] = useState(settings.name_attribute ?? '')
   const [enabled, setEnabled] = useState(settings.configured ? settings.enabled : true)
   const [confirming, setConfirming] = useState(false)
+  const [address, setAddress] = useState(settings.base_url || window.location.origin)
+  const { t } = useI18n()
+  const here = `${address.trim().replace(/\/+$/, '')}${settings.sp_path}`
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
@@ -87,39 +91,34 @@ function SamlSettingsForm({
       email_attribute: emailAttribute.trim(),
       name_attribute: nameAttribute.trim(),
       enabled,
+      ...(settings.base_url_fixed ? {} : { base_url: address.trim().replace(/\/+$/, '') }),
     })
   }
 
   return (
     <>
       <section className={styles.register} aria-label="Register at your identity provider">
-        <h3 className={styles.heading}>Register these at your identity provider</h3>
-        {settings.unavailable ? (
-          <p className={styles.error}>{settings.unavailable}</p>
-        ) : (
-          <dl className={styles.facts}>
-            <div>
-              <dt>Entity ID (audience)</dt>
-              <dd>
-                <code>{settings.sp_entity_id}</code>
-              </dd>
-            </div>
-            <div>
-              <dt>Assertion consumer service (HTTP-POST)</dt>
-              <dd>
-                <code>{settings.acs_url}</code>
-              </dd>
-            </div>
-            <div>
-              <dt>Service provider metadata</dt>
-              <dd>
-                <a href={settings.sp_entity_id} target="_blank" rel="noreferrer">
-                  Download metadata
-                </a>
-              </dd>
-            </div>
-          </dl>
+        <h3 className={styles.heading}>{t('saml.step.register')}</h3>
+        {settings.base_url_fixed ? null : (
+          <Field
+            label={t('saml.address')}
+            hint={t(isThisComputer(address) ? 'saml.address.local' : 'saml.address.hint')}
+            type="url"
+            pattern="https://[^/]+/?"
+            form="saml-settings"
+            required
+            value={address}
+            disabled={!canWrite}
+            onChange={(e) => setAddress(e.target.value)}
+          />
         )}
+        <CommandBlock label={t('saml.entity')} heading code={`${here}/metadata`} />
+        <CommandBlock label={t('saml.acs')} heading code={`${here}/acs`} />
+        {settings.sp_entity_id === `${here}/metadata` ? (
+          <a href={settings.sp_entity_id} target="_blank" rel="noreferrer">
+            {t('saml.metadata.download')}
+          </a>
+        ) : null}
       </section>
       {settings.configured ? (
         <p className={styles.status}>
@@ -132,7 +131,13 @@ function SamlSettingsForm({
           </span>
         </p>
       ) : null}
-      <form className={styles.stack} onSubmit={submit} aria-label="SAML identity provider">
+      <form
+        id="saml-settings"
+        className={styles.stack}
+        onSubmit={submit}
+        aria-label="SAML identity provider"
+      >
+        <h3 className={styles.heading}>{t('saml.step.paste')}</h3>
         <TextArea
           label="Identity provider metadata (XML)"
           hint="Paste the metadata your IdP publishes. It must have an HTTPS sign-on service (HTTP-Redirect) and a signing certificate."
@@ -177,7 +182,7 @@ function SamlSettingsForm({
         ) : null}
         {save.isSuccess ? (
           <p className={styles.saved} role="status">
-            Saved. Users who sign in to this tenant now go to the identity provider.
+            {t(settings.enabled ? 'saml.saved.on' : 'saml.saved.off')}
           </p>
         ) : null}
         {canWrite ? (

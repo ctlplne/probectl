@@ -148,7 +148,7 @@ token once:
 
 | Way | Command or route | Notes |
 | --- | --- | --- |
-| Console | **Admin & Settings → Identity administration** | Needs `directory.write`; the optional expiry field uses your browser's local time zone. The roles field starts at Viewer and Editor. |
+| Console | **Admin & Settings → Identity & access → Directory sync (SCIM)** | Needs `directory.write`; the optional expiry field uses your browser's local time zone. The roles field starts at Viewer and Editor. |
 | API | `POST /v1/directory/scim-tokens` with `{"name":"okta","roles":["viewer","editor"],"expires_at":"2027-01-01T00:00:00Z"}` | `roles` and `expires_at` are optional. `expires_at` must be a future RFC3339 timestamp, and `roles` must name roles that exist. Returns `id`, `name`, `token`, and the expiry when set. Writes audit event `directory.scim_token_create`. |
 | Control-plane command | `probectl-control scim-token --tenant <tenant-uuid> --name okta --roles viewer,editor --expires-at 2027-01-01T00:00:00Z` | `--roles` and `--expires-at` are optional. Prints only the token to standard output; structured logs go to standard error. Default tenant is the default tenant id. The token and its tenant/provider audit receipts commit in one database transaction; any audit error rolls back the mint ([`scim.go`](../cmd/probectl-control/scim.go)). |
 | CLI | `probectl scim create-token`, `probectl scim tokens`, `probectl scim revoke-token <id>` | Calls the same `/v1` routes ([`surfaces.go`](../internal/cli/surfaces.go) lines 613-617). |
@@ -563,7 +563,7 @@ The CLI is `probectl abac list|create|delete`. The console form defaults
 returns `422` so a deny cannot appear installed while remaining inactive.
 Send `"enabled": false` only when intentionally staging an inactive policy
 ([`abac.go`](../internal/control/abac.go) `handleCreatePolicy`;
-[`IdentityCard.tsx`](../web/src/routes/admin/IdentityCard.tsx) line 168).
+[`AccessPoliciesCard.tsx`](../web/src/routes/admin/AccessPoliciesCard.tsx)).
 There is no update route: delete and create again. Creating and deleting write
 `abac.policy_create` and `abac.policy_delete`.
 
@@ -639,20 +639,20 @@ tenant-wide check, so a role delegated to one org, team or project never
 satisfies them ([`server.go`](../internal/control/server.go) lines 768-775;
 `Principal.Has` in [`auth.go`](../internal/auth/auth.go) lines 145-158).
 
-The console's Identity administration card is readable with `directory.read`.
-Its write controls need `directory.write`: saving OIDC settings, granting or
-removing roles, creating or revoking SCIM tokens, and creating or deleting ABAC
-policies. A read-only user sees disabled controls and the text "Read-only
-directory. Changes require directory.write permission."
-([`IdentityCard.tsx`](../web/src/routes/admin/IdentityCard.tsx) lines 137 and
-454). The API stays the authorization boundary.
+The console's cards for people, sign-in, directory sync and access rules are
+readable with `directory.read`. Their write controls need `directory.write`:
+granting or removing roles, saving OIDC or SAML settings, creating or revoking
+SCIM tokens, and creating or deleting ABAC policies. A read-only user sees
+disabled controls and is told so
+([`PeopleCard.tsx`](../web/src/routes/admin/PeopleCard.tsx)). The API stays the
+authorization boundary.
 
-The card's SCIM line reads **SCIM token configured** when the tenant has at
+The **Directory sync (SCIM)** card's status reads **SCIM token configured** when the tenant has at
 least one unrevoked token. That shows a credential exists. It does not show that
 the IdP is set up or a sync ran. A list that failed to load reads **SCIM token
 status unavailable**. An empty list, or one with only revoked tokens, reads
-**Needs SCIM token** ([`IdentityCard.tsx`](../web/src/routes/admin/IdentityCard.tsx)
-lines 278-287). An admin card that gets `403` shows **Permission denied**
+**Needs SCIM token** ([`ScimCard.tsx`](../web/src/routes/admin/ScimCard.tsx)).
+An admin card that gets `403` shows **Permission denied**
 instead of an error that suggests the service is down
 ([`AdminQueryError.tsx`](../web/src/routes/admin/AdminQueryError.tsx) lines 19-26).
 
@@ -665,7 +665,7 @@ and the two child-creation routes
 ## Without SCIM: in-product people and roles
 
 A tenant without an IdP push manages membership inside the product: **Admin →
-Identity → People & roles**, `/v1/directory/users`, `/v1/directory/roles` and
+Identity & access → People and roles**, `/v1/directory/users`, `/v1/directory/roles` and
 `probectl directory …`. They list users with their roles, create a person
 before their first login, and grant or revoke a role at tenant, org, team or
 project scope (`scope_type` and `scope_id`). All are tenant-scoped, gated by
