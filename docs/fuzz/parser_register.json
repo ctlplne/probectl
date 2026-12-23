@@ -297,6 +297,9 @@
     },
     "bgp.decodeMRTUpdateRoutes": {
       "target": "FuzzMRTUpdateArchive"
+    },
+    "bgp.parsePublicTableEntry": {
+      "exempt": "a fixed-size index row that the control plane wrote itself next to the archive, whose records go through the fuzzed MRT decoder"
     }
   }
 }

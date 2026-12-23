@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: BUSL-1.1
+#
+# Use of this source code is governed by the Business Source License 1.1
+# in the LICENSE file at the root of this repository; on its Change Date
+# each version converts to the Mozilla Public License 2.0.
+
 """Writes the small public route archives that bgp_origin_findings_integration_test.go reads.
 
   python3 internal/control/testdata/bgp/public_tables.py

@@ -82,7 +82,7 @@ func (s *Switch) Set(on bool) {
 }
 
 // Loop calls refresh as soon as the source is on and then at every interval. When the
-// source goes off, it calls forget, and whatever refresh was doing is cancelled.
+// source goes off, it calls forget, and whatever refresh was doing is canceled.
 func (s *Switch) Loop(ctx context.Context, interval time.Duration, refresh func(context.Context), forget func()) error {
 	for {
 		on, changed := s.state()

@@ -463,7 +463,7 @@ func readPublicUpdates(ctx context.Context, archive *os.File, digest string, bud
 		}
 		return err
 	}
-	source := io.Reader(bzip2.NewReader(archive))
+	source := bzip2.NewReader(archive)
 	copied, err := os.CreateTemp(directory, ".updates-")
 	if err == nil {
 		defer os.Remove(copied.Name())
