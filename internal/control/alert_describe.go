@@ -7,6 +7,7 @@
 package control
 
 import (
+	"cmp"
 	"context"
 	"strings"
 
@@ -32,6 +33,9 @@ const maxErrorInTitle = 120
 func ProbeAlertDescriber(pool *pgxpool.Pool, latest *LatestResults) AlertDescriber {
 	return func(ctx context.Context, a alert.Alert) (string, string) {
 		testID := a.Labels["test_id"]
+		if a.Metric == alert.ProbeSuccessMetric && testID == "" {
+			return describeOwnCheck(a, func(agentID string) string { return agentNameOf(ctx, pool, a.TenantID, agentID) })
+		}
 		if pool == nil || testID == "" || a.TenantID == "" || !strings.HasPrefix(a.Metric, "probectl_probe_") {
 			return "", ""
 		}
@@ -49,6 +53,46 @@ func ProbeAlertDescriber(pool *pgxpool.Pool, latest *LatestResults) AlertDescrib
 		errText := latestProbeError(latest, a.TenantID, testID, a.Labels["agent_id"])
 		return describeProbeAlert(a, name, errText)
 	}
+}
+
+// describeOwnCheck names what a laptop or a visitor's browser measured by itself.
+// These checks share the metric of the tests, and "Test failing" would send
+// people looking for a test that does not exist.
+func describeOwnCheck(a alert.Alert, agentName func(string) string) (string, string) {
+	target, kind := a.Labels["server_address"], a.Labels["canary_type"]
+	if target == "" || a.RuleName != alert.TestFailingRuleName {
+		return "", ""
+	}
+	failing := a.State != alert.StateResolved
+	switch {
+	case strings.HasPrefix(kind, "endpoint."):
+		who := cmp.Or(agentName(a.Labels["agent_id"]), "A laptop")
+		if failing {
+			return who + " cannot reach " + target, "Measured by the laptop itself, not by a test. " + a.Reason
+		}
+		return who + " reaches " + target + " again", a.Reason
+	case kind == "rum":
+		if failing {
+			return "Visitors see errors on " + target, "Reported by the browsers of visitors, not by a test. " + a.Reason
+		}
+		return "Visitors see no more errors on " + target, a.Reason
+	}
+	return "", ""
+}
+
+// agentNameOf reads an agent's name inside its own tenant.
+func agentNameOf(ctx context.Context, pool *pgxpool.Pool, tenant, id string) string {
+	if pool == nil || tenant == "" || id == "" {
+		return ""
+	}
+	name := ""
+	_ = tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenant)), pool, func(ctx context.Context, sc tenancy.Scope) error {
+		if agent, err := (store.Agents{}).Get(ctx, sc, id); err == nil {
+			name = agent.Name
+		}
+		return nil
+	})
+	return name
 }
 
 // latestProbeError is the newest failing result's error for the test (on the

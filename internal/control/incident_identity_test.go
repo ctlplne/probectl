@@ -75,3 +75,24 @@ func TestFindingRepeatsAdmitOncePerIntervalPerTenant(t *testing.T) {
 		t.Fatalf("map grew past its cap: %d", len(f.seen))
 	}
 }
+
+// TestALaptopsOwnCheckIsNotCalledATest: the checks a laptop or a visitor's browser
+// makes by itself share the metric of the tests, and their incidents say whose
+// they are.
+func TestALaptopsOwnCheckIsNotCalledATest(t *testing.T) {
+	name := func(id string) string { return map[string]string{"a1": "Ana's laptop"}[id] }
+	for _, tc := range []struct{ kind, agent, rule, state, want string }{
+		{"endpoint.attribution", "a1", alert.TestFailingRuleName, "firing", "Ana's laptop cannot reach https://example.com"},
+		{"endpoint.attribution", "a1", alert.TestFailingRuleName, "resolved", "Ana's laptop reaches https://example.com again"},
+		{"endpoint.attribution", "gone", alert.TestFailingRuleName, "firing", "A laptop cannot reach https://example.com"},
+		{"rum", "", alert.TestFailingRuleName, "firing", "Visitors see errors on https://example.com"},
+		{"endpoint.attribution", "a1", "My own rule", "firing", ""}, // a rule somebody named keeps its name
+		{"http", "a1", alert.TestFailingRuleName, "firing", ""},
+	} {
+		title, _ := describeOwnCheck(alert.Alert{RuleName: tc.rule, State: alert.State(tc.state), Metric: alert.ProbeSuccessMetric,
+			Labels: map[string]string{"canary_type": tc.kind, "agent_id": tc.agent, "server_address": "https://example.com"}}, name)
+		if title != tc.want {
+			t.Errorf("%s of %q (%s, %s): title %q, want %q", tc.kind, tc.agent, tc.rule, tc.state, title, tc.want)
+		}
+	}
+}

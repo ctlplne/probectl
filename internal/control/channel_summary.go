@@ -35,7 +35,7 @@ const (
 	summaryLines   = 8 // in one section
 	summaryRetry   = 30 * time.Minute
 	summaryTimeout = 2 * time.Minute
-	summaryAt      = "Mon 2 Jan 15:04"
+	summaryAt      = "Mon 2 Jan 15:04 MST" // with its zone: the console may show another
 	summaryDay     = "2 January"
 )
 
@@ -87,7 +87,7 @@ func nextSummary(cadence string, zone *time.Location, now time.Time) time.Time {
 // networkSummary reads what a summary says, with the rights of the principal in ctx.
 func (s *Server) networkSummary(ctx context.Context, tenant, cadence string, zone *time.Location, from, to time.Time) (alert.Message, error) {
 	m := alert.Message{TenantID: tenant, Kind: "summary", Subject: map[string]string{
-		"daily":   "Your network since " + from.In(zone).Format("Monday 15:04"),
+		"daily":   "Your network since " + from.In(zone).Format("Monday 15:04 MST"),
 		"weekly":  "Your network this week, " + from.In(zone).Format(summaryDay) + " to " + to.In(zone).Format(summaryDay),
 		"monthly": "Your network in " + from.In(zone).Format("January 2006"),
 	}[cadence]}
