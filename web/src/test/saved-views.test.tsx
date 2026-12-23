@@ -156,7 +156,8 @@ describe('saved list views', () => {
     renderApp('/alerts?alert_q=checkout&alert_severity=warning', {
       me: { permissions: ['agent.write'] },
     })
-    expect(await screen.findByText(/target=checkout/)).toBeDefined()
+    const active = await screen.findByRole('table', { name: 'Active alerts' })
+    expect(await within(active).findByText('checkout latency burn')).toBeDefined()
 
     await userEvent.type(screen.getByLabelText('View name'), 'Checkout warning')
     await userEvent.click(screen.getByRole('button', { name: 'Save view' }))
@@ -169,7 +170,9 @@ describe('saved list views', () => {
 
     await userEvent.selectOptions(screen.getByLabelText('Severity'), 'critical')
     expect(
-      within(screen.getByRole('table', { name: 'Active alerts' })).queryByText(/target=checkout/),
+      within(screen.getByRole('table', { name: 'Active alerts' })).queryByText(
+        'checkout latency burn',
+      ),
     ).toBeNull()
 
     await userEvent.selectOptions(screen.getByLabelText('Saved views'), 'alerts-1')

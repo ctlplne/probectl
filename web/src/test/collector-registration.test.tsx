@@ -98,7 +98,9 @@ describe('Admin collector registration journey (JOURNEY-003)', () => {
     const dialog = await screen.findByRole('dialog', { name: /register collector/i })
     expect(within(dialog).getByLabelText(/collector plane/i)).toHaveValue('ebpf')
     expect(
-      within(dialog).getByText(/Linux host with CAP_BPF, CAP_PERFMON, and BTF/i),
+      within(dialog).getByText(
+        /Linux with a kernel from 5\.8, with BTF, .* CAP_BPF and CAP_PERFMON/,
+      ),
     ).toBeInTheDocument()
     expect(capture.mint).toBeUndefined()
     expect(capture.register).toBeUndefined()

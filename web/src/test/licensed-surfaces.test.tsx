@@ -38,16 +38,18 @@ function visit(path: string, surfaces: string[]) {
 
 // DPR-1105: in the free edition these pages collected a failed request for a
 // panel they never show. Each one reads its panel when the server serves it.
-test.each(['/incidents', '/security', '/admin?section=identity', '/admin?section=operations'])(
-  '%s reads a licensed surface only where the server serves it',
-  async (path) => {
-    const served = visit(path, ['remediation', 'security_keys'])
-    await waitFor(() => expect(served.filter((p) => licensed.test(p))).not.toEqual([]))
-    cleanup()
+test.each([
+  '/incidents?incident=30000000-0000-4000-8000-000000000001',
+  '/security',
+  '/admin?section=identity',
+  '/admin?section=operations',
+])('%s reads a licensed surface only where the server serves it', async (path) => {
+  const served = visit(path, ['remediation', 'security_keys'])
+  await waitFor(() => expect(served.filter((p) => licensed.test(p))).not.toEqual([]))
+  cleanup()
 
-    const free = visit(path, [])
-    const others = served.filter((p) => !licensed.test(p))
-    await waitFor(() => expect(free).toEqual(expect.arrayContaining(others)))
-    expect(free.filter((p) => licensed.test(p))).toEqual([])
-  },
-)
+  const free = visit(path, [])
+  const others = served.filter((p) => !licensed.test(p))
+  await waitFor(() => expect(free).toEqual(expect.arrayContaining(others)))
+  expect(free.filter((p) => licensed.test(p))).toEqual([])
+})
