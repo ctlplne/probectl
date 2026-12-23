@@ -148,7 +148,7 @@ describe('J2 cited incident sharing', () => {
 
     // Scoped: the clock timeline carries a marker with the same accessible
     // name; this step exercises the evidence ROW inside the flow plane region.
-    const flowPlane = within(room).getByRole('region', { name: /flow analytics/i })
+    const flowPlane = within(room).getByRole('region', { name: 'Traffic' })
     await user.click(
       within(flowPlane).getByRole('button', { name: /traffic shifted to transit-b/i }),
     )
@@ -209,7 +209,7 @@ describe('J2 cited incident sharing', () => {
     expect(within(replay).getAllByRole('link', { name: /^1: / }).length).toBeGreaterThan(0)
     // Scoped to the plane region — the clock marker shares this accessible
     // name and, by design, the same pressed selection state.
-    const replayBgpPlane = within(replay).getByRole('region', { name: /bgp & routing/i })
+    const replayBgpPlane = within(replay).getByRole('region', { name: 'Routing' })
     expect(
       within(replayBgpPlane).getByRole('button', { name: /unexpected more-specific route/i }),
     ).toHaveAttribute('aria-pressed', 'true')

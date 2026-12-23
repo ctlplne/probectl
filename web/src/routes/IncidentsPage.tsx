@@ -119,11 +119,6 @@ export function IncidentsPage() {
     setParams(next, { replace: true })
   }, [newest, opened, params, setParams])
 
-  // The list may have been scrolled far down when an incident was opened from it.
-  useEffect(() => {
-    if (opened) window.scrollTo({ top: 0 })
-  }, [opened])
-
   if (timeline && !shareID) return <ChangeTimelinePage />
 
   if (shareID) {

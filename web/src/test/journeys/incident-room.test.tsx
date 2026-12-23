@@ -180,11 +180,11 @@ describe('J2 unified incident room', () => {
       name: /unified five-plane incident room/i,
     })
     for (const plane of [
-      /synthetic & path/i,
-      /bgp & routing/i,
-      /flow analytics/i,
-      /device telemetry/i,
-      /ebpf host & l7/i,
+      'Tests and paths',
+      'Routing',
+      'Traffic',
+      'Devices',
+      'Servers and laptops',
     ]) {
       expect(within(room).getByRole('region', { name: plane })).toBeInTheDocument()
     }
@@ -192,16 +192,16 @@ describe('J2 unified incident room', () => {
     // Appears twice by design: clock timeline marker + candidate-change row.
     expect(within(room).getAllByText(/edge export policy changed/i).length).toBeGreaterThan(0)
     expect(within(room).getByText('checkout-api')).toBeInTheDocument()
-    expect(within(room).getByText(/nothing runs automatically/i)).toBeInTheDocument()
+    expect(within(room).getByText(/changes nothing by itself/i)).toBeInTheDocument()
 
     // Scoped to the plane region: the clock timeline carries a marker with the
     // same accessible name, and this step exercises the evidence ROW.
-    const flowPlane = within(room).getByRole('region', { name: /flow analytics/i })
+    const flowPlane = within(room).getByRole('region', { name: 'Traffic' })
     const flowRow = within(flowPlane).getByRole('button', {
       name: /traffic shifted to transit-b/i,
     })
     await user.click(flowRow)
-    const inspector = within(room).getByLabelText(/incident evidence inspector/i)
+    const inspector = within(room).getByLabelText('Details of what is chosen')
     expect(within(inspector).getByText(/egress traffic shifted/i)).toBeInTheDocument()
 
     await user.click(within(room).getByRole('button', { name: /explain this incident/i }))
@@ -212,7 +212,7 @@ describe('J2 unified incident room', () => {
     expect(screen.queryByRole('heading', { name: /ask \(ai\)/i })).not.toBeInTheDocument()
 
     await user.click(within(inlineRCA).getAllByRole('link', { name: /^1: / })[0])
-    const bgpPlane = within(room).getByRole('region', { name: /bgp & routing/i })
+    const bgpPlane = within(room).getByRole('region', { name: 'Routing' })
     const bgpRow = within(bgpPlane).getByRole('button', {
       name: /unexpected more-specific route/i,
     })

@@ -177,11 +177,13 @@ that as a coverage gap, not as a complete list.
 In the web UI, open **Incidents** (route `/ui/incidents`) and select the
 incident. The incident room shows the same incident as:
 
-- one incident clock;
-- an evidence panel (Border Gateway Protocol ([BGP](../glossary.md#bgp)) routing, and extended Berkeley Packet Filter ([eBPF](../glossary.md#ebpf)) host data, are two of its planes; [L7](../glossary.md#l4-and-l7) is application-layer traffic) that groups signals under **Synthetic & path**, **BGP &
-  routing**, **Flow analytics**, **Device telemetry**, **eBPF host & L7**,
-  **Other correlated evidence** and **Candidate changes**;
-- an inspector with the affected entities and the next-step card.
+- **When it happened**: one line of time with everything that was seen and changed;
+- **What was seen**, grouped by where it was measured: **Tests and paths**, **Routing**
+  (Border Gateway Protocol, [BGP](../glossary.md#bgp)), **Traffic**, **Devices** and
+  **Servers and laptops** (which includes extended Berkeley Packet Filter,
+  [eBPF](../glossary.md#ebpf), data). A last line names the groups that recorded nothing;
+- **What was changed before**, the nearest first;
+- **What it touches**, **Details** of what you choose, and **What to do next**.
 
 Labels are from `incidents.room.*` in
 [`messages.ts`](../../web/src/i18n/messages.ts); the layout is in

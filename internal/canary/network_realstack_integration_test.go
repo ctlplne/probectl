@@ -125,7 +125,7 @@ func TestNetworkTestsRealStack(t *testing.T) {
 			{Select: `[role=dialog] select:has(option[value="tcp"])`, Value: "tcp"},
 			{Fill: `[role=dialog] label:text-is("Target") + div input`, Value: A.tcp.Target},
 			{Fill: `[role=dialog] label:text-is("Interval (seconds)") + div input`, Value: "10"},
-			{Click: "Allow this test to probe private or loopback addresses", Role: "checkbox", Within: "[role=dialog]"},
+			{Click: "Allow an address inside your network", Role: "checkbox", Within: "[role=dialog]"},
 			{Click: "Create", Within: "[role=dialog]", Expect: []string{"Test created"}},
 		},
 	})

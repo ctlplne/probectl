@@ -103,9 +103,53 @@ describe('unified incident room', () => {
     // The hijack signal now appears twice by design: as a clock marker's
     // accessible name and as its evidence row.
     expect(screen.getAllByText(/possible hijack/i).length).toBeGreaterThan(0)
+    // One line names what recorded nothing, in place of a warning for each.
     expect(
-      screen.getByText(/flow analytics evidence is missing.*coverage gap, not a healthy zero/i),
+      screen.getByText(
+        /Nothing was recorded by: Traffic, Devices, Servers and laptops\. That can be a gap/,
+      ),
     ).toBeInTheDocument()
+  })
+
+  test('names who measured a finding, and leaves out what does not fit the incident', async () => {
+    const base = defaultFetch()
+    const [seen] = incident.signals
+    const hq = '3a0f0e3b-2f1c-4c3b-9a53-6a0f43d0a111'
+    const room = (signal: { [field: string]: unknown; target?: string }) => ({
+      ...incident,
+      target: signal.target ?? incident.target,
+      signals: [{ ...seen, ...signal }],
+    })
+    const rooms: Record<string, unknown> = {
+      'inc-test': room({ attributes: { agent_id: hq } }),
+      'inc-traffic': room({ plane: 'flow', title: 'branch over its limit', target: 'query:7:ab' }),
+    }
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = pathOf(input)
+        if (path === '/v1/agents') return jsonResponse({ items: [{ id: hq, name: 'hq' }] })
+        const id = path.match(/^\/v1\/incidents\/(inc-[a-z]+)$/)?.[1]
+        return id ? jsonResponse({ ...(rooms[id] as object), id }) : base(input, init)
+      }),
+    )
+    const me = {
+      permissions: ['incident.read', 'agent.read', 'test.read', 'test.write', 'metrics.read'],
+    }
+
+    const first = renderApp('/incidents?incident=inc-test', { me })
+    expect(await screen.findByText('measured by hq')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Run a test now' })).toBeInTheDocument()
+    expect(screen.queryByText(hq)).not.toBeInTheDocument()
+    first.unmount()
+
+    // Only traffic was counted: a test would not help, and the rule's own name means nothing.
+    renderApp('/incidents?incident=inc-traffic', { me })
+    expect(await screen.findByText(/Nothing was recorded by: Tests and paths/)).toBeVisible()
+    expect(screen.queryByRole('button', { name: 'Run a test now' })).not.toBeInTheDocument()
+    expect(screen.queryByText(/query:7/)).not.toBeInTheDocument()
+    expect(screen.queryByText('Target')).not.toBeInTheDocument()
+    expect(screen.getByText(/No address, device or service is named/)).toBeVisible()
   })
 
   test('explains grouping and completes audited ungroup then reversal journey', async () => {
@@ -156,19 +200,28 @@ describe('unified incident room', () => {
     })
 
     const routingTable = await screen.findByRole('table', {
-      name: /BGP & routing incident evidence/i,
+      name: /Routing incident evidence/i,
     })
     await user.click(within(routingTable).getByRole('button', { name: /possible hijack/i }))
-    expect(await screen.findByRole('heading', { name: /grouping decision/i })).toBeInTheDocument()
-    expect(screen.getByText('within_window_and_shared_target_or_prefix')).toBeInTheDocument()
-    expect(screen.getByText(/deterministic_match_not_root_cause_probability/)).toBeInTheDocument()
+    expect(
+      await screen.findByRole('heading', { name: 'Why it is in this incident' }),
+    ).toBeInTheDocument()
+    expect(
+      screen.getByText(/came close in time to the rest, and names the same target or network/),
+    ).toBeInTheDocument()
+    expect(screen.getByText(/That says nothing about the cause/)).toBeInTheDocument()
+    expect(screen.queryByText(/within_window|deterministic_match/)).not.toBeInTheDocument()
 
     await user.type(
-      screen.getByRole('textbox', { name: /why is this signal independently important/i }),
+      screen.getByRole('textbox', { name: 'Why does it belong on its own?' }),
       'route change is independently actionable',
     )
-    await user.click(screen.getByRole('button', { name: /ungroup into independent incident/i }))
-    expect(await screen.findByText(/override .*ACTIVE/i)).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Move it to its own incident' }))
+    expect(await screen.findByText(/Moved to an incident of its own/)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Open that incident' })).toHaveAttribute(
+      'href',
+      '/incidents?incident=inc-2',
+    )
     const createCall = fetchMock.mock.calls.find(
       ([input, init]) =>
         pathOf(input) === '/v1/incidents/inc-1/correlation-overrides' && init?.method === 'POST',
@@ -179,10 +232,10 @@ describe('unified incident room', () => {
     })
 
     await user.type(
-      screen.getByRole('textbox', { name: /why reverse this override/i }),
+      screen.getByRole('textbox', { name: 'Why undo it?' }),
       'operator confirmed regrouping is safe',
     )
-    await user.click(screen.getByRole('button', { name: /reverse grouping override/i }))
+    await user.click(screen.getByRole('button', { name: 'Undo the move' }))
     expect(fetchMock).toHaveBeenCalledWith(
       expect.stringContaining(`/correlation-overrides/${override.id}/reverse`),
       expect.objectContaining({ method: 'POST' }),

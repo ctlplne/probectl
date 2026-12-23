@@ -28,6 +28,7 @@ export function WatchChooser({
   const [subjectStep, setSubjectStep] = useState(false)
   const options = WATCH_OPTIONS.filter((o) => allowSeasonal || o.kind !== 'seasonal-flow')
   const groupName = useId()
+  const formID = `${groupName}-form`
 
   if (picked?.subject && subjectStep) {
     return (
@@ -40,8 +41,23 @@ export function WatchChooser({
     )
   }
   return (
-    <Modal open onClose={onClose} title="What do you want to watch?">
+    <Modal
+      open
+      onClose={onClose}
+      title="What do you want to watch?"
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" form={formID} variant="primary" disabled={!picked}>
+            Continue
+          </Button>
+        </>
+      }
+    >
       <form
+        id={formID}
         onSubmit={(e) => {
           e.preventDefault()
           if (!picked) return
@@ -74,14 +90,6 @@ export function WatchChooser({
             </label>
           ))}
         </fieldset>
-        <div className={styles.actions}>
-          <Button type="submit" disabled={!picked}>
-            Continue
-          </Button>
-          <Button type="button" variant="ghost" onClick={onClose}>
-            Cancel
-          </Button>
-        </div>
       </form>
     </Modal>
   )

@@ -217,7 +217,7 @@ describe('topology blast-radius workspace (X10)', () => {
     await userEvent.click(signalButtons.at(-1) as HTMLElement)
     interactions += 1
     await userEvent.click(
-      await screen.findByRole('link', { name: 'Preview blast radius for service:api' }),
+      await screen.findByRole('link', { name: 'See what depends on api' }),
     )
     interactions += 1
 

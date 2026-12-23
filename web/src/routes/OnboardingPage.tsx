@@ -93,18 +93,15 @@ const PRODUCER_PLANES: ProducerPlane[] = [
   },
 ]
 
-function firstTestTargetPlaceholder(type: string): string {
-  switch (type) {
-    case 'http':
-      return 'https://app.example.test/health'
-    case 'dns':
-      return 'app.example.test'
-    case 'tcp':
-      return 'app.example.test:443'
-    default:
-      return '1.1.1.1'
-  }
+/** Something on the internet that answers, for each kind of first test. */
+const EXAMPLE_TARGETS: Record<string, string> = {
+  http: 'https://example.com/',
+  dns: 'example.com',
+  icmp: '1.1.1.1',
+  tcp: 'example.com:443',
 }
+
+const exampleName = (type: string) => (type === 'icmp' ? '1.1.1.1' : 'example.com')
 
 type ReadinessStepID = 'credential' | 'connected' | 'healthy' | 'result' | 'finding'
 
@@ -160,14 +157,13 @@ export function OnboardingPage() {
   const onboardingProgress = useOnboardingProgress({ enabled: canReadProgress })
   const createTest = useCreateTest()
 
-  const [testName, setTestName] = useState('first-loopback-check')
-  const [testType, setTestType] = useState('icmp')
-  const [testTarget, setTestTarget] = useState('127.0.0.1')
+  const [testName, setTestName] = useState(exampleName('http'))
+  const [testType, setTestType] = useState('http')
+  const [testTarget, setTestTarget] = useState(EXAMPLE_TARGETS.http)
   const [testInterval, setTestInterval] = useState('60')
-  // The sovereign first-run default is loopback, so its existing per-test SSRF
-  // exception starts selected and visible. Changing probe type resets the
-  // exception: a public target must not inherit privileged access silently.
-  const [allowPrivateTargets, setAllowPrivateTargets] = useState(true)
+  // An address inside the network is an exception that somebody chooses. Changing the type
+  // takes the choice back, for the new example is an address on the internet again.
+  const [allowPrivateTargets, setAllowPrivateTargets] = useState(false)
   const [createdTest, setCreatedTest] = useState<Test | null>(null)
 
   const canCreateTest = permissions.includes('test.write')
@@ -440,7 +436,8 @@ export function OnboardingPage() {
                 onChange={(e) => {
                   const next = e.target.value
                   setTestType(next)
-                  setTestTarget(firstTestTargetPlaceholder(next))
+                  setTestTarget(EXAMPLE_TARGETS[next])
+                  if (testName === exampleName(testType)) setTestName(exampleName(next))
                   setAllowPrivateTargets(false)
                 }}
                 options={FIRST_TEST_TYPES.map((type) => ({
@@ -452,7 +449,7 @@ export function OnboardingPage() {
                 label={t('onboarding.test.target')}
                 value={testTarget}
                 onChange={(e) => setTestTarget(e.target.value)}
-                placeholder={firstTestTargetPlaceholder(testType)}
+                placeholder={EXAMPLE_TARGETS[testType]}
               />
               <Field
                 label={t('onboarding.test.interval')}

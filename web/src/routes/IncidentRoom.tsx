@@ -52,12 +52,14 @@ import { IncidentDDoSReceipt } from './IncidentDDoSReceipt'
 import { IncidentFieldReceipt } from './IncidentFieldReceipt'
 import { IncidentClock, type IncidentClockItem, type IncidentClockLane } from '../viz/IncidentClock'
 import { useI18n } from '../i18n/useI18n'
+import { formatDuration } from '../i18n/number'
 import type { MessageKey } from '../i18n/messages'
 import { pivotHref, replacePivotContext, type PivotContext } from './pivotContext'
 import { ExplainView } from './ExplainView'
 import type { Answer, Evidence } from '../api/ai'
 import { appPath } from '../lib/links'
 import { isApiStatus } from '../api/client'
+import { useAgentNames } from './agentTests'
 import { useAuth } from '../auth/useAuth'
 import { canRunInstantTest } from '../api/instantTests'
 import { InstantTestRunDialog } from './InstantTestRunDialog'
@@ -111,10 +113,10 @@ interface SignalRow {
   signal: Signal
 }
 
-function planeGroupID(plane: string): string {
-  const match = PLANE_GROUPS.find((group) => group.aliases.has(plane.toLowerCase()))
-  return match?.id ?? 'other'
-}
+const planeGroup = (plane: string) =>
+  PLANE_GROUPS.find((group) => group.aliases.has(plane.toLowerCase()))
+
+const planeGroupID = (plane: string): string => planeGroup(plane)?.id ?? 'other'
 
 function signalID(incidentID: string, index: number, signal: Signal): string {
   // This is the same source row id emitted by incidentEntitiesSource for AI
@@ -130,18 +132,24 @@ function sourceIDForSelection(context: PivotContext): string | undefined {
   return context.selection.id
 }
 
-function entityValues(incident: Incident): string[] {
+const INTERNAL_NAME = /^(query|path-error):/
+const AGENT_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
+
+/** What the incident is about, by names that people know. An agent goes by its name, and the
+ * name that a rule has inside the server stays out. */
+function entityValues(incident: Incident, agentName: (id: string) => string | undefined): string[] {
   const values = new Set<string>()
   const add = (value: string | undefined) => {
-    const clean = value?.trim()
-    if (clean) values.add(clean)
+    const given = value?.trim().replace(/^agent:/, '') ?? ''
+    const clean = AGENT_ID.test(given) ? agentName(given) : given
+    if (clean && !INTERNAL_NAME.test(clean)) values.add(clean)
   }
   add(incident.target)
   add(incident.prefix)
   for (const signal of incident.signals ?? []) {
     add(signal.target)
     add(signal.prefix)
-    for (const key of ['service', 'device', 'node', 'agent_id', 'host']) {
+    for (const key of ['service', 'device', 'node', 'host']) {
       add(signal.attributes?.[key])
     }
   }
@@ -167,6 +175,7 @@ export function IncidentRoom({
   const { permissions, tenant } = useAuth()
   const [showInstant, setShowInstant] = useState(false)
   const canRunInstant = !sharedArtifactID && !incidentSnapshot && canRunInstantTest(permissions)
+  const agentNames = useAgentNames(!sharedArtifactID && permissions.includes('agent.read'))
   const [params, setParams] = useSearchParams()
   const location = useLocation()
   const incident = useIncident(incidentSnapshot ? undefined : incidentId)
@@ -323,7 +332,13 @@ export function IncidentRoom({
 
   const canPropose = Boolean(remediations.data)
   const remediationError = remediations.isError && !isApiStatus(remediations.error, 404)
-  const entities = entityValues(inc)
+  const entities = entityValues(inc, (id) => agentNames.get(id))
+  const target = readableTarget(inc)
+  // A test on demand helps where a test saw the trouble, and not where only traffic was counted.
+  const aboutTests = signalRows.some((row) => planeGroupID(row.signal.plane) === 'synthetic')
+  const silent = PLANE_GROUPS.filter(
+    (group) => !signalRows.some((row) => group.aliases.has(row.signal.plane.toLowerCase())),
+  )
   const knownPlanes = new Set(PLANE_GROUPS.flatMap((group) => Array.from(group.aliases)))
   const otherSignals = signalRows.filter(
     (row) => !knownPlanes.has(row.signal.plane.toLowerCase()) && row.signal.plane !== 'change',
@@ -498,10 +513,10 @@ export function IncidentRoom({
       ) : null}
       <Card>
         <CardHeader
-          title={inc.title || inc.target || t('incidents.fallbackTitle')}
+          title={inc.title || target || t('incidents.fallbackTitle')}
           actions={
             <div className={styles.actions}>
-              {canRunInstant ? (
+              {canRunInstant && aboutTests ? (
                 <Button variant="secondary" onClick={() => setShowInstant(true)}>
                   {t('instant.run')}
                 </Button>
@@ -540,10 +555,12 @@ export function IncidentRoom({
                 <Badge tone={severityTone(inc.severity)}>{inc.severity}</Badge>
               </dd>
             </div>
-            <div>
-              <dt>{t('incidents.meta.target')}</dt>
-              <dd>{readableTarget(inc) || '—'}</dd>
-            </div>
+            {target ? (
+              <div>
+                <dt>{t('incidents.meta.target')}</dt>
+                <dd>{target}</dd>
+              </div>
+            ) : null}
             <div>
               <dt>{t('incidents.meta.signals')}</dt>
               <dd>{inc.signal_count}</dd>
@@ -698,7 +715,7 @@ export function IncidentRoom({
             />
             <CardBody>
               <div className={styles.planeGroups}>
-                {PLANE_GROUPS.map((group) => {
+                {PLANE_GROUPS.filter((group) => !silent.includes(group)).map((group) => {
                   const rows = signalRows.filter((row) =>
                     group.aliases.has(row.signal.plane.toLowerCase()),
                   )
@@ -709,6 +726,7 @@ export function IncidentRoom({
                       rows={rows}
                       selectedID={selectedSourceID}
                       onSelect={selectEvidence}
+                      agentNames={agentNames}
                       t={t}
                     />
                   )
@@ -719,8 +737,16 @@ export function IncidentRoom({
                     rows={otherSignals}
                     selectedID={selectedSourceID}
                     onSelect={selectEvidence}
+                    agentNames={agentNames}
                     t={t}
                   />
+                ) : null}
+                {silent.length > 0 ? (
+                  <p className={styles.coverageGap} role="status">
+                    {t('incidents.room.coverage.missing', {
+                      planes: silent.map((group) => t(group.labelKey)).join(', '),
+                    })}
+                  </p>
                 ) : null}
               </div>
             </CardBody>
@@ -746,7 +772,9 @@ export function IncidentRoom({
                 <ul className={styles.entities}>
                   {entities.map((entity) => (
                     <li key={entity}>
-                      <Badge tone="neutral">{entity}</Badge>
+                      <Badge tone="neutral" className="whitespace-normal break-all">
+                        {entity}
+                      </Badge>
                     </li>
                   ))}
                 </ul>
@@ -847,6 +875,20 @@ export function IncidentRoom({
   )
 }
 
+/** Why a signal was put into an incident. A reason that has no words here shows itself. */
+const WHY_HERE: Record<string, string> = {
+  no_related_open_incident: 'It began this incident: no open one was about the same thing.',
+  within_window_and_shared_target_or_prefix:
+    'It came close in time to the rest, and names the same target or network.',
+  within_window_and_same_verified_entity:
+    'It came close in time to the rest, and is about the same thing.',
+  same_finding_on_same_target_again: 'It is the same finding on the same target, again.',
+  operator_ungroup_override_created_independent_incident:
+    'Somebody moved it out of another incident, and it began this one.',
+  operator_ungroup_override_then_related_independent_incident:
+    'Somebody moved it out of another incident, and it fits this one.',
+}
+
 function CorrelationDecision({
   incident,
   signal,
@@ -862,10 +904,13 @@ function CorrelationDecision({
   reverseOverride: ReturnType<typeof useReverseIncidentCorrelationOverride>
   onToast: ReturnType<typeof useToast>['push']
 }) {
+  const { locale } = useI18n()
   const [reason, setReason] = useState('')
   if (!signal) return null
   const attributes = signal.attributes ?? {}
   const parentID = attributes['correlation.parent_incident_id']
+  const why = attributes['correlation.reason']
+  const gap = Number(attributes['correlation.freshness_seconds'] ?? 0)
   const activeOverride = (incident.correlation_overrides ?? []).find(
     (item) => item.active && item.source_signal_id === signal.id,
   )
@@ -880,19 +925,19 @@ function CorrelationDecision({
     createOverride.mutate(
       { signal_id: signal.id, reason: cleanReason },
       {
-        onSuccess: ({ detached_incident: detached }) => {
+        onSuccess: () => {
           setReason('')
           onToast({
             tone: 'success',
-            title: 'Signal restored as an independent incident',
-            message: `Future exact matches will avoid this parent until reversal. Detached incident: ${detached.id}`,
+            title: 'Moved to an incident of its own',
+            message: 'What follows and is the same goes there too, until you undo it.',
           })
         },
         onError: (error) =>
           onToast({
             tone: 'danger',
-            title: 'Ungroup failed',
-            message: error instanceof Error ? error.message : 'No correlation state changed.',
+            title: 'Could not move it',
+            message: error instanceof Error ? error.message : 'Nothing was changed.',
           }),
       },
     )
@@ -907,16 +952,15 @@ function CorrelationDecision({
           setReason('')
           onToast({
             tone: 'success',
-            title: 'Grouping override reversed',
-            message:
-              'Later signals use the normal deterministic correlation rule; both timelines remain.',
+            title: 'Undone',
+            message: 'What follows is grouped as before. Both incidents stay.',
           })
         },
         onError: (error) =>
           onToast({
             tone: 'danger',
-            title: 'Reversal failed',
-            message: error instanceof Error ? error.message : 'The override remains active.',
+            title: 'Could not undo it',
+            message: error instanceof Error ? error.message : 'Nothing was changed.',
           }),
       },
     )
@@ -925,54 +969,28 @@ function CorrelationDecision({
   return (
     <Card>
       <CardHeader
-        title="Grouping decision"
-        description="Why this signal shares an incident, and the durable human decision that can override it."
+        title="Why it is in this incident"
+        description="What comes close in time and is about the same thing goes into one incident. That says nothing about the cause. If this does not belong here, move it out."
       />
       <CardBody>
-        <dl className={styles.inspector}>
-          <div>
-            <dt>State</dt>
-            <dd>{attributes['correlation.state'] ?? 'unknown — correlation metadata missing'}</dd>
-          </div>
-          <div>
-            <dt>Parent incident</dt>
-            <dd>
-              {parentID ? (
-                <Link to={`/incidents?incident=${encodeURIComponent(parentID)}`}>{parentID}</Link>
-              ) : (
-                'unknown'
-              )}
-            </dd>
-          </div>
-          <div>
-            <dt>Reason</dt>
-            <dd>
-              {attributes['correlation.reason'] ?? 'unknown — fail louder and investigate ingest'}
-            </dd>
-          </div>
-          <div>
-            <dt>Match confidence</dt>
-            <dd>
-              {attributes['correlation.match_confidence'] ?? 'unknown'} (
-              {attributes['correlation.confidence_scope'] ?? 'scope unknown'})
-            </dd>
-          </div>
-          <div>
-            <dt>Freshness</dt>
-            <dd>
-              {attributes['correlation.freshness_seconds']
-                ? `${attributes['correlation.freshness_seconds']} seconds`
-                : 'unknown'}
-            </dd>
-          </div>
-        </dl>
+        <p>
+          {why ? (WHY_HERE[why] ?? why) : 'Why it was put here was not recorded.'}
+          {gap > 0 ? ` ${formatDuration(gap, locale)} lay between it and the one before.` : null}
+        </p>
+        {parentID && parentID !== incident.id ? (
+          <p>
+            <Link to={`/incidents?incident=${encodeURIComponent(parentID)}`}>
+              Open the incident it came to first
+            </Link>
+          </p>
+        ) : null}
         {history.map((override) => (
           <p key={override.id} className={styles.safety}>
-            Override {override.id}: {override.active ? 'ACTIVE' : 'REVERSED'} · detached incident{' '}
+            {override.active ? 'Moved to an incident of its own' : 'Moved out, and that was undone'}
+            : {override.reason}. By {override.created_by}, <DateTime value={override.created_at} />.{' '}
             <Link to={`/incidents?incident=${encodeURIComponent(override.detached_incident_id)}`}>
-              {override.detached_incident_id}
-            </Link>{' '}
-            · {override.reason}
+              Open that incident
+            </Link>
           </p>
         ))}
         {canWrite &&
@@ -980,29 +998,25 @@ function CorrelationDecision({
         (activeOverride || attributes['correlation.state'] === 'grouped') ? (
           <>
             <Field
-              label={
-                activeOverride
-                  ? 'Why reverse this override?'
-                  : 'Why is this signal independently important?'
-              }
+              label={activeOverride ? 'Why undo it?' : 'Why does it belong on its own?'}
               value={reason}
               onChange={(event) => setReason(event.target.value)}
               maxLength={500}
-              hint="Required, tenant-local, and written with the audited state transition."
+              hint="Required. The audit log keeps it."
             />
             <Button
               variant="secondary"
               disabled={pending || !cleanReason}
               onClick={() => (activeOverride ? reverse(activeOverride) : ungroup())}
             >
-              {activeOverride ? 'Reverse grouping override' : 'Ungroup into independent incident'}
+              {activeOverride ? 'Undo the move' : 'Move it to its own incident'}
             </Button>
           </>
         ) : (
           <p className={styles.safety}>
             {canWrite
-              ? 'This signal is the incident root or lacks a durable signal ID; there is nothing to ungroup.'
-              : 'incident.write is required to change grouping. Existing decisions remain visible.'}
+              ? 'It began this incident, so there is nothing to move.'
+              : 'Moving it takes the incident.write permission.'}
           </p>
         )}
       </CardBody>
@@ -1015,12 +1029,14 @@ function PlaneEvidence({
   rows,
   selectedID,
   onSelect,
+  agentNames,
   t,
 }: {
   label: string
   rows: SignalRow[]
   selectedID?: string
   onSelect: (id: string) => void
+  agentNames: ReadonlyMap<string, string>
   t: (key: MessageKey, vars?: Record<string, string | number>) => string
 }) {
   const columns: Column<SignalRow>[] = [
@@ -1035,18 +1051,23 @@ function PlaneEvidence({
       render: (row) => (
         <Button
           size="sm"
+          className="h-auto whitespace-normal py-1 text-start"
           variant={selectedID === row.id ? 'primary' : 'ghost'}
           aria-pressed={selectedID === row.id}
           onClick={() => onSelect(row.id)}
         >
-          {row.signal.title || row.signal.kind}
+          <span className="flex flex-col items-start">
+            {row.signal.title || row.signal.kind}
+            {agentNames.has(row.signal.attributes?.agent_id ?? '') ? (
+              <span className="opacity-80">
+                {t('incidents.room.measuredBy', {
+                  agent: agentNames.get(row.signal.attributes?.agent_id ?? '') ?? '',
+                })}
+              </span>
+            ) : null}
+          </span>
         </Button>
       ),
-    },
-    {
-      key: 'kind',
-      header: t('incidents.room.column.kind'),
-      render: (row) => <code>{row.signal.kind}</code>,
     },
     {
       key: 'severity',
@@ -1059,19 +1080,13 @@ function PlaneEvidence({
   return (
     <section className={styles.planeGroup} aria-label={label}>
       <h3>{label}</h3>
-      {rows.length > 0 ? (
-        <Table
-          caption={t('incidents.room.table.caption', { plane: label })}
-          columns={columns}
-          rows={rows}
-          rowKey={(row) => row.id}
-          maxRows={100}
-        />
-      ) : (
-        <p className={styles.coverageGap} role="status">
-          {t('incidents.room.coverage.missing', { plane: label })}
-        </p>
-      )}
+      <Table
+        caption={t('incidents.room.table.caption', { plane: label })}
+        columns={columns}
+        rows={rows}
+        rowKey={(row) => row.id}
+        maxRows={100}
+      />
     </section>
   )
 }
@@ -1145,19 +1160,20 @@ function topologyEntityForEvidence(signal?: Signal, change?: ChangeCandidate): s
   if (signal?.prefix) return `prefix:${signal.prefix}`
   if (change?.event.prefix) return `prefix:${change.event.prefix}`
   const attributes = signal?.attributes ?? {}
+  const plane = signal?.plane.toLowerCase() ?? ''
   for (const [key, kind] of [
     ['service', 'service'],
-    ['agent_id', 'agent'],
     ['device', 'device'],
     ['host', 'host'],
     ['node', 'host'],
+    // An agent is in trouble itself only in the fleet's own alerts. Elsewhere it measured.
+    ...(plane === 'fleet' ? ([['agent_id', 'agent']] as const) : []),
   ] as const) {
     const value = attributes[key]?.trim()
     if (value) return `${kind}:${value}`
   }
   const target = signal?.target?.trim() ?? change?.event.target?.trim()
   if (!target) return undefined
-  const plane = signal?.plane.toLowerCase() ?? ''
   if (plane === 'flow' || plane === 'ebpf' || plane === 'host' || plane === 'l7') {
     return `service:${target}`
   }
@@ -1201,7 +1217,7 @@ function EvidenceInspector({
           <dl className={styles.inspector}>
             <div>
               <dt>{t('incidents.room.inspector.plane')}</dt>
-              <dd>{signal.plane}</dd>
+              <dd>{t(planeGroup(signal.plane)?.labelKey ?? 'incidents.room.plane.other')}</dd>
             </div>
             <div>
               <dt>{t('incidents.room.column.kind')}</dt>
@@ -1254,20 +1270,16 @@ function EvidenceInspector({
         {change?.event.routing ? <RoutingChangeMetadata reference={change.event.routing} /> : null}
         {pathHref && pathTarget ? (
           <div className={styles.topologyPivot}>
-            <Link to={pathHref}>Open path evidence for {pathTarget}</Link>
-            <span>
-              Read-only discovery history; incident, exact evidence, absolute time, and return
-              context travel with this pivot.
-            </span>
+            <Link to={pathHref}>See the path to {pathTarget}</Link>
+            <span>How the way there looked around that time.</span>
           </div>
         ) : null}
         {topologyHref && topologyEntity ? (
           <div className={styles.topologyPivot}>
-            <Link to={topologyHref}>Preview blast radius for {topologyEntity}</Link>
-            <span>
-              Observe-only dry-run; incident, evidence, absolute time, filters, and return context
-              travel with this pivot.
-            </span>
+            <Link to={topologyHref}>
+              See what depends on {topologyEntity.replace(/^[a-z]+:/, '')}
+            </Link>
+            <span>On the map, as if it failed. Nothing is changed.</span>
           </div>
         ) : null}
         {configHref ? (

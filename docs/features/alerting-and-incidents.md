@@ -82,7 +82,7 @@ The bus delivers events at least once, and the [BGP](../glossary.md#bgp) analyze
 
 ### The incident room
 
-The web **Incidents** view lists what is open and matters. Choosing one opens it on a page of its own, which starts with what happened, for how long, and a link to the traffic behind it. Below that is one workbench for the incident. It groups evidence into five plane groups (synthetic and path, BGP and routing, flow, device telemetry, and [eBPF](../glossary.md#ebpf) host and Layer 7 ([L7](../glossary.md#l4-and-l7))), plus an "other correlated evidence" group and a changes lane ([`IncidentRoom.tsx`](../../web/src/routes/IncidentRoom.tsx) lines 77 and 237-239; [`messages.ts`](../../web/src/i18n/messages.ts) lines 1396-1401). A group that produced no evidence is named a coverage gap, never "zero" or "healthy" ([`incidents.test.tsx`](../../web/src/test/incidents.test.tsx) line 100). [BGP](../glossary.md#bgp) is Border Gateway Protocol routing, and eBPF is the extended Berkeley Packet Filter.
+The web **Incidents** view lists what is open and matters. Choosing one opens it on a page of its own, which starts with what happened, for how long, and a link to the traffic behind it. Below that is one workbench for the incident. It groups what was seen by where it was measured: tests and paths, routing ([BGP](../glossary.md#bgp)), traffic, devices, and servers and laptops (which includes [eBPF](../glossary.md#ebpf) host and Layer 7 ([L7](../glossary.md#l4-and-l7)) data), plus "everything else" and a changes lane ([`IncidentRoom.tsx`](../../web/src/routes/IncidentRoom.tsx) lines 77 and 237-239; [`messages.ts`](../../web/src/i18n/messages.ts) lines 1396-1401). Each finding names the agent that measured it. One line names the groups that recorded nothing: that can be a gap in what you measure, and is never shown as "zero" or "healthy" ([`incidents.test.tsx`](../../web/src/test/incidents.test.tsx) line 100). BGP is Border Gateway Protocol routing, and eBPF is the extended Berkeley Packet Filter.
 
 One incident read is bounded, and `signal_count`, `signals_truncated` and `signals_limit` say when the evidence list was cut ([Incident evidence](../incident-evidence.md)). Compare them before you conclude that coverage is whole.
 
@@ -150,7 +150,7 @@ The verbs come from [`incident.go`](../../internal/cli/incident.go) line 59 and 
 
 ## Limits
 
-- **Correlation pays off with more than one plane reporting.** A single-plane deployment still alerts. The room names each missing plane as a coverage gap.
+- **Correlation pays off with more than one plane reporting.** A single-plane deployment still alerts. The page names what recorded nothing.
 - **The RCA reads the current graph.** Do not read an old incident's topology evidence as a snapshot of that day.
 - **A silence expires.** What happens after it lapses is in [Alerting](../alerting.md#semantics-the-operator-contract).
 - **`evaluator_running: false` is information.** It means nothing is evaluating on this deployment, not that nothing is wrong.

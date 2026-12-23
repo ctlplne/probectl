@@ -4,8 +4,14 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
-import { useCallback, useEffect, useRef, useState } from 'react'
-import { Outlet, useLocation } from 'react-router-dom'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import {
+  NavigationType,
+  Outlet,
+  useLocation,
+  useNavigationType,
+  type Location,
+} from 'react-router-dom'
 import styles from './AppShell.module.css'
 import { Sidebar } from './Sidebar'
 import { TopBar } from './TopBar'
@@ -19,13 +25,23 @@ import { EditionBanner } from './EditionBanner'
 import { NoRoleNotice } from './NoRoleNotice'
 import { ProductIdentity } from '../brand/ProductIdentity'
 
+/** What the page shows. Any other part of the address is a filter, which must not move the page. */
+function viewOf({ pathname, search }: Location): string {
+  const params = new URLSearchParams(search)
+  return [pathname, params.get('section'), params.get('incident')].join('\n')
+}
+
 export function AppShell() {
   const { active: demoMode } = useDemoMode()
   const location = useLocation()
+  const navigation = useNavigationType()
   const mainRef = useRef<HTMLElement>(null)
   const firstRouteRender = useRef(true)
   const previousPathname = useRef(location.pathname)
   const skipNextRouteFocus = useRef(false)
+  const view = viewOf(location)
+  const shownView = useRef(view)
+  const scrolledTo = useRef(new Map<string, number>())
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const openPalette = useCallback(() => setPaletteOpen(true), [])
@@ -46,6 +62,16 @@ export function AppShell() {
     document.addEventListener('keydown', onKey)
     return () => document.removeEventListener('keydown', onKey)
   }, [])
+
+  // The page scrolls inside <main>, so the browser neither starts a new one at its top nor
+  // finds the place again on the way back.
+  useLayoutEffect(() => {
+    if (shownView.current === view) return
+    shownView.current = view
+    if (mainRef.current)
+      mainRef.current.scrollTop =
+        navigation === NavigationType.Pop ? (scrolledTo.current.get(location.key) ?? 0) : 0
+  }, [location.key, navigation, view])
 
   useEffect(() => {
     const pathnameChanged = previousPathname.current !== location.pathname
@@ -83,7 +109,13 @@ export function AppShell() {
         <EditionBanner />
         <NoRoleNotice />
       </div>
-      <main id="main-content" ref={mainRef} className={styles.main} tabIndex={0}>
+      <main
+        id="main-content"
+        ref={mainRef}
+        className={styles.main}
+        tabIndex={0}
+        onScroll={(event) => scrolledTo.current.set(location.key, event.currentTarget.scrollTop)}
+      >
         <div className={styles.content}>{demoMode ? <DemoWorkspace /> : <Outlet />}</div>
       </main>
       <MobileNavDrawer open={mobileNavOpen} onClose={closeMobileNav} />

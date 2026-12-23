@@ -96,11 +96,9 @@ describe('Admin collector registration journey (JOURNEY-003)', () => {
     })
 
     const dialog = await screen.findByRole('dialog', { name: /register collector/i })
-    expect(within(dialog).getByLabelText(/collector plane/i)).toHaveValue('ebpf')
+    expect(within(dialog).getByLabelText('What it collects')).toHaveValue('ebpf')
     expect(
-      within(dialog).getByText(
-        /Linux with a kernel from 5\.8, with BTF, .* CAP_BPF and CAP_PERFMON/,
-      ),
+      within(dialog).getByText(/A Linux server with kernel 5\.8 or newer, and root to set it up/),
     ).toBeInTheDocument()
     expect(capture.mint).toBeUndefined()
     expect(capture.register).toBeUndefined()
@@ -112,10 +110,10 @@ describe('Admin collector registration journey (JOURNEY-003)', () => {
     renderApp('/admin', { me: { permissions: ['agent.read', 'agent.write'] } })
 
     await userEvent.click(await screen.findByRole('button', { name: /register collector/i }))
-    await userEvent.selectOptions(screen.getByLabelText(/collector plane/i), 'flow')
-    await userEvent.type(screen.getByLabelText(/collector label/i), 'edge-flow-1')
+    await userEvent.selectOptions(screen.getByLabelText('What it collects'), 'flow')
+    await userEvent.type(screen.getByLabelText('Name (optional)'), 'edge-flow-1')
     await userEvent.type(
-      screen.getByLabelText(/pinned collector id/i),
+      screen.getByLabelText('ID (optional)'),
       '11111111-1111-4111-8111-111111111111',
     )
 
@@ -148,10 +146,10 @@ describe('Admin collector registration journey (JOURNEY-003)', () => {
     renderApp('/admin', { me: { permissions: ['agent.read', 'agent.write'] } })
 
     await userEvent.click(await screen.findByRole('button', { name: /register collector/i }))
-    await userEvent.selectOptions(screen.getByLabelText(/collector plane/i), 'bgp')
-    await userEvent.type(screen.getByLabelText(/collector label/i), 'rrc00')
+    await userEvent.selectOptions(screen.getByLabelText('What it collects'), 'bgp')
+    await userEvent.type(screen.getByLabelText('Name (optional)'), 'rrc00')
     await userEvent.type(
-      screen.getByLabelText(/pinned collector id/i),
+      screen.getByLabelText('ID (optional)'),
       '11111111-1111-4111-8111-111111111111',
     )
 
@@ -187,13 +185,13 @@ describe('Admin collector registration journey (JOURNEY-003)', () => {
     })
 
     const dialog = await screen.findByRole('dialog', { name: /register collector/i })
-    const profile = within(dialog).getByRole('combobox', { name: /device evidence profile/i })
+    const profile = within(dialog).getByRole('combobox', { name: 'How much to read' })
     const preview = within(dialog).getByRole('region', {
-      name: /credential-free effective collection preview/i,
+      name: 'What it will read',
     })
     expect(profile).toHaveValue('standard')
     expect(within(preview).getByText(/interface counters/i)).toBeInTheDocument()
-    expect(within(preview).getByText(/configured targets only/i)).toBeInTheDocument()
+    expect(within(preview).getByText(/reads only the devices that you name/)).toBeInTheDocument()
 
     await userEvent.selectOptions(profile, 'topology-rich')
     expect(within(preview).getByText(/LLDP neighbors/i)).toBeInTheDocument()

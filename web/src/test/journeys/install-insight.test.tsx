@@ -60,9 +60,9 @@ describe('J1 install to first real insight', () => {
           ...(operational
             ? {
                 first_finding: {
-                  title: 'ICMP check healthy — 127.0.0.1',
-                  type: 'icmp',
-                  target: '127.0.0.1',
+                  title: 'HTTP check healthy — https://example.com/',
+                  type: 'http',
+                  target: 'https://example.com/',
                   success: true,
                   observed_at: '2026-07-14T12:00:00Z',
                   href: '/targets',
@@ -136,13 +136,13 @@ describe('J1 install to first real insight', () => {
     const testCard = screen
       .getByRole('heading', { name: /create the first test/i })
       .closest('section')!
-    expect(within(testCard).getByLabelText(/type/i)).toHaveValue('icmp')
-    expect(within(testCard).getByLabelText(/^target$/i)).toHaveValue('127.0.0.1')
+    expect(within(testCard).getByLabelText(/type/i)).toHaveValue('http')
+    expect(within(testCard).getByLabelText(/^target$/i)).toHaveValue('https://example.com/')
     expect(within(testCard).getByText(/10 or more/)).toBeInTheDocument()
     await user.click(within(testCard).getByRole('button', { name: /create first test/i }))
 
     expect(await screen.findByText(/4 of 4 steps done/)).toBeInTheDocument()
-    expect(screen.getByText('ICMP check healthy — 127.0.0.1')).toBeInTheDocument()
+    expect(screen.getByText('HTTP check healthy — https://example.com/')).toBeInTheDocument()
 
     firstRender.unmount()
     vi.stubGlobal('fetch', fetchStub)
@@ -150,7 +150,7 @@ describe('J1 install to first real insight', () => {
       me: { permissions: ['agent.read', 'agent.write', 'test.write', 'directory.write'] },
     })
     expect(await screen.findByText(/4 of 4 steps done/)).toBeInTheDocument()
-    expect(screen.getByText('ICMP check healthy — 127.0.0.1')).toBeInTheDocument()
+    expect(screen.getByText('HTTP check healthy — https://example.com/')).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Open the results' }))
     expect(await screen.findByRole('heading', { name: /targets & tests/i })).toBeInTheDocument()
 
@@ -166,7 +166,7 @@ describe('J1 install to first real insight', () => {
       })
       .complete(
         'server reports connected and healthy producer separately from token creation',
-        'real loopback result renders a named first-finding receipt',
+        'a real first result renders a named first-finding receipt',
         'finding opens from onboarding without tenant selection',
       )
       .snapshot()

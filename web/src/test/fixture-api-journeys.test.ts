@@ -36,9 +36,9 @@ describe('fixture-backed documented journeys', () => {
     const created = await fetch('/v1/tests', {
       method: 'POST',
       body: JSON.stringify({
-        name: 'first-loopback-check',
-        type: 'icmp',
-        target: '127.0.0.1',
+        name: 'example.com',
+        type: 'http',
+        target: 'https://example.com/',
         interval_seconds: 60,
         timeout_seconds: 3,
         params: {},
@@ -53,7 +53,7 @@ describe('fixture-backed documented journeys', () => {
     expect(after.first_result_received).toBe(true)
     expect(after.first_finding_visible).toBe(true)
     expect(after.first_finding).toMatchObject({
-      title: 'ICMP check healthy — 127.0.0.1',
+      title: 'HTTP check healthy — https://example.com/',
       href: '/targets',
     })
   })

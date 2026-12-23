@@ -71,7 +71,7 @@ test('a test that stopped at a private address says so, and an administrator all
   await user.click(within(table).getByRole('button', { name: 'Allow it' }))
   const dialog = await screen.findByRole('dialog', { name: 'Change Office phones' })
   expect(
-    within(dialog).getByLabelText('Allow this test to probe private or loopback addresses'),
+    within(dialog).getByLabelText('Allow an address inside your network'),
   ).toBeChecked()
   await user.click(within(dialog).getByRole('button', { name: 'Save' }))
   await waitFor(() => expect(changes).toHaveLength(1))

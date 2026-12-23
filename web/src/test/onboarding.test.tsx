@@ -191,15 +191,18 @@ describe('first-run onboarding journey (JOURNEY-001)', () => {
     expect(command).toHaveTextContent("PROBECTL_AGENT_HOSTNAME='edge first'")
 
     const firstTest = cardByHeading(/create the first test/i)
-    expect(
-      within(firstTest).getByRole('checkbox', { name: /private or loopback addresses/i }),
-    ).toBeChecked()
+    const inside = within(firstTest).getByRole('checkbox', {
+      name: 'Allow an address inside your network',
+    })
+    await user.click(inside)
+    expect(inside).toBeChecked()
     await user.clear(within(firstTest).getByLabelText(/test name/i))
     await user.type(within(firstTest).getByLabelText(/test name/i), 'checkout-health')
-    await user.selectOptions(within(firstTest).getByLabelText(/type/i), 'http')
-    expect(
-      within(firstTest).getByRole('checkbox', { name: /private or loopback addresses/i }),
-    ).not.toBeChecked()
+    // The exception is for one address. It does not follow to the next example.
+    await user.selectOptions(within(firstTest).getByLabelText('Type'), 'dns')
+    expect(inside).not.toBeChecked()
+    await user.selectOptions(within(firstTest).getByLabelText('Type'), 'http')
+    expect(within(firstTest).getByLabelText(/test name/i)).toHaveValue('checkout-health')
     await user.clear(within(firstTest).getByLabelText(/^target$/i))
     await user.type(
       within(firstTest).getByLabelText(/^target$/i),
@@ -227,12 +230,10 @@ describe('first-run onboarding journey (JOURNEY-001)', () => {
     await user.click(
       within(cardByHeading(/invite teammates/i)).getByRole('button', { name: 'Add people' }),
     )
-    expect(
-      await screen.findByRole('heading', { name: 'People and roles' }, { timeout: 5000 }),
-    ).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'People and roles' })).toBeInTheDocument()
   })
 
-  test('makes the default loopback SSRF exception explicit, tenant-scoped, and per-test', async () => {
+  test('starts with a website as the example, and asks before a test may look inside the network', async () => {
     const user = userEvent.setup()
     const capture: { test?: Record<string, unknown> } = {}
     vi.stubGlobal('fetch', onboardingFetch(capture))
@@ -240,7 +241,20 @@ describe('first-run onboarding journey (JOURNEY-001)', () => {
     renderApp('/', { me: onboardingWriter })
     expect(await screen.findByRole('heading', { name: 'Get started' })).toBeInTheDocument()
     const firstTest = cardByHeading(/create the first test/i)
-    expect(await within(firstTest).findByDisplayValue('127.0.0.1')).toBeInTheDocument()
+    expect(await within(firstTest).findByDisplayValue('https://example.com/')).toBeInTheDocument()
+    expect(within(firstTest).getByLabelText('Test name')).toHaveValue('example.com')
+    const inside = within(firstTest).getByLabelText('Allow an address inside your network')
+    expect(inside).not.toBeChecked()
+
+    // The example follows the type, and so does its name until somebody writes one.
+    await user.selectOptions(within(firstTest).getByLabelText('Type'), 'icmp')
+    expect(within(firstTest).getByLabelText('Target')).toHaveValue('1.1.1.1')
+    expect(within(firstTest).getByLabelText('Test name')).toHaveValue('1.1.1.1')
+    await user.clear(within(firstTest).getByLabelText('Test name'))
+    await user.type(within(firstTest).getByLabelText('Test name'), 'my own computer')
+    await user.clear(within(firstTest).getByLabelText('Target'))
+    await user.type(within(firstTest).getByLabelText('Target'), '127.0.0.1')
+    await user.click(inside)
     expect(within(firstTest).getByText(/Only administrators may, and the audit log/)).toBeVisible()
     // G9: the agent's own policy still gates private targets; say so up front.
     expect(
@@ -249,7 +263,7 @@ describe('first-run onboarding journey (JOURNEY-001)', () => {
 
     await user.click(within(firstTest).getByRole('button', { name: /create first test/i }))
 
-    expect(await screen.findByText(/first-loopback-check is enabled/i)).toBeInTheDocument()
+    expect(await screen.findByText(/my own computer is enabled/i)).toBeInTheDocument()
     // G9: enrolled agents pull the test; the handout is the agent's own bound.
     expect(screen.getByText(/Your agents fetch this test by themselves/)).toBeInTheDocument()
     // D-57: the pre-G9 local canaries block is gone; the handout is test_sync.
@@ -286,17 +300,13 @@ describe('first-run onboarding journey (JOURNEY-001)', () => {
     await user.click(within(agent).getByRole('button', { name: 'Make the install command' }))
 
     expect(await screen.findByText(/pjt_onboarding_agent/)).toBeInTheDocument()
-    expect(
-      screen.getByText(/You have made one\. It counts once an agent has used it/),
-    ).toBeInTheDocument()
+    expect(screen.getByText(/You have made one\. Run it on a computer/)).toBeInTheDocument()
 
     firstRender.unmount()
     vi.stubGlobal('fetch', fetchStub)
     renderApp('/', { me: onboardingWriter })
 
-    expect(
-      await screen.findByText(/You have made one\. It counts once an agent has used it/),
-    ).toBeInTheDocument()
+    expect(await screen.findByText(/You have made one\. Run it on a computer/)).toBeInTheDocument()
     expect(screen.queryByText(/pjt_onboarding_agent/)).not.toBeInTheDocument()
     expect(capture.enroll).toMatchObject({ ttl_seconds: 3600 })
   })
@@ -323,7 +333,7 @@ describe('first-run onboarding journey (JOURNEY-001)', () => {
     expect(await screen.findAllByText('not connected')).toHaveLength(6)
     expect(screen.queryByText(/blocked/)).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Add a laptop' })).toBeEnabled()
-    expect(screen.getByText(/CAP_BPF/)).toBeInTheDocument()
+    expect(screen.getByText(/A Linux server with kernel 5\.8 or newer/)).toBeInTheDocument()
     expect(screen.getByText(/Planes > Flow shows top talkers/)).toBeInTheDocument()
 
     // Routers are what sends flow. Without a collector there is nothing to send to, so the
@@ -336,9 +346,9 @@ describe('first-run onboarding journey (JOURNEY-001)', () => {
       ),
     )
     const dialog = await screen.findByRole('dialog', { name: /register collector/i })
-    expect(within(dialog).getByLabelText(/collector plane/i)).toHaveValue('flow')
+    expect(within(dialog).getByLabelText('What it collects')).toHaveValue('flow')
     expect(within(dialog).getByText(/NetFlow, IPFIX or sFlow/)).toBeInTheDocument()
-    await user.type(within(dialog).getByLabelText(/collector label/i), 'edge-flow-first')
+    await user.type(within(dialog).getByLabelText('Name (optional)'), 'edge-flow-first')
     await user.click(within(dialog).getByRole('button', { name: /register collector/i }))
 
     expect(await screen.findByDisplayValue('flow')).toBeInTheDocument()

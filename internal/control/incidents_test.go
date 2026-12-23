@@ -24,7 +24,7 @@ func TestSignalFromAlert(t *testing.T) {
 	a := alert.Alert{
 		TenantID: "t1", RuleName: "loss-high", RuleID: "r1", State: alert.StateFiring,
 		Severity: alert.SeverityCritical, Metric: "probectl_probe_loss_ratio",
-		Labels: map[string]string{"server_address": "192.0.2.10"}, Value: 0.9, At: time.Unix(100, 0),
+		Labels: map[string]string{"server_address": "192.0.2.10", "test_id": "checkout", "agent_id": "branch"}, Value: 0.9, At: time.Unix(100, 0),
 	}
 	s := signalFromAlert(a)
 	if s.TenantID != "t1" || s.Plane != "network" || s.Kind != "alert.firing" {
@@ -35,6 +35,13 @@ func TestSignalFromAlert(t *testing.T) {
 	}
 	if s.Attributes["metric"] != "probectl_probe_loss_ratio" || s.Attributes["rule_id"] != "r1" {
 		t.Errorf("attributes = %+v", s.Attributes)
+	}
+	if s.Attributes["test_id"] != "checkout" || s.Attributes["agent_id"] != "branch" {
+		t.Errorf("the finding does not say which test saw it, and from where: %+v", s.Attributes)
+	}
+	a.Labels["agent_id"] = "hq"
+	if signalFromAlert(a).Fingerprint() == s.Fingerprint() {
+		t.Error("two agents that see the same at once count as one finding")
 	}
 }
 

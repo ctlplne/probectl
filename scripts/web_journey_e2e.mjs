@@ -228,7 +228,7 @@ async function main() {
           .getByRole("button", { name: "Create first test", exact: true })
           .click();
         await expectText(page, "4 of 4 steps done");
-        await expectText(page, "ICMP check healthy — 127.0.0.1");
+        await expectText(page, "HTTP check healthy — https://example.com/");
         await page
           .getByRole("button", { name: "Open the results", exact: true })
           .click();

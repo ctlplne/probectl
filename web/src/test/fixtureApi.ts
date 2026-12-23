@@ -1910,9 +1910,9 @@ export function fixtureFetch(
         ...(operational
           ? {
               first_finding: {
-                title: 'ICMP check healthy — 127.0.0.1',
-                type: 'icmp',
-                target: '127.0.0.1',
+                title: 'HTTP check healthy — https://example.com/',
+                type: 'http',
+                target: 'https://example.com/',
                 success: true,
                 observed_at: '2026-06-04T12:00:00Z',
                 href: '/targets',

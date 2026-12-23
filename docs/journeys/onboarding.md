@@ -144,10 +144,9 @@ Start the sensor with its configuration. The sensor is connected when the
 A test tells the tenant's sensors what to measure. Create it in either place:
 
 - **Web UI:** open **Get started** in the left navigation, at `/ui/onboarding`. The
-  **Create the first test** card defaults to
-  an [ICMP](../glossary.md#icmp) (Internet Control Message Protocol) check of
-  `127.0.0.1`, every 60 seconds. The interval field refuses less than 10
-  seconds. Choose **Create first test**
+  **Create the first test** card starts with an example: does `https://example.com/`
+  answer, every 60 seconds. Without a way to the internet, put an address of your own
+  there. The interval field refuses less than 10 seconds. Choose **Create first test**
   ([`OnboardingPage.tsx`](../../web/src/routes/OnboardingPage.tsx), `onboarding.*` strings in
   [`messages.ts`](../../web/src/i18n/messages.ts)).
 - **CLI:** `probectl test create --name first-http --type http --target https://example.com/ --interval 60`.
@@ -159,15 +158,13 @@ Either way the control plane stores the test with `POST /v1/tests` (permission
 starts the test within about a minute. The control plane never edits a sensor
 host ([Central tests](../configuration.md#central-tests-test_sync)).
 
-### The loopback default and `allow_private_targets`
+### An address inside your network and `allow_private_targets`
 
-The default target `127.0.0.1` is a loopback address, and tests refuse private
-addresses unless two things agree. The test carries the per-test
-`allow_private_targets` exception, and the sensor's own configuration allows it.
-The web form selects the exception for the loopback default and clears it when
-you change the probe type, so a public target never inherits it
-([`OnboardingPage.tsx`](../../web/src/routes/OnboardingPage.tsx) lines 184 and
-596). The exception needs the admin-only `test.allow_private` permission and is
+Tests refuse private and loopback addresses unless two things agree. The test carries
+the per-test `allow_private_targets` exception, and the sensor's own configuration
+allows it. The web form asks with **Allow an address inside your network**, which is
+off until you choose it and goes off again when you change the type
+([`OnboardingPage.tsx`](../../web/src/routes/OnboardingPage.tsx)). The exception needs the admin-only `test.allow_private` permission and is
 written to the audit trail
 ([Configuration](../configuration.md#when-to-set-allow_private_targets-true)).
 
@@ -180,7 +177,8 @@ that file. The server reports only
 ([`onboardingapi.go`](../../internal/control/onboardingapi.go) lines 156 to
 166). Which value the block carries for each profile, and why, is in
 [When to set `allow_private_targets: true`](../configuration.md#when-to-set-allow_private_targets-true).
-On a hosted install the sensor refuses the `127.0.0.1` test and counts it in
+On a hosted install the sensor refuses a test against `127.0.0.1` or another private
+address, and counts it in
 `probectl_agent_testsync_refused_total{reason="private_target"}`. Use a public target there.
 
 ## Step 6: read the first result and the first finding
@@ -210,11 +208,11 @@ has a place of its own, before them
 | Step on the page | Counts when |
 | --- | --- |
 | **Agent connected** | a sensor of the tenant has completed an authenticated registration or heartbeat |
-| **It keeps reporting** | a sensor is online with a heartbeat less than 2 minutes old (`onboardingHeartbeatFreshness`) |
-| **First answer** | the tenant has at least one result. The server reads results only when the caller holds `test.read` and the result collector is running; otherwise this step and **Ready to read** stay open. |
-| **Ready to read** | the newest result is on the page |
+| **Agent reports** | a sensor is online with a heartbeat less than 2 minutes old (`onboardingHeartbeatFreshness`) |
+| **First answer** | the tenant has at least one result. The server reads results only when the caller holds `test.read` and the result collector is running; otherwise this step and **See the answer** stay open. |
+| **See the answer** | the newest result is on the page |
 
-The receipt is a title such as `ICMP check healthy — 127.0.0.1`
+The receipt is a title such as `HTTP check healthy — https://example.com/`
 (`<TYPE> check <healthy|failed> — <target>`). Its **Open the results** button
 opens the targets page. Below, **What probectl can watch** has a card for each
 kind of sensor, and **What this server runs** opens a list of its engines. A
@@ -244,7 +242,7 @@ catalogs every other sensor and the channel each one uses.
 | Empty dashboards, `/readyz` green | No sensor has connected. | Open Get started and find the first step that is not done. |
 | The token mints but **Agent connected** never turns ready | The sensor never redeemed it, or cannot reach the sensor listener. | Check [Getting started, step 3](../getting-started.md#step-3-enroll-the-first-sensor) and the [failure table](../getting-started.md#failure-modes). |
 | The test exists but no result arrives | The sensor refused it (`type_not_allowed` or `private_target`), or has no `testsync.pub`. | See the [failure table](../getting-started.md#failure-modes) and [Central tests](../configuration.md#central-tests-test_sync). |
-| A hosted install refuses the `127.0.0.1` test | Profile is not `single`, so the handed-out block has `allow_private_targets: false`. | Use a public target. |
+| A hosted install refuses a test against a private address | Profile is not `single`, so the handed-out block has `allow_private_targets: false`. | Use a public target. |
 
 ## You are done when
 

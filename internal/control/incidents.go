@@ -428,6 +428,12 @@ func signalFromAlert(a alert.Alert) incident.Signal {
 		"metric": a.Metric, "rule_id": a.RuleID,
 		"value": strconv.FormatFloat(a.Value, 'g', -1, 64),
 	}
+	// Which test saw it, and from where. Two agents that see the same are two findings.
+	for _, label := range []string{"test_id", "agent_id"} {
+		if id := a.Labels[label]; id != "" {
+			attributes[label] = id
+		}
+	}
 	if a.Metric == alert.QueryMetric {
 		attributes["query_group"] = a.Labels["query_group"]
 		attributes["query_view_id"] = a.Labels["query_view_id"]

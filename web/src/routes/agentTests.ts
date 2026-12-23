@@ -35,6 +35,21 @@ export function agentTestParams(choice: AgentTestChoice): Record<string, string>
 }
 
 /** The tenant's agents that run tests, from every page loaded so far. */
+/** The names of all agents and collectors, by their ID. Empty until they are read. */
+export function useAgentNames(enabled = true): ReadonlyMap<string, string> {
+  // api-error-covered: query — without the names a page shows what it knows by itself
+  const query = useAgents(enabled)
+  return useMemo(
+    () =>
+      new Map(
+        (query.data?.pages ?? []).flatMap((page) =>
+          page.items.map((agent) => [agent.id, agent.name] as const),
+        ),
+      ),
+    [query.data],
+  )
+}
+
 export function useAgentList(enabled = true): {
   agents: Agent[]
   more: boolean

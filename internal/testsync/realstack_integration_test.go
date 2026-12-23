@@ -134,7 +134,7 @@ func TestCentralTestsReachAgentsRealStack(t *testing.T) {
 			{Select: `select:has(option[value="http"])`, Value: "http"},
 			{Fill: `label:text-is("Target") + div input`, Value: A.target},
 			{Fill: `label:text-is("Every (seconds)") + div input`, Value: "10"},
-			{Click: "Allow this test to probe private or loopback addresses", Role: "checkbox"},
+			{Click: "Allow an address inside your network", Role: "checkbox"},
 			{Click: "Create first test", Expect: []string{A.testName + " is enabled"}},
 		},
 	})

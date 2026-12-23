@@ -26,7 +26,7 @@ describe('J4 lossy ECMP path debugging', () => {
       name: 'branch 10.0.0.2 is lossy',
     })
     await userEvent.click(signalButtons.at(-1) as HTMLElement)
-    const pathLink = await screen.findByRole('link', { name: 'Open path evidence for 9.9.9.9' })
+    const pathLink = await screen.findByRole('link', { name: 'See the path to 9.9.9.9' })
     const pathURL = new URL(pathLink.getAttribute('href') ?? '/', 'https://probectl.invalid')
     expect(parsePivotContext(pathURL.searchParams).context).toMatchObject({
       incidentId: 'inc-path',

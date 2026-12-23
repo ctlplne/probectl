@@ -154,13 +154,10 @@ describe('i18n catalog', () => {
     }
   })
 
-  test('Spanish collector guidance preserves señal in onboarding and registration', () => {
-    expect(messages.es['onboarding.progress.healthy.ready']).toContain('señal')
-    expect(messages.es['onboarding.progress.healthy.waiting']).toContain('señales')
-    expect(messages.es['admin.collectorDialog.guidance']).toContain('Primera señal:')
-    expect(messages.es['onboarding.progress.healthy.ready']).not.toMatch(/\bsenal\b/i)
-    expect(messages.es['onboarding.progress.healthy.waiting']).not.toMatch(/\bsenal/i)
-    expect(messages.es['admin.collectorDialog.guidance']).not.toMatch(/\bsenal\b/i)
+  test('Spanish keeps its accents in the first steps and in the register dialog', () => {
+    expect(messages.es['onboarding.progress.healthy.ready']).toContain('Informó por última vez')
+    expect(messages.es['onboarding.progress.healthy.waiting']).toContain('Ningún agente')
+    expect(messages.es['admin.collectorDialog.guidance']).toContain('Verá:')
   })
 
   test('Spanish Device-plane copy keeps its required technical diacritics', () => {
