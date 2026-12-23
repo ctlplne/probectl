@@ -18,7 +18,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ctlplne/probectl/internal/bus"
 	"github.com/ctlplne/probectl/internal/config"
+	"github.com/ctlplne/probectl/internal/objectstore"
+	"github.com/ctlplne/probectl/internal/promapi"
+	"github.com/ctlplne/probectl/internal/store/tsdb"
 	"github.com/ctlplne/probectl/internal/tenancy"
 )
 
@@ -41,10 +45,8 @@ func TestOneShotCommandsRouteSiloedTenants(t *testing.T) {
 		slug).Scan(&siloed); err != nil {
 		t.Fatalf("create siloed tenant: %v", err)
 	}
-	t.Cleanup(func() {
-		tenancy.SetRouter(nil)
-		_, _ = pool.Exec(ctx, `DELETE FROM tenants WHERE id = $1`, siloed)
-	})
+	detachTenancyRouterAfter(t)
+	t.Cleanup(func() { _, _ = pool.Exec(ctx, `DELETE FROM tenants WHERE id = $1`, siloed) })
 	searchPath := func(tenantID string) string {
 		t.Helper()
 		var path string
@@ -103,4 +105,20 @@ func TestOneShotCommandsRouteSiloedTenants(t *testing.T) {
 	if err := attachEETenancyRouter(&config.Config{DataPlanes: "broken"}, pool, log); err == nil {
 		t.Fatal("a malformed PROBECTL_DATAPLANES must fail the one-shot command")
 	}
+}
+
+// detachTenancyRouterAfter undoes attachEETenancyRouter when the test ends. It routes the
+// databases, the bus, the objects and the metrics of the whole process, through a pool that
+// the test closes: a later test would fail on it.
+func detachTenancyRouterAfter(t *testing.T) {
+	t.Helper()
+	t.Cleanup(func() {
+		tenancy.SetRouter(nil)
+		tenancy.SetSiloRequiredTables(nil)
+		tenancy.SetQuarantine(tenancy.NewQuarantine())
+		bus.SetNamespaceRouter(nil)
+		objectstore.SetTenantRouter(nil)
+		tsdb.SetTenantRouter(nil)
+		promapi.SetUpstreamRouter(nil)
+	})
 }

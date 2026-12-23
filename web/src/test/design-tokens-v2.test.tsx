@@ -228,10 +228,12 @@ describe('expert design-token contract', () => {
 
     // The overlay holds the dialog off the top edge by the layout token.
     expect(modal).toContain('pt-[var(--layout-dialog-inset-block)]')
-    // The dialog is a clipped column, so only the body can scroll.
-    expect(modal).toContain('flex w-full max-w-xl flex-col overflow-hidden')
-    // And the body is the part with a bounded height and its own scrollbar.
-    expect(modal).toContain('max-h-[var(--layout-dialog-scroll-max-block)] overflow-auto')
+    // The dialog is a clipped column no taller than the window, so only the body can scroll.
+    expect(modal).toContain(
+      'flex max-h-[calc(100dvh-2*var(--layout-dialog-inset-block))] w-full max-w-xl flex-col overflow-hidden',
+    )
+    // And the body is the part that gives way and has its own scrollbar.
+    expect(modal).toMatch(/min-h-0[^"]*overflow-auto/)
   })
 
   test('density and theme selectors stay deployment-level, never tenant-addressed', () => {

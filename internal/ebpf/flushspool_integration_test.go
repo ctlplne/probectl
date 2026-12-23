@@ -106,7 +106,7 @@ spool_dir: %q
 
 	refused := run("refused", []string{"127.0.0.1:1"}, writeFixture("flows.json", flows), false)
 	kept, _ := filepath.Glob(filepath.Join(spool, "final-flush-*.json"))
-	if len(kept) != 1 || !strings.Contains(refused, "undelivered final flush spooled") {
+	if len(kept) != 1 || !strings.Contains(refused, "undelivered flush spooled") {
 		t.Fatalf("the refused shutdown flush was not kept (%v):\n%s", kept, refused)
 	}
 

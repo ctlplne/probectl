@@ -169,7 +169,7 @@ func TestMCPStdioNativeSourcesUseSharedPrivateResultsAndLibraries(t *testing.T) 
 		}
 		ok := len(reply.Error) == 0 && !reply.Result.IsError && len(reply.Result.Data) > 0
 		if ok != wantOK {
-			t.Fatalf("native stdio %s success%v expected%v", name, ok, wantOK)
+			t.Fatalf("native stdio %s success %v, expected %v: %s", name, ok, wantOK, output.String())
 		}
 		if ok && target != nil && json.Unmarshal(reply.Result.Data, target) != nil {
 			t.Fatal("native stdio projection invalid")

@@ -8,6 +8,7 @@ import { afterEach, expect, test, vi } from 'vitest'
 import { render, waitFor } from '@testing-library/react'
 import type uPlot from 'uplot'
 import { TimeSeries } from '../components/TimeSeries'
+import { I18nProvider } from '../i18n/I18nProvider'
 import { TimeContext, type TimeContextValue } from '../time/context'
 import { formatDateTime } from '../time/format'
 
@@ -44,13 +45,15 @@ test.each(['2026-10-27T00:45:00Z', 1793061900, 1793061900000])(
       {} as CanvasRenderingContext2D,
     )
     render(
-      <TimeContext.Provider value={timeStub}>
-        <TimeSeries
-          timestamps={[timestamp]}
-          series={[{ label: 'bytes', values: [29000] }]}
-          label="Flow"
-        />
-      </TimeContext.Provider>,
+      <I18nProvider initialLocale="en">
+        <TimeContext.Provider value={timeStub}>
+          <TimeSeries
+            timestamps={[timestamp]}
+            series={[{ label: 'bytes', values: [29000] }]}
+            label="Flow"
+          />
+        </TimeContext.Provider>
+      </I18nProvider>,
     )
     await waitFor(() => expect(mounts).toHaveBeenCalled())
     const [options, data] = mounts.mock.calls[0] as [uPlot.Options, uPlot.AlignedData]
@@ -71,13 +74,15 @@ test('multiple timestamps keep the ordinary automatic range and gaps', async () 
     {} as CanvasRenderingContext2D,
   )
   render(
-    <TimeContext.Provider value={timeStub}>
-      <TimeSeries
-        timestamps={[1793061900, 1793061960, 1793062020]}
-        series={[{ label: 'bytes', values: [12, null, 34] }]}
-        label="Flow"
-      />
-    </TimeContext.Provider>,
+    <I18nProvider initialLocale="en">
+      <TimeContext.Provider value={timeStub}>
+        <TimeSeries
+          timestamps={[1793061900, 1793061960, 1793062020]}
+          series={[{ label: 'bytes', values: [12, null, 34] }]}
+          label="Flow"
+        />
+      </TimeContext.Provider>
+    </I18nProvider>,
   )
   await waitFor(() => expect(mounts).toHaveBeenCalled())
   const [options, data] = mounts.mock.calls[0] as [uPlot.Options, uPlot.AlignedData]

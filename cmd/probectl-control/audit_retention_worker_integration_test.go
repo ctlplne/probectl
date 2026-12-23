@@ -42,10 +42,7 @@ func TestAuditRetentionWorkerNeedsOnlyItsOwnRole(t *testing.T) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	admin := auditWorkerDatabase(t)
 	worker := auditWorkerLogin(t, admin)
-	t.Cleanup(func() {
-		tenancy.SetRouter(nil)
-		tenancy.SetSiloRequiredTables(nil)
-	})
+	detachTenancyRouterAfter(t)
 
 	cfg := auditMaintenanceConfig{wormDir: t.TempDir(), wormKeyFile: filepath.Join(t.TempDir(), "worm.pem"), window: time.Millisecond, siemIdentity: "clear"}
 	priv, pub, _, err := audit.ResolveWormSigningKey("", cfg.wormKeyFile, true)

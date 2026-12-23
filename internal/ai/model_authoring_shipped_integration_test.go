@@ -336,7 +336,7 @@ func TestShippedModelAuthoringThroughAStandInModel(t *testing.T) {
 		t.Fatalf("blue's CLI proposal = %+v", cli)
 	}
 	for _, bad := range []struct{ prompt, says string }{
-		{"Open a teleport to warp.example.test", "invalid"},
+		{"Open a teleport to warp.example.test", "teleport"},
 		{"Write some prose about monitoring the portal", "unparseable"},
 	} {
 		if code, raw := red.author(t, st, bad.prompt); code != http.StatusUnprocessableEntity || !strings.Contains(string(raw), bad.says) {

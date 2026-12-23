@@ -11,6 +11,7 @@ import type { FlowExplorerResult, FlowResultRow } from '../api/flowExplorer'
 import { FlowVisuals } from '../routes/FlowVisuals'
 import { flowAxisRange, flowChartGroups, flowPlot, mergeFlowTuples } from '../routes/flowPlot'
 import { flowGroupLabel } from '../routes/flowResults'
+import { I18nProvider } from '../i18n/I18nProvider'
 import { TimeContext, type TimeContextValue } from '../time/context'
 import { formatDateTime } from '../time/format'
 
@@ -67,18 +68,20 @@ describe('global native flow visualizations', () => {
       ]
       const before = JSON.stringify(current)
       render(
-        <TimeContext.Provider value={time}>
-          <FlowVisuals
-            current={current}
-            display={{
-              time_style: timeStyle,
-              percent_basis: 'returned',
-              total_overlay: true,
-              one_chart_per_series: true,
-            }}
-            onDrill={vi.fn()}
-          />
-        </TimeContext.Provider>,
+        <I18nProvider initialLocale="en">
+          <TimeContext.Provider value={time}>
+            <FlowVisuals
+              current={current}
+              display={{
+                time_style: timeStyle,
+                percent_basis: 'returned',
+                total_overlay: true,
+                one_chart_per_series: true,
+              }}
+              onDrill={vi.fn()}
+            />
+          </TimeContext.Provider>
+        </I18nProvider>,
       )
       expect(screen.getAllByRole('figure')).toHaveLength(3)
       const total = screen
@@ -153,9 +156,11 @@ describe('global native flow visualizations', () => {
     expect(total.emphasis).toBe('total')
     const before = JSON.stringify(current)
     render(
-      <TimeContext.Provider value={time}>
-        <FlowVisuals current={current} display={{ total_overlay: true }} onDrill={vi.fn()} />
-      </TimeContext.Provider>,
+      <I18nProvider initialLocale="en">
+        <TimeContext.Provider value={time}>
+          <FlowVisuals current={current} display={{ total_overlay: true }} onDrill={vi.fn()} />
+        </TimeContext.Provider>
+      </I18nProvider>,
     )
     fireEvent.click(screen.getByText('Chart groups (2 of 2 shown)'))
     const controls = within(screen.getByRole('region', { name: 'All global chart group controls' }))
@@ -223,13 +228,15 @@ describe('global native flow visualizations', () => {
     }))
     current.other_series = [{ ...current.chart_other, ts: from, duration_seconds: '60' }]
     render(
-      <TimeContext.Provider value={time}>
-        <FlowVisuals
-          current={current}
-          display={{ one_chart_per_series: true, charts_per_row: 4, chart_height: 'short' }}
-          onDrill={vi.fn()}
-        />
-      </TimeContext.Provider>,
+      <I18nProvider initialLocale="en">
+        <TimeContext.Provider value={time}>
+          <FlowVisuals
+            current={current}
+            display={{ one_chart_per_series: true, charts_per_row: 4, chart_height: 'short' }}
+            onDrill={vi.fn()}
+          />
+        </TimeContext.Provider>
+      </I18nProvider>,
     )
     expect(screen.getAllByRole('figure')).toHaveLength(41)
     expect(screen.getAllByRole('table')).toHaveLength(41)
@@ -486,9 +493,11 @@ describe('global native flow visualizations', () => {
     previous.query.to = '2020-01-01T01:00:00Z'
     previous.series[0].ts = previous.query.from
     const { container } = render(
-      <TimeContext.Provider value={time}>
-        <FlowVisuals current={current} previous={previous} onDrill={vi.fn()} />
-      </TimeContext.Provider>,
+      <I18nProvider initialLocale="en">
+        <TimeContext.Provider value={time}>
+          <FlowVisuals current={current} previous={previous} onDrill={vi.fn()} />
+        </TimeContext.Provider>
+      </I18nProvider>,
     )
     expect(screen.getByText('9007199254740993')).toBeInTheDocument()
     expect(screen.getByText(/9007199254740993 \(previous 2020-01-01/)).toBeInTheDocument()

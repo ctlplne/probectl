@@ -59,7 +59,7 @@ func proveLagShowsAStuckConsumer(t *testing.T, b interface {
 	go func() {
 		_ = b.Subscribe(ctx, idle, "lag-idle-"+run, func(context.Context, Message) error { return nil })
 	}()
-	awaitLag(t, b, "two idle consumers", func(lag int64, n int, ok bool) bool { return ok && lag == 0 && n == 2 })
+	awaitLag(t, b, "two idle consumers", func(lag int64, n int, ok bool) bool { return ok && lag == 0 && n >= 2 }) // one or more partitions each
 
 	publish := func(count int) {
 		t.Helper()

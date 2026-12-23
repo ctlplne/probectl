@@ -8,6 +8,7 @@ import { describe, expect, test, vi } from 'vitest'
 import { fireEvent, render, screen, within } from '@testing-library/react'
 import { axe } from 'jest-axe'
 import { TimeSeries } from '../components/TimeSeries'
+import { I18nProvider } from '../i18n/I18nProvider'
 import { TimeContext, type TimeContextValue } from '../time/context'
 import { formatDateTime } from '../time/format'
 
@@ -29,29 +30,33 @@ function renderSeries(count: number) {
   )
   const values = Array.from({ length: count }, (_, index) => index * 0.1)
   return render(
-    <TimeContext.Provider value={timeStub}>
-      <TimeSeries
-        label="Cost trend"
-        timestamps={timestamps}
-        series={[{ label: 'USD', values }]}
-        formatValue={(value) => `$${value.toFixed(2)}`}
-      />
-    </TimeContext.Provider>,
+    <I18nProvider initialLocale="en">
+      <TimeContext.Provider value={timeStub}>
+        <TimeSeries
+          label="Cost trend"
+          timestamps={timestamps}
+          series={[{ label: 'USD', values }]}
+          formatValue={(value) => `$${value.toFixed(2)}`}
+        />
+      </TimeContext.Provider>
+    </I18nProvider>,
   )
 }
 
 describe('TimeSeries', () => {
   test('percentage display preserves original exact samples and explains an undefined zero denominator', () => {
     render(
-      <TimeContext.Provider value={timeStub}>
-        <TimeSeries
-          label="Percentage source"
-          timestamps={[2, 1, 3]}
-          timeStyle="percent_area"
-          logarithmic
-          series={[{ label: 'source', values: [0, 0, null], exactValues: ['0', '0', null] }]}
-        />
-      </TimeContext.Provider>,
+      <I18nProvider initialLocale="en">
+        <TimeContext.Provider value={timeStub}>
+          <TimeSeries
+            label="Percentage source"
+            timestamps={[2, 1, 3]}
+            timeStyle="percent_area"
+            logarithmic
+            series={[{ label: 'source', values: [0, 0, null], exactValues: ['0', '0', null] }]}
+          />
+        </TimeContext.Provider>
+      </I18nProvider>,
     )
     expect(screen.getByText(/No percentage is defined/)).toBeInTheDocument()
     expect(screen.queryByText(/No positive values/)).not.toBeInTheDocument()
@@ -101,13 +106,15 @@ describe('TimeSeries', () => {
 
   test('renders honest gaps as an em dash, never interpolated values', () => {
     render(
-      <TimeContext.Provider value={timeStub}>
-        <TimeSeries
-          label="Gappy series"
-          timestamps={['2026-06-04T10:00:00Z', '2026-06-04T11:00:00Z', '2026-06-04T12:00:00Z']}
-          series={[{ label: 'bps', values: [10, null, 30] }]}
-        />
-      </TimeContext.Provider>,
+      <I18nProvider initialLocale="en">
+        <TimeContext.Provider value={timeStub}>
+          <TimeSeries
+            label="Gappy series"
+            timestamps={['2026-06-04T10:00:00Z', '2026-06-04T11:00:00Z', '2026-06-04T12:00:00Z']}
+            series={[{ label: 'bps', values: [10, null, 30] }]}
+          />
+        </TimeContext.Provider>
+      </I18nProvider>,
     )
     const table = screen.getByRole('table', { name: 'Gappy series' })
     expect(within(table).getByText('—')).toBeInTheDocument()
@@ -115,19 +122,21 @@ describe('TimeSeries', () => {
 
   test('preserves authoritative decimal readouts while sorting approximate plot coordinates', () => {
     render(
-      <TimeContext.Provider value={timeStub}>
-        <TimeSeries
-          label="Exact flow buckets"
-          timestamps={['2026-06-04T12:00:00Z', '2026-06-04T11:00:00Z']}
-          series={[
-            {
-              label: 'bytes',
-              values: [9007199254740992, 9007199254740992],
-              exactValues: ['9007199254740993', '9007199254740994'],
-            },
-          ]}
-        />
-      </TimeContext.Provider>,
+      <I18nProvider initialLocale="en">
+        <TimeContext.Provider value={timeStub}>
+          <TimeSeries
+            label="Exact flow buckets"
+            timestamps={['2026-06-04T12:00:00Z', '2026-06-04T11:00:00Z']}
+            series={[
+              {
+                label: 'bytes',
+                values: [9007199254740992, 9007199254740992],
+                exactValues: ['9007199254740993', '9007199254740994'],
+              },
+            ]}
+          />
+        </TimeContext.Provider>
+      </I18nProvider>,
     )
     const rows = within(screen.getByRole('table', { name: 'Exact flow buckets' })).getAllByRole(
       'row',
@@ -142,14 +151,16 @@ describe('TimeSeries', () => {
   })
   test('logarithmic fallback preserves nonpositive exact values without fabricating a floor', () => {
     render(
-      <TimeContext.Provider value={timeStub}>
-        <TimeSeries
-          label="Log samples"
-          timestamps={['2026-06-04T00:00:00Z', '2026-06-04T00:01:00Z']}
-          series={[{ label: 'exact', values: [0, -1], exactValues: ['0', '-1'] }]}
-          logarithmic
-        />
-      </TimeContext.Provider>,
+      <I18nProvider initialLocale="en">
+        <TimeContext.Provider value={timeStub}>
+          <TimeSeries
+            label="Log samples"
+            timestamps={['2026-06-04T00:00:00Z', '2026-06-04T00:01:00Z']}
+            series={[{ label: 'exact', values: [0, -1], exactValues: ['0', '-1'] }]}
+            logarithmic
+          />
+        </TimeContext.Provider>
+      </I18nProvider>,
     )
     expect(screen.getByText(/No positive values can be plotted/)).toBeInTheDocument()
     const table = screen.getByRole('table', { name: 'Log samples' })

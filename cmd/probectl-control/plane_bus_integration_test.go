@@ -20,7 +20,6 @@ import (
 	"github.com/ctlplne/probectl/internal/bus"
 	"github.com/ctlplne/probectl/internal/config"
 	"github.com/ctlplne/probectl/internal/logging"
-	"github.com/ctlplne/probectl/internal/objectstore"
 	"github.com/ctlplne/probectl/internal/tenancy"
 	"github.com/ctlplne/probectl/internal/testsupport"
 )
@@ -110,11 +109,7 @@ func planeBusReceipt(t *testing.T, mode string, defaultBrokers, planeBrokers []s
 	if err := attachEETenancyRouter(cfg, pool, log); err != nil {
 		t.Fatalf("attach: %v", err)
 	}
-	t.Cleanup(func() {
-		tenancy.SetRouter(nil)
-		bus.SetNamespaceRouter(nil)
-		objectstore.SetTenantRouter(nil)
-	})
+	detachTenancyRouterAfter(t)
 	resultBus, err := openResultBus(ctx, cfg, log)
 	if err != nil {
 		t.Fatalf("open the result bus: %v", err)

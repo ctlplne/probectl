@@ -21,10 +21,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ctlplne/probectl/internal/bus"
 	"github.com/ctlplne/probectl/internal/config"
 	"github.com/ctlplne/probectl/internal/logging"
-	"github.com/ctlplne/probectl/internal/objectstore"
 	"github.com/ctlplne/probectl/internal/promapi"
 	"github.com/ctlplne/probectl/internal/store/tsdb"
 	"github.com/ctlplne/probectl/internal/tenancy"
@@ -90,13 +88,7 @@ func TestPinnedTenantSeriesStayOnTheirPlanesTSDB(t *testing.T) {
 	if err := attachEETenancyRouter(cfg, pool, log); err != nil {
 		t.Fatalf("attach: %v", err)
 	}
-	t.Cleanup(func() {
-		tenancy.SetRouter(nil)
-		bus.SetNamespaceRouter(nil)
-		objectstore.SetTenantRouter(nil)
-		tsdb.SetTenantRouter(nil)
-		promapi.SetUpstreamRouter(nil)
-	})
+	detachTenancyRouterAfter(t)
 	writer, upstream, err := openTSDB(cfg, nil)
 	if err != nil {
 		t.Fatalf("open the TSDB: %v", err)

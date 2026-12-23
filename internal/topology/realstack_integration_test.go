@@ -1301,7 +1301,7 @@ type snmpDevice struct {
 	container string
 	port      int
 	ip        string   // the container's eth0 address on the docker bridge
-	addresses []string // independently measured kernel interface addresses
+	addresses []string // independently measured kernel interface addresses that place the device
 }
 
 func startSNMPLab(t *testing.T) *snmpLab {
@@ -1491,7 +1491,11 @@ func kernelInterfaceAddresses(t *testing.T, raw string) []string {
 		if err != nil || prefix.Addr().IsUnspecified() || prefix.Addr().IsMulticast() {
 			t.Fatalf("invalid kernel interface address line %q: %v", line, err)
 		}
-		addresses = append(addresses, prefix.Addr().String())
+		// Every host has a loopback address, so it names no place in the network. The
+		// graph keeps only the one that the collector reaches the device by.
+		if address := prefix.Addr(); !address.IsLoopback() || address.String() == sharedAddr {
+			addresses = append(addresses, address.String())
+		}
 	}
 	slices.Sort(addresses)
 	return slices.Compact(addresses)
@@ -1505,9 +1509,9 @@ func TestTopologyExpectedGraphKeepsMeasuredDualStackAddresses(t *testing.T) {
     inet 172.17.0.5/16 brd 172.17.255.255 scope global eth0
     inet6 fe80::42:acff:fe11:5/64 scope link
 `)
-	wantAddresses := []string{"127.0.0.1", "172.17.0.5", "::1", "fe80::42:acff:fe11:5"}
+	wantAddresses := []string{"127.0.0.1", "172.17.0.5", "fe80::42:acff:fe11:5"}
 	if !slices.Equal(addresses, wantAddresses) {
-		t.Fatalf("kernel inventory lost complete dual-stack unicast or retained broadcast: %v", addresses)
+		t.Fatalf("kernel inventory lost dual-stack unicast, or kept a broadcast or loopback address: %v", addresses)
 	}
 	tn := &topoTenant{device: &snmpDevice{ip: "172.17.0.5", addresses: addresses}}
 	graphNodes := tn.expectedNodes(tn.neighbor)

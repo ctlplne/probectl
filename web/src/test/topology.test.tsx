@@ -98,6 +98,15 @@ function stub() {
   }) as unknown as typeof fetch
 }
 
+/** Answers every request with the graph, except the page's own list of saved views. */
+function graphOnly(graph: unknown) {
+  return vi.fn(async (input: RequestInfo | URL) =>
+    String(input instanceof Request ? input.url : input).includes('/inventory/views')
+      ? jsonResponse({ items: [] })
+      : jsonResponse(graph),
+  )
+}
+
 describe('topology + what-if (S43)', () => {
   test('cloud inventory is optional, inspectable and excluded from graph history and what-if', async () => {
     const account = 'example-owner'
@@ -456,10 +465,7 @@ describe('topology + what-if (S43)', () => {
   })
 
   test('honesty: unwired topology renders as not wired', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => jsonResponse({ topology_running: false, nodes: [], edges: [] })),
-    )
+    vi.stubGlobal('fetch', graphOnly({ topology_running: false, nodes: [], edges: [] }))
     renderApp('/topology')
     expect(await screen.findByText(/topology not wired/i)).toBeInTheDocument()
   })
@@ -484,10 +490,7 @@ describe('topology + what-if (S43)', () => {
       tags: i === 499 ? ['critical', 'prod'] : ['bulk'],
     }))
     big.edges = []
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => jsonResponse(big)),
-    )
+    vi.stubGlobal('fetch', graphOnly(big))
     renderApp('/topology')
     expect(await screen.findByText(/showing 120 of 500 nodes/i)).toBeInTheDocument()
 

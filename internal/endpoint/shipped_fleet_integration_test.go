@@ -9,6 +9,7 @@
 package endpoint_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -23,8 +24,10 @@ import (
 	"github.com/ctlplne/probectl/internal/testsupport/shipped"
 )
 
+// shippedEndpointLane is one tenant and its endpoint. The agent requests target with a
+// query that could be a token, and may report the target only.
 type shippedEndpointLane struct {
-	id, slug, cookie, agent, target string
+	id, slug, cookie, agent, target, query string
 }
 
 type shippedEndpointFleet struct {
@@ -51,7 +54,7 @@ func startShippedEndpoints(t *testing.T, stack *shipped.Stack) [2]shippedEndpoin
 	for i, email := range []string{"ada@acme.example", "bob@globex.example"} {
 		lane := &lanes[i]
 		lane.slug = fmt.Sprintf("endpoint-%s-%d", stamp, i)
-		lane.target = stack.BaseURL + "/readyz?origin=" + lane.slug
+		lane.target, lane.query = stack.BaseURL+"/ui/"+lane.slug, "ticket=private-"+lane.slug
 		var tenant struct{ ID string }
 		stack.MustCLI(t, map[string]string{"PROBECTL_API_TOKEN": operator}, &tenant, "provider", "create-tenant", "--body",
 			fmt.Sprintf(`{"slug":%q,"name":%q,"isolation_model":"hybrid"}`, lane.slug, lane.slug))
@@ -75,7 +78,7 @@ max_hops: 3
 probes: 1
 session_timeout: 5s
 targets: [%q]
-`, lane.id, lane.agent, brokers, "t-"+lane.slug, lane.target))
+`, lane.id, lane.agent, brokers, "t-"+lane.slug, lane.target+"?"+lane.query))
 	}
 	return lanes
 }
@@ -86,6 +89,9 @@ func readShippedEndpointFleet(t *testing.T, stack *shipped.Stack, cookie string)
 	var out shippedEndpointFleet
 	if code != http.StatusOK || json.Unmarshal(body, &out) != nil || !out.Running {
 		t.Fatalf("the active endpoint collector could not be read: status %d", code)
+	}
+	if bytes.Contains(body, []byte("ticket=")) {
+		t.Fatal("a target's query, which may hold a token, reached the API")
 	}
 	return out
 }
