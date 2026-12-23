@@ -3476,7 +3476,31 @@ async function deviceConfigDiffChecks(page, viewportName, axeSource) {
 }
 
 async function configCorrelationPivotChecks(page, axeSource) {
-  const problems = [];
+  // The list is a page of its own. An incident opens from it, on a page that must meet the
+  // same rules as every route.
+  const open = page
+    .getByRole("button", { name: "checkout latency burn", exact: true })
+    .or(page.getByRole("link", { name: "checkout latency burn", exact: true }));
+  if ((await open.count()) < 1) return ["incident is missing from the list"];
+  await open.last().click();
+  try {
+    await page
+      .getByRole("region", {
+        name: "Unified five-plane incident room",
+        exact: true,
+      })
+      .waitFor({ state: "visible", timeout: 10_000 });
+  } catch {
+    return ["incident did not open from the list"];
+  }
+  const problems = [
+    ...blockingAxeResults(await runAxe(page, axeSource)).map(
+      (violation) => `incident page axe ${violation.id}: ${violation.help}`,
+    ),
+    ...(await targetAndTabChecks(page)).map((p) => `incident page: ${p}`),
+    ...(await horizontalOverflowCheck(page)).map((p) => `incident page: ${p}`),
+    ...(await interactiveClippingCheck(page)).map((p) => `incident page: ${p}`),
+  ];
   const change = page
     .getByRole("button", {
       name: "Config drift detected on edge-r1",
@@ -3484,7 +3508,7 @@ async function configCorrelationPivotChecks(page, axeSource) {
     })
     .last();
   if ((await change.count()) !== 1) {
-    return ["incident config-drift candidate is missing"];
+    return [...problems, "incident config-drift candidate is missing"];
   }
   await change.click();
 
@@ -3498,11 +3522,12 @@ async function configCorrelationPivotChecks(page, axeSource) {
   try {
     await pivot.first().waitFor({ state: "visible", timeout: 10_000 });
   } catch {
-    return ["incident config-drift pivot is missing"];
+    return [...problems, "incident config-drift pivot is missing"];
   }
   const pivotCount = await pivot.count();
   if (pivotCount !== 1) {
     return [
+      ...problems,
       `incident config-drift pivot is not unique: expected 1, found ${pivotCount}`,
     ];
   }

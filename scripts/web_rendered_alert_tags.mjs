@@ -359,7 +359,7 @@ export async function runAlertTagChecks({
               if (mode !== "read-only")
                 record.execution_clock_verified &&=
                   (await detail
-                    .getByText(/Metadata selection evidence is withheld/)
+                    .getByText(/picks by their tags is withheld from you/)
                     .count()) === 1;
             }
             if (!record.execution_clock_verified)

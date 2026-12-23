@@ -56,7 +56,8 @@
     accent-color: hsl(var(--brand-accent));
   }
 
-  main a[href] {
+  main a[href],
+  [role='dialog'] a[href] {
     display: inline-flex;
     align-items: center;
     min-height: 24px;
