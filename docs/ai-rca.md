@@ -159,7 +159,7 @@ as `planned` and ends as one of three outcomes:
 | Status | Meaning | Reason text |
 | --- | --- | --- |
 | `queried` | The read ran. `evidence_count` says how many rows it added. | none |
-| `skipped` | The read did not run: the source is not attached, or the evidence cap was already reached. | `source is not configured in this deployment`, or `evidence cap reached before this read` |
+| `skipped` | The read did not run or failed: the source is not attached, or it could not be read. | `source is not configured in this deployment`, or `this source could not be read, so the answer leaves it out` |
 | `blocked` | The caller's permission policy denied the read. | `permission policy denied this read` |
 
 The strings come from [`rca.go`](../internal/ai/rca.go) lines 222-232. This is
@@ -198,9 +198,12 @@ can print the winning ticket yesterday. The test is `TestEvidenceIDsAreSessionRa
 
 [`PROBECTL_AI_MAX_EVIDENCE`](configuration.md#ai-assistant) caps the work, and
 the control plane hands it to the analyzer
-([`ai.go`](../internal/control/ai.go) line 163). Once the gathered evidence
-reaches the cap, the analyzer stops issuing queries and marks every remaining
-plan step `skipped` ([`rca.go`](../internal/ai/rca.go) lines 220-224). How the
+([`ai.go`](../internal/control/ai.go) line 163). Every plane is read, and the
+room is divided among them: each gets the same number of rows, and what one does
+not need goes to the others (`evidenceShares` in
+[`rca.go`](../internal/ai/rca.go)). A plan step whose rows were cut says
+`truncated`. So a host with hundreds of measurements cannot push the incident out
+of an answer about that incident. How the
 cap reaches the query engine, and the engine's own default, are in
 [AI assistant: limits on one answer](features/ai-assistant.md#limits-on-one-answer).
 
@@ -443,12 +446,24 @@ and 159-174):
 1. Each piece of evidence scores **10 × plane weight + 3 × severity weight**.
 2. Ties break by newest first, then by evidence ID.
 3. The top-scoring *fault candidate* becomes the root cause. A topology row, an
-   `alert.resolved` clear and a passing probe reading are not fault candidates
-   ([`model_builtin.go`](../internal/ai/model_builtin.go) lines 176-187).
+   `alert.resolved` clear, a passing probe reading and a plain measurement are not
+   fault candidates (`faultCandidate` in
+   [`model_builtin.go`](../internal/ai/model_builtin.go)). A measurement is a
+   number that nobody judged, such as the time a connection took or how much an
+   address sent. It counts as a fault only when it says so itself: a failed test, a
+   device that does not answer, lost packets.
 4. The answer lists up to six findings: the top signal first, then corroborating
    signals. A clear is listed as "Recovery context" and does not raise
    confidence. A passing probe series is left out of corroboration
    ([`model_builtin.go`](../internal/ai/model_builtin.go) lines 103-133).
+
+**A question about one incident** is answered from the incident first
+(`incidentSynthesis` in [`model_builtin.go`](../internal/ai/model_builtin.go)).
+*What happened* is the incident's own signal on its shallowest plane, the one that
+people notice. The *most likely root cause* is a signal on a deeper plane: another
+signal of the same incident, or something recorded before the incident began, such
+as a deployment. When there is none, the answer says that nothing recorded before
+it explains it, instead of calling the incident its own cause.
 
 | Plane label | Plane weight |
 | --- | --- |

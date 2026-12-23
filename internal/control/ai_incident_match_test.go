@@ -20,6 +20,7 @@ import (
 func TestIncidentMatchesJoinsHostsAndPrefixesLikeTheCorrelator(t *testing.T) {
 	onPrefix := incident.Incident{Title: "127.0.0.0/24 announced by unexpected AS65021", Target: "127.0.0.0/24", Prefix: "127.0.0.0/24"}
 	onHost := incident.Incident{Title: "service down firing", Target: "127.0.0.1"}
+	byRule := incident.Incident{Title: "Attack on 192.0.2.0/24", Target: "query:9f0c:16f3"} // a traffic rule's internal key
 	for _, tc := range []struct {
 		name           string
 		inc            incident.Incident
@@ -35,6 +36,8 @@ func TestIncidentMatchesJoinsHostsAndPrefixesLikeTheCorrelator(t *testing.T) {
 		{"a prefix holding the incident's host", onHost, "", "127.0.0.0/8", true},
 		{"another host", onHost, "127.0.0.2", "", false},
 		{"no subject: every incident", onHost, "", "", true},
+		{"the network in the incident's name", byRule, "", "192.0.2.0/24", true},
+		{"a network that is not in its name", byRule, "", "203.0.113.0/24", false},
 	} {
 		if got := incidentMatches(tc.inc, tc.target, tc.prefix); got != tc.want {
 			t.Errorf("%s: incidentMatches(%q/%q, target %q, prefix %q) = %v, want %v",

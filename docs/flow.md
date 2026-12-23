@@ -520,7 +520,8 @@ GET /v1/flows/ingest-quality?agent_id=&exporter=&protocol=&state=&limit=100
 `site`. `pair` groups source to destination. `site` adds up the routers that the
 tenant put at one site ([Connect a router](#connect-a-router)); a router without a
 site stands for itself. Narrowing `filter=field:value` values
-repeat, match exactly and combine with AND. ClickHouse receives each filter
+repeat, match exactly and combine with AND. `src` and `dst` also take a network,
+as in `filter=dst:192.0.2.0/24`. ClickHouse receives each filter
 value as a bound parameter, and only the allowlisted field name becomes SQL
 structure. Two groupings choose one end of a flow: `as_name` groups by the
 destination AS organization, falling back to the source, and `port` groups by

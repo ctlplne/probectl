@@ -46,6 +46,9 @@ type Finding struct {
 type SynthesisInput struct {
 	Question string
 	Evidence []Evidence
+	// IncidentID is the incident that the question is about, when it names one. Only the
+	// built-in model reads it; an adapter gets the question and the evidence.
+	IncidentID string
 }
 
 // Synthesis is a model's structured answer. It is structured (not free text) on

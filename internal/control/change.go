@@ -385,19 +385,32 @@ func (s changeEventsSource) queryFlowEvents(ctx context.Context, tenant string, 
 	// unrelated top-talkers regardless of the requested filter.
 	by := flowstore.BySrc
 	var want string
+	var filters []flowstore.Filter
 	switch {
 	case sel["dst"] != "":
 		by, want = flowstore.ByDst, sel["dst"]
 	case sel["target"] != "":
 		by, want = flowstore.ByDst, sel["target"]
+	case sel["prefix"] != "":
+		// Who sends to a network: the flows into it, by sender.
+		filters = []flowstore.Filter{{Field: flowstore.FilterDst, Value: sel["prefix"]}}
 	case sel["asn"] != "":
 		by, want = flowstore.BySrcASN, sel["asn"]
 	case sel["src"] != "":
 		by, want = flowstore.BySrc, sel["src"]
 	}
-	tops, err := s.flow.TopTalkers(ctx, flowstore.TopQuery{TenantID: tenant, By: by, Window: window, Limit: limit, Now: now})
+	if want != "" && by != flowstore.BySrcASN {
+		// The store looks for the address itself, so one outside the top is found too.
+		field := map[string]flowstore.FilterField{flowstore.ByDst: flowstore.FilterDst, flowstore.BySrc: flowstore.FilterSrc}[by]
+		filters = []flowstore.Filter{{Field: field, Value: want}}
+	}
+	tops, err := s.flow.TopTalkers(ctx, flowstore.TopQuery{TenantID: tenant, By: by, Window: window, Limit: limit, Filters: filters, Now: now})
 	if err != nil {
 		return nil, err
+	}
+	did := "sent"
+	if by == flowstore.ByDst {
+		did = "received"
 	}
 	out := make([]ai.Row, 0, len(tops))
 	for i, row := range tops {
@@ -409,8 +422,8 @@ func (s changeEventsSource) queryFlowEvents(ctx context.Context, tenant string, 
 			"kind":    "flow.top_talker",
 			"plane":   "flow",
 			"source":  "flowstore",
-			"title":   fmt.Sprintf("flow top talker %s", row.Key),
-			"summary": fmt.Sprintf("%d bytes across %d flows", row.Bytes, row.Flows),
+			"title":   strings.TrimSpace(row.Key+" "+row.Detail) + " " + did + " " + humanBytes(row.Bytes),
+			"summary": trafficWindow(row.Flows, window, sel["prefix"]),
 			"target":  row.Key,
 			"ref":     "flow:" + by + ":" + row.Key,
 			"bytes":   row.Bytes,
@@ -420,6 +433,17 @@ func (s changeEventsSource) queryFlowEvents(ctx context.Context, tenant string, 
 		})
 	}
 	return out, nil
+}
+
+func trafficWindow(flows uint64, window time.Duration, prefix string) string {
+	text := fmt.Sprintf("in %d flows within %s", flows, humanDuration(window))
+	if flows == 1 {
+		text = "in one flow within " + humanDuration(window)
+	}
+	if prefix != "" {
+		text = "to " + prefix + " " + text
+	}
+	return text
 }
 
 func eventTypeMatches(ev change.Event, typ string) bool {

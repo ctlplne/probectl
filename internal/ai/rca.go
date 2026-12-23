@@ -215,13 +215,9 @@ func (a *Analyzer) Analyze(ctx context.Context, p *auth.Principal, q Question) (
 	// this keeps the honest insufficient-evidence path renderable in the UI.
 	evidence := make([]Evidence, 0)
 	n := 0
-	answered := false
+	reads, steps := make([]Result, 0, len(queries)), make([]int, 0, len(queries))
 	var unreadable error
 	for i, query := range queries {
-		if len(evidence) >= a.maxEvidence {
-			markInvestigationSkipped(investigationPlan, i, "evidence cap reached before this read")
-			continue
-		}
 		res, err := a.engine.Query(ctx, p, query)
 		if err != nil {
 			if errors.Is(err, ErrForbidden) {
@@ -241,25 +237,22 @@ func (a *Analyzer) Analyze(ctx context.Context, p *auth.Principal, q Question) (
 			unreadable = err
 			continue
 		}
-		answered = true
-		collected := collectEvidence(query.Domain, res.Rows, idPrefix, &n)
-		truncated := res.Truncated
-		if remaining := a.maxEvidence - len(evidence); len(collected) > remaining {
-			collected = collected[:remaining]
-			truncated = true
-		}
-		evidence = append(evidence, collected...)
-		markInvestigationQueried(investigationPlan, i, len(collected), truncated)
+		reads, steps = append(reads, res), append(steps, i)
 	}
 
-	if !answered && unreadable != nil {
+	if len(reads) == 0 && unreadable != nil {
 		return Answer{}, unreadable
+	}
+	for i, share := range evidenceShares(reads, a.maxEvidence) {
+		collected := collectEvidence(queries[steps[i]].Domain, reads[i].Rows[:share], idPrefix, &n)
+		evidence = append(evidence, collected...)
+		markInvestigationQueried(investigationPlan, steps[i], share, reads[i].Truncated || share < len(reads[i].Rows))
 	}
 
 	// 3. Synthesize over the gathered evidence (the model has no tools). A
 	// REMOTE model is gated on the tenant's egress consent and audited
 	// (U-013); the air-gapped builtin and loopback local models skip both.
-	in := SynthesisInput{Question: q.Text, Evidence: evidence}
+	in := SynthesisInput{Question: q.Text, Evidence: evidence, IncidentID: q.Subject["incident_id"]}
 	if err := CheckCurrentEvidence(ctx); err != nil {
 		return Answer{}, err
 	}
@@ -352,8 +345,7 @@ func (a *Analyzer) Analyze(ctx context.Context, p *auth.Principal, q Question) (
 		syn.Confidence = ConfidenceMedium
 	}
 	if len(syn.Silent) > 0 && !strings.Contains(syn.RootCause, "unverified rather than clean") {
-		syn.RootCause += fmt.Sprintf(" No signal from the %s plane%s in this window, so those layers are unverified rather than clean.",
-			strings.Join(syn.Silent, ", "), plural(len(syn.Silent)))
+		syn.RootCause += silenceSentence(syn.Silent)
 	}
 
 	// U-092: the API response carries only allow-listed evidence fields — the
@@ -379,6 +371,24 @@ func (a *Analyzer) Analyze(ctx context.Context, p *auth.Principal, q Question) (
 		Elapsed:              time.Since(start),
 	}
 	return ans, nil
+}
+
+// evidenceShares divides the room for evidence among the reads. Each gets the same, and what one
+// does not need goes to the others. Without this the first read, whose rows are plain
+// measurements, took all the room, and an answer about an incident never saw the incident.
+func evidenceShares(reads []Result, room int) []int {
+	shares := make([]int, len(reads))
+	for given := true; given && room > 0; {
+		given = false
+		for i := range reads {
+			if room > 0 && shares[i] < len(reads[i].Rows) {
+				shares[i]++
+				room--
+				given = true
+			}
+		}
+	}
+	return shares
 }
 
 func (a *Analyzer) reasoningProvenance(syn Synthesis, egress *EgressEvent) ReasoningProvenance {

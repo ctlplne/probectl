@@ -100,7 +100,7 @@ func TestBuiltinSaysNothingWhenEveryPlaneSpoke(t *testing.T) {
 	if len(syn.Silent) != 0 {
 		t.Errorf("nothing should be silent, got %v", syn.Silent)
 	}
-	if strings.Contains(syn.RootCause, "No signal from") {
+	if strings.Contains(syn.RootCause, "unverified rather than clean") {
 		t.Errorf("no caveat belongs on a fully corroborated verdict: %q", syn.RootCause)
 	}
 }

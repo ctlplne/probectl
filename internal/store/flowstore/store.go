@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -356,6 +357,16 @@ func (q *TopQuery) normalize() error {
 	return nil
 }
 
+// network is the range of addresses that a source or destination filter names, if it names one
+// and not a single address.
+func (f Filter) network() (netip.Prefix, bool) {
+	if f.Field != FilterSrc && f.Field != FilterDst || !strings.Contains(f.Value, "/") {
+		return netip.Prefix{}, false
+	}
+	network, err := netip.ParsePrefix(f.Value)
+	return network, err == nil
+}
+
 func (f *Filter) normalize() error {
 	f.Value = strings.TrimSpace(f.Value)
 	if f.Value == "" {
@@ -365,7 +376,17 @@ func (f *Filter) normalize() error {
 		return fmt.Errorf("value exceeds %d bytes", maxFilterValue)
 	}
 	switch f.Field {
-	case FilterSrc, FilterDst, FilterASName, FilterGroupASName,
+	case FilterSrc, FilterDst:
+		if !strings.Contains(f.Value, "/") {
+			return nil
+		}
+		network, err := netip.ParsePrefix(f.Value)
+		if err != nil {
+			return errors.New("a network is written like 192.0.2.0/24 or 2001:db8::/32")
+		}
+		f.Value = network.Masked().String()
+		return nil
+	case FilterASName, FilterGroupASName,
 		FilterSrcCountry, FilterDstCountry,
 		FilterProtocol, FilterExporter, FilterSite:
 		return nil

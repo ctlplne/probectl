@@ -84,7 +84,7 @@ func buildEngineWithPolicyLoader(
 		))
 	}
 	if src.Metrics != nil || src.NativeFlow != nil {
-		opts = append(opts, ai.WithMetrics(metricsEvidenceSource{writer: src.Metrics, pathHealth: src.NativeFlow}))
+		opts = append(opts, ai.WithMetrics(metricsEvidenceSource{writer: src.Metrics, pathHealth: src.NativeFlow, pool: pool}))
 	}
 	if src.Topology != nil {
 		opts = append(opts, ai.WithTopology(ai.NewTopologySource(src.Topology)))
@@ -291,7 +291,10 @@ func (s incidentEntitiesSource) QueryEntities(ctx context.Context, tenant string
 			wanted = 1
 		}
 		incs, err := (store.Incidents{}).Matching(ctx, sc, wanted, func(inc incident.Incident) bool {
-			return (incidentID == "" || inc.ID == incidentID) && incidentMatches(inc, target, prefix)
+			if incidentID != "" {
+				return inc.ID == incidentID // named by itself; its target may be a rule's internal key
+			}
+			return incidentMatches(inc, target, prefix)
 		})
 		if err != nil {
 			return err
@@ -353,8 +356,10 @@ func incidentMatches(inc incident.Incident, target, prefix string) bool {
 	if incident.TargetsRelated(inc.Target, inc.Prefix, target, prefix) {
 		return true
 	}
-	if target != "" && (strings.Contains(inc.Title, target) || strings.Contains(inc.Target, target)) {
-		return true
+	for _, named := range []string{target, prefix} {
+		if named != "" && (strings.Contains(inc.Title, named) || strings.Contains(inc.Target, named)) {
+			return true
+		}
 	}
 	return false
 }

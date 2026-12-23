@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net/netip"
 	"sort"
 	"strconv"
 	"strings"
@@ -307,14 +308,23 @@ func groupRow(r Row, q *TopQuery) (key, detail string, ok bool) {
 	return key, detail, key != ""
 }
 
+func matchesAddress(address string, f Filter) bool {
+	network, isNetwork := f.network()
+	if !isNetwork {
+		return address == f.Value
+	}
+	parsed, err := netip.ParseAddr(address)
+	return err == nil && network.Contains(parsed)
+}
+
 func matchesFilters(r Row, q *TopQuery) bool {
 	for _, filter := range q.Filters {
 		var match bool
 		switch filter.Field {
 		case FilterSrc:
-			match = r.SrcAddr == filter.Value
+			match = matchesAddress(r.SrcAddr, filter)
 		case FilterDst:
-			match = r.DstAddr == filter.Value
+			match = matchesAddress(r.DstAddr, filter)
 		case FilterSrcASN:
 			match = strconv.FormatUint(uint64(r.SrcASN), 10) == filter.Value
 		case FilterDstASN:

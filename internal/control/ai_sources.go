@@ -7,13 +7,20 @@
 package control
 
 import (
+	"cmp"
 	"context"
 	"regexp"
+	"slices"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/ctlplne/probectl/internal/ai"
+	"github.com/ctlplne/probectl/internal/alert"
 	"github.com/ctlplne/probectl/internal/promapi"
+	"github.com/ctlplne/probectl/internal/store"
 	"github.com/ctlplne/probectl/internal/store/tsdb"
+	"github.com/ctlplne/probectl/internal/tenancy"
 )
 
 // metricsEvidenceSource adapts the production TSDB writer to ai.MetricsSource.
@@ -22,6 +29,7 @@ import (
 type metricsEvidenceSource struct {
 	writer     tsdb.Writer
 	pathHealth *Server
+	pool       *pgxpool.Pool // names the tenant's tests and agents; nil leaves their addresses
 }
 
 type instantVectorSource interface {
@@ -41,27 +49,78 @@ func (s metricsEvidenceSource) QueryMetrics(ctx context.Context, tenant string, 
 		limit = 100
 	}
 	selector := metricsSelector(sel, tenant)
+	var rows []ai.Row
 	if snap, ok := s.writer.(promSnapshotter); ok {
-		return s.queryMemoryMetrics(snap.Snapshot(), selector, r, limit)
-	}
-	if upstream, ok := s.writer.(instantVectorSource); ok {
+		var err error
+		if rows, err = queryMemoryMetrics(snap.Snapshot(), selector, r); err != nil {
+			return nil, err
+		}
+	} else if upstream, ok := s.writer.(instantVectorSource); ok {
 		samples, err := upstream.InstantVector(ctx, selector.String())
 		if err != nil {
 			return nil, err
 		}
-		rows := make([]ai.Row, 0, len(samples))
 		for _, sample := range samples {
-			if len(rows) >= limit {
-				break
-			}
 			rows = append(rows, metricSampleRow(metricName(sample.Labels), sample.Labels, sample.Value, time.Time{}))
 		}
-		return rows, nil
 	}
-	return nil, nil
+	rows = mostTelling(rows, limit)
+	return rows, s.nameSubjects(ctx, tenant, rows)
 }
 
-func (s metricsEvidenceSource) queryMemoryMetrics(snapshot []tsdb.Series, selector promapi.Selector, r ai.TimeRange, limit int) ([]ai.Row, error) {
+// mostTelling keeps the rows that say the most: first what fails, then whether a test works and
+// how long it took, then everything else.
+func mostTelling(rows []ai.Row, limit int) []ai.Row {
+	rank := func(row ai.Row) int {
+		metric, _ := row["metric"].(string)
+		switch value, _ := row["value"].(float64); {
+		case (metric == alert.ProbeSuccessMetric || metric == alert.AgentUpMetric || metric == alert.DeviceReachableMetric) && value == 0:
+			return 0
+		case metric == alert.ProbeSuccessMetric:
+			return 1
+		case metric == "probectl_probe_duration_seconds" || metric == "probectl_probe_loss_ratio" && value > 0:
+			return 2
+		default:
+			return 3
+		}
+	}
+	slices.SortStableFunc(rows, func(a, b ai.Row) int { return cmp.Compare(rank(a), rank(b)) })
+	return rows[:min(len(rows), limit)]
+}
+
+// nameSubjects gives each row a sentence for a title: the test, device or address that was
+// measured, and what the value says about it.
+func (s metricsEvidenceSource) nameSubjects(ctx context.Context, tenant string, rows []ai.Row) error {
+	field := func(row ai.Row, key string) string { text, _ := row[key].(string); return text }
+	var tests, agents []string
+	for _, row := range rows {
+		tests, agents = append(tests, field(row, "test_id")), append(agents, field(row, "agent_id"))
+	}
+	var testNames, agentNames map[string]string
+	if s.pool != nil && len(rows) != 0 {
+		if err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenant)), s.pool, func(ctx context.Context, sc tenancy.Scope) error {
+			var err error
+			if testNames, err = (store.Tests{}).Names(ctx, sc, tests); err != nil {
+				return err
+			}
+			agentNames, err = (store.Agents{}).Names(ctx, sc, agents)
+			return err
+		}); err != nil {
+			return err
+		}
+	}
+	for _, row := range rows {
+		value, _ := row["value"].(float64)
+		subject := cmp.Or(testNames[field(row, "test_id")], field(row, "target"), "It")
+		row["title"] = subject + " " + alert.Reading(field(row, "metric"), value)
+		if agent := agentNames[field(row, "agent_id")]; agent != "" {
+			row["summary"] = "measured by " + agent
+		}
+	}
+	return nil
+}
+
+func queryMemoryMetrics(snapshot []tsdb.Series, selector promapi.Selector, r ai.TimeRange) ([]ai.Row, error) {
 	end := r.End
 	if end.IsZero() {
 		end = time.Now()
@@ -70,15 +129,12 @@ func (s metricsEvidenceSource) queryMemoryMetrics(snapshot []tsdb.Series, select
 	if start.IsZero() {
 		start = end.Add(-time.Hour)
 	}
-	series, err := promapi.Range(snapshot, selector, start, end, limit)
+	series, err := promapi.Range(snapshot, selector, start, end, maxMetricEvidenceSeries)
 	if err != nil {
 		return nil, err
 	}
 	rows := make([]ai.Row, 0, len(series))
 	for _, rs := range series {
-		if len(rows) >= limit {
-			break
-		}
 		if len(rs.Points) == 0 {
 			continue
 		}
@@ -87,6 +143,9 @@ func (s metricsEvidenceSource) queryMemoryMetrics(snapshot []tsdb.Series, select
 	}
 	return rows, nil
 }
+
+// maxMetricEvidenceSeries bounds what one question reads before the telling rows are chosen.
+const maxMetricEvidenceSeries = 5000
 
 func metricQueryAnchored(sel map[string]string) bool {
 	for _, key := range []string{"metric", "target", "prefix", "node", "service", "agent_id", "instance", "job"} {

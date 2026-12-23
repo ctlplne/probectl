@@ -12,6 +12,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 )
 
 // BuiltinModel is probectl's default synthesis backend: a deterministic,
@@ -97,6 +98,11 @@ func (BuiltinModel) Synthesize(_ context.Context, in SynthesisInput) (Synthesis,
 		}
 	}
 	ranked := rankRCAEvidence(evidence)
+	if in.IncidentID != "" {
+		if told, ok := incidentSynthesis(in.IncidentID, ranked); ok {
+			return told, nil
+		}
+	}
 	// A clear has the same plane/severity as its firing signal and is newer.
 	// It explains recovery, never the cause of the preceding degradation.
 	primaryIndex := -1
@@ -155,10 +161,7 @@ func (BuiltinModel) Synthesize(_ context.Context, in SynthesisInput) (Synthesis,
 	// not be deployed — and a verdict that cannot tell the difference has to say
 	// so rather than present itself as corroborated.
 	silent := silentPlanes(planes)
-	if len(silent) > 0 {
-		fmt.Fprintf(&b, " No signal from the %s plane%s in this window, so those layers are unverified rather than clean.",
-			strings.Join(silent, ", "), plural(len(silent)))
-	}
+	b.WriteString(silenceSentence(silent))
 	confidence := confidenceFor(primary, len(planes))
 	if len(planes) < 2 && len(silent) > 0 && confidence == ConfidenceHigh {
 		confidence = ConfidenceMedium
@@ -171,6 +174,73 @@ func (BuiltinModel) Synthesize(_ context.Context, in SynthesisInput) (Synthesis,
 		Silent:             silent,
 		Findings:           findings,
 	}, nil
+}
+
+// incidentSynthesis answers a question about one incident: its likeliest cause, and what happened.
+// What happened is the incident's own signal that people notice, on its shallowest plane. A cause
+// lies deeper, as a deployment or a hijacked route lies deeper than the test that fails: it is
+// another signal of the incident, or something recorded before the incident began. Without one the
+// answer says so, instead of calling the incident its own cause. It is not ok when no signal of
+// the incident in the evidence shows a fault.
+func incidentSynthesis(incidentID string, ranked []Evidence) (Synthesis, bool) {
+	own := func(e Evidence) bool { return e.Fields["incident_id"] == incidentID }
+	noticed := -1
+	var began time.Time
+	for i, e := range ranked {
+		if !own(e) || !faultCandidate(e) {
+			continue
+		}
+		if noticed < 0 || planeCauseWeight(e.Plane) < planeCauseWeight(ranked[noticed].Plane) ||
+			e.Plane == ranked[noticed].Plane && e.OccurredAt.Before(ranked[noticed].OccurredAt) {
+			noticed = i
+		}
+		if began.IsZero() || e.OccurredAt.Before(began) {
+			began = e.OccurredAt
+		}
+	}
+	if noticed < 0 {
+		return Synthesis{}, false
+	}
+	seen := ranked[noticed]
+	cause := slices.IndexFunc(ranked, func(e Evidence) bool { // the first is the likeliest
+		return faultCandidate(e) && e.Fields["kind"] != "incident" && planeCauseWeight(e.Plane) > planeCauseWeight(seen.Plane) &&
+			(own(e) || !e.OccurredAt.After(began))
+	})
+	var out Synthesis
+	planes := map[string]bool{strings.ToLower(seen.Plane): true}
+	add := func(label string, e Evidence) {
+		if len(out.Findings) < 6 {
+			out.Findings = append(out.Findings, Finding{Statement: label + describe(e) + ".", Citations: []Citation{{EvidenceID: e.ID}}})
+		}
+	}
+	happened := "What happened: " + describe(seen) + "."
+	if cause < 0 {
+		out.RootCause, out.Confidence = happened+" Nothing that was recorded before it explains it.", ConfidenceLow
+	} else {
+		likeliest := ranked[cause]
+		out.RootCause = "Most likely root cause: " + describe(likeliest) + ". " + happened
+		out.RootCauseCitations = []Citation{{EvidenceID: likeliest.ID}}
+		planes[strings.ToLower(likeliest.Plane)] = true
+		out.Confidence = confidenceFor(likeliest, len(planes))
+		add("The likeliest cause: ", likeliest)
+	}
+	out.RootCauseCitations = append(out.RootCauseCitations, Citation{EvidenceID: seen.ID})
+	add("What happened: ", seen)
+	for i, e := range ranked {
+		switch {
+		case i == noticed || i == cause || strings.EqualFold(e.Plane, "topology") || e.Fields["kind"] == "incident" && e.Fields["id"] == incidentID:
+		case recoveryEvidence(e):
+			add("It ended: ", e)
+		case passingProbeEvidence(e) || measurementEvidence(e):
+			add("Measured at that time: ", e)
+		default:
+			add("Also seen: ", e)
+			planes[strings.ToLower(e.Plane)] = true
+		}
+	}
+	out.Silent = silentPlanes(planes)
+	out.RootCause += silenceSentence(out.Silent)
+	return out, true
 }
 
 // Stable ranking: score, then most-recent first, then ID for determinism.
@@ -196,7 +266,30 @@ func recoveryEvidence(e Evidence) bool {
 }
 
 func faultCandidate(e Evidence) bool {
-	return !recoveryEvidence(e) && !strings.EqualFold(e.Plane, "topology") && !passingProbeEvidence(e)
+	return !recoveryEvidence(e) && !strings.EqualFold(e.Plane, "topology") && !passingProbeEvidence(e) && !measurementEvidence(e)
+}
+
+// failsAtZero are the metrics that are 1 while all is well.
+var failsAtZero = map[string]bool{
+	"probectl_probe_success": true, "probectl_agent_up": true, "probectl_device_reachable": true, "probectl_device_if_oper_status": true,
+}
+
+// failsAboveZero are the metrics that count something going wrong.
+var failsAboveZero = map[string]bool{"probectl_probe_loss_ratio": true, "probectl_device_if_errors_increase": true}
+
+// measurementEvidence says whether an item is only a number that was measured, such as the time a
+// connection took or how much an address sent. Nobody judged it, so it can explain a fault and is
+// never one: naming it as the cause would accuse the first number that was read.
+func measurementEvidence(e Evidence) bool {
+	if e.Fields["kind"] == "flow.top_talker" {
+		return true
+	}
+	metric, _ := e.Fields["metric"].(string)
+	value, measured := e.Fields["value"].(float64)
+	if e.Domain != DomainMetrics || e.Severity != "" || metric == "" || !measured {
+		return false
+	}
+	return !(failsAtZero[metric] && value == 0) && !(failsAboveZero[metric] && value > 0)
 }
 
 func passingProbeEvidence(e Evidence) bool {
@@ -267,6 +360,8 @@ func contextRootCause(evidence []Evidence) string {
 		return topologyOnlyRootCause
 	case slices.ContainsFunc(evidence, passingProbeEvidence):
 		return "Insufficient evidence: the passing probe observations provide context. No signal in your scope identifies a fault."
+	case slices.ContainsFunc(evidence, measurementEvidence):
+		return "Insufficient evidence: only measurements were found, and none of them says that something is wrong."
 	default:
 		return recoveryOnlyRootCause
 	}
@@ -285,6 +380,8 @@ func contextOnlySynthesis(ranked []Evidence) Synthesis {
 		switch {
 		case passingProbeEvidence(e):
 			statement = fmt.Sprintf("Probe context: %s passed.", description)
+		case measurementEvidence(e):
+			statement = fmt.Sprintf("Measured: %s.", description)
 		case !strings.EqualFold(e.Plane, "topology") && recoveryEvidence(e):
 			statement = fmt.Sprintf("Recovery context: %s on the %s plane.", description, planeLabel(e))
 		default:
@@ -337,11 +434,24 @@ func silentPlanes(seen map[string]bool) []string {
 	return out
 }
 
-func plural(n int) string {
-	if n == 1 {
+// planeWords are the cause-bearing planes as a reader knows them.
+var planeWords = map[string]string{"change": "changes", "bgp": "routing", "path": "the network path", "threat": "threats", "events": "other events"}
+
+// silenceSentence says where nothing was recorded. Nobody looked there or nothing was seen, and
+// the answer cannot tell which.
+func silenceSentence(silent []string) string {
+	if len(silent) == 0 {
 		return ""
 	}
-	return "s"
+	words := make([]string, len(silent))
+	for i, plane := range silent {
+		words[i] = planeWords[plane]
+	}
+	list := words[0]
+	if last := len(words) - 1; last > 0 {
+		list = strings.Join(words[:last], ", ") + " or " + words[last]
+	}
+	return " Nothing was recorded about " + list + " in this window: that is unverified rather than clean."
 }
 
 // confidenceFor: corroboration across planes + a strong, cause-likely primary

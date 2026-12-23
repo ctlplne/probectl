@@ -719,6 +719,15 @@ func topDimension(by string) (key, detail, extra string) {
 	return key, detail, extra
 }
 
+// addressFilterSQL compares an address column with one address, or with a network. A flow
+// without an address is in no network, and ClickHouse refuses to parse an empty one.
+func addressFilterSQL(column, param string, f Filter) string {
+	if _, network := f.network(); network {
+		return fmt.Sprintf(" AND %s!='' AND isIPAddressInRange(if(%s='','0.0.0.0',%s),{%s:String})", column, column, column, param)
+	}
+	return fmt.Sprintf(" AND %s={%s:String}", column, param)
+}
+
 // topFilterSQL appends exact-match predicates using typed ClickHouse bound
 // parameters. No caller-controlled value or field name enters the SQL text.
 func topFilterSQL(q *TopQuery, params chParams) string {
@@ -728,9 +737,9 @@ func topFilterSQL(q *TopQuery, params chParams) string {
 		params[name] = filter.Value
 		switch filter.Field {
 		case FilterSrc:
-			fmt.Fprintf(&sql, " AND src_addr={%s:String}", name)
+			sql.WriteString(addressFilterSQL("src_addr", name, filter))
 		case FilterDst:
-			fmt.Fprintf(&sql, " AND dst_addr={%s:String}", name)
+			sql.WriteString(addressFilterSQL("dst_addr", name, filter))
 		case FilterSrcASN:
 			fmt.Fprintf(&sql, " AND src_asn={%s:UInt32}", name)
 		case FilterDstASN:
