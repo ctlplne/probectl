@@ -18,18 +18,15 @@ import { Badge, Button, Field, Icon, Select } from '../components'
 import { CommandBlock } from '../components/CommandBlock'
 import { useI18n } from '../i18n/useI18n'
 import { DateTime } from '../time/DateTime'
-import { agentInstallCommand, defaultControlPlaneURL, type AgentHost } from './enrollment'
+import {
+  agentInstallCommand,
+  defaultControlPlaneURL,
+  isThisComputer,
+  type AgentHost,
+} from './enrollment'
 
 const HOSTS: AgentHost[] = ['docker', 'deb', 'rpm', 'browser', 'installed']
 const KEY_LIFE_SECONDS = 3600
-
-const isThisComputer = (server: string) => {
-  try {
-    return ['localhost', '127.0.0.1', '[::1]'].includes(new URL(server).hostname)
-  } catch {
-    return false
-  }
-}
 
 /**
  * Adding a test agent from start to finish: name it, say where it runs, paste one

@@ -61,6 +61,8 @@ The `binaries` job builds the ten image-backed Go programs plus the offline
 [Releasing](../releasing.md#binaries-packages-and-bundles) lists
 ([`build-release-binaries.sh`](../../scripts/build-release-binaries.sh) lines
 18-19). Each file is named `<program>_<tag>_linux_<arch>` (line 151). The
+endpoint agent also comes for Windows laptops, as
+`probectl-endpoint_<tag>_windows_<arch>.exe`, and verifies the same way. The
 license tool `probectl-license` is on that list and in the air-gap bundle. Its
 presence supplies local `verify` and `inspect`; no private signing key ships.
 

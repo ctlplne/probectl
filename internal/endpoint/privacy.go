@@ -74,6 +74,7 @@ func (p Privacy) Disclosure() []string {
 		"local gateway + last-mile RTT and packet loss per segment — no identity",
 		"browser-session timings (DNS/connect/TLS/TTFB/total) to the configured targets, whose addresses are reported without their query",
 	}
+	d = append(d, "whether a VPN is in use: its interface's name, and which of the configured targets go through it — no address")
 	d = append(d, fmt.Sprintf("WiFi network name (SSID): %s", collected(p.CollectSSID)))
 	d = append(d, fmt.Sprintf("access-point MAC (BSSID): %s", collected(p.CollectBSSID)))
 	d = append(d, fmt.Sprintf("default-gateway address: %s", collected(p.CollectGatewayIP)))

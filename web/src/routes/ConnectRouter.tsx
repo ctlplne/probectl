@@ -33,7 +33,7 @@ const PROTOCOLS = { netflow: 'NetFlow', ipfix: 'IPFIX', sflow: 'sFlow' } as cons
 export function ConnectRouter({ open, onClose }: { open: boolean; onClose: () => void }) {
   const { t } = useI18n()
   return (
-    <Modal open={open} onClose={onClose} title={t('router.connect')}>
+    <Modal open={open} wide onClose={onClose} title={t('router.connect')}>
       {open ? <Steps onClose={onClose} /> : null}
     </Modal>
   )

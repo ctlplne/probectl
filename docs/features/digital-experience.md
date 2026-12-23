@@ -80,9 +80,9 @@ The [product contract](../contract/product-contract.json) holds the delivery sta
 | Endpoint agent (DEM) | F16 | delivered | The contract's evidence is a Linux test. The code has Wi-Fi collector files for Linux, macOS and Windows, and a CI workflow builds macOS and Windows stand-in packages ([`endpoint-package-standins.yml`](../../.github/workflows/endpoint-package-standins.yml)). [Endpoint DEM](../endpoint-dem.md) states which systems are supported. |
 | RUM | F20 | delivered | Opt-in inbound surface. |
 | Voice / RTP | F21 | delivered | Transport-only model. |
-| Last-mile / Wi-Fi / ISP diagnostics | F46 | delivered | Proven on a Mac's own wireless link. Linux and Windows Wi-Fi readers are tested on recorded output only ([Endpoint DEM](../endpoint-dem.md#which-systems-the-repository-supports)). |
+| Last-mile / Wi-Fi / ISP diagnostics | F46 | delivered | Proven on a Mac's own wireless link. Linux and Windows Wi-Fi readers are tested on recorded output only. The agent also says whether a VPN is in use and what goes through it ([Endpoint DEM](../endpoint-dem.md#which-systems-the-repository-supports)). |
 
-To put the endpoint agent on devices, follow [Deploying the endpoint agent](../endpoint-deploy.md). It is a how-to with two delivery routes.
+To put the endpoint agent on one laptop, open **Endpoints → Add a laptop** in the console. For a fleet, follow [Deploying the endpoint agent](../endpoint-deploy.md), a how-to with two delivery routes.
 
 ## Limits
 

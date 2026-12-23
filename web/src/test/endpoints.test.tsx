@@ -10,6 +10,7 @@ import userEvent from '@testing-library/user-event'
 import { renderApp } from './renderApp'
 import { jsonResponse, pathOf } from './fetchStub'
 import type { EndpointView } from '../api/endpoints'
+import { laptopInstallCommand } from '../routes/enrollment'
 
 /** The sprint's named fixture: local-WiFi degradation attributed to WiFi —
  *  plus a privacy-minimized endpoint (no SSID / gateway IP collected) and a
@@ -216,13 +217,50 @@ describe('endpoint / WiFi DEM surface (S-FE4)', () => {
     expect(within(fleet).queryByText('healthy')).not.toBeInTheDocument()
     await userEvent.click(within(fleet).getByRole('button', { name: 'Details' }))
     const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByText('last_mile: traceroute is unavailable')).toBeVisible()
-    for (const label of ['Local', 'ISP']) {
-      const layer = within(dialog).getByText(label).closest('li')!
-      expect(within(layer).getByText('Not measured')).toBeVisible()
-      expect(within(layer).queryByText(/severity/)).not.toBeInTheDocument()
+    expect(within(dialog).getByText('Nothing is wrong in what it can measure.')).toBeVisible()
+    const layers = within(dialog).getByRole('table', { name: 'From the laptop outward' })
+    for (const label of ['Its local network', 'Its internet provider']) {
+      const layer = within(layers).getByRole('row', { name: new RegExp(label) })
+      expect(within(layer).getByText('not measured')).toBeVisible()
+      expect(layer).toHaveTextContent('the way there could not be traced')
     }
-    expect(within(dialog).getByText('severity 0')).toBeVisible()
+    // The raw reason is there for whoever has to fix it, out of the way of everybody else.
+    expect(within(dialog).getByText('last_mile: traceroute is unavailable')).not.toBeVisible()
+  })
+
+  test('says whether a VPN is in use, and for what', async () => {
+    const [everything, some, none, old] = [0, 1, 2, 2].map((i) => endpointFixtures()[i])
+    Object.assign(everything.attribution!.metrics!, { vpn: 1 })
+    everything.attribution!.attributes = {
+      'endpoint.vpn': 'utun4',
+      'endpoint.vpn_carries': 'everything',
+    }
+    Object.assign(some.attribution!.metrics!, { vpn: 1 })
+    some.attribution!.attributes = {
+      'endpoint.vpn': 'utun4',
+      'endpoint.vpn_carries': 'https://portal.example',
+    }
+    none.attribution!.metrics = { vpn: 0 }
+    old.attribution!.metrics = {}
+    some.agent_id = 'laptop-some'
+    none.agent_id = 'laptop-none'
+    old.agent_id = 'laptop-old'
+    const { fetcher } = endpointsBackend([everything, some, none, old])
+    vi.stubGlobal('fetch', fetcher)
+    renderApp('/endpoints')
+    const fleet = await screen.findByRole('table', { name: 'Endpoint fleet' })
+    for (const [view, words] of [
+      [everything, 'In use (utun4): everything goes through it.'],
+      [some, 'In use (utun4) for https://portal.example.'],
+      [none, 'Not in use.'],
+      [old, 'This agent is too old to say.'],
+    ] as const) {
+      const row = within(fleet).getByRole('row', { name: new RegExp(view.agent_id) })
+      await userEvent.click(within(row).getByRole('button', { name: 'Details' }))
+      const layers = await screen.findByRole('table', { name: 'From the laptop outward' })
+      expect(within(layers).getByRole('row', { name: /^VPN/ })).toHaveTextContent(words)
+      await userEvent.keyboard('{Escape}')
+    }
   })
 
   test('renders the WiFi-degradation fixture: verdict, WiFi health, segments', async () => {
@@ -242,12 +280,16 @@ describe('endpoint / WiFi DEM surface (S-FE4)', () => {
     // Detail: attribution summary, layer scores, gateway + last-mile numbers.
     await userEvent.click(within(rows[1]).getByRole('button', { name: 'Details' }))
     const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByText(/weak RSSI \(-82 dBm\)/)).toBeDefined()
-    expect(within(dialog).getByText(/confidence 0\.8/)).toBeDefined()
-    expect(within(dialog).getByText('severity 0.9')).toBeDefined() // WiFi layer
-    expect(within(dialog).getByText(/SSID HomeNet/)).toBeDefined()
-    expect(within(dialog).getByText(/192\.168\.1\.1/)).toBeDefined()
-    expect(within(dialog).getByText(/ISP edge\s+18 ms/)).toBeDefined()
+    expect(within(dialog).getByText('It is slow because of the Wi-Fi.')).toBeDefined()
+    expect(within(dialog).getByText(/weak RSSI \(-82 dBm\).*confidence 0\.8/)).toBeDefined()
+    const layers = within(within(dialog).getByRole('table', { name: 'From the laptop outward' }))
+    const wifi = layers.getByRole('row', { name: /^Wi-Fi/ })
+    expect(within(wifi).getByText('bad')).toBeDefined()
+    expect(wifi).toHaveTextContent('Network: HomeNet. -82 dBm, 2.4 GHz, channel 11, 43')
+    expect(layers.getByRole('row', { name: /^Its local network/ })).toHaveTextContent(
+      'The router (192.168.1.1) answers in 3.4 ms, 0% lost.',
+    )
+    expect(layers.getByRole('row', { name: /^Its internet provider/ })).toHaveTextContent('18 ms')
     // Session row renders the browser-session timings.
     expect(within(dialog).getByText('900 ms')).toBeDefined()
   })
@@ -264,8 +306,8 @@ describe('endpoint / WiFi DEM surface (S-FE4)', () => {
     const dialog = await screen.findByRole('dialog')
 
     // SSID + gateway IP were withheld by the agent: the UI states it.
-    expect(within(dialog).getByText(/SSID withheld \(privacy\)/)).toBeDefined()
-    expect(within(dialog).getByText(/withheld \(privacy\) · reachable/)).toBeDefined()
+    expect(within(dialog).getByText(/Network: not reported \(privacy\)/)).toBeDefined()
+    expect(within(dialog).getByText(/^The router answers in/)).toBeDefined()
     // And no fabricated identifier appears anywhere in the dialog.
     expect(within(dialog).queryByText(/HomeNet/)).toBeNull()
     expect(within(dialog).queryByText(/192\.168/)).toBeNull()
@@ -361,14 +403,62 @@ describe('endpoint / WiFi DEM surface (S-FE4)', () => {
     expect(await screen.findByText(/endpoint-view consumer is not wired/)).toBeDefined()
   })
 
-  test('empty fleet offers the real tenant-scoped endpoint setup journey', async () => {
+  test('adds a laptop with one command that no administrator has to run', async () => {
     const { fetcher } = endpointsBackend([])
-    vi.stubGlobal('fetch', fetcher)
+    const minted: Record<string, unknown>[] = []
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (pathOf(input) === '/v1/agents/enroll-tokens' && init?.method === 'POST') {
+        minted.push(JSON.parse(String(init.body)) as Record<string, unknown>)
+        return jsonResponse(
+          {
+            token: 'pjt_' + 'ab'.repeat(32),
+            id: 'key-1',
+            tenant_id: 'tenant-7',
+            server_cert_pin: 'c0ffee',
+            expires_at: '2026-12-23T12:00:00Z',
+          },
+          201,
+        )
+      }
+      return fetcher(input, init)
+    })
     renderApp('/endpoints', { me: { permissions: ['agent.read', 'agent.write'] } })
+    await userEvent.click((await screen.findAllByRole('button', { name: 'Add a laptop' }))[0])
+    const dialog = await screen.findByRole('dialog', { name: 'Add a laptop' })
+    await userEvent.type(within(dialog).getByLabelText('What to call it'), "Ana's laptop")
+    await userEvent.type(
+      within(dialog).getByLabelText('Sites to check from there (optional)'),
+      'https://portal.example, ftp://no',
+    )
+    const server = within(dialog).getByLabelText('Address of this server')
+    await userEvent.clear(server)
+    await userEvent.type(server, 'https://control.example:8443')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Make the install command' }))
+    const command = await within(dialog).findByLabelText('Install command')
+    expect(minted[0]).toMatchObject({ name: "Ana's laptop", ttl_seconds: 3600 })
+    expect(command).toHaveTextContent("| & $agent join ` --server 'https://control.example:8443'")
+    expect(command).toHaveTextContent("--name 'Ana''s laptop' ` --target 'https://portal.example'")
+    expect(command).not.toHaveTextContent('ftp://')
+    expect(within(dialog).getByText('Waiting')).toBeInTheDocument()
+  })
 
-    await userEvent.click(await screen.findByRole('button', { name: 'Set up endpoint collection' }))
-
-    const dialog = await screen.findByRole('dialog', { name: /register collector/i })
-    expect(within(dialog).getByLabelText(/collector plane/i)).toHaveValue('endpoint')
+  test('the command for each system puts the key on standard input', () => {
+    const token = {
+      token: 'pjt_k',
+      id: 'k',
+      tenant_id: 't',
+      expires_at: '',
+      server_cert_pin: 'c0',
+    }
+    const install = { token, server: 'https://c', name: 'x', sites: [], controlVersion: 'v0.7.11' }
+    const windows = laptopInstallCommand('windows', install)
+    expect(windows).toContain('v0.7.11/probectl-endpoint_v0.7.11_windows_$arch.exe')
+    for (const system of ['windows', 'macos', 'linux'] as const) {
+      const command = laptopInstallCommand(system, install)
+      expect(command.split('\n').filter((line) => line.includes('pjt_k'))).toEqual([
+        expect.stringMatching(/pjt_k' \| .*join/),
+      ])
+      expect(command).toContain("--ca-pin 'c0'")
+    }
   })
 })

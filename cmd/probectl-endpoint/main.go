@@ -13,6 +13,7 @@
 // tenant-bound mTLS control connection. Direct-bus deployments keep the
 // registry-verified collector path described in threat model B9.
 //
+//	probectl-endpoint join --server https://control:8443 ...   set this laptop up
 //	probectl-endpoint -config /etc/probectl/endpoint.yml
 //	probectl-endpoint version
 //
@@ -62,6 +63,12 @@ func dispatch(args []string) error {
 			return nil
 		case "enroll":
 			return runEndpointEnroll(args[1:], os.Stdin, os.Stdout)
+		case "join":
+			device, err := thisDevice()
+			if err != nil {
+				return err
+			}
+			return runEndpointJoin(args[1:], os.Stdin, os.Stdout, device)
 		case "stage-update":
 			return stageEndpointUpdate(args[1:], os.Stdout)
 		}

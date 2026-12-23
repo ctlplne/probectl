@@ -157,6 +157,19 @@ for arch in $ARCHES; do
 	done
 done
 
+# The endpoint agent also runs on laptops. For Windows it needs nothing but Go. Reading the
+# Wi-Fi on macOS takes Apple's own toolchain, so a Mac builds that one for itself
+# (docs/endpoint-deploy.md).
+case " $BINARIES " in
+*" probectl-endpoint "*)
+	for arch in $ARCHES; do
+		echo ">> probectl-endpoint windows/${arch}"
+		GOOS=windows GOARCH="$arch" CGO_ENABLED=0 "$GO" build -trimpath -ldflags "$ldflags" \
+			-o "${DIST_DIR}/probectl-endpoint_${VERSION}_windows_${arch}.exe" ./cmd/probectl-endpoint
+	done
+	;;
+esac
+
 # Every shipped binary is in checksums.txt, not only the probectl* ones: the
 # terraform-provider-probectl binaries fell outside the old `probectl*` glob (G1).
 (cd "$DIST_DIR" && sha256sum probectl* terraform-provider-probectl_* > checksums.txt)

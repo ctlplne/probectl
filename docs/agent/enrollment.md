@@ -114,7 +114,9 @@ the [message bus](../glossary.md#message-bus) under the bus's own credentials
 ([`enroll.go`](../../internal/enroll/enroll.go) lines 753-780). The
 `probectl-endpoint enroll` program is different: it calls the same
 `agent.Enroll` and receives an agent-plane certificate
-([`enroll.go`](../../cmd/probectl-endpoint/enroll.go) lines 75-82).
+([`enroll.go`](../../cmd/probectl-endpoint/enroll.go) lines 75-82). So does
+`probectl-endpoint join`, which also writes the configuration and starts the
+agent ([Add one laptop from the console](../endpoint-deploy.md#add-one-laptop-from-the-console)).
 
 ## What you need
 

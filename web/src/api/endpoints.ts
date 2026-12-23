@@ -152,3 +152,13 @@ export function metric(r: DEMResult | undefined, key: string): number | undefine
 export function attr(r: DEMResult | undefined, key: string): string | undefined {
   return r?.attributes?.[key]
 }
+
+/** The parts of the way that a sample has no measurement of. */
+export function unmeasuredLayers(a?: DEMResult): Set<string> {
+  return new Set(
+    (attr(a, 'endpoint.unmeasured') ?? '')
+      .split(',')
+      .map((layer) => layer.trim())
+      .filter(Boolean),
+  )
+}

@@ -48,6 +48,7 @@ func (s Sample) ToResults() []canary.Result {
 			"confidence":       a.Confidence,
 			"confidence_floor": a.ConfidenceFloor,
 			"slow":             b2f(a.Slow),
+			"vpn":              b2f(s.VPN.Interface != ""),
 			"wifi_score":       a.WiFi.Score,
 			"local_score":      a.Local.Score,
 			"isp_score":        a.ISP.Score,
@@ -59,6 +60,8 @@ func (s Sample) ToResults() []canary.Result {
 			"endpoint.calibration_status": a.CalibrationStatus,
 			"endpoint.unmeasured":         strings.Join(a.Unmeasured, ","),
 			"endpoint.unavailable":        strings.Join(s.Unavailable, "; "),
+			"endpoint.vpn":                s.VPN.Interface,
+			"endpoint.vpn_carries":        s.VPN.carries(),
 		}),
 	})
 
@@ -122,6 +125,14 @@ func (s Sample) ToResults() []canary.Result {
 		})
 	}
 	return out
+}
+
+// carries says what goes through the tunnel.
+func (v VPN) carries() string {
+	if v.Everything {
+		return "everything"
+	}
+	return strings.Join(v.Targets, ", ")
 }
 
 func b2f(b bool) float64 {

@@ -91,12 +91,46 @@ does not cover it either ([RMM deployment](ops/rmm-deployment.md)).
 
 ## Deploy
 
+### Add one laptop from the console
+
+For one laptop, or a few, there is no file to write. In the console, open
+**Endpoints**, press **Add a laptop**, choose Windows, macOS or Linux, and name
+the sites to check from there. Send the command it shows to the laptop's user,
+who pastes it into PowerShell or a terminal. The page says when the laptop has
+joined. You need the `agent.write` permission; the user needs no administrator.
+
+The command downloads the program and runs `probectl-endpoint join`, which:
+
+1. asks the server for its certificate, and goes on only if its fingerprint is
+   the one in the command (`--ca-pin`), or, without one, if the computer trusts
+   it already;
+2. reads the one-time key from standard input, never from the command line, and
+   earns the device's certificate with it. The key works once, within an hour;
+3. keeps a copy of the program, the identity and the configuration in the
+   user's own settings folder;
+4. starts the agent now and whenever the user signs in: a Run entry of that
+   user on Windows, a LaunchAgent on macOS, a [systemd](glossary.md#systemd) user service on Linux;
+5. prints the command that removes all of it.
+
+| | What the user gets |
+| --- | --- |
+| Windows 10 and later, x64 and Arm64 | the released program. No publisher certificate signs it, so a browser download would warn; this command downloads it without the browser. The project has not run it on Windows. |
+| macOS | no download, because macOS refuses programs that no registered developer signed. The command builds it there, which needs Go and Xcode's command line tools. |
+| Linux with systemd | the released program. With the `traceroute` package installed it also sees the way through the provider; without administrator rights it cannot trace that itself. |
+
+`probectl-endpoint join` takes `--server`, `--expected-tenant`, `--ca-pin`,
+`--name`, `--target` (repeat it for more) and `--grpc-addr`, for an agent
+listener that is not the same host on port 9443. Each laptop needs its own key.
+For a whole fleet, use the steps below with your device management system.
+[Endpoint DEM](endpoint-dem.md#which-systems-the-repository-supports) says what
+has been proven on which system.
+
+### Before you start
+
 The steps below follow one example. The tenant is
 `11111111-1111-4111-8111-111111111111`, the device is `laptop-001`, the agent
 listener is `control.example:8444`, and the HTTPS origin is
 `https://control.example:8443`.
-
-### Before you start
 
 You need:
 

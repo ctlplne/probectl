@@ -13,6 +13,15 @@ export function defaultControlPlaneURL(): string {
   return window.location.origin
 }
 
+/** A server that calls itself localhost cannot be found from another computer. */
+export function isThisComputer(server: string): boolean {
+  try {
+    return ['localhost', '127.0.0.1', '[::1]'].includes(new URL(server).hostname)
+  } catch {
+    return false
+  }
+}
+
 const shellQuote = (value: string): string => `'${value.replace(/'/g, "'\\''")}'`
 
 /** Where a test agent is going to run, and so which command installs it. */
@@ -86,4 +95,61 @@ export function agentInstallCommand(host: AgentHost, install: AgentInstall): str
         ]
       : [`sudo dnf install -y "${release}/probectl-agent-${version}-1.$(uname -m).rpm"`]
   return [...install_, ...join].join('\n')
+}
+
+/** What a person's laptop runs. */
+export type LaptopSystem = 'windows' | 'macos' | 'linux'
+
+const powerShellQuote = (value: string): string => `'${value.replace(/'/g, "''")}'`
+
+/**
+ * laptopInstallCommand downloads the endpoint agent and joins it to this server, for the
+ * person who is signed in. It needs no administrator. The key goes in on standard input,
+ * so no process list shows it.
+ */
+export function laptopInstallCommand(
+  system: LaptopSystem,
+  install: {
+    token: AgentEnrollToken
+    server: string
+    name: string
+    /** The https addresses to check from there. */
+    sites: string[]
+    controlVersion?: string
+  },
+): string {
+  const { token, server, name, sites } = install
+  const version = /^v?(\d+\.\d+\.\d+)/.exec(install.controlVersion ?? '')?.[1]
+  const quote = system === 'windows' ? powerShellQuote : shellQuote
+  const more = system === 'windows' ? ' `' : ' \\'
+  const join = [
+    `--server ${quote(server)}${token.server_cert_pin ? ` --ca-pin ${quote(token.server_cert_pin)}` : ''}`,
+    `--expected-tenant ${quote(token.tenant_id)}${name ? ` --name ${quote(name)}` : ''}`,
+    ...sites.map((site) => `--target ${quote(site)}`),
+  ].join(`${more}\n  `)
+  const release = `https://github.com/ctlplne/probectl/releases/download/v${version}`
+  switch (system) {
+    case 'windows':
+      return [
+        `$agent = "$env:TEMP\\probectl-endpoint.exe"`,
+        `$arch = if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'amd64' }`,
+        `Invoke-WebRequest -UseBasicParsing "${release}/probectl-endpoint_v${version}_windows_$arch.exe" -OutFile $agent`,
+        `${quote(token.token)} | & $agent join${more}`,
+        `  ${join}`,
+      ].join('\n')
+    case 'macos':
+      return [
+        `git clone --depth 1 --branch v${version} https://github.com/ctlplne/probectl.git`,
+        `(cd probectl && go build -o probectl-endpoint ./cmd/probectl-endpoint)`,
+        ` printf '%s\\n' ${quote(token.token)} | probectl/probectl-endpoint join${more}`,
+        `  ${join}`,
+      ].join('\n')
+    default:
+      return [
+        `curl -fL -o probectl-endpoint "${release}/probectl-endpoint_v${version}_linux_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/')"`,
+        `chmod +x probectl-endpoint`,
+        ` printf '%s\\n' ${quote(token.token)} | ./probectl-endpoint join${more}`,
+        `  ${join}`,
+      ].join('\n')
+  }
 }

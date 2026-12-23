@@ -219,6 +219,7 @@ terms.
 | Asset | Contents | Built by |
 | --- | --- | --- |
 | `<program>_<tag>_linux_<arch>` | The ten programs in the Makefile `BINARIES` list plus the offline `probectl-license` tool, for `linux/amd64` and `linux/arm64`. The BGP analyzer and browser agent ship as images only. | `binaries` |
+| `probectl-endpoint_<tag>_windows_<arch>.exe` | The [endpoint agent](endpoint-deploy.md#add-one-laptop-from-the-console) for Windows laptops, x64 and Arm64. It has the same signature files as the others, but no Windows publisher certificate. | `binaries` |
 | `checksums.txt` | A [SHA-256](glossary.md#sha-256) line for every `probectl*` and `terraform-provider-probectl_*` file, so a downloader can recompute the fingerprint and prove the bytes arrived unaltered. | `binaries` |
 | `probectl_<tag>_sbom.spdx.json` | An SBOM in [SPDX](glossary.md#spdx) (Software Package Data Exchange) JSON, generated over the files in `dist/` that the release ships. | `binaries` |
 | `probectl_<tag>_ebpf-toolchain.txt` | The pinned compiler receipt for the eBPF agent, with the kernel [BTF](glossary.md#btf) (BPF Type Format) it was built against. | `binaries` |

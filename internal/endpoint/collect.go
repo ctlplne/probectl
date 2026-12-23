@@ -47,6 +47,7 @@ type Collector struct {
 	wifi     WiFiCollector
 	lastmile LastMileCollector
 	session  SessionCollector
+	vpn      *vpnReader
 
 	privacy    Privacy
 	thresholds Thresholds
@@ -64,7 +65,7 @@ func NewCollector(cfg *Config, wifi WiFiCollector, lm LastMileCollector, sess Se
 		target = cfg.Targets[0]
 	}
 	return &Collector{
-		wifi: wifi, lastmile: lm, session: sess,
+		wifi: wifi, lastmile: lm, session: sess, vpn: newVPNReader(),
 		privacy: cfg.Privacy, thresholds: cfg.Thresholds,
 		target: target, sessions: cfg.Targets,
 		tenant: cfg.TenantID, agent: cfg.AgentID,
@@ -104,6 +105,9 @@ func (c *Collector) Collect(ctx context.Context) Sample {
 		}
 	}
 	s.Gateway = gatewayFromLastMile(s.LastMile)
+	if c.vpn != nil {
+		s.VPN = c.vpn.Read(ctx, c.sessions)
+	}
 	if c.session != nil {
 		for _, t := range c.sessions {
 			if sess, err := c.session.Collect(ctx, t); err == nil {

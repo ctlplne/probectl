@@ -23,6 +23,7 @@ type Sample struct {
 	Gateway  Gateway   `json:"gateway"`
 	LastMile LastMile  `json:"last_mile"`
 	Sessions []Session `json:"sessions,omitempty"`
+	VPN      VPN       `json:"vpn"`
 
 	Attribution Attribution `json:"attribution"`
 

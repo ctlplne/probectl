@@ -5,7 +5,6 @@
 // each version converts to the Mozilla Public License 2.0.
 
 import { useMemo, useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
 import styles from './security.module.css'
 import { Page } from './RoutePage'
 import {
@@ -29,31 +28,20 @@ import {
   causeLabel,
   causeTone,
   metric,
+  unmeasuredLayers,
   useCreateEndpointSavedView,
   useEndpoints,
   useEndpointSavedViews,
-  type DEMResult,
   type EndpointView,
   type SavedInventoryView,
 } from '../api/endpoints'
+import { useAuth } from '../auth/useAuth'
 import { useRUM, type RUMAppStatus, type RUMVerdict } from '../api/rum'
 import { DateTime } from '../time/DateTime'
 import { useI18n } from '../i18n/useI18n'
-import {
-  formatCount,
-  formatDecimal,
-  formatInteger,
-  formatPercentValue,
-  formatUnit,
-} from '../i18n/number'
-
-/** withheld renders a privacy-minimized identifier honestly: the agent chose
- *  not to collect it, so the UI says so — it never invents a value. */
-const WITHHELD = 'withheld (privacy)'
-
-function idOrWithheld(value?: string): string {
-  return value && value !== '' ? value : WITHHELD
-}
+import { AddLaptop } from './AddLaptop'
+import { EndpointDetail } from './EndpointDetail'
+import { formatDecimal, formatInteger, formatPercentValue, formatUnit } from '../i18n/number'
 
 /** num renders an optional metric ("—" when the OS did not report it). */
 function num(v: number | undefined, unit = '', digits = 1, locale = 'en'): string {
@@ -62,15 +50,6 @@ function num(v: number | undefined, unit = '', digits = 1, locale = 'en'): strin
   if (suffix === '%') return formatPercentValue(v, locale, { maximumFractionDigits: digits })
   if (suffix) return formatUnit(v, suffix, locale, { maximumFractionDigits: digits })
   return formatDecimal(v, locale, { maximumFractionDigits: digits })
-}
-
-function unmeasuredLayers(a?: DEMResult): Set<string> {
-  return new Set(
-    (attr(a, 'endpoint.unmeasured') ?? '')
-      .split(',')
-      .map((layer) => layer.trim())
-      .filter(Boolean),
-  )
 }
 
 function verdictBadge(v: EndpointView) {
@@ -94,175 +73,6 @@ function wifiSummary(v: EndpointView, locale: string): string {
   return band ? `${strength} · ${band}` : strength
 }
 
-/** LayerScores renders the attribution engine's per-layer assessment. */
-function LayerScores({ a, locale }: { a: DEMResult; locale: string }) {
-  const layers: Array<[string, string]> = [
-    ['WiFi', 'wifi_score'],
-    ['Local', 'local_score'],
-    ['ISP', 'isp_score'],
-    ['Network', 'network_score'],
-  ]
-  return (
-    <ul className={styles.findings}>
-      {layers.map(([label, key]) => {
-        const score = metric(a, key)
-        const unmeasured = unmeasuredLayers(a)
-        if (
-          unmeasured.has(key.replace('_score', '')) ||
-          (key === 'network_score' && unmeasured.has('sessions'))
-        ) {
-          return (
-            <li key={key}>
-              <Badge tone="neutral">{label}</Badge>
-              <span>Not measured</span>
-            </li>
-          )
-        }
-        if (score === undefined) return null
-        return (
-          <li key={key}>
-            <Badge tone={score > 0 ? 'warning' : 'success'}>{label}</Badge>
-            <span>severity {num(score, '', 2, locale)}</span>
-          </li>
-        )
-      })}
-    </ul>
-  )
-}
-
-/** EndpointDetail is the per-endpoint view: WiFi, gateway/local network,
- *  ISP/last-mile segments, sessions, and the attribution verdict. */
-function EndpointDetail({ view, onClose }: { view: EndpointView; onClose: () => void }) {
-  const { locale } = useI18n()
-  const fmt = (v: number | undefined, unit = '', digits = 1) => num(v, unit, digits, locale)
-  const hops = metric(view.last_mile, 'hops')
-  const sessions = view.sessions ?? []
-  return (
-    <Modal open onClose={onClose} title={view.agent_name || view.agent_id}>
-      <dl className={styles.kv}>
-        <dt>Verdict</dt>
-        <dd>
-          {verdictBadge(view)}
-          {view.confidence ? <> confidence {fmt(view.confidence, '', 2)}</> : null}
-        </dd>
-        {view.summary ? (
-          <>
-            <dt>Why</dt>
-            <dd>{view.summary}</dd>
-          </>
-        ) : null}
-        {attr(view.attribution, 'endpoint.unavailable') ? (
-          <>
-            <dt>Unavailable signals</dt>
-            <dd>{attr(view.attribution, 'endpoint.unavailable')}</dd>
-          </>
-        ) : null}
-        <dt>Agent ID</dt>
-        <dd>
-          <code>{view.agent_id}</code>
-        </dd>
-        <dt>Last seen</dt>
-        <dd>
-          <DateTime value={view.last_seen_at} />
-        </dd>
-
-        {view.wifi ? (
-          <>
-            <dt>WiFi</dt>
-            <dd>
-              SSID {idOrWithheld(attr(view.wifi, 'wifi.ssid'))}
-              {attr(view.wifi, 'wifi.band') ? ` · ${attr(view.wifi, 'wifi.band')}` : ''}
-              {metric(view.wifi, 'channel') !== undefined
-                ? ` · ch ${fmt(metric(view.wifi, 'channel'), '', 0)}`
-                : ''}
-              <br />
-              RSSI {fmt(metric(view.wifi, 'rssi_dbm'), 'dBm', 0)} · signal{' '}
-              {fmt(metric(view.wifi, 'signal_pct'), '%', 0)} · link{' '}
-              {fmt(metric(view.wifi, 'link_rate_mbps'), 'Mbps', 0)} · noise{' '}
-              {fmt(metric(view.wifi, 'noise_dbm'), 'dBm', 0)}
-            </dd>
-          </>
-        ) : null}
-
-        {view.gateway ? (
-          <>
-            <dt>Gateway / local</dt>
-            <dd>
-              {idOrWithheld(attr(view.gateway, 'gateway.ip'))} ·{' '}
-              {metric(view.gateway, 'reachable') === 1 ? 'reachable' : 'unreachable'} · RTT{' '}
-              {fmt(metric(view.gateway, 'rtt_ms'), 'ms')} · loss{' '}
-              {fmt(metric(view.gateway, 'loss_pct'), '%', 0)}
-            </dd>
-          </>
-        ) : null}
-
-        {view.last_mile ? (
-          <>
-            <dt>ISP / last mile</dt>
-            <dd>
-              local {fmt(metric(view.last_mile, 'local_rtt_ms'), 'ms')} → ISP edge{' '}
-              {fmt(metric(view.last_mile, 'isp_rtt_ms'), 'ms')} (loss{' '}
-              {fmt(metric(view.last_mile, 'isp_loss_pct'), '%', 0)}) → beyond{' '}
-              {fmt(metric(view.last_mile, 'beyond_rtt_ms'), 'ms')} ·{' '}
-              {hops === undefined ? '—' : formatCount(hops, 'hop', 'hops', locale)}
-            </dd>
-          </>
-        ) : null}
-      </dl>
-
-      {view.attribution ? (
-        <>
-          <h3>Layer assessment</h3>
-          <LayerScores a={view.attribution} locale={locale} />
-        </>
-      ) : null}
-
-      {sessions.length > 0 ? (
-        <>
-          <h3>Sessions</h3>
-          <Table
-            caption={`Sessions for ${view.agent_name || view.agent_id}`}
-            columns={[
-              { key: 'target', header: 'Target', render: (s: DEMResult) => s.target ?? '—' },
-              {
-                key: 'ok',
-                header: 'OK',
-                render: (s: DEMResult) => (s.success ? '✓' : s.error || '✗'),
-              },
-              {
-                key: 'dns',
-                header: 'DNS',
-                numeric: true,
-                render: (s: DEMResult) => fmt(metric(s, 'dns_ms'), 'ms'),
-              },
-              {
-                key: 'tls',
-                header: 'TLS',
-                numeric: true,
-                render: (s: DEMResult) => fmt(metric(s, 'tls_ms'), 'ms'),
-              },
-              {
-                key: 'ttfb',
-                header: 'TTFB',
-                numeric: true,
-                render: (s: DEMResult) => fmt(metric(s, 'ttfb_ms'), 'ms'),
-              },
-              {
-                key: 'total',
-                header: 'Total',
-                numeric: true,
-                render: (s: DEMResult) => fmt(metric(s, 'total_ms'), 'ms'),
-              },
-            ]}
-            rows={sessions}
-            rowKey={(s) => `${view.agent_id}-${s.target}`}
-          />
-        </>
-      ) : null}
-    </Modal>
-  )
-}
-
 type CauseFilter = 'all' | 'impaired' | 'wifi' | 'local' | 'isp' | 'network' | 'none'
 
 /** EndpointsPage is the endpoint / last-mile / WiFi DEM surface (S-FE4): the
@@ -271,11 +81,13 @@ type CauseFilter = 'all' | 'impaired' | 'wifi' | 'local' | 'isp' | 'network' | '
 export function EndpointsPage() {
   const { locale } = useI18n()
   const { push } = useToast()
-  const navigate = useNavigate()
   const [cause, setCause] = useState<CauseFilter>('all')
   const [needle, setNeedle] = useState('')
   const [viewName, setViewName] = useState('')
   const [detailID, setDetailID] = useState<string | null>(null)
+  const { t } = useI18n()
+  const { permissions } = useAuth()
+  const [adding, setAdding] = useState(false)
   const endpointFilters = useMemo(() => ({ q: needle, cause }), [needle, cause])
   const endpoints = useEndpoints(endpointFilters)
   const savedViews = useEndpointSavedViews()
@@ -351,7 +163,14 @@ export function EndpointsPage() {
   return (
     <Page
       title="Endpoints"
-      subtitle="Last-mile / WiFi digital experience per endpoint — slowdowns attributed to WiFi, local network, ISP, or beyond."
+      subtitle={t('laptop.page')}
+      actions={
+        permissions.includes('agent.write') ? (
+          <Button variant="primary" onClick={() => setAdding(true)}>
+            {t('laptop.add')}
+          </Button>
+        ) : undefined
+      }
     >
       <Card>
         <CardHeader
@@ -425,15 +244,12 @@ export function EndpointsPage() {
                 rowKey={(v) => v.agent_id}
                 empty={
                   <EmptyState
-                    title="No endpoints reporting"
-                    description="Register an endpoint collector, then deploy the generated tenant-scoped configuration. Endpoint agents publish WiFi, gateway, and last-mile DEM samples automatically."
+                    title={t('laptop.none')}
+                    description={t('laptop.none.body')}
                     action={
-                      <Button
-                        variant="primary"
-                        onClick={() => void navigate('/admin?register_collector=endpoint')}
-                      >
-                        Set up endpoint collection
-                      </Button>
+                      permissions.includes('agent.write') ? (
+                        <Button onClick={() => setAdding(true)}>{t('laptop.add')}</Button>
+                      ) : undefined
                     }
                   />
                 }
@@ -446,6 +262,11 @@ export function EndpointsPage() {
       <RUMCard />
 
       {detail ? <EndpointDetail view={detail} onClose={() => setDetailID(null)} /> : null}
+      {adding ? (
+        <Modal open wide title={t('laptop.add')} onClose={() => setAdding(false)}>
+          <AddLaptop onDone={() => setAdding(false)} />
+        </Modal>
+      ) : null}
     </Page>
   )
 }

@@ -111,17 +111,18 @@ disclosure, start and sample lines come from code that every platform shares
 ([`runtime.go`](../internal/endpoint/runtime.go), [`main.go`](../cmd/probectl-endpoint/main.go)).
 
 ```text
-time=2026-12-05T22:20:59.972+05:30 level=WARN msg="bus mode is the VOLATILE in-process memory bus: telemetry is DROPPED unless a consumer runs in THIS process — a standalone collector delivers nothing. Set a durable bus (PROBECTL_*_BUS_MODE=nats|kafka with brokers) for anything but an embedded single-process or test run." component=probectl-endpoint bus_mode=memory finding=ING-19
-time=2026-12-05T22:20:59.973+05:30 level=INFO msg="endpoint data-collection disclosure" collects="WiFi signal quality (RSSI, signal, noise, link rate, channel) — no identity"
-time=2026-12-05T22:20:59.974+05:30 level=INFO msg="endpoint data-collection disclosure" collects="local gateway + last-mile RTT and packet loss per segment — no identity"
-time=2026-12-05T22:20:59.974+05:30 level=INFO msg="endpoint data-collection disclosure" collects="browser-session timings (DNS/connect/TLS/TTFB/total) to the configured targets, whose addresses are reported without their query"
-time=2026-12-05T22:20:59.974+05:30 level=INFO msg="endpoint data-collection disclosure" collects="WiFi network name (SSID): collected"
-time=2026-12-05T22:20:59.974+05:30 level=INFO msg="endpoint data-collection disclosure" collects="access-point MAC (BSSID): NOT collected"
-time=2026-12-05T22:20:59.974+05:30 level=INFO msg="endpoint data-collection disclosure" collects="default-gateway address: collected"
-time=2026-12-05T22:20:59.974+05:30 level=INFO msg="endpoint data-collection disclosure" collects="public last-mile hop addresses: NOT collected"
-time=2026-12-05T22:20:59.974+05:30 level=INFO msg="endpoint agent starting" tenant=11111111-1111-4111-8111-111111111111 agent=laptop-001 interval=1m0s topic=probectl.endpoint.results targets=0
-time=2026-12-05T22:20:59.990+05:30 level=INFO msg="endpoint sample" cause=none confidence=0.5 slow=false summary="no impairment detected in the measured layers; unmeasured: local, isp, sessions"
-time=2026-12-05T22:21:03.891+05:30 level=INFO msg="endpoint agent stopping"
+time=2026-12-23T12:34:09.300+05:30 level=WARN msg="bus mode is the VOLATILE in-process memory bus: telemetry is DROPPED unless a consumer runs in THIS process — a standalone collector delivers nothing. Set a durable bus (PROBECTL_*_BUS_MODE=nats|kafka with brokers) for anything but an embedded single-process or test run." component=probectl-endpoint bus_mode=memory
+time=2026-12-23T12:34:09.302+05:30 level=INFO msg="endpoint data-collection disclosure" collects="WiFi signal quality (RSSI, signal, noise, link rate, channel) — no identity"
+time=2026-12-23T12:34:09.303+05:30 level=INFO msg="endpoint data-collection disclosure" collects="local gateway + last-mile RTT and packet loss per segment — no identity"
+time=2026-12-23T12:34:09.303+05:30 level=INFO msg="endpoint data-collection disclosure" collects="browser-session timings (DNS/connect/TLS/TTFB/total) to the configured targets, whose addresses are reported without their query"
+time=2026-12-23T12:34:09.303+05:30 level=INFO msg="endpoint data-collection disclosure" collects="whether a VPN is in use: its interface's name, and which of the configured targets go through it — no address"
+time=2026-12-23T12:34:09.303+05:30 level=INFO msg="endpoint data-collection disclosure" collects="WiFi network name (SSID): collected"
+time=2026-12-23T12:34:09.303+05:30 level=INFO msg="endpoint data-collection disclosure" collects="access-point MAC (BSSID): NOT collected"
+time=2026-12-23T12:34:09.303+05:30 level=INFO msg="endpoint data-collection disclosure" collects="default-gateway address: collected"
+time=2026-12-23T12:34:09.303+05:30 level=INFO msg="endpoint data-collection disclosure" collects="public last-mile hop addresses: NOT collected"
+time=2026-12-23T12:34:09.303+05:30 level=INFO msg="endpoint agent starting" tenant=11111111-1111-4111-8111-111111111111 agent=laptop-001 interval=1m0s topic=probectl.endpoint.results targets=0
+time=2026-12-23T12:34:09.328+05:30 level=INFO msg="endpoint sample" cause=none confidence=0.5 slow=false summary="no impairment detected in the measured layers; unmeasured: local, isp, sessions"
+time=2026-12-23T12:34:12.448+05:30 level=INFO msg="endpoint agent stopping"
 ```
 
 Read the `endpoint sample` line closely. The verdict is `none`, but the confidence is
@@ -142,6 +143,7 @@ explains the rule. A bus-route agent can open a TLS metrics listener on loopback
 | **Gateway** | reachable, RTT, loss | the first private hop of the path trace |
 | **Last mile** | per-hop RTT and loss, and three derived segments: local, provider edge, beyond | `traceroute -n` (Unix), or the agent's own tracer where that command is missing; `tracert -d` (Windows) |
 | **Session** | DNS, connect, TLS, first byte (TTFB) and total time to each target | Go's `httptrace` hooks on a certificate-validating HTTP client |
+| **VPN** | whether a tunnel is in use, its interface's name, and whether it carries everything or only some of your targets | the system's own routing decision ([`vpn.go`](../internal/endpoint/vpn.go)) |
 
 Sources: [`wifi_linux.go`](../internal/endpoint/wifi_linux.go),
 [`wifi_darwin.go`](../internal/endpoint/wifi_darwin.go),
@@ -161,6 +163,12 @@ capability that the packaged service has
 hop. A hop that never answers (`* * *`) counts as silence, not as 100% loss at
 the provider edge: the provider segment is the first public hop that answered,
 or it is unmeasured ([`endpoint.go`](../internal/endpoint/endpoint.go), `classify`).
+
+**The VPN reading sends nothing.** The agent asks the system which of its own
+addresses it would use to reach each target, and to reach the internet in
+general. If that address sits on a tunnel (a point-to-point interface, or one
+with a VPN's usual name), the VPN is in use. So a laptop whose VPN is connected
+but carries none of your targets reads as "not in use".
 
 Three details decide how to read a number:
 
@@ -415,6 +423,7 @@ treat as sensitive:
 | Wi-Fi RSSI, SSID, band | `nmcli`, then `/proc/net/wireless` | CoreWLAN | `netsh wlan` (signal percentage converted to dBm) | no Wi-Fi result (wired device) |
 | Last-mile path | `traceroute -n`, or the agent's own tracer without it | `traceroute -n` | `tracert -d` | unmeasured |
 | Session timings | `httptrace` | `httptrace` | `httptrace` | always available |
+| VPN in use | routing table | routing table | routing table | no `vpn` metric |
 
 The per-OS readers are **build-tag gated**. A build tag is Go's compile-time
 switch: a file carries an operating-system constraint and compiles only on that
@@ -445,8 +454,9 @@ the repository proves for each system.
 | --- | --- | --- | --- |
 | Compiles | yes, amd64 and arm64 | yes, amd64 and arm64 | yes, amd64 and arm64 |
 | Compile check in CI | `make endpoint-build` | the same, plus a cgo build on `macos-15` and `macos-15-intel` | the same, plus a build on `windows-2025` |
-| Release artifact | signed binary, `.deb`, `.rpm` and container image | none | none |
+| Release artifact | signed binary, `.deb`, `.rpm` and container image | none | signed binary, without a Windows publisher certificate |
 | Tests run on that OS | the integration test below | the Wi-Fi proof below, which a person runs | none |
+| One command per user | `join`, run on a [systemd](glossary.md#systemd) machine | `join`, run on a Mac | `join`, never run on Windows |
 | Installer path | [Ansible](glossary.md#ansible) role and `probectl install` | a package built with stand-in certificates | an MSI built with a self-signed certificate |
 
 Evidence, in order of the rows:
@@ -458,11 +468,13 @@ Evidence, in order of the rows:
   workflow builds the macOS binary with cgo on, and the Windows x64 and Arm64
   binaries (lines 43 and 52-74). The cgo-off macOS build has no Wi-Fi reader.
 - **Release artifact.** The release scripts build the endpoint binary for
-  `linux` only ([`build-release-binaries.sh`](../scripts/build-release-binaries.sh),
-  lines 19 and 92), package it as `.deb` and `.rpm` for amd64 and arm64
+  Linux and for Windows
+  ([`build-release-binaries.sh`](../scripts/build-release-binaries.sh)). They
+  package the Linux one as `.deb` and `.rpm` for amd64 and arm64
   ([`release.yml`](../.github/workflows/release.yml), lines 713-735), and
-  publish a container image (line 229). No release step builds or publishes a
-  macOS or Windows artifact. The installer says so in its own words: "no signed
+  publish a container image (line 229). No release step builds a macOS binary: reading the Wi-Fi there needs Apple's
+  toolchain, and macOS refuses a download that no registered developer signed.
+  Nor is there an installer for either system. The installer says so in its own words: "no signed
   Windows MSI or macOS pkg is published yet"
   ([`install_sensors.go`](../internal/cli/install_sensors.go), line 65).
 - **Tests on that OS.** The only workflow that uses a macOS or Windows runner
@@ -477,6 +489,11 @@ Evidence, in order of the rows:
   names what was measured, never a value, a network name or an address. It also
   holds a digest of every file that reads the radio. Change one of those files,
   and `make completeness-gate` fails until somebody runs the proof again.
+- **One command per user.** [The console's command](endpoint-deploy.md#add-one-laptop-from-the-console)
+  was run on 23 December 2026 in a Linux container with systemd and on a Mac.
+  Both joined, started with the user's session and reported within a minute.
+  For Windows only its steps are tested
+  ([`join_test.go`](../cmd/probectl-endpoint/join_test.go)), on another system.
 - **Installer path.** The stand-in workflow signs the macOS package and the
   Windows MSI with a throwaway certificate it creates
   ([`ci_endpoint_package_macos.sh`](../scripts/ci_endpoint_package_macos.sh),
@@ -500,8 +517,8 @@ Evidence, in order of the rows:
 
 So: Linux has a released artifact and one real-stack proof, on the direct-bus
 route. macOS builds in CI, has an installer stand-in and one proof on real
-Wi-Fi, but no release. Windows builds in CI and has an installer stand-in, but
-no release and no test run on that system. The project as a whole is labelled alpha ([`README.md`](../README.md)); this page
+Wi-Fi, but no release. Windows has a released binary and an installer stand-in,
+but nothing has been run on that system. The project as a whole is labelled alpha ([`README.md`](../README.md)); this page
 claims no more than that.
 
 ## Who vouches for the device
@@ -646,7 +663,7 @@ collector sends:
 
 | `canary_type` | `server_address` (target) | Metrics (numbers) | Attributes (strings) |
 | --- | --- | --- | --- |
-| `endpoint.attribution` | your first target | `confidence`, `confidence_floor`, `slow`, `wifi_score`, `local_score`, `isp_score`, `network_score` | `endpoint.cause`, `endpoint.summary`, `endpoint.calibration_status`, `endpoint.unmeasured`, `endpoint.unavailable` |
+| `endpoint.attribution` | your first target | `confidence`, `confidence_floor`, `slow`, `wifi_score`, `local_score`, `isp_score`, `network_score`, `vpn` (0 or 1) | `endpoint.cause`, `endpoint.summary`, `endpoint.calibration_status`, `endpoint.unmeasured`, `endpoint.unavailable`; with a VPN in use also `endpoint.vpn` (its interface) and `endpoint.vpn_carries` (`everything`, or the targets that go through it) |
 | `endpoint.wifi` | the SSID, if collected | `associated`, `rssi_dbm`, `signal_pct`, `link_rate_mbps`, `noise_dbm`, `channel` (each only when reported) | `wifi.ssid`, `wifi.bssid`, `wifi.band` (when collected) |
 | `endpoint.gateway` | the gateway IP, if collected | `rtt_ms`, `loss_pct`, `reachable` | `gateway.ip` |
 | `endpoint.lastmile` | your first target | `local_rtt_ms`, `isp_rtt_ms`, `isp_loss_pct`, `beyond_rtt_ms`, `hops` | `lastmile.reached` |
@@ -687,9 +704,9 @@ unknown source topic is refused without acknowledging the source offset; replay
 therefore re-enters the same verified endpoint lane.
 
 The console marks a no-impairment verdict that has unmeasured layers as
-**partial coverage**, not as healthy. Its detail view labels those layers **Not
+**partial coverage**, not as healthy. Its detail view labels those layers **not
 measured** instead of showing their zero placeholder scores as observations
-([`EndpointsPage.tsx`](../web/src/routes/EndpointsPage.tsx), lines 78 and 117).
+([`EndpointDetail.tsx`](../web/src/routes/EndpointDetail.tsx)).
 The **No detected impairment** filter can include these partial observations,
 so check coverage before you treat a device as fully measured.
 
@@ -744,12 +761,26 @@ fleet (`endpointview.go`, lines 264-267 and 283).
 
 The fleet list shows the attribution verdict first (a slow endpoint reads as
 "slow: Wi-Fi / ISP / network"), then Wi-Fi strength and gateway and
-provider-edge RTT. The detail view shows the Wi-Fi link, the gateway, the
-last-mile segments, the browser sessions and the per-layer attribution scores.
+provider-edge RTT. **Details** goes from the laptop outward, in words: its
+Wi-Fi, its local network, its internet provider and its VPN, each good, poor or
+bad, then the sites it checks. A chart below looks back up to a day at the
+Wi-Fi signal, the delays, the loss, the time to load each site, and when the
+VPN was on. **For support** holds the agent's ID, its own reasoning and why a
+part could not be measured.
+
+| State | Wi-Fi signal | Local network and provider |
+| --- | --- | --- |
+| good | -67 dBm or stronger, or 60% | less than 1% loss, and a delay under 30 ms (local) or 60 ms (provider) |
+| poor | -75 dBm or stronger, or 40% | 1% loss or more, or a longer delay |
+| bad | weaker | 5% loss or more, or a router that does not answer |
+
+These states are a reading aid. The verdict comes from
+[attribution](#attribution--is-it-wi-fi-isp-or-the-network), whose
+[thresholds](#tuning-the-thresholds) you can set.
 
 **Withheld identifiers stay withheld.** An identifier the agent did not send is
-absent from the results, and the console renders it as "withheld (privacy)"
-([`EndpointsPage.tsx`](../web/src/routes/EndpointsPage.tsx), line 52). It never
+absent from the results, and the console renders it as "not reported (privacy)"
+([`EndpointDetail.tsx`](../web/src/routes/EndpointDetail.tsx)). It never
 re-derives or invents a value.
 
 **Retention.** Numeric history lives in the time-series database. Event-shaped
@@ -781,6 +812,8 @@ session targets and attribution labels. Both are in
   ([`main.go`](../cmd/probectl-endpoint/main.go), line 127). The enrolled route
   is the one that sends results over the tenant-bound mTLS stream instead of
   the bus.
+- **It names a VPN by its interface.** `utun4` or `wg0` says which tunnel, not
+  whose product. A VPN that runs in the browser, or a proxy, is not seen.
 - **It does not measure cellular links.** A laptop on 5G reports its gateway,
   path and session timings, but no radio signal.
 
