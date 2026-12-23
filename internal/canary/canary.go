@@ -35,6 +35,13 @@ type Spec struct {
 	Description string `json:"description"`
 }
 
+// Lasting is a canary that runs for a while whatever answers it gets, such as
+// a call. The patience of its test counts from the end of that time.
+type Lasting interface {
+	Canary
+	Lasts() time.Duration
+}
+
 // Config configures a canary instance. Plugin-specific options go in Params.
 type Config struct {
 	Type     string            `json:"type"`

@@ -117,6 +117,9 @@ func (c *voiceCanary) Describe() Spec {
 		Description: "RTP voice-quality probe: MOS (ITU-T E-model), jitter, loss"}
 }
 
+// Lasts is the length of the call.
+func (c *voiceCanary) Lasts() time.Duration { return time.Duration(c.seconds) * time.Second }
+
 // Run streams one simulated call and reports MOS/jitter/loss.
 func (c *voiceCanary) Run(ctx context.Context) (Result, error) {
 	start := time.Now()

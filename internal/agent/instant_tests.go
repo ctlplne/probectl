@@ -106,7 +106,11 @@ func (s *testSyncer) runInstantTest(ctx context.Context, job testsync.InstantAss
 	if reason != "" || configschema.ProspectCollectionEnded(ctx) {
 		return fallback, "policy_refused"
 	}
-	deadline := minTime(started.Add(time.Duration(job.Test.TimeoutSeconds)*time.Second), job.ExpiresAt)
+	patience := time.Duration(job.Test.TimeoutSeconds) * time.Second
+	if call, lasts := definition.sched.canary.(canary.Lasting); lasts {
+		patience += call.Lasts()
+	}
+	deadline := minTime(started.Add(patience), job.ExpiresAt)
 	probe, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	if probe.Err() != nil {
