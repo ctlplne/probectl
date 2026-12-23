@@ -12,7 +12,8 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { renderApp } from './renderApp'
 import { jsonResponse } from './fetchStub'
-import { messages, type Locale } from '../i18n/messages'
+import type { Locale } from '../i18n/messages'
+import { messages } from './allMessages'
 
 const answer = {
   id: 'ans_1',

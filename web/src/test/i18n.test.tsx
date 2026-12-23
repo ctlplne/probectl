@@ -11,7 +11,8 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderApp } from './renderApp'
 import { defaultFetch, jsonResponse } from './fetchStub'
-import { LOCALES, messages, type MessageKey } from '../i18n/messages'
+import { LOCALES, type MessageKey } from '../i18n/messages'
+import { messages } from './allMessages'
 import type { OutagesResponse } from '../api/outages'
 
 function outageFixture(): OutagesResponse {

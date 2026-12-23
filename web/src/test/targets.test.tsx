@@ -9,7 +9,8 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderApp } from './renderApp'
 import { defaultFetch, jsonResponse, pathOf } from './fetchStub'
-import { messages, type Locale } from '../i18n/messages'
+import type { Locale } from '../i18n/messages'
+import { messages } from './allMessages'
 
 describe('Targets & Tests (live /v1/tests CRUD)', () => {
   test('filters native cross-plane debt and preserves explicit unknowns', async () => {

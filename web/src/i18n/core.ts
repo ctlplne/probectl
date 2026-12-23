@@ -28,7 +28,7 @@ export function translate(
   key: MessageKey,
   vars: Record<string, string | number> = {},
 ) {
-  const template = messages[locale][key] ?? messages[DEFAULT_LOCALE][key] ?? key
+  const template = messages[locale]?.[key] ?? messages.en[key] ?? key
   return Object.entries(vars).reduce(
     (out, [name, value]) => out.split(`{${name}}`).join(String(value)),
     template,

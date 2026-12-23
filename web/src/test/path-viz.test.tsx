@@ -11,7 +11,7 @@ import { axe } from 'jest-axe'
 import { renderApp } from './renderApp'
 import { jsonResponse } from './fetchStub'
 import { samplePath, stubPathFetch } from './pathFixture'
-import { messages } from '../i18n/messages'
+import { messages } from './allMessages'
 import { parsePivotContext } from '../routes/pivotContext'
 
 describe('path visualization', () => {

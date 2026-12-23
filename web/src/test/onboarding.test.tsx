@@ -8,7 +8,8 @@ import { describe, expect, test, vi } from 'vitest'
 import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderApp } from './renderApp'
-import { messages, type Locale } from '../i18n/messages'
+import type { Locale } from '../i18n/messages'
+import { messages } from './allMessages'
 import { assertNoDoublePrefix, defaultFetch, jsonResponse, pathOf } from './fetchStub'
 
 function onboardingFetch(

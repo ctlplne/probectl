@@ -8,9 +8,14 @@ import '@testing-library/jest-dom'
 import { expect, afterEach, beforeEach, vi } from 'vitest'
 import { cleanup, configure } from '@testing-library/react'
 import { toHaveNoViolations } from 'jest-axe'
+import { messages } from '../i18n/messages'
+import { messages as allMessages } from './allMessages'
 import { defaultFetch } from './fetchStub'
 
 expect.extend(toHaveNoViolations)
+
+// A test in another language starts with its texts, as a second visit does.
+Object.assign(messages, allMessages)
 
 // Testing Library otherwise gives every findBy*/waitFor query only one second,
 // even though Vitest's finite hang detector below the suite is 15 seconds. A
