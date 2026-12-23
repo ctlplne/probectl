@@ -8,8 +8,7 @@
 # It sends no load itself: `make soak` builds the load and judges this CSV
 # (docs/scale-gate.md).
 #
-#   DURATION=2h INTERVAL=60 TARGET=https://localhost:8443 \
-#     METRICS_TOKEN_FILE=token METRICS_CA_FILE=ca.crt ./scripts/soak.sh
+#   DURATION=2h INTERVAL=60 METRICS_TOKEN_FILE=token METRICS_CA_FILE=ca.crt ./scripts/soak.sh
 #
 # METRICS_TOKEN_FILE holds PROBECTL_METRICS_SCRAPE_TOKEN: without it a control
 # plane refuses the scrape. A cell stays empty when its signal could not be read,
