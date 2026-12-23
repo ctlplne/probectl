@@ -478,7 +478,9 @@ func proxyNeverAsked(t *testing.T, proxy *egressProxy, host, when string) {
 
 // awaitRefusedDelivery: the firing email rule's internal webhook was refused
 // before the proxy, either as reserved after local resolution or because a
-// proxied hostname cannot be verified against the proxy's DNS view.
+// proxied hostname cannot be verified against the proxy's DNS view. The log
+// names the rule and the reason, never where the message was going: a webhook's
+// address is its secret.
 func awaitRefusedDelivery(t *testing.T, st *shipped.Stack, tn *alertTenant) {
 	t.Helper()
 	shipped.Await(t, "the control plane refusing "+tn.slug+"'s webhook to "+tn.internalHost, 30*time.Second, func() bool {
@@ -488,9 +490,11 @@ func awaitRefusedDelivery(t *testing.T, st *shipped.Stack, tn *alertTenant) {
 		}
 		for _, line := range strings.Split(string(raw), "\n") {
 			if strings.Contains(line, "alert delivery failed") && strings.Contains(line, tn.mailRule.Name) &&
-				strings.Contains(line, tn.internalHost) &&
 				(strings.Contains(line, "private/link-local/reserved") || strings.Contains(line, "proxied destination hostname cannot be verified")) {
 				t.Logf("refused before the proxy: %s", line)
+				if strings.Contains(line, tn.internalHost) {
+					t.Error("the log repeats the address of the webhook")
+				}
 				return true
 			}
 		}
