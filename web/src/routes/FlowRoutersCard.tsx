@@ -5,6 +5,7 @@
 // each version converts to the Mozilla Public License 2.0.
 
 import { useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useFlowSenders, useRemoveFlowSender } from '../api/flowSenders'
 import { useFlowIngestQuality } from '../api/planes'
 import { useAuth } from '../auth/useAuth'
@@ -44,7 +45,18 @@ export function FlowRoutersCard() {
   const senders = useFlowSenders()
   const quality = useFlowIngestQuality(100)
   const remove = useRemoveFlowSender()
-  const [connecting, setConnecting] = useState(false)
+  // Get started leads here with ?connect=router, which means the same as the button.
+  const [params, setParams] = useSearchParams()
+  const asked = params.get('connect') === 'router'
+  const [clicked, setConnecting] = useState(false)
+  const connecting = clicked || asked
+  const close = () => {
+    setConnecting(false)
+    if (!asked) return
+    const next = new URLSearchParams(params)
+    next.delete('connect')
+    setParams(next, { replace: true })
+  }
   const [editing, setEditing] = useState<RouterRow>()
   const [removing, setRemoving] = useState<RouterRow>()
   const rows = routerRows(senders.data?.items ?? [], quality.data?.items ?? [])
@@ -150,7 +162,7 @@ export function FlowRoutersCard() {
           />
         )}
       </CardBody>
-      <ConnectRouter open={connecting} onClose={() => setConnecting(false)} />
+      <ConnectRouter open={connecting} onClose={close} />
       <Modal
         open={editing !== undefined}
         onClose={() => setEditing(undefined)}

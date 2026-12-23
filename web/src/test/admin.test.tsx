@@ -251,7 +251,7 @@ describe('Admin fleet identity lifetime', () => {
 test('viewer cannot open enrollment via buttons or a collector deep link', async () => {
   vi.stubGlobal('fetch', defaultFetch())
   renderApp('/admin?register_collector=flow', { me: { permissions: ['agent.read'] } })
-  expect(await screen.findByRole('button', { name: 'Enroll agent' })).toBeDisabled()
+  expect(await screen.findByRole('button', { name: 'Add a test agent' })).toBeDisabled()
   expect(screen.getByRole('button', { name: 'Register collector' })).toBeDisabled()
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   expect(

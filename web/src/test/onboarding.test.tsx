@@ -60,6 +60,7 @@ function onboardingFetch(
     if (path === '/v1/directory/scim-tokens' && method === 'GET') {
       return jsonResponse({ items: [] })
     }
+    if (path === '/v1/flow-senders') return jsonResponse({ items: [], collectors: [] })
     if (path === '/v1/agents/enroll-tokens' && method === 'POST') {
       capture.enroll = JSON.parse(String(init!.body)) as Record<string, unknown>
       progress.agent_enroll_token_created = true
@@ -324,7 +325,15 @@ describe('first-run onboarding journey (JOURNEY-001)', () => {
     expect(screen.getByText(/CAP_BPF/)).toBeInTheDocument()
     expect(screen.getByText(/Planes > Flow shows top talkers/i)).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: /register flow collector/i }))
+    // Routers are what sends flow. Without a collector there is nothing to send to, so the
+    // dialog leads to that first.
+    await user.click(screen.getByRole('button', { name: 'Connect a router' }))
+    await user.click(
+      await within(await screen.findByRole('dialog', { name: 'Connect a router' })).findByRole(
+        'button',
+        { name: 'Register a flow collector' },
+      ),
+    )
     const dialog = await screen.findByRole('dialog', { name: /register collector/i })
     expect(within(dialog).getByLabelText(/collector plane/i)).toHaveValue('flow')
     expect(within(dialog).getByText(/NetFlow\/IPFIX\/sFlow/i)).toBeInTheDocument()

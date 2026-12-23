@@ -165,7 +165,19 @@ export function TargetsPage() {
   )
 
   const columns: Column<Test>[] = [
-    { key: 'name', header: 'Test', render: (t) => <strong>{t.name}</strong> },
+    {
+      key: 'name',
+      header: 'Test',
+      render: (t) => (
+        <Button
+          variant="ghost"
+          className="h-auto justify-start whitespace-normal py-1 text-start text-foreground"
+          onClick={() => setResultsFor(t)}
+        >
+          {t.name}
+        </Button>
+      ),
+    },
     {
       key: 'type',
       header: 'Type',
@@ -244,10 +256,7 @@ export function TargetsPage() {
       }
     >
       <Card id="tests" data-targets-inventory>
-        <CardHeader
-          title="Tests"
-          description="Open Results on any test for its per-type latest result detail."
-        />
+        <CardHeader title="Tests" description="Choose a test to see its results." />
         <div className={styles.targetsFilterToolbar} data-targets-filter-toolbar>
           <FilterBar>
             <Field
@@ -344,7 +353,13 @@ export function TargetsPage() {
                     data-test-name={test.name}
                   >
                     <div className={styles.testRecordHeader}>
-                      <strong>{test.name}</strong>
+                      <Button
+                        variant="ghost"
+                        className="h-auto justify-start whitespace-normal py-1 text-start text-foreground"
+                        onClick={() => setResultsFor(test)}
+                      >
+                        {test.name}
+                      </Button>
                       <Badge tone="neutral">{testTypeLabel(test)}</Badge>
                     </div>
                     <dl className={styles.testRecordFacts}>

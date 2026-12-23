@@ -168,8 +168,19 @@
   color: hsl(var(--muted-foreground));
 }
 
+/* Only a person at a keyboard needs these, and only while the plot has the focus. Screen
+   readers get them with the plot's name. */
 .instructions {
   margin: 0;
+}
+
+.plot:not(:focus-visible) ~ .instructions {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .inspector summary {

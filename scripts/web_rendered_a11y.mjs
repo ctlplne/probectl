@@ -3655,7 +3655,7 @@ async function selfCheck(browser, axeSource) {
         </div>
         <div class="bad-actions" data-card-actions>
           <button>Register collector</button>
-          <button>Enroll agent</button>
+          <button>Add a test agent</button>
         </div>
       </header>
     </section>

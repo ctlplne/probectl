@@ -58,7 +58,7 @@ const PRODUCER_PLANES: ProducerPlane[] = [
     producerKey: 'onboarding.producer.flow.producer',
     prerequisitesKey: 'onboarding.producer.flow.prerequisites',
     firstSignalKey: 'onboarding.producer.flow.firstSignal',
-    actionKey: 'onboarding.producer.flow.action',
+    actionKey: 'router.connect',
   },
   {
     id: 'bgp',
@@ -305,6 +305,11 @@ export function OnboardingPage() {
       (item) => item.id === plane.id,
     )?.next_action
     if (nextAction === '/onboarding') return
+    if (plane.id === 'flow') {
+      // Says what to do without a collector, and otherwise adds a router to one that is there.
+      void navigate('/planes/flow?connect=router')
+      return
+    }
     if (nextAction && nextAction !== '/onboarding#first-run-agent') {
       void navigate(nextAction)
       return
@@ -461,8 +466,9 @@ export function OnboardingPage() {
                   }
                 >
                   <Icon name={plane.id === 'synthetic' ? 'targets' : 'admin'} />{' '}
-                  {persistedProgress?.producers.find((item) => item.id === plane.id)?.state ===
-                  'ready'
+                  {plane.id !== 'flow' &&
+                  persistedProgress?.producers.find((item) => item.id === plane.id)?.state ===
+                    'ready'
                     ? t('onboarding.producer.open')
                     : t(plane.actionKey)}
                 </Button>

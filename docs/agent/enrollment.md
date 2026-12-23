@@ -191,7 +191,7 @@ directories
 
 ### The short way: one command
 
-For a test agent, **Admin & Settings → Agents → Enroll agent** makes the whole
+For a test agent, **Admin & Settings → Agents → Add a test agent** makes the whole
 command. Say what the agent is called and where it will run, paste the command
 there, and the dialog says when the agent is online. The token in it works once
 and expires within the hour. Its line starts with a space, which keeps it out of

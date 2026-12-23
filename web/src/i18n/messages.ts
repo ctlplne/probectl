@@ -1957,7 +1957,6 @@ const en = {
     'Exporter network reachability for NetFlow/IPFIX/sFlow, plus Kafka and ClickHouse.',
   'onboarding.producer.flow.firstSignal':
     'Planes > Flow shows top talkers, capacity, and anomalies.',
-  'onboarding.producer.flow.action': 'Register Flow collector',
   'onboarding.producer.bgp.title': 'BGP',
   'onboarding.producer.bgp.producer': 'probectl-bmp-listener',
   'onboarding.producer.bgp.prerequisites':
@@ -2523,7 +2522,7 @@ const en = {
   'admin.agents.title': 'Agents',
   'admin.agents.description': 'Agents register over mTLS; identity is certificate-derived.',
   'admin.action.registerCollector': 'Register collector',
-  'admin.action.enrollAgent': 'Enroll agent',
+  'admin.action.enrollAgent': 'Add a test agent',
   'admin.filter.find': 'Find',
   'admin.filter.placeholder': 'agent, host, version',
   'admin.filter.status': 'Status',
@@ -4808,7 +4807,6 @@ const es: Record<MessageKey, string> = {
     'Alcance de red del exportador para NetFlow/IPFIX/sFlow, mas Kafka y ClickHouse.',
   'onboarding.producer.flow.firstSignal':
     'Planos > Flujo muestra principales conversadores, capacidad y anomalias.',
-  'onboarding.producer.flow.action': 'Registrar colector de Flujo',
   'onboarding.producer.bgp.title': 'BGP',
   'onboarding.producer.bgp.producer': 'probectl-bmp-listener',
   'onboarding.producer.bgp.prerequisites':
@@ -5379,7 +5377,7 @@ const es: Record<MessageKey, string> = {
   'admin.agents.description':
     'Los agentes se registran sobre mTLS; la identidad deriva del certificado.',
   'admin.action.registerCollector': 'Registrar colector',
-  'admin.action.enrollAgent': 'Enrolar agente',
+  'admin.action.enrollAgent': 'Añadir un agente de pruebas',
   'admin.filter.find': 'Buscar',
   'admin.filter.placeholder': 'agente, host, version',
   'admin.filter.status': 'Estado',
@@ -7572,7 +7570,6 @@ const ar: Record<MessageKey, string> = {
     'وصول شبكة المصدر إلى NetFlow/IPFIX/sFlow، إضافة إلى Kafka وClickHouse.',
   'onboarding.producer.flow.firstSignal':
     'المستويات > التدفق يعرض أعلى المتحدثين والسعة والشذوذات.',
-  'onboarding.producer.flow.action': 'تسجيل مجمع التدفق',
   'onboarding.producer.bgp.title': 'BGP',
   'onboarding.producer.bgp.producer': 'probectl-bmp-listener',
   'onboarding.producer.bgp.prerequisites':
@@ -8117,7 +8114,7 @@ const ar: Record<MessageKey, string> = {
   'admin.agents.title': 'الوكلاء',
   'admin.agents.description': 'يسجل الوكلاء عبر mTLS؛ الهوية مشتقة من الشهادة.',
   'admin.action.registerCollector': 'تسجيل مجمع',
-  'admin.action.enrollAgent': 'تسجيل وكيل',
+  'admin.action.enrollAgent': 'إضافة وكيل اختبار',
   'admin.filter.find': 'بحث',
   'admin.filter.placeholder': 'وكيل، مضيف، إصدار',
   'admin.filter.status': 'الحالة',

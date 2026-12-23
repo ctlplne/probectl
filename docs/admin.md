@@ -434,7 +434,7 @@ once a minute ([`agents.go`](../internal/store/agents.go) lines 213-235,
 
 The **Agents** card on **Admin & Settings** shows per agent its health, version
 state, identity state and expiry, test-set sync, capabilities, rollout cohort,
-last failure and a next safe action. The **Enroll agent** and **Register
+last failure and a next safe action. The **Add a test agent** and **Register
 collector** buttons need `agent.write`
 ([`AdminPage.tsx`](../web/src/routes/admin/AdminPage.tsx)). The operator
 touchpoints:

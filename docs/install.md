@@ -556,7 +556,7 @@ token-only agent transport. With the durable profile, run
 > `docker compose ... up -d control` alone strands Dex and every login answers
 > "tenant SSO provider is unavailable" until Dex is recreated too.
 
-Then add an agent: **Admin & Settings → Agents → Enroll agent** gives one command
+Then add an agent: **Admin & Settings → Agents → Add a test agent** gives one command
 to paste on its host. The host must reach `https://probectl.example.com:8443` and
 `probectl.example.com:9443`. For your own tooling, mint a join token with
 `exec control /usr/local/bin/app enroll-token -tenant <uuid>`.

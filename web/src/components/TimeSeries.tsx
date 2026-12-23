@@ -458,9 +458,10 @@ export function TimeSeries({
               cursorIdxRef.current = idx ?? null
               const timeEl = timeReadoutRef.current
               if (timeEl) {
+                // Without a pointer there is nothing to read out, and nothing is written.
                 timeEl.textContent =
                   idx == null
-                    ? '—'
+                    ? ''
                     : formatTime(
                         new Date(
                           (intervalStyle ? u.posToVal(u.cursor.left ?? 0, 'x') : u.data[0][idx]) *
@@ -478,7 +479,9 @@ export function TimeSeries({
                 const raw = sample == null ? null : (data[seriesIndex + 1][sample] as number | null)
                 valueEl.textContent =
                   raw == null
-                    ? '—'
+                    ? idx == null
+                      ? ''
+                      : '—'
                     : ((sample == null ? undefined : exactData[seriesIndex]?.[sample]) ??
                       format(raw))
               })
@@ -743,9 +746,7 @@ export function TimeSeries({
           />
           {/* Pointer-only readout; keyboard uses the exact status below. */}
           <div className={styles.readout} aria-hidden="true">
-            <span ref={timeReadoutRef} className={styles.readoutTime}>
-              —
-            </span>
+            <span ref={timeReadoutRef} className={styles.readoutTime} />
             {series.map((entry, index) => (
               <span key={entry.label} className={styles.readoutSeries}>
                 <svg className={styles.swatch} viewBox="0 0 20 8">
@@ -779,9 +780,7 @@ export function TimeSeries({
                     valueRefs.current[index] = el
                   }}
                   className={styles.readoutValue}
-                >
-                  —
-                </span>
+                />
               </span>
             ))}
           </div>

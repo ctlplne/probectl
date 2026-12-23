@@ -500,7 +500,7 @@ locale and time zone settings, and the sorted list of permission keys
 
 ### Step 3: enroll the first sensor
 
-**The short way:** **Admin & Settings → Agents → Enroll agent** makes one command
+**The short way:** **Admin & Settings → Agents → Add a test agent** makes one command
 that installs, enrolls and starts a test agent on any Linux host, and says when it
 is online ([Agent enrollment](agent/enrollment.md#the-short-way-one-command)). Then
 go on with step 4. The rest of this step does the same by hand.
