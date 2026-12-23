@@ -128,7 +128,8 @@ func proveAssessmentServed(t *testing.T, withSample bool) {
 				t.Fatal(err)
 			}
 			value := uint64((lane + 1) * 101)
-			if err := flows.Insert(t.Context(), []flowstore.Row{{TenantID: tenant, AgentID: agent, Exporter: "192.0.2.1", TS: time.Now().UTC(), Protocol: "ipfix", BytesScaled: value}}); err != nil {
+			// A second ago: the assessment ends at a whole millisecond, which can lie before now.
+			if err := flows.Insert(t.Context(), []flowstore.Row{{TenantID: tenant, AgentID: agent, Exporter: "192.0.2.1", TS: time.Now().UTC().Add(-time.Second), Protocol: "ipfix", BytesScaled: value}}); err != nil {
 				t.Fatal(err)
 			}
 			expect := topology[tenant]

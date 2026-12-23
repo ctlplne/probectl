@@ -287,8 +287,9 @@ func TestAPITokenMutationRollsBackWhenAuditFails(t *testing.T) {
 			case <-time.After(5 * time.Second):
 				t.Fatal("request did not finish after audit cancellation")
 			}
-			if rec.Code != http.StatusInternalServerError {
-				t.Errorf("%s returned %d after audit failure, want 500; body=%s", tc.name, rec.Code, rec.Body.String())
+			// The caller left while its audit record waited, so nobody reads this answer.
+			if rec.Code != statusClientClosedRequest {
+				t.Errorf("%s returned %d after audit failure, want %d; body=%s", tc.name, rec.Code, statusClientClosedRequest, rec.Body.String())
 			}
 			if err := lockTx.Rollback(ctx); err != nil {
 				t.Fatal(err)

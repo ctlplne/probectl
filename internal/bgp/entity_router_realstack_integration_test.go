@@ -454,7 +454,7 @@ func renderRouterIncidentTenants(t *testing.T, st *shipped.Stack,
 			Expect: []string{"SNMP device poll failed"},
 			Absent: []string{other.deviceID},
 			Steps: []testsupport.RenderStep{
-				{Click: "SNMP device poll failed", Within: `section[aria-label="Device telemetry"]`,
+				{Click: "SNMP device poll failed", Within: `section[aria-label="Devices"]`,
 					Expect: []string{"Current identity pivot"}},
 				{Select: `[data-entity-current-pivot] select >> nth=0`, Value: address},
 				{Select: `[data-entity-current-pivot] select >> nth=1`, Value: own.contextID},
