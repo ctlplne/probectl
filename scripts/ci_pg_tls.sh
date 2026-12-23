@@ -38,7 +38,7 @@ docker run -d --name "${name}" -p "${port}:5432" \
     -c ssl_key_file=/var/lib/postgresql/server.key"
 
 for i in $(seq 1 40); do
-  if docker exec "${name}" pg_isready -U probectl -d probectl >/dev/null 2>&1; then
+  if docker exec "${name}" pg_isready -h 127.0.0.1 -U probectl -d probectl >/dev/null 2>&1; then
     break
   fi
   if [ "$i" = 40 ]; then

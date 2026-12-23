@@ -43,7 +43,9 @@ services:
       - pgdata:/var/lib/postgresql/data
       - ${PROBECTL_TLS_DIR:-certs}:/certs:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U probectl -d probectl"]
+      # Over TCP: on its first start the image runs a server for its own set-up, on the
+      # socket only. Asked there, it says "ready" and then restarts under whoever connects.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U probectl -d probectl"]
       interval: 5s
       timeout: 5s
       retries: 15

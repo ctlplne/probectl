@@ -23,7 +23,9 @@ services:
         fi
         exec docker-entrypoint.sh postgres
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U probectl -d probectl"]
+      # Over TCP: on its first start the image runs a server for its own set-up, on the
+      # socket only. Asked there, it says "ready" and then restarts under whoever connects.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U probectl -d probectl"]
       interval: 2s
       timeout: 5s
       retries: 30

@@ -22,7 +22,7 @@ services:
         install -o postgres -g postgres -m 600 /fixture/pg_hba.conf /tmp/pg_hba.conf
         exec docker-entrypoint.sh postgres -c ssl=on -c ssl_min_protocol_version=TLSv1.2 -c ssl_cert_file=/tmp/db.crt -c ssl_key_file=/tmp/db.key -c hba_file=/tmp/pg_hba.conf
     healthcheck:
-      test: ["CMD", "pg_isready", "-U", "netbox", "-d", "netbox"]
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "netbox", "-d", "netbox"]
       interval: 3s
       retries: 40
     mem_limit: 512m
