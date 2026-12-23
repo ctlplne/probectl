@@ -26,7 +26,7 @@ var serviceNames = map[string]string{
 	"5900": "VNC", "5985": "WinRM", "5986": "WinRM over TLS", "6343": "sFlow", "6379": "Redis",
 	"6443": "Kubernetes API", "8080": "HTTP (8080)", "8443": "HTTPS (8443)", "8883": "MQTT over TLS",
 	"9092": "Kafka", "9093": "Kafka over TLS", "9100": "Printing (raw)", "9200": "Elasticsearch",
-	"9418": "Git", "10250": "Kubelet", "11211": "Memcached", "27017": "MongoDB", "51820": "WireGuard",
+	"9339": "gNMI", "9418": "Git", "10250": "Kubelet", "11211": "Memcached", "27017": "MongoDB", "51820": "WireGuard",
 }
 
 // ServiceName is the service that usually has a port, or "".

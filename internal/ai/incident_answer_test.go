@@ -80,6 +80,50 @@ func TestAnAnswerAboutAnIncidentStartsWithTheIncident(t *testing.T) {
 	}
 }
 
+// TestTheTimeOfAnErrorIsNotSaid: "looked up its name in 40 ms" reads as if the name were found, in
+// an answer about a site whose name does not exist. An agent for which the test works still tells.
+func TestTheTimeOfAnErrorIsNotSaid(t *testing.T) {
+	const id = "0d000000-0000-4000-8000-000000000002"
+	at := time.Date(2026, 12, 23, 15, 58, 0, 0, time.UTC)
+	row := func(metric, agent string, value float64, title string) Row {
+		return Row{"metric": metric, "agent_id": agent, "test_id": "shop", "target": "shop.example", "value": value, "plane": "metrics", "title": title, "timestamp": at}
+	}
+	fs := fixtureSource{
+		entities: []Row{{"id": id + ":s1", "incident_id": id, "kind": "alert.firing", "plane": "network", "severity": "critical",
+			"title": "Shop fails: the name shop.example does not exist", "occurred_at": at}},
+		metrics: []Row{
+			row("probectl_probe_success", "branch", 0, "Shop fails"),
+			row("probectl_probe_http_dns_ms", "branch", 40.3, "Shop looked up its name in 40.3 ms"),
+			row("probectl_probe_duration_seconds", "hq", 0.021, "Shop took 21 ms"),
+			row("probectl_probe_loss_ratio", "branch", 1, "Shop lost all"),
+			row("probectl_probe_success", "home", 1, "Shop works"),
+			row("probectl_probe_duration_seconds", "home", 0.2, "Shop took 200 ms"),
+		}}
+	ans, err := NewAnalyzer(engineWith(fs)).Analyze(context.Background(), principal("tenant-a", allReadPerms()...), Question{
+		Text: "What is behind this incident?", Subject: map[string]string{"incident_id": id, "target": "shop.example"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var said []string
+	for _, finding := range ans.Findings {
+		said = append(said, finding.Statement)
+	}
+	all := strings.Join(said, "\n")
+	for _, want := range []string{"Shop fails", "Shop lost all", "Shop took 200 ms"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("missing %q in\n%s", want, all)
+		}
+	}
+	for _, not := range []string{"looked up its name", "took 21 ms"} {
+		if strings.Contains(all, not) {
+			t.Errorf("%q is the time of an error, in\n%s", not, all)
+		}
+	}
+	if len(ans.Evidence) != 7 {
+		t.Errorf("%d items of evidence, and all 7 were read", len(ans.Evidence))
+	}
+}
+
 // TestAMeasurementIsNoCause: a number that nobody judged is never named as what is wrong, and one
 // that says by itself that something fails still is.
 func TestAMeasurementIsNoCause(t *testing.T) {

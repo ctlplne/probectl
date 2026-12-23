@@ -259,7 +259,7 @@ func (Tests) Delete(ctx context.Context, s tenancy.Scope, id string) error {
 func mapWriteErr(entity string, err error) error {
 	var pg *pgconn.PgError
 	if errors.As(err, &pg) && pg.Code == "23505" { // unique_violation
-		return apierror.Conflict(entity + " name already exists")
+		return apierror.Conflict("this name is taken: another " + entity + " already has it")
 	}
 	return notFound(entity, err)
 }

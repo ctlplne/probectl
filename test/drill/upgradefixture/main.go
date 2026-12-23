@@ -19,9 +19,10 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/ctlplne/probectl/internal/crypto"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/ctlplne/probectl/internal/crypto"
 )
 
 const (
@@ -166,7 +167,7 @@ func seed(ctx context.Context, pool *pgxpool.Pool) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx) //nolint:errcheck -- commit below is authoritative
+	defer func() { _ = tx.Rollback(ctx) }() // After the commit below there is nothing left to roll back.
 	for _, row := range []struct{ id, slug, name string }{
 		{tenantA, "upgrade-a", "Upgrade tenant A"},
 		{tenantB, "upgrade-b", "Upgrade tenant B"},
@@ -329,7 +330,7 @@ func tenantVisibleTests(ctx context.Context, pool *pgxpool.Pool, tenant string) 
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback(ctx) //nolint:errcheck -- read-only cleanup
+	defer func() { _ = tx.Rollback(ctx) }() // It only reads.
 	if _, err := tx.Exec(ctx, `SET LOCAL ROLE probectl_app`); err != nil {
 		return nil, err
 	}

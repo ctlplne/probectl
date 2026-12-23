@@ -226,13 +226,13 @@ func incidentSynthesis(incidentID string, ranked []Evidence) (Synthesis, bool) {
 	}
 	out.RootCauseCitations = append(out.RootCauseCitations, Citation{EvidenceID: seen.ID})
 	add("What happened: ", seen)
-	said := map[string]bool{describe(seen): true}
+	said, healthy, failing := map[string]bool{describe(seen): true}, healthyProbeSeries(ranked), failingTests(ranked)
 	if cause >= 0 {
 		said[describe(ranked[cause])] = true
 	}
 	for i, e := range ranked {
-		if said[describe(e)] {
-			continue // another agent saw the same, and its evidence is in the list
+		if said[describe(e)] || timeOfAFailure(e, healthy, failing) {
+			continue // another agent saw the same, or it says nothing: the evidence stays in the list
 		}
 		said[describe(e)] = true
 		switch {
@@ -343,6 +343,28 @@ func healthyProbeSeries(evidence []Evidence) map[string]bool {
 		}
 	}
 	return out
+}
+
+// failingTests are the tests that fail for an agent in the evidence, by test and target.
+func failingTests(evidence []Evidence) map[string]bool {
+	out := map[string]bool{}
+	for _, e := range evidence {
+		if key, probe := probeSeriesKey(e); probe && e.Fields["metric"] == "probectl_probe_success" && e.Fields["value"] == float64(0) {
+			out[key[strings.IndexByte(key, '|'):]] = true
+		}
+	}
+	return out
+}
+
+// timeOfAFailure says whether an item is how long something took in a test that does not work.
+// The time of an error explains nothing, and beside "it fails" it reads as if a part had worked.
+func timeOfAFailure(e Evidence, healthy, failing map[string]bool) bool {
+	key, probe := probeSeriesKey(e)
+	if !probe || healthy[key] || !failing[key[strings.IndexByte(key, '|'):]] || !measurementEvidence(e) {
+		return false
+	}
+	metric, _ := e.Fields["metric"].(string)
+	return strings.HasSuffix(metric, "_seconds") || strings.HasSuffix(metric, "_ms")
 }
 
 // contextOnly reports whether every evidence item is topology context: what

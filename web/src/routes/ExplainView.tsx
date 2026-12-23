@@ -263,7 +263,7 @@ function EvidenceList({ evidence, cited }: { evidence: Evidence[]; cited: number
   const shown = cited > 0 ? cited : evidence.length
   return (
     <div className={styles.evidenceBlock}>
-      <h3>Authorized evidence</h3>
+      <h3>What it is based on</h3>
       <EvidenceItems evidence={evidence.slice(0, shown)} />
       {evidence.length > shown ? (
         <details>
