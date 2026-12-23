@@ -699,6 +699,15 @@ const en = {
   'customDashboards.builder.tooManyPanels': 'A dashboard holds at most 24 panels.',
   'customDashboards.saved': 'Dashboard saved',
   'customDashboards.saveFailed': 'Could not save the dashboard',
+  'device.stream.live': 'Streaming',
+  'device.stream.waiting': 'Waiting for its stream',
+  'device.stream.started': '{name} is asked to stream',
+  'device.stream.startedHint':
+    'Its first readings arrive within a minute. Its row then says Streaming.',
+  'device.stream.stopped': '{name} is only polled again',
+  'device.stream.standard': 'Another make, on the standard port',
+  'device.source.gnmi': 'streaming',
+  'device.discovery.asked': '{asked} addresses asked',
   'device.stream.title': 'Stream telemetry from {name}',
   'device.stream.on': 'Turn on streaming',
   'device.stream.change': 'Change streaming',
@@ -706,7 +715,7 @@ const en = {
   'device.stream.start': 'Start streaming',
   'device.stream.what':
     'The device then sends its interface counters and status every 30 seconds over gNMI. Polling goes on for the rest. The collector subscribes to:',
-  'device.stream.make': 'Make of the device',
+  'device.stream.make': 'Make of the device, for its usual port',
   'device.stream.port': 'gNMI port',
   'device.stream.tls':
     'The device must have gNMI turned on, with a certificate that the collector trusts. Without one the stream does not start.',
@@ -721,7 +730,7 @@ const en = {
   'device.discovery.name': 'Name',
   'device.discovery.ranges': 'Ranges',
   'device.discovery.rangesHint':
-    'One IPv4 address or CIDR per line, none of them on the Internet, 1,024 hosts at most.',
+    'One IPv4 address or CIDR per line, none of them on the Internet, 1,024 hosts at most. The first and the last address of a CIDR stand for the network itself and are not asked.',
   'device.discovery.credential': 'SNMP credential name',
   'device.discovery.credentialHint':
     'The name the collector knows the credential by, never the secret itself.',
@@ -749,7 +758,7 @@ const en = {
   'device.discovery.status.review': 'Ready to review',
   'device.discovery.status.reviewed': 'Reviewed',
   'device.discovery.status.empty': 'No device answered',
-  'device.discovery.counts': '{answered} answered · {pending} to review',
+  'device.discovery.counts': '{answered} of {asked} answered · {pending} to review',
   'device.discovery.status.failed': 'Failed',
   'device.discovery.review': 'Review {name}',
   'device.discovery.reviewButton': 'Review',
@@ -3539,6 +3548,15 @@ const es: Record<MessageKey, string> = {
   'customDashboards.builder.tooManyPanels': 'Un panel admite como máximo 24 bloques.',
   'customDashboards.saved': 'Panel guardado',
   'customDashboards.saveFailed': 'No se pudo guardar el panel',
+  'device.stream.live': 'Envío continuo',
+  'device.stream.waiting': 'Esperando su envío',
+  'device.stream.started': 'Se ha pedido a {name} que envíe datos',
+  'device.stream.startedHint':
+    'Sus primeras lecturas llegan en un minuto. Su fila dirá entonces Envío continuo.',
+  'device.stream.stopped': '{name} vuelve a leerse solo por sondeo',
+  'device.stream.standard': 'Otra marca, en el puerto estándar',
+  'device.source.gnmi': 'envío continuo',
+  'device.discovery.asked': '{asked} direcciones consultadas',
   'device.stream.title': 'Telemetría en directo de {name}',
   'device.stream.on': 'Activar el envío continuo',
   'device.stream.change': 'Cambiar el envío continuo',
@@ -3546,7 +3564,7 @@ const es: Record<MessageKey, string> = {
   'device.stream.start': 'Iniciar el envío continuo',
   'device.stream.what':
     'El dispositivo envía entonces los contadores y el estado de sus interfaces cada 30 segundos por gNMI. El sondeo sigue para lo demás. El colector se suscribe a:',
-  'device.stream.make': 'Marca del dispositivo',
+  'device.stream.make': 'Marca del dispositivo, por su puerto habitual',
   'device.stream.port': 'Puerto gNMI',
   'device.stream.tls':
     'El dispositivo debe tener gNMI activado, con un certificado en el que confíe el colector. Sin él no empieza el envío.',
@@ -3561,7 +3579,7 @@ const es: Record<MessageKey, string> = {
   'device.discovery.name': 'Nombre',
   'device.discovery.ranges': 'Rangos',
   'device.discovery.rangesHint':
-    'Una dirección IPv4 o un CIDR por línea, ninguno de Internet, 1.024 hosts como máximo.',
+    'Una dirección IPv4 o un CIDR por línea, ninguno de Internet, 1.024 hosts como máximo. La primera y la última dirección de un CIDR representan la propia red y no se consultan.',
   'device.discovery.credential': 'Nombre de la credencial SNMP',
   'device.discovery.credentialHint':
     'El nombre con el que el colector conoce la credencial, nunca el secreto.',
@@ -3589,7 +3607,7 @@ const es: Record<MessageKey, string> = {
   'device.discovery.status.review': 'Lista para revisar',
   'device.discovery.status.reviewed': 'Revisada',
   'device.discovery.status.empty': 'Ningún dispositivo respondió',
-  'device.discovery.counts': '{answered} respondieron · {pending} por revisar',
+  'device.discovery.counts': '{answered} de {asked} respondieron · {pending} por revisar',
   'device.discovery.status.failed': 'Falló',
   'device.discovery.review': 'Revisar {name}',
   'device.discovery.reviewButton': 'Revisar',
@@ -6356,6 +6374,14 @@ const ar: Record<MessageKey, string> = {
   'customDashboards.builder.tooManyPanels': 'تتسع اللوحة لـ 24 جزءًا على الأكثر.',
   'customDashboards.saved': 'تم حفظ اللوحة',
   'customDashboards.saveFailed': 'تعذّر حفظ اللوحة',
+  'device.stream.live': 'بث مباشر',
+  'device.stream.waiting': 'بانتظار بثّه',
+  'device.stream.started': 'طُلب من {name} أن يبث',
+  'device.stream.startedHint': 'تصل قراءاته الأولى خلال دقيقة، ثم يظهر في صفّه: بث مباشر.',
+  'device.stream.stopped': 'عاد {name} إلى الاستطلاع فقط',
+  'device.stream.standard': 'نوع آخر، على المنفذ القياسي',
+  'device.source.gnmi': 'بث',
+  'device.discovery.asked': 'سُئل {asked} عنوانًا',
   'device.stream.title': 'بث القياسات من {name}',
   'device.stream.on': 'تفعيل البث',
   'device.stream.change': 'تغيير البث',
@@ -6363,7 +6389,7 @@ const ar: Record<MessageKey, string> = {
   'device.stream.start': 'بدء البث',
   'device.stream.what':
     'يرسل الجهاز عندها عدادات واجهاته وحالتها كل 30 ثانية عبر gNMI. ويستمر الاستطلاع لما سواها. يشترك المجمّع في:',
-  'device.stream.make': 'نوع الجهاز',
+  'device.stream.make': 'نوع الجهاز، لمعرفة منفذه المعتاد',
   'device.stream.port': 'منفذ gNMI',
   'device.stream.tls':
     'يجب أن يكون gNMI مفعّلًا على الجهاز بشهادة يثق بها المجمّع. وبدونها لا يبدأ البث.',
@@ -6378,7 +6404,7 @@ const ar: Record<MessageKey, string> = {
   'device.discovery.name': 'الاسم',
   'device.discovery.ranges': 'النطاقات',
   'device.discovery.rangesHint':
-    'عنوان IPv4 أو CIDR واحد في كل سطر، ليس أي منها على الإنترنت، و1024 مضيفًا على الأكثر.',
+    'عنوان IPv4 أو CIDR واحد في كل سطر، ليس أي منها على الإنترنت، و1024 مضيفًا على الأكثر. العنوان الأول والأخير في CIDR يمثلان الشبكة نفسها ولا يُسألان.',
   'device.discovery.credential': 'اسم بيانات اعتماد SNMP',
   'device.discovery.credentialHint': 'الاسم الذي يعرف به المجمّع بيانات الاعتماد، وليس السر نفسه.',
   'device.discovery.credentialPick': 'بيانات الدخول',
@@ -6404,7 +6430,7 @@ const ar: Record<MessageKey, string> = {
   'device.discovery.status.review': 'جاهز للمراجعة',
   'device.discovery.status.reviewed': 'تمت المراجعة',
   'device.discovery.status.empty': 'لم يستجب أي جهاز',
-  'device.discovery.counts': 'استجاب {answered} · {pending} بانتظار المراجعة',
+  'device.discovery.counts': 'استجاب {answered} من {asked} · {pending} بانتظار المراجعة',
   'device.discovery.status.failed': 'فشل',
   'device.discovery.review': 'مراجعة {name}',
   'device.discovery.reviewButton': 'مراجعة',

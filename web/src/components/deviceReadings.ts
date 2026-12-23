@@ -21,6 +21,8 @@ export interface DeviceRow {
   lastSeen: string
   values: Record<string, number>
   readAt: Record<string, number>
+  /** When the device last sent something by itself (gNMI), in milliseconds. */
+  streamedAt?: number
 }
 
 export interface InterfaceRow extends DeviceRow {
@@ -106,6 +108,7 @@ export function deviceReadings(items: DeviceMetricSummary[]): {
     numbers.set(key, (numbers.get(key) ?? new Set()).add(m.if_index))
   }
   const components = new Map<string, ComponentRow>()
+  const streamed = new Map<string, number>()
   const add = (row: DeviceRow, m: DeviceMetricSummary) => {
     const name = m.metric.startsWith(metricPrefix) ? m.metric.slice(metricPrefix.length) : m.metric
     const at = Date.parse(m.last_seen)
@@ -120,6 +123,9 @@ export function deviceReadings(items: DeviceMetricSummary[]): {
   for (const m of items) {
     if (m.snmp_profile && (m.component || m.if_index)) continue
     const deviceKey = `${m.agent_id ?? ''}|${m.device}`
+    if (m.source === 'gnmi') {
+      streamed.set(deviceKey, Math.max(streamed.get(deviceKey) ?? 0, Date.parse(m.last_seen)))
+    }
     const base = (key: string): DeviceRow => ({
       key,
       device: m.device,
@@ -155,6 +161,7 @@ export function deviceReadings(items: DeviceMetricSummary[]): {
       devices.set(deviceKey, row)
     }
   }
+  for (const [key, row] of devices) row.streamedAt = streamed.get(key)
   return {
     devices: [...devices.values()].sort(byDevice),
     components: [...components.values()].sort(

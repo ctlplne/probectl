@@ -6,6 +6,8 @@
 
 import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
+import type { DeviceMetricSummary } from '../api/planes'
+import { deviceReadings } from '../components/deviceReadings'
 import { defaultFetch, jsonResponse, pathOf } from './fetchStub'
 import { renderApp } from './renderApp'
 
@@ -271,13 +273,18 @@ test('streaming is turned on and off where the device is listed', async () => {
   const dialog = await turnOn('edge-1')
   const credential = await within(dialog).findByLabelText<HTMLSelectElement>('Credential')
   expect([...credential.options].map((option) => option.text)).toEqual(['reader'])
-  fireEvent.change(within(dialog).getByLabelText('Make of the device'), { target: { value: '3' } })
+  fireEvent.change(within(dialog).getByLabelText('Make of the device, for its usual port'), {
+    target: { value: '4' },
+  })
   expect(within(dialog).getByLabelText('gNMI port')).toHaveValue(6030)
   fireEvent.click(within(dialog).getByRole('button', { name: 'Start streaming' }))
   await waitFor(() =>
     expect(asked).toEqual([{ address: '10.0.0.1', credential: 'reader', port: 6030 }]),
   )
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+  expect(await screen.findByText('edge-1 is asked to stream')).toBeInTheDocument()
+  // Until its first reading arrives, the row says what it waits for.
+  expect(await within(devices).findByText('Waiting for its stream')).toBeInTheDocument()
 
   await waitFor(() => {
     fireEvent.click(within(devices).getByRole('button', { name: 'Actions for edge-1' }))
@@ -285,4 +292,27 @@ test('streaming is turned on and off where the device is listed', async () => {
   })
   fireEvent.click(screen.getByRole('menuitem', { name: 'Stop streaming' }))
   await waitFor(() => expect(asked[1]).toEqual({ address: '10.0.0.1', credential: '' }))
+  expect(await screen.findByText('edge-1 is only polled again')).toBeInTheDocument()
+})
+
+test('a device that sends by itself is called streaming, until it goes silent', () => {
+  const now = Date.now()
+  const sample = (source: string, secondsAgo: number) => ({
+    metric: 'probectl.device.if_in_octets',
+    agent_id: 'collector-1',
+    device: '10.0.0.1',
+    source,
+    if_name: 'eth0',
+    value: 1,
+    last_seen: new Date(now - secondsAgo * 1000).toISOString(),
+  })
+  const uptime = { ...sample('snmp', 0), metric: 'probectl.device.uptime_seconds', if_name: '' }
+  const [polled] = deviceReadings([uptime, sample('snmp', 0)] as DeviceMetricSummary[]).devices
+  expect(polled.streamedAt).toBeUndefined()
+  const [streams] = deviceReadings([
+    uptime,
+    sample('gnmi', 60),
+    sample('gnmi', 30),
+  ] as DeviceMetricSummary[]).devices
+  expect(streams.streamedAt).toBe(now - 30_000)
 })

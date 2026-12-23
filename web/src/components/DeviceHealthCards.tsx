@@ -20,6 +20,8 @@ import {
 } from '../i18n/number'
 import { cn } from '../lib/cn'
 import { DateTime } from '../time/DateTime'
+import { relativeAge } from '../time/relative'
+import { useTime } from '../time/useTime'
 import { Badge, type BadgeTone } from './Badge'
 import { Button } from './Button'
 import { Card, CardBody, CardHeader } from './Card'
@@ -42,6 +44,7 @@ import { Select } from './Select'
 import { EmptyState, ErrorState, LoadingState } from './States'
 import { Table, type Column } from './Table'
 import { TimeSeries } from './TimeSeries'
+import { useToast } from './Toast'
 
 // The two questions a network operator opens this page with: is everything up,
 // and which interface is busy or taking errors. Everything else a device reports
@@ -76,14 +79,18 @@ function Share({ percent, children }: { percent: number; children?: ReactNode })
   )
 }
 
+/** A device that streams sends something every 30 seconds. */
+const STREAM_QUIET_MS = 150_000
+
 function DeviceName({ row }: { row: DeviceRow }) {
+  const { t } = useI18n()
   // A host name such as lab-edge-1 must not break at its hyphens in a wide table.
   return (
     <span className="whitespace-nowrap">
       <strong>{row.deviceName || row.device}</strong>
       <div className="text-caption text-muted-foreground">
         {row.deviceName ? `${row.device} · ` : ''}
-        {(row.source || 'snmp').toUpperCase()}
+        {row.source === 'gnmi' ? t('device.source.gnmi') : (row.source || 'snmp').toUpperCase()}
       </div>
     </span>
   )
@@ -114,6 +121,8 @@ export function DevicesCard() {
     (monitored.data ?? []).map((one) => [`${one.collector_id}|${one.address}`, one]),
   )
   const stream = useStreamDevice()
+  const { push } = useToast()
+  const time = useTime()
   const [streaming, setStreaming] = useState<DeviceRow>()
   const now = metrics.dataUpdatedAt
   const states = devices.map((row) => deviceState(row, now))
@@ -135,7 +144,17 @@ export function DevicesCard() {
       header: t('device.metrics.column.status'),
       render: (r) => {
         const state = deviceState(r, now)
-        return <Badge tone={STATE_TONE[state]}>{t(`device.health.state.${state}`)}</Badge>
+        const streams = r.streamedAt !== undefined && now - r.streamedAt < STREAM_QUIET_MS
+        return (
+          <span className="flex flex-col items-start gap-1 whitespace-nowrap">
+            <Badge tone={STATE_TONE[state]}>{t(`device.health.state.${state}`)}</Badge>
+            {streams ? (
+              <Badge tone="success">{t('device.stream.live')}</Badge>
+            ) : added.get(r.key)?.stream ? (
+              <Badge tone="warning">{t('device.stream.waiting')}</Badge>
+            ) : null}
+          </span>
+        )
       },
     },
     {
@@ -199,7 +218,9 @@ export function DevicesCard() {
       header: t('device.metrics.column.observed'),
       render: (r) => (
         <OneLine>
-          <DateTime value={r.lastSeen} />
+          <time dateTime={r.lastSeen} title={time.format(r.lastSeen).text}>
+            {relativeAge(r.lastSeen, now, locale)}
+          </time>
         </OneLine>
       ),
     },
@@ -211,7 +232,17 @@ export function DevicesCard() {
             render: (r: DeviceRow) => {
               const own = added.get(r.key)
               const stop = () =>
-                own && stream.mutate({ jobID: own.job_id, address: own.address, credential: '' })
+                own &&
+                stream.mutate(
+                  { jobID: own.job_id, address: own.address, credential: '' },
+                  {
+                    onSuccess: () =>
+                      push({
+                        tone: 'success',
+                        title: t('device.stream.stopped', { name: r.deviceName || r.device }),
+                      }),
+                  },
+                )
               return (
                 <RowActionsMenu
                   label={t('router.actionsLabel', { name: r.deviceName || r.device })}

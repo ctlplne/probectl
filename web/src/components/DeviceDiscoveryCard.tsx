@@ -25,6 +25,7 @@ import { useI18n } from '../i18n/useI18n'
 import { formatDecimal } from '../i18n/number'
 import { DateTime } from '../time/DateTime'
 import {
+  askedAddresses,
   useCreateDiscoveryJob,
   useDeleteDiscoveryJob,
   useDeviceCollectors,
@@ -321,14 +322,13 @@ function JobsTable({
                 <Badge tone={STATUS_TONE[scanState(j)]} className={styles.nowrap}>
                   {t(`device.discovery.status.${scanState(j)}`)}
                 </Badge>
-                {j.answered > 0 ? (
-                  <span className={styles.muted}>
-                    {t('device.discovery.counts', {
-                      answered: formatDecimal(j.answered, locale),
-                      pending: formatDecimal(j.pending, locale),
-                    })}
-                  </span>
-                ) : null}
+                <span className={styles.muted}>
+                  {t(j.answered > 0 ? 'device.discovery.counts' : 'device.discovery.asked', {
+                    answered: formatDecimal(j.answered, locale),
+                    asked: formatDecimal(askedAddresses(j.ranges), locale),
+                    pending: formatDecimal(j.pending, locale),
+                  })}
+                </span>
                 <span className={styles.muted}>
                   {isRescan(j.rescan_hours) ? t(`device.discovery.rescan.${j.rescan_hours}`) : null}
                   {j.next_run_at ? (

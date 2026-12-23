@@ -14,10 +14,13 @@ import { Field } from './Input'
 import { Modal } from './Modal'
 import { Select } from './Select'
 import { ErrorState, LoadingState } from './States'
+import { useToast } from './Toast'
 
-/** Where the makes that stream listen, unless someone moved it. */
+/** Where the makes that stream listen, unless someone moved it. The first is the port that
+ * IANA keeps for gNMI. */
 const USUAL_PORTS = [
-  { make: 'Cisco IOS XE, IANA', port: 9339 },
+  { make: '', port: 9339 },
+  { make: 'Cisco IOS XE', port: 9339 },
   { make: 'Cisco IOS XR', port: 57400 },
   { make: 'Nokia SR Linux, SR OS', port: 57400 },
   { make: 'Arista EOS', port: 6030 },
@@ -50,7 +53,7 @@ export function DeviceStreamingDialog({
       title={t('device.stream.title', { name })}
     >
       {device ? (
-        <StreamForm device={device} onClose={onClose} />
+        <StreamForm device={device} name={name} onClose={onClose} />
       ) : address ? (
         <OwnFile address={address} name={name} />
       ) : null}
@@ -79,8 +82,17 @@ function OwnFile({ address, name }: { address: string; name: string }) {
   )
 }
 
-function StreamForm({ device, onClose }: { device: MonitoredDevice; onClose: () => void }) {
+function StreamForm({
+  device,
+  name,
+  onClose,
+}: {
+  device: MonitoredDevice
+  name: string
+  onClose: () => void
+}) {
   const { t } = useI18n()
+  const { push } = useToast()
   const stream = useStreamDevice()
   const collectors = useDeviceCollectors()
   const collector = collectors.data?.find((one) => one.id === device.collector_id)
@@ -101,7 +113,16 @@ function StreamForm({ device, onClose }: { device: MonitoredDevice; onClose: () 
         credential: credential.trim(),
         port: Number(port),
       },
-      { onSuccess: onClose },
+      {
+        onSuccess: () => {
+          push({
+            tone: 'success',
+            title: t('device.stream.started', { name }),
+            message: t('device.stream.startedHint'),
+          })
+          onClose()
+        },
+      },
     )
   }
   return (
@@ -138,7 +159,7 @@ function StreamForm({ device, onClose }: { device: MonitoredDevice; onClose: () 
         }}
         options={USUAL_PORTS.map((one, index) => ({
           value: String(index),
-          label: `${one.make} (${one.port})`,
+          label: `${one.make || t('device.stream.standard')} (${one.port})`,
         }))}
       />
       <Field

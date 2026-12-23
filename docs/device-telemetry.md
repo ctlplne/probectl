@@ -823,9 +823,11 @@ file. An admin (`agent.write`) picks one of the tenant's registered device
 collectors, the ranges, one of the SNMP credentials that the collector has, and
 whether to repeat the scan (every 6, 12 or 24 hours, or weekly). The
 collector pulls the scan, runs it with the credential only it holds, and
-reports the devices that answered. The scan list shows how many devices
-answered and how many still wait for a decision, and a scan reads
-**Reviewed** once none waits. The admin ticks the ones to keep and
+reports the devices that answered. The scan list shows how many addresses were
+asked, how many answered and how many still wait for a decision, and a scan reads
+**Reviewed** once none waits. The first and the last address of a [CIDR](glossary.md#prefix)
+range stand for the network itself and are not asked: name such an address on a line of its own if a device
+has it. The admin ticks the ones to keep and
 chooses **Add selected to monitoring**; from its next pull the collector
 polls them with its own defaults and collection profile, as if they were in
 its `devices:` list. A device that is no longer approved (or whose scan is
@@ -881,8 +883,9 @@ form shows the lines that add one) and the
 gNMI port; the form knows the usual port of the common makes. A device that is in the
 collector's own file has the same menu, which shows the lines for that file. From its next pull the
 collector subscribes to the interface counters and status besides polling, and each
-interface keeps one row with the newest reading of each value. The same from the
-command line:
+interface keeps one row with the newest reading of each value. The device's row says
+**Waiting for its stream** until the first reading arrives and **Streaming** from then on.
+The same from the command line:
 
 ```bash
 probectl device-discovery devices

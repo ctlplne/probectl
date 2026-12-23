@@ -52,6 +52,15 @@ export interface DiscoveryJob {
   pending: number
 }
 
+/** How many addresses a scan asks: the first and the last of a CIDR name the network itself. */
+export function askedAddresses(ranges: string[]): number {
+  return ranges.reduce((sum, range) => {
+    const bits = Number(range.split('/')[1] ?? 32)
+    const all = 2 ** (32 - bits)
+    return sum + (bits <= 30 ? all - 2 : all)
+  }, 0)
+}
+
 export interface DiscoveredDevice {
   address: string
   sys_name?: string
