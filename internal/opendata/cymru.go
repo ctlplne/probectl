@@ -8,7 +8,9 @@ package opendata
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"net"
 	"net/netip"
 	"strconv"
 	"strings"
@@ -48,7 +50,13 @@ func (c *cymruSource) Descriptor() Descriptor {
 }
 
 func (c *cymruSource) Enrich(ctx context.Context, addr netip.Addr, e *Enrichment) error {
-	txts, err := c.resolver.LookupTXT(ctx, cymruOriginName(addr))
+	if !PublicAddress(addr) {
+		return nil // nobody outside knows it, and nobody outside should be told
+	}
+	txts, err := c.resolver.LookupTXT(ctx, cymruOriginName(addr.Unmap()))
+	if missing := (*net.DNSError)(nil); errors.As(err, &missing) && missing.IsNotFound {
+		return nil // nobody announces the address
+	}
 	if err != nil {
 		return fmt.Errorf("cymru origin lookup: %w", err)
 	}

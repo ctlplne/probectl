@@ -158,35 +158,13 @@ func geoOf(e opendata.Enrichment) *path.HopGeo {
 	return &path.HopGeo{Lat: e.Latitude, Lon: e.Longitude, City: e.City, Country: e.CountryCode, Source: "open-data"}
 }
 
-// nonPublicRanges are global-unicast blocks that still never belong to the
-// public internet. Their addresses are a tenant's own (shared address space,
-// lab benchmarking) or unassigned, so they are never sent to a lookup.
-var nonPublicRanges = []netip.Prefix{
-	netip.MustParsePrefix("100.64.0.0/10"), // shared address space (CGNAT)
-	netip.MustParsePrefix("192.0.0.0/24"),  // IETF protocol assignments
-	netip.MustParsePrefix("198.18.0.0/15"), // benchmarking
-	netip.MustParsePrefix("240.0.0.0/4"),   // reserved
-}
-
 // publicHop reports whether ip is a public internet address. Only those are
 // looked up: a private hop is the tenant's own, and asking an outside source
 // or a shared resolver about it could leak it or name another tenant's
 // network (docs/guardrails.md G7-1).
 func publicHop(ip string) bool {
 	addr, err := netip.ParseAddr(ip)
-	if err != nil {
-		return false
-	}
-	addr = addr.Unmap()
-	if !addr.IsGlobalUnicast() || addr.IsPrivate() {
-		return false
-	}
-	for _, p := range nonPublicRanges {
-		if p.Contains(addr) {
-			return false
-		}
-	}
-	return true
+	return err == nil && opendata.PublicAddress(addr)
 }
 
 func publicResponders(paths []*path.Path) []string {
