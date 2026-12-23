@@ -359,8 +359,7 @@
     "docs/remediation.md",
     "docs/security/threat-model.md",
     "docs/topology.md",
-    "docs/ux/design-principles.md",
-    "web/src/i18n/messages.ts"
+    "docs/ux/design-principles.md"
    ],
    "code": [
     "ee/remediation"
