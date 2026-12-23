@@ -4944,6 +4944,13 @@ type OncallTestResponse struct {
 	Status      string `json:"status,omitempty"`
 }
 
+type OwnDeviceStreamRequest struct {
+	Address     string `json:"address"`
+	CollectorId string `json:"collector_id"`
+	Credential  string `json:"credential"`
+	Port        int    `json:"port,omitempty"`
+}
+
 // A merged, multi-path traceroute result.
 type Path struct {
 	DestinationReached  *bool                    `json:"destination_reached,omitempty"`
@@ -8582,7 +8589,7 @@ func (c *Client) ListDeviceCollectors(ctx context.Context, req ListDeviceCollect
 	return &out, nil
 }
 
-// List the devices added from scans
+// List the devices added from scans, and those streamed from the console
 type ListMonitoredDevicesRequest struct {
 }
 
@@ -8591,6 +8598,21 @@ func (c *Client) ListMonitoredDevices(ctx context.Context, req ListMonitoredDevi
 	query := url.Values{}
 	var out MonitoredDeviceList
 	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Stream a device of a collector's own file
+type StreamOwnDeviceRequest struct {
+	Body *OwnDeviceStreamRequest `json:"-"`
+}
+
+func (c *Client) StreamOwnDevice(ctx context.Context, req StreamOwnDeviceRequest) (*DeviceStreamState, error) {
+	path := "/v1/device-discovery/devices/stream"
+	query := url.Values{}
+	var out DeviceStreamState
+	if err := c.doJSON(ctx, http.MethodPost, path, query, req.Body, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil

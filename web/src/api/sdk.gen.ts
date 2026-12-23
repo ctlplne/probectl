@@ -4766,6 +4766,13 @@ export interface OncallTestResponse {
   status?: string
 }
 
+export interface OwnDeviceStreamRequest {
+  address: string
+  collector_id: string
+  credential: string
+  port?: number
+}
+
 export interface Path {
   destination_reached?: boolean
   hops: Hop[]
@@ -6942,6 +6949,12 @@ export interface ListMonitoredDevicesRequest {
 }
 
 export type ListMonitoredDevicesResponse = MonitoredDeviceList
+
+export interface StreamOwnDeviceRequest {
+  body: OwnDeviceStreamRequest
+}
+
+export type StreamOwnDeviceResponse = DeviceStreamState
 
 export interface ListDeviceDiscoveryJobsRequest {
 }
@@ -9771,6 +9784,12 @@ export class ProbectlSDKClient {
     let path = "/v1/device-discovery/devices"
     const query = new URLSearchParams()
     return this.requestJSON<ListMonitoredDevicesResponse>("GET", path, query, undefined)
+  }
+
+  async streamOwnDevice(request: StreamOwnDeviceRequest): Promise<StreamOwnDeviceResponse> {
+    let path = "/v1/device-discovery/devices/stream"
+    const query = new URLSearchParams()
+    return this.requestJSON<StreamOwnDeviceResponse>("POST", path, query, request.body)
   }
 
   async listDeviceDiscoveryJobs(): Promise<ListDeviceDiscoveryJobsResponse> {

@@ -664,7 +664,6 @@ export const ar: Partial<Catalog> = {
   'device.stream.started': 'طُلب من {name} أن يبث',
   'device.stream.startedHint': 'تصل قراءاته الأولى خلال دقيقة، ثم يظهر في صفّه: بث مباشر.',
   'device.stream.stopped': 'عاد {name} إلى الاستطلاع فقط',
-  'device.stream.standard': 'نوع آخر، على المنفذ القياسي',
   'device.source.gnmi': 'بث',
   'device.discovery.asked': 'سُئل {asked} عنوانًا',
   'device.stream.title': 'بث القياسات من {name}',
@@ -674,8 +673,11 @@ export const ar: Partial<Catalog> = {
   'device.stream.start': 'بدء البث',
   'device.stream.what':
     'يرسل الجهاز عندها عدادات واجهاته وحالتها كل 30 ثانية عبر gNMI. ويستمر الاستطلاع لما سواها. يشترك المجمّع في:',
-  'device.stream.make': 'نوع الجهاز، لمعرفة منفذه المعتاد',
-  'device.stream.port': 'منفذ gNMI',
+  'device.stream.port': 'المنفذ الذي يجيب عليه الجهاز عبر gNMI',
+  'device.stream.port.usual': '{port}، المعتاد',
+  'device.stream.port.makes': '{port}، كما في {makes}',
+  'device.stream.port.other': 'منفذ آخر',
+  'device.stream.port.number': 'رقم المنفذ',
   'device.stream.tls':
     'يجب أن يكون gNMI مفعّلًا على الجهاز بشهادة يثق بها المجمّع. وبدونها لا يبدأ البث.',
   'device.discovery.title': 'اكتشاف الأجهزة',
@@ -881,9 +883,8 @@ export const ar: Partial<Catalog> = {
   'collectorCredential.after':
     'تبقى القيم على ذلك الحاسوب: لا يعرف هذا الخادم إلا الاسم {name}، ويمكنك اختياره هنا بعد ذلك.',
   'device.stream.own':
-    '‏{device} موجود في ملف إعداد مجمّعه، لذا يُفعَّل البث من هناك أيضًا. أضف هذه الأسطر إلى الأجهزة في ‎/etc/probectl/device-agent.yaml بالمنفذ الصحيح واسم بيانات الدخول، ثم أعد تشغيل المجمّع.',
+    '{device} مذكور في ملف جامعه، وهذا الجامع لا يتلقى عملًا من هذه الصفحة. أضف هذه الأسطر إلى الأجهزة في /etc/probectl/device-agent.yaml، بالمنفذ الصحيح واسم بيانات الدخول، ثم أعد تشغيل الجامع.',
   'device.stream.own.lines': 'أسطر لملف المجمّع',
-  'device.stream.own.scan': 'أو أضف الجهاز من عملية مسح أدناه: عندها يكون المفتاح هنا.',
   'device.discovery.collectorHint': 'البرنامج الذي يجري المسح من مكان عمله.',
   'device.discovery.anotherCollector': 'إضافة مجمّع آخر',
   'device.discovery.started': 'بدأ المسح: {name}',

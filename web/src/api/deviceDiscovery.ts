@@ -196,21 +196,30 @@ export function useMonitoredDevices(enabled = true) {
 export function useStreamDevice() {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: ({ jobID, ...body }: StreamDeviceInput) =>
-      apiFetch<{ streaming: boolean }>(
-        `/device-discovery/jobs/${encodeURIComponent(jobID)}/stream`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(body),
-        },
-      ),
+    mutationFn: ({ jobID, collectorID, ...body }: StreamDeviceInput) => {
+      const post = (sent: object) => ({
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(sent),
+      })
+      return jobID
+        ? apiFetch<{ streaming: boolean }>(
+            `/device-discovery/jobs/${encodeURIComponent(jobID)}/stream`,
+            post(body),
+          )
+        : apiFetch<{ streaming: boolean }>(
+            '/device-discovery/devices/stream',
+            post({ collector_id: collectorID, ...body }),
+          )
+    },
     onSuccess: () => void client.invalidateQueries({ queryKey: ['device-discovery'] }),
   })
 }
 
 export interface StreamDeviceInput {
-  jobID: string
+  /** The scan that the device was added from; without one, its collector's own file lists it. */
+  jobID?: string
+  collectorID: string
   address: string
   credential: string
   port?: number

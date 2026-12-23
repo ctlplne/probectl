@@ -386,8 +386,9 @@ var surfaceCommands = map[string]surfaceCommand{
 		"get":        {Method: http.MethodGet, Path: "/v1/device-discovery/jobs/{id}", ArgName: "id", Description: "a scan and the devices that answered"},
 		"run":        {Method: http.MethodPost, Path: "/v1/device-discovery/jobs/{id}/run", ArgName: "id", Description: "scan again at the collector's next pull"},
 		"review":     {Method: http.MethodPost, Path: "/v1/device-discovery/jobs/{id}/review", ArgName: "id", Description: "approve or ignore devices (--body '{\"approve\":[\"10.1.0.1\"]}'); approved devices are polled"},
-		"devices":    {Method: http.MethodGet, Path: "/v1/device-discovery/devices", Columns: []string{"address", "job_id", "collector_id", "last_seen_at"}, Description: "the devices added from scans; --output json also says which stream"},
+		"devices":    {Method: http.MethodGet, Path: "/v1/device-discovery/devices", Columns: []string{"address", "job_id", "collector_id", "last_seen_at"}, Description: "the devices added from scans, and those streamed from the console; --output json also says which stream"},
 		"stream":     {Method: http.MethodPost, Path: "/v1/device-discovery/jobs/{id}/stream", ArgName: "id", Description: "stream a monitored device's interface counters over gNMI besides polling it (--body '{\"address\":\"10.1.0.1\",\"credential\":\"gnmi-ro\",\"port\":9339}'); without a credential it stops"},
+		"stream-own": {Method: http.MethodPost, Path: "/v1/device-discovery/devices/stream", Description: "stream a device that a collector's own file lists (--body '{\"collector_id\":\"ID\",\"address\":\"10.1.0.1\",\"credential\":\"gnmi-ro\",\"port\":9339}')"},
 		"delete":     {Method: http.MethodDelete, Path: "/v1/device-discovery/jobs/{id}", ArgName: "id", Description: "delete a scan; devices approved through it stop being polled"},
 	}},
 	"dashboard-report": {Name: "dashboard-report", Summary: "local dashboard report inbox", Ops: map[string]apiOp{

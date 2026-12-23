@@ -209,7 +209,9 @@ test('a device that is polled and streamed has one row for each interface, with 
 test('streaming is turned on and off where the device is listed', async () => {
   let stream: { credential: string; port: number } | undefined
   let login: { name: string; transports: string[] }[] = []
+  let linked = false
   const asked: Record<string, unknown>[] = []
+  const askedOfFile: Record<string, unknown>[] = []
   openDevicePage(items, ['metrics.read', 'agent.read', 'agent.write'], (path, init) => {
     if (path === '/v1/device-discovery/devices')
       return {
@@ -233,7 +235,7 @@ test('streaming is turned on and off where the device is listed', async () => {
             id: 'collector-1',
             name: 'routers',
             hostname: 'r',
-            linked: true,
+            linked,
             credentials: [{ name: 'community', transports: ['snmpv2c'] }, ...login],
           },
         ],
@@ -244,6 +246,10 @@ test('streaming is turned on and off where the device is listed', async () => {
       stream = body.credential ? body : undefined
       return { streaming: Boolean(stream) }
     }
+    if (path === '/v1/device-discovery/devices/stream') {
+      askedOfFile.push(JSON.parse(String(init?.body)) as Record<string, unknown>)
+      return { streaming: true }
+    }
     return undefined
   })
   const devices = await screen.findByRole('table', { name: 'Device health samples' })
@@ -252,13 +258,14 @@ test('streaming is turned on and off where the device is listed', async () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Turn on streaming' }))
     return screen.findByRole('dialog', { name: `Stream telemetry from ${device}` })
   }
-  // A device of the collector's own file is changed there: the lines for it are here.
+  // The collector takes no work from the console: the lines for its file are here.
   const own = await turnOn('edge-2')
-  expect(within(own).getByLabelText("Lines for the collector's file")).toHaveTextContent(
+  expect(await within(own).findByLabelText("Lines for the collector's file")).toHaveTextContent(
     '- address: "10.0.0.2"',
   )
   expect(within(own).queryByRole('button', { name: 'Start streaming' })).toBeNull()
   fireEvent.click(within(own).getByRole('button', { name: 'Close dialog' }))
+  linked = true
 
   // Without a user name and a password on the collector there is nothing to choose.
   const without = await turnOn('edge-1')
@@ -273,10 +280,10 @@ test('streaming is turned on and off where the device is listed', async () => {
   const dialog = await turnOn('edge-1')
   const credential = await within(dialog).findByLabelText<HTMLSelectElement>('Credential')
   expect([...credential.options].map((option) => option.text)).toEqual(['reader'])
-  fireEvent.change(within(dialog).getByLabelText('Make of the device, for its usual port'), {
-    target: { value: '4' },
-  })
-  expect(within(dialog).getByLabelText('gNMI port')).toHaveValue(6030)
+  const port = within(dialog).getByLabelText('Port where the device answers gNMI')
+  expect(port).toHaveDisplayValue('9339, the usual one')
+  fireEvent.change(port, { target: { value: '6030' } })
+  expect(port).toHaveDisplayValue('6030, as on Arista EOS')
   fireEvent.click(within(dialog).getByRole('button', { name: 'Start streaming' }))
   await waitFor(() =>
     expect(asked).toEqual([{ address: '10.0.0.1', credential: 'reader', port: 6030 }]),
@@ -293,6 +300,21 @@ test('streaming is turned on and off where the device is listed', async () => {
   fireEvent.click(screen.getByRole('menuitem', { name: 'Stop streaming' }))
   await waitFor(() => expect(asked[1]).toEqual({ address: '10.0.0.1', credential: '' }))
   expect(await screen.findByText('edge-1 is only polled again')).toBeInTheDocument()
+
+  // A device of the collector's own file has the same switch, and nobody edits the file.
+  const listed = await turnOn('edge-2')
+  const at7000 = await within(listed).findByLabelText('Port where the device answers gNMI')
+  fireEvent.change(at7000, { target: { value: 'other' } })
+  fireEvent.change(within(listed).getByLabelText('Number of the port'), {
+    target: { value: '7000' },
+  })
+  fireEvent.click(within(listed).getByRole('button', { name: 'Start streaming' }))
+  await waitFor(() =>
+    expect(askedOfFile).toEqual([
+      { collector_id: 'collector-1', address: '10.0.0.2', credential: 'reader', port: 7000 },
+    ]),
+  )
+  expect(asked).toHaveLength(2)
 })
 
 test('a device that sends by itself is called streaming, until it goes silent', () => {

@@ -703,7 +703,6 @@ const en = {
   'device.stream.startedHint':
     'Its first readings arrive within a minute. Its row then says Streaming.',
   'device.stream.stopped': '{name} is only polled again',
-  'device.stream.standard': 'Another make, on the standard port',
   'device.source.gnmi': 'streaming',
   'device.discovery.asked': '{asked} addresses asked',
   'device.stream.title': 'Stream telemetry from {name}',
@@ -713,8 +712,11 @@ const en = {
   'device.stream.start': 'Start streaming',
   'device.stream.what':
     'The device then sends its interface counters and status every 30 seconds over gNMI. Polling goes on for the rest. The collector subscribes to:',
-  'device.stream.make': 'Make of the device, for its usual port',
-  'device.stream.port': 'gNMI port',
+  'device.stream.port': 'Port where the device answers gNMI',
+  'device.stream.port.usual': '{port}, the usual one',
+  'device.stream.port.makes': '{port}, as on {makes}',
+  'device.stream.port.other': 'Another port',
+  'device.stream.port.number': 'Number of the port',
   'device.stream.tls':
     'The device must have gNMI turned on, with a certificate that the collector trusts. Without one the stream does not start.',
   'device.discovery.title': 'Discover devices',
@@ -927,9 +929,8 @@ const en = {
   'collectorCredential.after':
     'The values stay on that computer: this server only learns the name, {name}, which you can then choose here.',
   'device.stream.own':
-    '{device} is in the configuration file of its collector, so it is streamed from there too. Add these lines to the devices in /etc/probectl/device-agent.yaml, with the right port and the name of a login, and restart the collector.',
+    '{device} is in the file of its collector, and that collector takes no work from this page. Add these lines to the devices in /etc/probectl/device-agent.yaml, with the right port and the name of a login, and restart the collector.',
   'device.stream.own.lines': "Lines for the collector's file",
-  'device.stream.own.scan': 'Or add the device from a scan below: then the switch is here.',
   'device.discovery.collectorHint': 'The program that scans, from where it runs.',
   'device.discovery.anotherCollector': 'Add another collector',
   'device.discovery.started': 'Scan started: {name}',

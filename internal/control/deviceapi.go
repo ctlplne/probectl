@@ -449,6 +449,23 @@ func devicesFromSnapshot(snap topology.Snapshot) []deviceInventoryItem {
 	return items
 }
 
+// deviceSeries reads the latest device readings from where this deployment
+// keeps them; running is false when it keeps none. A snapshot holds every
+// tenant's readings, so the caller keeps only those labeled with tid.
+func (s *Server) deviceSeries(ctx context.Context, tid, deviceFilter, metricFilter string, maxBytes int64) (series []tsdb.Series, source string, running bool, err error) {
+	if snap, ok := s.tsdbWriter.(promSnapshotter); ok {
+		return snap.Snapshot(), "", true, nil
+	}
+	// DPR-050: the production TSDB (Prometheus remote write) keeps no local
+	// snapshot; ask it for the tenant's latest device samples instead of
+	// answering "not running" while the metrics sit in the TSDB.
+	if q, ok := s.tsdbWriter.(deviceSampleQuerier); ok {
+		series, err = deviceMetricSeriesFromTSDB(ctx, q, tid, deviceFilter, metricFilter, maxBytes)
+		return series, "tsdb", true, err
+	}
+	return nil, "", false, nil
+}
+
 // handleDeviceMetrics serves GET /v1/device/metrics — latest device metric
 // summaries, newest first. It is bounded and tenant-forced; caller-supplied
 // tenant labels are ignored by construction.
@@ -477,30 +494,18 @@ func (s *Server) handleDeviceMetrics(w http.ResponseWriter, r *http.Request) err
 	r = r.WithContext(ctx)
 	deviceFilter := strings.TrimSpace(r.URL.Query().Get("device"))
 	metricFilter := normalizeDeviceMetricFilter(r.URL.Query().Get("metric"))
-	var series []tsdb.Series
-	source := ""
-	snap, ok := s.tsdbWriter.(promSnapshotter)
-	if s.tsdbWriter == nil || !ok {
-		// DPR-050: the production TSDB (Prometheus remote write) keeps no local
-		// snapshot; ask it for the tenant's latest device samples instead of
-		// answering "not running" while the metrics sit in the TSDB.
-		if q, qok := s.tsdbWriter.(deviceSampleQuerier); qok {
-			series, err = deviceMetricSeriesFromTSDB(r.Context(), q, tid, deviceFilter, metricFilter, budget.MemoryBytes/16)
-			if err != nil {
-				return err
-			}
-			source = "tsdb"
-		} else {
-			writeJSON(w, http.StatusOK, map[string]any{
-				"items":           []deviceMetricSummary{},
-				"metrics_running": false,
-				"effective_limit": limit,
-				"truncated":       false,
-			})
-			return nil
-		}
-	} else {
-		series = snap.Snapshot()
+	series, source, running, err := s.deviceSeries(r.Context(), tid, deviceFilter, metricFilter, budget.MemoryBytes/16)
+	if err != nil {
+		return err
+	}
+	if !running {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"items":           []deviceMetricSummary{},
+			"metrics_running": false,
+			"effective_limit": limit,
+			"truncated":       false,
+		})
+		return nil
 	}
 	remaining := budget.MemoryBytes / 4
 	for _, sample := range series {

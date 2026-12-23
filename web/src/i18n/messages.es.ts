@@ -715,7 +715,6 @@ export const es: Catalog = {
   'device.stream.startedHint':
     'Sus primeras lecturas llegan en un minuto. Su fila dirá entonces Envío continuo.',
   'device.stream.stopped': '{name} vuelve a leerse solo por sondeo',
-  'device.stream.standard': 'Otra marca, en el puerto estándar',
   'device.source.gnmi': 'envío continuo',
   'device.discovery.asked': '{asked} direcciones consultadas',
   'device.stream.title': 'Telemetría en directo de {name}',
@@ -725,8 +724,11 @@ export const es: Catalog = {
   'device.stream.start': 'Iniciar el envío continuo',
   'device.stream.what':
     'El dispositivo envía entonces los contadores y el estado de sus interfaces cada 30 segundos por gNMI. El sondeo sigue para lo demás. El colector se suscribe a:',
-  'device.stream.make': 'Marca del dispositivo, por su puerto habitual',
-  'device.stream.port': 'Puerto gNMI',
+  'device.stream.port': 'Puerto donde el equipo responde a gNMI',
+  'device.stream.port.usual': '{port}, el habitual',
+  'device.stream.port.makes': '{port}, como en {makes}',
+  'device.stream.port.other': 'Otro puerto',
+  'device.stream.port.number': 'Número del puerto',
   'device.stream.tls':
     'El dispositivo debe tener gNMI activado, con un certificado en el que confíe el colector. Sin él no empieza el envío.',
   'device.discovery.title': 'Descubrir dispositivos',
@@ -939,10 +941,8 @@ export const es: Catalog = {
   'collectorCredential.after':
     'Los valores se quedan en ese equipo: este servidor solo conoce el nombre, {name}, que podrá elegir aquí.',
   'device.stream.own':
-    '{device} está en el archivo de configuración de su colector, así que el envío continuo también se activa allí. Añada estas líneas a los dispositivos en /etc/probectl/device-agent.yaml, con el puerto correcto y el nombre de unas credenciales, y reinicie el colector.',
+    '{device} está en el archivo de su colector, y ese colector no recibe trabajo de esta página. Añada estas líneas a los equipos en /etc/probectl/device-agent.yaml, con el puerto correcto y el nombre de un inicio de sesión, y reinicie el colector.',
   'device.stream.own.lines': 'Líneas para el archivo del colector',
-  'device.stream.own.scan':
-    'O añada el dispositivo desde una exploración de abajo: entonces el interruptor está aquí.',
   'device.discovery.collectorHint': 'El programa que explora, desde donde se ejecuta.',
   'device.discovery.anotherCollector': 'Añadir otro colector',
   'device.discovery.started': 'Exploración iniciada: {name}',

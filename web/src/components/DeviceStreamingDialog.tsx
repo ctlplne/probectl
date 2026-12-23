@@ -16,99 +16,91 @@ import { Select } from './Select'
 import { ErrorState, LoadingState } from './States'
 import { useToast } from './Toast'
 
-/** Where the makes that stream listen, unless someone moved it. The first is the port that
- * IANA keeps for gNMI. */
-const USUAL_PORTS = [
-  { make: '', port: 9339 },
-  { make: 'Cisco IOS XE', port: 9339 },
-  { make: 'Cisco IOS XR', port: 57400 },
-  { make: 'Nokia SR Linux, SR OS', port: 57400 },
-  { make: 'Arista EOS', port: 6030 },
-  { make: 'Juniper Junos', port: 32767 },
-] as const
+/** Where devices listen for gNMI, unless someone moved it. The first is the port that IANA keeps
+ * for it. */
+const PORTS = [
+  { port: 9339 },
+  { port: 57400, makes: 'Cisco IOS XR, Nokia' },
+  { port: 6030, makes: 'Arista EOS' },
+  { port: 32767, makes: 'Juniper Junos' },
+]
+const OTHER = 'other'
+
+/** A device that a collector reads, and how it is switched. */
+export interface StreamableDevice {
+  address: string
+  collectorID: string
+  name: string
+  /** As the console keeps it, once it was added or streamed here. */
+  own?: MonitoredDevice
+}
 
 /**
  * Turning on streaming telemetry for a device that is monitored already: which
  * credential, which port, and what the collector will then ask the device for.
- * A device that was not added in the console is changed where it was added.
  */
 export function DeviceStreamingDialog({
-  address,
   device,
-  name,
   onClose,
 }: {
-  /** The device's address, while the dialog is open. */
-  address: string | undefined
-  /** The device as the console knows it, when it was added here. */
-  device: MonitoredDevice | undefined
-  name: string
+  device: StreamableDevice | undefined
   onClose: () => void
 }) {
   const { t } = useI18n()
   return (
     <Modal
-      open={address !== undefined}
+      open={device !== undefined}
       onClose={onClose}
-      title={t('device.stream.title', { name })}
+      title={t('device.stream.title', { name: device?.name ?? '' })}
     >
-      {device ? (
-        <StreamForm device={device} name={name} onClose={onClose} />
-      ) : address ? (
-        <OwnFile address={address} name={name} />
-      ) : null}
+      {device ? <StreamForm device={device} onClose={onClose} /> : null}
     </Modal>
   )
 }
 
-/** A device of the collector's own file: the lines that stream it. */
-function OwnFile({ address, name }: { address: string; name: string }) {
+/** For a collector that takes no work from the console: the lines that stream the device. */
+function OwnFile({ device }: { device: StreamableDevice }) {
   const { t } = useI18n()
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-data">{t('device.stream.own', { device: name })}</p>
+      <p className="text-data">{t('device.stream.own', { device: device.name })}</p>
       <CommandBlock
         label={t('device.stream.own.lines')}
         code={[
-          `  - address: "${address}"`,
-          `    port: ${USUAL_PORTS[0].port}`,
+          `  - address: "${device.address}"`,
+          `    port: ${PORTS[0].port}`,
           '    transport: gnmi',
           '    credential: gnmi',
         ].join('\n')}
       />
       <p className="text-caption text-muted-foreground">{t('device.stream.tls')}</p>
-      <p className="text-caption text-muted-foreground">{t('device.stream.own.scan')}</p>
     </div>
   )
 }
 
-function StreamForm({
-  device,
-  name,
-  onClose,
-}: {
-  device: MonitoredDevice
-  name: string
-  onClose: () => void
-}) {
+function StreamForm({ device, onClose }: { device: StreamableDevice; onClose: () => void }) {
   const { t } = useI18n()
   const { push } = useToast()
   const stream = useStreamDevice()
   const collectors = useDeviceCollectors()
-  const collector = collectors.data?.find((one) => one.id === device.collector_id)
+  const { name, own } = device
+  const collector = collectors.data?.find((one) => one.id === device.collectorID)
   const known = (collector?.credentials ?? [])
     .filter((one) => one.transports.includes('gnmi'))
     .map((one) => one.name)
-  const [picked, setPicked] = useState(device.stream?.credential ?? '')
+  const [picked, setPicked] = useState(own?.stream?.credential ?? '')
   const credential = known.length > 0 && !known.includes(picked) ? known[0] : picked
-  const [make, setMake] = useState(0)
-  const [port, setPort] = useState(String(device.stream?.port ?? USUAL_PORTS[0].port))
+  const [port, setPort] = useState(String(own?.stream?.port ?? PORTS[0].port))
+  const [other, setOther] = useState(!PORTS.some((one) => String(one.port) === port))
+
+  if (collectors.data && !own && !collector?.linked) return <OwnFile device={device} />
 
   function submit(event: FormEvent) {
     event.preventDefault()
     stream.mutate(
       {
-        jobID: device.job_id,
+        jobID: own?.job_id,
+        collectorID: device.collectorID,
         address: device.address,
         credential: credential.trim(),
         port: Number(port),
@@ -147,30 +139,37 @@ function StreamForm({
       ) : (
         <CollectorCredential
           kind="gnmi"
-          collector={collector?.name || collector?.hostname || device.collector_id.slice(0, 8)}
+          collector={collector?.name || collector?.hostname || device.collectorID.slice(0, 8)}
         />
       )}
       <Select
-        label={t('device.stream.make')}
-        value={String(make)}
-        onChange={(event) => {
-          setMake(Number(event.target.value))
-          setPort(String(USUAL_PORTS[Number(event.target.value)].port))
-        }}
-        options={USUAL_PORTS.map((one, index) => ({
-          value: String(index),
-          label: `${one.make || t('device.stream.standard')} (${one.port})`,
-        }))}
-      />
-      <Field
         label={t('device.stream.port')}
-        type="number"
-        min={1}
-        max={65535}
-        value={port}
-        onChange={(event) => setPort(event.target.value)}
-        required
+        value={other ? OTHER : port}
+        onChange={(event) => {
+          setOther(event.target.value === OTHER)
+          if (event.target.value !== OTHER) setPort(event.target.value)
+        }}
+        options={[
+          ...PORTS.map((one) => ({
+            value: String(one.port),
+            label: one.makes
+              ? t('device.stream.port.makes', { port: one.port, makes: one.makes })
+              : t('device.stream.port.usual', { port: one.port }),
+          })),
+          { value: OTHER, label: t('device.stream.port.other') },
+        ]}
       />
+      {other ? (
+        <Field
+          label={t('device.stream.port.number')}
+          type="number"
+          min={1}
+          max={65535}
+          value={port}
+          onChange={(event) => setPort(event.target.value)}
+          required
+        />
+      ) : null}
       <p className="text-caption text-muted-foreground">{t('device.stream.tls')}</p>
       {stream.isError ? (
         <p role="alert" className="text-caption text-destructive">

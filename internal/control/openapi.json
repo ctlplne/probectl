@@ -22317,8 +22317,8 @@
       "get": {
         "x-required-permission": "agent.read",
         "operationId": "listMonitoredDevices",
-        "summary": "List the devices added from scans",
-        "description": "Every device that was approved from a scan, with its collector, and with stream set while its counters are streamed. Devices that only a collector's own file names are not here. Requires agent.read.",
+        "summary": "List the devices added from scans, and those streamed from the console",
+        "description": "Every device that was approved from a scan, with its collector, and with stream set while its counters are streamed. A device that only a collector's own file names is here once its streaming was turned on, and then device is empty. Requires agent.read.",
         "tags": [
           "devices"
         ],
@@ -22349,6 +22349,62 @@
           "mode": "bounded",
           "max_items": 4096,
           "reason": "The list is SQL-limited to 4096 devices per tenant."
+        }
+      }
+    },
+    "/v1/device-discovery/devices/stream": {
+      "post": {
+        "x-required-permission": "agent.write",
+        "operationId": "streamOwnDevice",
+        "summary": "Stream a device of a collector's own file",
+        "description": "Turns on streaming telemetry (gNMI) for a device that a collector reads because its own configuration file lists it, so that nobody has to edit that file. The collector must have reported readings of the device at that address; otherwise the answer is 404, so a collector never sends its login to an address that its operator did not give it. From then on the device is listed by GET /v1/device-discovery/devices, and it is changed or stopped like a device that a scan found. Audited as device.stream. Requires agent.write.",
+        "tags": [
+          "devices"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OwnDeviceStreamRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Whether the device streams now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceStreamState"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "422": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "503": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
         }
       }
     },
@@ -35311,6 +35367,35 @@
           "streaming": {
             "type": "boolean",
             "description": "Whether the device's counters are streamed from now on."
+          }
+        }
+      },
+      "OwnDeviceStreamRequest": {
+        "type": "object",
+        "required": [
+          "collector_id",
+          "address",
+          "credential"
+        ],
+        "properties": {
+          "collector_id": {
+            "type": "string",
+            "description": "The device collector whose file lists the device."
+          },
+          "address": {
+            "type": "string",
+            "description": "The device's address, as its readings name it."
+          },
+          "credential": {
+            "type": "string",
+            "maxLength": 128,
+            "description": "The name of a user name and password on the collector."
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 65535,
+            "description": "The device's gNMI port; 0 means 9339."
           }
         }
       },

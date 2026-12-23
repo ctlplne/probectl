@@ -9,6 +9,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -91,6 +92,15 @@ type DeviceDiscoveryFound struct {
 // scope's tenant as well as running under FORCE RLS (docs/guardrails.md G7-1).
 type DeviceDiscovery struct{}
 
+// A device that a collector's own file lists can be streamed from the console
+// too. Its switch is kept beside those of the devices that scans found, under a
+// job that is no scan: it has no credentials, it never runs, and nobody sees it
+// among the scans.
+const (
+	deviceDiscoveryIsScan = `credentials <> '[]'::jsonb`
+	ownDevicesJobName     = "Devices of the collector's own file"
+)
+
 const (
 	maxDeviceDiscoveryJobs = 50
 	// deviceDiscoveryStale re-offers a job a collector claimed but never
@@ -135,7 +145,7 @@ func collectDeviceDiscoveryJobs(rows pgx.Rows, err error) ([]DeviceDiscoveryJob,
 // CreateJob queues a job to run at once.
 func (DeviceDiscovery) CreateJob(ctx context.Context, s tenancy.Scope, in DeviceDiscoveryJobInput) (DeviceDiscoveryJob, error) {
 	var n int
-	if err := s.Q.QueryRow(ctx, `SELECT count(*) FROM device_discovery_jobs WHERE tenant_id = $1`, s.Tenant.String()).Scan(&n); err != nil {
+	if err := s.Q.QueryRow(ctx, `SELECT count(*) FROM device_discovery_jobs WHERE tenant_id = $1 AND `+deviceDiscoveryIsScan, s.Tenant.String()).Scan(&n); err != nil {
 		return DeviceDiscoveryJob{}, err
 	}
 	if n >= maxDeviceDiscoveryJobs {
@@ -156,7 +166,7 @@ func (DeviceDiscovery) CreateJob(ctx context.Context, s tenancy.Scope, in Device
 func (DeviceDiscovery) ListJobs(ctx context.Context, s tenancy.Scope) ([]DeviceDiscoveryJob, error) {
 	return collectDeviceDiscoveryJobs(s.Q.Query(ctx, `
 		SELECT `+deviceDiscoveryJobColumns+` FROM device_discovery_jobs
-		 WHERE tenant_id = $1 ORDER BY created_at DESC, id LIMIT 200`, s.Tenant.String()))
+		 WHERE tenant_id = $1 AND `+deviceDiscoveryIsScan+` ORDER BY created_at DESC, id LIMIT 200`, s.Tenant.String()))
 }
 
 // GetJob returns one of the tenant's jobs.
@@ -208,7 +218,7 @@ func (DeviceDiscovery) RunNow(ctx context.Context, s tenancy.Scope, id string) (
 	return scanDeviceDiscoveryJob(s.Q.QueryRow(ctx, `
 		UPDATE device_discovery_jobs SET next_run_at = now(),
 		       status = CASE WHEN status = 'running' THEN status ELSE 'queued' END
-		 WHERE tenant_id = $1 AND id::text = $2
+		 WHERE tenant_id = $1 AND id::text = $2 AND `+deviceDiscoveryIsScan+`
 		RETURNING `+deviceDiscoveryJobColumns, s.Tenant.String(), id))
 }
 
@@ -260,7 +270,7 @@ func (DeviceDiscovery) Complete(ctx context.Context, s tenancy.Scope, collectorI
 }
 
 // Review records the admin's decision for addresses in a job's results.
-func (DeviceDiscovery) Review(ctx context.Context, s tenancy.Scope, jobID string, approve, ignore []string) (int, error) {
+func (d DeviceDiscovery) Review(ctx context.Context, s tenancy.Scope, jobID string, approve, ignore []string) (int, error) {
 	changed := 0
 	for decision, addrs := range map[string][]string{"approved": approve, "ignored": ignore} {
 		if len(addrs) == 0 {
@@ -275,12 +285,18 @@ func (DeviceDiscovery) Review(ctx context.Context, s tenancy.Scope, jobID string
 		}
 		changed += int(tag.RowsAffected())
 	}
+	if len(approve) > 0 {
+		if err := d.adopt(ctx, s, jobID, approve); err != nil {
+			return 0, err
+		}
+	}
 	return changed, nil
 }
 
 // Monitored returns the devices added from the tenant's scans, or those of one
-// collector. A device that two scans of a collector found counts once, as the
-// latest found it.
+// collector, and the devices of a collector's own file that are streamed. A
+// device that two scans of a collector found counts once: as it is streamed, or
+// else as the latest found it.
 func (DeviceDiscovery) Monitored(ctx context.Context, s tenancy.Scope, collectorID string) ([]MonitoredDevice, error) {
 	rows, err := s.Q.Query(ctx, `
 		SELECT DISTINCT ON (j.collector_id, r.address)
@@ -288,7 +304,7 @@ func (DeviceDiscovery) Monitored(ctx context.Context, s tenancy.Scope, collector
 		  FROM device_discovery_results r
 		  JOIN device_discovery_jobs j ON j.tenant_id = r.tenant_id AND j.id = r.job_id
 		 WHERE r.tenant_id = $1 AND ($2 = '' OR j.collector_id = $2) AND r.decision = 'approved'
-		 ORDER BY j.collector_id, r.address, r.last_seen_at DESC
+		 ORDER BY j.collector_id, r.address, r.stream IS NULL, r.last_seen_at DESC
 		 LIMIT 4096`, s.Tenant.String(), collectorID)
 	if err != nil {
 		return nil, err
@@ -324,6 +340,74 @@ func (DeviceDiscovery) SetStream(ctx context.Context, s tenancy.Scope, jobID, ad
 		return apierror.NotFound("monitored device not found; add it from its scan first")
 	}
 	return nil
+}
+
+// StreamOwn turns streaming on for a device that a collector reads because its
+// own file lists it.
+func (d DeviceDiscovery) StreamOwn(ctx context.Context, s tenancy.Scope, collectorID, address string, stream DeviceStream) error {
+	jobID, err := d.find(ctx, s, `
+		SELECT r.job_id::text FROM device_discovery_results r
+		  JOIN device_discovery_jobs j ON j.tenant_id = r.tenant_id AND j.id = r.job_id
+		 WHERE r.tenant_id = $1 AND j.collector_id = $2 AND r.address = $3 AND r.decision = 'approved'
+		 ORDER BY r.stream IS NULL, r.last_seen_at DESC LIMIT 1`, collectorID, address)
+	if err != nil {
+		return err
+	}
+	if jobID != "" { // a scan found it as well
+		return d.SetStream(ctx, s, jobID, address, &stream)
+	}
+	jobID, err = d.find(ctx, s, `
+		SELECT id::text FROM device_discovery_jobs
+		 WHERE tenant_id = $1 AND collector_id = $2 AND NOT (`+deviceDiscoveryIsScan+`)
+		 ORDER BY created_at LIMIT 1`, collectorID)
+	if err != nil {
+		return err
+	}
+	if jobID == "" {
+		if err := s.Q.QueryRow(ctx, `
+			INSERT INTO device_discovery_jobs (tenant_id, collector_id, name, ranges, credentials, status)
+			VALUES ($1, $2, $3, ARRAY[$4::text], '[]'::jsonb, 'review') RETURNING id::text`,
+			s.Tenant.String(), collectorID, ownDevicesJobName, address).Scan(&jobID); err != nil {
+			return err
+		}
+	}
+	encoded, err := json.Marshal(stream)
+	if err != nil {
+		return err
+	}
+	_, err = s.Q.Exec(ctx, `
+		INSERT INTO device_discovery_results (tenant_id, job_id, address, device, decision, decided_at, stream)
+		VALUES ($1, $2::uuid, $3, '{}'::jsonb, 'approved', now(), $4::jsonb)
+		ON CONFLICT (tenant_id, job_id, address) DO UPDATE SET decision = 'approved', stream = EXCLUDED.stream`,
+		s.Tenant.String(), jobID, address, string(encoded))
+	return err
+}
+
+// find returns the one id that a query of the scope's tenant selects, or "".
+func (DeviceDiscovery) find(ctx context.Context, s tenancy.Scope, query string, args ...any) (string, error) {
+	var id string
+	err := s.Q.QueryRow(ctx, query, append([]any{s.Tenant.String()}, args...)...).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return id, err
+}
+
+// adopt moves the switches of devices that a scan now covers from the
+// collector's own file to that scan, which knows how to poll them as well.
+func (DeviceDiscovery) adopt(ctx context.Context, s tenancy.Scope, jobID string, addresses []string) error {
+	_, err := s.Q.Exec(ctx, `
+		WITH own AS (
+			DELETE FROM device_discovery_results r USING device_discovery_jobs j
+			 WHERE r.tenant_id = $1 AND j.tenant_id = $1 AND j.id = r.job_id AND NOT (j.`+deviceDiscoveryIsScan+`)
+			   AND r.job_id::text <> $2 AND r.address = ANY($3::text[])
+			   AND j.collector_id = (SELECT collector_id FROM device_discovery_jobs WHERE tenant_id = $1 AND id::text = $2)
+			RETURNING r.address, r.stream
+		)
+		UPDATE device_discovery_results r SET stream = COALESCE(own.stream, r.stream) FROM own
+		 WHERE r.tenant_id = $1 AND r.job_id::text = $2 AND r.address = own.address`,
+		s.Tenant.String(), jobID, addresses)
+	return err
 }
 
 // IsDeviceCollector reports whether id is one of the tenant's device collectors.

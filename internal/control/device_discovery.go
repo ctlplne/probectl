@@ -13,12 +13,14 @@ import (
 	"net/http"
 	"net/netip"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/ctlplne/probectl/internal/apierror"
 	"github.com/ctlplne/probectl/internal/device"
 	"github.com/ctlplne/probectl/internal/store"
+	"github.com/ctlplne/probectl/internal/store/flowstore"
 	"github.com/ctlplne/probectl/internal/tenancy"
 )
 
@@ -281,16 +283,10 @@ func (s *Server) handleStreamDevice(w http.ResponseWriter, r *http.Request) erro
 	if err := decodeJSON(r, &req); err != nil {
 		return err
 	}
-	req.Address, req.Credential = strings.TrimSpace(req.Address), strings.TrimSpace(req.Credential)
-	var stream *store.DeviceStream
-	if req.Credential != "" {
-		if !discoveryCredentialNameRE.MatchString(req.Credential) {
-			return apierror.Validation("credential: use the name the collector knows it by (letters, digits, . _ / -)")
-		}
-		if req.Port == 0 {
-			req.Port = device.DefaultGNMIPort
-		}
-		stream = &store.DeviceStream{Credential: req.Credential, Port: req.Port}
+	req.Address = strings.TrimSpace(req.Address)
+	stream, err := cleanDeviceStream(req.DeviceStream)
+	if err != nil {
+		return err
 	}
 	if err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
 		id := r.PathValue("id")
@@ -298,13 +294,109 @@ func (s *Server) handleStreamDevice(w http.ResponseWriter, r *http.Request) erro
 			return err
 		}
 		return s.recordAudit(ctx, sc, r, "device.stream", req.Address, map[string]any{
-			"job": id, "streaming": stream != nil, "port": req.Port,
+			"job": id, "streaming": stream != nil, "port": streamPort(stream),
 		})
 	}); err != nil {
 		return err
 	}
 	writeJSON(w, http.StatusOK, map[string]bool{"streaming": stream != nil})
 	return nil
+}
+
+// cleanDeviceStream checks how a device is to be streamed; nil turns it off.
+func cleanDeviceStream(in store.DeviceStream) (*store.DeviceStream, error) {
+	in.Credential = strings.TrimSpace(in.Credential)
+	if in.Credential == "" {
+		return nil, nil
+	}
+	if !discoveryCredentialNameRE.MatchString(in.Credential) {
+		return nil, apierror.Validation("credential: use the name the collector knows it by (letters, digits, . _ / -)")
+	}
+	if in.Port == 0 {
+		in.Port = device.DefaultGNMIPort
+	}
+	return &in, nil
+}
+
+func streamPort(stream *store.DeviceStream) uint16 {
+	if stream == nil {
+		return 0
+	}
+	return stream.Port
+}
+
+// handleStreamOwnDevice turns streaming on for a device that a collector reads
+// because its own file lists it, so that nobody has to edit that file. From
+// then on it is switched like a device that a scan found.
+func (s *Server) handleStreamOwnDevice(w http.ResponseWriter, r *http.Request) error {
+	tid, err := s.principalTenant(r)
+	if err != nil {
+		return err
+	}
+	var req struct {
+		CollectorID string `json:"collector_id"`
+		Address     string `json:"address"`
+		store.DeviceStream
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		return err
+	}
+	req.CollectorID, req.Address = strings.TrimSpace(req.CollectorID), strings.TrimSpace(req.Address)
+	stream, err := cleanDeviceStream(req.DeviceStream)
+	if err != nil {
+		return err
+	}
+	if stream == nil {
+		return apierror.Validation("credential: name the one that the collector streams this device with")
+	}
+	// The operator of the collector put the device in its file. Any other
+	// address could be anybody's, and the collector would send its login there.
+	reads, err := s.collectorReads(r.Context(), tid, req.CollectorID, req.Address)
+	if err != nil {
+		return err
+	}
+	if !reads {
+		return apierror.NotFound("this collector reads no device at that address")
+	}
+	if err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
+		ok, err := (store.DeviceDiscovery{}).IsDeviceCollector(ctx, sc, req.CollectorID)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return apierror.NotFound("not a device collector of this tenant")
+		}
+		if err := (store.DeviceDiscovery{}).StreamOwn(ctx, sc, req.CollectorID, req.Address, *stream); err != nil {
+			return err
+		}
+		return s.recordAudit(ctx, sc, r, "device.stream", req.Address, map[string]any{
+			"collector_id": req.CollectorID, "streaming": true, "port": stream.Port,
+		})
+	}); err != nil {
+		return err
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"streaming": true})
+	return nil
+}
+
+// collectorReads reports whether readings of the device at address come from
+// this collector of the tenant.
+func (s *Server) collectorReads(ctx context.Context, tid, collectorID, address string) (bool, error) {
+	if collectorID == "" || address == "" {
+		return false, nil
+	}
+	budget := flowstore.ExplorerOperationBudget(ctx, s.flowStore)
+	if budget.Validate() != nil {
+		return false, apierror.Unavailable("device readings are unavailable")
+	}
+	ctx, cancel := context.WithTimeout(ctx, budget.ExecutionLimit)
+	defer cancel()
+	series, _, _, err := s.deviceSeries(ctx, tid, address, "", budget.MemoryBytes/16)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(latestDeviceMetricSummaries(series, tid, address, "", 0),
+		func(one deviceMetricSummary) bool { return one.AgentID == collectorID }), nil
 }
 
 func (s *Server) handleDeleteDiscoveryJob(w http.ResponseWriter, r *http.Request) error {
@@ -373,16 +465,17 @@ func (s *Server) handleDiscoveryWork(w http.ResponseWriter, r *http.Request) err
 			return err
 		}
 		for _, one := range monitored {
+			// A device of the collector's own file is only streamed: the
+			// collector polls it by itself, and no scan described it.
 			var d device.DiscoveredDevice
-			if json.Unmarshal(one.Device, &d) != nil || d.Address == "" {
-				continue
+			if json.Unmarshal(one.Device, &d) == nil && d.Address != "" {
+				work.Devices = append(work.Devices, device.ManagedDevice{
+					Address: d.Address, Port: d.Port, Transport: d.Transport, Credential: d.Credential,
+				})
 			}
-			work.Devices = append(work.Devices, device.ManagedDevice{
-				Address: d.Address, Port: d.Port, Transport: d.Transport, Credential: d.Credential,
-			})
 			if one.Stream != nil {
 				work.Devices = append(work.Devices, device.ManagedDevice{
-					Address: d.Address, Port: one.Stream.Port, Transport: device.TransportGNMI, Credential: one.Stream.Credential,
+					Address: one.Address, Port: one.Stream.Port, Transport: device.TransportGNMI, Credential: one.Stream.Credential,
 				})
 			}
 		}

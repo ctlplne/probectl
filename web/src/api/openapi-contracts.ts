@@ -1358,6 +1358,13 @@ export const API_CALL_CONTRACTS = [
   },
   {
     file: 'api/deviceDiscovery.ts',
+    method: 'POST',
+    path: '/device-discovery/devices/stream',
+    response: '{ streaming: boolean }',
+    generated: 'StreamOwnDeviceResponse',
+  },
+  {
+    file: 'api/deviceDiscovery.ts',
     method: 'GET',
     path: '/device-discovery/collectors',
     response: '{ items: DeviceCollector[] }',

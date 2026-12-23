@@ -228,13 +228,18 @@ export function DevicesCard() {
       ? [
           {
             key: 'actions',
-            header: t('router.column.actions'),
+            header: <span className="sr-only">{t('router.column.actions')}</span>,
             render: (r: DeviceRow) => {
               const own = added.get(r.key)
               const stop = () =>
                 own &&
                 stream.mutate(
-                  { jobID: own.job_id, address: own.address, credential: '' },
+                  {
+                    jobID: own.job_id,
+                    collectorID: own.collector_id,
+                    address: own.address,
+                    credential: '',
+                  },
                   {
                     onSuccess: () =>
                       push({
@@ -316,9 +321,14 @@ export function DevicesCard() {
         ) : null}
       </CardBody>
       <DeviceStreamingDialog
-        address={streaming?.device}
-        device={streaming && added.get(streaming.key)}
-        name={streaming?.deviceName || (streaming?.device ?? '')}
+        device={
+          streaming && {
+            address: streaming.device,
+            collectorID: streaming.key.split('|')[0],
+            name: streaming.deviceName || streaming.device,
+            own: added.get(streaming.key),
+          }
+        }
         onClose={() => setStreaming(undefined)}
       />
     </Card>

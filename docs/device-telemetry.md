@@ -877,20 +877,26 @@ it seen, so it shows online in the fleet before it polls anything.
 
 Polling asks once a minute. A device that speaks [gNMI](#gnmi-transport-security) can
 send its interface counters by itself, every 30 seconds. In **Planes → Device →
-Devices**, open the menu of a device that was added from a scan and choose **Turn on
-streaming**. Choose the credential (a user name and a password on the collector; the
-form shows the lines that add one) and the
-gNMI port; the form knows the usual port of the common makes. A device that is in the
-collector's own file has the same menu, which shows the lines for that file. From its next pull the
-collector subscribes to the interface counters and status besides polling, and each
+Devices**, open the menu of the device and choose **Turn on streaming**. Choose the
+credential (a user name and a password on the collector; the form shows the lines that
+add one) and the port; the form knows the usual port of the common makes. From its next
+pull the collector subscribes to the interface counters and status besides polling, and each
 interface keeps one row with the newest reading of each value. The device's row says
 **Waiting for its stream** until the first reading arrives and **Streaming** from then on.
+
+It works the same for a device that was added from a scan and for one that the collector's
+own file lists: nobody has to edit that file. Only a collector with `discovery` off takes no
+work from the console, and then the form shows the lines for its file. The control plane
+turns streaming on only for an address that the collector already reports readings of, so
+a collector never sends its login to an address that its operator did not give it.
 The same from the command line:
 
 ```bash
 probectl device-discovery devices
 probectl device-discovery stream JOB_ID --body '{"address":"10.1.0.1","credential":"gnmi-ro","port":57400}'
 probectl device-discovery stream JOB_ID --body '{"address":"10.1.0.1"}'   # stops it
+# a device of the collector's own file; "device-discovery devices" then lists it with its JOB_ID
+probectl device-discovery stream-own --body '{"collector_id":"COLLECTOR_ID","address":"10.1.0.2","credential":"gnmi-ro"}'
 ```
 
 The stream is TLS with a verified certificate, like every gNMI stream. For devices
