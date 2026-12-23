@@ -84,3 +84,4 @@ dataroom-receipts-*/
 
 # DDoS lab output written by scripts/ddos_lab.sh (timeline, logs).
 /ddos-lab/
+/soak/

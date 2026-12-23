@@ -406,7 +406,7 @@ Which command emits which row:
 | Throughput, publish p95, inflation | The `tier=… ci=…` and `noisy-neighbor:` lines of `TestScaleGateCI` |
 | Fleet envelope | The `RESULT ROW` line of `TestScaleGateFleetEnvelopeCI` |
 | Result gate and flow gate | The `RESULT ROW` lines of `TestFullStackLoadGate` and `TestFullStackFlowGate` |
-| Soak | The summary of a soak CSV (see the soak section) |
+| Soak | `soak/verdict.md` of `make soak` ([The soak](#the-soak-leak-and-compaction-drift-guard)) |
 
 | Date | Tier | Hardware | Throughput | Publish p95 | Inflation | Verdict |
 |---|---|---|---|---|---|---|
@@ -516,72 +516,77 @@ PROBECTL_FLOWSTORE_URL=https://clickhouse.internal:8123 \
   make scale-fullstack TIER=XXL
 ```
 
-### The 72h soak (leak and compaction-drift guard)
+### The soak (leak and compaction-drift guard)
 
 The scale gate is a *burst* test. The soak is the *endurance* test: it looks
-for slow leaks (heap, goroutines, file descriptors), Kafka consumer-lag creep,
-and ClickHouse part-count drift that a short run hides.
+for slow leaks (memory, goroutines, open files), a Kafka backlog that never
+clears, [ClickHouse](glossary.md#clickhouse) parts that pile up and questions
+that take longer each hour. A short run hides all of these.
 
-No harness runs for 72 hours by itself. The operator drives it with two
-pieces:
-
-1. **A load loop.** Repeat `make scale-fullstack` against one long-lived
-   reference stack, and do not `compose-down` between waves, because the point
-   is to watch drift accumulate.
-2. **A sampler.** [`scripts/soak.sh`](../scripts/soak.sh) scrapes a control
-   plane's `/metrics` endpoint on an interval and writes a CSV (comma-separated values) file with Go memory,
-   goroutines, threads, process RSS (resident set size) and open file
-   descriptors, bus buffer, shed and handler-error counters, remote-write
-   rejects, ClickHouse active parts and consumer lag. It generates no load.
-   Its inputs are `DURATION` (default 24h), `INTERVAL` (default 300 seconds),
-   `TARGET` (default `https://localhost:8443`), `OUT`, `CONTROL_PID`,
-   `CLICKHOUSE_URL`, `SOAK_QUERY_P95_METRIC`, and `PROBECTL_SCALE_TIER`, which
-   only labels the start message (default `reduced-L`).
+One command starts the load, records it and judges it:
 
 ```sh
-# 72h of repeated waves against ONE long-lived reference stack:
-end=$(( $(date +%s) + 72*3600 ))
-while [ "$(date +%s)" -lt "$end" ]; do
-  make scale-fullstack TIER=XXL || break
-done
-# in parallel, against the control plane you want to watch:
-DURATION=72h CONTROL_PID=<pid> CLICKHOUSE_URL=<url> ./scripts/soak.sh
+make soak                 # two hours, the run before a release
+make soak DURATION=10m    # a rehearsal
+make soak DURATION=72h    # the endurance run on reference hardware
 ```
 
-Two limits apply *(unverified design: the soak has never been run in this
-repository, and no receipt exists)*:
+It needs the services of the
+[integration tests](development.md) and a built console
+(`npm --prefix web run build`, copied to `internal/webui/dist`), and a machine
+that does nothing else. It starts one shipped
+[control plane](glossary.md#control-plane) as its own process, with a database of its
+own on those services, and keeps it for the whole run
+([`soak_integration_test.go`](../internal/flow/soak_integration_test.go)). Three
+[tenants](glossary.md#tenant) use it, on purpose with the same addresses:
 
-- The load loop's consumer runs inside the `go test` process, not in a control
-  plane. RSS and file-descriptor drift on a control plane sampled with
-  `soak.sh` therefore reflects whatever else that control plane serves, not the
-  load of the loop. Read an RSS row as evidence of the control plane's
-  endurance only when real agents also feed it.
-- No script evaluates the criteria below. A person reads the CSV and records
-  the verdict.
+| Load | Each of two busy tenants | The quiet tenant |
+| --- | --- | --- |
+| Flows, sent as NetFlow to the tenant's own collector | 300 a second, 3,000 during a burst | 5 a second |
+| Web tests, run by the tenant's own agent | 8, every 5 seconds | 1, every 5 seconds |
+| Questions to the [API](glossary.md#api) about the last five minutes | 1 every 2 seconds | 1 every 2 seconds |
+| Console pages opened in a browser | 1 every 20 minutes | none |
 
-Record the soak receipt here. In the table, `RSS/FD drift` means drift in
-resident set size and in the count of open file descriptors (FD). The 24-hour row is the reduced early-warning
-pass. The 72-hour row is the committed endurance receipt.
+In two hours there are six bursts of two minutes, one every 20 minutes. After a warm-up,
+[`soak.sh`](../scripts/soak.sh) samples the control plane once a minute into
+`soak/soak.csv`: memory, goroutines, threads, open files, bus counters, the Kafka
+backlog, ClickHouse parts and the load of the machine. A cell stays empty when
+its signal could not be read. The run ends with `soak/verdict.md` and fails
+unless every check passes:
 
-| Date | Tier | Window | Hardware | Waves | RSS/FD drift | Kafka lag | ClickHouse parts | Verdict |
-|---|---|---|---|---:|---|---|---|---|
-| _pending_ | L | 24h | _to be recorded_ | — | — | — | — | — |
-| _pending_ | L | 72h | _to be recorded_ | — | — | — | — | — |
-| _pending_ | XL | 72h | _to be recorded_ | — | — | — | — | — |
-| _pending_ | XXL | 72h | _to be recorded_ | — | — | — | — | — |
+| Check | Passes when |
+| --- | --- |
+| Memory, goroutines, open files | The lowest value after each burst does not climb: a sawtooth, not a staircase. Up to a tenth is noise, and a quarter is a leak |
+| Kafka backlog | It falls to 100 records or fewer after every burst |
+| ClickHouse parts | The last eighth of the run holds at most a quarter more than the first |
+| Slowest 5% of questions | In the last eighth of the run (15 minutes of two hours) within a quarter of the first |
+| Sent and stored | Every flow and every test result that a tenant sent is stored once, for that tenant |
+| Isolation | No flow is stored under another tenant. The size of a flow tells whose it was |
+| Stability | The control plane is the same process at the end, every question was answered, and nothing logged an error |
 
-Pass criteria for the soak (record them alongside the burst result row):
+[`soak_judge_test.go`](../internal/flow/soak_judge_test.go) holds these rules to
+known shapes, so a leak fails and a healthy run passes. With no `PROBECTL_SOAK`
+set, the integration tests run the load for a minute and judge only what a
+minute can show: delivery, isolation and stability.
 
-- **No unbounded growth.** Control-plane RSS, goroutine count and open file
-  descriptors return to baseline between load waves: a sawtooth, not a
-  staircase.
-- **No consumer-lag creep.** Kafka lag stays bounded, so the consumer keeps up
-  for the full window and not only the first hour.
-- **No compaction drift.** ClickHouse active part count stays bounded because
-  merges keep pace, and query p95 at hour 72 is within tolerance of hour 1.
-- **Correctness holds throughout.** Every quiet-tenant result lands complete
-  and tenant-scoped for the whole window.
+`soak.sh` also records a stack that something else loads:
 
-> The 72h soak needs a continuously running reference stack. It is therefore
-> **infrastructure-blocked in this environment**. The in-process and CI gates
-> prove the *machinery*. The soak, once recorded, proves the *platform*.
+```sh
+DURATION=72h INTERVAL=300 TARGET=https://localhost:8443 \
+  METRICS_TOKEN_FILE=scrape-token METRICS_CA_FILE=ca.crt \
+  CONTROL_PID=<pid> CLICKHOUSE_URL=<url> ./scripts/soak.sh
+```
+
+The token is `PROBECTL_METRICS_SCRAPE_TOKEN`. Without it the control plane
+refuses the scrape, and the recorder stops at once instead of writing zeros.
+
+Record each soak here:
+
+| Date | Length | Hardware | Memory, goroutines, open files | Kafka backlog | ClickHouse parts | Slowest 5% | Sent = stored | Verdict |
+|---|---|---|---|---|---|---|---|---|
+| _pending_ | 2h | _to be recorded_ | — | — | — | — | — | — |
+| _pending_ | 72h | _to be recorded_ | — | — | — | — | — | — |
+
+A two-hour run proves the software. The 72-hour run on the hardware above
+proves the platform, and it has not been done: no machine of that size is
+available to this project yet.

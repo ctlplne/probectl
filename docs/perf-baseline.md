@@ -95,7 +95,7 @@ When the race sweep finishes, `make test` runs `make test-performance` once. Tha
 ## Scope
 
 - The harness is a library in the main module, not in the black-box `test/` module. Every other integration test in this repository follows the same rule: in-module, `integration`-tagged, reaching Postgres through `PROBECTL_DATABASE_URL`.
-- The smoke does not capture CPU and memory of the [control plane](glossary.md#control-plane) or the stores under sustained load. That needs real services and a long run: see the soak in [Scale gate](scale-gate.md#the-72h-soak-leak-and-compaction-drift-guard). For the agent's own overhead, see [Agent overhead](agent-overhead.md).
+- The smoke does not capture CPU and memory of the [control plane](glossary.md#control-plane) or the stores under sustained load. That needs real services and a long run: see the soak in [Scale gate](scale-gate.md#the-soak-leak-and-compaction-drift-guard). For the agent's own overhead, see [Agent overhead](agent-overhead.md).
 
 ## Where the scale and soak rows come from
 
@@ -103,7 +103,7 @@ The L/XL/XXL burst rows, the 24-hour and 72-hour soak rows and the disaster-reco
 
 Three helpers produce the inputs:
 
-- `scripts/soak.sh` samples process memory, bus and store counters, consumer lag and query p95 on an interval into a CSV. Its header lists the columns ([`soak.sh`](../scripts/soak.sh)). Run it as `DURATION=24h ./scripts/soak.sh` against a running stack.
+- `make soak` loads one control plane for two hours, samples it once a minute into a CSV with [`soak.sh`](../scripts/soak.sh) and judges the result.
 - `make load-test TIER=L` (then `XL`, `XXL`) runs the full-stack load gate.
 - `scripts/export-receipts.sh` exports the branch-protection ruleset, the latest green `verify-all` summary and the coverage report into a dated bundle. It needs an authenticated `gh` ([`export-receipts.sh`](../scripts/export-receipts.sh)).
 

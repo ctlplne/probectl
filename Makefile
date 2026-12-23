@@ -681,6 +681,10 @@ e2e: ## U-054/TQ-03 black-box e2e: the release image in session auth (real Dex),
 wifi-receipt: ## F46 on a Mac that is on Wi-Fi: two tenants' endpoint agents read the real wireless link, and a passing run writes its receipt. Needs the services of test-integration.
 	PROBECTL_HARDWARE_RECEIPT=$(CURDIR)/test/hardware-proofs/macos-wifi.json $(GO) test -count=1 -v -tags integration -timeout 15m -run '^TestMacEndpointsReportTheirOwnWiFi$$' ./internal/endpoint
 
+.PHONY: soak
+soak: ## The endurance test: one control plane under load for DURATION (default 2h), two busy tenants and a quiet one, judged by the rules in docs/scale-gate.md. Needs the services of test-integration and the built console. Writes soak/verdict.md.
+	@./scripts/with_integration_stack_lock.sh soak env PROBECTL_SOAK=$(or $(DURATION),2h) PROBECTL_SOAK_OUT=$(or $(OUT),$(CURDIR)/soak) $(GO) test -count=1 -v -tags integration -timeout 12h -run '^TestSoakUnderLoad$$' ./internal/flow
+
 .PHONY: ddos-lab
 ddos-lab: ## FX-45 DDoS lab: replay an attack from IPFIX to a FlowSpec rule in an FRRouting RIB and time each step (docs/ddos-lab.md).
 	./scripts/ddos_lab.sh

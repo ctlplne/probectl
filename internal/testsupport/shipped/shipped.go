@@ -441,6 +441,20 @@ func (s *Stack) Get(t *testing.T, bearer, path string) (int, []byte) {
 	return resp.StatusCode, out
 }
 
+// ControlPID is the running control plane's process ID, or 0 once it has exited.
+func (s *Stack) ControlPID() int {
+	p := s.procs[s.controlLabel]
+	if p == nil {
+		return 0
+	}
+	select {
+	case <-p.done:
+		return 0
+	default:
+		return p.cmd.Process.Pid
+	}
+}
+
 // Client trusts the control plane's CA and does not follow redirects.
 func (s *Stack) Client() *http.Client { return s.client }
 
