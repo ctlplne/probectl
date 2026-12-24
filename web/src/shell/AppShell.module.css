@@ -51,6 +51,11 @@
   outline: none;
 }
 
+/* A message covers the lower edge, so what gets the focus meanwhile stops above it. */
+:global(body:has([data-messages])) .main {
+  scroll-padding-block-end: calc(var(--density-touch-target) * 3);
+}
+
 .main:focus-visible {
   outline: 2px solid hsl(var(--focus));
   outline-offset: -2px;

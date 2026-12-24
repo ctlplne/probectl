@@ -1001,10 +1001,9 @@ export function AlertsPage() {
           : 'Learn a daily or weekly pattern',
         onSelect: () => setSeasonalEditing({ rule: r, scope: metadataScope }),
       })
+    // Only what a test measures says which test it came from.
     if (
-      !query &&
-      !path &&
-      !flow &&
+      (r.has_tag_filter || r.metric.startsWith('probectl_probe_')) &&
       r.type !== 'trap' &&
       !r.has_seasonal_source &&
       (canReadMetadata || canWrite)
@@ -1054,6 +1053,11 @@ export function AlertsPage() {
               {ruleCondition(r, sourceOf.get(r.id))}
             </span>
           )}
+          {r.has_tag_filter ? (
+            <span className="block text-caption text-muted-foreground">
+              Only tests with certain tags
+            </span>
+          ) : null}
           {onlyFor(r) ? (
             <span className="block text-caption text-muted-foreground">Only {onlyFor(r)}</span>
           ) : null}

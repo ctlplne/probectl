@@ -74,9 +74,9 @@ export function DetailDrawer({
         </div>
         <div className="flex-1 overflow-auto px-panel-padding py-panel-padding">{children}</div>
         {footer ? (
-          <footer className="flex items-center justify-end gap-2 border-t border-border px-panel-padding py-3">
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-border px-panel-padding py-3">
             {footer}
-          </footer>
+          </div>
         ) : null}
       </div>
     </div>,

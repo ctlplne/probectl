@@ -48,8 +48,8 @@ func proveReleaseAlertTagCriteria(t *testing.T, root, certificate string, tenant
 			t.Run(fmt.Sprintf("%d/%s", lane, theme), func(t *testing.T) {
 				name := objects[lane].mark + "-alert"
 				foreignName := objects[1-lane].mark + "-alert"
-				const criteria = "[role=dialog]:has-text('Current test tags:')"
-				const confirmation = "[role=alertdialog], [role=dialog]:has-text('Remove this rule')"
+				const criteria = "[role=dialog]:has-text('Which tests does')"
+				const confirmation = "[role=alertdialog], [role=dialog]:has-text('tags make no difference')"
 				renderReleaseBrowser(t, root, map[string]any{
 					"url": tenant.base + "/ui/alerts", "theme": theme,
 					"cookies":        []map[string]string{{"name": "probectl_session", "value": sessions[lane].Cookie}},
@@ -58,13 +58,11 @@ func proveReleaseAlertTagCriteria(t *testing.T, root, certificate string, tenant
 					"absent": []string{foreignName, seeded[1-lane].TagFilter.OwnerUserID},
 					"steps": []map[string]any{
 						{"click": "Actions for " + name, "within": "table:has-text('Fires when')"},
-						{"click": "Change the tests it watches", "role": "menuitem", "expectWithin": criteria, "expect": []string{"Current test tags: " + name}},
-						{"click": "Load current criteria", "within": criteria, "expectWithin": criteria,
-							"expect": []string{"Saved binding revision", seeded[lane].TagFilter.OwnerUserID}},
-						{"click": "Clear tag filter", "within": criteria, "expectWithin": confirmation,
-							"expect": []string{"Remove this rule's metadata criteria"}},
-						{"click": "Clear criteria", "within": confirmation, "expectWithin": criteria,
-							"expect": []string{"Tag filter cleared. The rule uses its ordinary metric selection."}},
+						{"click": "Change the tests it watches", "role": "menuitem", "expectWithin": criteria,
+							"expect": []string{"Which tests does " + name + " watch?", "For support"}},
+						{"click": "Stop looking at tags", "within": criteria, "expectWithin": confirmation,
+							"expect": []string{"From then on tags make no difference to this rule."}},
+						{"click": "Stop looking at tags", "within": confirmation, "expect": []string{"The rule no longer looks at tags"}},
 					},
 				})
 				var own alert.TagFilterState

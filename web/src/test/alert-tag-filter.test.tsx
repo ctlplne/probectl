@@ -5,11 +5,13 @@
 // each version converts to the Mozilla Public License 2.0.
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { expect, test, vi } from 'vitest'
 import { AuthContext, type AuthContextValue } from '../auth/AuthProvider'
 import { I18nProvider } from '../i18n/I18nProvider'
+import { MemoryRouter } from 'react-router-dom'
+import { ToastProvider } from '../components'
 import { TimeProvider } from '../time/TimeProvider'
 import type { AlertRule, AlertTagFilterState } from '../api/alerts'
 import type { FlowQueryFilterGroup } from '../api/flowExplorer'
@@ -81,8 +83,9 @@ const nested: FlowQueryFilterGroup = {
   ],
 }
 
-function editor(initial = identity()) {
+function editor(initial = identity(), hasTagFilter = true) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  const onClose = vi.fn()
   const rule = (tenant: string): AlertRule => ({
     id: ruleID,
     tenant_id: tenant,
@@ -91,27 +94,39 @@ function editor(initial = identity()) {
     metric: 'probectl_probe_duration_seconds',
     type: 'threshold',
     severity: 'warning',
-    has_tag_filter: true,
+    has_tag_filter: hasTagFilter,
     created_at: '2026-11-03T00:00:00Z',
     updated_at: '2026-11-03T00:00:00Z',
   })
   const view = (auth: AuthContextValue) => (
-    <QueryClientProvider client={client}>
-      <I18nProvider initialLocale="en">
-        <AuthContext.Provider value={auth}>
-          <TimeProvider>
-            <AlertTagFilterDialog rule={rule(auth.tenant.id)} onClose={vi.fn()} />
-          </TimeProvider>
-        </AuthContext.Provider>
-      </I18nProvider>
-    </QueryClientProvider>
+    <MemoryRouter>
+      <QueryClientProvider client={client}>
+        <I18nProvider initialLocale="en">
+          <AuthContext.Provider value={auth}>
+            <TimeProvider>
+              <ToastProvider>
+                <AlertTagFilterDialog rule={rule(auth.tenant.id)} onClose={onClose} />
+              </ToastProvider>
+            </TimeProvider>
+          </AuthContext.Provider>
+        </I18nProvider>
+      </QueryClientProvider>
+    </MemoryRouter>
   )
   const rendered = render(view(initial))
-  return (auth: AuthContextValue) => rendered.rerender(view(auth))
+  return {
+    change: (auth: AuthContextValue) => rendered.rerender(view(auth)),
+    close: () => rendered.unmount(),
+    onClose,
+  }
 }
 
 function backend() {
-  const state = { refuse: false, filter: nested, empty: false }
+  const state: { refuse: boolean; filter?: FlowQueryFilterGroup; empty: boolean } = {
+    refuse: false,
+    filter: nested,
+    empty: false,
+  }
   const calls: Array<{ method: string; tenant: string | null; body: unknown }> = []
   vi.stubGlobal(
     'fetch',
@@ -124,7 +139,11 @@ function backend() {
         return jsonResponse({ error: { code: 'forbidden', message: 'current read refused' } }, 403)
       if (method === 'DELETE') return new Response(null, { status: 204 })
       if (method === 'PUT') state.filter = JSON.parse(String(init?.body)).filter
-      const value = fixture(tenant ?? '', state.filter)
+      const value = fixture(tenant ?? '', state.filter ?? {})
+      if (!state.filter) {
+        value.has_tag_filter = false
+        delete value.tag_filter
+      }
       if (state.empty && value.editor) value.editor.fields = []
       return jsonResponse(value)
     }),
@@ -132,11 +151,10 @@ function backend() {
   return { state, calls }
 }
 
-test('alert editor preserves complete nested Unicode criteria and exact clocks, then clears on refusal', async () => {
+test('nested criteria open in the full editor and are saved whole, and a refused read keeps nothing', async () => {
   const { state, calls } = backend()
   const user = userEvent.setup()
-  editor()
-  await user.click(screen.getByRole('button', { name: 'Load current criteria' }))
+  const first = editor()
   const value = await screen.findByLabelText('Condition 1.1.1 value 1')
   expect(value).toHaveValue(wide)
   expect((value as HTMLInputElement).maxLength).toBeGreaterThanOrEqual(wide.length)
@@ -146,8 +164,9 @@ test('alert editor preserves complete nested Unicode criteria and exact clocks, 
   fireEvent.change(screen.getByLabelText('Condition 1.2.1 value 1'), {
     target: { value: 'changed$' },
   })
-  await user.click(screen.getByRole('button', { name: 'Save current criteria' }))
-  await screen.findByLabelText('Condition 1.1.1 value 1')
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(first.onClose).toHaveBeenCalledOnce())
+  expect(screen.getByText('The rule watches the tests with these tags')).toBeInTheDocument()
   const saved = calls.find((call) => call.method === 'PUT')
   expect(saved?.tenant).toBe('tenant-a')
   expect(saved?.body).toEqual({
@@ -163,50 +182,96 @@ test('alert editor preserves complete nested Unicode criteria and exact clocks, 
       ],
     },
   })
+  first.close()
   state.refuse = true
-  await user.click(screen.getByRole('button', { name: 'Refresh current criteria' }))
-  await screen.findByText(/Previous criteria have been cleared/)
+  editor()
+  await screen.findByText(/nothing of them is shown any more/)
   expect(screen.queryByDisplayValue(wide)).toBeNull()
   expect(screen.queryByText(revision)).toBeNull()
-  expect(screen.queryByRole('button', { name: 'Save current criteria' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+  state.refuse = false
+  await user.click(screen.getByRole('button', { name: 'Try again' }))
+  await screen.findByLabelText('Condition 1.1.1 value 1')
+})
+
+test('a first tag is one choice and one value', async () => {
+  const { state, calls } = backend()
+  state.filter = undefined
+  const user = userEvent.setup()
+  const { onClose } = editor(identity(), false)
+  const value = await screen.findByLabelText('is')
+  expect(screen.getByLabelText('Tag')).toHaveDisplayValue('customer')
+  // Nothing to stop yet, and nothing to save until the tag has a value.
+  expect(screen.queryByRole('button', { name: 'Stop looking at tags' })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+  await user.type(value, 'shop')
+  await user.click(screen.getByRole('button', { name: 'Save' }))
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+  expect(calls.filter((call) => call.method === 'PUT').map((call) => call.body)).toEqual([
+    {
+      target_kind: 'test',
+      filter: {
+        match: 'all',
+        mode: 'include',
+        conditions: [{ field: 'tag.customer', op: 'eq', values: ['shop'] }],
+      },
+    },
+  ])
+})
+
+test('the short form adds and removes tags and hands them to the full editor', async () => {
+  const { state } = backend()
+  state.filter = { conditions: [{ field: 'tag.customer', op: 'eq', values: ['shop'] }] }
+  const user = userEvent.setup()
+  editor()
+  expect(await screen.findByLabelText('is')).toHaveValue('shop')
+  await user.click(screen.getByRole('button', { name: 'Add another' }))
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+  await user.type(screen.getAllByLabelText('is')[1], 'web')
+  await user.click(screen.getAllByRole('button', { name: 'Take customer off' })[0])
+  expect(screen.getByLabelText('is')).toHaveValue('web')
+  expect(screen.getByRole('button', { name: 'Take customer off' })).toBeDisabled()
+  await user.click(screen.getByRole('button', { name: 'More conditions' }))
+  expect(screen.getByLabelText('Condition 1.1 value 1')).toHaveValue('web')
 })
 
 test('a writer without metadata reads can explicitly clear without requesting previous criteria', async () => {
   const { calls } = backend()
   const user = userEvent.setup()
-  editor(identity('tenant-a', ['alert.read', 'alert.write']))
-  expect(screen.queryByRole('button', { name: 'Load current criteria' })).toBeNull()
-  await user.click(screen.getByRole('button', { name: 'Clear tag filter' }))
+  const { onClose } = editor(identity('tenant-a', ['alert.read', 'alert.write']))
+  expect(screen.getByText(/To see the tags you need the rights/)).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+  await user.click(screen.getByRole('button', { name: 'Stop looking at tags' }))
   expect(calls).toHaveLength(0)
-  await user.click(screen.getByRole('button', { name: 'Clear criteria' }))
-  await screen.findByText(/Tag filter cleared/)
+  const confirm = await screen.findByRole('dialog', { name: 'Stop looking at tags' })
+  await user.click(within(confirm).getByRole('button', { name: 'Stop looking at tags' }))
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce())
+  expect(screen.getByText('The rule no longer looks at tags')).toBeInTheDocument()
   expect(calls).toEqual([{ method: 'DELETE', tenant: 'tenant-a', body: undefined }])
   expect(screen.queryByDisplayValue(wide)).toBeNull()
 })
 
 test('read-only and empty-vocabulary states cannot submit mutations or invent a field', async () => {
   const { state, calls } = backend()
-  const user = userEvent.setup()
-  const change = editor(
+  const { change } = editor(
     identity(
       'tenant-a',
       grants.filter((key) => key !== 'alert.write'),
     ),
   )
-  await user.click(screen.getByRole('button', { name: 'Load current criteria' }))
   await screen.findByLabelText('Condition 1.1.1 value 1')
-  expect(screen.getByRole('button', { name: 'Save current criteria' })).toBeDisabled()
-  expect(screen.getByRole('button', { name: 'Clear tag filter' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+  expect(screen.getByRole('button', { name: 'Stop looking at tags' })).toBeDisabled()
   expect(
     screen.getByLabelText('Condition 1.1.1 value 1').closest('fieldset[disabled]'),
   ).not.toBeNull()
   expect(calls.every((call) => call.method === 'GET')).toBe(true)
   state.empty = true
   change(identity())
-  await user.click(screen.getByRole('button', { name: 'Load current criteria' }))
-  await screen.findByText('No test tag keys')
-  expect(screen.getByRole('button', { name: 'Add condition to group 1' })).toBeDisabled()
-  expect(screen.getByRole('button', { name: 'Save current criteria' })).toBeDisabled()
+  await screen.findByText(/No tag exists yet/)
+  expect(screen.getByRole('link', { name: 'Go to the tests' })).toHaveAttribute('href', '/targets')
+  expect(screen.queryByRole('button', { name: /Add condition|Add another/ })).toBeNull()
+  expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
 })
 
 test('a late response cannot cross tenant, actor or current permission changes', async () => {
@@ -218,25 +283,25 @@ test('a late response cannot cross tenant, actor or current permission changes',
     'fetch',
     vi.fn(() => pending),
   )
-  const user = userEvent.setup()
-  const change = editor()
-  await user.click(screen.getByRole('button', { name: 'Load current criteria' }))
+  const { change } = editor()
+  await screen.findByText('Reading the tags…')
+  const { state, calls } = backend()
+  state.filter = { conditions: [{ field: 'tag.customer', op: 'eq', values: ['of tenant b'] }] }
   change(identity('tenant-b'))
   finish(jsonResponse(fixture('tenant-a', nested)))
-  await waitFor(() =>
-    expect(screen.getByRole('button', { name: 'Load current criteria' })).toBeEnabled(),
-  )
+  await screen.findByDisplayValue('of tenant b')
   expect(screen.queryByDisplayValue(wide)).toBeNull()
-  const { calls } = backend()
-  await user.click(screen.getByRole('button', { name: 'Load current criteria' }))
-  await screen.findByLabelText('Condition 1.1.1 value 1')
-  expect(calls[0].tenant).toBe('tenant-b')
+  expect(calls.map((call) => call.tenant)).toEqual(['tenant-b'])
   change({
     ...identity('tenant-b'),
     user: { id: 'new-actor', name: 'New actor', email: 'new@example.test' },
   })
-  expect(screen.queryByDisplayValue(wide)).toBeNull()
+  // The new person's own read, not what the one before was shown.
+  expect(screen.queryByDisplayValue('of tenant b')).toBeNull()
+  await screen.findByDisplayValue('of tenant b')
+  expect(calls).toHaveLength(2)
   change(identity('tenant-b', ['alert.read', 'alert.write']))
-  expect(screen.queryByRole('button', { name: 'Load current criteria' })).toBeNull()
-  expect(screen.queryByDisplayValue(wide)).toBeNull()
+  expect(screen.queryByDisplayValue('of tenant b')).toBeNull()
+  expect(screen.getByText(/To see the tags you need the rights/)).toBeInTheDocument()
+  expect(calls).toHaveLength(2)
 })

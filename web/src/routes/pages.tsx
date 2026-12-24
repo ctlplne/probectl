@@ -321,7 +321,7 @@ export function TargetsPage() {
               label="Find"
               value={q}
               onChange={(e) => setFilter({ q: e.target.value })}
-              placeholder="name, address or tag"
+              placeholder="name or tag"
             />
             <Select
               label="Type"

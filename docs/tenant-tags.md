@@ -18,7 +18,8 @@ In **Targets & Tests**, open the menu of a test, choose **Tags**, and enter a ta
 value, such as `service` and `shop`. Nothing has to be prepared: a key that is new is
 defined, and a tenant without any network gets a first one, `Main / default`. The tags show
 under the test's name. Click one, or type `service:shop` into **Find**, to see the tests that
-share it. An [alert](glossary.md#alert) rule can then pick its tests by the tag.
+share it. An [alert](glossary.md#alert) rule can then pick its tests by the tag: in
+**Alerts**, open the menu of a rule and choose **Only for tests with a tag**.
 
 The command line and the API do the same in one call. It replaces the tags that people gave
 the test, so name all that it should keep:

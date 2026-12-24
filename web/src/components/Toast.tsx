@@ -71,6 +71,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         className="pointer-events-none fixed inset-x-0 bottom-0 z-toast flex flex-col items-center gap-2 p-4"
         role="region"
         aria-label="Notifications"
+        data-messages={toasts.length || undefined}
       >
         {toasts.map((t) => (
           <div

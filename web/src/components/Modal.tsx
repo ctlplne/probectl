@@ -77,9 +77,9 @@ export function Modal({
           {children}
         </div>
         {footer ? (
-          <footer className="flex shrink-0 items-center justify-end gap-2 border-t border-border px-panel-padding py-3">
+          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border px-panel-padding py-3">
             {footer}
-          </footer>
+          </div>
         ) : null}
       </div>
     </div>,

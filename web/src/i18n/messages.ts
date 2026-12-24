@@ -1676,6 +1676,31 @@ const en = {
   'attack.block.message.rate': ', about {rate}',
   'alerts.rule.inline': 'Only this rule also sends to: {channels}.',
   'alerts.rule.inline.remove': 'Stop that',
+  'alertTags.title': 'Which tests does {rule} watch?',
+  'alertTags.what':
+    'Only the tests that have all of these tags. A test that gets them later is watched from then on, and one that loses them no longer is.',
+  'alertTags.is': 'is',
+  'alertTags.full': 'More conditions',
+  'alertTags.loading': 'Reading the tags…',
+  'alertTags.error':
+    'The tags could not be read or saved, and nothing of them is shown any more. Perhaps you lost a right that this needs, or a tag that the rule uses was deleted.',
+  'alertTags.again': 'Try again',
+  'alertTags.refused':
+    'To see the tags you need the rights alert.read, tags.read, test.read and metrics.read.',
+  'alertTags.none': 'No tag exists yet. Open the menu of a test and choose Tags.',
+  'alertTags.noneLink': 'Go to the tests',
+  'alertTags.saved': 'The rule watches the tests with these tags',
+  'alertTags.cleared': 'The rule no longer looks at tags',
+  'alertTags.clear': 'Stop looking at tags',
+  'alertTags.clearText':
+    'From then on tags make no difference to this rule. Everything else about it stays the same.',
+  'alertTags.details': 'For support',
+  'alertTags.rights':
+    'The rule reads tags with the rights of the person who saved it here, checked at each evaluation. If that person loses them, it picks no test.',
+  'alertTags.revision': 'Revision of the tags',
+  'alertTags.readAt': 'Read at',
+  'alertTags.savedRevision': 'Saved with revision',
+  'alertTags.savedBy': 'Saved by',
   'alerts.rule.only': 'Only for {match}.',
   'tokens.title': 'API tokens',
   'tokens.description':

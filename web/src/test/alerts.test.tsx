@@ -447,6 +447,10 @@ describe('alerting surface (S-FE1)', () => {
 
   test('opens the current test-tag editor from an owned metric rule', async () => {
     const { fetcher, state } = alertsBackend()
+    state.rules = [
+      { ...state.rules[0], metric: 'probectl_probe_rtt_avg_ms' },
+      { ...state.rules[0], id: 'r2', name: 'port errors', metric: 'probectl_device_if_errors' },
+    ]
     vi.stubGlobal('fetch', fetcher)
     renderApp('/alerts', {
       me: {
@@ -454,9 +458,16 @@ describe('alerting surface (S-FE1)', () => {
         permissions: ['alert.read', 'alert.write', 'tags.read', 'test.read', 'metrics.read'],
       },
     })
+    // A rule about anything else than a test could never match one.
+    await userEvent.click(await screen.findByRole('button', { name: 'Actions for port errors' }))
+    expect(await screen.findByRole('menuitem', { name: 'View as YAML' })).toBeInTheDocument()
+    expect(screen.queryByRole('menuitem', { name: 'Only for tests with a tag' })).toBeNull()
+    await userEvent.keyboard('{Escape}')
     await userEvent.click(await ruleAction('rtt high', 'Only for tests with a tag'))
-    const dialog = await screen.findByRole('dialog', { name: 'Current test tags: rtt high' })
-    expect(within(dialog).getByRole('button', { name: 'Load current criteria' })).toBeEnabled()
+    const dialog = await screen.findByRole('dialog', {
+      name: 'Which tests does rtt high watch?',
+    })
+    expect(within(dialog).getByRole('button', { name: 'Save' })).toBeInTheDocument()
     expect(state.requests.filter((r) => r.method !== 'GET')).toHaveLength(0)
   })
 

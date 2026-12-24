@@ -465,6 +465,11 @@ export async function runTestTagContextChecks({
             );
             if (!record.theme_verified)
               throw Error("requested theme was not active");
+            // The list of tests reads the tags of its own rows, once. What the
+            // open result asks for comes after this and is judged apart.
+            const readByList = await page.evaluate(
+              () => window.__probectlTestTagProof.requests.length,
+            );
             if (surface === "results") {
               // Row actions live behind one menu button (blind test F2).
               await page
@@ -621,18 +626,19 @@ export async function runTestTagContextChecks({
             const requests = await page.evaluate(
               () => window.__probectlTestTagProof.requests,
             );
+            record.list_reads = readByList;
             record.request_ids_verified =
-              mode === "ready"
-                ? requests.length === 2 &&
-                  requests.every(
-                    (entry) =>
-                      entry.method === "POST" &&
-                      Object.keys(entry.body).length === 1 &&
-                      JSON.stringify(entry.body.test_ids) ===
-                        JSON.stringify([testID]),
-                  )
-                : requests.length === 0;
-            record.no_metadata_request = requests.length === 0;
+              readByList ===
+                (surface === "results" && mode !== "missing-grant" ? 1 : 0) &&
+              requests.length === readByList + (mode === "ready" ? 2 : 0) &&
+              requests.every(
+                (entry) =>
+                  entry.method === "POST" &&
+                  Object.keys(entry.body).length === 1 &&
+                  JSON.stringify(entry.body.test_ids) ===
+                    JSON.stringify([testID]),
+              );
+            record.no_metadata_request = requests.length === readByList;
             if (!record.request_ids_verified)
               throw Error(
                 "result tag read used a target/fact hint or wrong test ID",

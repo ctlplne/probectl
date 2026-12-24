@@ -1700,6 +1700,31 @@ export const es: Catalog = {
   'attack.block.message.rate': ', unos {rate}',
   'alerts.rule.inline': 'Solo esta regla envía también a: {channels}.',
   'alerts.rule.inline.remove': 'Dejar de hacerlo',
+  'alertTags.title': '¿Qué pruebas vigila {rule}?',
+  'alertTags.what':
+    'Solo las pruebas que tienen todas estas etiquetas. Una prueba que las recibe después se vigila desde entonces, y una que las pierde deja de vigilarse.',
+  'alertTags.is': 'es',
+  'alertTags.full': 'Más condiciones',
+  'alertTags.loading': 'Leyendo las etiquetas…',
+  'alertTags.error':
+    'No se pudieron leer ni guardar las etiquetas y ya no se muestra nada de ellas. Quizá perdió un permiso necesario, o se eliminó una etiqueta que usa la regla.',
+  'alertTags.again': 'Intentar de nuevo',
+  'alertTags.refused':
+    'Para ver las etiquetas necesita los permisos alert.read, tags.read, test.read y metrics.read.',
+  'alertTags.none': 'Aún no hay ninguna etiqueta. Abra el menú de una prueba y elija Etiquetas.',
+  'alertTags.noneLink': 'Ir a las pruebas',
+  'alertTags.saved': 'La regla vigila las pruebas con estas etiquetas',
+  'alertTags.cleared': 'La regla ya no mira las etiquetas',
+  'alertTags.clear': 'Dejar de mirar las etiquetas',
+  'alertTags.clearText':
+    'Desde entonces las etiquetas no cambian nada en esta regla. Todo lo demás sigue igual.',
+  'alertTags.details': 'Para soporte',
+  'alertTags.rights':
+    'La regla lee las etiquetas con los permisos de quien la guardó aquí, comprobados en cada evaluación. Si esa persona los pierde, no elige ninguna prueba.',
+  'alertTags.revision': 'Revisión de las etiquetas',
+  'alertTags.readAt': 'Leído',
+  'alertTags.savedRevision': 'Guardado con la revisión',
+  'alertTags.savedBy': 'Guardado por',
   'alerts.rule.only': 'Solo para {match}.',
   'tokens.title': 'Tokens de API',
   'tokens.description':

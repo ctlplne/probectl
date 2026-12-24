@@ -370,16 +370,18 @@ export async function runAlertTagChecks({
             await detail.press("Escape");
             await detail.waitFor({ state: "hidden" });
           }
-          await page
-            .getByRole("table", { name: "Alert rules", exact: true })
-            .getByRole("button", {
-              name: "Actions for Tag criterion rule",
-              exact: true,
-            })
-            .click();
           const opener = page.getByRole("menuitem", {
             name: /^(Change the tests it watches|Only for tests with a tag)$/,
           });
+          const openMenu = () =>
+            page
+              .getByRole("table", { name: "Alert rules", exact: true })
+              .getByRole("button", {
+                name: "Actions for Tag criterion rule",
+                exact: true,
+              })
+              .click();
+          await openMenu();
           if (mode === "missing-grant") {
             record.no_disclosure = (await opener.count()) === 0;
             if (!record.no_disclosure)
@@ -388,7 +390,15 @@ export async function runAlertTagChecks({
           } else {
             await opener.click();
             const dialog = page.getByRole("dialog", {
-              name: "Current test tags: Tag criterion rule",
+              name: "Which tests does Tag criterion rule watch?",
+              exact: true,
+            });
+            const save = dialog.getByRole("button", {
+              name: "Save",
+              exact: true,
+            });
+            const ignoreTags = dialog.getByRole("button", {
+              name: "Stop looking at tags",
               exact: true,
             });
             if (mode === "foreign") {
@@ -397,21 +407,12 @@ export async function runAlertTagChecks({
                 throw Error("foreign rule acquired metadata editor");
               await inspect("no-disclosure");
             } else if (mode === "clear-only") {
-              await dialog.waitFor();
-              if (
-                await dialog
-                  .getByRole("button", {
-                    name: "Load current criteria",
-                    exact: true,
-                  })
-                  .count()
-              )
-                throw Error("clear-only user acquired metadata read");
               await dialog
-                .getByRole("button", { name: "Clear tag filter", exact: true })
-                .click();
+                .getByText(/To see the tags you need the rights/)
+                .waitFor();
+              await ignoreTags.click();
               const confirm = page.getByRole("dialog", {
-                name: "Clear tag filter",
+                name: "Stop looking at tags",
                 exact: true,
               });
               await confirm.waitFor();
@@ -420,30 +421,25 @@ export async function runAlertTagChecks({
               );
               await inspect("confirm");
               await confirm
-                .getByRole("button", { name: "Clear criteria", exact: true })
-                .click();
-              await dialog
-                .getByText(
-                  "Tag filter cleared. The rule uses its ordinary metric selection.",
-                  { exact: true },
-                )
-                .waitFor();
-              await inspect("cleared");
-            } else {
-              await dialog
                 .getByRole("button", {
-                  name: "Load current criteria",
+                  name: "Stop looking at tags",
                   exact: true,
                 })
                 .click();
+              await page
+                .getByText("The rule no longer looks at tags", { exact: true })
+                .waitFor();
+              await dialog.waitFor({ state: "hidden" });
+              await inspect("cleared");
+            } else {
               const value = dialog.getByLabel("Condition 1.1.1 value 1", {
                 exact: true,
               });
+              const clocks = dialog.getByText(revision, { exact: true });
               await value.waitFor();
               record.full_value_exact =
                 (await value.inputValue()) === "🌐".repeat(24000) &&
-                (await dialog.getByText(revision, { exact: true }).count()) ===
-                  2;
+                (await clocks.count()) === 2;
               if (
                 !record.full_value_exact ||
                 (await dialog
@@ -455,18 +451,8 @@ export async function runAlertTagChecks({
                 );
               if (mode === "read-only") {
                 record.mutations_disabled =
-                  (await dialog
-                    .getByRole("button", {
-                      name: "Save current criteria",
-                      exact: true,
-                    })
-                    .isDisabled()) &&
-                  (await dialog
-                    .getByRole("button", {
-                      name: "Clear tag filter",
-                      exact: true,
-                    })
-                    .isDisabled()) &&
+                  (await save.isDisabled()) &&
+                  (await ignoreTags.isDisabled()) &&
                   (await value.isDisabled());
                 if (!record.mutations_disabled)
                   throw Error("read-only metadata controls mutate");
@@ -476,13 +462,8 @@ export async function runAlertTagChecks({
                 await dialog
                   .getByLabel("Condition 1.2.1 value 1", { exact: true })
                   .fill("changed$");
-                await dialog
-                  .getByRole("button", {
-                    name: "Save current criteria",
-                    exact: true,
-                  })
-                  .click();
-                await value.waitFor();
+                await save.click();
+                await dialog.waitFor({ state: "hidden" });
                 record.saved_input_exact = await page.evaluate(() => {
                   const put = window.__probectlAlertTagProof.requests.filter(
                     (r) => r.method === "PUT",
@@ -499,37 +480,24 @@ export async function runAlertTagChecks({
                       "changed$"
                   );
                 });
-                if (
-                  !record.saved_input_exact ||
-                  (await value.inputValue()) !== "🌐".repeat(24000)
-                )
+                if (!record.saved_input_exact)
                   throw Error("saved alert criteria lost full nested input");
                 await inspect("saved");
+                // The next one to open it may no longer read the tags.
                 await page.evaluate(() => {
                   window.__probectlAlertTagProof.refuse = true;
                 });
+                await openMenu();
+                await opener.click();
                 await dialog
-                  .getByRole("button", {
-                    name: "Refresh current criteria",
-                    exact: true,
-                  })
-                  .click();
-                await dialog
-                  .getByText(/Previous criteria have been cleared/)
+                  .getByText(/nothing of them is shown any more/)
                   .waitFor();
                 record.refusal_cleared =
                   (await value.count()) === 0 &&
-                  (await dialog
-                    .getByText(revision, { exact: true })
-                    .count()) === 0 &&
-                  (await dialog
-                    .getByRole("button", {
-                      name: "Save current criteria",
-                      exact: true,
-                    })
-                    .count()) === 0;
+                  (await clocks.count()) === 0 &&
+                  (await save.isDisabled());
                 if (!record.refusal_cleared)
-                  throw Error("refused alert refresh retained old criteria");
+                  throw Error("refused alert read retained old criteria");
                 await inspect("refused");
               }
             }
@@ -542,7 +510,7 @@ export async function runAlertTagChecks({
           const methods = observed.requests.map((r) => r.method);
           const expected =
             mode === "ready"
-              ? ["GET", "PUT", "GET", "GET"]
+              ? ["GET", "PUT", "GET"]
               : mode === "read-only"
                 ? ["GET"]
                 : mode === "clear-only"
