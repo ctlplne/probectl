@@ -68,7 +68,7 @@ the ingest surface is that connection, described next.
    or agent field. The control plane reads the [tenant](glossary.md#tenant)
    and agent from the certificate, checks that the serial was issued to that
    agent and that the agent is not revoked, and rejects the request
-   otherwise ([`entity_evidence.go:255-284`](../internal/agenttransport/entity_evidence.go)).
+   otherwise ([`entity_evidence.go:241-270`](../internal/agenttransport/entity_evidence.go)).
    It then requires that the certificate names the same source reference you
    sent, and that tenant, agent and serial match
    ([`resolver_dns.go:81-92`](../internal/agenttransport/resolver_dns.go)).
@@ -123,7 +123,7 @@ command does not delete or protect it.
    `probectl entities sources-assign`, with a body that holds `agent_id`,
    `source_kind` set to `dns_resolver`, your `source_ref`, `context_id` and
    `anchor_entity_id` set to the device UUID
-   ([`surfaces.go:252-253`](../internal/cli/surfaces.go)). The source
+   ([`surfaces.go:253-254`](../internal/cli/surfaces.go)). The source
    reference is 1 to 128 characters of letters, digits, `.`, `-` and `_`,
    and cannot start with a punctuation mark
    ([`closed_file.go:143-155`](../internal/threat/dnstap/closed_file.go)).
@@ -252,7 +252,7 @@ not one per minute ([`resolver_dns.go:163-176`](../internal/agenttransport/resol
 
 The detector is part of [NDR](glossary.md#ndr) (network detection and response; see [Configuration](configuration.md#ndr-lite-detection)). It runs only when `PROBECTL_NDR_ENABLED` and
 `PROBECTL_DNSTAP_PRESSURE_ENABLED` are both on
-([`builders.go:1075-1079`](../cmd/probectl-control/builders.go)). The three
+([`builders.go:1107-1111`](../cmd/probectl-control/builders.go)). The three
 floors are `PROBECTL_DNSTAP_MIN_RESPONSES`, `PROBECTL_DNSTAP_MIN_ERRORS` and
 `PROBECTL_DNSTAP_ERROR_SHARE_BP`. Their defaults and ranges live in
 [Configuration](configuration.md#ndr-lite-detection). The signal is
@@ -421,7 +421,7 @@ The status names in the table are [gRPC](glossary.md#grpc) status codes: the err
 | File changes while it is read | `capture changed during the read` | [`dnstap.go:100-102`](../internal/cli/dnstap.go) |
 | Window is not whole minutes, is over 120 minutes, or ends in the future or over 24 hours ago | Error | [`closed_file.go:54-59`](../internal/threat/dnstap/closed_file.go), [`closed_file.go:130`](../internal/threat/dnstap/closed_file.go) |
 | Certificate, key or CA missing or unreadable | `verified resolver evidence identity is unavailable` | [`dnstap.go:106-109`](../internal/cli/dnstap.go) |
-| Certificate not issued to the agent, or revoked | `Unauthenticated` or `PermissionDenied` | [`entity_evidence.go:273-282`](../internal/agenttransport/entity_evidence.go) |
+| Certificate not issued to the agent, or revoked | `Unauthenticated` or `PermissionDenied` | [`entity_evidence.go:259-268`](../internal/agenttransport/entity_evidence.go) |
 | Peer is not a verified TLS peer, or the source reference is not the certificate's | `Unauthenticated` | [`resolver_dns.go:81-92`](../internal/agenttransport/resolver_dns.go) |
 | Tenant over its evidence rate, or 100,000 stored minutes reached | `ResourceExhausted` | [`resolver_dns.go:93-95`](../internal/agenttransport/resolver_dns.go), [`resolver_dns.go:139-140`](../internal/agenttransport/resolver_dns.go) |
 | No active source assignment | `FailedPrecondition` | [`resolver_dns.go:133-134`](../internal/agenttransport/resolver_dns.go) |

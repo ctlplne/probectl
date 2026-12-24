@@ -94,17 +94,17 @@ Cross-tenant leakage is the failure the project ranks highest ([Threat
 model](security/threat-model.md#what-probectl-protects)). A database login that
 bypasses RLS would turn one SQL injection into a read of the whole database, so
 the [control plane](glossary.md#control-plane) checks its own login role at startup
-([`posture.go`](../internal/tenancy/posture.go), lines 51-57).
+([`posture.go`](../internal/tenancy/posture.go), lines 55-61).
 
 **Where it is enforced**
 
 | Check | What it does | Where |
 | --- | --- | --- |
-| Tenant transaction | `InTenant` takes the tenant from the request context and returns `ErrNoTenant` when there is none. It then assumes the least-privilege application role and sets the session's tenant before any statement runs. | [`tenancy.go`](../internal/tenancy/tenancy.go), lines 120-128, 143-148, 170, 192 |
+| Tenant transaction | `InTenant` takes the tenant from the request context and returns `ErrNoTenant` when there is none. It then assumes the least-privilege application role and sets the session's tenant before any statement runs. | [`tenancy.go`](../internal/tenancy/tenancy.go), lines 150-158, 173-178, 200, 222 |
 | Table policy | The tenancy migration forces the RLS policy on each tenant table, so the table owner is not exempt. | [0002_tenancy_core.sql](../migrations/0002_tenancy_core.sql), line 95 |
-| Login role at startup | The control plane refuses to start when its Postgres login is a superuser or has the `BYPASSRLS` attribute. | [`posture.go`](../internal/tenancy/posture.go), lines 59-82 |
-| Standing suite | `make test-isolation` runs every test tagged `isolation` with the race detector. The CI job `cross-tenant-isolation` runs it. `TestCrossTenantIsolation` proves that a raw query with no tenant predicate still returns only the caller's rows. | [`Makefile`](../Makefile), lines 177-179; [ci.yml](../.github/workflows/ci.yml), lines 1363 (job), 1472-1477 (run step); [`isolation_gate_test.go`](../internal/tenancy/isolation_gate_test.go), line 68 |
-| AI and MCP order | The query engine takes the tenant from the signed-in principal, never from the query, then checks RBAC, then the ABAC deny rules. The MCP server answers a request with no tenant with an error and learns nothing more. | [`engine.go`](../internal/ai/engine.go), lines 94-110, 174-182 (ABAC override); [`server.go`](../internal/ai/mcp/server.go), lines 160-182 |
+| Login role at startup | The control plane refuses to start when its Postgres login is a superuser or has the `BYPASSRLS` attribute. | [`posture.go`](../internal/tenancy/posture.go), lines 63-89 |
+| Standing suite | `make test-isolation` runs every test tagged `isolation` with the race detector. The CI job `cross-tenant-isolation` runs it. `TestCrossTenantIsolation` proves that a raw query with no tenant predicate still returns only the caller's rows. | [`Makefile`](../Makefile), lines 178-180; [ci.yml](../.github/workflows/ci.yml), lines 1464 (job), 1472-1477 (run step); [`isolation_gate_test.go`](../internal/tenancy/isolation_gate_test.go), line 68 |
+| AI and MCP order | The query engine takes the tenant from the signed-in principal, never from the query, then checks RBAC, then the ABAC deny rules. The MCP server answers a request with no tenant with an error and learns nothing more. | [`engine.go`](../internal/ai/engine.go), lines 94-110, 174-182 (ABAC override); [`server.go`](../internal/ai/mcp/server.go), lines 172-194 |
 | Break-glass | `RequestBreakGlass` opens a pending grant that a tenant admin must consent to, with a capped time to live. `BreakGlassResults` is the only telemetry read path for a provider operator, and it writes a provider audit record before it returns data. | [`service.go`](../ee/provider/service.go), lines 923-924 (consent and capped time to live), 913 (`RequestBreakGlass`), 1275-1283 (`BreakGlassResults`) |
 
 Mechanics, the three isolation models and the test inventory live in
@@ -115,7 +115,7 @@ procedure live in [Provider plane](provider-plane.md#break-glass-the-only-path-t
 
 - A deployment that sets `PROBECTL_DANGEROUS_ALLOW_SUPERUSER_DB=true` skips the
   login-role refusal. `AssertLoginRolePosture` returns nil for it
-  ([`posture.go`](../internal/tenancy/posture.go), lines 70-72). The override is for
+  ([`posture.go`](../internal/tenancy/posture.go), lines 77-79). The override is for
   non-production sandboxes.
 - [ClickHouse](glossary.md#clickhouse) reads are policy-scoped only when tenant scoping is on, and
   [Threat model: residual risks](security/threat-model.md#residual-risks) lists
@@ -155,8 +155,8 @@ and the license check needs no network ([`license.go`](../internal/license/licen
 | Check | What it does | Where |
 | --- | --- | --- |
 | Nothing leaves by default | `TestE2E` runs the release image and a synthetic agent with default settings, each inside a network namespace whose every outgoing packet is written down. It fails on an address off the test's own network and on a [DNS](glossary.md#dns) question about any name the configuration does not hold. It then plants one of each, so an empty list is proof. | [`egress_test.go`](../test/e2e/egress_test.go), [`main_linux.go`](../test/e2e/egresswatch/main_linux.go) |
-| No vendor SDK or URL | `DOCS-S02` fails the claims gate when non-test Go source in `internal`, `cmd` or `pkg` matches one of these names: posthog, sentry-go, segment.io, datadoghq, newrelic, `https://api.anthropic` or `https://api.openai`. | [check_docs_claims.sh](../scripts/check_docs_claims.sh), lines 47-55 (the pattern is line 51) |
-| No hardcoded export target | `DOCS-S09` fails the gate unless the OTLP exporter file keeps `ExporterConfig` and the text `requires an endpoint URL`, and contains no address that starts `https://api.`, `https://otel.` or `https://telemetry.`. | [check_docs_claims.sh](../scripts/check_docs_claims.sh), lines 116-122 (the tests are lines 118-120) |
+| No vendor SDK or URL | `DOCS-S02` fails the claims gate when non-test Go source in `internal`, `cmd` or `pkg` matches one of these names: posthog, sentry-go, segment.io, datadoghq, newrelic, `https://api.anthropic` or `https://api.openai`. | [check_docs_claims.sh](../scripts/check_docs_claims.sh), lines 48-56 (the pattern is line 52) |
+| No hardcoded export target | `DOCS-S09` fails the gate unless the OTLP exporter file keeps `ExporterConfig` and the text `requires an endpoint URL`, and contains no address that starts `https://api.`, `https://otel.` or `https://telemetry.`. | [check_docs_claims.sh](../scripts/check_docs_claims.sh), lines 117-123 (the tests are lines 119-121) |
 | Offline license check | `Verify` checks the Ed25519 signature against keys embedded in the build and fails when the build holds none. The keys come from `trusted_keys/*.pub` and an optional link-time value. | [`license.go`](../internal/license/license.go), lines 245-270; [`keys.go`](../internal/license/keys.go), lines 17-40 |
 | Remote AI is off by default | The egress gate denies every remote call unless a tenant has consented. A gate with no consent source denies all calls. | [`egressgate.go`](../internal/ai/egressgate.go), lines 17-40; [Remote-AI egress](ai-egress.md) |
 | Reseller usage is a file | The billing export writes a fixed column set as CSV (comma-separated values) or JSON Lines (one JSON object per line), and the reseller imports the file. | [`export.go`](../ee/billing/export.go), lines 17-30 (column contract), 33 (`WriteCSV`), 52-54 (`WriteJSONL`); [Metering](metering.md) |
@@ -202,7 +202,7 @@ FIPS 140-3 module. [Hardening](hardening.md#1-fips-140-3-mode) describes the FIP
 | Check | What it does | Where |
 | --- | --- | --- |
 | Import gate | The script [check_crypto_imports.sh](../scripts/check_crypto_imports.sh) searches every Go file outside `internal/crypto` for an import of a primitive package from the Go standard library's crypto tree (AES, random bytes, SHA-2, Ed25519 and the other listed ones) or of `golang.org/x/crypto`, and exits non-zero on a hit. | [check_crypto_imports.sh](../scripts/check_crypto_imports.sh), lines 12-25 |
-| CI wiring | `make lint-go` runs the gate, and the CI job `lint-go` runs `make lint-go`. | [`Makefile`](../Makefile), line 493; [ci.yml](../.github/workflows/ci.yml), lines 158-181 |
+| CI wiring | `make lint-go` runs the gate, and the CI job `lint-go` runs `make lint-go`. | [`Makefile`](../Makefile), line 494; [ci.yml](../.github/workflows/ci.yml), lines 158-181 |
 | One TLS policy | The TLS floors and cipher lists live in `internal/crypto`, so a caller builds a configuration through it. | [`tls.go`](../internal/crypto/tls.go), lines 26-129 |
 | Envelope encryption | The envelope type wraps a fresh data key under a key provider. | [`envelope.go`](../internal/crypto/envelope.go), lines 118-135 |
 
@@ -250,7 +250,7 @@ a [CSR](glossary.md#csr) (certificate signing request)
 | Tenant from the certificate | The `authenticate` wrappers read the identity from the verified certificate, and the A2A mesh handler sets the tenant with `tenancy.WithTenant` from `id.TenantID`. | [`peer.go`](../internal/agenttransport/peer.go), lines 87-102; [`a2a_mesh.go`](../internal/agenttransport/a2a_mesh.go), line 40; [`spiffe.go`](../internal/crypto/spiffe.go), line 138 |
 | No session resumption | The server turns session tickets off, so the identity checks run on every handshake and a revoked agent cannot resume. | [`tls.go`](../internal/crypto/tls.go), lines 59-70 |
 | Revocation | A revoked certificate is refused by serial number or SPIFFE identity; an already-open results stream rechecks before each frame reaches the bus. | [`peer.go`](../internal/agenttransport/peer.go), lines 104-131; [`service.go`](../internal/agenttransport/service.go) |
-| No plaintext client | The agent dials with TLS credentials only, and its setting that skips certificate checks is rejected at load. | [`client.go`](../internal/agent/client.go), line 48; [`config.go`](../internal/agent/config.go), lines 580-582 |
+| No plaintext client | The agent dials with TLS credentials only, and its setting that skips certificate checks is rejected at load. | [`client.go`](../internal/agent/client.go), line 50; [`config.go`](../internal/agent/config.go), lines 588-590 |
 
 Enrollment is in [Agent enrollment](agent/enrollment.md).
 
@@ -261,7 +261,7 @@ Enrollment is in [Agent enrollment](agent/enrollment.md).
 - The enrollment client can verify the control plane by a pinned certificate
   digest in place of a chain, for a first contact with a self-signed server. A
   mismatch refuses the connection, and there is no trust-on-first-use fallback
-  ([`identity.go`](../internal/agent/identity.go), lines 707-731).
+  ([`identity.go`](../internal/agent/identity.go), lines 704-728).
 
 ## G7-5 — Tenant boundary plus RBAC/ABAC on every path
 
@@ -289,7 +289,7 @@ check covers all three ([`engine.go`](../internal/ai/engine.go), lines 29-33).
 | Every route refuses a low-privilege caller | `TestEveryRouteRefusesAnUnderPrivilegedPrincipal` walks the route table and expects a refusal for each route that declares a permission. A second test, `TestRouteDenialCoverageCanFail`, proves the first can fail. | [`authz_route_denial_test.go`](../internal/control/authz_route_denial_test.go), lines 47, 141 |
 | The spec matches the routes | `TestOpenAPISecurityModelMatchesRoutes` checks that the OpenAPI document declares how each operation is authenticated and which permission it needs. | [`openapi_authz_test.go`](../internal/control/openapi_authz_test.go), lines 160-180 |
 | AI queries | The engine returns `ErrNoTenant` for a principal with no tenant, then checks the permission for the query's domain, then the ABAC deny override. | [`engine.go`](../internal/ai/engine.go), lines 94-110, 174-182 |
-| MCP tools | A tool call checks the tenant, then the tool's permission, then the tenant's ABAC policy. A policy that cannot load fails the call. | [`server.go`](../internal/ai/mcp/server.go), lines 160-182, 373-401; [MCP](mcp.md#how-a-tool-call-is-checked) |
+| MCP tools | A tool call checks the tenant, then the tool's permission, then the tenant's ABAC policy. A policy that cannot load fails the call. | [`server.go`](../internal/ai/mcp/server.go), lines 172-194, 385-413; [MCP](mcp.md#how-a-tool-call-is-checked) |
 
 The query layer's two-level scoping is in [AI query](ai-query.md#two-level-scoping-tenant-first-then-rbac).
 
@@ -334,7 +334,7 @@ every commit.
 | Secret scan | The CI job `secret-scan` runs gitleaks (a secret scanner) over every reachable commit, with an allowlist in `.gitleaks.toml`. | [ci.yml](../.github/workflows/ci.yml), lines 88 (job), 102-105 (scan steps) |
 | Envelope encryption | Each value gets a fresh data key. The data key is wrapped by the key provider. The ciphertext is AES-256-GCM with a nonce prefix. | [`envelope.go`](../internal/crypto/envelope.go), lines 118-135 |
 | Agent keys stay on the agent | Enrollment is CSR-based, the private key never leaves the agent, and the server ignores extensions the CSR requests. | [`enroll.go`](../internal/enroll/enroll.go), lines 9-17 |
-| Plaintext at rest refused | Without a configured key, the control plane refuses to start unless the operator sets the keyless development switch. | [`builders.go`](../cmd/probectl-control/builders.go), lines 937, 941-943 |
+| Plaintext at rest refused | Without a configured key, the control plane refuses to start unless the operator sets the keyless development switch. | [`builders.go`](../cmd/probectl-control/builders.go), lines 940, 944-946 |
 
 The resolver, the logging and URL rules, and file modes are in [Secrets](secrets.md).
 Key custody is in [BYOK](byok.md).
@@ -416,7 +416,7 @@ accountable for it ([`remediation.go`](../ee/remediation/remediation.go), lines 
 
 | Check | What it does | Where |
 | --- | --- | --- |
-| No executor | `DOCS-S04` fails the claims gate when Go source under `internal`, `ee` or `cmd` defines an apply, enact or push remediation function, dials [SSH](glossary.md#ssh), or commits over NETCONF (a protocol for changing device configuration). | [check_docs_claims.sh](../scripts/check_docs_claims.sh), lines 71-78 |
+| No executor | `DOCS-S04` fails the claims gate when Go source under `internal`, `ee` or `cmd` defines an apply, enact or push remediation function, dials [SSH](glossary.md#ssh), or commits over NETCONF (a protocol for changing device configuration). | [check_docs_claims.sh](../scripts/check_docs_claims.sh), lines 72-79 |
 | Propose never approves | `Propose` files the proposal in state `proposed`, runs the read-only dry run, and marks an unknown blast radius as unknown. | [`remediation.go`](../ee/remediation/remediation.go), lines 103-157 |
 | Approval gates | `Approve` refuses when approvals are off, when the proposal is not in state `proposed`, when the approver is the proposer, when the blast radius is unknown or above the limit, and for the routing-review kinds, which must be approved from their exact review (lines 184-186). A refusal for self-approval, an unavailable proposer identity, an unknown blast radius or an over-limit blast radius writes an `approve_blocked` audit entry. | [`remediation.go`](../ee/remediation/remediation.go), lines 173-225 |
 | eBPF programs observe only | `TestBPFProgramsAreObserveOnly` parses the C sources and fails when a program attaches a non-observation hook or calls a traffic-altering helper. | [`observeonly_test.go`](../internal/ebpf/observeonly_test.go), lines 22-77 |
@@ -456,10 +456,10 @@ surface ([`ndr.go`](../internal/threat/ndr.go), lines 17-18).
 | Check | What it does | Where |
 | --- | --- | --- |
 | Signals only | The detection engine emits `incident.Signal` values. The package has no enforcement surface. | [`ndr.go`](../internal/threat/ndr.go), lines 15-26 |
-| Confidence and suppression | Each detector scores a confidence from a base value and its evidence, and keeps a per-rule, per-entity suppression window. | [`ndr.go`](../internal/threat/ndr.go), lines 280, 294, 390 |
+| Confidence and suppression | Each detector scores a confidence from a base value and its evidence, and keeps a per-rule, per-entity suppression window. | [`ndr.go`](../internal/threat/ndr.go), lines 283, 297, 393 |
 | Mutes | A tenant can mute a kind, a target or both, for indicator, behavioral and certificate detections alike. | [`detection_mutes.go`](../internal/control/detection_mutes.go), `TestDetectionMuteSilencesOneTenantUntilItEnds` |
-| Claims gate | `DOCS-S07` fails unless the docs keep the confidence-scored signals wording and the code keeps the `detector.confidence` attribute and a `Confidence` field. | [check_docs_claims.sh](../scripts/check_docs_claims.sh), lines 97-102 |
-| Non-goal stays visible | `DOCS-S08` fails unless the limitations page keeps the inline IPS and firewall non-goal. | [check_docs_claims.sh](../scripts/check_docs_claims.sh), lines 104-111 |
+| Claims gate | `DOCS-S07` fails unless the docs keep the confidence-scored signals wording and the code keeps the `detector.confidence` attribute and a `Confidence` field. | [check_docs_claims.sh](../scripts/check_docs_claims.sh), lines 98-103 |
+| Non-goal stays visible | `DOCS-S08` fails unless the limitations page keeps the inline IPS and firewall non-goal. | [check_docs_claims.sh](../scripts/check_docs_claims.sh), lines 105-112 |
 
 The detectors and tuning are in [NDR-lite](ndr.md). Threat-intelligence matching is in
 [Threat intelligence](threat-intel.md#the-one-rule-that-shapes-everything-a-signal-not-an-ips).
@@ -505,7 +505,7 @@ source](opendata-sources.md#the-open-data-rules-per-source). The main points:
 | Check | What it does | Where |
 | --- | --- | --- |
 | Tenant-agnostic enrichment | The enricher returns plain data, and the caller stores it on a tenant-scoped record. | [`source.go`](../internal/opendata/source.go), lines 12-19 |
-| Degrade, never break | `runSource` turns a timeout, an error or a panic into a degraded status and skips the source. | [`enricher.go`](../internal/opendata/enricher.go), lines 93-106, 188-214; `TestEnricherDegradesOnFailure`, [`enricher_test.go`](../internal/opendata/enricher_test.go), line 74 |
+| Degrade, never break | `runSource` turns a timeout, an error or a panic into a degraded status and skips the source. | [`enricher.go`](../internal/opendata/enricher.go), lines 98-113, 259-285; `TestEnricherDegradesOnFailure`, [`enricher_test.go`](../internal/opendata/enricher_test.go), line 74 |
 | Validated TLS | Network sources build their client with `crypto.HardenedHTTPClient`, which keeps certificate validation on. | [`peeringdb.go`](../internal/opendata/peeringdb.go), line 44; [`intelsource.go`](../internal/opendata/intelsource.go), line 81 |
 | Untrusted content | Responses are read through a size limit. | [`peeringdb.go`](../internal/opendata/peeringdb.go), line 108; [`intelsource.go`](../internal/opendata/intelsource.go), line 60 |
 | Terms recorded | Each source carries an `AUP` (acceptable-use policy) record with license, attribution and a commercial-use rating. | [`source.go`](../internal/opendata/source.go), lines 40-65 |
@@ -592,8 +592,8 @@ The rule text allows TLS 1.2 and prefers 1.3. The code sets these floors:
 
 - Own listeners and probectl-to-probectl clients (API, OTLP and MCP servers, agent mTLS, the enrollment client): TLS 1.3 ([`tls.go`](../internal/crypto/tls.go), lines 59-70, 76-84, 129).
 - The shared outbound client (remote AI, open-data fetches, [gNMI](glossary.md#gnmi) device connections): TLS 1.2 floor ([`tls.go`](../internal/crypto/tls.go), lines 40-53, 102, 108-110).
-- The HTTP and DNS-over-TLS [canary](glossary.md#canary) probes build their own `tls.Config` with a TLS 1.2 floor ([`http.go`](../internal/canary/http.go), line 333; [`dns.go`](../internal/canary/dns.go), line 234).
-- The enrollment client starts from the TLS 1.3 client policy and swaps chain verification for a pin check when a pin is set ([`identity.go`](../internal/agent/identity.go), lines 712, 720).
+- The HTTP and DNS-over-TLS [canary](glossary.md#canary) probes build their own `tls.Config` with a TLS 1.2 floor ([`http.go`](../internal/canary/http.go), line 363; [`dns.go`](../internal/canary/dns.go), line 234).
+- The enrollment client starts from the TLS 1.3 client policy and swaps chain verification for a pin check when a pin is set ([`identity.go`](../internal/agent/identity.go), lines 709, 717).
 
 Certificate validation is on in each, except where the exceptions below say
 otherwise. [Hardening](hardening.md) is the home of the full TLS posture.
@@ -602,15 +602,15 @@ otherwise. [Hardening](hardening.md) is the home of the full TLS posture.
 
 | Check | What it does | Where |
 | --- | --- | --- |
-| HTTPS by default | A control-plane listener with no TLS configuration starts only when it binds to loopback or the operator sets `PROBECTL_ALLOW_PLAINTEXT_HTTP`, and it logs a warning when it does. | [`server.go`](../internal/control/server.go), lines 814-826, 912-919 |
-| Security headers | The control plane sets HSTS when enabled, a Content Security Policy, `X-Frame-Options: DENY` and `Referrer-Policy: no-referrer`. Cookies are secure when TLS is on or `PROBECTL_PUBLIC_TLS` says a TLS ingress fronts it. | [`middleware.go`](../internal/control/middleware.go), lines 39-86; [`config.go`](../internal/config/config.go), line 2311 |
+| HTTPS by default | A control-plane listener with no TLS configuration starts only when it binds to loopback or the operator sets `PROBECTL_ALLOW_PLAINTEXT_HTTP`, and it logs a warning when it does. | [`server.go`](../internal/control/server.go), lines 824-836, 922-929 |
+| Security headers | The control plane sets HSTS when enabled, a Content Security Policy, `X-Frame-Options: DENY` and `Referrer-Policy: no-referrer`. Cookies are secure when TLS is on or `PROBECTL_PUBLIC_TLS` says a TLS ingress fronts it. | [`middleware.go`](../internal/control/middleware.go), lines 39-86; [`config.go`](../internal/config/config.go), line 2379 |
 | OTLP receiver | The receiver refuses to build without a TLS configuration. | [`server.go`](../internal/otel/otlp/server.go), lines 53-68 |
 | Agent channel | The agent listener requires mTLS (G7-4 above). | [`server.go`](../internal/agenttransport/server.go), lines 131, 168 |
-| Datastores | Under the `multi-tenant` and `regulated` deployment profiles, the control plane refuses a Postgres URL that does not verify the server certificate, and a ClickHouse or [Prometheus](glossary.md#prometheus) endpoint that is not `https://`. | [`config.go`](../internal/config/config.go), lines 1875-1900, 1903-1950 |
-| Bus | A networked bus ([Kafka](glossary.md#kafka) or [NATS](glossary.md#nats)) without TLS fails validation unless the operator sets the development-only plaintext flag. | [`security.go`](../internal/bus/security.go), lines 60-70 |
+| Datastores | Under the `multi-tenant` and `regulated` deployment profiles, the control plane refuses a Postgres URL that does not verify the server certificate, and a ClickHouse or [Prometheus](glossary.md#prometheus) endpoint that is not `https://`. | [`config.go`](../internal/config/config.go), lines 1943-1968, 1971-2018 |
+| Bus | A networked bus ([Kafka](glossary.md#kafka) or [NATS](glossary.md#nats)) without TLS fails validation unless the operator sets the development-only plaintext flag. | [`security.go`](../internal/bus/security.go), lines 65-83 |
 | Signed senders | A GitHub change webhook is accepted only with a valid `X-Hub-Signature-256`. The OTLP receiver can require a signed, timestamped, single-use request. | [`github.go`](../internal/change/github.go), lines 20-32; [OTLP](otlp.md) |
-| Outbound validation | The shared outbound client config never sets `InsecureSkipVerify`. The agent rejects a config setting that would disable verification. | [`tls.go`](../internal/crypto/tls.go), lines 98-102; [`config.go`](../internal/agent/config.go), lines 580-582 |
-| Missing tenant | A call with no tenant in context returns `ErrNoTenant` instead of reading unscoped. | [`tenancy.go`](../internal/tenancy/tenancy.go), lines 143-148 |
+| Outbound validation | The shared outbound client config never sets `InsecureSkipVerify`. The agent rejects a config setting that would disable verification. | [`tls.go`](../internal/crypto/tls.go), lines 98-102; [`config.go`](../internal/agent/config.go), lines 588-590 |
+| Missing tenant | A call with no tenant in context returns `ErrNoTenant` instead of reading unscoped. | [`tenancy.go`](../internal/tenancy/tenancy.go), lines 173-178 |
 
 **Exceptions the code makes**
 
@@ -619,12 +619,12 @@ narrow, and the rule text above is unchanged.
 
 | Exception | What the code does | Where |
 | --- | --- | --- |
-| Control plane on loopback, or behind a TLS ingress | Serves plain HTTP when it binds loopback, or when `PROBECTL_ALLOW_PLAINTEXT_HTTP` is set. The opt-in is for a TLS-terminating ingress in front of the process. | [`server.go`](../internal/control/server.go), lines 814-826, 912-933 |
+| Control plane on loopback, or behind a TLS ingress | Serves plain HTTP when it binds loopback, or when `PROBECTL_ALLOW_PLAINTEXT_HTTP` is set. The opt-in is for a TLS-terminating ingress in front of the process. | [`server.go`](../internal/control/server.go), lines 824-836, 922-943 |
 | OTLP export to a local collector | The export client may be plaintext only for a loopback endpoint. A remote endpoint with the insecure flag is refused. | [`otlpexport.go`](../cmd/probectl-control/otlpexport.go), lines 26-29, 55-58 |
-| TLS posture probe | The probe that observes a server's TLS settings offers old versions and does not trust the chain, because it records what the server offers. It is an observation, not a request that carries data. | [`http.go`](../internal/canary/http.go), lines 378-386 |
-| HTTP canary certificate capture | The HTTP canary sets the standard check aside and verifies the chain itself, so it can record an invalid chain. An invalid chain still fails the probe. | [`http.go`](../internal/canary/http.go), lines 336-346 |
-| Enrollment pin | The enrollment client may check a pinned certificate digest instead of a chain, and refuses a mismatch. | [`identity.go`](../internal/agent/identity.go), lines 707-731 |
-| Flow collectors | [NetFlow](glossary.md#netflow), IPFIX and sFlow (flow export protocols) arrive over [UDP](glossary.md#tcp-and-udp) and cannot carry a certificate. The collector sets the tenant from its own configuration and ignores any tenant in a datagram. It checks each datagram's source address against the listener's `allowed_sources` list, and an empty list admits every sender. A non-loopback listener must have the list or startup is refused, so only a loopback listener can run with an empty list and accept any local sender. | [`collector.go`](../internal/flow/collector.go), lines 315, 336, 506-521; [`config.go`](../internal/flow/config.go), lines 335-336; [Flow: trust and tenant binding](flow.md#trust-and-tenant-binding) |
+| TLS posture probe | The probe that observes a server's TLS settings offers old versions and does not trust the chain, because it records what the server offers. It is an observation, not a request that carries data. | [`http.go`](../internal/canary/http.go), lines 412-420 |
+| HTTP canary certificate capture | The HTTP canary sets the standard check aside and verifies the chain itself, so it can record an invalid chain. An invalid chain still fails the probe. | [`http.go`](../internal/canary/http.go), lines 366-382 |
+| Enrollment pin | The enrollment client may check a pinned certificate digest instead of a chain, and refuses a mismatch. | [`identity.go`](../internal/agent/identity.go), lines 704-728 |
+| Flow collectors | [NetFlow](glossary.md#netflow), IPFIX and sFlow (flow export protocols) arrive over [UDP](glossary.md#tcp-and-udp) and cannot carry a certificate. The collector sets the tenant from its own configuration and ignores any tenant in a datagram. It checks each datagram's source address against the listener's `allowed_sources` list, and an empty list admits every sender. A non-loopback listener must have the list or startup is refused, so only a loopback listener can run with an empty list and accept any local sender. | [`collector.go`](../internal/flow/collector.go), lines 321, 342, 512-532; [`config.go`](../internal/flow/config.go), lines 348-349; [Flow: trust and tenant binding](flow.md#trust-and-tenant-binding) |
 | [SNMP](glossary.md#snmp) trap listener | A trap is a [UDP](glossary.md#tcp-and-udp) datagram and cannot carry a certificate. The listener is off unless `traps.enabled` is set, and it refuses to start without at least one named source. An SNMPv3 trap must carry a verified signature; an SNMPv2c trap must match the source's address and community, which cross the network readable, so the agent logs a warning for each such source. The tenant comes from the agent's own configuration. | [`trap.go`](../internal/device/trap.go); [SNMP trap authentication](device-telemetry.md#snmp-trap-authentication) |
 
 **Known limits**
@@ -632,7 +632,7 @@ narrow, and the rule text above is unchanged.
 - The eBPF health and agent metrics listeners are open items in the [threat
   model](security/threat-model.md#open-items).
 - The [Helm](glossary.md#helm) chart accepts `sslmode=require` for the Postgres URL under
-  `multi-tenant` and `regulated` ([configmap.yaml](../deploy/helm/probectl/templates/configmap.yaml), line 165), and the control plane then refuses to start
+  `multi-tenant` and `regulated` ([configmap.yaml](../deploy/helm/probectl/templates/configmap.yaml), line 166), and the control plane then refuses to start
   ([Threat model: open items](security/threat-model.md#open-items)).
 - Every TLS setting, the HSTS keys and their defaults are in
   [Hardening](hardening.md) and [Configuration](configuration.md).

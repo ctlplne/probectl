@@ -14,7 +14,7 @@ default build links `ee/` and the core-only build (`-tags probectl_core`)
 leaves it out ([`ee_attach.go:1-18`](../../cmd/probectl-control/ee_attach.go)).
 The gate is `scripts/check_editions_imports.sh`, run by `make editions-gate`.
 That target also builds and tests the core packages with `-tags probectl_core`
-([`Makefile:361-365`](../../Makefile)).
+([`Makefile:362-366`](../../Makefile)).
 Linking does not turn a capability on. A signed license file does. That file
 is signed with Ed25519 and verified offline against public keys built into the
 binary ([`license.go:248-266`](../../internal/license/license.go),
@@ -54,12 +54,12 @@ grants these features:
 
 | Capability | Feature key | Enterprise | MSP | Seam | Code |
 | --- | --- | --- | --- | --- | --- |
-| Provider plane and console | `provider_plane` | no | yes | [`ee_attach.go:267`](../../cmd/probectl-control/ee_attach.go) | [`ee/provider`](../../ee/provider/), [`ee/web/provider`](../../ee/web/provider/) |
-| White-label branding | none of its own | no | yes | inside the provider-plane seam, [`ee_attach.go:296-297`](../../cmd/probectl-control/ee_attach.go) | [`ee/whitelabel`](../../ee/whitelabel/) |
+| Provider plane and console | `provider_plane` | no | yes | [`ee_attach.go:271`](../../cmd/probectl-control/ee_attach.go) | [`ee/provider`](../../ee/provider/), [`ee/web/provider`](../../ee/web/provider/) |
+| White-label branding | none of its own | no | yes | inside the provider-plane seam, [`ee_attach.go:300-301`](../../cmd/probectl-control/ee_attach.go) | [`ee/whitelabel`](../../ee/whitelabel/) |
 | Metering and usage export | `metering` | no | yes | [`ee_attach.go:71`](../../cmd/probectl-control/ee_attach.go) | [`ee/billing`](../../ee/billing/) |
 | Per-tenant keys (BYOK) | `byok` | yes | yes | [`ee_attach.go:201`](../../cmd/probectl-control/ee_attach.go) | [`ee/tenantkeys`](../../ee/tenantkeys/) |
 | Governance | `governance` | yes | yes | [`ee_attach.go:232`](../../cmd/probectl-control/ee_attach.go) | [`ee/governance`](../../ee/governance/) |
-| Remediation | `remediation` | yes | yes | [`ee_attach.go:254`](../../cmd/probectl-control/ee_attach.go) | [`ee/remediation`](../../ee/remediation/) |
+| Remediation | `remediation` | yes | yes | [`ee_attach.go:258`](../../cmd/probectl-control/ee_attach.go) | [`ee/remediation`](../../ee/remediation/) |
 | Siloed isolation | `siloed_isolation` | yes | yes | [`ee_attach.go:144`](../../cmd/probectl-control/ee_attach.go) | [`ee/silo`](../../ee/silo/) |
 | FIPS build | `fips` | yes | yes | no runtime seam (see below) | build artifact |
 | HA support | `ha_support` | yes | yes | no `attachEE` seam | support entitlement |
@@ -77,8 +77,8 @@ So an MSP license opens it as well.
 **White-label is MSP-only because of where it is built.** The
 `whitelabel.NewStore` call and the `srv.WithCustomerBranding` call sit
 inside the `if lic.Has(license.FeatureProviderPlane)` block that starts at
-[`ee_attach.go:267`](../../cmd/probectl-control/ee_attach.go)
-([`ee_attach.go:296-297`](../../cmd/probectl-control/ee_attach.go)). No other
+[`ee_attach.go:271`](../../cmd/probectl-control/ee_attach.go)
+([`ee_attach.go:300-301`](../../cmd/probectl-control/ee_attach.go)). No other
 call site in `cmd/` or `internal/` builds the store. White-label has no
 feature key of its own, and verification refuses a non-MSP license that lists
 the MSP-only `provider_plane` as an extra
@@ -101,8 +101,8 @@ It exists because an MSP needs power to run the platform and none to read
 its customers' data. `provider.Build` receives the license manager, the
 metering, silo, governance and fairness views, and the [control plane](../glossary.md#control-plane) mounts the
 result with `srv.WithProviderPlane`
-([`ee_attach.go:267`](../../cmd/probectl-control/ee_attach.go),
-[`ee_attach.go:354`](../../cmd/probectl-control/ee_attach.go)). Provider
+([`ee_attach.go:271`](../../cmd/probectl-control/ee_attach.go),
+[`ee_attach.go:358`](../../cmd/probectl-control/ee_attach.go)). Provider
 actions go to their own audit stream, separate from the tenant streams
 ([`handler.go:723-726`](../../ee/provider/handler.go),
 [`provider-plane.md`](../provider-plane.md)). The console is a separate
@@ -172,7 +172,7 @@ Details: [BYOK](../byok.md).
 Governance gives each tenant its own data classification and redaction policy
 and a tenant-scoped policy [API](../glossary.md#api) (the set of requests one program accepts from another). The classification and redaction mechanism is
 core. The licensed part is the per-tenant policy and its management surface
-([`ee_attach.go:226-246`](../../cmd/probectl-control/ee_attach.go)). It exists
+([`ee_attach.go:226-250`](../../cmd/probectl-control/ee_attach.go)). It exists
 for privacy-strict organizations that must control what leaves a tenant.
 Tier: Enterprise and MSP.
 
@@ -195,11 +195,11 @@ Four pieces of code enforce the human gate:
   ([`remediation.go:84`](../../internal/remediation/remediation.go)). `TestNoExecutor` fails if one appears
   ([`remediation_test.go:505-523`](../../ee/remediation/remediation_test.go)).
   The seam comment says the same: there is no executor in the codebase
-  ([`ee_attach.go:247-253`](../../cmd/probectl-control/ee_attach.go)).
+  ([`ee_attach.go:251-257`](../../cmd/probectl-control/ee_attach.go)).
 - **Approvals off by default.** `Approve` returns `ErrApprovalsDisabled`
   while the master switch is off. The switch is
   `PROBECTL_REMEDIATION_APPROVALS_ENABLED` and defaults to false
-  ([`config.go:1541`](../../internal/config/config.go),
+  ([`config.go:1581`](../../internal/config/config.go),
   [Configuration](../configuration.md),
   [`remediation.go:173-176`](../../ee/remediation/remediation.go)).
 - **Four eyes.** The proposer cannot approve their own proposal. The attempt
@@ -218,9 +218,9 @@ Four pieces of code enforce the human gate:
 
 The seam builds the service with those settings and wraps it so that
 writes stop when the license is read-only
-([`ee_attach.go:254-264`](../../cmd/probectl-control/ee_attach.go)). The
+([`ee_attach.go:258-268`](../../cmd/probectl-control/ee_attach.go)). The
 approval trail goes to the tenant's tamper-evident audit stream
-([`ee_attach.go:247-253`](../../cmd/probectl-control/ee_attach.go)). Tier: Enterprise and MSP.
+([`ee_attach.go:251-257`](../../cmd/probectl-control/ee_attach.go)). Tier: Enterprise and MSP.
 
 Details: [Remediation](../remediation.md).
 
@@ -267,7 +267,7 @@ Some capabilities that sound commercial are free and never appear in
 enforcement and support-bundle generation
 ([`license.go:108-111`](../../internal/license/license.go)). Fairness is on
 in every edition, but its operator views ride the provider plane
-([`ee_attach.go:347`](../../cmd/probectl-control/ee_attach.go)).
+([`ee_attach.go:351`](../../cmd/probectl-control/ee_attach.go)).
 The page on [fairness](../fairness.md) has the details.
 
 ## Running example: check the table with tests
@@ -331,8 +331,8 @@ check changing its answer without a rebuild
 
 | Symptom | Cause | Evidence |
 | --- | --- | --- |
-| A provider, metering or branding route returns 404 | The license does not grant `provider_plane` or `metering`. The capability was never built. | [`ee_attach.go:71`](../../cmd/probectl-control/ee_attach.go), [`ee_attach.go:267`](../../cmd/probectl-control/ee_attach.go) |
-| An Enterprise license shows no branding settings | White-label is built only inside the provider-plane seam. | [`ee_attach.go:296-297`](../../cmd/probectl-control/ee_attach.go) |
+| A provider, metering or branding route returns 404 | The license does not grant `provider_plane` or `metering`. The capability was never built. | [`ee_attach.go:71`](../../cmd/probectl-control/ee_attach.go), [`ee_attach.go:271`](../../cmd/probectl-control/ee_attach.go) |
+| An Enterprise license shows no branding settings | White-label is built only inside the provider-plane seam. | [`ee_attach.go:300-301`](../../cmd/probectl-control/ee_attach.go) |
 | The control plane stops at startup with a BYOK message | `byok` is licensed and `PROBECTL_ENVELOPE_KEY` is unset. | [`ee_attach.go:201-206`](../../cmd/probectl-control/ee_attach.go) |
 | BYOK references are refused | `PROBECTL_BYOK_REF_PREFIX` is unset. | [`ee_attach.go:218-220`](../../cmd/probectl-control/ee_attach.go) |
 | A remediation approval returns `approvals_disabled` | The approvals master switch is off, which is its default. | [`remediation.go:173-176`](../../ee/remediation/remediation.go), [`remediation.go:164`](../../internal/remediation/remediation.go) |

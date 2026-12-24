@@ -55,12 +55,12 @@ detector lives:
 - The NDR engine emits incident signals and nothing else. Its source comment
   records "SIGNALS, NEVER BLOCKS" as the first design constraint
   ([`ndr.go:17`](../../internal/threat/ndr.go)), and its imports include no [HTTP](../glossary.md#http) (Hypertext Transfer Protocol) client and no process package
-  ([`ndr.go:28-42`](../../internal/threat/ndr.go)).
+  ([`ndr.go:28-43`](../../internal/threat/ndr.go)).
 - A threat-intel match on a certificate or a client fingerprint is a scored signal
   with source attribution, "never an inline block"
   ([`analyze.go:22-24`](../../internal/threat/analyze.go)).
 - The synthetic test that captures TLS facts records a signal and never blocks
-  ([`http.go:233-234`](../../internal/canary/http.go)).
+  ([`http.go:238-239`](../../internal/canary/http.go)).
 - Remediation has no executor at all. The unit test `TestNoExecutor` fails if the
   service gains a method that applies a change
   ([`remediation_test.go:505`](../../ee/remediation/remediation_test.go)).
@@ -69,7 +69,7 @@ Detection quality depends on tuning, because a behavioral detector on a public
 network will sometimes be wrong. That is the reason probectl flags instead of
 blocking. Weigh the confidence score and the evidence, tune or suppress a noisy
 rule, and remember that suppression is a snooze, not a dismissal: the behavior is
-still watched ([`ndr.go:275-280`](../../internal/threat/ndr.go)).
+still watched ([`ndr.go:278-283`](../../internal/threat/ndr.go)).
 
 ## How the pieces fit
 
@@ -77,8 +77,8 @@ Each capability follows one shape: reuse an observation, score it, attach the
 evidence and the source, and raise a tenant-scoped signal. Nothing re-probes a
 target. The consumer for each capability hands every signal to the incident
 correlator and, when a SIEM is configured, to the SIEM forwarder
-([`tls.go:104-124`](../../internal/control/tls.go),
-[`serve_runtime.go:941-981`](../../cmd/probectl-control/serve_runtime.go)).
+([`tls.go:111-123`](../../internal/control/tls.go),
+[`serve_runtime.go:1000-1126`](../../cmd/probectl-control/serve_runtime.go)).
 
 | Input probectl already has | Capability that reads it | Where the signal goes |
 | --- | --- | --- |
@@ -90,7 +90,7 @@ correlator and, when a SIEM is configured, to the SIEM forwarder
 
 NDR-lite detection runs over local data and makes no outbound call. Threat-intel
 matching and CT correlation fetch from third parties, so each has its own switch
-([`config.go:1476-1482`](../../internal/config/config.go)). Each switch and its
+([`config.go:1516-1526`](../../internal/config/config.go)). Each switch and its
 default are in Configuration: [TLS and CT](../configuration.md#tls--certificate-observability),
 [threat intelligence](../configuration.md#threat-intel-enrichment) and
 [NDR](../configuration.md#ndr-lite-detection).
@@ -101,11 +101,11 @@ Every HTTPS synthetic test already performs a TLS handshake, and the handshake
 shows the certificate, the protocol version and the cipher. probectl analyzes
 those facts. The analyzer opens no connection: it reads the handshake the test
 already captured, in the way a doctor reads the X-ray already taken instead of
-ordering another scan ([`observation.go:21-26`](../../internal/threat/observation.go)).
+ordering another scan ([`observation.go:21-30`](../../internal/threat/observation.go)).
 The one exception sits in the synthetic test, not the analyzer. When an HTTPS
 probe fails with nothing captured and did not time out, the test makes one
 record-only handshake that accepts legacy TLS, so deprecated protocols and weak
-ciphers still show up ([`http.go:222-241`](../../internal/canary/http.go),
+ciphers still show up ([`http.go:227-246`](../../internal/canary/http.go),
 [the legacy-TLS peek](../tls-observability.md#one-extra-handshake-the-legacy-tls-peek)). The inventory
 therefore covers exactly the targets your HTTPS tests reach. The finding kinds
 and the expiry window setting (`PROBECTL_TLS_EXPIRY_WARNING`) are in
@@ -182,12 +182,12 @@ The rules that make this structural, not a promise:
 - Approval is off until an operator turns it on. Until then the assistant still
   proposes and people still review, but Approve is unavailable
   ([`remediation.go:173-176`](../../ee/remediation/remediation.go),
-  [`config.go:1541`](../../internal/config/config.go)).
+  [`config.go:1581`](../../internal/config/config.go)).
 - Every proposal carries a read-only dry-run that sizes its blast radius. A
   proposal over the configured ceiling, or with an unknown blast radius, cannot be
   approved, so the guard fails closed, and each blocked attempt is audited
   ([`remediation.go:209-224`](../../ee/remediation/remediation.go),
-  [`config.go:1542`](../../internal/config/config.go)).
+  [`config.go:1582`](../../internal/config/config.go)).
 
 [Guarded agentic remediation](../remediation.md) covers the full policy, the audit
 events and the edition gate.
@@ -200,18 +200,18 @@ the routing signals `bgp.possible_hijack`, `bgp.possible_leak`,
 `bgp.rpki_invalid` and `bgp.origin_change`, which the
 [BGP](../glossary.md#bgp) analyzer and the router feed raise. A hijack of your
 prefix reaches your SIEM, not only the incident timeline
-([`incidents.go:519-523`](../../internal/control/incidents.go),
-[`incidents.go:569-574`](../../internal/control/incidents.go)). A plain route
+([`incidents.go:537-541`](../../internal/control/incidents.go),
+[`incidents.go:587-592`](../../internal/control/incidents.go)). A plain route
 announcement with an unchanged origin is an observation and is not forwarded
-([`incidents.go:560-566`](../../internal/control/incidents.go)).
-The forwarder is off until you enable it ([`config.go:1553`](../../internal/config/config.go)). [SIEM export](../siem.md) lists the
+([`incidents.go:578-584`](../../internal/control/incidents.go)).
+The forwarder is off until you enable it ([`config.go:1593`](../../internal/config/config.go)). [SIEM export](../siem.md) lists the
 formats, presets and delivery behavior.
 
 ## Where to read the signals
 
 All routes are tenant-scoped and versioned under `/v1`
-([`v1.go:159-174`](../../internal/control/v1.go),
-[`v1.go:358-382`](../../internal/control/v1.go)).
+([`v1.go:154-169`](../../internal/control/v1.go),
+[`v1.go:393-422`](../../internal/control/v1.go)).
 
 | What you read | Route | Permission |
 | --- | --- | --- |
@@ -226,13 +226,13 @@ All routes are tenant-scoped and versioned under `/v1`
 | Approve a proposal | `POST /v1/remediation/proposals/{id}/approve` | `remediation.approve` |
 
 The `probectl threat` and `probectl compliance` commands wrap the same routes
-([`surfaces.go:325-326`](../../internal/cli/surfaces.go),
-[`surfaces.go:627-635`](../../internal/cli/surfaces.go)). In the web interface the
+([`surfaces.go:326-327`](../../internal/cli/surfaces.go),
+[`surfaces.go:664-672`](../../internal/cli/surfaces.go)). In the web interface the
 **Security** page at `/security` shows threat-intel status, the detection rules,
 the detections, an expiring-soon worklist and the certificate inventory
-([`SecurityPage.tsx:771-800`](../../web/src/routes/SecurityPage.tsx)). A
+([`SecurityPage.tsx:787-818`](../../web/src/routes/SecurityPage.tsx)). A
 detection can open a remediation proposal from there
-([`SecurityPage.tsx:451-456`](../../web/src/routes/SecurityPage.tsx)). The
+([`SecurityPage.tsx:456-461`](../../web/src/routes/SecurityPage.tsx)). The
 segmentation verdicts and evidence are on the separate **Compliance** page at
 `/compliance` ([`AppRoutes.tsx:180`](../../web/src/routes/AppRoutes.tsx)).
 

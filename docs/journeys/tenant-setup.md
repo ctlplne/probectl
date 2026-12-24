@@ -31,7 +31,7 @@ needs a TOTP code: [Provider plane](../provider-plane.md#the-privilege-model).
 
 Provisioning a tenant therefore gives you no way to read its telemetry. The
 database role the provider plane runs as has no grant on the telemetry tables
-([`tenancy.go`](../../internal/tenancy/tenancy.go) lines 70 to 80), and the
+([`tenancy.go`](../../internal/tenancy/tenancy.go) lines 100 to 110), and the
 integration test `TestProviderRoleCannotReadTelemetry`
 ([`pgstore_integration_test.go`](../../ee/provider/pgstore_integration_test.go))
 proves the role is denied. The fleet view shows counts and agent versions only
@@ -65,11 +65,11 @@ period.
   built-in tenant `default` as active
   ([`0008_seed_default_tenant.sql`](../../migrations/0008_seed_default_tenant.sql)),
   and the default profile is `single`
-  ([`config.go`](../../internal/config/config.go) line 1139). On `single`, creating another tenant fails with `409
+  ([`config.go`](../../internal/config/config.go) line 1166). On `single`, creating another tenant fails with `409
   single_profile_tenant_cap` unless every [ClickHouse](../glossary.md#clickhouse)
   lane has tenant scoping on (flow, [OpenTelemetry](../glossary.md#opentelemetry), [eBPF](../glossary.md#ebpf), path and endpoint) and
   `PROBECTL_INGEST_STRICT_TENANT_LANES` is true
-  ([`config.go`](../../internal/config/config.go) lines 2321 to 2325,
+  ([`config.go`](../../internal/config/config.go) lines 2389 to 2393,
   [`service.go`](../../ee/provider/service.go) lines 778 to 794). The simpler fix is
   `PROBECTL_DEPLOYMENT_PROFILE=multi-tenant`, which turns those on. The keys are in
   [Configuration](../configuration.md#cli-environment) under the deployment profile and
@@ -114,7 +114,7 @@ the provider plane, you see 404.
 ## Step 2: provision the tenant and choose its isolation
 
 `probectl provider create-tenant` is `POST /provider/v1/tenants`
-([`surfaces.go`](../../internal/cli/surfaces.go) line 531). Any operator role may
+([`surfaces.go`](../../internal/cli/surfaces.go) line 564). Any operator role may
 call it. Choose the isolation model in the same call:
 
 | `isolation_model` | What the tenant gets | Needs |
@@ -158,7 +158,7 @@ The call returns 201 with a tenant object whose fields are `id`, `slug`, `name`,
 `status`, `isolation_model`, `residency` and `created_at`
 ([`Tenant`](../../ee/provider/store.go)). Keep the `id` and export it as `TENANT_ID`: every later step uses it.
 The CLI allows five minutes for this call
-([`cli.go`](../../internal/cli/cli.go) line 195).
+([`cli.go`](../../internal/cli/cli.go) line 197).
 
 Check the result from both sides. The operator lists tenants with `probectl
 provider tenants`. The customer's administrator, once they exist after step 5,
@@ -277,7 +277,7 @@ curl --cacert ./ca.crt -X POST \
 
 `$TENANT_ADMIN_TOKEN` is an API token for the tenant administrator ([Getting started, step 2](../getting-started.md#step-2-mint-the-first-api-token)). The response has `id`, `name` and `token`, with status 201. Only a hash of the
 token is stored, so this is the only time it is shown
-([`scimtokensapi.go`](../../internal/control/scimtokensapi.go) lines 64 to 121).
+([`scimtokensapi.go`](../../internal/control/scimtokensapi.go) lines 64 to 133).
 The customer's directory then calls `/scim/v2`; a SCIM group maps to a tenant
 role, and deactivating a user deletes their sessions at once
 ([SCIM and ABAC](../scim-abac.md#deprovision--immediate-revocation)). A user who
@@ -301,7 +301,7 @@ Ed25519 key (a public-key signature algorithm), and records the export in the pr
 cannot sign or record, it serves nothing
 ([`metering.go`](../../ee/provider/metering.go) lines 148 to 192). The CLI checks
 the signature before it prints the body ([`cli.go`](../../internal/cli/cli.go)
-lines 478 to 505).
+lines 480 to 507).
 
 The defaults are month to date with a day rollup, and `from`, `to`, `tenant_id`
 and `rollup=hour|day` change them

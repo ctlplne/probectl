@@ -20,7 +20,7 @@ The meters are the probectl-to-MSP consumption basis, and the MSP may use them f
 Metering is an MSP-tier feature. The license feature `metering` belongs to the MSP tier only ([`license.go:112-123`](../internal/license/license.go)); [Editions and licensing](editions.md) owns the tier table. The code lives in `ee/billing`. Core ships only the inert seam in [`internal/usage`](../internal/usage/usage.go): its recorder is a no-op and its quota gate allows everything. Without the license:
 
 - `attachMetering` returns nil, so nothing records and no counter reaches [Postgres](glossary.md#postgres) ([`ee_attach.go:70-73`](../cmd/probectl-control/ee_attach.go)).
-- `attachQuotaChecker` returns nil, so no quota is enforced ([`ee_attach.go:880-883`](../cmd/probectl-control/ee_attach.go)).
+- `attachQuotaChecker` returns nil, so no quota is enforced ([`ee_attach.go:884-887`](../cmd/probectl-control/ee_attach.go)).
 - The four provider routes answer `404`, not `403`, so the feature does not advertise itself ([`metering.go:82`](../ee/provider/metering.go), test `TestMeteringHiddenWhenUnattached`).
 
 ## How it works
@@ -45,7 +45,7 @@ A **counter** only rises, so a period's value is the sum. A **gauge** is a level
 | `tests` | gauge | count | The collector counts the tests table of each tenant. |
 | `results_ingested` | counter | count | A result's series lands in the store ([`consumer.go:655-662`](../internal/pipeline/consumer.go)). Cardinality-dropped and dead-lettered results do not count. |
 | `ingest_bytes` | counter | bytes | The payload bytes of that same result. |
-| `flow_events` | counter | count | A flow batch lands in the flow store, by the number of flows in it. A dead-lettered batch does not count ([`flow.go:287-293`](../internal/pipeline/flow.go)). |
+| `flow_events` | counter | count | A flow batch lands in the flow store, by the number of flows in it. A dead-lettered batch does not count ([`flow.go:370-382`](../internal/pipeline/flow.go)). |
 | `ai_calls` | counter | count | An AI answer passes validation, analysis, and its required audit append, immediately before the successful response is written ([`ai.go`](../internal/control/ai.go)). Rejected questions and failed analysis do not count, and a repeat with the same [`Idempotency-Key`](ai-rca.md#audit-limits-and-persistence) counts once. |
 
 Fairness uses some of the same names (`results_ingested`, `ingest_bytes`, `flow_events`) for its admission buckets. It also bounds `device_metrics` and `ndr_flow_events`, which are processing meters and not billing meters ([`fairness.go:65-84`](../internal/fairness/fairness.go)). Fairness owns throttling: see [Tenant fairness](fairness.md).
@@ -68,7 +68,7 @@ A tenant under erasure is fenced at the recorder and database trigger, so an old
 
 ### Why the gauges are exact
 
-The collector snapshots once at startup and then every 15 minutes, for every active or suspended tenant ([`collector.go:59-103`](../ee/billing/collector.go)). It counts `agents` and `tests` with `count(*)` inside each tenant's own scope (`tenancy.InTenant`). A pooled tenant reads through its tenant isolation policy ([RLS](glossary.md#rls), the Postgres filter that limits each query to one tenant's rows) and a siloed tenant reads its own schema. The collector has no cross-tenant read path, so the counts are the stored truth and a siloed tenant is counted once. The snapshot of the current hour is overwritten by the next one, so an hourly gauge row holds the last snapshot of that hour. The peak is taken when records are rolled up to a day.
+The collector snapshots once at startup and then every 15 minutes, for every active or suspended tenant ([`collector.go:59-108`](../ee/billing/collector.go)). It counts `agents` and `tests` with `count(*)` inside each tenant's own scope (`tenancy.InTenant`). A pooled tenant reads through its tenant isolation policy ([RLS](glossary.md#rls), the Postgres filter that limits each query to one tenant's rows) and a siloed tenant reads its own schema. The collector has no cross-tenant read path, so the counts are the stored truth and a siloed tenant is counted once. The snapshot of the current hour is overwritten by the next one, so an hourly gauge row holds the last snapshot of that hour. The peak is taken when records are rolled up to a day.
 
 A failing tenant is logged and skipped, so one tenant's trouble does not blank the others.
 
@@ -172,8 +172,8 @@ A quota gates creation of control-plane resources and nothing else. `AllowCreate
 
 | Creation path | Refusal |
 | --- | --- |
-| Create a test, `POST /v1/tests` ([`v1.go:554-560`](../internal/control/v1.go)) | `403` with code `quota_exceeded` |
-| Register a new agent over [gRPC](glossary.md#grpc) ([`service.go:248-257`](../internal/agenttransport/service.go)) | gRPC `ResourceExhausted` |
+| Create a test, `POST /v1/tests` ([`v1.go:599-605`](../internal/control/v1.go)) | `403` with code `quota_exceeded` |
+| Register a new agent over [gRPC](glossary.md#grpc) ([`service.go:249-258`](../internal/agenttransport/service.go)) | gRPC `ResourceExhausted` |
 | Register a bus collector, `POST /v1/collectors/register` ([`enroll.go:669-821`](../internal/enroll/enroll.go), [`enrollapi.go`](../internal/control/enrollapi.go) `handleRegisterCollector`) | `403` with code `quota_exceeded` |
 
 The gRPC path checks only an agent the registry does not know, so a running agent that re-registers after a restart is never refused. The collector path also exempts a pinned ID only when the same tenant's registry row already exists ([`enroll.go`](../internal/enroll/enroll.go)). A new or foreign-tenant ID still passes the quota gate; an existing collector can renew at the cap.
@@ -182,7 +182,7 @@ A quota is a billing control and not a security boundary:
 
 - **Telemetry is never quota-dropped.** Throttling pooled ingest is the job of [Tenant fairness](fairness.md).
 - **A lookup or count failure allows the create.** `AllowCreate` returns nil when the quota or the counts cannot be read ([`quota.go:80-96`](../ee/billing/quota.go)), so a database fault does not stop provisioning. The metering counters still record what happened.
-- **The count is live and exact.** It runs inside the tenant's own scope. Only the quota lookup is cached, for 30 seconds ([`ee_attach.go:884`](../cmd/probectl-control/ee_attach.go)), and a quota write drops the cached entry at once.
+- **The count is live and exact.** It runs inside the tenant's own scope. Only the quota lookup is cached, for 30 seconds ([`ee_attach.go:888`](../cmd/probectl-control/ee_attach.go)), and a quota write drops the cached entry at once.
 
 ## PSA billing sync
 

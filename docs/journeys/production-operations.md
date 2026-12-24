@@ -48,8 +48,8 @@ The running example uses the control plane at `https://control.example`, with it
 **What happens inside.**
 
 1. Migrations run first. They are additive, so the still-running release keeps working. The migration gate rejects a destructive change (`make migration-gate`, [Zero-downtime lifecycle](../lifecycle.md#migrations-expandcontract-the-rollback-contract)). `probectl-control migrate` applies them and exits ([`main.go`](../../cmd/probectl-control/main.go)).
-2. On `SIGTERM` or `SIGINT` (the signals that ask a process to shut down cleanly) the replica sets a draining flag. `/readyz` then answers `503 draining` while `/healthz` stays `200`, so the load balancer stops routing new requests before the replica exits ([`handlers.go`](../../internal/control/handlers.go) lines 28 to 45, [`server.go`](../../internal/control/server.go) lines 408 to 409). The unit test `TestReadyzDrains` checks both answers ([`drain_test.go`](../../internal/control/drain_test.go)).
-3. The shipped [Helm](../glossary.md#helm) chart points the readiness probe at `/readyz` and the liveness probe at `/healthz` ([`deployment.yaml`](../../deploy/helm/probectl/templates/deployment.yaml) lines 195 to 207). Its pod disruption budget is off by default ([`values.yaml`](../../deploy/helm/probectl/values.yaml) lines 446 to 451).
+2. On `SIGTERM` or `SIGINT` (the signals that ask a process to shut down cleanly) the replica sets a draining flag. `/readyz` then answers `503 draining` while `/healthz` stays `200`, so the load balancer stops routing new requests before the replica exits ([`handlers.go`](../../internal/control/handlers.go) lines 28 to 45, [`server.go`](../../internal/control/server.go) lines 418 to 419). The unit test `TestReadyzDrains` checks both answers ([`drain_test.go`](../../internal/control/drain_test.go)).
+3. The shipped [Helm](../glossary.md#helm) chart points the readiness probe at `/readyz` and the liveness probe at `/healthz` ([`deployment.yaml`](../../deploy/helm/probectl/templates/deployment.yaml) lines 195 to 207). Its pod disruption budget is off by default ([`values.yaml`](../../deploy/helm/probectl/values.yaml) lines 452 to 457).
 4. The drain window is `PROBECTL_SHUTDOWN_TIMEOUT`, and `PROBECTL_DRAIN_GRACE` keeps the listener open while readiness reports `503` ([Configuration](../configuration.md)).
 
 Probe the two endpoints on the replica you are draining:
@@ -99,13 +99,13 @@ curl --fail --cacert ca.crt -H "Authorization: Bearer $PROBECTL_API_TOKEN" \
 
 **What you should see.** The `fips` block has `build_tag`, `module_active`, `enforced`, `module_version` (only when the module is active) and `self_test_passed` ([`selftest.go`](../../internal/crypto/selftest.go) lines 36 to 50). Read the fields together. `self_test_passed: true` also appears on a normal build, because the self-test runs everywhere. The hardened build is live only when `build_tag` and `module_active` are both `true`. `enforced` is `true` when the Go FIPS module runs in enforced mode ([Hardening](../hardening.md#activating-the-module)).
 
-**Prove the build before you ship it.** `make fips-gate` builds nothing for you to run. It runs the self-test, the transparent-swap test and the status test with the validated module active ([Makefile](../../Makefile) lines 106 to 111). [FIPS evidence](../compliance/fips-evidence.md) records which module certificate applies. probectl has no certificate of its own: check the module's status with the validating body yourself.
+**Prove the build before you ship it.** `make fips-gate` builds nothing for you to run. It runs the self-test, the transparent-swap test and the status test with the validated module active ([Makefile](../../Makefile) lines 106 to 112). [FIPS evidence](../compliance/fips-evidence.md) records which module certificate applies. probectl has no certificate of its own: check the module's status with the validating body yourself.
 
 ## Step 4: produce a support bundle
 
 **What it does.** It writes one archive of JSON files that a diagnostician can read without any secret in it.
 
-**What happens inside.** `GET /v1/diagnostics/bundle` needs `diagnostics.read` and resolves the caller's tenant first ([`diagnostics.go`](../../internal/control/diagnostics.go) lines 291 to 314). The bundle uses an allowlist of known-non-secret configuration keys, counts-only topology for that tenant, and a final scrub of this deployment's own secret values ([Supportability](../supportability.md#how-it-stays-secret-free-defense-in-depth)). The tenant endpoint drops the deployment-wide infrastructure keys, for example `database_url` and `region` ([`config.go`](../../internal/config/config.go) lines 2526 to 2555).
+**What happens inside.** `GET /v1/diagnostics/bundle` needs `diagnostics.read` and resolves the caller's tenant first ([`diagnostics.go`](../../internal/control/diagnostics.go) lines 291 to 314). The bundle uses an allowlist of known-non-secret configuration keys, counts-only topology for that tenant, and a final scrub of this deployment's own secret values ([Supportability](../supportability.md#how-it-stays-secret-free-defense-in-depth)). The tenant endpoint drops the deployment-wide infrastructure keys, for example `database_url` and `region` ([`config.go`](../../internal/config/config.go) lines 2594 to 2623).
 
 ```sh
 curl --fail --cacert ca.crt -H "Authorization: Bearer $PROBECTL_API_TOKEN" \
@@ -138,7 +138,7 @@ With an unreachable database, a dummy password and a placeholder envelope key, t
 
 **What it does.** It injects four local faults and prints one counter row: a full agent buffer, memory pressure on a limiter, a killed worker process, and a dropped loopback dependency.
 
-**What happens inside.** `make chaos-dependency-drill` runs `go run ./cmd/probectl-chaos-dependency-drill` ([Makefile](../../Makefile) lines 683 to 685). The drill uses a temporary directory, a throwaway worker process and a loopback [TCP](../glossary.md#tcp-and-udp) listener. It exits non-zero unless all four recovery assertions pass ([`dependency_drill.go`](../../internal/chaos/dependency_drill.go) lines 67 to 130).
+**What happens inside.** `make chaos-dependency-drill` runs `go run ./cmd/probectl-chaos-dependency-drill` ([Makefile](../../Makefile) lines 700 to 702). The drill uses a temporary directory, a throwaway worker process and a loopback [TCP](../glossary.md#tcp-and-udp) listener. It exits non-zero unless all four recovery assertions pass ([`dependency_drill.go`](../../internal/chaos/dependency_drill.go) lines 67 to 130).
 
 This is a local evidence drill. It is not a served production workflow, not a remote chaos API, and not an automated remediation surface. It does not call the control-plane API, is not exposed through REST/UI/MCP/agent control, and never mutates a live cluster. The served-surface absence is tracked in [Limitations](../limitations.md#built-not-yet-served-edges).
 

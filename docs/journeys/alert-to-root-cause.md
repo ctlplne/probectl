@@ -19,7 +19,7 @@ different objects, and the journey follows the hand-off between them.
 An **alert** is one firing series of an alert rule. The evaluator recomputes
 what is firing on every pass, so the list is never a stale copy. When a series
 fires or resolves, the evaluator also forwards it to the correlator as a signal
-([`alerteval.go`](../../internal/control/alerteval.go) line 316). The
+([`alerteval.go`](../../internal/control/alerteval.go) line 319). The
 **correlator** groups a signal with other signals for the same target or prefix
 inside a time window. Signals from other [telemetry planes](../glossary.md#telemetry-plane)
 (routing, flow, device, host) join the same group. The group is an
@@ -38,8 +38,8 @@ An alert and its incident carry separate state:
 
 Acknowledging an alert does not resolve its incident, and resolving an incident
 does not clear an alert. Each is a separate action with a separate audit record
-([`alertsactive.go`](../../internal/control/alertsactive.go) lines 200 to 253,
-[`incidents.go`](../../internal/control/incidents.go) lines 623 to 650).
+([`alertsactive.go`](../../internal/control/alertsactive.go) lines 277 to 330,
+[`incidents.go`](../../internal/control/incidents.go) lines 640 to 667).
 
 The [AI assistant](../ai-rca.md) then answers *why*. It plans typed queries in
 probectl code, reads evidence through the tenant-first, then
@@ -59,7 +59,7 @@ The journey has six steps. Each leaves a state you can check.
 | 6. Decide | Resolve the incident, or propose a remediation for review. | `status: resolved`, or a stored proposal. | `incident.write` |
 
 The permission names come from the route table in
-[`v1.go`](../../internal/control/v1.go) (lines 67 to 81, 167, 211 and 323 to 326).
+[`v1.go`](../../internal/control/v1.go) (lines 67 to 81, 159, 206 and 351 to 354).
 A caller needs each one to reach its step. The permission model is in
 [Authentication and access](../features/identity-and-access.md).
 
@@ -151,10 +151,10 @@ probectl incident get <incident-id>
 bounded: `truncated: true` means more exist than the page holds. It also returns
 `correlation_running`. When that is `false`, nothing correlates on this
 deployment, so an empty list is a stopped correlator, not a calm tenant
-([`incidents.go`](../../internal/control/incidents.go) lines 583 to 601).
+([`incidents.go`](../../internal/control/incidents.go) lines 601 to 619).
 
 Pick the incident that holds your alert's signal. How to match depends on the
-rule ([`incidents.go`](../../internal/control/incidents.go) lines 366 to 405):
+rule ([`incidents.go`](../../internal/control/incidents.go) lines 377 to 416):
 
 | Rule | Signal plane | Signal `target` to look for |
 | --- | --- | --- |
@@ -217,7 +217,7 @@ reference), `deliveries` (connector and ticket receipts, see
 
 In the incident room, choose **Explain this view**. The room sends the
 incident's ID, target and prefix as the subject, and renders the cited answer
-inline ([`IncidentRoom.tsx`](../../web/src/routes/IncidentRoom.tsx) line 536,
+inline ([`IncidentRoom.tsx`](../../web/src/routes/IncidentRoom.tsx) line 581,
 [`ExplainView.tsx`](../../web/src/routes/ExplainView.tsx)). It is disabled
 without `ai.query`.
 
@@ -228,7 +228,7 @@ probectl ai ask --body '{"question":"why is checkout slow for the EU region?","s
 ```
 
 This is `POST /v1/ai/ask` (permission `ai.query`). Inside, the handler
-([`ai.go`](../../internal/control/ai.go) line 373):
+([`ai.go`](../../internal/control/ai.go) line 379):
 
 1. Validates the question and rejects subject keys that try to choose the
    tenant or the evidence. The tenant comes only from your credential.
@@ -251,12 +251,12 @@ it with these rules, each enforced in [`rca.go`](../../internal/ai/rca.go):
 - A citation is an `evidence_id`. Match it to an entry in `evidence`. The
   citation is real only if it appears there.
 - The code drops any finding whose citations do not resolve to evidence it
-  gathered (`groundFindings`, line 541).
+  gathered (`groundFindings`, line 559).
 - It also drops a root-cause headline that is uncited, cites unknown evidence,
   or shares no content with the evidence it cites. The answer then falls back to
-  a grounded statement and `confidence` becomes `low` (lines 305 to 331).
+  a grounded statement and `confidence` becomes `low` (lines 306 to 332).
 - `insufficient_evidence: true` means nothing grounded survived, or evidence
-  exists but none of it is a fault candidate (lines 297 to 302). Treat that as
+  exists but none of it is a fault candidate (lines 298 to 303). Treat that as
   "the data does not say", not as a failure.
 - Check `investigation_plan`. Each step has a `status` of `queried`, `skipped`
   or `blocked`, with a `reason`. A `blocked` step means your role cannot read
@@ -285,7 +285,7 @@ probectl incident changes <incident-id>
 This is `GET /v1/incidents/{id}/changes` (permission `incident.read`). It
 returns change events that share the incident's target or prefix, ranked as
 candidate causes, inside the change-correlation window
-([`change.go`](../../internal/control/change.go) line 176). Owned by
+([`change.go`](../../internal/control/change.go) line 184). Owned by
 [Change intelligence](../change-intel.md).
 
 Some candidates carry device-configuration or routing evidence. When the list
@@ -333,19 +333,19 @@ This is `PATCH /v1/incidents/{id}`. The body takes only `status`, either
 `resolved` or `open`; anything else returns 422. The handler updates the
 incident and appends an `incident.resolve` or `incident.reopen` audit event in
 one tenant transaction, then passes the change to linked on-call and ticket
-connectors ([`incidents.go`](../../internal/control/incidents.go) lines 623 to
-662). Resolving the incident does not clear the alert: the alert leaves the
+connectors ([`incidents.go`](../../internal/control/incidents.go) lines 640 to
+679). Resolving the incident does not clear the alert: the alert leaves the
 firing list when its condition clears, and the recovery notification goes out
 then ([Alerting](../alerting.md#semantics-the-operator-contract)).
 
 **Propose a remediation.** When your edition includes it, the card also shows
 **Propose remediation**. The routing-review shortcut under the evidence panel
 additionally needs `remediation.propose`
-([`IncidentRoom.tsx`](../../web/src/routes/IncidentRoom.tsx) line 734); the button itself shows once the remediation list loads for you. The proposal is a stored record for a person to review.
+([`IncidentRoom.tsx`](../../web/src/routes/IncidentRoom.tsx) line 774); the button itself shows once the remediation list loads for you. The proposal is a stored record for a person to review.
 It never changes a device. [Guarded agentic remediation](../remediation.md)
 owns the lifecycle, the approvals and the edition requirement. Without the
 feature, the button does not appear
-([`IncidentRoom.tsx`](../../web/src/routes/IncidentRoom.tsx) lines 304 and 773).
+([`IncidentRoom.tsx`](../../web/src/routes/IncidentRoom.tsx) lines 323 and 815).
 
 **Hand the case on.** `probectl incident export <incident-id>` writes a signed
 evidence package, and `probectl incident share <incident-id>` makes an expiring

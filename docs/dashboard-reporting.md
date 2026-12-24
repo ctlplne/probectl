@@ -46,9 +46,9 @@ maps a budget miss to `429` and a lifecycle race to `409`).
 The `/dashboards` screen has two presets, **Operator** and **Executive**
 ([`DashboardsPage.tsx`](../web/src/routes/DashboardsPage.tsx)). Operator shows
 detailed plane evidence. Executive shows summary and risk panels
-([`messages.ts`](../web/src/i18n/messages.ts) lines 399-400) and hides five
+([`messages.ts`](../web/src/i18n/messages.ts) lines 586-587) and hides five
 operator cards: Active tests, the [BGP](glossary.md#bgp) card, Flow contributors, Device
-inventory and [eBPF](glossary.md#ebpf) / [L7](glossary.md#l4-and-l7) (`DashboardsPage.tsx` lines 617-672).
+inventory and [eBPF](glossary.md#ebpf) / [L7](glossary.md#l4-and-l7) (`DashboardsPage.tsx` lines 613-668).
 
 The time controller offers `15m`, `1h`, `6h` and `24h`, held in one `range`
 query parameter ([`dashboardTimeScope.ts`](../web/src/routes/dashboardTimeScope.ts)).
@@ -59,16 +59,16 @@ query parameter ([`dashboardTimeScope.ts`](../web/src/routes/dashboardTimeScope.
 - The controller reads and writes only the URL. It stores nothing in the
   browser. Because the scope lives only in the URL, reload, Back, Forward and
   a copied same-tenant link reproduce it
-  ([`dashboards.test.tsx`](../web/src/test/dashboards.test.tsx) lines 225-239;
+  ([`dashboards.test.tsx`](../web/src/test/dashboards.test.tsx) lines 226-240;
   `dashboardTimeScope.ts` lines 66-76).
 - Flow top talkers, flow capacity, flow anomalies and synthetic result
   history use the selected duration. Other panels keep their own clocks
-  ([`DashboardsPage.tsx`](../web/src/routes/DashboardsPage.tsx) lines 133-135 and 187).
+  ([`DashboardsPage.tsx`](../web/src/routes/DashboardsPage.tsx) lines 132-134 and 187).
 
 The screen shows the tenant name and ID, the selected interval, and a
 "Coverage, provenance, and redaction details" panel. **Save** stores exactly
 what the screen shows: the absolute interval, the exact metric strings and the
-disclosure notes (lines 276-300 of the same file).
+disclosure notes (lines 271-295 of the same file).
 
 ## Custom dashboards
 
@@ -182,7 +182,7 @@ complete, and numeric cells keep exact decimal strings.
 
 This example uses one tenant, `Example MSP`, and one saved query, and follows
 it from recipe to verified download. The commands are the CLI forms
-([`surfaces.go`](../internal/cli/surfaces.go) lines 343-358). The CLI prints
+([`surfaces.go`](../internal/cli/surfaces.go) lines 351-371). The CLI prints
 this help at this commit:
 
 ```text
@@ -257,9 +257,9 @@ cause.
 ## API
 
 Every route sits behind authentication. The handler takes the tenant from the
-authenticated principal ([`v1.go`](../internal/control/v1.go) lines 411-418),
+authenticated principal ([`v1.go`](../internal/control/v1.go) lines 451-458),
 and the route table sets the permission
-([`v1.go`](../internal/control/v1.go) lines 259-273).
+([`v1.go`](../internal/control/v1.go) lines 254-268).
 
 | Route | Permission | Purpose |
 | --- | --- | --- |
@@ -302,9 +302,9 @@ grants nothing.
 
 | Code | When | Evidence |
 | --- | --- | --- |
-| `400` | Malformed JSON, an unknown field or trailing data | [`v1.go`](../internal/control/v1.go) lines 876-888 |
+| `400` | Malformed JSON, an unknown field or trailing data | [`v1.go`](../internal/control/v1.go) lines 935-947 |
 | `413` | A body above its cap; a manifest above 64 KiB | [`dashboardreporting.go`](../internal/control/dashboardreporting.go) lines 36 and 541 |
-| `422` | A validation failure: bounds, duplicate names, kinds, versions, missing destination | [`errors.go`](../internal/control/errors.go) line 45 |
+| `422` | A validation failure: bounds, duplicate names, kinds, versions, missing destination | [`errors.go`](../internal/control/errors.go) line 46 |
 | `404` | The object is missing, private or in another tenant. All three look the same | [`dashboard_report_download.go`](../internal/control/dashboard_report_download.go) lines 222 and 236 |
 | `409` | The recipe changed during generation, a lifecycle change is in progress, or the artifact changed during verification | [`dashboardreporting.go`](../internal/control/dashboardreporting.go) line 979 |
 | `429` | The report exceeds an output, memory or time budget, or tenant fairness refuses it | [`dashboard_report_generate.go`](../internal/control/dashboard_report_generate.go) lines 321-333 |
@@ -339,7 +339,7 @@ Isolation is enforced in the database, not only in handlers.
   keys ([`dashboardreports_test.go`](../internal/store/dashboardreports_test.go)
   lines 18-39). Real-database tests cover cross-tenant refusal
   ([`dashboardreporting_integration_test.go`](../internal/control/dashboardreporting_integration_test.go)
-  lines 24 and 169).
+  lines 24 and 184).
 - Deleting a tenant cascades through views, schedules, artifacts and chunks
   (`ON DELETE CASCADE` in both migrations).
 - The app role cannot update artifact bodies. `UPDATE` on chunks is revoked
@@ -352,8 +352,8 @@ Isolation is enforced in the database, not only in handlers.
   lines 7-20, tested in `dashboardreports_test.go` lines 41-65).
 
 Each route carries a permission
-([`v1.go`](../internal/control/v1.go) lines 259-273), and the handler takes the
-tenant from the authenticated principal when it opens its tenant transaction ([`v1.go`](../internal/control/v1.go) lines 409-418).
+([`v1.go`](../internal/control/v1.go) lines 254-268), and the handler takes the
+tenant from the authenticated principal when it opens its tenant transaction ([`v1.go`](../internal/control/v1.go) lines 449-458).
 The permission and source checks above
 run against that principal. See
 [Tenant isolation](security/tenant-isolation.md) for the general model.
@@ -426,7 +426,7 @@ write deadline. The Go SDK's own default client waits five minutes plus a
 margin for generation and download ([`report_http.go`](../pkg/sdk/report_http.go));
 a client you supply keeps its own timeout, so use `WithHTTPClient` for a longer
 allowance. The CLI waits the same time for generation
-([`cli.go`](../internal/cli/cli.go) line 206); raise `--request-timeout` or
+([`cli.go`](../internal/cli/cli.go) line 208); raise `--request-timeout` or
 `--download-timeout` when your workload needs longer. Use
 `DownloadDashboardReportArtifactTo` to stream a large artifact to a writer
 with an explicit byte maximum ([`report_download.go`](../pkg/sdk/report_download.go)
@@ -490,7 +490,7 @@ Subject portability includes reports a subject generated and reports owned
 through that subject's same-tenant schedule. Subject erasure deletes every
 report chunk except those of static documents with no source capture, then
 counts what remains and fails if any remain
-([`subject.go`](../internal/tenantlife/subject.go) lines 1297-1318). Opaque
+([`subject.go`](../internal/tenantlife/subject.go) lines 1321-1342). Opaque
 documents cannot prove the erased subject is absent, so all source-aware
 reports in that tenant are invalidated. Unrelated static documents keep their
 bytes. [What a subject erase reports](data-retention.md#what-a-subject-erase-reports) covers erasure in general.
@@ -502,7 +502,7 @@ A schedule has a format (`pdf` or `csv`), a cadence (`daily`, `weekly` or
 ([`dashboardreporting.go`](../internal/control/dashboardreporting.go) lines
 615-633). The report supervisor in the control plane scans active tenants
 once a minute ([`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go)
-line 653; [`dashboardreportsupervisor.go`](../internal/control/dashboardreportsupervisor.go)
+line 671; [`dashboardreportsupervisor.go`](../internal/control/dashboardreportsupervisor.go)
 lines 49-53 and 100). For a due schedule it:
 
 1. reloads the owner's current read-only authority;
@@ -548,7 +548,7 @@ recipients changed"
 ([`report_email_destinations.go`](../internal/control/report_email_destinations.go)
 lines 31-47); the UI offers only destinations marked ready
 ([`DashboardReportingCard.tsx`](../web/src/routes/DashboardReportingCard.tsx)
-line 278). Reports have no webhook or object-store destination. An operator defines email
+line 280). Reports have no webhook or object-store destination. An operator defines email
 destinations in `PROBECTL_REPORT_EMAIL_DESTINATIONS` (see
 [Tenant report email destinations](configuration.md#tenant-report-email-destinations)),
 each bound to a tenant and exact recipients. The request never supplies
@@ -568,7 +568,7 @@ When a schedule delivers by email, this is what leaves:
   ([Configuration](configuration.md)). The sender dials it, and requires
   STARTTLS (the command that upgrades a plain SMTP connection to [TLS](glossary.md#tls)) or implicit TLS, with a validated certificate before any
   credential or message byte is sent
-  ([`channel.go`](../internal/alert/channel.go) lines 237-274). A relay without
+  ([`channel.go`](../internal/alert/channel.go) lines 199-236). A relay without
   STARTTLS is refused.
 - **After the relay:** probectl cannot control how the relay and the
   recipient's mail system store or forward the message. The body inside the
@@ -576,8 +576,8 @@ When a schedule delivers by email, this is what leaves:
   report itself.
 
 Before every send, the supervisor rechecks the owner's current grants and the
-complete body digest, then writes `dashboard.report_email_attempt` (line 218); after a
-successful send it writes `dashboard.report_email_sent` (line 260)
+complete body digest, then writes `dashboard.report_email_attempt` (line 180); after a
+successful send it writes `dashboard.report_email_sent` (line 222)
 ([`report_email_delivery.go`](../internal/control/report_email_delivery.go)
 lines 195-262). A failed send retries after one minute, doubling per attempt
 up to one hour (lines 94-95). The inbox keeps the immutable artifact the whole
@@ -604,7 +604,7 @@ The tenant audit stream records these events: `dashboard.save`,
 ([`provider_report_queue.go`](../internal/control/provider_report_queue.go)
 line 175)
 (the request-driven ones are in [`audit_policy.go`](../internal/control/audit_policy.go)
-lines 306-315; `dashboard.report_delivery` is written by the scheduler at
+lines 307-319; `dashboard.report_delivery` is written by the scheduler at
 [`dashboardreportsupervisor.go`](../internal/control/dashboardreportsupervisor.go)
 line 288 and
 [`dashboard_report_source_scheduler.go`](../internal/control/dashboard_report_source_scheduler.go)
@@ -633,7 +633,7 @@ To import, bind every slot to a current query in the destination tenant:
 In the UI, editing the manifest text clears the preview, and a binding
 draft is used only while it matches the current manifest text
 ([`DashboardReportingCard.tsx`](../web/src/routes/DashboardReportingCard.tsx)
-lines 149-194 and 909-911).
+lines 151-196 and 930-932).
 
 The server refuses a missing, extra, foreign or stale binding. It checks the
 destination's query metadata and fetches no telemetry. Without `confirm`, the
@@ -753,7 +753,7 @@ never gain source authority.
 
 Source drafts in the UI reset when the tenant, user, permissions or scoped
 grants change ([`DashboardReportingCard.tsx`](../web/src/routes/DashboardReportingCard.tsx)
-lines 69-94); the server stays authoritative.
+lines 71-96); the server stays authoritative.
 
 **In the UI**, open **Saved views and report delivery**, choose **Build a
 client report (preview)**, set the period and timezone, add capacity targets,
@@ -762,7 +762,7 @@ save, then generate or schedule.
 **Provider-triggered runs.** In an [MSP](glossary.md#msp) deployment the schedule owner can tick
 **Allow provider-triggered monthly runs for this schedule**. It defaults to off
 ([`DashboardReportingCard.tsx`](../web/src/routes/DashboardReportingCard.tsx)
-line 774). The server accepts it only when provider triggering is enabled and
+line 787). The server accepts it only when provider triggering is enabled and
 the schedule is a monthly client, DDoS or compliance schedule
 ([`dashboardreporting.go`](../internal/control/dashboardreporting.go) lines
 649-666). Granting it needs the same current source permissions as running the pack,
@@ -786,19 +786,19 @@ A carrier claim report assembles the measured evidence for a service-level
 agreement (SLA) credit claim. It is a draft for human review and carrier adjudication. Saving, signing
 and scheduling do not submit a claim: the screen says "Unsigned review draft;
 no claim is submitted"
-([`CapacitySLAClaim.tsx`](../web/src/routes/CapacitySLAClaim.tsx) line 70;
+([`CapacitySLAClaim.tsx`](../web/src/routes/CapacitySLAClaim.tsx) line 71;
 [`carrier_sla_report_tables.go`](../internal/control/carrier_sla_report_tables.go)
 line 224).
 
 **Create it.** In **Capacity planning → Carrier claim draft**, add recorded
 circuit revisions and choose **Save signed claim report**
-([`CapacitySLAClaim.tsx`](../web/src/routes/CapacitySLAClaim.tsx) lines 69
-and 187; the card sits on the Capacity planning page,
+([`CapacitySLAClaim.tsx`](../web/src/routes/CapacitySLAClaim.tsx) lines 70
+and 186; the card sits on the Capacity planning page,
 [`CapacityAgreementsPage.tsx`](../web/src/routes/CapacityAgreementsPage.tsx)
-lines 63 and 449). The saved view opens in Dashboards (the component links to
-`/dashboards`, `CapacitySLAClaim.tsx` line 157) for PDF or CSV generation and
+lines 65 and 460). The saved view opens in Dashboards (the component links to
+`/dashboards`, `CapacitySLAClaim.tsx` line 156) for PDF or CSV generation and
 monthly scheduling through the normal inbox and delivery. Saving is `POST /v1/dashboards`, which needs `metrics.write`
-([`v1.go`](../internal/control/v1.go) line 261), and the save path
+([`v1.go`](../internal/control/v1.go) line 256), and the save path
 checks `flow.agreements.read` for the selected agreements
 ([`capacity_agreements.go`](../internal/control/capacity_agreements.go) lines
 27-48; [`carrier_sla_report_definition.go`](../internal/control/carrier_sla_report_definition.go)

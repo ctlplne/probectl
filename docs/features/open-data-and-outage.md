@@ -11,8 +11,8 @@
 
 | Capability | The question it answers | Status | Code | Detail |
 | --- | --- | --- | --- | --- |
-| Open-data enrichment (F7, the capability id in the [product contract](../contract/product-contract.json)) | "What is this address?" | delivered | [`internal/opendata/enricher.go`](../../internal/opendata/enricher.go) (`Enrich`, line 156), wired by [`internal/control/enrichment.go`](../../internal/control/enrichment.go) (`BuildEnrichment`, line 31) | [Open-data sources](../opendata-sources.md), [acceptable use](../opendata-aup.md) |
-| Internet-outage view (F19, its contract id) | "Is it us, our internet service provider (ISP), or the wider internet?" | delivered | [`internal/outage/engine.go`](../../internal/outage/engine.go) (`Observe`, line 110; `Snapshot`, line 314), served by [`internal/control/outageapi.go`](../../internal/control/outageapi.go) (`handleOutages`, line 120) | [Collective internet-outage view](../outage.md), [Owned outside-in monitoring](../outside-in.md) |
+| Open-data enrichment (F7, the capability id in the [product contract](../contract/product-contract.json)) | "What is this address?" | delivered | [`internal/opendata/enricher.go`](../../internal/opendata/enricher.go) (`Enrich`, line 222), wired by [`internal/control/enrichment.go`](../../internal/control/enrichment.go) (`BuildEnrichment`, line 31) | [Open-data sources](../opendata-sources.md), [acceptable use](../opendata-aup.md) |
+| Internet-outage view (F19, its contract id) | "Is it us, our internet service provider (ISP), or the wider internet?" | delivered | [`internal/outage/engine.go`](../../internal/outage/engine.go) (`Observe`, line 139; `Snapshot`, line 342), served by [`internal/control/outageapi.go`](../../internal/control/outageapi.go) (`handleOutages`, line 124) | [Collective internet-outage view](../outage.md), [Owned outside-in monitoring](../outside-in.md) |
 | Published service sources inspector | "Which published cloud or SaaS range holds this address, and how old is the evidence?" | preview | [`web/src/routes/FlowServiceSources.tsx`](../../web/src/routes/FlowServiceSources.tsx) (line 106 labels it "preview") | [Open-data sources](../opendata-sources.md#published-service-range-input) |
 
 "Delivered" is the status the [product contract](../contract/product-contract.json)
@@ -52,21 +52,21 @@ lookup is tenant-agnostic: it returns plain data, and the caller stamps that dat
 onto a tenant-scoped record. The tenant boundary therefore holds where the data
 lands, not inside the shared lookup ([`source.go`](../../internal/opendata/source.go),
 lines 12-19). In the flow pipeline, that stamping is `enrichRecord`
-([`internal/pipeline/flow.go`](../../internal/pipeline/flow.go), line 344). It
+([`internal/pipeline/flow.go`](../../internal/pipeline/flow.go), line 433). It
 fills only blank fields: an AS number the exporting device already asserted is
-never overwritten (lines 348-364).
+never overwritten (lines 437-453).
 
 ## How enrichment works
 
 The `Enricher` holds a list of sources. Each source is a plugin that adds only
 its own fields to the result (`Source` interface,
 [`source.go`](../../internal/opendata/source.go), line 86). For one address the
-`Enricher` does this, in order ([`enricher.go`](../../internal/opendata/enricher.go), line 156):
+`Enricher` does this, in order ([`enricher.go`](../../internal/opendata/enricher.go), line 222):
 
 1. It parses the address. A bad address is the only case that returns an error.
 2. It checks its cache. A hit skips the sources, except that the published
    service ranges are looked up again so their freshness is current
-   ([`enricher.go`](../../internal/opendata/enricher.go) lines 161-163 and
+   ([`enricher.go`](../../internal/opendata/enricher.go) lines 227-236 and
    [`service_ranges.go`](../../internal/opendata/service_ranges.go) lines 381-396).
 3. It runs each enabled source in registration order, each under its own
    timeout (5 seconds by default, line 21).
@@ -97,16 +97,16 @@ Any one of these keys turns enrichment on ([`enrichment.go`](../../internal/cont
 `_SERVICE_FILE`, all prefixed `PROBECTL_FLOW_ENRICH` (`_CACHE_MAX` only sizes the
 cache). `PROBECTL_FLOW_ENRICH_IXP` also requires the Team Cymru ASN switch or a
 local ASN file, and the [control plane](../glossary.md#control-plane) refuses to start without either
-([`config.go`](../../internal/config/config.go) lines 1327-1329). Defaults are in
+([`config.go`](../../internal/config/config.go) lines 1366-1368). Defaults are in
 [Configuration: open-data enrichment](../configuration.md#open-data-enrichment).
 A source whose local data is stale also reports `unavailable`, for RPKI, IX
-prefix and service ranges ([`enricher.go`](../../internal/opendata/enricher.go) lines 134-148).
+prefix and service ranges ([`enricher.go`](../../internal/opendata/enricher.go) lines 200-214).
 
 On a cache miss in the flow pipeline, the first record for an address is stored
 unenriched while a background worker warms the cache, so ingest never waits on a
 lookup ([`enrichasync.go`](../../internal/pipeline/enrichasync.go) lines 19-30).
 After enrichment, `/v1/flows/top?by=src_asn` shows AS numbers, names and
-countries ([`v1.go`](../../internal/control/v1.go) line 390;
+countries ([`v1.go`](../../internal/control/v1.go) line 430;
 [`query_fields.go`](../../internal/flow/query_fields.go) line 107).
 
 ### The open-data rules, and the code that enforces them
@@ -116,18 +116,18 @@ sets seven properties for open data. The table shows where each one lives in cod
 
 | Rule | What the code does | Evidence |
 | --- | --- | --- |
-| Read-only | The HTTP fetchers issue only `GET` requests, and the DNS source issues only lookups. The repository has no test for read-only across every source, so this row covers the fetchers cited. | [`peeringdb.go`](../../internal/opendata/peeringdb.go) line 93; [`outage/feeds.go`](../../internal/outage/feeds.go) lines 132 and 299; [`service_range_fetch.go`](../../internal/opendata/service_range_fetch.go) line 191 |
+| Read-only | The HTTP fetchers issue only `GET` requests, and the DNS source issues only lookups. The repository has no test for read-only across every source, so this row covers the fetchers cited. | [`peeringdb.go`](../../internal/opendata/peeringdb.go) line 93; [`outage/feeds.go`](../../internal/outage/feeds.go) lines 132 and 360; [`service_range_fetch.go`](../../internal/opendata/service_range_fetch.go) line 191 |
 | Open data is ingested once and scoped per tenant | The package states that open data is not tenant-owned, is shared, and that the caller attaches it to a tenant-scoped record. | [`source.go`](../../internal/opendata/source.go), lines 12-16 |
-| Transport Layer Security (TLS) is validated and never disabled | Sources that make HTTPS calls default to `crypto.HardenedHTTPClient`, which sets a TLS 1.2 floor and a fixed cipher list. Not everything runs over TLS. Team Cymru uses DNS. A `file://` mirror is a local read ([`mirror.go`](../../internal/opendata/mirror.go) lines 84-97). `NewMirror` accepts a plain `http://` base with no check (lines 30-44), so use `https://`. `fetch-ranges --ca-file` replaces the trust anchors for the mirror but keeps certificate validation ([`service_ranges.go`](../../internal/cli/service_ranges.go) lines 52-58). A test fails the build if code in `internal/opendata` builds a bare `http.Client`. It covers that package only. The outage feed clients use the hardened client ([`feeds.go`](../../internal/outage/feeds.go) line 46) but have no such test. | [`crypto/tls.go`](../../internal/crypto/tls.go) lines 40-53 and 138; [`peeringdb.go`](../../internal/opendata/peeringdb.go) line 41; [`hardened_client_test.go`](../../internal/opendata/hardened_client_test.go) line 24; [`cymru.go`](../../internal/opendata/cymru.go) lines 50-51 |
-| Fetched content is untrusted | Response bodies are read through a size limit (PeeringDB 1 MiB, outage feeds 8 MiB). An IODA item that fails to normalize is skipped and does not fail the batch. A Cloudflare Radar annotation without an id or a valid start time produces no event. A malformed RIR line is skipped. | [`peeringdb.go`](../../internal/opendata/peeringdb.go) line 108; [`outage/feeds.go`](../../internal/outage/feeds.go) lines 43, 146, 150-155 and 335-342; [`rir.go`](../../internal/opendata/rir.go) lines 104-118 |
-| Degrade gracefully | A source that errors, times out or panics is logged and skipped, and its health becomes `degraded`. A configured source whose data cannot load is registered as `unavailable` and is never invoked. The control plane keeps serving. | [`enricher.go`](../../internal/opendata/enricher.go) lines 88-100, 190-214; [`enrichment.go`](../../internal/control/enrichment.go) lines 40-43, 50-53; test `TestEnricherDegradesOnFailure` |
+| Transport Layer Security (TLS) is validated and never disabled | Sources that make HTTPS calls default to `crypto.HardenedHTTPClient`, which sets a TLS 1.2 floor and a fixed cipher list. Not everything runs over TLS. Team Cymru uses DNS. A `file://` mirror is a local read ([`mirror.go`](../../internal/opendata/mirror.go) lines 84-97). `NewMirror` accepts a plain `http://` base with no check (lines 30-44), so use `https://`. `fetch-ranges --ca-file` replaces the trust anchors for the mirror but keeps certificate validation ([`service_ranges.go`](../../internal/cli/service_ranges.go) lines 52-58). A test fails the build if code in `internal/opendata` builds a bare `http.Client`. It covers that package only. The outage feed clients use the hardened client ([`feeds.go`](../../internal/outage/feeds.go) line 46) but have no such test. | [`crypto/tls.go`](../../internal/crypto/tls.go) lines 40-53 and 138; [`peeringdb.go`](../../internal/opendata/peeringdb.go) line 41; [`hardened_client_test.go`](../../internal/opendata/hardened_client_test.go) line 24; [`cymru.go`](../../internal/opendata/cymru.go) lines 52-56 |
+| Fetched content is untrusted | Response bodies are read through a size limit (PeeringDB 1 MiB, outage feeds 8 MiB). An IODA item that fails to normalize is skipped and does not fail the batch. A Cloudflare Radar annotation without an id or a valid start time produces no event. A malformed RIR line is skipped. | [`peeringdb.go`](../../internal/opendata/peeringdb.go) line 108; [`outage/feeds.go`](../../internal/outage/feeds.go) lines 43, 177, 181-139 and 396-403; [`rir.go`](../../internal/opendata/rir.go) lines 104-118 |
+| Degrade gracefully | A source that errors, times out or panics is logged and skipped, and its health becomes `degraded`. A configured source whose data cannot load is registered as `unavailable` and is never invoked. The control plane keeps serving. | [`enricher.go`](../../internal/opendata/enricher.go) lines 93-105, 261-285; [`enrichment.go`](../../internal/control/enrichment.go) lines 40-43, 50-53; test `TestEnricherDegradesOnFailure` |
 | Cached | The enricher caches complete results by address for one hour and partial results after a source failure for one minute, with a hard entry cap (key `PROBECTL_FLOW_ENRICH_CACHE_MAX`, see [Configuration](../configuration.md#open-data-enrichment)). PeeringDB also caches per ASN for 24 hours, up to 65,536 ASNs. Team Cymru has no cache of its own. | [`cache.go`](../../internal/opendata/cache.go); [`peeringdb.go`](../../internal/opendata/peeringdb.go); tests `TestEnricherCachesByIP`, `TestDegradedEnrichmentRetriesBeforeHealthyCacheTTL` and `TestPeeringDBCacheExpiresAndDoesNotShareMutableResults` |
 | Per-source terms and provenance | Each source declares a license, a URL, required attribution and a commercial-use rating (`allowed`, `allowed-with-attribution`, `restricted` or `unknown`). Every enriched result lists the sources that contributed. | [`source.go`](../../internal/opendata/source.go) lines 40-61 and 91-98 |
 
 Enrichment is garnish, not load-bearing: losing a source makes records plainer,
 never absent ([`enricher.go`](../../internal/opendata/enricher.go) lines 31-34),
 and a down or rate-limited source never blocks flow ingest
-([`flow.go`](../../internal/pipeline/flow.go) lines 340-342).
+([`flow.go`](../../internal/pipeline/flow.go) lines 429-431).
 
 The commercial-use rating is a label that probectl records and shows. The code
 does not block a `restricted` or `unknown` source by itself. The operator rule
@@ -144,12 +144,12 @@ flow records:
 - **Team Cymru** (`PROBECTL_FLOW_ENRICH_ASN`) sends two DNS queries through the
   system resolver: one with the address being resolved in the query name
   (`<reversed-octets>.origin.asn.cymru.com`), and one `AS<number>.asn.cymru.com`
-  for the AS name ([`cymru.go`](../../internal/opendata/cymru.go), lines 91, 98 and
-  133-134; [`enrichment.go`](../../internal/control/enrichment.go) line 85). The
+  for the AS name ([`cymru.go`](../../internal/opendata/cymru.go), lines 99, 106 and
+  141-142; [`enrichment.go`](../../internal/control/enrichment.go) line 85). The
   same enricher resolves every public address handed to it, and never a private or
   other internal one: flow-record addresses, the
   peer and target addresses of your outage probes
-  ([`outageapi.go`](../../internal/control/outageapi.go) lines 77-96 and 218-222),
+  ([`outageapi.go`](../../internal/control/outageapi.go) lines 81-100 and 252-256),
   and any address passed to `GET /v1/opendata/enrichment?ip=`
   ([`enrichment.go`](../../internal/control/enrichment.go) line 138). Use the
   local ASN file key (`PROBECTL_FLOW_ENRICH_ASN_FILE`) instead if those addresses
@@ -162,7 +162,7 @@ flow records:
   observatory) is sent a `from` and `until` time range
   ([`feeds.go`](../../internal/outage/feeds.go) lines 128-131). **Cloudflare Radar**
   (Cloudflare's public outage annotations) is sent `dateRange`, `limit` and your
-  Bearer token at `api.cloudflare.com` (`feeds.go` lines 41 and 295-303). With
+  Bearer token at `api.cloudflare.com` (`feeds.go` lines 41 and 356-364). With
   `PROBECTL_OUTAGE_MIRROR` set, those requests, token included, go to your mirror
   instead.
 - **`probectl opendata fetch-ranges`** sends a request to each selected publisher,
@@ -213,70 +213,70 @@ The outage view is two separate pieces of code that meet in one response.
 **Public events.** When you set `PROBECTL_OUTAGE_FEEDS_ENABLED`, a refresher
 fetches outage events from IODA (Internet Outage Detection and Analysis) and
 Cloudflare Radar, and writes them to a store shared by all tenants
-([`outageapi.go`](../../internal/control/outageapi.go) `BuildOutageFeeds`, line 38;
+([`outageapi.go`](../../internal/control/outageapi.go) `BuildOutageFeeds`, line 42;
 [`outage/feeds.go`](../../internal/outage/feeds.go), lines 40-49). Feeds are off by
 default, because turning them on creates outbound fetches. The Radar feed needs a
 token and is left out, with a log line, when none is set. The token key
 accepts a secret reference, and a plain value also passes through
-([`resolve.go`](../../internal/config/resolve.go) lines 16-17, 28 and 53)
-([`outageapi.go`](../../internal/control/outageapi.go), lines 45-47). The feeds use
+([`resolve.go`](../../internal/config/resolve.go) lines 16-17, 30 and 56)
+([`outageapi.go`](../../internal/control/outageapi.go), lines 49-51). The feeds use
 the same hardened HTTPS client as enrichment
 ([`feeds.go`](../../internal/outage/feeds.go), line 46). If a refresh fails, the
 store keeps that feed's last good events and the feed's health reports `failed`
-with the error ([`refresher.go`](../../internal/outage/refresher.go), lines 68-86).
+with the error ([`refresher.go`](../../internal/outage/refresher.go), lines 70-91).
 
 **Your vantage points.** The local engine runs by default
 (`PROBECTL_OUTAGE_ENABLED`). The engine itself makes no outbound calls
-([`outageapi.go`](../../internal/control/outageapi.go), lines 58-63), but its
+([`outageapi.go`](../../internal/control/outageapi.go), lines 62-67), but its
 scope resolver is the enricher, so with Team Cymru on, a failing address the cache
 has not seen triggers an outbound DNS lookup
-([`outageapi.go`](../../internal/control/outageapi.go) lines 67-68;
-[`engine.go`](../../internal/outage/engine.go) lines 111-114). It reads every
+([`outageapi.go`](../../internal/control/outageapi.go) lines 71-72;
+[`engine.go`](../../internal/outage/engine.go) lines 140-143). It reads every
 synthetic result from the [message bus](../glossary.md#message-bus) as one observation
 ([`outageapi.go`](../../internal/control/outageapi.go), `OutageConsumer`, lines
-164-235). To place a failing target in an ISP or a country, it asks the
+198-269). To place a failing target in an ISP or a country, it asks the
 enricher for the target's ASN, and falls back to the country when there is no
-ASN ([`outageapi.go`](../../internal/control/outageapi.go), lines 77-96). A geography
+ASN ([`outageapi.go`](../../internal/control/outageapi.go), lines 81-100). A geography
 database alone is therefore enough to resolve a country scope. Only a missing
 enricher turns scope resolution off, and then the engine returns no signals
-([`engine.go`](../../internal/outage/engine.go), lines 111 and 320).
+([`engine.go`](../../internal/outage/engine.go), lines 140 and 349).
 
 From those inputs the engine produces two kinds of finding
 ([`engine.go`](../../internal/outage/engine.go)):
 
 - A **vantage-detected outage** fires when at least two distinct targets in one
   scope are failing together and at least half of the observed targets in that
-  scope are failing, over a 15-minute window (constants at lines 27-30, firing
-  logic at lines 181-250). One failing test is never an outage. The episode
+  scope are failing, over a 15-minute window (constants at lines 30-33, firing
+  logic at lines 210-279). One failing test is never an outage. The episode
   latches, and it clears only when the failing share drops below a lower bar of
   one quarter.
 - A **correlation** fires when one of your failing tests sits in the scope of an
-  active public event (`correlateExternalLocked`, line 259). It fires once per
+  active public event (`correlateExternalLocked`, line 288). It fires once per
   tenant and event.
 
 Both findings enter the [incident](../glossary.md#incident) pipeline as `outage` plane signals at warning
-severity ([`engine.go`](../../internal/outage/engine.go), lines 238-242 and
-276-280). They are signals for people to read, never inline blocking, and no action runs
+severity ([`engine.go`](../../internal/outage/engine.go), lines 267-271 and
+305-309). They are signals for people to read, never inline blocking, and no action runs
 automatically. This is detection, not an [IPS](../glossary.md#ips) (intrusion
 prevention system). The exact thresholds, scoring and signal fields are in
 [Collective internet-outage view](../outage.md). Confidence and severity are
 rules of thumb, not calibrated probabilities
-([`engine.go`](../../internal/outage/engine.go), line 230;
-[`feeds.go`](../../internal/outage/feeds.go), lines 190-203).
+([`engine.go`](../../internal/outage/engine.go), line 259;
+[`feeds.go`](../../internal/outage/feeds.go), lines 216-251).
 
 **Tenancy.** The shared store holds public data only. Everything derived from your
 results is kept per tenant, and `Snapshot` reads only the calling tenant's state
-([`engine.go`](../../internal/outage/engine.go), lines 311-342). A result with no
-tenant is dropped ([`outageapi.go`](../../internal/control/outageapi.go), line 216).
+([`engine.go`](../../internal/outage/engine.go), lines 339-375). A result with no
+tenant is dropped ([`outageapi.go`](../../internal/control/outageapi.go), line 250).
 The endpoint takes the tenant from the authenticated principal and never from the
-URL ([`outageapi.go`](../../internal/control/outageapi.go), line 121).
+URL ([`outageapi.go`](../../internal/control/outageapi.go), line 125).
 
 **Honesty.** Every response carries `coverage_notes`. The first note always says
 coverage is your vantage points plus public feeds. Extra notes appear when feeds
 are off or when no enricher is configured, and they say which view is
-reduced ([`outageapi.go`](../../internal/control/outageapi.go), lines 148-159).
+reduced ([`outageapi.go`](../../internal/control/outageapi.go), lines 182-193).
 With the engine switched off, the endpoint returns `{"outage_running": false}`
-(line 126).
+(line 130).
 
 ## Run it
 
@@ -315,20 +315,20 @@ Cloudflare Radar is skipped, with a log line, when no
 What the code does with those commands:
 
 - `probectl opendata enrich` calls `GET /v1/opendata/enrichment?ip=<addr>`
-  ([`surfaces.go`](../../internal/cli/surfaces.go), line 632). The handler requires
+  ([`surfaces.go`](../../internal/cli/surfaces.go), line 669). The handler requires
   the `flow.read` permission, answers 400 for an address that does not parse, and
   answers 503 when no source is configured
   ([`enrichment.go`](../../internal/control/enrichment.go), lines 125-144;
-  [`v1.go`](../../internal/control/v1.go), line 164). You see the merged context plus
+  [`v1.go`](../../internal/control/v1.go), line 82). You see the merged context plus
   a `sources` list that names each contributing source with its license.
 - `probectl outage list` calls `GET /v1/outages`
-  ([`surfaces.go`](../../internal/cli/surfaces.go), line 505), which needs the
-  `metrics.read` permission ([`v1.go`](../../internal/control/v1.go), line 176). The
+  ([`surfaces.go`](../../internal/cli/surfaces.go), line 538), which needs the
+  `metrics.read` permission ([`v1.go`](../../internal/control/v1.go), line 171). The
   JSON holds `outage_running`, `feeds_enabled`, a boolean `scope_resolution`,
   `tested` (the networks that your tests reach, and whether an outage is reported
   there), `events` (public events annotated with your affected tests), `vantage_events`
   (your own detected outages), `coverage_notes`, and `feeds` when feeds are on
-  ([`outageapi.go`](../../internal/control/outageapi.go), lines 131-141).
+  ([`outageapi.go`](../../internal/control/outageapi.go), lines 139-151).
 
 This page shows no sample output. No recorded response for these two calls is in
 the repository. The real-stack tests are the proof of the full path:
@@ -342,12 +342,12 @@ this page.
 
 | What you see | Why | What to do |
 | --- | --- | --- |
-| Flow records have no AS or country | No enrichment key is set, or the source is `degraded` or `unavailable` | Check `GET /v1/threat/intel/status` (permission `threat.read`, [`v1.go`](../../internal/control/v1.go) line 162), where a failed source shows its load error ([`enrichment.go`](../../internal/control/enrichment.go), line 28) |
+| Flow records have no AS or country | No enrichment key is set, or the source is `degraded` or `unavailable` | Check `GET /v1/threat/intel/status` (permission `threat.read`, [`v1.go`](../../internal/control/v1.go) line 156), where a failed source shows its load error ([`enrichment.go`](../../internal/control/enrichment.go), line 28) |
 | The first flow record for a new address has no AS or country | A cache miss: the record is stored unenriched while a background worker warms the cache | Later records for that address are enriched ([`enrichasync.go`](../../internal/pipeline/enrichasync.go) lines 19-30) |
 | `GET /v1/opendata/enrichment` answers `"configured": false` | No enrichment source is configured | Set one of the keys in [Configuration](../configuration.md#open-data-enrichment) |
 | `/v1/outages` lists only your own events | Feeds are off | Set `PROBECTL_OUTAGE_FEEDS_ENABLED`; the first extra coverage note says so |
 | `scope_resolution` is `false` and nothing is detected | No enricher is configured, so the engine cannot place an address in an ASN or country | Configure an ASN or geography source; the coverage note names `PROBECTL_FLOW_ENRICH_ASN` |
-| A feed's health is `failed` but events still show | The refresh failed and the store kept the last good events | Read `last_error` in the feed block; the view recovers on the next good refresh. Feed status values are `ok`, `failed` and `pending`; a feed is `pending` until its first refresh ([`refresher.go`](../../internal/outage/refresher.go) line 20) |
+| A feed's health is `failed` but events still show | The refresh failed and the store kept the last good events | Read `last_error` in the feed block; the view recovers on the next good refresh. Feed status values are `ok`, `failed` and `pending`; a feed is `pending` until its first refresh ([`refresher.go`](../../internal/outage/refresher.go) line 22) |
 | A single failing test raises no outage | Vantage detection needs at least two distinct failing targets in one scope | Use ordinary [alerting](../alerting.md) for one target |
 | A region you do not test from shows nothing | Coverage is your vantage points plus public feeds | See [Owned outside-in monitoring](../outside-in.md) for adding owned vantage points |
 
@@ -362,11 +362,11 @@ source in an MSP deployment.
 
 | Item | Value | Evidence |
 | --- | --- | --- |
-| Enrichment route | `GET /v1/opendata/enrichment?ip=<addr>`, permission `flow.read` | [`v1.go`](../../internal/control/v1.go), line 164; [`auth.go`](../../internal/control/auth.go), line 57 |
-| Outage route | `GET /v1/outages`, permission `metrics.read` | [`v1.go`](../../internal/control/v1.go), line 176; [`permissions.go`](../../internal/ai/permissions.go), line 13 |
-| CLI | `probectl opendata enrich`, `probectl opendata fetch-ranges`, `probectl outage list` | [`surfaces.go`](../../internal/cli/surfaces.go), lines 504 and 631; [`service_ranges.go`](../../internal/cli/service_ranges.go), line 24 |
-| Enrichment keys | The ten keys that enable enrichment, listed under [How enrichment works](#how-enrichment-works), plus `PROBECTL_FLOW_ENRICH_CACHE_MAX` | [`enrichment.go`](../../internal/control/enrichment.go) line 32; [`config.go`](../../internal/config/config.go), line 1308; [Configuration](../configuration.md#open-data-enrichment) |
-| Outage keys | `PROBECTL_OUTAGE_ENABLED`, `_FEEDS_ENABLED`, `_FEEDS`, `_REFRESH`, `_RETENTION`, `_RADAR_TOKEN`, `_MIRROR` | [`config.go`](../../internal/config/config.go), lines 1504-1510; [Configuration](../configuration.md#collective-internet-outage-view) |
+| Enrichment route | `GET /v1/opendata/enrichment?ip=<addr>`, permission `flow.read` | [`v1.go`](../../internal/control/v1.go), line 82; [`auth.go`](../../internal/control/auth.go), line 58 |
+| Outage route | `GET /v1/outages`, permission `metrics.read` | [`v1.go`](../../internal/control/v1.go), line 171; [`permissions.go`](../../internal/ai/permissions.go), line 13 |
+| CLI | `probectl opendata enrich`, `probectl opendata fetch-ranges`, `probectl outage list` | [`surfaces.go`](../../internal/cli/surfaces.go), lines 537 and 668; [`service_ranges.go`](../../internal/cli/service_ranges.go), line 24 |
+| Enrichment keys | The ten keys that enable enrichment, listed under [How enrichment works](#how-enrichment-works), plus `PROBECTL_FLOW_ENRICH_CACHE_MAX` | [`enrichment.go`](../../internal/control/enrichment.go) line 32; [`config.go`](../../internal/config/config.go), line 1347; [Configuration](../configuration.md#open-data-enrichment) |
+| Outage keys | `PROBECTL_OUTAGE_ENABLED`, `_FEEDS_ENABLED`, `_FEEDS`, `_REFRESH`, `_RETENTION`, `_RADAR_TOKEN`, `_MIRROR` | [`config.go`](../../internal/config/config.go), lines 1548-1554; [Configuration](../configuration.md#collective-internet-outage-view) |
 | Event shape | `source`, `scope` (kind and code), `severity`, `confidence`, `start`, `end`, `evidence_url` | [`outage.go`](../../internal/outage/outage.go), lines 51-62 |
 | Attribute names | The flow five-tuple reuses [OpenTelemetry](../glossary.md#opentelemetry) names; AS and geography use Elastic Common Schema ([ECS](../glossary.md#cef-and-ecs)) names such as `source.as.number`, because OpenTelemetry has none | [`otel/netflow.go`](../../internal/otel/netflow.go), line 28; [OpenTelemetry mapping](../otel-mapping.md) |
 | Terms | [ASN](../glossary.md#asn), [tenant](../glossary.md#tenant), [IPS](../glossary.md#ips) | [Glossary](../glossary.md) |

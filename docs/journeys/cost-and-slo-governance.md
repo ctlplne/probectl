@@ -21,7 +21,7 @@ Three in-memory engines read streams the control plane already receives. None of
 | Cost | the flow stream | `GET /v1/cost/summary`, `probectl cost summary`, the **Cost** page | [FinOps](../finops.md) |
 | Carbon | the same flow stream, with the same zone and owner rules as cost | `GET /v1/carbon`, `probectl carbon summary`, a card on the **Cost** page | [Carbon](../carbon.md) |
 
-All three keep their accumulators in memory and rebuild from the live stream after a restart ([`slo.md`](../slo.md#surfaces), [`finops.md`](../finops.md#mechanics)). Each answers with a flag that says whether the engine is running: `slo_running`, `cost_running` or `carbon_running` is `false` when it is off ([`sloapi.go`](../../internal/control/sloapi.go), [`costapi.go`](../../internal/control/costapi.go), [`carbonapi.go`](../../internal/control/carbonapi.go)). The three routes need the `metrics.read` permission ([`v1.go`](../../internal/control/v1.go) lines 168 to 178). The tenant comes from your credential, never from a query parameter.
+All three keep their accumulators in memory and rebuild from the live stream after a restart ([`slo.md`](../slo.md#surfaces), [`finops.md`](../finops.md#mechanics)). Each answers with a flag that says whether the engine is running: `slo_running`, `cost_running` or `carbon_running` is `false` when it is off ([`sloapi.go`](../../internal/control/sloapi.go), [`costapi.go`](../../internal/control/costapi.go), [`carbonapi.go`](../../internal/control/carbonapi.go)). The three routes need the `metrics.read` permission ([`v1.go`](../../internal/control/v1.go) lines 160 to 173). The tenant comes from your credential, never from a query parameter.
 
 Step 4 is different. Retention and export belong to the tenant lifecycle, not to these engines, and they do not govern the engines' memory (see [Step 4](#step-4-set-retention-take-a-redacted-export-and-know-the-erase-control)).
 
@@ -45,7 +45,7 @@ The [product contract](../contract/product-contract.json) marks F34 (Advanced go
 ## What you need
 
 - A running control plane with at least one [sensor](../glossary.md#sensor) producing results ([Onboarding](onboarding.md)). SLO status needs synthetic results. Cost and carbon need flow records ([Flow analytics](../flow.md)).
-- An [API](../glossary.md#api) token with `metrics.read` for steps 1 to 3 and 5, `lifecycle.erase` for the retention call and `lifecycle.export` for the export ([`v1.go`](../../internal/control/v1.go) lines 180 and 183 to 184).
+- An [API](../glossary.md#api) token with `metrics.read` for steps 1 to 3 and 5, `lifecycle.erase` for the retention call and `lifecycle.export` for the export ([`v1.go`](../../internal/control/v1.go) lines 175 and 178 to 179).
 - Operator access to the control plane's environment and directory. SLO definitions, zone rules, budgets and grid intensity are control-plane settings, not API calls.
 
 The running example uses tenant `00000000-0000-0000-0000-000000000001`, the API at `https://control.example:8443`, and the CLI environment from [Onboarding](onboarding.md#step-3-grant-the-first-admin-and-mint-an-api-token): `PROBECTL_API_URL`, `PROBECTL_API_TOKEN`, `PROBECTL_TENANT` and `PROBECTL_CA_FILE` ([Configuration](../configuration.md#cli-environment)). The page shows commands without sample output where this repository has no recorded output to link.
@@ -158,9 +158,9 @@ Restart the control plane, then read the estimate:
 probectl --json carbon summary
 ```
 
-The CLI calls `GET /v1/carbon`. The **Cost** page shows it as the **Carbon / energy (estimate)** card ([`CostPage.tsx`](../../web/src/routes/CostPage.tsx) line 395).
+The CLI calls `GET /v1/carbon`. The **Cost** page shows it as the **Carbon / energy (estimate)** card ([`CostPage.tsx`](../../web/src/routes/CostPage.tsx) line 384).
 
-**What you should see.** `total_kwh`, `total_gco2e` (grams of carbon dioxide equivalent, the unit that folds every greenhouse gas into one number), the same `by_class`, `by_service` and `by_team` breakdowns as cost, a 7-day `trend`, and a `methodology` block with `measured: false`, the coefficient source and the grid intensity used ([`carbon.go`](../../internal/carbon/carbon.go) lines 76 to 93). The cost page's methodology note is part of the journey gate ([`web_journey_e2e.mjs`](../../scripts/web_journey_e2e.mjs) lines 346 to 362). Say plainly to leadership: this is an estimate of transmission energy, good for comparing services and months, not an audited footprint.
+**What you should see.** `total_kwh`, `total_gco2e` (grams of carbon dioxide equivalent, the unit that folds every greenhouse gas into one number), the same `by_class`, `by_service` and `by_team` breakdowns as cost, a 7-day `trend`, and a `methodology` block with `measured: false`, the coefficient source and the grid intensity used ([`carbon.go`](../../internal/carbon/carbon.go) lines 76 to 96). The cost page's methodology note is part of the journey gate ([`web_journey_e2e.mjs`](../../scripts/web_journey_e2e.mjs) lines 362 to 378). Say plainly to leadership: this is an estimate of transmission energy, good for comparing services and months, not an audited footprint.
 
 ## Step 4: set retention, take a redacted export and know the erase control
 
@@ -172,9 +172,9 @@ Set a per-plane retention clock in the web UI (**Admin & Settings**, the **Data 
 probectl lifecycle set-retention --body '{"flow_retention_days":30}'
 ```
 
-The CLI calls `PUT /v1/lifecycle/retention` (permission `lifecycle.erase`). The handler accepts eight optional per-plane day counts and leaves an omitted one unchanged ([`lifecycleapi.go`](../../internal/control/lifecycleapi.go) lines 167 to 185). `probectl lifecycle retention` reads the policy back. The journey gate saves this field and expects **Retention saved.** ([`web_journey_e2e.mjs`](../../scripts/web_journey_e2e.mjs) lines 363 to 370).
+The CLI calls `PUT /v1/lifecycle/retention` (permission `lifecycle.erase`). The handler accepts eight optional per-plane day counts and leaves an omitted one unchanged ([`lifecycleapi.go`](../../internal/control/lifecycleapi.go) lines 167 to 185). `probectl lifecycle retention` reads the policy back. The journey gate saves this field and expects **Retention saved.** ([`web_journey_e2e.mjs`](../../scripts/web_journey_e2e.mjs) lines 379 to 386).
 
-**What this does not do.** The retention clocks govern the durable stores: [ClickHouse](../glossary.md#clickhouse) flow, [OTLP](../glossary.md#otlp), [eBPF](../glossary.md#ebpf) and path rows, derived identity caches and AI answers ([Data retention](../data-retention.md)). They do not set how long the cost and carbon engines remember. Those hold a 7-day hourly trend in memory and start again after a restart ([`engine.go`](../../internal/cost/engine.go) line 74, [`carbon.go`](../../internal/carbon/carbon.go) line 98). If finance needs a longer history, record the summaries you read in step 2 and 3 yourself.
+**What this does not do.** The retention clocks govern the durable stores: [ClickHouse](../glossary.md#clickhouse) flow, [OTLP](../glossary.md#otlp), [eBPF](../glossary.md#ebpf) and path rows, derived identity caches and AI answers ([Data retention](../data-retention.md)). They do not set how long the cost and carbon engines remember. Those hold a 7-day hourly trend in memory and start again after a restart ([`engine.go`](../../internal/cost/engine.go) line 74, [`carbon.go`](../../internal/carbon/carbon.go) line 101). If finance needs a longer history, record the summaries you read in step 2 and 3 yourself.
 
 Take a masked copy of the tenant's data with the **Redacted export** link on the same card, or:
 

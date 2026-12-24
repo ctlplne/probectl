@@ -215,11 +215,11 @@ exceptions are `PROBECTL_ENVELOPE_KEY`, `PROBECTL_ENVELOPE_KEY_FILE`,
 | `PROBECTL_CLICKHOUSE_RESTORE_ACK` | ClickHouse restore | Must equal `accept-unsealed-clickhouse-artifact` to restore a raw `.zip`; sealed `.zip.pbk` needs no acknowledgment. A [SHA-256](../glossary.md#sha-256) sidecar provides no authenticity when an attacker can replace both files. Review provenance before acknowledging a raw artifact. |
 | `PROBECTL_OBJECTSTORE_MODE` | both object-store scripts | `filesystem` (default) or `s3`. |
 | `PROBECTL_OBJECTSTORE_S3_URI`, `PROBECTL_OBJECTSTORE_S3_ENDPOINT`, `PROBECTL_OBJECTSTORE_S3_SSE`, `PROBECTL_OBJECTSTORE_S3_KMS_KEY_ID` | `backup_objectstore.sh:62-65`, `restore_objectstore.sh` (s3 mode) | Source URI, custom `https://` endpoint, encryption mode (default `AES256`) and the KMS key id. |
-| `PROBECTL_OBJECTSTORE_BACKUP_ENCRYPTION_ACK` | `backup_objectstore.sh:96`, `restore_objectstore.sh:106` | Must equal `encrypted-objectstore-target` when the encryption mode is `none`. |
+| `PROBECTL_OBJECTSTORE_BACKUP_ENCRYPTION_ACK` | `backup_objectstore.sh:96`, `restore_objectstore.sh:115` | Must equal `encrypted-objectstore-target` when the encryption mode is `none`. |
 | `PGSUPERUSER`, `PGAPPPASSWORD` | `restore_postgres.sh:48-49` | The bootstrap superuser (defaults to `PGUSER`) and the password set on the login role (defaults to `PGUSER`). |
 | `PROBECTL_RESTORE_ROLES_PBK` | `restore_postgres.sh` | Optional path of the sealed roles companion. Default `<dump>.roles.pbk`. The old plaintext `PROBECTL_RESTORE_ROLES_SQL` is refused. |
 | `PROBECTL_PLAINTEXT_RESTORE_ACK` | `restore_postgres.sh` | Must equal `allow-plaintext-tenant-restore` to use an unsealed `.dump` and matching `.roles.sql`; this is [break-glass](../glossary.md#break-glass) only. |
-| `PROBECTL_OBJECTSTORE_RESTORE_ACK` | `restore_objectstore.sh:19,22` | Must equal `replace-objectstore`. |
+| `PROBECTL_OBJECTSTORE_RESTORE_ACK` | `restore_objectstore.sh:22,25` | Must equal `replace-objectstore`. |
 
 For the production Compose profile, both ClickHouse scripts also need
 `CH_SECURE=true` and `CH_HOST=clickhouse`, with `CH_USER=probectl_admin` and its
@@ -300,7 +300,7 @@ is not cross-region ClickHouse replication.
 | Scope | The ClickHouse telemetry database (`flow`, `path`, `eBPF`, `OTLP`, `threat`, `change`, `cost`, and the migration ledger) |
 | Backup mechanism | `BACKUP DATABASE ... TO File()` via `scripts/backup_clickhouse.sh` or the Helm `backup.clickhouse` CronJob, then `backup-seal` to `.zip.pbk` |
 | Off-region copy | Required: copy the `.zip.pbk` and its `.sha256` out of the failed region to encrypted object storage or another vault you control |
-| Default RPO | **≤ 24 h**. [Disaster recovery](dr.md#recovery-objectives) defines the recovery point objective (RPO) and holds the figure. The schedule is `backup.clickhouse.schedule` in [`values.yaml`](../../deploy/helm/probectl/values.yaml) (line 655) |
+| Default RPO | **≤ 24 h**. [Disaster recovery](dr.md#recovery-objectives) defines the recovery point objective (RPO) and holds the figure. The schedule is `backup.clickhouse.schedule` in [`values.yaml`](../../deploy/helm/probectl/values.yaml) (line 661) |
 | Restore proof | `make backup-restore-drill` writes tenant-scoped telemetry markers, destroys the local database, restores from the off-box artifact, and checks that `tenant_id`-scoped rows return with the same nonce |
 
 The ClickHouse server's `/backups` path is a staging area, not the recovery
@@ -530,7 +530,7 @@ it. A table created later by a different user carries its row-filter
 at migration time. The control plane then refuses to start and names the tables.
 This happens most easily when you restore into a scratch database under another
 login, or after you rotate the migration user
-([`posture.go`](../../internal/tenancy/posture.go), lines 558-572).
+([`posture.go`](../../internal/tenancy/posture.go), lines 571-585).
 
 ### How the jobs reach the datastores
 
@@ -703,7 +703,7 @@ records a deadline by which every backup that contains the tenant has aged out.
 Set `PROBECTL_BACKUP_RETENTION_DAYS` to your backup lifetime in days. The
 attestation then records `backup_erasure_deadline` as the erase finish time plus
 that many days ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go),
-lines 451-458). `PROBECTL_BACKUP_RETENTION_NOTE` records your own policy
+lines 468-475). `PROBECTL_BACKUP_RETENTION_NOTE` records your own policy
 statement. Both keys are in [Configuration](../configuration.md), and
 [Data retention](../data-retention.md#copies-outside-the-live-stores) explains the
 rule. The [offboarding runbook](../runbooks/tenant-offboarding.md#3-erase-irreversible-verifiable)

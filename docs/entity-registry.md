@@ -25,7 +25,7 @@ Five steps take an address from raw telemetry to a canonical ID:
 | 1. Create a context | Operator | `POST /v1/entity-contexts` derives the site and VRF IDs and mints the context ID ([`v1.go:99`](../internal/control/v1.go)). | `GET /v1/entity-contexts` ([`v1.go:100`](../internal/control/v1.go)). |
 | 2. Create an anchor | Operator | `POST /v1/entities` creates an operator-managed entity, such as a device ([`v1.go:92`](../internal/control/v1.go)). | `GET /v1/entities` and `GET /v1/entities/{id}` ([`v1.go:91`](../internal/control/v1.go)). |
 | 3. Assign a source | Operator | `PUT /v1/entity-source-contexts` binds one registered collector's source reference to the context and, for a device target, to its anchor ([`v1.go:120`](../internal/control/v1.go)). | The assignment, and its tenant audit record. |
-| 4. Send evidence | Collector | The collector calls `SubmitEntityEvidence` on the agent [mTLS](glossary.md#mtls) listener with an evidence-only certificate ([`agent.proto:67`](../proto/probectl/agent/v1/agent.proto)). The packet names no tenant, context or entity; the certificate and the assignment select them. | `GET /v1/entities/{id}/evidence` ([`v1.go:95`](../internal/control/v1.go)). |
+| 4. Send evidence | Collector | The collector calls `SubmitEntityEvidence` on the agent [mTLS](glossary.md#mtls) listener with an evidence-only certificate ([`agent.proto:68`](../proto/probectl/agent/v1/agent.proto)). The packet names no tenant, context or entity; the certificate and the assignment select them. | `GET /v1/entities/{id}/evidence` ([`v1.go:95`](../internal/control/v1.go)). |
 | 5. Resolve | Reader | `GET /v1/entities/resolve` looks an alias up in one context ([`v1.go:94`](../internal/control/v1.go)). A unique current match returns its ID; no match or several matches stay unresolved. | The ID, or an explicit `unresolved` or `conflict` state. |
 
 Reads need the `entities.read` permission. Writes need `agent.write`
@@ -42,7 +42,7 @@ enforces it.
 | Children reference their parent by `(tenant_id, context_id, ...)`, so a row cannot point into another tenant or context. | [`0136_entity_registry.sql:122-124`](../migrations/0136_entity_registry.sql) and `:188-190`, `:241-245`. |
 | The [BMP](glossary.md#bmp) session table and the fault receipt table force the same policy. | [`0245_bmp_session_evidence.sql:49-54`](../migrations/0245_bmp_session_evidence.sql), [`0140_entity_fault_receipts.sql:27-32`](../migrations/0140_entity_fault_receipts.sql). |
 | A path destination binding keeps one context per tenant and destination. | [`0200_path_target_context_membership.sql:73,93-98,119`](../migrations/0200_path_target_context_membership.sql): the `entity_path_targets` primary key and unique key, the forced policy and the compound per-test foreign key. |
-| The managed-silo repair plan forces [RLS](glossary.md#rls) and recreates the tenant policy on each tenant-owned table. | [`planner.go:602`](../ee/silo/planner.go). |
+| The managed-silo repair plan forces [RLS](glossary.md#rls) and recreates the tenant policy on each tenant-owned table. | [`planner.go:610`](../ee/silo/planner.go). |
 | Only a prefix can hold `network_prefix`. | [`0164_entity_network_prefix.sql:11-17`](../migrations/0164_entity_network_prefix.sql), repeated for managed silos in [`entity_network_plan.go:14-22`](../ee/silo/entity_network_plan.go). |
 
 ## A worked example
@@ -50,7 +50,7 @@ enforces it.
 The example follows tenant `example` and one site. It creates the context
 `West DC` / `Customer A`, a prefix `192.0.2.0/24`, and then reads it back.
 The commands call the REST (representational state transfer) routes in the table above through the CLI (command-line interface)
-([`surfaces.go:230-264`](../internal/cli/surfaces.go)). Replace the upper-case
+([`surfaces.go:231-265`](../internal/cli/surfaces.go)). Replace the upper-case
 IDs with the IDs the previous command returns.
 
 ```sh
@@ -147,7 +147,7 @@ configured device's address observation. Each row holds a positive `ifIndex`
 | The field is absent | Treats it as unavailable or legacy metadata. | [`snmp_interface_prefixes.go:32-34`](../internal/entity/snmp_interface_prefixes.go) |
 | The list is empty | Refuses it. An empty walk cannot clear an earlier set. | [`snmp_interface_prefixes.go:35-37`](../internal/entity/snmp_interface_prefixes.go) |
 | A row has `ifIndex` 0 or above 2147483647, is unmasked, or is a duplicate | Refuses the whole set. | [`snmp_interface_prefixes.go:46-48,64-67`](../internal/entity/snmp_interface_prefixes.go) |
-| A request that carries a snapshot is over 1 MiB | Refuses it. Nothing is truncated. | [`entity_evidence.go:117-126`](../internal/agenttransport/entity_evidence.go) |
+| A request that carries a snapshot is over 1 MiB | Refuses it. Nothing is truncated. | [`entity_evidence.go:74-83`](../internal/agenttransport/entity_evidence.go) |
 | The stored JSONB (binary JSON in [PostgreSQL](glossary.md#postgres)) document is over 8 MiB | The database refuses it. | [`0174_snmp_interface_prefix_snapshot.sql:15`](../migrations/0174_snmp_interface_prefix_snapshot.sql) |
 
 An `ifIndex` or a prefix never selects a tenant, routing context or canonical
@@ -281,7 +281,7 @@ Three more path-binding rules:
 
 Raw device, flow, BMP and agent telemetry keeps its existing transport.
 Canonical claims use a separate RPC, `SubmitEntityEvidence`, on the agent
-[gRPC](glossary.md#grpc) mutual [TLS](glossary.md#tls) listener ([`agent.proto:67`](../proto/probectl/agent/v1/agent.proto)).
+[gRPC](glossary.md#grpc) mutual [TLS](glossary.md#tls) listener ([`agent.proto:68`](../proto/probectl/agent/v1/agent.proto)).
 
 **Credential.** A collector gets an extra `plane=entity` certificate from an
 operator-minted one-time token pinned to an existing registered agent ID. The
@@ -301,9 +301,9 @@ certificate and the current operator assignment select them. Each request carrie
 several typed operations such as flow routing
 ([`entity_envelope.go:13-25`](../internal/agenttransport/entity_envelope.go)). An observation-and-fault batch holds 1 to
 64 items combined
-([`entity_evidence.go:117-118`](../internal/agenttransport/entity_evidence.go)).
+([`entity_evidence.go:74-75`](../internal/agenttransport/entity_evidence.go)).
 Each tenant has its own record and byte admission budgets
-([`entity_evidence.go:30-36,132`](../internal/agenttransport/entity_evidence.go)).
+([`entity_evidence.go:30-36,89`](../internal/agenttransport/entity_evidence.go)).
 The client gives each call a finite deadline; see
 [Configuration](configuration.md#probectl-agent).
 
@@ -477,7 +477,7 @@ The receiver records one receipt per tenant, agent and UUID, with forced
 ([`0140_entity_fault_receipts.sql:9-30`](../migrations/0140_entity_fault_receipts.sql)).
 See [Flow](flow.md) for exporter configuration. The agent counts faults in
 `probectl_agent_entity_faults_accepted_total` and `_errors_total`
-([`metrics.go:136-137`](../internal/agent/metrics/metrics.go)).
+([`metrics.go:138-139`](../internal/agent/metrics/metrics.go)).
 
 ### Metrics
 
@@ -488,7 +488,7 @@ outcomes `accepted`, `partial`, `unresolved` and `rejected`, and
 ([`server.go:219-227`](../internal/agenttransport/server.go)). The agent
 counters are `probectl_agent_entity_evidence_accepted_total`, `_unresolved_total`,
 `_errors_total` and `_queue_drops_total`
-([`metrics.go:132-135`](../internal/agent/metrics/metrics.go)).
+([`metrics.go:134-137`](../internal/agent/metrics/metrics.go)).
 
 ## Read the result
 
@@ -584,7 +584,7 @@ server. If the channel fails, raw metrics continue on the bus and the canonical
 joins stay unresolved. The agent stats `entity_evidence_accepted`,
 `entity_evidence_unresolved` and `entity_evidence_errors` and the matching
 `probectl_agent_entity_evidence_*_total` counters report the outcome without
-address labels ([`metrics.go:132-135`](../internal/agent/metrics/metrics.go)).
+address labels ([`metrics.go:134-137`](../internal/agent/metrics/metrics.go)).
 
 `GET /v1/device/configs` accepts repeated `id` query parameters to compare two
 archived configurations; see

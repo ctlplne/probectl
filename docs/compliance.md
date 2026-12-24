@@ -48,12 +48,12 @@ asserts that no `"compliant"` value appears in the verdicts or the coverage.
 | --- | --- | --- |
 | 1. Declare | A tenant declares its policies on the **Compliance** page, through the [API](glossary.md#api) or with `probectl compliance create-policy`. A one-tenant deployment can also hold policy files in the directory named by `PROBECTL_COMPLIANCE_POLICY_DIR`. Both pass the same strict parser. | [`compliance_authoring.go`](../internal/control/compliance_authoring.go), [`policy.go`](../internal/compliance/policy.go) `ParsePolicy` |
 | 2. Consume | The [control plane](glossary.md#control-plane) subscribes to the flow and eBPF lanes of the [message bus](glossary.md#message-bus). It verifies each batch's claimed tenant against the registry and the lane, drops a batch that fails, and skips any record with no tenant ID. | [`complianceapi.go:244-354`](../internal/control/complianceapi.go) |
-| 3. Observe | For each record, the engine resolves the source and destination address to zones. It counts the record against every rule that covers that zone pair, and it counts a violation when the destination port is in the rule's scope. | [`validator.go:185-285`](../internal/compliance/validator.go) |
-| 4. Signal | A violation raises one `compliance.segmentation_violation` signal per rule per re-alert window, into the [incident](glossary.md#incident) pipeline and the [SIEM](glossary.md#siem) (security information and event management) forwarder. | [`validator.go:198-208`](../internal/compliance/validator.go), [`validator.go:287-309`](../internal/compliance/validator.go), [`complianceapi.go:356-387`](../internal/control/complianceapi.go) |
+| 3. Observe | For each record, the engine resolves the source and destination address to zones. It counts the record against every rule that covers that zone pair, and it counts a violation when the destination port is in the rule's scope. | [`validator.go:208-308`](../internal/compliance/validator.go) |
+| 4. Signal | A violation raises one `compliance.segmentation_violation` signal per rule per re-alert window, into the [incident](glossary.md#incident) pipeline and the [SIEM](glossary.md#siem) (security information and event management) forwarder. | [`validator.go:221-231`](../internal/compliance/validator.go), [`validator.go:310-332`](../internal/compliance/validator.go), [`complianceapi.go:356-387`](../internal/control/complianceapi.go) |
 | 5. Report | `GET /v1/compliance` returns the per-rule verdicts and the coverage. `GET /v1/compliance/evidence` returns the signed evidence. | [`complianceapi.go:90-145`](../internal/control/complianceapi.go) |
 
 All validator state is per tenant (`tenantState` in
-[`validator.go:138`](../internal/compliance/validator.go)). The state lives in
+[`validator.go:144`](../internal/compliance/validator.go)). The state lives in
 the memory of the control-plane process. After a restart, or when a tenant
 changes a policy, the control plane rebuilds that tenant's verdicts,
 violation evidence and coverage from up to 30 days of the flows the flow store
@@ -123,7 +123,7 @@ assert the same behaviour on the same fixture.
 | 2026-06-04 12:00 | eBPF | 192.0.2.7 | 10.10.2.9 | 443 |
 
 The signal for the first observation has this title and summary format
-([`validator.go:249-251`](../internal/compliance/validator.go)), plane
+([`validator.go:272-274`](../internal/compliance/validator.go)), plane
 `compliance` and severity `critical`:
 
 ```text
@@ -271,7 +271,7 @@ statement from "blocked". A pass or fail answer would merge the two.
 
 A `violation` raises a signal with plane `compliance`, kind
 `compliance.segmentation_violation` and severity `critical`
-([`validator.go:244-264`](../internal/compliance/validator.go)).
+([`validator.go:267-287`](../internal/compliance/validator.go)).
 
 ### The re-alert window
 
@@ -302,7 +302,7 @@ The gate's mechanics are in
 
 Every response and every evidence export carries a **coverage block**
 (`coverageLocked` in
-[`validator.go:342-378`](../internal/compliance/validator.go)). It is the map of
+[`validator.go:365-401`](../internal/compliance/validator.go)). It is the map of
 where the cameras pointed.
 
 | Field | Meaning |
@@ -423,7 +423,7 @@ How each section reaches its status:
   (commit ends in `-dirty`) or carries no usable commit, because that commit
   identifies no published source. The bundle names the SBOM artifact, and the
   running process does not generate it
-  ([`auditorapi.go:230-264`](../internal/control/auditorapi.go)).
+  ([`auditorapi.go:231-265`](../internal/control/auditorapi.go)).
 - **Cryptographic self-test.** `failed` only when the Go [FIPS](glossary.md#fips) module is active
   and its power-on self-test has not passed. The section reads the status the
   process holds. It does not run the self-test again. In a build where the FIPS
@@ -460,9 +460,9 @@ signer is not authenticated, and exits with status 3. With a matching
 fingerprint it prints `VERIFIED` and exits 0. `VERIFIED` means the signer is
 authenticated and the bytes are intact. When a section reports `failed`, the
 first line says how many, as in `VERIFIED, 1 FAILED`, and the command exits 4
-([`auditorbundle.go:95-99,109-116`](../internal/cli/auditorbundle.go)). A mismatch or a failed check
+([`auditorbundle.go:128-139,149-156`](../internal/cli/auditorbundle.go)). A mismatch or a failed check
 prints `NOT VERIFIED` and exits 1
-([`auditorbundle.go:62-126`](../internal/cli/auditorbundle.go)).
+([`auditorbundle.go:75-212`](../internal/cli/auditorbundle.go)).
 
 The bundle binds the tenant by digest in the manifest, and no configured secret
 or private key travels in it
@@ -484,7 +484,7 @@ The permissions come from several places.
 
 - Saving a definition or a schedule, and generating a report
   (`POST /v1/dashboard-reports`), need `metrics.write`
-  ([`v1.go:260-271`](../internal/control/v1.go)).
+  ([`v1.go:255-266`](../internal/control/v1.go)).
 - Listing and downloading report artifacts need `metrics.read`.
 - The control re-checks the caller's current `audit.read` grant when it collects
   the evidence
@@ -641,8 +641,8 @@ end to end.
 | Signed auditor bundle | `GET /v1/compliance/auditor-bundle` | `audit.read` | `probectl compliance auditor-bundle` |
 | Offline verification | none | none | `probectl verify-bundle` |
 
-Sources: [`v1.go:170-174`](../internal/control/v1.go),
-[`surfaces.go:324-332`](../internal/cli/surfaces.go). The **Compliance** page of
+Sources: [`v1.go:165-169`](../internal/control/v1.go),
+[`surfaces.go:325-333`](../internal/cli/surfaces.go). The **Compliance** page of
 the web console at `/compliance` offers both downloads. `GET /v1/compliance`
 also returns `compliance_running`, so a caller can tell "no verdicts from a
 running validator" from "no verdicts because nothing is watching". When the

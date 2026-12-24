@@ -51,7 +51,7 @@ Work through this checklist. Each item names what goes wrong if you skip it.
    irreversible, and nothing in the engine checks who the requester is beyond
    the permission and the typed slug.
 2. **Hold the right permission.** Export needs `lifecycle.export` and erase needs
-   `lifecycle.erase` ([`v1.go`](../../internal/control/v1.go), lines 180 and 185). The
+   `lifecycle.erase` ([`v1.go`](../../internal/control/v1.go), lines 175 and 180). The
    system role `admin` holds every catalog permission except the separation-of-duty
    keys ([`rbac.go`](../../internal/store/rbac.go), `EnsureSystemRoles`). The provider
    erase route needs a provider operator with the `admin` role
@@ -60,7 +60,7 @@ Work through this checklist. Each item names what goes wrong if you skip it.
    `offboarding`, every permission-gated tenant route answers `403` with `tenant_suspended` or
    `tenant_offboarded`, including the export
    ([`tenantstatus.go`](../../internal/control/tenantstatus.go);
-   [`auth.go`](../../internal/control/auth.go), lines 641-651). The [provider plane](../glossary.md#provider-plane)
+   [`auth.go`](../../internal/control/auth.go), lines 642-652). The [provider plane](../glossary.md#provider-plane)
    offers no export, so the export has to come first.
 4. **Export the audit stream before you erase.** The erase deletes the tenant's whole
    audit stream, including rows that were never exported to a
@@ -79,7 +79,7 @@ Work through this checklist. Each item names what goes wrong if you skip it.
 6. **State your backup window.** Set `PROBECTL_BACKUP_RETENTION_DAYS` so the
    attestation records `backup_erasure_deadline`, and `PROBECTL_BACKUP_RETENTION_NOTE`
    for your own policy sentence
-   ([`config.go`](../../internal/config/config.go), lines 1539-1540; both keys are in
+   ([`config.go`](../../internal/config/config.go), lines 1579-1580; both keys are in
    [Configuration](../configuration.md)). [Backups and tenant erasure](../ops/backup-restore.md#backups-and-tenant-erasure)
    explains the window.
 7. **Stop the tenant's [sensors](../glossary.md#sensor).** The [control plane](../glossary.md#control-plane) blocks writes that pass through it,
@@ -94,10 +94,10 @@ Work through this checklist. Each item names what goes wrong if you skip it.
 9. **Provider plane only: mount the IR key directory.** With the provider plane
    composed, the erase first signs a plan to destroy the tenant's IR attribution key. A
    missing key capability fails the erase before anything is deleted
-   ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 722-760). The
+   ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 744-782). The
    directory settings are `PROBECTL_IR_PRIVATE_KEY_DIR` and the three that it requires
    (public key directory, unlock key ID and unlock key;
-   [`config.go`](../../internal/config/config.go), lines 1854-1859). The set is in
+   [`config.go`](../../internal/config/config.go), lines 1900-1905). The set is in
    [Configuration](../configuration.md).
 
 ## 1. Export (portability)
@@ -122,7 +122,7 @@ redaction on, and an unreadable policy forces it on too
 
 1. The handler extends the write deadline to 15 minutes, resolves the caller's tenant,
    and starts streaming ([`lifecycleapi.go`](../../internal/control/lifecycleapi.go),
-   lines 75-91; [`server.go`](../../internal/control/server.go), line 663).
+   lines 75-91; [`server.go`](../../internal/control/server.go), line 673).
 2. The engine reads each tenant-owned [Postgres](../glossary.md#postgres) table inside the tenant's own scope, so it
    cannot see another tenant's rows. Each table is buffered in memory, then written to the
    archive ([`export.go`](../../internal/tenantlife/export.go), lines 142-194). For the
@@ -203,14 +203,14 @@ when each plane finishes ([`export.go`](../../internal/tenantlife/export.go), li
 | --- | --- | --- |
 | The tenant is suspended or offboarding | `403`, code `tenant_suspended` or `tenant_offboarded`; nothing streams | [`tenantstatus.go`](../../internal/control/tenantstatus.go) |
 | The deployment has no lifecycle engine (a test server without a database) | `503`, code `unavailable` (tenant routes); `503`, code `not_configured` on the provider erase route ([`erase.go`](../../ee/provider/erase.go), lines 56-58) | [`lifecycleapi.go`](../../internal/control/lifecycleapi.go), lines 48-53 |
-| A store or table read fails before any byte is sent | `500`, code `internal`, message `internal error`; the cause is in the server log as `tenant export failed`. If it fails after output starts, the stream aborts (next rows) | [`errors.go`](../../internal/control/errors.go), lines 104-106; [`lifecycleapi.go`](../../internal/control/lifecycleapi.go), lines 88-92 |
+| A store or table read fails before any byte is sent | `500`, code `internal`, message `internal error`; the cause is in the server log as `tenant export failed`. If it fails after output starts, the stream aborts (next rows) | [`errors.go`](../../internal/control/errors.go), lines 109-111; [`lifecycleapi.go`](../../internal/control/lifecycleapi.go), lines 88-92 |
 | The audit chain does not verify | The export stops with `verify audit stream for portability export`, and no `postgres/audit_events.jsonl` member is written. The caller sees a `500` before any byte is sent, or an aborted stream after output has started | [`export.go`](../../internal/tenantlife/export.go), lines 409-413; [`lifecycle_export_http.go`](../../internal/control/lifecycle_export_http.go), lines 37-47 |
 | A read fails after the first archive byte | The server aborts the connection. You get a truncated gzip stream with no `manifest.json`; the CLI exits `1` and the redirect leaves a partial file, which you delete | [`lifecycle_export_http.go`](../../internal/control/lifecycle_export_http.go), lines 19-45; [`commands.go`](../../internal/cli/commands.go), lines 453-460 |
 | The final `lifecycle.export` audit append fails | The archive is already complete, but the server still aborts the transfer, so a download whose gzip decodes can still end in an error. Discard it and retry | [`export.go`](../../internal/tenantlife/export.go), lines 290-297 |
 | The engine produced no bytes | `500`, `export produced no bundle` | [`lifecycle_export_http.go`](../../internal/control/lifecycle_export_http.go), line 45 |
 
 **Limit:** an export has a 15-minute write budget, and the CLI download timeout defaults to the same 15 minutes
-([`server.go`](../../internal/control/server.go), line 663; [`cli.go`](../../internal/cli/cli.go), line 184).
+([`server.go`](../../internal/control/server.go), line 673; [`cli.go`](../../internal/cli/cli.go), line 186).
 Size the transfer for that.
 
 [Data retention: export and download failures](../data-retention.md#export-and-download-failures)
@@ -246,25 +246,25 @@ The subject bundle holds `manifest.json`, which carries only a tenant-scoped sub
 hash, plus matching JSONL members when those planes hold rows: `postgres/users.jsonl`
 and other tables, `flows.jsonl`, `otel_spans.jsonl`, `otel_logs.jsonl`,
 `tsdb_metrics.jsonl`, `topology_subject.jsonl`, `ebpf_edges.jsonl` and
-`endpoint_subject.jsonl` ([`subject.go`](../../internal/tenantlife/subject.go), lines 829,
-861-864, 894, 925, 950, 972). The raw subject appears in the exported rows, because this
+`endpoint_subject.jsonl` ([`subject.go`](../../internal/tenantlife/subject.go), lines 853,
+885-888, 918, 949, 974, 996). The raw subject appears in the exported rows, because this
 is the tenant's own portability bundle. It is not in the manifest, which stores the hash
-(lines 596-599).
+(lines 617-621).
 
 What a subject can be depends on the deployment. With a directory deployed, the
 engine resolves the subject through it. With no directory deployed, it accepts
 only an unambiguous email address, UUID, [IP](../glossary.md#ip) address or URI. Anything else leaves
 the request unmutated, and the report shows a failed `subject_validation` plane
-([`subject.go`](../../internal/tenantlife/subject.go), lines 1029-1036).
+([`subject.go`](../../internal/tenantlife/subject.go), lines 1053-1060).
 
 Audit rows are append-only, so the engine does not rewrite them. It records a
 `privacy.subject_erase` event with the subject's hash, and later audit reads and exports
 show the matching values as `[erased-subject]`
-([`subject.go`](../../internal/tenantlife/subject.go), lines 1194-1204;
+([`subject.go`](../../internal/tenantlife/subject.go), lines 1218-1228;
 [`privacy.go`](../../internal/audit/privacy.go), line 25). The reply is a report with
 `planes`, `complete` and `report_sha256` (`SubjectErasureReport`, lines 72-83). It is
 `complete: true` only when every plane has no remaining rows and an allowed status
-([`subject.go`](../../internal/tenantlife/subject.go), lines 1208-1230). The statuses and
+([`subject.go`](../../internal/tenantlife/subject.go), lines 1232-1254). The statuses and
 the full rule are in
 [Data retention: what a subject erase reports](../data-retention.md#what-a-subject-erase-reports).
 The planes the erase reaches, and the `audit_subject_erasures` hash that backs the
@@ -274,7 +274,7 @@ The planes the erase reaches, and the `audit_subject_erasures` hash that backs t
 ## 2. Suspend, then offboard (provider console)
 
 This step is optional. The erase moves the tenant to `offboarding` by itself
-([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 840-900). Use suspend and
+([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 862-922). Use suspend and
 offboard when you want users locked out before you erase, or you want the tenant's
 licensed slot freed while you wait.
 
@@ -283,9 +283,9 @@ licensed slot freed while you wait.
 - `probectl tenant offboard <id>`: `active` or `suspended` to `offboarding`; the licensed slot frees.
 
 Source: [`service.go`](../../ee/provider/service.go), lines 873-892;
-[`surfaces.go`](../../internal/cli/surfaces.go), lines 640-648. The provider console has
+[`surfaces.go`](../../internal/cli/surfaces.go), lines 677-685. The provider console has
 **Suspend**, **Resume** and **Offboard…** buttons, and no erase button
-([`TenantsCard.tsx`](../../ee/web/provider/TenantsCard.tsx), line 41). A disallowed move
+([`TenantsCard.tsx`](../../ee/web/provider/TenantsCard.tsx), line 44). A disallowed move
 answers `409 conflict`. The state machine, the 15-second status cache and what users see in
 each state are in [Provider plane: tenant lifecycle](../provider-plane.md#tenant-lifecycle). Each call
 returns the tenant record: `id`, `slug`, `name`, `status`, `isolation_model`, optional
@@ -330,19 +330,19 @@ and from then on every tenant route is refused. The tenant's own admin cannot ru
 second attempt.
 
 The CLI waits up to 15 minutes for an erase, the same budget as the server
-([`cli.go`](../../internal/cli/cli.go), lines 181-194).
+([`cli.go`](../../internal/cli/cli.go), lines 183-196).
 
 ### What happens inside
 
 The engine runs these steps in order
-([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 473-720).
+([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 490-742).
 
-1. **Refuse a quarantined tenant** before touching anything (line 487).
-2. **Prepare** (lines 722-780). With the provider plane it signs the IR attribution
+1. **Refuse a quarantined tenant** before touching anything (line 504).
+2. **Prepare** (lines 744-802). With the provider plane it signs the IR attribution
    crypto-shred plan; without it, the engine refuses only if the tenant still holds
    retained IR evidence. Then it sets the fence below. A failure here leaves the tenant
    usable and the erase safe to retry.
-3. **Clear the stores** one at a time, in the order of the table below (lines 501-671).
+3. **Clear the stores** one at a time, in the order of the table below (lines 518-693).
    [Data retention: what a tenant erase removes](../data-retention.md#what-a-tenant-erase-removes)
    lists the provider-owned rows the erase also removes.
 4. **Destroy the tenant's keys** (line 676, `DestroyKeys`).
@@ -364,9 +364,9 @@ later backfills cover tables created afterwards
 [`0117`](../../migrations/0117_alert_notifications_write_fence.sql),
 [`0170`](../../migrations/0170_report_artifact_chunks_write_fence.sql) and later
 `*_write_fence` migrations). The API turns the refusal into `403 tenant_offboarded`
-([`errors.go`](../../internal/control/errors.go), lines 93-103). The same lease guards the
+([`errors.go`](../../internal/control/errors.go), lines 98-108). The same lease guards the
 flow, endpoint, eBPF, OTLP, path and metric writers and the topology store
-([`serve_runtime.go`](../../cmd/probectl-control/serve_runtime.go), lines 181-257). The
+([`serve_runtime.go`](../../cmd/probectl-control/serve_runtime.go), lines 186-271). The
 blob of a browser artifact is written by the agent straight to the object store, which the
 control plane cannot fence; that is why checklist step 7 says to stop the agents first.
 The fence is enforced at the storage layer, not in the handler. [Tenant isolation
@@ -374,33 +374,33 @@ models](../isolation.md) explains the model.
 
 | Store | How it is deleted | How it is verified |
 | --- | --- | --- |
-| Flows | Pooled: a synchronous delete (`mutations_sync=2`). Siloed: the tenant's database is dropped | A count after the delete ([`clickhouse.go`](../../internal/store/flowstore/clickhouse.go), lines 1119-1170) |
+| Flows | Pooled: a synchronous delete (`mutations_sync=2`). Siloed: the tenant's database is dropped | A count after the delete ([`clickhouse.go`](../../internal/store/flowstore/clickhouse.go), lines 1193-1244) |
 | Device counters | The counter store's own tenant delete | `remaining=` in the notes ([`device_counters.go`](../../internal/tenantlife/device_counters.go), lines 30-38) |
 | Endpoint events | Pooled: a synchronous tenant-filtered delete. Siloed: the tenant's database is dropped | `remaining=` in the notes ([`clickhouse.go`](../../internal/store/endpointstore/clickhouse.go), lines 229 and 441) |
-| Object store | `DeletePrefix` on the tenant's namespace and its `silo/<tenant id>` namespace | The same prefixes are listed again and must be empty ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 536-575) |
+| Object store | `DeletePrefix` on the tenant's namespace and its `silo/<tenant id>` namespace | The same prefixes are listed again and must be empty ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 553-592) |
 | Metric series | In-memory: delete in place ([`memory.go`](../../internal/store/tsdb/memory.go), line 305). Prometheus: the admin API `delete_series` | In-memory: recorded from the delete's own result ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), line 602). Prometheus: a query over the whole history, `count(last_over_time({tenant_id="<id>"}[36500d]))` ([`prometheus.go`](../../internal/store/tsdb/prometheus.go), `tenantSeriesRemain`) |
-| Paths | Pooled: a synchronous tenant-filtered delete. Siloed: the tenant's database is dropped | `remaining=` in the notes ([`clickhouse.go`](../../internal/store/pathstore/clickhouse.go), lines 275 and 723) |
-| Topology graph | The graph store's tenant delete | Not re-read: `verified_zero: true` comes from the delete's own result ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 613-617) |
-| OTLP spans and logs | The store's own tenant erase | `remaining=` in the notes ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 624-638) |
-| eBPF edges | Pooled: a synchronous tenant-filtered delete. Siloed: the tenant's database is dropped | `remaining=` in the notes ([`clickhouse.go`](../../internal/store/ebpfstore/clickhouse.go), lines 182 and 386) |
-| Postgres | `DELETE` on each tenant-owned table, in the tenant's own scope, repeated up to 6 passes for foreign-key order | `count(*) = 0` per table ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 1008-1060) |
+| Paths | Pooled: a synchronous tenant-filtered delete. Siloed: the tenant's database is dropped | `remaining=` in the notes ([`clickhouse.go`](../../internal/store/pathstore/clickhouse.go), lines 275 and 700) |
+| Topology graph | The graph store's tenant delete | Not re-read: `verified_zero: true` comes from the delete's own result ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 630-639) |
+| OTLP spans and logs | The store's own tenant erase | `remaining=` in the notes ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 646-660) |
+| eBPF edges | Pooled: a synchronous tenant-filtered delete. Siloed: the tenant's database is dropped | `remaining=` in the notes ([`clickhouse.go`](../../internal/store/ebpfstore/clickhouse.go), lines 182 and 384) |
+| Postgres | `DELETE` on each tenant-owned table, in the tenant's own scope, repeated up to 6 passes for foreign-key order | `count(*) = 0` per table ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 1030-1082) |
 | Audit stream (same step) | `probectl_erase_tenant_audit` deletes `audit_events` and `audit_subject_erasures` for the tenant, whether or not exported; it runs only while the fence is set | The same function counts both tables and raises if any row remains ([`0109`](../../migrations/0109_audit_retention_definer_least_priv.sql), lines 264-335) |
 | Tenant keys | `DestroyKeys` (below) | Not re-read: versions destroyed, recorded on the attestation (line 679) |
-| IR attribution key | Provider plane only: a signed plan, then removal of that tenant's local key artifacts, then a signed tombstone | Receipts survive; the encrypted evidence stays as unreadable proof ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 902-950) |
-| Provider rows and registry | One transaction: delete provider-owned rows, set `status=deleted`, append the attestation | Counts the audit tables first; refuses to tombstone if any row remains ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 1126-1235) |
+| IR attribution key | Provider plane only: a signed plan, then removal of that tenant's local key artifacts, then a signed tombstone | Receipts survive; the encrypted evidence stays as unreadable proof ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 924-972) |
+| Provider rows and registry | One transaction: delete provider-owned rows, set `status=deleted`, append the attestation | Counts the audit tables first; refuses to tombstone if any row remains ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 1148-1257) |
 
 The Postgres step verifies the ordinary tables before it deletes the audit stream. A
 retryable table failure therefore never erases the audit trail
-([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 1033-1062). The audit
+([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 1055-1084). The audit
 stream is gone from the moment that step succeeds, even if a later step fails. The list
 of provider rows is in [Data retention: what a tenant erase removes](../data-retention.md#what-a-tenant-erase-removes).
 
-**Key destruction.** `tenantcrypto.DestroyKeys` (`tenantlife.go`, line 676) calls the
+**Key destruction.** `tenantcrypto.DestroyKeys` (`tenantlife.go`, line 698) calls the
 keyring's `DestroyKeys` ([`tenantkeys.go`](../../ee/tenantkeys/tenantkeys.go), lines
-665-675). It wipes every key version's material and marks the chain destroyed. A
+666-676). It wipes every key version's material and marks the chain destroyed. A
 deployment without a per-tenant keyring records
 `no per-tenant keyring installed (byok feature not licensed)` (`tenantlife.go`, lines
-676-684). Backups differ by who owns the key: under [BYOK](../glossary.md#byok) (bring your own key) probectl
+698-706). Backups differ by who owns the key: under [BYOK](../glossary.md#byok) (bring your own key) probectl
 never held it, so destroying it in your secret manager makes backup ciphertext unreadable.
 Under managed keys the deployment master survives offboarding, so a pre-offboard backup
 restored beside the live deployment master still decrypts, and the cover is verifiable
@@ -411,7 +411,7 @@ for the mechanics.
 
 - The `tenant_keys` receipt attests destruction of live key versions only. `complete: true`
   does not certify destruction of operator backups or external BYOK keys
-  ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 679-681; test
+  ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 701-703; test
   `TestEraseKeyReceiptScopesBackupClaims`).
 - IR key removal overwrites and unlinks only the local artifacts in the mounted directory
   ([`ir_open_keys.go`](../../internal/audit/ir_open_keys.go), line 136). Destroy backups,
@@ -421,7 +421,7 @@ for the mechanics.
 - A siloed tenant's schema stays after the erase, holding the encrypted IR evidence.
   Reclaiming it is a separate, tombstone-aware maintenance procedure, and a raw schema drop
   would destroy that evidence ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go),
-  lines 469-472; [`service.go`](../../ee/provider/service.go), lines 883-889).
+  lines 486-489; [`service.go`](../../ee/provider/service.go), lines 883-889).
 
 ### What you see
 
@@ -436,7 +436,7 @@ probectl provider audit --query action=lifecycle.erase --query target=22222222-2
 
 The filters are `actor`, `action` and `target`
 ([`handler.go`](../../ee/provider/handler.go), `handleListAudit`; the `audit` operation is
-in [`surfaces.go`](../../internal/cli/surfaces.go), line 553).
+in [`surfaces.go`](../../internal/cli/surfaces.go), line 590).
 
 ### When an erase fails
 
@@ -446,16 +446,16 @@ An erase that fails after the fence leaves it `offboarding`, with the fence perm
 
 | Failure | What you see | Tenant state | What to do |
 | --- | --- | --- | --- |
-| Tenant quarantined | Provider route: `409 tenant_quarantined`. Nothing was touched | Unchanged | Fix the quarantine cause, then retry ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), line 487; [`handler.go`](../../ee/provider/handler.go), lines 937-940) |
-| IR plan cannot be made (key directory unmounted, coverage incomplete), or retained IR evidence without a lifecycle | `500`, code `internal`. The cause is in the server log | Unchanged | Mount `PROBECTL_IR_PRIVATE_KEY_DIR` and retry ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 722-760) |
-| The fence cannot be set | `500`; the status change and its audit event are one transaction | Unchanged | Retry ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 820-898) |
-| A store call fails | `200`, `complete: false`. The store's entry has `deleted: -1` and a note such as `delete failed: …`; `provider_rows` and `tenant_registry` read `not attempted` | `offboarding` | Fix the cause, then run the provider route again ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 496-499, 713-714). [`TestPrometheusAdminDisabledRecordsManualStep`](../../internal/tenantlife/offboard_test.go) shows this shape |
-| A store re-read is non-zero | `200`, `complete: false`. The entry keeps its `deleted` count, has `verified_zero: false` and a note `remaining=N` | `offboarding` | Run the provider route again ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 507-511) |
+| Tenant quarantined | Provider route: `409 tenant_quarantined`. Nothing was touched | Unchanged | Fix the quarantine cause, then retry ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), line 504; [`handler.go`](../../ee/provider/handler.go), lines 937-940) |
+| IR plan cannot be made (key directory unmounted, coverage incomplete), or retained IR evidence without a lifecycle | `500`, code `internal`. The cause is in the server log | Unchanged | Mount `PROBECTL_IR_PRIVATE_KEY_DIR` and retry ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 744-782) |
+| The fence cannot be set | `500`; the status change and its audit event are one transaction | Unchanged | Retry ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 842-920) |
+| A store call fails | `200`, `complete: false`. The store's entry has `deleted: -1` and a note such as `delete failed: …`; `provider_rows` and `tenant_registry` read `not attempted` | `offboarding` | Fix the cause, then run the provider route again ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 513-516, 735-736). [`TestPrometheusAdminDisabledRecordsManualStep`](../../internal/tenantlife/offboard_test.go) shows this shape |
+| A store re-read is non-zero | `200`, `complete: false`. The entry keeps its `deleted` count, has `verified_zero: false` and a note `remaining=N` | `offboarding` | Run the provider route again ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 524-528) |
 | Postgres verification fails | The `postgres` entry has `verified_zero: false` and notes like `table:count`; the audit stream is still intact | `offboarding` | Retry; the engine repeats up to 6 delete passes per run |
 | Key destruction fails | `tenant_keys` entry `key destruction failed: …`, `complete: false` | `offboarding` | Retry |
-| The IR key shred fails | `500`; the attestation is not returned. The `ir_attribution_keys` entry reads `crypto-shred failed`, and a failure receipt is written | `offboarding` | Retry ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 902-950) |
-| The final transaction fails | `500`; the attestation is not returned. Provider rows, tombstone and attestation roll back together | `offboarding` | Retry ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 700-712) |
-| Erase again after success | Provider route: the engine refuses with `tenant is deleted and not eligible for erasure`, and the API reports `500` with the cause only in the server log ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), line 854; [`erase.go`](../../ee/provider/erase.go), lines 92-95). Tenant route: the lifecycle gate refuses first with `403 tenant_offboarded` ([`tenantstatus.go`](../../internal/control/tenantstatus.go), lines 168-172) | `deleted` | None needed |
+| The IR key shred fails | `500`; the attestation is not returned. The `ir_attribution_keys` entry reads `crypto-shred failed`, and a failure receipt is written | `offboarding` | Retry ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 924-972) |
+| The final transaction fails | `500`; the attestation is not returned. Provider rows, tombstone and attestation roll back together | `offboarding` | Retry ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 722-734) |
+| Erase again after success | Provider route: the engine refuses with `tenant is deleted and not eligible for erasure`, and the API reports `500` with the cause only in the server log ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), line 876; [`erase.go`](../../ee/provider/erase.go), lines 92-95). Tenant route: the lifecycle gate refuses first with `403 tenant_offboarded` ([`tenantstatus.go`](../../internal/control/tenantstatus.go), lines 168-172) | `deleted` | None needed |
 | No lifecycle engine on the deployment | Tenant route: `503 unavailable`. Provider route: `503 not_configured` | Unchanged | Run the erase on a deployment with a database ([`lifecycleapi.go`](../../internal/control/lifecycleapi.go), lines 48-53; [`erase.go`](../../ee/provider/erase.go), lines 56-58) |
 | License degraded to read-only (provider route) | `403`, code `license_read_only` | Unchanged | Restore the license ([`erase.go`](../../ee/provider/erase.go), line 59; [`handler.go`](../../ee/provider/handler.go), lines 929-930) |
 
@@ -463,7 +463,7 @@ When the engine returns an error, both routes discard the report they built: the
 route answers `apierror.Internal("erasure failed")` and the provider route answers
 `internal`. The report's digest is on the provider audit stream with `complete: false`
 ([`lifecycleapi.go`](../../internal/control/lifecycleapi.go), lines 330-335;
-[`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 716-719).
+[`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 738-741).
 
 #### Prometheus with its admin API off
 
@@ -478,7 +478,7 @@ mode with no delete capability records the same manual step and does not check.
 ## 4. The attestation
 
 The attestation is the `200` response of the erase (`Attestation`,
-[`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 443-461). The shapes below
+[`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 460-478). The shapes below
 are the struct's JSON tags, not recorded output.
 
 | Field | Meaning |
@@ -489,7 +489,7 @@ are the struct's JSON tags, not recorded output.
 | `backup_policy` | The text of `PROBECTL_BACKUP_RETENTION_NOTE`, or a generic sentence when it is unset ([Configuration](../configuration.md)) |
 | `backup_retention_days`, `backup_erasure_deadline` | Present only when `PROBECTL_BACKUP_RETENTION_DAYS` is above zero. The deadline is `finished_at` plus that many days |
 | `complete` | `true` only when every store succeeded. On a database deployment the response is final only after the registry tombstone commits |
-| `report_sha256` | SHA-256 over the report with this field empty, made through `internal/crypto` ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 969-975) |
+| `report_sha256` | SHA-256 over the report with this field empty, made through `internal/crypto` ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 991-997) |
 
 **Backups hold the data until `backup_erasure_deadline`.** The erase deletes the live
 stores only. Do not restore an erased tenant's backup except under legal hold.
@@ -498,7 +498,7 @@ the window.
 
 The engine appends `lifecycle.erase` to the tamper-evident provider audit chain with the
 slug, `complete`, `report_sha256` and the store count, not the report itself
-([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 1295-1302, 1211-1228).
+([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 1317-1324, 1233-1250).
 **Keep the receipt.** For a full-tenant erase the chain holds only the digest, so the full
 JSON exists nowhere else. Hand the JSON to the customer; the digest on the provider chain proves it was not
 edited. A tenant admin who erases from **Admin → Data lifecycle** is signed out by the
@@ -536,6 +536,6 @@ refusal with no report digest returns the ordinary error envelope.
   payload); the IR attribution heads, key-shred records and post-shred attempt records
   (`ir_attribution_heads`, `ir_key_shred_*`, `ir_post_shred_attempt_*`); `cluster_state`;
   and the provider audit chain with the attestation's digest
-  ([`tables.go`](../../internal/tenancy/tables.go), lines 44-64). A siloed tenant's
+  ([`tables.go`](../../internal/tenancy/tables.go), lines 45-65). A siloed tenant's
   schema and its encrypted IR evidence also remain (see
   [What the erase does not certify](#3-erase-irreversible-verifiable)).

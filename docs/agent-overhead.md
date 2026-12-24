@@ -63,7 +63,7 @@ lockdown set to integrity, all x86_64; arm64 is compile-verified only)
 ## The regression tripwire
 
 `TestAgentOverheadReport` runs twice in `make test`
-([`Makefile:160-167`](../Makefile), [`Makefile:169-175`](../Makefile)):
+([`Makefile:161-168`](../Makefile), [`Makefile:170-176`](../Makefile)):
 
 1. The normal unit sweep runs it with Go's race detector. The detector
    instruments every memory access, so wall time under it says nothing about
@@ -173,7 +173,7 @@ PROBECTL_OVERHEAD_SECONDS=60 go test -tags ebpf -count=1 -v \
 The `make ebpf-agent` step matters on a source checkout. It dumps the kernel's
 [BTF](glossary.md#btf) (BPF Type Format) into `vmlinux.h`, runs `bpf2go`, and
 writes the object digest manifest
-([`Makefile:138-146`](../Makefile)). The live Go files link against the
+([`Makefile:139-147`](../Makefile)). The live Go files link against the
 generated `*_bpfel.go` bindings, and Git ignores those files
 ([`internal/ebpf/.gitignore:5`](../internal/ebpf/.gitignore)), so without
 the step the test does not build.

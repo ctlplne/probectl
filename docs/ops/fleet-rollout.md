@@ -98,7 +98,7 @@ Planning and agent registration use the same configured policy from
 window, on a different major version, below the floor or with an unparseable
 version is refused at registration with gRPC `FailedPrecondition`, which means
 "upgrade required"; retrying does not help
-([`service.go`](../../internal/agenttransport/service.go) lines 221-230). A
+([`service.go`](../../internal/agenttransport/service.go) lines 222-231). A
 development build on either side skips the check
 ([`Policy.Check`](../../internal/lifecycle/version.go) lines 128-152). A
 release target that fails this policy is refused at planning before a signed

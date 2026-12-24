@@ -81,7 +81,7 @@ Each stage below can only remove information. The table follows one chunk of TLS
 
 | # | Stage | What it does | Where |
 |---|---|---|---|
-| 1 | Consent gates | The agent exits at start when the enable switch is set without the tenant consent or the workload scope. A consent naming another tenant leaves capture off, and flows keep running. | [`l7policy.go:351-366`](../internal/ebpf/l7policy.go), [`config.go:462-473`](../internal/ebpf/config.go) |
+| 1 | Consent gates | The agent exits at start when the enable switch is set without the tenant consent or the workload scope. A consent naming another tenant leaves capture off, and flows keep running. | [`l7policy.go:351-366`](../internal/ebpf/l7policy.go), [`config.go:465-476`](../internal/ebpf/config.go) |
 | 2 | Floor and channel | Capture stays off, and flows keep running, when there is no control-plane channel or the local mode is looser than the tenant's floor. | [`runtime.go:391-412`](../internal/ebpf/runtime.go) |
 | 3 | Posture recorded | Reports the posture it will run under, and starts capture only after the control plane recorded it. | [`runtime.go:427-433`](../internal/ebpf/runtime.go) |
 | 4 | Kernel scope | The uprobe drops a process that is not on the allowlist before it copies a byte. | [`sslsniff.bpf.c:89-100,183`](../internal/ebpf/bpf/sslsniff.bpf.c) |
@@ -106,7 +106,7 @@ path) is **off by default**. It needs **three** explicit, independent statements
    and pod scoping is the `cgroup:` form, because a container *is* a cgroup. **Host-wide capture is not expressible.**
 
 The code enforces the three statements twice. `Load` refuses a config that sets `l7_capture_enabled` without a consent tenant or without a
-scope, so the agent does not start ([`config.go:465-470`](../internal/ebpf/config.go)). A consent tenant that differs from `tenant_id` passes
+scope, so the agent does not start ([`config.go:468-473`](../internal/ebpf/config.go)). A consent tenant that differs from `tenant_id` passes
 `Load` and is refused at start-up: capture stays off, the flow plane keeps running, and the agent logs the reason
 ([`l7policy.go:358-361`](../internal/ebpf/l7policy.go), [`runtime.go:391-400`](../internal/ebpf/runtime.go)). A scope entry must parse, and a
 `cgroup:` path that does not exist is an error, so a typo cannot silently capture nothing, or the wrong thing
@@ -119,7 +119,7 @@ process's plaintext never enters the ring buffer. Empty maps match nothing, so a
 attaches any probe, so no probe ever fires against an unprogrammed policy
 ([`source_live_l7_linux.go:152-164`](../internal/ebpf/source_live_l7_linux.go)). The agent re-resolves `exe:` entries against `/proc` every 10
 seconds, so restarts and new workers of an opted-in binary stay in scope and exited processes leave it
-([`source_live_l7_linux.go:91-94,277-354,365-380`](../internal/ebpf/source_live_l7_linux.go)).
+([`source_live_l7_linux.go:91-94,276-353,364-379`](../internal/ebpf/source_live_l7_linux.go)).
 
 An `exe:` entry needs `CAP_SYS_PTRACE`, because the agent reads `/proc/<pid>/exe`, which the kernel gates behind ptrace. An agent without it refuses L7
 at start when the scope holds an `exe:` entry and tells the operator to use `pid:` or `cgroup:`
@@ -193,7 +193,7 @@ reaches a store, and Kafka and [NATS](glossary.md#nats) JetStream retain message
 - **The floor.** Each tenant has an L7 capture redaction floor: the loosest mode its agents may capture under. With no statement it is
   `metadata` ([`l7redact.go:42-44`](../internal/l7redact/l7redact.go)). A tenant admin (`governance.write`) can opt the tenant into `headers`
   or `full` through the core tenant setting `PUT /v1/ebpf/l7-capture-policy` (`{"redaction":"headers"}`; command-line interface (CLI) `probectl ebpf set-l7-policy`).
-  `GET` needs `governance.read` ([`v1.go:135-136`](../internal/control/v1.go), [`surfaces.go:228-229`](../internal/cli/surfaces.go)). The change is
+  `GET` needs `governance.read` ([`v1.go:135-136`](../internal/control/v1.go), [`surfaces.go:229-230`](../internal/cli/surfaces.go)). The change is
   audited, old and new value, on the tenant's chain as `ebpf.l7_capture_policy_set`, in the same transaction as the write
   ([`l7captureapi.go:28-29,123-141`](../internal/control/l7captureapi.go)). It is a core feature on every edition and needs no licence;
   the `ee/` governance policy and the [provider plane](glossary.md#provider-plane) never write it ([`l7captureapi.go:20-26`](../internal/control/l7captureapi.go)).
@@ -211,19 +211,19 @@ reaches a store, and Kafka and [NATS](glossary.md#nats) JetStream retain message
   answers for is the one in the certificate, never anything the agent sends ([`l7policy.go:63-82`](../internal/agenttransport/l7policy.go)).
   The agent also refuses to use a channel whose certificate names another tenant or another agent than the `tenant_id` and `agent_id` it
   publishes as ([`l7floor.go:98-116`](../internal/ebpf/l7floor.go)). `agent_id` is therefore required whenever `control_plane.grpc_addr` is set
-  ([`config.go:413-415`](../internal/ebpf/config.go)). It re-reads the floor every `control_plane.policy_interval`
+  ([`config.go:416-418`](../internal/ebpf/config.go)). It re-reads the floor every `control_plane.policy_interval`
   ([`runtime.go:569-578`](../internal/ebpf/runtime.go)).
 - **Enforcement.** The agent refuses to start capture when its local `l7_capture_redaction` is looser than the floor. It logs at ERROR, reports
   the posture `refused_floor` and sets `probectl_ebpf_l7_capture_floor_refused` to 1. It never silently tightens a stated mode under a
   received floor, because an operator who asked for `headers` must see that the tenant does not allow it
   ([`l7floor.go:172-188`](../internal/ebpf/l7floor.go), [`runtime.go:407-412`](../internal/ebpf/runtime.go),
-  [`main.go:167-174`](../cmd/probectl-ebpf-agent/main.go)).
+  [`main.go:173-180`](../cmd/probectl-ebpf-agent/main.go)).
 - **The channel is required.** Consented *live* capture runs only with the control-plane channel configured, and starts only after
   the control plane has recorded the posture it is about to run under, so no capture runs that the tenant's audit chain does not show. Without a
   channel the agent refuses: ERROR log, `probectl_ebpf_l7_capture_requested` = 1 with `probectl_ebpf_l7_capture_active` = 0, and
   `probectl_ebpf_l7_capture_channel_refused` = 1 ([`runtime.go:401-405`](../internal/ebpf/runtime.go),
-  [`main.go:148-166,181-188`](../cmd/probectl-ebpf-agent/main.go)). The chart refuses to render `l7Capture.enabled` without
-  `controlPlane.grpcAddr` ([`configmap.yaml:62-64`](../deploy/helm/probectl-agent/templates/configmap.yaml)). A channel identity the agent
+  [`main.go:154-172,187-194`](../cmd/probectl-ebpf-agent/main.go)). The chart refuses to render `l7Capture.enabled` without
+  `controlPlane.grpcAddr` ([`configmap.yaml:73-75`](../deploy/helm/probectl-agent/templates/configmap.yaml)). A channel identity the agent
   cannot load (a key that does not match the certificate, an empty key, an unreadable CA) refuses consented capture the same way and is logged
   at ERROR. It never stops the agent, so the L4 flow plane keeps running (R3, [`runtime.go:266-300`](../internal/ebpf/runtime.go)). A control
   plane that cannot record the posture at start defers capture, and the next policy check retries
@@ -238,7 +238,7 @@ reaches a store, and Kafka and [NATS](glossary.md#nats) JetStream retain message
   cannot safely switch to metadata redaction after plaintext has entered the ring. Buffered calls are minimized to `metadata` before
   publication, and a fresh floor does not silently reattach the source
   ([`l7floor.go`](../internal/ebpf/l7floor.go)). The interval's default and its 30-second minimum are in
-  [Configuration](configuration.md#ebpf-host-agent) ([`config.go:401-427`](../internal/ebpf/config.go)).
+  [Configuration](configuration.md#ebpf-host-agent) ([`config.go:404-430`](../internal/ebpf/config.go)).
 - **The channel certificate.** The certificate is the enrollment service's short-lived leaf. The agent renews it at two thirds of its lifetime
   through `control_plane.rotate_url` (`POST /enroll/agent/rotate`), and replaces `cert_file` and `key_file` as one unit. The renewal steps,
   the `rotate_url` and `identity_seed_dir` keys, and the one-directory rule are in
@@ -249,12 +249,12 @@ reaches a store, and Kafka and [NATS](glossary.md#nats) JetStream retain message
   `ca_file` is never overwritten, a renewal that names a different identity is refused, `rotate_url` is required with `grpc_addr`, and a seed
   that is unloadable as a pair is repaired from `identity_seed_dir`
   ([`rotate.go:31-44,174-187`](../internal/ebpf/rotate.go), [`identitystore.go:32,217-219`](../internal/crypto/identitystore.go),
-  [`config.go:416-423`](../internal/ebpf/config.go)). [Configuration](configuration.md#ebpf-host-agent) holds the `ROTATE_URL` and `IDENTITY_SEED_DIR` rows, and [Tenant binding](ebpf-agent.md#tenant-binding-and-the-path-to-the-control-plane) holds the swap; this page adds the previous-version retention and the
+  [`config.go:419-426`](../internal/ebpf/config.go)). [Configuration](configuration.md#ebpf-host-agent) holds the `ROTATE_URL` and `IDENTITY_SEED_DIR` rows, and [Tenant binding](ebpf-agent.md#tenant-binding-and-the-path-to-the-control-plane) holds the swap; this page adds the previous-version retention and the
   `ca_file` rule. The certificate's expiry is exported as
   `probectl_ebpf_control_plane_cert_not_after_unix_seconds` (0 without a channel). The chart's opt-in [alert](glossary.md#alert) pack
   (`metrics.prometheusRule.enabled`) fires `ProbectlEBPFChannelCertExpiring` when less than 6 hours remain for 10 minutes
   ([`prometheusrule.yaml:23-32`](../deploy/helm/probectl-agent/templates/prometheusrule.yaml),
-  [`values.yaml:344-345`](../deploy/helm/probectl-agent/values.yaml)). After expiry a new mTLS handshake may fail; an existing connection
+  [`values.yaml:374-375`](../deploy/helm/probectl-agent/values.yaml)). After expiry a new mTLS handshake may fail; an existing connection
   can continue until it reconnects. A start without a working channel cannot record its posture, so consented capture is refused.
   Running `headers` or `full` capture detaches after three failed floor checks; metadata or length capture may continue.
   A live full-mode source cannot safely fall back to metadata while its kernel plaintext window is active. **Limitation:** a node that joins after the registration
@@ -262,7 +262,7 @@ reaches a store, and Kafka and [NATS](glossary.md#nats) JetStream retain message
   ([`values.yaml:171-177`](../deploy/helm/probectl-agent/values.yaml)).
 - **Uninstalling leaves the node identity behind.** `helm uninstall` (or removing the [systemd](glossary.md#systemd) unit) does not delete the node identity
   directory. For the chart that is `<stateHostPath>/<namespace>/<chart fullname>` on every node, where the chart fullname is
-  `<release>-probectl-agent` ([`daemonset.yaml:432`](../deploy/helm/probectl-agent/templates/daemonset.yaml),
+  `<release>-probectl-agent` ([`daemonset.yaml:453`](../deploy/helm/probectl-agent/templates/daemonset.yaml),
   [`_helpers.tpl:5-7`](../deploy/helm/probectl-agent/templates/_helpers.tpl)). For release `p` in namespace `probectl`, `helm template` renders
   `/var/lib/probectl-ebpf-agent/probectl/p-probectl-agent`. For the systemd unit in `deploy/agent` it is the unit's state directory,
   `/var/lib/probectl-ebpf-agent/identity` ([`probectl-ebpf-agent.service:61-63`](../deploy/agent/probectl-ebpf-agent.service),
@@ -276,7 +276,7 @@ reaches a store, and Kafka and [NATS](glossary.md#nats) JetStream retain message
   local and effective mode, the floor it applied, whether capture is attached, and a state from the closed set `off`, `refused_consent`,
   `refused_floor`, `attach_failed`, `capturing`, `replaying` ([`l7floor.go:198-213`](../internal/ebpf/l7floor.go),
   [`l7policy.go:189-193`](../internal/agenttransport/l7policy.go)). The control plane validates every field as untrusted input, stores the
-  posture on the agent's registry row, and the agent detail view shows it ([`AdminPage.tsx:192-194`](../web/src/routes/admin/AdminPage.tsx)). It appends
+  posture on the agent's registry row, and the agent detail view shows it ([`AdminPage.tsx:194-196`](../web/src/routes/admin/AdminPage.tsx)). It appends
   `agent.l7_capture.posture` to the tenant's hash-chained audit stream when an agent first reports consented capture and whenever its consent,
   scope, mode, floor or state changes ([`l7policy.go:258-268`](../internal/agenttransport/l7policy.go)). A consent tenant naming another tenant
   is never stored, only the fact of the mismatch ([`l7policy.go:206-215`](../internal/agenttransport/l7policy.go)). The control plane
@@ -330,7 +330,7 @@ profiles. An identifier-shaped label that is itself the ICANN registered label i
 `patient48213.net`) and templated under the regulated profile (`{id}.com`, `{id}.net`). Under the audited `headers` opt-in
 (never available under regulated) DNS question names are kept raw, as they always were. Every example above is a row in
 [`dns_test.go:19-45`](../internal/l7redact/dns_test.go). Both the agent and the ingest strip apply the rule. The
-network detection and response ([NDR](glossary.md#ndr)) detectors quote only the stored form of a name ([`ndr.go:62,164`](../internal/threat/ndr.go)).
+network detection and response ([NDR](glossary.md#ndr)) detectors quote only the stored form of a name ([`ndr.go:63,165`](../internal/threat/ndr.go)).
 
 The DGA (domain generation algorithm) and tunnelling detectors keep their signal from features the agent computes from the raw name while it
 is only in agent memory: the first label's entropy and length, the name's length, and two 8-byte keyed tokens. The key is random per agent
@@ -350,13 +350,13 @@ Its ingest strip applies the tenant's floor to every L7 record whatever the agen
 
 - **The chart fails closed on upgrade.** A `helm upgrade` of a release that has `l7Capture.enabled` but no `controlPlane` (address, identity
   Secret and `controlPlane.apiURL`) refuses to render. Because the render fails, the release changes nothing, so the whole agent
-  [DaemonSet](glossary.md#daemonset), flow plane included, stays on its old version ([`configmap.yaml:25-33,62-64`](../deploy/helm/probectl-agent/templates/configmap.yaml)).
+  [DaemonSet](glossary.md#daemonset), flow plane included, stays on its old version ([`configmap.yaml:25-33,73-75`](../deploy/helm/probectl-agent/templates/configmap.yaml)).
   Before upgrading, register the eBPF collector with a [CSR](glossary.md#csr) (certificate signing request; `POST /v1/collectors/register`, `plane=ebpf`), create the identity Secret, and
   set `controlPlane.grpcAddr`, `controlPlane.apiURL` and `controlPlane.identity.existingSecret`, or disable `l7Capture` for the upgrade.
 - **DGA and tunnelling are blind for a producer that sends no features.** A producer that sends no `dns_features` publishes raw DNS names without
   the in-agent features. The ingest strip templates those names, so the detectors score them on the stored form, whose random first label is
   now `{id}`. Their DGA bursts and tunnelling go undetected until that producer sends features. The detectors quote only the stored name
-  ([`l7ingeststrip.go:282-293`](../internal/control/l7ingeststrip.go), [`ndr.go:62-64,164`](../internal/threat/ndr.go)).
+  ([`l7ingeststrip.go:282-293`](../internal/control/l7ingeststrip.go), [`ndr.go:63-65,165`](../internal/threat/ndr.go)).
 
 ## Worked example: one workload on a Kubernetes node
 
@@ -448,7 +448,7 @@ Error: execution error at (probectl-agent/templates/daemonset.yaml:55:28): l7Cap
 
 The first came from removing `controlPlane.grpcAddr`, the second from setting `l7Capture.scope=[]`. With `l7Capture.enabled` true, the
 DaemonSet renders `hostPID: true` and adds `SYS_PTRACE` beside `BPF` and `PERFMON`; with it false the pod has neither
-([`daemonset.yaml:80,237-239`](../deploy/helm/probectl-agent/templates/daemonset.yaml)). It never sets `hostNetwork` or `hostIPC`.
+([`daemonset.yaml:84,241-243`](../deploy/helm/probectl-agent/templates/daemonset.yaml)). It never sets `hostNetwork` or `hostIPC`.
 
 ### Step 3: see each gate refuse
 
@@ -496,9 +496,9 @@ set the tenant's L7 capture redaction floor: metadata (default), length, or the 
 On a live Linux node you should then see, in the agent's `/metrics`, `probectl_ebpf_l7_capture_requested` 1 and
 `probectl_ebpf_l7_capture_active` 1 once the uprobes attach. For requested `metadata` or `headers`, also expect
 `probectl_ebpf_l7_payload_suppressed` 1 and `effective_mode: length` in the tenant's `agent.l7_capture.posture` audit entry *(from the
-code, [`main.go:148-166`](../cmd/probectl-ebpf-agent/main.go) and [`l7policy.go:258-268`](../internal/agenttransport/l7policy.go); not run
+code, [`main.go:154-172`](../cmd/probectl-ebpf-agent/main.go) and [`l7policy.go:258-268`](../internal/agenttransport/l7policy.go); not run
 here, because a live attach needs a Linux host and a control plane)*. `requested` 1 with `active` 0 is the alert condition: capture was asked
-for and did not attach ([`main.go:143-147`](../cmd/probectl-ebpf-agent/main.go)).
+for and did not attach ([`main.go:149-153`](../cmd/probectl-ebpf-agent/main.go)).
 
 ## TLS library uprobe coverage
 
@@ -540,14 +540,14 @@ tree, and every candidate path is resolved under it ([`libssl.go:54-62`](../inte
 | Host-installed binary | empty | the agent's own namespace, the host itself |
 
 The chart mounts `l7Capture.hostLibraryPaths` read-only under that root, and only when `l7Capture.enabled`, so an agent without capture
-consent gets no view of the node filesystem ([`daemonset.yaml:319-334`](../deploy/helm/probectl-agent/templates/daemonset.yaml),
+consent gets no view of the node filesystem ([`daemonset.yaml:328-343`](../deploy/helm/probectl-agent/templates/daemonset.yaml),
 [`values.yaml:221-232`](../deploy/helm/probectl-agent/values.yaml)). The default list is `/usr/lib` and `/lib`. Trim it on a node that lacks one of
 those directories: each is mounted `type: Directory`, so a missing path leaves the pod unscheduled rather than attaching to nothing
-([`daemonset.yaml:385-406`](../deploy/helm/probectl-agent/templates/daemonset.yaml)). `PROBECTL_EBPF_LIBSSL` overrides OpenSSL discovery and is
+([`daemonset.yaml:406-427`](../deploy/helm/probectl-agent/templates/daemonset.yaml)). `PROBECTL_EBPF_LIBSSL` overrides OpenSSL discovery and is
 taken literally, host-root prefix included, so under a host root name the path as the pod sees it (`/host/...`)
 ([`libssl.go:192-205`](../internal/ebpf/libssl.go)). It has no GnuTLS counterpart ([`libssl.go:194-199`](../internal/ebpf/libssl.go)). A failed
 resolution is a WARN plus the `probectl_ebpf_l7_attach_failures_total` counter, never a silent gap
-([`runtime.go:435-443`](../internal/ebpf/runtime.go), [`main.go:189-191`](../cmd/probectl-ebpf-agent/main.go)).
+([`runtime.go:435-443`](../internal/ebpf/runtime.go), [`main.go:195-197`](../cmd/probectl-ebpf-agent/main.go)).
 
 ### The execute bit and the tracefs attach
 
@@ -556,11 +556,11 @@ Ubuntu package shared libraries `0644` and that Red Hat Enterprise Linux (RHEL) 
 attach to a Debian-packaged `libssl.so.3` ([`uprobe_offset.go:20-30`](../internal/ebpf/uprobe_offset.go),
 [`uprobe_tracefs_linux.go:35-40`](../internal/ebpf/uprobe_tracefs_linux.go)) *(the distribution file modes are the code comments' claim; no
 repository fixture shows them)*. The agent therefore has a second attach path, through tracefs (the kernel's file interface for tracing, mounted under `/sys/kernel`), which needs only a regular file
-([`source_live_l7_linux.go:187-241`](../internal/ebpf/source_live_l7_linux.go)):
+([`source_live_l7_linux.go:187-240`](../internal/ebpf/source_live_l7_linux.go)):
 
 1. Discovery accepts any regular file, not only an executable one ([`libssl_probe_linux.go:27-44`](../internal/ebpf/libssl_probe_linux.go)).
 2. The attach tries `cilium/ebpf` first. If it fails, it falls back to a tracefs uprobe, and if both fail it reports both errors
-   ([`source_live_l7_linux.go:201-230`](../internal/ebpf/source_live_l7_linux.go)).
+   ([`source_live_l7_linux.go:201-229`](../internal/ebpf/source_live_l7_linux.go)).
 3. The code comment says the performance-monitoring-unit (PMU) uprobe path of `cilium/ebpf` refuses `CAP_BPF` plus `CAP_PERFMON` and demands
    `CAP_SYS_ADMIN`, and that the tracefs path attached to a `0644` Debian libssl under `CAP_PERFMON` alone
    ([`source_live_l7_linux.go:187-200`](../internal/ebpf/source_live_l7_linux.go),
@@ -568,7 +568,7 @@ repository fixture shows them)*. The agent therefore has a second attach path, t
    *(unverified)*.
 
 The tracefs attach registers the probe by writing the node's `uprobe_events` file, so the chart mounts the node's tracefs writable, only when
-`l7Capture.enabled` ([`daemonset.yaml:307-318,384-392`](../deploy/helm/probectl-agent/templates/daemonset.yaml)). A probe registered this way
+`l7Capture.enabled` ([`daemonset.yaml:316-327,405-413`](../deploy/helm/probectl-agent/templates/daemonset.yaml)). A probe registered this way
 is a kernel-global event that outlives the process, so the agent removes it on close
 ([`source_live_l7_linux.go`](../internal/ebpf/source_live_l7_linux.go)). The tracefs fallback opens one perf event per CPU online at attachment time, including sparse CPU IDs. If any CPU refuses the attach, the agent closes the partial set and reports an attach failure instead of silently monitoring only part of the host ([`uprobe_tracefs_linux.go`](../internal/ebpf/uprobe_tracefs_linux.go)). CPU hotplug after attachment requires an agent restart to refresh that set; dynamic hotplug remains a visibility limitation.
 The repository no longer supports treating L7 as unavailable on
@@ -578,23 +578,23 @@ the uprobe would have produced ([`l7chunk.go:68-69`](../internal/ebpf/l7chunk.go
 A container that carries its own libssl in its image is a different inode. The agent therefore also probes the TLS library mapped by each
 scoped process, read from `/proc/<pid>/maps`, keyed by device and inode, so one image shared by forty replicas is one probe. A library that
 cannot be attached is recorded and not retried every ten seconds
-([`source_live_l7_linux.go:243-275`](../internal/ebpf/source_live_l7_linux.go), [`tlsmaps_linux.go:54-135`](../internal/ebpf/tlsmaps_linux.go)).
+([`source_live_l7_linux.go:242-274`](../internal/ebpf/source_live_l7_linux.go), [`tlsmaps_linux.go:54-135`](../internal/ebpf/tlsmaps_linux.go)).
 Name such a workload with a `cgroup:` or `pid:` scope entry; an `exe:` entry works only with `CAP_SYS_PTRACE`, as above. The chart mounts the
 node's cgroup tree read-only at `<host_root>/sys/fs/cgroup` and the agent resolves a `cgroup:` entry by reading that directory's inode
-([`daemonset.yaml:320-327`](../deploy/helm/probectl-agent/templates/daemonset.yaml), [`l7scope.go:160-173`](../internal/ebpf/l7scope.go)), so
+([`daemonset.yaml:329-336`](../deploy/helm/probectl-agent/templates/daemonset.yaml), [`l7scope.go:160-173`](../internal/ebpf/l7scope.go)), so
 in the DaemonSet a `cgroup:` entry names the path under that mount *(unverified: no test or doc shows an in-pod `cgroup:` path)*.
 
 ## Failure modes
 
 | You see | Cause | What to do |
 |---|---|---|
-| The agent exits at start naming `l7_capture_consent_tenant` or `l7_capture_scope` | `l7_capture_enabled` is true and one of the other two gates is missing ([`config.go:465-470`](../internal/ebpf/config.go)). | Add the missing statement. |
+| The agent exits at start naming `l7_capture_consent_tenant` or `l7_capture_scope` | `l7_capture_enabled` is true and one of the other two gates is missing ([`config.go:468-473`](../internal/ebpf/config.go)). | Add the missing statement. |
 | `ebpf L7 TLS capture off` with a tenant mismatch; posture `refused_consent` | The consent tenant is not this agent's tenant ([`l7policy.go:358-361`](../internal/ebpf/l7policy.go)). | Set `l7_capture_consent_tenant` to the agent's `tenant_id`. |
 | `ebpf L7 capture REFUSED: consented live capture requires the control-plane channel`; `probectl_ebpf_l7_capture_channel_refused` 1 | No `control_plane` block, an identity that does not load, a certificate naming another tenant or agent, or a control plane that could not record the posture ([`runtime.go:284-300,401-405,424-432`](../internal/ebpf/runtime.go)). | Fix the channel. A deferred start retries on the next policy check. |
 | `ebpf L7 capture REFUSED by the tenant's redaction floor`; posture `refused_floor`; `probectl_ebpf_l7_capture_floor_refused` 1 | The local `l7_capture_redaction` is looser than the tenant's floor, or the floor tightened while the agent ran ([`l7floor.go:183-186,289-298`](../internal/ebpf/l7floor.go)). | Set the local mode to the floor or stricter, or have a tenant admin opt the tenant into the looser mode. |
 | `ebpf L7 TLS capture NOT attached` with `set BPF on CPU 1: file exists`; posture `attach_failed` | A known problem of this release: on a node with more than one CPU, attaching under `CAP_BPF` and `CAP_PERFMON` fails at the second CPU. | No setting avoids it. Capture stays off and the posture says so. Flow capture and the service map go on. |
 | `ebpf L7 TLS capture NOT attached`; posture `attach_failed`; `probectl_ebpf_l7_attach_failures_total` rises | No TLS library was found or attachable, or the symbols did not resolve ([`runtime.go:435-443`](../internal/ebpf/runtime.go)). | See [TLS library uprobe coverage](#tls-library-uprobe-coverage). |
-| `requested` 1 and `active` 0 | Capture was asked for and is not running, for any reason above ([`main.go:143-147`](../cmd/probectl-ebpf-agent/main.go)). | Read the agent log and the posture state. |
+| `requested` 1 and `active` 0 | Capture was asked for and is not running, for any reason above ([`main.go:149-153`](../cmd/probectl-ebpf-agent/main.go)). | Read the agent log and the posture state. |
 | The agent refuses L7 for an `exe:` scope entry | The agent lacks `CAP_SYS_PTRACE` ([`l7scope.go:88-99`](../internal/ebpf/l7scope.go)). | Use `pid:` or `cgroup:`, or run on the consented Helm path. |
 | `probectl_ebpf_l7_payload_suppressed` 1; no live parsed L7 calls | Requested `metadata` or `headers` runs at effective `length` while connection-start and message framing cannot be proven. | Use L4 flow and TLS handshake signals. Explicit `full` remains available only where consent, scope and tenant floor permit it; it collects bodies. |
-| A `helm upgrade` refuses to render | `l7Capture.enabled` without the channel values ([`configmap.yaml:62-64`](../deploy/helm/probectl-agent/templates/configmap.yaml)). | Add `controlPlane.*` or disable `l7Capture` for the upgrade. |
+| A `helm upgrade` refuses to render | `l7Capture.enabled` without the channel values ([`configmap.yaml:73-75`](../deploy/helm/probectl-agent/templates/configmap.yaml)). | Add `controlPlane.*` or disable `l7Capture` for the upgrade. |

@@ -11,7 +11,7 @@ An [incident](glossary.md#incident) is a library shelf: the correlator puts ever
 
 ## Incident timeline and correlation
 
-A **signal** is one observation from one telemetry plane. It is a generic envelope: a free-form plane and kind, a severity, a `target` and a `prefix` that act as the correlation key, and an attribute map ([`incident.go`](../internal/incident/incident.go) lines 84-102). A new plane needs no schema change, because the attributes are stored as `jsonb` ([`0012_incidents.sql`](../migrations/0012_incidents.sql)).
+A **signal** is one observation from one telemetry plane. It is a generic envelope: a free-form plane and kind, a severity, a `target` and a `prefix` that act as the correlation key, and an attribute map ([`incident.go`](../internal/incident/incident.go) lines 95-120). A new plane needs no schema change, because the attributes are stored as `jsonb` ([`0012_incidents.sql`](../migrations/0012_incidents.sql)).
 
 ```mermaid
 flowchart LR
@@ -27,44 +27,44 @@ Each producer maps its own event onto a signal and calls the correlator. These a
 
 | Producer | Plane | Kind | Mapped in |
 | --- | --- | --- | --- |
-| Alert firing or resolved | `network` (`device` for trap and path-error rules, `flow` for saved-query rules) | `alert.firing`, `alert.resolved` | [`incidents.go`](../internal/control/incidents.go) lines 368-405 |
+| Alert firing or resolved | `network` (`device` for trap and path-error rules, `flow` for saved-query rules) | `alert.firing`, `alert.resolved` | [`incidents.go`](../internal/control/incidents.go) lines 379-416 |
 | Seasonal-baseline alert | `flow` | `alert.*` | [`alert_seasonal_incident.go`](../internal/control/alert_seasonal_incident.go) lines 190-193 |
 | Saved flow-field alert | `flow` | `alert.field_change` | [`alert_field_source.go`](../internal/control/alert_field_source.go) line 128 |
 | Distributed denial-of-service (DDoS) alert | `flow` | `alert.ddos_assessment` | [`alert_ddos_source.go`](../internal/control/alert_ddos_source.go) line 167 |
-| Border Gateway Protocol ([BGP](glossary.md#bgp)) event from the analyzer, read off the bus | `bgp` | `bgp.<event type>` | [`incidents.go`](../internal/control/incidents.go) lines 413-427 and 560-575 |
-| BGP visibility monitor | `bgp` | `bgp.visibility_*` | [`bgp_visibility_publish.go`](../internal/control/bgp_visibility_publish.go) lines 109-115 |
+| Border Gateway Protocol ([BGP](glossary.md#bgp)) event from the analyzer, read off the bus | `bgp` | `bgp.<event type>` | [`incidents.go`](../internal/control/incidents.go) lines 424-444 and 578-593 |
+| BGP visibility monitor | `bgp` | `bgp.visibility_*` | [`bgp_visibility_publish.go`](../internal/control/bgp_visibility_publish.go) lines 151-157 |
 | BGP Monitoring Protocol ([BMP](glossary.md#bmp)) session loss | `bgp` | `bgp.session_loss` | [`bmp_session_detection.go`](../internal/store/bmp_session_detection.go) lines 105-110 |
 | Path change confirmed | `network` | `path.change` | [`path_changes.go`](../internal/control/path_changes.go) lines 220-225 |
-| Threat-intelligence indicator match | `threat` | `ioc.<category>` | [`threatintel.go`](../internal/control/threatintel.go) lines 162-165 |
+| Threat-intelligence indicator match | `threat` | `ioc.<category>` | [`threatintel.go`](../internal/control/threatintel.go) lines 152-155 |
 | Transport Layer Security ([TLS](glossary.md#tls)) findings | `threat` | `tls.<kind>` | [`signals.go`](../internal/threat/signals.go) lines 62-65 |
-| Network detection rules | `threat` | `ndr.<kind>` | [`ndr.go`](../internal/threat/ndr.go) lines 315-318 |
+| Network detection rules | `threat` | `ndr.<kind>` | [`ndr.go`](../internal/threat/ndr.go) lines 318-321 |
 | Device syslog fault | `device` | `device.syslog.<kind>` | [`device_syslog_faults.go`](../internal/control/device_syslog_faults.go) line 150 |
 | Device configuration policy violation | `device` | `device.config_policy_violation` | [`device_config_policy_archive.go`](../internal/control/device_config_policy_archive.go) lines 75-83 |
 | Resolver Domain Name System ([DNS](glossary.md#dns)) finding from an agent | `device` | `dns.resolver.<kind>` | [`resolver_dns.go`](../internal/agenttransport/resolver_dns.go) lines 203-204 |
 | Entity fault from an authenticated agent | per fault | per fault | [`entity_fault.go`](../internal/agenttransport/entity_fault.go) lines 74-79 and 106 |
 | Agent-to-agent mesh degradation | `synthetic` | `a2a.mesh.degraded` | [`mesh.go`](../internal/a2a/mesh.go) lines 420-423 |
-| Outage detection | `outage` | `outage.vantage_detected`, `outage.external_correlated` | [`outage/engine.go`](../internal/outage/engine.go) lines 237-240 and 275-278 |
+| Outage detection | `outage` | `outage.vantage_detected`, `outage.external_correlated` | [`outage/engine.go`](../internal/outage/engine.go) lines 266-269 and 304-307 |
 | Service level objective ([SLO](glossary.md#slo)) burn | `slo` | `slo.burn_rate` | [`slo/engine.go`](../internal/slo/engine.go) lines 257-260 |
-| Cost budget exceeded | `cost` | `cost.budget_exceeded` | [`cost/engine.go`](../internal/cost/engine.go) lines 290-293 |
-| Segmentation violation | `compliance` | `compliance.segmentation_violation` | [`validator.go`](../internal/compliance/validator.go) lines 244-247 |
+| Cost budget exceeded | `cost` | `cost.budget_exceeded` | [`cost/engine.go`](../internal/cost/engine.go) lines 292-295 |
+| Segmentation violation | `compliance` | `compliance.segmentation_violation` | [`validator.go`](../internal/compliance/validator.go) lines 267-270 |
 | Real user monitoring ([RUM](glossary.md#rum)) | `rum` | per signal | [`rum/engine.go`](../internal/rum/engine.go) lines 419-422 |
 
 Two rules shape what a producer may send.
 
-- **No target and no prefix means no signal.** The correlator refuses a signal that has neither, and the error names the plane and kind ([`incident.go`](../internal/incident/incident.go) lines 174-192; [`correlator.go`](../internal/incident/correlator.go) line 274). Without a key the signal could never join anything and would open one incident of its own.
-- **A plain route announcement is not a signal.** The BGP consumer drops `ROUTE_OBSERVATION` events. Only genuine anomalies such as an origin change, a possible hijack or leak, or an RPKI-invalid route correlate ([`incidents.go`](../internal/control/incidents.go) lines 560-567).
+- **No target and no prefix means no signal.** The correlator refuses a signal that has neither, and the error names the plane and kind ([`incident.go`](../internal/incident/incident.go) lines 192-210; [`correlator.go`](../internal/incident/correlator.go) line 281). Without a key the signal could never join anything and would open one incident of its own.
+- **A plain route announcement is not a signal.** The BGP consumer drops `ROUTE_OBSERVATION` events. Only genuine anomalies such as an origin change, a possible hijack or leak, or an RPKI-invalid route correlate ([`incidents.go`](../internal/control/incidents.go) lines 578-585).
 
-A silenced alert stops both its notifications and its incident signal, while the series stays listed as firing ([`active.go`](../internal/alert/active.go) lines 20-22; [`engine.go`](../internal/alert/engine.go) lines 331-338 and 736-741). [Alerting](alerting.md) owns silences.
+A silenced alert stops both its notifications and its incident signal, while the series stays listed as firing ([`active.go`](../internal/alert/active.go) lines 20-22; [`engine.go`](../internal/alert/engine.go) lines 352-361 and 892-899). [Alerting](alerting.md) owns silences.
 
 ### How the correlator groups signals
 
-`Correlator.ingest` runs these steps for each signal ([`correlator.go`](../internal/incident/correlator.go) lines 258-330):
+`Correlator.ingest` runs these steps for each signal ([`correlator.go`](../internal/incident/correlator.go) lines 265-337):
 
-1. It refuses a signal with no tenant ID (lines 263-265) and one with no correlation key (line 274).
-2. It clamps an `OccurredAt` that lies more than five minutes in the future to the ingest time and logs a warning (lines 280-290). `MaxFutureSkew` is `5 * time.Minute` (line 35). A far-future time would otherwise stretch the incident's window and swallow unrelated later signals.
-3. It takes a per-tenant lock, and for the [Postgres](glossary.md#postgres) store a tenant-keyed advisory lock, so two replicas cannot both open an incident for one event (lines 311-330; [`incidents.go`](../internal/control/incidents.go) lines 338-345).
-4. It loads the tenant's active correlation overrides and skips any incident an operator excluded the signal from ([`correlator.go`](../internal/incident/correlator.go) lines 357-368).
-5. It joins the signal to an open incident of the same tenant when both tests pass ([`correlate.go`](../internal/incident/correlate.go) lines 18-37):
+1. It refuses a signal with no tenant ID (lines 270-272) and one with no correlation key (line 281).
+2. It clamps an `OccurredAt` that lies more than five minutes in the future to the ingest time and logs a warning (lines 287-297). `MaxFutureSkew` is `5 * time.Minute` (line 36). A far-future time would otherwise stretch the incident's window and swallow unrelated later signals.
+3. It takes a per-tenant lock, and for the [Postgres](glossary.md#postgres) store a tenant-keyed advisory lock, so two replicas cannot both open an incident for one event (lines 311-330; [`incidents.go`](../internal/control/incidents.go) lines 349-356).
+4. It loads the tenant's active correlation overrides and skips any incident an operator excluded the signal from ([`correlator.go`](../internal/incident/correlator.go) lines 364-379).
+5. It joins the signal to an open incident of the same tenant when both tests pass ([`correlate.go`](../internal/incident/correlate.go) lines 18-47):
    - The signal is close in time. It may arrive up to one window before the incident started and up to one window after its last activity. `PROBECTL_INCIDENT_WINDOW` sets the window; [Configuration](configuration.md) holds the default.
    - The signal shares a target or prefix: the same target, an address inside the other's prefix (either direction), or overlapping prefixes ([`correlate.go`](../internal/incident/correlate.go) `targetsRelated`).
    - Two services on one host stay apart. A synthetic test alert names the probed port (`10.0.0.5:5432`), and a TLS finding names its URL, so two failures on different ports of one address or name are two incidents. A signal that names only the host (an address from BGP, a device, an [eBPF](glossary.md#ebpf) edge, or the name that a DNS test looks up) still joins any of them.
@@ -73,13 +73,13 @@ A silenced alert stops both its notifications and its incident signal, while the
    - **A detection that comes back** joins its open incident for 24 hours after its last signal, when title and target are the same. A detector reports a steady caller about once an hour, and that is one incident, not one an hour ([`correlate.go`](../internal/incident/correlate.go) `repeats`).
 7. No match opens a new incident. An alert's incident is titled after its test and the newest error that test reported, in words: `checkout failing: nothing listens at 10.0.0.5:8080`. The error as the network library wrote it stays in the test's results. A rule other than the default `Test failing` stays named, as in `checkout failing (service down): connection refused`, so two rules on one test stay apart ([`alert_describe.go`](../internal/control/alert_describe.go)); other alerts name the rule and the target. An incident's severity is the highest severity among its signals ([`incident.go`](../internal/incident/incident.go) lines 59-67; [`correlator.go`](../internal/incident/correlator.go) line 589).
 
-When a signal or an incident went through an authenticated entity lookup that could not resolve a device, the two join only if they carry the same resolved context and entity. A reused private address never joins them ([`correlate.go`](../internal/incident/correlate.go) lines 22-35).
+When a signal or an incident went through an authenticated entity lookup that could not resolve a device, the two join only if they carry the same resolved context and entity. A reused private address never joins them ([`correlate.go`](../internal/incident/correlate.go) lines 22-38).
 
 The join is the payoff. A loss alert on `192.0.2.10` and a BGP possible-hijack on `192.0.2.0/24` land in one incident because the address is inside the prefix. The operator reads one story, not two alerts.
 
 Every HTTPS result re-observes the same certificate, so an unchanged TLS finding on the same target is sent once an hour, not once per probe ([`finding_repeats.go`](../internal/control/finding_repeats.go)).
 
-The bus delivers events at least once, and analyzers re-run. So every signal carries a content fingerprint of its tenant, plane, kind, target, prefix, time, text and attributes, and an event already on the timeline changes nothing ([`incident.go`](../internal/incident/incident.go) lines 104-132; [`correlator.go`](../internal/incident/correlator.go) lines 576-582; [`store/incidents.go`](../internal/store/incidents.go) line 497).
+The bus delivers events at least once, and analyzers re-run. So every signal carries a content fingerprint of its tenant, plane, kind, target, prefix, time, text and attributes, and an event already on the timeline changes nothing ([`incident.go`](../internal/incident/incident.go) lines 122-150; [`correlator.go`](../internal/incident/correlator.go) lines 629-635; [`store/incidents.go`](../internal/store/incidents.go) line 531).
 
 ### How an incident ends
 
@@ -99,28 +99,28 @@ Every read of incident data is bounded, and the response says when it was cut. C
 
 | What is bounded | Cap | Where the response says so | Evidence |
 | --- | --- | --- | --- |
-| Signals returned for one incident | 500 | `signal_count` is the full durable count. `signals_truncated` is `true` and `signals_limit` is `500` when the list was cut. | [`incident.go`](../internal/incident/incident.go) line 34; [`store/incidents.go`](../internal/store/incidents.go) lines 172-214 |
-| Incidents in `GET /v1/incidents` | 500 | `effective_limit` and `truncated` | [`store/incidents.go`](../internal/store/incidents.go) line 78; [`incidents.go`](../internal/control/incidents.go) lines 583-603 |
-| Future-dated signal time | 5 minutes ahead of ingest | a warning in the server log | [`correlator.go`](../internal/incident/correlator.go) lines 35 and 280-290 |
+| Signals returned for one incident | 500 | `signal_count` is the full durable count. `signals_truncated` is `true` and `signals_limit` is `500` when the list was cut. | [`incident.go`](../internal/incident/incident.go) line 34; [`store/incidents.go`](../internal/store/incidents.go) lines 206-248 |
+| Incidents in `GET /v1/incidents` | 500 | `effective_limit` and `truncated` | [`store/incidents.go`](../internal/store/incidents.go) line 98; [`incidents.go`](../internal/control/incidents.go) lines 601-621 |
+| Future-dated signal time | 5 minutes ahead of ingest | a warning in the server log | [`correlator.go`](../internal/incident/correlator.go) lines 36 and 287-297 |
 | Journal entries in one read | 200 | `truncated` and `limit` | [`incidentjournals.go`](../internal/store/incidentjournals.go) line 18 |
 | Journal entry body | 4,000 characters and 16,000 bytes | a validation error | [`incidentjournal.go`](../internal/control/incidentjournal.go) lines 28-30 and 176-179 |
 | Filters in a snapshot context | 24 filters, 512 bytes per value | a validation error | [`incidentshare.go`](../internal/control/incidentshare.go) lines 31-32 and 236-243 |
 
-The incident list also reports `correlation_running`. It is `false` when the correlator is off on this deployment, and an empty list then says nothing about health ([`incidents.go`](../internal/control/incidents.go) line 597).
+The incident list also reports `correlation_running`. It is `false` when the correlator is off on this deployment, and an empty list then says nothing about health ([`incidents.go`](../internal/control/incidents.go) line 615).
 
 ### Tenancy
 
-Incidents are tenant-owned. The `incidents` and `incident_signals` tables carry a `tenant_isolation` [RLS](glossary.md#rls) policy, which makes Postgres filter every query to the tenant's rows ([`0012_incidents.sql`](../migrations/0012_incidents.sql) lines 53-58), and every handler reads inside a tenant transaction (`inTenant`, for example [`incidents.go`](../internal/control/incidents.go) line 585). The correlator groups only one tenant's own signals: its store interface is tenant-parameterized, ingest refuses a signal with no tenant, and `AppendSignal` inserts the signal and updates last-seen, severity and count atomically inside the tenant transaction ([`correlator.go`](../internal/incident/correlator.go) lines 37-40, 263-265 and 357-363; [`correlate.go`](../internal/incident/correlate.go) lines 19-33). A foreign incident ID and a missing one return the same not-found error ([`store/incidents.go`](../internal/store/incidents.go) lines 163-167).
+Incidents are tenant-owned. The `incidents` and `incident_signals` tables carry a `tenant_isolation` [RLS](glossary.md#rls) policy, which makes Postgres filter every query to the tenant's rows ([`0012_incidents.sql`](../migrations/0012_incidents.sql) lines 53-58), and every handler reads inside a tenant transaction (`inTenant`, for example [`incidents.go`](../internal/control/incidents.go) line 603). The correlator groups only one tenant's own signals: its store interface is tenant-parameterized, ingest refuses a signal with no tenant, and `AppendSignal` inserts the signal and updates last-seen, severity and count atomically inside the tenant transaction ([`correlator.go`](../internal/incident/correlator.go) lines 38-41, 270-272 and 364-374; [`correlate.go`](../internal/incident/correlate.go) lines 19-36). A foreign incident ID and a missing one return the same not-found error ([`store/incidents.go`](../internal/store/incidents.go) lines 197-201).
 
-Operators resolve or reopen an incident with `PATCH /v1/incidents/{id}`; each change is audited as `incident.resolve` or `incident.reopen` ([`incidents.go`](../internal/control/incidents.go) lines 623-650). An operator detaches one falsely grouped signal with a correlation override, audited as `incident.correlation_override_create` and `incident.correlation_override_reverse` ([`incidents.go`](../internal/control/incidents.go) lines 698 and 734).
+Operators resolve or reopen an incident with `PATCH /v1/incidents/{id}`; each change is audited as `incident.resolve` or `incident.reopen` ([`incidents.go`](../internal/control/incidents.go) lines 640-667). An operator detaches one falsely grouped signal with a correlation override, audited as `incident.correlation_override_create` and `incident.correlation_override_reverse` ([`incidents.go`](../internal/control/incidents.go) lines 715 and 751).
 
 ## What the incident room reads
 
-The incident room asks for a cited answer with the **Explain this incident** button ([`ExplainView.tsx`](../web/src/routes/ExplainView.tsx)). The evidence export and snapshot creation do not use that button. Each builds its own question on the server from the incident's target, prefix or title ([`incidentevidence.go`](../internal/control/incidentevidence.go) lines 71-75; [`incidentshare.go`](../internal/control/incidentshare.go) lines 112-119).
+The incident room asks for a cited answer with the **Explain this incident** button ([`ExplainView.tsx`](../web/src/routes/ExplainView.tsx)). The evidence export and snapshot creation do not use that button. Each builds its own question on the server from the incident's target, prefix or title ([`incidentevidence.go`](../internal/control/incidentevidence.go) lines 71-71; [`incidentshare.go`](../internal/control/incidentshare.go) lines 112-119).
 
-The incident analysis reads the **current** topology graph, not the graph at incident time, because its question sets no `At` instant ([`incidentevidence.go`](../internal/control/incidentevidence.go) line 75). An old incident can therefore show a graph that changed since. [Topology](topology.md) explains the versioned graph.
+The incident analysis reads the **current** topology graph, not the graph at incident time, because its question sets no `At` instant ([`incidentevidence.go`](../internal/control/incidentevidence.go) line 71). An old incident can therefore show a graph that changed since. [Topology](topology.md) explains the versioned graph.
 
-The two change readers disagree on purpose. The analysis's changes source keeps a change only when it matches the incident's subject, a yes/no test ([`change.go`](../internal/control/change.go) line 425). `GET /v1/incidents/{id}/changes` returns a scored ranking ([`change.go`](../internal/control/change.go) line 199). [Change intelligence](change-intel.md) explains the scoring.
+The two change readers disagree on purpose. The analysis's changes source keeps a change only when it matches the incident's subject, a yes/no test ([`change.go`](../internal/control/change.go) line 454). `GET /v1/incidents/{id}/changes` returns a scored ranking ([`change.go`](../internal/control/change.go) line 204). [Change intelligence](change-intel.md) explains the scoring.
 
 ## The investigation journal
 
@@ -130,8 +130,8 @@ The journal is a tenant-local list of notes on one incident. A **note** is text 
 
 | Action | Route | Permission | CLI | Evidence |
 | --- | --- | --- | --- | --- |
-| Read the journal | `GET /v1/incidents/{id}/journal` | `incident.read` | `probectl incident journal <id>` | [`v1.go`](../internal/control/v1.go) line 73; [`surfaces.go`](../internal/cli/surfaces.go) line 426 |
-| Append an entry | `POST /v1/incidents/{id}/journal` | `incident.write` | `probectl incident journal-append <id>` | [`v1.go`](../internal/control/v1.go) line 74; [`surfaces.go`](../internal/cli/surfaces.go) line 427 |
+| Read the journal | `GET /v1/incidents/{id}/journal` | `incident.read` | `probectl incident journal <id>` | [`v1.go`](../internal/control/v1.go) line 73; [`surfaces.go`](../internal/cli/surfaces.go) line 458 |
+| Append an entry | `POST /v1/incidents/{id}/journal` | `incident.write` | `probectl incident journal-append <id>` | [`v1.go`](../internal/control/v1.go) line 74; [`surfaces.go`](../internal/cli/surfaces.go) line 459 |
 
 An append body is `{"kind": "note" | "checkpoint", "body": "...", "citation": {"share_id": "...", "evidence_id": "..."}}`. The server trims the text, then applies these rules ([`incidentjournal.go`](../internal/control/incidentjournal.go) lines 167-197):
 
@@ -154,10 +154,10 @@ Each entry in the response has `format: "plain_text"`, so a client must render t
 - **Reads hide expired rows.** The list query filters on `expires_at > clock_timestamp()`, orders by creation time, and returns at most 200 rows ([`incidentjournals.go`](../internal/store/incidentjournals.go) lines 72-101).
 - **Expired rows are deleted opportunistically.** Each append deletes this tenant's expired rows ([`incidentjournals.go`](../internal/store/incidentjournals.go) lines 103-113). An expired row that nobody appends after can stay in the table, but no read returns it.
 - **Tenant erasure.** The table's `tenant_id` references `tenants(id) ON DELETE CASCADE`, so erasing a tenant removes its entries ([`0064_incident_investigation_journal.sql`](../migrations/0064_incident_investigation_journal.sql) line 13). Deleting an incident removes its entries through the composite foreign key (lines 24-26).
-- **Subject export and erasure.** A data-subject request matches entries by author (`created_by`, exact) and by `body` (contains), for both export and erasure ([`subject.go`](../internal/tenantlife/subject.go) lines 497-501, 680-696 and 1431-1458).
+- **Subject export and erasure.** A data-subject request matches entries by author (`created_by`, exact) and by `body` (contains), for both export and erasure ([`subject.go`](../internal/tenantlife/subject.go) lines 499-503, 704-720 and 1455-1482).
 - **Isolation.** The table has a `tenant_isolation` RLS policy, and each statement also filters on `tenant_id` ([`0064_incident_investigation_journal.sql`](../migrations/0064_incident_investigation_journal.sql) lines 43-48; [`incidentjournals.go`](../internal/store/incidentjournals.go) lines 12-14). The integration test [`TestIncidentJournalTenantIsolationCitationReauthorizationAndRetention`](../internal/control/incidentjournal_integration_test.go) exercises isolation, citation checks and retention.
 
-Journal reads and appends are both audited, by different mechanisms. The route policy wraps `GET /v1/incidents/{id}/journal` as a sensitive read, so a route audit event with the action `access.read.incidents.id.journal` is written before the handler runs ([`audit_policy.go`](../internal/control/audit_policy.go) lines 355 and 64-82, and 112-136). An append writes the explicit event `incident.journal_append` ([`audit_policy.go`](../internal/control/audit_policy.go) line 356; [`incidentjournal.go`](../internal/control/incidentjournal.go) line 155).
+Journal reads and appends are both audited, by different mechanisms. The route policy wraps `GET /v1/incidents/{id}/journal` as a sensitive read, so a route audit event with the action `access.read.incidents.id.journal` is written before the handler runs ([`audit_policy.go`](../internal/control/audit_policy.go) lines 362 and 64-82, and 112-136). An append writes the explicit event `incident.journal_append` ([`audit_policy.go`](../internal/control/audit_policy.go) line 363; [`incidentjournal.go`](../internal/control/incidentjournal.go) line 155).
 
 ## Shared snapshots
 
@@ -165,7 +165,7 @@ A shared snapshot is a fixed, redacted copy of an incident and its cited answer.
 
 ### Create a snapshot
 
-`POST /v1/incidents/{id}/shares` is registered with the `incident.read` permission ([`v1.go`](../internal/control/v1.go) line 75). The handler also requires `ai.query`, because creating a snapshot runs the cited analysis. It checks that permission before it gathers any evidence ([`incidentshare.go`](../internal/control/incidentshare.go) lines 79-93). A user with only `incident.read` receives a forbidden error. The CLI form is `probectl incident share <id>` ([`surfaces.go`](../internal/cli/surfaces.go) lines 429-432).
+`POST /v1/incidents/{id}/shares` is registered with the `incident.read` permission ([`v1.go`](../internal/control/v1.go) line 75). The handler also requires `ai.query`, because creating a snapshot runs the cited analysis. It checks that permission before it gathers any evidence ([`incidentshare.go`](../internal/control/incidentshare.go) lines 79-93). A user with only `incident.read` receives a forbidden error. The CLI form is `probectl incident share <id>` ([`surfaces.go`](../internal/cli/surfaces.go) lines 461-464).
 
 The body names the view you want to freeze:
 
@@ -191,7 +191,7 @@ The response holds the share `id` (prefix `share_`), the redacted incident, the 
 
 ### Replay a snapshot
 
-`GET /v1/incident-shares/{id}` needs `incident.read` only ([`v1.go`](../internal/control/v1.go) line 80). It returns the stored payload and records `incident.share_read` with the incident ID ([`incidentshare.go`](../internal/control/incidentshare.go) lines 176-200). The CLI form is `probectl incident shared <share-id>` ([`surfaces.go`](../internal/cli/surfaces.go) lines 449-452).
+`GET /v1/incident-shares/{id}` needs `incident.read` only ([`v1.go`](../internal/control/v1.go) line 80). It returns the stored payload and records `incident.share_read` with the incident ID ([`incidentshare.go`](../internal/control/incidentshare.go) lines 176-200). The CLI form is `probectl incident shared <share-id>` ([`surfaces.go`](../internal/cli/surfaces.go) lines 481-484).
 
 A missing, expired, revoked or other-tenant ID all return the same not-found error. The query filters on `tenant_id`, `revoked_at IS NULL` and `expires_at > clock_timestamp()` ([`incidentshares.go`](../internal/store/incidentshares.go) lines 52-67), so a caller cannot tell the cases apart. Test: [`TestIncidentShareArtifactTenantIsolationAndExpiry`](../internal/control/incidentshare_integration_test.go).
 
@@ -212,11 +212,11 @@ Test: [`TestIncidentShareArtifactRedactsSecretsAndTenant`](../internal/control/i
 
 ### Live actions in a snapshot
 
-When the incident room opens a snapshot, it turns the live parts off. It hides the fault-domain, impact, carrier and draft cards, the investigation journal, the change evidence, the field and DDoS receipts, the current-entity pivot, the correlation decision and the next-step card. It does not offer instant tests and does not load remediation proposals ([`IncidentRoom.tsx`](../web/src/routes/IncidentRoom.tsx) lines 166-173, 556-562 and 617-757). The page says that the view is a redacted snapshot and when it expires.
+When the incident room opens a snapshot, it turns the live parts off. It hides the fault-domain, impact, carrier and draft cards, the investigation journal, the change evidence, the field and DDoS receipts, the current-entity pivot, the correlation decision and the next-step card. It does not offer instant tests and does not load remediation proposals ([`IncidentRoom.tsx`](../web/src/routes/IncidentRoom.tsx) lines 177-192, 601-608 and 663-799). The page says that the view is a redacted snapshot and when it expires.
 
 ## Signed package contents
 
-`POST /v1/incidents/{id}/exports`, the incident room's download button and `probectl incident export <id>` all return the same bytes ([`incidentevidence.go`](../internal/control/incidentevidence.go) lines 30-193; [`surfaces.go`](../internal/cli/surfaces.go) lines 433-436):
+`POST /v1/incidents/{id}/exports`, the incident room's download button and `probectl incident export <id>` all return the same bytes ([`incidentevidence.go`](../internal/control/incidentevidence.go) lines 30-189; [`surfaces.go`](../internal/cli/surfaces.go) lines 465-468):
 
 - one canonical JavaScript Object Notation (JSON) manifest, contract `probectl-evidence/v1` ([`package.go`](../internal/evidence/package.go) line 27);
 - one content-addressed JSON attachment for each retained, redacted incident signal;
@@ -224,7 +224,7 @@ When the incident room opens a snapshot, it turns the live parts off. It hides t
 - a detached Ed25519 signature over the exact manifest bytes;
 - the public key and its [SHA-256](glossary.md#sha-256) fingerprint.
 
-The route is registered with `incident.read`. The handler also requires `ai.query`, because the package carries a cited analysis ([`incidentevidence.go`](../internal/control/incidentevidence.go) lines 51-60). Each export records the audit event `incident.evidence_export` with the incident ID, the contract, the evidence and statement counts and whether impact or verdict evidence is included ([`incidentevidence.go`](../internal/control/incidentevidence.go) lines 179-184). A foreign incident ID and a missing one return the same 404 (`Incidents.Get`, [`store/incidents.go`](../internal/store/incidents.go) lines 163-167).
+The route is registered with `incident.read`. The handler also requires `ai.query`, because the package carries a cited analysis ([`incidentevidence.go`](../internal/control/incidentevidence.go) lines 51-60). Each export records the audit event `incident.evidence_export` with the incident ID, the contract, the evidence and statement counts and whether impact or verdict evidence is included ([`incidentevidence.go`](../internal/control/incidentevidence.go) lines 175-180). A foreign incident ID and a missing one return the same 404 (`Incidents.Get`, [`store/incidents.go`](../internal/store/incidents.go) lines 197-201).
 
 Every factual statement names at least one `evidence:sha256:...` record, and every record names a `sha256:...` attachment ([`package.go`](../internal/evidence/package.go) lines 180-200). Verification follows one closed chain: statement, record, attachment digest, signed manifest. A signal-derived record carries one of five states that must not be treated as synonyms: `observed`, `inferred`, `unknown`, `stale` and `unsupported` ([`package.go`](../internal/evidence/package.go) lines 33-41).
 
@@ -265,8 +265,8 @@ Only the pinned command prints `VERIFIED` and exits 0. A package whose signer do
 
 The [control plane](glossary.md#control-plane) signs each package with one Ed25519 key. [Configuration](configuration.md) owns the two ways to supply it (`PROBECTL_EVIDENCE_SIGNING_KEY_FILE` and `PROBECTL_EVIDENCE_SIGNING_KEY`), the file mode and the high-availability rule. Three behaviors are specific to evidence:
 
-- With no signing key, the export route returns an unavailable error ([HTTP](glossary.md#http) 503), and an invalid configured key stops startup ([`incidentevidence.go`](../internal/control/incidentevidence.go) lines 31-33; [`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) lines 574-586). Packages that already exist stay verifiable offline, because verification needs only the package.
-- When the control plane generates a key file itself, it logs a warning that tells you to back the key up and publish its fingerprint (line 589).
+- With no signing key, the export route returns an unavailable error ([HTTP](glossary.md#http) 503), and an invalid configured key stops startup ([`incidentevidence.go`](../internal/control/incidentevidence.go) lines 31-33; [`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) lines 592-604). Packages that already exist stay verifiable offline, because verification needs only the package.
+- When the control plane generates a key file itself, it logs a warning that tells you to back the key up and publish its fingerprint (line 607).
 - A rotation changes the fingerprint, so keep old fingerprints to verify old packages. Publish only the public fingerprint.
 
 ## Observed impact comparison (preview)
@@ -274,7 +274,7 @@ The [control plane](glossary.md#control-plane) signs each package with one Ed255
 **Choosing the window in the incident room.** The Fault domain, Traffic and customer impact, Carrier ticket pack and incident draft tools are folded under **More tools** at the end of the incident room. Each opens on the incident's own window, from when it started to when it ended, or to now while it is open; an incident that was over at once gets a minute. A window menu offers the incident with 15 minutes or an hour either side, the last hour, or a custom range picked with the browser's date and time control in the page's display time zone (UTC or the user's or tenant's zone, as the header toggle shows), to the millisecond. Nobody types an ISO 8601 timestamp ([`IncidentWindowPicker.tsx`](../web/src/routes/IncidentWindowPicker.tsx)). The [API](glossary.md#api), CLI and [MCP](glossary.md#mcp) tools still take exact RFC 3339 times.
 
 
-The incident room's **Traffic and customer impact** card, `POST /v1/incidents/{id}/impact`, `probectl incident impact <id> --body '<JSON>'` and the native [MCP](glossary.md#mcp) (Model Context Protocol) tool `incident_impact` compare an explicit half-open window (start included, end excluded) with the window of the same length one week earlier ([`v1.go`](../internal/control/v1.go) line 69; [`surfaces.go`](../internal/cli/surfaces.go) lines 417-418; [`incident_impact_service.go`](../internal/control/incident_impact_service.go) line 63). The rest of this page follows one running incident, `<incident-id>`, and one window, 10:00 to 10:15 UTC on 12 November 2026.
+The incident room's **Traffic and customer impact** card, `POST /v1/incidents/{id}/impact`, `probectl incident impact <id> --body '<JSON>'` and the native [MCP](glossary.md#mcp) (Model Context Protocol) tool `incident_impact` compare an explicit half-open window (start included, end excluded) with the window of the same length one week earlier ([`v1.go`](../internal/control/v1.go) line 69; [`surfaces.go`](../internal/cli/surfaces.go) lines 436-437; [`incident_impact_service.go`](../internal/control/incident_impact_service.go) line 63). The rest of this page follows one running incident, `<incident-id>`, and one window, 10:00 to 10:15 UTC on 12 November 2026.
 
 The body has these fields ([`impact.go`](../internal/incident/impact.go) lines 14-20):
 
@@ -329,7 +329,7 @@ To sign the comparison, add an `impact` object with the same fields to the expor
 probectl incident export <incident-id> --body-file selections.json --out incident-evidence.json
 ```
 
-The server recomputes the comparison under the caller's current permissions and adds one content-addressed attachment. The client supplies no counters and no reusable source grant ([`incidentevidence.go`](../internal/control/incidentevidence.go) lines 107-112; [`incident_impact_export.go`](../internal/control/incident_impact_export.go) lines 98-130; [`package.go`](../internal/evidence/package.go) lines 222-227). The export masks the literal tenant ID in label text even when IP and personal-data masking are off, while canonical citation IDs and exact decimal counters keep their types and values ([`incident_impact_export.go`](../internal/control/incident_impact_export.go) lines 191-193 and 227-235). The export refuses the whole operation when the complete signed output would exceed the configured report memory or output allowance, and the error names the allowance to raise. It never truncates ([`incidentevidence.go`](../internal/control/incidentevidence.go) lines 142-148 and 159-166). [Dashboard reporting](dashboard-reporting.md) owns those allowances.
+The server recomputes the comparison under the caller's current permissions and adds one content-addressed attachment. The client supplies no counters and no reusable source grant ([`incidentevidence.go`](../internal/control/incidentevidence.go) lines 103-108; [`incident_impact_export.go`](../internal/control/incident_impact_export.go) lines 98-130; [`package.go`](../internal/evidence/package.go) lines 222-227). The export masks the literal tenant ID in label text even when IP and personal-data masking are off, while canonical citation IDs and exact decimal counters keep their types and values ([`incident_impact_export.go`](../internal/control/incident_impact_export.go) lines 191-193 and 227-235). The export refuses the whole operation when the complete signed output would exceed the configured report memory or output allowance, and the error names the allowance to raise. It never truncates ([`incidentevidence.go`](../internal/control/incidentevidence.go) lines 138-144 and 155-162). [Dashboard reporting](dashboard-reporting.md) owns those allowances.
 
 Qualification status, not a code fact: the real-flow and week-baseline proof, and the served and accessibility qualification of test and SLO attribution, are still pending *(unverified here: the product contract records the status)*. See [`product-contract.json`](contract/product-contract.json). The code in the files above implements the attribution.
 
@@ -341,7 +341,7 @@ Qualification status, not a code fact: the real-flow and week-baseline proof, an
 probectl incident verdict <incident-id> --body '{"from":"2026-11-12T10:00:00Z","to":"2026-11-12T10:15:00Z"}'
 ```
 
-The caller needs `incident.read`, `entities.read`, `metrics.read`, `events.read` and `test.read`, and no `ai.query` ([`incident_verdict_snapshot.go`](../internal/control/incident_verdict_snapshot.go) lines 38-48; [`v1.go`](../internal/control/v1.go) line 71). The native tool also passes the tenant's MCP egress consent gate and redaction policy, and agent labels keep full redaction ([`server.go`](../internal/ai/mcp/server.go) lines 409-420; [`mcp_incident_verdict.go`](../internal/control/mcp_incident_verdict.go) lines 60-68).
+The caller needs `incident.read`, `entities.read`, `metrics.read`, `events.read` and `test.read`, and no `ai.query` ([`incident_verdict_snapshot.go`](../internal/control/incident_verdict_snapshot.go) lines 38-48; [`v1.go`](../internal/control/v1.go) line 71). The native tool also passes the tenant's MCP egress consent gate and redaction policy, and agent labels keep full redaction ([`server.go`](../internal/ai/mcp/server.go) lines 421-432; [`mcp_incident_verdict.go`](../internal/control/mcp_incident_verdict.go) lines 60-68).
 
 ### Verdict rules
 
@@ -366,7 +366,7 @@ When two or more proven domains compete, the verdict is `unknown` with the reaso
 
 **Control-plane traces.** When an explicitly bound test has retained path rounds, the verdict cites them as `control_plane_path`. Those traces ran on the control-plane host, so they never describe an agent's route. A measured terminal reply is limited contrary evidence for `carrier` and `wider_internet`. Unanswered hops are recorded as missing coverage and never prove a failed carrier or internet. A round outside the window, without the trusted discovery time, not after the test's current binding, or for a different target is skipped silently. A round whose completion time is missing or outside the window adds a missing-coverage entry to the `carrier` and `wider_internet` hypotheses. So does a round that fails the fidelity or terminal-reply check ([`incident_verdict_paths.go`](../internal/control/incident_verdict_paths.go) lines 138-166).
 
-To sign a verdict, send `{"verdict":{"from":"2026-11-12T10:00:00Z","to":"2026-11-12T10:15:00Z"}}` to `POST /v1/incidents/{id}/exports` or pass it to `probectl incident export <incident-id> --body-file <file|->`. The export needs `ai.query` as well. The server recomputes the verdict, and rechecks current access and the original documents immediately before publication, so a caller cannot supply a verdict ([`incidentevidence.go`](../internal/control/incidentevidence.go) lines 107-124 and 168-177). An `impact` selection may travel in the same package. The `incident.fault_domain` attachment keeps every hypothesis, citation and missing-coverage entry, and is labelled an inference or unknown ([`package.go`](../internal/evidence/package.go) lines 232-239). Use the generated Go `ExportIncidentEvidenceBytes` or TypeScript `exportIncidentEvidenceBytes` method when you need the signed bytes, because decoding and re-encoding a package changes them.
+To sign a verdict, send `{"verdict":{"from":"2026-11-12T10:00:00Z","to":"2026-11-12T10:15:00Z"}}` to `POST /v1/incidents/{id}/exports` or pass it to `probectl incident export <incident-id> --body-file <file|->`. The export needs `ai.query` as well. The server recomputes the verdict, and rechecks current access and the original documents immediately before publication, so a caller cannot supply a verdict ([`incidentevidence.go`](../internal/control/incidentevidence.go) lines 103-120 and 164-173). An `impact` selection may travel in the same package. The `incident.fault_domain` attachment keeps every hypothesis, citation and missing-coverage entry, and is labelled an inference or unknown ([`package.go`](../internal/evidence/package.go) lines 232-239). Use the generated Go `ExportIncidentEvidenceBytes` or TypeScript `exportIncidentEvidenceBytes` method when you need the signed bytes, because decoding and re-encoding a package changes them.
 
 ## Carrier ticket pack (preview)
 
@@ -401,7 +401,7 @@ Qualification status, not a code fact: the actual trace vantages, original gaps,
 
 ## Signed incident drafts (preview)
 
-In the incident room, choose **Incident drafts** and pick a carrier ticket, a postmortem or an executive summary. The same operation is `POST /v1/incidents/{id}/drafts`, `probectl incident draft <id>`, the generated software development kits (SDKs) and the native tool `incident_draft` ([`v1.go`](../internal/control/v1.go) line 77; [`surfaces.go`](../internal/cli/surfaces.go) lines 437-440; [`mcp/incident_draft.go`](../internal/ai/mcp/incident_draft.go) line 136).
+In the incident room, choose **Incident drafts** and pick a carrier ticket, a postmortem or an executive summary. The same operation is `POST /v1/incidents/{id}/drafts`, `probectl incident draft <id>`, the generated software development kits (SDKs) and the native tool `incident_draft` ([`v1.go`](../internal/control/v1.go) line 77; [`surfaces.go`](../internal/cli/surfaces.go) lines 469-472; [`mcp/incident_draft.go`](../internal/ai/mcp/incident_draft.go) line 136).
 
 The kinds are `carrier_ticket`, `postmortem` and `executive_summary` ([`draft.go`](../internal/evidence/draft.go) lines 23-25). A carrier draft needs a `carrier` window that lies in the past. A postmortem or summary may carry `impact` or `verdict` selections but not a `carrier` one ([`incident_draft.go`](../internal/control/incident_draft.go) lines 64-78). The caller needs `incident.read`, `ai.query` and the permissions of any selected source ([`incident_draft.go`](../internal/control/incident_draft.go) line 139).
 

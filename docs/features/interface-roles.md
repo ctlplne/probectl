@@ -178,7 +178,7 @@ on the routing context
 
 Sources: routes and permissions
 ([`interface_role_api.go:42-51`](../../internal/control/interface_role_api.go),
-registered at [`v1.go:281`](../../internal/control/v1.go), pinned by
+registered at [`v1.go:276`](../../internal/control/v1.go), pinned by
 `TestInterfaceRoleConfigurationRoutesRequireSeparateReadAndWriteGrants` in
 [`interface_role_api_test.go`](../../internal/control/interface_role_api_test.go));
 the extra explain permissions
@@ -194,7 +194,7 @@ Tenant scope has four layers:
 1. **The caller picks no tenant.** The handler takes the tenant from the
    authenticated principal and puts it on the request before any query
    ([`interface_role_api.go:57-96`](../../internal/control/interface_role_api.go),
-   [`v1.go:411-418`](../../internal/control/v1.go)). No body or path field
+   [`v1.go:451-458`](../../internal/control/v1.go)). No body or path field
    names a tenant.
 2. **The routing context is authorised first.** The handler resolves the
    context under the tenant and checks the permission against that context's
@@ -218,14 +218,14 @@ lock in the same transaction
 When the deployment requires multi-factor authentication ([MFA](../glossary.md#mfa))
 (`PROBECTL_REQUIRE_MFA`, see [Configuration](../configuration.md)), a
 single-factor session gets 403 on **every** one of these routes, reads
-included ([`auth.go:657-659`](../../internal/control/auth.go),
+included ([`auth.go:658-660`](../../internal/control/auth.go),
 [`interface_role_api.go:64-66`](../../internal/control/interface_role_api.go)).
 
 A mutation and its tenant audit entry commit in one transaction
 ([`interface_role_api.go:165-174`, `:239-241`](../../internal/control/interface_role_api.go)).
 The audit actions are `interface.role.policy.updated`,
 `interface.role.override.updated` and `interface.role.override.reset`
-([`audit_policy.go:227-230`](../../internal/control/audit_policy.go)). The
+([`audit_policy.go:228-231`](../../internal/control/audit_policy.go)). The
 policy entry records the context, revision and the three counts, not the
 patterns or ASNs. The override entry records the interface, revision and role.
 
@@ -239,13 +239,13 @@ patterns or ASNs. The override entry records the interface, revision and role.
 | 404 | The context or interface does not exist in this tenant. |
 | 409 | Stale `expected_id` or `expected_revision`. |
 | 413 | The request body is larger than the allowed size ([Limits](#limits)). |
-| 415 | The `Content-Type` is `text/plain`, `application/x-www-form-urlencoded` or `multipart/form-data`. A missing or any other type is read as JSON. The guard stops a web page from driving a cookie-authenticated JSON write across sites, because an HTML form can send those three types without a browser preflight check ([`body.go:20-41`](../../internal/httpbody/body.go), [`v1.go:879-881`](../../internal/control/v1.go)). |
+| 415 | The `Content-Type` is `text/plain`, `application/x-www-form-urlencoded` or `multipart/form-data`. A missing or any other type is read as JSON. The guard stops a web page from driving a cookie-authenticated JSON write across sites, because an HTML form can send those three types without a browser preflight check ([`body.go:20-41`](../../internal/httpbody/body.go), [`v1.go:938-940`](../../internal/control/v1.go)). |
 | 429 | The complete policy or response does not fit the operation budget, or the tenant's query concurrency or budget is used up. |
 | 503 | The store is unavailable, the operation exceeded its time budget, or the explain inputs changed or expired while computing (retry). |
 
 Mapping: [`interface_role_api.go:246-262`](../../internal/control/interface_role_api.go),
-[`errors.go:32-58`](../../internal/control/errors.go),
-[`v1.go:876-888`](../../internal/control/v1.go),
+[`errors.go:33-59`](../../internal/control/errors.go),
+[`v1.go:935-947`](../../internal/control/v1.go),
 [`entityapi_admin.go:216-217`](../../internal/control/entityapi_admin.go). The
 OpenAPI documents 413 and 415 only for the JSON body methods (`PUT` and
 `DELETE`); a `GET` has no request body admission.
@@ -371,7 +371,7 @@ API command and the generated Go client
 ## Admin, MCP and SDKs
 
 **Admin.** The **Interface roles** card is in **Admin**
-([`AdminPage.tsx:1127`](../../web/src/routes/admin/AdminPage.tsx)). It shows for
+([`AdminPage.tsx:1046`](../../web/src/routes/admin/AdminPage.tsx)). It shows for
 users with `entities.read`, and its edit controls need `agent.write`
 ([`InterfaceRolesCard.tsx:61-71`](../../web/src/routes/admin/InterfaceRolesCard.tsx)).
 You choose a routing context, edit the ASN lists and rules (25 rules per page;
@@ -388,7 +388,7 @@ same functions as the routes: `interface_role_explain`, `interface_role_policy`,
 `context_id`, the override tools and `interface_role_explain` also take
 `interface_id`, and the write tools take the same body fields as the routes
 ([`mcp_interface_roles.go:24-87`, `:111-141`](../../internal/control/mcp_interface_roles.go),
-[`mcp/interface_roles.go:101-136`](../../internal/ai/mcp/interface_roles.go)).
+[`mcp/interface_roles.go:101-135`](../../internal/ai/mcp/interface_roles.go)).
 Reads need `entities.read`; writes need `agent.write` and a real tenant user,
 not only a token; the explain tool also needs `metrics.read` and `events.read`.
 A reset returns `{"reset":true}`. [MCP](../mcp.md#interface-role-configuration)
@@ -416,7 +416,7 @@ work.
   The collector's counters are
   `interface_prefix_snapshots` and `interface_prefix_unavailable`
   ([`snmp_interface_prefix_evidence.go:15-62`](../../internal/device/snmp_interface_prefix_evidence.go),
-  [`runtime.go:148-149`](../../internal/device/runtime.go)). Raw device metrics
+  [`runtime.go:150-151`](../../internal/device/runtime.go)). Raw device metrics
   continue when the table is unavailable. The role reader follows the **latest**
   poll: if that poll has no table, or its table expired, no older table is used,
   and a later authenticated poll fault withholds automatic facts until a new
@@ -461,7 +461,7 @@ matter for correctness:
   interfaces of any other context read as `other`
   ([`explorer_flow_roles.go:272-281`](../../internal/control/explorer_flow_roles.go)).
   A plan that uses roles with no projection is refused
-  ([`explorer_plan_sql.go:143-145`](../../internal/store/flowstore/explorer_plan_sql.go)).
+  ([`explorer_plan_sql.go:144-146`](../../internal/store/flowstore/explorer_plan_sql.go)).
 - After the query runs, the control plane loads the projection again and
   compares digests. A change returns 503 with "run a fresh query"
   ([`explorer_flow.go:242-247`](../../internal/control/explorer_flow.go)).
@@ -480,7 +480,7 @@ matter for correctness:
   asks for a fresh query. A failed query or page read discards the previous role
   result ([`FlowRoleSources.tsx`](../../web/src/routes/FlowRoleSources.tsx),
   [`flowRoleSourcePolicy.ts:26-67`](../../web/src/routes/flowRoleSourcePolicy.ts),
-  [`NativeFlowPage.tsx:178-184`, `:353-370`](../../web/src/routes/NativeFlowPage.tsx)).
+  [`NativeFlowPage.tsx:178-184`, `:364-381`](../../web/src/routes/NativeFlowPage.tsx)).
 
 See [Flow](../flow.md) for the flow store and query model.
 
@@ -549,7 +549,7 @@ IDs. The key `PROBECTL_FLOW_ENRICH_IX_PREFIX_MAX_AGE` sets the maximum age,
 counted from `observed_at`, and must be positive; its default is in
 [Configuration](../configuration.md). Reading the file, its modification time
 and a restart never renew `observed_at`
-([`config.go:1316-1320`](../../internal/config/config.go),
+([`config.go:1355-1359`](../../internal/config/config.go),
 [`peeringdb_prefixes.go:176-179`](../../internal/opendata/peeringdb_prefixes.go)).
 An expired or invalid file contributes no IX evidence and shows as unavailable
 in `GET /v1/threat/intel/status`. Other evidence and manual overrides keep
@@ -578,7 +578,7 @@ BGP session or a permission.
 
 The repository names this capability a preview, "Interface role configuration
 and current explanation preview"
-([`surfaces.ts:627`](../../web/src/surfaces.ts)). One integration test,
+([`surfaces.ts:668`](../../web/src/surfaces.ts)). One integration test,
 `TestInterfaceRoleFRRSameRouterKeepsThreeRolesFlowAndOverride`, runs three
 roles on one FRRouting (FRR) router with real SNMP, BMP and captured [IPFIX](../glossary.md#netflow) ([IP](../glossary.md#ip) Flow Information Export) flow,
 through the served API, the browser, MCP over stdio and the flow view. It feeds
@@ -586,7 +586,7 @@ the IX file a **synthetic** `ixpfx`, and its own header says stale or down sourc
 clocks and other lifecycle controls keep separate required proofs
 ([`interface_role_realstack_integration_test.go:55-60`](../../internal/bgp/interface_role_realstack_integration_test.go)).
 Continuous integration (CI) runs it in the step "Same-router FRR SNMP path health and captured IPFIX
-role proof" ([`ci.yml:2155-2169`](../../.github/workflows/ci.yml)). The
+role proof" ([`ci.yml:2256-2270`](../../.github/workflows/ci.yml)). The
 product contract still says that "permitted real-source, served/frozen and
 complete real-router qualification remain unfinished"
 ([`product-contract.json:140`](../contract/product-contract.json)). This

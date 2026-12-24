@@ -35,7 +35,7 @@ license file never changes which source license applies.
 The runtime path has five steps. Each step names the file that does it.
 
 1. **Load.** At startup the control plane reads the path in
-   `PROBECTL_LICENSE_FILE` ([`config.go:1524`](../internal/config/config.go);
+   `PROBECTL_LICENSE_FILE` ([`config.go:1568`](../internal/config/config.go);
    the key and default are in [Configuration](configuration.md)). An empty path
    means the free core ([`license.go:322-325`](../internal/license/license.go)).
 2. **Verify.** [`license.Verify`](../internal/license/license.go) decodes the
@@ -84,10 +84,10 @@ or `metering`. A test asserts both directions
 | --- | --- | --- |
 | `byok` | Per-tenant [BYOK](glossary.md#byok) (bring your own key) and managed key rotation | [`ee_attach.go:201`](../cmd/probectl-control/ee_attach.go) |
 | `governance` | The data-governance policy store and view | [`ee_attach.go:232`](../cmd/probectl-control/ee_attach.go) |
-| `remediation` | Guarded remediation (human approval, blast-radius limits) | [`ee_attach.go:254`](../cmd/probectl-control/ee_attach.go) |
+| `remediation` | Guarded remediation (human approval, blast-radius limits) | [`ee_attach.go:258`](../cmd/probectl-control/ee_attach.go) |
 | `siloed_isolation` | The silo router and provisioner for siloed and hybrid [tenants](glossary.md#tenant) | [`ee_attach.go:144`](../cmd/probectl-control/ee_attach.go) |
-| `provider_plane` | The [provider plane](glossary.md#provider-plane), which includes customer branding | [`ee_attach.go:267`](../cmd/probectl-control/ee_attach.go) |
-| `metering` | Per-tenant usage metering, quotas and signed usage export | [`ee_attach.go:71`](../cmd/probectl-control/ee_attach.go), [`ee_attach.go:881`](../cmd/probectl-control/ee_attach.go) |
+| `provider_plane` | The [provider plane](glossary.md#provider-plane), which includes customer branding | [`ee_attach.go:271`](../cmd/probectl-control/ee_attach.go) |
+| `metering` | Per-tenant usage metering, quotas and signed usage export | [`ee_attach.go:71`](../cmd/probectl-control/ee_attach.go), [`ee_attach.go:885`](../cmd/probectl-control/ee_attach.go) |
 | `fips` | Names the distribution the [FIPS](glossary.md#fips) build belongs to. Not a runtime check; see [FIPS is gated by the build](#fips-is-gated-by-the-build). | No `Has` call site |
 | `ha_support` | A support entitlement, shown as "[HA](glossary.md#ha) support/SLA" (HA is high availability, SLA is service-level agreement; `FeatureDisplayName` in [`license.go`](../internal/license/license.go)). No code path checks it. | No `Has` call site |
 
@@ -118,10 +118,10 @@ license is needed ([`license.go:108-111`](../internal/license/license.go)):
 - Per-tenant data export and verifiable deletion. Full-tenant erasure runs to
   completion on core and Enterprise without the provider plane: the
   investigation-response (IR) crypto-shred step is skipped when no IR key
-  material exists ([`tenantlife.go:233-242`](../internal/tenantlife/tenantlife.go);
+  material exists ([`tenantlife.go:235-244`](../internal/tenantlife/tenantlife.go);
   procedure in [Tenant offboarding](runbooks/tenant-offboarding.md)).
 - Fairness enforcement. The provider-console views of fairness live in `ee/`
-  ([`ee_attach.go:345-347`](../cmd/probectl-control/ee_attach.go)).
+  ([`ee_attach.go:349-351`](../cmd/probectl-control/ee_attach.go)).
 - Support-bundle generation.
 
 ### Explicit extras
@@ -225,7 +225,7 @@ configured license file fails startup
 you which case you are in:
 
 - `probectl-control version` prints `license trust anchors: N`
-  ([`builders.go:754`](../cmd/probectl-control/builders.go));
+  ([`builders.go:757`](../cmd/probectl-control/builders.go));
 - the control plane logs a warning at startup when `N` is `0`
   ([`editionsapi.go:35-40`](../internal/control/editionsapi.go));
 - `GET /v1/editions` reports `trust_anchors`
@@ -281,7 +281,7 @@ paths return it:
 | Tenant key rotation and BYOK activation | [`writegate.go:36-37`](../internal/tenantcrypto/writegate.go) | `403` ([`keysapi.go:87`](../internal/control/keysapi.go)) |
 | Data-governance policy edits (except withdrawing remote-AI consent) | [`writegate.go:50-56`](../internal/govern/writegate.go) | [`governanceapi.go:154-158`](../internal/control/governanceapi.go) |
 | Remediation proposals, approvals, FlowSpec, diversion, routing-transfer review | [`writegate.go`](../internal/remediation/writegate.go) and its siblings | `403`, code `license_read_only` ([`remediationapi.go:196-197`](../internal/control/remediationapi.go)) |
-| Inventory discovery from a network management system | [`sync.go:115-128`](../ee/rmm/sync.go), [`nmsimportapi.go:185-186`](../internal/control/nmsimportapi.go) | `403`, code `license_read_only` |
+| Inventory discovery from a network management system | [`sync.go:115-128`](../ee/rmm/sync.go), [`nmsimportapi.go:182-183`](../internal/control/nmsimportapi.go) | `403`, code `license_read_only` |
 | Provider plane: new tenants and config | `ErrReadOnly` in [`service.go:335-342`](../ee/provider/service.go) | `403`, `license_read_only` ([`handler.go:929-930`](../ee/provider/handler.go)) |
 
 Reads, decryption and telemetry never use `ErrReadOnly`
@@ -310,7 +310,7 @@ Two hardenings apply:
 The loaded license and every state change land on the **provider audit
 stream** as `license.loaded` and `license.state_changed`
 ([`licenseaudit.go:26-27`](../internal/control/licenseaudit.go),
-[`serve_runtime.go:416-424`](../cmd/probectl-control/serve_runtime.go)).
+[`serve_runtime.go:434-442`](../cmd/probectl-control/serve_runtime.go)).
 
 ## Where tier checks live
 
@@ -320,7 +320,7 @@ seams in `cmd/probectl-control`. They are never in handlers, engines or stores
 
 | File | Build tag | Role |
 | --- | --- | --- |
-| [`main.go`](../cmd/probectl-control/main.go) and [`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) | none | Load the license with `control.BuildLicense` ([`serve_runtime.go:278`](../cmd/probectl-control/serve_runtime.go)), then call `attachEE` ([`serve_runtime.go:612`](../cmd/probectl-control/serve_runtime.go)) |
+| [`main.go`](../cmd/probectl-control/main.go) and [`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) | none | Load the license with `control.BuildLicense` ([`serve_runtime.go:292`](../cmd/probectl-control/serve_runtime.go)), then call `attachEE` ([`serve_runtime.go:630`](../cmd/probectl-control/serve_runtime.go)) |
 | [`ee_attach.go`](../cmd/probectl-control/ee_attach.go) | `!probectl_core` ([line 7](../cmd/probectl-control/ee_attach.go)) | The one place core meets `ee/`: one `lic.Has(...)` block per commercial feature ([lines 71, 144, 201, 232, 254, 267](../cmd/probectl-control/ee_attach.go)) |
 | [`ee_attach_core.go`](../cmd/probectl-control/ee_attach_core.go) | `probectl_core` ([line 7](../cmd/probectl-control/ee_attach_core.go)) | A no-op `attachEE` with the same signature |
 
@@ -333,7 +333,7 @@ behavior, not gating.
 
 Commercial features are **hidden** when unlicensed. There is no locked
 feature and no upgrade prompt. The one exception is **Admin → Editions**,
-served by `GET /v1/editions` ([`v1.go:179`](../internal/control/v1.go),
+served by `GET /v1/editions` ([`v1.go:174`](../internal/control/v1.go),
 [`editionsapi.go:71-87`](../internal/control/editionsapi.go)). The
 `EditionsCard` renders the license state and the whole feature table, with
 "Not licensed" for what the file does not grant
@@ -342,7 +342,7 @@ These places carry the hiding:
 
 - the API answers `404` for an unattached feature (above);
 - the provider console route is off the tenant navigation
-  ([`surfaces.ts:922-933`](../web/src/surfaces.ts));
+  ([`surfaces.ts:963-974`](../web/src/surfaces.ts));
 - the banner stays invisible unless the state is `grace` or `read_only`
   ([`EditionBanner.tsx:39-40`](../web/src/shell/EditionBanner.tsx));
 - the key-management card renders nothing on a `404`
@@ -359,7 +359,7 @@ go list -tags probectl_core -deps ./cmd/probectl-control | grep -c "/ee"
 
 At this commit it prints `0`.
 
-`make editions-gate` ([`Makefile:361-365`](../Makefile)) does three things:
+`make editions-gate` ([`Makefile:362-366`](../Makefile)) does three things:
 
 1. runs `scripts/check_editions_imports.sh` with `SELFTEST=1`, which plants
    violations and asserts it catches them;
@@ -414,7 +414,7 @@ anonymous-pull smoke test lists as a private image
 ([`release_anonymous_pull_smoke.sh:46`](../scripts/release_anonymous_pull_smoke.sh)).
 The release workflow labels the core image `BUSL-1.1` and the `ee/` image
 `BUSL-1.1 AND LicenseRef-Probectl-Commercial`
-([`release.yml:281`](../.github/workflows/release.yml)). A bare `npm run build`
+([`release.yml:278`](../.github/workflows/release.yml)). A bare `npm run build`
 of the web bundle defaults to the `ee` edition unless
 `PROBECTL_WEB_EDITION=core` is set
 ([`vite.config.ts:14-20`](../web/vite.config.ts)).
@@ -647,7 +647,7 @@ across `expires_at + GracePeriod` and watches the same write capability flip
 | A siloed tenant request fails with `siloed/hybrid isolation requires the siloed_isolation license feature` | The file does not grant `siloed_isolation` | See the siloed-isolation gap above |
 
 The control plane loads the license once, in `control.BuildLicense` at startup
-([`serve_runtime.go:278`](../cmd/probectl-control/serve_runtime.go)), so a renewed
+([`serve_runtime.go:292`](../cmd/probectl-control/serve_runtime.go)), so a renewed
 file takes effect on the next start.
 
 ## What this is not

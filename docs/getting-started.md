@@ -486,7 +486,7 @@ database transaction, and prints the token once only after commit
 bearer credential for the user. It carries that user's tenant and
 role-based access control ([RBAC](glossary.md#rbac-and-abac)) permissions. The same tokens authenticate the
 [MCP](glossary.md#mcp) server, the REST API and the CLI
-([`auth.go`](../internal/control/auth.go) lines 495 to 525).
+([`auth.go`](../internal/control/auth.go) lines 496 to 526).
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
@@ -516,7 +516,7 @@ probectl me show
 
 `me show` calls `GET /v1/me`, which returns the tenant ID, user ID, email,
 locale and time zone settings, and the sorted list of permission keys
-([`auth.go`](../internal/control/auth.go) lines 1081 to 1130). If it fails, see [Failure modes](#failure-modes).
+([`auth.go`](../internal/control/auth.go) lines 1082 to 1131). If it fails, see [Failure modes](#failure-modes).
 
 ### Step 3: enroll the first sensor
 
@@ -634,7 +634,7 @@ probectl test create --name first-http --type http \
 What it does: the CLI sends `POST /v1/tests` for your tenant. The control plane
 validates the test against the shared test schema and stores it. It needs the
 `test.write` permission, which the admin role holds
-([`v1.go`](../internal/control/v1.go) lines 46 and 422 to 447). Each sensor then
+([`v1.go`](../internal/control/v1.go) lines 46 and 462 to 491). Each sensor then
 pulls its tenant's enabled tests as a signed bundle and runs the ones its local
 policy admits, next to any inline `canaries:` in its file
 ([Central tests](configuration.md#central-tests-test_sync)). Pull interval,
@@ -671,7 +671,7 @@ target and sensor for your tenant, built from what the consumer read off the bus
 
 What you should see: an object with `items`, a list of results, and
 `collector_running`, which is `false` when no result consumer is wired
-([`resultview.go`](../internal/control/resultview.go) lines 320 to 335). Each
+([`resultview.go`](../internal/control/resultview.go) lines 323 to 338). Each
 item has `result_id`, `agent_id`, `type`, `target`, `success`, `duration_ms`,
 `metrics`, `attributes` and `observed_at`. A successful HTTP check
 shows `"success": true`. A failed probe is a result too, with `"success":
@@ -687,17 +687,17 @@ Two more places show the same progress:
   four operational milestones: an authenticated sensor connection, a fresh
   producer heartbeat, the first tenant-scoped result and a
   named first-finding receipt. Creating a token or a test does not advance the
-  count ([`onboardingapi.go`](../internal/control/onboardingapi.go) lines 24,
-  261 to 273 and the test `TestOnboardingProgressMilestonesExcludeToken`). The
+  count ([`onboardingapi.go`](../internal/control/onboardingapi.go) lines 25,
+  262 to 274 and the test `TestOnboardingProgressMilestonesExcludeToken`). The
   page suggests an Internet Control Message Protocol ([ICMP](glossary.md#icmp)) check of `127.0.0.1` as the first test
-  ([`OnboardingPage.tsx`](../web/src/routes/OnboardingPage.tsx) lines 178 to
-  179).
+  ([`OnboardingPage.tsx`](../web/src/routes/OnboardingPage.tsx) lines 163 to
+  164).
 - **The journey budget.** The web journey test for this path asserts at most
   seven pointer interactions and at most 15 minutes of active time on a healthy
   reference Compose stack. It records four pointer interactions plus the shell
   enrollment handoff
   ([`install-insight.test.tsx`](../web/src/test/journeys/install-insight.test.tsx)
-  lines 160 to 173).
+  lines 162 to 175).
 
 ## Failure modes
 
@@ -705,7 +705,7 @@ Two more places show the same progress:
 | --- | --- | --- |
 | `error: request failed: Get "https://localhost:8443/v1/results/latest": dial tcp [::1]:8443: connect: connection refused` (real CLI output with no control plane listening) | The CLI uses `PROBECTL_API_URL`, default `https://localhost:8443`, and nothing answers there. | Set `PROBECTL_API_URL` or `--url`. Check the stack with `curl --cacert ./ca.crt https://control.example:8443/readyz`. |
 | `probectl-agent: parse config: agent config: apiVersion is required (want "probectl.io/agent/v1"; schema_version: 1 is accepted as a compatibility alias)` (real output) | The sensor configuration has no `apiVersion` line. | Add `apiVersion: probectl.io/agent/v1` as the first key. |
-| The API rejects a token that is correct | `X-Probectl-Tenant` names a different tenant than the token's tenant, and the control plane rejects the token ([`auth.go`](../internal/control/auth.go) line 506). | Remove the header or set it to the token's tenant. |
+| The API rejects a token that is correct | `X-Probectl-Tenant` names a different tenant than the token's tenant, and the control plane rejects the token ([`auth.go`](../internal/control/auth.go) line 507). | Remove the header or set it to the token's tenant. |
 | Dashboards are empty and `/readyz` is green | No sensor has connected. | Check step 3. In the web UI, open Get started to see which step is missing. |
 | A test never produces a result | The sensor refuses the test with `type_not_allowed` or `private_target`, or it has no `testsync.pub`. | Check the sensor's `test_sync` policy and that `testsync.pub` sits beside `cert.pem` ([Central tests](configuration.md#central-tests-test_sync)). |
 | `tls: unknown certificate authority` after a rebuild of the evaluation stack | The identity volume holds a certificate from a CA the new database does not have. | Tear down with the profiles named, as shown above, and start again. |

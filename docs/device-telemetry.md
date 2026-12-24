@@ -614,7 +614,7 @@ Missing or stale references leave the affected coverage unknown. The
 control plane keeps model and firmware matching local.
 
 The read needs the `metrics.read` and `entities.read` permissions for the selected source
-([`v1.go`](../internal/control/v1.go) line 289; [`device_config_policy.go`](../internal/control/device_config_policy.go)
+([`v1.go`](../internal/control/v1.go) line 314; [`device_config_policy.go`](../internal/control/device_config_policy.go)
 line 204). The selection is four canonical values: `context_id` (the routing context),
 `device_entity_id`, `agent_id` and `source_ref`
 ([`device_physical_inventory.go`](../internal/control/device_physical_inventory.go) lines 58-67).
@@ -1299,7 +1299,7 @@ paths. [`gnmi.go`](../internal/device/gnmi.go) is the source.
 
 The metrics lane drops a counter sample that goes down, because a decrease looks
 like a device reboot or a counter wrap
-([`runtime.go`](../internal/device/runtime.go) lines 501-506). Capacity work
+([`runtime.go`](../internal/device/runtime.go) lines 510-515). Capacity work
 needs the original values, so an explicitly configured SNMP target also
 publishes the original typed counters of each complete poll on the tenant's
 `probectl.device.counters` lane ([`bus.go`](../internal/bus/bus.go) lines 63-67).
@@ -1347,7 +1347,7 @@ On the control plane:
   row with `source_kind` `device_target`) and a sender identity that is not
   revoked. A missing, revoked or rebound source refuses that poll
   ([`device_counter_capture.go`](../internal/store/device_counter_capture.go)
-  lines 100-125 and 199-238). The metrics lane is independent, so legacy metrics
+  lines 100-125 and 197-236). The metrics lane is independent, so legacy metrics
   continue ([`counter_emit.go`](../internal/device/counter_emit.go) lines 11-13).
   [Sender-bound evidence](entity-registry.md#sender-bound-evidence) describes the
   binding.

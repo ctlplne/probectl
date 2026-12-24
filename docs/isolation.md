@@ -28,7 +28,7 @@ server (a data plane) you chose.
 
 Source for the table: [`isolation.go`](../internal/tenancy/isolation.go) (the
 model comment from line 19 and `Targets` at line 58) and
-[`router.go`](../ee/silo/router.go) (`TargetsFor`, lines 245-266). Pooled is
+[`router.go`](../ee/silo/router.go) (`TargetsFor`, lines 246-267). Pooled is
 the only model that needs no extra code: `PooledRouter` routes every tenant to
 the shared stores ([`isolation.go:95-99`](../internal/tenancy/isolation.go)).
 
@@ -39,8 +39,8 @@ encoded in the schema name **and** the tenant bound for the transaction.
 `tenant_isolation` is recreated with that test, and a second policy,
 `tenant_schema_isolation`, is `RESTRICTIVE` with the same test, so an extra
 permissive policy cannot open the table
-([`planner.go:584-613`](../ee/silo/planner.go);
-[`silo_test.go:474-506`](../ee/silo/silo_test.go)). If routing ever sent a
+([`planner.go:592-621`](../ee/silo/planner.go);
+[`silo_test.go:476-508`](../ee/silo/silo_test.go)). If routing ever sent a
 query to the wrong silo, the query would match no row.
 
 A housing picture: pooled is an apartment block with a hard lock on every
@@ -87,9 +87,9 @@ defaults live in [Configuration](configuration.md):
 - `PROBECTL_DEPLOYMENT_PROFILE` picks the posture. The production-like
   profiles (`multi-tenant`, `regulated`) turn on database-level ClickHouse
   scoping and strict tenant lanes by default
-  ([`config.go:1139-1140`](../internal/config/config.go)).
+  ([`config.go:1166-1167`](../internal/config/config.go)).
 - `PROBECTL_DATAPLANES` names the residency planes a siloed or hybrid tenant
-  can be pinned to ([`config.go:1527`](../internal/config/config.go)).
+  can be pinned to ([`config.go:1571`](../internal/config/config.go)).
 
 The CLI lists the isolation commands:
 
@@ -123,8 +123,8 @@ The tenant is never read from a request body. It comes from a credential the
 | Caller | Where the tenant comes from | Code |
 | --- | --- | --- |
 | Agent ([gRPC](glossary.md#grpc), a remote procedure call protocol) | The [SPIFFE](glossary.md#spiffe) (Secure Production Identity Framework for Everyone) URI in the client certificate, `spiffe://<domain>/tenant/<id>/<plane>/<agent>`. The channel is [mTLS](glossary.md#mtls) (mutual Transport Layer Security), the trust domain is pinned, and every call re-checks expiry and the revocation list. | [`spiffe.go:61-134`](../internal/crypto/spiffe.go), [`peer.go:44-117`](../internal/agenttransport/peer.go) |
-| Human or token on the [API](glossary.md#api) (application programming interface) | The authenticated `Principal.TenantID`; a handler asks `principalTenant`, and the tenant boundary is enforced before permissions. | [`auth.go:103-104`](../internal/auth/auth.go), [`control/auth.go:618-630`](../internal/control/auth.go) |
-| Bus record | The record key, set by the control plane from the certificate. On a tenant lane the lane itself names the tenant and overwrites a payload that disagrees. | [`tenantverify.go:379-423`](../internal/pipeline/tenantverify.go) |
+| Human or token on the [API](glossary.md#api) (application programming interface) | The authenticated `Principal.TenantID`; a handler asks `principalTenant`, and the tenant boundary is enforced before permissions. | [`auth.go:103-104`](../internal/auth/auth.go), [`control/auth.go:619-631`](../internal/control/auth.go) |
+| Bus record | The record key, set by the control plane from the certificate. On a tenant lane the lane itself names the tenant and overwrites a payload that disagrees. | [`tenantverify.go:385-429`](../internal/pipeline/tenantverify.go) |
 
 An agent's own payload fields are untrusted: the agent service comments say
 the tenant "comes from the cert, never the payload"
@@ -145,22 +145,22 @@ unset setting matches no row. The application role cannot bypass the policy
 [Tenant isolation at the storage layer](security/tenant-isolation.md).
 
 **The door: `tenancy.InTenant`.** Every tenant-scoped repository call goes
-through it ([`tenancy.go:120`](../internal/tenancy/tenancy.go)). The steps run
-in this order ([`tenancy.go:143-209`](../internal/tenancy/tenancy.go)):
+through it ([`tenancy.go:150`](../internal/tenancy/tenancy.go)). The steps run
+in this order ([`tenancy.go:173-242`](../internal/tenancy/tenancy.go)):
 
-1. Before the transaction begins, refuse a quarantined tenant (line 151).
+1. Before the transaction begins, refuse a quarantined tenant (line 181).
 2. Before the transaction begins, resolve the tenant's schema from the router.
-   A routing error fails the call (line 157).
-3. Begin the transaction (line 162), then `SET LOCAL ROLE probectl_app` (line 170).
+   A routing error fails the call (line 187).
+3. Begin the transaction (line 192), then `SET LOCAL ROLE probectl_app` (line 200).
 4. For a siloed tenant, check that the silo schema exists and has every
-   required table (line 181), take the silo table locks (line 184), and `SET
-   LOCAL search_path TO <schema>, public` (lines 187-189). The lock is
+   required table (line 211), take the silo table locks (line 214), and `SET
+   LOCAL search_path TO <schema>, public` (lines 217-219). The lock is
    conditional: `lockSiloTables` returns at once unless the context carries
-   `WithSiloTableLock` ([`tenancy.go:373-376`](../internal/tenancy/tenancy.go)).
+   `WithSiloTableLock` ([`tenancy.go:406-409`](../internal/tenancy/tenancy.go)).
    Only the long multi-statement transactions set it: export, erasure and
    maintenance. The request path does not take it, because it runs one
-   statement per transaction ([`tenancy.go:345-360`](../internal/tenancy/tenancy.go)).
-5. `set_config('probectl.tenant_id', <tenant>, true)` (line 192).
+   statement per transaction ([`tenancy.go:378-393`](../internal/tenancy/tenancy.go)).
+5. `set_config('probectl.tenant_id', <tenant>, true)` (line 222).
 6. Run the repository code.
 
 **Siloed.** The schema is named `t_<uuid without dashes>`
@@ -169,25 +169,25 @@ from the live catalog (public tables with `tenant_id`, minus the
 provider-owned ones), creates each with `CREATE TABLE ... (LIKE
 public.<table> INCLUDING ALL)`, then re-applies the boundary: `ENABLE` and
 `FORCE` the policy mechanism, and recreate both policies described above
-([`planner.go:92-118, 467-476, 598-613`](../ee/silo/planner.go)). `LIKE` does
+([`planner.go:92-119, 468-477, 606-621`](../ee/silo/planner.go)). `LIKE` does
 not copy policies, which is why the plan rebuilds them.
 
 **Startup check.** Before the server accepts traffic, the control plane runs
-two checks ([`builders.go:181-184`](../cmd/probectl-control/builders.go)).
+two checks ([`builders.go:184-187`](../cmd/probectl-control/builders.go)).
 `AssertLoginRolePosture` refuses a Postgres login that is a superuser or has
 `BYPASSRLS`, unless `PROBECTL_DANGEROUS_ALLOW_SUPERUSER_DB=true`, a
 non-production override that makes the check return without refusing
-([`posture.go:59-82`](../internal/tenancy/posture.go); the key is in
+([`posture.go:63-89`](../internal/tenancy/posture.go); the key is in
 [Configuration](configuration.md)). `AssertIsolationPosture` then scans every
 non-system schema, public and silo alike, and refuses to start if a table with
 `tenant_id` lacks `FORCE` or a silo table lacks its guard
-([`posture.go:35, 113-282`](../internal/tenancy/posture.go)). The full list of
+([`posture.go:35, 120-295`](../internal/tenancy/posture.go)). The full list of
 checks is in [Tenant isolation at the storage layer](security/tenant-isolation.md).
 
 ### ClickHouse database-level tenancy
 
 Every plane's tables put `tenant_id` first in the partition key, for example
-flow ([`flowstore/clickhouse.go:45`](../internal/store/flowstore/clickhouse.go)),
+flow ([`flowstore/clickhouse.go:47`](../internal/store/flowstore/clickhouse.go)),
 path ([`pathstore/clickhouse.go:54`](../internal/store/pathstore/clickhouse.go)),
 [OTLP](glossary.md#otlp) ([OpenTelemetry](glossary.md#opentelemetry) protocol) traces and logs ([`otelstore/clickhouse.go:95`](../internal/store/otelstore/clickhouse.go)),
 [eBPF](glossary.md#ebpf) (extended Berkeley Packet Filter) ([`ebpfstore/clickhouse.go:195`](../internal/store/ebpfstore/clickhouse.go)) and
@@ -197,18 +197,18 @@ endpoint events ([`endpointstore/clickhouse.go:59`](../internal/store/endpointst
 ClickHouse query parameter, so a tenant id cannot become SQL syntax. The SQL
 (Structured Query Language) text holds a placeholder, for example
 `WHERE tenant_id={tenant:String}`
-([`flowstore/clickhouse.go:777`](../internal/store/flowstore/clickhouse.go)),
+([`flowstore/clickhouse.go:788`](../internal/store/flowstore/clickhouse.go)),
 and the client sends `param_tenant` with the request
-([`flowstore/clickhouse.go:1395-1407`](../internal/store/flowstore/clickhouse.go)).
+([`flowstore/clickhouse.go:1478-1490`](../internal/store/flowstore/clickhouse.go)).
 The eBPF and OTLP stores use the same placeholder
-([`ebpfstore/clickhouse.go:314`](../internal/store/ebpfstore/clickhouse.go),
+([`ebpfstore/clickhouse.go:312`](../internal/store/ebpfstore/clickhouse.go),
 [`otelstore/clickhouse.go:639`](../internal/store/otelstore/clickhouse.go)). The
 rationale is in [Tenant isolation at the storage layer](security/tenant-isolation.md).
 
 **The row policy.** The control plane installs one, `probectl_reader_scope`, on
 the flow, path, OTLP, eBPF and endpoint tables at every start, when that plane's
 `*_TENANT_SCOPING` is on (`installCHReaderPolicy`,
-[`builders.go:324, 360, 411, 436, 646-672`](../cmd/probectl-control/builders.go);
+[`builders.go:327, 363, 414, 439, 649-675`](../cmd/probectl-control/builders.go);
 also [`mcp_flow_sources.go:38`](../cmd/probectl-control/mcp_flow_sources.go) and
 [`mcp.go:142`](../cmd/probectl-control/mcp.go)). It is keyed on the per-request
 setting `SQL_probectl_tenant` and bound to the reader login.
@@ -218,7 +218,7 @@ and runs as a SELECT-only reader login, so a read that loses its `WHERE`
 returns only the caller's rows
 ([`rowpolicy.go:31-37`](../internal/store/chclient/rowpolicy.go)). The scoping
 keys default on under `multi-tenant` and `regulated` and off under `single`
-([`config.go:1140, 1331-1341`](../internal/config/config.go)). With them off,
+([`config.go:1167, 1370-1380`](../internal/config/config.go)). With them off,
 the application `WHERE tenant_id = ...` is the only filter.
 `chclient.RouteRead` picks the lane and refuses a scoped read with no tenant,
 no reader, or a routed (siloed) target on a pooled call
@@ -270,8 +270,8 @@ Agents write the artifacts, and an agent takes no configuration from the
 control plane ([config push decision](adr/config-push.md)). A siloed or hybrid
 tenant's agent therefore declares its model locally with
 `artifact_store.isolation` (`pooled`, `hybrid` or `siloed`;
-[`config.go:286`](../internal/agent/config.go)), and the agent installs
-`tenancy.DeclaredRouter` ([`main.go:168`](../cmd/probectl-agent/main.go)). An
+[`config.go:288`](../internal/agent/config.go)), and the agent installs
+`tenancy.DeclaredRouter` ([`main.go:175`](../cmd/probectl-agent/main.go)). An
 agent that declares nothing writes `tenant/<id>/`
 ([`isolation_test.go:62-77`](../internal/tenancy/isolation_test.go)).
 
@@ -281,7 +281,7 @@ A pooled tenant's records ride shared topics such as
 `probectl.network.results`. A tenant with its own lane uses
 `probectl.<namespace>.<rest>`, where the namespace is `t-<slug>`.
 `bus.TopicFor` builds the name and returns an error, not the shared topic, if
-the namespace is malformed ([`bus.go:296-318`](../internal/bus/bus.go)). The
+the namespace is malformed ([`bus.go:297-319`](../internal/bus/bus.go)). The
 per-tenant topics are the list in `TenantLaneTopics`
 ([`bus.go:170-181`](../internal/bus/bus.go)).
 
@@ -289,26 +289,26 @@ The control plane resolves the lane per result. If the router cannot answer,
 or the namespace is invalid, it drops that result with an error instead of
 publishing it on the shared lane. The agent's store-and-forward buffer
 retries, so a routing blip delays data
-([`service.go:585-602`](../internal/agenttransport/service.go)).
+([`service.go:586-603`](../internal/agenttransport/service.go)).
 
 **Strict tenant lanes.** `PROBECTL_INGEST_STRICT_TENANT_LANES` refuses
 agent-published collector planes on the shared lane: flow, eBPF, device and
-endpoint ([`config.go:654-657`](../internal/config/config.go)), and
+endpoint ([`config.go:663-666`](../internal/config/config.go)), and
 [BGP](glossary.md#bgp) (Border Gateway Protocol) from the analyzer bridge
 ([`bridge.go:104`](../internal/bgp/bridge.go)) and the
 [BMP](glossary.md#bmp) (BGP Monitoring Protocol) listener
 ([`bmp.go:246`](../internal/bgp/bmp.go)). A batch from such a plane on the
 shared lane is rejected before the agent registry is consulted
-([`tenantverify.go:407-412`](../internal/pipeline/tenantverify.go)). The key
+([`tenantverify.go:413-418`](../internal/pipeline/tenantverify.go)). The key
 is on by default in the `multi-tenant` and `regulated` profiles, and startup
 fails if you turn it off there; in `single` it is off by default
-([`config.go:1140, 1341, 1688-1689`](../internal/config/config.go)). Its
+([`config.go:1167, 1380, 1729-1730`](../internal/config/config.go)). Its
 description is in [Configuration](configuration.md). To make strict mode
 possible, every active tenant owns a lane `probectl.t-<slug>.<plane>`, even a
 pooled one ([`isolation.go:116-124`](../internal/tenancy/isolation.go)). A
 pooled tenant still publishes its network results on the shared lane, but its
 endpoint results use its own lane
-([`service.go:618-626`](../internal/agenttransport/service.go)).
+([`service.go:619-627`](../internal/agenttransport/service.go)).
 
 **Shared-lane refusal.** A consumer drops a record whose payload tenant
 disagrees with its key. Every consumer also refuses a record on the shared
@@ -333,12 +333,12 @@ stay subscribed, so pooled tenants keep flowing.
 error rather than quietly fall back to the pooled stores
 ([`isolation.go:77-92`](../internal/tenancy/isolation.go)). The silo router
 returns `ErrUnknownTenant` for a tenant with no registry row
-([`router.go:240-244`](../ee/silo/router.go)). A siloed tenant therefore never
+([`router.go:241-245`](../ee/silo/router.go)). A siloed tenant therefore never
 falls through to the pooled `public` tables, and a pooled call never reaches a
 silo. `InTenant` also refuses a siloed tenant whose schema, or any required
 table, is missing, because Postgres would otherwise accept the missing schema
 on `search_path` and resolve the table to `public`
-([`tenancy.go:178-190`](../internal/tenancy/tenancy.go)).
+([`tenancy.go:208-220`](../internal/tenancy/tenancy.go)).
 
 ## Residency
 
@@ -460,7 +460,7 @@ At startup the control plane proves every siloed and hybrid tenant's targets:
 its residency plane exists, its schema is current, and its reader scope is
 installed. `PROBECTL_SILO_FAILURE_MODE` chooses `stop` (refuse to start) or
 `quarantine` (isolate only the failing tenant)
-([`config.go:1530, 3314-3325`](../internal/config/config.go)); the default,
+([`config.go:1574, 3383-3394`](../internal/config/config.go)); the default,
 the timers and the reasons are in [Configuration](configuration.md) and the
 [ProbectlTenantQuarantined runbook](runbooks/probectl-self-alerts.md#probectltenantquarantined).
 
@@ -468,10 +468,10 @@ Each per-tenant check runs on its own budget, `PROBECTL_SILO_QUARANTINE_CHECK_TI
 ([`quarantine.go:344-362, 487-505`](../ee/silo/quarantine.go)).
 
 A quarantined tenant is refused by the router, not by handlers: `InTenant`
-checks the registry first ([`tenancy.go:151`](../internal/tenancy/tenancy.go),
+checks the registry first ([`tenancy.go:181`](../internal/tenancy/tenancy.go),
 [`quarantine.go:187`](../internal/tenancy/quarantine.go)), so every path fails
 closed for that tenant alone. The API answers `503` with code
-`tenant_quarantined` ([`errors.go:138`](../internal/control/errors.go)). The
+`tenant_quarantined` ([`errors.go:150`](../internal/control/errors.go)). The
 [alert](glossary.md#alert) `ProbectlTenantQuarantined` fires on the gauge
 `probectl_tenant_quarantined{reason}`
 ([`prometheusrule.yaml:186`](../deploy/helm/probectl/templates/prometheusrule.yaml)),
@@ -491,7 +491,7 @@ detail. API and `/v1` calls keep the JSON `503`
 lane is acknowledged unprocessed and counted in
 `probectl_pipeline_quarantine_dropped_total`
 ([`misrouted.go:35-47`](../internal/pipeline/misrouted.go);
-[`builders.go:1530`](../cmd/probectl-control/builders.go)). On the tenant's own
+[`builders.go:1568`](../cmd/probectl-control/builders.go)). On the tenant's own
 lane, a record in flight after a runtime quarantine is left unacknowledged
 (`ErrLaneQuarantined`), so it is read again after release
 ([`misrouted.go:64-100`](../internal/pipeline/misrouted.go)). The metrics store
@@ -519,7 +519,7 @@ in the [runbook](runbooks/probectl-self-alerts.md#probectltenantquarantined).
   stream only, as `tenant.quarantine_notice_provider_only`. It gives up after
   20 attempts and counts in `probectl_tenant_quarantine_notices_dropped_total`
   ([`quarantine.go:74-77, 733-738`](../ee/silo/quarantine.go);
-  [`builders.go:1730`](../cmd/probectl-control/builders.go)).
+  [`builders.go:1768`](../cmd/probectl-control/builders.go)).
 - A change of cause is written to the provider stream as
   `tenant.quarantine_cause_changed`.
 
@@ -533,26 +533,26 @@ Offboarding is status-only for every model.
 
 **Catch-up.** Migrations are written against `public`, so each silo must catch
 up. `CatchUpPlan` creates missing tables and columns
-([`planner.go:642`](../ee/silo/planner.go)), and `DiffDrift` reports how far a
-silo lags ([`planner.go:718-730`](../ee/silo/planner.go)). Catch-up runs at
+([`planner.go:650`](../ee/silo/planner.go)), and `DiffDrift` reports how far a
+silo lags ([`planner.go:727-739`](../ee/silo/planner.go)). Catch-up runs at
 startup before the router is published, and it also covers offboarding
 silos, schema only, with no row changed
-([`ee_attach.go:488, 652-680`](../cmd/probectl-control/ee_attach.go)). After
+([`ee_attach.go:492, 656-684`](../cmd/probectl-control/ee_attach.go)). After
 catch-up the control plane checks that every silo has every required table
-([`ee_attach.go:507-520`](../cmd/probectl-control/ee_attach.go)). The
+([`ee_attach.go:511-524`](../cmd/probectl-control/ee_attach.go)). The
 quarantine supervisor never recreates a missing table itself: restore it from
 backup, or restart the control plane so its catch-up recreates the table empty
 ([`quarantine.go:476`](../ee/silo/quarantine.go)). Catch-up only covers
 expand-style changes; the contract phases (drops and renames) are run by the
 operator across silos
-([`planner.go:636-641`](../ee/silo/planner.go); [Lifecycle](lifecycle.md)).
+([`planner.go:644-649`](../ee/silo/planner.go); [Lifecycle](lifecycle.md)).
 
 **One-shot commands.** `bootstrap-admin`, the token commands and the other
 database commands install the same tenancy router the serving process uses,
 so a siloed tenant's first administrator, tokens and registrations land in its
 schema
-([`builders.go:814-820`](../cmd/probectl-control/builders.go);
-[`ee_attach.go:851`](../cmd/probectl-control/ee_attach.go)).
+([`builders.go:817-823`](../cmd/probectl-control/builders.go);
+[`ee_attach.go:855`](../cmd/probectl-control/ee_attach.go)).
 
 ## Example: a tenant named `acme`
 
@@ -598,7 +598,7 @@ ok  	github.com/ctlplne/probectl/ee/silo	0.215s
 [`TestNaming`](../ee/silo/silo_test.go) asserts the schema, database, bus
 namespace (`t-acme`) and object prefix forms. The policy test asserts the
 `AS RESTRICTIVE` guard and that a malformed schema name yields `USING (false)`
-(line 474). The lane name comes from `TestTopicFor`
+(line 476). The lane name comes from `TestTopicFor`
 ([`topicfor_test.go`](../internal/bus/topicfor_test.go)), which asserts
 `probectl.t-acme.network.results` and rejects `Bad.Namespace`:
 
@@ -634,12 +634,12 @@ and sees it refused; the same record on the tenant lane is stored.
 ## The isolation test suite
 
 `make test-isolation` runs `go test -tags=isolation -race -count=1 -timeout
-60m ./...` ([`Makefile:178-179`](../Makefile)). Continuous integration (CI)
+60m ./...` ([`Makefile:179-180`](../Makefile)). Continuous integration (CI)
 runs it in the job `cross-tenant-isolation`
-([`ci.yml:1363`](../.github/workflows/ci.yml)), step "Cross-tenant isolation
+([`ci.yml:1464`](../.github/workflows/ci.yml)), step "Cross-tenant isolation
 tests", with `PROBECTL_TEST_REQUIRE_SERVICES=1` so a missing Postgres or
 ClickHouse fails the job instead of skipping
-([`ci.yml:1472-1477`](../.github/workflows/ci.yml)). These tests need a real
+([`ci.yml:1573-1578`](../.github/workflows/ci.yml)). These tests need a real
 stack. The `-tags=isolation` run compiles only tests tagged `isolation`
 (directly or as one side of an `||`). Tests tagged only `integration` run in
 the separate integration lane.
@@ -655,18 +655,18 @@ the separate integration lane.
 | `TestSiloedPhysicalSeparation` ([`silo_integration_test.go:113`](../ee/silo/silo_integration_test.go)) | a siloed tenant's rows exist only in its schema; catch-up works | `integration` only: integration lane, not `make test-isolation`; Postgres |
 | `TestPreTenantCredentialsRouteIntoSilos` ([`silo_integration_test.go:329`](../ee/silo/silo_integration_test.go)) | sessions, tokens and enrollment resolve into the right silo | `integration` only: integration lane; Postgres |
 | `TestHybridIsolationRealStack` ([`hybrid_realstack_integration_test.go:76`](../ee/silo/hybrid_realstack_integration_test.go)) | the hybrid model on a real stack | `integration` only: integration lane; real stack |
-| `TestTwoTenantMultiStoreIsolationSurvivesSubstitution` ([`tenant_isolation_multistore_integration_test.go:46`](../internal/control/tenant_isolation_multistore_integration_test.go)) | two tenants stay apart across the stores | `integration` only: integration lane; real stack |
+| `TestTwoTenantMultiStoreIsolationSurvivesSubstitution` ([`tenant_isolation_multistore_integration_test.go:50`](../internal/control/tenant_isolation_multistore_integration_test.go)) | two tenants stay apart across the stores | `integration` only: integration lane; real stack |
 
 ## What breaks, and what you see
 
 | Situation | What happens | Where |
 | --- | --- | --- |
-| Postgres login is a superuser or has `BYPASSRLS` | startup refuses, unless `PROBECTL_DANGEROUS_ALLOW_SUPERUSER_DB=true` | [`posture.go:59-82`](../internal/tenancy/posture.go) |
-| A tenant table lacks `FORCE` | startup refuses, naming the table | [`posture.go:228-230`](../internal/tenancy/posture.go) |
-| Router cannot resolve a tenant | the call fails; no pooled fallback | [`tenancy.go:157`](../internal/tenancy/tenancy.go) |
-| Silo schema or a table is missing | the transaction is refused | [`tenancy.go:178-190`](../internal/tenancy/tenancy.go) |
-| Lane or namespace unresolved on publish | the result is dropped with an error; the agent retries | [`service.go:585-602`](../internal/agenttransport/service.go) |
-| Shared-lane batch in strict mode | rejected and counted | [`tenantverify.go:410-412`](../internal/pipeline/tenantverify.go) |
+| Postgres login is a superuser or has `BYPASSRLS` | startup refuses, unless `PROBECTL_DANGEROUS_ALLOW_SUPERUSER_DB=true` | [`posture.go:63-89`](../internal/tenancy/posture.go) |
+| A tenant table lacks `FORCE` | startup refuses, naming the table | [`posture.go:262-264`](../internal/tenancy/posture.go) |
+| Router cannot resolve a tenant | the call fails; no pooled fallback | [`tenancy.go:187`](../internal/tenancy/tenancy.go) |
+| Silo schema or a table is missing | the transaction is refused | [`tenancy.go:208-220`](../internal/tenancy/tenancy.go) |
+| Lane or namespace unresolved on publish | the result is dropped with an error; the agent retries | [`service.go:586-603`](../internal/agenttransport/service.go) |
+| Shared-lane batch in strict mode | rejected and counted | [`tenantverify.go:416-418`](../internal/pipeline/tenantverify.go) |
 | Scoped ClickHouse read with no reader credential | the read fails; no fallback to the control login | [`reader.go:119-138`](../internal/store/chclient/reader.go) |
 | Siloed request without the license | refused with a license error | [`service.go:613-616`](../ee/provider/service.go) |
 | No migration login for a siloed tenant | provisioning refused | [`isolation.go:157`](../internal/tenancy/isolation.go) |

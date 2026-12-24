@@ -104,11 +104,11 @@ by default.
 Each lane in the table below parks its records on its own dead-letter topic. Other
 lanes, such as [eBPF](../glossary.md#ebpf) (extended Berkeley Packet Filter) flows, flow ingest quality, device counters, neighbors,
 collection outcomes and traps, and [BGP](../glossary.md#bgp) (Border Gateway Protocol), have no dead-letter topic: the code
-refuses to name one for them ([`bus.go`](../../internal/bus/bus.go) lines 451-461). A dead letter
+refuses to name one for them ([`bus.go`](../../internal/bus/bus.go) lines 455-465). A dead letter
 therefore keeps the lane it came from, and a replay re-enters that same lane.
 The endpoint lane checks agent identity again on re-entry, so a round trip
 through a dead-letter topic cannot move a record into a more trusted lane
-([`bus.go`](../../internal/bus/bus.go) lines 424-445).
+([`bus.go`](../../internal/bus/bus.go) lines 425-449).
 
 | Dead-letter topic | Replays onto |
 | --- | --- |
@@ -249,7 +249,7 @@ rejects the timestamp as too old, the replay cannot fix that: see
 `probectl.deadletter.results` carries a second duty. The network lane keeps the
 original shared name, and before per-lane dead-lettering the endpoint and
 real-user lanes also parked their records there
-([`bus.go`](../../internal/bus/bus.go) lines 424-445). It replays into the
+([`bus.go`](../../internal/bus/bus.go) lines 425-449). It replays into the
 trusted network lane, which trusts the agent identity that the control plane
 stamped from the agent's certificate. Parked records are therefore re-checked
 before they re-enter.
@@ -262,7 +262,7 @@ A record that fails any step is refused: the replayer consumes it, logs
 ([`replay.go`](../../internal/pipeline/replay.go) lines 190-197 and 236-252).
 The registry check also refuses a tenant that is offboarding or deleted, and
 it refuses a record when the registry lookup itself fails
-([`tenantverify.go`](../../internal/pipeline/tenantverify.go) lines 185-250).
+([`tenantverify.go`](../../internal/pipeline/tenantverify.go) lines 185-256).
 
 Two consequences follow.
 

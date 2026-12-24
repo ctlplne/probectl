@@ -95,8 +95,8 @@ and [`secrets.go:77-103`](../internal/secrets/secrets.go). Supplying flags
 for more than one source, or for none, ends the run with an error. The
 subcommand needs the same database and secrets environment as `serve`; the
 dispatcher registers it with the other database commands
-([`builders.go:800`](../cmd/probectl-control/builders.go),
-[`builders.go:824-825`](../cmd/probectl-control/builders.go)).
+([`builders.go:803`](../cmd/probectl-control/builders.go),
+[`builders.go:827-828`](../cmd/probectl-control/builders.go)).
 The configuration home for the secret backends is
 [Configuration: Secrets integration](configuration.md#secrets-integration).
 
@@ -270,16 +270,16 @@ this commit (`go test ./internal/topology -run 'AWS|Azure|GCP|Cloud'`).
 | Sources per tenant | At most 8. A ninth source is refused with a conflict. | [`cloud_topology.go:20,48`](../internal/store/cloud_topology.go) |
 | Snapshot size | At most 1 MiB as written, 2 MiB in the table check. | [`cloud_topology.go:21,35`](../internal/store/cloud_topology.go), migration 0267 |
 | Audit | Each refresh appends `cloud_topology.refresh` to the tenant audit stream, from the actor `deployment:cloud-inventory`, with provider, account, location and counts. | [`cloud_topology.go:74-76`](../cmd/probectl-control/cloud_topology.go) |
-| Pruning | The tenant lifecycle engine deletes rows older than the derived-identity retention window, even when live topology collection is off (read from the code, no test covers it), and records a `lifecycle.retention_sweep` receipt under the store name `cloud_topology_inventories`. | [`tenantlife.go:1710-1722,1864-1900,1925-1963`](../internal/tenantlife/tenantlife.go) |
-| Tenant deletion | Tenant deletion cascades to the rows, in the pooled table and in a siloed tenant's own table. | [migration 0267](../migrations/0267_cloud_topology_inventory.sql), [`planner.go:614-624`](../ee/silo/planner.go) |
+| Pruning | The tenant lifecycle engine deletes rows older than the derived-identity retention window, even when live topology collection is off (read from the code, no test covers it), and records a `lifecycle.retention_sweep` receipt under the store name `cloud_topology_inventories`. | [`tenantlife.go:1753-1765,1907-1943,1990-2028`](../internal/tenantlife/tenantlife.go) |
+| Tenant deletion | Tenant deletion cascades to the rows, in the pooled table and in a siloed tenant's own table. | [migration 0267](../migrations/0267_cloud_topology_inventory.sql), [`planner.go:622-632`](../ee/silo/planner.go) |
 
 The retention window defaults to 90 days from
 `PROBECTL_DERIVED_IDENTITY_RETENTION_DAYS`
-([`config.go:1307`](../internal/config/config.go)). A tenant's
+([`config.go:1346`](../internal/config/config.go)). A tenant's
 `derived_identity` policy overrides the deployment value, and a tighter
 `flow_retention_days` shortens it. A value of 0 or below disables pruning, so
 rows stay until the tenant is deleted
-([`tenantlife.go:1710-1722`](../internal/tenantlife/tenantlife.go)). The key's
+([`tenantlife.go:1753-1765`](../internal/tenantlife/tenantlife.go)). The key's
 home is [Configuration](configuration.md#control-plane-probectl-control); see
 [Data retention](data-retention.md) for the matrix.
 
@@ -302,15 +302,15 @@ to stay visible.
 | CLI | `probectl topology show --query include_cloud=true` | `topology.read` |
 | [MCP](glossary.md#mcp) | The `topology_cloud` tool returns the cloud part of the graph, with an optional `at` time. | `topology.read` and `ai.query`, plus the tenant's MCP egress consent |
 
-Sources: [`TopologyPage.tsx:336-350`](../web/src/routes/TopologyPage.tsx),
-[`messages.ts:223`](../web/src/i18n/messages.ts),
+Sources: [`TopologyPage.tsx:343-357`](../web/src/routes/TopologyPage.tsx),
+[`messages.ts:218`](../web/src/i18n/messages.ts),
 [`topologyapi.go:121-129`](../internal/control/topologyapi.go),
-[`v1.go:167`](../internal/control/v1.go),
-[`surfaces.go:638`](../internal/cli/surfaces.go),
+[`v1.go:159`](../internal/control/v1.go),
+[`surfaces.go:675`](../internal/cli/surfaces.go),
 [`mcp/cloud_topology.go:26-32`](../internal/ai/mcp/cloud_topology.go),
 [`mcp_cloud_topology.go:22-48`](../internal/control/mcp_cloud_topology.go).
 The `History & filters` label is asserted by
-[`topology.test.tsx:140`](../web/src/test/topology.test.tsx).
+[`topology.test.tsx:149`](../web/src/test/topology.test.tsx).
 
 The response carries `cloud_latest_only: true`, which names the policy "each
 source shows only its latest complete snapshot"

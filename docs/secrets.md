@@ -136,11 +136,11 @@ page verified in code.
 | Consumer | When it resolves | Rotation reaches it |
 |---|---|---|
 | Control-plane settings listed below | Once, at startup, through `Config.ResolveSecretRefs` | At the next control-plane restart. The code replaces the field once and holds it. |
-| `PROBECTL_DEVICE_CRED_<NAME>_*` in the device agent | Every poll cycle, through the lease cache | At lease expiry. A failed resolution skips that cycle, adds one to `cred_errors` and logs a warning ([`runtime.go:272-275`](../internal/device/runtime.go)). |
+| `PROBECTL_DEVICE_CRED_<NAME>_*` in the device agent | Every poll cycle, through the lease cache | At lease expiry. A failed resolution skips that cycle, adds one to `cred_errors` and logs a warning ([`runtime.go:263-266`](../internal/device/runtime.go)). |
 | Cloud inventory, cloud flow import, LibreNMS import, browser-canary [API](glossary.md#api) (application programming interface) transactions | On every use, with `ResolveBytesUncached` and no cache | On the next use. |
-| `PROBECTL_HALO_PSA_BILLING_CONFIG`, `PROBECTL_AUTOTASK_PSA_BILLING_CONFIG` and `PROBECTL_RMM_INVENTORY_CONFIG` (licensed builds) | Through the cached `ResolveBytes`, when the control plane wires them ([`ee_attach.go:173`](../cmd/probectl-control/ee_attach.go), [`:272`](../cmd/probectl-control/ee_attach.go)). The value must be a reference. | At lease expiry. |
+| `PROBECTL_HALO_PSA_BILLING_CONFIG`, `PROBECTL_AUTOTASK_PSA_BILLING_CONFIG` and `PROBECTL_RMM_INVENTORY_CONFIG` (licensed builds) | Through the cached `ResolveBytes`, when the control plane wires them ([`ee_attach.go:173`](../cmd/probectl-control/ee_attach.go), [`:276`](../cmd/probectl-control/ee_attach.go)). The value must be a reference. | At lease expiry. |
 | The [RMM](glossary.md#rmm) (remote monitoring and management) inventory sync's own credential reference | On every use, with `ResolveBytesUncached` ([`ee/rmm/sync.go:133`](../ee/rmm/sync.go)) | On the next use. |
-| [gNMI](glossary.md#gnmi) ([gRPC](glossary.md#grpc) Network Management Interface) streams in the device agent | On every connect, through the lease cache ([`gnmi.go:98-100`](../internal/device/gnmi.go)) | At lease expiry of the next connect. |
+| [gNMI](glossary.md#gnmi) ([gRPC](glossary.md#grpc) Network Management Interface) streams in the device agent | On every connect, through the lease cache ([`gnmi.go:99-101`](../internal/device/gnmi.go)) | At lease expiry of the next connect. |
 | [BYOK](glossary.md#byok) (bring your own key) tenant keys | On every use, with `ResolveBytesUncached` | On the next use, so a customer's revocation applies at once. See [byok.md](byok.md). |
 
 `ResolveBytesUncached` skips the cache and leaves the shared health counters
@@ -148,7 +148,7 @@ unchanged, so a tenant's activity never shows in the deployment view
 ([`secrets.go:205`](../internal/secrets/secrets.go),
 `TestUncachedTenantResolutionPreservesDeploymentHealthAndLease`).
 
-`Config.ResolveSecretRefs` ([`resolve.go:40`](../internal/config/resolve.go))
+`Config.ResolveSecretRefs` ([`resolve.go:42`](../internal/config/resolve.go))
 resolves a fixed list of control-plane settings at startup, and any failure aborts
 startup. [Configuration](configuration.md#secrets-integration) lists the settings
 and the lease length. The [alert](glossary.md#alert) SMTP (Simple Mail Transfer Protocol)
@@ -157,7 +157,7 @@ password is resolved the same way when the alert channels are built
 
 Two things are **not** references. [OTLP](glossary.md#otlp) ([OpenTelemetry](glossary.md#opentelemetry) Protocol) ingest tokens are tokens probectl issues
 to senders, and their `token=tenant,...` list syntax cannot hold a reference
-([`resolve.go:34-38`](../internal/config/resolve.go)). `PROBECTL_ENVELOPE_KEY` is
+([`resolve.go:36-40`](../internal/config/resolve.go)). `PROBECTL_ENVELOPE_KEY` is
 also not in the list: set it to the key itself, as the next section shows.
 
 ## Envelope encryption at rest
@@ -186,10 +186,10 @@ source order, the defaults and the rotation steps are in
 are in [Configuration](configuration.md).
 
 `PROBECTL_ENVELOPE_KEY` cannot be a reference, because it is not in the
-`ResolveSecretRefs` list ([`resolve.go:55-62`](../internal/config/resolve.go)); the
+`ResolveSecretRefs` list ([`resolve.go:58-65`](../internal/config/resolve.go)); the
 control plane resolves references first and then loads the envelope key. The
 no-key error also names the licensed per-tenant keyring as a third source
-([`builders.go:939-943`](../cmd/probectl-control/builders.go)). `preflight` warns when the key file is
+([`builders.go:942-946`](../cmd/probectl-control/builders.go)). `preflight` warns when the key file is
 missing, unreadable, a directory or empty
 ([`posture.go:44-62`](../internal/preflight/posture.go)). Key rotation, `envelope-rewrap`
 and what the operator must encrypt on disk are in
@@ -216,15 +216,15 @@ The resolver, the configuration loader and the [HTTP](glossary.md#http) (Hyperte
   goes in a form body.
 - **Database URLs are redacted before they are shown.** `redactURL` replaces a
   URL password and the password query parameters with `xxxxx`
-  ([`config.go:2580`](../internal/config/config.go)). Support bundles scrub the
+  ([`config.go:2648`](../internal/config/config.go)). Support bundles scrub the
   envelope key, integration secrets and database credentials from their output
   ([`support.go:97`](../cmd/probectl-control/support.go)).
 - **No credentials inside URLs.** The [Prometheus](glossary.md#prometheus) and [ClickHouse](glossary.md#clickhouse) credential
   files exist so a password never sits in URL user information
-  ([`config.go:374-377`](../internal/config/config.go)). The AI model endpoint
-  must have no embedded credentials ([`config.go:2014`](../internal/config/config.go)),
+  ([`config.go:376-379`](../internal/config/config.go)). The AI model endpoint
+  must have no embedded credentials ([`config.go:2082`](../internal/config/config.go)),
   and the production profiles refuse URL credentials on the data-plane endpoints
-  ([`config.go:1942`](../internal/config/config.go), [`:1950`](../internal/config/config.go)).
+  ([`config.go:2010`](../internal/config/config.go), [`:2018`](../internal/config/config.go)).
 - **The CLI keeps credentials off the command line.** A request that carries
   credentials refuses `--body` and requires `--body-file`
   ([`generic.go:267`](../internal/cli/generic.go)).
@@ -232,7 +232,7 @@ The resolver, the configuration loader and the [HTTP](glossary.md#http) (Hyperte
 ## File mode requirements
 
 Several readers refuse a credential file that other users can read. The common
-reader, `readOwnerOnlyCLIFile` ([`audit.go:183`](../internal/cli/audit.go)),
+reader, `readOwnerOnlyCLIFile` ([`audit.go:187`](../internal/cli/audit.go)),
 requires all of the following, and re-checks them after it opens the file:
 
 - a real regular file, not a symbolic link;
@@ -242,7 +242,7 @@ requires all of the following, and re-checks them after it opens the file:
 | File | Setting | Check |
 |---|---|---|
 | Request body of a credential-bearing CLI (command-line interface) call (provider login, enrollment and bootstrap, NMS import sources and export pages) | `--body-file` | `readOwnerOnlyCLIFile`, limit 1 MiB unless the operation sets its own ([`generic.go:29`](../internal/cli/generic.go)). `--body-file -` reads standard input and skips the mode check. |
-| Session cookie for CLI calls that need an interactive session | `--session-cookie-file`, `PROBECTL_SESSION_COOKIE_FILE` | `readOwnerOnlyCLIFile`, limit 4096 bytes ([`audit.go:161`](../internal/cli/audit.go)). |
+| Session cookie for CLI calls that need an interactive session | `--session-cookie-file`, `PROBECTL_SESSION_COOKIE_FILE` | `readOwnerOnlyCLIFile`, limit 4096 bytes ([`audit.go:165`](../internal/cli/audit.go)). |
 | Prometheus and ClickHouse basic-auth files | `PROBECTL_TSDB_BASIC_AUTH_FILE`, `PROBECTL_CLICKHOUSE_BASIC_AUTH_FILE`, `PROBECTL_CLICKHOUSE_READER_BASIC_AUTH_FILE` | Regular non-symlink file, mode `0600` on every platform except Windows ([`basic_auth.go:262-285`](../internal/crypto/basic_auth.go)). |
 | Deployment envelope key file | `PROBECTL_ENVELOPE_KEY_FILE` | Existing file must be regular, not a symlink, and deny group/other access on POSIX systems ([`keyfile.go`](../internal/tenantcrypto/keyfile.go)). |
 | GCP service-account key file | `GOOGLE_APPLICATION_CREDENTIALS` | Existing file must be regular, not a symlink, and deny group/other access on POSIX systems ([`fromenv.go`](../internal/secrets/fromenv.go)). |
@@ -343,7 +343,7 @@ ok  	github.com/ctlplne/probectl/internal/secrets	<time>
 `resolves`, `failures`, `last_ok`, `last_error`, `last_error_at` and
 `cached_leases` ([`secretshealth.go:38-57`](../internal/control/secretshealth.go)).
 The route needs the `diagnostics.read` permission
-([`v1.go:166`](../internal/control/v1.go)). The Admin page shows it as the
+([`v1.go:158`](../internal/control/v1.go)). The Admin page shows it as the
 **Secret backends** card. `resolver_running: false` means no resolver was wired. That is
 different from a resolver that is configured and idle. The counters are
 per process, and they cover deployment lookups only.

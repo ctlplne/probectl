@@ -42,7 +42,7 @@ database replicates between regions. The telemetry store does not.
 | --- | --- | --- | --- |
 | Postgres (metadata) | [tenants](../glossary.md#tenant), tests, role-based access control ([RBAC](../glossary.md#rbac-and-abac)), audit, service level objectives ([SLOs](../glossary.md#slo)), [incidents](../glossary.md#incident), cluster state | `0` with synchronous replication. About the replica lag with asynchronous replication, with a target of 5 s or less | 60 s or less, provisional |
 | [ClickHouse](../glossary.md#clickhouse) (telemetry) | path hops and links, flow, extended Berkeley Packet Filter ([eBPF](../glossary.md#ebpf)) edges, [OpenTelemetry](../glossary.md#opentelemetry) logs and spans, and endpoint events (the `clickhouse.go` schema in each of `internal/store/pathstore`, `flowstore`, `ebpfstore`, `otelstore` and `endpointstore`) | ≤ 24 h with the shipped nightly off-region backup profile, plus the time to copy the backup out. ClickHouse does **not** replicate across regions by default | no target is stated. The restore time depends on the artifact size: [Backup and restore](backup-restore.md#how-long-a-restore-takes) lists measured times |
-| Object store | tenant artifacts such as browser-test artifacts, flow snapshots and endpoint install packages; signed audit segments sit on their own [WORM](../hardening.md#0b-audit-worm-export) (write once, read many) volume instead ([`configmap.yaml`](../../deploy/helm/probectl/templates/configmap.yaml) line 97) | depends on the operator's bucket replication | no target is stated |
+| Object store | tenant artifacts such as browser-test artifacts, flow snapshots and endpoint install packages; signed audit segments sit on their own [WORM](../hardening.md#0b-audit-worm-export) (write once, read many) volume instead ([`configmap.yaml`](../../deploy/helm/probectl/templates/configmap.yaml) line 98) | depends on the operator's bucket replication | no target is stated |
 
 The sources are
 [the RPO and RTO targets](../multi-region.md#the-rporto-targets-locally-rehearsed-regional-proof-still-required)
@@ -165,7 +165,7 @@ are not in [Configuration](../configuration.md).
 ## What the CI drills prove, and what they do not
 
 Two jobs in [`ci.yml`](../../.github/workflows/ci.yml) run the drills. Both run
-only when the change scope is `full` (lines 2455 and 2503), on a
+only when the change scope is `full` (lines 2556 and 2604), on a
 GitHub-hosted `ubuntu-latest` runner, with a 30-minute limit.
 
 | Job | Runs | After the run | What it proves |

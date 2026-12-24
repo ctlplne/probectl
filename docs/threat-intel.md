@@ -46,11 +46,11 @@ person why to look, and the person decides.
 What you can tune today:
 
 - **The feed set.** `PROBECTL_THREATINTEL_FEEDS` picks which feeds load
-  ([`threatintel.go:36-46`](../internal/control/threatintel.go)).
+  ([`threatintel.go:35-45`](../internal/control/threatintel.go)).
 - **The downstream reaction.** Every signal carries its source, confidence and
   license as attributes. The console filters detections by severity, source
   and text, and your [SIEM](glossary.md#siem) (security information and event management system) receives the same attributes
-  ([`siem.go:154-178`](../internal/control/siem.go);
+  ([`siem.go:158-182`](../internal/control/siem.go);
   [The triage surface](#the-triage-surface)).
 
 - **What you hear about.** [Mute](#mute-what-you-already-know) a kind of
@@ -127,11 +127,11 @@ When the fetches happen:
 
 - The refresher fetches every selected feed once when the [control plane](glossary.md#control-plane)
   starts, then again on every interval
-  ([`intelrefresher.go:125-137`](../internal/opendata/intelrefresher.go)).
+  ([`intelrefresher.go:133-144`](../internal/opendata/intelrefresher.go)).
   `PROBECTL_THREATINTEL_REFRESH` sets the interval.
 - Each control-plane process runs its own refresher. Nothing elects one
   process to fetch for the others
-  ([`serve_runtime.go:939`](../cmd/probectl-control/serve_runtime.go)).
+  ([`serve_runtime.go:998`](../cmd/probectl-control/serve_runtime.go)).
 - Each request is an [HTTP](glossary.md#http) (Hypertext Transfer Protocol) GET with a 15-second client timeout
   ([`intelsource.go:81`](../internal/opendata/intelsource.go)). The client
   honors `HTTPS_PROXY` and `NO_PROXY`
@@ -166,7 +166,7 @@ provenance and acceptable-use model. Three parts do the work.
 2. **The shared indicator store.** The `IOCStore` is not tied to any [tenant](glossary.md#tenant).
    Every refresh builds a new index off to the side and swaps it in under a
    lock, so a query never sees a half-loaded list
-   ([`intelstore.go:49-95`](../internal/opendata/intelstore.go);
+   ([`intelstore.go:58-112`](../internal/opendata/intelstore.go);
    `TestIOCStoreLoadIsAtomicReplace`).
 3. **The scorers.** Consumers compare what probectl observed with the store
    and emit one signal per hit. Section "The two scoring paths" below says
@@ -177,10 +177,10 @@ same for everyone, so a copy per tenant would fetch identical bytes from the
 public feeds. "Once" means once per control-plane process, not once per
 tenant. The tenant boundary is enforced
 where a match lands. Each signal carries the tenant of the result that
-produced it ([`threatintel.go:162-163`](../internal/control/threatintel.go)),
+produced it ([`threatintel.go:152-153`](../internal/control/threatintel.go)),
 and the control plane reads detections back inside a tenant-scoped
 transaction ([`tlsposture.go:117-125`](../internal/control/tlsposture.go),
-[`store/incidents.go:433-468`](../internal/store/incidents.go)).
+[`store/incidents.go:467-502`](../internal/store/incidents.go)).
 The test `TestSharedFeedsIngestOnceAndBGPIngestsPerTenantRealStack` shows it:
 one refresh fills one store, two tenants see the same feed status, and each
 tenant sees only its own matches
@@ -217,14 +217,14 @@ engine, also consults it.
 **Peer address or host.** `IOCConsumer` reads every network result from
 `probectl.network.results`, which carries network-plane probe results
 ([`bus.go:19-21`](../internal/bus/bus.go)). It takes the result's server
-address and scores it ([`threatintel.go:121-142`](../internal/control/threatintel.go)):
+address and scores it ([`threatintel.go:111-132`](../internal/control/threatintel.go)):
 
 - It strips a URL down to its host, and strips a `:port`, so
   `198.51.100.9:443` scores as `198.51.100.9`
-  ([`threatintel.go:195-210`](../internal/control/threatintel.go);
+  ([`threatintel.go:185-200`](../internal/control/threatintel.go);
   `TestPeerHostExtractsURLHost`).
 - An IP matches exactly, and it also matches every containing CIDR range
-  ([`intelstore.go:97-115`](../internal/opendata/intelstore.go)). One bad
+  ([`intelstore.go:114-132`](../internal/opendata/intelstore.go)). One bad
   `/24` therefore flags every address inside it.
 - A name matches exactly, in lower case, against `domain` indicators. None of
   the built-in feeds emits a `domain` indicator, so this index stays empty
@@ -234,16 +234,16 @@ address and scores it ([`threatintel.go:121-142`](../internal/control/threatinte
 fingerprint and the client JA3 that probectl already captured
 ([`analyze.go:130-137`](../internal/threat/analyze.go)). The fingerprint comes
 from `crypto.CertSHA1`, so no hash primitive leaves `internal/crypto`
-([`certfp.go:21-27`](../internal/crypto/certfp.go)). The scorer reuses the
+([`certfp.go:23-32`](../internal/crypto/certfp.go)). The scorer reuses the
 handshake the HTTPS [canary](glossary.md#canary) recorded. It never opens a new connection to the
 target ([`observation.go:17-20`](../internal/threat/observation.go)). The
 control plane attaches the store to the analyzer only when threat-intel is on
-([`serve_runtime.go:977-979`](../cmd/probectl-control/serve_runtime.go)).
+([`serve_runtime.go:1117-1121`](../cmd/probectl-control/serve_runtime.go)).
 [TLS observability](tls-observability.md) covers the posture data itself.
 
 > **JA3 client matching is scoring-only today, not served on live traffic.**
 > The matcher reads `tls.ja3` and `tls.ja3s` off an observation
-> ([`observation.go:31-32`](../internal/threat/observation.go)) and the SSLBL
+> ([`observation.go:35-36`](../internal/threat/observation.go)) and the SSLBL
 > JA3 feed loads, but no shipped producer emits a client JA3 from live
 > traffic. The HTTPS canary and the [eBPF](glossary.md#ebpf) [L7](glossary.md#l4-and-l7) TLS path do not set those
 > attributes, so JA3 scoring is inert on real traffic. Certificate SHA-1
@@ -253,11 +253,11 @@ control plane attaches the store to the analyzer only when threat-intel is on
 
 **Behavioral rules.** The NDR engine looks up a destination in the same store
 for two rules. The beaconing rule adds 20 to its confidence on a hit
-([`ndr.go:538`](../internal/threat/ndr.go)). For the egress-intel rule a hit is
+([`ndr.go:493`](../internal/threat/ndr.go)). For the egress-intel rule a hit is
 a trigger: it fires when the match's confidence reaches the rule's
 `min_confidence` threshold, and the signal's confidence is the rule's base plus
 a third of the match's. A destination in the rule's bad-ASN list is the other
-trigger ([`ndr.go:615-630`](../internal/threat/ndr.go)). [NDR-lite](ndr.md)
+trigger ([`ndr.go:657-672`](../internal/threat/ndr.go)). [NDR-lite](ndr.md)
 owns the rules and the threshold's default.
 
 The `urlhaus` feed lists whole URLs, and nothing probectl watches carries one.
@@ -276,7 +276,7 @@ on doors to take new photographs.
 Each indicator carries a confidence number from 0 to 100, set in the feed
 adapter ([`feeds.go:49-174`](../internal/opendata/feeds.go)). On the address
 and host path, `severityForConfidence` maps it to an incident severity
-([`threatintel.go:178-188`](../internal/control/threatintel.go)):
+([`threatintel.go:168-178`](../internal/control/threatintel.go)):
 
 | Confidence | Severity |
 | --- | --- |
@@ -294,7 +294,7 @@ It is always a `critical` finding
 Every address-path signal carries these attributes so an analyst can see why
 it fired: `intel.source`, `intel.category`, `intel.type`, `intel.indicator`,
 `intel.confidence`, and `intel.license` when the feed sets one
-([`threatintel.go:145-154`](../internal/control/threatintel.go)). The signal
+([`threatintel.go:135-144`](../internal/control/threatintel.go)). The signal
 kind is `ioc.` plus the category, for example `ioc.botnet_c2`.
 
 ## A worked example
@@ -339,7 +339,7 @@ ok  	github.com/ctlplne/probectl/internal/control	0.666s
 
 On a running control plane, read the same facts through the [API](glossary.md#api) (application programming interface) or the CLI (command-line interface).
 Both need the `threat.read` permission
-([`v1.go:161-162`](../internal/control/v1.go)). The commands print JSON, and
+([`v1.go:156-156`](../internal/control/v1.go)). The commands print JSON, and
 this page has no recorded output for them.
 
 ```sh
@@ -368,7 +368,7 @@ explains how to read the `commercial use` rating.
 | FireHOL level 1 | `firehol_level1` | IP or CIDR | `blocklist` | 75 | FireHOL blocklist-ipsets (aggregate; mixed terms) | restricted |
 
 The test `TestExternalSourceCommercialPostureFailsClosed` pins the last
-column ([`intel_test.go:206-231`](../internal/opendata/intel_test.go)). The
+column ([`intel_test.go:241-266`](../internal/opendata/intel_test.go)). The
 descriptors give these reasons for the three non-`allowed` ratings:
 
 - **Spamhaus DROP:** the policy states no IP-license grant, and commercial
@@ -388,15 +388,15 @@ before you enable such a feed, and keep written rights for the exact use.
 `PROBECTL_THREATINTEL_FEEDS` selects a subset of the `name` column
 ([Configuration](configuration.md#threat-intel-enrichment) holds its format and
 default). An unknown name is skipped. If no name is known, the control plane logs a warning and runs with
-threat-intel off ([`threatintel.go:35-47`](../internal/control/threatintel.go)).
+threat-intel off ([`threatintel.go:34-46`](../internal/control/threatintel.go)).
 
 `GET /v1/threat/intel/status` serves the live matrix, and so does the
 Security page. For each feed it lists the AUP fields, enabled state, health
 status, last successful refresh, last error and retained indicator count
-([`opendata_status.go:35-45`](../internal/control/opendata_status.go)). With
+([`opendata_status.go:36-46`](../internal/control/opendata_status.go)). With
 threat-intel off, the route still lists the built-in descriptors with status
 `disabled`, so you can read the terms before you allow outbound fetches
-([`opendata_status.go:87-95`](../internal/control/opendata_status.go);
+([`opendata_status.go:84-100`](../internal/control/opendata_status.go);
 `TestOpenDataStatusRoute`).
 
 ## Reliability and accuracy caveats
@@ -405,7 +405,7 @@ threat-intel off, the route still lists the built-in descriptors with status
   indicators. A feed that is down, rate-limited, truncated or over size leaves them in
   place, logs a warning and never empties the store. The feed's status
   becomes `degraded`, or `failed` when it never had a good load
-  ([`intelrefresher.go:49-84`](../internal/opendata/intelrefresher.go);
+  ([`intelrefresher.go:51-89`](../internal/opendata/intelrefresher.go);
   `TestIntelRefresherGracefulDegradation`). A slightly stale list still
   catches wanted people. An empty one catches nobody. The shipped-stack test
   removes a mirror file and checks that the feed turns `degraded` while its
@@ -417,11 +417,11 @@ threat-intel off, the route still lists the built-in descriptors with status
   ([`shipped_tls_posture_integration_test.go:292-297`](../internal/canary/shipped_tls_posture_integration_test.go)).
 - **The cache lives in memory.** The last-good copy is held in the control
   plane process. After a restart the store is empty until the first refresh
-  succeeds ([`intelrefresher.go:27-30`](../internal/opendata/intelrefresher.go)).
+  succeeds ([`intelrefresher.go:29-32`](../internal/opendata/intelrefresher.go)).
 - **Freshness.** Indicators are only as current as the last successful
   refresh. A signal reflects feed state at that time, not now. The refresh
   interval applies to every feed alike, and `cadence_seconds` in the status route
-  shows it ([`opendata_status.go:117`](../internal/control/opendata_status.go)).
+  shows it ([`opendata_status.go:122`](../internal/control/opendata_status.go)).
   Each control-plane replica fetches the feeds for itself.
 - **False positives.** Public feeds carry stale entries and shared
   infrastructure. Treat a match as a lead, weigh `intel.confidence`, and drop
@@ -438,17 +438,17 @@ threat-intel off, the route still lists the built-in descriptors with status
   That client sets a TLS 1.2 floor and verifies certificates
   ([`tls.go:40-53`](../internal/crypto/tls.go)). The parser treats the body as
   untrusted. It skips lines that do not parse, and the store skips IP and
-  CIDR values that do not parse ([`intelstore.go:49-90`](../internal/opendata/intelstore.go)).
+  CIDR values that do not parse ([`intelstore.go:58-107`](../internal/opendata/intelstore.go)).
   A compromised feed is itself a threat vector, and the parser assumes so.
 
 ## The triage surface
 
 Matches reach analysts as tenant-scoped **detections**, newest first.
 `GET /v1/threat/detections` serves them to callers with the `threat.read`
-permission ([`v1.go:161`](../internal/control/v1.go)). The control plane reads
+permission ([`v1.go:156`](../internal/control/v1.go)). The control plane reads
 them back from the durable incident signal timeline, at most 1,000 per tenant
 ([`detections.go:98-99`](../internal/threat/detections.go),
-[`store/incidents.go:433-468`](../internal/store/incidents.go)). One
+[`store/incidents.go:467-502`](../internal/store/incidents.go)). One
 recognizer, `DetectionFromSignal`, accepts any threat-plane signal that
 carries `intel.*` provenance or an NDR rule, so [NDR-lite](ndr.md) detections
 share the same list ([`detections.go:45-96`](../internal/threat/detections.go)).
@@ -464,18 +464,18 @@ watching", not "nothing was found"
 
 The console page `/security` shows the feed-status table and a detection list
 with severity, source and text filters
-([`SecurityPage.tsx:332-346`](../web/src/routes/SecurityPage.tsx),
-[`SecurityPage.tsx:428-446`](../web/src/routes/SecurityPage.tsx)). A detail
+([`SecurityPage.tsx:335-349`](../web/src/routes/SecurityPage.tsx),
+[`SecurityPage.tsx:431-451`](../web/src/routes/SecurityPage.tsx)). A detail
 view states that feeds can list benign infrastructure and that probectl never
-blocks traffic ([`SecurityPage.tsx:269-272`](../web/src/routes/SecurityPage.tsx)).
+blocks traffic ([`SecurityPage.tsx:272-275`](../web/src/routes/SecurityPage.tsx)).
 Its "Open incident timeline" link opens `/incidents` with the incident ID in a
 `ctx_incident` query field
 ([`pivotContext.ts:233-234`](../web/src/routes/pivotContext.ts)). The older
 `?incident=<id>` form still works
-([`IncidentsPage.tsx:87`](../web/src/routes/IncidentsPage.tsx)).
+([`IncidentsPage.tsx:92`](../web/src/routes/IncidentsPage.tsx)).
 
 Matches also flow to your SIEM. The consumer enqueues each signal when a SIEM
-forwarder is configured ([`threatintel.go:111-115`](../internal/control/threatintel.go)).
+forwarder is configured ([`threatintel.go:104-106`](../internal/control/threatintel.go)).
 [SIEM export](siem.md) covers that path.
 
 The durable trail is the incident record plus the SIEM export.

@@ -139,7 +139,7 @@ completeness-gate: incomplete (1 acknowledged gap(s); 719/720 spine cells covere
 With that ledger, a `v0.*` tag publishes and its notes say "1 acknowledged
 evidence gap(s)"; a `v1.0.0` tag would be refused. The notes block that
 `binaries` writes is in the step "Compose the completeness note"
-([`release.yml`](../.github/workflows/release.yml) lines 553-591).
+([`release.yml`](../.github/workflows/release.yml) lines 542-580).
 
 ## Versioning
 

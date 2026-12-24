@@ -77,8 +77,8 @@ These commands read state, except the last, which writes one file. They need
 `PROBECTL_API_URL`, `PROBECTL_API_TOKEN` and `PROBECTL_TENANT` set. The tenant
 is a UUID, the same one the token belongs to; a different one gets `401`
 ([`cli.go:92`](../../internal/cli/cli.go),
-[`auth.go:506`](../../internal/control/auth.go)). The first two need the
-`diagnostics.read` permission ([`v1.go:179-204`](../../internal/control/v1.go)).
+[`auth.go:507`](../../internal/control/auth.go)). The first two need the
+`diagnostics.read` permission ([`v1.go:174-199`](../../internal/control/v1.go)).
 
 ```sh
 export PROBECTL_TENANT=<tenant-uuid>

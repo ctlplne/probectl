@@ -148,10 +148,10 @@ is the home for each key and its default. Here is why each group is set:
 | `PROBECTL_TLS_CERT_FILE`, `PROBECTL_TLS_KEY_FILE` | Set as a pair (config load rejects one without the other). The HTTPS listener serves the certificate from `gen-cert`. |
 | `PROBECTL_DATABASE_URL`, `PROBECTL_MIGRATE_ON_BOOT=false` | The Postgres from `dev.yml`, as the `probectl_runtime` login. That login cannot change the schema, so migrations run only from `make dev-bootstrap`. |
 | `PROBECTL_ENVELOPE_KEY_FILE` | Seals secrets at rest. Without an envelope key the control plane refuses to start ([`builders.go`](../cmd/probectl-control/builders.go) `no envelope key is resolvable`). |
-| `PROBECTL_BUS_MODE=kafka`, `PROBECTL_BUS_BROKERS`, `PROBECTL_BUS_ALLOW_PLAINTEXT=true` | Path 2 needs the Kafka bus. The dev broker has no TLS, and Kafka mode refuses a plaintext broker unless you opt in ([`security.go`](../internal/bus/security.go) line 66). |
+| `PROBECTL_BUS_MODE=kafka`, `PROBECTL_BUS_BROKERS`, `PROBECTL_BUS_ALLOW_PLAINTEXT=true` | Path 2 needs the Kafka bus. The dev broker has no TLS, and Kafka mode refuses a plaintext broker unless you opt in ([`security.go`](../internal/bus/security.go) line 79). |
 | `PROBECTL_FLOWSTORE_MODE=clickhouse`, `PROBECTL_FLOWSTORE_URL`, `PROBECTL_CLICKHOUSE_BASIC_AUTH_FILE` | The ClickHouse event store for the bus-based producers. The URL carries no credentials: the control plane authenticates to ClickHouse with the JSON login file that `make dev-bootstrap` writes ([`builders.go`](../cmd/probectl-control/builders.go) `datastoreBasicAuthFactory`), which must be owner-only. |
-| `PROBECTL_AGENT_GRPC_ADDR` and the three `PROBECTL_AGENT_TLS_*` files | The agent gRPC listener with [mTLS](glossary.md#mtls) (mutual [TLS](glossary.md#tls)). The control plane refuses to start with the address but without all three files ([`config.go`](../internal/config/config.go) line 1646). It reads the cert files at startup, so `gen-cert` and `agent-ca export` must run first. |
-| `PROBECTL_TESTSYNC_SIGNING_KEY_FILE` | Turns on central test distribution. The control plane loads the Ed25519 key from this file, or generates it on first start ([`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) line 547). Every agent you enroll receives the public half, so tests you create in the console, the API or the CLI reach your agents without editing their config. |
+| `PROBECTL_AGENT_GRPC_ADDR` and the three `PROBECTL_AGENT_TLS_*` files | The agent gRPC listener with [mTLS](glossary.md#mtls) (mutual [TLS](glossary.md#tls)). The control plane refuses to start with the address but without all three files ([`config.go`](../internal/config/config.go) line 1687). It reads the cert files at startup, so `gen-cert` and `agent-ca export` must run first. |
+| `PROBECTL_TESTSYNC_SIGNING_KEY_FILE` | Turns on central test distribution. The control plane loads the Ed25519 key from this file, or generates it on first start ([`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) line 565). Every agent you enroll receives the public half, so tests you create in the console, the API or the CLI reach your agents without editing their config. |
 
 The process now serves **HTTPS on loopback** (`https://127.0.0.1:8443`), the agent
 **gRPC/mTLS listener** on `127.0.0.1:9443` (Path 1 needs it), and has the Kafka
@@ -241,7 +241,7 @@ curl --cacert .probectl-dev/certs/ca.crt \
 
 `Authorization` proves the user. `X-Probectl-Tenant` is an assertion that must
 match the token's tenant, or the request fails closed with an invalid-token
-error ([`auth.go`](../internal/control/auth.go) line 506).
+error ([`auth.go`](../internal/control/auth.go) line 507).
 
 The [API](glossary.md#api) is also reachable through the `probectl` CLI, which
 reads `PROBECTL_API_URL`, `PROBECTL_API_TOKEN` and `PROBECTL_TENANT`
@@ -644,7 +644,7 @@ UI shows it in the **Incidents** view.
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | The control plane exits at start naming `PROBECTL_AUTH_MODE=dev refused` | One of the three dev-auth locks is open the wrong way: a binary built without `-tags devauth`, a missing `PROBECTL_DEV_AUTH_ACK`, or a non-loopback `PROBECTL_HTTP_ADDR` | Run `./bin/probectl-control-devauth` with all three set ([`builders.go`](../cmd/probectl-control/builders.go) `validateDevAuthMode`) |
-| The control plane exits naming `PROBECTL_AGENT_GRPC_ADDR requires mTLS` | The gRPC address is set without all three `PROBECTL_AGENT_TLS_*` files | Set all three, after `gen-cert` and `agent-ca export` ([`config.go`](../internal/config/config.go) line 1646) |
+| The control plane exits naming `PROBECTL_AGENT_GRPC_ADDR requires mTLS` | The gRPC address is set without all three `PROBECTL_AGENT_TLS_*` files | Set all three, after `gen-cert` and `agent-ca export` ([`config.go`](../internal/config/config.go) line 1687) |
 | A Kafka-mode process refuses to start with a plaintext-broker error | The dev broker has no TLS and you did not opt in | Set `PROBECTL_BUS_ALLOW_PLAINTEXT=true` (control plane) or `PROBECTL_EBPF_BUS_ALLOW_PLAINTEXT=true` (eBPF agent) |
 | `curl` reports a certificate error | You left out `--cacert .probectl-dev/certs/ca.crt` | Add it |
 | `/v1/results/latest` stays empty | The agent has not run a probe yet, or its mTLS handshake fails | Wait one `interval`, then read the agent log |

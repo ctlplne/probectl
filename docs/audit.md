@@ -154,7 +154,7 @@ Two limits apply:
   anchor are configured in the same step that builds the WORM exporter. Without
   that directory, verification is hash-only, and the forgery above passes. The
   `multi-tenant` and `regulated` deployment profiles refuse to start without
-  the directory ([`config.go`](../internal/config/config.go) lines 1830-1846; the key check is 1840-1842 and the SIEM check 1843-1845).
+  the directory ([`config.go`](../internal/config/config.go) lines 1876-1892; the key check is 1840-1842 and the SIEM check 1843-1845).
 - **A signature proves a head was issued, not that it is the newest.** The
   signed tuple includes `seq`, but `seq` is a counter that the signature cannot
   compare with anything newer. An attacker with database access who restores an
@@ -332,7 +332,7 @@ that prefix, including one appended by an older replica during a rolling
 upgrade, into the append-only projection table. A marker therefore never becomes
 a permanent retention barrier, and the redaction outlives the entry
 ([`privacy.go`](../internal/audit/privacy.go) lines 47-48, 68-72;
-[`retention.go`](../internal/audit/retention.go) lines 818-825;
+[`retention.go`](../internal/audit/retention.go) lines 804-811;
 [`0109`](../migrations/0109_audit_retention_definer_least_priv.sql) lines
 216-231).
 
@@ -340,7 +340,7 @@ a permanent retention barrier, and the redaction outlives the entry
 
 | Question | Answer | Evidence |
 | --- | --- | --- |
-| Who can read a tenant's stream through the API? | A principal with `audit.read`, one of the [RBAC](glossary.md#rbac-and-abac) permissions. The system roles `viewer` and `editor` hold it, because they hold every permission ending in `.read` except `diagnostics.read`, `fairness.read` and `flow.agreements.read`. `admin` holds it too. | [`rbac.go`](../internal/store/rbac.go) lines 477-492 (viewer and editor seeds), 500-503; [`0094`](../migrations/0094_system_roles_every_tenant.sql) |
+| Who can read a tenant's stream through the API? | A principal with `audit.read`, one of the [RBAC](glossary.md#rbac-and-abac) permissions. The system roles `viewer` and `editor` hold it, because they hold every permission ending in `.read` except `diagnostics.read`, `fairness.read` and `flow.agreements.read`. `admin` holds it too. | [`rbac.go`](../internal/store/rbac.go) lines 475-490 (viewer and editor seeds), 500-503; [`0094`](../migrations/0094_system_roles_every_tenant.sql) |
 | Who can reveal break-glass attribution? | Only a principal with `ir.investigate` and a multi-factor session. Migration 0081 grants it to the system role `ir-investigator` in every existing tenant; migration 0103 removed it from `admin`, `editor` and `viewer`, so `ir-investigator` is the only system role that holds it. | [Reveal](#reveal-an-attribution) |
 | Can the application role change or delete an entry? | No. It holds `SELECT` and `INSERT` on `audit_events`. Row policies `audit_select` and `audit_insert` allow reads and inserts for the current tenant only, and no `UPDATE` or `DELETE` policy exists. | [`0007`](../migrations/0007_app_role.sql) line 30; [`0005`](../migrations/0005_audit.sql) lines 40-47 |
 | What else gates an insert? | A restrictive insert policy, `tenant_audit_write_eligibility`, and a trigger, `tenant_audit_write_fence`, that fires even where triggers are disabled for a session (`ENABLE ALWAYS`). | [`0083`](../migrations/0083_tenant_audit_write_fence.sql) lines 146-174; [`0075`](../migrations/0075_audit_stream_heads.sql) lines 89-92; [`0045`](../migrations/0045_audit_provider_least_privilege.sql) lines 34-35 |
@@ -481,7 +481,7 @@ in [Data retention](data-retention.md#audit-entries-and-the-erase-boundary).
 The `single` deployment profile keeps audit rows indefinitely by default. The
 `multi-tenant` and `regulated` profiles use a finite window and refuse to
 start unless the WORM directory, the signing key and a SIEM endpoint are set
-([`config.go`](../internal/config/config.go) lines 1830-1846; the key check is 1840-1842 and the SIEM check 1843-1845). WORM retention
+([`config.go`](../internal/config/config.go) lines 1876-1892; the key check is 1840-1842 and the SIEM check 1843-1845). WORM retention
 cannot be shortened after the fact, so size it deliberately.
 
 ### Upgrade recovery for a provider stream pruned before migration 0075

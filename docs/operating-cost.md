@@ -242,7 +242,7 @@ bursts and compaction have room. A starting value from the repository is 0.65,
 the autoscaler target in the large profile
 ([`values-large.yaml`](../deploy/helm/probectl/values-large.yaml) line 26). The
 chart's base default is 0.70 ([`values.yaml`](../deploy/helm/probectl/values.yaml)
-line 460). With 0.65, the formula becomes
+line 466). With 0.65, the formula becomes
 `query_vcpu = query_per_second * cpu_seconds_per_query * 1.54`, because
 1 / 0.65 = 1.538.
 

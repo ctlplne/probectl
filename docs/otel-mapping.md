@@ -34,7 +34,7 @@ A mapping can exist and be tested without any running component calling it. At t
 
 | Signal | Mapping function | Called by a running path |
 | --- | --- | --- |
-| Result | `ResultAttributes` | Yes: time-series labels ([`pipeline/convert.go:40`](../internal/pipeline/convert.go)) and OTLP export ([`otlp/convert.go:41`](../internal/otel/otlp/convert.go)) |
+| Result | `ResultAttributes` | Yes: time-series labels ([`pipeline/convert.go:40`](../internal/pipeline/convert.go)) and OTLP export ([`otlp/convert.go:39`](../internal/otel/otlp/convert.go)) |
 | Device metric | `DeviceMetricAttributes` | Yes: [`pipeline/device.go:327`](../internal/pipeline/device.go) |
 | Entity fault | `EntityFaultAttributes` | Yes: [`agenttransport/entity_fault.go:78`](../internal/agenttransport/entity_fault.go) |
 | [eBPF](glossary.md#ebpf) (extended Berkeley Packet Filter) flow | `flowAttributes` (unexported) | No. Only the conformance test calls it |
@@ -53,7 +53,7 @@ What happens inside, in order:
 
 1. `ResultAttributes` ([`conventions.go`](../internal/otel/conventions.go)) copies typed fields to their standard names, admits only declared result attributes, maps legacy voice/A2A keys to `probectl.*`, and writes the three identity keys from the Result's own fields.
 2. `ResultToSeries` ([`pipeline/convert.go:39`](../internal/pipeline/convert.go)) turns the result into time series and keeps five attributes as labels.
-3. `MetricsForResult` ([`otlp/convert.go:86`](../internal/otel/otlp/convert.go)) turns the same result into an OTLP metrics request.
+3. `MetricsForResult` ([`otlp/convert.go:55`](../internal/otel/otlp/convert.go)) turns the same result into an OTLP metrics request.
 
 What you see for step 1 (the spoofed tenant is ignored, because identity keys cannot be overridden by an attribute of the same name):
 
@@ -111,7 +111,7 @@ The probe result: the active-testing signal from a [canary](glossary.md#canary).
 | `duration_nano` | duration | Series `probectl_probe_duration_seconds`; OTLP `probectl.probe.duration` in `ns` |
 | `success` | outcome | Series `probectl_probe_success` (1 or 0); OTLP `probectl.probe.success` |
 | `metrics{}` | one data point per entry | Series `probectl_probe_<name>`; OTLP `probectl.metric.<name>` |
-| `error_message` | none | The failure detail the [API](glossary.md#api) surfaces ([`resultview.go:269`](../internal/control/resultview.go), [`endpointview.go:100`](../internal/control/endpointview.go)); the conventions layer does not promote it to an `error.message` attribute |
+| `error_message` | none | The failure detail the [API](glossary.md#api) surfaces ([`resultview.go:272`](../internal/control/resultview.go), [`endpointview.go:102`](../internal/control/endpointview.go)); the conventions layer does not promote it to an `error.message` attribute |
 
 **The `attributes{}` map.** `ResultAttributes` admits only the declared Result keys below. An unregistered key is omitted from the OTLP resource even when it starts with `probectl.` or names another [telemetry plane](glossary.md#telemetry-plane). The typed Result identity overwrites `probectl.tenant.id`, `probectl.agent.id` and `probectl.canary.type`; a canary cannot replace the tenant resource attribute. Raw result details retain their original keys for the local UI and A2A mesh verifier. Shipped `voice.*` and `a2a.*` keys become `probectl.voice.*` and `probectl.a2a.*` only in the mapped resource; a supplied canonical key takes precedence over its legacy alias. The conformance and negative tests cover declared keys, the aliases, unregistered keys and tenant identity.
 
@@ -150,11 +150,11 @@ Five labels exist, from this map in [`convert.go:23-34`](../internal/pipeline/co
 | `server_address` | `server.address` |
 | `test_id` | `probectl.test.id`, when the result carries one |
 
-The label set is deliberately small because of **cardinality**: the number of distinct values a label takes. Every new value creates a new series. `test_id` is bounded by the number of test definitions. It exists because `server.address` is the host, so two definitions against one host (for example `/checkout` and `/` on `example.com`) collapsed into one series whose values interleaved, so no rule could tell them apart. With `test_id` there is one series per agent and definition ([`convert.go:28-32`](../internal/pipeline/convert.go)). The effective interval stays an attribute, not a label, so it does not multiply series; the native cadence read model consumes it ([`control/coverage.go:383`](../internal/control/coverage.go), set by the agent at [`agent/host.go:282`](../internal/agent/host.go)). `tenant_id` is a label in pooled mode, and query-time tenant scoping enforces isolation at the time-series store (comment at [`convert.go:20-22`](../internal/pipeline/convert.go)).
+The label set is deliberately small because of **cardinality**: the number of distinct values a label takes. Every new value creates a new series. `test_id` is bounded by the number of test definitions. It exists because `server.address` is the host, so two definitions against one host (for example `/checkout` and `/` on `example.com`) collapsed into one series whose values interleaved, so no rule could tell them apart. With `test_id` there is one series per agent and definition ([`convert.go:28-32`](../internal/pipeline/convert.go)). The effective interval stays an attribute, not a label, so it does not multiply series; the native cadence read model consumes it ([`control/coverage.go:383`](../internal/control/coverage.go), set by the agent at [`agent/host.go:285`](../internal/agent/host.go)). `tenant_id` is a label in pooled mode, and query-time tenant scoping enforces isolation at the time-series store (comment at [`convert.go:20-22`](../internal/pipeline/convert.go)).
 
 ## OTLP export of a result
 
-`MetricsForResult` builds an OTLP metrics request. Every attribute from `ResultAttributes` becomes a resource attribute, and three kinds of metric carry the values. All are gauges ([`otlp/convert.go:31-42`](../internal/otel/otlp/convert.go)):
+`MetricsForResult` builds an OTLP metrics request. Every attribute from `ResultAttributes` becomes a resource attribute, and three kinds of metric carry the values. All are gauges ([`otlp/convert.go:30-40`](../internal/otel/otlp/convert.go)):
 
 | OTLP metric | Unit | Value |
 | --- | --- | --- |

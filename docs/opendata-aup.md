@@ -44,7 +44,7 @@ Two reasons, and they pull in different directions.
    ([`cache.go:17-20`](../internal/opendata/cache.go)). The `opendata` package
    returns plain data and holds no tenant ID. The caller attaches the result to
    its own record, for example the flow pipeline at
-   [`pipeline/flow.go:352`](../internal/pipeline/flow.go). The isolation
+   [`pipeline/flow.go:441`](../internal/pipeline/flow.go). The isolation
    mechanics live in [Tenant isolation](security/tenant-isolation.md).
 2. **Licensing for resale.** The `commercial use` rating is an engineering
    review, not legal advice
@@ -66,17 +66,17 @@ Every source follows the same rules ([G7-10](guardrails.md#g7-10--open-data-and-
 | Rule | What the code does | Evidence |
 | --- | --- | --- |
 | Off until you configure it | The [control plane](glossary.md#control-plane) builds the enricher only when at least one enrichment key is set. With none set, it builds nothing. | [`enrichment.go:31-33`](../internal/control/enrichment.go) |
-| Only two enrichment sources reach out | Team Cymru sends [DNS](glossary.md#dns) TXT queries, which are not encrypted and carry the looked-up address. PeeringDB sends [HTTPS](glossary.md#tls) requests. The MaxMind file, the local ASN file, the RIR files, the IX prefix and membership files and the [RPKI](glossary.md#rpki) file are read from local disk. Other network paths exist outside enrichment: the `probectl opendata fetch-ranges` command ([`service_range_fetch.go:191`](../internal/opendata/service_range_fetch.go), see [Open-data sources](opendata-sources.md#published-service-range-input)), the [threat-intel feeds](threat-intel.md) and the [outage feeds](outage.md#the-public-feeds). The rule for all of them is guardrail G7-2, in [Guardrails](guardrails.md). | [`cymru.go:51`](../internal/opendata/cymru.go), [`peeringdb.go:91-99`](../internal/opendata/peeringdb.go) |
-| Both outbound sources are opt-in | Each has its own key, off by default. See the [open-data section of Configuration](configuration.md#open-data-enrichment) for the keys and defaults. A local ASN file replaces the Team Cymru source, so no DNS query is sent. | [`config.go:1308`](../internal/config/config.go), [`config.go:1326`](../internal/config/config.go), [`enrichment.go:69-87`](../internal/control/enrichment.go) |
+| Only two enrichment sources reach out | Team Cymru sends [DNS](glossary.md#dns) TXT queries, which are not encrypted and carry the looked-up address. PeeringDB sends [HTTPS](glossary.md#tls) requests. The MaxMind file, the local ASN file, the RIR files, the IX prefix and membership files and the [RPKI](glossary.md#rpki) file are read from local disk. Other network paths exist outside enrichment: the `probectl opendata fetch-ranges` command ([`service_range_fetch.go:191`](../internal/opendata/service_range_fetch.go), see [Open-data sources](opendata-sources.md#published-service-range-input)), the [threat-intel feeds](threat-intel.md) and the [outage feeds](outage.md#the-public-feeds). The rule for all of them is guardrail G7-2, in [Guardrails](guardrails.md). | [`cymru.go:56`](../internal/opendata/cymru.go), [`peeringdb.go:91-99`](../internal/opendata/peeringdb.go) |
+| Both outbound sources are opt-in | Each has its own key, off by default. See the [open-data section of Configuration](configuration.md#open-data-enrichment) for the keys and defaults. A local ASN file replaces the Team Cymru source, so no DNS query is sent. | [`config.go:1347`](../internal/config/config.go), [`config.go:1365`](../internal/config/config.go), [`enrichment.go:69-87`](../internal/control/enrichment.go) |
 | HTTPS is validated | PeeringDB uses the hardened client: TLS 1.2 minimum, certificate validation always on, and redirects checked, including a refusal to downgrade from HTTPS. | [`peeringdb.go:42-47`](../internal/opendata/peeringdb.go), [`tls.go:36-42`](../internal/crypto/tls.go), [`tls.go:216-236`](../internal/crypto/tls.go) |
 | Fetched content is untrusted | The PeeringDB body is capped at 1 MiB before it is decoded. The RIR parser skips malformed rows and guards against address overflow. | [`peeringdb.go:108`](../internal/opendata/peeringdb.go), [`rir.go:113-115`, `rir.go:147`](../internal/opendata/rir.go) |
-| A bad source degrades, it does not break | The enricher runs each source under a 5-second timeout and turns a panic into an error. A failing source is marked `degraded`, logged and skipped, and the rest still contribute. | [`enricher.go:21`](../internal/opendata/enricher.go), [`enricher.go:188-213`](../internal/opendata/enricher.go) |
-| A broken configured source stays visible | A source whose file cannot be loaded is registered as `unavailable` with its error, so it does not vanish. | [`enricher.go:93-101`](../internal/opendata/enricher.go), [`enrichment.go:51-62`](../internal/control/enrichment.go) |
-| Results are cached | The enricher keeps one shared cache per address, with a one-hour lifetime and a size cap. The enricher caches a degraded result for that address too, so the same address is not retried until the lifetime ends. PeeringDB also keeps a per-ASN cache of successful answers. | [`enricher.go:22`, `enricher.go:178`](../internal/opendata/enricher.go), [`peeringdb.go:84-90`, `peeringdb.go:130`](../internal/opendata/peeringdb.go) |
+| A bad source degrades, it does not break | The enricher runs each source under a 5-second timeout and turns a panic into an error. A failing source is marked `degraded`, logged and skipped, and the rest still contribute. | [`enricher.go:21`](../internal/opendata/enricher.go), [`enricher.go:259-284`](../internal/opendata/enricher.go) |
+| A broken configured source stays visible | A source whose file cannot be loaded is registered as `unavailable` with its error, so it does not vanish. | [`enricher.go:98-106`](../internal/opendata/enricher.go), [`enrichment.go:51-62`](../internal/control/enrichment.go) |
+| Results are cached | The enricher keeps one shared cache per address, with a one-hour lifetime and a size cap. The enricher caches a degraded result for that address too, so the same address is not retried until the lifetime ends. PeeringDB also keeps a per-ASN cache of successful answers. | [`enricher.go:22`, `enricher.go:247`](../internal/opendata/enricher.go), [`peeringdb.go:84-90`, `peeringdb.go:130`](../internal/opendata/peeringdb.go) |
 
 Two limits matter. A failed PeeringDB request is not cached per ASN, but the
 enricher caches the degraded result for that address
-([`enricher.go:178`](../internal/opendata/enricher.go)). The same address is not
+([`enricher.go:247`](../internal/opendata/enricher.go)). The same address is not
 retried for the cache lifetime, and a different address in the same ASN asks
 PeeringDB again ([`peeringdb.go:91-130`](../internal/opendata/peeringdb.go)). The per-ASN
 PeeringDB cache has no size cap or expiry
@@ -84,7 +84,7 @@ PeeringDB cache has no size cap or expiry
 travel as ordinary DNS through the host's resolver
 ([`enrichment.go:85`](../internal/control/enrichment.go)), so the TLS rule does
 not apply to them. The answer is parsed as untrusted text
-([`cymru.go:107-128`](../internal/opendata/cymru.go)).
+([`cymru.go:115-136`](../internal/opendata/cymru.go)).
 
 Configuration keys, their defaults and the key-to-source map live in
 [Configuration](configuration.md#open-data-enrichment). This page does not
@@ -97,7 +97,7 @@ source's `Descriptor().AUP` in the file named in the last column.
 
 | Source | `name` | Kind | Provides | License string in the code | Commercial use | Attribution text | Code |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Team Cymru IP-to-ASN | `team-cymru` | `asn` | ASN, prefix, country, registry, AS name | Team Cymru community IP-to-ASN service; no redistribution grant stated | `unknown` | IP-to-ASN mapping by Team Cymru | [`cymru.go:35-48`](../internal/opendata/cymru.go) |
+| Team Cymru IP-to-ASN | `team-cymru` | `asn` | ASN, prefix, country, registry, AS name | Team Cymru community IP-to-ASN service; no redistribution grant stated | `unknown` | IP-to-ASN mapping by Team Cymru | [`cymru.go:37-50`](../internal/opendata/cymru.go) |
 | Local ASN file | `asn-file` | `asn` | ASN, AS name, prefix from an operator-supplied file | Operator-supplied local IP→ASN file (e.g. the MaxMind GeoLite2-ASN CSV) | `restricted` | When the MaxMind GeoLite2-ASN dataset is used: this product includes GeoLite2 data created by MaxMind, available from https://www.maxmind.com | [`asnfile.go:167-180`](../internal/opendata/asnfile.go) |
 | MaxMind GeoLite2 | `maxmind-geolite2` | `geo` | Country, city, latitude and longitude | GeoLite EULA (includes CC BY-SA 4.0 terms) | `restricted` | This product includes GeoLite2 data created by MaxMind, available from https://www.maxmind.com | [`maxmind.go:42-53`](../internal/opendata/maxmind.go) |
 | PeeringDB [API](glossary.md#api) | `peeringdb` | `ixp` | IXP and facility presence for an ASN | PeeringDB Acceptable Use Policy | `restricted` | Data from PeeringDB | [`peeringdb.go:51-63`](../internal/opendata/peeringdb.go) |
@@ -106,7 +106,7 @@ source's `Descriptor().AUP` in the file named in the last column.
 | Public RPKI list | `rpki-list` | `rpki` | Signed route origins, as rpki-client validated them | Terms of the list's publisher; the underlying TAL and repository terms apply | `unknown` | RPKI data published by Cloudflare, for the default address | [`rpki_list.go`](../internal/opendata/rpki_list.go) |
 | PeeringDB IX prefix file | `peeringdb-ix-prefix-file` | `ixp` | IX LAN subnets from an operator-supplied `ixpfx` snapshot; no IXP membership is inferred | PeeringDB Acceptable Use Policy | `restricted` | Data from PeeringDB | [`peeringdb_prefixes.go:226-230`](../internal/opendata/peeringdb_prefixes.go) |
 | PeeringDB IX membership file | `peeringdb-ix-membership-file` | `ixp` | IX memberships from an operator-supplied `netixlan` manifest | PeeringDB Acceptable Use Policy | `restricted` | Data from PeeringDB | [`peeringdb_memberships.go:148-152`](../internal/opendata/peeringdb_memberships.go) |
-| Local RPKI validator export | `rpki-vrp-file` | `rpki` | Validated [ROA](glossary.md#roa) (route origin authorization) payloads from an operator-supplied export | Operator-supplied validator export; underlying TAL/repository terms apply | `unknown` | none stated | [`rpki_source.go:17`](../internal/opendata/rpki_source.go) |
+| Local RPKI validator export | `rpki-vrp-file` | `rpki` | Validated [ROA](glossary.md#roa) (route origin authorization) payloads from an operator-supplied export | Operator-supplied validator export; underlying TAL/repository terms apply | `unknown` | none stated | [`rpki_source.go:20`](../internal/opendata/rpki_source.go) |
 | RIR delegated statistics | `rir-stats` | `allocation` | Registry, country, allocation status and date | RIR delegated statistics; registry-specific terms | `unknown` | none stated | [`rir.go:161-173`](../internal/opendata/rir.go) |
 | IRR snapshots | `irr-local` | `irr` | Route-object assessment from operator-authorized registry exports | Operator-supplied per-registry terms | `unknown` | none stated | [`irr_manifest.go:109-111`](../internal/opendata/irr_manifest.go) |
 | Published service ranges | `published-service-range-file` | `service` | Service and region labels for public addresses, from operator-supplied publisher exports | Operator-supplied original publisher exports; publisher terms apply | `unknown` | none stated | [`service_ranges.go:331-333`](../internal/opendata/service_ranges.go) |
@@ -126,9 +126,9 @@ license.
 
 - **Team Cymru:** provider or MSP resale and redistribution require written
   confirmation or a commercial agreement
-  ([`cymru.go:45`](../internal/opendata/cymru.go)). Free or public access
+  ([`cymru.go:47`](../internal/opendata/cymru.go)). Free or public access
   describes access, not resale rights: the license string says no
-  redistribution grant is stated ([`cymru.go:41`](../internal/opendata/cymru.go)).
+  redistribution grant is stated ([`cymru.go:43`](../internal/opendata/cymru.go)).
 - **MaxMind GeoLite2:** operator-supplied, internal use only by default.
   Sharing, resale or redistribution requires MaxMind-authorized terms
   ([`maxmind.go:51`](../internal/opendata/maxmind.go)). probectl does not ship
@@ -146,7 +146,7 @@ license.
   because the code records registry-specific terms, not a grant.
 - **RPKI file:** you remain responsible for the terms of the source your
   validator reads. This reader distributes no dataset
-  ([`rpki_source.go:17`](../internal/opendata/rpki_source.go)).
+  ([`rpki_source.go:20`](../internal/opendata/rpki_source.go)).
 
 Attribution text travels with each contributing record in its `sources` list.
 Attribution never turns a `restricted` or `unknown` rating into permission.
@@ -157,17 +157,17 @@ Attribution never turns a `restricted` or `unknown` rating into permission.
 `aup` block as the matrix, including a `url` field that points to the
 source's terms, plus `enabled`, `status`, `last_success` and
 `last_error`
-([`opendata_status.go:16-33`](../internal/control/opendata_status.go)). The
+([`opendata_status.go:17-34`](../internal/control/opendata_status.go)). The
 route needs the `threat.read` permission
-([`v1.go:162`](../internal/control/v1.go)). A source's `status` is one of `ok`,
+([`v1.go:156`](../internal/control/v1.go)). A source's `status` is one of `ok`,
 `degraded`, `failed`, `disabled` or `unavailable`
 ([`source.go:75-80`](../internal/opendata/source.go)). Only the threat-intel
-feeds set `failed` ([`intelrefresher.go:78`](../internal/opendata/intelrefresher.go)).
+feeds set `failed` ([`intelrefresher.go:83`](../internal/opendata/intelrefresher.go)).
 The enrichment sources move between `ok`, `degraded`, `disabled` and `unavailable`
-([`enricher.go:201-214`](../internal/opendata/enricher.go)). The response also lists
+([`enricher.go:272-285`](../internal/opendata/enricher.go)). The response also lists
 the threat-intel feeds, enabled or not. When no refresher is configured, it still
 returns every built-in feed with `enabled` set to `false`
-([`opendata_status.go:91-95`](../internal/control/opendata_status.go)).
+([`opendata_status.go:96-100`](../internal/control/opendata_status.go)).
 
 `GET /v1/opendata/enrichment?ip=<address>` returns the merged context for one
 address, with a `sources` list that names each contributor, its license and its
@@ -180,13 +180,13 @@ probectl threat intel-status
 ```
 
 This page records no output for the command. The CLI maps to the same route
-([`surfaces.go:628`](../internal/cli/surfaces.go)).
+([`surfaces.go:665`](../internal/cli/surfaces.go)).
 
 ## Failure modes
 
 | What you see | Cause | What to do |
 | --- | --- | --- |
-| A source shows `unavailable` with a load error | The configured file is missing, unreadable or invalid. For the RPKI, IX prefix and service-range sources, also an expired snapshot ([`enricher.go:134-148`](../internal/opendata/enricher.go)) | Fix the file or its path and restart. The control plane keeps serving. |
+| A source shows `unavailable` with a load error | The configured file is missing, unreadable or invalid. For the RPKI, IX prefix and service-range sources, also an expired snapshot ([`enricher.go:200-214`](../internal/opendata/enricher.go)) | Fix the file or its path and restart. The control plane keeps serving. |
 | A source shows `degraded` | Its last lookup failed or timed out | Read `last_error`. The other sources still contribute. |
 | `GET /v1/opendata/enrichment` answers `"configured": false` | No enrichment key is set | Enable a source in [Configuration](configuration.md#open-data-enrichment). |
 | The control plane refuses to start with the IXP key set | `PROBECTL_FLOW_ENRICH_IXP` needs the Team Cymru ASN switch or a local ASN file | Enable one ASN source, or use the local IX files instead ([`config.go`](../internal/config/config.go)). |

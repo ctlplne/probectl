@@ -53,7 +53,7 @@ feature: [query layer](../ai-query.md), [MCP security model](../mcp.md).
 **A model that only writes prose.** The model receives the question and the
 evidence already gathered. It has no tools and cannot query or act
 ([`model.go:38`](../../internal/ai/model.go)). The pipeline keeps a finding only
-if it cites real gathered evidence ([`rca.go:302`](../../internal/ai/rca.go)).
+if it cites real gathered evidence ([`rca.go:303`](../../internal/ai/rca.go)).
 [AI root-cause analysis](../ai-rca.md) walks through the steps.
 
 **Proposals, never actions.** Authoring and discovery produce a proposal that
@@ -61,7 +61,7 @@ waits for human confirmation and is never applied automatically
 ([`author.go:22`](../../internal/ai/author/author.go)). In the MCP
 tool catalog, `propose_remediation` is the only tool that proposes a network
 change, and it only files a suggestion that a human must approve in the
-authenticated UI ([`tools.go:160`](../../internal/ai/mcp/tools.go)). Other MCP
+authenticated UI ([`tools.go:218`](../../internal/ai/mcp/tools.go)). Other MCP
 tools that write change probectl's own records, such as tags or a disabled
 [alert](../glossary.md#alert), and none touches a device or approves a proposal ([MCP server](../mcp.md)).
 Remediation stays a separate, human-gated path.
@@ -71,23 +71,23 @@ Remediation stays a separate, human-gated path.
 A model adapter is the backend that writes the answer prose.
 [`PROBECTL_AI_MODEL_PROVIDER`](../configuration.md#ai-assistant) selects it.
 The values are `builtin`, `ollama`, `openai` and `anthropic`
-([`config.go:1437`](../../internal/config/config.go)). The `openai` adapter
+([`config.go:1477`](../../internal/config/config.go)). The `openai` adapter
 accepts any OpenAI-compatible chat endpoint, such as Azure OpenAI or vLLM
 ([`model_http.go:32`](../../internal/ai/model_http.go)).
 
 The `builtin` adapter, which the configuration selects unless you change it, is deterministic code that runs in the control
 plane. It makes no network call, so it works with no internet path and keeps the
-AI usable in an [air gap](../glossary.md#air-gap) ([`model.go:79`](../../internal/ai/model.go),
-[`ai.go:247`](../../internal/control/ai.go)). Its wording is plainer than a
+AI usable in an [air gap](../glossary.md#air-gap) ([`model.go:84`](../../internal/ai/model.go),
+[`ai.go:248`](../../internal/control/ai.go)). Its wording is plainer than a
 [LLM](../glossary.md#llm) (large language model) that you add.
 
 A remote model sends tenant evidence out of your network, so probectl gates it:
 
 1. **Operator acknowledgment.** A non-loopback model endpoint fails
    configuration validation unless `PROBECTL_AI_EGRESS_ACK` carries the
-   acknowledgment phrase ([`config.go:2019`](../../internal/config/config.go)).
+   acknowledgment phrase ([`config.go:2087`](../../internal/config/config.go)).
    A loopback endpoint, and the builtin adapter, need no acknowledgment
-   ([`config.go:2156`](../../internal/config/config.go)) and skip the runtime
+   ([`config.go:2224`](../../internal/config/config.go)) and skip the runtime
    egress checks ([`egress.go:123`](../../internal/ai/egress.go)).
 2. **Tenant consent.** The tenant's `ai_remote_egress` setting decides, and a
    missing setting means denied
@@ -98,15 +98,15 @@ A remote model sends tenant evidence out of your network, so probectl gates it:
    ([`redact.go:29`](../../internal/ai/redact.go),
    [`redact.go:65`](../../internal/ai/redact.go)).
 4. **Audit.** The MCP server calls the same gate for every tool call
-   ([`server.go:419`](../../internal/ai/mcp/server.go)). The control plane
+   ([`server.go:431`](../../internal/ai/mcp/server.go)). The control plane
    appends each egress decision to the tenant's
    [tamper-evident audit log](../audit.md)
-   ([`ai.go:220`](../../internal/control/ai.go)).
+   ([`ai.go:221`](../../internal/control/ai.go)).
 
 One egress gate serves the RCA model, the authoring model and the MCP server, so
 no feature carries its own copy of the policy
 ([`egressgate.go:17`](../../internal/ai/egressgate.go)). The MCP server cannot
-be built without it ([`server.go:131`](../../internal/ai/mcp/server.go)).
+be built without it ([`server.go:143`](../../internal/ai/mcp/server.go)).
 [Remote-AI egress](../ai-egress.md) describes what is sent per call and how to
 turn it on.
 
@@ -139,7 +139,7 @@ evidence is complete.
 [`PROBECTL_AI_MAX_CONCURRENT`](../configuration.md#ai-assistant) bounds how many
 analyses run at once across the process; extra requests fail fast
 ([`ai.go:163`](../../internal/control/ai.go),
-[`config.go:1444`](../../internal/config/config.go)).
+[`config.go:1484`](../../internal/config/config.go)).
 
 Prompt injection is bounded, not neutralized. The model has no tools, but
 injected text in evidence can still steer what it writes. The defense is

@@ -35,36 +35,36 @@ snapshot from sign-in time. A SCIM push is the directory speaking now.
 ## How a SCIM request is handled
 
 Every SCIM route runs the same wrapper, `Server.scim`
-([`scim.go`](../internal/control/scim.go) lines 79-117). It does these steps,
+([`scim.go`](../internal/control/scim.go) lines 118-156). It does these steps,
 in order:
 
 | Step | What happens | Failure |
 | --- | --- | --- |
 | 1. Read the token | Takes the `Authorization: Bearer <token>` header. | `401`, no `scimType` |
-| 2. Find the tenant | Hashes the token with [SHA-256](glossary.md#sha-256) and resolves the hash to a [tenant](glossary.md#tenant) ([`scimtokens.go`](../internal/store/scimtokens.go) lines 65-104). | `401`, no `scimType` |
+| 2. Find the tenant | Hashes the token with [SHA-256](glossary.md#sha-256) and resolves the hash to a [tenant](glossary.md#tenant) ([`scimtokens.go`](../internal/store/scimtokens.go) lines 87-126). | `401`, no `scimType` |
 | 3. Rate-limit | Takes one slot from a token bucket (a counter that refills at a steady rate and refuses a request when empty) keyed by the resolved tenant. | `429`, `scimType` `tooMany`, header `Retry-After: 60` |
 | 4. Check tenant lifecycle | Refuses a tenant that is quarantined, suspended, offboarding or deleted. If the tenant's state cannot be read, it refuses too. | `403` for suspended (`tenant_suspended`) and for offboarding or deleted (`tenant_offboarded`); `503` for quarantined (`tenant_quarantined`) and for "tenant lifecycle state is temporarily unavailable" |
 | 5. Run the handler | Opens a transaction scoped to that tenant and does the work. | Mapped to a SCIM error (see [Errors](#errors)) |
 
 Step 2 runs before step 3. A flood of unknown tokens gets `401` and never
-fills the rate-limit map ([`scim.go`](../internal/control/scim.go) lines 87-96;
+fills the rate-limit map ([`scim.go`](../internal/control/scim.go) lines 126-135;
 test `TestSCIMRateLimitNotResetByUnknownTokensAUTHZ08`). The bucket is per
 tenant, not per token: two tokens in one tenant share it. It lives in the memory
 of one [control plane](glossary.md#control-plane) replica ([`rumapi.go`](../internal/control/rumapi.go) lines
-399-424; [`server.go`](../internal/control/server.go) line 579), so each replica
+399-424; [`server.go`](../internal/control/server.go) line 589), so each replica
 keeps its own count and the effective limit is the configured rate per tenant
 per replica.
 
 SCIM bodies are capped at 1 MiB (`413`, `tooLarge`) and parsed as untrusted
 input. A body that is not valid JSON gets `400` with `invalidSyntax`
-([`scim.go`](../internal/control/scim.go) lines 660-670). The per-tenant
+([`scim.go`](../internal/control/scim.go) lines 726-736). The per-tenant
 caps, the paging limit and the rate are built-in constants that have no
 environment key. [Configuration](configuration.md#enterprise-identity-scim--abac)
 states their values. The caps count **every** row in the tenant's `users` and
 `roles` tables, not only the rows SCIM created, so system roles and roles made by
 hand count too ([`users.go`](../internal/store/users.go) lines 107-113;
 [`rbac.go`](../internal/store/rbac.go) lines 43-49). A create over a cap gets
-`409` with `tooMany` ([`scim.go`](../internal/control/scim.go) lines 698-701; test
+`409` with `tooMany` ([`scim.go`](../internal/control/scim.go) lines 764-767; test
 `TestSCIMDirectoryCapsAndSQLPagination`).
 
 ### The SCIM token and tenant binding
@@ -78,7 +78,7 @@ How the binding works:
 1. **Mint.** An operator with `directory.write` creates a token (see
    [Mint a token](#mint-a-token)). The server makes 32 random bytes, shows the
    hex text once, and stores only its SHA-256 hash in `scim_tokens`
-   ([`scimtokensapi.go`](../internal/control/scimtokensapi.go) lines 66-121).
+   ([`scimtokensapi.go`](../internal/control/scimtokensapi.go) lines 66-133).
 2. **Register.** The same transaction writes the hash, the token id and the
    tenant id into `credential_locators`, a small shared table that holds no
    user data ([`0073_silo_pretenant_credential_locators.sql`](../migrations/0073_silo_pretenant_credential_locators.sql)
@@ -93,9 +93,9 @@ How the binding works:
    the resolved tenant and re-reads the token row with `tenant_id = $2`,
    `revoked_at IS NULL` and `expires_at` empty or in the future. A revoked or
    expired token fails here, so it gets `401`
-   ([`scimtokens.go`](../internal/store/scimtokens.go) lines 73-99).
+   ([`scimtokens.go`](../internal/store/scimtokens.go) lines 96-121).
 5. **Scope the work.** Every handler then runs through `tenancy.InTenant`
-   with that tenant ([`scim.go`](../internal/control/scim.go) lines 145-147).
+   with that tenant ([`scim.go`](../internal/control/scim.go) lines 185-187).
    The tenant tables carry a `tenant_isolation` policy under forced
    [RLS](glossary.md#rls) ([Postgres](glossary.md#postgres) row-level filtering), so a query cannot see
    or write another tenant's rows whatever the SQL says. Isolation is enforced at the storage layer, not in handler code. See
@@ -135,7 +135,7 @@ All of these tests are integration tests and need a Postgres database. The `404`
 another tenant's id is deliberate. RLS hides the row, so the server cannot tell
 "another tenant's" from "never existed", and an IdP reads a `404` as "gone"
 instead of as a permanent schema error
-([`scim.go`](../internal/control/scim.go) lines 689-697).
+([`scim.go`](../internal/control/scim.go) lines 755-763).
 
 Because the server never trusts a tenant from the request body, a token for
 tenant A can only ever write into tenant A. What it can do inside tenant A is
@@ -151,14 +151,14 @@ token once:
 | Console | **Admin & Settings → Identity & access → Directory sync (SCIM)** | Needs `directory.write`; the optional expiry field uses your browser's local time zone. The roles field starts at Viewer and Editor. |
 | API | `POST /v1/directory/scim-tokens` with `{"name":"okta","roles":["viewer","editor"],"expires_at":"2027-01-01T00:00:00Z"}` | `roles` and `expires_at` are optional. `expires_at` must be a future RFC3339 timestamp, and `roles` must name roles that exist. Returns `id`, `name`, `token`, and the expiry when set. Writes audit event `directory.scim_token_create`. |
 | Control-plane command | `probectl-control scim-token --tenant <tenant-uuid> --name okta --roles viewer,editor --expires-at 2027-01-01T00:00:00Z` | `--roles` and `--expires-at` are optional. Prints only the token to standard output; structured logs go to standard error. Default tenant is the default tenant id. The token and its tenant/provider audit receipts commit in one database transaction; any audit error rolls back the mint ([`scim.go`](../cmd/probectl-control/scim.go)). |
-| CLI | `probectl scim create-token`, `probectl scim tokens`, `probectl scim revoke-token <id>` | Calls the same `/v1` routes ([`surfaces.go`](../internal/cli/surfaces.go) lines 613-617). |
+| CLI | `probectl scim create-token`, `probectl scim tokens`, `probectl scim revoke-token <id>` | Calls the same `/v1` routes ([`surfaces.go`](../internal/cli/surfaces.go) lines 650-654). |
 
 `GET /v1/directory/scim-tokens` lists metadata only: `id`, `tenant_id`,
 `name`, `created_at`, `last_used_at`, `revoked_at`, and optional `expires_at` and `roles`. It never returns the
 token or its hash. `DELETE /v1/directory/scim-tokens/{id}` sets `revoked_at`;
 the next SCIM request with that token gets `401`; expiry has the same authentication result. Revoking a token twice, or
 another tenant's token, returns `404`
-([`scimtokensapi.go`](../internal/control/scimtokensapi.go) lines 33-161).
+([`scimtokensapi.go`](../internal/control/scimtokensapi.go) lines 33-176).
 Revocation and its audit row (`directory.scim_token_revoke`) share one
 transaction.
 
@@ -196,7 +196,7 @@ A token created without an expiry lives until you revoke it.
 The SCIM routes share the control plane listener with `/v1`, so the [TLS](glossary.md#tls) rule for
 that listener ([G7-12](guardrails.md#g7-12--tls-everywhere-fail-closed)) covers
 them. Twelve routes are mounted in
-[`server.go`](../internal/control/server.go) lines 746-757. They are not in
+[`server.go`](../internal/control/server.go) lines 756-767. They are not in
 the OpenAPI document, which covers `/v1` only. Responses use the media type
 `application/scim+json`.
 
@@ -219,7 +219,7 @@ There is no `PUT` for groups, no `Bulk`, no `/Me`, and no `/Schemas` or
 `/ResourceTypes` route. The two resource types are User and Group.
 `ServiceProviderConfig` reports `patch` and `filter` as supported and `bulk`, `sort`, `etag` and `changePassword` as unsupported, with the
 authentication scheme `oauthbearertoken`
-([`scim.go`](../internal/control/scim.go) lines 599-611).
+([`scim.go`](../internal/control/scim.go) lines 662-674).
 
 ### Users
 
@@ -235,7 +235,7 @@ A user maps to the `users` table. These fields are stored:
 | `urn:ietf:params:scim:schemas:extension:enterprise:2.0:User` `department` | `attributes.department` |
 
 Other SCIM fields are ignored on create and replace
-([`scim.go`](../internal/control/scim.go) lines 615-658). The unique indexes
+([`scim.go`](../internal/control/scim.go) lines 678-724). The unique indexes
 are `(tenant_id, external_id)` and `(tenant_id, user_name)`
 ([`0018`](../migrations/0018_scim_abac.sql) lines 20-22).
 
@@ -256,13 +256,13 @@ A SCIM **group is a probectl role**. Membership is a role binding in
   them. A group you create over SCIM starts with no permissions. The only
   exception is a group named so that its slug is `ir-investigator`, which
   receives the `ir.investigate` permission
-  ([`scim.go`](../internal/control/scim.go) lines 337-379; test
+  ([`scim.go`](../internal/control/scim.go) lines 379-424; test
   `TestSCIMIRInvestigatorRoleIsExactAndTenantIsolated`). `AddPermission` has
   no other caller outside the store.
 - A new group's slug is `displayName` lower-cased. Letters and digits stay,
   spaces, `-` and `_` become `-`, and other characters are dropped. A slug that
   already exists returns `409` `uniqueness`
-  ([`scim.go`](../internal/control/scim.go) lines 807-822).
+  ([`scim.go`](../internal/control/scim.go) lines 875-890).
 - `PATCH` accepts `add`, `remove` and `replace` on `members`, and
   `replace`/`add` on `displayName`. Rename changes the role name and keeps the
   slug, which the bindings join on. A system role cannot be renamed (the
@@ -283,7 +283,7 @@ A SCIM **group is a probectl role**. Membership is a role binding in
   ([`scim.go`](../internal/control/scim.go)). An inactive member cannot satisfy
   this check. Every other
   conflict inside a group `PATCH` also maps to `mutability`
-  ([`scim.go`](../internal/control/scim.go) lines 528-530).
+  ([`scim.go`](../internal/control/scim.go) lines 588-590).
 - `DELETE` of a system group returns `409` `mutability` and writes no audit
   row. Deleting any other group removes its bindings by cascade.
 
@@ -296,7 +296,7 @@ A SCIM **group is a probectl role**. Membership is a role binding in
 
 The value must be one nonempty double-quoted string. `or`, `and`, `co`, `sw`, other
 attributes and values with an embedded quote are rejected
-([`scim.go`](../internal/control/scim.go) lines 737-798; test
+([`scim.go`](../internal/control/scim.go) lines 806-866; test
 `TestSCIMUserFilterFailsClosedAUTHZ32`). An unsupported filter fails closed.
 
 A person who was there before the directory, such as the first administrator or somebody
@@ -311,8 +311,8 @@ and a cap (see [Configuration](configuration.md#enterprise-identity-scim--abac))
 A negative `count` becomes the default. `count=0` returns an
 empty page with the real `totalResults`. Results are ordered by creation time
 and id, with SQL `LIMIT` and `OFFSET`
-([`scim.go`](../internal/control/scim.go) lines 714-727;
-[`users.go`](../internal/store/users.go) lines 236-283).
+([`scim.go`](../internal/control/scim.go) lines 780-793;
+[`users.go`](../internal/store/users.go) lines 239-286).
 
 ### PATCH on users
 
@@ -367,7 +367,7 @@ Every error is a SCIM `Error` object with the status carried **as a string**.
 
 A duplicate is `409`, never `400`, because an IdP treats `400` as a permanent
 schema error and stops syncing. Store error text is logged on the server and
-never sent to the IdP ([`scim.go`](../internal/control/scim.go) lines 686-712).
+never sent to the IdP ([`scim.go`](../internal/control/scim.go) lines 752-778).
 Every provision, update, deprovision and group change writes an audit event
 from actor `scim`: `directory.provision`, `directory.update`,
 `directory.deprovision`, `directory.group_create`, `directory.group_update`
@@ -386,7 +386,7 @@ concurrent admin removals serialize on the tenant's Administrator role.
 
 1. **Write.** The user's `status` becomes `disabled` (or the row is deleted)
    and the audit event `directory.deprovision` is written. Both are in one
-   transaction ([`scim.go`](../internal/control/scim.go) lines 257-320).
+   transaction ([`scim.go`](../internal/control/scim.go) lines 299-362).
 2. **Revoke.** After that transaction commits, `revokeUserAccess` deletes
    **every session** of the user (`DELETE FROM sessions WHERE tenant_id AND
    user_id`) and marks every MCP token of the user revoked
@@ -403,11 +403,11 @@ Other doors close too, independent of step 2:
 
 - A bearer token (API or MCP) of a user whose status is not `active` is
   rejected as unauthenticated, even if the token row is still live
-  ([`auth.go`](../internal/control/auth.go) lines 520-527;
-  [`mcp.go`](../internal/control/mcp.go) lines 716-722).
+  ([`auth.go`](../internal/control/auth.go) lines 521-528;
+  [`mcp.go`](../internal/control/mcp.go) lines 725-731).
 - An OIDC login by a user whose status is not `active` returns `401` "account
   is not active" and mints no session
-  ([`auth.go`](../internal/control/auth.go) lines 968-975).
+  ([`auth.go`](../internal/control/auth.go) lines 969-976).
 - A `DELETE` also removes the user's sessions and MCP tokens through foreign
   keys with `ON DELETE CASCADE` ([`0060`](../migrations/0060_session_idle_rotation.sql)
   lines 23-37; [`0016`](../migrations/0016_mcp_tokens.sql) line 12).
@@ -419,7 +419,7 @@ the user stays inactive. Deleted sessions stay deleted and revoked MCP tokens
 stay revoked. The user logs in again through the IdP. Starting that login drops a
 dead session cookie from the browser. A live predecessor cookie is kept, so two
 concurrent callbacks still create exactly one successor
-([`auth.go`](../internal/control/auth.go) lines 723-735).
+([`auth.go`](../internal/control/auth.go) lines 724-736).
 
 **What deprovision does not touch.** SCIM tokens belong to the tenant, not to a
 user, so they stay valid. User-owned credentials are sessions and MCP tokens.
@@ -452,7 +452,7 @@ door. A stronger inner grant never overrides the outer boundary. A nil caller
 is never authorized.
 
 The route-edge check passes no resource
-([`auth.go`](../internal/control/auth.go) lines 630-668). A policy that names a
+([`auth.go`](../internal/control/auth.go) lines 631-669). A policy that names a
 resource attribute with a non-empty value cannot match there. It applies only
 on paths where the handler supplies that attribute (see
 [Resource attributes](#resource-attributes)).
@@ -497,7 +497,7 @@ Two consequences you should know:
 
 The caller's attributes are the user's `attributes` map (today only
 `department`, set over SCIM) plus a derived `mfa`. The server reloads them on
-every request ([`auth.go`](../internal/control/auth.go) lines 568-606), so a
+every request ([`auth.go`](../internal/control/auth.go) lines 569-607), so a
 `department` change takes effect on the user's next request. The server
 assigns `mfa` last, from the principal's `MFASatisfied` flag (the live
 authentication state): `"true"` or `"false"`. A SCIM
@@ -551,8 +551,8 @@ tenant-derived site and virtual routing and forwarding ([VRF](glossary.md#vrf)) 
 **Scoped grants.** `GET /v1/me` keeps `permissions` tenant-wide. A separate
 `has_scoped_grants` flag says the caller holds a valid org, team or project
 grant. It exposes no branch ids and widens nothing
-([`auth.go`](../internal/control/auth.go) line 1128;
-[`auth.go`](../internal/auth/auth.go) lines 133-143). The console shows
+([`auth.go`](../internal/control/auth.go) line 1129;
+[`auth.go`](../internal/auth/auth.go) lines 136-146). The console shows
 **Scoped access** when those grants come with only read permissions
 ([`authority.ts`](../web/src/shell/authority.ts) lines 53-61).
 
@@ -625,7 +625,7 @@ and grants both to the default tenant's `admin` role. Migration `0094` and
 role holds every permission except separation-of-duty keys, and the Viewer and
 Editor roles hold **every `*.read` permission except `ir.investigate`,
 `diagnostics.read`, `fairness.read` and `flow.agreements.read`**
-([`rbac.go`](../internal/store/rbac.go) lines 453-504). That includes
+([`rbac.go`](../internal/store/rbac.go) lines 451-502). That includes
 `directory.read` *(read from the seed SQL; not run against a database)*. See
 [Known limits](#known-limits).
 
@@ -642,8 +642,8 @@ lines 100-141).
 
 Both permissions are honored tenant-wide only. The directory routes use the
 tenant-wide check, so a role delegated to one org, team or project never
-satisfies them ([`server.go`](../internal/control/server.go) lines 768-775;
-`Principal.Has` in [`auth.go`](../internal/auth/auth.go) lines 145-158).
+satisfies them ([`server.go`](../internal/control/server.go) lines 778-785;
+`Principal.Has` in [`auth.go`](../internal/auth/auth.go) lines 148-161).
 
 The console's cards for people, sign-in, directory sync and access rules are
 readable with `directory.read`. Their write controls need `directory.write`:
@@ -676,10 +676,10 @@ Identity & access → People and roles**, `/v1/directory/users`, `/v1/directory/
 before their first login, and grant or revoke a role at tenant, org, team or
 project scope (`scope_type` and `scope_id`). All are tenant-scoped, gated by
 `directory.read` and `directory.write`, and audited. Removing the tenant's last
-administrator returns `409`, and so does a SCIM group change that would empty the `admin` group ([`scim.go`](../internal/control/scim.go) lines 497-509 and 527-530). SCIM group sync and manual grants write the same
+administrator returns `409`, and so does a SCIM group change that would empty the `admin` group ([`scim.go`](../internal/control/scim.go) lines 553-569 and 587-590). SCIM group sync and manual grants write the same
 `role_bindings` rows, so a SCIM re-add restores a removed binding
-([`directoryapi.go`](../internal/control/directoryapi.go) lines 23-90 and
-255-385). [Admin](admin.md#identity-roles-and-access-rbac) walks through it.
+([`directoryapi.go`](../internal/control/directoryapi.go) lines 25-118 and
+292-422). [Admin](admin.md#identity-roles-and-access-rbac) walks through it.
 
 Role grants and bindings must reference a role of the same tenant. Composite
 tenant-and-role foreign keys enforce that in the pooled schema and in physical
@@ -702,13 +702,13 @@ effort: on a read-only standby a session still resolves and only the idle clock
 pauses ([`credentiallocators.go`](../internal/store/credentiallocators.go) lines
 183-192). The SCIM token's last-used stamp behaves the same way: a failed stamp
 does not fail the request ([`scimtokens.go`](../internal/store/scimtokens.go)
-lines 93-96).
+lines 115-118).
 
 A user created on demand at first login (JIT, an account created at first sign-in) has no
 roles. That path runs only under the `single` auth profile or with the tenant's
 own identity provider (IdP). Otherwise login returns `403` "identity is not
 provisioned in this tenant" ([`auth.go`](../internal/control/auth.go) lines
-885-897 and 947-953). See [Self-hosted identity provider](auth/self-hosted-idp.md).
+886-898 and 948-954). See [Self-hosted identity provider](auth/self-hosted-idp.md).
 
 ## One running example
 
@@ -818,8 +818,8 @@ These are facts about the code, not promises.
   the inactive user's next request is refused. Reactivation retries cleanup
   before changing status, so a surviving token cannot become usable again.
 - **Every group `PATCH` conflict reports `mutability`**, and `PUT` on a user does
-  not enforce `userName` ([`scim.go`](../internal/control/scim.go) lines 221-231
-  and 528-530).
+  not enforce `userName` ([`scim.go`](../internal/control/scim.go) lines 263-273
+  and 588-590).
 - **A higher-priority `allow` policy cancels a lower-priority `deny`.**
 - **API creates require an explicit `enabled` boolean.** An omitted value returns
   `422`; `false` deliberately stages an inactive policy.

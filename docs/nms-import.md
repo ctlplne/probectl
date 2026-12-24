@@ -58,7 +58,7 @@ The LibreNMS, PRTG and Orion live paths are the only import paths that open a
 connection to an NMS, so their safeguards are spelled out here. Each one links
 to the code that enforces it. All send every request through one function,
 `openSourceRequest`
-([`librenms_source.go`](../internal/nmsimport/librenms_source.go) lines 132-170),
+([`librenms_source.go`](../internal/nmsimport/librenms_source.go) lines 135-177),
 so the credential, header and response rules below hold for each.
 
 ### Who the request belongs to
@@ -81,12 +81,12 @@ so the credential, header and response rules below hold for each.
   lines 34-36 for capture steps; [`0153`](../migrations/0153_nms_import_poll_proposals.sql)
   lines 44-46 for poll proposals; and [`0154`](../migrations/0154_nms_import_alert_bindings.sql)
   lines 59-61 for alert bindings). Every store call runs inside `tenancy.InTenant`
-  ([`source_config.go`](../internal/nmsimport/source_config.go) line 64).
+  ([`source_config.go`](../internal/nmsimport/source_config.go) line 48).
 - **A foreign context looks like a missing one.** Configuring a source
   first checks that the routing context exists for the caller's tenant, and
   returns `404` when it does not
-  ([`source_config.go`](../internal/nmsimport/source_config.go) lines 67-72,
-  [`nmsimportapi.go`](../internal/control/nmsimportapi.go) line 109).
+  ([`source_config.go`](../internal/nmsimport/source_config.go) lines 51-56,
+  [`nmsimportapi.go`](../internal/control/nmsimportapi.go) line 107).
 
 ### Where the credential comes from
 
@@ -94,7 +94,7 @@ so the credential, header and response rules below hold for each.
   `credential_ref`, a secret reference such as
   `vault:probectl/nms/<tenant-id>/librenms-prod#token` (an illustrative value).
   The API answers a configure call with only the new `source_id`
-  ([`nmsimportapi.go`](../internal/control/nmsimportapi.go) line 115).
+  ([`nmsimportapi.go`](../internal/control/nmsimportapi.go) line 113).
 - **The reference must sit in the tenant's own namespace.** The deployment sets
   a prefix with one `{tenant}` token (`PROBECTL_NMS_IMPORT_REF_PREFIX`; its shape
   and allowed schemes are in [Configuration](configuration.md)). The
@@ -102,7 +102,7 @@ so the credential, header and response rules below hold for each.
   tenant ID and refuses any reference that does not start with the result. It
   also refuses `env:` references, literal values, `..` and empty path segments,
   `?`, `%` and `\`
-  ([`librenms_source.go`](../internal/nmsimport/librenms_source.go) lines 65-89).
+  ([`librenms_source.go`](../internal/nmsimport/librenms_source.go) lines 68-92).
 - **The secret is read at the moment of each request.** The importer calls
   `ResolveBytesUncached`, which skips the secret cache, so a revoked secret
   stops working at once
@@ -113,7 +113,7 @@ so the credential, header and response rules below hold for each.
   which is how that API signs in. It deletes the header after the call and
   releases the plaintext bytes
   ([`librenms_source.go`](../internal/nmsimport/librenms_source.go)
-  lines 150-161). The reference never appears in the URL.
+  lines 153-168). The reference never appears in the URL.
 - **No secret is copied onward.** The importer discards source-only
   credentials, communities, tokens and macro values. The NMS API credential is
   never written into a device-agent configuration (see
@@ -123,21 +123,21 @@ so the credential, header and response rules below hold for each.
 
 A configured LibreNMS, PRTG or Orion source is the only outbound connection to an
 NMS in this feature. Nothing calls one by default
-([`librenms_source.go`](../internal/nmsimport/librenms_source.go) line 39,
+([`librenms_source.go`](../internal/nmsimport/librenms_source.go) line 42,
 [`paged_live.go`](../internal/nmsimport/paged_live.go) line 50).
 
 - **Off until the deployment opts in.** With no approved CIDRs (classless
   address ranges) or no reference prefix, the source, live-plan, advance and
   verify routes answer `503` and make no request
-  ([`nmsimportapi.go`](../internal/control/nmsimportapi.go) lines 97, 171, 235
-  and 282). [Configuration](configuration.md) lists the keys.
+  ([`nmsimportapi.go`](../internal/control/nmsimportapi.go) lines 99, 168, 232
+  and 279). [Configuration](configuration.md) lists the keys.
 - **One fixed GET per call.** The importer asks the origin for one of five
   fixed paths: `/api/v0/devices`, `/api/v0/resources/locations`,
   `/api/v0/devicegroups`, `/api/v0/rules`, or one group's membership at
   `/api/v0/devicegroups/<name>`, where the name comes from a group row it
   already stored. There is no query string, no request body and no
   caller-supplied URL
-  ([`librenms_source.go`](../internal/nmsimport/librenms_source.go) lines 94-117).
+  ([`librenms_source.go`](../internal/nmsimport/librenms_source.go) lines 97-120).
   A PRTG source asks for one of three fixed paths,
   `/api/v2/experimental/devices`, `/api/v2/experimental/groups` or
   `/api/v2/experimental/probes`, with one query string the importer builds
@@ -165,15 +165,15 @@ NMS in this feature. Nothing calls one by default
   verification always on ([`tls.go`](../internal/crypto/tls.go) lines 40-42 and
   148-154). `PROBECTL_NMS_IMPORT_CA_FILE` adds a private certificate authority
   bundle and never disables verification. An unreadable bundle stops startup
-  ([`config.go`](../internal/config/config.go) lines 1738-1740).
+  ([`config.go`](../internal/config/config.go) lines 1784-1786).
 - **Redirects are not followed**, because a redirect would change the fixed
   endpoint and could forward the credential
   ([`pinned_http.go`](../internal/crypto/pinned_http.go) lines 64-66).
 - **The response is untrusted.** A non-`200` reply is closed without reading
   its body. Errors to the caller hide the origin, the reference and transport
   detail
-  ([`librenms_source.go`](../internal/nmsimport/librenms_source.go) lines 25-27
-  and 165-168). A bounded streaming decoder
+  ([`librenms_source.go`](../internal/nmsimport/librenms_source.go) lines 28-30
+  and 172-175). A bounded streaming decoder
   ([`librenms_stream.go`](../internal/nmsimport/librenms_stream.go) line 160)
   normalizes the body into redacted rows.
 - **Every attempt is audited.** The control plane writes a
@@ -242,7 +242,7 @@ What happens inside:
    credential and sends no request.
 4. It upserts the source row, increases its `config_version` and records a
    `nms_import.source_configured` audit event
-   ([`source_config.go`](../internal/nmsimport/source_config.go) lines 80-96).
+   ([`source_config.go`](../internal/nmsimport/source_config.go) lines 64-80).
    A later read refuses a plan whose recorded source version differs from the
    source's current version
    ([`source_read.go`](../internal/nmsimport/source_read.go) line 127).
@@ -253,7 +253,7 @@ refuses gives `400 source refused by deployment policy`.
 `probectl nms-import disable-source <instance>` with `context_id` in the body
 stops new requests and also advances the version. It works even after the
 deployment removes the outbound policy
-([`nmsimportapi.go`](../internal/control/nmsimportapi.go) line 121).
+([`nmsimportapi.go`](../internal/control/nmsimportapi.go) line 119).
 
 ### 2. Capture the inventory
 
@@ -265,9 +265,9 @@ Each `advance` call reads at most one server-selected endpoint, with a
 source-fetch budget of at most 10 seconds (`PROBECTL_NMS_IMPORT_TIMEOUT`, in
 [Configuration](configuration.md), sets the smaller value). The cap leaves time
 for the tenant page and audit writes inside the listener's deadline
-([`nmsimportapi.go`](../internal/control/nmsimportapi.go) lines 242-244).
+([`nmsimportapi.go`](../internal/control/nmsimportapi.go) lines 239-241).
 A plan expires 24 hours after it starts
-([`capture.go`](../internal/nmsimport/capture.go) line 181).
+([`capture.go`](../internal/nmsimport/capture.go) line 180).
 
 LibreNMS gives no single generation token across its inventory endpoints. The
 importer therefore adds a `verify_` stage after each capture stage. The verify
@@ -364,7 +364,7 @@ unsupported row stays skipped with its reason.
 Two failures to expect: a stale review, destination or proof returns `409
 import review, destination or source proof is stale`, and a malformed request
 returns `400`
-([`nmsimportapi.go`](../internal/control/nmsimportapi.go) line 338).
+([`nmsimportapi.go`](../internal/control/nmsimportapi.go) line 335).
 
 ### What Admin shows
 
@@ -626,7 +626,7 @@ Orion and PRTG are captured from saved JSON pages. This path needs no
 server-side vendor credential and makes no outbound request. It is labelled
 **preview** until a live Windows trial proves the source responses and inventory
 completeness. Orion pages are SWIS query responses: a `results` array
-([`orion.go`](../internal/nmsimport/orion.go) line 13). PRTG uses the JSON arrays of its
+([`orion.go`](../internal/nmsimport/orion.go) line 15). PRTG uses the JSON arrays of its
 [experimental device, group and probe lists](https://www.paessler.com/support/prtg/api/v2/oas/prtg.api.yaml).
 
 1. Start a plan with `POST /v1/nms-imports/export-plans`, or
@@ -642,7 +642,7 @@ completeness. Orion pages are SWIS query responses: a `results` array
 | Source | `resource` values | Page limit |
 | --- | --- | --- |
 | Orion | `nodes`, `groups`, `rules` | no object cap in `orion.go`; each page still falls under the 10,000-row page budget ([`capture.go`](../internal/nmsimport/capture.go) lines 65-67) |
-| PRTG | `devices`, `groups`, `probes` | 3,000 objects per page ([`prtg.go`](../internal/nmsimport/prtg.go) line 41) |
+| PRTG | `devices`, `groups`, `probes` | 3,000 objects per page ([`prtg.go`](../internal/nmsimport/prtg.go) line 56) |
 
 Do not read a partial Orion or PRTG export as proof that a source object was
 removed. Removal candidates come only from a live capture
@@ -654,7 +654,7 @@ the [live PRTG read](#run-a-prtg-live-import), which follows the offsets itself
 and reads every page twice. Each node names its parent in a `parent` object,
 whose `id` the importer keeps; an older export's flat `parentid` is read too,
 and a node whose two parent IDs disagree is refused
-([`prtg.go`](../internal/nmsimport/prtg.go) lines 55-61).
+([`prtg.go`](../internal/nmsimport/prtg.go) lines 70-76).
 
 The page receipt supports exact retries but refuses changed or out-of-order
 content. The sealed snapshot is inert: inspect its redacted rows and unmapped
@@ -746,8 +746,8 @@ software an [MSP](glossary.md#msp) (managed service provider) uses to run jobs o
 `rmm` on `POST /v1/nms-imports/live-plans` does not start one of these captures. It
 calls the inventory sync that the MSP edition attaches, which reads one RMM
 site's device list and publishes a sealed plan with no review choices
-([`nmsimportapi.go`](../internal/control/nmsimportapi.go) lines 164-165 and
-188-219, [`discovery.go`](../internal/nmsimport/discovery.go)). When the edition
+([`nmsimportapi.go`](../internal/control/nmsimportapi.go) lines 161-162 and
+185-216, [`discovery.go`](../internal/nmsimport/discovery.go)). When the edition
 does not attach the sync, the call returns `404`. The sync has a 12-second
 limit. The `nms_import_inventory_sync` MCP tool runs the same sync.
 
@@ -756,7 +756,7 @@ modes belong to
 [Deploy sensors from an RMM tool](ops/rmm-deployment.md#read-a-sites-devices-for-review).
 The sync is attached only when the MSP edition is licensed and
 `PROBECTL_RMM_INVENTORY_CONFIG` is set, which names a deployment secret
-reference ([`ee_attach.go`](../cmd/probectl-control/ee_attach.go) lines 267-281;
+reference ([`ee_attach.go`](../cmd/probectl-control/ee_attach.go) lines 271-285;
 [Configuration](configuration.md) is the key's home, and
 [the RMM page](ops/rmm-deployment.md#configure-the-site-mappings) explains the
 mapping). Once the plan exists, review and apply it with the steps above.
@@ -787,4 +787,4 @@ mapping). Once the plan exists, review and apply it with the steps above.
 | `409 reviewed source inventory changed; plan is stale` | The source changed after review. | Start a new plan and review again. |
 | `503 configured import source is unavailable` | The request, TLS check, credential read or address check failed. The detail is hidden on purpose. | Check the origin, [CA](glossary.md#ca) (certificate authority) bundle, secret and approved CIDRs. |
 
-([`nmsimportapi.go`](../internal/control/nmsimportapi.go) lines 98, 256-258, 304-308.)
+([`nmsimportapi.go`](../internal/control/nmsimportapi.go) lines 100, 253-255, 301-305.)

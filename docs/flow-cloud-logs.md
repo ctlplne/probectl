@@ -40,11 +40,11 @@ or a GCP subnetwork label) and sets `flow_protocol` to the provider name
 
 1. The agent loads its YAML and environment, then validates `cloud_import`. A remote
    import (object or queue) needs a `kafka` or `nats` bus
-   ([`config.go`](../internal/flow/config.go) line 311). The `memory` bus is refused.
+   ([`config.go`](../internal/flow/config.go) line 321). The `memory` bus is refused.
 2. The agent opens the bus and builds an emitter bound to the one `tenant_id` in its
    configuration ([`main.go`](../cmd/probectl-flow-agent/main.go) line 100).
 3. For an object or queue source, the agent creates a secrets resolver from its
-   environment ([`main.go`](../cmd/probectl-flow-agent/main.go) line 208).
+   environment ([`main.go`](../cmd/probectl-flow-agent/main.go) line 215).
 4. For each object it reads, the collector resolves the credential, sends one HTTPS GET,
    and stages the response in a private temporary file. It checks gzip integrity and
    the file framing before it publishes any record
@@ -54,10 +54,10 @@ or a GCP subnetwork label) and sets `flow_protocol` to the provider name
    ([`cloudflow.go`](../internal/flow/cloudflow/cloudflow.go) lines 94-150).
 6. For an object or queue import, the agent flushes the bus client and waits for the
    broker to acknowledge. Only then does it report success and, for a queue, write the
-   replay marker ([`main.go`](../cmd/probectl-flow-agent/main.go) lines 230, 238-250;
+   replay marker ([`main.go`](../cmd/probectl-flow-agent/main.go) lines 237, 245-257;
    [`pull_queue.go`](../internal/flow/cloudflow/pull_queue.go) lines 117-123). The
    local-file path calls `Emit`, logs and returns with no flush
-   ([`main.go`](../cmd/probectl-flow-agent/main.go) lines 178-201).
+   ([`main.go`](../cmd/probectl-flow-agent/main.go) lines 185-208).
 
 The [control plane](glossary.md#control-plane) then reads `probectl.flow.events` with its ordinary flow consumer.
 [Flow analytics](flow.md#trust-and-tenant-binding) owns that path.
@@ -174,7 +174,7 @@ The rules that hold for all three providers:
   [Errors and partial imports](#errors-and-partial-imports).
   The collector never writes a credential to a log line: the import logs only the
   provider, record counts and tenant ([`main.go`](../cmd/probectl-flow-agent/main.go)
-  lines 221-234).
+  lines 228-241).
 - **The collector validates the server certificate.** Every request uses
   `crypto.HardenedHTTPClient`: TLS 1.2 or later, [AEAD](glossary.md#aead) (authenticated encryption) cipher suites, the system root
   store, and no `InsecureSkipVerify`
@@ -192,8 +192,8 @@ The rules that hold for all three providers:
   [`pull_object_test.go`](../internal/flow/cloudflow/pull_object_test.go) lines 189-194).
   The S3 read applies the same rule ([`s3.go`](../internal/objectstore/s3.go) line 197).
 - **The tenant comes from the collector, never the payload.** `tenant_id` is required
-  in the collector configuration ([`config.go`](../internal/flow/config.go) lines 98,
-  285-286). Every parser stamps that value onto the record and ignores any tenant field
+  in the collector configuration ([`config.go`](../internal/flow/config.go) lines 100,
+  295-296). Every parser stamps that value onto the record and ignores any tenant field
   in the log ([`cloudflow.go`](../internal/flow/cloudflow/cloudflow.go) lines 94-97,
   345, 504, 597). The bus emitter keys each message with the same tenant
   ([`emit.go`](../internal/flow/emit.go) line 67). `TestEmitPublishesTenantBoundCloudRecords`
@@ -251,7 +251,7 @@ Inside, the collector sends one GET for the configured key and applies these rul
   200-205).
 - **Records.** The scan pass counts and skips individual malformed records. A successful
   run waits for the Kafka or NATS broker to acknowledge the batches
-  ([`main.go`](../cmd/probectl-flow-agent/main.go) lines 230, 238-250).
+  ([`main.go`](../cmd/probectl-flow-agent/main.go) lines 237, 245-257).
 
 Each tenant's collector uses its own secret reference, cloud read identity and bus
 credentials. The log payload cannot change the tenant, the credentials or the source.
@@ -430,7 +430,7 @@ Storage verification is pending. Format reference:
 - **Publishing.** The agent publishes in batches. If the bus fails partway, batches that
   the bus accepted stay published. The agent then reports `delivery acknowledgement` or
   `delivery failed` and exits with an error
-  ([`main.go`](../cmd/probectl-flow-agent/main.go) lines 238-250). No replay marker is
+  ([`main.go`](../cmd/probectl-flow-agent/main.go) lines 245-257). No replay marker is
   written, so a later poll reads the notice again.
 - **A queue run with several objects.** One failed object is recorded and the loop
   moves on. The run returns all failures together as one error. An object that finished

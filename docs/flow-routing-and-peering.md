@@ -10,7 +10,7 @@
 Three of the four features are **preview**: the capture fields, the peering
 estimate and the routing transfer estimate. The OpenAPI document marks both
 estimate routes `x-probectl-lifecycle: preview`
-([`openapi.json:294-296`](../internal/control/openapi.json) for peering,
+([`openapi.json:314-316`](../internal/control/openapi.json) for peering,
 `:347-349` for routing transfer), the peering response carries
 `"preview": true` ([`peering_api.go:61`](../internal/control/peering_api.go)),
 and [BGP monitoring](bgp.md#pitfalls-and-limits) labels public routing fallback
@@ -61,7 +61,7 @@ with it in the [ClickHouse](glossary.md#clickhouse) flow tables, and they never 
 
 These three columns arrive with ClickHouse flow migration version 7
 (`flow_original_routing_capture`). The migration registers after the earlier ones without changing their checksums
-([`clickhouse.go:430`](../internal/store/flowstore/clickhouse.go),
+([`clickhouse.go:432`](../internal/store/flowstore/clickhouse.go),
 [`routing_capture.go:57-59`](../internal/store/flowstore/routing_capture.go), checksum test
 `routing_test.go:283`). Rows
 written before it get empty references, never a guessed path
@@ -69,7 +69,7 @@ written before it get empty references, never a guessed path
 
 Because the key comes from the original record, a retried record reuses its
 row identity even when open-data enrichment changed in between
-([`clickhouse.go:77-83`](../internal/store/flowstore/clickhouse.go)). The key is only an
+([`clickhouse.go:79-85`](../internal/store/flowstore/clickhouse.go)). The key is only an
 identifier. Holding it does not let you read the route behind it (see
 [Who may read a capture](#who-may-read-a-capture)).
 
@@ -88,18 +88,18 @@ identifier. Holding it does not let you read the route behind it (see
    A failed witness increments `routing_witness_errors` and is logged
    ([`routing_evidence.go:86-88`](../internal/flow/routing_evidence.go)); a full
    evidence queue increments `evidence_queue_drops`
-   ([`collector.go:437`](../internal/flow/collector.go),
+   ([`collector.go:443`](../internal/flow/collector.go),
    [`entity_evidence.go:324-346`](../internal/flow/entity_evidence.go)).
 3. **The control plane stages a private candidate first.** The flow consumer
    records first-ingestion metadata before enrichment. A claimed sender in the
    raw batch is untrusted, so the candidate stays private and invisible to
-   readers ([`flow_capture_store.go:19-26`](../internal/pipeline/flow_capture_store.go),
-   [`bgp_routing_capture_raw.go:21-29`](../internal/store/bgp_routing_capture_raw.go)).
+   readers ([`flow_capture_store.go:35-43`](../internal/pipeline/flow_capture_store.go),
+   [`bgp_routing_capture_raw.go:82-32`](../internal/store/bgp_routing_capture_raw.go)).
 4. **The authenticated witness finalizes it.** Only the authenticated evidence
    writer can finalize a candidate; it does so under the original source
    snapshot, never a newer one
    ([`bgp_routing_capture_finalization.go:21-24`](../internal/store/bgp_routing_capture_finalization.go),
-   [`flow_routing_capture.go:72-96`](../internal/agenttransport/flow_routing_capture.go)).
+   [`flow_routing_capture.go:72-100`](../internal/agenttransport/flow_routing_capture.go)).
    If no witness arrives, or the evidence was erased or invalidated, the
    references stay unavailable.
 
@@ -134,20 +134,20 @@ flow retention ([Data retention](data-retention.md)).
 - **The sender must own the exporter.** A positive capture needs the sending
   collector to be the owner of the one unique current exporter address;
   otherwise the lookup is refused
-  ([`bgp_routing_flow.go:76-84`](../internal/store/bgp_routing_flow.go)).
+  ([`bgp_routing_flow.go:72-80`](../internal/store/bgp_routing_flow.go)).
 - **Nothing is back-filled.** A flow is stored with the time of its first
   capture, and evidence that a retry finds later carries another time, so routes
   that were absent, ambiguous or unattested the first time never become the
   evidence of that flow
-  ([`bgp_routing_capture_service.go:96-100`](../internal/store/bgp_routing_capture_service.go)).
+  ([`bgp_routing_capture_service.go:94-98`](../internal/store/bgp_routing_capture_service.go)).
   Erased payloads read as unavailable
   ([`bgp_routing_capture_reader.go:23`](../internal/store/bgp_routing_capture_reader.go)).
 - **The raw consumer resolves or seals.** The bus consumer uses the claimed
   sender only as a lookup selector for an independently authenticated witness.
   With none, the record is sealed unavailable, and the consumer never reads a
   router or resolves an exporter itself
-  ([`bgp_routing_capture_service.go:139-143`](../internal/store/bgp_routing_capture_service.go),
-  [`bgp_routing_capture_raw.go:26-29`](../internal/store/bgp_routing_capture_raw.go)).
+  ([`bgp_routing_capture_service.go:92-96`](../internal/store/bgp_routing_capture_service.go),
+  [`bgp_routing_capture_raw.go:29-32`](../internal/store/bgp_routing_capture_raw.go)).
 
 Each captured side of a flow (source and destination) holds one of these
 states, and the Explorer exposes it as `_bgp_provenance`
@@ -227,10 +227,10 @@ per path
 
 | Rule | Evidence |
 | --- | --- |
-| `valid`, `invalid` and `not_found` need a current, complete source and one known origin ASN | [`rpki_vrps.go:111-118`](../internal/opendata/rpki_vrps.go) |
+| `valid`, `invalid` and `not_found` need a current, complete source and one known origin ASN | [`rpki_vrps.go:116-123`](../internal/opendata/rpki_vrps.go) |
 | An origin of 0 or 23456, or no origin, gives `unknown` | [`rpki_evidence.go:46`](../internal/opendata/rpki_evidence.go) |
 | An `AS_SET` is never guessed into an origin | [`routing_path_fields.go:28`](../internal/bgp/routing_path_fields.go) |
-| A VRP with ASN 0 never makes a route `valid` | [`rpki_vrps.go:143`](../internal/opendata/rpki_vrps.go) |
+| A VRP with ASN 0 never makes a route `valid` | [`rpki_vrps.go:148`](../internal/opendata/rpki_vrps.go) |
 | Paths that disagree make the side `unknown` | [`bgp_rpki_capture.go:167-173`](../internal/store/bgp_rpki_capture.go) |
 | No retained validator evidence leaves the verdict `unknown` | [`bgp_routing_capture_query.go:58-61`](../internal/store/bgp_routing_capture_query.go) |
 
@@ -267,7 +267,7 @@ and
 Filter values, including complete path values, share the whole-plan byte budget
 instead of a smaller text ceiling
 ([`query_predicates.go:30-32`](../internal/flow/query_predicates.go),
-[`query_plan.go:32`](../internal/flow/query_plan.go), `openapi.json:39426`). How to
+[`query_plan.go:32`](../internal/flow/query_plan.go), `openapi.json:42610`). How to
 build a query lives in [Explorer](explorer.md).
 
 ### Who may read a capture
@@ -287,25 +287,25 @@ The reader also checks every original source in the capture before it returns a
 value ([`bgp_routing_capture_query.go:21-23`](../internal/store/bgp_routing_capture_query.go)).
 
 The capture tables are tenant-scoped in [Postgres](glossary.md#postgres)
-([`bgp_routing_capture_raw.go:52`](../internal/store/bgp_routing_capture_raw.go))
+([`bgp_routing_capture_raw.go:92`](../internal/store/bgp_routing_capture_raw.go))
 and carry a `tenant_isolation` policy on `tenant_id` that applies even to the table owner
 ([`0180_bgp_flow_captures.sql:59-62`](../migrations/0180_bgp_flow_captures.sql)).
 The flow tables partition by tenant in ClickHouse
-([`clickhouse.go:70`](../internal/store/flowstore/clickhouse.go)).
+([`clickhouse.go:72`](../internal/store/flowstore/clickhouse.go)).
 
 Tenant export and deletion keep that boundary:
 
 - Export includes every public table that has a `tenant_id` column
-  ([`tenantlife.go:399-420`](../internal/tenantlife/tenantlife.go);
+  ([`tenantlife.go:416-437`](../internal/tenantlife/tenantlife.go);
   exclusions at [`export.go:146-150`](../internal/tenantlife/export.go) and
   `:382-394`; test
   [`bgp_capture_subject_integration_test.go:66-73`](../internal/tenantlife/bgp_capture_subject_integration_test.go)).
   The ClickHouse export is a `SELECT … WHERE tenant_id` query
-  ([`clickhouse.go:1273-1291`](../internal/store/flowstore/clickhouse.go)).
+  ([`clickhouse.go:1347-1365`](../internal/store/flowstore/clickhouse.go)).
 - Deletion cascades from `tenants` through `ON DELETE CASCADE`
   ([`0180_bgp_flow_captures.sql:12`](../migrations/0180_bgp_flow_captures.sql),
   `:26`) and calls `ClickHouse.DeleteTenant`
-  ([`clickhouse.go:1125-1150`](../internal/store/flowstore/clickhouse.go)).
+  ([`clickhouse.go:1199-1224`](../internal/store/flowstore/clickhouse.go)).
 - The IX membership input and the estimates have no tables of their own. The
   membership input is a file, and each estimate reads the stores above.
 
@@ -456,7 +456,7 @@ a live session.
 
 Four surfaces share one service: the REST route, `probectl peering estimate`,
 the generated clients and the native MCP tool `flow_peering_estimate`
-([`v1.go:402`](../internal/control/v1.go),
+([`v1.go:442`](../internal/control/v1.go),
 [`surfaces.go:108`](../internal/cli/surfaces.go),
 [`mcp/peering.go:50-54`](../internal/ai/mcp/peering.go)). Each call is an
 audited sensitive read
@@ -471,7 +471,7 @@ The caller must be a current tenant user with `flow.read`, `ai.query`,
 [`explorer_flow_roles.go:274`](../internal/control/explorer_flow_roles.go)),
 including any credential, context or source restriction. The route's declared
 permission is `flow.read`
-([`v1.go:402`](../internal/control/v1.go)). The tenant comes from the
+([`v1.go:442`](../internal/control/v1.go)). The tenant comes from the
 authenticated principal and is never accepted from the body
 ([`peering_estimate_service.go:38`](../internal/control/peering_estimate_service.go),
 [`flow/peering_api.go:10-12`](../internal/flow/peering_api.go)). A tenant that
@@ -638,9 +638,9 @@ The last row follows from the MCP backend, which preserves exact IX and LAN
 numbers through text redaction only for an eligible target
 ([`mcp_peering.go:63-69`](../internal/control/mcp_peering.go)). Every MCP tool
 call also passes the per-tenant egress consent gate and has its output
-redacted ([`mcp/server.go:129-135`](../internal/ai/mcp/server.go), gate at
-[`:419-424`](../internal/ai/mcp/server.go), redaction at
-[`:630`](../internal/ai/mcp/server.go)). A tenant without consent is refused:
+redacted ([`mcp/server.go:141-147`](../internal/ai/mcp/server.go), gate at
+[`:431-436`](../internal/ai/mcp/server.go), redaction at
+[`:653`](../internal/ai/mcp/server.go)). A tenant without consent is refused:
 the default is deny, and a missing or failing policy also denies
 ([`egressgate.go:44-59`](../internal/ai/egressgate.go)).
 
@@ -653,17 +653,17 @@ traffic charges and to the peak load on the new link? The endpoint is
 read-only. It changes no router.
 
 `POST /v1/flows/routing-transfer-estimate` needs `flow.agreements.read`
-([`v1.go:403`](../internal/control/v1.go)) and, for both handoffs and their
+([`v1.go:443`](../internal/control/v1.go)) and, for both handoffs and their
 shared router, current scoped topology, flow, entity, metric and event reads;
 a probe comparison also needs current test and agent read access
-([`openapi.json:350`](../internal/control/openapi.json)). The CLI command is
+([`openapi.json:370`](../internal/control/openapi.json)). The CLI command is
 `probectl --json routing-transfer estimate --body-file transfer.json`
 ([`surfaces.go:99`](../internal/cli/surfaces.go)), and the native MCP tool is
 `flow_routing_transfer_estimate`, which also needs `topology.read`, `flow.read`,
 `entities.read`, `metrics.read` and `events.read` and an interactive user
 ([`mcp/routing_transfer.go:15-37`](../internal/ai/mcp/routing_transfer.go)).
 The calls are audited sensitive reads
-([`audit_policy.go:198`](../internal/control/audit_policy.go)). When the
+([`audit_policy.go:199`](../internal/control/audit_policy.go)). When the
 deployment requires multi-factor authentication, a credential without it gets
 403 ([`capacity_agreements.go:90-92`](../internal/control/capacity_agreements.go)).
 A response that exceeds the resource budget gets 413
@@ -671,7 +671,7 @@ A response that exceeds the resource budget gets 413
 
 Operator-entered prices and names go through full redaction on MCP
 ([`mcp_capacity_agreements.go:145-147`](../internal/control/mcp_capacity_agreements.go),
-[`server.go:630`](../internal/ai/mcp/server.go)).
+[`server.go:653`](../internal/ai/mcp/server.go)).
 
 The CLI takes the same JSON from a file with mode `0600`. Running it with a
 `0644` file prints `invalid --body-file: file permissions are 0644, want 0600`,
@@ -843,7 +843,7 @@ circuit it asks for the selected egress and a physical upper bound for every
 member. It shows the before and after 95th-percentile rates and the net charge
 change from the response, and it clears the result when `source_valid_until`
 passes or either selected agreement changes revision
-([`CapacityRoutingTransfer.tsx:100-121`](../web/src/routes/CapacityRoutingTransfer.tsx),
+([`CapacityRoutingTransfer.tsx:101-122`](../web/src/routes/CapacityRoutingTransfer.tsx),
 `:566-634`, `:701-723`).
 
 ### Limits

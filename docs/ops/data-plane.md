@@ -51,7 +51,7 @@ recovery objectives are in [Backup and restore](backup-restore.md) and
 
 `PROBECTL_BUS_MODE` selects the bus. The code accepts three values, and the
 control plane's built-in default is `memory`
-([`config.go`](../../internal/config/config.go) line 1228). The Helm chart
+([`config.go`](../../internal/config/config.go) line 1265). The Helm chart
 overrides it with `kafka`
 ([`values.yaml`](../../deploy/helm/probectl/values.yaml) line 45).
 
@@ -61,7 +61,7 @@ overrides it with `kafka`
 | `nats` | The durable lightweight bus: one [NATS](../glossary.md#nats) server with JetStream, a persistent stream layer. Each topic is a stream of its own on disk. | Yes. A consumer's position lives on the server. | Small production deployments. |
 | `kafka` | [Kafka](../glossary.md#kafka) brokers, partitioned by the record key. | Yes. | Everything larger. |
 
-The modes are defined in [`bus.go`](../../internal/bus/bus.go) lines 321-329 and
+The modes are defined in [`bus.go`](../../internal/bus/bus.go) lines 322-330 and
 the NATS properties in [`nats.go`](../../internal/bus/nats.go) lines 36-57.
 [Configuration](../configuration.md#result-pipeline) is the home of every
 `PROBECTL_BUS_*` key and default.
@@ -69,14 +69,14 @@ the NATS properties in [`nats.go`](../../internal/bus/nats.go) lines 36-57.
 Both networked modes need transport security. The control plane refuses a
 `kafka` or `nats` bus unless [TLS](../glossary.md#tls) (Transport Layer Security) is on or the development-only flag
 `PROBECTL_BUS_ALLOW_PLAINTEXT` is set
-([`security.go`](../../internal/bus/security.go) lines 65-70). In `nats` mode a message is
+([`security.go`](../../internal/bus/security.go) lines 78-83). In `nats` mode a message is
 acknowledged only after its handler returns without an error
 ([`nats.go`](../../internal/bus/nats.go) lines 36-57).
 
 A multi-replica Helm install needs a bus that every replica shares. The chart
 refuses `memory` when `replicaCount` is above 1 or when autoscaling is on with
 `maxReplicas` above 1
-([`configmap.yaml`](../../deploy/helm/probectl/templates/configmap.yaml) lines 130-137).
+([`configmap.yaml`](../../deploy/helm/probectl/templates/configmap.yaml) lines 131-138).
 
 ## Sizing by tier
 
@@ -120,7 +120,7 @@ common starting point *(unverified: a planning heuristic, not a repository value
 Every record key is the tenant ID, with a hash bucket appended when the producer
 supplies an entropy value such as the agent ID. A tenant's records therefore fall
 into one of 16 buckets
-([`bus.go`](../../internal/bus/bus.go) lines 385-410). A topic with fewer than 16
+([`bus.go`](../../internal/bus/bus.go) lines 386-411). A topic with fewer than 16
 partitions limits how far one large tenant can spread. The control plane creates
 topics with `PROBECTL_BUS_TOPIC_PARTITIONS` partitions and leaves existing
 topics as they are ([Configuration](../configuration.md)), so raise the count
@@ -172,7 +172,7 @@ make compose-prod-durable-up
 ```
 
 The target runs `docker compose` with `probectl.yml` and `probectl.prod.yml`
-after an image preflight ([`Makefile`](../../Makefile) lines 605-607). The overlay
+after an image preflight ([`Makefile`](../../Makefile) lines 606-608). The overlay
 sets `PROBECTL_BUS_MODE=nats`, `PROBECTL_BUS_BROKERS=tls://nats:4222` and the
 TLS and user settings; [Configuration](../configuration.md) lists the full set.
 The command's output is not shown.
@@ -193,7 +193,7 @@ and handler-error counters to stay flat.
 ## The bus counters
 
 The control plane registers these at `GET /metrics`
-([`builders.go`](../../cmd/probectl-control/builders.go) lines 1537-1596).
+([`builders.go`](../../cmd/probectl-control/builders.go) lines 1575-1634).
 They carry no tenant label.
 
 | Metric | Meaning | Modes |
@@ -237,7 +237,7 @@ broker's consumer acknowledgement floor with `probectl_bus_handler_errors`.
 | `probectl_bus_shed` rises | The bus is at its in-flight limit (`PROBECTL_BUS_MAX_BUFFERED`, [Configuration](../configuration.md)). Consumers or stores are not keeping up. | Scale the slow tier first. Do not raise the buffer without finding the slow tier. |
 | `probectl_bus_handler_errors` rises | A handler failed, usually because a store write failed. | Check the stores, then the `*_dead_lettered_total` counters ([Dead-letter replay](dead-letter-replay.md)). |
 | `probectl_tsdb_remote_write_rejected` rises | The TSDB refused samples with a 4xx status, usually because they were older than its out-of-order window. This counter exists only with `PROBECTL_TSDB_MODE=prometheus`. | Widen the receiver's out-of-order window ([Permanent rejects](dead-letter-replay.md#permanent-rejects-are-not-replayable)). |
-| A `probectl_clickhouse_<plane>_breaker_open` gauge is 1 | The circuit breaker of a ClickHouse endpoint that plane uses is open, or the pooled one is half-open. Data planes that tenants are routed to count too. Only the open state skips calls. The matching `_trips_total` and `_short_circuits_total` count trips and skipped calls ([`builders.go`](../../cmd/probectl-control/builders.go) lines 1699-1712). | Check that ClickHouse is reachable, the pooled one and each entry of `PROBECTL_DATAPLANES`. |
+| A `probectl_clickhouse_<plane>_breaker_open` gauge is 1 | The circuit breaker of a ClickHouse endpoint that plane uses is open, or the pooled one is half-open. Data planes that tenants are routed to count too. Only the open state skips calls. The matching `_trips_total` and `_short_circuits_total` count trips and skipped calls ([`builders.go`](../../cmd/probectl-control/builders.go) lines 1737-1750). | Check that ClickHouse is reachable, the pooled one and each entry of `PROBECTL_DATAPLANES`. |
 
 The shed and handler-error counters feed the Helm alert `ProbectlBusShedOrHandlerErrors`,
 which also sums the `probectl_bus_memory_*` drop, lost and error series. The
@@ -249,10 +249,10 @@ response to each alert.
 
 ClickHouse breakers are kept per endpoint, so one siloed tenant's outage does
 not open the breaker of another
-([`chclient.go`](../../internal/store/chclient/chclient.go) lines 156-166). The
+([`chclient.go`](../../internal/store/chclient/chclient.go) lines 164-174). The
 gauges report only the default pooled endpoint for the path and flow planes
-([`builders.go`](../../cmd/probectl-control/builders.go) lines 1683-1711 and
-[`chclient.go`](../../internal/store/chclient/chclient.go) line 236), so a
+([`builders.go`](../../cmd/probectl-control/builders.go) lines 1721-1749 and
+[`chclient.go`](../../internal/store/chclient/chclient.go) line 249), so a
 siloed endpoint's breaker has no gauge.
 
 ## Read semantics: flow and eBPF aggregations
@@ -261,18 +261,18 @@ Delivery on the bus is at least once, so a consumer can store the same batch
 twice. The flow and eBPF tables in ClickHouse use `ReplacingMergeTree`, an engine
 that collapses rows with the same sort key when it merges parts in the
 background ([`flowstore/clickhouse.go`](../../internal/store/flowstore/clickhouse.go)
-lines 55-70, [`ebpfstore/clickhouse.go`](../../internal/store/ebpfstore/clickhouse.go)
+lines 57-72, [`ebpfstore/clickhouse.go`](../../internal/store/ebpfstore/clickhouse.go)
 lines 185-196). Until a merge runs, both copies can sit in separate parts.
 
 The aggregation queries therefore read with `FINAL`, which collapses the
 duplicates at read time, before the `sum()`
-([`flowstore/clickhouse.go`](../../internal/store/flowstore/clickhouse.go) lines 771-777,
-[`ebpfstore/clickhouse.go`](../../internal/store/ebpfstore/clickhouse.go) line 341).
+([`flowstore/clickhouse.go`](../../internal/store/flowstore/clickhouse.go) lines 782-788,
+[`ebpfstore/clickhouse.go`](../../internal/store/ebpfstore/clickhouse.go) line 339).
 A redelivered NetFlow batch is not counted twice in top talkers or capacity
 views, and the copy that arrived first keeps its labels. `FINAL` costs more as the number of parts it scans grows. The tables
 partition by tenant and day, with `tenant_id` first in the sort key, which keeps
 a windowed query's scan small ([`flowstore/clickhouse.go`](../../internal/store/flowstore/clickhouse.go)
-lines 29-33). Do not remove `FINAL` from these reads to speed a query up: that
+lines 31-35). Do not remove `FINAL` from these reads to speed a query up: that
 reintroduces double counting after a redelivery.
 
 Result samples do not use this mechanism. They are TSDB series, and a sample is
@@ -285,7 +285,7 @@ The control plane connects to the bus and to each store over TLS. The bus rule i
 above. For the stores, the `multi-tenant` and `regulated` deployment profiles
 refuse a Postgres URL that does not verify the server certificate, and a
 ClickHouse or Prometheus endpoint that is not `https://`
-([`config.go`](../../internal/config/config.go) lines 1934-1950). Do not run the
+([`config.go`](../../internal/config/config.go) lines 2002-2018). Do not run the
 data tier on plaintext outside a single-node development machine.
 [Guardrails](../guardrails.md) (rule G7-12) and
 [Hardening](../hardening.md) are the homes of the TLS rules.

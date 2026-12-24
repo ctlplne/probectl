@@ -14,7 +14,7 @@ banner that reads "probectl · PROVIDER PLANE" with the badge "operator domain �
 no tenant context", and no tenant indicator. The tenant navigation does not list
 it: the screen registry marks the route `/provider` as `offNav`, "a separate
 privilege domain, hidden when unlicensed"
-([`surfaces.ts`](../web/src/surfaces.ts), lines 922-938). The registry is the
+([`surfaces.ts`](../web/src/surfaces.ts), lines 963-979). The registry is the
 web app's machine-checked list of every screen and how a user reaches it.
 
 ### Who gets it
@@ -22,8 +22,8 @@ web app's machine-checked list of every screen and how a user reaches it.
 Only an MSP deployment has the console, because the provider plane exists only
 when the license carries the `provider_plane` feature. The [control plane](glossary.md#control-plane) builds
 the provider API inside `if lic.Has(license.FeatureProviderPlane)`
-([`ee_attach.go`](../cmd/probectl-control/ee_attach.go), line 267). The
-customer-branding store is built inside the same block (lines 296-297). See
+([`ee_attach.go`](../cmd/probectl-control/ee_attach.go), line 271). The
+customer-branding store is built inside the same block (lines 300-301). See
 [Editions](editions.md) for the tiers.
 
 The console source lives in [`ee/web/provider/`](../ee/web/provider/), the
@@ -237,7 +237,7 @@ probectl provider monthly-report-progress <tenant-id> <request-id>
 ```
 
 `<request.json>` holds `{"request_id": "<uuid>"}`. The command table is
-[`surfaces.go`](../internal/cli/surfaces.go), lines 538-539. Both commands need
+[`surfaces.go`](../internal/cli/surfaces.go), lines 575-548. Both commands need
 a live control plane, so this page shows no output for them.
 The real-stack test
 [`monthly_reports_integration_test.go`](../ee/provider/monthly_reports_integration_test.go)
@@ -340,7 +340,7 @@ Scheduled-erasure consent has stricter rules. It needs:
 - an interactive session (a bearer token is refused);
 - the `lifecycle.export` permission, as the API states, on top of
   `lifecycle.erase`, which every prospect route requires
-  ([`v1.go`](../internal/control/v1.go), lines 186-191);
+  ([`v1.go`](../internal/control/v1.go), lines 181-186);
 - a configured durable delivery destination for that tenant. The tenant report
   inbox is not accepted, because erasure deletes it.
 
@@ -374,7 +374,7 @@ chain ([`openapi.json`](../internal/control/openapi.json)).
    Conversion clears the collection deadline.
 4. The mutual-TLS ([mTLS](glossary.md#mtls)) agent listener stops handing that
    tenant new signed test sets and coordination assignments
-   ([`service.go`](../internal/agenttransport/service.go), lines 654-699;
+   ([`service.go`](../internal/agenttransport/service.go), lines 655-700;
    signed test sets come through
    [`testbundle.go`](../internal/agenttransport/testbundle.go), line 67). The
    tenant comes from the agent certificate, so sibling tenants keep normal
@@ -417,7 +417,7 @@ in **Admin → Prospect engagement**. The store accepts a grant only from the
 owner; a withdrawal needs no owner check
 ([`prospect_provider.go`](../internal/store/prospect_provider.go), line 66).
 Both need an interactive session and the `lifecycle.erase` permission
-([`v1.go`](../internal/control/v1.go), lines 190-191). The grant binds the exact
+([`v1.go`](../internal/control/v1.go), lines 185-186). The grant binds the exact
 engagement revision. It lets the provider see the phase and request a retry of
 the due assessment. A conversion or a new engagement revision expires the grant.
 The report, evidence, owner and destination still need tenant authorization. The

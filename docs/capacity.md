@@ -66,8 +66,8 @@ Three things follow.
   and the recorded runs are all at CI scale (5%). The M tier runs at 5% scale
   in CI ([`scale_test.go`](../internal/perf/scale_test.go) line 24) and nightly
   in-process (`make scale-gate-m`, [`nightly.yml`](../.github/workflows/nightly.yml)
-  line 164). The same nightly job then runs the M-tier full-stack gates against
-  real Kafka, Prometheus and ClickHouse (`nightly.yml` lines 165-184). It does
+  line 187). The same nightly job then runs the M-tier full-stack gates against
+  real Kafka, Prometheus and ClickHouse (`nightly.yml` lines 188-207). It does
   not set `PROBECTL_SCALE=1`, so those gates also run at the 5% CI scale
   ([`fullstack_integration_test.go`](../internal/perf/fullstack_integration_test.go)
   lines 24-31). CI-scale numbers prove the gate's mechanics, not platform
@@ -100,7 +100,7 @@ These are control-plane pod requests only. The data stores are sized on the
 [data-plane page](ops/data-plane.md). The large profile sets a 65% target for
 the horizontal pod autoscaler (HPA), which adds or removes replicas by CPU use.
 The base chart's default HPA target is 70%, and the HPA is off by default
-([`values.yaml`](../deploy/helm/probectl/values.yaml) lines 456-460).
+([`values.yaml`](../deploy/helm/probectl/values.yaml) lines 462-466).
 The control-plane row in [Scale-Out Triggers](#scale-out-triggers) uses the
 chart's 70% default as its CPU figure.
 
@@ -243,7 +243,7 @@ The table marks which thresholds the repository does define.
 | ClickHouse flow/eBPF | Part pressure or query tail | `active_parts` grows wave over wave, insert p95 or flow query p95 exceeds 2s, or disk is above 70% *(unverified)*. Add shards before raising retention. The 2s ceilings are set in [`fullstack_flow.go`](../internal/perf/fullstack_flow.go) lines 35-36. |
 | TSDB | Remote-write or query tail | Remote-write rejects rise, query p95 exceeds the hot-path target, or cardinality-index memory exceeds 10% of control-plane RSS *(unverified)*. Add storage and select shards, and check the cardinality worksheet before adding replicas. |
 | Postgres | Row-filter ([RLS](glossary.md#rls)) query tail | Pooled tenant query p95 exceeds 250ms in `perf-smoke` (ceiling set in [`baseline.go`](../internal/perf/baseline.go) line 37), lock waits rise, or CPU stays above 70% *(unverified)*. Check query plans and writer capacity first. |
-| Control plane | CPU, RSS, goroutines | CPU stays above 70% (the chart's default HPA target, [`values.yaml`](../deploy/helm/probectl/values.yaml) line 460), RSS climbs like a staircase during a soak, or goroutines and open file descriptors do not return to baseline. Add stateless replicas and check backpressure first. |
+| Control plane | CPU, RSS, goroutines | CPU stays above 70% (the chart's default HPA target, [`values.yaml`](../deploy/helm/probectl/values.yaml) line 466), RSS climbs like a staircase during a soak, or goroutines and open file descriptors do not return to baseline. Add stateless replicas and check backpressure first. |
 
 Postgres here is the pooled mode, where every tenant shares tables and the
 database's per-tenant row filter ([RLS](glossary.md#rls)) scopes each query.
@@ -276,7 +276,7 @@ Capacity rows become verified only when the emitted `RESULT ROW` lines are
 copied into [`scale-gate.md`](scale-gate.md). Each target runs three steps: the
 in-process scale gate, the full-stack result gate through real Kafka and
 Prometheus, and the full-stack flow gate through real Kafka and ClickHouse
-([`Makefile`](../Makefile) lines 395-413). It needs reference hardware, so
+([`Makefile`](../Makefile) lines 396-414). It needs reference hardware, so
 it is not run in CI.
 
 ```sh

@@ -47,8 +47,8 @@ The three metric surfaces are the [HTTP](glossary.md#http) (Hypertext Transfer P
 [`internal/control/prometheus.go`](../internal/control/prometheus.go), with the
 parser and renderers in [`internal/promapi`](../internal/promapi/doc.go). The
 route table that attaches each permission is
-[`internal/control/v1.go`](../internal/control/v1.go) lines 141 to 165 and
-206 to 207. The migration that created `metrics.write` and `cmdb.read` is
+[`internal/control/v1.go`](../internal/control/v1.go) lines 175 to 157 and
+201 to 202. The migration that created `metrics.write` and `cmdb.read` is
 [`0022_metrics_cmdb_permissions.sql`](../migrations/0022_metrics_cmdb_permissions.sql).
 `metrics.read` already existed (migration `0015`, per the comment in that file).
 None of these connections needs a commercial license: the license table in
@@ -86,7 +86,7 @@ Four rules apply to the metric surfaces:
 Each route then checks one permission. Only `GET /v1/cmdb/lookup` needs
 `cmdb.read`. The incident and agent CMDB routes need the permission to read
 that incident or agent
-([`v1.go`](../internal/control/v1.go) lines 165, 206 and 207). The Grafana and
+([`v1.go`](../internal/control/v1.go) lines 157, 201 and 202). The Grafana and
 federation routes need `metrics.read`, and remote-write needs `metrics.write`.
 
 ## Connect Grafana
@@ -125,7 +125,7 @@ create` (see [Mint a token](mcp.md#mint-a-token)).
 
 The control plane answers `status/buildinfo` and the constant query `1+1`
 itself; the code comment says Grafana's data source health check sends that
-query ([`prometheus.go`](../internal/control/prometheus.go) lines 140 to 144).
+query ([`prometheus.go`](../internal/control/prometheus.go) lines 143 to 147).
 You should see Grafana report that the data source works. If it reports an
 error, see [What fails and what you see](#what-fails-and-what-you-see).
 
@@ -147,7 +147,7 @@ The data source API under `/v1/grafana/api/v1/`:
 | `status/buildinfo` | GET | Version information for Grafana's health probe |
 | `metadata` | GET | Always an empty object |
 
-([`v1.go`](../internal/control/v1.go) lines 141 to 150; the 5-minute lookback is
+([`v1.go`](../internal/control/v1.go) lines 175 to 145; the 5-minute lookback is
 `DefaultLookback` in [`eval.go`](../internal/promapi/eval.go); the 31-day cap is
 in `handlePromQueryRange`.)
 
@@ -234,7 +234,7 @@ reads "query matches more than 5000 series (cardinality cap); narrow the
 selector". The control plane rejects an over-broad selector and never truncates
 it. Narrow `match[]` until the error stops. With `PROBECTL_TSDB_MODE=prometheus`
 the control plane adds no such cap: it forwards the selector upstream
-([`prometheus.go`](../internal/control/prometheus.go) lines 410 to 423), so the
+([`prometheus.go`](../internal/control/prometheus.go) lines 449 to 462), so the
 backing server's own limits apply.
 
 To check the same endpoint from the command line, use `probectl metric
@@ -299,7 +299,7 @@ decides the tenant. The importer sends `--tenant` (or `PROBECTL_TENANT`) as the
 `X-Probectl-Tenant` header, but with a bearer token that header is only an
 assertion: if it differs from the token's tenant, the control plane rejects the
 request as an invalid token (`401`)
-([`auth.go`](../internal/control/auth.go) lines 505 to 507). Set the header to
+([`auth.go`](../internal/control/auth.go) lines 506 to 508). Set the header to
 the token's own tenant. A `tenant_id` field inside the file is ignored, and the
 control plane forces the tenant again when it decodes the write
 ([`cmd/probectl-cloud-metrics/main.go`](../cmd/probectl-cloud-metrics/main.go),

@@ -398,9 +398,9 @@ never produce evidence. List it in both.
   from its configured tenant and agent ([`main.go`](../cmd/probectl-flow-agent/main.go)).
   `server-ca.pem` verifies both the gRPC server and the HTTPS rotation endpoint, and the
   identity directory holds `cert.pem`, `key.pem` and `server-ca.pem`
-  ([`identity.go`](../internal/agent/identity.go) lines 526-538; [`main.go`](../cmd/probectl-flow-agent/main.go) lines 120-138). The renewal loop runs in its
+  ([`identity.go`](../internal/agent/identity.go) lines 526-538; [`main.go`](../cmd/probectl-flow-agent/main.go) lines 127-145). The renewal loop runs in its
   own goroutine, so a failed renewal never delays raw flow batches
-  ([`main.go`](../cmd/probectl-flow-agent/main.go) lines 137-144).
+  ([`main.go`](../cmd/probectl-flow-agent/main.go) lines 144-151).
 - **Trust.** The channel proves which collector submitted the observation. The
   UDP source address stays untrusted and does not prove the device's identity.
 - **Source of evidence.** The collector queues evidence only after a raw batch

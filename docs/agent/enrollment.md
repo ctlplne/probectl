@@ -80,7 +80,7 @@ checks, and every call repeats the last two
 A sensor's messages are untrusted input. The transport therefore stamps the
 tenant and agent onto every result from the verified certificate, and it
 overwrites whatever the payload said
-([`service.go`](../../internal/agenttransport/service.go) lines 548-550). The certificate can be trusted because of three facts:
+([`service.go`](../../internal/agenttransport/service.go) lines 549-551). The certificate can be trusted because of three facts:
 
 - The token, not the agent, names the tenant. The agent cannot ask for one.
 - The control plane sets the name. `SignCSR` copies the CSR's subject common
@@ -421,7 +421,7 @@ PROBECTL_AGENT_JOIN_TOKEN=pjt_...  probectl-agent -config agent.yml
 ```
 
 On start, the agent looks at the directory of `tls.cert_file`
-([`main.go`](../../cmd/probectl-agent/main.go) lines 112-136, `EnsureIdentity`).
+([`main.go`](../../cmd/probectl-agent/main.go) lines 118-143, `EnsureIdentity`).
 
 | Situation | What happens |
 | --- | --- |
@@ -620,7 +620,7 @@ same 30-second cycle that installs revocations. Check `GET /v1/diagnostics`:
 `checks[agent_ca].detail` names the issuing expiry and changes to the new date
 within that window. A replica that cannot read the new certificate logs the
 failure and keeps signing with the working one
-([`builders.go`](../../cmd/probectl-control/builders.go) lines 1074-1104).
+([`builders.go`](../../cmd/probectl-control/builders.go) lines 1106-1136).
 
 **You do not have to remember the date.** `GET /v1/diagnostics` (admin)
 reports the `agent_ca` check as degraded once the intermediate has passed 75%
@@ -628,7 +628,7 @@ of its life (about 91 days of warning for the shipped one-year lifetime), and
 it names the command to run. It is not part of `/readyz`: a CA that expires in
 three months needs scheduling, not removal of a healthy replica from the load
 balancer ([`diagnostics.go`](../../internal/control/diagnostics.go) lines
-70-110 and 574-584).
+70-110 and 561-571).
 
 ## Revoking an agent
 
@@ -663,7 +663,7 @@ What happens inside
 A control plane that cannot load the persisted list at start-up (five
 attempts, two seconds apart) refuses to serve agent traffic. It fails closed
 rather than serve with an empty list
-([`builders.go`](../../cmd/probectl-control/builders.go) lines 959-990).
+([`builders.go`](../../cmd/probectl-control/builders.go) lines 962-1022).
 Both commands append `agent.revoked` to the tenant's audit stream.
 
 No command un-revokes an identity. To bring the host back, mint a new token

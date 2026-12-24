@@ -16,7 +16,7 @@ outages: "what changed?"
 A change is **context, not an alarm**. A deploy is a candidate cause. probectl
 shows it, scores it and cites it when an incident opens nearby. The [API](glossary.md#api)
 contract states that change events are context and never automatic remediation
-([`openapi.json`](../internal/control/openapi.json) line 1294). Alerts are a
+([`openapi.json`](../internal/control/openapi.json) line 1314). Alerts are a
 separate path: see [Alerting](alerting.md) for what raises an
 [alert](glossary.md#alert).
 
@@ -69,7 +69,7 @@ tenant isolation outermost, and guardrail
 
 | Check | What the code does | Evidence |
 | --- | --- | --- |
-| Route is not session-authenticated | The route is mounted outside `/v1`. Cookie sessions and application programming interface ([API](glossary.md#api)) bearer tokens do not authorize it. Each delivery authenticates itself. | [`openapi.json`](../internal/control/openapi.json) line 1294; [`server.go`](../internal/control/server.go) lines 722-727; OpenAPI description of `/ingest/changes/{provider}/{id}` |
+| Route is not session-authenticated | The route is mounted outside `/v1`. Cookie sessions and application programming interface ([API](glossary.md#api)) bearer tokens do not authorize it. Each delivery authenticates itself. | [`openapi.json`](../internal/control/openapi.json) line 1314; [`server.go`](../internal/control/server.go) lines 732-737; OpenAPI description of `/ingest/changes/{provider}/{id}` |
 | Rate limit | A per-client-IP key and a per-credential-ID key throttle the route. A rejected authentication counts against both keys. A throttled request gets `429` with `Retry-After`. | [`authlimit.go`](../internal/control/authlimit.go) lines 112-150 |
 | Credential lookup | `{id}` must be a configured credential and `{provider}` must match its provider. | [`change.go`](../internal/control/change.go) |
 | One identical `401` | An unknown ID, a provider mismatch, an unknown provider, a bad or missing signature and a missing delivery ID all return the same `401` with the same message, `webhook authentication failed`. The response cannot tell a valid ID from an invalid one, including when its tenant is suspended. | [`change.go`](../internal/control/change.go), [`webhook_lifecycle_oracle_test.go`](../internal/control/webhook_lifecycle_oracle_test.go) |
@@ -77,7 +77,7 @@ tenant isolation outermost, and guardrail
 | Body cap | The handler reads at most `changeWebhookMaxBody` bytes, 1 MiB, for known and unknown IDs alike. A larger body gets `413` in both cases. | [`change.go`](../internal/control/change.go) |
 | Signature before parsing | `Verify` runs on the raw bytes before `Normalize` parses them. A forged delivery is never parsed, stored or shown to the RCA. | [`change.go`](../internal/control/change.go) |
 | Constant-time compare | The comparison time does not depend on content. For equal-length values it is independent of the bytes; for the GitLab token, Go's `subtle.ConstantTimeCompare` returns at once when the lengths differ, so a caller can learn the token's length, not its content. [HMAC](glossary.md#hmac): `crypto.Verify` ends in `hmac.Equal`. GitLab token: `crypto.ConstantTimeEqual` ends in `hmac.Equal`. Handlers never call `crypto/hmac` directly (guardrail G7-3). | [`provider.go`](../internal/change/provider.go) lines 88-97; [`gitlab.go`](../internal/change/gitlab.go) lines 34-40; [`crypto.go`](../internal/crypto/crypto.go) lines 101-103, 159, 161-166; Go standard library `crypto/subtle/constant_time.go` (`ConstantTimeCompare` doc comment) |
-| Minimum secret length | A configured secret shorter than 32 bytes is a configuration error, because a short secret on an open route can be guessed online. | [`config.go`](../internal/config/config.go) lines 1062-1067, 2992-2996 |
+| Minimum secret length | A configured secret shorter than 32 bytes is a configuration error, because a short secret on an open route can be guessed online. | [`config.go`](../internal/config/config.go) lines 1083-1088, 3061-3065 |
 | Tenant from the credential | The tenant comes from the credential that matched. The generic wire schema has no `tenant_id` field. The store binds each event to the credential's tenant. | [`provider.go`](../internal/change/provider.go) lines 157-170; [`change.go`](../internal/control/change.go) |
 | Storage-layer isolation | `change_events` and `webhook_deliveries` carry a per-tenant [RLS](glossary.md#rls) policy that the database applies even when handler code is wrong. | [`0017_change_events.sql`](../migrations/0017_change_events.sql) lines 36-39; [`0051_webhook_deliveries.sql`](../migrations/0051_webhook_deliveries.sql) lines 25-26 |
 | Replay | Two keys mark a delivery as seen. See [Replay handling](#replay-handling). | [`changes.go`](../internal/store/changes.go) lines 41-48 |
@@ -238,7 +238,7 @@ If a request fails, use this table.
 | `401` `webhook authentication failed` | Unknown ID, wrong provider in the URL, wrong secret or token, stale timestamp (generic), or a missing or malformed delivery ID. The reply never says which. |
 | `400` `cannot parse change payload` | The signature was valid but the body did not parse. |
 | `403` | The credential's tenant is suspended or offboarded. |
-| `503` | The tenant's lifecycle state could not be read, or the tenant is quarantined ([`tenantstatus.go`](../internal/control/tenantstatus.go) lines 154-167; [`errors.go`](../internal/control/errors.go) lines 133-139). |
+| `503` | The tenant's lifecycle state could not be read, or the tenant is quarantined ([`tenantstatus.go`](../internal/control/tenantstatus.go) lines 154-167; [`errors.go`](../internal/control/errors.go) lines 145-151). |
 | `413` | The body is over 1 MiB. |
 | `429` with `Retry-After` | The throttle tripped. Wait, then resend. A resend of the same body is a duplicate and writes nothing new (see [Replay handling](#replay-handling)). |
 | `500` `change ingestion requires a database` | The [control plane](glossary.md#control-plane) runs without its database ([`change.go`](../internal/control/change.go) lines 107-109). |
@@ -359,7 +359,7 @@ tenant ([`change.go`](../internal/control/change.go) lines 153-171). If it is
 
 The command-line interface (CLI) reads the same route:
 `probectl oncall changes --json --query cursor=<next_cursor>`
-([`surfaces.go`](../internal/cli/surfaces.go) line 513). A configuration
+([`surfaces.go`](../internal/cli/surfaces.go) line 546). A configuration
 change carries the identifiers of its exact, already-redacted predecessor pair.
 The configuration content itself needs the separate device archive read.
 
@@ -368,25 +368,25 @@ The configuration content itself needs the separate device archive read.
 In the web console, open **Incidents**, then **Change timeline**
 ([`ChangeTimelinePage.tsx`](../web/src/routes/ChangeTimelinePage.tsx)).
 
-1. The window defaults to the last 24 hours (lines 49-52). Set **From** and **To**
-   and apply them to choose an explicit observation window (lines 118-141).
+1. The window defaults to the last 24 hours (lines 51-58). Set **From** and **To**
+   and apply them to choose an explicit observation window (lines 125-148).
 2. The page requests 200 rows at a time. **Previous** and **Next** page through
-   every retained row using `next_cursor` (lines 60, 166-185).
+   every retained row using `next_cursor` (lines 66, 175-197).
 3. Select a row to see its summary, its target or prefix and, for an owned
-   routing change, its original route reference (line 192).
+   routing change, its original route reference (line 204).
 4. A configuration change shows a link to its exact redacted predecessor pair in
    the device plane, with the selected window and a return link back to this page
-   (lines 220-240).
+   (lines 232-252).
 5. Changing the tenant, the user, the permissions or the window clears the
-   selection ([`ChangeTimelinePage.tsx`](../web/src/routes/ChangeTimelinePage.tsx) lines 32-43).
+   selection ([`ChangeTimelinePage.tsx`](../web/src/routes/ChangeTimelinePage.tsx) lines 33-44).
    If the timeline source is unavailable, the page shows an error and does not
-   show a partial history as complete (lines 148-152).
+   show a partial history as complete (lines 157-161).
 
 ## Correlation (avoid drowning in changes)
 
 The hard part of "what changed?" is not collecting changes. It is not burying the
 operator under every deploy of the day. `change.Candidates`
-([`correlate.go`](../internal/change/correlate.go) lines 37-71) scores each
+([`correlate.go`](../internal/change/correlate.go) lines 38-72) scores each
 recent change the way a detective questions a suspect: were you near the scene
 (topology), and were you there right before it happened (time)?
 
@@ -396,16 +396,16 @@ recent change the way a detective questions a suspect: were you near the scene
   different ports of one host are two services, and do not match. The change's
   target IP inside the incident's prefix scores `0.8`,
   and so does the incident's target IP inside the change's prefix. Overlapping
-  prefixes score `0.7` (lines 84-98).
+  prefixes score `0.7` (lines 85-102).
 - **Time proximity.** A change at the incident's start scores `1.0`. A change a
-  full window earlier scores `0` (lines 102-108).
+  full window earlier scores `0` (lines 106-112).
 - **Blend.** `score = 0.6 * topology + 0.4 * recency`, rounded to two decimals
-  (lines 59-61).
+  (lines 60-62).
 
-The rules that decide what is dropped (lines 41-58):
+The rules that decide what is dropped (lines 42-59):
 
 - A change must fall within the window before the incident, plus a **five-minute
-  skew grace** (`correlationSkew`, line 28). The grace lets a deploy that was
+  skew grace** (`correlationSkew`, line 29). The grace lets a deploy that was
   logged a moment after the incident start, because clocks differ across
   sources, still correlate.
 - If the incident has a target or a prefix, a change with no topology match is
@@ -418,7 +418,7 @@ The rules that decide what is dropped (lines 41-58):
 
 A change that carries a device-configuration binding or an owned routing
 reference joins the ranking through **`change.CandidatesForIdentity`**
-([`correlate.go`](../internal/change/correlate.go) lines 159-203). It does this
+([`correlate.go`](../internal/change/correlate.go) lines 194-238). It does this
 only when the incident carries both a canonical context ID and a device ID. The
 change must match that exact context and device. Display names and addresses
 carry no join authority, even when another context reuses them. A routing
@@ -435,15 +435,15 @@ Two parts of probectl read the timeline, and they answer different questions.
 
 | Reader | Question | Test | Evidence |
 | --- | --- | --- | --- |
-| `GET /v1/incidents/{id}/changes` | Which changes are the likeliest causes, in order? | A **scored ranking**: `change.CandidatesForIdentity` scores each change by topology and recency | [`change.go`](../internal/control/change.go) line 199 |
-| The incident RCA's changes source | Which changes concern this incident's subject? | A **yes/no match**: `change.Relevant` keeps a change when it has any topology match with the subject, and gives it no score | [`change.go`](../internal/control/change.go) line 425; [`correlate.go`](../internal/change/correlate.go) lines 77-80 |
+| `GET /v1/incidents/{id}/changes` | Which changes are the likeliest causes, in order? | A **scored ranking**: `change.CandidatesForIdentity` scores each change by topology and recency | [`change.go`](../internal/control/change.go) line 204 |
+| The incident RCA's changes source | Which changes concern this incident's subject? | A **yes/no match**: `change.Relevant` keeps a change when it has any topology match with the subject, and gives it no score | [`change.go`](../internal/control/change.go) line 454; [`correlate.go`](../internal/change/correlate.go) lines 78-81 |
 
 **The ranking endpoint.** `GET /v1/incidents/{id}/changes` loads the incident,
 reads at most 500 stored changes between `started_at - window` and
 `started_at + five minutes` (the clock-skew grace) before merging configuration
 projections and ranking them. Later changes cannot use up the stored candidate
 limit for an earlier incident
-([`change.go`](../internal/control/change.go) lines 177-226;
+([`change.go`](../internal/control/change.go) lines 185-231;
 [`changes.go`](../internal/store/changes.go) lines 160-166). The route needs
 `incident.read` ([`v1.go`](../internal/control/v1.go) line 72). Candidates bound
 to configuration or routing evidence also need the current grants for that
@@ -497,9 +497,9 @@ change landed?" and get an answer built only from original measurements.
 | `from`, `to` | Required RFC 3339 timestamps (for example `2026-06-22T14:00:00Z`). Missing or malformed values get `400`. The window must contain the change's own time strictly between them, or the call fails validation ([`change_effects_api.go`](../internal/control/change_effects_api.go) lines 20-26; [`change_effects_service.go`](../internal/control/change_effects_service.go) lines 105-107). |
 | `dataseries` | Optional: `auto` (default), `raw` or `rollup` ([`query_plan.go`](../internal/flow/query_plan.go) lines 108-112). |
 | Permissions | `change.read`, `flow.read`, `entities.read`, `metrics.read`, `events.read` and `test.read`, all required ([`change_effects_service.go`](../internal/control/change_effects_service.go) lines 56-63). |
-| CLI | `probectl oncall change-effects <id> --query from=<time> --query to=<time>`; both bounds are required ([`surfaces.go`](../internal/cli/surfaces.go) line 514). |
+| CLI | `probectl oncall change-effects <id> --query from=<time> --query to=<time>`; both bounds are required ([`surfaces.go`](../internal/cli/surfaces.go) line 547). |
 | Model Context Protocol ([MCP](glossary.md#mcp)) | The native MCP tool `change_effects` ([`change_effects.go`](../internal/ai/mcp/change_effects.go) line 34). The timeline tool is `changes_list` ([`change_timeline.go`](../internal/ai/mcp/change_timeline.go) line 32). |
-| SDK | The generated Go client has `ListChanges` ([`sdk.gen.go`](../pkg/sdk/sdk.gen.go) line 7158) and `GetChangeEffects` ([`sdk.gen.go`](../pkg/sdk/sdk.gen.go) line 7188). |
+| SDK | The generated Go client has `ListChanges` ([`sdk.gen.go`](../pkg/sdk/sdk.gen.go) line 7563) and `GetChangeEffects` ([`sdk.gen.go`](../pkg/sdk/sdk.gen.go) line 7593). |
 
 ### How the comparison is built
 
@@ -524,7 +524,7 @@ change landed?" and get an answer built only from original measurements.
 The agent records one ICMP measurement per execution. Version 3 of that evidence
 added the original round-trip times: one monotonic nanosecond value for each
 validated reply, plus the execution's duration on the same clock
-([`agent.proto`](../proto/probectl/agent/v1/agent.proto) lines 372-382).
+([`agent.proto`](../proto/probectl/agent/v1/agent.proto) lines 378-388).
 The control plane enforces it:
 
 - Version 3 and later must carry `round_trips`, and the count of samples must
@@ -546,8 +546,8 @@ mTLS, and non-mTLS clients are rejected at the TLS layer
 ([`server.go`](../internal/agenttransport/server.go) lines 98-100). The
 service then authenticates the issued certificate's identity, serial number and
 revocation state before it accepts the batch
-([`entity_evidence.go`](../internal/agenttransport/entity_evidence.go) lines 255-281), and
-the tenant comes from the identity parsed out of that certificate ([`peer.go`](../internal/agenttransport/peer.go) lines 53-71, 100-101; [`entity_evidence.go`](../internal/agenttransport/entity_evidence.go) lines 255-271), not from the batch contents.
+([`entity_evidence.go`](../internal/agenttransport/entity_evidence.go) lines 241-267), and
+the tenant comes from the identity parsed out of that certificate ([`peer.go`](../internal/agenttransport/peer.go) lines 53-71, 100-101; [`entity_evidence.go`](../internal/agenttransport/entity_evidence.go) lines 241-257), not from the batch contents.
 
 **Absent means unknown.** On older receipt versions, a missing RTT is unknown
 latency. Ordinary bus metrics and timestamps never fill it in
@@ -633,7 +633,7 @@ The download is disabled while a request runs, after an error and after
 The change timeline is wired in as the AI engine's events evidence source. The
 planner sends questions about changes, deploys, releases, rollouts, configuration,
 commits or pushes to the events domain
-([`planner.go`](../internal/ai/planner.go) lines 262-264), so the RCA retrieves the
+([`planner.go`](../internal/ai/planner.go) lines 267-269), so the RCA retrieves the
 relevant changes for the question's subject and cites them. The rules for which
 changes it keeps, and the permissions it needs, are in
 [Two readers use the change timeline](#two-readers-use-the-change-timeline).
@@ -650,7 +650,7 @@ is their home and lists their format and default.
 
 Every secret must be at least 32 bytes. A shorter secret is reported as a
 configuration error ([`config.go`](../internal/config/config.go) lines
-1062-1067, 2992-2996). [Configuration](configuration.md#change-intelligence)
+1083-1088, 3061-3065). [Configuration](configuration.md#change-intelligence)
 owns the entry format and the advice to use URL-safe (hex or base64) secrets.
 Inject secrets from a secret manager and never commit them ([Secrets](secrets.md)).
 

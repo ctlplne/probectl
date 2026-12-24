@@ -18,7 +18,7 @@ Two rules shape the design.
 1. **probectl owns the incident.** The connectors mirror it. The package comment says so ([`notify.go:7-10`](../internal/notify/notify.go)). Think of a stadium scoreboard: everyone sees it, but the referee's scorecard decides the result.
 2. **A connector only pages, posts or edits a ticket.** The `Connector` interface has two operations, open and resolve. Update and reopen are optional interfaces (`ticketUpdater`, and `LifecycleConnector` for reopen) that only some ticket connectors implement ([`notify.go:63-90`](../internal/notify/notify.go)). Nothing in them changes the network, so the integration notifies and does not remediate.
 
-**The integration is off by default.** Each connector is an outbound connection to your tooling, so the [control plane](glossary.md#control-plane) builds no dispatcher: `BuildDispatcher` returns none unless `PROBECTL_NOTIFY_CONNECTORS` holds at least one valid connector ([`control/notify.go:178-187`](../internal/control/notify.go)). Without a dispatcher the control plane registers no incident observer ([`serve_runtime.go:246-249`](../cmd/probectl-control/serve_runtime.go)).
+**The integration is off by default.** Each connector is an outbound connection to your tooling, so the [control plane](glossary.md#control-plane) builds no dispatcher: `BuildDispatcher` returns none unless `PROBECTL_NOTIFY_CONNECTORS` holds at least one valid connector ([`control/notify.go:178-187`](../internal/control/notify.go)). Without a dispatcher the control plane registers no incident observer ([`serve_runtime.go:260-263`](../cmd/probectl-control/serve_runtime.go)).
 
 ## How it works
 
@@ -42,7 +42,7 @@ The **dispatcher** is the part of the control plane that fans one incident chang
 | --- | --- | --- |
 | A signal opens a **new** incident | Skips any connector that already has a link. Otherwise pages, posts or creates the ticket, then stores the link ([`dispatch.go:233-278`](../internal/notify/dispatch.go)). | A page, a chat post or a ticket, and a `notify.delivery` audit record. |
 | A later signal joins an open incident | Updates the ticket on connectors that support updates, once per new signal count. Pagers and chat do nothing, so a follow-up signal does not page again ([`dispatch.go:127-131`](../internal/notify/dispatch.go), [`dispatch.go:362-391`](../internal/notify/dispatch.go)). | The ticket text changes. No new page. |
-| Someone resolves the incident with `PATCH /v1/incidents/{id}` | Resolves every linked connector except the origin, then marks each link `resolved` ([`dispatch.go:326-360`](../internal/notify/dispatch.go), [`incidents.go:654-661`](../internal/control/incidents.go)). | The page closes, a chat post says resolved, the ticket moves to its resolved state. |
+| Someone resolves the incident with `PATCH /v1/incidents/{id}` | Resolves every linked connector except the origin, then marks each link `resolved` ([`dispatch.go:326-360`](../internal/notify/dispatch.go), [`incidents.go:671-678`](../internal/control/incidents.go)). | The page closes, a chat post says resolved, the ticket moves to its resolved state. |
 | Someone sets the incident back to `open` | Reopens the connectors that support it: `psa`, `autotask` and `halopsa`. ServiceNow, Jira, the pagers and chat are not reopened ([`dispatch.go:393-423`](../internal/notify/dispatch.go)). | The PSA ticket returns to its open status. |
 | A ticket system posts a resolved status | Verifies the delivery, resolves the incident, and syncs the other connectors ([Inbound status sync](#inbound-status-sync)). | `202` with `"resolved": true`. |
 | Every minute | The reconciler repairs missed work ([Idempotency and recovery](#idempotency-and-recovery)). | Late pages and tickets after a restart. |
@@ -95,21 +95,21 @@ PROBECTL_NOTIFY_CONNECTORS=00000000-0000-4000-8000-000000000001|pagerduty|https:
 PROBECTL_NOTIFY_INBOUND=jira1:00000000-0000-4000-8000-000000000001:jira:<webhook-secret-of-at-least-32-bytes>
 ```
 
-[Configuration](configuration.md#on-call--itsm-integration) is the home for the entry formats (`tenant|provider|endpoint|secret` and `id:tenant:provider:secret`), the [HTTPS](glossary.md#tls) (HTTP over [TLS](glossary.md#tls)) rule for remote endpoints and the [CA](glossary.md#ca) (certificate authority) file. Bad entries stop startup with a message that names the key and entry number ([`config.go:3011-3112`](../internal/config/config.go)).
+[Configuration](configuration.md#on-call--itsm-integration) is the home for the entry formats (`tenant|provider|endpoint|secret` and `id:tenant:provider:secret`), the [HTTPS](glossary.md#tls) (HTTP over [TLS](glossary.md#tls)) rule for remote endpoints and the [CA](glossary.md#ca) (certificate authority) file. Bad entries stop startup with a message that names the key and entry number ([`config.go:3080-3181`](../internal/config/config.go)).
 
-One rule is not documented there. An inbound secret must be at least 32 bytes. The loader measures the configured text **before** it resolves secret references, so a reference such as `env:X` must itself be 32 characters or longer, and the resolved value is not measured again ([`config.go:3100-3109`](../internal/config/config.go), [`resolve.go:87-97`](../internal/config/resolve.go)).
+One rule is not documented there. An inbound secret must be at least 32 bytes. The loader measures the configured text **before** it resolves secret references, so a reference such as `env:X` must itself be 32 characters or longer, and the resolved value is not measured again ([`config.go:3169-3178`](../internal/config/config.go), [`resolve.go:90-100`](../internal/config/resolve.go)).
 
 The Jira entry above carries `project` and `resolve_transition` in the query string. The connector reads them and strips the query before it sends a request ([`itsm.go:111-126`](../internal/notify/itsm.go)). Treat the Slack and Teams URLs as credentials, because the URL authorizes delivery.
 
-**Secrets.** The connector secret and the inbound secret may be secret references such as `env:NAME`. The control plane replaces each reference in memory at startup, and a failed resolution stops startup ([`resolve.go:15-65`](../internal/config/resolve.go)). The endpoint is not resolved. [Secrets](secrets.md#secret-references) lists the reference schemes.
+**Secrets.** The connector secret and the inbound secret may be secret references such as `env:NAME`. The control plane replaces each reference in memory at startup, and a failed resolution stops startup ([`resolve.go:15-68`](../internal/config/resolve.go)). The endpoint is not resolved. [Secrets](secrets.md#secret-references) lists the reference schemes.
 
 **Teams.** Configure `teams` with the URL of a Teams Workflows webhook. The connector posts an Adaptive Card ([`chat.go:61-84`](../internal/notify/chat.go)) and ignores the connector secret, so leave it empty ([`factory.go:67-68`](../internal/notify/factory.go)). Microsoft's trigger setting for that webhook (the "Anyone" option) is described in [Microsoft's documentation](https://learn.microsoft.com/en-us/connectors/teams/#when-a-teams-webhook-request-is-received) *(unverified: the repository does not exercise Microsoft's service)*.
 
-**What you should see.** At startup the control plane logs `on-call/itsm integration enabled` with the connector count ([`serve_runtime.go:247-248`](../cmd/probectl-control/serve_runtime.go)). A connector whose settings do not parse is skipped with `notify: connector configuration is invalid; skipping`, and if every connector is skipped the dispatcher stays off ([`control/notify.go:198-209`](../internal/control/notify.go)).
+**What you should see.** At startup the control plane logs `on-call/itsm integration enabled` with the connector count ([`serve_runtime.go:261-262`](../cmd/probectl-control/serve_runtime.go)). A connector whose settings do not parse is skipped with `notify: connector configuration is invalid; skipping`, and if every connector is skipped the dispatcher stays off ([`control/notify.go:198-209`](../internal/control/notify.go)).
 
 ### Inspect and test
 
-- `GET /v1/oncall/status`, or `probectl oncall status`, returns the posture of the caller's tenant only. It needs the `incident.read` permission ([`v1.go:82`](../internal/control/v1.go), [`surfaces.go:508`](../internal/cli/surfaces.go)). The response lists provider counts, the host of each endpoint, and each inbound webhook path. It returns no secret and no endpoint path or query ([`oncallapi.go:149-160`](../internal/control/oncallapi.go), [`oncallapi.go:289-367`](../internal/control/oncallapi.go)). The test `TestOncallStatusIsTenantScopedAndRedacted` plants secrets in both tenants and checks that none appears ([`oncallapi_test.go:23`](../internal/control/oncallapi_test.go)).
+- `GET /v1/oncall/status`, or `probectl oncall status`, returns the posture of the caller's tenant only. It needs the `incident.read` permission ([`v1.go:82`](../internal/control/v1.go), [`surfaces.go:541`](../internal/cli/surfaces.go)). The response lists provider counts, the host of each endpoint, and each inbound webhook path. It returns no secret and no endpoint path or query ([`oncallapi.go:149-160`](../internal/control/oncallapi.go), [`oncallapi.go:289-367`](../internal/control/oncallapi.go)). The test `TestOncallStatusIsTenantScopedAndRedacted` plants secrets in both tenants and checks that none appears ([`oncallapi_test.go:23`](../internal/control/oncallapi_test.go)).
 - Each connector has an ID of the form `<provider>-<n>`, counted per provider in configuration order for that tenant ([`oncallapi.go:378-396`](../internal/control/oncallapi.go)).
 - `POST /v1/oncall/test` with `{"connector_id":"jira-1"}`, or `probectl oncall test`, sends a **real** open request to that connector. It needs `incident.write` ([`v1.go:83`](../internal/control/v1.go)). It writes the `notify.test_delivery` audit record first, then sends an incident titled `probectl test delivery` ([`oncallapi.go:162-217`](../internal/control/oncallapi.go)). It stores no link and never resolves, so the page or ticket it creates stays open until you close it in the provider.
 - The status list reports `supported_providers` without `psa` ([`oncallapi.go:82`](../internal/control/oncallapi.go)), although `psa` is a supported connector.
@@ -120,7 +120,7 @@ The Jira entry above carries `project` and `resolve_transition` in the query str
 
 - **[TLS](glossary.md#tls) (Transport Layer Security).** Every connector uses the hardened HTTP client from `internal/crypto`. It validates server certificates and sets a minimum of TLS 1.2 ([`http.go:37-39`](../internal/notify/http.go), [`tls.go:40-42`](../internal/crypto/tls.go), [`tls.go:181-197`](../internal/crypto/tls.go)). The code never sets `InsecureSkipVerify` ([`tls.go:100`](../internal/crypto/tls.go)).
 - **Private [CA](glossary.md#ca) (certificate authority).** `PROBECTL_NOTIFY_CA_FILE` replaces the system roots for connector delivery and `POST /v1/oncall/test` ([`configuration.md`](configuration.md#on-call--itsm-integration), [`control/notify.go:217-229`](../internal/control/notify.go), [`oncallapi.go:175-178`](../internal/control/oncallapi.go)). A privately signed endpoint without the bundle fails certificate validation *(unverified: no test in this repository exercises that failure; it follows from the system-root default at [`tls.go:40-52`](../internal/crypto/tls.go))*. If the bundle cannot be loaded when the control plane builds the dispatcher, it logs an error and leaves **all** delivery off ([`control/notify.go:189-195`](../internal/control/notify.go)).
-- **HTTPS endpoints.** Remote endpoints must be `https://` ([`config.go:3065-3075`](../internal/config/config.go)). The Autotask and HaloPSA connectors require `https://` even on loopback ([`http.go:89-96`](../internal/notify/http.go)).
+- **HTTPS endpoints.** Remote endpoints must be `https://` ([`config.go:3134-3144`](../internal/config/config.go)). The Autotask and HaloPSA connectors require `https://` even on loopback ([`http.go:89-96`](../internal/notify/http.go)).
 - **Redirects.** The default client follows at most 5 redirects and rejects an HTTPS-to-HTTP downgrade, a cross-origin hop on a request that carries credential headers, and loopback, link-local or metadata targets ([`tls.go:216-262`](../internal/crypto/tls.go)). The Autotask and HaloPSA connectors follow no redirect at all, so a form body or API key never reaches another host ([`http.go:98-109`](../internal/notify/http.go)).
 - **Proxy.** The client honors `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` ([`tls.go:186-190`](../internal/crypto/tls.go)).
 - **Timeouts.** One HTTP client call is bounded at 15 seconds ([`http.go:39`](../internal/notify/http.go)). The dispatcher also bounds each attempt at 10 seconds ([`dispatch.go:22`](../internal/notify/dispatch.go)).
@@ -129,13 +129,13 @@ The Jira entry above carries `project` and `resolve_transition` in the query str
 
 ## Inbound status sync
 
-An on-call engineer closes the ServiceNow ticket. probectl resolves the incident and syncs that resolution to the other connectors, but **never echoes it back to the origin**. The ticket is already closed, and re-closing it could ping-pong between two systems. The webhook handler passes the provider name as the `source`. The dispatcher skips the connector with that name, and still marks the origin's link `resolved` so the mirror stays accurate ([`dispatch.go:116-125`](../internal/notify/dispatch.go), [`dispatch.go:340-358`](../internal/notify/dispatch.go), [`control/notify.go:318-322`](../internal/control/notify.go)). A resolution that starts in probectl uses source `api`, which matches no connector, so every linked system is resolved ([`incidents.go:654-661`](../internal/control/incidents.go)).
+An on-call engineer closes the ServiceNow ticket. probectl resolves the incident and syncs that resolution to the other connectors, but **never echoes it back to the origin**. The ticket is already closed, and re-closing it could ping-pong between two systems. The webhook handler passes the provider name as the `source`. The dispatcher skips the connector with that name, and still marks the origin's link `resolved` so the mirror stays accurate ([`dispatch.go:116-125`](../internal/notify/dispatch.go), [`dispatch.go:340-358`](../internal/notify/dispatch.go), [`control/notify.go:318-322`](../internal/control/notify.go)). A resolution that starts in probectl uses source `api`, which matches no connector, so every linked system is resolved ([`incidents.go:671-678`](../internal/control/incidents.go)).
 
 ### The webhook
 
 A **webhook** is an HTTP POST another system makes to you when something happens. Anyone who can reach the URL can attempt one, so probectl authenticates each delivery and does not use a session.
 
-`POST /ingest/itsm/{provider}/{id}` is mounted off `/v1`, like the change webhook ([`server.go:729-732`](../internal/control/server.go)). The served OpenAPI document declares two security schemes for it: a signature header or a token header. Session cookies and API bearer tokens do not authenticate it ([`openapi.json`](../internal/control/openapi.json), checked by [`openapi_itsm_test.go:11-62`](../internal/control/openapi_itsm_test.go)). The generated SDK (software development kit) method `IngestItsmStatus` takes only the provider, the ID and a body ([`sdk.gen.go:5804-5808`](../pkg/sdk/sdk.gen.go)), so a caller must add the webhook header itself. Its normal bearer token does not replace it.
+`POST /ingest/itsm/{provider}/{id}` is mounted off `/v1`, like the change webhook ([`server.go:739-742`](../internal/control/server.go)). The served OpenAPI document declares two security schemes for it: a signature header or a token header. Session cookies and API bearer tokens do not authenticate it ([`openapi.json`](../internal/control/openapi.json), checked by [`openapi_itsm_test.go:11-62`](../internal/control/openapi_itsm_test.go)). The generated SDK (software development kit) method `IngestItsmStatus` takes only the provider, the ID and a body ([`sdk.gen.go:6202-6206`](../pkg/sdk/sdk.gen.go)), so a caller must add the webhook header itself. Its normal bearer token does not replace it.
 
 Send one of:
 
@@ -151,7 +151,7 @@ The handler runs these steps in order ([`control/notify.go`](../internal/control
 | 1 | The body is at most 1 MiB for any credential ID. | `413`; `400` when unreadable |
 | 2 | The `id` is configured and its provider matches the URL (case-insensitive). | `401`, the same body for every authentication failure ([`change.go`](../internal/control/change.go)) |
 | 3 | The signature or token verifies. | `401`, before any lifecycle lookup or state change |
-| 4 | The authenticated credential's tenant is not suspended or offboarded. | `403`; `503` with code `tenant_quarantined` for a quarantined tenant ([`errors.go:133-139`](../internal/control/errors.go)); `503` when the lifecycle state cannot be read ([`tenantstatus.go:148-173`](../internal/control/tenantstatus.go)) |
+| 4 | The authenticated credential's tenant is not suspended or offboarded. | `403`; `503` with code `tenant_quarantined` for a quarantined tenant ([`errors.go:145-151`](../internal/control/errors.go)); `503` when the lifecycle state cannot be read ([`tenantstatus.go:148-173`](../internal/control/tenantstatus.go)) |
 | 5 | The body parses. | `400` |
 | 6 | The link lookup, the incident update and the audit record run in one tenant transaction. | `500` |
 
@@ -173,7 +173,7 @@ The `external_ref` is the reference probectl stored when it opened the object. F
 
 A valid status that is not a resolution, `acknowledged` included, is an accepted no-op. It does not acknowledge an alert or change the incident. An unknown external reference, an incident that is already resolved, and a duplicate delivery also return `202` with `"resolved": false` ([`control/notify.go:291-312`](../internal/control/notify.go)). A resolution sets the incident to resolved, writes an `incident.resolve` audit record with the actor `webhook:<provider>`, and then syncs the other connectors ([`control/notify.go:306-322`](../internal/control/notify.go)). The handler logs `itsm webhook ingested` with the provider, tenant and result ([`control/notify.go:323`](../internal/control/notify.go)).
 
-The offline API explorer builds its example body from the first documented payload alternative, which is the portable one ([`ApiDocsPage.tsx:281-285`](../web/src/routes/ApiDocsPage.tsx)). Replace its reference with the linked external reference before you send it. Webhook authentication is still required.
+The offline API explorer builds its example body from the first documented payload alternative, which is the portable one ([`ApiDocsPage.tsx:282-286`](../web/src/routes/ApiDocsPage.tsx)). Replace its reference with the linked external reference before you send it. Webhook authentication is still required.
 
 The handler uses the provider name from the URL as typed for the link lookup, so use the lowercase connector name ([`control/notify.go:292`](../internal/control/notify.go)).
 
@@ -205,13 +205,13 @@ The body has these fields ([`psa.go:29-47`](../internal/notify/psa.go)):
 
 The body holds **no** raw tenant ID, target, incident title, signal payload or credential ([`psa.go:49-51`](../internal/notify/psa.go), checked by `TestPSALifecycleContractIsSignedRedactedAndStable` at [`notify_test.go:476`](../internal/notify/notify_test.go)). The empty-secret case is refused before any request ([`psa.go:85-87`](../internal/notify/psa.go)).
 
-New correlated signals emit idempotent `update` transitions. An explicit `incident.write` resolve emits `resolve`. Setting the incident back to `open` emits `reopen` and is audited as `incident.reopen` ([`incidents.go:633-636`](../internal/control/incidents.go), [`audit_policy.go:363`](../internal/control/audit_policy.go)).
+New correlated signals emit idempotent `update` transitions. An explicit `incident.write` resolve emits `resolve`. Setting the incident back to `open` emits `reopen` and is audited as `incident.reopen` ([`incidents.go:650-653`](../internal/control/incidents.go), [`audit_policy.go:370`](../internal/control/audit_policy.go)).
 
 [Provider-plane](glossary.md#provider-plane) operators have no implicit write path into a tenant. Before they act as an authorized tenant principal they need the tenant-consented, time-bounded [break-glass](glossary.md#break-glass) flow ([`guardrails.md`](guardrails.md) G7-1, [Provider plane](provider-plane.md)).
 
 ### Autotask ticket mapping
 
-Set one `autotask` connector per tenant ([`config.go:3054-3058`](../internal/config/config.go)). The endpoint is the tenant's Autotask zone URL: `https`, no credentials, query or fragment, and a path that ends in `/atservicesrest/v1.0` ([`autotask.go:40-44`](../internal/notify/autotask.go), [`http.go:89-96`](../internal/notify/http.go)). The fourth field is a secret reference that resolves to a JSON document, which the control plane loads at startup. Unknown JSON fields and trailing documents are rejected ([`autotask.go:146-165`](../internal/notify/autotask.go)).
+Set one `autotask` connector per tenant ([`config.go:3123-3127`](../internal/config/config.go)). The endpoint is the tenant's Autotask zone URL: `https`, no credentials, query or fragment, and a path that ends in `/atservicesrest/v1.0` ([`autotask.go:40-44`](../internal/notify/autotask.go), [`http.go:89-96`](../internal/notify/http.go)). The fourth field is a secret reference that resolves to a JSON document, which the control plane loads at startup. Unknown JSON fields and trailing documents are rejected ([`autotask.go:146-165`](../internal/notify/autotask.go)).
 
 ```sh
 PROBECTL_NOTIFY_CONNECTORS='00000000-0000-4000-8000-000000000001|autotask|https://webservices4.autotask.net/atservicesrest/v1.0|env:AUTOTASK_CONNECTOR_JSON'
@@ -258,7 +258,7 @@ An Autotask workflow can instead send `{"external_ref":"12345","status":"resolve
 
 ### HaloPSA ticket mapping
 
-Set one `halopsa` connector per tenant ([`config.go:3054-3058`](../internal/config/config.go)). The endpoint is the HTTPS origin of the Halo instance, with no path. The fourth field is a secret reference that resolves to a JSON object ([`halopsa.go:54-82`](../internal/notify/halopsa.go), [`halopsa_auth.go:38-40`](../internal/notify/halopsa_auth.go)).
+Set one `halopsa` connector per tenant ([`config.go:3123-3127`](../internal/config/config.go)). The endpoint is the HTTPS origin of the Halo instance, with no path. The fourth field is a secret reference that resolves to a JSON object ([`halopsa.go:54-82`](../internal/notify/halopsa.go), [`halopsa_auth.go:38-40`](../internal/notify/halopsa_auth.go)).
 
 ```sh
 PROBECTL_NOTIFY_CONNECTORS='00000000-0000-4000-8000-000000000001|halopsa|https://tenant.halopsa.example.com|env:HALOPSA_CONNECTOR_JSON'
@@ -376,7 +376,7 @@ Autotask and HaloPSA use the reservation described above, so a lost create is re
 
 A provider call has a 10-second deadline per attempt, and the dispatcher makes three attempts with a short pause between them (50 ms, then 100 ms) ([`dispatch.go:20-25`](../internal/notify/dispatch.go), [`dispatch.go:509-523`](../internal/notify/dispatch.go)). A ticket create through the reservation path is attempted once per pass and is recovered by the next pass ([`dispatch.go:280-324`](../internal/notify/dispatch.go)). A failure is logged with the connector and incident, and never stops the other connectors ([`dispatch.go:259-262`](../internal/notify/dispatch.go)).
 
-The queue lives in the process. To cover a crash, `RunReconciler` runs at startup and then every minute ([`serve_runtime.go:664-670`](../cmd/probectl-control/serve_runtime.go)). For each tenant that has connectors it lists the tenant's incidents and compares each with its durable link. It then repairs a missed create, update, resolve or reopen, and polls ticket status ([`dispatch.go:425-479`](../internal/notify/dispatch.go)). The list holds the 500 most recently seen incidents of the tenant ([`control/notify.go:167-176`](../internal/control/notify.go), [`incidents.go:78-100`](../internal/store/incidents.go)), so an older incident that missed a transition is not repaired.
+The queue lives in the process. To cover a crash, `RunReconciler` runs at startup and then every minute ([`serve_runtime.go:682-688`](../cmd/probectl-control/serve_runtime.go)). For each tenant that has connectors it lists the tenant's incidents and compares each with its durable link. It then repairs a missed create, update, resolve or reopen, and polls ticket status ([`dispatch.go:425-479`](../internal/notify/dispatch.go)). The list holds the 500 most recently seen incidents of the tenant ([`control/notify.go:167-176`](../internal/control/notify.go), [`incidents.go:98-120`](../internal/store/incidents.go)), so an older incident that missed a transition is not repaired.
 
 If a crash happens after the receiver accepted a request but before probectl stored the link and revision, the receiver **must** honor the supplied idempotency key so the replay coalesces. The result is durable final-state convergence. It is not a transactional, exactly-once event outbox, and it does not deliver every brief intermediate state.
 
@@ -388,7 +388,7 @@ Each page or ticket that the dispatcher opens, resolves or reopens adds a `notif
 | --- | --- | --- |
 | `notify.delivery` | a link is created or changes status | `connector:<provider>` |
 | `notify.test_delivery` | an operator sends a test, recorded before the request ([`oncallapi.go:187-194`](../internal/control/oncallapi.go)) | the calling principal |
-| `incident.resolve`, `incident.reopen` | `PATCH /v1/incidents/{id}` ([`incidents.go:633-649`](../internal/control/incidents.go)) | the calling principal |
+| `incident.resolve`, `incident.reopen` | `PATCH /v1/incidents/{id}` ([`incidents.go:650-666`](../internal/control/incidents.go)) | the calling principal |
 | `incident.resolve` | an inbound webhook resolves the incident ([`control/notify.go:311-312`](../internal/control/notify.go)) | `webhook:<provider>` |
 | `incident.resolve` | status readback resolves the incident ([`control/notify.go:157-158`](../internal/control/notify.go)) | `connector:<provider>` |
 | `billing.psa.sync.requested`, `billing.psa.sync.result`, `billing.autotask.adjustment.requested`, `billing.autotask.adjustment.resolved` | PSA billing sync | `system:psa-billing` |
@@ -412,8 +412,8 @@ The outbound HMAC secret and the inbound secret are separate settings. Use a sec
 
 | Symptom | Cause | Where to look |
 | --- | --- | --- |
-| The control plane stops at startup with `PROBECTL_NOTIFY_CA_FILE must be a readable PEM bundle` | the CA file is unreadable or holds no certificate | [`config.go:1578-1580`](../internal/config/config.go) |
-| Startup error `entry N: ...` for a connector or inbound credential | wrong field count, unknown provider, plain `http` on a remote host, empty required secret, or a short inbound secret | [`config.go:3014-3112`](../internal/config/config.go) |
+| The control plane stops at startup with `PROBECTL_NOTIFY_CA_FILE must be a readable PEM bundle` | the CA file is unreadable or holds no certificate | [`config.go:1618-1620`](../internal/config/config.go) |
+| Startup error `entry N: ...` for a connector or inbound credential | wrong field count, unknown provider, plain `http` on a remote host, empty required secret, or a short inbound secret | [`config.go:3083-3181`](../internal/config/config.go) |
 | Log `notify: connector configuration is invalid; skipping` | the connector's JSON settings do not parse or fail a rule | [`control/notify.go:198-203`](../internal/control/notify.go) |
 | Log `notify: PROBECTL_NOTIFY_CA_FILE is unusable; on-call/ITSM delivery stays off` | the CA bundle failed to load when the dispatcher was built | [`control/notify.go:189-195`](../internal/control/notify.go) |
 | Log `notify: open failed` (or `resolve failed`, `update failed after retries`) with `HTTP <status>` | the provider rejected the request | [`http.go:28-35`](../internal/notify/http.go), [`dispatch.go:259-262`](../internal/notify/dispatch.go) |

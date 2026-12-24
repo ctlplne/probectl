@@ -82,8 +82,8 @@ Migration 0111 revoked the app role's write grant because migration 0007 gives
 The control plane re-checks this at boot: `tenant_governance` is in
 `appWriteFencedTables`, and `assertAppRoleWriteFence` refuses to start if the
 app role holds any write privilege on it
-([`posture.go:638-644`](../internal/tenancy/posture.go),
-[`posture.go:655-690`](../internal/tenancy/posture.go)). The general
+([`posture.go:651-657`](../internal/tenancy/posture.go),
+[`posture.go:668-703`](../internal/tenancy/posture.go)). The general
 provider-role model is in
 [Provider plane](provider-plane.md#the-database-role-holds-no-grant-on-telemetry).
 
@@ -120,8 +120,8 @@ the right to ask. It gives the app role no write on the table
 `tenant_governance` is in the provider-owned table list, so it is never copied
 into a tenant's silo schema, and the tenant erase engine deletes the row
 through the provider role after the tenant-owned data is gone
-([`tables.go:27-65`](../internal/tenancy/tables.go),
-[`tables.go:74-86`](../internal/tenancy/tables.go)).
+([`tables.go:27-66`](../internal/tenancy/tables.go),
+[`tables.go:75-87`](../internal/tenancy/tables.go)).
 
 ## Data classification
 
@@ -302,7 +302,7 @@ What happens inside, for the tenant export
 2. If that read fails, apply the default policy and mask the export anyway.
    The export fails closed: it never ships unmasked during a store fault. A
    subject export returns an error in the same case
-   ([`subject.go:588-591`](../internal/tenantlife/subject.go)).
+   ([`subject.go:609-612`](../internal/tenantlife/subject.go)).
 3. Mask if the request asked for it or if the tenant's `redact_export` is true.
 4. If masking is on and the tenant left `redact_from` empty, set its floor to
    `pii` while keeping tenant classification overrides and strategies.
@@ -331,9 +331,9 @@ structural, so it does not make unrelated configuration belong to that
 person. A matching row stays whole in a subject export, which is masked when
 masking is on. Erasure of the Postgres rows runs in one tenant transaction
 that first locks the tenant's audit stream
-([`subject.go:234-244`](../internal/tenantlife/subject.go),
-[`subject.go:465-481`](../internal/tenantlife/subject.go),
-[`subject.go:1232-1262`](../internal/tenantlife/subject.go)). The scope of
+([`subject.go:236-246`](../internal/tenantlife/subject.go),
+[`subject.go:467-483`](../internal/tenantlife/subject.go),
+[`subject.go:1256-1286`](../internal/tenantlife/subject.go)). The scope of
 those rules beyond this paragraph is in the lifecycle code. [Data retention](data-retention.md) and the
 [tenant offboarding runbook](runbooks/tenant-offboarding.md) describe them.
 
@@ -390,7 +390,7 @@ A tenant administrator manages its own policy from the core tenant
   `ai_remote_egress`, `redact_export`, `redact_from` (the effective value, `pii`
   when unset) and `classifications` (the effective class of every category)
   ([`governanceapi.go:66-106`](../internal/control/governanceapi.go),
-  [`v1.go:201`](../internal/control/v1.go)).
+  [`v1.go:196`](../internal/control/v1.go)).
 - `PUT /v1/governance/policy` needs `governance.write`. It sets
   `classifications`, `strategies`, `redact_from`, `redact_export` and
   `ai_remote_egress`, and returns the same view. An invalid `redact_from`, class
@@ -399,7 +399,7 @@ A tenant administrator manages its own policy from the core tenant
 
 The command line has matching subcommands: `probectl governance policy` and
 `probectl governance set-policy --body '<json>'`
-([`surfaces.go:398-403`](../internal/cli/surfaces.go)).
+([`surfaces.go:417-422`](../internal/cli/surfaces.go)).
 
 Send only what you want to change. On this route and on the provider's, a field
 you leave out stays as it is, a field you send replaces that field, and an empty
@@ -421,13 +421,13 @@ Audit: a `GET` is recorded as a sensitive read, and a `PUT` appends
 `governance.policy_set` to the tenant chain, with the old and new
 `ai_remote_egress`, `redact_export`, effective `redact_from` and `strategies`,
 and whether a policy existed before (`prior_policy_existed`)
-([`audit_policy.go:494-495`](../internal/control/audit_policy.go),
+([`audit_policy.go:526-532`](../internal/control/audit_policy.go),
 [`governanceapi.go`](../internal/control/governanceapi.go) `handleGovernancePolicyPut`).
 
 **Read-only license.** The `PUT` goes through `GatePolicyWrites`. Past the
 license grace period the policy stays readable, but an edit returns
 `403 license_read_only` before it reaches the store
-([`ee_attach.go:244`](../cmd/probectl-control/ee_attach.go),
+([`ee_attach.go:248`](../cmd/probectl-control/ee_attach.go),
 [`writegate.go:23-57`](../internal/govern/writegate.go),
 [`governanceapi.go:154-158`](../internal/control/governanceapi.go)). One edit
 always goes through: withdrawing consent (`ai_remote_egress` from true to
@@ -467,7 +467,7 @@ exercise the paths against a real stack.
 **remote** AI model. It defaults to false. The AI egress gate reads the column
 under the tenant's own scope; no row, no database, or a read error all mean
 denied, and the gate fails closed
-([`ai.go:176-198`](../internal/control/ai.go)). The gate reads the table
+([`ai.go:177-199`](../internal/control/ai.go)). The gate reads the table
 directly, so it applies whether or not the `governance` feature is licensed.
 Every edition can set it, through `PUT /v1/ai/consent` or the console
 ([Remote AI egress](ai-egress.md#turning-it-on)); this policy writes the same
@@ -504,13 +504,13 @@ one home.
 | Situation | What happens | Evidence |
 | --- | --- | --- |
 | Masking is not anonymization | `partial` keeps a network prefix and `hash` is unsalted, so a masked value can still link records. Use erasure when a value must go. | [`redact.go:91-105`](../internal/govern/redact.go), [`redact.go:70-73`](../internal/govern/redact.go) |
-| Policy store unreadable during an export | A tenant export masks at the default floor; a subject export returns an error | [`export.go:107-115`](../internal/tenantlife/export.go), [`subject.go:588-591`](../internal/tenantlife/subject.go) |
+| Policy store unreadable during an export | A tenant export masks at the default floor; a subject export returns an error | [`export.go:107-115`](../internal/tenantlife/export.go), [`subject.go:609-612`](../internal/tenantlife/subject.go) |
 | Policy store unreadable during telemetry ingest or provider viewing | Telemetry uses a restrictive redaction fallback; the provider governance view returns an error | [`redact.go:141-153`](../internal/govern/redact.go), [`governance.go:62-65`](../ee/provider/governance.go) |
 | A `PUT` leaves a field out | The field stays as it is; send `false`, an empty object or a new value to change it | [`edit.go`](../internal/govern/edit.go) |
 | Operator sets `ai_remote_egress` | `403 forbidden_tenant_consent` | [`handler.go:908-911`](../ee/provider/handler.go) |
 | License is read-only | Edits return `403 license_read_only`, except a bare consent withdrawal | [`writegate.go:46-57`](../internal/govern/writegate.go) |
-| Feature not licensed | Both routes return `404`, and the stored policy is not applied to exports | [`governanceapi.go:59-64`](../internal/control/governanceapi.go), [`ee_attach.go:231-245`](../cmd/probectl-control/ee_attach.go) |
-| App role regains a write grant | The control plane refuses to start | [`posture.go:686-690`](../internal/tenancy/posture.go) |
+| Feature not licensed | Both routes return `404`, and the stored policy is not applied to exports | [`governanceapi.go:59-64`](../internal/control/governanceapi.go), [`ee_attach.go:231-249`](../cmd/probectl-control/ee_attach.go) |
+| App role regains a write grant | The control plane refuses to start | [`posture.go:699-703`](../internal/tenancy/posture.go) |
 | Export column classified by name resolves to `none` | The value is returned untouched, with no secret scan | [`redact.go:413-418`](../internal/govern/redact.go) |
 | Export line that is not a JSON object | Passes through unmasked, including valid JSON arrays and scalars | [`redact.go:533-537`](../internal/govern/redact.go) |
 | Backups | A governed deletion clears live stores; backups expire on the operator's schedule | [Data retention](data-retention.md) |

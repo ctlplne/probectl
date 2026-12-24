@@ -41,7 +41,7 @@ that does it.
 
 | Step | What happens | Code |
 | --- | --- | --- |
-| 1. Declare | You set `agent.labels` (at least `site` and `region`) in the sensor's YAML (YAML Ain't Markup Language, a text config format), or the [Terraform](glossary.md#terraform) module sets them. The sensor sends them on its mTLS registration; the control plane validates and stores them on the agent's row. | [`agent/config.go`](../internal/agent/config.go) line 598, [`agentlabel/labels.go`](../internal/agentlabel/labels.go), [migration 0063](../migrations/0063_agent_coverage_labels.sql) |
+| 1. Declare | You set `agent.labels` (at least `site` and `region`) in the sensor's YAML (YAML Ain't Markup Language, a text config format), or the [Terraform](glossary.md#terraform) module sets them. The sensor sends them on its mTLS registration; the control plane validates and stores them on the agent's row. | [`agent/config.go`](../internal/agent/config.go) line 606, [`agentlabel/labels.go`](../internal/agentlabel/labels.go), [migration 0063](../migrations/0063_agent_coverage_labels.sql) |
 | 2. Define tests | You create tests on the server, or write `canaries:` in the sensor's YAML. | [Active testing](features/active-testing.md#the-test-definition) |
 | 3. Collect evidence | An authenticated, agent-bound result with an exact test ID enters a tenant-RLS [PostgreSQL](glossary.md#postgres) projection: up to 5,000 latest test/agent series and 2,048 recent rounds per tenant. The full-detail latest and history routes still have separate process-memory views. | [`coverage_evidence_consumer.go`](../internal/control/coverage_evidence_consumer.go), [`store/coverage_evidence.go`](../internal/store/coverage_evidence.go) |
 | 4. Join | A read joins every enabled test of the caller's tenant to every agent of that tenant that can run its probe family. | [`store/coverage.go`](../internal/store/coverage.go) lines 117-162 |
@@ -53,7 +53,7 @@ both sides of the join carry an explicit `tenant_id` predicate beside the
 database's own tenant isolation ([`store/coverage.go`](../internal/store/coverage.go)
 lines 111-115, [Isolation](isolation.md)). The read is local. It does no
 geolocation and no network lookup
-([`openapi.json`](../internal/control/openapi.json) line 12411).
+([`openapi.json`](../internal/control/openapi.json) line 13054).
 
 The coverage projection survives a control-plane restart and is shared across
 replicas. The consumer acknowledges a result only after its tenant-scoped
@@ -118,13 +118,13 @@ A sensor refuses loopback, private, link-local, multicast, unspecified,
 test carries the param `allow_private_targets` with the string value `true`
 ([`ssrf.go`](../internal/canary/ssrf.go) lines 40, 51-53, 59-93). Setting it needs the
 `test.allow_private` permission and is audited
-([`v1.go`](../internal/control/v1.go) line 637, [`auth.go`](../internal/control/auth.go) line 41). A
+([`v1.go`](../internal/control/v1.go) line 682, [`auth.go`](../internal/control/auth.go) line 42). A
 branch probe of an internal service needs that override.
 
 ## Native coverage cockpit
 
 Targets → **Where your tests look from** is the read-only coverage map for owned-vantage monitoring
-([`CoveragePanel.tsx`](../web/src/routes/CoveragePanel.tsx) line 281). It is
+([`CoveragePanel.tsx`](../web/src/routes/CoveragePanel.tsx) line 291). It is
 served by `GET /v1/coverage/vantages` (permissions `test.read` and `agent.read`:
 [`v1.go`](../internal/control/v1.go) line 54, [`coverage.go`](../internal/control/coverage.go) line 484)
 or by the command below.
@@ -134,7 +134,7 @@ probectl coverage vantages --json
 ```
 
 The command is a read-only wrapper over the route
-([`surfaces.go`](../internal/cli/surfaces.go) line 340). I did not run it
+([`surfaces.go`](../internal/cli/surfaces.go) line 348). I did not run it
 against a live control plane for this page, so no output is shown.
 
 Each row is one enabled test at one `region` and `site`
@@ -186,7 +186,7 @@ Rules that follow from the code:
   projection accepts only exact test IDs; legacy results without them cannot
   establish coverage after a restart.
 - Filters in the panel run in your browser and delete nothing
-  ([`CoveragePanel.tsx`](../web/src/routes/CoveragePanel.tsx) lines 184-194, 386-387).
+  ([`CoveragePanel.tsx`](../web/src/routes/CoveragePanel.tsx) lines 190-200, 393-394).
 
 ### Execution cadence
 
@@ -226,7 +226,7 @@ installed now, and nothing here assigns or rebalances work.
 ### Cross-plane coverage debt
 
 Targets → **What nothing watches yet** ([`CoveragePanel.tsx`](../web/src/routes/CoveragePanel.tsx)
-line 632) is served by `GET /v1/coverage/debt` and `probectl coverage debt --json`. It needs
+line 663) is served by `GET /v1/coverage/debt` and `probectl coverage debt --json`. It needs
 `test.read`, `agent.read` and `topology.read`
 ([`coverage_debt.go`](../internal/control/coverage_debt.go) lines 441-446). It
 returns one row per site or topology entity and per plane: `synthetic`, `path`,
@@ -268,8 +268,8 @@ A **probe pack** is a repeatable bundle of tests that every vantage in one class
 runs. It is an operating habit, not a new feature: you apply it with the
 sensor's `canaries:` config or with `probectl test create`. Parameter meanings
 are in [Active testing](features/active-testing.md#test-types); each name below
-is checked against the code in [`http.go`](../internal/canary/http.go) lines 126-142, [`dns.go`](../internal/canary/dns.go) lines 91-115,
-[`voice.go`](../internal/canary/voice.go) lines 89-99 and [`script.go`](../internal/browser/script.go).
+is checked against the code in [`http.go`](../internal/canary/http.go) lines 128-144, [`dns.go`](../internal/canary/dns.go) lines 91-115,
+[`voice.go`](../internal/canary/voice.go) lines 90-97 and [`script.go`](../internal/browser/script.go).
 
 **`edge-http`** proves user-facing availability and phase timing from each site.
 
@@ -325,7 +325,7 @@ POST /v1/a2a/mesh
 The mesh needs permission `agent.write`, at least two distinct sites and at most
 64. `mode` is `udp` (default) or `tcp`; `count` defaults to 5. One agent cannot
 stand for two sites ([`mesh.go`](../internal/a2a/mesh.go) lines 32, 126-176,
-[`v1.go`](../internal/control/v1.go) line 250). A sensor takes part only when
+[`v1.go`](../internal/control/v1.go) line 245). A sensor takes part only when
 its config sets `a2a.enabled: true`, which is off by default
 ([Active testing](features/active-testing.md#network-tests-and-agent-to-agent)).
 The tenant is the authenticated caller's tenant, never a body field. The `site`
@@ -351,18 +351,18 @@ canaries:
 
 Your probes show what your users see. Public outage feeds show what public
 observatories see. `GET /v1/outages` (permission `metrics.read`,
-[`v1.go`](../internal/control/v1.go) line 176) joins the two. The response keeps
+[`v1.go`](../internal/control/v1.go) line 171) joins the two. The response keeps
 them apart:
 
 - `vantage_events` are detections from your own tenant's results. A live one can
   carry `affected_tests`; ended historical episodes never do.
 - `events` are shared public events. Each carries the caller's `affected_tests`
   when a test matches; the field is absent otherwise, so the join is per tenant
-  ([`engine.go`](../internal/outage/engine.go) lines 46, 366-371).
+  ([`engine.go`](../internal/outage/engine.go) lines 49, 464-469).
 - `coverage_notes` say when feeds or scope resolution are off, and always state
   that coverage is your vantage points plus public data.
 
-Source: [`outageapi.go`](../internal/control/outageapi.go) lines 116-160. The
+Source: [`outageapi.go`](../internal/control/outageapi.go) lines 120-194. The
 fields, degraded modes and detection rules are in [Collective internet-outage
 view](outage.md); the feed sources and their terms are in [Open-data
 sources](opendata-sources.md). Do not copy them into a review: link them.
@@ -376,7 +376,7 @@ that touch this page, and who starts each one.
 | --- | --- | --- | --- |
 | A probe to its target | A test you define, run by a sensor in your network. | No test runs until one exists. The guard refuses private targets unless the test overrides ([`ssrf.go`](../internal/canary/ssrf.go) lines 40, 59-93). | Only some probes use TLS. The [HTTP](glossary.md#http) probe over `https` verifies the certificate and fails on a bad chain; `insecure_skip_verify=true` is refused ([`http.go`](../internal/canary/http.go)). A [DNS](glossary.md#dns) test with `transport` `dot` uses TLS 1.2 or later, and `doh` requires HTTPS with certificate validation and rejects redirects ([`dns.go`](../internal/canary/dns.go)). The [TCP](glossary.md#tcp-and-udp), UDP, [ICMP](glossary.md#icmp) and voice probes import no TLS ([`tcp.go`](../internal/canary/tcp.go), [`udp.go`](../internal/canary/udp.go), [`icmp.go`](../internal/canary/icmp.go), [`voice.go`](../internal/canary/voice.go)), and DNS over [UDP](glossary.md#tcp-and-udp) (User Datagram Protocol) is plain. TCP is Transmission Control Protocol. |
 | Public outage feeds (IODA, the Internet Outage Detection and Analysis project, and Cloudflare Radar) | The control plane's refresher, once at start and then every refresh interval, only once someone turned them on, in the console or with `PROBECTL_OUTAGE_FEEDS_ENABLED`. Direct Radar needs `PROBECTL_OUTAGE_RADAR_TOKEN`; a mirror can serve Radar without it ([`outageapi.go`](../internal/control/outageapi.go), [`feeds.go`](../internal/outage/feeds.go)). | Off ([`config.go`](../internal/config/config.go)). | The hardened client validates certificates ([`feeds.go`](../internal/outage/feeds.go)). `PROBECTL_OUTAGE_MIRROR` loads feeds from a local directory or your own HTTPS server instead. The Cloudflare token is never forwarded to the mirror; [`outage.md`](outage.md#what-leaves-your-network) owns that detail. |
-| [ASN](glossary.md#asn) lookup through Team Cymru | The control plane, once someone turned **Names of networks** on in the console or set `PROBECTL_FLOW_ENRICH_ASN`. | Off ([`config.go`](../internal/config/config.go) line 1308). | Plain [DNS](glossary.md#dns) TXT queries through the host's resolver, so no TLS applies ([`enrichment.go`](../internal/control/enrichment.go) line 85). Two query names: `<reversed-IP>.origin.asn.cymru.com` (`origin6` for IPv6) and `AS<asn>.asn.cymru.com` ([`cymru.go`](../internal/opendata/cymru.go) lines 50-51, 86-98, 133-134). The probe or flow addresses you look up leave in clear DNS. `PROBECTL_FLOW_ENRICH_ASN_FILE` replaces it with a local file and no lookup (`enrichment.go` lines 69-85). |
+| [ASN](glossary.md#asn) lookup through Team Cymru | The control plane, once someone turned **Names of networks** on in the console or set `PROBECTL_FLOW_ENRICH_ASN`. | Off ([`config.go`](../internal/config/config.go) line 1311). | Plain [DNS](glossary.md#dns) TXT queries through the host's resolver, so no TLS applies ([`enrichment.go`](../internal/control/enrichment.go) line 85). Two query names: `<reversed-IP>.origin.asn.cymru.com` (`origin6` for IPv6) and `AS<asn>.asn.cymru.com` ([`cymru.go`](../internal/opendata/cymru.go) lines 50-51, 86-98, 133-134). The probe or flow addresses you look up leave in clear DNS. `PROBECTL_FLOW_ENRICH_ASN_FILE` replaces it with a local file and no lookup (`enrichment.go` lines 69-85). |
 | `probectl vantage deploy` | You, from your own shell. | Plan only; `--apply` is explicit. | probectl opens no connection; Terraform and your cloud credentials do ([`vantage.go`](../internal/cli/vantage.go) lines 57-77). |
 
 Keys, defaults and the full list live in [Configuration](configuration.md#collective-internet-outage-view).
@@ -395,7 +395,7 @@ export PROBECTL_FLOW_ENRICH_ASN=true
 This keeps the no-phone-home default: telemetry never leaves the network unless
 you turn on a path in the table above. A failed feed keeps its last good events
 and reports `failed`; core monitoring continues
-([`refresher.go`](../internal/outage/refresher.go) lines 68-87,
+([`refresher.go`](../internal/outage/refresher.go) lines 70-92,
 [`outage.md`](outage.md#how-fetched-data-is-handled)). Open data is shared and
 ingested once, then scoped per tenant when you read it
 ([`outage.go`](../internal/outage/outage.go) lines 75-79).
@@ -429,7 +429,7 @@ Check these before you claim outside-in coverage:
 - Every critical target has at least two fresh owned vantages (`covered`), or the
   review table names the gap.
 - `GET /v1/results/latest` (permission `test.read`) shows fresh results for each
-  probe pack ([`v1.go`](../internal/control/v1.go) line 153).
+  probe pack ([`v1.go`](../internal/control/v1.go) line 148).
 - `POST /v1/a2a/mesh` succeeds for the sites you mesh-test.
 - `GET /v1/outages` returns `coverage_notes`, and you copy them into the review.
 - Public outage feeds are off, or you enabled them after reading each source's

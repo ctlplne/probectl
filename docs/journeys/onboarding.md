@@ -84,7 +84,7 @@ later in this journey: see [Step 5](#step-5-create-the-first-test).
 
 ## Step 3: grant the first admin and mint an API token
 
-A person created by first sign-in through single sign-on ([SSO](../glossary.md#sso)) gets no roles ([`auth.go`](../../internal/control/auth.go) lines 953 to 955), so a new deployment has nobody who can grant the
+A person created by first sign-in through single sign-on ([SSO](../glossary.md#sso)) gets no roles ([`auth.go`](../../internal/control/auth.go) lines 954 to 956), so a new deployment has nobody who can grant the
 first one. Two commands run on the control host, with database access, and fix
 that:
 
@@ -104,7 +104,7 @@ probectl me show
 ```
 
 You should see your tenant ID, user ID and permission keys. `me show` calls
-`GET /v1/me` ([`v1.go`](../../internal/control/v1.go) line 274).
+`GET /v1/me` ([`v1.go`](../../internal/control/v1.go) line 269).
 
 ## Step 4: enroll the first sensor
 
@@ -175,8 +175,8 @@ profile, which the Get started page reads from `deployment_profile` in `GET
 /v1/onboarding/progress`. After you create the test it shows a `test_sync:` block for
 that file. The server reports only
 `single`, `multi-tenant` and `regulated` and omits any other value
-([`onboardingapi.go`](../../internal/control/onboardingapi.go) lines 156 to
-166). Which value the block carries for each profile, and why, is in
+([`onboardingapi.go`](../../internal/control/onboardingapi.go) lines 157 to
+167). Which value the block carries for each profile, and why, is in
 [When to set `allow_private_targets: true`](../configuration.md#when-to-set-allow_private_targets-true).
 On a hosted install the sensor refuses a test against `127.0.0.1` or another private
 address, and counts it in
@@ -191,8 +191,8 @@ probectl --json result latest
 ```
 
 `GET /v1/results/latest` (permission `test.read`) returns it
-([`v1.go`](../../internal/control/v1.go) line 153) from an in-memory view of the
-latest result per series ([`resultview.go`](../../internal/control/resultview.go) lines 141 to 166). A successful HTTP check
+([`v1.go`](../../internal/control/v1.go) line 148) from an in-memory view of the
+latest result per series ([`resultview.go`](../../internal/control/resultview.go) lines 141 to 169). A successful HTTP check
 shows `"success": true`. A failed probe is also a result, with `"success":
 false`. The fields are listed in
 [Getting started, step 5](../getting-started.md#step-5-read-the-first-result).
@@ -203,8 +203,8 @@ The Get started page shows the same progress from server-side state.
 [`v1.go`](../../internal/control/v1.go) line 60). The page counts four
 steps, and the count ignores token and test creation; the **Install command**
 has a place of its own, before them
-([`onboardingapi.go`](../../internal/control/onboardingapi.go) lines 261 to
-273). Results are read in the `allowed(permTestRead) && s.latestResults != nil` branch of the handler:
+([`onboardingapi.go`](../../internal/control/onboardingapi.go) lines 262 to
+274). Results are read in the `allowed(permTestRead) && s.latestResults != nil` branch of the handler:
 
 | Step on the page | Counts when |
 | --- | --- |
@@ -228,7 +228,7 @@ lines 168 to 216). Making an install command is not one of the four.
 ## Optional: see the map and add a second plane
 
 The same result feeds the service map. Read it with `probectl topology show`
-(`GET /v1/topology`, [`v1.go`](../../internal/control/v1.go) line 167), and read
+(`GET /v1/topology`, [`v1.go`](../../internal/control/v1.go) line 159), and read
 [Topology and change](../features/topology-and-change.md) for how the graph is
 built. To add real host connections next to synthetic results, deploy the
 [eBPF](../glossary.md#ebpf) (extended Berkeley Packet Filter) sensor from

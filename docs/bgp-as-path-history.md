@@ -30,7 +30,7 @@ baseline starts a new epoch. An owned record's epoch is the routing generation.
 The paths differ in when they start. The visibility supervisor replays the
 sealed baseline and updates for a new monitor, so public history can begin
 before you saved the monitor
-([`bgp_visibility_supervisor.go:158-168`](../internal/control/bgp_visibility_supervisor.go)).
+([`bgp_visibility_supervisor.go:232-245`](../internal/control/bgp_visibility_supervisor.go)).
 Owned history starts only at the monitor's creation: the write selects monitors
 with `created_at <= observation time`
 ([`routing_change_writes.go:101`](../internal/store/routing_change_writes.go), [`bgp_as_path_history_owned.go:51`](../internal/store/bgp_as_path_history_owned.go)).
@@ -57,7 +57,7 @@ their original evidence
 
 The route is `GET /v1/bgp/visibility/{id}/paths`, in the `preview` lifecycle
 stage. It needs `events.read` ([`v1.go:129`](../internal/control/v1.go),
-[`openapi.json:12551`](../internal/control/openapi.json)). Replace `MONITOR_ID`
+[`openapi.json:13194`](../internal/control/openapi.json)). Replace `MONITOR_ID`
 with the monitor's UUID (universally unique identifier):
 
 ```sh
@@ -88,7 +88,7 @@ from the archive clock and the record number
 
 The response holds `monitor`, `items`, `coverage` (`retained_points` or
 `no_retained_points`), `effective_limit` and `next_cursor`
-([`bgp_as_path_history.go:84-101`, `:205-216`](../internal/control/bgp_as_path_history.go)).
+([`bgp_as_path_history.go:84-101`, `:202-213`](../internal/control/bgp_as_path_history.go)).
 
 ### Permissions
 
@@ -109,7 +109,7 @@ An [incident](glossary.md#incident) link joins a public record to a visibility i
 monitor, collector and archive. It joins an owned record to an incident on the
 same router and prefix that started within `PROBECTL_CHANGE_CORRELATION_WINDOW` before or after the observation (a baseline record gets no incident link)
 ([`bgp_as_path_incidents.go:53-61`](../internal/store/bgp_as_path_incidents.go),
-[`bgp_as_path_history.go:183-186`](../internal/control/bgp_as_path_history.go)).
+[`bgp_as_path_history.go:183-184`](../internal/control/bgp_as_path_history.go)).
 
 ### From an assistant
 
@@ -120,7 +120,7 @@ page a second time and refuses with 409 if the page changed, and the MCP
 server redacts the result with the tenant's egress redaction policy
 ([`mcp_bgp_as_path_history.go:31-81`](../internal/control/mcp_bgp_as_path_history.go),
 [`bgp_as_path_history.go:27-49`](../internal/ai/mcp/bgp_as_path_history.go),
-[`server.go:522`](../internal/ai/mcp/server.go)).
+[`server.go:541`](../internal/ai/mcp/server.go)).
 
 ## Interpret a path
 
@@ -162,7 +162,7 @@ A `coverage_gap` event marks where continuous history stops. Its
 `original.coverage` is `archive_gap`, `session_change` or `path_unavailable`
 (`bgp_as_path_history.go:74-82`, `:113-114`). For public data the supervisor
 then stops extending that collector's series until the next baseline
-(`bgp_visibility_supervisor.go:170-172`, `:184-191`).
+(`bgp_visibility_supervisor.go:247-249`, `:184-191`).
 An owned baseline is recorded only when the authenticated source reaches
 End-of-RIB, the marker that ends a router's initial table dump
 ([`bgp_as_path_history_owned.go:24`](../internal/store/bgp_as_path_history_owned.go)).
@@ -289,7 +289,7 @@ export under its publisher's terms.
   (`tenant_isolation`) on `tenant_id`
   ([`migrations/0244_bgp_as_path_history.sql:49-54`](../migrations/0244_bgp_as_path_history.sql)).
   The session sets `probectl.tenant_id` for each transaction
-  ([`tenancy.go:192`](../internal/tenancy/tenancy.go)).
+  ([`tenancy.go:222`](../internal/tenancy/tenancy.go)).
 - The read query names the tenant and monitor
   (`WHERE tenant_id=$1 AND monitor_id=$2`,
   [`bgp_as_path_history_read.go:104`](../internal/store/bgp_as_path_history_read.go)).
@@ -297,7 +297,7 @@ export under its publisher's terms.
   (`bgp_as_path_history.go:168`), so a monitor from another tenant returns 404.
 - The read runs in a repeatable-read, read-only tenant snapshot, and the
   current user's permissions are loaded in that snapshot
-  ([`tenancy.go:130-134`](../internal/tenancy/tenancy.go),
+  ([`tenancy.go:160-164`](../internal/tenancy/tenancy.go),
   `bgp_as_path_history.go:149-151`).
 - Deleting a monitor deletes its records (`ON DELETE CASCADE`,
   `0244_bgp_as_path_history.sql:33`). The code has no age-based deletion for

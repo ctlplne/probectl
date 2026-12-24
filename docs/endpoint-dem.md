@@ -47,20 +47,20 @@ The agent runs this loop until you stop it
    `tenant_id` ([`config.go`](../internal/endpoint/config.go), `Load` and
    `validate`). It then picks a delivery route: if `control.address` is set it
    runs the enrolled route, otherwise it publishes to the [message bus](glossary.md#message-bus)
-   ([`main.go`](../cmd/probectl-endpoint/main.go), lines 104 and 121-127).
+   ([`main.go`](../cmd/probectl-endpoint/main.go), lines 111 and 128-134).
 2. **Disclose.** It logs one line per data class it collects, then logs that it
    is starting ([`runtime.go`](../internal/endpoint/runtime.go), lines 57-62 and
    90-96).
 3. **Collect, at once and then every `interval`.** The collector reads Wi-Fi,
    traces the path to the host of the first target, derives the gateway from
    the first private hop, and times a session to every target
-   ([`collect.go`](../internal/endpoint/collect.go), `Collect`, lines 77-113).
+   ([`collect.go`](../internal/endpoint/collect.go), `Collect`, lines 78-117).
    Each reader is best effort. A reader that fails is recorded in the sample's
    `unavailable` list, and the rest of the sample still forms.
 4. **Attribute.** The attribution engine reads the full, unredacted sample
-   ([`collect.go`](../internal/endpoint/collect.go), line 115).
+   ([`collect.go`](../internal/endpoint/collect.go), line 119).
 5. **Redact.** The privacy policy clears the identifiers you did not allow
-   ([`collect.go`](../internal/endpoint/collect.go), line 116). Redaction runs after attribution so the verdict sees the
+   ([`collect.go`](../internal/endpoint/collect.go), line 120). Redaction runs after attribution so the verdict sees the
    whole path, and before the sample is mapped, so a cleared field never leaves
    the device.
 6. **Emit.** The sample becomes one result per signal and goes to the control
@@ -131,7 +131,7 @@ no path and no session to measure, so "nothing is wrong" only covers the layers
 that were seen. [Attribution](#attribution--is-it-wi-fi-isp-or-the-network)
 explains the rule. A bus-route agent can open a TLS metrics listener on loopback
 (`127.0.0.1:9468` when both metrics TLS files are configured,
-[`main.go`](../cmd/probectl-endpoint/main.go), lines 150-154, and
+[`main.go`](../cmd/probectl-endpoint/main.go), lines 157-161, and
 [`metrics.go`](../internal/agent/metrics/metrics.go), line 37); its keys are in
 [Configuration](configuration.md).
 
@@ -175,18 +175,18 @@ Three details decide how to read a number:
 - **Absent is not zero.** A `Have` flag travels with each Wi-Fi metric, so the
   system can tell "the device did not report this" from "it reported zero". A
   device with no Wi-Fi interface reports no Wi-Fi result at all
-  ([`map.go`](../internal/endpoint/map.go), lines 66-90).
+  ([`map.go`](../internal/endpoint/map.go), lines 69-93).
 - **Windows and `nmcli` report a percentage, not dBm.** The agent derives an
   approximate RSSI as `percent / 2 - 100` so attribution uses one scale
   ([`wifi_parse.go`](../internal/endpoint/wifi_parse.go), line 210).
 
 The session probe is one HTTP `GET` with the user agent `probectl-endpoint-dem`.
 It reads at most 1 MiB of the response and throws the body away, so no page
-content is kept ([`collect.go`](../internal/endpoint/collect.go), lines 176 and
-208). It dials afresh every sample so the DNS, connect and TLS times are real
-(line 200). A target must be a full URL such as `https://app.example.com`: a
+content is kept ([`collect.go`](../internal/endpoint/collect.go), lines 180 and
+212). It dials afresh every sample so the DNS, connect and TLS times are real
+(line 204). A target must be a full URL such as `https://app.example.com`: a
 target the HTTP client cannot parse becomes a failed session with the error
-text, not a collector fault (lines 171-175 and 201-205).
+text, not a collector fault (lines 175-179 and 205-209).
 
 ## Attribution — is it Wi-Fi, ISP or the network?
 
@@ -319,7 +319,7 @@ path never looks healthy.
 
 The sample also carries the reasons in `endpoint.unavailable`, for example
 `last_mile: traceroute: exit status 2` ([`collect.go`](../internal/endpoint/collect.go),
-lines 88, 100 and 103). The two attributes differ. `unmeasured` names the
+lines 89, 101 and 104). The two attributes differ. `unmeasured` names the
 layers. `unavailable` holds the error from a reader that failed. A device with
 no target configured has unmeasured layers and an empty `unavailable`, as the
 log above shows. The agent logs a warning when the set of unavailable signals
@@ -342,7 +342,7 @@ gateway is unmeasured too (the log above shows `local, isp, sessions`). Set
 destinations as absolute HTTPS URLs (at most 32, each at most 2048 bytes;
 credentials and URL fragments are refused). The first target drives the path trace, reduced to its host (`https://portal.example.com` becomes `portal.example.com`); every
 target gets a session probe ([`collect.go`](../internal/endpoint/collect.go),
-lines 61-70 and 120-134).
+lines 62-71 and 124-138).
 
 ### Tuning the thresholds
 
@@ -384,7 +384,7 @@ Two properties make this trustworthy:
 - **Drop on collect.** The collector clears a gated field after attribution
   and before the sample is mapped, sent or logged, so it never leaves the
   device, not even in a log line ([`collect.go`](../internal/endpoint/collect.go),
-  lines 115-116; [`privacy.go`](../internal/endpoint/privacy.go), `Apply`). The
+  lines 119-120; [`privacy.go`](../internal/endpoint/privacy.go), `Apply`). The
   macOS reader goes further and does not ask CoreWLAN for an SSID or BSSID you
   did not allow ([`wifi_darwin.go`](../internal/endpoint/wifi_darwin.go),
   line 33). The Linux and Windows readers receive the BSSID from the OS tool
@@ -400,8 +400,8 @@ treat as sensitive:
 - A result's **target** is copied to the wire and is not redacted. For the
   Wi-Fi result the target is the SSID, for the gateway result it is the gateway
   IP address, and for a session or attribution result it is your configured
-  target URL without its query, which may hold a token ([`map.go`](../internal/endpoint/map.go), lines 44, 84, 95, 104
-  and 117). The SSID and the gateway address are blank only when you turn their
+  target URL without its query, which may hold a token ([`map.go`](../internal/endpoint/map.go), lines 44, 87, 98, 107
+  and 120). The SSID and the gateway address are blank only when you turn their
   switches off.
 - A failed session carries the HTTP client's reason in `error_message`, without
   the URL ([`collect.go`](../internal/endpoint/collect.go), `reportedError`).
@@ -462,7 +462,7 @@ the repository proves for each system.
 Evidence, in order of the rows:
 
 - **Compiles.** `make endpoint-build` builds linux, darwin and windows on amd64
-  and arm64 with cgo off ([`Makefile`](../Makefile), lines 123-131), and `ci.yml`
+  and arm64 with cgo off ([`Makefile`](../Makefile), lines 124-132), and `ci.yml`
   runs it ([`ci.yml`](../.github/workflows/ci.yml), lines 395-396). The
   [`endpoint-package-standins.yml`](../.github/workflows/endpoint-package-standins.yml)
   workflow builds the macOS binary with cgo on, and the Windows x64 and Arm64
@@ -471,7 +471,7 @@ Evidence, in order of the rows:
   Linux and for Windows
   ([`build-release-binaries.sh`](../scripts/build-release-binaries.sh)). They
   package the Linux one as `.deb` and `.rpm` for amd64 and arm64
-  ([`release.yml`](../.github/workflows/release.yml), lines 713-735), and
+  ([`release.yml`](../.github/workflows/release.yml), lines 706-728), and
   publish a container image (line 229). No release step builds a macOS binary: reading the Wi-Fi there needs Apple's
   toolchain, and macOS refuses a download that no registered developer signed.
   Nor is there an installer for either system. The installer says so in its own words: "no signed
@@ -509,7 +509,7 @@ Evidence, in order of the rows:
   each tenant's fleet through the API, the command line and the console, and
   checks that each sees only its own device
   ([`shipped_linux_integration_test.go`](../internal/endpoint/shipped_linux_integration_test.go),
-  lines 38-110). So it proves the tenant-lane path. It does not exercise the
+  lines 25-57). So it proves the tenant-lane path. It does not exercise the
   shared lane or the registry-checked path, the enrolled route or a physical
   Wi-Fi radio. A second contract row states that no signed macOS or Windows build
   measuring its own executable identity has been exercised
@@ -576,17 +576,17 @@ records the decision ([threat model, B9](security/threat-model.md)).
    endpoint capability in its metadata, and the server confirms it before any
    frame flows. The call has a 15-second deadline
    ([`enrolled.go`](../cmd/probectl-endpoint/enrolled.go), lines 81-94;
-   [`client.go`](../internal/agent/client.go), lines 114-155;
-   [`service.go`](../internal/agenttransport/service.go), lines 465-477). The
+   [`client.go`](../internal/agent/client.go), lines 116-157;
+   [`service.go`](../internal/agenttransport/service.go), lines 466-478). The
    agent leaves the tenant and agent fields empty
    ([`emit.go`](../internal/endpoint/emit.go), lines 75-87).
 6. **The server overwrites identity.** The control plane refuses a frame whose
    type is not one of the five endpoint types, whose start time is not
    positive, or that carries a screenshot key. It then stamps the tenant and
    agent from the certificate over whatever the payload said
-   ([`service.go`](../internal/agenttransport/service.go), lines 543-550).
+   ([`service.go`](../internal/agenttransport/service.go), lines 544-551).
    It resolves the tenant's own endpoint lane from the database and publishes
-   there (lines 563-565 and 608-636).
+   there (lines 564-566 and 609-637).
 7. **Re-check on every call.** TLS checks a certificate once, at the
    handshake. The server also re-reads the certificate's expiry and the
    revocation list on every call, so a stream that outlives its certificate, or
@@ -611,28 +611,28 @@ are local assertions, so the control plane never trusts them by themselves
 `probectl.endpoint.results`: the time-series pipeline
 ([`consumer.go`](../internal/pipeline/consumer.go), line 272), the fleet cache
 and the durable event writer
-([`endpointview.go`](../internal/control/endpointview.go), lines 79-85 and
-152-158). Each one applies the same rule:
+([`endpointview.go`](../internal/control/endpointview.go), lines 81-87 and
+154-160). Each one applies the same rule:
 
 - **No binding, no consumption.** A consumer started without the registry
   binding returns an error and does not subscribe
-  ([`endpointview.go`](../internal/control/endpointview.go), lines 160-180).
+  ([`endpointview.go`](../internal/control/endpointview.go), lines 162-182).
   The shipped control plane wires the binding into both endpoint consumers
   ([`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go), lines
-  761-775).
+  811-825).
 - **A tenant lane names the tenant.** A message on a tenant's own namespaced
   lane is stamped with that lane's tenant, and its agent must be registered in
   that tenant ([`tenantverify.go`](../internal/pipeline/tenantverify.go), lines
-  393-405). A device sets the lane with `bus.namespace`.
+  399-411). A device sets the lane with `bus.namespace`.
 - **The shared lane is checked, or refused.** Three refusals apply there. First,
   when `PROBECTL_INGEST_STRICT_TENANT_LANES` is on, every message on the shared
   lane is refused ([`tenantverify.go`](../internal/pipeline/tenantverify.go),
-  lines 410-412). The deployment profile sets that key's default, and startup
+  lines 416-418). The deployment profile sets that key's default, and startup
   refuses a value of false under any profile other than `single`
-  ([`config.go`](../internal/config/config.go), lines 1140-1141 and 1688-1689).
+  ([`config.go`](../internal/config/config.go), lines 1167-1168 and 1729-1730).
   Second, when it is off, the claimed `(tenant, agent)` pair must exist in the
   agent registry, as UUIDs, and the tenant must not be offboarding or deleted
-  (lines 416-421; `Verify`, lines 187-266, and `gateTenantLifecycle`, line 268).
+  (lines 418-423; `Verify`, lines 189-268, and `gateTenantLifecycle`, line 270).
   Third, even with strict mode off, a shared-lane record whose tenant the router
   sends to its own lane is refused and counted, and a quarantined tenant's
   record is refused too
@@ -641,18 +641,18 @@ and the durable event writer
   `REJECTED record: its tenant is routed to its own bus lane but it arrived on the shared lane (fail closed)`. <!-- claim-exempt: quotes a literal log line; makes no claim -->
 - **A refused message is dropped.** The consumer logs the claimed tenant, the
   agent and the lane, and discards the message
-  ([`endpointview.go`](../internal/control/endpointview.go), lines 228-236).
+  ([`endpointview.go`](../internal/control/endpointview.go), lines 230-238).
 
 Read the shared-lane rule with its limit. The registry check stops a device
 from claiming a tenant or an agent that does not exist. It does not stop a
 holder of broker credentials who knows a registered pair from claiming it; the
 code comments name this residual
-([`tenantverify.go`](../internal/pipeline/tenantverify.go), lines 413-415). The
+([`tenantverify.go`](../internal/pipeline/tenantverify.go), lines 419-421). The
 residual exists only where the shared lane is accepted, which is the `single`
 profile, where the deployment holds one tenant (see the refusal in the bullet
 above). A tenant lane closes the gap in any case, because the lane, which the
 broker's access control isolates, names the tenant and a forged payload cannot
-override it (lines 369-377).
+override it (lines 375-383).
 
 ## Result schema → pipeline
 
@@ -690,8 +690,8 @@ first attempt, with growing, jittered waits. Then it publishes the original
 message to the endpoint lane's dead-letter topic. If that publish also fails, the
 consumer returns an error and does not commit the offset. A store failure
 therefore cannot acknowledge and lose an endpoint event
-([`endpointview.go`](../internal/control/endpointview.go), lines 123-128 and
-182-226; test
+([`endpointview.go`](../internal/control/endpointview.go), lines 125-130 and
+184-228; test
 [`endpoint_durable_test.go`](../internal/control/endpoint_durable_test.go),
 line 105).
 
@@ -699,7 +699,7 @@ Both endpoint consumers park failed records on the topic that
 `bus.DeadLetterTopicFor` returns:
 `probectl.deadletter.results.endpoint`, or the tenant's namespaced topic for a
 tenant lane ([`consumer.go`](../internal/pipeline/consumer.go), lines 708-716;
-[`endpointview.go`](../internal/control/endpointview.go), lines 184-234). An
+[`endpointview.go`](../internal/control/endpointview.go), lines 186-236). An
 unknown source topic is refused without acknowledging the source offset; replay
 therefore re-enters the same verified endpoint lane.
 
@@ -720,15 +720,15 @@ The control plane serves endpoints from a tenant-scoped **read-through
 snapshot**. A per-replica cache keeps the latest result per signal type for each
 endpoint. It holds at most 2,000 endpoints per tenant and 10 session targets
 per endpoint, and it evicts the stalest first
-([`snapshot.go`](../internal/endpoint/snapshot.go), lines 60-63 and 89-125).
+([`snapshot.go`](../internal/endpoint/snapshot.go), lines 63-66 and 92-128).
 `PROBECTL_ENDPOINTSTORE_MODE` selects the durable store and defaults to
 `memory`; `clickhouse` is the other value
-([`config.go`](../internal/config/config.go), line 1300). The control plane
+([`config.go`](../internal/config/config.go), line 1339). The control plane
 always builds the store and always starts both endpoint consumers, so in
 memory mode the durable consumer writes to an in-process store
 ([`store.go`](../internal/store/endpointstore/store.go), lines 72-75;
-[`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go), lines 302 and
-768-776). That store lives in process memory, so a restart empties it. The ClickHouse table
+[`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go), lines 319 and
+818-826). That store lives in process memory, so a restart empties it. The ClickHouse table
 `probectl_endpoint_events` is partitioned by `(tenant_id, day)` and ordered by
 `tenant_id` first
 ([`clickhouse.go`](../internal/store/endpointstore/clickhouse.go), lines 30
@@ -748,16 +748,16 @@ never loads another tenant's rows to do so.
 | `/endpoints` in the console | a fleet list and a per-endpoint detail view | `agent.read` |
 | `GET` and `POST /v1/inventory/views` | saved filter sets for the list | `agent.read`, and `agent.write` to create |
 
-Sources: [`v1.go`](../internal/control/v1.go), lines 155-158;
-[`endpointview.go`](../internal/control/endpointview.go), lines 255-285;
-[`surfaces.go`](../internal/cli/surfaces.go), line 386. A saved view stores
+Sources: [`v1.go`](../internal/control/v1.go), lines 150-153;
+[`endpointview.go`](../internal/control/endpointview.go), lines 257-313;
+[`surfaces.go`](../internal/cli/surfaces.go), line 405. A saved view stores
 filters, not endpoint rows, so opening one always re-queries the caller's own
 tenant ([`inventoryviews.go`](../internal/control/inventoryviews.go), lines
 14-18 and 44-70).
 
 The response carries `collector_running`. It is `false` when no endpoint
 store is wired, which tells an unwired consumer apart from a genuinely empty
-fleet (`endpointview.go`, lines 264-267 and 283).
+fleet (`endpointview.go`, lines 289-292 and 309).
 
 The fleet list shows the attribution verdict first (a slow endpoint reads as
 "slow: Wi-Fi / ISP / network"), then Wi-Fi strength and gateway and
@@ -792,13 +792,13 @@ session targets and attribution labels. Both are in
 [Configuration](configuration.md), and the retention model is in
 [Data retention](data-retention.md). Each sweep that deletes entries leaves a
 `lifecycle.retention_sweep` receipt
-([`tenantlife.go`](../internal/tenantlife/tenantlife.go), line 2018).
+([`tenantlife.go`](../internal/tenantlife/tenantlife.go), line 2083).
 
 ## Limits and design notes
 
 - **The gateway is derived, not pinged.** Its health comes from the first
   private hop of the path trace, so the agent needs no raw socket of its own
-  ([`endpoint.go`](../internal/endpoint/endpoint.go), lines 141-150). A
+  ([`endpoint.go`](../internal/endpoint/endpoint.go), lines 142-151). A
   dedicated gateway probe is a possible refinement. Without a target there is
   no trace, so there is no gateway reading.
 - **It is not real user monitoring and not packet capture.** Visitors'
@@ -810,7 +810,7 @@ session targets and attribution labels. Both are in
   connections from the device: the enrolled route dials the control plane's
   agent listener ([`enrolled.go`](../cmd/probectl-endpoint/enrolled.go), line
   45), and the direct-bus route publishes to the brokers
-  ([`main.go`](../cmd/probectl-endpoint/main.go), line 127). The enrolled route
+  ([`main.go`](../cmd/probectl-endpoint/main.go), line 134). The enrolled route
   is the one that sends results over the tenant-bound mTLS stream instead of
   the bus.
 - **It names a VPN by its interface.** `utun4` or `wg0` says which tunnel, not

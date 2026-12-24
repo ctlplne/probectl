@@ -21,7 +21,7 @@ The engine does not measure power. It reads no device and no meter. It uses
 the same [NetFlow](glossary.md#netflow) records that the cost engine reads
 and the same zone and owner rules, so the dollar view and the carbon view
 agree on who owns which traffic
-([`carbon.go`](../internal/carbon/carbon.go) lines 7 to 12 and 116 to 119).
+([`carbon.go`](../internal/carbon/carbon.go) lines 7 to 12 and 120 to 123).
 The cost engine's rules are described in
 [FinOps](finops.md#how-traffic-is-classified-and-priced) and
 [ownership and showback](finops.md#ownership-and-showback); this page does
@@ -37,9 +37,9 @@ network packages, because the cost package imports `internal/incident`,
 which pulls in more of the tree. So the claim rests on the call path, not on
 the import list. `Observe` and `Summary` call only the cost mapper's
 `Classify` and `Owner` and plain in-memory maps
-([`carbon.go`](../internal/carbon/carbon.go) lines 144 to 184 and 214 to 247).
+([`carbon.go`](../internal/carbon/carbon.go) lines 148 to 191 and 221 to 255).
 Those mapper methods parse an address with `net/netip` and compare it with
-the configured prefixes ([`cost.go`](../internal/cost/cost.go) lines 137 to 178).
+the configured prefixes ([`cost.go`](../internal/cost/cost.go) lines 138 to 179).
 None of this dials out. The consumer reads flow records from your own
 [message bus](glossary.md#message-bus) ([`carbonapi.go`](../internal/control/carbonapi.go) lines 134 to 139).
 The grid figure is a setting that you provide, so nothing is fetched and
@@ -50,7 +50,7 @@ nothing leaves the network by default
 ## The estimate, and its honesty
 
 Two multiplications turn bytes into energy and carbon
-([`carbon.go`](../internal/carbon/carbon.go) lines 149 and 150):
+([`carbon.go`](../internal/carbon/carbon.go) lines 153 and 154):
 
 ```text
 kWh   = (bytes / 1,000,000,000) x kWh-per-GB(traffic class)
@@ -84,7 +84,7 @@ The repository holds no other provenance for the numbers.
 
 The coefficients are in
 [`carbon.go`](../internal/carbon/carbon.go) lines 49 to 55 and the class rules are in
-[`cost.go`](../internal/cost/cost.go) lines 165 to 178. They are compiled in. No
+[`cost.go`](../internal/cost/cost.go) lines 166 to 179. They are compiled in. No
 setting changes them; only the grid figure is configurable
 ([`carbonapi.go`](../internal/control/carbonapi.go) line 46).
 
@@ -104,9 +104,9 @@ per-region split.
 
 Every response carries a `methodology` block. Its `measured` field is
 `false` in the code, set when the summary is built and not read from any
-input ([`carbon.go`](../internal/carbon/carbon.go) lines 75 to 81 and 224 to 229).
+input ([`carbon.go`](../internal/carbon/carbon.go) lines 75 to 81 and 232 to 237).
 `TestMethodologyHonesty` fails if it ever becomes true
-([`carbon_test.go`](../internal/carbon/carbon_test.go) lines 76 to 89).
+([`carbon_test.go`](../internal/carbon/carbon_test.go) lines 78 to 91).
 
 | Field | Meaning |
 | --- | --- |
@@ -126,7 +126,7 @@ code today reads device power, so the flag is `false` and stays `false`
 1. **Read flows.** The control plane starts one consumer on the
    [message bus](glossary.md#message-bus) flow topic when the engine is
    enabled ([`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go)
-   lines 824 to 832). Each replica uses its own consumer group, so every
+   lines 879 to 887). Each replica uses its own consumer group, so every
    replica holds the full totals
    ([`carbonapi.go`](../internal/control/carbonapi.go) lines 137 to 138;
    [`TestCostAndCarbonLanesArePerReplicaViewGroups`](../internal/control/costapi_test.go)).
@@ -146,13 +146,13 @@ code today reads device power, so the flag is `false` and stays `false`
    two multiplications, and adds the result to the tenant's class, service,
    team and hour buckets. The service and team come from the source
    address; an address with no owner rule goes to `(unattributed)`
-   ([`carbon.go`](../internal/carbon/carbon.go) lines 144 to 184).
+   ([`carbon.go`](../internal/carbon/carbon.go) lines 148 to 191).
 5. **Summarize.** A request for the summary copies the tenant's totals,
    sorts the trend by hour and attaches the methodology block
-   ([`carbon.go`](../internal/carbon/carbon.go) lines 214 to 247).
+   ([`carbon.go`](../internal/carbon/carbon.go) lines 221 to 255).
 
 The state is in memory, per tenant, behind a lock
-([`carbon.go`](../internal/carbon/carbon.go) lines 101 to 114). Two limits keep it
+([`carbon.go`](../internal/carbon/carbon.go) lines 104 to 117). Two limits keep it
 bounded. Each service and team map holds at most 1024 keys. After 1023
 distinct keys, new names go to a reserved `(other)` bucket, so overflow stays
 inside the cap; `(unattributed)` counts toward the 1024.
@@ -161,7 +161,7 @@ It does not cap the time span, so sparse data can cover more than 7 days. A
 flow older than every kept bucket is counted in the class, service and team
 totals but not in the trend, because its new bucket is the oldest and is
 removed at once
-([`carbon.go`](../internal/carbon/carbon.go) lines 95 to 99, 171 to 181 and 186 to 200;
+([`carbon.go`](../internal/carbon/carbon.go) lines 98 to 102, 178 to 188 and 193 to 207;
 [`TestBoundsAttributionKeys`](../internal/carbon/carbon_test.go)).
 
 ### Worked example: ten decimal gigabytes across zones
@@ -226,11 +226,11 @@ ok  	github.com/ctlplne/probectl/internal/control	0.765s
 ### API
 
 `GET /v1/carbon` returns the calling tenant's estimate. It needs the
-`metrics.read` permission ([`v1.go`](../internal/control/v1.go) line 178). The
+`metrics.read` permission ([`v1.go`](../internal/control/v1.go) line 173). The
 tenant comes from the caller's identity, never from the request
 ([`carbonapi.go`](../internal/control/carbonapi.go) lines 65 to 69). The audit
 policy records the read as a sensitive read
-([`audit_policy.go`](../internal/control/audit_policy.go) line 475). The route is
+([`audit_policy.go`](../internal/control/audit_policy.go) line 501). The route is
 described in the [OpenAPI document](../internal/control/openapi.json) as
 `getCarbon`.
 
@@ -243,7 +243,7 @@ The response has two shapes ([`carbonapi.go`](../internal/control/carbonapi.go) 
 - `{"carbon_running": true, "summary": {...}}` otherwise.
 
 The `summary` fields are these
-([`carbon.go`](../internal/carbon/carbon.go) lines 61 to 93):
+([`carbon.go`](../internal/carbon/carbon.go) lines 61 to 96):
 
 | Field | Content |
 | --- | --- |
@@ -285,7 +285,7 @@ usage: GET /v1/carbon [--query k=v] [--body JSON | --body-file <0600-file|->]
 ### Web interface
 
 The **Carbon / energy (estimate)** card sits at the bottom of the **Cost**
-page ([`CostPage.tsx`](../web/src/routes/CostPage.tsx) lines 350 and 355 to 440).
+page ([`CostPage.tsx`](../web/src/routes/CostPage.tsx) lines 338 and 344 to 434).
 It shows a badge labelled `estimate`, the total gCO2e and kWh, the volume
 in GiB, the grid figure and the coefficient source, and the sentence
 "coefficient-based estimate, not measured power". Below that, a table
@@ -316,12 +316,12 @@ private CIDRs cannot carry one tenant's labels into another tenant's summary.
 
 | Situation | What happens | Evidence |
 | --- | --- | --- |
-| The zone or owner setting is malformed | The control plane refuses to start; the code comment gives the reason: silently mis-attributed numbers are worse than none. | [`carbonapi.go`](../internal/control/carbonapi.go); [`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) lines 266 to 269; `TestBuildCarbonGatingAndFailClosed` |
+| The zone or owner setting is malformed | The control plane refuses to start; the code comment gives the reason: silently mis-attributed numbers are worse than none. | [`carbonapi.go`](../internal/control/carbonapi.go); [`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) lines 280 to 283; `TestBuildCarbonGatingAndFailClosed` |
 | A multi-tenant or regulated profile sets a deployment-wide zone or service map | The control plane refuses to start. The [CIDR](glossary.md#prefix) map has no tenant binding, so overlapping addresses could disclose a service/team label or skew a carbon class. | `TestBuildCarbonRejectsSharedAttributionMapsInMultiTenant`; [`carbonapi.go`](../internal/control/carbonapi.go) |
-| No zone rules are set | Every flow is class `unknown` at 0.01 kWh per GB, so the numbers are a single mid-band guess, not a locality split. | [`cost.go`](../internal/cost/cost.go) line 177; [`carbon.go`](../internal/carbon/carbon.go) line 54 |
+| No zone rules are set | Every flow is class `unknown` at 0.01 kWh per GB, so the numbers are a single mid-band guess, not a locality split. | [`cost.go`](../internal/cost/cost.go) line 178; [`carbon.go`](../internal/carbon/carbon.go) line 54 |
 | A flow batch fails tenant verification | The batch is dropped and counted; no tenant's totals change. | [`carbonapi.go`](../internal/control/carbonapi.go) lines 147 to 164 |
-| The control plane restarts | The totals live in memory, so the engine starts empty. With a unique per-process consumer group, a restarted process is a new group, and on [Kafka](glossary.md#kafka) a new group reads the topic from its start, so it rebuilds from whatever the broker still retains. Whether a deployment sets that unique group, and what [NATS](glossary.md#nats) does, is *(unverified: not traced)*. | [`carbon.go`](../internal/carbon/carbon.go) lines 101 to 114; [`viewgroup.go`](../internal/control/viewgroup.go) lines 20 to 60; [`kafka.go`](../internal/bus/kafka.go) lines 438 to 453 |
-| The grid setting is out of range | The loader reports an error; see Configuration for the range. | [`config.go`](../internal/config/config.go) lines 1520 and 2741 to 2757 |
+| The control plane restarts | The totals live in memory, so the engine starts empty. With a unique per-process consumer group, a restarted process is a new group, and on [Kafka](glossary.md#kafka) a new group reads the topic from its start, so it rebuilds from whatever the broker still retains. Whether a deployment sets that unique group, and what [NATS](glossary.md#nats) does, is *(unverified: not traced)*. | [`carbon.go`](../internal/carbon/carbon.go) lines 104 to 117; [`viewgroup.go`](../internal/control/viewgroup.go) lines 20 to 60; [`kafka.go`](../internal/bus/kafka.go) lines 438 to 453 |
+| The grid setting is out of range | The loader reports an error; see Configuration for the range. | [`config.go`](../internal/config/config.go) lines 1564 and 2809 to 2825 |
 
 Not built, by design of the current code:
 

@@ -30,25 +30,25 @@ repository shows it three ways:
 - The seeded default tenant is an ordinary tenant with a fixed identifier
   ([`tenancy.go:27-29`](../../internal/tenancy/tenancy.go)). It reads and writes
   through the same `tenancy.InTenant` wrapper as every other tenant
-  ([`tenancy.go:120`](../../internal/tenancy/tenancy.go)).
+  ([`tenancy.go:150`](../../internal/tenancy/tenancy.go)).
 - The deployment profile `PROBECTL_DEPLOYMENT_PROFILE` takes `single`,
   `multi-tenant` or `regulated`, and `single` is the default
-  ([`config.go:1139`](../../internal/config/config.go)). The profile does not
+  ([`config.go:1166`](../../internal/config/config.go)). The profile does not
   pick a different storage path. It sets the defaults for the [ClickHouse](../glossary.md#clickhouse) and bus
   protections: off under `single`, on under the other two
-  ([`config.go:1140-1141`](../../internal/config/config.go),
-  [`config.go:1331-1341`](../../internal/config/config.go)). The [Postgres](../glossary.md#postgres)
+  ([`config.go:1167-1168`](../../internal/config/config.go),
+  [`config.go:1370-1380`](../../internal/config/config.go)). The [Postgres](../glossary.md#postgres)
   row-security boot check (`AssertIsolationPosture`) runs in every profile
-  ([`builders.go:184`](../../cmd/probectl-control/builders.go)). A separate
+  ([`builders.go:187`](../../cmd/probectl-control/builders.go)). A separate
   login-role check (`AssertLoginRolePosture`,
-  [`posture.go:52-58`](../../internal/tenancy/posture.go)) can be relaxed only
+  [`posture.go:56-62`](../../internal/tenancy/posture.go)) can be relaxed only
   by the explicit, dangerous override `PROBECTL_DANGEROUS_ALLOW_SUPERUSER_DB`
-  ([`config.go:1173`](../../internal/config/config.go)). [Configuration](../configuration.md)
+  ([`config.go:1200`](../../internal/config/config.go)). [Configuration](../configuration.md)
   lists both keys.
 - A control plane that runs `single` refuses to start once Postgres holds more
   than one tenant, unless you turn the ClickHouse protections on yourself
-  ([`posture.go:877-890`](../../internal/tenancy/posture.go), called from
-  [`builders.go:193`](../../cmd/probectl-control/builders.go)).
+  ([`posture.go:890-903`](../../internal/tenancy/posture.go), called from
+  [`builders.go:196`](../../cmd/probectl-control/builders.go)).
 
 ## How the pieces fit
 
@@ -75,11 +75,11 @@ own way:
 | Store | Mechanism | Evidence |
 | --- | --- | --- |
 | Postgres (state) | Every tenant-owned table carries a non-null `tenant_id` and has `FORCE ROW LEVEL SECURITY` (row-level security, or [RLS](../glossary.md#rls)) with a `tenant_isolation` policy that matches the session's tenant. `FORCE` binds the table owner too. | [`0002_tenancy_core.sql:61-100`](../../migrations/0002_tenancy_core.sql) |
-| Postgres (access path) | `InTenant` assumes the non-superuser role `probectl_app` and sets the tenant for the transaction. No tenant in context returns `ErrNoTenant`. | [`tenancy.go:33-37`](../../internal/tenancy/tenancy.go), [`tenancy.go:120`](../../internal/tenancy/tenancy.go) |
-| Postgres (boot check) | At startup the control plane checks, inside a real `probectl_app` transaction, that the role is neither superuser nor `BYPASSRLS`, and that every table with a `tenant_id` column forces row security. A violation stops the start. | [`posture.go:35-58`](../../internal/tenancy/posture.go), [`builders.go:184`](../../cmd/probectl-control/builders.go) |
-| ClickHouse (events) | `tenant_id` leads the partition key. Under `multi-tenant` and `regulated`, tenant scoping on reads is on by default for every plane (`WithTenantScoping`). The row policy and reader login are described in [How each store enforces isolation](../isolation.md#how-each-store-enforces-isolation). | [`clickhouse.go:45`](../../internal/store/flowstore/clickhouse.go), [`clickhouse.go:372-377`](../../internal/store/flowstore/clickhouse.go), [`config.go:1331`](../../internal/config/config.go) |
-| Siloed Postgres | A per-tenant schema. Row security is recreated there as `FORCE` plus a `RESTRICTIVE` guard tied to the schema's tenant, so a stray permissive policy cannot open it. The boot check scans every schema. | [`planner.go:75-100`](../../ee/silo/planner.go), [`posture.go:130-141`](../../internal/tenancy/posture.go) |
-| Bus (message pipe) | A siloed tenant's topics sit in a namespace: `TopicFor("t-acme", "probectl.network.results")` gives `probectl.t-acme.network.results`. An invalid namespace is an error, never a fall back to the shared topic. | [`bus.go:301-321`](../../internal/bus/bus.go), [`isolation.go:151`](../../internal/tenancy/isolation.go) |
+| Postgres (access path) | `InTenant` assumes the non-superuser role `probectl_app` and sets the tenant for the transaction. No tenant in context returns `ErrNoTenant`. | [`tenancy.go:33-67`](../../internal/tenancy/tenancy.go), [`tenancy.go:150`](../../internal/tenancy/tenancy.go) |
+| Postgres (boot check) | At startup the control plane checks, inside a real `probectl_app` transaction, that the role is neither superuser nor `BYPASSRLS`, and that every table with a `tenant_id` column forces row security. A violation stops the start. | [`posture.go:35-62`](../../internal/tenancy/posture.go), [`builders.go:187`](../../cmd/probectl-control/builders.go) |
+| ClickHouse (events) | `tenant_id` leads the partition key. Under `multi-tenant` and `regulated`, tenant scoping on reads is on by default for every plane (`WithTenantScoping`). The row policy and reader login are described in [How each store enforces isolation](../isolation.md#how-each-store-enforces-isolation). | [`clickhouse.go:47`](../../internal/store/flowstore/clickhouse.go), [`clickhouse.go:374-379`](../../internal/store/flowstore/clickhouse.go), [`config.go:1370`](../../internal/config/config.go) |
+| Siloed Postgres | A per-tenant schema. Row security is recreated there as `FORCE` plus a `RESTRICTIVE` guard tied to the schema's tenant, so a stray permissive policy cannot open it. The boot check scans every schema. | [`planner.go:75-101`](../../ee/silo/planner.go), [`posture.go:164-175`](../../internal/tenancy/posture.go) |
+| Bus (message pipe) | A siloed tenant's topics sit in a namespace: `TopicFor("t-acme", "probectl.network.results")` gives `probectl.t-acme.network.results`. An invalid namespace is an error, never a fall back to the shared topic. | [`bus.go:302-322`](../../internal/bus/bus.go), [`isolation.go:151`](../../internal/tenancy/isolation.go) |
 | Object store | A siloed or hybrid tenant's artifacts use the key prefix `silo/<tenant-id>`. A pooled tenant keeps `tenant/<id>/`. | [`isolation.go:159-162`](../../internal/tenancy/isolation.go) |
 
 Physical separation stacks on top of the pooled scoping and never replaces it.
@@ -87,11 +87,11 @@ The router that picks a tenant's stores must fail closed. A routing error
 surfaces as an error, and a siloed tenant never drops back to the shared stores
 ([`isolation.go:77-80`](../../internal/tenancy/isolation.go)). A tenant that the
 registry does not know is refused
-([`router.go:238-244`](../../ee/silo/router.go)).
+([`router.go:239-245`](../../ee/silo/router.go)).
 
 The cross-tenant isolation gate runs with `make test-isolation`, which runs
 `go test -tags=isolation -race -count=1 -timeout 60m ./...`
-([`Makefile:177-179`](../../Makefile)). The suite includes
+([`Makefile:178-180`](../../Makefile)). The suite includes
 `TestCrossTenantIsolation`, which shows that a predicate-free query still returns
 only the caller's rows
 ([`isolation_gate_test.go:68`](../../internal/tenancy/isolation_gate_test.go)),
@@ -182,7 +182,7 @@ query limits, and counts what it sheds, so the damage stops at that tenant.
 Fairness enforcement is core and runs in every edition. The license table says
 so ([`license.go:108-111`](../../internal/license/license.go)), and the control
 plane builds the gate whatever the license is
-([`serve_runtime.go:503`](../../cmd/probectl-control/serve_runtime.go)). The
+([`serve_runtime.go:521`](../../cmd/probectl-control/serve_runtime.go)). The
 limits, their defaults and the `/v1/fairness` accounting are on the
 [fairness page](../fairness.md) and in [Configuration](../configuration.md).
 
@@ -208,8 +208,8 @@ The table `tierFeatures` decides each tier's feature set
 
 White-label branding has no feature of its own. The provider-plane seam builds
 it, so it needs `provider_plane`
-([`ee_attach.go:267`](../../cmd/probectl-control/ee_attach.go),
-[`ee_attach.go:296`](../../cmd/probectl-control/ee_attach.go)). Enterprise gets
+([`ee_attach.go:271`](../../cmd/probectl-control/ee_attach.go),
+[`ee_attach.go:300`](../../cmd/probectl-control/ee_attach.go)). Enterprise gets
 siloed and hybrid isolation but not the provider plane, metering or branding.
 [Editions](../editions.md) holds the full table and the license file format.
 
@@ -226,7 +226,7 @@ How a license is checked and what happens when it lapses:
   siloed isolation, metering and the provider plane
   ([`ee_attach.go:71`](../../cmd/probectl-control/ee_attach.go),
   [`ee_attach.go:144`](../../cmd/probectl-control/ee_attach.go),
-  [`ee_attach.go:267`](../../cmd/probectl-control/ee_attach.go)).
+  [`ee_attach.go:271`](../../cmd/probectl-control/ee_attach.go)).
   A feature without a license behaves like a disabled flag.
 - **Expiry.** `GracePeriod` is 30 days
   ([`license.go:194`](../../internal/license/license.go)). Before expiry the
@@ -243,7 +243,7 @@ How a license is checked and what happens when it lapses:
   the interface. Admin → Editions (`GET /v1/editions`) is the one place that
   lists what exists and what your file grants
   ([`editions.md`](../editions.md#unlicensed-ux),
-  [`v1.go:179`](../../internal/control/v1.go)).
+  [`v1.go:174`](../../internal/control/v1.go)).
 
 ## Provider plane, console and break-glass
 
@@ -275,11 +275,11 @@ operator, a tenant, a reason and a scope, and it carries an
 consents to it, and each access is written to the provider audit stream before
 data is returned ([`provider.go:21-23`](../../ee/provider/provider.go)). The
 maximum lifetime is `PROBECTL_PROVIDER_BREAKGLASS_MAX_TTL_MINUTES`
-([`config.go:1526`](../../internal/config/config.go)); the request, consent and
+([`config.go:1570`](../../internal/config/config.go)); the request, consent and
 audit steps are on the [provider plane page](../provider-plane.md#break-glass-the-only-path-to-tenant-telemetry).
 
 Without the `provider_plane` license feature, the handler is never attached
-([`ee_attach.go:267`](../../cmd/probectl-control/ee_attach.go)). The
+([`ee_attach.go:271`](../../cmd/probectl-control/ee_attach.go)). The
 [provider console](../provider-console.md) is the web screen for the plane.
 
 ## White-label and metering
@@ -306,8 +306,8 @@ exported by the operator and not sent anywhere by probectl. See
   row-security boot check never turns off (the login-role check has the override named above). `single` with several tenants is refused at boot,
   and the `multi-tenant` profile adds stricter requirements, such as durable
   stores and verified Transport Layer Security ([TLS](../glossary.md#tls)) to the datastores
-  ([`config.go:1688-1692`](../../internal/config/config.go),
-  [`config.go:1919-1934`](../../internal/config/config.go)).
+  ([`config.go:1729-1733`](../../internal/config/config.go),
+  [`config.go:1987-2002`](../../internal/config/config.go)).
 - Residency, schema upgrades across silos and the object-store namespace limits
   belong to the isolation page; this page does not repeat them.
 - When a tenant cannot be established, a path returns nothing. Empty results are

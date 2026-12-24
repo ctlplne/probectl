@@ -77,7 +77,7 @@ listed in [When coverage is unknown](#when-coverage-is-unknown).
 
 The reference windows are the same clock one week earlier. The default is
 **Same time last week** ([`FlowDDoSAssessmentCard.tsx`](../web/src/routes/FlowDDoSAssessmentCard.tsx)
-line 169; [`ddos_assessment.go`](../internal/flow/ddos_assessment.go) lines 65-72). Select **Representative week from the last four** when
+line 169; [`ddos_assessment.go`](../internal/flow/ddos_assessment.go) lines 65-80). Select **Representative week from the last four** when
 one unusual week could distort the comparison. That mode reads the same
 windows from each of the four earlier weeks. It needs at least three of the
 four to be complete and comparable, then selects the original week whose bytes
@@ -112,7 +112,7 @@ then classifies what it found:
 
 | Class | Requires | Confidence |
 | --- | --- | --- |
-| `tcp_syn_pressure` | SYN-only (synchronize flag) packets (TCP flag bit `0x02` set and bits `0x15` clear, [`flow_ddos_projection.go`](../internal/control/flow_ddos_projection.go) line 423) reach the configured share of current packets and grow against the historical upper bound | corroborated |
+| `tcp_syn_pressure` | SYN-only (synchronize flag) packets (TCP flag bit `0x02` set and bits `0x15` clear, [`flow_ddos_projection.go`](../internal/control/flow_ddos_projection.go) line 458) reach the configured share of current packets and grow against the historical upper bound | corroborated |
 | `udp_reflection_suspected` | One [UDP](glossary.md#tcp-and-udp) (User Datagram Protocol) source port in the set 53 (`dns`), 123 (`ntp`), 389 (`cldap`), 1900 (`ssdp`) or 11211 (`memcached`) reaches the share and grows | tentative |
 | `mixed_network_vector_pressure` | Short windows only: two or more independent vectors each grow, together reach the share and account for more of the packets than their historical upper bound | tentative |
 | `distributed_destination_pressure` | Ingress to a prefix shorter than a host, with more observed addresses than the reference and at least the configured minimum | corroborated |
@@ -145,19 +145,19 @@ Several rules protect the decision from missing data:
   removes the packet estimates of exporter and sampling-rate groups that have
   fewer original records than the configured minimum. The share uses the
   complete packet total ([`flow_ddos_projection.go`](../internal/control/flow_ddos_projection.go)
-  lines 130-184 and 464-479).
+  lines 166-220 and 499-514).
 
 An open short-window episode stays bound to the protected prefix, and both
 windows must still qualify for it to stay active. Two different specific
 vectors in adjacent windows also open an episode
-([`ddos_episodes.go`](../internal/alert/ddos_episodes.go) lines 73-98).
+([`ddos_episodes.go`](../internal/alert/ddos_episodes.go) lines 74-99).
 
 ### Corroborate with application evidence
 
 For generic ingress pressure on one host, bind an [HTTP](glossary.md#http) (Hypertext Transfer Protocol) telemetry service name
 and a TCP port. The binding requires an exact ingress host, a service name and
 a positive port ([`ddos_assessment.go`](../internal/flow/ddos_assessment.go)
-lines 97-102). Reading the application evidence needs current `metrics.read`
+lines 113-118). Reading the application evidence needs current `metrics.read`
 access, checked again when the episode is committed
 ([`flow_ddos_application.go`](../internal/control/flow_ddos_application.go)
 lines 59-87; [`alert_ddos_source.go`](../internal/control/alert_ddos_source.go)
@@ -231,7 +231,7 @@ state. The same happens when a rule has an application binding and a volume
 finding has no application observation at all. The preview then shows the
 measured flow pressure and the line "Application evidence is unavailable for
 the configured TCP listener" ([`FlowDDoSAssessmentCard.tsx`](../web/src/routes/FlowDDoSAssessmentCard.tsx)
-lines 293-294 and 316).
+lines 294-295 and 317).
 
 The [OpenTelemetry](glossary.md#opentelemetry) Protocol ([OTLP](glossary.md#otlp))
 ingest path redacts span attribute values through the tenant's governance policy before it stores the span.
@@ -292,7 +292,7 @@ records still count in the window where they end, and the receipt retains the
 end-time totals from the pinned view
 ([`explorer_seasonal_flow_sql.go`](../internal/store/flowstore/explorer_seasonal_flow_sql.go)
 lines 70-78; [`flow_ddos_projection.go`](../internal/control/flow_ddos_projection.go)
-lines 194-242).
+lines 230-278).
 
 ## Confirm the incident
 
@@ -374,7 +374,7 @@ vendors' devices, so try them on one address first.
 Routing proposals are available only on an ingress receipt, to a user who holds
 `remediation.propose`
 ([`IncidentDDoSReceipt.tsx`](../web/src/routes/IncidentDDoSReceipt.tsx) line
-163; [`IncidentRoom.tsx`](../web/src/routes/IncidentRoom.tsx) lines 304 and 734). The
+163; [`IncidentRoom.tsx`](../web/src/routes/IncidentRoom.tsx) lines 323 and 774). The
 facts about previews, review expiry and FlowSpec profiles live in
 [DDoS mitigation evidence](ddos-mitigation.md#file-and-approve-a-routing-review).
 A routing proposal needs a receipt from a rule with a 1, 2 or 5 minute window.
@@ -411,7 +411,7 @@ The steps for the responder are:
    [Remediation](remediation.md#approval-checks). Rejecting needs
    `remediation.approve` but not an interactive session: only approval refuses a
    bearer token ([`remediationapi.go`](../internal/control/remediationapi.go)
-   lines 143-149; [`v1.go`](../internal/control/v1.go) lines 382-383). The RTBH approval request
+   lines 143-149; [`v1.go`](../internal/control/v1.go) lines 422-423). The RTBH approval request
    carries the reviewed `review_fingerprint`, and the service rechecks the
    current evidence before it records the decision
    ([`remediationapi.go`](../internal/control/remediationapi.go) lines 162-171;
@@ -473,8 +473,8 @@ template can propagate to peers and other upstreams (same file, lines 31-53).
 
 Run `probectl remediation rtbh-templates` to read the catalog from the
 authorized control plane. The route needs `remediation.propose`
-([`v1.go`](../internal/control/v1.go) line 360; [`surfaces.go`](../internal/cli/surfaces.go)
-line 564). Use the exact community and `upstream_template_id` from its response
+([`v1.go`](../internal/control/v1.go) line 395; [`surfaces.go`](../internal/cli/surfaces.go)
+line 601). Use the exact community and `upstream_template_id` from its response
 in the preview call. When no published template matches your agreement, use the
 community from your verified routing policy. The community must be two numbers
 from 0 to 65535 with no leading zeros, joined by a colon
@@ -501,7 +501,7 @@ receipt fingerprint
 130-156). Open that definition in Dashboards, and select **Generate CSV** (comma-separated values) or
 **Generate PDF** (portable document format) for an immediate pack
 ([`DashboardReportingCard.tsx`](../web/src/routes/DashboardReportingCard.tsx)
-line 786). The service checks current access to the underlying receipt again at
+line 799). The service checks current access to the underlying receipt again at
 generation and again when the report is published and when it is downloaded; it needs `incident.read`
 and `alert.read`
 ([`ddos_report_pack.go`](../internal/control/ddos_report_pack.go) lines 69-71;
@@ -524,7 +524,7 @@ decisions table is left out
 To let a [managed service provider (MSP)](glossary.md#msp) operator queue a run, create a report schedule
 and enable **Allow provider-triggered DDoS incident reports for this
 schedule** ([`DashboardReportingCard.tsx`](../web/src/routes/DashboardReportingCard.tsx)
-lines 756-777). The checkbox appears only when the control plane reports
+lines 769-790). The checkbox appears only when the control plane reports
 `provider_trigger_available`, which it does when the provider service is
 attached ([`dashboardreporting.go`](../internal/control/dashboardreporting.go)
 line 809). The tenant can clear that consent on its schedule
@@ -599,9 +599,9 @@ replay corpus, alert outcomes and measurement limits.
 
 | Action | Permission or role | Evidence |
 | --- | --- | --- |
-| Read the original traffic receipt (API) | `alert.read` | [`v1.go`](../internal/control/v1.go) line 337 |
+| Read the original traffic receipt (API) | `alert.read` | [`v1.go`](../internal/control/v1.go) line 368 |
 | Read the DDoS incident report | `incident.read` | [`v1.go`](../internal/control/v1.go) line 70 |
-| Run an ad-hoc assessment | `ai.query` | [`v1.go`](../internal/control/v1.go) line 221 |
+| Run an ad-hoc assessment | `ai.query` | [`v1.go`](../internal/control/v1.go) line 216 |
 | Read application evidence | `metrics.read` | [`flow_ddos_application.go`](../internal/control/flow_ddos_application.go) line 84 |
 | Queue provider DDoS reports | provider operator role | [`handler.go`](../ee/provider/handler.go) lines 191-192 |
 

@@ -253,7 +253,7 @@ unless you set `PROBECTL_ENDPOINT_METRICS_*`, and then both a TLS
 certificate and key are required ([Configuration](configuration.md)). With no address
 set, the metrics listener takes an operating-system-assigned port on `127.0.0.1`, so each
 signed-in user's launcher can run on the same device at once
-([`main.go:162-164`](../cmd/probectl-endpoint/main.go)).
+([`main.go:169-171`](../cmd/probectl-endpoint/main.go)).
 
 ### Linux packages and the Ansible role
 

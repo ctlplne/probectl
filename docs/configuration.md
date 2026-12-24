@@ -497,11 +497,11 @@ The loader reads at most 1 MiB, and it refuses the file when:
 - `security.allow_insecure_skip_verify` is set. That key survives only to give
   an old file a clear error: outbound certificate checks cannot be turned off.
 
-([`config.go:32`, `:326-373`, `:579-587`](../internal/agent/config.go).)
+([`config.go:32`, `:326-373`, `:587-595`](../internal/agent/config.go).)
 
 The agent does **not** configure its own tenant or ID. Both come from its mTLS
 client certificate (see [Agent transport](#agent-transport)), so editing the file
-cannot point an agent at another tenant ([`config.go:181-183`](../internal/agent/config.go)).
+cannot point an agent at another tenant ([`config.go:183-185`](../internal/agent/config.go)).
 
 #### Labels
 
@@ -546,7 +546,7 @@ This page holds the keys and the checks the loader makes.
 
 Setting any evidence key turns the block on. The loader then requires all of
 these, and refuses the file with a `config:` error when one is missing
-([`config.go:217-235`, `:603-627`](../internal/agent/config.go),
+([`config.go:217-235`, `:611-635`](../internal/agent/config.go),
 [`identity.go:526-537`](../internal/agent/identity.go)):
 
 - `control_addr`, `cert_file`, `key_file` and `ca_file` together;
@@ -559,7 +559,7 @@ these, and refuses the file with a `config:` error when one is missing
   certificate renews itself.
 
 The evidence certificate must name the same tenant and agent as the ordinary
-certificate ([`main.go:200-219`](../cmd/probectl-agent/main.go)). Missing or
+certificate ([`main.go:208-227`](../cmd/probectl-agent/main.go)). Missing or
 unresolved evidence never stops tests, heartbeats or raw results
 ([`entity_site.go:115-118`](../internal/agent/entity_site.go)).
 
@@ -600,7 +600,7 @@ removed. The consent record is in
 
 A few environment variables override single YAML fields. They suit containers,
 where mounting a whole file is awkward. A variable overrides the file only when
-it is non-empty ([`config.go:412-447`](../internal/agent/config.go)).
+it is non-empty ([`config.go:418-454`](../internal/agent/config.go)).
 
 | Variable | Overrides (YAML) | Meaning |
 | -------- | ---------------- | ------- |
@@ -647,8 +647,8 @@ it is non-empty ([`config.go:412-447`](../internal/agent/config.go)).
 | `PROBECTL_AGENT_LOG_LEVEL` | — | `debug`, `info` (default), `warn` or `error` |
 | `PROBECTL_AGENT_LOG_FORMAT` | — | `json` (default) or `text` |
 
-([`config.go:26-34`, `:270-289`, `:457-511`, `:638-662`](../internal/agent/config.go),
-[`main.go:78-91`](../cmd/probectl-agent/main.go),
+([`config.go:26-34`, `:270-289`, `:457-511`, `:646-670`](../internal/agent/config.go),
+[`main.go:84-97`](../cmd/probectl-agent/main.go),
 [`s3.go:63-64`](../internal/objectstore/s3.go),
 [`api_transaction_run.go:19`](../internal/browser/api_transaction_run.go).)
 
@@ -662,8 +662,8 @@ These YAML keys have no environment variable:
 | `tls.server_name` | (none) | overrides the name checked against the control plane's server certificate |
 | `identity.auto_rotate` | `true` when `identity.server` is set | `false` enrolls only and never rotates |
 
-([`config.go:193-199`, `:457-466`](../internal/agent/config.go),
-[`agent.go:197-204`](../internal/agent/agent.go),
+([`config.go:193-199`, `:464-473`](../internal/agent/config.go),
+[`agent.go:215-222`](../internal/agent/agent.go),
 [`client.go:35-43`](../internal/agent/client.go).)
 
 #### Result buffer
@@ -697,9 +697,9 @@ age of the oldest result, at debug level only; the default log level is `info`,
 so set `PROBECTL_AGENT_LOG_LEVEL=debug` to see them.
 
 ([`buffer.go:21-24`, `:57-91`](../internal/agent/buffer.go),
-[`host.go:309-316`](../internal/agent/host.go),
-[`agent.go:400-470`](../internal/agent/agent.go),
-[`config.go:237-247`, `:589-597`](../internal/agent/config.go).)
+[`host.go:312-319`](../internal/agent/host.go),
+[`agent.go:419-489`](../internal/agent/agent.go),
+[`config.go:237-247`, `:597-605`](../internal/agent/config.go).)
 
 ### Scheduled canary identity and cadence evidence
 
@@ -714,7 +714,7 @@ Every entry under `canaries:` accepts these common fields:
 | `params` | no | Probe-specific string parameters |
 | `test_id` | no | Stable server definition ID copied from `probectl test list`; 1–128 characters from letters, digits, `.`, `_`, `:`, and `-`, unique inside this agent file |
 
-([`config.go:316-324`, `:499-503`, `:670-704`](../internal/agent/config.go).)
+([`config.go:316-324`, `:499-503`, `:678-712`](../internal/agent/config.go).)
 
 `test_id` is evidence attribution, not remote control. When it is present, the
 agent stamps `probectl.test.id` and its effective
@@ -749,7 +749,7 @@ the registered test's UUID. The entry takes six keys, and the registered test's
 
 The loader refuses an entry on a non-Linux host, a key that is not a registered
 test UUID, or an entry without central tests and the `evidence` block
-([`config.go:551-554`, `:667-669`](../internal/agent/config.go),
+([`config.go:551-554`, `:675-677`](../internal/agent/config.go),
 [`probe_egress_config.go:33-47`](../internal/agent/probe_egress_config.go)).
 The agent runs the test only when the signed definition's full binding and its
 literal target equal the local entry; otherwise it refuses the test
@@ -791,8 +791,8 @@ A heartbeat tells the agent at once when its tenant's set has changed. Each
 central test stamps its server `test_id` on every result. The design is in
 [`adr/central-test-distribution.md`](adr/central-test-distribution.md).
 
-([`testsync.go:239-263`](../internal/agent/testsync.go),
-[`bundle.go:80-116`](../internal/testsync/bundle.go).)
+([`testsync.go:245-269`](../internal/agent/testsync.go),
+[`bundle.go:84-120`](../internal/testsync/bundle.go).)
 
 A test the agent refuses is not run, and the console says so. The heartbeat
 that first reports a newly applied set also reports which of its tests the
@@ -809,7 +809,7 @@ enrolled before central test distribution was on gets the key at its next
 renewal (automatic when `identity.server` is set, or run `probectl-agent
 rotate`). It then turns central tests on within 30 seconds, without a restart,
 unless `test_sync.enabled` is `false`
-([`agent.go:305-330`](../internal/agent/agent.go)). For an agent that you
+([`agent.go:324-349`](../internal/agent/agent.go)). For an agent that you
 provisioned by hand, write the output of `probectl-control testsync
 public-key` there. With no key, the agent runs local canaries only. The control
 plane needs `PROBECTL_TESTSYNC_SIGNING_KEY_FILE`.
@@ -826,7 +826,7 @@ plane needs `PROBECTL_TESTSYNC_SIGNING_KEY_FILE`.
 | `test_sync.state_dir` | `<buffer.dir>/testsync` | where the last verified bundle is kept (mode 0600). The agent verifies it again at start, so central tests survive restarts and control-plane outages |
 
 A negative `test_sync.interval`, `min_interval` or `max_tests` refuses startup
-([`config.go:84-113`, `:513-577`](../internal/agent/config.go)).
+([`config.go:84-113`, `:521-585`](../internal/agent/config.go)).
 
 #### When to set `allow_private_targets: true`
 
@@ -842,7 +842,7 @@ probe. Set it to `true` only where one operator owns both ends:
   [`eval-browser-agent.yml`](../deploy/compose/eval-browser-agent.yml)) set it
   and say why. The Get started page hands out a `test_sync:` block with
   `true` when `GET /v1/onboarding/progress` reports `deployment_profile:
-  single` ([`onboardingapi.go:67-73`](../internal/control/onboardingapi.go),
+  single` ([`onboardingapi.go:68-74`](../internal/control/onboardingapi.go),
   [`agentTestSync.ts`](../web/src/routes/agentTestSync.ts)).
 - **Hosted installs run by a managed service provider
   ([MSP](glossary.md#msp))** (`multi-tenant` or `regulated`) keep `false` in
@@ -884,7 +884,7 @@ A whole-bundle refusal keeps the last verified set. A per-test refusal drops
 that test and applies the rest of the bundle. Failed pulls count in
 `probectl_agent_testsync_fetch_failures_total`, and the applied version is
 `probectl_agent_testsync_version`
-([`metrics.go:138-144`, `:345-362`](../internal/agent/metrics/metrics.go)).
+([`metrics.go:138-144`, `:360-378`](../internal/agent/metrics/metrics.go)).
 If you restore the control-plane database from a backup older than the version
 an agent runs, the agent refuses the older bundles and keeps its set until the
 version passes it again, or until its `test_sync.state_dir` is cleared.
@@ -913,13 +913,13 @@ A streamed result flows in this order:
    `probectl.network.results`, as Protobuf. The bus key is the `tenant_id`.
 4. A consumer reads the topic and writes to the time-series writer.
 
-([`service.go:523-556`](../internal/agenttransport/service.go),
+([`service.go:524-557`](../internal/agenttransport/service.go),
 [`bus.go:21`](../internal/bus/bus.go).)
 
 #### The three bus modes
 
 `PROBECTL_BUS_MODE` accepts `memory`, `nats` or `kafka`; the default is
-`memory` ([`config.go:1228`](../internal/config/config.go)). The word
+`memory` ([`config.go:1265`](../internal/config/config.go)). The word
 "lightweight" once covered two of them, which let a deployment end up on a
 transport that loses everything when the process exits. They now have separate
 names: `memory` is the **volatile lightweight** bus (in-process publish and
@@ -932,7 +932,7 @@ In `memory` mode, `Flush` waits for the current subscriber handlers to finish
 before the agent stream is acknowledged. The volatile path is therefore
 at-least-once with respect to the in-process store and dead-letter handlers, but
 it is not a broker log, and a crash loses what it held
-([`memory.go:368-372`](../internal/bus/memory.go)).
+([`memory.go:397-401`](../internal/bus/memory.go)).
 
 The memory bus is also a live, in-process-only publish and subscribe. It
 delivers only to a consumer in the *same* process and keeps no backlog. The
@@ -946,8 +946,8 @@ control plane's own in-process bus, at `probectl_bus_memory_no_subscriber`,
 instead of reading as a silent publish success. Memory mode stays valid for the
 embedded single-process and test case. For a standalone collector, use a
 durable `nats` or `kafka` bus with `PROBECTL_*_BUS_BROKERS`
-([`bus.go:364-380`](../internal/bus/bus.go),
-[`builders.go:1595`](../cmd/probectl-control/builders.go)).
+([`bus.go:365-381`](../internal/bus/bus.go),
+[`builders.go:1633`](../cmd/probectl-control/builders.go)).
 
 In `nats` mode:
 
@@ -966,7 +966,7 @@ without TLS unless the explicit development-only
 only when a SASL mechanism is set, and a client certificate and key only as a
 pair
 ([`nats.go:25-57`](../internal/bus/nats.go),
-[`security.go:65-82`, `:107-111`](../internal/bus/security.go)). "Lightweight" never meant
+[`security.go:65-82`, `:120-124`](../internal/bus/security.go)). "Lightweight" never meant
 "plaintext".
 
 The production Compose broker uses a separate `probectl-control` login for
@@ -1017,7 +1017,7 @@ stores are set by these keys:
 - `PROBECTL_ENDPOINTSTORE_MODE`
 
 Each accepts `memory` (default) or `clickhouse`
-([`config.go:1285-1301`](../internal/config/config.go)).
+([`config.go:1324-1340`](../internal/config/config.go)).
 
 **Every synthetic result, metric series, path, flow, OTLP trace and log, eBPF
 edge and endpoint event is erased on any restart, upgrade, out-of-memory (OOM) kill or
@@ -1027,7 +1027,7 @@ start needs no external dependency. It is a development and test posture, not a
 durable one.
 
 The control plane never runs volatile silently
-([`builders.go:207-237`](../cmd/probectl-control/builders.go)):
+([`builders.go:210-240`](../cmd/probectl-control/builders.go)):
 
 - it logs a `WARN` at boot that names every memory-backed plane;
 - `/readyz` lists them under `volatile_stores` for an authenticated caller. The
@@ -1045,7 +1045,7 @@ For a deployment whose history must survive, configure durable modes: a `nats`
 Production-like profiles (`PROBECTL_DEPLOYMENT_PROFILE` other than `single`)
 **refuse** memory modes outright, with the error `requires durable bus/store
 modes; volatile lightweight modes are not allowed`
-([`config.go:1691-1693`, `:2213-2222`](../internal/config/config.go)).
+([`config.go:1691-1693`, `:2281-2290`](../internal/config/config.go)).
 
 To run volatile on purpose on a development or test single-binary deployment,
 set the acknowledgment below. It records that you understand the trade-off. It
@@ -2014,13 +2014,13 @@ behaviour: protocols, bus lanes, tenant binding, traps, neighbor evidence,
 discovery and limits. This section lists the keys.
 
 The agent reads a YAML file and then applies the `PROBECTL_DEVICE_*` variables
-over it ([`config.go`](../internal/device/config.go) lines 190-206 and 260-364). The
+over it ([`config.go`](../internal/device/config.go) lines 193-209 and 263-367). The
 file may not exceed 1 MiB, and the agent refuses a larger file before it decodes
-the YAML (`config.go` lines 25, 213-214 and 230-239). The device list and the trap
+the YAML (`config.go` lines 25, 216-217 and 233-242). The device list and the trap
 listener exist only in YAML ([`probectl-device-agent.example.yml`](../deploy/agent/probectl-device-agent.example.yml)).
 The variables below supply the tenant, the agent identity, the bus and one
 **quick-start device** for trying a single device fast
-(`config.go` lines 308-364).
+(`config.go` lines 311-367).
 
 The agent has these subcommands: `discover` (see [Discovery jobs](#discovery-jobs)),
 `config-check` and `version` ([`main.go`](../cmd/probectl-device-agent/main.go)
@@ -2035,7 +2035,7 @@ Set the top-level `collection_profile` to `minimal`, `standard` or
 `topology-rich`. [Built-in evidence-budget profiles](device-telemetry.md#built-in-evidence-budget-profiles)
 describes each profile and the `collection_overrides` block. A profile combined
 with the legacy top-level `interval`, `sensors`, `neighbors`,
-`gnmi.sample_interval` or `gnmi.paths` is refused (`config.go` lines 420-437).
+`gnmi.sample_interval` or `gnmi.paths` is refused (`config.go` lines 423-440).
 The override bounds are:
 
 | Override | Range | Error when outside |
@@ -2044,9 +2044,9 @@ The override bounds are:
 | `collection_overrides.gnmi_sample_interval` | 5 s to 1 h | `collection_overrides.gnmi_sample_interval must be between 5s and 1h` |
 | `collection_overrides.gnmi_paths` | at most the two compiled paths, no duplicates | `unsupported profile gNMI path` or `duplicate profile gNMI path` |
 
-(`config.go` lines 534-592.) Without a profile, an SNMP target polls every 60 s
+(`config.go` lines 537-595.) Without a profile, an SNMP target polls every 60 s
 on port 161, and a gNMI target samples every 30 s on port 9339
-(`config.go` lines 442-466).
+(`config.go` lines 445-469).
 
 `probectl nms-import config-export` can write a complete single-target
 `probectl.io/device-agent/v1` file from a reviewed Zabbix proposal. It introduces
@@ -2060,7 +2060,7 @@ observations to the control plane over a second, evidence-only identity. Setting
 any of its fields requires `control_addr`, `rotate_url`, `cert_file`, `key_file`
 and `ca_file` together; the agent refuses to start with `device: evidence
 requires control_addr, rotate_url, cert_file, key_file and ca_file together`
-(`config.go` lines 128-140). [How a record reaches the right tenant](device-telemetry.md#how-a-record-reaches-the-right-tenant)
+(`config.go` lines 131-143). [How a record reaches the right tenant](device-telemetry.md#how-a-record-reaches-the-right-tenant)
 explains the channel.
 
 `cert.pem`, `key.pem` and `server-ca.pem` must sit in one dedicated writable
@@ -2088,14 +2088,14 @@ explains the lane and its checks. These control-plane keys bound that history:
 
 The loader reads these at [`public_routing.go`](../internal/config/public_routing.go)
 lines 23-34 and logs them at startup ([`config.go`](../internal/config/config.go)
-lines 2408-2413). A value below its range, or a total below the per-tenant value,
+lines 2476-2481). A value below its range, or a total below the per-tenant value,
 stops startup. Raise the values together for a larger polling workload: the
 collector refuses an over-budget poll and never trims it.
 
 The device-agent YAML keys `counter_memory_bytes` and `counter_work_units`
 bound whole-poll validation on the collector. Each defaults to 2 GiB, `0` selects
 the default, and a negative value is refused with `counter_memory_bytes and
-counter_work_units must be positive` (`config.go` lines 370-377 and 180-182;
+counter_work_units must be positive` (`config.go` lines 372-379 and 182-186;
 [`counter_batch.go`](../internal/device/counter_batch.go) line 26).
 
 #### Device agent variables
@@ -2126,7 +2126,7 @@ counter_work_units must be positive` (`config.go` lines 370-377 and 180-182;
 | `PROBECTL_DEVICE_LOG_LEVEL`      | `info`      | `debug` \| `info` \| `warn` \| `error`                            |
 | `PROBECTL_DEVICE_LOG_FORMAT`     | `json`      | `json` \| `text`                                                  |
 
-(`config.go` lines 143-182 and 259-363; `main.go` line 114.) The quick-start
+(`config.go` lines 144-186 and 261-365; `main.go` line 114.) The quick-start
 interval, sensor and neighbor settings have no effect without
 `PROBECTL_DEVICE_TARGET`.
 
@@ -2134,10 +2134,10 @@ Set `neighbors: true` on an SNMP target (or `collection_overrides.neighbors:
 true` with a profile) to collect the Link Layer Discovery
 Protocol ([LLDP](glossary.md#lldp-and-cdp)) and Cisco Discovery Protocol (CDP)
 neighbor tables. A gNMI target with `neighbors` is refused (`config.go` lines
-451-453). The snapshot size limit, retention, read limit and receipt rules are
+453-458). The snapshot size limit, retention, read limit and receipt rules are
 in [Physical adjacency](device-telemetry.md#physical-adjacency--direct-lldpcdp-evidence).
 Set `physical_inventory: true` on an SNMP target to collect its physical
-components; a gNMI target with it is refused (`config.go` lines 448-450), and the
+components; a gNMI target with it is refused (`config.go` lines 450-452), and the
 collection cadence is in [Physical hardware inventory](device-telemetry.md#physical-hardware-inventory).
 The trap read model keeps 30 days and 10,000 rows per tenant, and no key changes
 either ([Trap read model](device-telemetry.md#snmp-traps--the-read-model)).
@@ -2173,7 +2173,7 @@ loader checks this at startup: the poll logs `snmp dial failed` each cycle
 
 SNMP trap ingestion is opt-in in YAML. A trap-only agent is valid, but
 `traps.sources` must name at least one sender and its credential
-(`config.go` lines 654-678):
+(`config.go` lines 663-687):
 
 ```yaml
 traps:
@@ -2199,7 +2199,7 @@ rules are in [SNMP trap authentication](device-telemetry.md#snmp-trap-authentica
 gNMI always uses TLS with certificate verification, against the system roots or
 a per-device `ca_file`. A `plaintext: true` value is refused with
 `gnmi.plaintext is forbidden; verified TLS is required` (`config.go` line
-455). [gNMI transport security](device-telemetry.md#gnmi-transport-security)
+460). [gNMI transport security](device-telemetry.md#gnmi-transport-security)
 has the channel rules.
 
 #### Console discovery
@@ -2290,7 +2290,7 @@ data into probectl. It is off by default. When it is on, it serves TLS only,
 authenticates every push with a bearer token, and binds the push to that token's
 tenant, on listeners separate from the `/v1` REST API. Setting an address
 without both TLS files stops startup
-([`config.go`](../internal/config/config.go) lines 2000-2002). The listeners,
+([`config.go`](../internal/config/config.go) lines 2068-2070). The listeners,
 the authentication order, the limits and the bus topics are in
 [OTLP exposure](otlp.md).
 
@@ -2300,7 +2300,7 @@ bootstrap use. Static tokens never expire, so each must clear a strength floor
 when the config loads: at least 32 characters and at least 64 bits of Shannon
 entropy. A random secret such as the output of `openssl rand -hex 32` clears
 both. A shorter or repetitive token stops startup, and the error names the
-length or entropy and never the token (`config.go` lines 1774-1805).
+length or entropy and never the token (`config.go` lines 1820-1851).
 
 | Variable                    | Default | Description                                                  |
 | --------------------------- | ------- | ------------------------------------------------------------ |
@@ -2315,7 +2315,7 @@ length or entropy and never the token (`config.go` lines 1774-1805).
 | `PROBECTL_OTLP_FRESHNESS_HMAC_KEY` | (none) | hex-encoded 32-byte key; when set, every OTLP/gRPC and OTLP/HTTP push must carry a signed timestamp and nonce ([freshness](otlp.md#freshness-and-replay-protection)) |
 | `PROBECTL_OTLP_FRESHNESS_WINDOW` | `5m` | accepted clock-skew and replay window for that envelope; must be positive when the key is set |
 
-(`config.go` lines 1294-1296, 1418-1429 and 2003-2005.) A missing, unknown,
+(`config.go` lines 1333-1335, 1458-1469 and 2071-2073.) A missing, unknown,
 revoked or freshness-invalid credential fails that request.
 
 ### Syslog receiver
@@ -2340,7 +2340,7 @@ connections, ends incomplete TLS handshakes after 10 seconds, and closes a
 connection that sends no complete line for five minutes. A sender may reconnect
 after a slot becomes free.
 
-These checks stop startup (`config.go` lines 2091-2115):
+These checks stop startup (`config.go` lines 2159-2183):
 
 - An address, certificate, key or source without the others: the listener needs an
   address, both TLS files and at least one source.
@@ -2358,7 +2358,7 @@ These checks stop startup (`config.go` lines 2091-2115):
 | `PROBECTL_SYSLOG_MAX_LINE_BYTES`   | `65536` | maximum line length; range 0 to 1 MiB, and `0` selects the 64 KiB default |
 | `PROBECTL_SYSLOG_SOURCES`          | (none)  | JSON array of senders, for example `[{"name":"edge-fw","tenant_id":"tenant-a","tls_client_subject":"CN=edge-fw,O=probectl"}]`; a source holds the fields below |
 
-Source fields (`config.go` lines 1117-1127):
+Source fields (`config.go` lines 1144-1154):
 
 | Field | Meaning |
 | --- | --- |
@@ -2402,7 +2402,7 @@ bus telemetry can still be exported.
   `PROBECTL_OTLP_EXPORT_TENANT_ENDPOINTS` is the way to export there. A tenant
   with no configured endpoint is dropped, never forwarded
   ([OTLP exposure](otlp.md#export)). The two keys are mutually exclusive
-  (`config.go` lines 2046-2052).
+  (`config.go` lines 2114-2120).
 
 | Variable                        | Default | Description                                                  |
 | ------------------------------- | ------- | ------------------------------------------------------------ |
@@ -2413,7 +2413,7 @@ bus telemetry can still be exported.
 | `PROBECTL_OTLP_EXPORT_CA_FILE` | (none) | optional PEM trust bundle for the shared HTTPS/gRPC collector; requires the shared endpoint and TLS |
 | `PROBECTL_OTLP_EXPORT_TENANT_ENDPOINTS` | (none) | JSON object of per-tenant targets: `{"<tenant>":{"endpoint":"https://collector.example.com","token":"example-token","protocol":"grpc\|http","insecure":false,"ca_file":"/etc/probectl/collector-ca.pem"}}`. Each tenant exports only to its own collector and can use its own PEM trust bundle |
 
-(`config.go` lines 1418-1422 and 1102-1107.)
+(`config.go` lines 1458-1462 and 1129-1134.)
 
 An explicit `ca_file` replaces system roots for that export target. The file must
 contain a PEM certificate bundle readable at startup; an unreadable or invalid
@@ -2452,7 +2452,7 @@ has the routes, the lookup rules and the tenant checks).
 | `PROBECTL_CMDB_NETBOX_TENANT_MAP` | (none) | JSON object that maps each probectl tenant UUID to its own positive-integer NetBox tenant ID, for example `{"11111111-1111-4111-8111-111111111111":"7"}`. Required for every tenant that uses NetBox correlation; a tenant with no entry gets no NetBox data |
 | `PROBECTL_CMDB_CA_FILE` | (none) | PEM bundle that replaces the system roots when validating the CMDB's server certificate, for a self-hosted NetBox or a ServiceNow endpoint behind a private CA. Needs `PROBECTL_CMDB_PROVIDER`. An unreadable bundle or one with no certificate stops startup. Certificate validation is never disabled |
 
-(`config.go` lines 1342-1355 and 1978-1986; [`cmdb.go`](../internal/config/cmdb.go)
+(`config.go` lines 1381-1394 and 2046-2054; [`cmdb.go`](../internal/config/cmdb.go)
 lines 21-77; [`lookup_budget.go`](../internal/cmdb/lookup_budget.go) lines 95 and
 109.) The map must name canonical tenant UUIDs and distinct IDs: a duplicate key,
 a duplicate NetBox ID, a malformed ID or a map over 1 MiB stops startup with
@@ -3410,14 +3410,14 @@ changes and erasure run as the `probectl` login.
 
 The overlay sets `PROBECTL_DEPLOYMENT_PROFILE=multi-tenant` and
 `PROBECTL_INGEST_STRICT_TENANT_LANES=true`. The config loader refuses that
-profile with a memory mode (`config.go` line 1692), a plaintext ClickHouse or
-Prometheus URL (lines 1942 and 1950), a Postgres `sslmode` that does not verify
-the server certificate (line 1934), or a ClickHouse store without tenant
-scoping and a reader user (lines 2260 and 2263), all in
+profile with a memory mode (`config.go` line 1733), a plaintext ClickHouse or
+Prometheus URL (lines 2010 and 2018), a Postgres `sslmode` that does not verify
+the server certificate (line 2002), or a ClickHouse store without tenant
+scoping and a reader user (lines 2328 and 2331), all in
 [`config.go`](../internal/config/config.go). The overlay never sets
 `PROBECTL_ALLOW_VOLATILE`. The profile also needs a finite audit retention,
 `PROBECTL_AUDIT_WORM_DIR`, a WORM signing key and a SIEM export (`config.go`
-lines 1835-1844). The overlay mounts the `auditworm` volume at
+lines 1881-1890). The overlay mounts the `auditworm` volume at
 `/var/lib/probectl/audit-worm`, points `PROBECTL_WORM_SIGNING_KEY_FILE` at
 `/var/lib/probectl/audit-keys/worm-signing-ed25519.pem` on `auditkeys`, where the
 `audit-key-init` one-shot generates it before the control and retention worker
@@ -3480,7 +3480,7 @@ starting. Keep the `chdata` volume when you apply the profile.
 ## Local dev stack (`deploy/compose/dev.yml`)
 
 `make compose-up` runs `docker compose -f deploy/compose/dev.yml up -d --wait`
-([`Makefile`](../Makefile) lines 687-689). The stack is **local and not for
+([`Makefile`](../Makefile) lines 704-706). The stack is **local and not for
 production**: it has plaintext listeners and fixed dev credentials, while
 shipped deploys serve TLS on every listener. It starts the backing services
 only. You run the control plane from source ([Development: run it
@@ -3500,7 +3500,7 @@ starts, sets them so it can run beside your own dev stack.
 
 The bus refuses a networked Kafka or NATS connection without TLS in every
 deployment, unless `PROBECTL_BUS_ALLOW_PLAINTEXT=true`
-([`security.go`](../internal/bus/security.go) lines 62-66; the row is in
+([`security.go`](../internal/bus/security.go) lines 78-79; the row is in
 [Control plane](#control-plane-probectl-control)). Set it to point a control
 plane at this plaintext Kafka or NATS. Agents have their own
 `PROBECTL_<AGENT>_BUS_ALLOW_PLAINTEXT` keys.
@@ -3525,7 +3525,7 @@ the CI jobs that start services by name (`kafka`, `clickhouse`, `nats`,
 ## Tear-down
 
 `make compose-down` is for the dev stack only. It runs `docker compose -f deploy/compose/dev.yml down -v`
-([`Makefile`](../Makefile) lines 691-693). It removes the dev stack's containers
+([`Makefile`](../Makefile) lines 708-710). It removes the dev stack's containers
 and all five of its volumes: `pgdata`, `natsdata`, `chdata`, `chbackups` and
 `promdata`. It does not touch the shipped stack. To stop that one, see [Install:
 stop the stack](install.md#stop-the-stack).
@@ -3575,7 +3575,7 @@ the answer records, the resolver, the transport and the query type, next to the
 query time and the answer count. Current agents emit these details as
 `probectl.dns.*` attributes. The console also reads historical `dns.*`
 attributes and prefers the current name when both exist
-([`ResultDetail.tsx`](../web/src/routes/ResultDetail.tsx) lines 101-107). The
+([`ResultDetail.tsx`](../web/src/routes/ResultDetail.tsx) lines 111-117). The
 DNSSEC line appears only when the result carries the `dns.dnssec.secure`
 metric, and it reads `validated` only when that metric is 1. A missing metric
 does not mean the answer was validated. [Active testing](features/active-testing.md)

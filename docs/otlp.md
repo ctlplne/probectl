@@ -39,7 +39,7 @@ a step stops the push there.
    message (`receiver.go:256`, `auth.go:191`). On HTTP it happens before the body
    is read (`receiver.go:314`).
 3. **Read the body, bounded.** On HTTP, the receiver reads at most 4 MiB, and a
-   gzip body is bounded again after decompression (`receiver.go:389-400`,
+   gzip body is bounded again after decompression (`receiver.go:387-398`,
    `receiver_gzip_test.go:62`). On gRPC, the server sets `grpc.MaxRecvMsgSize`
    to the same size (`receiver.go:258`).
 4. **Check freshness**, only when the freshness key is set (see
@@ -49,11 +49,11 @@ a step stops the push there.
    (`auth.go:207-227`).
 5. **Decode and scope to the tenant.** The protobuf (a binary message format) or
    JSON is decoded (on HTTP here, on gRPC already done), then every resource is checked against the authenticated
-   tenant (`receiver.go:405-423`, `signals.go:166-200`).
+   tenant (`receiver.go:403-421`, `signals.go:166-200`).
 6. **Validate metric kinds.** Metrics of an unsupported kind reject the whole push
-   (`receiver.go:360-381`).
+   (`receiver.go:358-379`).
 7. **Publish.** The batch goes to the [message bus](glossary.md#message-bus). The
-   tenant is in the record key (`builders.go:1305-1317`).
+   tenant is in the record key (`builders.go:1337-1349`).
 8. **Consume.** A consumer per signal re-checks the tenant against the bus key,
    applies the per-tenant limits, redacts, and writes the store
    (`pipeline/otlp.go:140-215`, `pipeline/otlpsignals.go:108-160`).
@@ -68,11 +68,11 @@ the bus accepted the batch. It does not mean the store write has happened.
 | Address key | `PROBECTL_OTLP_GRPC_ADDR` | `PROBECTL_OTLP_HTTP_ADDR` |
 | Services or paths | `MetricsService`, `TraceService`, `LogsService` (`receiver.go:265-267`) | `POST /v1/metrics`, `/v1/traces`, `/v1/logs` (`server.go:112-114`) |
 | Body format | protobuf | protobuf, or JSON when `Content-Type` is `application/json`, which OpenTelemetry's JavaScript exporters send by default ([`encoding.go`](../internal/otel/otlp/encoding.go)); either optionally gzip (`receiver.go:389-400`) |
-| Transport | TLS 1.3 minimum, from `crypto.ServerTLSConfig` (`builders.go:1138`, `crypto/tls.go:59-83`) | the same TLS configuration (`server.go:160`) |
+| Transport | TLS 1.3 minimum, from `crypto.ServerTLSConfig` (`builders.go:1170`, `crypto/tls.go:59-83`) | the same TLS configuration (`server.go:160`) |
 | Client certificate | not requested | not requested |
 | Sender authentication | `authorization: Bearer <token>` metadata (`auth.go:232-246`) | `Authorization: Bearer <token>` header (`receiver.go:314`) |
 | Tenant source | the token, never the payload | the token, never the payload |
-| Message size limit | 4 MiB (`receiver.go:43`, `:258`) | 4 MiB, before and after gzip (`receiver.go:389-400`) |
+| Message size limit | 4 MiB (`receiver.go:43`, `:258`) | 4 MiB, before and after gzip (`receiver.go:387-398`) |
 | Connection limits | 256 concurrent streams, 5 min idle, 30 min age, 1 min age grace, client pings no faster than 30 s, 20 s setup deadline (`receiver.go:52-59`) | 10 s header, 30 s read, 30 s write, 60 s idle timeouts (`server.go:30-33`) |
 | Other methods | not applicable | anything but `POST` returns `405` (`receiver.go:310`) |
 
@@ -87,7 +87,7 @@ token alone. [mTLS](glossary.md#mtls) (mutual TLS) and
 option on this receiver.
 
 The size limit and the connection limits are constants. No configuration key
-changes them (`builders.go:1161-1166` sets only the addresses and freshness).
+changes them (`builders.go:1193-1198` sets only the addresses and freshness).
 
 ## How the tenant is chosen
 
@@ -98,7 +98,7 @@ The token chooses the tenant. The payload cannot.
    `PROBECTL_OTLP_TOKENS` resolves to the tenant named in the map
    (`auth.go:70-78`).
 2. The receiver checks each resource's `probectl.tenant.id` attribute against that
-   tenant (`receiver.go:413-420`, `signals.go:166-200`):
+   tenant (`receiver.go:411-418`, `signals.go:166-200`):
    - no attribute: the receiver adds one holding the authenticated tenant;
    - an attribute equal to the authenticated tenant: accepted;
    - an attribute naming another tenant, more than one such attribute, or one that
@@ -124,23 +124,23 @@ exist.
 | | Database-backed token | Static token |
 | --- | --- | --- |
 | Created by | `POST /v1/otlp-tokens` (`v1.go:140`) | `PROBECTL_OTLP_TOKENS=token=tenant,...` |
-| Stored as | [SHA-256](glossary.md#sha-256) (Secure Hash Algorithm, 256-bit) hash only; the plaintext is shown once (`otlptokensapi.go:91-132`) | held as a hash in process memory (`auth.go:74`) |
-| Revoked by | `DELETE /v1/otlp-tokens/{id}` (`v1.go:141`); the next request fails | remove the entry and restart |
+| Stored as | [SHA-256](glossary.md#sha-256) (Secure Hash Algorithm, 256-bit) hash only; the plaintext is shown once (`otlptokensapi.go:93-134`) | held as a hash in process memory (`auth.go:74`) |
+| Revoked by | `DELETE /v1/otlp-tokens/{id}` (`v1.go:175`); the next request fails | remove the entry and restart |
 | Expiry | none | none |
-| Strength rule | 256 random bits, generated by probectl | a strength floor on length and entropy, set out in [Configuration](configuration.md#otlp-receiver); a weak token stops startup (`config.go:1929-1957`). A random secret such as the output of `openssl rand -hex 32` clears it |
+| Strength rule | 256 random bits, generated by probectl | a strength floor on length and entropy, set out in [Configuration](configuration.md#otlp-receiver); a weak token stops startup (`config.go:1997-2025`). A random secret such as the output of `openssl rand -hex 32` clears it |
 
 Rotate without downtime in three steps: mint a new token, repoint each sender,
 then revoke the old one. Static tokens can overlap during a rotation too
 (`auth.go:80-93`). The receiver can run with zero static tokens, using only
-database-backed ones (`config.go:2512-2519`). The authenticator checks a database token against the
+database-backed ones (`config.go:2580-2587`). The authenticator checks a database token against the
 database on every request, even when its in-process cache already knows the
 token, so revocation needs no restart (`auth_db.go:67-85`). Static tokens are
 compared in constant time over their hashes, with no early exit (`auth.go:133-162`).
 
 The creating and revoking routes need an ordinary API credential with the
 `metrics.write` permission, and the list route `metrics.read`
-(`v1.go:139-141`). Both are recorded in the audit stream
-(`audit_policy.go:415-417`).
+(`v1.go:139-175`). Both are recorded in the audit stream
+(`audit_policy.go:423-434`).
 
 A failed authentication returns gRPC `Unauthenticated` or HTTP `401`
 (`auth.go:248-268`). One case differs. If the [control plane](glossary.md#control-plane) has quarantined the tenant (`tenancy.ErrTenantQuarantined`), the receiver answers gRPC `Unavailable` or HTTP `503` with
@@ -182,7 +182,7 @@ gRPC `Unauthenticated` or HTTP `401` (`receiver.go:325-328`, `auth.go:223-226`).
 | Limit | Value | Where | Configurable |
 | --- | --- | --- | --- |
 | Receive size per push | 4 MiB. On HTTP the limit applies again after gzip decompression. On gRPC the server sets `grpc.MaxRecvMsgSize` to 4 MiB | `receiver.go:43`, `:258`, `:389-400` | no |
-| Bus record size | `PROBECTL_BUS_MAX_MESSAGE_BYTES`; a larger batch gets a retryable `503` or `Unavailable` before publish | `receiver.go:129-143`, `builders.go:1149` | yes |
+| Bus record size | `PROBECTL_BUS_MAX_MESSAGE_BYTES`; a larger batch gets a retryable `503` or `Unavailable` before publish | `receiver.go:129-143`, `builders.go:1181` | yes |
 | Request rate | the receiver has no per-request rate limit of its own; per-tenant [fairness](fairness.md) admission applies, as in the next rows | n/a | n/a |
 | Metric payload bytes | `PROBECTL_FAIRNESS_INGEST_BYTES_PER_SEC` meters each metrics push by size before decode; default in [Configuration](configuration.md) | `pipeline/otlp.go:142-153`, `fairness.go:177-178` | yes |
 | Per-tenant admission | `PROBECTL_FAIRNESS_OTLP_SERIES_PER_SEC`; excess spans, log records and series are shed after the receiver has answered | `pipeline/otlp.go:140-150`, `:179`, `otlpsignals.go:130` | yes |
@@ -306,7 +306,7 @@ This example follows one tenant, `example-tenant`, whose Collector pushes to
 1. **Turn the receiver on.** Set `PROBECTL_OTLP_HTTP_ADDR=:4318`, plus
    `PROBECTL_OTLP_TLS_CERT_FILE` and `PROBECTL_OTLP_TLS_KEY_FILE`. The receiver
    is off by default. An address without the TLS pair fails config validation
-   (`config.go:2161-2163`, `config.go:2516-2519`).
+   (`config.go:2229-2231`, `config.go:2584-2587`).
 2. **Mint a token** as an operator of that tenant: in **Admin → Fleet**, the
    OpenTelemetry card makes one, shows the settings that an OpenTelemetry SDK
    reads, and lists the newest spans that arrive. The API does the same. Either
@@ -387,7 +387,7 @@ helm upgrade probectl deploy/helm/probectl --reuse-values \
 ```
 
 When `control.otlp.enabled` is true, the chart does four things
-(`templates/_helpers.tpl:137-147`, `configmap.yaml:216-233`, `service.yaml:58-85`,
+(`templates/_helpers.tpl:137-147`, `configmap.yaml:217-234`, `service.yaml:58-85`,
 `networkpolicy.yaml:76-93`):
 
 - It sets the receiver's addresses and the TLS file paths. The port numbers and
@@ -480,7 +480,7 @@ OTLP export forwards telemetry to a collector you operate.
 **What it does.** When enabled, the control plane re-exports every ingested OTLP batch of
 metrics, traces, and logs, and also each probe result as the OTLP metrics
 `probectl.probe.success`, `probectl.probe.duration` and `probectl.metric.<name>`
-(`builders.go:1194-1245`, `otel/otlp/convert.go:33-45`, `:86`,
+(`builders.go:1226-1277`, `otel/otlp/convert.go:30-45`, `:86`,
 `pipeline/resultexport.go:129`). Of probectl's own records, export covers probe
 results only.
 
@@ -494,7 +494,7 @@ destination.
 
 The two modes are mutually exclusive, and the shared endpoint is refused outside
 the `single` profile because it would send every tenant's data to one collector
-(`config.go:2217-2219`). The protocol, token and insecure keys are in
+(`config.go:2285-2287`). The protocol, token and insecure keys are in
 [Configuration](configuration.md#otlp-export).
 
 **Is it on by default?** No. Export runs only when one of those two keys is
@@ -519,7 +519,7 @@ target). A missing or invalid bundle fails startup; it cannot be paired with
 insecure mode (`cmd/probectl-control/otlpexport.go`, `internal/crypto/tls.go`). The exporter is
 metrics, traces and logs over gRPC or HTTP; for HTTP it derives the trace and log
 URLs from the metrics URL by swapping the `/v1/<signal>` suffix
-(`exporter.go:138-149`).
+(`exporter.go:151-162`).
 
 **What happens on the way out.**
 
@@ -534,7 +534,7 @@ URLs from the metrics URL by swapping the `/v1/<signal>` suffix
   no dead-letter topic (`pipeline/otlpexport.go:123-127`).
 - At startup the control plane writes one provider-audit entry,
   `otlp.export.configure`, with the mode, endpoints and TLS posture, and never the
-  token (`builders.go:1208`, `:1280-1303`).
+  token (`builders.go:1240`, `:1280-1303`).
 
 You decide when data goes out, where it goes and which collector receives it.
 

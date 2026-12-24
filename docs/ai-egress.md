@@ -20,7 +20,7 @@ hardware.
 
 A **remote model** changes that. A model is remote when the endpoint host is
 anything other than `localhost` or a loopback address
-([`config.go`](../internal/config/config.go) lines 2154 to 2175). Once you
+([`config.go`](../internal/config/config.go) lines 2222 to 2243). Once you
 configure one, answering a question sends some tenant data to a computer
 someone else operates.
 
@@ -153,8 +153,8 @@ redaction policy and the same audit sink. No door carries its own copy that
 could drift. Two checks keep a new door from routing around the gate:
 
 - The MCP server takes the gate as a required constructor argument
-  ([`server.go`](../internal/ai/mcp/server.go) lines 131 to 136), and a call
-  to the gate happens for every tool call (line 419). A nil gate denies every
+  ([`server.go`](../internal/ai/mcp/server.go) lines 143 to 148), and a call
+  to the gate happens for every tool call (line 431). A nil gate denies every
   call.
 - `TestNoAIClientOutsideGate`
   ([`egressgate_test.go`](../internal/ai/egressgate_test.go) lines 335 to 380)
@@ -215,7 +215,7 @@ to 154), the redaction pass, per-tenant consent and a per-call audit record.
 The endpoint must be an `http(s)` URL with a host and no embedded credentials:
 `https://user:password@model.example` is refused at configuration time and again
 when the adapter is built, and the error does not echo the URL
-([`config.go`](../internal/config/config.go) lines 2011 to 2017,
+([`config.go`](../internal/config/config.go) lines 2079 to 2085,
 [`model_http.go`](../internal/ai/model_http.go) lines 84 to 92). The token
 belongs in `PROBECTL_AI_MODEL_TOKEN`. Plain `http` is accepted only for a
 loopback host. The adapter does not follow HTTP redirects: a redirect arrives as
@@ -242,8 +242,8 @@ PROBECTL_AI_EGRESS_ACK=yes-send-tenant-data-to-the-remote-model
 
 Configuration validation rejects a remote `PROBECTL_AI_MODEL_ENDPOINT` without
 this phrase, so the control plane does not boot
-([`config.go`](../internal/config/config.go) lines 2019 to 2022; the phrase is
-defined at line 2152). The ack is a full sentence on purpose. A `=true` flag
+([`config.go`](../internal/config/config.go) lines 2087 to 2090; the phrase is
+defined at line 2220). The ack is a full sentence on purpose. A `=true` flag
 gets flipped by a copied template or a default nobody read; nobody types
 *yes-send-tenant-data-to-the-remote-model* without understanding what it
 authorizes. Sending data off-network is a decision, never a side effect of
@@ -262,7 +262,7 @@ no policy is wired, the read fails, or the bit is false
 ([`egress.go`](../internal/ai/egress.go) lines 152 to 163;
 [`egressgate.go`](../internal/ai/egressgate.go) lines 41 to 56). A missing
 row counts as no consent
-([`ai.go`](../internal/control/ai.go) lines 180 to 198). A database outage can
+([`ai.go`](../internal/control/ai.go) lines 181 to 199). A database outage can
 therefore never turn into a data export.
 
 The builtin and loopback paths are exempt on the RCA, authoring and flow doors:
@@ -279,13 +279,13 @@ detectable. Each allowed remote call appends
 `ai.remote_egress` to the tenant's tamper-evident audit stream. The row holds
 the endpoint (as the target), the model, the surface, the evidence count and
 the **planes** that left, plus `allowed` and `denial_reason`. It never holds the
-content ([`ai.go`](../internal/control/ai.go) lines 233 to 240). An audit trail
+content ([`ai.go`](../internal/control/ai.go) lines 234 to 241). An audit trail
 that copied the payload would be a second copy of the sensitive data: the
 customs manifest lists the crates, not their contents.
 
 A refused call appends `ai.remote_egress_denied` with `allowed` false and one
 bounded reason: `policy_unavailable`, `policy_error` or `consent_missing`
-([`ai.go`](../internal/control/ai.go) lines 207 to 211;
+([`ai.go`](../internal/control/ai.go) lines 208 to 212;
 [`egressgate.go`](../internal/ai/egressgate.go) lines 41 to 56). The record
 never copies the policy error, the prompt or telemetry. An attempt with no
 authenticated tenant is refused with no row, because there is no tenant stream
@@ -304,7 +304,7 @@ writes two: an `admission` row before the tool runs and a `terminal` row after
 the result is ready. A call refused for lack of consent writes one `terminal`
 row with denial `consent`. Earlier refusals (identity, permission, policy, rate)
 also write a single `terminal` row
-([`server.go`](../internal/ai/mcp/server.go) lines 370 to 436 and 439 to 589).
+([`server.go`](../internal/ai/mcp/server.go) lines 382 to 448 and 451 to 612).
 
 ### The order of events
 
@@ -316,7 +316,7 @@ audit row do not occur in the same order everywhere.
 1. `checkEgress` reads consent. A refusal writes `ai.remote_egress_denied` and
    stops ([`egress.go`](../internal/ai/egress.go) lines 122 to 164).
 2. The analyzer writes `ai.remote_egress` before dispatch
-   ([`rca.go`](../internal/ai/rca.go) lines 275 to 281).
+   ([`rca.go`](../internal/ai/rca.go) lines 276 to 282).
 3. `Synthesize` runs. Inside the model adapter, a remote endpoint masks the
    input; a loopback endpoint does not
    ([`model_http.go`](../internal/ai/model_http.go) lines 180 to 188).
@@ -340,14 +340,14 @@ authoring
 **MCP.** The sequence is:
 
 1. `AuthorizeAttempt` checks consent
-   ([`server.go`](../internal/ai/mcp/server.go) line 419). It writes a row only
+   ([`server.go`](../internal/ai/mcp/server.go) line 431). It writes a row only
    on a denial.
-2. The `admission` `mcp.tool_call` row is written (line 439).
+2. The `admission` `mcp.tool_call` row is written (line 451).
 3. The tool runs.
-4. `redactedToolResult` masks the result (lines 522 and 618 to 631).
-5. A size check runs on the whole response (lines 552 to 568).
-6. `Emit` writes `ai.remote_egress` (line 577).
-7. The `terminal` `mcp.tool_call` row is written (line 589), and the result
+4. `redactedToolResult` masks the result (lines 541 and 641 to 654).
+5. A size check runs on the whole response (lines 575 to 591).
+6. `Emit` writes `ai.remote_egress` (line 600).
+7. The `terminal` `mcp.tool_call` row is written (line 612), and the result
    returns.
 
 Masking is stable, so applying it twice cannot churn the tokens. On RCA the
@@ -447,7 +447,7 @@ A refusal is a normal outcome, and each door reports it in its own way:
 | Door | What the caller sees | Evidence |
 | --- | --- | --- |
 | RCA (`POST /v1/ai/ask`), test authoring (`POST /v1/ai/author`), a native flow question, an incident evidence package or share | `403`: "remote AI model egress is disabled for this tenant", then where a tenant admin can allow it | `remoteEgressRefused` in [`aiconsentapi.go`](../internal/control/aiconsentapi.go) |
-| MCP | the tool result is an error whose text is the message quoted below, and the tool never runs | [`server.go`](../internal/ai/mcp/server.go) lines 419 to 436 |
+| MCP | the tool result is an error whose text is the message quoted below, and the tool never runs | [`server.go`](../internal/ai/mcp/server.go) lines 431 to 448 |
 
 The MCP message is the text of `ErrEgressDenied`
 ([`egress.go`](../internal/ai/egress.go)):
@@ -458,7 +458,7 @@ The MCP message is the text of `ErrEgressDenied`
 > consent
 
 If the audit store is down, RCA answers `503` "the AI assistant is temporarily
-unavailable" ([`ai.go`](../internal/control/ai.go) lines 436 to 437), and an MCP
+unavailable" ([`ai.go`](../internal/control/ai.go) lines 450 to 451), and an MCP
 call returns an audit-unavailable error.
 
 ### Watching the redaction
@@ -519,7 +519,7 @@ When a model is configured, probectl wraps it so a slow or failing provider
 degrades the answer instead of stopping it. The wrapper is `ResilientModel`
 ([`model_resilient.go`](../internal/ai/model_resilient.go)). It wraps **every**
 configured model, a loopback Ollama included; only the builtin is left unwrapped
-([`ai.go`](../internal/control/ai.go) lines 270 to 273). It does five things:
+([`ai.go`](../internal/control/ai.go) lines 271 to 274). It does five things:
 
 The breaker thresholds, the cache size and age, and the 1 MiB body limit are
 compile-time constants, not configuration keys. `PROBECTL_AI_MODEL_TIMEOUT`
@@ -557,18 +557,18 @@ The fallback has limits, and you should plan for them:
 
 - If the fallback also fails, the wrapper returns the original provider error,
   and the API answers `503` "the AI assistant is temporarily unavailable"
-  (lines 140 to 143; [`ai.go`](../internal/control/ai.go) lines 436 to 437).
+  (lines 140 to 143; [`ai.go`](../internal/control/ai.go) lines 450 to 451).
   The wrapper makes a failed provider much less likely to take RCA down; it does
   not make that impossible.
 - A caller that cancels, or whose own deadline passes, gets that error back with
   no cached answer and no fallback, and the breaker's health is left as it was
-  (lines 108 to 118, 132 to 134 and 220 to 231). The wrapper's own timeout still
+  (lines 108 to 118, 132 to 134 and 221 to 232). The wrapper's own timeout still
   counts as a provider failure.
 - A model refusal or an output-size limit marks the provider healthy, because a
   server answered, but the answer is not cached and the builtin serves the
-  request, labelled with its reason (lines 152 to 155 and 227 to 229).
+  request, labelled with its reason (lines 152 to 155 and 228 to 230).
 - The authoring and flow doors share the breaker but have no cache and no
-  builtin fallback, so a provider outage there is an error (lines 166 to 218).
+  builtin fallback, so a provider outage there is an error (lines 167 to 219).
 
 **Consent applies to cached and fallback answers.** The wrapper reports the
 inner adapter's remote status, so a remote-configured deployment needs the

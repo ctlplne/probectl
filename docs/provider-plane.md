@@ -18,9 +18,9 @@ lists `provider_plane` and `metering` under the MSP tier only
 ([`license.go`](../internal/license/license.go), lines 112-123), and the
 [control plane](glossary.md#control-plane) builds the provider handler only inside
 `if lic.Has(license.FeatureProviderPlane)`
-([`ee_attach.go`](../cmd/probectl-control/ee_attach.go), line 267). Without it,
+([`ee_attach.go`](../cmd/probectl-control/ee_attach.go), line 271). Without it,
 every `/provider/` path answers a plain `404`, the same as any unknown path
-([`server.go`](../internal/control/server.go), lines 786-797). The feature is
+([`server.go`](../internal/control/server.go), lines 796-807). The feature is
 hidden, not locked. [Editions](editions.md) is the home for tiers and license
 states.
 
@@ -56,7 +56,7 @@ two. [Tenant isolation models](isolation.md) is the home for the mechanics.
      LOCAL ROLE probectl_app` with that tenant's ID
      ([`provider.go`](../ee/provider/provider.go), lines 155-160, 269-274 and
      `coreTenantAuth`, line 317;
-     [`tenancy.go`](../internal/tenancy/tenancy.go), line 170).
+     [`tenancy.go`](../internal/tenancy/tenancy.go), line 200).
    - The break-glass read does not touch the database role at all: it reads the
      control plane's in-memory results model after the audit record commits.
    - Siloed-tenant Postgres DDL runs as the migration login, not as either role
@@ -158,7 +158,7 @@ export directory are defined in [Audit](audit.md#encrypted-incident-response-att
 A siloed tenant's schema mirrors this: the provider holds no grant on its
 `audit_events`, and `SELECT, INSERT, DELETE` on `audit_subject_erasures` and
 `SELECT, INSERT` on `ir_attribution_records`
-([`planner.go`](../ee/silo/planner.go), lines 485-513).
+([`planner.go`](../ee/silo/planner.go), lines 486-520).
 
 The role may also `EXECUTE` these functions, which run with their owner's
 rights, take the tenant or target as an argument, and enforce their own
@@ -192,7 +192,7 @@ deployment and how every later operator enrolls.
 1. **Bootstrap the first admin.** Set `PROBECTL_PROVIDER_BOOTSTRAP_TOKEN` on
    the control plane, then `POST /provider/v1/auth/bootstrap` with that token.
    The control plane refuses to start if the token is set but weak
-   ([`config.go`](../internal/config/config.go), lines 1744-1773).
+   ([`config.go`](../internal/config/config.go), lines 1790-1819).
    [Configuration](configuration.md#provider--management-plane-ee) owns the
    exact rule.
    - The route is throttled per source address before the token is checked, and
@@ -258,7 +258,7 @@ the answer is `409 conflict`
 The command-line interface (CLI) has a named command for each step: `probectl provider bootstrap`,
 `enroll-start`, `enroll-complete` and `login`, plus `logout`, `provisioning`,
 `abandon-provision` and `quarantine`
-([`surfaces.go`](../internal/cli/surfaces.go), lines 518-550). The first four
+([`surfaces.go`](../internal/cli/surfaces.go), lines 551-587). The first four
 carry credentials, so the CLI refuses inline `--body`. Pass the one JSON (JavaScript Object Notation) object
 on standard input (`--body-file -`) or from a real, non-symlinked file with mode
 `0600` ([`generic.go`](../internal/cli/generic.go), lines 265-273;
@@ -324,7 +324,7 @@ Every action below is recorded on the provider audit stream with the acting
 operator's identity. The deployment's license lifecycle lands on the same stream
 as `license.loaded` and `license.state_changed`, with actor `system`
 ([`licenseaudit.go`](../internal/control/licenseaudit.go);
-[`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go), line 420).
+[`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go), line 438).
 
 | Action | What happens |
 | --- | --- |
@@ -353,7 +353,7 @@ values, and this refusal also protects future status-source implementations.
 When offboarding
 races a cached `active` status, a database fence still refuses the write and
 the API answers `403 tenant_offboarded`
-([`errors.go`](../internal/control/errors.go), lines 93-101;
+([`errors.go`](../internal/control/errors.go), lines 98-106;
 [`0083`](../migrations/0083_tenant_audit_write_fence.sql)).
 
 ### The tenant band and the deployment profile
@@ -431,7 +431,7 @@ On the provider side, a quarantined tenant is refused `409 tenant_quarantined` f
 - a break-glass read
   ([`service.go`](../ee/provider/service.go), line 1322);
 - erasure
-  ([`tenantlife.go`](../internal/tenantlife/tenantlife.go), line 487).
+  ([`tenantlife.go`](../internal/tenantlife/tenantlife.go), line 504).
 
 [Tenant isolation models](isolation.md) explains the supervisor.
 
@@ -612,7 +612,7 @@ fairness, governance and brand writes, and report requests
 do logins, abandoning a stranded provision, tenant approvals, denials and
 revokes of break-glass grants, and reads on an already active grant.
 Running telemetry is never touched. The console shows the grace state
-([`ProviderConsole.tsx`](../ee/web/provider/ProviderConsole.tsx), line 333).
+([`ProviderConsole.tsx`](../ee/web/provider/ProviderConsole.tsx), line 334).
 
 ## MSP consumption and export
 
@@ -728,7 +728,7 @@ and `PROBECTL_ENVELOPE_KEY`. Only the last of these errors names a setting
 ([`provider.go`](../ee/provider/provider.go), lines 101-113). The IR public
 keyring ([`ir_investigator.go`](../cmd/probectl-control/ir_investigator.go),
 line 42) and the signed audit export
-([`ee_attach.go`](../cmd/probectl-control/ee_attach.go), lines 604-609).
+([`ee_attach.go`](../cmd/probectl-control/ee_attach.go), lines 608-613).
 
 ## Tenant-consented monthly and compliance reports
 

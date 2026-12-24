@@ -19,18 +19,18 @@ step in the same job).
 The signing is **keyless**: the workflow holds no private key. Each signing job
 asks GitHub for an identity token
 ([OIDC](../glossary.md#sso), OpenID Connect) by requesting the `id-token: write`
-permission (`release.yml` line 415 for the binaries job). The workflow
-signs with `cosign sign-blob --yes` and no `--key` (line 517), and writes the
+permission (`release.yml` line 404 for the binaries job). The workflow
+signs with `cosign sign-blob --yes` and no `--key` (line 506), and writes the
 signing certificate next to the signature as a `.pem` (Privacy-Enhanced Mail, the
 text format for certificates and keys) file. The comment at lines
-506-509 describes these as keyless Sigstore/Fulcio signatures whose `.pem` holds
+495-498 describes these as keyless Sigstore/Fulcio signatures whose `.pem` holds
 this repository's release workflow as the identity, which verifiers pin.
 
 You therefore check two values, not a key:
 
 | Value | What you pin | Where the repository fixes it |
 | --- | --- | --- |
-| Issuer | `https://token.actions.githubusercontent.com` | [`release.yml`](../../.github/workflows/release.yml) line 525; [`install_bundle.go`](../../internal/cli/install_bundle.go) line 38 |
+| Issuer | `https://token.actions.githubusercontent.com` | [`release.yml`](../../.github/workflows/release.yml) line 514; [`install_bundle.go`](../../internal/cli/install_bundle.go) line 38 |
 | Identity | `https://github.com/ctlplne/probectl/.github/workflows/release.yml@refs/tags/<tag>` | [`install_bundle.go`](../../internal/cli/install_bundle.go) lines 63-67 |
 
 The workflow's own checks and the recipes below use `--certificate-identity`
@@ -67,7 +67,7 @@ license tool `probectl-license` is on that list and in the air-gap bundle. Its
 presence supplies local `verify` and `inspect`; no private signing key ships.
 
 `checksums.txt` is written at build time from `probectl*` and
-`terraform-provider-probectl_*` in `dist/` (line 162). The SBOM, packages,
+`terraform-provider-probectl_*` in `dist/` (line 175). The SBOM, packages,
 charts and bundles are produced later, so `checksums.txt` does not list them;
 their `.sig` and `.pem` files are their only proof.
 
@@ -241,7 +241,7 @@ go version -m "$BIN" | grep -E 'build[[:space:]]+-tags=.*ebpf'
 The release workflow runs the same check before it signs the download and
 before it wraps the binary into `.deb` and `.rpm` packages
 ([`build-release-binaries.sh`](../../scripts/build-release-binaries.sh) lines
-76-85; [`release.yml`](../../.github/workflows/release.yml) lines 769-776). No
+76-85; [`release.yml`](../../.github/workflows/release.yml) lines 762-769). No
 match means the file is the fixture-only build, the "fixture-only replayer (dev/test mode)" that
 `release.yml` lines 238-240 name, not a build that loads
 [eBPF](../glossary.md#ebpf) programs, so do not install it as the live host
@@ -250,7 +250,7 @@ agent.
 From v0.7.5, the release workflow also proves three things about the signed
 eBPF agent, after signing and before it publishes
 ([`release_ebpf_integrity.sh`](../../scripts/release_ebpf_integrity.sh) lines
-8-26; `release.yml` lines 540-548):
+8-26; `release.yml` lines 529-537):
 
 1. The signatures verify with the `cosign verify-blob` form above.
 2. The BPF objects embedded in each signed binary are byte for byte what the
@@ -265,7 +265,7 @@ tag v0.7.5, so v0.7.4 and earlier were not checked this way.
 You can print the same digests yourself. The `bpf-manifest` subcommand writes
 each BPF object's build-time digest beside the digest of the bytes the binary
 links, loads nothing, and exits non-zero on a mismatch
-([`main.go`](../../cmd/probectl-ebpf-agent/main.go) line 52; a build without
+([`main.go`](../../cmd/probectl-ebpf-agent/main.go) line 53; a build without
 the eBPF loader links no object and fails, per
 [`bpf_manifest_test.go`](../../cmd/probectl-ebpf-agent/bpf_manifest_test.go)):
 
@@ -301,7 +301,7 @@ cosign verify-blob \
 
 For the OCI chart, the digest file holds one line, the reference
 `ghcr.io/ctlplne/charts/probectl@sha256:<digest>`
-(`release.yml` lines 670-671). The file is not signed. The trust comes from
+(`release.yml` lines 659-660). The file is not signed. The trust comes from
 verifying the reference it names:
 
 ```sh
@@ -327,7 +327,7 @@ tag move from changing the approved bytes.
 
 The release workflow signs every public container image by its immutable
 digest and verifies the signature before the job ends (`release.yml` lines
-327-336). The v0.7.0 images carry those signatures; the earlier images in the
+316-325). The v0.7.0 images carry those signatures; the earlier images in the
 table do not. Because the tag is mutable, resolve the digest you will deploy
 and verify that exact reference:
 
@@ -341,7 +341,7 @@ cosign verify \
 ```
 
 The image tag is the version without the `v` (`type=semver,pattern={{version}}`,
-line 283). The `awk` line reads the `Digest:` line the same way
+line 282). The `awk` line reads the `Digest:` line the same way
 [`airgap-bundle.sh`](../../scripts/airgap-bundle.sh) does (line 181).
 
 Each signed digest also carries an SPDX SBOM attestation: a signed statement
@@ -354,10 +354,10 @@ cosign verify-attestation --type spdxjson \
   "ghcr.io/ctlplne/probectl-control@${DIGEST}" >/dev/null
 ```
 
-(`release.yml` lines 365-375 create and self-verify it.) Separately, the build
+(`release.yml` lines 354-364 create and self-verify it.) Separately, the build
 asks BuildKit for its own provenance and SBOM (`provenance: true`,
-`sbom: true`, lines 321-322). BuildKit stores them inside the image index, where
-only a tool that knows its layout finds them (lines 337-338). The partner-only
+`sbom: true`, lines 310-311). BuildKit stores them inside the image index, where
+only a tool that knows its layout finds them (lines 326-327). The partner-only
 `probectl-control-ee` image is the one image the release's anonymous pull check
 skips by design ([`release_anonymous_pull_smoke.sh`](../../scripts/release_anonymous_pull_smoke.sh)
 line 46).
@@ -372,9 +372,9 @@ not here.
 
 Each signed release also publishes `probectl_<tag>_sbom.spdx.json`, an SPDX
 JSON software bill of materials for the shipped files in `dist/`, generated by
-`syft` at release time (`release.yml` lines 480-490). It is an ingredients list
+`syft` at release time (`release.yml` lines 469-479). It is an ingredients list
 for those artifacts, not an inventory of every development dependency in the
-source tree (the comment at lines 473-479 records that an earlier scan of the
+source tree (the comment at lines 462-468 records that an earlier scan of the
 whole tree listed 499 web development dependencies that never ship). It ships
 with its own `.sig` and `.pem`, and verifies with the same `cosign verify-blob`
 command as a binary:
@@ -399,7 +399,7 @@ map assigns to a linked file
 ([`cmd/probectl-sbom-license/main.go`](../../cmd/probectl-sbom-license/main.go)
 lines 21-31, run by
 [`sbom_declare_licenses.sh`](../../scripts/sbom_declare_licenses.sh); the image
-SBOM attestations get the same step, `release.yml` lines 361-364). Third-party
+SBOM attestations get the same step, `release.yml` lines 350-353). Third-party
 packages keep the licenses `syft` detected.
 
 ## Check the license trust anchor
@@ -413,7 +413,7 @@ chmod +x "$BIN" && "./$BIN" version
 
 For `probectl-control`, the command prints its version and a count of license
 trust anchors
-([`builders.go`](../../cmd/probectl-control/builders.go) lines 749-754). This is
+([`builders.go`](../../cmd/probectl-control/builders.go) lines 752-757). This is
 the real output of a build from source at this commit
 (`go run ./cmd/probectl-control version`); a release binary prints its own
 version and commit in the first line:
@@ -424,7 +424,7 @@ license trust anchors: 1
 ```
 
 The release workflow asserts the count is at least 1 before it signs
-(`release.yml` lines 464-472). A count of `0` is a keyless build that runs
+(`release.yml` lines 453-461). A count of `0` is a keyless build that runs
 Community only. [Editions](../editions.md#trust-anchor-build-time-only) explains
 what the anchor does, and `GET /v1/editions` serves the same number as
 `trust_anchors`.
@@ -460,5 +460,5 @@ and [Air-gapped install](air-gap.md#how-it-works).
 A later job can still fail after an earlier job uploaded an asset or pushed an
 image, so a visible asset does not prove the whole release completed. Treat the
 completed workflow run, including its `anonymous pull + verify smoke` job
-(`release.yml` lines 377-410), as the release-level signal, and run the
+(`release.yml` lines 366-399), as the release-level signal, and run the
 identity and checksum checks above on the files you deploy.

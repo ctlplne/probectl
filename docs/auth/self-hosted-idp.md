@@ -28,11 +28,11 @@ plane reads these claims from the ID token and nothing else:
 | Claim | Used for | Code |
 | --- | --- | --- |
 | `sub` and the verified `iss` | The stable account key (see [How a login is matched to an account](#how-a-login-is-matched-to-an-account)) | [`oidc.go:145-175`](../../internal/auth/oidc.go) |
-| `email`, `email_verified` | Matching and creating the account; a login with no email is refused | [`oidc.go:145-175`](../../internal/auth/oidc.go), [`auth.go:859-862`](../../internal/control/auth.go) |
+| `email`, `email_verified` | Matching and creating the account; a login with no email is refused | [`oidc.go:145-175`](../../internal/auth/oidc.go), [`auth.go:860-863`](../../internal/control/auth.go) |
 | `name`, else `preferred_username` | Display name | [`oidc.go:159-162`](../../internal/auth/oidc.go) |
 | `zoneinfo`, `locale` | The session's time zone and language | [`oidc.go:150-151`](../../internal/auth/oidc.go) |
 | `amr`, `acr` | The `mfa` flag (see [Multi-factor flag](#multi-factor-flag)) | [`oidc.go:178-230`](../../internal/auth/oidc.go) |
-| `nonce` | Compared with the value minted at login | [`auth.go:866-873`](../../internal/control/auth.go) |
+| `nonce` | Compared with the value minted at login | [`auth.go:867-874`](../../internal/control/auth.go) |
 
 The code reads no `groups` claim and turns no claim into a role
 ([`oidc.go:145-155`](../../internal/auth/oidc.go) is the whole claim struct).
@@ -40,7 +40,7 @@ A claim is a snapshot minted at sign-in, so a group revoked at the IdP would
 keep working until the next login. Roles come from one of two places instead:
 
 - **[SCIM](../glossary.md#scim)**: the IdP pushes users and groups to probectl, and a SCIM group maps to
-  a probectl role ([`scim.go:335-348`](../../internal/control/scim.go)). See
+  a probectl role ([`scim.go:377-390`](../../internal/control/scim.go)). See
   [SCIM and ABAC](../scim-abac.md).
 - **An admin grant**: a person with the right permission assigns the role in
   probectl.
@@ -61,10 +61,10 @@ Code Exchange, defined in RFC 7636, an Internet standards document). Each step n
 1. **Start.** `GET /auth/login` resolves the [tenant](../glossary.md#tenant), creates four short-lived
    cookies (`probectl_oauth_state`, `probectl_oauth_nonce`, `probectl_oauth_pkce`,
    `probectl_oauth_tenant`), plus a fifth, `probectl_oauth_brand_tenant`, on a
-   branded customer host ([`auth.go:752-753`](../../internal/control/auth.go)), and redirects the browser to the IdP
-   ([`auth.go:680-757`](../../internal/control/auth.go)). The cookies are HttpOnly
-   and expire after 10 minutes ([`auth.go:117`](../../internal/control/auth.go),
-   [`auth.go:1144-1155`](../../internal/control/auth.go)).
+   branded customer host ([`auth.go:753-754`](../../internal/control/auth.go)), and redirects the browser to the IdP
+   ([`auth.go:681-758`](../../internal/control/auth.go)). The cookies are HttpOnly
+   and expire after 10 minutes ([`auth.go:118`](../../internal/control/auth.go),
+   [`auth.go:1145-1156`](../../internal/control/auth.go)).
 2. **Authorize.** The redirect carries the `state`, the `nonce`, and a
    `code_challenge` with `code_challenge_method=S256`. The control plane keeps
    the random `code_verifier` in the PKCE cookie and sends only its [SHA-256](../glossary.md#sha-256)
@@ -72,8 +72,8 @@ Code Exchange, defined in RFC 7636, an Internet standards document). Each step n
 3. **Return.** The IdP redirects the browser to `GET /auth/callback` with a
    one-time `code`. The callback compares `state` with its cookie in constant
    time, and refuses a login with a missing PKCE cookie
-   ([`auth.go:817-849`](../../internal/control/auth.go)). It expires the PKCE
-   cookie before the exchange ([`auth.go:850-852`](../../internal/control/auth.go)).
+   ([`auth.go:818-850`](../../internal/control/auth.go)). It expires the PKCE
+   cookie before the exchange ([`auth.go:851-853`](../../internal/control/auth.go)).
    That does not stop a client that kept the cookie value; the guard against reuse
    is the one-time code at the IdP.
 4. **Exchange.** The control plane sends the code and the verifier to the IdP's
@@ -83,10 +83,10 @@ Code Exchange, defined in RFC 7636, an Internet standards document). Each step n
    probectl sends the S256 challenge and the verifier on every login.
 5. **Replay check.** The token's `nonce` must equal the nonce cookie. A mismatch
    or a missing cookie refuses the login
-   ([`auth.go:864-874`](../../internal/control/auth.go)).
+   ([`auth.go:865-875`](../../internal/control/auth.go)).
 6. **Account and session.** The control plane matches the identity to an account,
    writes an `auth.login` audit record, and sets the session cookie
-   ([`auth.go:876-1026`](../../internal/control/auth.go)). Session lifetime and
+   ([`auth.go:877-1027`](../../internal/control/auth.go)). Session lifetime and
    cookie flags are in [Configuration](../configuration.md#sso--rbac).
 
 The tests that prove each refusal are
@@ -101,7 +101,7 @@ The pair (issuer, subject) is the account's stable key, not the email
 ([`decideSSOBinding`](../../internal/control/auth.go), tested by
 [`TestDecideSSOBinding`](../../internal/control/authz03_binding_test.go)):
 
-- An IdP that reports `email_verified: false` is refused. An absent claim passes this gate ([`auth.go:779-784`](../../internal/control/auth.go)).
+- An IdP that reports `email_verified: false` is refused. An absent claim passes this gate ([`auth.go:780-785`](../../internal/control/auth.go)).
 - An account already bound to this (issuer, subject) logs in, even if its email
   changed at the IdP.
 - An account whose email is bound to a different subject is refused.
@@ -109,7 +109,7 @@ The pair (issuer, subject) is the account's stable key, not the email
   linked on its first login, and only when the IdP reports `email_verified: true`.
   An absent claim does not link.
 - With no matching account, the user is created with **no roles**, even when
-  `email_verified` is absent ([`auth.go:949-966`](../../internal/control/auth.go)),
+  `email_verified` is absent ([`auth.go:950-967`](../../internal/control/auth.go)),
   but only when first-login provisioning is allowed, as the next paragraph explains.
 
 First-login provisioning is allowed when `PROBECTL_DEPLOYMENT_PROFILE` is `single` (the
@@ -117,11 +117,11 @@ default), or when the login used the tenant's own IdP. Under the `multi-tenant`
 and `regulated` profiles, a login through the deployment IdP must match an
 account that SCIM or an admin already created in that tenant; otherwise the
 callback answers 403 and writes no row
-([`auth.go:885-897`](../../internal/control/auth.go),
-[`auth.go:947-953`](../../internal/control/auth.go)). The integration test
+([`auth.go:886-898`](../../internal/control/auth.go),
+[`auth.go:948-954`](../../internal/control/auth.go)). The integration test
 [`TestCallbackBlocksJITViaFallbackIdPInMultiTenant`](../../internal/control/authz_login_tenant_integration_test.go)
 covers it. A deactivated account is refused with 401 even after a valid login
-([`auth.go:970-973`](../../internal/control/auth.go)).
+([`auth.go:971-974`](../../internal/control/auth.go)).
 
 ### Multi-factor flag
 
@@ -142,20 +142,20 @@ The table of accepted and refused values is
 [`TestMFAFromAuthContext`](../../internal/auth/oidc_mfa_test.go). Configure the IdP
 to assert `mfa` or an assurance class only after it has checked the factors. The
 `PROBECTL_REQUIRE_MFA` key makes the control plane answer 403 to a permission-checked
-request from a session without the flag ([`auth.go:653-658`](../../internal/control/auth.go)); see [Configuration](../configuration.md).
+request from a session without the flag ([`auth.go:654-659`](../../internal/control/auth.go)); see [Configuration](../configuration.md).
 
 ## What the IdP and the URLs must satisfy
 
 | Rule | Enforced by | Proof |
 | --- | --- | --- |
-| The issuer and the redirect URL are absolute `https://` URLs with a host, no credentials and no fragment. | `validateOIDCHTTPSURL` ([`auth.go:288-293`](../../internal/control/auth.go)), called for the deployment IdP ([`auth.go:236-250`](../../internal/control/auth.go)) and for tenant IdPs on save. | read |
+| The issuer and the redirect URL are absolute `https://` URLs with a host, no credentials and no fragment. | `validateOIDCHTTPSURL` ([`auth.go:289-294`](../../internal/control/auth.go)), called for the deployment IdP ([`auth.go:237-251`](../../internal/control/auth.go)) and for tenant IdPs on save. | read |
 | `${issuer}/.well-known/openid-configuration` is reachable from the control plane. The issuer in the document must match the configured issuer. | go-oidc's `NewProvider`, called at [`oidc.go:89`](../../internal/auth/oidc.go). | Library behavior; no probectl test names it. |
 | The ID token's audience is the client id. | `oidc.Config{ClientID}` ([`oidc.go:105`](../../internal/auth/oidc.go)). | `TestOIDCProviderRejectsWrongAudience` |
 | The IdP honors PKCE `S256` and returns the `nonce`. | The control plane sends both on every login. | Callback tests above |
-| The ID token carries a non-empty `email`. | [`auth.go:859-862`](../../internal/control/auth.go). | read |
-| Scopes: default `openid`, `email`, `profile`. A tenant IdP may set up to 16 and must include `openid`. | [`oidc.go:93-96`](../../internal/auth/oidc.go), [`auth.go:271-286`](../../internal/control/auth.go). | read |
+| The ID token carries a non-empty `email`. | [`auth.go:860-863`](../../internal/control/auth.go). | read |
+| Scopes: default `openid`, `email`, `profile`. A tenant IdP may set up to 16 and must include `openid`. | [`oidc.go:93-96`](../../internal/auth/oidc.go), [`auth.go:272-287`](../../internal/control/auth.go). | read |
 | RSA public keys in the IdP's JWKS (JSON Web Key Set) have a modulus of at most 4096 bits. | The `go-jose` dependency refuses larger keys, for [GHSA-mgcc-cww5-fp2q](https://github.com/go-jose/go-jose/security/advisories/GHSA-mgcc-cww5-fp2q). | [`TestOIDCJWKParsingBoundsRSAModulus`](../../internal/auth/oidc_jwk_limits_test.go) |
-| Behind a branded customer host, the redirect URL's path is exactly `/auth/callback`, with no query, on the same host and port as the request. | `customerCallbackMatches` ([`auth.go:300-316`](../../internal/control/auth.go)). | read |
+| Behind a branded customer host, the redirect URL's path is exactly `/auth/callback`, with no query, on the same host and port as the request. | `customerCallbackMatches` ([`auth.go:301-317`](../../internal/control/auth.go)). | read |
 
 The redirect URL you register at the IdP must equal
 `PROBECTL_OIDC_REDIRECT_URL` byte for byte, because the control plane sends it in
@@ -171,7 +171,7 @@ Two kinds of IdP exist, and they are reached differently on purpose.
 | Used when | No enabled tenant row exists | An enabled tenant row exists; it wins for that tenant |
 | Address it may have | In-cluster [DNS](../glossary.md#dns), RFC1918 (private), or loopback | A public address only |
 | Outbound client | `DeploymentIDPClient`: verified TLS, optional [CA](../glossary.md#ca) bundle ([`oidc.go:63-65`](../../internal/auth/oidc.go)) | `GuardedHTTPClient`: verified TLS plus a dialer that refuses reserved addresses ([`oidc.go:39`](../../internal/auth/oidc.go)) |
-| Permission | Not applicable | `directory.read` to read, `directory.write` to write ([`v1.go:237-238`](../../internal/control/v1.go)) |
+| Permission | Not applicable | `directory.read` to read, `directory.write` to write ([`v1.go:232-233`](../../internal/control/v1.go)) |
 
 The tenant IdP is tenant input, so every call to it (discovery, keys, code
 exchange) goes through the guarded client. The guard blocks server-side request
@@ -183,7 +183,7 @@ resolve them differently; a direct `NO_PROXY` route stays dial-guarded
 ([`oidc.go:27-39`](../../internal/auth/oidc.go)). The proof is
 [`oidc_ssrf_test.go`](../../internal/auth/oidc_ssrf_test.go). The control plane
 resolves the tenant row first, then falls back
-([`auth.go:208-250`](../../internal/control/auth.go)):
+([`auth.go:209-251`](../../internal/control/auth.go)):
 
 - An absent or explicitly disabled row uses the deployment IdP.
 - A present, enabled row that is invalid, unreadable or undecryptable refuses
@@ -215,18 +215,18 @@ probectl identity set-settings --body-file idp.json   # a 0600 file; see GET for
 ## Logins across tenants
 
 - The `probectl_oauth_tenant` cookie selects the tenant, and so the provider, at the
-  callback ([`auth.go:830-836`](../../internal/control/auth.go)).
+  callback ([`auth.go:831-837`](../../internal/control/auth.go)).
 - The provider cache is keyed by tenant and by a fingerprint of the resolved
   configuration, so a changed tenant IdP row builds a new provider
-  ([`auth.go:175-195`](../../internal/control/auth.go)).
+  ([`auth.go:176-196`](../../internal/control/auth.go)).
 - The account lookup runs inside `tenancy.InTenant`, scoped by
-  [RLS](../glossary.md#rls) ([`auth.go:909-936`](../../internal/control/auth.go)).
+  [RLS](../glossary.md#rls) ([`auth.go:910-937`](../../internal/control/auth.go)).
 - In a profile other than `single`, a deployment-IdP identity needs an account
   already created in that tenant (see
   [How a login is matched to an account](#how-a-login-is-matched-to-an-account)).
 - The callback refuses a changed host mapping with 401
-  ([`auth.go:898-906`](../../internal/control/auth.go),
-  [`auth.go:1030-1043`](../../internal/control/auth.go)).
+  ([`auth.go:899-907`](../../internal/control/auth.go),
+  [`auth.go:1031-1044`](../../internal/control/auth.go)).
 
 ## Trust and TLS
 
@@ -237,7 +237,7 @@ The control plane verifies the IdP's TLS certificate. No code path sets
 For a private [CA](../glossary.md#ca), set `PROBECTL_OIDC_CA_FILE` to a PEM bundle
 ([Configuration](../configuration.md)). The bundle replaces the system roots for
 the deployment IdP connection only. A missing or certificate-less bundle refuses
-startup ([`config.go:2028-2031`](../../internal/config/config.go),
+startup ([`config.go:2096-2099`](../../internal/config/config.go),
 [`tls.go:109-125`](../../internal/crypto/tls.go)). A tenant IdP never uses this
 key ([`oidc.go:55-65`](../../internal/auth/oidc.go)).
 
@@ -292,7 +292,7 @@ PROBECTL_OIDC_REDIRECT_URL=https://localhost:8443/auth/callback
 
 For a [Kubernetes](../glossary.md#kubernetes) install, set the chart's `oidc.issuer`, `oidc.clientId`,
 `oidc.clientSecret` and `oidc.redirectUrl`
-([`values.yaml:224-229`](../../deploy/helm/probectl/values.yaml)). The chart stores
+([`values.yaml:230-235`](../../deploy/helm/probectl/values.yaml)). The chart stores
 the secret in its Secret ([`secret.yaml:51-52`](../../deploy/helm/probectl/templates/secret.yaml)).
 The repository holds no production Dex manifest and no setup for any other IdP.
 Dex's own documentation covers its connectors and storage.
@@ -326,20 +326,20 @@ hint uses the default tenant's login. The cases are in
 
 | Symptom | Cause | Code |
 | --- | --- | --- |
-| Login answers 503 "SSO is not configured" | No tenant row and no `PROBECTL_OIDC_*` value | [`auth.go:235-237`](../../internal/control/auth.go) |
-| 503 "deployment SSO configuration is invalid" | Empty client id or secret, or a non-HTTPS issuer or redirect URL | [`auth.go:258-296`](../../internal/control/auth.go) |
-| 503 "tenant SSO provider is unavailable" | Discovery failed: unreachable IdP, untrusted certificate, or (tenant IdP) a private address | [`auth.go:167-190`](../../internal/control/auth.go) |
-| 400 "invalid oauth state" | State cookie missing or different; often a callback on a different host than the login | [`auth.go:822-829`](../../internal/control/auth.go) |
-| 401 "sso exchange failed" | The IdP refused the code exchange or the ID token failed verification (signature, issuer, audience, expiry) | [`auth.go:853-858`](../../internal/control/auth.go) |
-| 401 "missing PKCE code verifier" | The PKCE cookie expired (10 minutes) or was already used | [`auth.go:846-849`](../../internal/control/auth.go) |
-| 401 "identity provider returned no email" | The ID token has no `email` | [`auth.go:859-862`](../../internal/control/auth.go) |
-| 401 "oidc nonce mismatch" | Replayed or substituted token, or a missing nonce cookie | [`auth.go:866-873`](../../internal/control/auth.go) |
-| 401 "sso identity binding refused" | Unverified email, or the email belongs to another subject | [`auth.go:938-943`](../../internal/control/auth.go) |
-| 403 "identity is not provisioned in this tenant" | No account, and first-login provisioning is not allowed for this profile and IdP | [`auth.go:947-953`](../../internal/control/auth.go) |
-| 401 "account is not active" | The account is deactivated | [`auth.go:972`](../../internal/control/auth.go) |
-| 403 "multi-factor authentication required" | `PROBECTL_REQUIRE_MFA` is set and the session has no `mfa` flag | [`auth.go:653-658`](../../internal/control/auth.go) |
-| Rate-limited answer "account temporarily locked" | The per-account throttle after repeated failures; it applies even after a good IdP exchange | [`auth.go:875-879`](../../internal/control/auth.go), [`authlimit.go:155-162`](../../internal/control/authlimit.go) |
-| Logged in but nothing visible | A new account has no roles; grant one by SCIM or by an admin | [`auth.go:954-956`](../../internal/control/auth.go) |
+| Login answers 503 "SSO is not configured" | No tenant row and no `PROBECTL_OIDC_*` value | [`auth.go:236-238`](../../internal/control/auth.go) |
+| 503 "deployment SSO configuration is invalid" | Empty client id or secret, or a non-HTTPS issuer or redirect URL | [`auth.go:259-297`](../../internal/control/auth.go) |
+| 503 "tenant SSO provider is unavailable" | Discovery failed: unreachable IdP, untrusted certificate, or (tenant IdP) a private address | [`auth.go:168-191`](../../internal/control/auth.go) |
+| 400 "invalid oauth state" | State cookie missing or different; often a callback on a different host than the login | [`auth.go:823-830`](../../internal/control/auth.go) |
+| 401 "sso exchange failed" | The IdP refused the code exchange or the ID token failed verification (signature, issuer, audience, expiry) | [`auth.go:854-859`](../../internal/control/auth.go) |
+| 401 "missing PKCE code verifier" | The PKCE cookie expired (10 minutes) or was already used | [`auth.go:847-850`](../../internal/control/auth.go) |
+| 401 "identity provider returned no email" | The ID token has no `email` | [`auth.go:860-863`](../../internal/control/auth.go) |
+| 401 "oidc nonce mismatch" | Replayed or substituted token, or a missing nonce cookie | [`auth.go:867-874`](../../internal/control/auth.go) |
+| 401 "sso identity binding refused" | Unverified email, or the email belongs to another subject | [`auth.go:939-944`](../../internal/control/auth.go) |
+| 403 "identity is not provisioned in this tenant" | No account, and first-login provisioning is not allowed for this profile and IdP | [`auth.go:948-954`](../../internal/control/auth.go) |
+| 401 "account is not active" | The account is deactivated | [`auth.go:973`](../../internal/control/auth.go) |
+| 403 "multi-factor authentication required" | `PROBECTL_REQUIRE_MFA` is set and the session has no `mfa` flag | [`auth.go:654-659`](../../internal/control/auth.go) |
+| Rate-limited answer "account temporarily locked" | The per-account throttle after repeated failures; it applies even after a good IdP exchange | [`auth.go:876-880`](../../internal/control/auth.go), [`authlimit.go:155-162`](../../internal/control/authlimit.go) |
+| Logged in but nothing visible | A new account has no roles; grant one by SCIM or by an admin | [`auth.go:955-957`](../../internal/control/auth.go) |
 
 ## Configuration keys
 
@@ -351,7 +351,7 @@ their defaults.
 | `PROBECTL_AUTH_MODE` | Must be `session` for OIDC login. |
 | `PROBECTL_OIDC_ISSUER`, `PROBECTL_OIDC_CLIENT_ID`, `PROBECTL_OIDC_CLIENT_SECRET`, `PROBECTL_OIDC_REDIRECT_URL` | The deployment IdP. |
 | `PROBECTL_OIDC_CA_FILE` | Private CA for the deployment IdP. |
-| `PROBECTL_SESSION_HMAC_KEY` | Required whenever `PROBECTL_AUTH_MODE` is `session`, with or without OIDC ([`config.go:1635`](../../internal/config/config.go), [`config.go:2225-2236`](../../internal/config/config.go)). `session` is the default mode ([`config.go:1398`](../../internal/config/config.go)). |
+| `PROBECTL_SESSION_HMAC_KEY` | Required whenever `PROBECTL_AUTH_MODE` is `session`, with or without OIDC ([`config.go:1675`](../../internal/config/config.go), [`config.go:2293-2304`](../../internal/config/config.go)). `session` is the default mode ([`config.go:1438`](../../internal/config/config.go)). |
 | `PROBECTL_DEPLOYMENT_PROFILE` | Decides whether the deployment IdP may create accounts. |
-| `PROBECTL_REQUIRE_MFA` | Refuses every authenticated request from a session without the `mfa` flag, including routes that need no permission ([`auth.go:653-658`](../../internal/control/auth.go)). |
+| `PROBECTL_REQUIRE_MFA` | Refuses every authenticated request from a session without the `mfa` flag, including routes that need no permission ([`auth.go:654-659`](../../internal/control/auth.go)). |
 | `PROBECTL_ENVELOPE_KEY` | Seals a tenant IdP's client secret. |

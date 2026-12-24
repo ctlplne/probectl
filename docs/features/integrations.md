@@ -114,7 +114,7 @@ when you plan a rollout:
   stock Grafana container and a NetBox behind a private [CA](../glossary.md#ca) (certificate authority). The
   test uses the digest-pinned Grafana image in `test/grafana/compose.yml` unless
   `PROBECTL_TEST_GRAFANA_IMAGE` names another
-  ([`shipped_ecosystem_integration_test.go`](../../internal/promapi/shipped_ecosystem_integration_test.go) lines 601 to 609).
+  ([`shipped_ecosystem_integration_test.go`](../../internal/promapi/shipped_ecosystem_integration_test.go) lines 602 to 610).
   The contract row says a Grafana runtime runs only when the operator supplies
   an image; the code does otherwise (logged as a contract mismatch). The contract says ServiceNow is not exercised.
   How a ServiceNow instance behaves beyond the documented Table API calls is

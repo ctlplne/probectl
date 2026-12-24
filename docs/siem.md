@@ -66,8 +66,8 @@ starts. Three checks guard it:
 - **Config load.** An unknown `PROBECTL_SIEM_PRESET`, an unknown
   `PROBECTL_SIEM_FORMAT`, or a remote endpoint that uses plain `http` makes
   config loading fail, and the control plane does not start
-  ([`config.go`](../internal/config/config.go) lines 1554 to 1555, 1995 to 1997
-  and 2118 to 2125, test `TestSIEMRejectsPlaintextRemote`).
+  ([`config.go`](../internal/config/config.go) lines 1594 to 1595, 2063 to 2065
+  and 2186 to 2193, test `TestSIEMRejectsPlaintextRemote`).
 - **Private [CA](glossary.md#ca).** Set `PROBECTL_SIEM_CA_FILE` to a mounted public PEM bundle
   when your SIEM uses a private issuer. Config load rejects an unreadable or
   certificate-less file; delivery verifies the certificate and hostname against
@@ -78,7 +78,7 @@ starts. Three checks guard it:
 - **The builder.** With export disabled, it returns without logging. With export
   enabled, it logs a warning and leaves SIEM export off for an empty endpoint, a
   non-HTTPS endpoint or an unknown format
-  ([`BuildSIEM`](../internal/control/siem.go) lines 45 to 76). The control plane
+  ([`BuildSIEM`](../internal/control/siem.go) lines 45 to 84). The control plane
   keeps running. After config load, only the empty endpoint can reach this
   path from environment settings; the other two checks repeat the config check.
 
@@ -91,16 +91,16 @@ message and a set of attributes
 
 | Source | Action | Category | Severity | Wired in |
 | --- | --- | --- | --- | --- |
-| [Audit log](audit.md): config changes, logins, data access | the audit action name | `audit` | `info`, or `warning` when the outcome is `failure`, `failed`, `denied` or `error` | [`siem.go`](../internal/control/siem.go) lines 142 to 150 |
-| [BGP](glossary.md#bgp) (Border Gateway Protocol) routing signals | `bgp.origin_change`, `bgp.possible_hijack`, `bgp.possible_leak`, `bgp.rpki_invalid` | `threat` | from the event's own severity | [`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) line 860, [`incidents.go`](../internal/control/incidents.go) lines 519 to 523 and 568 to 573 |
-| Threat-intelligence matches (IOC, indicator of compromise) | `ioc.<category>` | `threat` | from the signal | `serve_runtime.go` line 941, [`threatintel.go`](../internal/control/threatintel.go) lines 111 to 115 |
-| [NDR](glossary.md#ndr) (network detection and response)-lite detections | `ndr.<detector kind>` | `threat` | from the rule | `serve_runtime.go` line 965, [`ndr.go`](../internal/control/ndr.go) lines 397 to 401 |
-| [TLS](glossary.md#tls) (Transport Layer Security) posture findings | `tls.<finding kind>` | `threat` | from the finding | `serve_runtime.go` line 981, [`tls.go`](../internal/control/tls.go) lines 119 to 123 |
-| Compliance segmentation violations | `compliance.segmentation_violation` | `threat` | always `critical` | `serve_runtime.go` line 795, [`complianceapi.go`](../internal/control/complianceapi.go) lines 377 to 381 |
+| [Audit log](audit.md): config changes, logins, data access | the audit action name | `audit` | `info`, or `warning` when the outcome is `failure`, `failed`, `denied` or `error` | [`siem.go`](../internal/control/siem.go) lines 146 to 154 |
+| [BGP](glossary.md#bgp) (Border Gateway Protocol) routing signals | `bgp.origin_change`, `bgp.possible_hijack`, `bgp.possible_leak`, `bgp.rpki_invalid` | `threat` | from the event's own severity | [`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) line 919, [`incidents.go`](../internal/control/incidents.go) lines 537 to 541 and 586 to 591 |
+| Threat-intelligence matches (IOC, indicator of compromise) | `ioc.<category>` | `threat` | from the signal | `serve_runtime.go` line 1000, [`threatintel.go`](../internal/control/threatintel.go) lines 104 to 106 |
+| [NDR](glossary.md#ndr) (network detection and response)-lite detections | `ndr.<detector kind>` | `threat` | from the rule | `serve_runtime.go` line 1024, [`ndr.go`](../internal/control/ndr.go) lines 409 to 413 |
+| [TLS](glossary.md#tls) (Transport Layer Security) posture findings | `tls.<finding kind>` | `threat` | from the finding | `serve_runtime.go` line 1126, [`tls.go`](../internal/control/tls.go) lines 113 to 121 |
+| Compliance segmentation violations | `compliance.segmentation_violation` | `threat` | always `critical` | `serve_runtime.go` line 846, [`complianceapi.go`](../internal/control/complianceapi.go) lines 377 to 381 |
 
 Signal severity maps `critical` to `critical`, `warning` to `warning` and
-everything else to `info` ([`siem.go`](../internal/control/siem.go) lines 188 to
-197).
+everything else to `info` ([`siem.go`](../internal/control/siem.go) lines 192 to
+201).
 
 Four rules narrow this table:
 
@@ -108,15 +108,15 @@ Four rules narrow this table:
   announcement whose origin matches the baseline is an observation, not a
   detection, so the BGP consumer returns before it builds a signal. It reaches
   neither the SIEM nor an [incident](glossary.md#incident) ([`incidents.go`](../internal/control/incidents.go)
-  lines 560 to 567, test `TestBGPRouteObservationIsNotForwardedOrIncident`).
+  lines 578 to 585, test `TestBGPRouteObservationIsNotForwardedOrIncident`).
 - **An unrecognised BGP event type is forwarded.** The consumer drops only the
   route observation. An event whose type the control plane does not know leaves
-  as `bgp.unknown` ([`incidents.go`](../internal/control/incidents.go) lines 468 to 483).
+  as `bgp.unknown` ([`incidents.go`](../internal/control/incidents.go) lines 486 to 501).
 - **Only these sinks are wired.** Other incident signals, such as [alert](glossary.md#alert)
   evaluations or path changes, join incidents and do not reach the SIEM.
 - **The `configuration` category is defined and unused.** The mapper sends a
   signal whose plane is `change` to category `configuration`
-  ([`siem.go`](../internal/control/siem.go) lines 180 to 185). No wired consumer
+  ([`siem.go`](../internal/control/siem.go) lines 184 to 189). No wired consumer
   emits that plane today.
 
 The provider and [break-glass](glossary.md#break-glass) audit stream never goes to this SIEM. It has
@@ -138,7 +138,7 @@ other pages. See [NDR](ndr.md), [Threat intelligence](threat-intel.md),
 The audit stream is hash-chained and tamper-evident
 ([`audit.md`](audit.md)). Each forwarded audit event carries its sequence number
 and chain hash as the attributes `audit.seq` and `audit.hash`
-([`siem.go`](../internal/control/siem.go) lines 112 to 115), so your SIEM can
+([`siem.go`](../internal/control/siem.go) lines 116 to 119), so your SIEM can
 de-duplicate on them.
 
 ## Wire formats
@@ -192,7 +192,7 @@ API response (see [Security](#security)). Set it as a
 `PROBECTL_SIEM_TOKEN=env:SIEM_TOKEN_REF` makes the control plane read the real
 value from the environment variable `SIEM_TOKEN_REF` at startup. The control
 plane refuses to start if a reference cannot be resolved
-([`resolve.go`](../internal/config/resolve.go) lines 23 to 62).
+([`resolve.go`](../internal/config/resolve.go) lines 23 to 65).
 
 ### Elastic and OpenSearch bulk delivery
 
@@ -242,7 +242,7 @@ SIEM." probectl keeps one per tenant in the table `siem_delivery`, protected by
 
 On each timer tick the poller wakes, lists the tenants, and drains up to eight
 of them in parallel, so one slow tenant cannot starve the rest
-([`siem.go`](../internal/control/siem.go) lines 237 and 347 to 398). For one
+([`siem.go`](../internal/control/siem.go) lines 241 and 359 to 410). For one
 tenant it does this, in order:
 
 1. **Claim and read.** In a short database transaction it claims the tenant's
@@ -252,8 +252,8 @@ tenant it does this, in order:
    events in memory and closes the transaction.
 2. **Send.** With no transaction open, it posts the whole page as one HTTP
    request, and retries with growing waits until the request succeeds or a
-   30-second budget ends ([`siem.go`](../internal/control/siem.go) lines 247 and
-   463 to 470).
+   30-second budget ends ([`siem.go`](../internal/control/siem.go) lines 251 and
+   481 to 488).
 3. **Commit.** Only after a successful send, a second short transaction moves
    the cursor forward with a compare-and-set: it moves only if the cursor still
    holds the value read in step 1 and this poller still owns the claim.
@@ -265,17 +265,17 @@ poller reads the next page at once. A restart resumes from the cursor.
 The claim is a safeguard against two replicas forwarding the same page. It is
 a database row with an owner and a two-minute lease, so a replica that finds an
 unexpired claim by another owner skips the tenant
-([`siem.go`](../internal/control/siem.go) line 243, [`store/siem.go`](../internal/store/siem.go)
+([`siem.go`](../internal/control/siem.go) line 247, [`store/siem.go`](../internal/store/siem.go)
 lines 82 to 110). The migration that added the claim columns is
 [`0114_siem_delivery_claim.sql`](../migrations/0114_siem_delivery_claim.sql). The
 poller itself runs only on the replica that holds the cluster's singleton lease
-([`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) lines 926 to 930).
+([`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) lines 985 to 989).
 
 The safeguard can still duplicate. If a lease expires during a slow send, or the
 cursor moves under a poller, two replicas can post the same page. The
 compare-and-set then returns `committed=false`, and the poller logs
 `siem cursor advanced concurrently; not rewinding`
-([`siem.go`](../internal/control/siem.go) lines 482 to 488,
+([`siem.go`](../internal/control/siem.go) lines 500 to 506,
 [`store/siem.go`](../internal/store/siem.go) lines 115 to 119). That fits
 at-least-once delivery.
 
@@ -339,14 +339,14 @@ queues, not this one.
 
 Audit events are scrubbed before they leave the network. Two steps run in
 order, both before any formatter sees the event
-([`siem.go`](../internal/control/siem.go) lines 101 to 140):
+([`siem.go`](../internal/control/siem.go) lines 105 to 144):
 
 1. **Key denylist.** A case-insensitive list of audit data keys has its values
    replaced with `[redacted]`. The key stays, so the SIEM sees the shape of the
    event without the value. The built-in list is `password`, `passwd`, `secret`,
    `token`, `api_key`, `apikey`, `authorization`, `cookie`, `private_key`,
    `client_secret` and `ssn`. `PROBECTL_SIEM_REDACT_KEYS` adds yours
-   ([`siem.go`](../internal/control/siem.go) lines 35 to 38 and 79 to 90).
+   ([`siem.go`](../internal/control/siem.go) lines 35 to 38 and 87 to 75).
 2. **Text scrub.** The remaining values, and the actor, action, target and
    outcome, pass through the governance scrubber, which blanks embedded secrets.
    See [Governance](governance.md) for what it matches.
@@ -355,7 +355,7 @@ order, both before any formatter sees the event
 The value `pseudonymize` also masks personal data. A masked copy cannot replace
 the full local record, so probectl then keeps local audit rows until you
 opt in with `PROBECTL_SIEM_AUDIT_PRUNE_MASKED`
-([`siem.go`](../internal/control/siem.go) lines 101 to 128, and
+([`siem.go`](../internal/control/siem.go) lines 105 to 132, and
 [Configuration](configuration.md#siem-export)).
 
 Threat signals pass through the always-mask secret scrubber before any SIEM
@@ -364,7 +364,7 @@ attribute keys and values; the built-in sensitive-key list also replaces an
 attribute's value with `[redacted]`. Source IPs and other identities remain
 available to the SOC. `PROBECTL_SIEM_AUDIT_IDENTITY=pseudonymize` and the
 operator-added `PROBECTL_SIEM_REDACT_KEYS` apply to audit events, not threat
-signals ([`siem.go`](../internal/control/siem.go) lines 151 to 188).
+signals ([`siem.go`](../internal/control/siem.go) lines 155 to 192).
 
 ## Security
 
@@ -380,7 +380,7 @@ signals ([`siem.go`](../internal/control/siem.go) lines 151 to 188).
 - **HTTPS endpoint.** The configuration check and the builder accept an
   `https` URL, or an `http` URL whose host is `localhost` or a loopback [IP](glossary.md#ip) (Internet Protocol)
   address, for local testing ([`config.go`](../internal/config/config.go) lines
-  1995 to 1999, [`siemapi.go`](../internal/control/siemapi.go) lines 137 to 155,
+  2063 to 2067, [`siemapi.go`](../internal/control/siemapi.go) lines 137 to 155,
   test `TestBuildSIEMGating`). Any other `http` URL disables the export.
 - **Proxies and redirects.** The client honours the standard `HTTPS_PROXY`,
   `HTTP_PROXY` and `NO_PROXY` variables. It refuses a redirect that downgrades
@@ -392,7 +392,7 @@ signals ([`siem.go`](../internal/control/siem.go) lines 151 to 188).
   `TestHTTPSenderErrorsDoNotExposeDestinationCredentials`).
 - **Secrets.** Set `PROBECTL_SIEM_TOKEN` as a secret reference. The control
   plane also adds the token to the list of values its diagnostics and support
-  bundles scrub ([`diagnostics.go`](../internal/control/diagnostics.go) line 545,
+  bundles scrub ([`diagnostics.go`](../internal/control/diagnostics.go) line 532,
   [`support.go`](../cmd/probectl-control/support.go) line 99).
 
 ### Tenant scoping
@@ -401,8 +401,8 @@ Each forwarded event carries the tenant that owns it:
 
 - **Audit events.** The poller reads each tenant inside that tenant's database
   scope, and the mapper stamps the event with the stream key of the drained
-  scope ([`siem.go`](../internal/control/siem.go) lines 227 to 230 and 419 to
-  443). One batch holds one tenant's events.
+  scope ([`siem.go`](../internal/control/siem.go) lines 231 to 234 and 437 to
+  461). One batch holds one tenant's events.
 - **Threat signals.** Each signal carries the tenant its consumer bound. How
   strong that binding is depends on the bus lane the record arrived on. On a
   tenant-namespaced lane, the lane names the tenant and wins. On the shared
@@ -414,7 +414,7 @@ Each forwarded event carries the tenant that owns it:
     the payload tenant to the authenticated value and rejects any disagreement
     ([`bgp_tenant.go`](../internal/control/bgp_tenant.go) lines 34 to 57).
   - NDR has tenant binding and the same strict switch
-    ([`ndr.go`](../internal/control/ndr.go) lines 76 to 87, 146 and 159).
+    ([`ndr.go`](../internal/control/ndr.go) lines 77 to 88, 147 and 160).
   - IOC and TLS have no strict switch. On the shared lane they require the
     payload tenant to equal the key
     ([`lane_tenants.go`](../internal/control/lane_tenants.go) lines 30 to 40).
@@ -447,7 +447,7 @@ PROBECTL_SIEM_TOKEN=env:SIEM_TOKEN_REF
 At startup the control plane resolves the reference, builds a `cef` formatter
 (the `splunk` preset's default) and a sender that sets
 `Authorization: Splunk <token>`. It logs `siem export enabled`
-([`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) line 931).
+([`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) line 990).
 
 **2. Find the command.** The CLI wraps the status route:
 
@@ -504,8 +504,8 @@ Re-run them with
 
 **4. Know what arrives.** probectl posts one HTTP request per page of up to
 100 audit events, with the CEF lines joined by newlines
-([`siem.go`](../internal/control/siem.go) lines 462 to 470,
-[`forwarder.go`](../internal/siem/forwarder.go) lines 109 to 113). Each line's
+([`siem.go`](../internal/control/siem.go) lines 480 to 488,
+[`forwarder.go`](../internal/siem/forwarder.go) lines 108 to 112). Each line's
 header starts `CEF:0|probectl|probectl|1.0|` and whose extension holds
 `cs1Label=tenant` and `cs1=<tenant ID>`. For a BGP hijack signal, the line
 carries the action `bgp.possible_hijack` and `cat=threat` (test
@@ -516,7 +516,7 @@ carries the action `bgp.possible_hijack` and `cat=threat` (test
 `GET /v1/siem/status` answers "is this being forwarded, and to what". It needs
 the `diagnostics.read` permission, which migration
 [`0034_diagnostics.sql`](../migrations/0034_diagnostics.sql) grants to the
-default tenant's `admin` role ([`v1.go`](../internal/control/v1.go) line 160). The same
+default tenant's `admin` role ([`v1.go`](../internal/control/v1.go) line 155). The same
 data appears in the CLI (`probectl siem status`) and in the Admin screen titled
 **SIEM export posture**
 ([`SIEMPostureCard.tsx`](../web/src/routes/admin/SIEMPostureCard.tsx)).
@@ -542,7 +542,7 @@ path or query. The handler is [`siemapi.go`](../internal/control/siemapi.go).
 The reply carries no counters. It cannot tell you that the SIEM rejected
 events. For that, read the backlog gauges on `/metrics`, which the poller
 registers, as totals and never per tenant
-([`siem.go`](../internal/control/siem.go) lines 316 to 329):
+([`siem.go`](../internal/control/siem.go) lines 321 to 334):
 
 | Metric | Meaning |
 | --- | --- |
@@ -573,11 +573,11 @@ The key table, with each default, lives in
 | `PROBECTL_SIEM_AUDIT_IDENTITY` | clear or masked actor identity |
 | `PROBECTL_SIEM_AUDIT_PRUNE_MASKED` | prune local rows after a masked export |
 
-The loader is [`config.go`](../internal/config/config.go) lines 1553 to 1568. The
+The loader is [`config.go`](../internal/config/config.go) lines 1593 to 1608. The
 `multi-tenant` and `regulated` deployment profiles refuse to start without
 `PROBECTL_SIEM_ENABLED` and an endpoint, because local audit rows are pruned
 only up to the SIEM cursor
-([`config.go`](../internal/config/config.go) line 1843).
+([`config.go`](../internal/config/config.go) line 1889).
 
 ## Failure modes
 

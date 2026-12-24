@@ -78,7 +78,7 @@ peer and still shows the connection's lifecycle
 The route is `GET /v1/bgp/sessions/{router_id}`, in the `preview` lifecycle
 stage, with the `events.read` permission
 ([`v1.go:130`](../internal/control/v1.go),
-[`openapi.json:12611`](../internal/control/openapi.json)):
+[`openapi.json:13254`](../internal/control/openapi.json)):
 
 ```sh
 probectl bgp session-history "$ROUTER_ID" \
@@ -148,7 +148,7 @@ second time before it returns, and refuses with 409 if the page changed
 The native result drops the peer address from each record and sends counters
 as exact decimal strings (`mcp_bmp_session_history.go:112-191`). It also omits the source strings (`mcp_bmp_session_history.go:169-171`). The MCP
 server also redacts the result with the tenant's egress redaction policy
-([`server.go:522`](../internal/ai/mcp/server.go)). Repeat your original scope
+([`server.go:541`](../internal/ai/mcp/server.go)). Repeat your original scope
 and filters when you continue with its cursor. The native cursor holds the
 window and position, is capped at 1024 characters (`mcp_bmp_session_history.go:54`), and the tool returns an error if you also send `from` or
 `to` (`mcp_bmp_session_history.go:42-64`).
@@ -205,7 +205,7 @@ owns their defaults and ranges:
 
 | Key | Effect |
 | --- | --- |
-| `PROBECTL_BMP_SESSION_SIGNALS_ENABLED` | Turns both findings on or off. Off registers no signal policy ([`builders.go:1031-1034`](../cmd/probectl-control/builders.go)) |
+| `PROBECTL_BMP_SESSION_SIGNALS_ENABLED` | Turns both findings on or off. Off registers no signal policy ([`builders.go:1063-1066`](../cmd/probectl-control/builders.go)) |
 | `PROBECTL_BMP_SESSION_FLAP_THRESHOLD` | Confirmed losses needed for a flap finding |
 | `PROBECTL_BMP_SESSION_FLAP_WINDOW_MINUTES` | The window for those losses |
 
@@ -226,14 +226,14 @@ describes the listener.
   (`tenant_isolation`) on `tenant_id`
   ([`migrations/0245_bmp_session_evidence.sql:49-54`](../migrations/0245_bmp_session_evidence.sql)).
   The session sets `probectl.tenant_id` for each transaction
-  ([`tenancy.go:192`](../internal/tenancy/tenancy.go)).
+  ([`tenancy.go:222`](../internal/tenancy/tenancy.go)).
 - The read query names the tenant: `WHERE point.tenant_id=$1 ...` and joins the
   current assignment on `tenant_id`
   ([`bmp_session_evidence_read.go:132-139`](../internal/store/bmp_session_evidence_read.go)).
   The source check does the same (`:82-88`).
 - The read needs a repeatable-read, read-only tenant snapshot, and the store
   refuses to run without it (`bmp_session_evidence_read.go:63-69`,
-  [`tenancy.go:130-134`](../internal/tenancy/tenancy.go)).
+  [`tenancy.go:160-164`](../internal/tenancy/tenancy.go)).
 - No grant in a cursor is trusted. Every returned point is rechecked against
   its original credential (`bmp_session_evidence_read.go:96-98`, `:186-193`).
 - Tests (integration build tag, real stack, not run for this page):
