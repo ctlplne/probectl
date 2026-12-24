@@ -216,8 +216,10 @@ if [ -z "$(saved DEX_DEMO_PASSWORD_HASH)" ]; then
 fi
 
 agents=(agent-hq agent-branch)
-# On a first start the database has no tables yet, and says so: that is no agent either.
-if [ "$command" = browser ] || { running postgres && [ -n "$(agent_id browser 2>/dev/null)" ]; }; then agents+=(agent-browser); fi
+# Only the database knows whether this trial has the browser agent, and after a stop it is not running
+# yet. On a first start it has no tables, and says so: that is no agent either.
+running postgres || "${base[@]}" up -d --wait postgres
+if [ "$command" = browser ] || [ -n "$(agent_id browser 2>/dev/null)" ]; then agents+=(agent-browser); fi
 
 say "Building probectl from this checkout. The first time, this can take 10 minutes or more"
 "${stack[@]}" --profile trial-agents --profile trial-browser build control ebpf-agent "${agents[@]}"

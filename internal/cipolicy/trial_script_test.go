@@ -65,6 +65,22 @@ esac
 	}
 }
 
+// TestAStoppedTrialKeepsItsBrowserAgent: after stop and start the page tests stood still, because the
+// script asked the database for the agent before the database ran.
+func TestAStoppedTrialKeepsItsBrowserAgent(t *testing.T) {
+	run, _ := trialCopy(t, `#!/bin/sh
+case "$*" in
+*" up -d --wait postgres"*) : > "$0.started" ;;
+*"-d probectl"*) cat >/dev/null; if [ -f "$0.started" ]; then echo 0f3a; else exit 1; fi ;;
+*" build "*) echo "building $*"; exit 9 ;;
+esac
+`, "DEX_DEMO_PASSWORD_HASH='made before'\n")
+	out, _ := run()
+	if !strings.Contains(out, "agent-hq agent-branch agent-browser") {
+		t.Fatalf("a stopped trial with a browser agent starts without it:\n%s", out)
+	}
+}
+
 // TestAFailedStartSaysWhatTheServerSaid: Docker reports only that another container could not join
 // the control plane's network. The reason, a setting that it refuses, was in a log that nobody was
 // told of.
