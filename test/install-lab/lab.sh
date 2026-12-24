@@ -89,6 +89,7 @@ cmd_control() {
     {
       echo "POSTGRES_PASSWORD=$(openssl rand -hex 24)"
       echo "POSTGRES_APP_PASSWORD=$(openssl rand -hex 24)"
+      echo "POSTGRES_KEY_PASSWORD=$(openssl rand -hex 24)"
       echo "PROBECTL_SESSION_HMAC_KEY=$(openssl rand -hex 32)"
       echo "PROBECTL_TLS_HOSTS=localhost,127.0.0.1,control"
       echo "PROBECTL_BIND_ADDR=127.0.0.1"
