@@ -191,7 +191,9 @@ describe('unified incident room', () => {
 
     // Only traffic was counted: a test would not help, and the rule's own name means nothing.
     renderApp('/incidents?incident=inc-traffic', { me })
-    expect(await screen.findByText(/No part of this incident came from: Tests and paths/)).toBeVisible()
+    expect(
+      await screen.findByText(/No part of this incident came from: Tests and paths/),
+    ).toBeVisible()
     expect(screen.queryByRole('button', { name: 'Run a test now' })).not.toBeInTheDocument()
     expect(screen.queryByText(/query:7/)).not.toBeInTheDocument()
     expect(screen.queryByText('Target')).not.toBeInTheDocument()
