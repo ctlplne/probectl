@@ -14,10 +14,9 @@ import (
 	"testing"
 )
 
-// TestRemovingTheTrialForgetsItsSampleSenders: the samples' IDs and tokens name rows of the
-// trial's database. They used to outlive it in .env.eval, so the next trial reused identities its
-// own database had never seen and refused everything the sample routers and laptop sent.
-func TestRemovingTheTrialForgetsItsSampleSenders(t *testing.T) {
+// trialCopy puts the trial's script beside a stand-in for docker, a shell script, and runs it there.
+func trialCopy(t *testing.T, docker, env string) (run func(args ...string) (string, error), envFile string) {
+	t.Helper()
 	root := t.TempDir()
 	write := func(name, content string, mode os.FileMode) {
 		t.Helper()
@@ -33,27 +32,59 @@ func TestRemovingTheTrialForgetsItsSampleSenders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	envFile = "deploy/compose/.env.eval"
 	write("scripts/trial.sh", string(script), 0o700)
-	write("bin/docker", "#!/bin/sh\nexit 0\n", 0o700) // answers every question with "fine", and does nothing
+	write("bin/docker", docker, 0o700)
+	write(envFile, env, 0o600)
+	return func(args ...string) (string, error) {
+		cmd := exec.Command("bash", append([]string{filepath.Join(root, "scripts", "trial.sh")}, args...)...)
+		cmd.Env = append(os.Environ(), "PATH="+filepath.Join(root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"),
+			"PROBECTL_EVAL_UI_PORT=1", "PROBECTL_EVAL_DEX_PORT=2", "PROBECTL_EVAL_OTLP_PORT=3") // nobody listens there
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}, filepath.Join(root, envFile)
+}
+
+// TestAFirstStartShowsNoError: the first lines of a new trial used to hold a database error, because
+// the script looked for an agent before there were tables. It went on, but a newcomer could not know.
+func TestAFirstStartShowsNoError(t *testing.T) {
+	run, _ := trialCopy(t, `#!/bin/sh
+case "$*" in
+*"ps --status running"*) echo postgres ;;
+*"-d postgres"*) cat >/dev/null; echo '$2a$10$hash' ;;
+*"-d probectl"*) cat >/dev/null; echo 'ERROR:  relation "agents" does not exist' >&2; exit 3 ;;
+*" build "*) echo "building $*"; exit 9 ;;
+esac
+`, "")
+	out, err := run()
+	if err == nil || !strings.Contains(out, "building") {
+		t.Fatalf("the start must get as far as the build: %v\n%s", err, out)
+	}
+	if strings.Contains(out, "ERROR") || strings.Contains(out, "agent-browser") {
+		t.Fatalf("a first start shows an error, or adds an agent that nobody asked for:\n%s", out)
+	}
+}
+
+// TestRemovingTheTrialForgetsItsSampleSenders: the samples' IDs and tokens name rows of the
+// trial's database. They used to outlive it in .env.eval, so the next trial reused identities its
+// own database had never seen and refused everything the sample routers and laptop sent.
+func TestRemovingTheTrialForgetsItsSampleSenders(t *testing.T) {
 	kept := []string{"PROBECTL_EVAL_ENVELOPE_KEY='key'", "PROBECTL_TRIAL_PASSWORD='password'", "PROBECTL_TRIAL_SNMP_COMMUNITY='community'"}
 	gone := []string{"PROBECTL_TRIAL_FLOW_ID='id'", "PROBECTL_TRIAL_DEVICE_ID='id'", "PROBECTL_TRIAL_LAPTOP_ID='id'",
 		"PROBECTL_TRIAL_OTLP_TOKEN='token'", "PROBECTL_TRIAL_FLOW_TOKEN='token'", "PROBECTL_TRIAL_DEVICE_TOKEN='token'"}
-	const env = "deploy/compose/.env.eval"
-	write(env, strings.Join(append(append([]string{}, kept...), gone...), "\n")+"\n", 0o600)
-
-	cmd := exec.Command("bash", filepath.Join(root, "scripts", "trial.sh"), "down")
-	cmd.Env = append(os.Environ(), "PATH="+filepath.Join(root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
-	if out, err := cmd.CombinedOutput(); err != nil {
+	// This docker answers every question with "fine", and does nothing.
+	run, env := trialCopy(t, "#!/bin/sh\nexit 0\n", strings.Join(append(append([]string{}, kept...), gone...), "\n")+"\n")
+	if out, err := run("down"); err != nil {
 		t.Fatalf("trial.sh down: %v\n%s", err, out)
 	}
-	after, err := os.ReadFile(filepath.Join(root, env))
+	after, err := os.ReadFile(env)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got, want := string(after), strings.Join(kept, "\n")+"\n"; got != want {
 		t.Fatalf("after down the file holds\n%s\nwant\n%s", got, want)
 	}
-	info, err := os.Stat(filepath.Join(root, env))
+	info, err := os.Stat(env)
 	if err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("the file with the trial's secrets must stay private to its owner: %v %v", info.Mode(), err)
 	}
