@@ -194,7 +194,19 @@ func TestSIPNobodyListens(t *testing.T) {
 	if res := runSIP(t, at, nil); res.Success || res.Error != "nothing listens at "+at+" over UDP" || res.Metrics["loss.ratio"] != 1 {
 		t.Fatalf("closed UDP port: %+v", res)
 	}
-	if res := runSIP(t, at, map[string]string{"transport": "tcp"}); res.Success || !strings.Contains(res.Error, "refused") {
+	// The near end of a connection: nobody listens there, and as long as the
+	// connection is open no other program can get the port and answer.
+	far, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer far.Close()
+	near, err := net.Dial("tcp", far.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer near.Close()
+	if res := runSIP(t, near.LocalAddr().String(), map[string]string{"transport": "tcp"}); res.Success || !strings.Contains(res.Error, "refused") {
 		t.Fatalf("closed TCP port: %+v", res)
 	}
 }
