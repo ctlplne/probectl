@@ -33,8 +33,7 @@ line 111).
 internet-outage feeds you opt into. It then says whether the failures sit inside
 an outage someone else has reported. probectl runs no global probe fleet, so it
 sees only your vantage points (the places your agents test from) plus the public
-feeds ([`outageapi.go`](../../internal/control/outageapi.go), lines 12-13 and
-150).
+feeds ([`outageapi.go`](../../internal/control/outageapi.go), lines 12-13).
 
 For [BGP](../glossary.md#bgp) (Border Gateway Protocol) routing facts behind an ASN, read [BGP and routing monitoring](../bgp.md).
 For IX and peering facts, read

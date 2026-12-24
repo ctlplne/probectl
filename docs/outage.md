@@ -339,7 +339,7 @@ healthy.
 | A feed failed | none; the feed's `status` is `failed` | A degraded state, and the feed health table |
 
 Sources: [`outageapi.go:148-159`](../internal/control/outageapi.go),
-[`OutagesPage.tsx:40-125`](../web/src/routes/OutagesPage.tsx), and the test
+[`OutagesPage.tsx:80-139`](../web/src/routes/OutagesPage.tsx), and the test
 `offers what is off` ([`outages.test.tsx:165-196`](../web/src/test/outages.test.tsx)).
 An enabled enrichment source that yields no ASN or country still leaves the
 engine with nothing to join on ([`enrichment.go`](../internal/control/enrichment.go)).

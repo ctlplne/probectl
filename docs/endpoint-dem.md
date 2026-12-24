@@ -374,10 +374,10 @@ The four switches are `PROBECTL_ENDPOINT_COLLECT_SSID`,
 ([`privacy.go`](../internal/endpoint/privacy.go), lines 38-40). Setting all four
 to `false` collects no identifier. No separate "strict" switch exists: the
 `strictPrivacy` preset is not exported and only tests use it
-([`privacy.go`](../internal/endpoint/privacy.go), line 44). The shipped Linux
+([`privacy.go`](../internal/endpoint/privacy.go), line 44). The shipped fleet
 test sets all four to `false` and then asserts that no SSID reaches the [API](glossary.md#api)
-([`shipped_linux_integration_test.go`](../internal/endpoint/shipped_linux_integration_test.go),
-lines 46-49 and 148-152).
+([`shipped_fleet_integration_test.go`](../internal/endpoint/shipped_fleet_integration_test.go),
+lines 48-51 and 103-109).
 
 Two properties make this trustworthy:
 

@@ -98,7 +98,7 @@ The offline `probectl-control support-bundle -o file` creates a private `0600` f
 
 The report and the bundle routes are in the generated Go client ([`pkg/sdk/sdk.gen.go`](../pkg/sdk/sdk.gen.go), `GetV1Diagnostics`) and the generated TypeScript client ([`web/src/api/sdk.gen.ts`](../web/src/api/sdk.gen.ts)).
 
-A provider-plane bundle, with the deployment-wide configuration view, is not available today: `supportSources(..., true)` has no caller outside tests ([`diagnostics.go`](../internal/control/diagnostics.go) lines 304-306, 327), so the only bundles are the tenant bundle and the offline one.
+A provider-plane bundle, with the deployment-wide configuration view, is not available today. The only bundles are the tenant bundle ([`diagnostics.go`](../internal/control/diagnostics.go) lines 318-322) and the offline one.
 
 Each call is audited: the report is a sensitive read and the bundle an export ([`audit_policy.go`](../internal/control/audit_policy.go) lines 498-499). [Audit log](audit.md) shows how to read those entries.
 
