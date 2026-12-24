@@ -24,7 +24,12 @@ base=(docker compose --env-file "$env_file" -f deploy/compose/eval.yml)
 stack=("${base[@]}" -f deploy/compose/eval-synthetic.yml -f deploy/compose/eval-sso.yml -f deploy/compose/trial.yml)
 project=(docker compose -p probectl-eval)
 samples=(sample-router-hq sample-router-branch sample-exporter-hq sample-exporter-branch sample-web sample-reader sample-partner sample-flows sample-devices sample-laptop sample-shop)
-wait_ready() { "${stack[@]}" --progress quiet --profile tools run --rm -T --no-deps -e URL=/readyz viewer >/dev/null; }
+ready() { "${stack[@]}" --progress quiet --profile tools run --rm -T --no-deps -e URL=/readyz viewer >/dev/null; }
+# wait_ready: nothing can join a container while it restarts, as control does until its database is back.
+wait_ready() {
+  for _ in $(seq 1 40); do running control && break; sleep 3; done
+  ready || { sleep 10; ready; }
+}
 
 say() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 die() { printf 'trial: %s\n' "$*" >&2; exit 1; }

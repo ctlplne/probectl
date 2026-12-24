@@ -236,8 +236,8 @@ Linux computer at the far end, one line starts one, with `socat` from your distr
 socat -T 30 UDP4-LISTEN:5004,fork,reuseaddr,range=10.0.0.0/8 PIPE
 ```
 
-It returns whatever reaches it, so let only your sensors reach it: `range` is their network,
-and everybody else is refused. A voice test of the console then has the target
+It returns whatever reaches it, so let only your sensors reach it: `range` is their network
+(`198.18.0.0/15` for those of the trial), and everybody else is refused. A voice test of the console then has the target
 `<that computer>:5004`.
 
 The integration test uses a loopback socket that copies
