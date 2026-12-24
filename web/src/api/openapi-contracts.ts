@@ -1977,6 +1977,13 @@ export const API_CALL_CONTRACTS = [
       'OpenAPI SDK generation is intentionally not run in the frontend gate; DeviceConfigResponse is the explicit view model for the bounded config archive list.',
   },
   {
+    file: 'api/deviceDiscovery.ts',
+    method: 'GET',
+    path: '/devices?limit=500',
+    response: '{ items: { address?: string; last_seen?: string }[] }',
+    generated: 'DeviceInventoryList',
+  },
+  {
     file: 'api/planes.ts',
     method: 'GET',
     path: '`/device/metrics?limit=${limit}`',

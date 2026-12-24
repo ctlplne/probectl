@@ -118,7 +118,7 @@ export const WINDOW_MS: Record<CustomDashboardWindow, number> = {
   '24h': 24 * 60 * 60_000,
 }
 
-const WINDOW_STEP_SECONDS: Record<CustomDashboardWindow, number> = {
+export const WINDOW_STEP_SECONDS: Record<CustomDashboardWindow, number> = {
   '15m': 15,
   '1h': 60,
   '6h': 300,

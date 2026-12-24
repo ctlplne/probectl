@@ -7,8 +7,8 @@
 import { Badge, Field, Select, Table, type Column } from '../components'
 import type { HopNode, PathSnapshot } from '../api/paths'
 import { DateTime } from '../time/DateTime'
+import { useTime } from '../time/useTime'
 import { layoutPath } from './layout'
-import { safeISOString } from '../lib/clientGuards'
 import styles from './PathHistoryPanel.module.css'
 
 type DiffState = 'common' | 'changed' | 'unique to selected' | 'unique to comparison'
@@ -89,6 +89,7 @@ export function PathHistoryPanel({
   onSelect: (round: PathSnapshot) => void
   onCompare: (id?: string) => void
 }) {
+  const { format } = useTime()
   const selectedIndex = Math.max(
     0,
     selected ? rounds.findIndex((round) => round.id === selected.id) : 0,
@@ -154,7 +155,7 @@ export function PathHistoryPanel({
             ...rounds
               .map((round, index) => ({
                 value: round.id,
-                label: `Round ${rounds.length - index} · ${safeISOString(round.observed_at)}`,
+                label: `Round ${rounds.length - index} · ${format(round.observed_at).text}`,
               }))
               .filter((option) => option.value !== selected?.id),
           ]}

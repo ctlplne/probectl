@@ -61,6 +61,16 @@
   overflow-wrap: anywhere;
 }
 
+/* A name, and under it where it comes from. */
+.stacked {
+  display: grid;
+  gap: var(--space-1);
+}
+
+.stacked small {
+  color: hsl(var(--muted-foreground));
+}
+
 .actionsRow {
   display: flex;
   flex-wrap: wrap;

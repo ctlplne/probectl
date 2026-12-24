@@ -39,6 +39,7 @@ import {
   type FlowAnomaly,
   type FlowTopRow,
 } from '../api/planes'
+import { useFlowSenders } from '../api/flowSenders'
 import { useIncidents, severityTone, type Incident } from '../api/incidents'
 import { latencyOf, useLatestResults, useResultsHistory, type LatestResult } from '../api/results'
 import { isApiStatus } from '../api/client'
@@ -56,9 +57,11 @@ import {
   formatMultiplier,
   formatRatioPercent,
   formatScaledBitRate,
+  formatScaledBytes,
 } from '../i18n/number'
 import { agentTestSummary } from './agentTests'
 import { DashboardReportingCard } from './DashboardReportingCard'
+import { capacityLines, latencyLines, type Lines } from './dashboardLines'
 import { TestLatency, TestStatus } from './TestHealthCells'
 import {
   canonicalDashboardSearchParams,
@@ -161,6 +164,12 @@ export function DashboardsPage() {
   const flowTotal = topFlows.reduce((sum, row) => sum + row.bytes, 0)
   const capacityPoints = flowCapacity.data?.items ?? []
   const latestCapacity = capacityPoints[capacityPoints.length - 1]
+  // api-error-covered: senders — without their names, routers go by their address
+  const senders = useFlowSenders()
+  const capacity = capacityLines(
+    capacityPoints,
+    (address) => senders.data?.items.find((sender) => sender.address === address)?.name,
+  )
   const capacityTrend = capacityPoints.map((p) => p.bps)
   const anomalies = flowAnomalies.data?.items ?? EMPTY_FLOW_ANOMALIES
   const sloItems = slos.data?.items ?? []
@@ -183,27 +192,23 @@ export function DashboardsPage() {
     const value = latencyOf(result)
     return value === undefined ? [] : [value]
   })
-  // Real latency series from /v1/results/history (oldest first); an older
-  // control plane 404s and the latest snapshot keeps the tile honest.
+  // Real latency from /v1/results/history; an older control plane 404s and
+  // the latest snapshot keeps the tile honest.
   const resultsHistory = useResultsHistory(timeScope.value)
   const resultsHistoryFailed = resultsHistory.isError && !isApiStatus(resultsHistory.error, 404)
-  const historyPoints = (resultsHistory.data?.items ?? []).flatMap((result) => {
-    const value = latencyOf(result)
-    return value === undefined ? [] : [{ ts: result.observed_at, value }]
-  })
-  const snapshotPoints = latestResults.flatMap((result) => {
-    const value = latencyOf(result)
-    return value === undefined ? [] : [{ ts: result.observed_at, value }]
-  })
+  const measured = (items: LatestResult[]) => items.filter((r) => latencyOf(r) !== undefined)
+  const historySamples = measured(resultsHistory.data?.items ?? [])
   // Honesty: history renders only when BOTH result surfaces agree the
   // collector is running — a not-running producer must surface its honest
   // state, never a chart assembled from a disagreeing source.
-  const latencyPoints =
+  const latencySamples =
     resultsHistory.data?.collector_running &&
     results.data?.collector_running &&
-    historyPoints.length >= 2
-      ? historyPoints
-      : snapshotPoints
+    historySamples.length >= 2
+      ? historySamples
+      : measured(latestResults)
+  const testNames = new Map(testItems.map((test) => [test.id, test.name]))
+  const latency = latencyLines(latencySamples, (id) => testNames.get(id), timeScope.value)
   const threatItems = detections.data?.items ?? []
   // What fails comes first: the table shows only a few.
   const activeTestRows = useMemo(
@@ -569,12 +574,13 @@ export function DashboardsPage() {
                 <DashboardTrend
                   title="Flow capacity"
                   legend={
-                    latestCapacity
-                      ? `${formatScaledBitRate(latestCapacity.bps, locale)} at ${latestCapacity.exporter} if${latestCapacity.iface}`
-                      : `${capacityPoints.length} tenant capacity samples`
+                    capacity.measured > capacity.series.length
+                      ? `The busiest ${formatInteger(capacity.series.length, locale)} of ${formatInteger(capacity.measured, locale)} interfaces`
+                      : 'One line for each interface of a router'
                   }
                   data={capacityTrend}
                   points={capacityPoints.map((point) => ({ ts: point.ts, value: point.bps }))}
+                  lines={capacity}
                   formatValue={(value) => formatScaledBitRate(value, locale)}
                   label="Flow capacity trend"
                   producer="Flow collector"
@@ -588,11 +594,21 @@ export function DashboardsPage() {
                   }
                 />
                 <DashboardTrend
-                  title="Latest test latency"
-                  legend={`${latestResults.length} latest synthetic results`}
+                  title="Test latency"
+                  legend={
+                    latency.measured > latency.series.length
+                      ? `The slowest ${formatInteger(latency.series.length, locale)} of ${formatInteger(latency.measured, locale)} tests`
+                      : 'One line for each test'
+                  }
                   data={latencyTrend}
-                  points={latencyPoints}
-                  formatValue={(value) => `${formatInteger(value, locale)} ms`}
+                  points={latencySamples.map((result) => ({
+                    ts: result.observed_at,
+                    value: latencyOf(result) ?? null,
+                  }))}
+                  lines={latency}
+                  formatValue={(value) =>
+                    `${formatDecimal(value, locale, { maximumFractionDigits: value < 10 ? 1 : 0 })} ms`
+                  }
                   label="Synthetic latency trend"
                   producer="Synthetic result collector"
                   producerRunning={results.data?.collector_running}
@@ -761,11 +777,15 @@ export function DashboardsPage() {
   )
 }
 
+/** Tall enough for an axis with more than one number on it. */
+const PLOT_HEIGHT = 'calc(var(--space-8) * 4)'
+
 function DashboardTrend({
   title,
   legend,
   data,
   points,
+  lines,
   formatValue,
   label,
   producer,
@@ -778,6 +798,8 @@ function DashboardTrend({
   title: string
   legend: ReactElement | string
   data: number[]
+  /** Several lines over the same samples, when they are not all of one thing. */
+  lines?: Lines
   /** Timestamped samples upgrade the trend from Sparkline to the real
    * time-axis TimeSeries (S11/S43 first slice); plain values keep Sparkline. */
   points?: { ts: string; value: number | null }[]
@@ -792,11 +814,12 @@ function DashboardTrend({
 }) {
   if (points && points.length >= 2) {
     return (
-      <ChartShell title={title} legend={legend}>
+      <ChartShell title={title} legend={legend} height="auto">
         <TimeSeries
           label={label}
-          timestamps={points.map((point) => point.ts)}
-          series={[{ label: title, values: points.map((point) => point.value) }]}
+          timestamps={lines?.timestamps ?? points.map((point) => point.ts)}
+          series={lines?.series ?? [{ label: title, values: points.map((point) => point.value) }]}
+          plotHeight={PLOT_HEIGHT}
           formatValue={formatValue}
         />
       </ChartShell>
@@ -889,20 +912,18 @@ function ActiveTestTable({
     {
       key: 'test',
       header: 'Test',
+      wrap: true,
       render: (test) => (
         <span>
           <strong>{test.name}</strong>
           <span className={styles.inlineDetail}>
             {' '}
-            {test.type === 'agent' ? agentTestSummary(test, agentNames) : test.target}
+            {test.type === 'agent'
+              ? agentTestSummary(test, agentNames)
+              : `${typeName(test.type)}, ${test.target}`}
           </span>
         </span>
       ),
-    },
-    {
-      key: 'type',
-      header: 'Type',
-      render: (test) => <Badge tone="info">{typeName(test.type)}</Badge>,
     },
     { key: 'latest', header: 'Latest', render: (test) => <TestStatus test={test} /> },
     { key: 'duration', header: 'Latency', render: (test) => <TestLatency test={test} /> },
@@ -935,9 +956,9 @@ function PlaneTable({
 }) {
   const columns: Column<PlaneRow>[] = [
     { key: 'status', header: 'Status', render: (r) => <Badge tone={r.tone}>{r.status}</Badge> },
-    { key: 'name', header: 'Name', render: (r) => <strong>{r.name}</strong> },
-    { key: 'detail', header: 'Detail', render: (r) => r.detail },
-    { key: 'value', header: 'Value', render: (r) => r.value },
+    { key: 'name', header: 'Name', wrap: true, render: (r) => <strong>{r.name}</strong> },
+    { key: 'detail', header: 'Detail', wrap: true, render: (r) => r.detail },
+    { key: 'value', header: 'Value', wrap: true, render: (r) => r.value },
   ]
   return (
     <Table
@@ -1179,7 +1200,15 @@ function IncidentTable({ incidents, locale }: { incidents: Incident[]; locale: s
     {
       key: 'title',
       header: 'Incident',
-      render: (i) => <strong>{i.title || i.target || i.id}</strong>,
+      wrap: true,
+      render: (i) => (
+        <span>
+          <strong>{i.title || i.target || i.id}</strong>{' '}
+          <span className={styles.inlineDetail}>
+            <DateTime value={i.last_seen_at} />
+          </span>
+        </span>
+      ),
     },
     {
       key: 'signals',
@@ -1187,7 +1216,6 @@ function IncidentTable({ incidents, locale }: { incidents: Incident[]; locale: s
       numeric: true,
       render: (i) => formatInteger(i.signal_count, locale),
     },
-    { key: 'seen', header: 'Last seen', render: (i) => <DateTime value={i.last_seen_at} /> },
   ]
   return (
     <Table
@@ -1211,14 +1239,20 @@ function FlowTable({ rows, locale }: { rows: FlowTopRow[]; locale: string }) {
     {
       key: 'key',
       header: 'Contributor',
+      wrap: true,
       render: (r) => (
         <span>
           <strong>{r.key}</strong>
-          {r.detail ? <span className={styles.inlineDetail}> {r.detail}</span> : null}
+          {r.detail ? <span className={styles.inlineDetail}> → {r.detail}</span> : null}
         </span>
       ),
     },
-    { key: 'bytes', header: 'Bytes', numeric: true, render: (r) => flowBytes(r.bytes, locale) },
+    {
+      key: 'bytes',
+      header: 'Bytes',
+      numeric: true,
+      render: (r) => formatScaledBytes(r.bytes, locale),
+    },
     { key: 'flows', header: 'Flows', numeric: true, render: (r) => compact(r.flows, locale) },
   ]
   return (

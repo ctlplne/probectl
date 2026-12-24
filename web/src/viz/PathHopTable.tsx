@@ -117,7 +117,7 @@ export function PathHopTable({
           label="Search all responders"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="IP, hop, branch, loss, or MPLS label"
+          placeholder="IP, branch, MPLS label"
         />
         <p role="status" className={styles.coverage}>
           {filtered.length} matching {filtered.length === 1 ? 'responder' : 'responders'} of{' '}

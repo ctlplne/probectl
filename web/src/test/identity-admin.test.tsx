@@ -182,16 +182,18 @@ describe('Admin identity surface', () => {
   test('saves tenant OIDC settings through the session-backed API', async () => {
     const capture = await openAdmin()
     const issuer = await screen.findByLabelText(/oidc issuer/i)
-    expect(issuer).toHaveValue('https://env-idp.example')
-    await userEvent.clear(issuer)
+    // The whole server's login is named, not filled in as if it were this tenant's.
+    expect(issuer).toHaveValue('')
+    expect(issuer).toHaveAccessibleDescription(/sign in through https:\/\/env-idp\.example/i)
     await userEvent.type(issuer, 'https://tenant-idp.example')
+    await userEvent.type(screen.getByLabelText(/oidc client id/i), 'probectl-tenant')
     await userEvent.type(screen.getByLabelText(/oidc client secret/i), 'tenant-secret')
     await userEvent.click(screen.getByRole('button', { name: /save oidc settings/i }))
     expect(await screen.findByText(/tenant oidc settings saved/i)).toBeInTheDocument()
     await waitFor(() =>
       expect(capture.idpBody).toMatchObject({
         issuer: 'https://tenant-idp.example',
-        client_id: 'probectl-env',
+        client_id: 'probectl-tenant',
         client_secret: 'tenant-secret',
         redirect_url: 'https://probectl.example/auth/callback',
         scopes: ['openid', 'email', 'profile'],
@@ -261,9 +263,11 @@ describe('Admin identity surface', () => {
 
   test('creates and deletes an ABAC policy through the session-backed API', async () => {
     const capture = await openAdmin()
-    await userEvent.clear(screen.getByLabelText(/policy name/i))
+    // The form shows examples but holds none of them: a click on an untouched form does nothing.
+    expect(screen.getByRole('button', { name: /create abac policy/i })).toBeDisabled()
     await userEvent.type(screen.getByLabelText(/policy name/i), 'payment contractor guard')
-    await userEvent.clear(screen.getByLabelText(/resource attributes/i))
+    await userEvent.type(screen.getByLabelText('Permission'), 'test.write')
+    await userEvent.type(screen.getByLabelText(/subject attributes/i), 'department=contractor')
     await userEvent.type(screen.getByLabelText(/resource attributes/i), 'org=payments')
     await userEvent.click(screen.getByRole('button', { name: /create abac policy/i }))
     await waitFor(() =>

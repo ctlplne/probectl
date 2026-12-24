@@ -31,6 +31,7 @@ import {
   useDeviceCollectors,
   useDiscoveryJob,
   useDiscoveryJobs,
+  useMonitoredAddresses,
   useReviewDiscoveryJob,
   useRunDiscoveryJob,
   type DeviceCollector,
@@ -141,6 +142,12 @@ function NewScanForm({ collectors }: { collectors: DeviceCollector[] }) {
   // One that has not named them, because it never asked for work or is of an older version,
   // may still have some: then the name is typed. One that says it has none is told how to get one.
   const typed = chosen?.credentials === undefined
+  const wanted = ranges
+    .split(/[\n,]+/)
+    .map((r) => r.trim())
+    .filter(Boolean)
+  // Without a name, a scan goes by what it scans.
+  const title = name.trim() || (wanted[0] ?? '').slice(0, 120)
   const use = typed
     ? { name: credential.trim(), transport }
     : known.length > 0
@@ -154,12 +161,9 @@ function NewScanForm({ collectors }: { collectors: DeviceCollector[] }) {
     event.preventDefault()
     create.mutate(
       {
-        name: name.trim(),
+        name: title,
         collector_id: collector,
-        ranges: ranges
-          .split(/[\n,]+/)
-          .map((r) => r.trim())
-          .filter(Boolean),
+        ranges: wanted,
         credentials: [use],
         rescan_hours: rescan,
       },
@@ -167,7 +171,7 @@ function NewScanForm({ collectors }: { collectors: DeviceCollector[] }) {
         onSuccess: () => {
           push({
             tone: 'success',
-            title: t('device.discovery.started', { name: name.trim() }),
+            title: t('device.discovery.started', { name: title }),
             message: t('device.discovery.startedHint'),
           })
           setName('')
@@ -204,6 +208,7 @@ function NewScanForm({ collectors }: { collectors: DeviceCollector[] }) {
           label={t('device.discovery.name')}
           value={name}
           maxLength={120}
+          placeholder={title}
           onChange={(e) => setName(e.target.value)}
         />
         <Select
@@ -262,11 +267,7 @@ function NewScanForm({ collectors }: { collectors: DeviceCollector[] }) {
         </p>
       ) : null}
       <div className={styles.actions}>
-        <Button
-          type="submit"
-          variant="primary"
-          disabled={create.isPending || !name.trim() || !ranges.trim() || !use.name}
-        >
+        <Button type="submit" variant="primary" disabled={create.isPending || !title || !use.name}>
           {create.isPending ? t('device.discovery.starting') : t('device.discovery.start')}
         </Button>
       </div>
@@ -410,6 +411,8 @@ function ReviewPanel({ jobID, canWrite }: { jobID: string; canWrite: boolean }) 
   const { t, locale } = useI18n()
   const view = useDiscoveryJob(jobID)
   const review = useReviewDiscoveryJob()
+  // api-error-covered: monitored — without the list, a device that is monitored already reads "To review"
+  const monitored = useMonitoredAddresses()
   const [chosen, setChosen] = useState<string[]>([])
   const results = useMemo(() => view.data?.results ?? [], [view.data])
   if (view.isLoading) return <LoadingState />
@@ -484,11 +487,17 @@ function ReviewPanel({ jobID, canWrite }: { jobID: string; canWrite: boolean }) 
               {
                 key: 'decision',
                 header: t('device.discovery.col.decision'),
-                render: (r) => (
-                  <Badge tone={decisionTone[r.decision]} className={styles.nowrap}>
-                    {t(`device.discovery.decision.${r.decision}`)}
-                  </Badge>
-                ),
+                render: (r) => {
+                  const already = r.decision === 'pending' && monitored.data?.has(r.address)
+                  return (
+                    <Badge
+                      tone={already ? 'neutral' : decisionTone[r.decision]}
+                      className={styles.nowrap}
+                    >
+                      {t(`device.discovery.decision.${already ? 'already' : r.decision}`)}
+                    </Badge>
+                  )
+                },
               },
             ]}
           />

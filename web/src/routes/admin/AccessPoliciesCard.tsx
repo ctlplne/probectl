@@ -52,7 +52,7 @@ function formatAttrs(attrs?: Record<string, string>) {
     .join(', ')
 }
 
-/** Rules that narrow or widen what a role may do, by attributes of the person or the thing. */
+/** Rules that take something away from a role, by attributes of the person or the thing. */
 export function AccessPoliciesCard() {
   const { t } = useI18n()
   const { permissions } = useAuth()
@@ -60,10 +60,11 @@ export function AccessPoliciesCard() {
   const policies = useABACPolicies()
   const createPolicy = useCreateABACPolicy()
   const deletePolicy = useDeleteABACPolicy()
-  const [policyName, setPolicyName] = useState('contractor write guard')
+  const [policyName, setPolicyName] = useState('')
   const [effect, setEffect] = useState<'allow' | 'deny'>('deny')
-  const [permission, setPermission] = useState('test.write')
-  const [subject, setSubject] = useState('department=contractor')
+  // Examples stand in the fields as hints only: a rule that is filled in would be one click from in force.
+  const [permission, setPermission] = useState('')
+  const [subject, setSubject] = useState('')
   const [resource, setResource] = useState('')
   const [priority, setPriority] = useState('10')
   const [enabled, setEnabled] = useState(true)
@@ -72,15 +73,30 @@ export function AccessPoliciesCard() {
   const [deleting, setDeleting] = useState<ABACPolicy | null>(null)
 
   const policyColumns: Column<ABACPolicy>[] = [
-    { key: 'name', header: 'Policy', render: (p) => <strong>{p.name || p.id}</strong> },
+    { key: 'name', header: 'Policy', wrap: true, render: (p) => <strong>{p.name || p.id}</strong> },
     {
       key: 'effect',
       header: 'Effect',
       render: (p) => <Badge tone={p.effect === 'deny' ? 'danger' : 'success'}>{p.effect}</Badge>,
     },
-    { key: 'permission', header: 'Permission', render: (p) => <code>{p.permission}</code> },
-    { key: 'subject', header: 'Subject', render: (p) => <code>{formatAttrs(p.subject)}</code> },
-    { key: 'resource', header: 'Resource', render: (p) => <code>{formatAttrs(p.resource)}</code> },
+    {
+      key: 'permission',
+      header: 'Permission',
+      wrap: true,
+      render: (p) => <code>{p.permission}</code>,
+    },
+    {
+      key: 'subject',
+      header: 'Subject',
+      wrap: true,
+      render: (p) => <code>{formatAttrs(p.subject)}</code>,
+    },
+    {
+      key: 'resource',
+      header: 'Resource',
+      wrap: true,
+      render: (p) => <code>{formatAttrs(p.resource)}</code>,
+    },
     {
       key: 'state',
       header: 'State',
@@ -119,6 +135,10 @@ export function AccessPoliciesCard() {
         priority: priority === '' ? 0 : Number(priority),
         enabled,
       })
+      setPolicyName('')
+      setPermission('')
+      setSubject('')
+      setResource('')
     } catch (err) {
       setPolicyError((err as Error).message)
     }
@@ -127,7 +147,7 @@ export function AccessPoliciesCard() {
   return (
     <Card>
       <CardHeader title={t('policies.title')} description={t('policies.description')} />
-      <CardBody>
+      <CardBody className="flex flex-col gap-4">
         <form
           className={styles.actions}
           onSubmit={(e) => {
@@ -138,14 +158,15 @@ export function AccessPoliciesCard() {
             label="Policy name"
             value={policyName}
             onChange={(e) => setPolicyName(e.target.value)}
+            placeholder={t('policies.nameHint')}
           />
           <Select
             label="Effect"
             value={effect}
             onChange={(e) => setEffect(e.target.value as 'allow' | 'deny')}
             options={[
-              { value: 'deny', label: 'Deny' },
-              { value: 'allow', label: 'Allow' },
+              { value: 'deny', label: t('policies.deny') },
+              { value: 'allow', label: t('policies.allow') },
             ]}
           />
           <Field
@@ -153,18 +174,21 @@ export function AccessPoliciesCard() {
             value={permission}
             onChange={(e) => setPermission(e.target.value)}
             placeholder="test.write"
+            required
           />
           <Field
             label="Subject attributes"
             value={subject}
             onChange={(e) => setSubject(e.target.value)}
             placeholder="department=contractor"
+            hint={t('policies.everyone')}
           />
           <Field
             label="Resource attributes"
             value={resource}
             onChange={(e) => setResource(e.target.value)}
             placeholder="org=payments"
+            hint={t('policies.everything')}
           />
           <Field
             label="Priority"
@@ -172,15 +196,19 @@ export function AccessPoliciesCard() {
             value={priority}
             onChange={(e) => setPriority(e.target.value)}
           />
-          <label>
+          <label className="flex items-center gap-2">
             <input
               type="checkbox"
               checked={enabled}
               onChange={(e) => setEnabled(e.target.checked)}
-            />{' '}
+            />
             Enabled
           </label>
-          <Button type="submit" variant="primary" disabled={!canWrite || createPolicy.isPending}>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={!canWrite || createPolicy.isPending || !permission.trim()}
+          >
             Create ABAC policy
           </Button>
         </form>
@@ -201,11 +229,7 @@ export function AccessPoliciesCard() {
             rows={policies.data ?? []}
             rowKey={(p) => p.id ?? `${p.permission}:${p.effect}:${p.name ?? ''}`}
             empty={
-              <EmptyState
-                icon="admin"
-                title="No ABAC policies"
-                description="RBAC grants access first; ABAC policies can narrow or delegate that access by attributes."
-              />
+              <EmptyState icon="admin" title="No ABAC policies" description={t('policies.empty')} />
             }
           />
         )}
@@ -223,8 +247,8 @@ export function AccessPoliciesCard() {
         >
           {deleting ? (
             <>
-              This deletes ABAC policy <strong>{deleting.name || deleting.id}</strong>. Access it
-              granted or denied reverts to the surrounding RBAC grants. This cannot be undone.
+              This deletes ABAC policy <strong>{deleting.name || deleting.id}</strong>. The role
+              alone then decides what it was about. This cannot be undone.
             </>
           ) : null}
         </ConfirmDialog>

@@ -146,9 +146,11 @@ form.actions:not(:last-child) {
   font-size: var(--font-size-data);
 }
 
+/* Room for a short name; five such columns and a button fit beside the menu. */
 .fleetCell {
   display: flex;
-  min-width: 12rem;
+  min-width: 7rem;
+  overflow-wrap: anywhere;
   flex-direction: column;
   align-items: flex-start;
   gap: var(--space-1);

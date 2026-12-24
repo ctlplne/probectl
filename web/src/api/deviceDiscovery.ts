@@ -223,3 +223,24 @@ export interface StreamDeviceInput {
   credential: string
   port?: number
 }
+
+/** A device this old has stopped sending, so a scan that finds it is news again. */
+const STILL_SENDING_MS = 15 * 60 * 1000
+
+/** The addresses of the devices that send data now, also those from a collector's own settings. */
+export function useMonitoredAddresses() {
+  return useQuery({
+    queryKey: ['devices', 'monitored'],
+    queryFn: ({ signal }) =>
+      apiFetch<{ items: { address?: string; last_seen?: string }[] }>('/devices?limit=500', {
+        method: 'GET',
+        signal,
+      }),
+    select: ({ items }) =>
+      new Set(
+        items
+          .filter((one) => Date.now() - Date.parse(one.last_seen ?? '') < STILL_SENDING_MS)
+          .map((one) => one.address),
+      ),
+  })
+}

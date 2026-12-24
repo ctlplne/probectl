@@ -386,13 +386,13 @@ describe('threat/IOC triage surface (S-FE3)', () => {
     renderApp('/security')
     expect(await screen.findByText(/threat detection reader is not wired/)).toBeDefined()
     expect(
-      screen.getByText(/every detection is a confidence-scored signal that you can mute/i),
+      screen.getByText(/mute what you know to be harmless; probectl never blocks traffic/i),
     ).toBeDefined()
-    expect(screen.getByRole('link', { name: 'Inspect threat evidence contract' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'API for detections' })).toHaveAttribute(
       'href',
       '/docs/api?filter=threat',
     )
-    expect(screen.getByRole('link', { name: 'Inspect SIEM export posture' })).toHaveAttribute(
+    expect(screen.getByRole('link', { name: 'API for sending them to a SIEM' })).toHaveAttribute(
       'href',
       '/docs/api?filter=siem',
     )

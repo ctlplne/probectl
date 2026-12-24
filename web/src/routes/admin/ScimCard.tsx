@@ -161,7 +161,7 @@ export function ScimCard() {
   return (
     <Card>
       <CardHeader title={t('scim.title')} description={t('scim.description')} />
-      <CardBody>
+      <CardBody className="flex flex-col gap-4">
         <Table
           caption="Identity surfaces"
           columns={surfaceColumns}

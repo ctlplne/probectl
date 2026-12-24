@@ -228,8 +228,9 @@ All routes are tenant-scoped and versioned under `/v1`
 The `probectl threat` and `probectl compliance` commands wrap the same routes
 ([`surfaces.go:326-327`](../../internal/cli/surfaces.go),
 [`surfaces.go:664-672`](../../internal/cli/surfaces.go)). In the web interface the
-**Security** page at `/security` shows threat-intel status, the detection rules,
-the detections, an expiring-soon worklist and the certificate inventory
+**Security** page at `/security` shows what was found first, then what finds it:
+the detections, the certificates that expire soon, the certificate inventory, the
+state of the threat-intel lists and the detection rules
 ([`SecurityPage.tsx:787-818`](../../web/src/routes/SecurityPage.tsx)). A
 detection can open a remediation proposal from there
 ([`SecurityPage.tsx:456-461`](../../web/src/routes/SecurityPage.tsx)). The

@@ -40,9 +40,11 @@ export function OidcCard() {
   const [idpFilledFrom, setIdpFilledFrom] = useState<typeof idpSettings.data>()
   if (idpSettings.data && idpSettings.data !== idpFilledFrom) {
     const settings = idpSettings.data
+    // The server's own provider is not this tenant's: filled in here, it looks half set up.
+    const mine = settings.source === 'tenant'
     setIdpFilledFrom(settings)
-    setIdpIssuer(settings.issuer ?? '')
-    setIdpClientID(settings.client_id ?? '')
+    setIdpIssuer((mine && settings.issuer) || '')
+    setIdpClientID((mine && settings.client_id) || '')
     setIdpRedirectURL(settings.redirect_url ?? '')
     setIdpScopes((settings.scopes ?? ['openid', 'email', 'profile']).join(', '))
     setIdpEnabled(settings.enabled ?? true)
@@ -73,7 +75,8 @@ export function OidcCard() {
     }
   }
 
-  const own = idpSettings.data?.source === 'tenant' && idpSettings.data.enabled
+  const mine = idpSettings.data?.source === 'tenant'
+  const own = mine && idpSettings.data?.enabled
   return (
     <Card>
       <CardHeader
@@ -104,7 +107,11 @@ export function OidcCard() {
               value={idpIssuer}
               onChange={(e) => setIdpIssuer(e.target.value)}
               placeholder="https://idp.example/realms/network"
-              hint={`Current source: ${idpSettings.data?.source ?? 'none'}`}
+              hint={
+                !mine && idpSettings.data?.issuer
+                  ? t('oidc.now', { issuer: idpSettings.data.issuer })
+                  : undefined
+              }
             />
             <Field
               label="OIDC client ID"
@@ -120,7 +127,9 @@ export function OidcCard() {
               value={idpClientSecret}
               onChange={(e) => setIdpClientSecret(e.target.value)}
               placeholder={
-                idpSettings.data?.client_secret_configured ? 'Leave blank to preserve' : 'Required'
+                mine && idpSettings.data?.client_secret_configured
+                  ? 'Leave blank to preserve'
+                  : 'Required'
               }
               hint="Write-only: the API envelope-encrypts this value and never returns it."
             />
@@ -140,13 +149,13 @@ export function OidcCard() {
               hint="Comma-separated; openid is required."
             />
             <div className="flex flex-col items-start gap-4 sm:col-span-2">
-              <label>
+              <label className="flex items-center gap-2">
                 <input
                   type="checkbox"
                   checked={idpEnabled}
                   onChange={(e) => setIdpEnabled(e.target.checked)}
-                />{' '}
-                Use tenant IdP override
+                />
+                {t('oidc.use')}
               </label>
               <Button type="submit" variant="primary" disabled={!canWrite || updateIdP.isPending}>
                 Save OIDC settings

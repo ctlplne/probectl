@@ -273,7 +273,7 @@ describe('the traffic view', () => {
     expect(screen.getByLabelText('Saved views')).toHaveValue('v1')
 
     await user.click(screen.getByRole('button', { name: 'Delete view Sites today' }))
-    await waitFor(() => expect(screen.getByText('No saved views yet')).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('None yet')).toBeInTheDocument())
   })
 })
 

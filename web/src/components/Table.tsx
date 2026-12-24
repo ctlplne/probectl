@@ -13,6 +13,9 @@ export interface Column<Row> {
   render: (row: Row) => ReactNode
   align?: 'start' | 'end'
   numeric?: boolean
+  /** Long names, addresses and IDs may break anywhere, so that they do not push the last column out
+   * of view. The column still keeps room for a short name. */
+  wrap?: boolean
 }
 
 export interface TableProps<Row> {
@@ -102,7 +105,11 @@ export function Table<Row>({
                         c.numeric && 'font-mono tabular-nums',
                       )}
                     >
-                      {c.render(row)}
+                      {c.wrap ? (
+                        <div className="min-w-20 [overflow-wrap:anywhere]">{c.render(row)}</div>
+                      ) : (
+                        c.render(row)
+                      )}
                     </td>
                   ))}
                 </tr>

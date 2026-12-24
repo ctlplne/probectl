@@ -84,7 +84,7 @@ export function SavedViews({
               : saved.isPending
                 ? 'Loading views…'
                 : (saved.data?.items?.length ?? 0) === 0
-                  ? 'No saved views yet'
+                  ? 'None yet'
                   : 'Choose view',
           },
           ...(saved.data?.items ?? []).map((v) => ({ value: v.id, label: v.name })),

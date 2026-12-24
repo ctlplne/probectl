@@ -8,6 +8,7 @@ import styles from './PathOverlay.module.css'
 import { Button } from '../components'
 import type { PathSnapshot } from '../api/paths'
 import { DateTime } from '../time/DateTime'
+import { useTime } from '../time/useTime'
 import type { RouteChange } from './routeChanges'
 
 type RoundTone = 'ok' | 'warn' | 'bad'
@@ -44,6 +45,7 @@ export function PathTimeStrip({
   /** How each round's route differs from the round before it, by round ID. */
   changes?: ReadonlyMap<string, RouteChange>
 }) {
+  const { format } = useTime()
   if (rounds.length < 2) return null
   const ordered = [...rounds].sort((a, b) => Date.parse(a.observed_at) - Date.parse(b.observed_at))
   const found = ordered.findIndex((r) => r.id === selectedId)
@@ -75,7 +77,7 @@ export function PathTimeStrip({
                 tabIndex={-1}
                 className={`${styles.tick} ${styles[`tick_${s.tone}`]} ${i === current ? styles.tickCurrent : ''}`}
                 aria-pressed={i === current}
-                aria-label={`Round ${i + 1} of ${ordered.length}, ${round.observed_at}, ${s.text}${changed ? `, ${changed.text}` : ''}`}
+                aria-label={`Round ${i + 1} of ${ordered.length}, ${format(round.observed_at).text}, ${s.text}${changed ? `, ${changed.text}` : ''}`}
                 onClick={() => onSelect(round)}
               />
             </li>

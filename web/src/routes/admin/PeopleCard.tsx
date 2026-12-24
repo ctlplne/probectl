@@ -202,7 +202,7 @@ export function PeopleCard() {
   return (
     <Card>
       <CardHeader title={t('people.title')} description={t('people.description')} />
-      <CardBody>
+      <CardBody className="flex flex-col gap-4">
         {canWrite ? null : <p className="text-muted-foreground">{t('people.readonly')}</p>}
         <form
           className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_2fr_auto]"

@@ -488,17 +488,35 @@ function DetectionsCard() {
       header: 'Severity',
       render: (d) => <Badge tone={severityTone(d.severity)}>{d.severity}</Badge>,
     },
-    // What was detected: without it a row says only who, how sure and which rule.
-    { key: 'title', header: 'Detection', render: (d) => d.title },
+    // What was detected, and which rule or list says so.
+    {
+      key: 'title',
+      header: 'Detection',
+      wrap: true,
+      render: (d) => (
+        <span className={styles.stacked}>
+          {d.title}
+          <small>{d.source ?? 'unknown'}</small>
+        </span>
+      ),
+    },
+    {
+      key: 'entity',
+      header: 'Where',
+      wrap: true,
+      render: (d) => (
+        <span className={styles.stacked}>
+          {d.entity}
+          {d.indicator && d.indicator !== d.entity ? <small>matches {d.indicator}</small> : null}
+        </span>
+      ),
+    },
     {
       key: 'confidence',
       header: 'Confidence',
       numeric: true,
       render: (d) => formatThreatConfidence(d.confidence, locale),
     },
-    { key: 'entity', header: 'Entity', render: (d) => d.entity },
-    { key: 'indicator', header: 'Indicator', render: (d) => d.indicator ?? '—' },
-    { key: 'source', header: 'Source', render: (d) => d.source ?? 'unknown' },
     { key: 'when', header: 'Observed', render: (d) => <DateTime value={d.observed_at} /> },
     {
       key: 'incident',
@@ -594,12 +612,10 @@ function DetectionsCard() {
               </p>
             ) : null}
             <p className={styles.notice}>
-              Every detection is a confidence-scored signal that you can mute. probectl never blocks
-              traffic. When configured, SIEM export forwards the signal without turning probectl
-              into a SIEM.{' '}
-              <Link to="/docs/api?filter=threat">Inspect threat evidence contract</Link>
+              Each one is a signal, with how sure it is. Mute what you know to be harmless; probectl
+              never blocks traffic. <Link to="/docs/api?filter=threat">API for detections</Link>
               {' · '}
-              <Link to="/docs/api?filter=siem">Inspect SIEM export posture</Link>
+              <Link to="/docs/api?filter=siem">API for sending them to a SIEM</Link>
             </p>
             <Table
               caption="Threat detections"
@@ -804,9 +820,8 @@ export function SecurityPage() {
       subtitle="Threat triage and certificate posture from observed traffic — signals, never blocks."
     >
       <div className={styles.stack}>
+        {/* What was found comes first; the lists and rules that find it are below. */}
         <AttackDetectionCard />
-        <ThreatIntelStatusCard />
-        <DetectionRulesCard />
         <DetectionsCard />
         <DetectionMutesCard />
         <Card>
@@ -889,6 +904,8 @@ export function SecurityPage() {
             )}
           </CardBody>
         </Card>
+        <ThreatIntelStatusCard />
+        <DetectionRulesCard />
       </div>
 
       {detailPosture ? (

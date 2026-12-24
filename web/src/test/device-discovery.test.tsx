@@ -107,6 +107,16 @@ test('an admin starts a scan, reviews what answered and adds a device', async ()
     }
     if (path === `/v1/device-discovery/jobs/${JOB}`)
       return Promise.resolve(jsonResponse({ job, results }))
+    // The switch sends data already, from the collector's own settings. The router did, last week.
+    if (path === '/v1/devices')
+      return Promise.resolve(
+        jsonResponse({
+          items: [
+            { address: '10.1.0.2', last_seen: new Date().toISOString() },
+            { address: '10.1.0.1', last_seen: '2026-12-10T10:01:00Z' },
+          ],
+        }),
+      )
     if (path === `/v1/device-discovery/jobs/${JOB}/review`) {
       const body = JSON.parse(String(init?.body)) as { approve: string[]; ignore: string[] }
       reviews.push(body)
@@ -123,13 +133,15 @@ test('an admin starts a scan, reviews what answered and adds a device', async ()
   renderCard(['agent.read', 'agent.write'])
 
   const form = await screen.findByRole('form', { name: 'New scan' })
-  await userEvent.type(within(form).getByLabelText('Name'), 'branch')
   await userEvent.type(within(form).getByLabelText('Ranges'), '8.8.8.0/24')
   await userEvent.type(within(form).getByLabelText('SNMP credential name'), 'snmp-prod')
   await userEvent.selectOptions(within(form).getByLabelText('Repeat'), '24')
   await userEvent.click(within(form).getByRole('button', { name: 'Start scan' }))
   expect(await screen.findByRole('alert')).toHaveTextContent('range must be private')
 
+  // Without a name it goes by what it scans; with one, by that.
+  expect(posted[0]).toMatchObject({ name: '8.8.8.0/24' })
+  await userEvent.type(within(form).getByLabelText('Name (optional)'), 'branch')
   await userEvent.clear(within(form).getByLabelText('Ranges'))
   await userEvent.type(within(form).getByLabelText('Ranges'), '10.1.0.0/29')
   await userEvent.click(within(form).getByRole('button', { name: 'Start scan' }))
@@ -151,6 +163,8 @@ test('an admin starts a scan, reviews what answered and adds a device', async ()
   const panel = await screen.findByRole('region', { name: 'Devices that answered branch' })
   expect(within(panel).getByText('edge-r1')).toBeInTheDocument()
   expect(within(panel).getByText('router (90%)')).toBeInTheDocument()
+  expect(await within(panel).findByText('Already monitored')).toBeInTheDocument()
+  expect(within(panel).getAllByText('To review')).toHaveLength(1)
   await userEvent.click(within(panel).getByRole('checkbox', { name: 'Select 10.1.0.1' }))
   await userEvent.click(within(panel).getByRole('button', { name: 'Add selected to monitoring' }))
   await waitFor(() => expect(reviews).toEqual([{ approve: ['10.1.0.1'], ignore: [] }]))
@@ -222,7 +236,7 @@ test('the credentials that the collector has are offered by name', async () => {
     'core (SNMPv3)',
   ])
   await userEvent.selectOptions(pick, 'core (SNMPv3)')
-  await userEvent.type(within(form).getByLabelText('Name'), 'branch')
+  await userEvent.type(within(form).getByLabelText('Name (optional)'), 'branch')
   await userEvent.type(within(form).getByLabelText('Ranges'), '10.1.0.0/29')
   await userEvent.click(within(form).getByRole('button', { name: 'Start scan' }))
   await waitFor(() =>
@@ -242,7 +256,7 @@ test('the credentials that the collector has are offered by name', async () => {
   expect(lines()).toHaveTextContent('PROBECTL_DEVICE_CRED_SNMP_COMMUNITY=<community>')
   await userEvent.selectOptions(within(form).getByLabelText('SNMP version'), 'SNMPv3')
   expect(lines()).toHaveTextContent('PROBECTL_DEVICE_CRED_SNMP_AUTH_PASS=')
-  await userEvent.type(within(form).getByLabelText('Name'), 'branch')
+  await userEvent.type(within(form).getByLabelText('Name (optional)'), 'branch')
   expect(within(form).getByRole('button', { name: 'Start scan' })).toBeDisabled()
   expect(within(form).getByRole('link', { name: 'Add another collector' })).toHaveAttribute(
     'href',
