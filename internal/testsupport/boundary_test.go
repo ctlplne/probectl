@@ -23,6 +23,8 @@ func TestUntilClearWaitsOnlyNearABoundary(t *testing.T) {
 		{hour.Add(-3 * time.Minute), time.Hour, 0},
 		{hour.Add(-time.Second), 24 * time.Hour, 0},
 		{time.Date(2026, 12, 23, 23, 58, 0, 0, time.UTC), 24 * time.Hour, 2*time.Minute + time.Second},
+		{hour.Add(-19 * time.Second), time.Minute, 20 * time.Second},
+		{hour.Add(-20 * time.Second), time.Minute, 0},
 	} {
 		if got := untilClear(c.at, c.period); got != c.want {
 			t.Errorf("at %s, before a new %s: waits %s, want %s", c.at, c.period, got, c.want)

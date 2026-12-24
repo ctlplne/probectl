@@ -114,7 +114,9 @@ func provePairedSeasonalFlow(t *testing.T, cadence anomaly.SeasonalCadence, trai
 			t.Fatal("production alert evaluation is unavailable")
 		}
 		if cadence == anomaly.SeasonalHourly {
-			awaitRoomInMinute()
+			// A minute that ends between the two evaluations is a window of its own,
+			// with a receipt of its own.
+			testsupport.ClearOfBoundary(t, time.Minute)
 		}
 		for range 2 {
 			if err := evaluator.Tick(t.Context()); err != nil {
@@ -162,14 +164,6 @@ func provePairedSeasonalFlow(t *testing.T, cadence anomaly.SeasonalCadence, trai
 	}
 	checkSeasonalFlowRestrictedCredential(t, f, socket, rules[0].ID)
 	checkSeasonalFlowViewSupersession(t, f, socket, queries, views[0], rules[0])
-}
-
-// awaitRoomInMinute lets both evaluations see the same completed minute. One
-// that ends between them is a window of its own, with a receipt of its own.
-func awaitRoomInMinute() {
-	if left := time.Until(time.Now().Truncate(time.Minute).Add(time.Minute)); left < 20*time.Second {
-		time.Sleep(left)
-	}
 }
 
 func seasonalFlowFixtureStore(t *testing.T, f *roleExplanationAPIFixture, realFlow bool) flowstore.Store {
