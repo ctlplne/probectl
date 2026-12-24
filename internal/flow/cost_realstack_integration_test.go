@@ -160,7 +160,7 @@ func TestShippedCostEngineFromCollectedFlows(t *testing.T) {
 		waitForShippedCostIncidents(t, stack, &lane, firstAt, secondAt)
 		assertShippedCostCLI(t, stack, &lane, scoped)
 		for _, theme := range []string{"light", "dark"} {
-			renderShippedCost(t, stack, &lane, theme, "checkout", "payments", "chatty", "exceeded", "Accumulation opened")
+			renderShippedCost(t, stack, &lane, theme, "checkout", "payments", "chatty", "exceeded", "By team")
 		}
 
 		// AWS bills a zone crossing at both ends: twice the 3.75 GiB, at its rate.
