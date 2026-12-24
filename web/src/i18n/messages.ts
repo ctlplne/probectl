@@ -1007,6 +1007,9 @@ const en = {
   'planes.flow.top.empty.title': 'No traffic in this time',
   'planes.flow.top.empty.description':
     'Nothing matches. Choose a longer time or fewer filters, or connect a router below.',
+  'planes.flow.top.unnamed.title': 'Nothing here has a network with a name',
+  'planes.flow.top.unnamed.description':
+    'Only public addresses belong to such a network. Traffic between private addresses shows when you choose another field.',
   'planes.flow.anomalies.title': 'Capacity anomalies',
   'planes.flow.anomalies.loading': 'Loading anomalies...',
   'planes.flow.anomalies.error': 'Could not load flow anomalies.',

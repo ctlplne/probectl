@@ -51,6 +51,7 @@ import {
   type FlowView,
 } from './flowView'
 import { SavedViews } from './listControls'
+import { PublicDataPrompt } from './PublicData'
 import { limitOf, pageFilters } from './trafficRule'
 import { filterWords } from './trafficSubject'
 import styles from './planes.module.css'
@@ -253,6 +254,7 @@ function TopTraffic() {
       <strong dir="ltr">{formatScaledBitRate(averageRate(row), locale)}</strong>
     </span>
   )
+  const byNetwork = by === 'as_name' || by === 'src_asn' || by === 'dst_asn'
   const columns: Column<FlowTopRow>[] = [
     {
       key: 'key',
@@ -360,11 +362,20 @@ function TopTraffic() {
             rows={rows}
             rowKey={rowText}
             empty={
-              <EmptyState
-                title={t('planes.flow.top.empty.title')}
-                description={t('planes.flow.top.empty.description')}
-                preview={<PlanesPreview />}
-              />
+              byNetwork ? (
+                // There may be traffic all the same: private addresses belong to no such network.
+                <EmptyState
+                  title={t('planes.flow.top.unnamed.title')}
+                  description={t('planes.flow.top.unnamed.description')}
+                  action={<PublicDataPrompt source="networks" />}
+                />
+              ) : (
+                <EmptyState
+                  title={t('planes.flow.top.empty.title')}
+                  description={t('planes.flow.top.empty.description')}
+                  preview={<PlanesPreview />}
+                />
+              )
             }
           />
         ) : (

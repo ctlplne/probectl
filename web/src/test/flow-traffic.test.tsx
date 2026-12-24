@@ -185,6 +185,20 @@ describe('the traffic view', () => {
     expect(asked.at(-1)?.getAll('filter')).toEqual([])
   })
 
+  test('traffic between private addresses is not called no traffic', async () => {
+    const base = defaultFetch()
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) =>
+      pathOf(input) === '/v1/flows/top'
+        ? jsonResponse({ items: [], series: [], ingest_running: true, measured_seconds: 3600 })
+        : base(input, init),
+    )
+    renderApp('/planes/flow?flow_by=as_name', { me: { permissions: ['flow.read'] } })
+    expect(await screen.findByText('Nothing here has a network with a name')).toBeInTheDocument()
+    expect(screen.queryByText('No traffic in this time')).toBeNull()
+    await userEvent.selectOptions(screen.getByLabelText('Show by'), 'site')
+    expect(await screen.findByText('No traffic in this time')).toBeInTheDocument()
+  })
+
   test('ranks sites, names routers, and is saved and opened again', async () => {
     const calls: string[] = []
     let views: Record<string, unknown>[] = []

@@ -964,6 +964,9 @@ export const ar: Partial<Catalog> = {
   'planes.flow.top.empty.title': 'لا حركة مرور في هذه المدة',
   'planes.flow.top.empty.description':
     'لا شيء يطابق. اختر مدة أطول أو مرشحات أقل، أو صل موجّهًا أدناه.',
+  'planes.flow.top.unnamed.title': 'لا شيء هنا له شبكة ذات اسم',
+  'planes.flow.top.unnamed.description':
+    'العناوين العامة وحدها تنتمي إلى مثل هذه الشبكة. وتظهر الحركة بين العناوين الخاصة عند اختيار حقل آخر.',
   'planes.flow.anomalies.title': 'شذوذات السعة',
   'planes.flow.anomalies.loading': 'جار تحميل الشذوذات...',
   'planes.flow.anomalies.error': 'تعذر تحميل شذوذات التدفق.',

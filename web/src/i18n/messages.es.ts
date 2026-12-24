@@ -1019,6 +1019,9 @@ export const es: Catalog = {
   'planes.flow.top.empty.title': 'Sin tráfico en este periodo',
   'planes.flow.top.empty.description':
     'Nada coincide. Elija un periodo más largo o menos filtros, o conecte un router abajo.',
+  'planes.flow.top.unnamed.title': 'Aquí nada tiene una red con nombre',
+  'planes.flow.top.unnamed.description':
+    'Solo las direcciones públicas pertenecen a una red así. El tráfico entre direcciones privadas aparece al elegir otro campo.',
   'planes.flow.anomalies.title': 'Anomalias de capacidad',
   'planes.flow.anomalies.loading': 'Cargando anomalias...',
   'planes.flow.anomalies.error': 'No se pudieron cargar las anomalias de flujo.',
