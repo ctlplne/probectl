@@ -5,7 +5,7 @@
 // each version converts to the Mozilla Public License 2.0.
 
 import { expect, test, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import type { DeviceConfigVersion } from '../api/planes'
 import { ConfigArchiveBinding } from '../components/ConfigArchiveBinding'
 import { findPreviousConfig } from '../routes/configDiff'
@@ -119,7 +119,8 @@ test('configuration association displays exact scoped metadata and honest proven
       screen.getAllByText('Declared device association; device collection was not attested.'),
     ).toHaveLength(2)
     expect(result.container).toHaveTextContent(context)
-    expect(result.container).toHaveTextContent(`collector-${lane}`)
+    // This person may not read the fleet, so the ID stays once that is known.
+    await waitFor(() => expect(result.container).toHaveTextContent(`collector-${lane}`))
     expect(result.container).not.toHaveTextContent(`canonical-${3 - lane}`)
     cleanup()
   }

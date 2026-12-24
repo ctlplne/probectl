@@ -133,6 +133,9 @@ probectl is running.
   Password   (made for this trial and shown here)
 ```
 
+When its output goes to a file, the script says where it keeps the password and
+does not show it.
+
 **Your browser will warn you about the certificate**, once for the console and
 once for the sign-in page on port 5556. The trial makes its own certificate
 authority, and no browser knows it. Continue past the warning for `localhost`
