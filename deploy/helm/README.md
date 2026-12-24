@@ -528,10 +528,10 @@ API Service, and a NetworkPolicy rule for that port (`ingressFrom` narrows the
 sources; the SVID handshake is the authentication). Prefer a bundle you
 exported yourself? `kubectl exec deploy/probectl -- /usr/local/bin/app agent-ca
 export - > agent-ca.crt`, put it in a Secret and name it in
-`control.agentListener.ca.existingSecret`. Then mint join tokens (Admin →
-Agents → Enroll agent, or `enroll-token -tenant <uuid>`) and enroll agents
-against the API host with gRPC at the `-agents` address
-([`docs/deploying-agents.md`](../../docs/deploying-agents.md)).
+`control.agentListener.ca.existingSecret`. Then mint join tokens (Admin &
+Settings → Agents & collectors → Add a test agent, or `enroll-token -tenant
+<uuid>`) and enroll agents against the API host with gRPC at the `-agents`
+address ([`docs/deploying-agents.md`](../../docs/deploying-agents.md)).
 
 **Agents also need the API port, and only for their identity.** Enrollment
 (`POST /enroll/agent/join`) and identity **rotation** (`POST

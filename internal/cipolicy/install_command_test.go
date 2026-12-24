@@ -43,3 +43,28 @@ func TestTheConsoleNamesFilesAsTheReleaseDoes(t *testing.T) {
 		}
 	}
 }
+
+// TestThePackageSpeaksOfTheConsoleAsItIs: the package told a newcomer to look for "Enroll agent", which
+// the console had not called it for a while.
+func TestThePackageSpeaksOfTheConsoleAsItIs(t *testing.T) {
+	read := func(name string) string {
+		t.Helper()
+		raw, err := os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(name)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	said := read("deploy/packaging/scripts/postinstall.sh")
+	for name, where := range map[string]string{
+		"Agents & collectors": "web/src/routes/admin/adminSectionList.ts",
+		"Add a test agent":    "web/src/i18n/messages.ts",
+	} {
+		if !strings.Contains(read(where), "'"+name+"'") {
+			t.Errorf("the console no longer says %q (%s): change deploy/packaging/scripts/postinstall.sh too", name, where)
+		}
+		if !strings.Contains(said, name) {
+			t.Errorf("deploy/packaging/scripts/postinstall.sh does not say %q", name)
+		}
+	}
+}

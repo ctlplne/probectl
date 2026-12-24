@@ -47,7 +47,8 @@ fi
 if [ "$upgrade" -eq 0 ]; then
     echo "probectl agent installed. Next:"
     if [ "$AGENT" = agent ]; then
-        echo "  Paste the command that the console gives under Admin > Agents > Enroll agent, or run"
+        echo "  Paste the command that the console gives under Admin & Settings > Agents & collectors >"
+        echo "  Add a test agent, or run"
         echo "  probectl-agent join --server https://<control-host>:8443 --ca-pin <fingerprint>"
         echo "     --expected-tenant <tenant-uuid>, with a one-use token on standard input."
         echo "  It writes the configuration and starts the agent."

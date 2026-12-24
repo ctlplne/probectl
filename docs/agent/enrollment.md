@@ -559,7 +559,7 @@ The failure is quiet, so the product shows it in three places:
 | Where | What it shows |
 | --- | --- |
 | `GET /v1/agents` | `identity_state`, `identity_expires_at` and a sentence in `identity_reason` |
-| Admin → Agents in the web console | An **Agent identity** column, and a fleet verdict of *Identity expired* whose next action is re-enrollment |
+| Admin & Settings → Agents & collectors in the web console | An **Agent identity** column, and a fleet verdict of *Identity expired* whose next action is re-enrollment |
 | `probectl agent list` and `probectl agent get` | An `IDENTITY` column and an `identity:` line |
 
 `identity_state` takes one of four values
