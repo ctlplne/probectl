@@ -196,22 +196,21 @@ export function useMonitoredDevices(enabled = true) {
 export function useStreamDevice() {
   const client = useQueryClient()
   return useMutation({
-    mutationFn: ({ jobID, collectorID, ...body }: StreamDeviceInput) => {
-      const post = (sent: object) => ({
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(sent),
-      })
-      return jobID
+    mutationFn: ({ jobID, collectorID, ...body }: StreamDeviceInput) =>
+      jobID
         ? apiFetch<{ streaming: boolean }>(
             `/device-discovery/jobs/${encodeURIComponent(jobID)}/stream`,
-            post(body),
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(body),
+            },
           )
-        : apiFetch<{ streaming: boolean }>(
-            '/device-discovery/devices/stream',
-            post({ collector_id: collectorID, ...body }),
-          )
-    },
+        : apiFetch<{ streaming: boolean }>('/device-discovery/devices/stream', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ collector_id: collectorID, ...body }),
+          }),
     onSuccess: () => void client.invalidateQueries({ queryKey: ['device-discovery'] }),
   })
 }
