@@ -35,7 +35,14 @@ import {
 } from '../api/topology'
 import type { A2AMeshEdge } from '../api/sdk.gen'
 import { useIncident } from '../api/incidents'
-import { layoutTopology, T_HEADER, T_NODE_H, T_NODE_W, type TopoLayout } from '../viz/topoLayout'
+import {
+  edgePath,
+  layoutTopology,
+  T_HEADER,
+  T_NODE_H,
+  T_NODE_W,
+  type TopoLayout,
+} from '../viz/topoLayout'
 import { FilterBar, SavedViews } from './listControls'
 import { filterValue } from './urlFilters'
 import { parsePivotContext, replacePivotContext, type PivotContext } from './pivotContext'
@@ -1243,18 +1250,6 @@ function topologyKindLabel(kind: string): string {
 }
 
 const T_BAND_PAD = 14
-const T_EDGE_BOW = 46
-
-/** Gentle S-curve between columns; same-column edges arc out on the right
- * instead of slicing through the node boxes between them. */
-function edgePath(e: TopoLayout['edges'][number]): string {
-  if (e.x2 <= e.x1) {
-    const exit = e.x1 + T_EDGE_BOW
-    return `M ${e.x1} ${e.y1} C ${exit} ${e.y1}, ${exit} ${e.y2}, ${e.x1} ${e.y2}`
-  }
-  const bow = Math.min(T_EDGE_BOW, (e.x2 - e.x1) / 2)
-  return `M ${e.x1} ${e.y1} C ${e.x1 + bow} ${e.y1}, ${e.x2 - bow} ${e.y2}, ${e.x2} ${e.y2}`
-}
 
 function TopologyLegend({ layout }: { layout: TopoLayout }) {
   const edgeKinds = [...new Set(layout.edges.map((edge) => edge.kind))]

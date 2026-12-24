@@ -47,3 +47,26 @@ func TestObserveServiceEdgeAndRouting(t *testing.T) {
 		}
 	}
 }
+
+// A device can be read twice: over SNMP, which says its name, and as a stream,
+// which carries the address alone.
+func TestDeviceKeepsItsNameWhenAnotherSourceKnowsOnlyTheAddress(t *testing.T) {
+	g := NewGraph("tenant-a")
+	at := time.Unix(1_800_000_000, 0)
+	named := DeviceInput{Address: "198.18.0.3", Name: "branch-router"}
+	label := func() string { return g.nodes[deviceID(named.Address)].Label }
+	g.ObserveDevice(DeviceInput{Address: named.Address}, at)
+	if got := label(); got != named.Address {
+		t.Fatalf("a device without a name is called %q, want its address", got)
+	}
+	g.ObserveDevice(named, at.Add(time.Second))
+	g.ObserveDevice(DeviceInput{Address: named.Address}, at.Add(2*time.Second))
+	g.ObserveDevice(DeviceInput{Address: named.Address, Name: named.Address}, at.Add(3*time.Second))
+	if got := label(); got != named.Name {
+		t.Fatalf("the device is called %q, want %q", got, named.Name)
+	}
+	g.ObserveDevice(DeviceInput{Address: named.Address, Name: "branch-router-2"}, at.Add(4*time.Second))
+	if got := label(); got != "branch-router-2" {
+		t.Fatalf("a renamed device is called %q", got)
+	}
+}

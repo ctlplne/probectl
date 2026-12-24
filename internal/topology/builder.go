@@ -163,6 +163,9 @@ func placedAddresses(in DeviceInput) []string {
 	return placed
 }
 
+// deviceAddressAttr holds the address that a device is known by.
+const deviceAddressAttr = "probectl.device.address"
+
 // ObserveDevice folds a managed device into the graph: a device node, and a
 // device→hop edge per interface IP (linking the device plane onto the path
 // plane). Telemetry that exposes no interface IPs still yields the device
@@ -182,7 +185,7 @@ func (g *Graph) ObserveDevice(in DeviceInput, at time.Time) {
 		label = in.Address
 	}
 	g.UpsertNode(Node{ID: dev, Kind: NodeDevice, Label: label,
-		Attributes: map[string]string{"probectl.device.address": in.Address}}, at)
+		Attributes: map[string]string{deviceAddressAttr: in.Address}}, at)
 	for _, ip := range in.InterfaceIPs {
 		g.UpsertNode(Node{ID: hopID(ip), Kind: NodeHop, Label: ip}, at)
 		g.UpsertEdge(Edge{From: dev, To: hopID(ip), Kind: EdgeDevice}, at)
@@ -209,7 +212,7 @@ func physicalAdjacencyElements(in PhysicalAdjacencyInput) (Node, Node, Edge, boo
 	local := deviceID(in.LocalAddress)
 	localLabel := firstNonEmpty([]string{in.LocalName, in.LocalAddress})
 	localNode := Node{ID: local, Kind: NodeDevice, Label: localLabel,
-		Attributes: map[string]string{"probectl.device.address": in.LocalAddress}}
+		Attributes: map[string]string{deviceAddressAttr: in.LocalAddress}}
 	remoteKey := in.RemoteAddress
 	if remoteKey == "" {
 		remoteKey = in.Protocol + ":" + in.RemoteIdentity
@@ -218,7 +221,7 @@ func physicalAdjacencyElements(in PhysicalAdjacencyInput) (Node, Node, Edge, boo
 	remoteLabel := firstNonEmpty([]string{in.RemoteName, in.RemoteAddress, in.RemoteIdentity})
 	attrs := map[string]string{"probectl.device.identity": in.RemoteIdentity}
 	if in.RemoteAddress != "" {
-		attrs["probectl.device.address"] = in.RemoteAddress
+		attrs[deviceAddressAttr] = in.RemoteAddress
 	}
 	remoteNode := Node{ID: remote, Kind: NodeDevice, Label: remoteLabel, Attributes: attrs}
 	label := strings.Trim(strings.Join([]string{in.LocalPort, in.RemotePort}, " ↔ "), " ↔")

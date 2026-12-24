@@ -46,6 +46,20 @@ const KIND_ORDER = [
   'cloud_peering',
 ]
 
+// A curve reaches three quarters of its bow: 38 stays inside the margin of the last column.
+const T_EDGE_BOW = 38
+
+/** A gentle S-curve between columns. Within one column a link goes out on the right and comes
+ * back, clear of the boxes between, and the further it leads the further out it goes. */
+export function edgePath({ x1, y1, x2, y2 }: Pick<PlacedEdge, 'x1' | 'y1' | 'x2' | 'y2'>): string {
+  if (x1 === x2) {
+    const out = x1 + Math.min(T_EDGE_BOW, 20 + Math.abs(y2 - y1) / 6)
+    return `M ${x1} ${y1} C ${out} ${y1}, ${out} ${y2}, ${x2} ${y2}`
+  }
+  const bow = Math.sign(x2 - x1) * Math.min(T_EDGE_BOW, Math.abs(x2 - x1) / 2)
+  return `M ${x1} ${y1} C ${x1 + bow} ${y1}, ${x2 - bow} ${y2}, ${x2} ${y2}`
+}
+
 export interface PlacedNode extends TopoNode {
   x: number
   y: number
@@ -131,12 +145,13 @@ export function layoutTopology(nodes: TopoNode[], edges: TopoEdge[]): TopoLayout
     const a = byID.get(e.from)
     const b = byID.get(e.to)
     if (!a || !b) continue
+    // A link leaves the side that faces the other box. Within a column both ends are on the right.
     placedEdges.push({
       ...e,
       id: `${e.from}|${e.kind}|${e.to}`,
-      x1: a.x + T_NODE_W,
+      x1: b.x < a.x ? a.x : a.x + T_NODE_W,
       y1: a.y + T_NODE_H / 2,
-      x2: b.x,
+      x2: b.x > a.x ? b.x : b.x + T_NODE_W,
       y2: b.y + T_NODE_H / 2,
     })
   }

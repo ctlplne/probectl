@@ -196,7 +196,8 @@ func (g *Graph) upsertNodeLocked(n Node, at time.Time) {
 	if at.After(cur.LastSeen) {
 		cur.LastSeen = at
 	}
-	if n.Label != "" {
+	// Some sources know a device by its address alone. That is no reason to forget its name.
+	if n.Label != "" && (cur.Label == "" || n.Kind != NodeDevice || n.Label != n.Attributes[deviceAddressAttr]) {
 		cur.Label = n.Label
 	}
 	if n.Kind != "" {
