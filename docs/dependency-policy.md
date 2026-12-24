@@ -505,9 +505,12 @@ Playwright Chromium image. Chromium's version does not change with a Node
 upgrade. The image removes npm, npx, Corepack and Yarn after it installs its
 locked dependencies. It also upgrades named Ubuntu packages to exact versions
 (`GNUPG_VERSION`, `OPENSSL_VERSION`, `TIFF_VERSION`, `DBUS_VERSION`,
-`GLIBC_VERSION`, `SHADOW_VERSION`) through the base image's
-signed repositories over HTTPS (HTTP over [TLS](glossary.md#tls)), so a superseded version fails the build rather
-than installing something unreviewed. The `ARG` block in
+`GLIBC_VERSION`, `SHADOW_VERSION`) from one dated snapshot of Ubuntu's own signed
+archive (`UBUNTU_SNAPSHOT`) over HTTPS (HTTP over [TLS](glossary.md#tls)). Nothing
+unreviewed is installed, and a checkout of an older release can still build the image:
+the archive itself drops a version as soon as a newer one is out. The image scan of CI
+says when a newer package fixes a vulnerability; raise the date and the versions
+together then. The `ARG` block in
 [`Dockerfile.browser-agent`](../deploy/docker/Dockerfile.browser-agent) lists
 the Common Vulnerabilities and Exposures (CVE) identifiers those pins fix.
 
