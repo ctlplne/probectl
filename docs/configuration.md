@@ -1035,7 +1035,7 @@ The control plane never runs volatile silently
   `status` only ([`handlers.go:68-95`](../internal/control/handlers.go));
 - `/v1/diagnostics` reports **degraded** with the finding
   `readiness.volatile_stores`
-  ([`diagnostics.go:596-630`](../internal/control/diagnostics.go));
+  ([`diagnostics.go:564-591`](../internal/control/diagnostics.go));
 - `probectl-control preflight --strict` exits non-zero
   ([`preflight.go:115-116`](../cmd/probectl-control/preflight.go),
   [`preflight.go:136-145`](../internal/preflight/preflight.go)).
@@ -2151,7 +2151,7 @@ secrets backend can supply any value
 `<NAME>` is the upper-cased credential name with `-` and `.` replaced by `_`. A
 name with no variable at all stops the agent
 (`device: credential "<name>" not found`;
-[`creds.go`](../internal/device/creds.go) lines 70-90).
+[`creds.go`](../internal/device/creds.go) lines 115-134).
 
 | Variable                                  | Used by        | Meaning                                        |
 | ------------------------------------------ | -------------- | ----------------------------------------------- |

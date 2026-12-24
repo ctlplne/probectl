@@ -116,19 +116,20 @@ curl -sS --cacert ./certs/ca.crt -H 'Content-Type: application/json' \
 ```
 
 What happens inside ([`ai.go`](../internal/control/ai.go) `handleAIAsk`, lines
-373 to 453):
+382 to 500):
 
 1. The handler decodes the body. The body has `question` (required) and two
    optional fields: `subject`, an object of string pairs that focuses the
    evidence search, and `range`, whose `start` and `end` are
-   [RFC 3339](https://www.rfc-editor.org/rfc/rfc3339) timestamps (lines 361 to 368).
+   [RFC 3339](https://www.rfc-editor.org/rfc/rfc3339) timestamps (lines 370 to 377).
 2. It refuses a request with no authenticated tenant (`401`), a question that is
-   empty or longer than 2,000 bytes (the error text says characters), a `subject` key named `tenant`,
+   empty or longer than 2,000 characters, a `subject` key named `tenant`,
    `tenant_id` or `evidence_id`, and a `range` whose start is after its end
-   (each `422`, lines 381 to 404; the status mapping is in
-   [`errors.go`](../internal/control/errors.go) lines 45 to 46).
-3. It runs the pipeline above, then writes an `ai.ask` audit record. A failure
-   to write that record is logged and does not block the answer (lines 455 to 463).
+   (each `422`, lines 389 to 412; the status mapping is in
+   [`errors.go`](../internal/control/errors.go) lines 46 to 47).
+3. It runs the pipeline above, then writes an `ai.ask` audit record. When that
+   record cannot be saved, no answer is given (`503`,
+   [`ai.go`](../internal/control/ai.go) lines 479 to 484).
 
 You also have a command-line path. `probectl ai ask` posts the same body to the
 same route ([`internal/cli/ai.go`](../internal/cli/ai.go) lines 36 to 56).

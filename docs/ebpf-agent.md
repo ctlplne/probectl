@@ -421,8 +421,8 @@ shared lane, which is the multi-tenant and regulated profiles. The
 [TLS](glossary.md#tls)) appears on the L7 policy channel and on the Kubernetes
 inventory evidence channel. The inventory channel is enabled by the
 `kubernetes_inventory` config block, with its own `evidence_grpc_addr`, certificate,
-key and certificate authority ([CA](glossary.md#ca), `config.go:62-64`, `kubernetes_inventory.go:35-57`,
-`cmd/probectl-ebpf-agent/main.go:193,224-251`); [Configuration](configuration.md#kubernetes-inventory-collector)
+key and certificate authority ([CA](glossary.md#ca), `internal/ebpf/config.go:62-64`, `internal/ebpf/kubernetes_inventory.go:37-60`,
+`cmd/probectl-ebpf-agent/main.go:216,246-314`); [Configuration](configuration.md#kubernetes-inventory-collector)
 owns it. The rest of this paragraph is the policy channel. With
 `control_plane.grpc_addr` set, the agent opens an mTLS channel to the control
 plane's agent gRPC service. It carries policy: the tenant's redaction floor

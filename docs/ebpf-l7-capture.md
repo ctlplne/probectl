@@ -233,7 +233,7 @@ reaches a store, and Kafka and [NATS](glossary.md#nats) JetStream retain message
   live capture and needs no channel ([`runtime.go:389-390`](../internal/ebpf/runtime.go)).
 - **Floor changes.** A floor that tightens while the agent runs stops capture at once, and records already buffered are re-minimized to the new
   floor before they are published (nothing at all under `length`). A loosened floor never widens a running agent
-  ([`l7floor.go:259-264,289-298,316-342`](../internal/ebpf/l7floor.go)).
+  ([`l7floor.go:259-264,289-298,314-340`](../internal/ebpf/l7floor.go)).
 - **A stale floor.** When the floor cannot be read for **3 consecutive policy checks**, a live `full` source detaches. Its kernel window
   cannot safely switch to metadata redaction after plaintext has entered the ring. Buffered calls are minimized to `metadata` before
   publication, and a fresh floor does not silently reattach the source

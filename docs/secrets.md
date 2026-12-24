@@ -341,7 +341,7 @@ ok  	github.com/ctlplne/probectl/internal/secrets	<time>
 `GET /v1/secrets/health` (CLI: `probectl secret health`) returns
 `resolver_running` and one entry per configured backend: `scheme`, `configured`,
 `resolves`, `failures`, `last_ok`, `last_error`, `last_error_at` and
-`cached_leases` ([`secretshealth.go:38-61`](../internal/control/secretshealth.go)).
+`cached_leases` ([`secretshealth.go:38-57`](../internal/control/secretshealth.go)).
 The route needs the `diagnostics.read` permission
 ([`v1.go:166`](../internal/control/v1.go)). The Admin page shows it as the
 **Secret backends** card. `resolver_running: false` means no resolver was wired. That is

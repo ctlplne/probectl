@@ -313,8 +313,8 @@ Tenant export and deletion keep that boundary:
 
 The three capture columns follow the raw-input clock: when raw inputs expire,
 the hourly aggregates stay and the references are cleared from them
-([`explorer_rollup.go:200-202`](../internal/store/flowstore/explorer_rollup.go),
-[`:236-262`](../internal/store/flowstore/explorer_rollup.go)). The retention
+([`explorer_rollup.go:243-245`](../internal/store/flowstore/explorer_rollup.go),
+[`:278-296`](../internal/store/flowstore/explorer_rollup.go)). The retention
 rules and the key are in [Flow analytics](flow.md#storage).
 
 ### Limits
