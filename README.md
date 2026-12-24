@@ -1,5 +1,7 @@
 # probectl
 
+[![Indexed on TensorBlock MCP Index](https://mcp-index.tensorblock.co/v1/servers/github-ctlplne-probectl-389ddb55/badge.svg)](https://www.tensorblock.co/mcp/servers/github-ctlplne-probectl-389ddb55)
+
 <p align="center">
 <a href="https://github.com/ctlplne/probectl/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/ctlplne/probectl/actions/workflows/ci.yml/badge.svg"></a>
 <img alt="Go: 1.26+" src="docs/assets/badges/go.svg">
