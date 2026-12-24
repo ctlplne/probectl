@@ -201,9 +201,8 @@ export function SLOsPage() {
             <>
               {data.data_since ? (
                 <div className={styles.window} role="note" aria-label="SLO evaluation window">
-                  <strong>Tenant evaluation opened:</strong> <DateTime value={data.data_since} /> ·
-                  after a control-plane restart each window is rebuilt from the metric store (an SLO
-                  on a wildcard target starts afresh); cold start is not a healthy verdict
+                  <strong>{t('slo.since.title')}</strong> <DateTime value={data.data_since} />.{' '}
+                  {t('slo.since.body')}
                 </div>
               ) : null}
               <Table

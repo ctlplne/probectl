@@ -140,8 +140,9 @@ describe('SLO dashboard (S45)', () => {
     renderApp('/slos')
 
     const note = await screen.findByRole('note', { name: /slo evaluation window/i })
-    expect(note).toHaveTextContent(/rebuilt from the metric store/i)
-    expect(note).toHaveTextContent(/cold start is not a healthy verdict/i)
+    expect(note).toHaveTextContent(
+      /^Counting since .+ An objective with only a few results has no verdict yet\.$/,
+    )
 
     const table = screen.getByRole('table', { name: /slo statuses/i })
     const checkoutRow = within(table).getByText('Checkout availability').closest('tr')
@@ -175,11 +176,11 @@ describe('SLO dashboard (S45)', () => {
     expect(dialog).toHaveTextContent('total: checkout_requests_total')
   })
 
-  test('cold start renders honestly, not as healthy', async () => {
+  test('an objective with few results is not called healthy', async () => {
     vi.stubGlobal('fetch', stubWith(fixture()))
     renderApp('/slos')
     const table = await screen.findByRole('table', { name: /slo statuses/i })
-    expect(within(table).getByText('cold start')).toBeInTheDocument()
+    expect(within(table).getByText('too few results yet')).toBeInTheDocument()
   })
 
   test('honesty: unwired engine renders as not wired', async () => {
