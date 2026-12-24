@@ -82,11 +82,6 @@ function flowBytes(n: number, locale: string): string {
   return `${gib(n, locale)} GiB`
 }
 
-function metricTone(value: number, healthyWhenZero = true): 'success' | 'warning' | 'danger' {
-  if (healthyWhenZero) return value === 0 ? 'success' : value > 2 ? 'danger' : 'warning'
-  return value > 0 ? 'success' : 'warning'
-}
-
 type MetricTone = 'success' | 'warning' | 'danger'
 
 interface PlaneRow {
@@ -210,6 +205,7 @@ export function DashboardsPage() {
   const testNames = new Map(testItems.map((test) => [test.id, test.name]))
   const latency = latencyLines(latencySamples, (id) => testNames.get(id), timeScope.value)
   const threatItems = detections.data?.items ?? []
+  const criticalThreats = threatItems.filter((d) => d.severity === 'critical').length
   // What fails comes first: the table shows only a few.
   const activeTestRows = useMemo(
     () =>
@@ -467,7 +463,7 @@ export function DashboardsPage() {
               label="Flow volume"
               value={flowBytes(flowTotal, locale)}
               detail={`${formatInteger(topFlows.length, locale)} ranked contributors`}
-              tone={metricTone(topFlows.length, false)}
+              tone={topFlows.length > 0 ? 'success' : 'warning'}
               locale={locale}
             />
             <DashboardMetric
@@ -503,14 +499,15 @@ export function DashboardsPage() {
               value={threatItems.length}
               detail={
                 detections.data?.detections_running
-                  ? `${formatInteger(
-                      threatItems.filter((d) => d.severity === 'critical').length,
-                      locale,
-                    )} critical`
+                  ? `${formatInteger(criticalThreats, locale)} critical`
                   : 'detection engine not running'
               }
               tone={
-                detections.data?.detections_running ? metricTone(threatItems.length) : 'warning'
+                criticalThreats > 0
+                  ? 'danger'
+                  : detections.data?.detections_running && threatItems.length === 0
+                    ? 'success'
+                    : 'warning'
               }
               locale={locale}
             />

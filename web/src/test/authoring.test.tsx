@@ -109,7 +109,9 @@ describe('AI test authoring', () => {
     // Without it the test would be made and then not run, so it is not made.
     const add = screen.getByRole('button', { name: 'Add 10.0.0.10' })
     expect(add).toBeDisabled()
+    expect(add).toHaveAccessibleDescription(/^Tick the box first/)
     fireEvent.click(consent)
+    expect(screen.queryByText(/^Tick the box first/)).toBeNull()
     fireEvent.click(add)
     await screen.findByText(/test created/i)
     expect(posts.find((p) => p.url.endsWith('/v1/tests'))?.body?.params).toEqual({

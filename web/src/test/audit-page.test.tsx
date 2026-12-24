@@ -9,8 +9,9 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderApp } from './renderApp'
 import { jsonResponse } from './fetchStub'
+import type { AuditEvent } from '../api/audit'
 
-const auditEvents = [
+const auditEvents: (AuditEvent & { target: string })[] = [
   {
     seq: 1,
     actor: 'alice@example.com',
@@ -103,6 +104,52 @@ function trail(events: typeof auditEvents, url: URL): Response {
 describe('native audit route', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
+  })
+
+  test('an ID shows what it is called now to those who may read that', async () => {
+    const event = (seq: number, action: string, target: string) => ({
+      ...auditEvents[0],
+      seq,
+      action,
+      target,
+      data: {},
+    })
+    const events = [
+      { ...event(1, 'auth.login', 'u-1'), data: { subject: 'CiQ4ZjJhMjk', mfa: true } },
+      event(2, 'test.update', 't-1'),
+      event(3, 'agent.update', 'a-1'),
+      event(4, 'alert.update', 'r-1'),
+      event(5, 'test.delete', 't-gone'),
+    ]
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
+      const url = urlOf(input)
+      if (url.pathname === '/v1/audit') return trail(events, url)
+      if (url.pathname === '/v1/tests')
+        return jsonResponse({ items: [{ id: 't-1', name: 'Shop checkout' }] })
+      if (url.pathname === '/v1/agents')
+        return jsonResponse({ items: [{ id: 'a-1', name: 'branch', hostname: 'b1' }] })
+      if (url.pathname === '/v1/alerts')
+        return jsonResponse({ items: [{ id: 'r-1', name: 'Shop is slow' }] })
+      return jsonResponse({ error: { code: 'not_found', message: 'unstubbed' } }, 404)
+    })
+    renderApp('/audit', {
+      me: { permissions: ['audit.read', 'test.read', 'agent.read', 'alert.read'] },
+    })
+    const table = within(await screen.findByRole('table', { name: 'Audit records' }))
+    for (const [name, id] of [
+      ['Shop checkout', 't-1'],
+      ['branch', 'a-1'],
+      ['Shop is slow', 'r-1'],
+    ]) {
+      const cell = (await table.findByText(name)).closest('td')
+      expect(cell).toHaveTextContent(id)
+    }
+    // Whoever signed in is the target of that record, under an ID.
+    expect(table.getByText('u-1').closest('td')).toHaveTextContent('alice@example.com')
+    expect(table.getByText('mfa: true')).toBeInTheDocument()
+    expect(table.queryByText(/CiQ4ZjJhMjk/)).toBeNull()
+    expect(table.getByText('t-gone').closest('td')?.textContent).toMatch(/^t-gone/)
+    expect(table.getByRole('link', { name: 'Open test Shop checkout' })).toBeInTheDocument()
   })
 
   test('/audit shows the newest changes first, filters, verifies and exports them', async () => {

@@ -827,7 +827,7 @@ export const es: Catalog = {
   'device.discovery.status.review': 'Lista para revisar',
   'device.discovery.status.reviewed': 'Revisada',
   'device.discovery.status.empty': 'Ningún dispositivo respondió',
-  'device.discovery.counts': '{answered} de {asked} respondieron · {pending} por revisar',
+  'device.discovery.counts': '{answered} de {asked} respondieron · {pending} sin decidir',
   'device.discovery.status.failed': 'Falló',
   'device.discovery.review': 'Revisar {name}',
   'device.discovery.reviewButton': 'Revisar',
@@ -2390,6 +2390,8 @@ export const es: Catalog = {
   'addAgent.copy': 'Copiar',
   'addAgent.copied': 'Copiado',
   'addAgent.once': 'La clave que contiene funciona una sola vez, hasta',
+  'addAgent.pin':
+    'También lleva la huella del certificado de este servidor, así que el agente envía sus datos aquí y a ningún otro sitio.',
   'addAgent.wait': 'Vea cómo se conecta',
   'addAgent.waiting': 'En espera',
   'addAgent.waitingDetail': 'Esto cambia por sí solo en cuanto el agente se une.',

@@ -170,14 +170,14 @@ test('an admin starts a scan, reviews what answered and adds a device', async ()
   await waitFor(() => expect(reviews).toEqual([{ approve: ['10.1.0.1'], ignore: [] }]))
   expect(await within(panel).findByText('Monitored')).toBeInTheDocument()
   // One device still waits, so the scan still asks for review.
-  expect(await screen.findByText('2 of 6 answered · 1 to review')).toBeInTheDocument()
+  expect(await screen.findByText('2 of 6 answered · 1 undecided')).toBeInTheDocument()
   expect(screen.getByText('Ready to review')).toBeInTheDocument()
   await userEvent.click(within(panel).getByRole('checkbox', { name: 'Select 10.1.0.2' }))
   await userEvent.click(within(panel).getByRole('button', { name: 'Ignore selected' }))
   await waitFor(() => expect(reviews).toHaveLength(2))
   // Nothing is left to decide: the list says so instead of "Ready to review".
   expect(await screen.findByText('Reviewed')).toBeInTheDocument()
-  expect(screen.getByText('2 of 6 answered · 0 to review')).toBeInTheDocument()
+  expect(screen.getByText('2 of 6 answered · 0 undecided')).toBeInTheDocument()
   expect(screen.queryByText('Ready to review')).not.toBeInTheDocument()
 })
 

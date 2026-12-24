@@ -584,9 +584,10 @@ export function useMaintenanceWindows() {
 }
 
 /** useAlertRules lists the tenant's alert rules. */
-export function useAlertRules() {
+export function useAlertRules(enabled = true) {
   return useQuery({
     queryKey: ['alerts', 'rules'],
+    enabled,
     queryFn: () => apiFetch<{ items: AlertRule[] }>('/alerts').then((r) => r.items),
   })
 }

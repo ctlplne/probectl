@@ -31,6 +31,7 @@ import type { I18nContextValue } from '../i18n/context'
 import type { MessageKey } from '../i18n/messages'
 import { useI18n } from '../i18n/useI18n'
 import { DateTime } from '../time/DateTime'
+import { useAuditNames } from './auditNames'
 
 interface AuditDraft {
   actor: string
@@ -39,6 +40,7 @@ interface AuditDraft {
   limit: string
 }
 
+const NO_EVENTS: readonly AuditEvent[] = []
 const NO_FILTER: AuditDraft = { actor: '', action: '', target: '', limit: '100' }
 
 /** What a record says about the request itself. The row leaves it to the details. */
@@ -52,7 +54,12 @@ function said(value: unknown): string {
 /** The first things that the record says about the event, and how many more there are. */
 function preview(ev: AuditEvent, t: I18nContextValue['t']): string {
   const facts = Object.entries(ev.data ?? {}).filter(
-    ([key, value]) => !ABOUT_THE_REQUEST.has(key) && !key.startsWith('_') && said(value) !== '',
+    ([key, value]) =>
+      !ABOUT_THE_REQUEST.has(key) &&
+      !key.startsWith('_') &&
+      // The login service's own ID of a person tells nobody who that is. The row names them.
+      !(ev.action === 'auth.login' && key === 'subject') &&
+      said(value) !== '',
   )
   if (facts.length === 0) return '—'
   const first = facts.slice(0, 3).map(([key, value]) => `${key}: ${said(value)}`)
@@ -94,17 +101,19 @@ function auditTargetPivot(ev: AuditEvent): AuditTargetPivot | null {
   }
 }
 
-function auditTarget(ev: AuditEvent, t: I18nContextValue['t']) {
+function auditTarget(ev: AuditEvent, names: ReadonlyMap<string, string>, t: I18nContextValue['t']) {
   const pivot = auditTargetPivot(ev)
   if (!ev.target) return '—'
+  const name = names.get(ev.target)
   return (
     <span className={styles.auditTarget}>
-      <span>{ev.target}</span>
+      {name ? <strong>{name}</strong> : null}
+      <span className={name ? 'text-caption text-muted-foreground' : undefined}>{ev.target}</span>
       {pivot ? (
         <Link
           className={styles.auditTargetLink}
           to={pivot.href}
-          aria-label={t(pivot.labelKey, { target: ev.target })}
+          aria-label={t(pivot.labelKey, { target: name ?? ev.target })}
         >
           {t('audit.target.open')}
         </Link>
@@ -179,6 +188,7 @@ export function AuditPage() {
     [submitted, limit, reads, before],
   )
   const page = useAuditEvents(filters)
+  const names = useAuditNames(page.data?.items ?? NO_EVENTS)
   const verify = useVerifyAudit()
   const readOnlyAuditor =
     permissions.length === 0 || (permissions.includes('audit.read') && permissions.length === 1)
@@ -225,7 +235,7 @@ export function AuditPage() {
         </span>
       ),
     },
-    { key: 'target', header: t('audit.column.target'), render: (ev) => auditTarget(ev, t) },
+    { key: 'target', header: t('audit.column.target'), render: (ev) => auditTarget(ev, names, t) },
     {
       key: 'data',
       header: t('audit.column.details'),

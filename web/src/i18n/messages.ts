@@ -815,7 +815,7 @@ const en = {
   'device.discovery.status.review': 'Ready to review',
   'device.discovery.status.reviewed': 'Reviewed',
   'device.discovery.status.empty': 'No device answered',
-  'device.discovery.counts': '{answered} of {asked} answered · {pending} to review',
+  'device.discovery.counts': '{answered} of {asked} answered · {pending} undecided',
   'device.discovery.status.failed': 'Failed',
   'device.discovery.review': 'Review {name}',
   'device.discovery.reviewButton': 'Review',
@@ -2358,6 +2358,8 @@ const en = {
   'addAgent.copy': 'Copy',
   'addAgent.copied': 'Copied',
   'addAgent.once': 'The key in it works once, until',
+  'addAgent.pin':
+    "It also holds the fingerprint of this server's certificate, so the agent sends its data here and nowhere else.",
   'addAgent.wait': 'Watch it come online',
   'addAgent.waiting': 'Waiting',
   'addAgent.waitingDetail': 'This changes by itself as soon as the agent joins.',

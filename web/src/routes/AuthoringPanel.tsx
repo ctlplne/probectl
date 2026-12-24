@@ -4,7 +4,7 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
-import { useState, type FormEvent } from 'react'
+import { useId, useState, type FormEvent } from 'react'
 import styles from './authoring.module.css'
 import {
   Badge,
@@ -76,6 +76,7 @@ function ApplyProposal({
   const { permissions } = useAuth()
   const canAllowPrivate = permissions.includes('test.allow_private')
   const [allowPrivate, setAllowPrivate] = useState(false)
+  const whyWaiting = useId()
   // Agents ask an address inside a network only when somebody has said so. Without that the test
   // would be made and then refuse to run. A DNS test does not ask the name that it looks up.
   const inside = spec.type !== 'dns' && looksPrivate(spec.target)
@@ -108,9 +109,15 @@ function ApplyProposal({
         onClick={apply}
         disabled={creating || (inside && !allowPrivate)}
         aria-label={name}
+        aria-describedby={inside && canAllowPrivate && !allowPrivate ? whyWaiting : undefined}
       >
         {label}
       </Button>
+      {inside && canAllowPrivate && !allowPrivate ? (
+        <p id={whyWaiting} className={styles.permissionHint}>
+          Tick the box first. A test asks inside your network only when you say so.
+        </p>
+      ) : null}
     </div>
   )
 }

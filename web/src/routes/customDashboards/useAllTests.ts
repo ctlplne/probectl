@@ -12,9 +12,9 @@ const MAX_PAGES = 20
 
 /** useAllTests loads every page of the tenant's tests (bounded at 1,000) so a
  * board can name its tests and count failing ones. */
-export function useAllTests() {
+export function useAllTests(enabled = true) {
   // api-error-covered: tests — returned whole; every caller renders tests.isError
-  const tests = useTests()
+  const tests = useTests(enabled)
   const { hasNextPage, isFetchingNextPage, fetchNextPage } = tests
   const pages = tests.data ? Math.ceil(tests.data.length / PAGE_SIZE) : 0
   useEffect(() => {

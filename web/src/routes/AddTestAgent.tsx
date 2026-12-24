@@ -142,7 +142,7 @@ export function AddTestAgent({
       <Step n={1} title={t(`addAgent.run.${host}`)}>
         <CommandBlock label={t('addAgent.command')} code={command} />
         <p className="text-caption text-muted-foreground">
-          {t('addAgent.once')} <DateTime value={made.token.expires_at} />
+          {t('addAgent.once')} <DateTime value={made.token.expires_at} />. {t('addAgent.pin')}
         </p>
       </Step>
       <Step n={2} title={t('addAgent.wait')}>

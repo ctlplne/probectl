@@ -124,6 +124,20 @@ test('a test gets its first tag, shows it, and is found by it', async () => {
   expect(screen.getByLabelText('Find')).toHaveValue('cost_center:web')
   expect(table.queryByRole('button', { name: 'Mail' })).toBeNull()
 
+  // The command line writes a tag with an equals sign, and an address may hold one too.
+  for (const [asked, found] of [
+    ['cost_center=web', true],
+    ['cost_center=db', false],
+    ['https://shop.example/?a=b', false],
+  ] as const) {
+    await userEvent.clear(screen.getByLabelText('Find'))
+    await userEvent.type(screen.getByLabelText('Find'), asked)
+    await waitFor(() =>
+      expect(screen.queryAllByRole('button', { name: 'Shop' })).toHaveLength(found ? 1 : 0),
+    )
+  }
+  await userEvent.clear(screen.getByLabelText('Find'))
+
   // The next time the dialog holds it, takes another, and leaves the rule's tag alone.
   dialog = await openTags('Shop')
   expect(dialog.getByText('Also, from rules and imports: site:hq')).toBeInTheDocument()

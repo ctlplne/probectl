@@ -126,7 +126,11 @@ export function TargetsPage() {
 
   const filteredTests = useMemo(() => {
     if (requestedTestID) return exactTest.data ? [exactTest.data] : []
-    const needle = q.trim().toLowerCase()
+    // A tag may be asked for the way the command line writes it: service=shop.
+    const needle = q
+      .trim()
+      .toLowerCase()
+      .replace(/^([^=\s/?:]+)=/, '$1:')
     return (data ?? []).filter((t) => {
       const haystack = [t.name, t.type, t.target ?? '', ...(tagsOf?.get(t.id) ?? []).map(tagText)]
         .join(' ')

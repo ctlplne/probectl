@@ -294,3 +294,32 @@ test('an agent test is named by its agents and rated by its own health', async (
   // What fails comes first.
   expect(within(table).getAllByRole('row')[1]).toHaveTextContent('Branch to HQ')
 })
+
+test('only a critical threat signal is called failing', async () => {
+  const fallback = defaultFetch()
+  let severities = ['warning', 'warning', 'info', 'warning']
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+    pathOf(input) === '/v1/threat/detections'
+      ? Promise.resolve(
+          jsonResponse({
+            items: severities.map((severity, id) => ({ id: `d${id}`, severity, title: 'Beacon' })),
+            detections_running: true,
+          }),
+        )
+      : fallback(input, init),
+  )
+  const tile = async (count: string) =>
+    waitFor(() => {
+      const card = screen.getByText('Threat signals', { selector: 'span' }).closest('section')
+      expect(card).toHaveTextContent(count)
+      return card as HTMLElement
+    })
+  const { unmount } = renderApp('/dashboards')
+  await screen.findAllByText('Threat signals')
+  expect(await tile('0 critical')).toHaveTextContent('watch')
+  unmount()
+  severities = ['critical', 'warning']
+  renderApp('/dashboards')
+  await screen.findAllByText('Threat signals')
+  expect(await tile('1 critical')).toHaveTextContent('failing')
+})

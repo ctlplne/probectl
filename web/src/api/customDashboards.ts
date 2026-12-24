@@ -170,6 +170,24 @@ export async function fetchMetricSeries(
 export const retryMetricSeries = (failureCount: number, error: unknown) =>
   failureCount < 1 && ![403, 404, 503].some((status) => isApiStatus(error, status))
 
+/** A test that is given another target goes on as a new stored series. A reader sees one line for each
+ * agent: the newer series wins where both have a value, because the store repeats the last value of
+ * one that ended for some minutes. */
+export function onePerAgent(series: PanelSeries[]): PanelSeries[] {
+  const lines = new Map<string, PanelSeries & { at: Map<number, number> }>()
+  const began = (one: PanelSeries) => one.points[0]?.ts ?? 0
+  for (const one of [...series].sort((a, b) => began(a) - began(b))) {
+    const line = lines.get(one.agentID) ?? { ...one, at: new Map<number, number>() }
+    one.points.forEach(({ ts, value }) => line.at.set(ts, value))
+    lines.set(one.agentID, line)
+  }
+  return [...lines.values()].map(({ testID, agentID, at }) => ({
+    testID,
+    agentID,
+    points: [...at].sort(([a], [b]) => a - b).map(([ts, value]) => ({ ts, value })),
+  }))
+}
+
 /** testMetricSeriesQuery reads one test's measurement over the window. */
 export function testMetricSeriesQuery(
   testID: string,
@@ -182,11 +200,13 @@ export function testMetricSeriesQuery(
     refetchInterval: 30_000,
     retry: retryMetricSeries,
     queryFn: async ({ signal }: { signal: AbortSignal }): Promise<PanelSeries[]> =>
-      (await fetchMetricSeries(`${series}{test_id="${testID}"}`, window, signal)).map((r) => ({
-        testID,
-        agentID: r.labels.agent_id ?? '',
-        points: r.points.map((p) => ({ ts: p.ts, value: p.value * scale })),
-      })),
+      onePerAgent(
+        (await fetchMetricSeries(`${series}{test_id="${testID}"}`, window, signal)).map((r) => ({
+          testID,
+          agentID: r.labels.agent_id ?? '',
+          points: r.points.map((p) => ({ ts: p.ts, value: p.value * scale })),
+        })),
+      ),
   }
 }
 

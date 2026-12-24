@@ -8,6 +8,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, expect, test, vi } from 'vitest'
 import { defaultFetch, jsonResponse, pathOf } from './fetchStub'
+import { onePerAgent } from '../api/customDashboards'
 import { boardSnapshot } from '../routes/customDashboards/boardSnapshot'
 import { renderApp } from './renderApp'
 
@@ -455,4 +456,39 @@ test('the dashboards page lists custom boards and offers to build one', async ()
     'href',
     '/dashboards/custom/new',
   )
+})
+
+test('a test that got another target stays one line for each agent', () => {
+  const series = (agentID: string, points: [number, number][]) => ({
+    testID: 'shop',
+    agentID,
+    points: points.map(([ts, value]) => ({ ts, value })),
+  })
+  // The store repeats the last value of the old series for a while after the new one began.
+  const old = series('hq', [
+    [1, 10],
+    [2, 11],
+    [3, 11],
+    [4, 11],
+  ])
+  const next = series('hq', [
+    [3, 90],
+    [4, 91],
+    [5, 92],
+  ])
+  const branch = series('branch', [[2, 5]])
+  for (const stored of [
+    [old, next, branch],
+    [next, branch, old],
+  ])
+    expect(
+      onePerAgent(stored).map(({ agentID, points }) => [agentID, points.map((p) => p.value)]),
+    ).toEqual(
+      expect.arrayContaining([
+        ['hq', [10, 11, 90, 91, 92]],
+        ['branch', [5]],
+      ]),
+    )
+  expect(onePerAgent([old, next, branch])).toHaveLength(2)
+  expect(onePerAgent([series('hq', [])])).toEqual([series('hq', [])])
 })
