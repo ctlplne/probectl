@@ -33,12 +33,13 @@ func WithChangeLookback(d time.Duration) AnalyzerOption {
 // the time that it lasted, so that the answer rests on what the page of the incident shows. The
 // question names the incident by its ID, asks for the latest one, or repeats a part of its title,
 // as in "Why is the shop checkout failing?". The incident is read like all other evidence, from the
-// caller's own tenant and with the caller's permissions. Without one, or when the question names an
-// address itself, it stays as it was asked.
+// caller's own tenant and with the caller's permissions. Without one the question stays as it was
+// asked. A question that names an address keeps it, and only an incident about that address fits.
 func (a *Analyzer) aboutIncident(ctx context.Context, p *auth.Principal, q Question) Question {
 	subject := extractSubject(q)
-	if subject["target"] == "" && subject["prefix"] == "" && subject["node"] == "" && subject["path_test_id"] == "" {
-		q = a.anchored(ctx, p, q, subject["incident_id"])
+	named := subject["target"] != "" && subject["incident_id"] != ""
+	if !named && subject["prefix"] == "" && subject["node"] == "" && subject["path_test_id"] == "" {
+		q = a.anchored(ctx, p, q, subject["incident_id"], subject["target"])
 	}
 	if q.Subject["incident_id"] != "" && !q.Range.Start.IsZero() && q.Range.changeStart.IsZero() {
 		q.Range = q.Range.WithChangeStart(q.Range.Start.Add(-a.changeLookback))
@@ -46,16 +47,17 @@ func (a *Analyzer) aboutIncident(ctx context.Context, p *auth.Principal, q Quest
 	return q
 }
 
-func (a *Analyzer) anchored(ctx context.Context, p *auth.Principal, q Question, id string) Question {
+func (a *Analyzer) anchored(ctx context.Context, p *auth.Principal, q Question, id, target string) Question {
 	read := Query{Domain: DomainEntities, Selector: map[string]string{}, Range: planRange(q.Range), Limit: 1}
 	byTitle := false
 	switch {
 	case id != "":
 		read.Selector["incident_id"] = id
-	case reLatestIncident.MatchString(strings.ToLower(q.Text)):
+	case target == "" && reLatestIncident.MatchString(strings.ToLower(q.Text)):
 		read.Selector["latest_incident"] = "true"
 	default:
 		byTitle, read.Limit = true, 50
+		read.Selector["target"] = target
 	}
 	found, err := a.engine.Query(ctx, p, read)
 	if err != nil {
@@ -83,8 +85,8 @@ func (a *Analyzer) anchored(ctx context.Context, p *auth.Principal, q Question, 
 		q.Subject = map[string]string{}
 	}
 	q.Subject["incident_id"] = strField(about, "id")
-	if target := strField(about, "target"); onNetwork(target) {
-		q.Subject["target"] = target
+	if its := strField(about, "target"); target == "" && onNetwork(its) {
+		q.Subject["target"] = its
 	}
 	if prefix := strField(about, "prefix"); prefix != "" {
 		q.Subject["prefix"] = prefix

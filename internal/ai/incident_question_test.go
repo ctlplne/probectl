@@ -23,7 +23,8 @@ func (s incidentStore) QueryEntities(_ context.Context, _ string, sel map[string
 	}
 	var out []Row
 	for _, row := range s.entities {
-		if wanted == "" || row["id"] == wanted || row["incident_id"] == wanted {
+		about, _ := row["target"].(string)
+		if wanted == "" && (sel["target"] == "" || strings.HasPrefix(about, sel["target"])) || row["id"] == wanted || row["incident_id"] == wanted {
 			out = append(out, row)
 		}
 	}
@@ -66,7 +67,9 @@ func TestAQuestionAboutAnIncidentIsAnsweredFromTheIncident(t *testing.T) {
 	}
 	for name, q := range map[string]Question{
 		"by its title": {Text: "Why is the shop checkout failing?"},
-		"by its ID":    {Text: "What is behind this?", Subject: map[string]string{"incident_id": "i1"}},
+		// The console resolves the name of a test to its host before it asks.
+		"by its title and its host": {Text: "Why is the shop checkout failing?", Subject: map[string]string{"target": "shop.example"}},
+		"by its ID":                 {Text: "What is behind this?", Subject: map[string]string{"incident_id": "i1"}},
 	} {
 		ans := ask(q)
 		if !strings.HasPrefix(ans.RootCause, `Most likely root cause: "shop release 42". What happened: "Shop checkout failing`) {
@@ -85,8 +88,8 @@ func TestAQuestionAboutAnIncidentIsAnsweredFromTheIncident(t *testing.T) {
 		t.Errorf("the latest incident: %q, %+v", latest.RootCause, latest.InvestigationPlan)
 	}
 
-	// Words that any incident could have, or an address, choose none.
-	for _, text := range []string{"Why is it failing?", "What is slow?", "Why is api.example failing?"} {
+	// Words that any incident could have choose none, and neither does an incident about another address.
+	for _, text := range []string{"Why is it failing?", "What is slow?", "Why is api.example failing?", "Is the shop checkout of api.example failing?"} {
 		if plan := ask(Question{Text: text}).InvestigationPlan; plan[0].Selector["incident_id"] != "" {
 			t.Errorf("%q was taken for a question about an incident: %+v", text, plan[0])
 		}

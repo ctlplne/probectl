@@ -101,8 +101,9 @@ concerns ([`incident_question.go`](../internal/ai/incident_question.go),
 "latest incident" or "most recent incident", or repeats a part of an incident's
 title: "Why is the shop checkout failing?". probectl reads that incident with the
 caller's permissions, then plans with its target and prefix and the time that it
-lasted. Without such an incident, or when the question names an address itself,
-the question stays as it was asked.
+lasted. Without such an incident the question stays as it was asked. A question that
+names an address, or the name of a test, which stands for its address, keeps it: only
+an incident about that address fits.
 
 The planner is `HeuristicPlanner`
 ([`planner.go`](../internal/ai/planner.go) line 71). It does four things in
