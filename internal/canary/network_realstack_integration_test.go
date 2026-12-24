@@ -281,7 +281,7 @@ func TestNetworkTestsRealStack(t *testing.T) {
 		for _, test := range other.tests {
 			targets.Absent = append(targets.Absent, test.Name)
 		}
-		targets.Absent = append(targets.Absent, other.mark, other.agent)
+		targets.Absent = append(targets.Absent, other.mark, other.agent, other.agentName)
 		targets.Steps = []testsupport.RenderStep{
 			{Click: "Actions for " + tn.icmp.Name},
 			{Click: "Results for " + tn.icmp.Name, Role: "menuitem", Expect: []string{tn.icmp.Name + " — latest results", tn.agentName, "ok", "3/3 received", "RTT"}},
@@ -292,7 +292,7 @@ func TestNetworkTestsRealStack(t *testing.T) {
 		}
 		if tn == B {
 			targets.Steps = append(targets.Steps, testsupport.RenderStep{Click: "Actions for " + B.closed.Name}, testsupport.RenderStep{
-				Click: "Results for " + B.closed.Name, Role: "menuitem", Expect: []string{B.agent, "failed", "TCP connects to " + B.closed.Target + " failed", "0/3 received"},
+				Click: "Results for " + B.closed.Name, Role: "menuitem", Expect: []string{B.agentName, "failed", "TCP connects to " + B.closed.Target + " failed", "0/3 received"},
 			})
 		}
 		testsupport.RenderUI(t, targets)
