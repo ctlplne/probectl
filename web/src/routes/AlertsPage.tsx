@@ -88,6 +88,8 @@ import { ChannelPicker, NotificationChannelsCard } from './NotificationChannels'
 import { TrafficRuleDialog } from './TrafficRuleDialog'
 import { WatchChooser } from './WatchChooser'
 import { WATCH_METRICS, presetFor, watchMetricLabel, type RulePreset } from './alertWatch'
+import { useAgentNames } from './agentTests'
+import { useTests } from '../api/tests'
 import {
   savedQueryAlertMetric,
   pathHealthAlertMetric,
@@ -1019,6 +1021,20 @@ export function AlertsPage() {
     return actions
   }
 
+  // A rule for one test, agent or device says so, or it reads as one for all of them.
+  const limited = (label: string) => (rules.data ?? []).some((r) => r.match?.[label])
+  const allTests = useTests(limited('test_id') && permissions.includes('test.read')) // api-error-covered: allTests — the rule then says "one test"
+  const agentNames = useAgentNames(limited('agent_id') && permissions.includes('agent.read'))
+  const onlyFor = ({ match = {} }: AlertRule) =>
+    Object.entries(match)
+      .map(([label, value]) => {
+        if (label === 'test_id')
+          return allTests.data?.find((test) => test.id === value)?.name ?? 'one test'
+        if (label === 'agent_id') return agentNames.get(value) ?? 'one agent'
+        return label === 'device_name' ? value : `${label} ${value}`
+      })
+      .join(', ')
+
   const ruleColumns: Column<AlertRule>[] = [
     { key: 'name', header: 'Name', render: (r) => <strong>{r.name}</strong> },
     {
@@ -1032,6 +1048,9 @@ export function AlertsPage() {
               {ruleCondition(r, sourceOf.get(r.id))}
             </span>
           )}
+          {onlyFor(r) ? (
+            <span className="block text-caption text-muted-foreground">Only {onlyFor(r)}</span>
+          ) : null}
         </span>
       ),
     },

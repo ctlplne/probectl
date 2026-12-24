@@ -15,9 +15,10 @@ const key = ['tests'] as const
 const discoveryKey = ['ai', 'discover'] as const
 const pageSize = 50
 
-export function useTests() {
+export function useTests(enabled = true) {
   const query = useInfiniteQuery({
     queryKey: key,
+    enabled,
     initialPageParam: '',
     queryFn: ({ pageParam }) => {
       const cursor = typeof pageParam === 'string' ? pageParam : ''

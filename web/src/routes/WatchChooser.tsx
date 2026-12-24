@@ -9,7 +9,7 @@ import { Button, Field, Modal, Select } from '../components'
 import { useAgents } from '../api/agents'
 import { useTests } from '../api/tests'
 import { WATCH_OPTIONS, type WatchKind, type WatchOption, type WatchSubject } from './alertWatch'
-import { roundTripOf } from './testForm'
+import { roundTripOf, typeName } from './testForm'
 import styles from './WatchChooser.module.css'
 
 /**
@@ -158,7 +158,8 @@ function SubjectStep({
               { value: '', label: 'Every test' },
               ...(tests.data ?? []).map((t) => ({
                 value: t.id,
-                label: `${t.name} (${t.type} ${t.target ?? ''})`,
+                // The target of a test between agents is an ID.
+                label: `${t.name} (${typeName(t.type)}${t.type === 'agent' || !t.target ? '' : `, ${t.target}`})`,
               })),
             ]}
           />

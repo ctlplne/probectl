@@ -18,6 +18,7 @@ import { Button, Card, CardBody, CardHeader, ErrorState, Field, Table } from '..
 import { IncidentWindowPicker } from './IncidentWindowPicker'
 import { windowOf } from './incidentWindow'
 import { DateTime } from '../time/DateTime'
+import { typeName } from './testForm'
 import styles from './flowExplorer.module.css'
 
 const required = ['incident.read', 'flow.read', 'entities.read', 'metrics.read', 'events.read']
@@ -255,7 +256,7 @@ function IncidentImpactForm({ incident }: { incident: Incident }) {
               aria-label={`Test outcomes: ${test.name}`}
             >
               <h3>
-                {test.name} · {test.type}
+                {test.name} · {typeName(test.type)}
               </h3>
               <p>
                 Test <code>{test.test_id}</code> on agent <code>{test.agent_id}</code>; definition{' '}

@@ -17,6 +17,7 @@ import {
   type SLOFormInput,
 } from '../api/slos'
 import { useTests } from '../api/tests'
+import { typeName } from './testForm'
 
 const WINDOWS = [
   { value: '7d', label: '7 days' },
@@ -218,7 +219,10 @@ function TestField({
       value={value}
       options={[
         { value: '', label: items.length ? 'Choose a test' : 'No tests yet' },
-        ...items.map((test) => ({ value: test.id, label: `${test.name} (${test.type})` })),
+        ...items.map((test) => ({
+          value: test.id,
+          label: `${test.name} (${typeName(test.type)})`,
+        })),
       ]}
       onChange={(event) => {
         const test = items.find((item) => item.id === event.target.value)

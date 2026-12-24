@@ -69,6 +69,7 @@ import {
 // Direct import (not the components barrel): uplot must ride only in lazy
 // route chunks so the app-shell entry stays inside its bundle budget.
 import { TimeSeries } from '../components/TimeSeries'
+import { typeName } from './testForm'
 
 function compact(n: number, locale: string): string {
   return formatInteger(n, locale)
@@ -898,7 +899,11 @@ function ActiveTestTable({
         </span>
       ),
     },
-    { key: 'type', header: 'Type', render: (test) => <Badge tone="info">{test.type}</Badge> },
+    {
+      key: 'type',
+      header: 'Type',
+      render: (test) => <Badge tone="info">{typeName(test.type)}</Badge>,
+    },
     { key: 'latest', header: 'Latest', render: (test) => <TestStatus test={test} /> },
     { key: 'duration', header: 'Latency', render: (test) => <TestLatency test={test} /> },
   ]

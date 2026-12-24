@@ -1307,6 +1307,26 @@ describe('alerting surface (S-FE1)', () => {
     expect(within(table).getByRole('menuitem', { name: 'Unmute' })).toBeInTheDocument()
   })
 
+  test('says which test a rule is for', async () => {
+    const { state, fetcher } = alertsBackend()
+    const id = '84a4f3df-a503-4ee8-8d80-3679dba2a2ef'
+    state.rules = [
+      { ...state.rules[0], match: { test_id: id } },
+      { ...state.rules[0], id: 'r9', name: 'Any test', match: undefined },
+    ]
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) =>
+      new URL(String(input), 'https://probectl.invalid').pathname === '/v1/tests'
+        ? jsonResponse({
+            items: [{ id, name: 'Checkout', type: 'http', target: 'https://x.example' }],
+          })
+        : fetcher(input, init),
+    )
+    renderApp('/alerts', { me: { permissions: ['alert.read', 'test.read'] } })
+    const table = await screen.findByRole('table', { name: 'Alert rules' })
+    expect(await within(table).findByText('Only Checkout')).toBeInTheDocument()
+    expect(within(table).getAllByText(/^Only /)).toHaveLength(1)
+  })
+
   test('acknowledges one firing alert from its row, and offers it once', async () => {
     const { state, fetcher } = alertsBackend()
     vi.stubGlobal('fetch', fetcher)
