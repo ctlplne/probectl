@@ -111,6 +111,11 @@ export function CustomPanel({
 const measureOf = (metric: CustomTestMetric, test: Test | undefined): TestMeasure =>
   (metric === 'latency' && test && roundTripOf(test)) || metric
 
+const PLOT_HEIGHT = 'calc(var(--space-8) * 6)'
+
+/** Nothing works more often than always, so the axis ends at 100%. */
+const SHARE: [number, number] = [0, 100]
+
 function TestMetricPanel({
   panel,
   metric,
@@ -161,6 +166,8 @@ function TestMetricPanel({
           tests: testIDs.map(testName).join(', '),
         })}
         timestamps={aligned.timestamps}
+        plotHeight={PLOT_HEIGHT}
+        yRange={metric === 'availability' ? SHARE : undefined}
         series={series.map((s, i) => ({
           label:
             (agentCounts.get(s.testID) ?? 0) > 1 && s.agentID
@@ -395,6 +402,7 @@ function FlowChartPanel({
     <TimeSeries
       label={title}
       timestamps={aligned.timestamps}
+      plotHeight={PLOT_HEIGHT}
       series={lines.map((line, i) => ({
         label: line.labels.name ?? line.labels.key ?? '',
         values: aligned.values[i],
