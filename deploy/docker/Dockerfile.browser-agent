@@ -41,7 +41,11 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
 FROM node:26-bookworm-slim@sha256:28147155d47dc31abe0a46e0d12b59b2fb3d0a2dcc5dc65fce76a074180b16fe AS node-toolchain
 FROM mcr.microsoft.com/playwright:v1.65.1-noble@sha256:1507cbfc550a63a6b7396791ca4f00df17beb56342d2447b3f106c306f525579 AS browser-toolchain
 # CQA-005: apply published Ubuntu security fixes without changing Chromium or
-# the distro. Exact versions fail closed if the repository stops serving them.
+# the distro. The exact versions come from one dated snapshot of Ubuntu's own
+# signed archive: the archive drops a version as soon as a newer one is out, and
+# a checkout of a release then could not build this image any more. Raise the
+# date and the versions together.
+ARG UBUNTU_SNAPSHOT=20261224T080000Z
 # CVE-2025-68973, CVE-2026-45447, CVE-2026-84782, CVE-2025-9900.
 ARG GNUPG_VERSION=2.4.4-2ubuntu17.6
 ARG OPENSSL_VERSION=3.0.13-0ubuntu3.18
@@ -49,14 +53,16 @@ ARG TIFF_VERSION=4.5.1+git230720-4ubuntu2.7
 # CVE-2026-143951 (dbus) and CVE-2026-136270 (glibc). Packages the base image
 # does not carry are skipped by --only-upgrade.
 ARG DBUS_VERSION=1.14.10-4ubuntu4.2
-ARG GLIBC_VERSION=2.39-0ubuntu8.13
+ARG GLIBC_VERSION=2.39-0ubuntu8.14
 # CVE-2026-150246 (shadow-utils: login, passwd).
 ARG SHADOW_VERSION=1:4.13+dfsg1-4ubuntu3.4
 # Retry the complete signed-index refresh when a runner loses the Ubuntu
 # archive connection. Each attempt remains bounded and the pinned upgrades
 # still fail closed if the archive or an exact version is unavailable.
 RUN set -eu; \
-    sed -i 's|http://|https://|g' /etc/apt/sources.list.d/ubuntu.sources; \
+    sources=/etc/apt/sources.list.d/ubuntu.sources; \
+    sed -i 's|http://|https://|g' "$sources"; cp "$sources" /tmp/ubuntu.sources; \
+    sed -i -E "s|^URIs:.*|URIs: https://snapshot.ubuntu.com/ubuntu/${UBUNTU_SNAPSHOT}|" "$sources"; \
     for attempt in 1 2 3; do \
       if timeout --verbose --kill-after=15s 3m apt-get -o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30 -o APT::Update::Error-Mode=any update; then break; fi; \
       if [ "$attempt" -eq 3 ]; then exit 1; fi; \
@@ -76,6 +82,7 @@ RUN set -eu; \
       if [ "$attempt" -eq 3 ]; then exit 1; fi; \
       sleep "$((attempt * 3))"; \
     done; \
+    mv /tmp/ubuntu.sources "$sources"; \
     rm -rf /var/lib/apt/lists/*
 RUN rm -rf /usr/lib/node_modules/npm /usr/lib/node_modules/corepack /usr/lib/node_modules/yarn \
       /usr/bin/node /usr/bin/nodejs /usr/bin/npm /usr/bin/npx /usr/bin/corepack /usr/bin/yarn /usr/bin/yarnpkg
