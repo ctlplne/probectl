@@ -127,7 +127,7 @@ func TestAuthoringDiscoveryRealStack(t *testing.T) {
 			browser.Accessibility = true
 			browser.Steps = append(browser.Steps,
 				testsupport.RenderStep{Click: "Create test", Within: panel, Gone: true, ExpectWithin: "[data-targets-inventory]", Expect: []string{lane.uiTarget}},
-				testsupport.RenderStep{Click: "Allow private or loopback targets for https://" + lane.observed, Role: "checkbox", Within: suggestions},
+				testsupport.RenderStep{Click: "Let the test ask https://" + lane.observed + ", an address inside your network", Role: "checkbox", Within: suggestions},
 				testsupport.RenderStep{Click: "Add https://" + lane.observed, Within: suggestions, Gone: true, ExpectWithin: panel, Expect: []string{"No suggestions yet"}},
 			)
 			testsupport.RenderUI(t, browser)

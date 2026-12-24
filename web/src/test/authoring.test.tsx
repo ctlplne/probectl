@@ -94,16 +94,33 @@ describe('AI test authoring', () => {
   })
 
   test('offers per-suggestion private-target consent only to authorized operators', async () => {
-    const posts = stub()
-    renderApp('/targets', { me: { permissions: ['ai.query', 'test.write', 'test.allow_private'] } })
-    const consent = await screen.findByRole('checkbox', { name: /allow private.*203.0.113.10/i })
+    const inside = {
+      ...discover.proposals[0],
+      spec: { ...discover.proposals[0].spec, target: '10.0.0.10' },
+    }
+    const posts = stub(undefined, [inside])
+    const { unmount } = renderApp('/targets', {
+      me: { permissions: ['ai.query', 'test.write', 'test.allow_private'] },
+    })
+    const consent = await screen.findByRole('checkbox', { name: /let the test ask 10.0.0.10/i })
     expect(consent).not.toBeChecked()
+    // A public address needs no such word.
+    expect(screen.getAllByRole('checkbox', { name: /let the test ask/i })).toHaveLength(1)
+    // Without it the test would be made and then not run, so it is not made.
+    const add = screen.getByRole('button', { name: 'Add 10.0.0.10' })
+    expect(add).toBeDisabled()
     fireEvent.click(consent)
-    fireEvent.click(screen.getByRole('button', { name: 'Add 203.0.113.10' }))
+    fireEvent.click(add)
     await screen.findByText(/test created/i)
     expect(posts.find((p) => p.url.endsWith('/v1/tests'))?.body?.params).toEqual({
       allow_private_targets: 'true',
     })
+    unmount()
+
+    stub(undefined, [inside])
+    renderApp('/targets', { me: { permissions: ['ai.query', 'test.write'] } })
+    expect(await screen.findByText(/10.0.0.10 is inside your network/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Add 10.0.0.10' })).toBeDisabled()
   })
 
   test.each([false, true])(
@@ -125,9 +142,7 @@ describe('AI test authoring', () => {
       })
       fireEvent.click(screen.getByRole('button', { name: /propose a test/i }))
       await screen.findByText('9.9.9.9 (ICMP)')
-      const consent = screen.queryByRole('checkbox', { name: /allow private.*9.9.9.9/i })
-      if (authorized) expect(consent).not.toBeChecked()
-      else expect(consent).not.toBeInTheDocument()
+      expect(screen.queryByRole('checkbox', { name: /let the test ask/i })).toBeNull()
       fireEvent.click(screen.getByRole('button', { name: /create test/i }))
       await screen.findByText(/test created/i)
       expect(posts.find((p) => p.url.endsWith('/v1/tests'))?.body).toMatchObject({

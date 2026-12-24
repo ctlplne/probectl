@@ -122,3 +122,25 @@ func TestModelAuthorParsesJSON(t *testing.T) {
 		t.Errorf("transport error should be ErrModelUnavailable, got %v", err)
 	}
 }
+
+// "every 2 minutes" was ignored, and the proposal did not say so.
+func TestAProposalRunsAsOftenAsAsked(t *testing.T) {
+	for prompt, want := range map[string]int{
+		"check that example.com answers on port 443 every 2 minutes from every agent": 120,
+		"ping 9.9.9.9 every 30s":                       30,
+		"check https://example.com/ every minute":      60,
+		"look up example.com every five minutes":       300,
+		"check example.com each half hour":             1800,
+		"check example.com every half an hour":         1800,
+		"ping example.com from every site":             0, // the default
+		"check the login of salesforce from every hub": 0,
+	} {
+		spec, why, err := heuristicSpec(prompt)
+		if err != nil || spec.IntervalSeconds != want || strings.Contains(why, "as you asked") != (want > 0) {
+			t.Errorf("%q runs every %d s (%s, %v), want %d", prompt, spec.IntervalSeconds, why, err, want)
+		}
+	}
+	if _, err := NewEngine(HeuristicAuthor{}).Author(t.Context(), "ping 9.9.9.9 every 48 hours"); err == nil || !strings.Contains(err.Error(), "interval_seconds") {
+		t.Errorf("an interval that no test may have: %v", err)
+	}
+}

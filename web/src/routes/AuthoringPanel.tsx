@@ -29,6 +29,7 @@ import { useCreateTest } from '../api/tests'
 import { useAuth } from '../auth/useAuth'
 import { CodeExportPanel } from './CodeExportPanel'
 import { testAsCode } from './codeExport'
+import { looksPrivate } from './privateTarget'
 
 function SpecSummary({ spec }: { spec: TestSpec }) {
   return (
@@ -75,15 +76,18 @@ function ApplyProposal({
   const { permissions } = useAuth()
   const canAllowPrivate = permissions.includes('test.allow_private')
   const [allowPrivate, setAllowPrivate] = useState(false)
+  // Agents ask an address inside a network only when somebody has said so. Without that the test
+  // would be made and then refuse to run. A DNS test does not ask the name that it looks up.
+  const inside = spec.type !== 'dns' && looksPrivate(spec.target)
   function apply() {
     const params = { ...spec.params }
     delete params.allow_private_targets
-    if (canAllowPrivate && allowPrivate) params.allow_private_targets = 'true'
+    if (inside && canAllowPrivate && allowPrivate) params.allow_private_targets = 'true'
     onApply({ ...spec, params })
   }
   return (
     <div>
-      {canAllowPrivate ? (
+      {inside && canAllowPrivate ? (
         <label className={styles.privateConsent}>
           <input
             type="checkbox"
@@ -91,14 +95,20 @@ function ApplyProposal({
             onChange={(e) => setAllowPrivate(e.target.checked)}
             disabled={creating}
           />
-          <span>Allow private or loopback targets for {spec.target}</span>
+          <span>Let the test ask {spec.target}, an address inside your network</span>
         </label>
       ) : null}
-      <p className={styles.permissionHint}>
-        Private targets require test.allow_private permission and explicit consent here. The agent
-        must also enable test_sync.allow_private_targets.
-      </p>
-      <Button variant="secondary" onClick={apply} disabled={creating} aria-label={name}>
+      {inside && !canAllowPrivate ? (
+        <p className={styles.permissionHint}>
+          {spec.target} is inside your network. Only an administrator may let a test ask it.
+        </p>
+      ) : null}
+      <Button
+        variant="secondary"
+        onClick={apply}
+        disabled={creating || (inside && !allowPrivate)}
+        aria-label={name}
+      >
         {label}
       </Button>
     </div>

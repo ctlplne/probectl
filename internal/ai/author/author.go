@@ -139,7 +139,29 @@ func heuristicSpec(prompt string) (testspec.Spec, string, error) {
 	}
 
 	name := truncate(displayHost(target)+" ("+strings.ToUpper(typ)+")", 200)
-	return testspec.Spec{Name: name, Type: typ, Target: target, Enabled: true}, why, nil
+	spec := testspec.Spec{Name: name, Type: typ, Target: target, Enabled: true}
+	if every := reEvery.FindStringSubmatch(lower); every != nil {
+		spec.IntervalSeconds = seconds(every[1], every[2])
+		why += " It runs " + every[0] + ", as you asked."
+	}
+	return spec, why, nil
+}
+
+// reEvery finds how often a test should run: "every 2 minutes", "every minute", "each half hour".
+var reEvery = regexp.MustCompile(`\b(?:every|each)\s+(?:(\d{1,5}|half|one|two|three|four|five|ten|fifteen|twenty|thirty)[\s-]*)?(?:an?\s+)?(s|secs?|seconds?|m|mins?|minutes?|h|hrs?|hours?)\b`)
+
+// seconds is a number in digits or words, or none for one, times a unit. What a test may not run at,
+// the check of the finished test refuses by name.
+func seconds(count, unit string) int {
+	n := map[string]int{"": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "ten": 10, "fifteen": 15, "twenty": 20, "thirty": 30}[count]
+	if digits, err := strconv.Atoi(count); err == nil {
+		n = digits
+	}
+	size := map[byte]int{'s': 1, 'm': 60, 'h': 3600}[unit[0]]
+	if count == "half" {
+		return size / 2
+	}
+	return n * size
 }
 
 func hostType(lower, host string, port int) (string, string) {

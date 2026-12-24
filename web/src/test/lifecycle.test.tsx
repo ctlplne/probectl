@@ -322,6 +322,8 @@ describe('tenant data lifecycle (S-T5)', () => {
     renderApp('/admin?section=data')
     await userEvent.click(await screen.findByRole('button', { name: /^erase tenant data$/i }))
     const dialog = await screen.findByRole('dialog', { name: /erase tenant data/i })
+    // The dialog says what to type.
+    expect(dialog).toHaveTextContent("To go on, type the tenant's short name: ")
     const confirm = within(dialog).getByLabelText(/tenant slug confirmation/i)
 
     await userEvent.type(confirm, 'wrong-slug')

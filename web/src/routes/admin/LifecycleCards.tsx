@@ -40,6 +40,7 @@ import {
   type Version,
 } from '../../api/diagnostics'
 import { redirectToLogin } from '../../api/client'
+import { useAuth } from '../../auth/useAuth'
 import { DateTime } from '../../time/DateTime'
 import { useI18n } from '../../i18n/useI18n'
 import { formatInteger, formatScaledBytes, formatDuration } from '../../i18n/number'
@@ -258,6 +259,7 @@ function EraseTenantDialog({
   attestation: LifecycleEraseAttestation | null
   reportVerified: boolean
 }) {
+  const { tenant } = useAuth()
   const columns: Column<LifecycleStoreResult>[] = [
     { key: 'store', header: 'Store', render: (r) => <code>{r.store}</code> },
     {
@@ -350,9 +352,8 @@ function EraseTenantDialog({
           }}
         >
           <p className={styles.editionsLede}>
-            This deletes tenant-owned data across wired stores and returns an attestation receipt.
-            Type the tenant slug; matching ignores case and surrounding spaces. The control plane
-            validates it against the tenant registry and records the audit event.
+            This deletes everything that this tenant has stored, and gives you a receipt. It cannot
+            be undone. To go on, type the tenant&apos;s short name: <strong>{tenant.slug}</strong>
           </p>
           <Field
             label="Tenant slug confirmation"
@@ -360,7 +361,6 @@ function EraseTenantDialog({
             onChange={(e) => onConfirmChange(e.target.value)}
             autoComplete="off"
             spellCheck={false}
-            hint="The browser sends only this confirmation string; tenant scope comes from your signed-in session."
           />
           {error ? (
             <p role="alert" className={styles.editionsLede}>
