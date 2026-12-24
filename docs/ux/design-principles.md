@@ -173,7 +173,7 @@ Check: the rendered accessibility gate (principle 10) runs every native route in
 both themes at a desktop and a mobile size. Density tests cover individual
 views: [`path-density.test.tsx`](../../web/src/test/path-density.test.tsx) keeps
 all 400 responders of a large path searchable and selectable while the graph is
-bounded, and puts triage before the graph in both themes;
+bounded, and puts the worst hop before the graph and the rest after it, in both themes;
 [`topology-density.test.tsx`](../../web/src/test/topology-density.test.tsx) keeps
 the graph primary while history, filters and saved views stay reachable. There is
 no screenshot-comparison gate. The script

@@ -4,6 +4,7 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
+import { Link } from 'react-router-dom'
 import styles from './results.module.css'
 import {
   Badge,
@@ -28,6 +29,7 @@ import {
   formatUnit,
 } from '../i18n/number'
 import { TestHistory } from './TestHistory'
+import { pathHref } from './testForm'
 import { TestResultTagContext } from './TestResultTagContext'
 import { BrowserVitals } from './BrowserVitals'
 import { AgentName } from '../components/AgentName'
@@ -457,6 +459,11 @@ export function ResultDetail({ test, onClose }: { test: Test; onClose: () => voi
   return (
     <Modal open onClose={onClose} title={`${test.name} — latest results`}>
       <TestHistory test={test} />
+      {test.type === 'noop' ? null : (
+        <p>
+          <Link to={pathHref(test)}>See the path that it takes</Link>
+        </p>
+      )}
       <TestResultTagContext results={matches} />
       {latest.isPending ? (
         <LoadingState label="Loading latest results…" />

@@ -607,7 +607,11 @@ describe('synthetic result views (S-FE5)', () => {
       expect(
         within(dialog).getByText(/Ask your storage operator to retrieve this reference/),
       ).toBeDefined()
-      expect(within(dialog).queryByRole('link')).toBeNull()
+      expect(
+        within(dialog)
+          .getAllByRole('link')
+          .map((link) => link.textContent),
+      ).toEqual(['See the path that it takes'])
       expect(within(dialog).queryByRole('img')).toBeNull()
       expect(await axe(dialog)).toHaveNoViolations()
     },

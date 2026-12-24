@@ -108,12 +108,12 @@ form.actions:not(:last-child) {
   display: inline-grid;
   justify-items: start;
   gap: var(--space-1);
+  white-space: nowrap;
 }
 
 .testTypeCell small {
   color: hsl(var(--muted-foreground));
   font-size: var(--font-size-caption);
-  white-space: nowrap;
 }
 
 .testTableActions {

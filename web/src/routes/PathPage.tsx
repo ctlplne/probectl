@@ -625,7 +625,7 @@ export function PathPage() {
   return (
     <Page
       title="Path & Topology"
-      subtitle="ECMP/MPLS-aware path to a target, merged across flows."
+      subtitle="The way that traffic takes to a target, hop by hop, and where it slows down or gets lost."
       actions={
         tests.data && tests.data.length > 0 ? (
           <div className={styles.toolbar}>
@@ -710,302 +710,25 @@ export function PathPage() {
       ) : (
         <>
           {displayedPath ? (
-            <section className={styles.triage} aria-label="Path triage summary">
-              <div>
-                <span className={styles.triageLabel}>Selected path</span>
-                <strong>
-                  {test?.name ?? 'Test'} → {peerName ? `agent ${peerName}` : displayedPath.target}
-                </strong>
-                <span>
-                  <Badge tone="neutral">{displayedPath.mode}</Badge>{' '}
-                  {displayedPath.destination_reached
-                    ? 'destination reached'
-                    : 'destination not reached'}
-                </span>
-              </div>
-              <div>
-                <span className={styles.triageLabel}>Scope / time</span>
-                <strong>
-                  Current tenant ·{' '}
-                  {displayedPath.trace_count > 0
-                    ? `${displayedPath.trace_count} merged flows`
-                    : 'Flow count unknown'}
-                </strong>
-                {displayedPath.trace_count === 0 && (
-                  <span>Discover the path again to record the flow count.</span>
-                )}
-                <span data-path-vantage={displayedPath.vantage ?? 'unknown'}>
-                  {displayedPath.vantage === 'control_plane'
-                    ? t('path.vantage.controlPlane')
-                    : displayedPath.vantage?.startsWith('agent:')
-                      ? t('path.vantage.agent', { name: vantageName })
-                      : t('path.vantage.unknown')}
-                </span>
-                {displayedPath.inferred_mpls?.map((segment) => (
-                  <span key={`${segment.ttl}-${segment.from}-${segment.to}`}>
-                    {t('path.mpls.inferred', {
-                      from: segment.ttl,
-                      to: segment.ttl + 1,
-                      fromTTL: segment.from_quoted_ttl,
-                      toTTL: segment.to_quoted_ttl,
-                    })}
-                  </span>
-                ))}
-                <span>
-                  {selectedRound ? (
-                    <>
-                      Round <DateTime value={selectedRound.observed_at} />
-                    </>
-                  ) : pivotContext.from && pivotContext.to ? (
-                    <>
-                      <DateTime value={pivotContext.from} /> – <DateTime value={pivotContext.to} />
-                    </>
-                  ) : (
-                    'Latest stored discovery'
-                  )}
-                </span>
-                {contextIncident ? (
-                  <span>
-                    Incident context:{' '}
-                    <Link to={`/incidents?incident=${encodeURIComponent(contextIncident.id)}`}>
-                      {contextIncident.title}
-                    </Link>
-                  </span>
+            <section className={styles.worst} aria-label="Path triage summary">
+              <span className={styles.triageLabel}>Worst hop</span>
+              <strong>{worst ? `Hop ${worst.ttl} · ${worst.branchLabel}` : 'No responder'}</strong>
+              <span>
+                {worst
+                  ? worst.node?.forwarding_loss_ratio !== undefined
+                    ? `${worst.ip} · ${Math.round(worst.node.forwarding_loss_ratio * 100)}% forwarding loss · ${worst.node.rtt_min_ms} ms min`
+                    : `${worst.ip} · ${Math.round(worst.lossRatio * 100)}% loss · ${worst.node?.rtt_avg_ms ?? 0} ms avg`
+                  : 'No hop evidence'}
+              </span>
+              <div className={styles.nextActions}>
+                {worst ? (
+                  <Button size="sm" variant="primary" onClick={() => selectNode(worst)}>
+                    Inspect worst hop
+                  </Button>
                 ) : null}
-              </div>
-              <div>
-                <span className={styles.triageLabel}>{t('path.fidelity.title')}</span>
-                <strong>
-                  {displayedPath.measurement_fidelity?.hop_visibility === 'full'
-                    ? t('path.fidelity.visibility.full')
-                    : displayedPath.measurement_fidelity?.hop_visibility === 'destination_only'
-                      ? t('path.fidelity.visibility.destinationOnly')
-                      : displayedPath.measurement_fidelity
-                        ? t('path.fidelity.visibility.mixed')
-                        : t('path.fidelity.visibility.unknown')}
-                </strong>
-                <span>
-                  <Badge
-                    tone={
-                      displayedPath.measurement_fidelity?.hop_visibility === 'full'
-                        ? 'success'
-                        : displayedPath.measurement_fidelity
-                          ? 'warning'
-                          : 'neutral'
-                    }
-                  >
-                    {displayedPath.measurement_fidelity
-                      ? t(
-                          fidelityAcquisitionLabels[
-                            displayedPath.measurement_fidelity.acquisition_mode
-                          ],
-                        )
-                      : t('path.fidelity.acquisition.unavailable')}
-                  </Badge>
-                </span>
-                <span>
-                  {displayedPath.measurement_fidelity
-                    ? t('path.fidelity.timestamps', {
-                        timing: t(
-                          fidelityTimingLabels[displayedPath.measurement_fidelity.timing_source],
-                        ),
-                        kernel: t(
-                          displayedPath.measurement_fidelity.kernel_timestamping
-                            ? 'path.fidelity.timestampState.on'
-                            : 'path.fidelity.timestampState.off',
-                        ),
-                        hardware: t(
-                          displayedPath.measurement_fidelity.hardware_timestamping
-                            ? 'path.fidelity.timestampState.on'
-                            : 'path.fidelity.timestampState.off',
-                        ),
-                      })
-                    : t('path.fidelity.unknownDetail')}
-                </span>
-              </div>
-              <div className={styles.triageDecision}>
-                <span className={styles.triageLabel}>Worst hop</span>
-                <strong>
-                  {worst ? `Hop ${worst.ttl} · ${worst.branchLabel}` : 'No responder'}
-                </strong>
-                <span>
-                  {worst
-                    ? worst.node?.forwarding_loss_ratio !== undefined
-                      ? `${worst.ip} · ${Math.round(worst.node.forwarding_loss_ratio * 100)}% forwarding loss · ${worst.node.rtt_min_ms} ms min`
-                      : `${worst.ip} · ${Math.round(worst.lossRatio * 100)}% loss · ${worst.node?.rtt_avg_ms ?? 0} ms avg`
-                    : 'No hop evidence'}
-                </span>
-              </div>
-              <div className={styles.triageDecision}>
-                <span className={styles.triageLabel}>Next action</span>
-                <div className={styles.nextActions}>
-                  {worst ? (
-                    <Button size="sm" variant="primary" onClick={() => selectNode(worst)}>
-                      Inspect worst hop
-                    </Button>
-                  ) : null}
-                  <Link to={topologyLink}>Open in Topology</Link>
-                </div>
-                <span>Review evidence first; path analysis never changes the network.</span>
+                <Link to={topologyLink}>Open in Topology</Link>
               </div>
             </section>
-          ) : null}
-
-          {/* Routing-context identity is resolved from the control plane's rounds. */}
-          {displayedPath &&
-          permissions.includes('entities.read') &&
-          vantage === controlPlaneVantage ? (
-            <Card data-path-entities>
-              <CardHeader
-                title="Current path identity"
-                description="A path traced after context assignment is joined to current evidence. Earlier rounds remain raw history."
-              />
-              <CardBody>
-                {canAssignPathContext ? (
-                  <div className={styles.toolbar}>
-                    {contexts.isError ? (
-                      <ErrorState description="Could not load tenant routing contexts for this path test." />
-                    ) : null}
-                    <Select
-                      label="Routing context for this test"
-                      value={pathContextChoice}
-                      onChange={(event) =>
-                        setPathContextSelection({
-                          tenantID: tenant.id,
-                          testID: testId ?? '',
-                          value: event.target.value,
-                        })
-                      }
-                      options={contextOptions}
-                    />
-                    <Button
-                      disabled={
-                        !testId ||
-                        !pathContextChoice ||
-                        assignPathContext.isPending ||
-                        contexts.isError
-                      }
-                      onClick={() =>
-                        assignPathContext.mutate(pathContextChoice, {
-                          onSuccess: () =>
-                            push({ tone: 'success', title: 'Path context assigned' }),
-                          onError: (error) =>
-                            push({
-                              tone: 'danger',
-                              title: 'Path context assignment failed',
-                              message: error.message,
-                            }),
-                        })
-                      }
-                    >
-                      Assign context
-                    </Button>
-                    {contexts.hasNextPage ? (
-                      <Button
-                        variant="secondary"
-                        disabled={contexts.isFetchingNextPage}
-                        onClick={() => {
-                          void contexts.fetchNextPage()
-                        }}
-                      >
-                        Load more contexts
-                      </Button>
-                    ) : null}
-                  </div>
-                ) : null}
-                {pathEntities.isPending ? (
-                  <LoadingState label="Resolving path responders…" />
-                ) : pathEntities.isError ? (
-                  <ErrorState description="Path identities are unavailable with the current evidence permissions." />
-                ) : pathEntities.data?.status === 'unbound' ? (
-                  <EmptyState
-                    icon="path"
-                    title="Routing context not assigned"
-                    description="An operator must bind this test to a site and VRF before a responder IP can be matched to a canonical entity."
-                  />
-                ) : pathEntities.data?.status === 'awaiting_trace' ? (
-                  <EmptyState
-                    icon="path"
-                    title="Run a new path discovery"
-                    description="This test has a routing context, but its saved traces started before that assignment. Discover the path again to resolve current responders."
-                  />
-                ) : (
-                  <>
-                    <p>
-                      Context <code>{pathEntities.data?.context_id}</code> ·{' '}
-                      {pathEntities.data?.items.length ?? 0} responders
-                      {pathEntities.data?.truncated ? ' · bounded result' : ''}
-                    </p>
-                    <Table<PathEntityHop>
-                      caption="Latest path responders and current canonical identity"
-                      columns={[
-                        { key: 'hop', header: 'Hop', render: (row) => row.ttl },
-                        {
-                          key: 'ip',
-                          header: 'Responder IP',
-                          render: (row) => <code>{row.ip}</code>,
-                        },
-                        {
-                          key: 'health',
-                          header:
-                            pivotContext.from || pivotContext.to
-                              ? 'Selected interval interface health'
-                              : 'Latest path interface health',
-                          render: (row) =>
-                            row.health ? (
-                              <PathInterfaceHealthView
-                                health={row.health}
-                                onCreateAlert={
-                                  testId &&
-                                  row.health.interface_id &&
-                                  permissions.includes('alert.write')
-                                    ? (metric) =>
-                                        setAlertSource({
-                                          tenantID: tenant.id,
-                                          testID: testId,
-                                          input: {
-                                            test_id: testId,
-                                            interface_id: row.health!.interface_id!,
-                                            metric: metric as AlertPathHealthSourceInput['metric'],
-                                          },
-                                        })
-                                    : undefined
-                                }
-                              />
-                            ) : (
-                              'Not requested without metrics.read'
-                            ),
-                        },
-                        {
-                          key: 'identity',
-                          header: 'Current identity',
-                          render: (row) => (
-                            <>
-                              <Badge
-                                tone={row.resolution.status === 'resolved' ? 'success' : 'warning'}
-                              >
-                                {row.resolution.status}
-                              </Badge>{' '}
-                              {row.resolution.entity_id &&
-                              entityNames.get(row.resolution.entity_id) ? (
-                                <>{entityNames.get(row.resolution.entity_id)} </>
-                              ) : null}
-                              {row.resolution.entity_id ? (
-                                <code>{row.resolution.entity_id}</code>
-                              ) : null}
-                            </>
-                          ),
-                        },
-                      ]}
-                      rows={pathEntities.data?.items ?? []}
-                      maxRows={pathEntities.data?.items.length ?? 0}
-                      rowKey={(row) => `${row.ttl}:${row.ip}`}
-                      empty="No responder address was observed."
-                    />
-                  </>
-                )}
-              </CardBody>
-            </Card>
           ) : null}
 
           <div className={pathView === 'topology' ? styles.gridWide : styles.grid}>
@@ -1169,6 +892,281 @@ export function PathPage() {
               ) : null}
             </div>
           </div>
+
+          {displayedPath ? (
+            <section className={styles.triage} aria-label="About this path">
+              <div>
+                <span className={styles.triageLabel}>Selected path</span>
+                <strong>
+                  {test?.name ?? 'Test'} → {peerName ? `agent ${peerName}` : displayedPath.target}
+                </strong>
+                <span>
+                  <Badge tone="neutral">{displayedPath.mode}</Badge>{' '}
+                  {displayedPath.destination_reached
+                    ? 'destination reached'
+                    : 'destination not reached'}
+                </span>
+                <span>Looking at a path never changes the network.</span>
+              </div>
+              <div>
+                <span className={styles.triageLabel}>Scope / time</span>
+                <strong>
+                  Current tenant ·{' '}
+                  {displayedPath.trace_count > 0
+                    ? `${displayedPath.trace_count} merged flows`
+                    : 'Flow count unknown'}
+                </strong>
+                {displayedPath.trace_count === 0 && (
+                  <span>Discover the path again to record the flow count.</span>
+                )}
+                <span data-path-vantage={displayedPath.vantage ?? 'unknown'}>
+                  {displayedPath.vantage === 'control_plane'
+                    ? t('path.vantage.controlPlane')
+                    : displayedPath.vantage?.startsWith('agent:')
+                      ? t('path.vantage.agent', { name: vantageName })
+                      : t('path.vantage.unknown')}
+                </span>
+                {displayedPath.inferred_mpls?.map((segment) => (
+                  <span key={`${segment.ttl}-${segment.from}-${segment.to}`}>
+                    {t('path.mpls.inferred', {
+                      from: segment.ttl,
+                      to: segment.ttl + 1,
+                      fromTTL: segment.from_quoted_ttl,
+                      toTTL: segment.to_quoted_ttl,
+                    })}
+                  </span>
+                ))}
+                <span>
+                  {selectedRound ? (
+                    <>
+                      Round <DateTime value={selectedRound.observed_at} />
+                    </>
+                  ) : pivotContext.from && pivotContext.to ? (
+                    <>
+                      <DateTime value={pivotContext.from} /> – <DateTime value={pivotContext.to} />
+                    </>
+                  ) : (
+                    'Latest stored discovery'
+                  )}
+                </span>
+                {contextIncident ? (
+                  <span>
+                    Incident context:{' '}
+                    <Link to={`/incidents?incident=${encodeURIComponent(contextIncident.id)}`}>
+                      {contextIncident.title}
+                    </Link>
+                  </span>
+                ) : null}
+              </div>
+              <div>
+                <span className={styles.triageLabel}>{t('path.fidelity.title')}</span>
+                <strong>
+                  {displayedPath.measurement_fidelity?.hop_visibility === 'full'
+                    ? t('path.fidelity.visibility.full')
+                    : displayedPath.measurement_fidelity?.hop_visibility === 'destination_only'
+                      ? t('path.fidelity.visibility.destinationOnly')
+                      : displayedPath.measurement_fidelity
+                        ? t('path.fidelity.visibility.mixed')
+                        : t('path.fidelity.visibility.unknown')}
+                </strong>
+                <span>
+                  <Badge
+                    tone={
+                      displayedPath.measurement_fidelity?.hop_visibility === 'full'
+                        ? 'success'
+                        : displayedPath.measurement_fidelity
+                          ? 'warning'
+                          : 'neutral'
+                    }
+                  >
+                    {displayedPath.measurement_fidelity
+                      ? t(
+                          fidelityAcquisitionLabels[
+                            displayedPath.measurement_fidelity.acquisition_mode
+                          ],
+                        )
+                      : t('path.fidelity.acquisition.unavailable')}
+                  </Badge>
+                </span>
+                <span>
+                  {displayedPath.measurement_fidelity
+                    ? t('path.fidelity.timestamps', {
+                        timing: t(
+                          fidelityTimingLabels[displayedPath.measurement_fidelity.timing_source],
+                        ),
+                        kernel: t(
+                          displayedPath.measurement_fidelity.kernel_timestamping
+                            ? 'path.fidelity.timestampState.on'
+                            : 'path.fidelity.timestampState.off',
+                        ),
+                        hardware: t(
+                          displayedPath.measurement_fidelity.hardware_timestamping
+                            ? 'path.fidelity.timestampState.on'
+                            : 'path.fidelity.timestampState.off',
+                        ),
+                      })
+                    : t('path.fidelity.unknownDetail')}
+                </span>
+              </div>
+            </section>
+          ) : null}
+
+          {/* Routing-context identity is resolved from the control plane's rounds. */}
+          {displayedPath &&
+          permissions.includes('entities.read') &&
+          vantage === controlPlaneVantage ? (
+            <Card data-path-entities>
+              <CardHeader
+                title="Current path identity"
+                description="A path traced after context assignment is joined to current evidence. Earlier rounds remain raw history."
+              />
+              <CardBody>
+                {canAssignPathContext ? (
+                  <div className={styles.toolbar}>
+                    {contexts.isError ? (
+                      <ErrorState description="Could not load tenant routing contexts for this path test." />
+                    ) : null}
+                    <Select
+                      label="Routing context for this test"
+                      value={pathContextChoice}
+                      onChange={(event) =>
+                        setPathContextSelection({
+                          tenantID: tenant.id,
+                          testID: testId ?? '',
+                          value: event.target.value,
+                        })
+                      }
+                      options={contextOptions}
+                    />
+                    <Button
+                      disabled={
+                        !testId ||
+                        !pathContextChoice ||
+                        assignPathContext.isPending ||
+                        contexts.isError
+                      }
+                      onClick={() =>
+                        assignPathContext.mutate(pathContextChoice, {
+                          onSuccess: () =>
+                            push({ tone: 'success', title: 'Path context assigned' }),
+                          onError: (error) =>
+                            push({
+                              tone: 'danger',
+                              title: 'Path context assignment failed',
+                              message: error.message,
+                            }),
+                        })
+                      }
+                    >
+                      Assign context
+                    </Button>
+                    {contexts.hasNextPage ? (
+                      <Button
+                        variant="secondary"
+                        disabled={contexts.isFetchingNextPage}
+                        onClick={() => {
+                          void contexts.fetchNextPage()
+                        }}
+                      >
+                        Load more contexts
+                      </Button>
+                    ) : null}
+                  </div>
+                ) : null}
+                {pathEntities.isPending ? (
+                  <LoadingState label="Resolving path responders…" />
+                ) : pathEntities.isError ? (
+                  <ErrorState description="Path identities are unavailable with the current evidence permissions." />
+                ) : pathEntities.data?.status === 'unbound' ? (
+                  <EmptyState
+                    icon="path"
+                    title="Routing context not assigned"
+                    description="An operator must bind this test to a site and VRF before a responder IP can be matched to a canonical entity."
+                  />
+                ) : pathEntities.data?.status === 'awaiting_trace' ? (
+                  <EmptyState
+                    icon="path"
+                    title="Run a new path discovery"
+                    description="This test has a routing context, but its saved traces started before that assignment. Discover the path again to resolve current responders."
+                  />
+                ) : (
+                  <>
+                    <p>
+                      Context <code>{pathEntities.data?.context_id}</code> ·{' '}
+                      {pathEntities.data?.items.length ?? 0} responders
+                      {pathEntities.data?.truncated ? ' · bounded result' : ''}
+                    </p>
+                    <Table<PathEntityHop>
+                      caption="Latest path responders and current canonical identity"
+                      columns={[
+                        { key: 'hop', header: 'Hop', render: (row) => row.ttl },
+                        {
+                          key: 'ip',
+                          header: 'Responder IP',
+                          render: (row) => <code>{row.ip}</code>,
+                        },
+                        {
+                          key: 'health',
+                          header:
+                            pivotContext.from || pivotContext.to
+                              ? 'Selected interval interface health'
+                              : 'Latest path interface health',
+                          render: (row) =>
+                            row.health ? (
+                              <PathInterfaceHealthView
+                                health={row.health}
+                                onCreateAlert={
+                                  testId &&
+                                  row.health.interface_id &&
+                                  permissions.includes('alert.write')
+                                    ? (metric) =>
+                                        setAlertSource({
+                                          tenantID: tenant.id,
+                                          testID: testId,
+                                          input: {
+                                            test_id: testId,
+                                            interface_id: row.health!.interface_id!,
+                                            metric: metric as AlertPathHealthSourceInput['metric'],
+                                          },
+                                        })
+                                    : undefined
+                                }
+                              />
+                            ) : (
+                              'Not requested without metrics.read'
+                            ),
+                        },
+                        {
+                          key: 'identity',
+                          header: 'Current identity',
+                          render: (row) => (
+                            <>
+                              <Badge
+                                tone={row.resolution.status === 'resolved' ? 'success' : 'warning'}
+                              >
+                                {row.resolution.status}
+                              </Badge>{' '}
+                              {row.resolution.entity_id &&
+                              entityNames.get(row.resolution.entity_id) ? (
+                                <>{entityNames.get(row.resolution.entity_id)} </>
+                              ) : null}
+                              {row.resolution.entity_id ? (
+                                <code>{row.resolution.entity_id}</code>
+                              ) : null}
+                            </>
+                          ),
+                        },
+                      ]}
+                      rows={pathEntities.data?.items ?? []}
+                      maxRows={pathEntities.data?.items.length ?? 0}
+                      rowKey={(row) => `${row.ttl}:${row.ip}`}
+                      empty="No responder address was observed."
+                    />
+                  </>
+                )}
+              </CardBody>
+            </Card>
+          ) : null}
 
           {displayedPath ? (
             <Card>

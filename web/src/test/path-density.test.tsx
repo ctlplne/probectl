@@ -102,12 +102,12 @@ describe('dense path visualization', () => {
   test('labels unknown historical flow counts and offers rediscovery', async () => {
     stubDensePathFetch({ ...densePath, trace_count: 0 })
     renderApp('/path')
-    const triage = await screen.findByRole('region', { name: /path triage summary/i })
-    expect(within(triage).getByText('Current tenant · Flow count unknown')).toBeVisible()
+    const about = await screen.findByRole('region', { name: 'About this path' })
+    expect(within(about).getByText('Current tenant · Flow count unknown')).toBeVisible()
     expect(
-      within(triage).getByText('Discover the path again to record the flow count.'),
+      within(about).getByText('Discover the path again to record the flow count.'),
     ).toBeVisible()
-    expect(within(triage).queryByText(/0 merged flows/)).not.toBeInTheDocument()
+    expect(within(about).queryByText(/0 merged flows/)).not.toBeInTheDocument()
   })
 
   test('bounds the graph but keeps all 400 responders searchable and selectable', async () => {
@@ -159,7 +159,7 @@ describe('dense path visualization', () => {
     )
   })
 
-  test('places triage before the graph and preserves it across both themes', async () => {
+  test('says what is worst before the graph, and the rest after it, in both themes', async () => {
     const user = userEvent.setup()
     stubDensePathFetch()
     renderApp('/path?from=2026-07-14T12%3A00%3A00Z&to=2026-07-14T13%3A00%3A00Z')
@@ -167,17 +167,18 @@ describe('dense path visualization', () => {
     const triage = await screen.findByRole('region', { name: /path triage summary/i })
     const graph = screen.getByRole('group', { name: new RegExp(`network path to ${TARGET}`, 'i') })
     expect(triage.compareDocumentPosition(graph) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(within(triage).getByText('Selected path')).toBeInTheDocument()
-    expect(within(triage).getByText('Scope / time')).toBeInTheDocument()
-    expect(within(triage).getByText('Current tenant · 12 merged flows')).toBeVisible()
     expect(within(triage).getByText('Worst hop')).toBeInTheDocument()
-    expect(within(triage).getByText('Next action')).toBeInTheDocument()
     expect(within(triage).getByText(/hop 17.*branch 10/i)).toBeInTheDocument()
     expect(within(triage).getByText(/82% loss/i)).toBeInTheDocument()
     expect(within(triage).getByRole('link', { name: /open in topology/i })).toHaveAttribute(
       'href',
       expect.stringContaining('ctx_filter=path_test%3Adense-path'),
     )
+    const about = screen.getByRole('region', { name: 'About this path' })
+    expect(graph.compareDocumentPosition(about) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(within(about).getByText('Selected path')).toBeInTheDocument()
+    expect(within(about).getByText('Scope / time')).toBeInTheDocument()
+    expect(within(about).getByText('Current tenant · 12 merged flows')).toBeVisible()
 
     expect(document.documentElement).toHaveAttribute('data-theme', 'light')
     await user.click(screen.getByRole('button', { name: /switch theme \(current: light\)/i }))
@@ -185,6 +186,6 @@ describe('dense path visualization', () => {
     // The class is what Tailwind's dark: utilities key off, so an attribute-only
     // swap would leave every utility-styled surface in light mode.
     expect(document.documentElement).toHaveClass('dark')
-    expect(within(triage).getByText(/review evidence first/i)).toBeVisible()
+    expect(within(about).getByText(/never changes the network/i)).toBeVisible()
   })
 })

@@ -247,7 +247,9 @@ refusal ([`testsync.go`](../internal/agent/testsync.go)).
 The peer's address goes through the same target guard as any target: a private
 address needs the test's audited `allow_private_targets` exception and the
 probing agent's own `test_sync.allow_private_targets`. Agents that reach each
-other over one private network, such as a site-to-site VPN, need both.
+other over one private network, such as a site-to-site VPN, need both. In the
+web form, choosing the agent gives the test its exception, when the person may
+give one.
 
 The control plane accepts an agent test's round only from the agents it names,
 and only toward the address their peer advertises now. It keeps each round
@@ -618,13 +620,12 @@ the overlay has nothing to draw.
   colours each hop by forwarding loss. The **Loss by hop** chart beside it shows
   forwarding loss too (on older rounds, the share of probes a hop did not
   answer), so a router that only rate-limits its replies is not drawn as loss.
-- A summary above the graph shows the selected path, tenant and time scope,
-  measurement fidelity, worst hop and a next-action card. The worst hop is the
-  one with the most loss that carries on toward the target, then the one whose
-  minimum response rose most over the hop before it: where the path got slow,
-  not merely the slowest hop. The card offers **Inspect worst hop** and **Open
-  in Topology**, and states that path analysis never changes the network. This
-  surface is observe-only.
+- One line above the graph names the worst hop: the one with the most loss that
+  carries on toward the target, then the one whose minimum response rose most
+  over the hop before it. That is where the path got slow, not merely the
+  slowest hop. The line offers **Inspect worst hop** and **Open in Topology**.
+  Below the graph, cards show the selected path, the tenant and time scope, and
+  how precisely it was measured. Looking at a path never changes the network.
 - Dense paths use two layers. The graph draws at most 120 representative
   responders per vantage and at most six branches per hop, keeps any responder
   the reader selected, and a note states the represented and total counts

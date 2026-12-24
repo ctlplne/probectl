@@ -5,7 +5,7 @@
 // each version converts to the Mozilla Public License 2.0.
 
 import { useEffect, useMemo, useState } from 'react'
-import { useSearchParams } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import styles from './pages.module.css'
 import {
   Badge,
@@ -42,22 +42,9 @@ import { TestLastRun, TestLatency, TestLoss, TestStatus } from './TestHealthCell
 import { agentTestSummary, useAgentList } from './agentTests'
 import { AllowPrivateModal, ChangeTestModal } from './ChangeTest'
 import { CreateTestModal } from './CreateTest'
+import { pathHref, TEST_TYPES, typeName } from './testForm'
 
 // --- Targets & Tests (live /v1/tests CRUD) ---
-
-const TEST_TYPES = [
-  'icmp',
-  'tcp',
-  'udp',
-  'dns',
-  'http',
-  'browser',
-  'voice',
-  'sip',
-  'agent',
-  'a2a',
-  'noop',
-]
 
 /** The steps of a browser test, or none when its script cannot be read. */
 function browserActions(test: Test): string[] {
@@ -75,7 +62,8 @@ function browserActions(test: Test): string[] {
 
 /** What a test is called in the list, in the words of the form that made it. */
 function testTypeLabel(test: Test): string {
-  if (test.type !== 'browser') return test.type
+  if (test.params?.measure === 'voice') return typeName('voice')
+  if (test.type !== 'browser') return typeName(test.type)
   const actions = browserActions(test)
   if (test.params?.browser_driver === 'browser')
     return actions.includes('click') || actions.includes('fill') ? 'Login or checkout' : 'Page load'
@@ -86,6 +74,7 @@ export function TargetsPage() {
   const { data, isPending, error, hasNextPage, fetchNextPage, isFetchingNextPage, refetch } =
     useTests()
   const del = useDeleteTest()
+  const navigate = useNavigate()
   const { push } = useToast()
   const [creating, setCreating] = useState(false)
   const [resultsFor, setResultsFor] = useState<Test | null>(null)
@@ -153,6 +142,15 @@ export function TargetsPage() {
           ariaLabel: `Results for ${test.name}`,
           onSelect: () => setResultsFor(test),
         },
+        ...(test.type === 'noop'
+          ? []
+          : [
+              {
+                label: 'Path',
+                ariaLabel: `Path of ${test.name}`,
+                onSelect: () => void navigate(pathHref(test)),
+              },
+            ]),
         // An agent test runs only on its agents' schedule (no on-demand run).
         ...(canRunInstant && test.type !== 'agent'
           ? [
@@ -303,7 +301,7 @@ export function TargetsPage() {
               onChange={(e) => setFilter({ type: e.target.value })}
               options={[
                 { value: 'all', label: 'All types' },
-                ...TEST_TYPES.map((t) => ({ value: t, label: t })),
+                ...TEST_TYPES.map((t) => ({ value: t, label: typeName(t) })),
               ]}
             />
             <Select

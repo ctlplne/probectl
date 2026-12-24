@@ -7,6 +7,7 @@
 import type { TestInput } from '../api/tests'
 import { agentTestParams, emptyAgentTest, type AgentTestChoice } from './agentTests'
 import type { ChromeRecording } from './chromeRecording'
+import { pivotHref } from './pivotContext'
 
 /** What a person picks; several of them are one test type to the agents. */
 export type TestKind =
@@ -128,6 +129,30 @@ export const TEST_KINDS: KindInfo[] = [
 
 export const kindInfo = (kind: TestKind): KindInfo =>
   TEST_KINDS.find((info) => info.kind === kind) ?? TEST_KINDS[0]
+
+const TYPE_NAMES: Record<string, string> = {
+  icmp: 'Ping',
+  tcp: 'TCP port',
+  udp: 'UDP echo',
+  dns: 'DNS',
+  http: 'Web address',
+  browser: 'Browser',
+  voice: 'Voice call',
+  sip: 'Phone server',
+  agent: 'Between agents',
+  a2a: 'Agent mesh',
+  noop: 'Nothing',
+}
+
+/** The types that a list of tests can be narrowed to. */
+export const TEST_TYPES = Object.keys(TYPE_NAMES)
+
+/** What a type of test is called in a list. */
+export const typeName = (type: string): string => TYPE_NAMES[type] ?? type
+
+/** The way that a test's traffic takes, hop by hop. */
+export const pathHref = (test: { id: string }): string =>
+  pivotHref('/path', { filters: { path_test: test.id } })
 
 export const RECORD_TYPES = [
   'A',

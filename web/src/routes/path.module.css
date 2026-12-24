@@ -30,18 +30,25 @@
 
 @media (min-width: 1100px) {
   .triage {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
-  }
-
-  .triage > div {
-    grid-column: span 2;
-  }
-
-  .triage > .triageDecision {
-    grid-column: span 3;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
+/* What to look at first, on one line, so that the graph starts on the first screen. */
+.worst {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  color: hsl(var(--muted-foreground));
+  font-size: var(--font-size-sm);
+}
+
+.worst > .nextActions {
+  margin-inline-start: auto;
+}
+
+.worst strong,
 .triage strong {
   overflow-wrap: anywhere;
   color: hsl(var(--foreground));

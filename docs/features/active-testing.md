@@ -598,10 +598,14 @@ type, such as the status it expects, stays as it is. The sensors take the change
 their next test set, within a minute. Through the API, `PUT /v1/tests/{id}` takes the
 whole test, so send every field you want to keep.
 
+The same menu leads to the test's **Results** and to its **Path**, the way that its traffic
+takes hop by hop ([Path discovery](../path-discovery.md)).
+
 A test that stopped at a private address says so in the list. Somebody who holds
 `test.allow_private` sees **Allow it** there, and allows it with one answer. A new test whose
-target looks like a private address is asked about before it is created. The sensor's own
-settings must allow it too
+target looks like a private address is asked about before it is created. When the target is one
+of your own agents, choosing it is the answer, and the form says so. The sensor's own settings
+must allow it too
 ([Configuration](../configuration.md#when-to-set-allow_private_targets-true)).
 
 ## Run a saved test now

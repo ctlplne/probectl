@@ -339,6 +339,9 @@ describe('Targets & Tests (live /v1/tests CRUD)', () => {
     expect(
       within(inventory).getByRole('menuitem', { name: 'Copy as code: edge-dns' }),
     ).toBeInTheDocument()
+    expect(
+      within(inventory).getByRole('menuitem', { name: 'Path of edge-dns' }),
+    ).toBeInTheDocument()
     await user.keyboard('{Escape}')
 
     const inventoryCard = document.querySelector<HTMLElement>('[data-targets-inventory]')
