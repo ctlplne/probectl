@@ -59,6 +59,8 @@ services:
       retries: 15
       start_period: 5s
     networks: [probectl]
+    # Comes back with Docker, or the control plane would restart forever without it.
+    restart: unless-stopped
 
   # Single-node KRaft Kafka (verbatim from dev.yml — the proven local config).
   # PLAINTEXT (9092) is for the host; INTERNAL (kafka:19092) is for containers.
@@ -85,6 +87,7 @@ services:
       retries: 15
       start_period: 20s
     networks: [probectl]
+    restart: unless-stopped
 
   # Kafka clients intentionally do not rely on implicit topic creation. The
   # fixture producers are finite jobs, so their target topics must exist before
@@ -305,8 +308,8 @@ services:
       # — NOT real traffic on your machine. Source of truth for "the pipeline works".
       - ../../internal/ebpf/testdata/flows.json:/flows.json:ro
     networks: [probectl]
-    # The replay keeps it running; only retry on a real failure.
-    restart: on-failure
+    # The replay keeps it running, and it comes back with Docker.
+    restart: unless-stopped
 
   # ---- optional producer: real Python BGP analyzer -> tenant-bound bridge ---
   # The profile replays one recorded RIS update so evaluation is deterministic:

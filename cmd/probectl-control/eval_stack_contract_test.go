@@ -296,3 +296,47 @@ func TestFirstDataTestPassesTheAgentTargetGuard(t *testing.T) {
 		t.Errorf("first_data.sh grants the private-target exception to a public target: %v", p)
 	}
 }
+
+// A computer or Docker restarts, and the trial must be there again. Its database and its message
+// bus once stayed away, and the control plane restarted forever without them.
+func TestTheTrialComesBackWithDocker(t *testing.T) {
+	type service struct {
+		Restart  string   `yaml:"restart"`
+		Profiles []string `yaml:"profiles"`
+	}
+	stack := map[string]service{}
+	for _, name := range []string{"eval.yml", "eval-synthetic.yml", "eval-sso.yml", "trial.yml", "trial-samples.yml"} {
+		raw, err := os.ReadFile(filepath.Join("..", "..", "deploy", "compose", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc struct {
+			Services map[string]service `yaml:"services"`
+		}
+		if err := yaml.Unmarshal(raw, &doc); err != nil {
+			t.Fatalf("parse %s: %v", name, err)
+		}
+		for name, s := range doc.Services {
+			held := stack[name]
+			if s.Restart != "" {
+				held.Restart = s.Restart
+			}
+			if s.Profiles != nil {
+				held.Profiles = s.Profiles
+			}
+			stack[name] = held
+		}
+	}
+	for name, s := range stack {
+		profiles := strings.Join(s.Profiles, " ")
+		if s.Restart == "no" || strings.Contains(profiles, "tools") || strings.Contains(profiles, "bgp-analyzer") {
+			continue // it does one thing and ends
+		}
+		if s.Restart != "unless-stopped" {
+			t.Errorf("%s: restart %q, so it stays away when Docker restarts", name, s.Restart)
+		}
+	}
+	if len(stack) < 20 {
+		t.Fatalf("only %d services were read", len(stack))
+	}
+}
