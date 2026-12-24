@@ -46,6 +46,7 @@ import {
 } from '../api/remediation'
 import { useAuth } from '../auth/useAuth'
 import { DateTime } from '../time/DateTime'
+import { useDetectionMutes } from '../api/detectionMutes'
 import { DetectionMutesCard, MuteDetectionDialog } from './DetectionMutes'
 import { pivotHref } from './pivotContext'
 import { isApiStatus } from '../api/client'
@@ -380,6 +381,14 @@ function ThreatIntelStatusCard() {
     <Card>
       <CardHeader
         title="Public data and lists of known bad addresses"
+        description={
+          status.data && !status.data.threat_intel_enabled ? (
+            <>
+              The lists are off, so no address is compared with them.{' '}
+              <Link to="/admin?section=data">Turn them on under Data &amp; retention</Link>
+            </>
+          ) : undefined
+        }
         actions={
           status.data ? (
             <div className={styles.actionsRow}>
@@ -466,6 +475,12 @@ function DetectionsCard() {
   }, [items, sevFilter, sourceFilter, needle])
 
   const detail = items.find((d) => d.id === detailID) ?? null
+  // api-error-covered: mutes — the card below, "Muted detections", says when they cannot be read
+  const mutes = useDetectionMutes()
+  const mutedBy = (d: Detection) =>
+    mutes.data?.items.find(
+      (m) => (!m.kind || m.kind === d.kind) && (!m.target || m.target === d.entity),
+    )
   const canPropose = Boolean(remediations.data)
   const remediationError = remediations.isError && !isApiStatus(remediations.error, 404)
 
@@ -539,7 +554,9 @@ function DetectionsCard() {
               Propose response
             </Button>
           ) : null}
-          {canMute ? (
+          {mutedBy(d) ? (
+            <Badge tone="neutral">muted</Badge>
+          ) : canMute ? (
             <Button
               size="sm"
               variant="ghost"

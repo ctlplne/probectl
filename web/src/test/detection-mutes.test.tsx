@@ -86,6 +86,10 @@ test('a detection is muted with a reason and an end, listed, and unmuted again',
 
   const table = await screen.findByRole('table', { name: 'Muted detections' })
   expect(within(table).getByText('nightly backup')).toBeInTheDocument()
+  // The row says that it is muted, instead of offering to mute it again.
+  const found = screen.getByRole('table', { name: 'Threat detections' })
+  expect(await within(found).findByText('muted')).toBeInTheDocument()
+  expect(within(found).queryByRole('button', { name: `Mute ${detection.title}` })).toBeNull()
   await userEvent.click(
     within(table).getByRole('button', { name: 'End mute: ndr.beaconing on 192.0.2.10' }),
   )

@@ -87,12 +87,13 @@ function impactFixture(): WhatIfImpact {
   }
 }
 
-function stub() {
+function stub(impact = impactFixture(), agents: { id: string; name: string }[] = []) {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     if (url.includes('/v1/topology/whatif') && init?.method === 'POST') {
-      return jsonResponse(impactFixture())
+      return jsonResponse(impact)
     }
+    if (url.includes('/v1/agents')) return jsonResponse({ items: agents })
     if (url.includes('/v1/topology')) return jsonResponse(diamond())
     return jsonResponse({ error: { code: 'not_found', message: 'not found' } }, 404)
   }) as unknown as typeof fetch
@@ -425,6 +426,34 @@ describe('topology + what-if (S43)', () => {
     )
     // The SLO honesty note rides along.
     expect(screen.getByText(/slo impact not wired/i)).toBeInTheDocument()
+  })
+
+  test('the answer names agents, and says so when nothing breaks', async () => {
+    const simulate = async () => {
+      const graph = await screen.findByRole('group', { name: /topology graph/i })
+      await userEvent.click(within(graph).getByRole('button', { name: 'hop 10.0.0.2' }))
+      await userEvent.click(screen.getByRole('button', { name: /simulate failure/i }))
+      expect(await screen.findByText(/predicted impact/i)).toBeInTheDocument()
+    }
+    vi.stubGlobal('fetch', stub(impactFixture(), [{ id: 'probe-1', name: 'branch' }]))
+    const { unmount } = renderApp('/topology')
+    await simulate()
+    expect(await screen.findAllByText('branch → host:203.0.113.10')).toHaveLength(2)
+    expect(screen.queryByText('Nothing breaks.')).not.toBeInTheDocument()
+    unmount()
+
+    vi.stubGlobal(
+      'fetch',
+      stub({
+        ...impactFixture(),
+        rerouted_paths: [],
+        impacted_tests: [],
+        impacted_services: [],
+      }),
+    )
+    renderApp('/topology')
+    await simulate()
+    expect(screen.getByText('Nothing breaks.')).toBeInTheDocument()
   })
 
   test('keyboard: nodes are focusable and Enter selects', async () => {

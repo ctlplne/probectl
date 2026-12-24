@@ -338,7 +338,17 @@ function RUMCard() {
         </div>
       ),
     },
-    { key: 'verdict', header: 'Convergence', render: (a) => rumVerdictBadge(a.verdict) },
+    {
+      key: 'verdict',
+      header: 'Convergence',
+      render: (a) =>
+        // The server judges from 20 views on (minViews in internal/rum/engine.go) and says healthy until then.
+        a.verdict === 'healthy' && a.window_views < 20 ? (
+          <Badge tone="neutral">too few views to judge</Badge>
+        ) : (
+          rumVerdictBadge(a.verdict)
+        ),
+    },
     {
       key: 'views',
       header: 'Views (15m)',

@@ -34,6 +34,7 @@ import {
   type WhatIfImpact,
 } from '../api/topology'
 import type { A2AMeshEdge } from '../api/sdk.gen'
+import { useAgentNames } from '../api/agents'
 import { useIncident } from '../api/incidents'
 import {
   edgePath,
@@ -1495,6 +1496,21 @@ function ImpactCard({
   at: string
 }) {
   const impactedTests = impact.impacted_tests ?? []
+  // The answer is long and appears below the graph: go to it, or the button seems to do nothing.
+  const card = useRef<HTMLDivElement>(null)
+  useEffect(() => card.current?.scrollIntoView?.({ block: 'start' }), [impact])
+  // api-error-covered: agentNames — without them an agent goes by its ID
+  const agentNames = useAgentNames()
+  const named = (node: string) => agentNames.get(node.replace(/^agent:/, '')) ?? node
+  const nothing = [
+    impact.broken_paths,
+    impact.rerouted_paths,
+    impactedTests,
+    impact.impacted_services,
+    impact.impacted_prefixes,
+    impact.disconnected,
+    impact.impacted_slos,
+  ].every((list) => list.length === 0)
   const confidence = impact.confidence ?? {
     level: 'low' as const,
     score: 0,
@@ -1503,124 +1519,136 @@ function ImpactCard({
   const coverageNotes = impact.coverage.notes ?? []
   const sloCoverageMissing = coverageNotes.some((note) => note.includes('slo impact not wired'))
   return (
-    <Card>
-      <CardHeader
-        title="Predicted impact · observe-only dry-run"
-        description={`If ${impact.target} fails — a prediction, not execution or prevention.`}
-      />
-      <CardBody>
-        <div className={styles.safetyBar} aria-label="simulation safety">
-          <Badge tone="warning">DRY-RUN</Badge>
-          <Badge tone="neutral">OBSERVE ONLY</Badge>
-          <span>
-            Tenant/RBAC scoped. The server audits this preview; export gets an export receipt.
-          </span>
-        </div>
-        <div className={styles.confidence} aria-label="simulation confidence">
-          <Badge
-            tone={
-              confidence.level === 'high'
-                ? 'success'
-                : confidence.level === 'medium'
-                  ? 'warning'
-                  : 'danger'
-            }
-          >
-            {confidence.level} confidence · {confidence.score}% coverage
-          </Badge>
-          <span>{confidence.basis}. Coverage is not probability or a guarantee.</span>
-        </div>
-        <div className={styles.coverage} role="note" aria-label="simulation coverage gaps">
-          <strong>Coverage gaps</strong>
-          <span>
-            Edges: path {impact.coverage.path_edges}, flow {impact.coverage.flow_edges}, routing{' '}
-            {impact.coverage.routing_edges}, device {impact.coverage.device_edges}, physical{' '}
-            {impact.coverage.physical_edges ?? 0}.
-          </span>
-          {coverageNotes.length > 0 ? (
-            coverageNotes.map((note) => <span key={note}>{note}</span>)
-          ) : (
-            <span>No declared graph or SLO coverage gaps.</span>
-          )}
-        </div>
-        <dl className={styles.detailList}>
-          <dt>Broken paths</dt>
-          <dd>
-            {impact.broken_paths.length === 0 ? (
-              '0'
+    <div ref={card}>
+      <Card>
+        <CardHeader
+          title="Predicted impact · observe-only dry-run"
+          description={`If ${impact.target} fails — a prediction, not execution or prevention.`}
+        />
+        <CardBody>
+          {nothing ? (
+            <p>
+              <strong>Nothing breaks.</strong> No path, test, service or prefix that probectl has
+              seen goes through it.
+            </p>
+          ) : null}
+          <div className={styles.safetyBar} aria-label="simulation safety">
+            <Badge tone="warning">DRY-RUN</Badge>
+            <Badge tone="neutral">OBSERVE ONLY</Badge>
+            <span>
+              Tenant/RBAC scoped. The server audits this preview; export gets an export receipt.
+            </span>
+          </div>
+          <div className={styles.confidence} aria-label="simulation confidence">
+            <Badge
+              tone={
+                confidence.level === 'high'
+                  ? 'success'
+                  : confidence.level === 'medium'
+                    ? 'warning'
+                    : 'danger'
+              }
+            >
+              {confidence.level} confidence · {confidence.score}% coverage
+            </Badge>
+            <span>{confidence.basis}. Coverage is not probability or a guarantee.</span>
+          </div>
+          <div className={styles.coverage} role="note" aria-label="simulation coverage gaps">
+            <strong>Coverage gaps</strong>
+            <span>
+              Edges: path {impact.coverage.path_edges}, flow {impact.coverage.flow_edges}, routing{' '}
+              {impact.coverage.routing_edges}, device {impact.coverage.device_edges}, physical{' '}
+              {impact.coverage.physical_edges ?? 0}.
+            </span>
+            {coverageNotes.length > 0 ? (
+              coverageNotes.map((note) => <span key={note}>{note}</span>)
             ) : (
-              <ul className={styles.impactList} aria-label="broken paths">
-                {impact.broken_paths.map((p) => (
-                  <li key={`${p.from}-${p.to}`}>
-                    <Badge tone="danger">broken</Badge> {p.from} → {p.to}
-                    <div className={styles.route}>lost route {p.route.join(' → ')}</div>
-                  </li>
-                ))}
-              </ul>
+              <span>No declared graph or SLO coverage gaps.</span>
             )}
-          </dd>
-          <dt>Rerouted</dt>
-          <dd>
-            {impact.rerouted_paths.length === 0 ? (
-              '0'
-            ) : (
-              <ul className={styles.impactList} aria-label="rerouted paths">
-                {impact.rerouted_paths.map((p) => (
-                  <li key={`${p.from}-${p.to}`}>
-                    <Badge tone="warning">rerouted</Badge> {p.from} → {p.to}
-                    <div className={styles.route}>original {p.route.join(' → ')}</div>
-                    <div className={styles.route}>alternate {p.alt_route?.join(' → ')}</div>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </dd>
-          <dt>Affected tests</dt>
-          <dd>
-            {impactedTests.length === 0 ? (
-              '0'
-            ) : (
-              <ul className={styles.impactList} aria-label="affected tests">
-                {impactedTests.map((test) => (
-                  <li key={`${test.agent_id}-${test.target}-${test.status}`}>
-                    <Badge tone={test.status === 'broken' ? 'danger' : 'warning'}>
-                      {test.status}
-                    </Badge>{' '}
-                    {test.agent_id} → {test.target}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </dd>
-          <dt>Services</dt>
-          <dd>{impact.impacted_services.length ? impact.impacted_services.join(', ') : '0'}</dd>
-          <dt>Prefixes</dt>
-          <dd>{impact.impacted_prefixes.length ? impact.impacted_prefixes.join(', ') : '0'}</dd>
-          <dt>Disconnected</dt>
-          <dd>{impact.disconnected.length ? impact.disconnected.join(', ') : '0'}</dd>
-          <dt>Affected incidents</dt>
-          <dd>{affectedIncidentID ?? '0 linked incident evidence objects'}</dd>
-          <dt>Known SLO impact</dt>
-          <dd>
-            {impact.impacted_slos.length
-              ? impact.impacted_slos.join(', ')
-              : sloCoverageMissing
-                ? 'Unknown — SLO impact is not wired'
-                : '0 known impacted SLOs'}
-          </dd>
-        </dl>
-        <div className={styles.exportRow}>
-          <a
-            className={styles.exportLink}
-            href={topologyWhatIfExportHref(impact.target, impact.at || at || undefined)}
-            download
-          >
-            Export audited JSON
-          </a>
-          <span>Saving is not implicit; this deliberate export is audit-recorded.</span>
-        </div>
-      </CardBody>
-    </Card>
+          </div>
+          <dl className={styles.detailList}>
+            <dt>Broken paths</dt>
+            <dd>
+              {impact.broken_paths.length === 0 ? (
+                '0'
+              ) : (
+                <ul className={styles.impactList} aria-label="broken paths">
+                  {impact.broken_paths.map((p) => (
+                    <li key={`${p.from}-${p.to}`}>
+                      <Badge tone="danger">broken</Badge> {named(p.from)} → {named(p.to)}
+                      <div className={styles.route}>
+                        lost route {p.route.map(named).join(' → ')}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </dd>
+            <dt>Rerouted</dt>
+            <dd>
+              {impact.rerouted_paths.length === 0 ? (
+                '0'
+              ) : (
+                <ul className={styles.impactList} aria-label="rerouted paths">
+                  {impact.rerouted_paths.map((p) => (
+                    <li key={`${p.from}-${p.to}`}>
+                      <Badge tone="warning">rerouted</Badge> {named(p.from)} → {named(p.to)}
+                      <div className={styles.route}>original {p.route.map(named).join(' → ')}</div>
+                      <div className={styles.route}>
+                        alternate {p.alt_route?.map(named).join(' → ')}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </dd>
+            <dt>Affected tests</dt>
+            <dd>
+              {impactedTests.length === 0 ? (
+                '0'
+              ) : (
+                <ul className={styles.impactList} aria-label="affected tests">
+                  {impactedTests.map((test) => (
+                    <li key={`${test.agent_id}-${test.target}-${test.status}`}>
+                      <Badge tone={test.status === 'broken' ? 'danger' : 'warning'}>
+                        {test.status}
+                      </Badge>{' '}
+                      {named(test.agent_id)} → {named(test.target)}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </dd>
+            <dt>Services</dt>
+            <dd>{impact.impacted_services.length ? impact.impacted_services.join(', ') : '0'}</dd>
+            <dt>Prefixes</dt>
+            <dd>{impact.impacted_prefixes.length ? impact.impacted_prefixes.join(', ') : '0'}</dd>
+            <dt>Disconnected</dt>
+            <dd>{impact.disconnected.length ? impact.disconnected.join(', ') : '0'}</dd>
+            <dt>Affected incidents</dt>
+            <dd>{affectedIncidentID ?? '0 linked incident evidence objects'}</dd>
+            <dt>Known SLO impact</dt>
+            <dd>
+              {impact.impacted_slos.length
+                ? impact.impacted_slos.join(', ')
+                : sloCoverageMissing
+                  ? 'Unknown — SLO impact is not wired'
+                  : '0 known impacted SLOs'}
+            </dd>
+          </dl>
+          <div className={styles.exportRow}>
+            <a
+              className={styles.exportLink}
+              href={topologyWhatIfExportHref(impact.target, impact.at || at || undefined)}
+              download
+            >
+              Export audited JSON
+            </a>
+            <span>Saving is not implicit; this deliberate export is audit-recorded.</span>
+          </div>
+        </CardBody>
+      </Card>
+    </div>
   )
 }
 

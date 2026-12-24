@@ -120,6 +120,7 @@ export function MuteDetectionDialog({
         value={reason}
         onChange={(event) => setReason(event.target.value)}
         placeholder="our own backup server"
+        hint="Needed: it tells the next person why this is quiet."
       />
     </Modal>
   )
