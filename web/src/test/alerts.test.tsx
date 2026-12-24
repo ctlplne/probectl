@@ -1307,6 +1307,19 @@ describe('alerting surface (S-FE1)', () => {
     expect(within(table).getByRole('menuitem', { name: 'Unmute' })).toBeInTheDocument()
   })
 
+  test('acknowledges one firing alert from its row, and offers it once', async () => {
+    const { state, fetcher } = alertsBackend()
+    vi.stubGlobal('fetch', fetcher)
+    renderApp('/alerts', { me: { permissions: ['alert.read', 'alert.write'] } })
+    const table = await screen.findByRole('table', { name: 'Active alerts' })
+    await userEvent.click(within(table).getAllByRole('button', { name: /^Actions for/ })[0])
+    await userEvent.click(within(table).getByRole('menuitem', { name: 'Acknowledge' }))
+    await waitFor(() => expect(state.active[0].acked_by).toBeDefined())
+    expect(await within(table).findByText('acknowledged')).toBeInTheDocument()
+    await userEvent.click(within(table).getAllByRole('button', { name: /^Actions for/ })[0])
+    expect(within(table).queryByRole('menuitem', { name: 'Acknowledge' })).toBeNull()
+  })
+
   test('tenant scoping: the page renders only what the tenant-scoped API returns and never sends tenant params', async () => {
     const { state, fetcher } = alertsBackend()
     vi.stubGlobal('fetch', fetcher)

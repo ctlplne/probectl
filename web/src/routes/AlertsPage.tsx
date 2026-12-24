@@ -36,6 +36,7 @@ import {
   useOncallStatus,
   useSaveMaintenanceWindow,
   useSaveAlertRule,
+  useAckAlert,
   useSilenceAlert,
   useTestOncallConnector,
   type ActiveAlert,
@@ -843,6 +844,15 @@ export function AlertsPage() {
   }, [items, params, setParams])
 
   const silence = useSilenceAlert()
+  const ack = useAckAlert()
+  const acknowledge = (a: ActiveAlert) =>
+    ack.mutate(
+      { fingerprint: a.fingerprint },
+      {
+        onSuccess: () => push({ tone: 'success', title: 'Acknowledged', message: a.rule_name }),
+        onError: (e) => push({ tone: 'danger', title: 'That did not work', message: e.message }),
+      },
+    )
   const mute = (a: ActiveAlert, minutes: number) =>
     silence.mutate(
       { fingerprint: a.fingerprint, minutes },
@@ -915,6 +925,9 @@ export function AlertsPage() {
               label={`Actions for ${a.rule_name}`}
               actions={[
                 ...(canAsk ? [{ label: 'Ask why', onSelect: () => askWhy(a) }] : []),
+                ...(canWrite && !a.acked_by
+                  ? [{ label: 'Acknowledge', onSelect: () => acknowledge(a) }]
+                  : []),
                 ...(!canWrite
                   ? []
                   : a.silenced_until
@@ -1197,7 +1210,7 @@ export function AlertsPage() {
                   options={[
                     { value: 'all', label: 'All states' },
                     { value: 'firing', label: 'Firing' },
-                    { value: 'silenced', label: 'Silenced' },
+                    { value: 'silenced', label: 'Muted' },
                     { value: 'acked', label: 'Acknowledged' },
                   ]}
                 />
