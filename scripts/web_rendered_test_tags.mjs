@@ -536,7 +536,7 @@ export async function runTestTagContextChecks({
             } else {
               if (surface === "results" && mode === "foreign")
                 await dialog
-                  .getByText("No cached results", { exact: true })
+                  .getByText("The newest answer is still to come", { exact: true })
                   .waitFor();
               else if (surface === "results")
                 await dialog.getByLabel("HTTP timing waterfall").waitFor();

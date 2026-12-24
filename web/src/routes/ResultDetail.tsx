@@ -470,11 +470,11 @@ export function ResultDetail({ test, onClose }: { test: Test; onClose: () => voi
         <ErrorState description="Could not load the latest results for this test." />
       ) : matches.length === 0 ? (
         <EmptyState
-          title="No cached results"
+          title="The newest answer is still to come"
           description={
             latest.data && !latest.data.collector_running
-              ? 'The result-view consumer is not wired.'
-              : 'This temporary detail cache is cleared when the control plane restarts. Wait for the next probe run; if it stays empty, check that the test is enabled and an agent is connected.'
+              ? 'This server does not collect results.'
+              : 'It shows here after the next run, for a new test as after a restart of the server. If nothing comes, check that the test is switched on and that an agent is connected.'
           }
         />
       ) : (

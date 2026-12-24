@@ -674,10 +674,12 @@ describe('synthetic result views (S-FE5)', () => {
     renderApp('/targets')
     const dialog = await openResults('app http')
 
-    expect(within(dialog).getByText('No cached results')).toBeInTheDocument()
-    expect(within(dialog).getByText(/cleared when the control plane restarts/)).toBeInTheDocument()
-    expect(within(dialog).getByText(/next probe run/)).toBeInTheDocument()
-    expect(within(dialog).queryByText(/first probe run/)).not.toBeInTheDocument()
+    expect(within(dialog).getByText('The newest answer is still to come')).toBeInTheDocument()
+    expect(
+      within(dialog).getByText(/for a new test as after a restart of the server/),
+    ).toBeInTheDocument()
+    expect(within(dialog).getByText(/after the next run/)).toBeInTheDocument()
+    expect(within(dialog).queryByText(/never run/)).not.toBeInTheDocument()
   })
 
   test('no results yet / collector-off are stated, not guessed', async () => {
@@ -693,7 +695,7 @@ describe('synthetic result views (S-FE5)', () => {
     vi.stubGlobal('fetch', fetcher)
     renderApp('/targets')
     const dialog = await openResults('app http')
-    expect(within(dialog).getByText(/result-view consumer is not wired/)).toBeDefined()
+    expect(within(dialog).getByText('This server does not collect results.')).toBeDefined()
   })
 
   test('latest-result failure is visible instead of becoming “No results yet”', async () => {
