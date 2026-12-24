@@ -56,7 +56,8 @@ func keep(index map[string]IOCMatch, indicator string, m IOCMatch) {
 }
 
 // Load atomically rebuilds the index from the union of IOCs (across all sources).
-// Malformed indicators are skipped (the feed body is untrusted input).
+// Malformed indicators are skipped (the feed body is untrusted input), and so are those that
+// cover addresses inside networks.
 func (s *IOCStore) Load(iocs []IOC) {
 	ips := map[string]IOCMatch{}
 	domains := map[string]IOCMatch{}
@@ -70,13 +71,13 @@ func (s *IOCStore) Load(iocs []IOC) {
 		ok := true
 		switch i.Type {
 		case IOCTypeIP:
-			if addr, err := netip.ParseAddr(i.Value); err == nil {
+			if addr, err := netip.ParseAddr(i.Value); err == nil && publicRange(netip.PrefixFrom(addr, addr.BitLen())) {
 				keep(ips, addr.String(), m)
 			} else {
 				ok = false
 			}
 		case IOCTypeCIDR:
-			if p, err := netip.ParsePrefix(i.Value); err == nil {
+			if p, err := netip.ParsePrefix(i.Value); err == nil && publicRange(p) {
 				cidrs = append(cidrs, cidrEntry{prefix: p.Masked(), match: m})
 			} else {
 				ok = false
@@ -90,7 +91,7 @@ func (s *IOCStore) Load(iocs []IOC) {
 			// used.
 			if u, err := url.Parse(strings.TrimSpace(i.Value)); err != nil {
 				ok = false
-			} else if addr, err := netip.ParseAddr(u.Hostname()); err == nil {
+			} else if addr, err := netip.ParseAddr(u.Hostname()); err == nil && publicRange(netip.PrefixFrom(addr, addr.BitLen())) {
 				m.Type, m.Indicator = IOCTypeIP, addr.String()
 				keep(ips, m.Indicator, m)
 			}

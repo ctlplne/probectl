@@ -381,6 +381,12 @@ descriptors give these reasons for the three non-`allowed` ratings:
 - **FireHOL:** the list aggregates upstream feeds with mixed licenses.
   Verify them before resale ([`feeds.go:161`](../internal/opendata/feeds.go)).
 
+**Addresses inside networks never match.** FireHOL level 1 is made for the edge of a
+network, so it also names private, shared, lab and multicast ranges: nothing may come in
+from the internet with such an address. Your own hosts have them. probectl leaves
+every entry that covers such a range out when it loads a list
+([`public_address.go`](../internal/opendata/public_address.go) `publicRange`).
+
 The rating is a label, not a switch. probectl shows it and does not refuse to
 load a `restricted` or `unknown` feed in an MSP deployment. Check the terms
 before you enable such a feed, and keep written rights for the exact use.
