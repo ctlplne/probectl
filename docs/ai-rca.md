@@ -132,7 +132,7 @@ order:
 
 | The question contains | Planes read (plus [incidents](glossary.md#incident), always) |
 | --- | --- |
-| `slow`, `latency`, `loss`, `jitter`, `throughput`, `degrad`, `timeout`, `down`, `unreachable`, `perf`, `packet` | metrics, topology |
+| `slow`, `latency`, `loss`, `jitter`, `throughput`, `degrad`, `timeout`, `down`, `unreachable`, `perf`, `packet` | metrics, topology; events too when the question names a host, address or prefix |
 | `route`, `routing`, `bgp`, `hijack`, `withdraw`, `origin`, `peer`, `announce`, `prefix` | events, topology |
 | `change`, `deploy`, `release`, `rollout`, `config`, `commit`, `push` | events |
 | `threat`, `tls`, `cert`, `security`, `anomal`, `scan`, `exfil`, `malware` | events |

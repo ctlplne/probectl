@@ -86,6 +86,11 @@ func (HeuristicPlanner) Plan(q Question) []Query {
 	r := planRange(q.Range)
 	text := strings.ToLower(q.Text)
 	want := selectDomains(text)
+	// What made one thing slow is as often a release or a route as what broke it. Without an
+	// address every change of the day would be a suspect, so then only the words decide.
+	if want[DomainMetrics] && (subject["target"] != "" || subject["prefix"] != "") {
+		want[DomainEvents] = true
+	}
 	// Resolve the shipped latest-incident question within the authorized entity
 	// source, not by ranking unrelated tenant-wide changes or metrics.
 	if subject["incident_id"] == "" && subject["target"] == "" && subject["prefix"] == "" && subject["node"] == "" &&

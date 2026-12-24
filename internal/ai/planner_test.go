@@ -22,13 +22,14 @@ func domainsOf(qs []Query) map[Domain]bool {
 func TestPlannerSelectsPlanesByLanguage(t *testing.T) {
 	p := HeuristicPlanner{}
 
-	// "slow" → metrics + topology (+ entities always), but not events.
+	// "slow" → metrics + topology (+ entities always), and what changed about the thing named.
 	d := domainsOf(p.Plan(Question{Text: "why is api.example.com slow?"}))
-	if !d[DomainEntities] || !d[DomainMetrics] || !d[DomainTopology] {
+	if !d[DomainEntities] || !d[DomainMetrics] || !d[DomainTopology] || !d[DomainEvents] {
 		t.Errorf("slow-question domains = %v", d)
 	}
-	if d[DomainEvents] {
-		t.Errorf("slow question should not gather events: %v", d)
+	// Without a name every change of the day would be a suspect.
+	if d := domainsOf(p.Plan(Question{Text: "why is everything slow?"})); d[DomainEvents] || !d[DomainMetrics] {
+		t.Errorf("a slow question without a name should not gather events: %v", d)
 	}
 
 	// routing language → events.
