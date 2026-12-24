@@ -32,9 +32,9 @@ type callDesk struct {
 	open map[callPort]*canary.VoiceAnswerer
 }
 
-// take opens the ports in want and closes every other one. It returns why a
-// port could not be opened.
-func (d *callDesk) take(host string, key []byte, want map[callPort]bool) map[callPort]error {
+// take opens the ports in want and closes every other one. It returns where it
+// began to listen, and why a port could not be opened.
+func (d *callDesk) take(host string, key []byte, want map[callPort]bool) (opened []string, failed map[callPort]error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	for at, line := range d.open {
@@ -44,7 +44,7 @@ func (d *callDesk) take(host string, key []byte, want map[callPort]bool) map[cal
 		}
 	}
 	d.key = key
-	failed := map[callPort]error{}
+	failed = map[callPort]error{}
 	for at := range want {
 		if d.open[at] != nil {
 			continue
@@ -58,11 +58,12 @@ func (d *callDesk) take(host string, key []byte, want map[callPort]bool) map[cal
 			d.open = map[callPort]*canary.VoiceAnswerer{}
 		}
 		d.open[at] = line
+		opened = append(opened, line.Addr())
 	}
-	return failed
+	return opened, failed
 }
 
-func (d *callDesk) close() { d.take("", nil, nil) }
+func (d *callDesk) close() { _, _ = d.take("", nil, nil) }
 
 // answerCalls gets this agent ready for the tests of b in which another agent
 // calls it (testspec.MeasureVoice). A test that it cannot answer is refused,
@@ -95,7 +96,10 @@ func (s *testSyncer) answerCalls(b *testsync.Bundle) []*agentv1.TestRefusal {
 			want[tests[t.ID]] = true
 		}
 	}
-	failed := s.host.calls.take(b.Peers[s.host.agentID], b.CallKey, want)
+	opened, failed := s.host.calls.take(b.Peers[s.host.agentID], b.CallKey, want)
+	for _, address := range opened {
+		s.log.Info("test sync: a test calls this agent; answering its tenant's agents", "udp", address)
+	}
 	for _, t := range b.Tests {
 		at, asked := tests[t.ID]
 		if !asked || failed[at] == nil {
