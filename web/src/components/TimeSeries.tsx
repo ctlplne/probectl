@@ -15,6 +15,7 @@ import { formatPlotCoordinate } from '../lib/chartNumbers'
 import { loneReadings } from '../lib/loneReadings'
 import { axisTimes } from '../lib/timeAxis'
 import { useI18n } from '../i18n/useI18n'
+import { distinctLabels } from '../lib/axisLabels'
 import {
   intervalSamples,
   intervalSampleAt,
@@ -451,8 +452,7 @@ export function TimeSeries({
             ...(logFilter ? { space: theme.axisSpace, filter: logFilter } : {}),
             grid: { stroke: theme.grid, width: 1, ...(logFilter ? { filter: logFilter } : {}) },
             ticks: { show: false },
-            values: (_u: uPlot, splits: number[]) =>
-              splits.map((split) => (split == null ? '' : formatAxis(split))),
+            values: (_u: uPlot, splits: number[]) => distinctLabels(splits, formatAxis),
           },
         ],
         hooks: {
