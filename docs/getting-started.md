@@ -176,14 +176,17 @@ What to try first:
 
 1. **Path**, then the test **Branch to HQ**: the route between the two sites,
    through both routers, in both directions.
-2. **Targets & Tests → New test**: type [TCP](glossary.md#tcp-and-udp), target `127.0.0.1:1`, with private
-   addresses allowed. Nothing listens there, so it fails. After two failed runs,
+2. **Targets & Tests → New test**: type **Voice call**, and `hq` as the agent to call. Say
+   yes when it asks about an address inside your network. A minute later its results
+   say how a phone call between the two sites would sound.
+3. **New test** again: type [TCP](glossary.md#tcp-and-udp), target `127.0.0.1:1`, and yes once
+   more. Nothing listens there, so it fails. After two failed runs,
    about two minutes, the default **Test failing** [alert](glossary.md#alert)
    fires and opens an [incident](glossary.md#incident). [Alerting](alerting.md#channels) shows how to
    send it to Slack, Teams, PagerDuty, Opsgenie or your own webhook.
-3. **Ask**, with "What caused the latest incident?": the built-in assistant
+4. **Ask**, with "What caused the latest incident?": the built-in assistant
    answers with its evidence, and sends nothing anywhere.
-4. **Admin → Data & retention → AI outside probectl**, then connect your own AI
+5. **Admin → Data & retention → AI outside probectl**, then connect your own AI
    app over [MCP](glossary.md#mcp) ([how](mcp.md)) with a token from `./scripts/trial.sh token`.
 
 The other commands:
