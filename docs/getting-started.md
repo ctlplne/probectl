@@ -203,6 +203,7 @@ The other commands:
 
 If port 8443, 5556 or 4318 is taken, the script says so. Choose others with
 `PROBECTL_EVAL_UI_PORT=8444 PROBECTL_EVAL_DEX_PORT=5557 PROBECTL_EVAL_OTLP_PORT=4319 ./scripts/trial.sh`.
+The trial keeps them, so later commands need only the script's name.
 
 **Send your own app's [OpenTelemetry](glossary.md#opentelemetry) data.** The trial listens on
 `https://localhost:4318`. In **Admin → Fleet**, the OpenTelemetry card makes a

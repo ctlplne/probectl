@@ -120,9 +120,16 @@ case "$command" in
 esac
 command -v openssl >/dev/null || die "openssl is needed to make this trial's secrets."
 
-ui_port="${PROBECTL_EVAL_UI_PORT:-8443}"
-dex_port="${PROBECTL_EVAL_DEX_PORT:-5556}"
-otlp_port="${PROBECTL_EVAL_OTLP_PORT:-4318}"
+umask 077
+touch "$env_file"
+chmod 600 "$env_file"
+
+# port KEY DEFAULT: the port asked for now, else the one that this trial was started with, so that
+# a later command does not move it.
+port() { local was; was="$(saved "$1")"; printf '%s' "${!1:-${was:-$2}}"; }
+ui_port="$(port PROBECTL_EVAL_UI_PORT 8443)"
+dex_port="$(port PROBECTL_EVAL_DEX_PORT 5556)"
+otlp_port="$(port PROBECTL_EVAL_OTLP_PORT 4318)"
 if ! running control; then
   for pair in "$ui_port:PROBECTL_EVAL_UI_PORT=8444" "$dex_port:PROBECTL_EVAL_DEX_PORT=5557" "$otlp_port:PROBECTL_EVAL_OTLP_PORT=4319"; do
     if (exec 3<>"/dev/tcp/127.0.0.1/${pair%%:*}") 2>/dev/null; then
@@ -130,13 +137,14 @@ if ! running control; then
     fi
   done
 fi
+export PROBECTL_EVAL_UI_PORT="$ui_port" PROBECTL_EVAL_DEX_PORT="$dex_port" PROBECTL_EVAL_OTLP_PORT="$otlp_port"
+for key in PROBECTL_EVAL_UI_PORT PROBECTL_EVAL_DEX_PORT PROBECTL_EVAL_OTLP_PORT; do
+  [ "$(saved "$key")" = "${!key}" ] || printf "%s='%s'\n" "$key" "${!key}" >> "$env_file"
+done
 
 # Every secret is made once and reused: the envelope key unlocks the agent
 # certificate authority already in the database, and new sign-in secrets would
 # end your session.
-umask 077
-touch "$env_file"
-chmod 600 "$env_file"
 keep PROBECTL_EVAL_ENVELOPE_KEY "$(openssl rand -base64 32)"
 keep PROBECTL_SESSION_HMAC_KEY "$(openssl rand -hex 32)"
 keep DEX_CLIENT_SECRET "$(openssl rand -hex 32)"
