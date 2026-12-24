@@ -177,6 +177,18 @@ func (c *ClickHouse) planSourceFor(ctx context.Context, target Target, lane chcl
 	}
 	legacy := chToUint64(rows[0]["legacy"])
 	beforeRaw := chToUint64(rows[0]["before_raw"])
+	if beforeRaw > 0 {
+		// A flow can come in between the two reads, such as the first of a tenant. The hourly
+		// rows then hold it, and the raw ones seemed to begin later. Raw rows that have expired
+		// do not come back, so reading once more tells the two apart.
+		again, err := c.oldestRawFlow(ctx, target, lane, tenant, raw, plan.From)
+		if err != nil {
+			return planSource{}, err
+		}
+		if again.Unix() > 0 && (oldest.Unix() <= 0 || again.Before(oldest)) {
+			return c.planSourceFor(ctx, target, lane, tenant, plan)
+		}
+	}
 	choice := plan.DataSeries
 	if flow.PlanUsesKubernetes(plan) {
 		if choice == "rollup" || beforeRaw > 0 {
