@@ -2362,7 +2362,7 @@ export const ar: Partial<Catalog> = {
   'incidents.meta.target': 'الهدف',
   'incidents.meta.signals': 'الإشارات',
   'incidents.meta.started': 'البداية',
-  'incidents.meta.lastActivity': 'آخر تغيير',
+  'incidents.meta.lastActivity': 'آخر إشارة',
   'incidents.timeline.aria': 'خط الحادث الزمني',
   'incidents.draft.title': 'مسودات الحادث',
   'incidents.draft.kind': 'نوع المسودة',

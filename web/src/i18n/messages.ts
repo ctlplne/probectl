@@ -2443,7 +2443,7 @@ const en = {
   'incidents.meta.target': 'Target',
   'incidents.meta.signals': 'Signals',
   'incidents.meta.started': 'Started',
-  'incidents.meta.lastActivity': 'Last change',
+  'incidents.meta.lastActivity': 'Last signal',
   'incidents.timeline.aria': 'Incident timeline',
   'incidents.draft.title': 'Incident drafts',
   'incidents.draft.kind': 'Draft type',

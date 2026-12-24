@@ -2475,7 +2475,7 @@ export const es: Catalog = {
   'incidents.meta.target': 'Objetivo',
   'incidents.meta.signals': 'Senales',
   'incidents.meta.started': 'Inicio',
-  'incidents.meta.lastActivity': 'Último cambio',
+  'incidents.meta.lastActivity': 'Última señal',
   'incidents.timeline.aria': 'Linea de tiempo del incidente',
   'incidents.draft.title': 'Borradores de incidente',
   'incidents.draft.kind': 'Tipo de borrador',
