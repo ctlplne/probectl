@@ -134,4 +134,59 @@ describe('path vantages', () => {
     expect(await screen.findByText(shown)).toBeInTheDocument()
     expect(reads).toEqual(expected)
   })
+
+  test('names nobody as the origin of a path before it is known who traced it', async () => {
+    const base = defaultFetch()
+    let answer: (vantages: Response) => void = () => {}
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const p = pathOf(input)
+        if (p === '/v1/tests' && (init?.method ?? 'GET') === 'GET')
+          return jsonResponse({
+            items: [{ id: 't1', name: 'call', type: 'agent', target: other, params: {} }],
+          })
+        if (p === '/v1/tests/t1/path/vantages')
+          return new Promise<Response>((resolve) => {
+            answer = resolve
+          })
+        if (p === '/v1/tests/t1/path')
+          return jsonResponse({ ...samplePath, vantage: `agent:${agent}` })
+        if (p === '/v1/tests/t1/path/history')
+          return jsonResponse({
+            items: [
+              {
+                id: 'r1',
+                observed_at: '2026-12-24T01:36:27Z',
+                path: { ...samplePath, vantage: `agent:${agent}` },
+              },
+            ],
+          })
+        return base(input, init)
+      }),
+    )
+    renderApp('/path', { me: { permissions: ['test.read'] } })
+    expect(await screen.findByLabelText('Traced from')).toHaveDisplayValue('Loading…')
+    expect(await screen.findByText('Discovering path…')).toBeInTheDocument()
+    expect(screen.queryByText(/control plane|control_plane/i)).toBeNull()
+    expect(screen.queryByText(new RegExp(other))).toBeNull()
+    answer(
+      jsonResponse({
+        items: [
+          {
+            vantage: `agent:${agent}`,
+            label: 'Agent branch',
+            agent_id: agent,
+            agent_name: 'branch',
+            direction: 'forward',
+            peer_agent_id: other,
+            peer_agent_name: 'hq',
+            has_path: true,
+          },
+        ],
+      }),
+    )
+    expect(await screen.findByText('Path to agent hq')).toBeInTheDocument()
+    expect(screen.getByLabelText('Traced from')).toHaveDisplayValue('branch → hq')
+  })
 })

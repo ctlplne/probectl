@@ -225,7 +225,8 @@ export function PathPage() {
   const comparisonRound = requestedComparisonID
     ? rounds.find((round) => round.id === requestedComparisonID && round.id !== selectedRound?.id)
     : undefined
-  const displayedPath = selectedRound?.path ?? path.data
+  // Until it is known who traced this test, there is no telling whose path this would be.
+  const displayedPath = vantages.isPending ? undefined : (selectedRound?.path ?? path.data)
   // The graph follows a time pinned by a link, else the selected round.
   const overlayAt = view.at ?? (requestedRoundID ? selectedRound?.observed_at : undefined)
   // The same read the graph makes (react-query shares it): a copied link
@@ -646,8 +647,9 @@ export function PathPage() {
                 : vantages.data
               ).map((v) => ({
                 value: v.vantage,
-                label:
-                  v.vantage === controlPlaneVantage
+                label: vantages.isPending
+                  ? 'Loading…'
+                  : v.vantage === controlPlaneVantage
                     ? t('path.vantage.optionControlPlane')
                     : v.direction
                       ? `${v.agent_name ?? v.vantage} → ${v.peer_agent_name ?? v.peer_agent_id ?? ''}`
@@ -735,7 +737,7 @@ export function PathPage() {
             <Card className={styles.graphCard}>
               <CardHeader
                 title={
-                  !test
+                  !test || vantages.isPending
                     ? 'Path'
                     : back
                       ? `Paths between agent ${back.peer_agent_name} and agent ${back.agent_name}`
@@ -752,7 +754,7 @@ export function PathPage() {
                 }
               />
               <CardBody>
-                {discover.isPending || (path.isPending && !displayedPath) ? (
+                {discover.isPending || vantages.isPending || (path.isPending && !displayedPath) ? (
                   <LoadingState label="Discovering path…" />
                 ) : path.isError && !displayedPath ? (
                   <ErrorState description={path.error?.message ?? 'Could not load the path.'} />
