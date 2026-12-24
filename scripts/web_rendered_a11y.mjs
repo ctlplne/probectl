@@ -587,6 +587,19 @@ function apiPayload(path, method, pagePath = "") {
       truncated: false,
     });
   if (path === "/v1/tests/t1/path") return json(renderedPath);
+  if (path === "/v1/tests/t1/path/vantages")
+    return json({
+      items: [
+        {
+          vantage: "agent-1",
+          label: "edge-1",
+          agent_id: "agent-1",
+          agent_name: "edge-1",
+          has_path: true,
+          latest_at: "2026-07-28T06:30:00Z",
+        },
+      ],
+    });
   if (path === "/v1/tests/t1/path/history")
     return json({
       items: [
