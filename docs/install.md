@@ -70,7 +70,7 @@ you bring your own certificate, add it yourself.
 - **A released image.** Production Compose has no mutable image default. Set
   `PROBECTL_IMAGE` in `deploy/compose/.env` to a
   digest-pinned control-plane image such as
-  `ghcr.io/ctlplne/probectl-control:v0.7.10@sha256:<release-digest>` for
+  `ghcr.io/ctlplne/probectl-control:0.7.10@sha256:<release-digest>` for
   both `certgen` and `control`. Public core images should pull anonymously;
   a `401 Unauthorized` on one is a package visibility or mirror problem to
   investigate, not a reason to require every customer to log in. An intentionally
@@ -85,7 +85,7 @@ you bring your own certificate, add it yourself.
   failure stops with exact repair commands instead of halfway through first boot:
 
   ```sh
-  PROBECTL_IMAGE='registry.internal/probectl-control:v0.7.10@sha256:<release-digest>'
+  PROBECTL_IMAGE='registry.internal/probectl-control:0.7.10@sha256:<release-digest>'
   # or build from this checkout (it trusts the committed license public keys
   # under internal/license/trusted_keys/, so a vendor license file works —
   # docs/editions.md, "Trust anchor"):
@@ -189,10 +189,10 @@ image preflight and exits with status 2:
 
 ```text
 compose preflight: PROBECTL_IMAGE must be digest-pinned for production Compose:
-  registry.internal/probectl-control:v0.7.10
+  registry.internal/probectl-control:0.7.10
 
 Use an immutable ref such as:
-  ghcr.io/ctlplne/probectl-control:v0.7.10@sha256:<release-digest>
+  ghcr.io/ctlplne/probectl-control:0.7.10@sha256:<release-digest>
 
 For a local or mirrored tag-only image, set:
   PROBECTL_ALLOW_TAG_IMAGE=i-understand-this-is-mutable

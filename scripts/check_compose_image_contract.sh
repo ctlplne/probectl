@@ -41,7 +41,7 @@ run_checks() {
   if [[ ! "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
     err "VERSION must contain one stable MAJOR.MINOR.PATCH version, got: ${version:-<empty>}"
   fi
-  expected_prefix="ghcr.io/ctlplne/probectl-control:v${version}@sha256:"
+  expected_prefix="ghcr.io/ctlplne/probectl-control:${version}@sha256:"
   expected_placeholder="${expected_prefix}<release-digest>"
 
   images="$(extract_default_images "$root")"
@@ -333,7 +333,7 @@ private mirrors need their own credentials.
 Run `bash scripts/compose_image_preflight.sh` before compose up.
 MD
   cat > "$tmp/deploy/compose/.env.example" <<'ENV'
-# PROBECTL_IMAGE=ghcr.io/ctlplne/probectl-control:v9.8.7@sha256:<release-digest>
+# PROBECTL_IMAGE=ghcr.io/ctlplne/probectl-control:9.8.7@sha256:<release-digest>
 # PROBECTL_ALLOW_TAG_IMAGE=i-understand-this-is-mutable
 PROBECTL_TLS_DIR=
 PROBECTL_LICENSE_PATH=
@@ -410,7 +410,7 @@ volumes:
 YAML
 
   cat > "$tmp/deploy/compose/.env.example" <<'ENV'
-# PROBECTL_IMAGE=ghcr.io/ctlplne/probectl-control:v9.8.6@sha256:<release-digest>
+# PROBECTL_IMAGE=ghcr.io/ctlplne/probectl-control:9.8.6@sha256:<release-digest>
 # PROBECTL_ALLOW_TAG_IMAGE=i-understand-this-is-mutable
 PROBECTL_TLS_DIR=
 PROBECTL_LICENSE_PATH=
@@ -419,7 +419,7 @@ ENV
 
   # DPR-008: a hard-wired named certs volume must fail the contract.
   cat > "$tmp/deploy/compose/.env.example" <<'ENV'
-# PROBECTL_IMAGE=ghcr.io/ctlplne/probectl-control:v9.8.7@sha256:<release-digest>
+# PROBECTL_IMAGE=ghcr.io/ctlplne/probectl-control:9.8.7@sha256:<release-digest>
 # PROBECTL_ALLOW_TAG_IMAGE=i-understand-this-is-mutable
 PROBECTL_TLS_DIR=
 PROBECTL_LICENSE_PATH=
@@ -483,7 +483,7 @@ YAML
   mv "$tmp/deploy/compose/license.yml.off" "$tmp/deploy/compose/license.yml"
 
   cat > "$tmp/deploy/compose/.env.example" <<'ENV'
-# PROBECTL_IMAGE=ghcr.io/ctlplne/probectl-control:v9.8.7
+# PROBECTL_IMAGE=ghcr.io/ctlplne/probectl-control:9.8.7
 # PROBECTL_ALLOW_TAG_IMAGE=i-understand-this-is-mutable
 ENV
   expect_fixture_failure "tag-only"
@@ -494,7 +494,7 @@ ENV
   expect_fixture_failure "missing-image"
 
   cat > "$tmp/deploy/compose/.env.example" <<'ENV'
-# PROBECTL_IMAGE=ghcr.io/ctlplne/probectl-control:v9.8.7@sha256:<release-digest>
+# PROBECTL_IMAGE=ghcr.io/ctlplne/probectl-control:9.8.7@sha256:<release-digest>
 # PROBECTL_ALLOW_TAG_IMAGE=i-understand-this-is-mutable
 PROBECTL_TLS_DIR=
 PROBECTL_LICENSE_PATH=

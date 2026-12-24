@@ -13,7 +13,7 @@ release_version_example() {
     version="$(tr -d '[:space:]' < "$ROOT/VERSION")"
   fi
   if [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    printf 'v%s' "$version"
+    printf '%s' "$version"
   else
     printf '<release-version>'
   fi
@@ -247,7 +247,7 @@ ENV
     echo "SELFTEST FAILED: failed pull passed" >&2
     return 1
   fi
-  for want in "Public core images should pull anonymously" "read:packages" "PROBECTL_IMAGE=registry.internal/probectl-control:v0.7.2@sha256:<release-digest>" "docker build -f deploy/docker/Dockerfile"; do
+  for want in "Public core images should pull anonymously" "read:packages" "PROBECTL_IMAGE=registry.internal/probectl-control:0.7.2@sha256:<release-digest>" "docker build -f deploy/docker/Dockerfile"; do
     if ! grep -Fq "$want" <<<"$output"; then
       echo "SELFTEST FAILED: missing failure help: $want" >&2
       return 1
