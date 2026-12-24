@@ -181,10 +181,7 @@ func (s *Server) loadBGPASPathHistoryInScope(ctx context.Context, sc tenancy.Sco
 	authorizeChange := s.routingChangeAuthorizer(actor, permChangeRead)
 	linkIncidents := actor.Has(permIncidentRead) && s.authorize(ctx, actor, permIncidentRead, auth.RBACGlobal, nil) == nil
 	remainingLinks := profile.MemoryBytes / 1024
-	window := s.cfg.ChangeCorrelationWindow
-	if window <= 0 {
-		window = 24 * time.Hour
-	}
+	window := s.changeWindow()
 	for _, record := range records {
 		row, err := loadBGPASPathHistoryRecord(ctx, sc, monitor.Prefix, record, profile, authorize, authorizeChange)
 		if err != nil {

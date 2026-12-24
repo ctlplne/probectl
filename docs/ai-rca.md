@@ -106,7 +106,10 @@ order:
 2. It picks the time window. With no `range` in the request the window is the
    last hour, and the last 24 hours for change events, because a change made this
    morning can break a service this afternoon
-   ([`planner.go`](../internal/ai/planner.go), `planRange`).
+   ([`planner.go`](../internal/ai/planner.go), `planRange`). A question about an
+   incident looks at the time that the incident lasted, and also at what changed
+   before it, as far back as `PROBECTL_CHANGE_CORRELATION_WINDOW` (24 hours by default)
+   ([`change.go`](../internal/control/change.go), `incidentRange`).
 3. It picks the [planes](glossary.md#telemetry-plane) to read from the words in the question. A plane
    here is one family of evidence, such as metrics, routing events or change
    records. The match is a plain substring test on the lower-cased question, so

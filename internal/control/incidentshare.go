@@ -109,15 +109,16 @@ func (s *Server) handleCreateIncidentShare(w http.ResponseWriter, r *http.Reques
 	if err != nil {
 		return err
 	}
+	subject := map[string]string{
+		"incident_id": inc.ID,
+		"target":      inc.Target,
+		"prefix":      inc.Prefix,
+	}
 	answer, err := s.analyzer.Analyze(r.Context(), p, ai.Question{
 		Text: fmt.Sprintf("What caused incident %s affecting %s? Correlate routing, path, flow, device, host, and change evidence.",
 			inc.ID, firstNonEmpty(inc.Target, inc.Prefix, inc.Title)),
-		Subject: map[string]string{
-			"incident_id": inc.ID,
-			"target":      inc.Target,
-			"prefix":      inc.Prefix,
-		},
-		Range: ai.TimeRange{Start: ctx.From, End: ctx.To},
+		Subject: subject,
+		Range:   s.incidentRange(subject, ai.TimeRange{Start: ctx.From, End: ctx.To}),
 	})
 	if err != nil {
 		if errors.Is(err, ai.ErrEgressDenied) {

@@ -170,16 +170,30 @@ func (s *Server) changeIngestConfigured(tenant string) bool {
 	return false
 }
 
+// changeWindow is how long before an incident a change is still a suspect.
+func (s *Server) changeWindow() time.Duration {
+	if s.cfg == nil || s.cfg.ChangeCorrelationWindow <= 0 {
+		return 24 * time.Hour
+	}
+	return s.cfg.ChangeCorrelationWindow
+}
+
+// incidentRange lets a question about an incident look at what changed before it began, as
+// the page of the incident does. Everything else keeps to the range that was asked for.
+func (s *Server) incidentRange(subject map[string]string, r ai.TimeRange) ai.TimeRange {
+	if subject["incident_id"] == "" || r.Start.IsZero() {
+		return r
+	}
+	return r.WithChangeStart(r.Start.Add(-s.changeWindow()))
+}
+
 // handleIncidentChanges returns the change events correlated to an incident —
 // recent changes that share the incident's target/prefix within the correlation
 // window, ranked as candidate causes (the "what changed" view, fed to RCA).
 func (s *Server) handleIncidentChanges(w http.ResponseWriter, r *http.Request) error {
 	scope := s.configEvidenceForRequest(r, permChangeRead)
 	id := r.PathValue("id")
-	window := s.cfg.ChangeCorrelationWindow
-	if window <= 0 {
-		window = 24 * time.Hour
-	}
+	window := s.changeWindow()
 	var cands []change.Candidate
 	candidatesTruncated := false
 	if err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {

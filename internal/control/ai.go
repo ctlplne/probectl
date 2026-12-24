@@ -434,7 +434,7 @@ func (s *Server) handleAIAsk(w http.ResponseWriter, r *http.Request) error {
 		}
 		defer release()
 	}
-	ans, err := s.answerQuestion(analysisCtx, r, p, ai.Question{Text: q, Subject: req.Subject, Range: queryRange})
+	ans, err := s.answerQuestion(analysisCtx, r, p, ai.Question{Text: q, Subject: req.Subject, Range: s.incidentRange(req.Subject, queryRange)})
 	if err != nil {
 		if errors.Is(err, ai.ErrNoTenant) {
 			return apierror.Unauthorized("authentication required")

@@ -68,11 +68,7 @@ func (s *Server) handleExportIncidentEvidence(w http.ResponseWriter, r *http.Req
 	}); err != nil {
 		return err
 	}
-	window := s.cfg.ChangeCorrelationWindow
-	if window <= 0 {
-		window = 24 * time.Hour
-	}
-	answer, err := s.analyzer.Analyze(r.Context(), p, incidentEvidenceQuestion(inc, window))
+	answer, err := s.analyzer.Analyze(r.Context(), p, incidentEvidenceQuestion(inc, s.changeWindow()))
 	if err != nil {
 		switch {
 		case errors.Is(err, ai.ErrEgressDenied):

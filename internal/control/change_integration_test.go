@@ -594,6 +594,51 @@ func TestRCACitesChange(t *testing.T) {
 	}
 }
 
+// The console explains an incident over the time that it lasted, and what broke it
+// was changed before that. A web test names a port, a deploy tool the host. Another
+// tenant's release of the same host is never named, and a question without an
+// incident keeps to the range that was asked for.
+func TestAnExplanationNamesTheReleaseBeforeTheIncident(t *testing.T) {
+	db := changeDB(t)
+	h := buildChangeHandler(db, nil)
+	began := time.Now().UTC().Truncate(time.Second).Add(-10 * time.Minute)
+	c := BuildCorrelator(db.Pool(), 5*time.Minute, quietLog())
+	tenants := []string{freshTenant(t, db, "whya"), freshTenant(t, db, "whyb")}
+	releases := []string{"shop release 42", "till release 7"}
+	incidents := make([]string, len(tenants))
+	for i, tenant := range tenants {
+		seedChange(t, db, tenant, change.Event{Source: "generic", Kind: change.KindDeploy,
+			Title: releases[i], Target: "shop.example.com", OccurredAt: began.Add(-5 * time.Minute)})
+		inc, err := c.Ingest(context.Background(), incident.Signal{TenantID: tenant, Plane: "network",
+			Kind: "alert.firing", Severity: incident.SeverityCritical, Title: "checkout failing",
+			Target: "shop.example.com:443", OccurredAt: began})
+		if err != nil {
+			t.Fatal(err)
+		}
+		incidents[i] = inc.ID
+	}
+	ask := func(tenant string, subject map[string]string) string {
+		t.Helper()
+		rec := apiReq(t, h, http.MethodPost, "/v1/ai/ask", tenant, map[string]any{
+			"question": "What happened, and why?", "subject": subject,
+			"range": map[string]any{"start": began, "end": began.Add(10 * time.Minute)},
+		})
+		if rec.Code != http.StatusOK {
+			t.Fatalf("ask: %d %s", rec.Code, rec.Body)
+		}
+		return rec.Body.String()
+	}
+	for i, tenant := range tenants {
+		answer := ask(tenant, map[string]string{"incident_id": incidents[i], "target": "shop.example.com:443"})
+		if !strings.Contains(answer, releases[i]) || strings.Contains(answer, releases[1-i]) {
+			t.Errorf("tenant %d's explanation does not name its own release alone: %s", i, answer)
+		}
+		if answer := ask(tenant, map[string]string{"target": "shop.example.com:443"}); strings.Contains(answer, releases[i]) {
+			t.Errorf("a question about 10 minutes names a release from before them: %s", answer)
+		}
+	}
+}
+
 // AI/RCA evidence must obey both sides of the planned query window. A change that
 // occurs after the question's end time is future evidence; it must not be cited
 // just because it is newer than the start time.
