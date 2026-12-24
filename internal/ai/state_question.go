@@ -7,6 +7,7 @@
 package ai
 
 import (
+	"cmp"
 	"fmt"
 	"regexp"
 	"slices"
@@ -24,7 +25,16 @@ type StateQuestion struct {
 	Tests, Agents, Incidents bool // what it is about
 	All                      bool // about all of them, and not only about something that it names
 	Why                      bool // it wants the cause as well
+	Speed                    Order
 }
+
+// Order is which end of the tests' times a question asks for, if any.
+type Order string
+
+const (
+	Slowest Order = "slowest"
+	Fastest Order = "fastest"
+)
 
 var (
 	reWhichOf   = regexp.MustCompile(`\b(?:which|what|any|all|both|how many|every|each|list|show)\b.*\b(?:tests?|agents?|incidents?)\b`)
@@ -34,6 +44,9 @@ var (
 		`|\b(?:any|what|which|there) (?:other |open |current )?(?:problems?|issues?|trouble|errors?|faults?)\b` +
 		`|\bhow (?:is|are) (?:my|our|the) (?:whole |entire )?(?:network|networks|site|sites|systems?|things|services)\b` +
 		`|\b(?:overview|summary)\b`)
+	reSpeed     = regexp.MustCompile(`\b(?:slow|slower|slowest|sluggish|laggy|lagging|fast|faster|fastest|quickest|latenc(?:y|ies)|response times?)\b`)
+	reFastest   = regexp.MustCompile(`\b(?:fastest|quickest)\b`)
+	reTimed     = regexp.MustCompile(`\b(?:which|what|any|all|every|each|list|show|how)\b.*\b(?:tests?|sites?|pages?|targets?)\b`)
 	reCauseWord = regexp.MustCompile(`\b(?:why|causes?|caused|causing|reasons?|explain|changed|happened)\b`)
 	reAsksHow   = regexp.MustCompile(`^(?:is|are|does|do|can|how|what's|what is|what are|show|give|tell)\b`)
 	reMeasured  = regexp.MustCompile(`\b(?:how (?:fast|slow|quick|quickly|long|well|healthy|good|bad)|latency|round[- ]?trip|response time|rtt|loss|jitter|delay|status|state|health|slow|fast)\b`)
@@ -56,6 +69,12 @@ func AsksForState(text string) (StateQuestion, bool) {
 	case reWhichOf.MatchString(t) && reCondition.MatchString(t):
 		about.All = true
 		return about, true
+	case (reTimed.MatchString(t) || reEvery.MatchString(t)) && reSpeed.MatchString(t):
+		speed := Slowest
+		if reFastest.MatchString(t) {
+			speed = Fastest
+		}
+		return StateQuestion{Tests: true, All: true, Speed: speed}, true
 	case why:
 		return StateQuestion{}, false
 	case reOverview.MatchString(t), reEvery.MatchString(t) && reCondition.MatchString(t):
@@ -81,6 +100,7 @@ type State struct {
 	Incidents []IncidentState
 	Named     []string
 	More      bool // there are more tests than were read
+	Speed     Order
 }
 
 // TestState is one test with the newest result of each agent that runs it.
@@ -183,6 +203,55 @@ func (t TestState) sentence(now time.Time) string {
 	return fmt.Sprintf("%s works: %s, measured %s.", quoted(t.Name), t.measured(), ago(now.Sub(t.lastRun())))
 }
 
+// millis is the mean of what the agents measured.
+func (t TestState) millis() float64 {
+	var sum float64
+	for _, r := range t.Results {
+		sum += r.Millis
+	}
+	return sum / float64(max(len(t.Results), 1))
+}
+
+// speedSummary puts the tests that work in order of their times. One that fails gives none.
+func speedSummary(tests []TestState, more bool, speed Order) string {
+	var timed []TestState
+	var failing []string
+	for _, t := range tests {
+		switch t.rank() {
+		case 0:
+			failing = append(failing, quoted(t.Name))
+		case 3:
+			timed = append(timed, t)
+		}
+	}
+	out := "No test gives a time now."
+	if len(timed) > 0 {
+		of := fmt.Sprint(len(timed))
+		if more {
+			of = "the first " + of
+		}
+		out = fmt.Sprintf("Of %s tests, %s is the %s: %s.", of, quoted(timed[0].Name), speed, timed[0].measured())
+		if len(timed) == 1 {
+			out = fmt.Sprintf("Only %s gives a time now: %s.", quoted(timed[0].Name), timed[0].measured())
+		}
+		var next []string
+		for _, t := range timed[1:] {
+			next = append(next, fmt.Sprintf("%s (%s)", quoted(t.Name), millis(t.millis())))
+		}
+		if len(next) > 0 {
+			out += " Next: " + listed(next) + "."
+		}
+	}
+	switch n := len(failing); n {
+	case 0:
+	case 1:
+		out += " " + failing[0] + " fails, so it has no time."
+	default:
+		out += fmt.Sprintf(" %d tests fail, so they have no time: %s.", n, listed(failing))
+	}
+	return out
+}
+
 // answered says how fast a kind of test was, with a place for the time.
 var answered = map[string]string{
 	"icmp": "%s there and back", "agent": "%s there and back", "udp": "%s there and back",
@@ -196,10 +265,8 @@ func (t TestState) measured() string {
 		form = "it answers in %s"
 	}
 	var parts []string
-	var sum float64
 	var lost *float64
 	for i, r := range t.Results {
-		sum += r.Millis
 		if r.Loss != nil && (lost == nil || *r.Loss > *lost) {
 			lost = r.Loss
 		}
@@ -213,7 +280,7 @@ func (t TestState) measured() string {
 		parts = append(parts, said)
 	}
 	if len(parts) > maxStateNames {
-		parts = []string{fmt.Sprintf(form, millis(sum/float64(len(t.Results)))) + fmt.Sprintf(" on average from %d agents", len(t.Results))}
+		parts = []string{fmt.Sprintf(form, millis(t.millis())) + fmt.Sprintf(" on average from %d agents", len(t.Results))}
 	}
 	switch {
 	case lost == nil:
@@ -416,6 +483,17 @@ func StateAnswer(id, tenant, question string, st State, now time.Time) Answer {
 	slices.SortStableFunc(tests, func(a, b TestState) int { return a.rank() - b.rank() })
 	var said []string
 	switch {
+	case st.Speed != "" && len(st.Named) == 0:
+		slices.SortStableFunc(tests, func(a, b TestState) int {
+			if (a.rank() == 3) != (b.rank() == 3) || a.rank() != 3 { // those with a time come first
+				return cmp.Compare(b.rank()%4, a.rank()%4)
+			}
+			if st.Speed == Fastest {
+				return cmp.Compare(a.millis(), b.millis())
+			}
+			return cmp.Compare(b.millis(), a.millis())
+		})
+		said = append(said, speedSummary(tests, st.More, st.Speed))
 	case len(st.Named) > 0:
 		for _, a := range st.Agents {
 			said = append(said, a.sentence(now))
@@ -449,12 +527,8 @@ func StateAnswer(id, tenant, question string, st State, now time.Time) Answer {
 	ans.RootCause = strings.Join(said, " ")
 	for _, t := range tests {
 		fields := Row{"test_id": t.ID, "target": t.Target}
-		if n := len(t.Results); n > 0 && t.rank() == 3 {
-			var sum float64
-			for _, r := range t.Results {
-				sum += r.Millis
-			}
-			fields["value"], fields["unit"] = sum/float64(n), "ms"
+		if t.rank() == 3 {
+			fields["value"], fields["unit"] = t.millis(), "ms"
 		}
 		sentence := t.sentence(now)
 		cite(Evidence{

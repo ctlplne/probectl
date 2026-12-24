@@ -67,7 +67,7 @@ func (s *Server) answerState(ctx context.Context, r *http.Request, p *auth.Princ
 		latest = s.latestResults.List(p.TenantID)
 	}
 	now := time.Now()
-	state := ai.State{More: len(tests) == subjectTestScan}
+	state := ai.State{More: len(tests) == subjectTestScan, Speed: asked.Speed}
 	things := namedThings(q.Text, tests, agents)
 	switch {
 	case things.named():

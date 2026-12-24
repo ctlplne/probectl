@@ -270,11 +270,12 @@ network. The app acts as the user whose token you mint. It sees what that user
 sees: the server checks the tenant first, then RBAC, then ABAC
 ([`doc.go`](../internal/ai/mcp/doc.go) lines 11 to 15).
 
-The initial catalog has eight tools: six read tools, `explain_degradation`
-(analysis, permission `ai.query`) and `propose_remediation`, which only files
-a suggestion that a person approves in the web console
+Your app then sees up to 140 tools. Most of them read. Some change probectl's own
+settings, such as a tag, and need the same permission as in the web console. None
+changes your network: `propose_remediation` only files a suggestion that a person
+approves in the web console
 ([`tools.go`](../internal/ai/mcp/tools.go) lines 109 to 218). [MCP server](mcp.md#tools-initial-catalog)
-lists them and the further tools in its preview sections.
+lists every tool with what it needs.
 
 **On the [trial](getting-started.md)** there is nothing to mint. Add this to your AI app's
 MCP configuration, with the path of your own checkout, and allow outside AI as described

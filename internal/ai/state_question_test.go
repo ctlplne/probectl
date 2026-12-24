@@ -43,6 +43,13 @@ func TestAQuestionAboutTheStateOfThingsIsNotAQuestionAboutACause(t *testing.T) {
 		"Explain this incident: Checkout failing. What caused it, and what does the evidence show?": nil,
 		"How do I add an agent?": nil,
 		"":                       nil,
+
+		"Which tests have a slow response?": {Tests: true, All: true, Speed: Slowest},
+		"What is the slowest test?":         {Tests: true, All: true, Speed: Slowest},
+		"Is anything slow right now?":       {Tests: true, All: true, Speed: Slowest},
+		"How fast are my tests?":            {Tests: true, All: true, Speed: Slowest},
+		"Which test is the fastest?":        {Tests: true, All: true, Speed: Fastest},
+		"Why is the shop slow?":             nil,
 	} {
 		got, ok := AsksForState(question)
 		if ok != (want != nil) || ok && got != *want {
@@ -106,7 +113,12 @@ func TestTheAnswerSaysWhatFailsAndCitesIt(t *testing.T) {
 			`"Checkout page" fails: it answered with status 404, expected was 200-399.`, 1},
 		"several of a kind": {State{Named: []string{"example.com"}, Tests: []TestState{lossy, fails}},
 			`2 tests are about example.com. 1 of 2 tests fails: "Checkout page" (it answered with status 404, expected was 200-399). 1 passes. "Resolver" works: 120 ms there and back, 25% lost, measured just now.`, 2},
-		"no test at all": {State{Tests: []TestState{}}, `No test is switched on.`, 0},
+		"the slowest": {State{Speed: Slowest, Tests: []TestState{works, fails, lossy, silent}},
+			`Of 2 tests, "Resolver" is the slowest: 120 ms there and back, 25% lost. Next: "Branch to HQ" (0.5 ms). "Checkout page" fails, so it has no time.`, 4},
+		"the fastest":             {State{Speed: Fastest, Tests: []TestState{lossy, works}}, `Of 2 tests, "Branch to HQ" is the fastest: 0.5 ms there and back from branch, 0.4 ms from hq, nothing lost. Next: "Resolver" (120 ms).`, 2},
+		"only one gives a time":   {State{Speed: Slowest, Tests: []TestState{works, off}}, `Only "Branch to HQ" gives a time now: 0.5 ms there and back from branch, 0.4 ms from hq, nothing lost.`, 2},
+		"none of them has a time": {State{Speed: Slowest, Tests: []TestState{silent}}, `No test gives a time now.`, 1},
+		"no test at all":          {State{Tests: []TestState{}}, `No test is switched on.`, 0},
 	} {
 		ans := StateAnswer("id", "tenant", "question", c.state, now)
 		if ans.RootCause != c.want {
