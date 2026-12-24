@@ -48,7 +48,7 @@ The `/dashboards` screen has two presets, **Operator** and **Executive**
 detailed plane evidence. Executive shows summary and risk panels
 ([`messages.ts`](../web/src/i18n/messages.ts) lines 645-646) and hides five
 operator cards: Active tests, the [BGP](glossary.md#bgp) card, Flow contributors, Device
-inventory and [eBPF](glossary.md#ebpf) / [L7](glossary.md#l4-and-l7) (`DashboardsPage.tsx` lines 629-684).
+inventory and [eBPF](glossary.md#ebpf) / [L7](glossary.md#l4-and-l7) (`DashboardsPage.tsx` lines 626-681).
 
 The time controller offers `15m`, `1h`, `6h` and `24h`, held in one `range`
 query parameter ([`dashboardTimeScope.ts`](../web/src/routes/dashboardTimeScope.ts)).
@@ -63,12 +63,12 @@ query parameter ([`dashboardTimeScope.ts`](../web/src/routes/dashboardTimeScope.
   `dashboardTimeScope.ts` lines 66-76).
 - Flow top talkers, flow capacity, flow anomalies and synthetic result
   history use the selected duration. Other panels keep their own clocks
-  ([`DashboardsPage.tsx`](../web/src/routes/DashboardsPage.tsx) lines 135-137 and 196).
+  ([`DashboardsPage.tsx`](../web/src/routes/DashboardsPage.tsx) lines 130-132 and 191).
 
 The screen shows the tenant name and ID, the selected interval, and a
 "Coverage, provenance, and redaction details" panel. **Save** stores exactly
 what the screen shows: the absolute interval, the exact metric strings and the
-disclosure notes (lines 276-300 of the same file).
+disclosure notes (lines 272-296 of the same file).
 
 ## Custom dashboards
 

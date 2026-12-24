@@ -302,7 +302,7 @@ to stay visible.
 | CLI | `probectl topology show --query include_cloud=true` | `topology.read` |
 | [MCP](glossary.md#mcp) | The `topology_cloud` tool returns the cloud part of the graph, with an optional `at` time. | `topology.read` and `ai.query`, plus the tenant's MCP egress consent |
 
-Sources: [`TopologyPage.tsx:344-358`](../web/src/routes/TopologyPage.tsx),
+Sources: [`TopologyPage.tsx:349-363`](../web/src/routes/TopologyPage.tsx),
 [`messages.ts:238`](../web/src/i18n/messages.ts),
 [`topologyapi.go:121-129`](../internal/control/topologyapi.go),
 [`v1.go:159`](../internal/control/v1.go),

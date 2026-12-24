@@ -35,7 +35,7 @@ Each producer maps its own event onto a signal and calls the correlator. These a
 | BGP visibility monitor | `bgp` | `bgp.visibility_*` | [`bgp_visibility_publish.go`](../internal/control/bgp_visibility_publish.go) lines 151-157 |
 | BGP Monitoring Protocol ([BMP](glossary.md#bmp)) session loss | `bgp` | `bgp.session_loss` | [`bmp_session_detection.go`](../internal/store/bmp_session_detection.go) lines 105-110 |
 | Path change confirmed | `network` | `path.change` | [`path_changes.go`](../internal/control/path_changes.go) lines 220-225 |
-| Threat-intelligence indicator match | `threat` | `ioc.<category>` | [`threatintel.go`](../internal/control/threatintel.go) lines 152-155 |
+| Threat-intelligence indicator match | `threat` | `ioc.<category>` | [`threatintel.go`](../internal/control/threatintel.go) lines 159-162 |
 | Transport Layer Security ([TLS](glossary.md#tls)) findings | `threat` | `tls.<kind>` | [`signals.go`](../internal/threat/signals.go) lines 62-65 |
 | Network detection rules | `threat` | `ndr.<kind>` | [`ndr.go`](../internal/threat/ndr.go) lines 318-321 |
 | Device syslog fault | `device` | `device.syslog.<kind>` | [`device_syslog_faults.go`](../internal/control/device_syslog_faults.go) line 150 |

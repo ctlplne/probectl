@@ -46,7 +46,7 @@ person why to look, and the person decides.
 What you can tune today:
 
 - **The feed set.** `PROBECTL_THREATINTEL_FEEDS` picks which feeds load
-  ([`threatintel.go:35-45`](../internal/control/threatintel.go)).
+  ([`threatintel.go:35-52`](../internal/control/threatintel.go)).
 - **The downstream reaction.** Every signal carries its source, confidence and
   license as attributes. The console filters detections by severity, source
   and text, and your [SIEM](glossary.md#siem) (security information and event management system) receives the same attributes
@@ -103,7 +103,7 @@ it off drops the indicators it had. With `PROBECTL_PUBLIC_DATA_CONSOLE=false` an
 flag unset, `BuildThreatIntel` returns `(nil, nil, false)`
 ([`threatintel.go:32-35`](../internal/control/threatintel.go)), and nothing of it is
 built at all. The tests `TestBuildThreatIntelGating`
-([`threatintel_test.go:112-126`](../internal/control/threatintel_test.go)) and
+([`threatintel_test.go:113-138`](../internal/control/threatintel_test.go)) and
 `TestALoopFetchesOnlyWhileItsSwitchIsOn`
 ([`publicdata_test.go`](../internal/publicdata/publicdata_test.go)) cover this.
 
@@ -120,7 +120,7 @@ the feed code, because `lineFeed.Fetch` is its only network call
 | `tor_exit` | `https://check.torproject.org/torbulkexitlist` |
 | `firehol_level1` | `https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level1.netset` |
 
-Source: [`feeds.go:16-22`](../internal/opendata/feeds.go).
+Source: [`feeds.go:16-21`](../internal/opendata/feeds.go).
 
 A seventh list, `urlhaus`, comes [from a mirror only](#urlhaus-needs-a-mirror).
 
@@ -128,7 +128,7 @@ When the fetches happen:
 
 - The refresher fetches every selected feed once when the [control plane](glossary.md#control-plane)
   starts, then again on every interval
-  ([`intelrefresher.go:133-144`](../internal/opendata/intelrefresher.go)).
+  ([`intelrefresher.go:134-145`](../internal/opendata/intelrefresher.go)).
   `PROBECTL_THREATINTEL_REFRESH` sets the interval.
 - Each control-plane process runs its own refresher. Nothing elects one
   process to fetch for the others
@@ -178,7 +178,7 @@ same for everyone, so a copy per tenant would fetch identical bytes from the
 public feeds. "Once" means once per control-plane process, not once per
 tenant. The tenant boundary is enforced
 where a match lands. Each signal carries the tenant of the result that
-produced it ([`threatintel.go:152-153`](../internal/control/threatintel.go)),
+produced it ([`threatintel.go:159-160`](../internal/control/threatintel.go)),
 and the control plane reads detections back inside a tenant-scoped
 transaction ([`tlsposture.go:117-125`](../internal/control/tlsposture.go),
 [`store/incidents.go:467-502`](../internal/store/incidents.go)).
@@ -218,18 +218,18 @@ engine, also consults it.
 **Peer address or host.** `IOCConsumer` reads every network result from
 `probectl.network.results`, which carries network-plane probe results
 ([`bus.go:19-21`](../internal/bus/bus.go)). It takes the result's server
-address and scores it ([`threatintel.go:111-132`](../internal/control/threatintel.go)):
+address and scores it ([`threatintel.go:111-139`](../internal/control/threatintel.go)):
 
 - It strips a URL down to its host, and strips a `:port`, so
   `198.51.100.9:443` scores as `198.51.100.9`
-  ([`threatintel.go:185-200`](../internal/control/threatintel.go);
+  ([`threatintel.go:192-207`](../internal/control/threatintel.go);
   `TestPeerHostExtractsURLHost`).
 - An IP matches exactly, and it also matches every containing CIDR range
   ([`intelstore.go:115-133`](../internal/opendata/intelstore.go)). One bad
   `/24` therefore flags every address inside it.
 - A name matches exactly, in lower case, against `domain` indicators. None of
   the built-in feeds emits a `domain` indicator, so this index stays empty
-  today ([`feeds.go:32-175`](../internal/opendata/feeds.go)).
+  today ([`feeds.go:31-174`](../internal/opendata/feeds.go)).
 
 **Certificate or JA3.** `threat.Analyzer` scores the leaf certificate's SHA-1
 fingerprint and the client JA3 that probectl already captured
@@ -285,9 +285,9 @@ on doors to take new photographs.
 ### Severity comes from feed confidence
 
 Each indicator carries a confidence number from 0 to 100, set in the feed
-adapter ([`feeds.go:49-174`](../internal/opendata/feeds.go)). On the address
+adapter ([`feeds.go:48-173`](../internal/opendata/feeds.go)). On the address
 and host path, `severityForConfidence` maps it to an incident severity
-([`threatintel.go:168-178`](../internal/control/threatintel.go)):
+([`threatintel.go:175-185`](../internal/control/threatintel.go)):
 
 | Confidence | Severity |
 | --- | --- |
@@ -305,7 +305,7 @@ It is always a `critical` finding
 Every address-path signal carries these attributes so an analyst can see why
 it fired: `intel.source`, `intel.category`, `intel.type`, `intel.indicator`,
 `intel.confidence`, and `intel.license` when the feed sets one
-([`threatintel.go:135-144`](../internal/control/threatintel.go)). The signal
+([`threatintel.go:142-151`](../internal/control/threatintel.go)). The signal
 kind is `ioc.` plus the category, for example `ioc.botnet_c2`.
 
 ## A worked example
@@ -362,7 +362,7 @@ probectl threat detections
 
 Each feed carries machine-readable **provenance** (where the data came from)
 and **acceptable-use policy** ([AUP](glossary.md#aup), what its publisher lets you do with it) in
-its descriptor ([`feeds.go:32-164`](../internal/opendata/feeds.go)). The terms
+its descriptor ([`feeds.go:31-163`](../internal/opendata/feeds.go)). The terms
 apply to every use. Resale by an MSP is the higher-risk case, because an
 internal-use grant may not cover showing the data, or detections derived from
 it, to end customers. [Open-data sources](opendata-aup.md#why-provenance-matters)
@@ -379,18 +379,18 @@ explains how to read the `commercial use` rating.
 | FireHOL level 1 | `firehol_level1` | IP or CIDR | `blocklist` | 75 | FireHOL blocklist-ipsets (aggregate; mixed terms) | restricted |
 
 The test `TestExternalSourceCommercialPostureFailsClosed` pins the last
-column ([`intel_test.go:241-266`](../internal/opendata/intel_test.go)). The
+column ([`intel_test.go:252-277`](../internal/opendata/intel_test.go)). The
 descriptors give these reasons for the three non-`allowed` ratings:
 
 - **Spamhaus DROP:** the policy states no IP-license grant, and commercial
   materials may not reference Spamhaus data. Use a commercial agreement
-  before MSP use ([`feeds.go:36`](../internal/opendata/feeds.go)).
+  before MSP use ([`feeds.go:35`](../internal/opendata/feeds.go)).
 - **URLhaus:** commercial or for-profit use may need the paid abuse.ch API.
-  Get written coverage before MSP use ([`feeds.go:122`](../internal/opendata/feeds.go)).
+  Get written coverage before MSP use ([`feeds.go:121`](../internal/opendata/feeds.go)).
 - **Tor exit list:** the dataset terms are not established. Verify them
-  before MSP use or redistribution ([`feeds.go:144`](../internal/opendata/feeds.go)).
+  before MSP use or redistribution ([`feeds.go:143`](../internal/opendata/feeds.go)).
 - **FireHOL:** the list aggregates upstream feeds with mixed licenses.
-  Verify them before resale ([`feeds.go:161`](../internal/opendata/feeds.go)).
+  Verify them before resale ([`feeds.go:160`](../internal/opendata/feeds.go)).
 
 **Addresses inside networks never match.** FireHOL level 1 is made for the edge of a
 network, so it also names private, shared, lab and multicast ranges: nothing may come in
@@ -405,7 +405,7 @@ before you enable such a feed, and keep written rights for the exact use.
 `PROBECTL_THREATINTEL_FEEDS` selects a subset of the `name` column
 ([Configuration](configuration.md#threat-intel-enrichment) holds its format and
 default). An unknown name is skipped. If no name is known, the control plane logs a warning and runs with
-threat-intel off ([`threatintel.go:34-46`](../internal/control/threatintel.go)).
+threat-intel off ([`threatintel.go:34-53`](../internal/control/threatintel.go)).
 
 `GET /v1/threat/intel/status` serves the live matrix, and so does the
 Security page. For each feed it lists the AUP fields, enabled state, health
@@ -492,7 +492,7 @@ Its "Open incident timeline" link opens `/incidents` with the incident ID in a
 ([`IncidentsPage.tsx:92`](../web/src/routes/IncidentsPage.tsx)).
 
 Matches also flow to your SIEM. The consumer enqueues each signal when a SIEM
-forwarder is configured ([`threatintel.go:104-106`](../internal/control/threatintel.go)).
+forwarder is configured ([`threatintel.go:111-113`](../internal/control/threatintel.go)).
 [SIEM export](siem.md) covers that path.
 
 The durable trail is the incident record plus the SIEM export.

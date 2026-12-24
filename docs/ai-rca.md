@@ -289,7 +289,7 @@ publication ([`rca.go`](../internal/ai/rca.go) lines 296-332):
    (`alert.resolved`) or passing probe readings is context, not a fault, so it
    gets this answer too, plus cited findings that describe what was seen
    ([`rca.go`](../internal/ai/rca.go) lines 298-332 and 440-451;
-   [`model_builtin.go`](../internal/ai/model_builtin.go) lines 396-430).
+   [`model_builtin.go`](../internal/ai/model_builtin.go) lines 413-447).
 
 The check proves that a claim points at real evidence and shares words with it.
 It does not guarantee that the root cause is true: it "cannot prove semantic
@@ -423,7 +423,7 @@ Four facts are specific to RCA:
   ([`ai_sources.go`](../internal/control/ai_sources.go) lines 45 and 150-157).
 - **Topology is context, never a cause by itself.** When it is the only evidence,
   the answer is "insufficient evidence" with the topology listed as cited findings
-  ([`model_builtin.go`](../internal/ai/model_builtin.go) lines 396-430).
+  ([`model_builtin.go`](../internal/ai/model_builtin.go) lines 413-447).
 
 ## Model adapters
 
@@ -500,7 +500,7 @@ is usually a *cause*.
 Confidence follows two facts: whether the top signal is **strong** (plane weight
 of at least 5 and severity weight of at least 2) and how many distinct planes
 corroborate it ([`model_builtin.go`](../internal/ai/model_builtin.go) lines
-472-489):
+489-506):
 
 | Top signal | Distinct planes | Confidence |
 | --- | --- | --- |
@@ -618,7 +618,7 @@ Topology and each tab of the Planes page
 ([`IncidentRoom.tsx`](../web/src/routes/IncidentRoom.tsx) line 582,
 [`ExplorerPage.tsx`](../web/src/routes/ExplorerPage.tsx) line 1154,
 [`PathPage.tsx`](../web/src/routes/PathPage.tsx) line 1332,
-[`TopologyPage.tsx`](../web/src/routes/TopologyPage.tsx) line 480,
+[`TopologyPage.tsx`](../web/src/routes/TopologyPage.tsx) line 487,
 [`PlanesPage.tsx`](../web/src/routes/PlanesPage.tsx) line 348). It needs the
 `ai.query` permission. Clicking it sends the view's pivot context (the time
 range, the filters and the selected entity) as the request's `subject` and

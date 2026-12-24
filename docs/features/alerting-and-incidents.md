@@ -40,7 +40,7 @@ other planes ──────────────────────�
                                                                              └─► connectors, SIEM
 ```
 
-An [alert](../glossary.md#alert) is one firing series of a rule. Each change to firing or resolved goes to the correlator as a signal ([`engine.go`](../../internal/alert/engine.go) lines 233-236 and 350-351; [`incidents.go`](../../internal/control/incidents.go) line 380). A signal is a generic envelope with a plane, a kind and a target or prefix ([`incident.go`](../../internal/incident/incident.go) line 91). Alerts and other plane detectors (threat, device syslog, path change, DDoS source and more) feed the correlator, for example [`threatintel.go`](../../internal/control/threatintel.go) line 154 and [`path_changes.go`](../../internal/control/path_changes.go) line 220. [Incident evidence](../incident-evidence.md#incident-timeline-and-correlation) describes the timeline.
+An [alert](../glossary.md#alert) is one firing series of a rule. Each change to firing or resolved goes to the correlator as a signal ([`engine.go`](../../internal/alert/engine.go) lines 233-236 and 350-351; [`incidents.go`](../../internal/control/incidents.go) line 380). A signal is a generic envelope with a plane, a kind and a target or prefix ([`incident.go`](../../internal/incident/incident.go) line 91). Alerts and other plane detectors (threat, device syslog, path change, DDoS source and more) feed the correlator, for example [`threatintel.go`](../../internal/control/threatintel.go) line 161 and [`path_changes.go`](../../internal/control/path_changes.go) line 220. [Incident evidence](../incident-evidence.md#incident-timeline-and-correlation) describes the timeline.
 
 ## Alerting
 

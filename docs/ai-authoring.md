@@ -166,7 +166,7 @@ Each successful authoring call writes an `ai.author` audit event holding the pro
 
 | Surface | How it works |
 | --- | --- |
-| Targets page | An "Author with AI" box (describe, then "Propose a test", then "Create test") and a "Suggested to monitor" list (each with an "Add" button named after its target, such as "Add example.com"). An authored proposal also offers "View as YAML" (YAML Ain't Markup Language) to review the exact configuration before you create it ([`AuthoringPanel.tsx:131`](../web/src/routes/AuthoringPanel.tsx)). Creation sends the proposal's name, type, target, interval, timeout, enabled state and parameters unchanged, apart from the private-target opt-in below ([`authoring.ts:60-70`](../web/src/api/authoring.ts)). Without `test.write` the panel shows a read-only message ([`AuthoringPanel.tsx:151-251`](../web/src/routes/AuthoringPanel.tsx)). |
+| Targets page | An "Author with AI" box (describe, then "Propose a test", then "Create test") and a "Suggested to monitor" list (each with an "Add" button named after its target, such as "Add example.com"). An authored proposal also offers "View as YAML" (YAML Ain't Markup Language) to review the exact configuration before you create it ([`AuthoringPanel.tsx:138`](../web/src/routes/AuthoringPanel.tsx)). Creation sends the proposal's name, type, target, interval, timeout, enabled state and parameters unchanged, apart from the private-target opt-in below ([`authoring.ts:60-70`](../web/src/api/authoring.ts)). Without `test.write` the panel shows a read-only message ([`AuthoringPanel.tsx:158-258`](../web/src/routes/AuthoringPanel.tsx)). |
 | CLI | `probectl ai author` and `probectl ai discover` call the two routes ([`surfaces.go:138-141`](../internal/cli/surfaces.go)). Neither creates a test. |
 
 ### Private and loopback targets
@@ -174,7 +174,7 @@ Each successful authoring call writes an `ai.author` audit event holding the pro
 A proposal can name a private or loopback address. Creating a test against one needs three things, and generated output counts as none of them.
 
 1. The operator holds `test.allow_private`. Without it the page says that only an administrator may allow it, and the button stays off ([`AuthoringPanel.tsx:73`](../web/src/routes/AuthoringPanel.tsx), [`auth.go:42`](../internal/control/auth.go)).
-2. The operator ticks the checkbox for that one proposal, which the page shows when the target looks like an address inside a network. It starts unticked, the button stays off until then, and the page deletes any `allow_private_targets` the proposal carried ([`AuthoringPanel.tsx:76-79`](../web/src/routes/AuthoringPanel.tsx)).
+2. The operator ticks the checkbox for that one proposal, which the page shows when the target looks like an address inside a network. It starts unticked, the button stays off until then, and the page deletes any `allow_private_targets` the proposal carried ([`AuthoringPanel.tsx:76-80`](../web/src/routes/AuthoringPanel.tsx)).
 3. The receiving agent sets `test_sync.allow_private_targets: true` ([`config.go:98-101`](../internal/agent/config.go)).
 
 The control plane enforces the permission again when the test is created (`guardAllowPrivate`, [`v1.go:688`](../internal/control/v1.go), called at [`v1.go:596`](../internal/control/v1.go) and [`v1.go:652`](../internal/control/v1.go)).

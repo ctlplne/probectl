@@ -165,7 +165,7 @@ next message builds fresh state with the deployment defaults
 `GET /v1/fairness` exists so a tenant can check its own accounting without relying on the
 provider's word ([`fairnessapi.go:18`](../internal/control/fairnessapi.go)). The provider
 console has a Fairness section
-([`web/src/i18n/messages.ts:2783`](../web/src/i18n/messages.ts),
+([`web/src/i18n/messages.ts:2810`](../web/src/i18n/messages.ts),
 [`web/src/test/provider-console.test.tsx:474`](../web/src/test/provider-console.test.tsx)).
 
 The same counters surface three ways: `GET /v1/fairness`, the provider console's fairness
