@@ -733,7 +733,7 @@ digest in `control.image_digest`; see [Air-gapped install](air-gap.md).
 
 ## What this has been proven on
 
-Each release's published bundles are exercised end to end: a cold install, a
-100-site rollout with failing hosts, an upgrade, and an install on a network
-with no route out. [The install record](install-proof.md) lists every run and
-its result.
+Published bundles have been exercised end to end: a cold install, a 100-site
+rollout with failing hosts, an upgrade, and an install on a network with no
+route out. Not every release gets every run. [The install record](install-proof.md)
+says which release had which, with its result.

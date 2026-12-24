@@ -2,11 +2,12 @@
 
 ## What this has been proven on
 
-The release is exercised with its **published** bundle, not a source build:
-a cold one-site install, a 100-site rollout in waves of 5, 20 and 75 with dead,
-unroutable and misconfigured hosts, recovery and deferral, an upgrade that
-keeps identities, and an install on a network with no route out. The harness
-is in [`test/install-lab`](../../test/install-lab/README.md).
+These runs use **published** bundles, not source builds: a cold one-site
+install, a 100-site rollout in waves of 5, 20 and 75 with dead, unroutable and
+misconfigured hosts, recovery and deferral, an upgrade that keeps identities,
+and an install on a network with no route out. A release that is not named
+below had none of them. The harness is in
+[`test/install-lab`](../../test/install-lab/README.md).
 
 With the published v0.7.4 bundles: 98 of 100 sites verified (the other two
 deliberately deferred: no route, and a failing target), each retry touching
