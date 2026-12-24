@@ -226,7 +226,11 @@ func incidentSynthesis(incidentID string, ranked []Evidence, alone bool) (Synthe
 		out.RootCause, out.Confidence = happened, ConfidenceLow
 	} else {
 		likeliest := ranked[cause]
-		out.RootCause = "Most likely root cause: " + describe(likeliest) + ". " + happened
+		out.RootCause = "Most likely root cause: " + describe(likeliest)
+		if !own(likeliest) {
+			out.RootCause += whySuspected(likeliest, began)
+		}
+		out.RootCause += ". " + happened
 		out.RootCauseCitations = []Citation{{EvidenceID: likeliest.ID}}
 		planes[strings.ToLower(likeliest.Plane)] = true
 		out.Confidence = confidenceFor(likeliest, len(planes))
@@ -261,6 +265,19 @@ func incidentSynthesis(incidentID string, ranked []Evidence, alone bool) (Synthe
 		out.RootCause += silenceSentence(out.Silent)
 	}
 	return out, true
+}
+
+// whySuspected says what links a signal from outside an incident to it, so that a reader can judge
+// the suspicion: what the signal is about, and how long before the incident it was recorded.
+func whySuspected(e Evidence, began time.Time) string {
+	why := ", recorded"
+	if target, _ := e.Fields["target"].(string); onNetwork(target) {
+		why += " for " + target
+	}
+	if long := lasting(began.Sub(e.OccurredAt)); long != "" && !e.OccurredAt.IsZero() {
+		return why + " " + long + " before"
+	}
+	return why + " right before"
 }
 
 // incidentAlone stands where an answer would say what was silent: nobody asked.

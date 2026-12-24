@@ -72,7 +72,7 @@ func TestAQuestionAboutAnIncidentIsAnsweredFromTheIncident(t *testing.T) {
 		"by its ID":                 {Text: "What is behind this?", Subject: map[string]string{"incident_id": "i1"}},
 	} {
 		ans := ask(q)
-		if !strings.HasPrefix(ans.RootCause, `Most likely root cause: "shop release 42". What happened: "Shop checkout failing`) {
+		if !strings.HasPrefix(ans.RootCause, `Most likely root cause: "shop release 42", recorded 1 minute before. What happened: "Shop checkout failing`) {
 			t.Errorf("%s: %q", name, ans.RootCause)
 		}
 		for _, step := range ans.InvestigationPlan {

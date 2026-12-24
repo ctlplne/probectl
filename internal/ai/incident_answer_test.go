@@ -58,13 +58,14 @@ func TestAnAnswerAboutAnIncidentStartsWithTheIncident(t *testing.T) {
 
 	const happened = `What happened: "Checkout: Shop is slow" — Checkout took 3.01 s, more than 2 s.`
 	deploy := func(at time.Time) Row {
-		return Row{"id": "ev1", "kind": "change", "plane": "change", "title": "Deploy checkout v2.31", "summary": "rollout to production", "occurred_at": at}
+		return Row{"id": "ev1", "kind": "change", "plane": "change", "title": "Deploy checkout v2.31", "summary": "rollout to production",
+			"target": "shop.example", "occurred_at": at}
 	}
 	if ans := ask(); !strings.HasPrefix(ans.RootCause, happened+" Nothing that was recorded before it explains it. Nothing was recorded about changes, routing, threats or other events in this window") ||
 		ans.Confidence != ConfidenceLow {
 		t.Errorf("an incident alone: %q (%s)", ans.RootCause, ans.Confidence)
 	}
-	if ans := ask(deploy(began.Add(-5 * time.Minute))); !strings.HasPrefix(ans.RootCause, `Most likely root cause: "Deploy checkout v2.31" — rollout to production. `+happened) ||
+	if ans := ask(deploy(began.Add(-5 * time.Minute))); !strings.HasPrefix(ans.RootCause, `Most likely root cause: "Deploy checkout v2.31" — rollout to production, recorded for shop.example 5 minutes before. `+happened) ||
 		!strings.HasPrefix(ans.Findings[0].Statement, "The likeliest cause: ") || len(ans.RootCauseCitations) != 2 {
 		t.Errorf("a change before it: %q, %+v", ans.RootCause, ans.Findings)
 	}
