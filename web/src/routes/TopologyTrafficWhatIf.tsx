@@ -5,6 +5,7 @@
 // each version converts to the Mozilla Public License 2.0.
 
 import { useState, type FormEvent } from 'react'
+import { Link } from 'react-router-dom'
 import {
   topologyWhatIfExportHref,
   useWhatIf,
@@ -40,11 +41,14 @@ function utcTimestamp(input: string): string | undefined {
 
 export function TopologyTrafficWhatIf({
   contextID,
+  noContexts = false,
   node,
   edges,
   nodeLabels,
 }: {
   contextID: string
+  /** The tenant has declared no network yet. */
+  noContexts?: boolean
   node: TopoNode | null
   edges: TopoEdge[]
   nodeLabels: ReadonlyMap<string, string>
@@ -124,8 +128,18 @@ export function TopologyTrafficWhatIf({
         description="Estimate how a device or link failure shifts observed traffic."
       />
       <CardBody>
-        {!contextID || !eligibleNode ? (
-          <p>Select a routing context and a device or hop on the live topology.</p>
+        {!eligibleNode ? (
+          <p>Select a device or a hop in the graph.</p>
+        ) : noContexts ? (
+          <p>
+            This needs to know the network that {node.label} is in, and none is declared yet.{' '}
+            <Link to="/admin?section=inventory">Declare one under Inventory &amp; topology</Link>
+          </p>
+        ) : !contextID ? (
+          <p>
+            Choose a routing context under History &amp; filters. It says which network {node.label}{' '}
+            is in.
+          </p>
         ) : (
           <form aria-label="Traffic simulation inputs" className="grid gap-4" onSubmit={submit}>
             <div className="grid gap-3 md:grid-cols-2">

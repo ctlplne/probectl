@@ -428,7 +428,7 @@ describe('topology + what-if (S43)', () => {
     expect(screen.getByText(/slo impact not wired/i)).toBeInTheDocument()
   })
 
-  test('the answer names agents, and says so when nothing breaks', async () => {
+  test('the answer names agents, and says so when it knows of nothing', async () => {
     const simulate = async () => {
       const graph = await screen.findByRole('group', { name: /topology graph/i })
       await userEvent.click(within(graph).getByRole('button', { name: 'hop 10.0.0.2' }))
@@ -439,7 +439,7 @@ describe('topology + what-if (S43)', () => {
     const { unmount } = renderApp('/topology')
     await simulate()
     expect(await screen.findAllByText('branch → host:203.0.113.10')).toHaveLength(2)
-    expect(screen.queryByText('Nothing breaks.')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Nothing that probectl has seen/)).not.toBeInTheDocument()
     unmount()
 
     vi.stubGlobal(
@@ -453,7 +453,46 @@ describe('topology + what-if (S43)', () => {
     )
     renderApp('/topology')
     await simulate()
-    expect(screen.getByText('Nothing breaks.')).toBeInTheDocument()
+    expect(screen.getByText('Nothing that probectl has seen goes through it:')).toBeInTheDocument()
+  })
+
+  test('a router that nothing known needs still carries the traffic of its own flow records', async () => {
+    const router = { id: 'device:198.18.0.2', kind: 'device', label: 'edge-hq' }
+    const asked: string[] = []
+    const impact: WhatIfImpact = {
+      ...impactFixture(),
+      target: router.id,
+      target_kind: 'device',
+      rerouted_paths: [],
+      impacted_tests: [],
+      impacted_services: [],
+    }
+    const base = stub(impact)
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input)
+      if (url.includes('/v1/flows/top')) {
+        asked.push(url)
+        return jsonResponse({
+          items: [{ key: '198.18.0.2', bytes: 600_000_000, packets: 1, flows: 1 }],
+          measured_seconds: 600,
+        })
+      }
+      if (url.includes('/v1/topology') && init?.method !== 'POST')
+        return jsonResponse({ ...diamond(), nodes: [...diamond().nodes, router] })
+      return base(input, init)
+    })
+    renderApp('/topology', { me: { permissions: ['topology.read', 'flow.read'] } })
+    const graph = await screen.findByRole('group', { name: /topology graph/i })
+    await userEvent.click(within(graph).getByRole('button', { name: 'device edge-hq' }))
+    await userEvent.click(screen.getByRole('button', { name: /simulate failure/i }))
+    expect(await screen.findByText(/^If edge-hq fails/)).toBeInTheDocument()
+    const headline = await screen.findByText('Traffic goes through it,')
+    expect(headline.closest('p')).toHaveTextContent(
+      'Traffic goes through it, about 8 Mbps by its own flow records. No path, test, service or prefix that probectl has seen does, so it cannot say what would break.',
+    )
+    expect(new URL(asked[0], 'https://probectl.invalid').searchParams.getAll('filter')).toEqual([
+      'exporter:198.18.0.2',
+    ])
   })
 
   test('keyboard: nodes are focusable and Enter selects', async () => {

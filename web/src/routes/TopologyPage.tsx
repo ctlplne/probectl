@@ -49,6 +49,7 @@ import { filterValue } from './urlFilters'
 import { parsePivotContext, replacePivotContext, type PivotContext } from './pivotContext'
 import { ExplainView } from './ExplainView'
 import { IdentityConflictsCard } from './IdentityConflictsCard'
+import { TopologyNothingKnown } from './TopologyNothingKnown'
 import { TopologyTrafficWhatIf } from './TopologyTrafficWhatIf'
 import { useAuth } from '../auth/useAuth'
 import { useEntityContexts } from '../api/entities'
@@ -118,6 +119,10 @@ export function TopologyPage() {
     }
     return known
   }, [contexts.data, contextID, t])
+  // Who has one network need not say which one a device is in.
+  const trafficContextID =
+    contextID ||
+    (contextOptions.length === 1 && !contexts.hasNextPage ? contextOptions[0].value : '')
   const { data, isPending, isError } = useTopology(
     at || undefined,
     true,
@@ -451,6 +456,7 @@ export function TopologyPage() {
           </div>
           <TopologySidePanel
             selected={selected}
+            nodeLabels={nodeLabels}
             impact={impact}
             isSimulating={whatIf.isPending}
             simulationFailed={whatIf.isError}
@@ -467,8 +473,9 @@ export function TopologyPage() {
         permissions.includes(grant),
       ) ? (
         <TopologyTrafficWhatIf
-          key={`${tenant.id}:${user.id}:${contextID}:${selected?.id ?? ''}`}
-          contextID={contextID}
+          key={`${tenant.id}:${user.id}:${trafficContextID}:${selected?.id ?? ''}`}
+          contextID={trafficContextID}
+          noContexts={contexts.isSuccess && contextOptions.length === 0}
           node={selected}
           edges={edges}
           nodeLabels={nodeLabels}
@@ -1339,6 +1346,7 @@ function TopologyNode({
 
 function TopologySidePanel({
   selected,
+  nodeLabels,
   impact,
   isSimulating,
   simulationFailed,
@@ -1347,6 +1355,7 @@ function TopologySidePanel({
   onSimulate,
 }: {
   selected: TopoNode | null
+  nodeLabels: ReadonlyMap<string, string>
   impact: WhatIfImpact | null
   isSimulating: boolean
   simulationFailed: boolean
@@ -1472,7 +1481,14 @@ function TopologySidePanel({
         </CardBody>
       </Card>
 
-      {impact && <ImpactCard impact={impact} affectedIncidentID={affectedIncidentID} at={at} />}
+      {impact && (
+        <ImpactCard
+          impact={impact}
+          label={nodeLabels.get(impact.target)}
+          affectedIncidentID={affectedIncidentID}
+          at={at}
+        />
+      )}
       {simulationFailed && (
         <Card>
           <CardBody>
@@ -1488,10 +1504,12 @@ function TopologySidePanel({
  * routes, affected tests/services/incidents/SLOs, confidence, and gaps. */
 function ImpactCard({
   impact,
+  label,
   affectedIncidentID,
   at,
 }: {
   impact: WhatIfImpact
+  label?: string
   affectedIncidentID?: string
   at: string
 }) {
@@ -1523,15 +1541,10 @@ function ImpactCard({
       <Card>
         <CardHeader
           title="Predicted impact · observe-only dry-run"
-          description={`If ${impact.target} fails — a prediction, not execution or prevention.`}
+          description={`If ${label || impact.target} fails — a prediction, not execution or prevention.`}
         />
         <CardBody>
-          {nothing ? (
-            <p>
-              <strong>Nothing breaks.</strong> No path, test, service or prefix that probectl has
-              seen goes through it.
-            </p>
-          ) : null}
+          {nothing ? <TopologyNothingKnown target={impact.target} live={!at} /> : null}
           <div className={styles.safetyBar} aria-label="simulation safety">
             <Badge tone="warning">DRY-RUN</Badge>
             <Badge tone="neutral">OBSERVE ONLY</Badge>

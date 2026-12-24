@@ -18,6 +18,7 @@ import { defaultFetch, jsonResponse, pathOf } from './fetchStub'
 import { TenantReaderFrame } from './tenantReaderFrame'
 
 const contextID = '00000000-0000-4000-8000-000000000201'
+const otherContextID = '99999999-9999-4999-8999-999999999999'
 const tenantA = '00000000-0000-4000-8000-000000000101'
 const tenantB = '00000000-0000-4000-8000-000000000102'
 const from = '2026-11-24T12:00:00.000Z'
@@ -169,7 +170,12 @@ test('drops an in-flight traffic projection when the authenticated tenant change
       case '/v1/entity-contexts':
         return Promise.resolve(
           jsonResponse({
-            items: [{ context_id: contextID, site_label: 'Local site', vrf_label: 'Default' }],
+            items: [
+              { context_id: contextID, site_label: 'Local site', vrf_label: 'Default' },
+              ...(tenant === tenantB
+                ? [{ context_id: otherContextID, site_label: 'Other site', vrf_label: 'Default' }]
+                : []),
+            ],
             scope: { tenant_id: tenant },
           }),
         )
@@ -222,8 +228,9 @@ test('drops an in-flight traffic projection when the authenticated tenant change
   await act(async () => {
     finishFirst?.(jsonResponse({ traffic: traffic([port('first-tenant-port', 'out')]) }))
   })
+  // Of two networks nobody has chosen one in this tenant, and the other tenant's choice is gone.
   expect(
-    await screen.findByText('Select a routing context and a device or hop on the live topology.'),
+    await screen.findByText(/^Choose a routing context under History & filters/),
   ).toBeInTheDocument()
   expect(screen.queryByText('first-tenant-port')).not.toBeInTheDocument()
   expect(
@@ -238,4 +245,46 @@ test('drops an in-flight traffic projection when the authenticated tenant change
   expect(await screen.findByText('second-tenant-port')).toBeInTheDocument()
   expect(screen.queryByText('first-tenant-port')).not.toBeInTheDocument()
   expect(projectedRequests).toEqual([tenantA, tenantB])
+})
+
+test.each([
+  ['one network', [{ context_id: contextID, site_label: 'Main', vrf_label: 'default' }]],
+  ['none', []],
+])('who has %s need not choose one', async (_, items) => {
+  const fallback = defaultFetch()
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+    switch (pathOf(input)) {
+      case '/v1/entity-contexts':
+        return Promise.resolve(jsonResponse({ items, scope: { tenant_id: tenantA } }))
+      case '/v1/topology':
+        return Promise.resolve(
+          jsonResponse({ topology_running: true, nodes: [fromNode, toNode], edges }),
+        )
+      default:
+        return fallback(input, init)
+    }
+  })
+  render(
+    <Providers>
+      <MemoryRouter initialEntries={['/topology']}>
+        <TenantReaderFrame
+          tenant={tenantA}
+          permissions={['flow.read', 'entities.read', 'metrics.read', 'events.read']}
+        >
+          <TopologyPage />
+        </TenantReaderFrame>
+      </MemoryRouter>
+    </Providers>,
+  )
+  expect(await screen.findByText('Select a device or a hop in the graph.')).toBeInTheDocument()
+  await userEvent.click(await screen.findByRole('button', { name: 'device first router' }))
+  if (items.length > 0) {
+    expect(await screen.findByRole('button', { name: 'Simulate traffic impact' })).toBeEnabled()
+  } else {
+    expect(await screen.findByRole('link', { name: /^Declare one under/ })).toHaveAttribute(
+      'href',
+      '/admin?section=inventory',
+    )
+    expect(screen.queryByRole('button', { name: 'Simulate traffic impact' })).toBeNull()
+  }
 })
