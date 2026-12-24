@@ -167,6 +167,9 @@ func validateDevAuthMode(cfg *config.Config) error {
 // tenant boundary visible: migrations may run, then RLS/profile posture are
 // verified at the storage/query layer before any listener starts.
 func verifyServePosture(ctx context.Context, cfg *config.Config, db *store.DB, log *slog.Logger) error {
+	if err := waitForDatabase(ctx, db.Pool().Ping, databaseStartupWait, databaseStartupLook, log); err != nil {
+		return fmt.Errorf("reach the database: %w", err)
+	}
 	if cfg.MigrateOnBoot {
 		if err := runMigrations(ctx, cfg, db, log); err != nil {
 			return err
