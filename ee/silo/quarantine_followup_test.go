@@ -173,21 +173,22 @@ func TestSlowTenantNeverQuarantinesItsPlaneNeighbours(t *testing.T) {
 		}
 		return held
 	}
-	// The catch-up takes 95% of a budget, the proof 20 ms: both pass.
-	if held := run(&slowChecks{slowCatchUp: 190 * time.Millisecond}, 200*time.Millisecond); len(held) != 0 {
+	// The catch-up and the proof each take 60% of a budget: together more than one, and both pass.
+	// Each has 800 ms to spare, because a loaded machine wakes a sleeper late.
+	if held := run(&slowChecks{slowCatchUp: 1200 * time.Millisecond, slowProof: 1200 * time.Millisecond}, 2*time.Second); len(held) != 0 {
 		t.Fatalf("a slow but successful catch-up quarantined %+v", held)
 	}
 	// The catch-up overruns: only that tenant, as a slow catch-up with a
 	// timeout remedy.
-	held := run(&slowChecks{slowCatchUp: time.Second}, 100*time.Millisecond)
+	held := run(&slowChecks{slowCatchUp: time.Minute}, time.Second)
 	if len(held) != 1 || held[0].TenantID != "t-a-slow" || held[0].Reason != tenancy.QuarantineSchemaCatchUpFailed ||
 		!strings.Contains(held[0].Remedy, "PROBECTL_SILO_QUARANTINE_CHECK_TIMEOUT") {
 		t.Fatalf("catch-up overrun quarantined %+v; want only t-a-slow, schema catch-up, with the timeout remedy", held)
 	}
 	// The proof overruns (a lock wait): that tenant is unproven, not its
 	// plane unreachable, and its neighbor is still proven.
-	checks := &slowChecks{slowProof: time.Second}
-	held = run(checks, 100*time.Millisecond)
+	checks := &slowChecks{slowProof: time.Minute}
+	held = run(checks, time.Second)
 	if len(held) != 1 || held[0].TenantID != "t-a-slow" || held[0].Reason != tenancy.QuarantineReaderScopeUnproven {
 		t.Fatalf("proof overrun quarantined %+v; want only t-a-slow as reader_scope_unproven", held)
 	}
