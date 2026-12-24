@@ -361,21 +361,23 @@ func TestShippedModelAuthoringThroughAStandInModel(t *testing.T) {
 		view.ScreenshotName, view.ScreenshotAt = "FX-48-F45-model-authoring-"+theme, panel
 		testsupport.RenderUI(t, view)
 	}
-	// The model asks for private targets itself; creating its proposal does
-	// not carry that: model output is not consent.
+	// The model asks for private targets itself. That is not consent: the box
+	// stays empty, and nothing can be created before a person has ticked it.
+	const waits = "Tick the box first. A test asks inside your network only when you say so."
 	create := page
 	create.Theme, create.Expect = "light", []string{"Author with AI"}
 	create.Steps = []testsupport.RenderStep{
 		{Fill: panel + " form input", Value: "Check the build server at 10.20.30.40 over SSH"},
-		{Click: "Propose a test", Within: panel, ExpectWithin: panel, Expect: []string{"10.20.30.40:22", "I enabled private targets so it can run."}},
+		{Click: "Propose a test", Within: panel, ExpectWithin: panel, Expect: []string{"10.20.30.40:22", "I enabled private targets so it can run.", waits}},
+		{Click: "Let the test ask 10.20.30.40:22, an address inside your network", Role: "checkbox", Within: panel, ExpectWithin: panel, Absent: []string{waits}},
 		{Click: "Create test", Within: panel, Gone: true, ExpectWithin: "[data-targets-inventory]", Expect: []string{"Build server SSH"}},
 	}
 	create.ScreenshotName, create.ScreenshotAt = "FX-48-F45-model-authoring-created-light", "[data-targets-inventory]"
 	testsupport.RenderUI(t, create)
 	created := red.tests(t, st)
 	if len(created) != 1 || created[0].Name != "Build server SSH" || created[0].Type != "tcp" || created[0].Target != "10.20.30.40:22" ||
-		created[0].Params["allow_private_targets"] != "" || created[0].TenantID != red.id {
-		t.Fatalf("the confirmed test = %+v, want the reviewed TCP test without the model's private-target opt-in", created)
+		created[0].Params["allow_private_targets"] != "true" || created[0].TenantID != red.id {
+		t.Fatalf("the confirmed test = %+v, want the reviewed TCP test with the person's word for the private target", created)
 	}
 	if code, _ := st.Do(t, blue.cookie, http.MethodGet, "/v1/tests/"+created[0].ID, nil); code != http.StatusNotFound {
 		t.Fatalf("blue read red's test: %d", code)
