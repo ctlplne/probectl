@@ -189,4 +189,31 @@ describe('path vantages', () => {
     expect(await screen.findByText('Path to agent hq')).toBeInTheDocument()
     expect(screen.getByLabelText('Traced from')).toHaveDisplayValue('branch → hq')
   })
+
+  test('keeps no path back when the server cannot say who traced it', async () => {
+    const base = defaultFetch()
+    let asked = 0
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const p = pathOf(input)
+        if (p === '/v1/tests' && (init?.method ?? 'GET') === 'GET')
+          return jsonResponse({
+            items: [{ id: 't1', name: 'shop', type: 'http', target: 'https://shop.example/' }],
+          })
+        if (p === '/v1/tests/t1/path/vantages')
+          // Refused once, and then without an answer: the page asks again by itself.
+          return (asked += 1) === 1
+            ? jsonResponse({ error: { code: 'unavailable', message: 'try again' } }, 503)
+            : new Promise<Response>(() => {})
+        if (p === '/v1/tests/t1/path/history')
+          return jsonResponse({
+            items: [{ id: 'r1', observed_at: '2026-12-24T01:36:27Z', path: samplePath }],
+          })
+        return base(input, init)
+      }),
+    )
+    renderApp('/path', { me: { permissions: ['test.read'] } })
+    expect(await screen.findByText('Destination reached')).toBeInTheDocument()
+  })
 })
