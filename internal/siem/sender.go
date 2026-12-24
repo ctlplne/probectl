@@ -12,7 +12,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -175,8 +174,7 @@ func (h *HTTPSender) Send(ctx context.Context, payload []byte) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		// Request URLs can contain credentials outside the Authorization header.
-		return errors.New("siem: delivery transport failed")
+		return transportTrouble(err)
 	}
 	defer resp.Body.Close()
 	if bulkItems > 0 && resp.StatusCode/100 == 2 {
@@ -187,22 +185,22 @@ func (h *HTTPSender) Send(ctx context.Context, payload []byte) error {
 			} `json:"items"`
 		}
 		if err := json.NewDecoder(io.LimitReader(resp.Body, 16<<20)).Decode(&receipt); err != nil {
-			return fmt.Errorf("siem: invalid bulk receipt")
+			return &SendError{Trouble: TroubleReceipt}
 		}
 		if receipt.Errors == nil || *receipt.Errors || len(receipt.Items) != bulkItems {
-			return fmt.Errorf("siem: incomplete or failed bulk receipt")
+			return &SendError{Trouble: TroubleReceipt}
 		}
 		for _, item := range receipt.Items {
 			result, ok := item["index"]
 			if !ok || len(item) != 1 || result.Status/100 != 2 {
-				return fmt.Errorf("siem: bulk item not acknowledged")
+				return &SendError{Trouble: TroubleReceipt}
 			}
 		}
 	} else {
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 	}
 	if resp.StatusCode/100 != 2 {
-		return fmt.Errorf("siem: delivery returned HTTP %d", resp.StatusCode)
+		return &SendError{Trouble: TroubleStatus, Status: resp.StatusCode}
 	}
 	return nil
 }

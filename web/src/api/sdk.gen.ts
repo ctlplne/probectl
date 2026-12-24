@@ -5659,6 +5659,11 @@ export interface SIEMStatus {
   summary: string
   tls_required: boolean
   token_configured: boolean
+  trouble?: "certificate" | "name_not_found" | "refused" | "timeout" | "network" | "http_status" | "not_acknowledged"
+  trouble_http_status?: number
+  trouble_since?: string
+  waiting_events?: number
+  waiting_since?: string
 }
 
 export interface SLODefinition {

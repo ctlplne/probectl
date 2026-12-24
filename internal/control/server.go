@@ -52,6 +52,7 @@ import (
 	"github.com/ctlplne/probectl/internal/publicdata"
 	"github.com/ctlplne/probectl/internal/remediation"
 	"github.com/ctlplne/probectl/internal/rum"
+	"github.com/ctlplne/probectl/internal/siem"
 	"github.com/ctlplne/probectl/internal/slo"
 	"github.com/ctlplne/probectl/internal/store"
 	"github.com/ctlplne/probectl/internal/store/ebpfstore"
@@ -97,6 +98,8 @@ type Server struct {
 	// siemWorkerRunning is the local async threat sender's live state. The audit
 	// poller is a separate cluster singleton, so this is not a delivery receipt.
 	siemWorkerRunning func() bool
+	// siemFailing is why the SIEM took nothing of late, or nil.
+	siemFailing func() *siem.Failing
 
 	// Identity & access (S18). sessions + authn are nil when pool is nil (unit
 	// tests of operational endpoints); providers is always set (the SSO seam).

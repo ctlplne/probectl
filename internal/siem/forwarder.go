@@ -55,6 +55,7 @@ type Forwarder struct {
 
 	delivered atomic.Int64
 	retried   atomic.Int64
+	failing   atomic.Pointer[Failing]
 }
 
 // NewForwarder builds a forwarder over a formatter + sender.
@@ -74,6 +75,7 @@ func (fw *Forwarder) Deliver(ctx context.Context, e Event) error {
 	backoff := fw.cfg.RetryBackoff
 	for {
 		err := fw.sender.Send(ctx, payload)
+		fw.note(err)
 		if err == nil {
 			fw.delivered.Add(1)
 			return nil
@@ -114,6 +116,7 @@ func (fw *Forwarder) DeliverBatch(ctx context.Context, events []Event) error {
 	backoff := fw.cfg.RetryBackoff
 	for {
 		err := fw.sender.Send(ctx, payload)
+		fw.note(err)
 		if err == nil {
 			fw.delivered.Add(int64(len(events)))
 			return nil

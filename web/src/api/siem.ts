@@ -48,7 +48,23 @@ export interface SIEMStatus {
   /** Both streams wait in Postgres until the SIEM accepts them. */
   no_drop_delivery: boolean
   streams: SIEMStream[]
+  /** This tenant's audit records and security events that the SIEM has still to accept. */
+  waiting_events?: number
+  waiting_since?: string
+  /** Why the last delivery failed. Absent when it succeeded or nothing waits. */
+  trouble?: SIEMTrouble
+  trouble_http_status?: number
+  trouble_since?: string
 }
+
+export type SIEMTrouble =
+  | 'certificate'
+  | 'name_not_found'
+  | 'refused'
+  | 'timeout'
+  | 'network'
+  | 'http_status'
+  | 'not_acknowledged'
 
 interface SIEMStatusWire extends Omit<SIEMStatus, 'streams'> {
   streams?: SIEMStream[] | null

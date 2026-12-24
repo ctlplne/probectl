@@ -19,13 +19,17 @@ import {
   classifySurfaceTruth,
 } from '../../components'
 import { useSIEMStatus, type SIEMReason, type SIEMStatus } from '../../api/siem'
+import { formatInteger } from '../../i18n/number'
+import { useI18n } from '../../i18n/useI18n'
+import { DateTime } from '../../time/DateTime'
 
 /**
  * SIEMPostureCard (F26, DPR-254): the native surface for SIEM delivery posture
  * and tenant-routed forwarding. `GET /v1/siem/status` and `probectl siem status`
  * have always served this, and there was no screen — so an operator could not
  * see the configured destination and local threat worker state without
- * dropping to a terminal. This is not a delivery receipt.
+ * dropping to a terminal. Its first row says what the SIEM has still to accept of
+ * this tenant's events, and why.
  *
  * Everything here is posture, never a value: the server returns "is an endpoint
  * configured" and "is a token configured" as booleans plus scheme-free
@@ -38,7 +42,7 @@ interface PostureRow {
   id: string
   setting: string
   value: JSX.Element | string
-  meaning: string
+  meaning: JSX.Element | string
 }
 
 /**
@@ -110,14 +114,90 @@ function yesNo(on: boolean, yes: string, no: string) {
   return <StatusDot tone={on ? 'success' : 'neutral'} label={on ? yes : no} />
 }
 
-function postureRows(status: SIEMStatus): PostureRow[] {
+/** Why the SIEM took nothing, and what to do about it. */
+function troubleWords(status: SIEMStatus): string {
+  const host = status.endpoint_host ?? 'The SIEM'
+  switch (status.trouble) {
+    case 'certificate':
+      return `This server does not trust the certificate of ${host}. If your own authority signed it, name that authority with PROBECTL_SIEM_CA_FILE.`
+    case 'name_not_found':
+      return `The name ${host} leads nowhere. Check PROBECTL_SIEM_ENDPOINT.`
+    case 'refused':
+      return `Nothing listens at ${host}.`
+    case 'timeout':
+      return `${host} does not answer in time.`
+    case 'http_status': {
+      const code = status.trouble_http_status ?? 0
+      const check =
+        code === 401 || code === 403
+          ? ' Check PROBECTL_SIEM_TOKEN.'
+          : code === 404 || code === 405
+            ? ' Check the path in PROBECTL_SIEM_ENDPOINT.'
+            : code === 400 || code === 415
+              ? ' Check PROBECTL_SIEM_PRESET and PROBECTL_SIEM_FORMAT.'
+              : ''
+      return `${host} answers with status ${code}.${check}`
+    }
+    case 'not_acknowledged':
+      return `${host} did not confirm every event.`
+    default:
+      return `${host} cannot be reached.`
+  }
+}
+
+/** An event that waits this long is not on its way any more. */
+const LATE_MS = 5 * 60 * 1000
+
+function arrival(status: SIEMStatus, locale: string): Pick<PostureRow, 'value' | 'meaning'> {
+  const waiting = status.waiting_events
+  if (waiting === undefined) {
+    return {
+      value: <StatusDot tone="neutral" label="Not known" />,
+      meaning: 'What waits for this tenant could not be read.',
+    }
+  }
+  if (waiting === 0) {
+    return {
+      value: <StatusDot tone="success" label="Everything has arrived" />,
+      meaning: "The SIEM has accepted all of this tenant's audit records and security events.",
+    }
+  }
+  const events = `${formatInteger(waiting, locale)} ${waiting === 1 ? 'event waits' : 'events wait'}`
+  const since = status.waiting_since ? (
+    <>
+      The oldest waits since <DateTime value={status.waiting_since} />.{' '}
+    </>
+  ) : null
+  if (status.trouble) {
+    return {
+      value: <StatusDot tone="danger" label={`Not arriving: ${events}`} />,
+      meaning: (
+        <>
+          {troubleWords(status)} {since}Nothing is lost: they go out when it works.
+        </>
+      ),
+    }
+  }
+  const late = Date.now() - Date.parse(status.waiting_since ?? '') > LATE_MS
+  return {
+    value: <StatusDot tone={late ? 'warning' : 'success'} label={events} />,
+    meaning: late ? (
+      <>{since}Look at the log of the server that sends them.</>
+    ) : (
+      'They go out with the next round.'
+    ),
+  }
+}
+
+function postureRows(status: SIEMStatus, locale: string): PostureRow[] {
   return [
+    { id: 'arrival', setting: 'Arrival', ...arrival(status, locale) },
     {
       id: 'delivery',
       setting: 'Threat worker',
       value: yesNo(status.siem_running, 'Worker running', 'Worker not running'),
       meaning: status.siem_running
-        ? 'This replica’s async threat worker is alive. Check backlog and SIEM receipts for delivery.'
+        ? 'This server hands security events to the SIEM as they are found.'
         : 'This replica has no active async threat worker. Configuration alone cannot send threat signals.',
     },
     {
@@ -138,7 +218,7 @@ function postureRows(status: SIEMStatus): PostureRow[] {
       meaning:
         status.streams.length === 0
           ? 'No stream is configured for export from this deployment.'
-          : 'Both streams wait in the database, per tenant, until the SIEM accepts them. This status does not prove receipt.',
+          : 'Both wait in the database, per tenant, until the SIEM accepts them.',
     },
     {
       id: 'preset',
@@ -225,6 +305,7 @@ function postureRows(status: SIEMStatus): PostureRow[] {
 }
 
 export function SIEMPostureCard() {
+  const { locale } = useI18n()
   const { data, isPending, isError, error, refetch } = useSIEMStatus()
 
   const columns: Column<PostureRow>[] = [
@@ -243,7 +324,7 @@ export function SIEMPostureCard() {
     <Card>
       <CardHeader
         title="SIEM export posture"
-        description="Configured SIEM destination and this replica’s threat worker state. This is not a delivery receipt. The endpoint path and ingest token are never returned by the API."
+        description="Where this server sends audit records and security events, and whether they arrive. It never shows the endpoint's path or the token."
       />
       <CardBody>
         {isPending ? (
@@ -278,7 +359,7 @@ export function SIEMPostureCard() {
             <Table
               caption="SIEM delivery posture"
               columns={columns}
-              rows={postureRows(data)}
+              rows={postureRows(data, locale)}
               rowKey={(row) => row.id}
             />
           </>

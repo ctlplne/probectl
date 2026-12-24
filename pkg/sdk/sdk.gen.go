@@ -5857,6 +5857,11 @@ type SIEMStatus struct {
 	Summary               string   `json:"summary"`
 	TlsRequired           bool     `json:"tls_required"`
 	TokenConfigured       bool     `json:"token_configured"`
+	Trouble               string   `json:"trouble,omitempty"`
+	TroubleHttpStatus     int      `json:"trouble_http_status,omitempty"`
+	TroubleSince          string   `json:"trouble_since,omitempty"`
+	WaitingEvents         int      `json:"waiting_events,omitempty"`
+	WaitingSince          string   `json:"waiting_since,omitempty"`
 }
 
 type SLODefinition struct {

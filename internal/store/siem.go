@@ -159,6 +159,21 @@ func (SIEMDelivery) ReleaseClaim(ctx context.Context, s tenancy.Scope, owner str
 	return err
 }
 
+// maxWaitingCount bounds how many audit records Waiting counts. "10000" then means that or more.
+const maxWaitingCount = 10_000
+
+// Waiting reports how many audit records the SIEM has still to accept, and how long the oldest waits.
+func (SIEMDelivery) Waiting(ctx context.Context, s tenancy.Scope) (n int64, oldest time.Duration, err error) {
+	var seconds float64
+	err = s.Q.QueryRow(ctx, `
+		SELECT count(*), coalesce(extract(epoch FROM now() - min(created_at)), 0)
+		  FROM (SELECT created_at FROM audit_events
+		         WHERE tenant_id = $1 AND seq > coalesce((SELECT last_seq FROM siem_delivery WHERE tenant_id = $1), 0)
+		         ORDER BY seq LIMIT $2) waiting`,
+		s.Tenant.String(), maxWaitingCount).Scan(&n, &seconds)
+	return n, max(time.Duration(seconds*float64(time.Second)), 0), err
+}
+
 // SIEMQueue holds a tenant's security events until the SIEM has accepted them.
 // Row security confines every row to the caller's tenant.
 type SIEMQueue struct{}

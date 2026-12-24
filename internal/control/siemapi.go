@@ -7,6 +7,7 @@
 package control
 
 import (
+	"context"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -15,6 +16,8 @@ import (
 
 	"github.com/ctlplne/probectl/internal/config"
 	"github.com/ctlplne/probectl/internal/siem"
+	"github.com/ctlplne/probectl/internal/store"
+	"github.com/ctlplne/probectl/internal/tenancy"
 )
 
 const (
@@ -42,11 +45,23 @@ type siemStatus struct {
 	TLSRequired           bool     `json:"tls_required"`
 	NoDropDelivery        bool     `json:"no_drop_delivery"`
 	Streams               []string `json:"streams"`
+
+	// What the SIEM has still to accept of this tenant's own audit records and security events, and
+	// since when the oldest waits. Absent when that could not be read.
+	WaitingEvents *int64     `json:"waiting_events,omitempty"`
+	WaitingSince  *time.Time `json:"waiting_since,omitempty"`
+	// Why this server's last delivery failed, since when, and the status that the SIEM answered with.
+	Trouble       siem.Trouble `json:"trouble,omitempty"`
+	TroubleStatus int          `json:"trouble_http_status,omitempty"`
+	TroubleSince  *time.Time   `json:"trouble_since,omitempty"`
 }
 
-func (s *Server) handleSIEMStatus(w http.ResponseWriter, _ *http.Request) error {
+func (s *Server) handleSIEMStatus(w http.ResponseWriter, r *http.Request) error {
 	status := siemStatusFromConfig(s.cfg)
 	status.SIEMRunning = status.Configured && s.siemWorkerRunning != nil && s.siemWorkerRunning()
+	if status.Configured && s.pool != nil {
+		s.readSIEMDelivery(r, &status)
+	}
 	writeJSON(w, http.StatusOK, status)
 	return nil
 }
@@ -56,6 +71,43 @@ func (s *Server) handleSIEMStatus(w http.ResponseWriter, _ *http.Request) error 
 func (s *Server) WithSIEMRunningProbe(probe func() bool) *Server {
 	s.siemWorkerRunning = probe
 	return s
+}
+
+// WithSIEMFailingProbe binds the reason of the last failed delivery to the status API.
+func (s *Server) WithSIEMFailingProbe(probe func() *siem.Failing) *Server {
+	s.siemFailing = probe
+	return s
+}
+
+// readSIEMDelivery adds what waits for the caller's tenant, and why. The destination is the same for
+// every tenant, so its state gives nobody's data away; how much waits is read as the tenant.
+func (s *Server) readSIEMDelivery(r *http.Request, status *siemStatus) {
+	var records, events int64
+	var recordsFor, eventsFor time.Duration
+	if err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) (err error) {
+		if records, recordsFor, err = (store.SIEMDelivery{}).Waiting(ctx, sc); err != nil {
+			return err
+		}
+		events, eventsFor, err = (store.SIEMQueue{}).Waiting(ctx, sc)
+		return err
+	}); err != nil {
+		s.log.Warn("siem status: what waits for the tenant could not be read", "error", err)
+		return
+	}
+	waiting := records + events
+	status.WaitingEvents = &waiting
+	if waiting == 0 {
+		return
+	}
+	since := time.Now().Add(-max(recordsFor, eventsFor)).UTC()
+	status.WaitingSince = &since
+	if s.siemFailing == nil {
+		return
+	}
+	if failing := s.siemFailing(); failing != nil {
+		began := failing.Since.UTC()
+		status.Trouble, status.TroubleStatus, status.TroubleSince = failing.Trouble, failing.Status, &began
+	}
 }
 
 func siemStatusFromConfig(cfg *config.Config) siemStatus {

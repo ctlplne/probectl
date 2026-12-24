@@ -37472,6 +37472,39 @@
             "type": "boolean",
             "description": "TLS is required for remote endpoints; loopback HTTP is the explicit exception."
           },
+          "waiting_events": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0,
+            "description": "How many of this tenant's audit records and security events the SIEM has still to accept. Audit records count up to 10000. Absent when it could not be read."
+          },
+          "waiting_since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Since when the oldest of them waits."
+          },
+          "trouble": {
+            "type": "string",
+            "enum": [
+              "certificate",
+              "name_not_found",
+              "refused",
+              "timeout",
+              "network",
+              "http_status",
+              "not_acknowledged"
+            ],
+            "description": "Why the last delivery of the server that answers failed. Absent when it succeeded or nothing waits."
+          },
+          "trouble_http_status": {
+            "type": "integer",
+            "description": "The status that the SIEM answered with, when trouble is http_status."
+          },
+          "trouble_since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Since when deliveries fail."
+          },
           "no_drop_delivery": {
             "type": "boolean",
             "description": "Both streams wait in Postgres until the SIEM accepts them; none are dropped and a restart loses none."

@@ -1038,6 +1038,7 @@ func (rt *serveRuntime) startSIEM() error {
 	queue.RegisterMetrics(rt.srv.Metrics())
 	rt.siemSink = queue
 	rt.srv.WithSIEMRunningProbe(queue.Running)
+	rt.srv.WithSIEMFailingProbe(fwd.Failing)
 	rt.g.Go(func() error { return fwd.Run(rt.gctx) }) // events the database could not take
 	rt.g.Go(func() error { return queue.Run(rt.gctx) })
 	poller := control.NewSIEMAuditPoller(rt.db.Pool(), fwd, rt.cfg.SIEMRedactKeys, rt.cfg.SIEMAuditIdentity != "pseudonymize", rt.cfg.SIEMPollInterval, rt.log).

@@ -72,7 +72,9 @@ starts. Three checks guard it:
   when your SIEM uses a private issuer. Config load rejects an unreadable or
   certificate-less file; delivery verifies the certificate and hostname against
   that bundle. An `http` endpoint cannot use a CA bundle and is rejected when
-  this key is set. A nonempty bundle replaces the system trust roots. Mount it into
+  this key is set. A nonempty bundle replaces the system trust roots. On the
+  [trial](getting-started.md), put the file into `deploy/compose/trial-files/` and name it
+  `/trial/<file>`. Elsewhere, mount it into
   the control-plane container through [Helm](glossary.md#helm) `control.extraVolumes` and
   `control.extraVolumeMounts`, or a Compose volume override.
 - **The builder.** With export disabled, it returns without logging. With export
@@ -513,7 +515,7 @@ carries the action `bgp.possible_hijack` and `cat=threat` (test
 
 ## Check delivery posture
 
-`GET /v1/siem/status` answers "is this being forwarded, and to what". It needs
+`GET /v1/siem/status` answers "is this being forwarded, to what, and does it arrive". It needs
 the `diagnostics.read` permission, which migration
 [`0034_diagnostics.sql`](../migrations/0034_diagnostics.sql) grants to the
 default tenant's `admin` role ([`v1.go`](../internal/control/v1.go) line 155). The same
@@ -529,7 +531,9 @@ path or query. The handler is [`siemapi.go`](../internal/control/siemapi.go).
 | --- | --- |
 | `id`, `name`, `summary` | the fixed identifiers `siem` and `SIEM export`, and a one-line text for the current `reason` |
 | `enabled` | `PROBECTL_SIEM_ENABLED` is set |
-| `configured`, `siem_running` | `configured` means enabled with an allowed endpoint and format. `siem_running` reads the local async threat worker's live state; it is false before the worker starts or after it stops. The audit poller is a separate cluster singleton. Neither field proves SIEM receipt |
+| `configured`, `siem_running` | `configured` means enabled with an allowed endpoint and format. `siem_running` reads the local async threat worker's live state; it is false before the worker starts or after it stops. The audit poller is a separate cluster singleton. Whether events arrive is in the next two rows |
+| `waiting_events`, `waiting_since` | how many of this tenant's audit records and security events the SIEM has still to accept, and since when the oldest waits. A few are normal: they go out with the next round. Audit records count up to 10,000. Both are absent when they could not be read |
+| `trouble`, `trouble_http_status`, `trouble_since` | why the last delivery failed: `certificate` (not one that this server trusts), `name_not_found`, `refused` (nothing listens there), `timeout`, `network`, `http_status` with the status, or `not_acknowledged`. Absent when it succeeded or nothing waits. With several control planes, only the one that sends knows it |
 | `reason` | `disabled`, `missing_endpoint`, `insecure_endpoint`, `invalid_format` or `configured` |
 | `preset`, `format` | the resolved preset and wire format |
 | `endpoint_configured`, `endpoint_tls_configured`, `endpoint_host` | whether an endpoint is set, whether it actually uses HTTPS, and its `host:port`; loopback HTTP is allowed but reports TLS as false |
@@ -539,8 +543,9 @@ path or query. The handler is [`siemapi.go`](../internal/control/siemapi.go).
 | `streams` | always `["audit","threat"]` |
 | `tls_required`, `no_drop_delivery` | TLS is required for remote endpoints, with a loopback HTTP exception. `no_drop_delivery` says that both streams wait in Postgres and are never dropped |
 
-The reply carries no counters. It cannot tell you that the SIEM rejected
-events. For that, read the backlog gauges on `/metrics`, which the poller
+The Admin screen puts this into words in its first row, **Arrival**: "Everything has
+arrived", or "Not arriving: 41 events wait" with the cause and the setting to check.
+To alert on it, use the backlog gauges on `/metrics`, which the poller
 registers, as totals and never per tenant
 ([`siem.go`](../internal/control/siem.go) lines 321 to 334):
 

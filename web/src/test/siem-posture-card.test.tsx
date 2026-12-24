@@ -5,7 +5,7 @@
 // each version converts to the Mozilla Public License 2.0.
 
 import { describe, expect, test, vi } from 'vitest'
-import { screen, waitFor } from '@testing-library/react'
+import { screen, within, waitFor } from '@testing-library/react'
 import { renderApp } from './renderApp'
 import { defaultFetch, jsonResponse, pathOf } from './fetchStub'
 import type { SIEMStatus } from '../api/siem'
@@ -78,7 +78,54 @@ describe('SIEM delivery posture card', () => {
     expect(await screen.findByText(/Threat worker not running/i)).toBeInTheDocument()
     const table = await screen.findByRole('table', { name: /SIEM delivery posture/i })
     expect(table).toHaveTextContent('Worker not running')
-    expect(table).toHaveTextContent(/not prove receipt/i)
+    // A server without the count does not pretend that all is well.
+    expect(within(table).getByText('Not known')).toBeInTheDocument()
+  })
+
+  test.each<[string, Partial<SIEMStatus>, RegExp, RegExp]>([
+    [
+      'everything has arrived',
+      { waiting_events: 0 },
+      /Everything has arrived/,
+      /accepted all of this tenant's audit records/,
+    ],
+    [
+      'a few are on their way',
+      { waiting_events: 3, waiting_since: new Date().toISOString() },
+      /3 events wait/,
+      /go out with the next round/,
+    ],
+    [
+      'one waits for hours, and this server knows no cause',
+      { waiting_events: 1, waiting_since: '2026-12-24T01:00:00Z' },
+      /1 event waits/,
+      /The oldest waits since Dec 24, 2026.*Look at the log/,
+    ],
+    [
+      'a private authority',
+      { waiting_events: 41, waiting_since: '2026-12-24T01:00:00Z', trouble: 'certificate' },
+      /Not arriving: 41 events wait/,
+      /does not trust the certificate of siem\.probectl\.test:8088.*PROBECTL_SIEM_CA_FILE/,
+    ],
+    [
+      'a wrong token',
+      { waiting_events: 41, trouble: 'http_status', trouble_http_status: 403 },
+      /Not arriving: 41 events wait/,
+      /answers with status 403\. Check PROBECTL_SIEM_TOKEN\..*Nothing is lost/,
+    ],
+    [
+      'nothing listens',
+      { waiting_events: 41, trouble: 'refused' },
+      /Not arriving/,
+      /Nothing listens at siem\.probectl\.test:8088/,
+    ],
+  ])('says whether events arrive: %s', async (_name, status, value, meaning) => {
+    vi.stubGlobal('fetch', siemFetch(status))
+    renderApp('/admin?section=data', { me: { permissions: ['threat.read'] } })
+    const table = await screen.findByRole('table', { name: /SIEM delivery posture/i })
+    const row = within(table).getByText('Arrival').closest('tr')!
+    expect(row).toHaveTextContent(value)
+    expect(row).toHaveTextContent(meaning)
   })
 
   test('the loopback HTTP exception reports the absence of TLS', async () => {
