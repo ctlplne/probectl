@@ -128,6 +128,33 @@ async function askAndRender(response = answer) {
   return calls
 }
 
+describe('an answer that looked for no cause', () => {
+  test('is called an answer, and claims no confidence in a cause', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input).includes('/v1/ai/ask')
+          ? jsonResponse({
+              ...answer,
+              root_cause: 'Both tests pass. No incident is open. Both agents are online.',
+              investigation_plan: undefined,
+              findings: [
+                { statement: 'The agent hq is online.', citations: [{ evidence_id: 'E1' }] },
+              ],
+              evidence: [{ id: 'E1', domain: 'entities', plane: 'agents', title: 'hq' }],
+            })
+          : jsonResponse({ items: [] }),
+      ),
+    )
+    renderApp('/ask')
+    await userEvent.click(await screen.findByRole('button', { name: 'What is wrong right now?' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Ask' }))
+    expect(await screen.findByRole('heading', { name: 'Answer' })).toBeInTheDocument()
+    expect(screen.queryByRole('heading', { name: 'Root cause' })).toBeNull()
+    expect(screen.queryByText(/confidence in the cause/)).toBeNull()
+  })
+})
+
 describe('AI assistant surface', () => {
   test('renders a cited, trust-cued answer and submits feedback', async () => {
     await askAndRender()

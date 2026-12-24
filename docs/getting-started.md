@@ -187,8 +187,8 @@ What to try first:
    [incident](glossary.md#incident). Open it and choose **Explain this incident**. With the
    samples added, it names their release as a suspect. [Alerting](alerting.md#channels)
    shows how to send alerts to Slack, Teams, PagerDuty, Opsgenie or your own webhook.
-4. **Ask**, with "What caused the latest incident?": the built-in assistant
-   answers with its evidence, and sends nothing anywhere.
+4. **Ask**, with "What is wrong right now?" and then "What caused the latest incident?":
+   the built-in assistant answers with its evidence, and sends nothing anywhere.
 5. **Admin → Data & retention → AI outside probectl**, then connect your own AI
    app over [MCP](glossary.md#mcp) ([how](mcp.md)) with a token from `./scripts/trial.sh token`.
 

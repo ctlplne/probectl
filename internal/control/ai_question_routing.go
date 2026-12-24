@@ -30,7 +30,8 @@ const (
 )
 
 // answerQuestion routes a question before analysis. A traffic question is
-// answered from the tenant's flow records; any other question goes to
+// answered from the tenant's flow records, and one about how things are now
+// from its tests, agents and incidents; any other question goes to
 // root-cause analysis, with a test named in the question resolved to that
 // test's host so the evidence is about it rather than the whole tenant.
 func (s *Server) answerQuestion(ctx context.Context, r *http.Request, p *auth.Principal, q ai.Question) (ai.Answer, error) {
@@ -47,6 +48,9 @@ func (s *Server) answerQuestion(ctx context.Context, r *http.Request, p *auth.Pr
 			return ai.TrafficAnswer(ai.NewAnswerID(), p.TenantID, q.Text, by, trafficQuestionWindow, traffic), nil
 		}
 		s.log.Warn("traffic question: flow read failed; answering by analysis", "error", err)
+	}
+	if ans, ok := s.answerState(ctx, r, p, q); ok {
+		return ans, nil
 	}
 	if !hasSubjectAnchor(q.Subject) && s.permitted(ctx, p, permTestRead) {
 		if target := s.testNamedIn(r, q.Text); target != "" {

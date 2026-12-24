@@ -1,0 +1,500 @@
+// SPDX-License-Identifier: BUSL-1.1
+//
+// Use of this source code is governed by the Business Source License 1.1
+// in the LICENSE file at the root of this repository; on its Change Date
+// each version converts to the Mozilla Public License 2.0.
+
+package ai
+
+import (
+	"fmt"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+)
+
+// Root-cause analysis explains a failure. It has no answer to "which of my tests fail?" or "is the
+// path between hq and branch healthy?", and would name the loudest fault of the day instead. Such
+// a question is answered from the tests, the agents and the incidents themselves, as the console's
+// own pages show them.
+
+// StateQuestion is what a question about how things are now asks for.
+type StateQuestion struct {
+	Tests, Agents, Incidents bool // what it is about
+	All                      bool // about all of them, and not only about something that it names
+	Why                      bool // it wants the cause as well
+}
+
+var (
+	reWhichOf   = regexp.MustCompile(`\b(?:which|what|any|all|both|how many|every|each|list|show)\b.*\b(?:tests?|agents?|incidents?)\b`)
+	reCondition = regexp.MustCompile(`\b(?:fail|fails|failing|failed|broken|down|offline|online|up|work|works|working|pass|passes|passing|healthy|unhealthy|ok|okay|fine|open|active|wrong|reachable|unreachable|responding|alright)\b`)
+	reEvery     = regexp.MustCompile(`\b(?:everything|anything|something|nothing|all well)\b`)
+	reWhatIs    = regexp.MustCompile(`\bwhat(?:'s| is| are)? (?:currently |now )?(?:failing|down|broken|wrong|offline)\b`)
+	reCauseWord = regexp.MustCompile(`\b(?:why|causes?|caused|causing|reasons?|explain|changed|happened)\b`)
+	reAsksHow   = regexp.MustCompile(`^(?:is|are|does|do|can|how|what's|what is|what are|show|give|tell)\b`)
+	reMeasured  = regexp.MustCompile(`\b(?:how (?:fast|slow|quick|quickly|long|well|healthy|good|bad)|latency|round[- ]?trip|response time|rtt|loss|jitter|delay|status|state|health|slow|fast)\b`)
+)
+
+// AsksForState says whether a question is about how things are now rather than why, and what it
+// is about. "Which tests fail, and why?" wants the list first.
+func AsksForState(text string) (StateQuestion, bool) {
+	t := strings.ToLower(strings.TrimSpace(text))
+	why := reCauseWord.MatchString(t)
+	if strings.HasPrefix(t, "why") || strings.Contains(t, "wrong with") {
+		return StateQuestion{}, false
+	}
+	about := StateQuestion{Why: why}
+	about.Tests, about.Agents, about.Incidents = strings.Contains(t, "test"), strings.Contains(t, "agent"), strings.Contains(t, "incident")
+	if !about.Tests && !about.Agents && !about.Incidents {
+		about.Tests, about.Agents, about.Incidents = true, true, true
+	}
+	switch {
+	case reWhichOf.MatchString(t) && reCondition.MatchString(t):
+		about.All = true
+		return about, true
+	case why:
+		return StateQuestion{}, false
+	case reWhatIs.MatchString(t), reEvery.MatchString(t) && reCondition.MatchString(t):
+		about.All = true
+		return about, true
+	default:
+		return about, reAsksHow.MatchString(t) && (reMeasured.MatchString(t) || reCondition.MatchString(t))
+	}
+}
+
+// State is how the tenant's things are now. What the caller may not read is nil, and what the
+// question names is in Named.
+type State struct {
+	Tests     []TestState
+	Agents    []AgentState
+	Incidents []IncidentState
+	Named     []string
+	More      bool // there are more tests than were read
+}
+
+// TestState is one test with the newest result of each agent that runs it.
+type TestState struct {
+	ID, Name, Kind, Target string
+	Off                    bool
+	Refused                string // why no agent runs it
+	Problem                string // why it fails, in words
+	Results                []TestReading
+	Last                   time.Time // its newest result, when that is too old to say how it is now
+}
+
+// TestReading is what one agent measured last.
+type TestReading struct {
+	Agent  string
+	Works  bool
+	Millis float64
+	Loss   *float64
+	At     time.Time
+}
+
+// AgentState is one agent. LastSeen is zero for one that never connected.
+type AgentState struct {
+	ID, Name string
+	Online   bool
+	LastSeen time.Time
+}
+
+// IncidentState is one open incident.
+type IncidentState struct {
+	ID, Title, Severity string
+	Started             time.Time
+}
+
+const (
+	maxStateEvidence = 50
+	maxStateFindings = 6
+	maxStateNames    = 3
+)
+
+// failing counts the agents for which the test fails.
+func (t TestState) failing() int {
+	n := 0
+	for _, r := range t.Results {
+		if !r.Works {
+			n++
+		}
+	}
+	return n
+}
+
+// rank puts what needs a look first: what fails, what does not run, what has no result, what works.
+func (t TestState) rank() int {
+	switch {
+	case t.Off:
+		return 4
+	case t.failing() > 0:
+		return 0
+	case len(t.Results) == 0 && t.Refused != "":
+		return 1
+	case len(t.Results) == 0:
+		return 2
+	default:
+		return 3
+	}
+}
+
+func (t TestState) lastRun() time.Time {
+	var at time.Time
+	for _, r := range t.Results {
+		if r.At.After(at) {
+			at = r.At
+		}
+	}
+	return at
+}
+
+// sentence says how the test is.
+func (t TestState) sentence(now time.Time) string {
+	switch t.rank() {
+	case 0:
+		on := ""
+		if len(t.Results) > 1 {
+			on = fmt.Sprintf(" on %d of %d agents", t.failing(), len(t.Results))
+		}
+		if t.Problem == "" {
+			return fmt.Sprintf("%s fails%s.", quoted(t.Name), on)
+		}
+		return fmt.Sprintf("%s fails%s: %s.", quoted(t.Name), on, t.Problem)
+	case 1:
+		return fmt.Sprintf("%s does not run: %s.", quoted(t.Name), t.Refused)
+	case 2:
+		if long := lasting(now.Sub(t.Last)); !t.Last.IsZero() && long != "" {
+			return quoted(t.Name) + " has had no result for " + long + "."
+		}
+		return quoted(t.Name) + " has no result yet."
+	case 4:
+		return quoted(t.Name) + " is switched off."
+	}
+	return fmt.Sprintf("%s works: %s, measured %s.", quoted(t.Name), t.measured(), ago(now.Sub(t.lastRun())))
+}
+
+// answered says how fast a kind of test was, with a place for the time.
+var answered = map[string]string{
+	"icmp": "%s there and back", "agent": "%s there and back", "udp": "%s there and back",
+	"tcp": "it connects in %s", "browser": "it loads in %s",
+}
+
+// measured gives the times of up to three agents, or else their mean, and the worst loss.
+func (t TestState) measured() string {
+	form := answered[t.Kind]
+	if form == "" {
+		form = "it answers in %s"
+	}
+	var parts []string
+	var sum float64
+	var lost *float64
+	for i, r := range t.Results {
+		sum += r.Millis
+		if r.Loss != nil && (lost == nil || *r.Loss > *lost) {
+			lost = r.Loss
+		}
+		said := millis(r.Millis)
+		if i == 0 {
+			said = fmt.Sprintf(form, said)
+		}
+		if len(t.Results) > 1 && r.Agent != "" {
+			said += " from " + r.Agent
+		}
+		parts = append(parts, said)
+	}
+	if len(parts) > maxStateNames {
+		parts = []string{fmt.Sprintf(form, millis(sum/float64(len(t.Results)))) + fmt.Sprintf(" on average from %d agents", len(t.Results))}
+	}
+	switch {
+	case lost == nil:
+	case *lost <= 0:
+		parts = append(parts, "nothing lost")
+	case *lost < 0.01:
+		parts = append(parts, fmt.Sprintf("%.1f%% lost", *lost*100))
+	default:
+		parts = append(parts, fmt.Sprintf("%.0f%% lost", *lost*100))
+	}
+	return strings.Join(parts, ", ")
+}
+
+func millis(ms float64) string {
+	switch {
+	case ms >= 1000:
+		return fmt.Sprintf("%.1f s", ms/1000)
+	case ms >= 100:
+		return fmt.Sprintf("%.0f ms", ms)
+	case ms < 0.05:
+		return "less than 0.1 ms"
+	default:
+		return fmt.Sprintf("%.1f ms", ms)
+	}
+}
+
+// lasting is a time in one unit, such as "3 hours", and "" for less than a second.
+func lasting(d time.Duration) string {
+	for _, unit := range []struct {
+		long time.Duration
+		name string
+	}{{24 * time.Hour, "day"}, {time.Hour, "hour"}, {time.Minute, "minute"}, {time.Second, "second"}} {
+		if n := int(d / unit.long); n >= 2 || n == 1 && unit.long < time.Hour {
+			return fmt.Sprintf("%d %s", n, plural(n, unit.name))
+		}
+	}
+	return ""
+}
+
+func ago(d time.Duration) string {
+	if long := lasting(d); long != "" {
+		return long + " ago"
+	}
+	return "just now"
+}
+
+func plural(n int, word string) string {
+	if n == 1 {
+		return word
+	}
+	return word + "s"
+}
+
+// listed joins at most three items, and says how many more there are.
+func listed(items []string) string {
+	if more := len(items) - maxStateNames; more > 0 {
+		items = append(slices.Clone(items[:maxStateNames]), fmt.Sprintf("%d more", more))
+	}
+	if len(items) < 2 {
+		return strings.Join(items, "")
+	}
+	return strings.Join(items[:len(items)-1], ", ") + " and " + items[len(items)-1]
+}
+
+// every says "the test", "both tests" or "all 5 tests".
+func every(n int, word string) string {
+	switch n {
+	case 1:
+		return "the " + word
+	case 2:
+		return "both " + word + "s"
+	default:
+		return fmt.Sprintf("all %d %ss", n, word)
+	}
+}
+
+func capital(s string) string { return strings.ToUpper(s[:1]) + s[1:] }
+
+func testsSummary(tests []TestState, more bool, now time.Time) string {
+	byRank := map[int][]string{}
+	count, silentWord := 0, "yet"
+	for _, t := range tests {
+		rank := t.rank()
+		if rank == 4 {
+			continue
+		}
+		count++
+		said := quoted(t.Name)
+		switch reason := t.Problem; {
+		case rank == 0 && reason != "":
+			said += " (" + reason + ")"
+		case rank == 1:
+			said += " (" + t.Refused + ")"
+		case rank == 2 && !t.Last.IsZero():
+			said, silentWord = said+" (the last one was "+ago(now.Sub(t.Last))+")", "now"
+		}
+		byRank[rank] = append(byRank[rank], said)
+	}
+	if count == 0 {
+		return "No test is switched on."
+	}
+	of := fmt.Sprint(count)
+	if more {
+		of = "the first " + of
+	}
+	var out []string
+	if fails := byRank[0]; len(fails) == 1 && count == 1 {
+		out = append(out, "The only test fails: "+fails[0]+".")
+	} else if len(fails) > 0 {
+		out = append(out, fmt.Sprintf("%d of %s %s: %s.", len(fails), of+" "+plural(count, "test"), map[bool]string{true: "fails", false: "fail"}[len(fails) == 1], listed(fails)))
+	}
+	if refused := byRank[1]; len(refused) > 0 {
+		out = append(out, fmt.Sprintf("%d %s: %s.", len(refused), map[bool]string{true: "does not run", false: "do not run"}[len(refused) == 1], listed(refused)))
+	}
+	if silent := byRank[2]; len(silent) > 0 {
+		out = append(out, fmt.Sprintf("%d %s no result %s: %s.", len(silent), map[bool]string{true: "has", false: "have"}[len(silent) == 1], silentWord, listed(silent)))
+	}
+	switch works := len(byRank[3]); {
+	case works == count && count == 1:
+		out = append(out, "The only test passes.")
+	case works == count:
+		out = append(out, capital(every(count, "test"))+" pass.")
+	case works > 0:
+		out = append(out, fmt.Sprintf("%d %s.", works, map[bool]string{true: "passes", false: "pass"}[works == 1]))
+	}
+	return strings.Join(out, " ")
+}
+
+func (a AgentState) sentence(now time.Time) string {
+	switch {
+	case a.Online:
+		return "The agent " + a.Name + " is online."
+	case a.LastSeen.IsZero():
+		return "The agent " + a.Name + " has never connected."
+	default:
+		return "The agent " + a.Name + " is offline. It was last heard from " + ago(now.Sub(a.LastSeen)) + "."
+	}
+}
+
+func agentsSummary(agents []AgentState, now time.Time) string {
+	var offline []string
+	count := 0
+	for _, a := range agents {
+		if !a.Online && a.LastSeen.IsZero() {
+			continue // it never connected, so it is not missing
+		}
+		count++
+		if !a.Online {
+			offline = append(offline, a.Name+" (last heard from "+ago(now.Sub(a.LastSeen))+")")
+		}
+	}
+	switch {
+	case count == 0:
+		return "No agent has connected yet."
+	case len(offline) > 0:
+		return fmt.Sprintf("%d of %d %s offline: %s.", len(offline), count, map[bool]string{true: "agents is", false: "agents are"}[len(offline) == 1], listed(offline))
+	case count == 1:
+		return "The only agent is online."
+	default:
+		return capital(every(count, "agent")) + " are online."
+	}
+}
+
+func incidentsSummary(incidents []IncidentState) string {
+	names := make([]string, len(incidents))
+	for i, inc := range incidents {
+		names[i] = quoted(inc.Title)
+	}
+	switch len(incidents) {
+	case 0:
+		return "No incident is open."
+	case 1:
+		return "1 incident is open: " + names[0] + "."
+	default:
+		return fmt.Sprintf("%d incidents are open: %s.", len(incidents), listed(names))
+	}
+}
+
+// StateAnswer words the answer. Every statement cites the test, agent or incident that it is
+// about.
+func StateAnswer(id, tenant, question string, st State, now time.Time) Answer {
+	ans := Answer{
+		ID: id, Tenant: tenant, Question: question, Model: "builtin", Confidence: ConfidenceHigh, RootCauseGrounded: true,
+		Reasoning: ReasoningProvenance{Adapter: "builtin", Execution: ReasoningBuiltin, EgressConsent: ConsentNotRequired},
+		Findings:  []Finding{}, Evidence: []Evidence{},
+	}
+	prefix := sessionIDPrefix()
+	cite := func(e Evidence, statement string) {
+		if len(ans.Evidence) >= maxStateEvidence {
+			return
+		}
+		e.ID = fmt.Sprintf("E%s-%d", prefix, len(ans.Evidence)+1)
+		ans.Evidence = append(ans.Evidence, e)
+		ans.RootCauseCitations = append(ans.RootCauseCitations, Citation{EvidenceID: e.ID})
+		if len(ans.Findings) < maxStateFindings {
+			ans.Findings = append(ans.Findings, Finding{Statement: statement, Citations: []Citation{{EvidenceID: e.ID}}})
+		}
+	}
+	tests := slices.Clone(st.Tests)
+	slices.SortStableFunc(tests, func(a, b TestState) int { return a.rank() - b.rank() })
+	var said []string
+	switch {
+	case len(st.Named) > 0:
+		for _, a := range st.Agents {
+			said = append(said, a.sentence(now))
+		}
+		if len(tests) == 1 {
+			said = append(said, tests[0].sentence(now))
+			break
+		}
+		if len(tests) > 1 {
+			said = append(said, fmt.Sprintf("%d tests are about %s. %s", len(tests), listed(st.Named), testsSummary(tests, false, now)))
+		} else if len(st.Named) > 1 {
+			said = append(said, "No test runs between "+listed(st.Named)+".")
+		}
+		told := 0
+		for _, t := range tests {
+			if t.rank() == 3 && told < maxStateNames {
+				said, told = append(said, t.sentence(now)), told+1
+			}
+		}
+	default:
+		if st.Tests != nil {
+			said = append(said, testsSummary(tests, st.More, now))
+		}
+		if st.Incidents != nil {
+			said = append(said, incidentsSummary(st.Incidents))
+		}
+		if st.Agents != nil {
+			said = append(said, agentsSummary(st.Agents, now))
+		}
+	}
+	ans.RootCause = strings.Join(said, " ")
+	for _, t := range tests {
+		fields := Row{"test_id": t.ID, "target": t.Target}
+		if n := len(t.Results); n > 0 && t.rank() == 3 {
+			var sum float64
+			for _, r := range t.Results {
+				sum += r.Millis
+			}
+			fields["value"], fields["unit"] = sum/float64(n), "ms"
+		}
+		sentence := t.sentence(now)
+		cite(Evidence{
+			Domain: DomainMetrics, Plane: "tests", Title: t.Name, Summary: capital(strings.TrimPrefix(sentence, quoted(t.Name)+" ")),
+			Ref: "test:" + t.ID, OccurredAt: t.lastRun(), Fields: fields,
+		}, sentence)
+	}
+	for _, inc := range st.Incidents {
+		cite(Evidence{
+			Domain: DomainEntities, Plane: "incident", Severity: inc.Severity, Title: inc.Title, Summary: "It began " + ago(now.Sub(inc.Started)) + ".",
+			Ref: "incident:" + inc.ID, OccurredAt: inc.Started, Fields: Row{"id": inc.ID, "kind": "incident"},
+		}, fmt.Sprintf("The incident %s is open. It began %s.", quoted(inc.Title), ago(now.Sub(inc.Started))))
+	}
+	for _, a := range st.Agents {
+		if !a.Online && a.LastSeen.IsZero() && len(st.Named) == 0 {
+			continue
+		}
+		sentence := a.sentence(now)
+		cite(Evidence{
+			Domain: DomainEntities, Plane: "agents", Title: a.Name, Summary: capital(strings.TrimPrefix(sentence, "The agent "+a.Name+" ")),
+			Ref: "agent:" + a.ID, OccurredAt: a.LastSeen, Fields: Row{"id": a.ID, "kind": "agent"},
+		}, sentence)
+	}
+	if len(ans.Evidence) == 0 {
+		ans.RootCauseGrounded, ans.InsufficientEvidence, ans.Confidence = false, true, ConfidenceLow
+	}
+	return ans
+}
+
+// OnlyFailure is the test that fails when no other does.
+func (st State) OnlyFailure() (TestState, bool) {
+	var only TestState
+	fails := 0
+	for _, t := range st.Tests {
+		if t.rank() == 0 {
+			only, fails = t, fails+1
+		}
+	}
+	return only, fails == 1
+}
+
+// WithCause adds what an analysis found out about the one thing that fails to an answer that says
+// how things are.
+func WithCause(ans, cause Answer) Answer {
+	ans.RootCause += " " + cause.RootCause
+	ans.RootCauseCitations = append(ans.RootCauseCitations, cause.RootCauseCitations...)
+	ans.Evidence = append(ans.Evidence, cause.Evidence...)
+	ans.Findings = append(ans.Findings, cause.Findings...)
+	ans.InvestigationPlan, ans.SilentPlanes = cause.InvestigationPlan, cause.SilentPlanes
+	ans.Confidence, ans.Degraded = cause.Confidence, cause.Degraded
+	ans.Model, ans.Reasoning = cause.Model, cause.Reasoning
+	return ans
+}

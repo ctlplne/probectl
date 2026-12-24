@@ -1873,8 +1873,9 @@ const en = {
   'remediation.empty.title': 'No proposals',
   'remediation.empty.description':
     'The assistant files proposals here when it has an RCA-grounded remediation to suggest.',
-  'ask.example.slow': 'Why is api.example.com slow?',
-  'ask.example.routingChange': 'Did a routing change affect 192.0.2.0/24?',
+  'ask.example.now': 'What is wrong right now?',
+  'ask.example.traffic': 'Which hosts send the most traffic?',
+  'ask.answer.title': 'Answer',
   'ask.example.latestIncident': 'What caused the latest incident?',
   'ask.page.title': 'Ask (AI)',
   'ask.page.subtitle':

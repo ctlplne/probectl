@@ -60,9 +60,9 @@ function planTone(status: InvestigationStep['status']): 'success' | 'warning' | 
 }
 
 const EXAMPLES: MessageKey[] = [
-  'ask.example.slow',
-  'ask.example.routingChange',
+  'ask.example.now',
   'ask.example.latestIncident',
+  'ask.example.traffic',
 ]
 
 function planStatusLabel(status: InvestigationStep['status'], t: (key: MessageKey) => string) {
@@ -268,6 +268,8 @@ export function AnswerView({
   const rootCauseCitations = resolvedClaims.rootResolved ? resolvedClaims.rootCitations : []
   const groundedFindings = resolvedClaims.findings
   const investigationPlan = answer.investigation_plan ?? []
+  // Without a plan nothing was looked for: it says how things are, and names no cause.
+  const lookedForCause = investigationPlan.length > 0
 
   // Bidirectional grounding: which findings cite each piece of evidence.
   const citedBy = new Map<string, number[]>()
@@ -393,12 +395,14 @@ export function AnswerView({
       ) : null}
       <Card>
         <CardHeader
-          title={t('ask.root.title')}
+          title={t(lookedForCause ? 'ask.root.title' : 'ask.answer.title')}
           actions={
             <div className={styles.actionsRow}>
-              <Badge tone={confidenceTone(answer.confidence)}>
-                {t('ask.confidence', { value: answer.confidence })}
-              </Badge>
+              {lookedForCause ? (
+                <Badge tone={confidenceTone(answer.confidence)}>
+                  {t('ask.confidence', { value: answer.confidence })}
+                </Badge>
+              ) : null}
               <Badge tone={rootCauseGrounded ? 'success' : 'warning'}>
                 {rootCauseGrounded ? t('ask.grounding.grounded') : t('ask.grounding.ungrounded')}
               </Badge>
@@ -407,7 +411,7 @@ export function AnswerView({
               <Button variant="secondary" onClick={() => downloadHandoff(answer, locale)}>
                 {t('ask.handoff.download')}
               </Button>
-              {canPropose ? (
+              {canPropose && lookedForCause ? (
                 <Button
                   variant="secondary"
                   onClick={proposeFromAnswer}

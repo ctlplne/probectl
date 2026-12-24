@@ -1810,8 +1810,9 @@ export const ar: Partial<Catalog> = {
   'remediation.empty.title': 'لا توجد مقترحات',
   'remediation.empty.description':
     'يحفظ المساعد المقترحات هنا عندما يملك معالجة مبنية على تحليل السبب الجذري.',
-  'ask.example.slow': 'لماذا api.example.com بطيء؟',
-  'ask.example.routingChange': 'هل أثر تغيير توجيه في 192.0.2.0/24؟',
+  'ask.example.now': 'ما الذي لا يعمل الآن؟',
+  'ask.example.traffic': 'أي الأجهزة يرسل أكبر حركة؟',
+  'ask.answer.title': 'الإجابة',
   'ask.example.latestIncident': 'ما سبب أحدث حادث؟',
   'ask.page.title': 'اسأل (الذكاء الاصطناعي)',
   'ask.page.subtitle':

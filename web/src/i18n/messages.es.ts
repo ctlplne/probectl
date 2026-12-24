@@ -1898,8 +1898,9 @@ export const es: Catalog = {
   'remediation.empty.title': 'Sin propuestas',
   'remediation.empty.description':
     'El asistente archiva propuestas aqui cuando tiene una remediacion basada en RCA.',
-  'ask.example.slow': 'Por que api.example.com esta lento?',
-  'ask.example.routingChange': 'Un cambio de enrutamiento afecto 192.0.2.0/24?',
+  'ask.example.now': '¿Qué falla ahora mismo?',
+  'ask.example.traffic': '¿Qué equipos envían más tráfico?',
+  'ask.answer.title': 'Respuesta',
   'ask.example.latestIncident': 'Que causo el incidente mas reciente?',
   'ask.page.title': 'Preguntar (IA)',
   'ask.page.subtitle':
