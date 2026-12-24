@@ -109,6 +109,94 @@
         "internal/schema/oldwire_test.go"
       ],
       "reproduction": "Run the deterministic generator from its fixture directory and check the old-wire semantic test."
+    },
+    {
+      "path": "docs/assets/screens/incident-dark.webp",
+      "origin": "first-party product screenshot (an explained incident, dark theme), taken on a local trial with its sample data",
+      "sha256": "75492ec6445e3ece0f6eb32ee98a7350d85f26e6d2f045a588e815b9b98a1099",
+      "source_commit": "a69630285b62e68fbb429b91bab312597e1da376",
+      "source_paths": [
+        "scripts/trial.sh",
+        "docs/getting-started.md"
+      ],
+      "reproduction": "Run ./scripts/trial.sh and ./scripts/trial.sh samples, sign in, and choose the dark theme. Report a release for example.com as ./scripts/trial.sh samples does, add a web test of https://example.com/checkout, wait for its incident and choose Explain this incident. The picture holds sample data and no credential."
+    },
+    {
+      "path": "docs/assets/screens/incident-light.webp",
+      "origin": "first-party product screenshot (an explained incident, light theme), taken on a local trial with its sample data",
+      "sha256": "e2077c8d5838edc0ff0f7930b6508b565f8ae2b87d54476e68f3b40845b81715",
+      "source_commit": "a69630285b62e68fbb429b91bab312597e1da376",
+      "source_paths": [
+        "scripts/trial.sh",
+        "docs/getting-started.md"
+      ],
+      "reproduction": "Run ./scripts/trial.sh and ./scripts/trial.sh samples, sign in, and choose the light theme. Report a release for example.com as ./scripts/trial.sh samples does, add a web test of https://example.com/checkout, wait for its incident and choose Explain this incident. The picture holds sample data and no credential."
+    },
+    {
+      "path": "docs/assets/screens/map-dark.webp",
+      "origin": "first-party product screenshot (the service map, dark theme), taken on a local trial with its sample data",
+      "sha256": "bb010454817e8cc09b3e10244db5926fb5c49557675afb6a6d9359108d111e32",
+      "source_commit": "a69630285b62e68fbb429b91bab312597e1da376",
+      "source_paths": [
+        "scripts/trial.sh",
+        "docs/getting-started.md"
+      ],
+      "reproduction": "Run ./scripts/trial.sh and ./scripts/trial.sh samples, sign in, and choose the dark theme. Open Topology. The picture holds sample data and no credential."
+    },
+    {
+      "path": "docs/assets/screens/map-light.webp",
+      "origin": "first-party product screenshot (the service map, light theme), taken on a local trial with its sample data",
+      "sha256": "19ac3f9b6a4a16407e6921b60425752c364017fd8a111f41acbd72cc7425d1c8",
+      "source_commit": "a69630285b62e68fbb429b91bab312597e1da376",
+      "source_paths": [
+        "scripts/trial.sh",
+        "docs/getting-started.md"
+      ],
+      "reproduction": "Run ./scripts/trial.sh and ./scripts/trial.sh samples, sign in, and choose the light theme. Open Topology. The picture holds sample data and no credential."
+    },
+    {
+      "path": "docs/assets/screens/path-dark.webp",
+      "origin": "first-party product screenshot (the path between two agents, dark theme), taken on a local trial with its sample data",
+      "sha256": "29f56114576a5c4e792ab7ca7a316fc829eeb435b71aa84d1bf1a83ef31af875",
+      "source_commit": "a69630285b62e68fbb429b91bab312597e1da376",
+      "source_paths": [
+        "scripts/trial.sh",
+        "docs/getting-started.md"
+      ],
+      "reproduction": "Run ./scripts/trial.sh and ./scripts/trial.sh samples, sign in, and choose the dark theme. Open the path of the test Branch to HQ from its menu. The picture holds sample data and no credential."
+    },
+    {
+      "path": "docs/assets/screens/path-light.webp",
+      "origin": "first-party product screenshot (the path between two agents, light theme), taken on a local trial with its sample data",
+      "sha256": "567d79cfdc68181ee6790176826623e31f46e7213aca7b60052be52b487c0163",
+      "source_commit": "a69630285b62e68fbb429b91bab312597e1da376",
+      "source_paths": [
+        "scripts/trial.sh",
+        "docs/getting-started.md"
+      ],
+      "reproduction": "Run ./scripts/trial.sh and ./scripts/trial.sh samples, sign in, and choose the light theme. Open the path of the test Branch to HQ from its menu. The picture holds sample data and no credential."
+    },
+    {
+      "path": "docs/assets/screens/traffic-dark.webp",
+      "origin": "first-party product screenshot (the traffic of a router against the limit of a rule, dark theme), taken on a local trial with its sample data",
+      "sha256": "138faa5033c8510b127acddc55e73b163f6b6b54e2df04868a3e292abcb266ed",
+      "source_commit": "a69630285b62e68fbb429b91bab312597e1da376",
+      "source_paths": [
+        "scripts/trial.sh",
+        "docs/getting-started.md"
+      ],
+      "reproduction": "Run ./scripts/trial.sh and ./scripts/trial.sh samples, sign in, and choose the dark theme. Create a rule for traffic of sample-router-branch over 0.5 Mbps and choose See the traffic in its alert. The picture holds sample data and no credential."
+    },
+    {
+      "path": "docs/assets/screens/traffic-light.webp",
+      "origin": "first-party product screenshot (the traffic of a router against the limit of a rule, light theme), taken on a local trial with its sample data",
+      "sha256": "481b972c5e6ec6ed45fb97d872998196b9d3a3cdac104ae763452daa45802c19",
+      "source_commit": "a69630285b62e68fbb429b91bab312597e1da376",
+      "source_paths": [
+        "scripts/trial.sh",
+        "docs/getting-started.md"
+      ],
+      "reproduction": "Run ./scripts/trial.sh and ./scripts/trial.sh samples, sign in, and choose the light theme. Create a rule for traffic of sample-router-branch over 0.5 Mbps and choose See the traffic in its alert. The picture holds sample data and no credential."
     }
   ]
 }
