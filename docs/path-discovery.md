@@ -625,7 +625,8 @@ the overlay has nothing to draw.
   over the hop before it. That is where the path got slow, not merely the
   slowest hop. The line offers **Inspect worst hop** and **Open in Topology**.
   Below the graph, cards show the selected path, the tenant and time scope, and
-  how precisely it was measured. Looking at a path never changes the network.
+  how precisely it was measured. Looking at a path never changes the network:
+  this surface is observe-only.
 - Dense paths use two layers. The graph draws at most 120 representative
   responders per vantage and at most six branches per hop, keeps any responder
   the reader selected, and a note states the represented and total counts

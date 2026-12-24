@@ -175,10 +175,8 @@ describe('cost / FinOps summary (S44)', () => {
     renderApp('/cost')
     const notice = await screen.findByRole('note', { name: 'zones unmapped' })
     expect(notice).toHaveTextContent('Cost maps')
-    expect(notice).toHaveTextContent('every deployment profile')
     const budgets = screen.getByRole('table', { name: /budget status/i })
     expect(budgets).toHaveTextContent('Cost maps')
-    expect(budgets).toHaveTextContent('every deployment profile')
   })
 
   test('shows totals, team showback, chatty pairs and budget breach', async () => {
@@ -225,17 +223,16 @@ describe('cost / FinOps summary (S44)', () => {
     vi.stubGlobal('fetch', stubWith(resp))
     renderApp('/cost')
 
-    const scope = await screen.findByRole('note', { name: /cost scope and window/i })
-    expect(within(scope).getByText(/tenant Acme Industries/i)).toBeInTheDocument()
-    expect(within(scope).getByText(/project attribution unavailable/i)).toBeInTheDocument()
-    expect(
-      within(scope).getByText(/restart rebuilds this month from the stored flows/i),
-    ).toBeInTheDocument()
+    const counted = (await screen.findByText('How this is counted')).closest('details')!
+    expect(counted).toHaveTextContent(/All traffic that was reported for Acme Industries/)
+    expect(counted).toHaveTextContent(/Projects are not told apart here/)
+    expect(counted).toHaveTextContent(/A restart rebuilds this month from the stored flows/)
 
-    await userEvent.selectOptions(screen.getByLabelText(/cost window/i), '1h')
-    expect(screen.getAllByText('Last 1 hour')).toHaveLength(2)
+    await userEvent.selectOptions(screen.getByLabelText('Over'), '1h')
     expect(screen.getAllByText('$0.10').length).toBeGreaterThan(0)
-    expect(screen.getByRole('button', { name: /refine in explorer/i })).toBeInTheDocument()
+    expect(
+      screen.getByRole('button', { name: 'Combine more fields in Explorer' }),
+    ).toBeInTheDocument()
   })
 
   test('degradation honesty: volume-only mode never invents dollars', async () => {
@@ -251,7 +248,7 @@ describe('cost / FinOps summary (S44)', () => {
     renderApp('/cost')
 
     expect(await screen.findByRole('note', { name: /volume-only mode/i })).toBeInTheDocument()
-    expect(screen.getByText('volume-only')).toBeInTheDocument()
+    expect(screen.getByText('no prices')).toBeInTheDocument()
     // Dollar columns show — instead of $0.00 fabrications.
     const showback = screen.getByRole('table', { name: /spend by team/i })
     expect(within(showback).getAllByText('—').length).toBeGreaterThan(0)
@@ -302,7 +299,7 @@ describe('cost attribution rates', () => {
   test('each team shows the effective rate behind its bill', async () => {
     renderApp('/cost')
     const table = await screen.findByRole('table', { name: /spend by team/i })
-    expect(within(table).getByText(/effective \$\/gib/i)).toBeInTheDocument()
+    expect(within(table).getByText('Cost per GiB')).toBeInTheDocument()
 
     const payments = within(table).getByText('payments').closest('tr')
     const analytics = within(table).getByText('analytics').closest('tr')

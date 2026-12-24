@@ -275,7 +275,7 @@ const en = {
   'nav.admin': 'Admin & Settings',
   'nav.apiDocs': 'Docs & API',
   'cost.egress.description':
-    'Native attribution, showback, budgets, and hourly trends; use Dashboards or Explorer for cross-plane drilldown.',
+    'Traffic to the internet, to clouds and between zones, at public list prices, by the team that owns the addresses.',
   'cost.unwired.action': 'Open flow readiness',
   'nav.current': ' (current)',
   'command.palette': 'Command palette',
@@ -367,8 +367,7 @@ const en = {
   'planes.tab.device': 'Device',
   'planes.tab.ebpf': 'eBPF',
   'planes.page.title': 'Planes',
-  'planes.page.subtitle':
-    'First-class workspaces for routing, flow, device, and host/L7 telemetry.',
+  'planes.page.subtitle': 'Routes, traffic, devices and hosts: what each of them measured.',
   'planes.tabs.aria': 'Telemetry planes',
   'planes.stat.bgp.title': 'BGP routing',
   'planes.stat.bgp.detail': '{prefixes} prefixes, {ases} AS nodes',

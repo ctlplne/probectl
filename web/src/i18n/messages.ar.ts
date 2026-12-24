@@ -270,7 +270,7 @@ export const ar: Partial<Catalog> = {
   'nav.admin': 'الإدارة والإعدادات',
   'nav.apiDocs': 'الدليل وواجهة API',
   'cost.egress.description':
-    'إسناد محلي للتكلفة، وعرض داخلي للاستهلاك، وميزانيات واتجاهات بالساعة؛ استخدم لوحات المعلومات أو المستكشف للتحليل عبر المستويات.',
+    'حركة البيانات إلى الإنترنت والسحابات وبين المناطق، بالأسعار المعلنة، حسب الفريق الذي يملك العناوين.',
   'cost.unwired.action': 'فتح جاهزية التدفق',
   'nav.current': ' (الحالي)',
   'command.palette': 'لوحة الأوامر',
@@ -342,7 +342,7 @@ export const ar: Partial<Catalog> = {
   'planes.tab.device': 'الأجهزة',
   'planes.tab.ebpf': 'eBPF',
   'planes.page.title': 'المستويات',
-  'planes.page.subtitle': 'مساحات عمل أصلية للتوجيه والتدفق والأجهزة وقياسات المضيف/L7.',
+  'planes.page.subtitle': 'المسارات وحركة البيانات والأجهزة والمضيفون: ما قاسه كل منها.',
   'planes.tabs.aria': 'مستويات القياس',
   'planes.stat.bgp.title': 'توجيه BGP',
   'planes.stat.bgp.detail': '{prefixes} بادئات، {ases} عقد AS',

@@ -81,7 +81,7 @@ func TestShippedCostEngineFromCollectedFlows(t *testing.T) {
 					shot = "FX-48-F41-cost-before-restart"
 				}
 				renderShippedCostShot(t, stack, lane, theme, shot,
-					"Egress spend", "Volume-only mode", "No CIDR→zone rules apply to this tenant", "Accumulation opened")
+					"What your traffic costs", "No prices are loaded", "No address range belongs to a zone yet", "By team")
 			}
 		}
 
@@ -99,7 +99,7 @@ func TestShippedCostEngineFromCollectedFlows(t *testing.T) {
 		}
 		for _, theme := range []string{"light", "dark"} {
 			renderShippedCostShot(t, stack, &lanes[0], theme, "FX-48-F41-cost-after-restart",
-				"Accumulation opened", "restart rebuilds this month from the stored flows")
+				"By team", "How this is counted")
 		}
 
 		// Two tenants with the same addresses check the same bill: each reads its

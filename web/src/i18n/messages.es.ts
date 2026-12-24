@@ -278,7 +278,7 @@ export const es: Catalog = {
   'nav.admin': 'Admin y ajustes',
   'nav.apiDocs': 'Guía y API',
   'cost.egress.description':
-    'Atribución nativa, reparto de costos, presupuestos y tendencias por hora; usa Paneles o Explorador para profundizar entre planos.',
+    'Tráfico a internet, a nubes y entre zonas, a precios públicos de lista, por el equipo dueño de las direcciones.',
   'cost.unwired.action': 'Abrir estado de flujos',
   'nav.current': ' (actual)',
   'command.palette': 'Paleta de comandos',
@@ -373,8 +373,7 @@ export const es: Catalog = {
   'planes.tab.device': 'Dispositivo',
   'planes.tab.ebpf': 'eBPF',
   'planes.page.title': 'Planos',
-  'planes.page.subtitle':
-    'Espacios de trabajo nativos para enrutamiento, flujo, dispositivos y telemetría host/L7.',
+  'planes.page.subtitle': 'Rutas, tráfico, dispositivos y equipos: lo que midió cada uno.',
   'planes.tabs.aria': 'Planos de telemetría',
   'planes.stat.bgp.title': 'Enrutamiento BGP',
   'planes.stat.bgp.detail': '{prefixes} prefijos, {ases} nodos AS',

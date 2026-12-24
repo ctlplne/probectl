@@ -122,7 +122,7 @@ describe('i18n catalog', () => {
   })
 
   test('iteration-two Spanish cost, SLO, and journal copy keeps natural diacritics', () => {
-    expect(messages.es['cost.egress.description']).toContain('Atribución')
+    expect(messages.es['cost.egress.description']).toContain('Tráfico')
     expect(messages.es['slo.card.description']).toContain('rápida')
     expect(messages.es['slo.card.description']).toContain('señales')
     expect(messages.es['slo.coldStart']).toBe('arranque frío')
@@ -406,11 +406,11 @@ describe('i18n catalog', () => {
   test.each([
     [
       'es',
-      'Atribución nativa, reparto de costos, presupuestos y tendencias por hora; usa Paneles o Explorador para profundizar entre planos.',
+      'Tráfico a internet, a nubes y entre zonas, a precios públicos de lista, por el equipo dueño de las direcciones.',
     ],
     [
       'ar-EG',
-      'إسناد محلي للتكلفة، وعرض داخلي للاستهلاك، وميزانيات واتجاهات بالساعة؛ استخدم لوحات المعلومات أو المستكشف للتحليل عبر المستويات.',
+      'حركة البيانات إلى الإنترنت والسحابات وبين المناطق، بالأسعار المعلنة، حسب الفريق الذي يملك العناوين.',
     ],
   ])('Cost drilldown description uses the %s catalog', async (locale, description) => {
     vi.stubGlobal('fetch', defaultFetch())
@@ -426,7 +426,7 @@ describe('i18n catalog', () => {
     renderApp('/cost', { locale: 'en-XA' })
 
     expect(
-      await screen.findByText((text) => text.startsWith('[!! Nå') && text.endsWith('!!]')),
+      await screen.findByText((text) => text.startsWith('[!! Tr') && text.endsWith('!!]')),
     ).toBeInTheDocument()
   })
 

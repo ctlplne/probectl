@@ -45,8 +45,8 @@ import { DateTime } from '../time/DateTime'
 type CostWindow = 'accumulation' | '1h' | '24h' | '168h'
 
 const COST_WINDOWS: { value: CostWindow; label: string }[] = [
-  { value: 'accumulation', label: 'Accumulation window' },
-  { value: '1h', label: 'Last 1 hour' },
+  { value: 'accumulation', label: 'All that was counted' },
+  { value: '1h', label: 'Last hour' },
   { value: '24h', label: 'Last 24 hours' },
   { value: '168h', label: 'Last 7 days' },
 ]
@@ -95,7 +95,7 @@ export function CostPage() {
   // $0.44). The effective rate is what makes it a fact rather than a puzzle.
   const teamColumns: Column<(typeof owners)[number]>[] = [
     { key: 'team', header: 'Team', render: (r) => <strong>{r.name}</strong> },
-    { key: 'gib', header: 'Egress (GiB)', render: (r) => fmtGiB(r.agg.bytes) },
+    { key: 'gib', header: 'Traffic (GiB)', render: (r) => fmtGiB(r.agg.bytes) },
     {
       key: 'usd',
       header: 'Cost',
@@ -103,7 +103,7 @@ export function CostPage() {
     },
     {
       key: 'rate',
-      header: 'Effective $/GiB',
+      header: 'Cost per GiB',
       render: (r) => {
         if (!s?.priced) return '—'
         const gibs = r.agg.bytes / 1024 ** 3
@@ -158,7 +158,7 @@ export function CostPage() {
   return (
     <Page title="Cost" subtitle={t('cost.page')}>
       <Card>
-        <CardHeader title="Egress spend" description={t('cost.egress.description')} />
+        <CardHeader title="What your traffic costs" description={t('cost.egress.description')} />
         <CardBody>
           {isPending ? (
             <LoadingState label="Loading cost summary…" />
@@ -177,23 +177,9 @@ export function CostPage() {
             />
           ) : (
             <>
-              <div className={styles.scope} role="note" aria-label="cost scope and window">
-                <div>
-                  <strong>Scope:</strong> tenant {tenant.name} · all mapped teams and services ·
-                  project attribution unavailable in this summary
-                </div>
-                <div>
-                  <strong>Accumulation opened:</strong> <DateTime value={s.data_since} /> · a
-                  restart rebuilds this month from the stored flows
-                </div>
-                <div>
-                  <strong>Retention:</strong> exact range totals use the retained hourly trend (up
-                  to 7 days); showback is full accumulation and budgets are month-to-date
-                </div>
-              </div>
               <div className={styles.filters} aria-label="Cost view controls">
                 <Select
-                  label="Cost window"
+                  label="Over"
                   value={window}
                   options={COST_WINDOWS}
                   onChange={(event) => setWindow(event.target.value as CostWindow)}
@@ -202,49 +188,38 @@ export function CostPage() {
                   variant="secondary"
                   onClick={() => void navigate('/explore?template=cross-az-cost')}
                 >
-                  Refine in Explorer
+                  Combine more fields in Explorer
                 </Button>
               </div>
               {!s.priced && (
                 <div className={styles.notice} role="note" aria-label="volume-only mode">
-                  Volume-only mode: no price table is loaded, so byte volumes are attributed but
-                  dollars are not invented.
+                  No prices are loaded, so this shows traffic without dollars.
                 </div>
               )}
               {!s.zones_mapped && (
                 <div className={styles.notice} role="note" aria-label="zones unmapped">
-                  No CIDR→zone rules apply to this tenant, so locality classes are unknown and
-                  cross-AZ detection is inactive. Set this tenant's own zone rules in Cost maps
-                  below; they work in every deployment profile.
+                  No address range belongs to a zone yet, so traffic between zones cannot be told
+                  from traffic inside one. Name your zones in Cost maps below.
                 </div>
               )}
               <dl className={styles.totals}>
                 <div>
-                  <dt>Total egress</dt>
+                  <dt>Traffic</dt>
                   <dd>{fmtGiB(displayedBytes)} GiB</dd>
                 </div>
                 <div>
-                  <dt>Total cost</dt>
-                  <dd>{s.priced ? fmtUSD(displayedUSD) : 'volume-only'}</dd>
-                </div>
-                <div>
-                  <dt>Displayed window</dt>
-                  <dd>{COST_WINDOWS.find((option) => option.value === window)?.label}</dd>
-                </div>
-                <div>
-                  <dt>Pricing</dt>
-                  <dd>
-                    {s.priced ? (
-                      <span>
-                        {s.pricing_source}{' '}
-                        <span className={styles.kind}>(as of {s.pricing_as_of})</span>
-                      </span>
-                    ) : (
-                      'none'
-                    )}
-                  </dd>
+                  <dt>Cost</dt>
+                  <dd>{s.priced ? fmtUSD(displayedUSD) : 'no prices'}</dd>
                 </div>
               </dl>
+              {s.priced ? (
+                <p className={styles.kind}>
+                  Prices: {s.pricing_source}, as of {s.pricing_as_of}.
+                </p>
+              ) : null}
+              <p className="mt-4 mb-2">
+                <strong>By team</strong>, since <DateTime value={s.data_since} />
+              </p>
               <Table
                 caption="Spend by team (showback)"
                 columns={teamColumns}
@@ -258,6 +233,22 @@ export function CostPage() {
                   />
                 }
               />
+              <details className="mt-4 text-caption text-muted-foreground">
+                <summary>How this is counted</summary>
+                <ul className="list-disc ps-5">
+                  <li>
+                    All traffic that was reported for {tenant.name}, by the team and the service
+                    that own the addresses. Projects are not told apart here.
+                  </li>
+                  <li>
+                    A restart rebuilds this month from the stored flows. Hours can be looked at for
+                    7 days.
+                  </li>
+                  <li>
+                    The table by team is about all that was counted. Budgets are about the month.
+                  </li>
+                </ul>
+              </details>
             </>
           )}
         </CardBody>
@@ -267,13 +258,10 @@ export function CostPage() {
       {data?.cost_running ? <CostMapsCard /> : null}
       {data?.cost_running && s && s.trend.length >= 2 && (
         <Card>
-          <CardHeader
-            title="Hourly egress cost"
-            description="The same attributed traffic on the incident clock's time axis."
-          />
+          <CardHeader title="Cost by the hour" description="The same traffic, hour by hour." />
           <CardBody>
             <ChartShell
-              title="Egress cost per hour"
+              title="Cost per hour"
               height={220}
               legend={
                 <span>
@@ -304,8 +292,8 @@ export function CostPage() {
         <>
           <Card>
             <CardHeader
-              title="Cross-AZ conversations"
-              description="Chatty service pairs paying the inter-AZ/inter-region tax."
+              title="Services that talk across zones"
+              description="Traffic between zones and regions costs money. The busiest pairs could move closer together."
             />
             <CardBody>
               <Table
@@ -327,7 +315,7 @@ export function CostPage() {
           <Card>
             <CardHeader
               title="Budgets"
-              description="Monthly network budgets; a breach raises a cost-plane incident signal."
+              description="What a team or a service may spend in a month. Going over it opens an incident."
             />
             <CardBody>
               <Table
@@ -339,7 +327,7 @@ export function CostPage() {
                   <EmptyState
                     icon="cost"
                     title="No budgets configured"
-                    description="Set this tenant's monthly budgets in Cost maps above, for example team:payments=500. They work in every deployment profile."
+                    description="Set them in Cost maps above, for example team:payments=500."
                   />
                 }
               />

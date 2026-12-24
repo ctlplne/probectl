@@ -34,21 +34,6 @@
   font-size: var(--font-size-sm);
 }
 
-.scope {
-  display: grid;
-  gap: var(--space-1);
-  margin: 0 0 var(--space-3);
-  padding: var(--space-3);
-  border: var(--border-width-thin) solid hsl(var(--border));
-  border-radius: var(--radius-control);
-  color: hsl(var(--muted-foreground));
-  font-size: var(--font-size-sm);
-}
-
-.scope strong {
-  color: hsl(var(--foreground));
-}
-
 .filters {
   display: flex;
   align-items: end;
