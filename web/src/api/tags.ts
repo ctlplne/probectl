@@ -4,7 +4,13 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
-import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
 import { apiFetch } from './client'
 import type {
   ManualTagAssignmentInput,
@@ -20,7 +26,10 @@ import type {
   TagRulePage,
   TagSubjectResolution,
   ResolveSubjectTagsRequest,
+  TagResolutionItem,
   TestTagContextResolution,
+  TestTags,
+  TestTagsRequest,
 } from './sdk.gen'
 
 export type {
@@ -53,6 +62,42 @@ export function resolveTestTagContext(
     signal,
   })
 }
+
+const TESTS_PER_READ = 200
+
+/** The tags of each test, by its ID: those that people gave it, and those from rules and imports.
+ * A test that is in no network yet is missing. */
+export function useTagsOfTests(tenantID: string, testIDs: string[], enabled: boolean) {
+  return useQuery({
+    queryKey: [...tagKey(tenantID), 'of-tests', testIDs],
+    enabled: enabled && testIDs.length > 0,
+    placeholderData: keepPreviousData,
+    queryFn: async ({ signal }) => {
+      const found = new Map<string, TagResolutionItem[]>()
+      for (let at = 0; at < testIDs.length; at += TESTS_PER_READ) {
+        const batch = testIDs.slice(at, at + TESTS_PER_READ)
+        for (const item of (await resolveTestTagContext(tenantID, batch, signal)).items)
+          if (item.target_id) found.set(item.target_id, item.items)
+      }
+      return found
+    },
+  })
+}
+
+/** Gives a test exactly these tags. Those from rules and imports stay. */
+export function useSetTestTags(tenantID: string) {
+  const client = useQueryClient()
+  return useMutation({
+    mutationFn: ({ testID, input }: { testID: string; input: TestTagsRequest }) =>
+      apiFetch<TestTags>(`/tests/${encodeURIComponent(testID)}/tags`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json', 'X-Probectl-Tenant': tenantID },
+        body: JSON.stringify(input),
+      }),
+    onSuccess: () => void client.invalidateQueries({ queryKey: tagKey(tenantID) }),
+  })
+}
+
 export const MAX_TAG_VALUE_CHARACTERS = 24_000
 // Native maxlength counts UTF-16 units, while the API counts Unicode points.
 export const MAX_TAG_VALUE_INPUT_UNITS = MAX_TAG_VALUE_CHARACTERS * 2

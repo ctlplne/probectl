@@ -333,7 +333,10 @@ describe('synthetic result views (S-FE5)', () => {
     expect(await within(dialog).findByText('9007199254740993')).toBeDefined()
     const fullValue = within(dialog).getByText(value)
     expect(fullValue.getAttribute('data-tag-value-full')).not.toBeNull()
-    expect(inputs).toEqual([{ test_ids: ['t1'] }])
+    // The list asks once for the tags of its own tests; the results ask for exactly what they name.
+    const listed = (inputs[0] as { test_ids: string[] }).test_ids
+    expect(listed.length).toBeGreaterThan(1)
+    expect(inputs).toEqual([{ test_ids: listed }, { test_ids: ['t1'] }])
     expect(await axe(dialog)).toHaveNoViolations()
     denied = true
     await userEvent.click(within(dialog).getByRole('button', { name: 'Read the tags again' }))
@@ -352,7 +355,10 @@ describe('synthetic result views (S-FE5)', () => {
     expect(
       within(dialog).queryByRole('button', { name: 'Show the tags of these tests' }),
     ).toBeNull()
-    expect(state.requests.some((request) => request.includes('/tags/tests/resolve'))).toBe(false)
+    // Only the list has asked, for its own tests by their ID.
+    expect(
+      state.requests.filter((request) => request.includes('/tags/tests/resolve')),
+    ).toHaveLength(1)
   })
 
   test('a result test ID alone does not grant tag disclosure', async () => {

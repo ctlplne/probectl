@@ -9,8 +9,33 @@
 
 Tags are tenant-owned data. A [tenant](glossary.md#tenant) defines the keys and
 the values, and nothing a sender supplies can choose or widen that ownership.
-You can set tags in the Admin page, through the REST [API](glossary.md#api) (application programming interface), with
+You can put tags on a test where the tests are listed ([Tag a test](#tag-a-test)), and set any other in the Admin page, through the REST [API](glossary.md#api) (application programming interface), with
 the `probectl tags` command, or through native [MCP](glossary.md#mcp) (Model Context Protocol) tools.
+
+## Tag a test
+
+In **Targets & Tests**, open the menu of a test, choose **Tags**, and enter a tag and its
+value, such as `service` and `shop`. Nothing has to be prepared: a key that is new is
+defined, and a tenant without any network gets a first one, `Main / default`. The tags show
+under the test's name. Click one, or type `service:shop` into **Find**, to see the tests that
+share it. An [alert](glossary.md#alert) rule can then pick its tests by the tag.
+
+The command line and the API do the same in one call. It replaces the tags that people gave
+the test, so name all that it should keep:
+
+```sh
+probectl tags test-set <test-id> --body '{"tags":{"service":"shop","tier":"1"}}'
+```
+
+Three things to know ([`test_tags.go`](../internal/control/test_tags.go)):
+
+- **A tag is kept for a test within one network** (a [routing context](glossary.md#routing-context)).
+  When the tenant has several, the console asks once which one the test is in, and the API
+  wants `context_id`.
+- **Rights.** Tagging needs `tags.write`. Putting a test into a network for the first time
+  also needs `agent.write`, as it does on its own.
+- **A new target takes a test out of its network, and its tags with it.** The console puts
+  them back when you change a test there. After a change through the API, set them again.
 
 ## How it works
 
@@ -311,6 +336,7 @@ Rules and assignments sit under a routing context in the path:
 | `POST /v1/entity-contexts/{context_id}/tag-assignments` | `tags.write` |
 | `PUT`, `DELETE /v1/entity-contexts/{context_id}/tag-assignments/{id}` | `tags.write` |
 | `GET /v1/entity-contexts/{context_id}/resolved-tags` | `tags.read` plus the subject's read grant |
+| `PUT /v1/tests/{id}/tags` | `tags.write`, and `agent.write` for a test that is in no network yet |
 
 ([`tag_definitions.go`](../internal/control/tag_definitions.go) `tagRoutes`.)
 After the route check, each call authorizes again against the routing context's
@@ -641,6 +667,7 @@ Subcommands:
   rules-delete <context_id> <id> DELETE /v1/entity-contexts/{context_id}/tag-rules/{id}
   rules-list <context_id> GET /v1/entity-contexts/{context_id}/tag-rules
   rules-update <context_id> <id> PUT /v1/entity-contexts/{context_id}/tag-rules/{id}
+  test-set <id>      PUT /v1/tests/{id}/tags
   tests              POST /v1/tags/tests/resolve
 
 Flags: --query k=v (repeatable), --body JSON, global --json

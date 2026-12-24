@@ -146,6 +146,28 @@ form.actions:not(:last-child) {
   font-size: var(--font-size-data);
 }
 
+.testTags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  padding-inline-start: var(--space-3);
+}
+
+.testTag {
+  border: 0;
+  padding: 0;
+  background: none;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.testTagRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: var(--space-2);
+  align-items: end;
+}
+
 /* Room for a short name; five such columns and a button fit beside the menu. */
 .fleetCell {
   display: flex;

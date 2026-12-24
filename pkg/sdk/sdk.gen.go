@@ -6287,6 +6287,17 @@ type TestTagContextResolution struct {
 	TagRevision string                 `json:"tag_revision"`
 }
 
+type TestTags struct {
+	ContextId string            `json:"context_id,omitempty"`
+	Tags      map[string]string `json:"tags"`
+	TestId    string            `json:"test_id"`
+}
+
+type TestTagsRequest struct {
+	ContextId string            `json:"context_id,omitempty"`
+	Tags      map[string]string `json:"tags"`
+}
+
 type ThreatRule struct {
 	BaseConfidence int                 `json:"base_confidence,omitempty"`
 	Description    string              `json:"description,omitempty"`
@@ -14052,6 +14063,26 @@ func (c *Client) CreateInstantTestRun(ctx context.Context, req CreateInstantTest
 	query := url.Values{}
 	var out InstantTestRunSummary
 	if err := c.doJSON(ctx, http.MethodPost, path, query, req.Body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Give a test its tags
+type SetTestTagsRequest struct {
+	Id   string           `json:"-"`
+	Body *TestTagsRequest `json:"-"`
+}
+
+func (c *Client) SetTestTags(ctx context.Context, req SetTestTagsRequest) (*TestTags, error) {
+	path := "/v1/tests/{id}/tags"
+	if req.Id == "" {
+		return nil, fmt.Errorf("id is required")
+	}
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(req.Id))
+	query := url.Values{}
+	var out TestTags
+	if err := c.doJSON(ctx, http.MethodPut, path, query, req.Body, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil

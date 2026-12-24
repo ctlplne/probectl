@@ -6078,6 +6078,17 @@ export interface TestTagContextResolution {
   tag_revision: string
 }
 
+export interface TestTags {
+  context_id?: string
+  tags: { [key: string]: string }
+  test_id: string
+}
+
+export interface TestTagsRequest {
+  context_id?: string
+  tags: { [key: string]: string }
+}
+
 export interface ThreatRule {
   base_confidence?: number
   description?: string
@@ -8837,6 +8848,13 @@ export interface CreateInstantTestRunRequest {
 }
 
 export type CreateInstantTestRunResponse = InstantTestRunSummary
+
+export interface SetTestTagsRequest {
+  id: string
+  body: TestTagsRequest
+}
+
+export type SetTestTagsResponse = TestTags
 
 export interface ListThreatDetectionsRequest {
 }
@@ -11834,6 +11852,13 @@ export class ProbectlSDKClient {
     path = path.replace("{id}", encodeURIComponent(String(request.id)))
     const query = new URLSearchParams()
     return this.requestJSON<CreateInstantTestRunResponse>("POST", path, query, request.body)
+  }
+
+  async setTestTags(request: SetTestTagsRequest): Promise<SetTestTagsResponse> {
+    let path = "/v1/tests/{id}/tags"
+    path = path.replace("{id}", encodeURIComponent(String(request.id)))
+    const query = new URLSearchParams()
+    return this.requestJSON<SetTestTagsResponse>("PUT", path, query, request.body)
   }
 
   async listThreatDetections(): Promise<ListThreatDetectionsResponse> {

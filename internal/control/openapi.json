@@ -9267,6 +9267,71 @@
         }
       }
     },
+    "/v1/tests/{id}/tags": {
+      "put": {
+        "x-required-permission": "tags.write",
+        "operationId": "setTestTags",
+        "summary": "Give a test its tags",
+        "description": "Replaces the tags that people gave the test by hand. Tags from rules and imports stay. A key that is new to the tenant is defined. A tag is kept for a test within a network (a routing context): the one that the test is in, the one named by context_id, or the only one there is. A tenant without any gets a first one, Main / default. Putting a test into a network, or making the first, also needs agent.write. This gives the test no say over which network the hops of its path are in. Everything is saved with its audit records in one transaction, or nothing.",
+        "tags": [
+          "tags"
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/TenantHeader"
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestTagsRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The tags that the test has by hand now.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestTags"
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "409": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "422": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
     "/v1/tests/{id}/entity-context": {
       "put": {
         "x-required-permission": "agent.write",
@@ -37373,6 +37438,53 @@
           },
           "external_ref": {
             "type": "string"
+          }
+        }
+      },
+      "TestTagsRequest": {
+        "type": "object",
+        "required": [
+          "tags"
+        ],
+        "properties": {
+          "tags": {
+            "type": "object",
+            "maxProperties": 50,
+            "description": "Every tag that the test should have by hand, key to value. An empty object takes them all off.",
+            "additionalProperties": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 24000
+            }
+          },
+          "context_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The network that the test is in. Needed only when the tenant has several and the test is in none yet."
+          }
+        }
+      },
+      "TestTags": {
+        "type": "object",
+        "required": [
+          "test_id",
+          "tags"
+        ],
+        "properties": {
+          "test_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "context_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The network that the tags are kept in. Absent when the test has no tags and is in none."
+          },
+          "tags": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            }
           }
         }
       },

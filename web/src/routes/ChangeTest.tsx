@@ -25,10 +25,13 @@ export function ChangeTestModal({
   test,
   canAllowPrivate,
   onClose,
+  onRetargeted,
 }: {
   test: Test
   canAllowPrivate: boolean
   onClose: () => void
+  /** The test looks at something else now. */
+  onRetargeted?: () => void
 }) {
   const { t } = useI18n()
   const { push } = useToast()
@@ -69,6 +72,7 @@ export function ChangeTestModal({
             title: 'Test changed',
             message: 'Its agents take the change over within a minute.',
           })
+          if (target.trim() !== (test.target ?? '')) onRetargeted?.()
           onClose()
         },
       },

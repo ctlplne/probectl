@@ -248,6 +248,7 @@ var auditPolicyMatrix = map[string]auditRoutePolicy{
 	"GET /v1/tests/{id}/path/overlay":                                     auditWrapped(auditFacetSensitiveRead),
 	"GET /v1/tests/{id}/path/entities":                                    auditWrapped(auditFacetSensitiveRead),
 	"PUT /v1/tests/{id}/entity-context":                                   auditExplicit(auditFacetMutation, "entity.path_context.assigned"),
+	"PUT /v1/tests/{id}/tags":                                             auditExplicit(auditFacetMutation, "test.tags.updated"),
 	"GET /v1/entity-contexts":                                             auditWrapped(auditFacetSensitiveRead),
 	"GET /v1/tags":                                                        auditWrapped(auditFacetSensitiveRead),
 	"POST /v1/tags/tests/resolve":                                         auditWrapped(auditFacetSensitiveRead),

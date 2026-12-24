@@ -240,6 +240,13 @@ export const API_CALL_CONTRACTS = [
   },
   {
     file: 'api/tags.ts',
+    method: 'PUT',
+    path: '`/tests/${encodeURIComponent(testID)}/tags`',
+    response: 'TestTags',
+    generated: 'SetTestTagsResponse',
+  },
+  {
+    file: 'api/tags.ts',
     method: 'GET',
     path: '`/entity-contexts/${encodeURIComponent(input.contextId)}/resolved-tags?${query}`',
     response: 'TagSubjectResolution',

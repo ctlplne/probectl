@@ -268,6 +268,7 @@ var surfaceCommands = map[string]surfaceCommand{
 	"tags": {Name: "tags", Summary: "tenant tag keys, context rules, assignments and NetBox preview", Ops: map[string]apiOp{
 		"list":               {Method: http.MethodGet, Path: "/v1/tags", Columns: []string{"id", "key"}, Description: "list the tenant's complete bounded tag-key vocabulary"},
 		"create":             {Method: http.MethodPost, Path: "/v1/tags", Description: "create a tag key; --body with key"},
+		"test-set":           {Method: http.MethodPut, Path: "/v1/tests/{id}/tags", ArgName: "id", ExactJSON: true, Description: "give a test its tags; new keys are made (--body '{\"tags\":{\"service\":\"shop\"}}'; {} takes all off)"},
 		"rename":             {Method: http.MethodPut, Path: "/v1/tags/{id}", ArgName: "id", Description: "rename a tag key; --body with key"},
 		"delete":             {Method: http.MethodDelete, Path: "/v1/tags/{id}", ArgName: "id", Description: "delete a tag key and its dependent assignments/rules"},
 		"rules-list":         {Method: http.MethodGet, Path: "/v1/entity-contexts/{context_id}/tag-rules", Columns: []string{"id", "tag_id", "target_kind", "match_kind", "value", "priority"}, ArgName: "context_id", Description: "page one owned routing context's tag rules; optional --query limit= and cursor="},

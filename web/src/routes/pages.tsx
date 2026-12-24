@@ -32,6 +32,9 @@ import { ResultDetail } from './ResultDetail'
 import { FilterBar, SavedViews } from './listControls'
 import { filterValue, filtersForSave, setURLFilters } from './urlFilters'
 import { TestAsCode } from './TestAsCode'
+import { TestTagBadges, TestTagsDialog } from './TestTags'
+import { ownTags, tagText } from './testTagText'
+import { useSetTestTags, useTagsOfTests } from '../api/tags'
 import { Page } from './RoutePage'
 import { useI18n } from '../i18n/useI18n'
 import { useAuth } from '../auth/useAuth'
@@ -82,6 +85,7 @@ export function TargetsPage() {
   const [codeFor, setCodeFor] = useState<Test | null>(null)
   const [changing, setChanging] = useState<Test | null>(null)
   const [allowing, setAllowing] = useState<Test | null>(null)
+  const [tagging, setTagging] = useState<Test | null>(null)
   const [confirmDelete, setConfirmDelete] = useState<Test | null>(null)
   const [params, setParams] = useSearchParams()
   const defaults = { q: '', type: 'all', enabled: 'all', test_id: '' }
@@ -112,18 +116,28 @@ export function TargetsPage() {
     setParams(next, { replace: true })
   }, [canCreateTest, params, setParams])
 
+  // What a test is tagged with shows under its name, and the search finds it.
+  const testIDs = useMemo(() => (data ?? []).map((test) => test.id), [data])
+  const canReadTags = permissions.includes('tags.read')
+  // api-error-covered: tagsOf — the list then shows no tags
+  const tagsOf = useTagsOfTests(tenant.id, testIDs, canReadTags).data
+  // api-error-covered: setTags — a message says that the tags could not be kept
+  const setTags = useSetTestTags(tenant.id)
+
   const filteredTests = useMemo(() => {
     if (requestedTestID) return exactTest.data ? [exactTest.data] : []
     const needle = q.trim().toLowerCase()
     return (data ?? []).filter((t) => {
-      const haystack = [t.name, t.type, t.target ?? ''].join(' ').toLowerCase()
+      const haystack = [t.name, t.type, t.target ?? '', ...(tagsOf?.get(t.id) ?? []).map(tagText)]
+        .join(' ')
+        .toLowerCase()
       return (
         (!needle || haystack.includes(needle)) &&
         (type === 'all' || t.type === type) &&
         (enabled === 'all' || (enabled === 'enabled' ? t.enabled : !t.enabled))
       )
     })
-  }, [data, enabled, exactTest.data, q, requestedTestID, type])
+  }, [data, enabled, exactTest.data, q, requestedTestID, tagsOf, type])
 
   function remove(t: Test) {
     if (!canCreateTest) return
@@ -168,6 +182,17 @@ export function TargetsPage() {
           disabled: !canCreateTest,
           disabledReason: 'Requires test.write permission',
         },
+        ...(canReadTags
+          ? [
+              {
+                label: t('testTags.menu'),
+                ariaLabel: t('testTags.title', { name: test.name }),
+                onSelect: () => setTagging(test),
+                disabled: !permissions.includes('tags.write'),
+                disabledReason: 'Requires tags.write permission',
+              },
+            ]
+          : []),
         {
           label: t('testCode.copy'),
           ariaLabel: `${t('testCode.copy')}: ${test.name}`,
@@ -190,13 +215,16 @@ export function TargetsPage() {
       key: 'name',
       header: 'Test',
       render: (t) => (
-        <Button
-          variant="ghost"
-          className="h-auto justify-start whitespace-normal py-1 text-start text-foreground"
-          onClick={() => setResultsFor(t)}
-        >
-          {t.name}
-        </Button>
+        <>
+          <Button
+            variant="ghost"
+            className="h-auto justify-start whitespace-normal py-1 text-start text-foreground"
+            onClick={() => setResultsFor(t)}
+          >
+            {t.name}
+          </Button>
+          <TestTagBadges tags={tagsOf?.get(t.id)} onFind={(tag) => setFilter({ q: tag })} />
+        </>
       ),
     },
     {
@@ -293,7 +321,7 @@ export function TargetsPage() {
               label="Find"
               value={q}
               onChange={(e) => setFilter({ q: e.target.value })}
-              placeholder="dns, edge, 1.1.1.1"
+              placeholder="name, address or tag"
             />
             <Select
               label="Type"
@@ -392,6 +420,10 @@ export function TargetsPage() {
                       </Button>
                       <Badge tone="neutral">{testTypeLabel(test)}</Badge>
                     </div>
+                    <TestTagBadges
+                      tags={tagsOf?.get(test.id)}
+                      onFind={(tag) => setFilter({ q: tag })}
+                    />
                     <dl className={styles.testRecordFacts}>
                       <div>
                         <dt>Target</dt>
@@ -460,6 +492,25 @@ export function TargetsPage() {
           test={changing}
           canAllowPrivate={canAllowPrivate}
           onClose={() => setChanging(null)}
+          onRetargeted={() => {
+            // The server takes a test with a new target out of its network, and its tags with it.
+            const tags = ownTags(tagsOf?.get(changing.id))
+            if (Object.keys(tags).length > 0)
+              setTags.mutate(
+                { testID: changing.id, input: { tags } },
+                {
+                  onError: (e) =>
+                    push({ tone: 'danger', title: t('testTags.lost'), message: e.message }),
+                },
+              )
+          }}
+        />
+      ) : null}
+      {tagging ? (
+        <TestTagsDialog
+          test={tagging}
+          tags={tagsOf?.get(tagging.id)}
+          onClose={() => setTagging(null)}
         />
       ) : null}
       {allowing ? <AllowPrivateModal test={allowing} onClose={() => setAllowing(null)} /> : null}
