@@ -5475,7 +5475,32 @@
             "name": "after",
             "in": "query",
             "required": false,
-            "description": "Return events with seq greater than this cursor.",
+            "description": "Return events with seq greater than this cursor, oldest first. Not used with order=desc.",
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "description": "asc reads the trail from its start, as a collector does. desc shows the newest events first.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ],
+              "default": "asc"
+            }
+          },
+          {
+            "name": "before",
+            "in": "query",
+            "required": false,
+            "description": "With order=desc: return events with seq lower than this cursor. 0 starts at the newest event.",
             "schema": {
               "type": "integer",
               "format": "int64",
@@ -5521,6 +5546,16 @@
             "schema": {
               "type": "string",
               "maxLength": 256
+            }
+          },
+          {
+            "name": "reads",
+            "in": "query",
+            "required": false,
+            "description": "false leaves out the records of somebody only looking at data (actions that start with access.read.), so that changes stand out.",
+            "schema": {
+              "type": "boolean",
+              "default": true
             }
           }
         ],
@@ -37469,7 +37504,7 @@
           "next": {
             "type": "integer",
             "format": "int64",
-            "description": "Cursor to pass as ?after= for the next page (0 when no more)."
+            "description": "Cursor of the next page: pass it as ?after=, or as ?before= with order=desc (0 when no more)."
           }
         }
       },

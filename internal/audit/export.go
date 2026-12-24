@@ -42,6 +42,9 @@ type Filter struct {
 	Actor  string
 	Action string
 	Target string
+	// NoReads leaves out the records of somebody only looking at data (access.read.*). On a busy
+	// console they are nine in ten, and hide who changed what. Only the tenant's own lists honor it.
+	NoReads bool
 }
 
 // TenantExportRow is the format-version-1 PostgreSQL portability shape for one
@@ -67,6 +70,28 @@ func List(ctx context.Context, s tenancy.Scope, afterSeq int64, limit int) ([]Ev
 // Filtering remains server-side and parameterized so the browser never becomes
 // the authority for audit scope, and RLS still applies before any rows return.
 func ListFiltered(ctx context.Context, s tenancy.Scope, afterSeq int64, limit int, filter Filter) ([]Event, error) {
+	return tenantList(ctx, s, afterSeq, limit, filter, false)
+}
+
+// ListRecent is ListFiltered from the other end: the tenant's newest events first, before beforeSeq
+// (0 = from the newest one), which is what someone reading the trail wants.
+func ListRecent(ctx context.Context, s tenancy.Scope, beforeSeq int64, limit int, filter Filter) ([]Event, error) {
+	return tenantList(ctx, s, beforeSeq, limit, filter, true)
+}
+
+// pageOf gives the condition on $1, the cursor, and the order of one page of either stream.
+func pageOf(cursor int64, newestFirst bool) (where, order string) {
+	switch {
+	case !newestFirst:
+		return `seq > $1`, `seq`
+	case cursor > 0:
+		return `seq < $1`, `seq DESC`
+	default:
+		return `$1 = 0`, `seq DESC`
+	}
+}
+
+func tenantList(ctx context.Context, s tenancy.Scope, cursor int64, limit int, filter Filter, newestFirst bool) ([]Event, error) {
 	if limit <= 0 {
 		limit = DefaultExportPageSize
 	}
@@ -80,15 +105,17 @@ func ListFiltered(ctx context.Context, s tenancy.Scope, afterSeq int64, limit in
 	if err != nil {
 		return nil, err
 	}
+	where, order := pageOf(cursor, newestFirst)
 	rows, err := s.Q.Query(ctx,
 		`SELECT seq, actor, action, target, data, prev_hash, hash, created_at
 		   FROM audit_events
-		  WHERE seq > $1
+		  WHERE `+where+`
 		    AND ($3 = '' OR actor ILIKE '%' || $3 || '%')
 		    AND ($4 = '' OR action ILIKE '%' || $4 || '%')
 		    AND ($5 = '' OR target ILIKE '%' || $5 || '%')
-		  ORDER BY seq
-		  LIMIT $2`, afterSeq, limit, filter.Actor, filter.Action, filter.Target)
+		    AND NOT ($6 AND action LIKE 'access.read.%')
+		  ORDER BY `+order+`
+		  LIMIT $2`, cursor, limit, filter.Actor, filter.Action, filter.Target, filter.NoReads)
 	if err != nil {
 		return nil, fmt.Errorf("list audit events: %w", err)
 	}
@@ -303,15 +330,7 @@ func providerList(ctx context.Context, q tenancy.Querier, cursor int64, limit in
 	filter.Actor = normalizeFilter(filter.Actor)
 	filter.Action = normalizeFilter(filter.Action)
 	filter.Target = normalizeFilter(filter.Target)
-	where, order := `seq > $1`, `seq`
-	if newestFirst {
-		order = `seq DESC`
-		if cursor > 0 {
-			where = `seq < $1`
-		} else {
-			where = `$1 = 0`
-		}
-	}
+	where, order := pageOf(cursor, newestFirst)
 	rows, err := q.Query(ctx,
 		`SELECT seq, actor, action, target, data, prev_hash, hash, created_at
 		   FROM provider_audit_events

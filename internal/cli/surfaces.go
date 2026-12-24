@@ -183,7 +183,7 @@ var surfaceCommands = map[string]surfaceCommand{
 		"test-channel":             {Method: http.MethodPost, Path: "/v1/alerts/test-channel", Description: "send a tenant-scoped test alert through one channel"},
 	}},
 	"audit": {Name: "audit", Summary: "audit log and verification", Ops: map[string]apiOp{
-		"list":   {Method: http.MethodGet, Path: "/v1/audit", Columns: auditColumns},
+		"list":   {Method: http.MethodGet, Path: "/v1/audit", Columns: auditColumns, Description: "page the tenant's audit trail, oldest first; --query order=desc for newest first, after=/before= cursors, actor=/action=/target= filters, reads=false to leave out who only looked, limit="},
 		"reveal": {Method: http.MethodPost, Path: "/v1/audit/ir/{event_ref}/reveal", ArgName: "event_ref", Description: "reveal one encrypted IR attribution with a reason read from stdin or an owner-only file"},
 		"verify": {Method: http.MethodGet, Path: "/v1/audit/verify", VerdictField: "ok"},
 	}},

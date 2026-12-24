@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ctlplne/probectl/internal/apierror"
 	"github.com/ctlplne/probectl/internal/audit"
 	"github.com/ctlplne/probectl/internal/auth"
 	"github.com/ctlplne/probectl/internal/crypto"
@@ -121,17 +122,32 @@ func (s *Server) recordAuthFailure(r *http.Request, tenantID, actor, reason stri
 // event (so admin-console polling doesn't grow the trail); deliberate config and
 // data-access actions are what get recorded.
 func (s *Server) handleListAudit(w http.ResponseWriter, r *http.Request) error {
-	after := int64Query(r, "after", 0)
+	// Oldest first after `after`, as a collector reads it; order=desc is newest first before `before`.
+	list, cursor := audit.ListFiltered, int64Query(r, "after", 0)
+	switch r.URL.Query().Get("order") {
+	case "", "asc":
+	case "desc":
+		list, cursor = audit.ListRecent, int64Query(r, "before", 0)
+	default:
+		return apierror.BadRequest("order must be asc or desc")
+	}
 	limit := intQuery(r, "limit", audit.DefaultExportPageSize)
 	filter := audit.Filter{
 		Actor:  stringQuery(r, "actor"),
 		Action: stringQuery(r, "action"),
 		Target: stringQuery(r, "target"),
 	}
+	switch r.URL.Query().Get("reads") {
+	case "", "true":
+	case "false":
+		filter.NoReads = true
+	default:
+		return apierror.BadRequest("reads must be true or false")
+	}
 
 	var events []audit.Event
 	if err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
-		e, err := audit.ListFiltered(ctx, sc, after, limit, filter)
+		e, err := list(ctx, sc, cursor, limit, filter)
 		events = e
 		return err
 	}); err != nil {
@@ -149,7 +165,7 @@ func (s *Server) handleListAudit(w http.ResponseWriter, r *http.Request) error {
 	if stringQuery(r, "export") == "true" {
 		if err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
 			_, e := audit.TenantAppend(ctx, sc, auditActor(r), "audit.export", "",
-				s.withRequestContext(r, map[string]any{"count": len(events), "actor_filter": filter.Actor, "action_filter": filter.Action, "target_filter": filter.Target}, "success"))
+				s.withRequestContext(r, map[string]any{"count": len(events), "actor_filter": filter.Actor, "action_filter": filter.Action, "target_filter": filter.Target, "reads": !filter.NoReads}, "success"))
 			return e
 		}); err != nil {
 			return err

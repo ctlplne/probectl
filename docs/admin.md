@@ -310,7 +310,7 @@ log scoped to your tenant. [Audit log](audit.md) is the home for how the chain
 works, what is recorded, and how to read and verify it. Provider and
 break-glass actions go to a separate provider stream. As an administrator:
 
-- Open **Audit** in the console to filter events and select **Verify chain**.
+- Open **Audit** in the console to filter events and select **Check for tampering**.
   The read and verify routes, `audit.read` and the CLI are in [Audit log](audit.md).
 - A fetch with `?export=true` appends one `audit.export` entry, and returns no
   data if it cannot record it

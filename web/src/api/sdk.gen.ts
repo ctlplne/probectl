@@ -6594,10 +6594,13 @@ export type DeleteV1ApiTokensIdResponse = void
 
 export interface ListAuditRequest {
   after?: number
+  order?: "asc" | "desc"
+  before?: number
   limit?: number
   actor?: string
   action?: string
   target?: string
+  reads?: boolean
 }
 
 export type ListAuditResponse = AuditList
@@ -9393,10 +9396,13 @@ export class ProbectlSDKClient {
     let path = "/v1/audit"
     const query = new URLSearchParams()
     if (request.after !== undefined) query.set("after", String(request.after))
+    if (request.order !== undefined) query.set("order", String(request.order))
+    if (request.before !== undefined) query.set("before", String(request.before))
     if (request.limit !== undefined) query.set("limit", String(request.limit))
     if (request.actor !== undefined) query.set("actor", String(request.actor))
     if (request.action !== undefined) query.set("action", String(request.action))
     if (request.target !== undefined) query.set("target", String(request.target))
+    if (request.reads !== undefined) query.set("reads", String(request.reads))
     return this.requestJSON<ListAuditResponse>("GET", path, query, undefined)
   }
 

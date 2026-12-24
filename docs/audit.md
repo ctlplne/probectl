@@ -373,11 +373,14 @@ curl --cacert ./ca.crt -H "Authorization: Bearer $PROBECTL_API_TOKEN" \
 | Query parameter | Meaning |
 | --- | --- |
 | `after` | Return entries with `seq` greater than this cursor. Pass the previous page's `next`. |
+| `order=desc` | Newest entries first |
+| `before` | With `order=desc`: return entries with `seq` lower than this cursor. Pass the previous page's `next`. |
 | `limit` | Page size, 100 by default and 1,000 at most |
 | `actor`, `action`, `target` | Case-insensitive "contains" filters, 256 characters at most |
+| `reads=false` | Leaves out the records of somebody only looking at data (`access.read.*`), so that changes stand out |
 | `export=true` | Records one `audit.export` entry for this download |
 
-The cursor is the `seq` of an entry. `next` is the `seq` of the last entry in the page, or `0` when the page is empty, so pass it back as `after` and stop when `items` comes back empty ([`audit.go`](../internal/control/audit.go) lines 124-146; page sizes in [`export.go`](../internal/audit/export.go) lines 31-34):
+The cursor is the `seq` of an entry. `next` is the `seq` of the last entry in the page, or `0` when the page is empty, so pass it back as `after` (as `before` with `order=desc`) and stop when `items` comes back empty ([`audit.go`](../internal/control/audit.go) lines 124-146; page sizes in [`export.go`](../internal/audit/export.go) lines 31-34):
 
 ```sh
 curl --cacert ./ca.crt -H "Authorization: Bearer $PROBECTL_API_TOKEN" \
@@ -392,9 +395,13 @@ chain with `GET /v1/audit/verify`, which answers `{"ok": true}` or
 
 ### In the console
 
-The `/audit` page lists entries, pages by sequence cursor, filters by actor,
-action and target, and has a **Verify chain** button. Its download link sends
-`export=true`, so each deliberate download is audited.
+**Audit** shows the newest entries first and filters by who, action and target.
+It leaves out the `access.read.*` entries, which say only that somebody looked
+at something and are nine in ten on a busy console. Tick **Also show who only
+looked at something** to see them. **Details** opens an entry in full, with
+everything it says and the hashes that tie it to the one before. **Check for
+tampering** verifies the chain. **Export JSON** downloads the entries that the
+page shows and sends `export=true`, so each download is audited.
 
 For the exact actions `test.create`, `test.update`, `test.delete` and
 `incident.resolve`, the Target cell also offers an **Open** link: the first

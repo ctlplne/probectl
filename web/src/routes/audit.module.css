@@ -44,7 +44,44 @@
   max-width: 100%;
 }
 
-.auditTargetEvidence {
+/* Names and IDs without a space in them wrap, but never to a sliver. */
+.auditTarget,
+.wrap,
+.preview {
+  min-width: 9rem;
+  overflow-wrap: anywhere;
+}
+
+.wrap,
+.preview {
+  display: block;
+}
+
+.preview {
+  color: hsl(var(--muted-foreground));
+  font-size: var(--font-size-caption);
+}
+
+.reads {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-block: var(--space-3);
+}
+
+.record {
+  display: grid;
+  grid-template-columns: minmax(6rem, auto) 1fr;
+  gap: var(--space-2) var(--space-4);
+  margin: 0;
+}
+
+.record dt {
+  color: hsl(var(--muted-foreground));
+}
+
+.record dd {
+  margin: 0;
   overflow-wrap: anywhere;
 }
 

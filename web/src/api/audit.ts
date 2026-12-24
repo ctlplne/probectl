@@ -32,13 +32,17 @@ export interface AuditFilters {
   actor?: string
   action?: string
   target?: string
-  after?: number
+  /** Older than this record; without it, the newest. */
+  before?: number
   limit?: number
+  /** Also the records of somebody only looking at data. */
+  reads?: boolean
 }
 
 function paramsFor(filters: AuditFilters): URLSearchParams {
-  const q = new URLSearchParams()
-  if (filters.after !== undefined && filters.after > 0) q.set('after', String(filters.after))
+  const q = new URLSearchParams({ order: 'desc' })
+  if (filters.before !== undefined && filters.before > 0) q.set('before', String(filters.before))
+  if (!filters.reads) q.set('reads', 'false')
   q.set('limit', String(filters.limit ?? 100))
   for (const key of ['actor', 'action', 'target'] as const) {
     const v = filters[key]?.trim()

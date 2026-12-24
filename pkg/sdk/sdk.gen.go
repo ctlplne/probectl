@@ -7562,10 +7562,13 @@ func (c *Client) DeleteV1ApiTokensId(ctx context.Context, req DeleteV1ApiTokensI
 // Read a page of the tenant's tamper-evident audit trail
 type ListAuditRequest struct {
 	After  *int    `json:"-"`
+	Order  *string `json:"-"`
+	Before *int    `json:"-"`
 	Limit  *int    `json:"-"`
 	Actor  *string `json:"-"`
 	Action *string `json:"-"`
 	Target *string `json:"-"`
+	Reads  *bool   `json:"-"`
 }
 
 func (c *Client) ListAudit(ctx context.Context, req ListAuditRequest) (*AuditList, error) {
@@ -7573,6 +7576,12 @@ func (c *Client) ListAudit(ctx context.Context, req ListAuditRequest) (*AuditLis
 	query := url.Values{}
 	if req.After != nil {
 		query.Set("after", formatQueryValue(*req.After))
+	}
+	if req.Order != nil {
+		query.Set("order", formatQueryValue(*req.Order))
+	}
+	if req.Before != nil {
+		query.Set("before", formatQueryValue(*req.Before))
 	}
 	if req.Limit != nil {
 		query.Set("limit", formatQueryValue(*req.Limit))
@@ -7585,6 +7594,9 @@ func (c *Client) ListAudit(ctx context.Context, req ListAuditRequest) (*AuditLis
 	}
 	if req.Target != nil {
 		query.Set("target", formatQueryValue(*req.Target))
+	}
+	if req.Reads != nil {
+		query.Set("reads", formatQueryValue(*req.Reads))
 	}
 	var out AuditList
 	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {

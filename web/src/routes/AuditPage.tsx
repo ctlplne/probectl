@@ -4,7 +4,7 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
-import { useMemo, useState, type FormEvent } from 'react'
+import { Fragment, useMemo, useState, type FormEvent } from 'react'
 import { Link } from 'react-router-dom'
 import styles from './audit.module.css'
 import { Page } from './RoutePage'
@@ -14,6 +14,7 @@ import {
   Card,
   CardBody,
   CardHeader,
+  DetailDrawer,
   EmptyState,
   ErrorState,
   Field,
@@ -38,17 +39,25 @@ interface AuditDraft {
   limit: string
 }
 
-function shortHash(hash?: string): string {
-  return hash ? hash.slice(0, 12) : 'none'
+const NO_FILTER: AuditDraft = { actor: '', action: '', target: '', limit: '100' }
+
+/** What a record says about the request itself. The row leaves it to the details. */
+const ABOUT_THE_REQUEST = new Set(['ip', 'user_agent', 'request_id', 'outcome', 'facet', 'method'])
+
+function said(value: unknown): string {
+  if (value === null || value === undefined) return ''
+  return typeof value === 'string' ? value : JSON.stringify(value)
 }
 
-function dataPreview(ev: AuditEvent): string {
-  const entries = Object.entries(ev.data ?? {})
-  if (entries.length === 0) return 'none'
-  return entries
-    .slice(0, 3)
-    .map(([k, v]) => `${k}=${String(v)}`)
-    .join(', ')
+/** The first things that the record says about the event, and how many more there are. */
+function preview(ev: AuditEvent, t: I18nContextValue['t']): string {
+  const facts = Object.entries(ev.data ?? {}).filter(
+    ([key, value]) => !ABOUT_THE_REQUEST.has(key) && !key.startsWith('_') && said(value) !== '',
+  )
+  if (facts.length === 0) return '—'
+  const first = facts.slice(0, 3).map(([key, value]) => `${key}: ${said(value)}`)
+  const more = facts.length - first.length
+  return first.join(' · ') + (more > 0 ? ` · ${t('audit.preview.more', { count: more })}` : '')
 }
 
 interface AuditTargetPivot {
@@ -87,10 +96,10 @@ function auditTargetPivot(ev: AuditEvent): AuditTargetPivot | null {
 
 function auditTarget(ev: AuditEvent, t: I18nContextValue['t']) {
   const pivot = auditTargetPivot(ev)
-  if (!ev.target) return 'none'
+  if (!ev.target) return '—'
   return (
     <span className={styles.auditTarget}>
-      <span className={styles.auditTargetEvidence}>{ev.target}</span>
+      <span>{ev.target}</span>
       {pivot ? (
         <Link
           className={styles.auditTargetLink}
@@ -104,29 +113,71 @@ function auditTarget(ev: AuditEvent, t: I18nContextValue['t']) {
   )
 }
 
-function appliedFilters(draft: AuditDraft, after?: number) {
-  return {
-    actor: draft.actor,
-    action: draft.action,
-    target: draft.target,
-    limit: Number(draft.limit) || 100,
-    after,
-  }
+/** One record in full: everything it says, and the seal that ties it to the one before. */
+function AuditRecord({ record, onClose }: { record: AuditEvent | null; onClose: () => void }) {
+  const { t } = useI18n()
+  if (!record) return null
+  const facts = Object.entries(record.data ?? {})
+  return (
+    <DetailDrawer
+      open
+      onClose={onClose}
+      title={record.action}
+      subtitle={t('audit.record.number', { seq: record.seq })}
+    >
+      <dl className={styles.record}>
+        <dt>{t('audit.column.when')}</dt>
+        <dd>{record.created_at ? <DateTime value={record.created_at} /> : '—'}</dd>
+        <dt>{t('audit.column.who')}</dt>
+        <dd>{record.actor}</dd>
+        <dt>{t('audit.column.target')}</dt>
+        <dd>{record.target || '—'}</dd>
+        {facts.map(([key, value]) => (
+          <Fragment key={key}>
+            <dt>
+              <code>{key}</code>
+            </dt>
+            <dd>{said(value) || '—'}</dd>
+          </Fragment>
+        ))}
+        <dt>{t('audit.record.seal')}</dt>
+        <dd>
+          <code>{record.hash}</code>
+        </dd>
+        {record.prev_hash ? (
+          <>
+            <dt>{t('audit.record.sealBefore')}</dt>
+            <dd>
+              <code>{record.prev_hash}</code>
+            </dd>
+          </>
+        ) : null}
+      </dl>
+    </DetailDrawer>
+  )
 }
 
 export function AuditPage() {
   const { permissions } = useAuth()
   const { t } = useI18n()
   const { push } = useToast()
-  const [draft, setDraft] = useState<AuditDraft>({
-    actor: '',
-    action: '',
-    target: '',
-    limit: '100',
-  })
-  const [submitted, setSubmitted] = useState<AuditDraft>(draft)
-  const [after, setAfter] = useState<number | undefined>(undefined)
-  const filters = useMemo(() => appliedFilters(submitted, after), [submitted, after])
+  const [draft, setDraft] = useState<AuditDraft>(NO_FILTER)
+  const [submitted, setSubmitted] = useState<AuditDraft>(NO_FILTER)
+  const [reads, setReads] = useState(false)
+  const [before, setBefore] = useState<number | undefined>(undefined)
+  const [record, setRecord] = useState<AuditEvent | null>(null)
+  const limit = Number(submitted.limit) || 100
+  const filters = useMemo(
+    () => ({
+      actor: submitted.actor,
+      action: submitted.action,
+      target: submitted.target,
+      limit,
+      reads,
+      before,
+    }),
+    [submitted, limit, reads, before],
+  )
   const page = useAuditEvents(filters)
   const verify = useVerifyAudit()
   const readOnlyAuditor =
@@ -134,7 +185,7 @@ export function AuditPage() {
 
   const submit = (e: FormEvent) => {
     e.preventDefault()
-    setAfter(undefined)
+    setBefore(undefined)
     setSubmitted(draft)
   }
 
@@ -143,139 +194,176 @@ export function AuditPage() {
       onSuccess: (res) =>
         push({
           tone: res.ok ? 'success' : 'danger',
-          title: res.ok ? 'Audit chain verified' : 'Audit chain failed',
-          message: res.detail ?? 'Tenant chain is intact',
+          title: t(res.ok ? 'audit.verify.ok' : 'audit.verify.broken'),
+          message: res.detail ?? t('audit.verify.okDetail'),
         }),
       onError: (err) =>
-        push({ tone: 'danger', title: 'Verification failed', message: err.message }),
+        push({ tone: 'danger', title: t('audit.verify.failed'), message: err.message }),
     })
   }
 
   const columns: Column<AuditEvent>[] = [
-    { key: 'seq', header: 'Seq', numeric: true, render: (ev) => ev.seq },
     {
       key: 'created',
-      header: 'Time',
-      render: (ev) => (ev.created_at ? <DateTime value={ev.created_at} /> : 'unknown'),
+      header: t('audit.column.when'),
+      render: (ev) => (ev.created_at ? <DateTime value={ev.created_at} /> : '—'),
     },
-    { key: 'actor', header: 'Actor', render: (ev) => ev.actor },
-    { key: 'action', header: 'Action', render: (ev) => <code>{ev.action}</code> },
-    { key: 'target', header: 'Target', render: (ev) => auditTarget(ev, t) },
-    { key: 'data', header: 'Data', render: dataPreview },
-    { key: 'hash', header: 'Hash', render: (ev) => <code>{shortHash(ev.hash)}</code> },
+    {
+      key: 'actor',
+      header: t('audit.column.who'),
+      render: (ev) => <span className={styles.wrap}>{ev.actor}</span>,
+    },
+    {
+      key: 'action',
+      header: t('audit.column.action'),
+      render: (ev) => (
+        <span className={styles.wrap}>
+          <code>{ev.action}</code>{' '}
+          {ev.data?.outcome === 'failure' ? (
+            <Badge tone="danger">{t('audit.outcome.failed')}</Badge>
+          ) : null}
+        </span>
+      ),
+    },
+    { key: 'target', header: t('audit.column.target'), render: (ev) => auditTarget(ev, t) },
+    {
+      key: 'data',
+      header: t('audit.column.details'),
+      render: (ev) => <span className={styles.preview}>{preview(ev, t)}</span>,
+    },
+    {
+      key: 'open',
+      header: <span className="sr-only">{t('audit.column.actions')}</span>,
+      align: 'end',
+      render: (ev) => (
+        <Button
+          size="sm"
+          variant="ghost"
+          aria-label={t('audit.record.open', { seq: ev.seq })}
+          onClick={() => setRecord(ev)}
+        >
+          {t('audit.column.details')}
+        </Button>
+      ),
+    },
   ]
 
   const events = page.data?.items ?? []
   const next = page.data?.next ?? 0
-  const canPage = events.length > 0 && next > 0
 
   return (
-    <Page title="Audit trail" subtitle="Tenant-scoped read-only evidence.">
+    <Page title={t('audit.title')} subtitle={t('audit.subtitle')}>
       <div className={styles.stack}>
         <div className={styles.toolbar}>
           <Badge tone={readOnlyAuditor ? 'info' : 'neutral'}>
-            {readOnlyAuditor ? 'Auditor read-only' : 'Read-only audit view'}
+            {t(readOnlyAuditor ? 'audit.badge.auditor' : 'audit.badge.readOnly')}
           </Badge>
           {verify.data ? (
             <Badge tone={verify.data.ok ? 'success' : 'danger'}>
-              {verify.data.ok ? 'Chain intact' : 'Chain failed'}
+              {t(verify.data.ok ? 'audit.verify.ok' : 'audit.verify.broken')}
             </Badge>
           ) : null}
           <span className={styles.spacer} />
           <Button variant="secondary" onClick={runVerify} disabled={verify.isPending}>
-            <Icon name="check" /> {verify.isPending ? 'Verifying...' : 'Verify chain'}
+            <Icon name="check" />{' '}
+            {t(verify.isPending ? 'audit.verify.running' : 'audit.verify.action')}
           </Button>
           <a className={styles.linkButton} href={auditExportHref(filters)} download>
-            Export JSON
+            {t('audit.export')}
           </a>
         </div>
 
         {verify.data && !verify.data.ok ? (
           <Card>
             <CardBody>
-              <ErrorState description={verify.data.detail ?? 'Audit chain verification failed.'} />
+              <ErrorState description={verify.data.detail ?? t('audit.verify.broken')} />
             </CardBody>
           </Card>
         ) : null}
 
         <Card>
-          <CardHeader title="Filters" description={`Cursor ${after ?? 0}`} />
+          <CardHeader title={t('audit.events.title')} description={t('audit.events.description')} />
           <CardBody>
             <form className={styles.filters} onSubmit={submit}>
               <Field
-                label="Actor"
+                label={t('audit.column.who')}
                 value={draft.actor}
                 onChange={(e) => setDraft((d) => ({ ...d, actor: e.target.value }))}
                 placeholder="alice@example.com"
               />
               <Field
-                label="Action"
+                label={t('audit.column.action')}
                 value={draft.action}
                 onChange={(e) => setDraft((d) => ({ ...d, action: e.target.value }))}
-                placeholder="alert.create"
+                placeholder="test.delete"
               />
               <Field
-                label="Target"
+                label={t('audit.column.target')}
                 value={draft.target}
                 onChange={(e) => setDraft((d) => ({ ...d, target: e.target.value }))}
-                placeholder="alert/api-latency"
+                placeholder={t('audit.filter.targetHint')}
               />
               <Select
-                label="Limit"
+                label={t('audit.filter.rows')}
                 value={draft.limit}
                 onChange={(e) => setDraft((d) => ({ ...d, limit: e.target.value }))}
-                options={[
-                  { value: '50', label: '50' },
-                  { value: '100', label: '100' },
-                  { value: '250', label: '250' },
-                  { value: '500', label: '500' },
-                ]}
+                options={['50', '100', '250', '500'].map((n) => ({ value: n, label: n }))}
               />
               <div className={styles.filterActions}>
                 <Button type="submit" variant="primary">
-                  <Icon name="search" /> Apply
+                  <Icon name="search" /> {t('audit.filter.apply')}
                 </Button>
                 <Button
                   variant="ghost"
                   onClick={() => {
-                    const reset = { actor: '', action: '', target: '', limit: '100' }
-                    setDraft(reset)
-                    setSubmitted(reset)
-                    setAfter(undefined)
+                    setDraft(NO_FILTER)
+                    setSubmitted(NO_FILTER)
+                    setBefore(undefined)
                   }}
                 >
-                  Clear
+                  {t('audit.filter.clear')}
                 </Button>
               </div>
             </form>
-          </CardBody>
-        </Card>
-
-        <Card>
-          <CardHeader
-            title="Events"
-            description={`${events.length} rows · next cursor ${next || 'none'}`}
-          />
-          <CardBody>
+            <label className={styles.reads}>
+              <input
+                type="checkbox"
+                checked={reads}
+                onChange={(e) => {
+                  setReads(e.target.checked)
+                  setBefore(undefined)
+                }}
+              />
+              {t('audit.filter.reads')}
+            </label>
             {page.isLoading ? (
-              <LoadingState label="Loading audit events..." />
+              <LoadingState label={t('audit.loading')} />
             ) : page.isError ? (
               <ErrorState description={page.error.message} />
             ) : (
               <>
                 <Table
-                  caption="Audit events"
+                  caption={t('audit.table')}
                   columns={columns}
                   rows={events}
                   rowKey={(ev) => String(ev.seq)}
-                  empty={<EmptyState title="No audit events" description="No events matched." />}
+                  empty={
+                    <EmptyState
+                      title={t('audit.empty.title')}
+                      description={t('audit.empty.text')}
+                    />
+                  }
                 />
                 <div className={styles.pager}>
-                  <Button variant="ghost" disabled={!after} onClick={() => setAfter(undefined)}>
-                    First page
+                  <Button variant="ghost" disabled={!before} onClick={() => setBefore(undefined)}>
+                    {t('audit.page.newest')}
                   </Button>
-                  <Button variant="secondary" disabled={!canPage} onClick={() => setAfter(next)}>
-                    Next page
+                  <Button
+                    variant="secondary"
+                    disabled={next <= 1 || events.length < limit}
+                    onClick={() => setBefore(next)}
+                  >
+                    {t('audit.page.older')}
                   </Button>
                 </div>
               </>
@@ -283,6 +371,7 @@ export function AuditPage() {
           </CardBody>
         </Card>
       </div>
+      <AuditRecord record={record} onClose={() => setRecord(null)} />
     </Page>
   )
 }

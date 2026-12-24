@@ -81,12 +81,31 @@ function urlOf(input: RequestInfo | URL): URL {
   return new URL(raw, 'http://probectl.test')
 }
 
+/** Answers as the server does: newest first before a record, with the filters and the page size. */
+function trail(events: typeof auditEvents, url: URL): Response {
+  const of = (name: string) => url.searchParams.get(name)?.toLowerCase() ?? ''
+  const before = Number(of('before')) || Infinity
+  expect(of('order')).toBe('desc')
+  const items = events
+    .filter(
+      (ev) =>
+        ev.seq < before &&
+        ev.actor.toLowerCase().includes(of('actor')) &&
+        ev.action.toLowerCase().includes(of('action')) &&
+        ev.target.toLowerCase().includes(of('target')) &&
+        !(of('reads') === 'false' && ev.action.startsWith('access.read.')),
+    )
+    .sort((a, b) => b.seq - a.seq)
+    .slice(0, Number(of('limit')))
+  return jsonResponse({ items, next: items.at(-1)?.seq ?? 0 })
+}
+
 describe('native audit route', () => {
   beforeEach(() => {
     vi.restoreAllMocks()
   })
 
-  test('/audit renders filtered cursor pages, verify, and export affordance', async () => {
+  test('/audit shows the newest changes first, filters, verifies and exports them', async () => {
     const requests: string[] = []
     vi.stubGlobal(
       'fetch',
@@ -95,20 +114,7 @@ describe('native audit route', () => {
         requests.push(`${url.pathname}${url.search}`)
         if (url.pathname === '/branding') return jsonResponse({ product_name: 'probectl' })
         if (url.pathname === '/v1/audit/verify') return jsonResponse({ ok: true })
-        if (url.pathname === '/v1/audit') {
-          const actor = url.searchParams.get('actor')?.toLowerCase() ?? ''
-          const action = url.searchParams.get('action')?.toLowerCase() ?? ''
-          const target = url.searchParams.get('target')?.toLowerCase() ?? ''
-          const after = Number(url.searchParams.get('after') ?? '0')
-          const items = auditEvents.filter(
-            (ev) =>
-              ev.seq > after &&
-              ev.actor.toLowerCase().includes(actor) &&
-              ev.action.toLowerCase().includes(action) &&
-              ev.target.toLowerCase().includes(target),
-          )
-          return jsonResponse({ items, next: items.at(-1)?.seq ?? 0 })
-        }
+        if (url.pathname === '/v1/audit') return trail(auditEvents, url)
         return jsonResponse(
           { error: { code: 'not_found', message: `unstubbed ${url.pathname}` } },
           404,
@@ -124,9 +130,16 @@ describe('native audit route', () => {
     await waitFor(() =>
       expect(screen.getAllByText('Auditor read-only').length).toBeGreaterThanOrEqual(2),
     )
-    const table = await screen.findByRole('table', { name: 'Audit events' })
+    const table = await screen.findByRole('table', { name: 'Audit records' })
     expect(within(table).getAllByText('alice@example.com').length).toBeGreaterThan(0)
     expect(within(table).getByText('alert.create')).toBeDefined()
+    const actions = within(table)
+      .getAllByRole('row')
+      .slice(1)
+      .map((row) => row.querySelector('code')?.textContent)
+    expect(actions[0]).toBe('incident.share_create')
+    expect(actions.at(-1)).toBe('alert.create')
+    expect(within(table).getByText('name: api latency')).toBeDefined()
     expect(
       within(table).getByRole('link', { name: 'Open test test/db' }).getAttribute('href'),
     ).toBe('/targets?test_id=test%2Fdb#tests')
@@ -150,10 +163,10 @@ describe('native audit route', () => {
       expect(within(targetCell as HTMLElement).queryByRole('link')).toBeNull()
     }
 
-    await userEvent.type(screen.getByLabelText('Actor'), 'alice')
+    await userEvent.type(screen.getByLabelText('Who'), 'alice')
     await userEvent.type(screen.getByLabelText('Action'), 'alert')
     await userEvent.type(screen.getByLabelText('Target'), 'api')
-    await userEvent.click(screen.getByRole('button', { name: /Apply/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'Search' }))
 
     await waitFor(() =>
       expect(requests.some((r) => r.includes('/v1/audit?') && r.includes('actor=alice'))).toBe(
@@ -162,7 +175,7 @@ describe('native audit route', () => {
     )
     expect(requests.some((r) => r.includes('action=alert') && r.includes('target=api'))).toBe(true)
     expect(
-      within(screen.getByRole('table', { name: 'Audit events' })).queryByText('bob@example.com'),
+      within(screen.getByRole('table', { name: 'Audit records' })).queryByText('bob@example.com'),
     ).toBeNull()
 
     const exportLink = screen.getByRole('link', { name: 'Export JSON' })
@@ -173,15 +186,68 @@ describe('native audit route', () => {
     ).toBe('true')
     expect(requests.every((request) => !request.includes('export=true'))).toBe(true)
 
-    await userEvent.click(screen.getByRole('button', { name: /Verify chain/ }))
-    expect(await screen.findByText('Chain intact')).toBeDefined()
+    await userEvent.click(screen.getByRole('button', { name: 'Check for tampering' }))
+    expect((await screen.findAllByText('Nothing changed or missing')).length).toBeGreaterThan(0)
+    expect(screen.getByRole('button', { name: 'Older' })).toBeDisabled()
+  })
 
-    await userEvent.click(screen.getByRole('button', { name: 'Next page' }))
-    await waitFor(() => expect(requests.some((r) => r.includes('after=1'))).toBe(true))
-    const nextExport = new URL(exportLink.getAttribute('href')!, 'http://probectl.test')
-    expect(nextExport.searchParams.get('after')).toBe('1')
-    expect(nextExport.searchParams.get('export')).toBe('true')
+  test('/audit pages back, shows page views only when asked, and opens a record in full', async () => {
+    const many = Array.from({ length: 160 }, (_, i) => ({
+      seq: i + 1,
+      actor: 'alice@example.com',
+      action: i % 2 ? 'access.read.tests' : 'test.create',
+      target: `t-${i + 1}`,
+      data: { name: `probe ${i + 1}`, type: 'http', site: 'hq', interval: 60, ip: '192.0.2.7' },
+      hash: `hash-${i + 1}`,
+      prev_hash: `hash-${i}`,
+      created_at: '2026-06-30T10:00:00Z',
+    }))
+    const requests: string[] = []
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = urlOf(input)
+        requests.push(`${url.pathname}${url.search}`)
+        if (url.pathname === '/branding') return jsonResponse({ product_name: 'probectl' })
+        if (url.pathname === '/v1/audit') return trail(many, url)
+        return jsonResponse({ error: { code: 'not_found', message: 'unstubbed' } }, 404)
+      }),
+    )
+    renderApp('/audit', { me: { permissions: ['audit.read'] } })
+
+    const table = await screen.findByRole('table', { name: 'Audit records' })
+    expect(within(table).getByText('t-159')).toBeDefined()
+    expect(within(table).queryByText('access.read.tests')).toBeNull()
+    // The row says the first three facts and that there is another; the address is in the details.
+    expect(
+      within(table).getByText('name: probe 159 · type: http · site: hq · 1 more'),
+    ).toBeDefined()
+
+    await userEvent.click(screen.getByRole('button', { name: 'Details of record 159' }))
+    const record = await screen.findByRole('dialog', { name: 'test.create' })
+    for (const text of ['Record 159', 'probe 159', '60', '192.0.2.7', 'hash-159', 'hash-158'])
+      expect(within(record).getByText(text)).toBeDefined()
+    await userEvent.click(within(record).getByRole('button', { name: 'Close details' }))
+
+    // 80 changes fit one page of 100, so there is nothing older until fewer rows are asked for.
+    expect(screen.getByRole('button', { name: 'Older' })).toBeDisabled()
+    await userEvent.click(screen.getByLabelText('Also show who only looked at something'))
+    expect(await screen.findByText('t-160')).toBeDefined()
+    await userEvent.click(screen.getByRole('button', { name: 'Older' }))
+    await waitFor(() => expect(requests.at(-1)).toContain('before=61'))
+    expect(await screen.findByText('t-1')).toBeDefined()
+    const exported = new URL(
+      screen.getByRole('link', { name: 'Export JSON' }).getAttribute('href')!,
+      'http://probectl.test',
+    ).searchParams
+    expect([exported.get('before'), exported.get('reads'), exported.get('export')]).toEqual([
+      '61',
+      null,
+      'true',
+    ])
     expect(requests.every((request) => !request.includes('export=true'))).toBe(true)
+    await userEvent.click(screen.getByRole('button', { name: 'Newest' }))
+    expect(await screen.findByText('t-160')).toBeDefined()
   })
 
   test.each([
@@ -216,7 +282,7 @@ describe('native audit route', () => {
 
       renderApp('/audit', { locale, me: { permissions: ['audit.read'] } })
 
-      const table = await screen.findByRole('table', { name: 'Audit events' })
+      const table = await screen.findByRole('table')
       const testLink = within(table).getByRole('link', { name: testLabel })
       const incidentLink = within(table).getByRole('link', { name: incidentLabel })
       expect(testLink).toHaveTextContent(open)

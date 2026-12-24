@@ -12,6 +12,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -135,6 +136,86 @@ func TestAuditListFiltersActorActionAndTarget(t *testing.T) {
 	}
 	if page.Next == 0 {
 		t.Fatal("filtered page must still return the matching seq cursor")
+	}
+}
+
+// TestAuditListNewestFirst pages the trail from its newest event down, for the person who asks what
+// happened just now, and never shows another tenant's.
+func TestAuditListNewestFirst(t *testing.T) {
+	h, db := setupAPI(t)
+	tenant, other := freshTenant(t, db, "audit-recent"), freshTenant(t, db, "audit-recent-b")
+	for i, event := range []struct{ tenant, target string }{{tenant, "one"}, {other, "theirs"}, {tenant, "two"}, {tenant, "three"}, {tenant, "four"}} {
+		if err := tenancy.InTenant(tenancy.WithTenant(context.Background(), tenancy.ID(event.tenant)), db.Pool(), func(ctx context.Context, sc tenancy.Scope) error {
+			_, err := audit.TenantAppend(ctx, sc, "alice@example.com", "test.create", event.target, nil)
+			return err
+		}); err != nil {
+			t.Fatalf("event %d: %v", i, err)
+		}
+	}
+	page := func(query string) (targets []string, next int64) {
+		t.Helper()
+		rec := apiReq(t, h, http.MethodGet, "/v1/audit?action=test.create&"+query, tenant, nil)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s = %d: %s", query, rec.Code, rec.Body)
+		}
+		var got struct {
+			Items []struct{ Target string }
+			Next  int64
+		}
+		mustJSON(t, rec, &got)
+		for _, item := range got.Items {
+			targets = append(targets, item.Target)
+		}
+		return targets, got.Next
+	}
+	newest, next := page("order=desc&limit=3")
+	if strings.Join(newest, " ") != "four three two" || next == 0 {
+		t.Fatalf("newest first = %v, next %d", newest, next)
+	}
+	older, next := page(fmt.Sprintf("order=desc&limit=3&before=%d", next))
+	if strings.Join(older, " ") != "one" {
+		t.Fatalf("the page before = %v", older)
+	}
+	if rest, next := page(fmt.Sprintf("order=desc&limit=3&before=%d", next)); len(rest) != 0 || next != 0 {
+		t.Fatalf("before the first event = %v, next %d", rest, next)
+	}
+	if oldest, _ := page("limit=2"); strings.Join(oldest, " ") != "one two" {
+		t.Fatalf("a collector still reads from the start: %v", oldest)
+	}
+	for _, unknown := range []string{"order=newest", "reads=no"} {
+		if rec := apiReq(t, h, http.MethodGet, "/v1/audit?"+unknown, tenant, nil); rec.Code != http.StatusBadRequest {
+			t.Fatalf("%s = %d, want 400", unknown, rec.Code)
+		}
+	}
+}
+
+// TestAuditListLeavesOutReads: opening a page records a read for each thing it shows. Whoever looks
+// for a change can leave those out; without asking for that, they are there.
+func TestAuditListLeavesOutReads(t *testing.T) {
+	h, db := setupAPI(t)
+	tenant := freshTenant(t, db, "audit-reads")
+	if rec := apiReq(t, h, http.MethodGet, "/v1/tests", tenant, nil); rec.Code != http.StatusOK {
+		t.Fatalf("look at the tests = %d: %s", rec.Code, rec.Body)
+	}
+	if rec := apiReq(t, h, http.MethodPost, "/v1/tests", tenant, map[string]any{"name": "probe", "type": "icmp", "target": "192.0.2.1", "interval_seconds": 60, "timeout_seconds": 3, "enabled": true}); rec.Code != http.StatusCreated {
+		t.Fatalf("create a test = %d: %s", rec.Code, rec.Body)
+	}
+	actions := func(query string) string {
+		t.Helper()
+		var got struct{ Items []struct{ Action string } }
+		rec := apiReq(t, h, http.MethodGet, "/v1/audit?order=desc"+query, tenant, nil)
+		mustJSON(t, rec, &got)
+		var all []string
+		for _, item := range got.Items {
+			all = append(all, item.Action)
+		}
+		return strings.Join(all, " ")
+	}
+	if all := actions(""); !strings.Contains(all, "access.read.tests") || !strings.Contains(all, "test.create") {
+		t.Fatalf("the whole trail = %q", all)
+	}
+	if changes := actions("&reads=false"); strings.Contains(changes, "access.read.") || !strings.Contains(changes, "test.create") {
+		t.Fatalf("without reads = %q", changes)
 	}
 }
 
