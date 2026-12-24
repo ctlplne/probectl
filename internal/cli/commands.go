@@ -15,10 +15,29 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/ctlplne/probectl/internal/device"
+	"github.com/ctlplne/probectl/internal/testspec"
 )
+
+// nameTargets replaces the agent ID that a test between agents aims at with the agent's name. Without
+// the right to read agents the ID stays.
+func nameTargets(c *client, tests []Test) {
+	if !slices.ContainsFunc(tests, func(t Test) bool { return t.Type == testspec.AgentType }) {
+		return
+	}
+	var agents list[Agent]
+	if c.do(http.MethodGet, "/v1/agents?limit=1000", nil, &agents) != nil {
+		return
+	}
+	for i, t := range tests {
+		if at := slices.IndexFunc(agents.Items, func(a Agent) bool { return a.ID == t.Target }); t.Type == testspec.AgentType && at >= 0 {
+			tests[i].Target = agents.Items[at].Name
+		}
+	}
+}
 
 func cmdTest(cfg Config, args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
@@ -39,6 +58,7 @@ func cmdTest(cfg Config, args []string, stdout, stderr io.Writer) int {
 		if cfg.JSON {
 			return printJSON(stdout, l.Items)
 		}
+		nameTargets(c, l.Items)
 		printTests(stdout, l.Items)
 		return 0
 	case "get":

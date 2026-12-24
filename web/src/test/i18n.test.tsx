@@ -124,7 +124,6 @@ describe('i18n catalog', () => {
   test('iteration-two Spanish cost, SLO, and journal copy keeps natural diacritics', () => {
     expect(messages.es['cost.egress.description']).toContain('Tráfico')
     expect(messages.es['slo.card.description']).toContain('rápido')
-    expect(messages.es['slo.coldStart']).toBe('aún hay pocos resultados')
     expect(messages.es['slo.unwired.description']).toContain('inició')
 
     const journalCopy = [

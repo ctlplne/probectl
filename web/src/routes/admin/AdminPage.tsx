@@ -261,6 +261,9 @@ function FleetActionDialog({
               {agent.identity_expires_at ? (
                 <>
                   {t('admin.fleet.identity.expires')} <DateTime value={agent.identity_expires_at} />
+                  {agent.identity_state === 'current' ? (
+                    <> · {t('admin.fleet.identity.renews')}</>
+                  ) : null}
                 </>
               ) : (
                 agent.identity_reason || t('admin.fleet.evidenceUnavailable')

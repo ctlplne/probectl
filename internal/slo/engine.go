@@ -32,6 +32,7 @@ import (
 
 // MinEvents is the cold-start floor: below this many events in the SLO's
 // window, burn alerts stay quiet and the status says so.
+// The console names it too: MIN_EVENTS in web/src/api/slos.ts.
 const MinEvents = 50
 
 // burnWindow pairs a long and short window with a threshold and severity.

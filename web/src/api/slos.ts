@@ -8,6 +8,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { apiFetch } from './client'
 import { formatRatioPercent } from '../i18n/number'
 
+/** With fewer results the server gives no verdict: MinEvents in internal/slo/engine.go. */
+export const MIN_EVENTS = 50
+
 /**
  * The SLO API (surface: S45). OpenSLO-defined SLIs tracked per tenant:
  * attainment vs objective, error budget remaining, and the multi-window

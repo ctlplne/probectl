@@ -8,6 +8,8 @@ package cli
 
 import (
 	"bytes"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -56,5 +58,30 @@ func TestSingleSubcommandGroupsNameTheCommandToRun(t *testing.T) {
 	printSurfaceUsage(&out, surfaceCommands["me"])
 	if !strings.Contains(out.String(), "Run: probectl me show") {
 		t.Fatalf("usage:\n%s", out.String())
+	}
+}
+
+// A test between two agents aims at an agent's ID, which tells nobody where it goes.
+func TestTestListNamesTheAgentThatATestAimsAt(t *testing.T) {
+	mayReadAgents := true
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v1/tests":
+			_, _ = w.Write([]byte(`{"items":[{"id":"t1","name":"Branch to HQ","type":"agent","target":"0f3a","interval_seconds":30,"enabled":true},
+				{"id":"t2","name":"Site","type":"http","target":"https://shop.example/","interval_seconds":30,"enabled":true}]}`))
+		case r.URL.Path == "/v1/agents" && mayReadAgents:
+			_, _ = w.Write([]byte(`{"items":[{"id":"0f3a","name":"hq"}]}`))
+		default:
+			w.WriteHeader(http.StatusForbidden)
+		}
+	}))
+	defer srv.Close()
+	out, _, code := run(t, srv, "test", "list")
+	if code != 0 || strings.Contains(out, "0f3a") || !strings.Contains(out, " hq ") || !strings.Contains(out, "https://shop.example/") {
+		t.Fatalf("exit %d:\n%s", code, out)
+	}
+	mayReadAgents = false
+	if out, _, code = run(t, srv, "test", "list"); code != 0 || !strings.Contains(out, "0f3a") {
+		t.Fatalf("without the right to read agents: exit %d\n%s", code, out)
 	}
 }

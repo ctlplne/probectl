@@ -211,6 +211,25 @@ function activeMaintenanceForAlert(
 
 /** RuleForm creates or edits one alert rule (server-validated; errors surface
  *  inline via toast). */
+type RuleMatch = NonNullable<AlertRule['match']>
+
+/** Words for what a rule is limited to: the names of its test and agent, not their IDs. */
+function useMatchWords(matches: (RuleMatch | undefined)[]) {
+  const { permissions } = useAuth()
+  const limited = (label: string) => matches.some((match) => match?.[label])
+  const allTests = useTests(limited('test_id') && permissions.includes('test.read')) // api-error-covered: allTests — the rule then says "one test"
+  const agentNames = useAgentNames(limited('agent_id') && permissions.includes('agent.read'))
+  return (match: RuleMatch = {}) =>
+    Object.entries(match)
+      .map(([label, value]) => {
+        if (label === 'test_id')
+          return allTests.data?.find((test) => test.id === value)?.name ?? 'one test'
+        if (label === 'agent_id') return agentNames.get(value) ?? 'one agent'
+        return label === 'device_name' ? value : `${label} ${value}`
+      })
+      .join(', ')
+}
+
 function RuleForm({
   rule,
   preset,
@@ -266,6 +285,7 @@ function RuleForm({
   // form does not show is carried through unchanged.
   const keptMatch =
     rule?.match && Object.keys(rule.match).length > 0 ? rule.match : (preset?.match ?? undefined)
+  const matchWords = useMatchWords([keptMatch])
 
   // D-61: a trap rule watches the tenant's stored SNMP traps; empty optional
   // fields are omitted so the server applies its defaults.
@@ -519,11 +539,7 @@ function RuleForm({
           ) : null}
           {keptMatch ? (
             <p className={styles.muted}>
-              {t('alerts.rule.only', {
-                match: Object.entries(keptMatch)
-                  .map(([k, v]) => `${k}=${v}`)
-                  .join(', '),
-              })}
+              {t('alerts.rule.only', { match: matchWords(keptMatch) })}
             </p>
           ) : null}
         </div>
@@ -1022,18 +1038,8 @@ export function AlertsPage() {
   }
 
   // A rule for one test, agent or device says so, or it reads as one for all of them.
-  const limited = (label: string) => (rules.data ?? []).some((r) => r.match?.[label])
-  const allTests = useTests(limited('test_id') && permissions.includes('test.read')) // api-error-covered: allTests — the rule then says "one test"
-  const agentNames = useAgentNames(limited('agent_id') && permissions.includes('agent.read'))
-  const onlyFor = ({ match = {} }: AlertRule) =>
-    Object.entries(match)
-      .map(([label, value]) => {
-        if (label === 'test_id')
-          return allTests.data?.find((test) => test.id === value)?.name ?? 'one test'
-        if (label === 'agent_id') return agentNames.get(value) ?? 'one agent'
-        return label === 'device_name' ? value : `${label} ${value}`
-      })
-      .join(', ')
+  const matchWords = useMatchWords((rules.data ?? []).map((r) => r.match))
+  const onlyFor = ({ match }: AlertRule) => matchWords(match)
 
   const ruleColumns: Column<AlertRule>[] = [
     { key: 'name', header: 'Name', render: (r) => <strong>{r.name}</strong> },

@@ -956,7 +956,9 @@ describe('alerting surface (S-FE1)', () => {
     const { state, fetcher } = alertsBackend()
     vi.stubGlobal('fetch', fetcher)
     renderApp('/alerts', {
-      me: { permissions: ['alert.read', 'alert.write', 'incident.read', 'incident.write'] },
+      me: {
+        permissions: ['alert.read', 'alert.write', 'incident.read', 'incident.write', 'test.read'],
+      },
     })
     await screen.findByRole('table', { name: 'Active alerts' })
     await userEvent.click(screen.getByRole('button', { name: 'Create rule' }))
@@ -975,6 +977,7 @@ describe('alerting surface (S-FE1)', () => {
     await userEvent.click(within(subject).getByRole('button', { name: 'Continue' }))
     const form = await screen.findByRole('dialog')
     expect(within(form).getByText('Test legacy-tcp fails')).toBeInTheDocument()
+    expect(await within(form).findByText('Only for legacy-tcp.')).toBeInTheDocument()
     expect(within(form).queryByLabelText('Metric')).not.toBeInTheDocument()
     await userEvent.click(await within(form).findByRole('checkbox', { name: 'NOC Slack' }))
     await userEvent.click(within(form).getByRole('button', { name: 'Create rule' }))
@@ -1108,7 +1111,7 @@ describe('alerting surface (S-FE1)', () => {
     expect(
       within(dialog).getByText('Only this rule also sends to: webhook, noc@example.com.'),
     ).toBeInTheDocument()
-    expect(within(dialog).getByText('Only where target=db.')).toBeInTheDocument()
+    expect(within(dialog).getByText('Only for target db.')).toBeInTheDocument()
     await userEvent.clear(within(dialog).getByLabelText('Threshold'))
     await userEvent.type(within(dialog).getByLabelText('Threshold'), '150')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }))

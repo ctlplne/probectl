@@ -180,7 +180,7 @@ describe('SLO dashboard (S45)', () => {
     vi.stubGlobal('fetch', stubWith(fixture()))
     renderApp('/slos')
     const table = await screen.findByRole('table', { name: /slo statuses/i })
-    expect(within(table).getByText('too few results yet')).toBeInTheDocument()
+    expect(within(table).getByText('12 of the 50 results it needs')).toBeInTheDocument()
   })
 
   test('honesty: unwired engine renders as not wired', async () => {

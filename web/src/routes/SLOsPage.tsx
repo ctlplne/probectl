@@ -22,7 +22,7 @@ import {
   Table,
   type Column,
 } from '../components'
-import { pct, useDeleteSLO, useSLOs, type SLOStatus } from '../api/slos'
+import { MIN_EVENTS, pct, useDeleteSLO, useSLOs, type SLOStatus } from '../api/slos'
 import { useAuth } from '../auth/useAuth'
 import { useI18n } from '../i18n/useI18n'
 import { formatInteger, formatMultiplier } from '../i18n/number'
@@ -91,7 +91,12 @@ export function SLOsPage() {
       header: t('slo.column.attainment'),
       render: (s) =>
         s.cold_start ? (
-          <Badge tone="neutral">{t('slo.coldStart')}</Badge>
+          <Badge tone="neutral">
+            {t('slo.coldStart', {
+              count: formatInteger(s.total_events, locale),
+              needed: MIN_EVENTS,
+            })}
+          </Badge>
         ) : (
           pct(s.attainment, locale)
         ),
