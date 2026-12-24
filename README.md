@@ -7,6 +7,10 @@
 <a href="LICENSING.md"><img alt="license: BUSL-1.1 core · MPL-2.0 client · commercial ee/" src="docs/assets/badges/license.svg"></a>
 </p>
 
+**See what broke in your network, and what changed before it.** Tests from your own
+sites, internet routes, traffic, devices and servers, in one place that you run yourself
+and that sends nothing home.
+
 **Start here:** To try it on your computer, run `./scripts/trial.sh` and sign in
 ([Getting started](docs/getting-started.md)). To deploy for a customer, follow
 [Install probectl: start here](docs/ops/install-front-door.md).
@@ -113,9 +117,9 @@ starts a console you can sign in to, with two test agents already measuring:
 ```
 
 It needs Docker with Compose v2, `openssl` and about 10 GB of free disk. The first
-run can take 10 minutes or more, because it builds everything. It prints the
-address, the user and the password when it is ready. Only your own computer can
-reach it, and `./scripts/trial.sh down` removes it.
+run can take 10 minutes or more, because it builds everything. When it is ready
+it shows the address, the user and the password in your terminal. Only your own
+computer can reach it, and `./scripts/trial.sh down` removes it.
 [Getting started](docs/getting-started.md#path-a-try-it-on-your-computer) says
 what you are looking at and what to try first.
 
