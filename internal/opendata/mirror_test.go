@@ -72,7 +72,7 @@ func TestMirrorResolveAndClient(t *testing.T) {
 	}
 	// An operator-hosted https base is kept as-is.
 	h := NewMirror("https://mirror.internal/feeds")
-	if got := h.Resolve("urlhaus", urlURLhaus); got != "https://mirror.internal/feeds/urlhaus" {
+	if got := h.Resolve("urlhaus", ""); got != "https://mirror.internal/feeds/urlhaus" {
 		t.Fatalf("https Resolve = %q", got)
 	}
 }

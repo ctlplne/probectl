@@ -11,6 +11,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -159,13 +160,23 @@ func TestIOCStoreScoring(t *testing.T) {
 		t.Errorf("ScoreCert both = %+v, want 2", bm)
 	}
 
-	// sources sorted by name with per-source counts (the AUP/status matrix)
-	srcs := s.sourceCounts()
-	if len(srcs) != 5 {
+	// what each feed contributes (the AUP/status matrix)
+	if srcs := s.sourceCounts(); len(srcs) != 5 || srcs["feodo_tracker"] != 1 {
 		t.Fatalf("Sources = %+v, want 5 distinct", srcs)
 	}
-	if srcs[0].Source != "feodo_tracker" || srcs[0].Count != 1 {
-		t.Errorf("Sources[0] = %+v", srcs[0])
+}
+
+// The status of a feed counts what traffic is compared with, so that it adds up to the count of the
+// security page. A list may name ranges that nobody on the internet has, which are left out.
+func TestTheStatusOfAFeedCountsWhatIsWatched(t *testing.T) {
+	store := NewIOCStore()
+	list := &fakeDoer{fn: func(*http.Request) (*http.Response, error) {
+		return jsonResp(http.StatusOK, "10.0.0.0/8\n192.168.0.0/16\n1.10.16.0/20\n45.9.148.0/24\n"), nil
+	}}
+	r := NewIntelRefresher(store, []ThreatIntelSource{NewFireHOL(list)}, time.Hour, discardLogger())
+	r.Refresh(context.Background())
+	if got := r.Status()[0].IOCCount; got != 2 || got != store.Count() {
+		t.Errorf("the feed counts %d, and %d are watched", got, store.Count())
 	}
 }
 
@@ -373,9 +384,23 @@ func TestIntelRefresherUnionAcrossSources(t *testing.T) {
 }
 
 func TestNewIntelFeeds(t *testing.T) {
-	feeds := NewIntelFeeds(append(IntelFeedNames(), "bogus"), nil, Mirror{})
-	if len(feeds) != len(IntelFeedNames()) {
-		t.Fatalf("built %d feeds, want %d (bogus skipped)", len(feeds), len(IntelFeedNames()))
+	names := func(m Mirror) (out []string) {
+		for _, feed := range NewIntelFeeds(append(IntelFeedNames(), "bogus"), nil, m) {
+			out = append(out, feed.Descriptor().Name)
+		}
+		return out
+	}
+	// URLhaus wants a personal key as a part of the address, so only a mirror can serve it.
+	if got := names(Mirror{}); len(got) != len(IntelFeedNames())-1 || slices.Contains(got, "urlhaus") {
+		t.Errorf("without a mirror: %v", got)
+	}
+	if got := names(NewMirror("/srv/feeds")); !slices.Equal(got, IntelFeedNames()) {
+		t.Errorf("with a mirror: %v", got)
+	}
+	for _, feed := range NewIntelFeeds(IntelFeedNames(), nil, Mirror{}) {
+		if lf, ok := feed.(*lineFeed); !ok || !strings.HasPrefix(lf.url, "https://") {
+			t.Errorf("%s has no address of its own", feed.Descriptor().Name)
+		}
 	}
 	if _, ok := NewIntelFeed("bogus", nil); ok {
 		t.Error("bogus feed should be unknown")

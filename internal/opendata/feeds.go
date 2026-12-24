@@ -17,7 +17,6 @@ const (
 	urlFeodo        = "https://feodotracker.abuse.ch/downloads/ipblocklist.txt"
 	urlSSLBLCerts   = "https://sslbl.abuse.ch/blacklist/sslblacklist.csv"
 	urlSSLBLJA3     = "https://sslbl.abuse.ch/blacklist/ja3_fingerprints.csv"
-	urlURLhaus      = "https://urlhaus.abuse.ch/downloads/csv_recent/"
 	urlTorExit      = "https://check.torproject.org/torbulkexitlist"
 	urlFireHOL      = "https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level1.netset"
 )
@@ -115,12 +114,12 @@ func sslblJA3Parse(line string) (IOC, bool) {
 	return IOC{Type: IOCTypeJA3, Value: ja3, Source: "sslbl_ja3", Category: category, Confidence: 85, License: "abuse.ch CC0"}, true
 }
 
-// NewURLhaus — malware-distribution URLs (abuse.ch).
+// NewURLhaus — malware-distribution URLs (abuse.ch). It has no address of its own, see OnlyFromMirror.
 func NewURLhaus(client Doer) ThreatIntelSource {
 	return &lineFeed{
 		desc: Descriptor{Name: "urlhaus", Kind: KindThreatIntel, Cadence: 1 * time.Hour,
 			AUP: AUP{License: "URLhaus community API fair-use terms", URL: "https://urlhaus.abuse.ch/api/", CommercialUse: CommercialRestricted, Redistribution: "Commercial or for-profit use may require the enhanced abuse.ch commercial API; obtain written coverage before MSP/provider use"}},
-		url: urlURLhaus, client: orDefault(client), parse: urlhausParse,
+		client: orDefault(client), parse: urlhausParse,
 	}
 }
 
@@ -174,6 +173,11 @@ func fireholParse(line string) (IOC, bool) {
 	return IOC{Type: IOCTypeIP, Value: v, Source: "firehol_level1", Category: CategoryBlocklist, Confidence: 75, License: "FireHOL aggregate"}, true
 }
 
+// OnlyFromMirror tells whether a feed is read from the operator's mirror and from nowhere else.
+// Since 21 October 2026, URLhaus gives its files only to holders of a personal key, which is part of
+// the address. probectl keeps secrets out of addresses (docs/guardrails.md G7-6).
+func OnlyFromMirror(name string) bool { return strings.TrimSpace(name) == "urlhaus" }
+
 // IntelFeedNames lists the available feed names.
 func IntelFeedNames() []string {
 	return []string{"spamhaus_drop", "feodo_tracker", "sslbl", "sslbl_ja3", "urlhaus", "tor_exit", "firehol_level1"}
@@ -201,7 +205,8 @@ func NewIntelFeed(name string, client Doer) (ThreatIntelSource, bool) {
 	}
 }
 
-// NewIntelFeeds builds the named feeds (unknown names are skipped). When
+// NewIntelFeeds builds the named feeds. It skips an unknown name, and without a
+// mirror also a feed that only a mirror can serve (OnlyFromMirror). When
 // mirror is enabled, each feed loads from the operator's mirror (file:// or an
 // operator-hosted URL) instead of its public internet URL, so feeds load
 // air-gapped with no outbound call (docs/guardrails.md G7-2); a disabled
@@ -212,7 +217,7 @@ func NewIntelFeeds(names []string, client Doer, mirror Mirror) []ThreatIntelSour
 	var out []ThreatIntelSource
 	for _, n := range names {
 		f, ok := NewIntelFeed(n, doer)
-		if !ok {
+		if !ok || OnlyFromMirror(n) && !mirror.Enabled() {
 			continue
 		}
 		// Point the feed at its mirror endpoint; the fetch seam (lineFeed) is

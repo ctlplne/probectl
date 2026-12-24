@@ -151,8 +151,8 @@ func TestOpenDataStatusRoute(t *testing.T) {
 	if disabled.OpenDataEnabled || disabled.ThreatIntelEnabled || disabled.IOCCount != 0 {
 		t.Fatalf("disabled top-level status = %+v", disabled)
 	}
-	if len(disabled.ThreatIntelFeeds) != len(opendata.IntelFeedNames()) {
-		t.Fatalf("disabled feed matrix has %d feeds, want %d", len(disabled.ThreatIntelFeeds), len(opendata.IntelFeedNames()))
+	if want := len(opendata.NewIntelFeeds(opendata.IntelFeedNames(), nil, opendata.Mirror{})); len(disabled.ThreatIntelFeeds) != want {
+		t.Fatalf("disabled feed matrix has %d feeds, and turning the lists on would fetch %d", len(disabled.ThreatIntelFeeds), want)
 	}
 	for _, feed := range disabled.ThreatIntelFeeds {
 		if feed.Enabled || feed.Status != "disabled" || feed.AUP.License == "" {

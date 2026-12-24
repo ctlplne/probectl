@@ -94,8 +94,8 @@ func (s *Server) handleThreatIntelStatus(w http.ResponseWriter, r *http.Request)
 			resp.ThreatIntelFeeds = append(resp.ThreatIntelFeeds, threatIntelStatusFrom(st.Descriptor, st.Health, st.IOCCount))
 		}
 	} else {
-		for _, desc := range builtinThreatIntelDescriptors() {
-			resp.ThreatIntelFeeds = append(resp.ThreatIntelFeeds, threatIntelStatusFrom(desc, opendata.Health{Enabled: false, Status: "disabled"}, 0))
+		for _, feed := range s.feedsWhenOn() {
+			resp.ThreatIntelFeeds = append(resp.ThreatIntelFeeds, threatIntelStatusFrom(feed.Descriptor(), opendata.Health{Enabled: false, Status: "disabled"}, 0))
 		}
 	}
 	writeJSON(w, http.StatusOK, resp)
@@ -146,12 +146,14 @@ func formatStatusTime(t time.Time) string {
 	return t.UTC().Format(time.RFC3339)
 }
 
-func builtinThreatIntelDescriptors() []opendata.Descriptor {
-	descs := make([]opendata.Descriptor, 0, len(opendata.IntelFeedNames()))
-	for _, name := range opendata.IntelFeedNames() {
-		if feed, ok := opendata.NewIntelFeed(name, nil); ok {
-			descs = append(descs, feed.Descriptor())
+// feedsWhenOn are the feeds that turning the lists on would fetch.
+func (s *Server) feedsWhenOn() []opendata.ThreatIntelSource {
+	names, mirror := opendata.IntelFeedNames(), ""
+	if s.cfg != nil {
+		mirror = s.cfg.ThreatIntelMirror
+		if len(s.cfg.ThreatIntelFeeds) > 0 {
+			names = s.cfg.ThreatIntelFeeds
 		}
 	}
-	return descs
+	return opendata.NewIntelFeeds(names, nil, opendata.NewMirror(mirror))
 }

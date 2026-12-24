@@ -7,9 +7,9 @@
 package opendata
 
 import (
+	"maps"
 	"net/netip"
 	"net/url"
-	"sort"
 	"strings"
 	"sync"
 )
@@ -173,21 +173,9 @@ func (s *IOCStore) Count() int {
 	return n
 }
 
-// sources returns the per-source indicator counts, sorted by name (the operator
-// status / AUP matrix).
-func (s *IOCStore) sourceCounts() []SourceCount {
+// sourceCounts returns how many indicators each feed contributes.
+func (s *IOCStore) sourceCounts() map[string]int {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	out := make([]SourceCount, 0, len(s.sources))
-	for name, n := range s.sources {
-		out = append(out, SourceCount{Source: name, Count: n})
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Source < out[j].Source })
-	return out
-}
-
-// SourceCount is one feed's contribution to the store.
-type SourceCount struct {
-	Source string `json:"source"`
-	Count  int    `json:"count"`
+	return maps.Clone(s.sources)
 }

@@ -9,6 +9,7 @@ package control
 import (
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -122,5 +123,16 @@ func TestBuildThreatIntelGating(t *testing.T) {
 	// enabled but no KNOWN feeds -> nothing to load -> disabled (graceful)
 	if _, _, ok := BuildThreatIntel(&config.Config{ThreatIntelEnabled: true, ThreatIntelFeeds: []string{"bogus"}}, intelTestLog()); ok {
 		t.Error("a feed list with no known feeds should disable threat-intel")
+	}
+	// A feed whose publisher wants a personal key is read from a mirror, and is named when there is none.
+	var said strings.Builder
+	keyed := &config.Config{ThreatIntelEnabled: true, ThreatIntelRefresh: time.Hour, ThreatIntelFeeds: []string{"urlhaus", "feodo_tracker"}}
+	_, refr, _ = BuildThreatIntel(keyed, slog.New(slog.NewTextHandler(&said, nil)))
+	if got := refr.Status(); len(got) != 1 || got[0].Descriptor.Name != "feodo_tracker" || !strings.Contains(said.String(), "feed=urlhaus setting=PROBECTL_THREATINTEL_MIRROR") {
+		t.Errorf("without a mirror: %+v, and the log says %q", got, said.String())
+	}
+	keyed.ThreatIntelMirror = "file:///srv/feeds"
+	if _, refr, _ = BuildThreatIntel(keyed, intelTestLog()); len(refr.Status()) != 2 {
+		t.Errorf("with a mirror: %+v", refr.Status())
 	}
 }

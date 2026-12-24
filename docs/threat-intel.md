@@ -117,11 +117,12 @@ the feed code, because `lineFeed.Fetch` is its only network call
 | `feodo_tracker` | `https://feodotracker.abuse.ch/downloads/ipblocklist.txt` |
 | `sslbl` | `https://sslbl.abuse.ch/blacklist/sslblacklist.csv` |
 | `sslbl_ja3` | `https://sslbl.abuse.ch/blacklist/ja3_fingerprints.csv` |
-| `urlhaus` | `https://urlhaus.abuse.ch/downloads/csv_recent/` |
 | `tor_exit` | `https://check.torproject.org/torbulkexitlist` |
 | `firehol_level1` | `https://raw.githubusercontent.com/firehol/blocklist-ipsets/master/firehol_level1.netset` |
 
 Source: [`feeds.go:16-22`](../internal/opendata/feeds.go).
+
+A seventh list, `urlhaus`, comes [from a mirror only](#urlhaus-needs-a-mirror).
 
 When the fetches happen:
 
@@ -192,7 +193,7 @@ flowchart LR
     SH["spamhaus_drop"]
     FE["feodo_tracker"]
     SB["sslbl + sslbl_ja3"]
-    UH["urlhaus"]
+    UH["urlhaus<br/>(from a mirror only)"]
     TOR["tor_exit"]
     FH["firehol_level1"]
   end
@@ -259,6 +260,16 @@ a trigger: it fires when the match's confidence reaches the rule's
 a third of the match's. A destination in the rule's bad-ASN list is the other
 trigger ([`ndr.go:657-672`](../internal/threat/ndr.go)). [NDR-lite](ndr.md)
 owns the rules and the threshold's default.
+
+<a id="urlhaus-needs-a-mirror"></a>
+
+**The `urlhaus` feed needs a mirror.** Since 21 October 2026, abuse.ch gives the
+URLhaus files only to holders of a free personal key, and that key is a part of
+the address. probectl keeps secrets out of addresses, because addresses end up in
+logs. To use the list, download it with your own key, keep the CSV file as
+`urlhaus` in your mirror, and set `PROBECTL_THREATINTEL_MIRROR`. Without a mirror
+probectl skips the list, and says so in its log when
+`PROBECTL_THREATINTEL_FEEDS` names it.
 
 The `urlhaus` feed lists whole URLs, and nothing probectl watches carries one.
 An entry whose host is an IP address matches traffic to that address. An entry

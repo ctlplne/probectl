@@ -38,7 +38,14 @@ func BuildThreatIntel(cfg *config.Config, log *slog.Logger) (*opendata.IOCStore,
 	}
 	// nil client → hardened-TLS default; a configured mirror makes feeds load
 	// from an operator/file:// mirror (air-gap) instead of their public URLs.
-	feeds := opendata.NewIntelFeeds(names, nil, opendata.NewMirror(cfg.ThreatIntelMirror))
+	mirror := opendata.NewMirror(cfg.ThreatIntelMirror)
+	for _, name := range cfg.ThreatIntelFeeds {
+		if opendata.OnlyFromMirror(name) && !mirror.Enabled() {
+			log.Warn("this threat-intel feed is skipped: its publisher asks for a personal key, so it is read only from a mirror",
+				"feed", name, "setting", "PROBECTL_THREATINTEL_MIRROR")
+		}
+	}
+	feeds := opendata.NewIntelFeeds(names, nil, mirror)
 	if len(feeds) == 0 {
 		log.Warn("threat-intel enabled but no known feeds configured", "feeds", names)
 		return nil, nil, false

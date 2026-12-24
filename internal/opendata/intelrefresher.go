@@ -99,7 +99,7 @@ func (r *IntelRefresher) union() []IOC {
 }
 
 // IntelFeedStatus is one feed's static descriptor, mutable refresh health, and
-// currently retained LAST-GOOD indicator count.
+// how many of its LAST-GOOD indicators traffic is compared with.
 type IntelFeedStatus struct {
 	Descriptor Descriptor
 	Health     Health
@@ -109,6 +109,7 @@ type IntelFeedStatus struct {
 // Status returns every configured feed's AUP/provenance plus last-good refresh
 // health. It never fetches: this is a read-only operator surface.
 func (r *IntelRefresher) Status() []IntelFeedStatus {
+	watched := r.store.sourceCounts()
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	out := make([]IntelFeedStatus, 0, len(r.sources))
@@ -122,7 +123,7 @@ func (r *IntelRefresher) Status() []IntelFeedStatus {
 		out = append(out, IntelFeedStatus{
 			Descriptor: desc,
 			Health:     h,
-			IOCCount:   len(r.lastGood[desc.Name]),
+			IOCCount:   watched[desc.Name],
 		})
 	}
 	return out
