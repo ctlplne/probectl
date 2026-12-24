@@ -251,8 +251,8 @@ func TestTenantSupportBundleOmitsDeploymentInfra(t *testing.T) {
 		AuthMode:            "dev",
 		DatabaseURL:         "postgres://provuser@prov-db.internal:5432/probectl?sslmode=require",
 		DatabaseReadURL:     "postgres://provreader@prov-read.internal:5432/probectl?sslmode=require",
-		DatabaseMaxConns:    7131,
-		DatabaseMinConns:    7132,
+		DatabaseMaxConns:    713_100_007,
+		DatabaseMinConns:    713_200_009,
 		OIDCIssuer:          "https://idp.provider.example/realms/ops",
 		BackupRetentionNote: "90d WORM in provider-dr-vault",
 		Region:              "us-provider-1",
@@ -261,10 +261,11 @@ func TestTenantSupportBundleOmitsDeploymentInfra(t *testing.T) {
 		ReplicationMode:     "replication-provider-4",
 	}
 	// Every field that the tenant view drops, with the value it must not show. A
-	// field added to that list fails here until it has a value too.
+	// field added to that list fails here until it has a value too. A number has
+	// many digits: four of them also turn up in a memory size or a time.
 	infra := map[string]string{
 		"http_addr": "127.0.0.1:8443", "database_url": "prov-db.internal", "database_read_url": "prov-read.internal",
-		"database_max_conns": "7131", "database_min_conns": "7132", "oidc_issuer": "idp.provider.example",
+		"database_max_conns": "713100007", "database_min_conns": "713200009", "oidc_issuer": "idp.provider.example",
 		"backup_retention_note": "provider-dr-vault", "region": "us-provider-1", "regions": "us-provider-2",
 		"residency": "residency-provider-3", "replication_mode": "replication-provider-4",
 	}
