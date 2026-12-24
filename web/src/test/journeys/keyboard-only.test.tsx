@@ -441,7 +441,7 @@ describe('J1-J6 keyboard-only completion', () => {
     expect(screen.getByLabelText('Fleet health')).toHaveValue('needs_action')
     const action = within(table).getByRole('button', { name: /review staged rollout/i })
     await activate(user, action)
-    const dialog = await screen.findByRole('dialog', { name: /safe action for skew-edge/i })
+    const dialog = await screen.findByRole('dialog', { name: /about skew-edge/i })
     expect(within(dialog).getByText(/never updates an agent/i)).toBeInTheDocument()
     await user.keyboard('{Escape}')
     expect(action).toHaveFocus()

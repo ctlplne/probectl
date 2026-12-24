@@ -130,11 +130,9 @@ describe('Admin fleet health action center', () => {
     renderApp('/admin')
 
     const table = await screen.findByRole('table', { name: 'Registered agents' })
-    expect(within(table).getByText('Stale heartbeat')).toBeInTheDocument()
-    expect(within(table).getByText('No heartbeat')).toBeInTheDocument()
-    expect(within(table).getByText('None reported')).toBeInTheDocument()
+    expect(within(table).getByText('Offline')).toBeInTheDocument()
+    expect(within(table).getByText('Never connected')).toBeInTheDocument()
     expect(within(table).getByText('canary · applying')).toBeInTheDocument()
-    expect(within(table).getAllByText(/older than the 5m0s health gate/)).toHaveLength(2)
     const outcomes = await screen.findByRole('list', {
       name: /per-target device collection outcome receipts/i,
     })
@@ -165,8 +163,9 @@ describe('Admin fleet health action center', () => {
     expect(within(flowQuality).queryByRole('table')).not.toBeInTheDocument()
 
     await user.click(within(table).getByRole('button', { name: 'Review rollout health gate' }))
-    const dialog = await screen.findByRole('dialog', { name: 'Safe action for edge-stale' })
+    const dialog = await screen.findByRole('dialog', { name: 'About edge-stale' })
     expect(within(dialog).getByText(/probectl never updates an agent/i)).toBeInTheDocument()
+    expect(within(dialog).getAllByText(/older than the 5m0s health gate/).length).toBeGreaterThan(0)
     expect(within(dialog).getByText(/human-approved/i)).toBeInTheDocument()
     // D-43: the agent detail view shows the reported L7 capture posture.
     expect(
@@ -194,23 +193,21 @@ describe('Admin fleet health action center', () => {
 
 describe('Admin fleet identity lifetime', () => {
   // DPR-176: the agent kept working on the identity it held, then stopped for
-  // good, and every column in this table said "heartbeat". The identity column
-  // is what turns that into a sentence an operator can act on.
+  // good, and every column in this table said "heartbeat". The status now names the
+  // certificate, and the dialog says until when it was valid.
   test('names an expired agent identity and sends the operator to re-enrollment', async () => {
     vi.stubGlobal('fetch', fleetFetch(true))
     renderApp('/admin')
 
     const row = (await screen.findByText('browser-1')).closest('tr')
     if (!row) throw new Error('the fleet row for the expired-identity agent is missing')
-    expect(within(row).getByText('Expired')).toBeInTheDocument()
-    expect(within(row).getByText('Identity expired')).toBeInTheDocument()
-    // The same sentence appears in the health column and in the identity column:
-    // the cause is stated where the operator looks first and where they confirm.
-    expect(within(row).getAllByText(/an expired svid cannot rotate itself/i).length).toBe(2)
+    expect(within(row).getByText('Certificate expired')).toBeInTheDocument()
+    expect(within(row).getByText(/an expired svid cannot rotate itself/i)).toBeInTheDocument()
 
     const action = within(row).getByRole('button', { name: /re-enroll this agent/i })
     await userEvent.click(action)
     const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('Expired')).toBeInTheDocument()
     expect(within(dialog).getByText(/mint a join token/i)).toBeInTheDocument()
   })
 
@@ -225,7 +222,7 @@ describe('Admin fleet identity lifetime', () => {
     expect(within(behind).getByText('Running v3 of v5')).toBeInTheDocument()
     const off = (await screen.findByText('browser-1')).closest('tr')
     if (!off) throw new Error('the fleet row for the agent without a test set is missing')
-    expect(within(off).getByText('Central tests off')).toBeInTheDocument()
+    expect(within(off).getByText('Not managed here')).toBeInTheDocument()
   })
 
   test('a healthy agent shows its tests in sync', async () => {
@@ -236,15 +233,12 @@ describe('Admin fleet identity lifetime', () => {
     if (!row) throw new Error('the fleet row for the healthy agent is missing')
     expect(within(row).getByText('In sync')).toBeInTheDocument()
     expect(within(row).getByText('Running v4 of v4')).toBeInTheDocument()
-  })
-
-  test('a healthy agent shows its identity as valid rather than saying nothing', async () => {
-    vi.stubGlobal('fetch', defaultFetch())
-    renderApp('/admin')
-
-    const row = (await screen.findByText('agent-1')).closest('tr')
-    if (!row) throw new Error('the fleet row for the healthy agent is missing')
-    expect(within(row).getByText('Valid')).toBeInTheDocument()
+    // Nothing is said of a rollout while there is none, and what it can do is one click away.
+    expect(screen.queryByRole('columnheader', { name: /Rollout/ })).toBeNull()
+    await userEvent.click(within(row).getByRole('button', { name: 'Details: agent-1' }))
+    const dialog = await screen.findByRole('dialog', { name: 'About agent-1' })
+    expect(within(dialog).getByText('icmp')).toBeInTheDocument()
+    expect(within(dialog).getByText('Valid')).toBeInTheDocument()
   })
 })
 

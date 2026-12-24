@@ -93,12 +93,6 @@ import { deviceCollectionProfile, deviceCollectionProfiles } from './deviceColle
 
 type TFn = (key: MessageKey, vars?: Record<string, string | number>) => string
 
-function agentStatusLabel(status: Agent['status'], t: TFn) {
-  if (status === 'online') return t('admin.filter.online')
-  if (status === 'offline') return t('admin.filter.offline')
-  return t('admin.filter.registered')
-}
-
 function readinessState(agent: Agent): NonNullable<Agent['readiness_state']> | 'unavailable' {
   return agent.readiness_state ?? 'unavailable'
 }
@@ -259,6 +253,29 @@ function FleetActionDialog({
           <div>
             <dt>{t('admin.fleet.dialog.version')}</dt>
             <dd>{agent.version_reason || t('admin.fleet.evidenceUnavailable')}</dd>
+          </div>
+          <div>
+            <dt>{t('admin.fleet.dialog.identity')}</dt>
+            <dd>
+              <Badge tone={identityTone(agent)}>{identityLabel(agent, t)}</Badge>{' '}
+              {agent.identity_expires_at ? (
+                <>
+                  {t('admin.fleet.identity.expires')} <DateTime value={agent.identity_expires_at} />
+                </>
+              ) : (
+                agent.identity_reason || t('admin.fleet.evidenceUnavailable')
+              )}
+            </dd>
+          </div>
+          <div>
+            <dt>{t('admin.fleet.dialog.capabilities')}</dt>
+            <dd className={styles.fleetBadges}>
+              {agent.capabilities.length ? (
+                agent.capabilities.map((cap) => <Badge key={cap}>{cap}</Badge>)
+              ) : (
+                <Badge tone="danger">{t('admin.fleet.capabilities.none')}</Badge>
+              )}
+            </dd>
           </div>
           <div>
             <dt>{t('admin.fleet.dialog.rollout')}</dt>
@@ -764,6 +781,29 @@ function TenantAdminPage() {
     })
   }, [agents, capability, health, q, status])
 
+  // Outside a rollout this would say of every agent that it is in none.
+  const rolloutsMatter = !fleet.rolloutsAvailable || agents.some((a) => a.rollout_id)
+  const rolloutColumn: Column<Agent> = {
+    key: 'rollout',
+    header: t('admin.fleet.column.rollout'),
+    render: (a) => (
+      <span className={styles.fleetCell}>
+        {!fleet.rolloutsAvailable ? (
+          <StatusDot tone="neutral" label={t('admin.fleet.rollout.unavailable')} />
+        ) : a.rollout_id ? (
+          <>
+            <Badge tone={a.rollout_halted ? 'danger' : 'info'}>
+              {a.rollout_cohort} · {a.rollout_state}
+            </Badge>
+            <small>{t('admin.fleet.rollout.target', { target: a.rollout_target ?? '—' })}</small>
+          </>
+        ) : (
+          <span>{t('admin.fleet.rollout.none')}</span>
+        )}
+      </span>
+    ),
+  }
+
   const columns: Column<Agent>[] = [
     {
       key: 'agent',
@@ -771,7 +811,7 @@ function TenantAdminPage() {
       render: (a) => (
         <span className={styles.fleetCell}>
           <strong>{a.name}</strong>
-          <code>{a.hostname || '—'}</code>
+          {a.hostname && a.hostname !== a.name ? <code>{a.hostname}</code> : null}
         </span>
       ),
     },
@@ -781,9 +821,10 @@ function TenantAdminPage() {
       render: (a) => (
         <span className={styles.fleetCell}>
           <StatusDot tone={readinessTone(a)} label={readinessLabel(a, t)} />
-          <span>{heartbeatAge(a, t, locale)}</span>
-          <small>{agentStatusLabel(a.status, t)}</small>
-          <small>{a.readiness_reason || t('admin.fleet.evidenceUnavailable')}</small>
+          <small>{heartbeatAge(a, t, locale)}</small>
+          {readinessState(a) === 'ready' || readinessState(a) === 'stale' ? null : (
+            <small>{a.readiness_reason || t('admin.fleet.evidenceUnavailable')}</small>
+          )}
         </span>
       ),
     },
@@ -793,37 +834,24 @@ function TenantAdminPage() {
       render: (a) => (
         <span className={styles.fleetCell}>
           <code>{a.agent_version || '—'}</code>
-          <Badge
-            tone={
-              a.version_state === 'current'
-                ? 'success'
-                : a.version_state === 'unsupported'
-                  ? 'danger'
-                  : a.version_state === 'supported_skew'
-                    ? 'warning'
-                    : 'neutral'
-            }
-          >
-            {versionLabel(a, t)}
-          </Badge>
-          {fleet.controlVersion ? (
-            <small>{t('admin.fleet.controlVersion', { version: fleet.controlVersion })}</small>
-          ) : null}
-        </span>
-      ),
-    },
-    {
-      key: 'identity',
-      header: t('admin.fleet.column.identity'),
-      render: (a) => (
-        <span className={styles.fleetCell}>
-          <Badge tone={identityTone(a)}>{identityLabel(a, t)}</Badge>
-          {a.identity_expires_at ? (
-            <small>
-              {t('admin.fleet.identity.expires')} <DateTime value={a.identity_expires_at} />
-            </small>
-          ) : null}
-          <small>{a.identity_reason || t('admin.fleet.evidenceUnavailable')}</small>
+          {a.version_state === 'current' ? null : (
+            <>
+              <Badge
+                tone={
+                  a.version_state === 'unsupported'
+                    ? 'danger'
+                    : a.version_state === 'supported_skew'
+                      ? 'warning'
+                      : 'neutral'
+                }
+              >
+                {versionLabel(a, t)}
+              </Badge>
+              {fleet.controlVersion ? (
+                <small>{t('admin.fleet.controlVersion', { version: fleet.controlVersion })}</small>
+              ) : null}
+            </>
+          )}
         </span>
       ),
     },
@@ -831,6 +859,8 @@ function TenantAdminPage() {
       key: 'tests',
       header: t('admin.fleet.column.tests'),
       render: (a) => {
+        if (a.capabilities.includes('collector'))
+          return <small>{t('admin.fleet.tests.notItsWork')}</small>
         const badge = testSetBadge(a, t)
         return (
           <span className={styles.fleetCell}>
@@ -849,50 +879,22 @@ function TenantAdminPage() {
         )
       },
     },
-    {
-      key: 'caps',
-      header: t('admin.column.capabilities'),
-      render: (a) => (
-        <span className={styles.fleetBadges}>
-          {a.capabilities.length ? (
-            a.capabilities.map((cap) => <Badge key={cap}>{cap}</Badge>)
-          ) : (
-            <Badge tone="danger">{t('admin.fleet.capabilities.none')}</Badge>
-          )}
-        </span>
-      ),
-    },
-    {
-      key: 'rollout',
-      header: t('admin.fleet.column.rollout'),
-      render: (a) => (
-        <span className={styles.fleetCell}>
-          {!fleet.rolloutsAvailable ? (
-            <StatusDot tone="neutral" label={t('admin.fleet.rollout.unavailable')} />
-          ) : a.rollout_id ? (
-            <>
-              <Badge tone={a.rollout_halted ? 'danger' : 'info'}>
-                {a.rollout_cohort} · {a.rollout_state}
-              </Badge>
-              <small>{t('admin.fleet.rollout.target', { target: a.rollout_target ?? '—' })}</small>
-            </>
-          ) : (
-            <span>{t('admin.fleet.rollout.none')}</span>
-          )}
-        </span>
-      ),
-    },
-    {
-      key: 'failure',
-      header: t('admin.fleet.column.lastFailure'),
-      render: (a) => a.last_failure || t('admin.fleet.failure.none'),
-    },
+    ...(rolloutsMatter ? [rolloutColumn] : []),
     {
       key: 'action',
       header: t('admin.fleet.column.safeAction'),
       render: (a) => (
-        <Button size="sm" variant="secondary" onClick={() => setSelectedAgent(a)}>
-          {safeActionLabel(a, t)}
+        <Button
+          size="sm"
+          variant="secondary"
+          aria-label={
+            readinessState(a) === 'ready'
+              ? `${t('admin.fleet.action.details')}: ${a.name}`
+              : undefined
+          }
+          onClick={() => setSelectedAgent(a)}
+        >
+          {readinessState(a) === 'ready' ? t('admin.fleet.action.details') : safeActionLabel(a, t)}
         </Button>
       ),
     },

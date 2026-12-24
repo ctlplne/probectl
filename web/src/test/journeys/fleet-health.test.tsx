@@ -92,7 +92,7 @@ describe('J5 fleet health to safe action', () => {
     await user.click(within(table).getByRole('button', { name: 'Review staged rollout' }))
     interactions += 1
 
-    const dialog = await screen.findByRole('dialog', { name: 'Safe action for skew-edge' })
+    const dialog = await screen.findByRole('dialog', { name: 'About skew-edge' })
     expect(within(dialog).getByText(/never updates an agent/i)).toBeInTheDocument()
     expect(within(dialog).getByText(/signed artifact/i)).toBeInTheDocument()
     expect(within(dialog).getByText(/rollback-capable/i)).toBeInTheDocument()
