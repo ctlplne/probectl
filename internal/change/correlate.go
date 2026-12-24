@@ -10,6 +10,7 @@ import (
 	"math"
 	"net"
 	"net/netip"
+	"net/url"
 	"sort"
 	"strings"
 	"time"
@@ -30,7 +31,7 @@ const CorrelationSkew = 5 * time.Minute
 // Candidates ranks recent changes as candidate causes for an incident at time
 // `at` concerning target/prefix, considering only changes within `window` before
 // the incident (plus a small skew grace). Scoring blends TOPOLOGY proximity
-// (exact target > IP-in-prefix > overlapping prefix) with TIME proximity (closer
+// (exact target > same host > IP-in-prefix > overlapping prefix) with TIME proximity (closer
 // to the incident scores higher). A change that has neither a topology link to a
 // targeted incident nor falls in the window is dropped — so the RCA is fed the
 // few likely causes, not every change (avoid drowning in changes).
@@ -85,6 +86,9 @@ func topoScore(target, prefix string, ev Event) (float64, string) {
 	if target != "" && ev.Target != "" && strings.EqualFold(target, ev.Target) {
 		return 1.0, "same target " + ev.Target
 	}
+	if host, same := sameHost(target, ev.Target); same {
+		return 0.9, "same host " + host
+	}
 	if ipInPrefix(ev.Target, prefix) {
 		return 0.8, ev.Target + " ∈ " + prefix
 	}
@@ -110,6 +114,37 @@ func timeScore(dt, window time.Duration) float64 {
 func round2(x float64) float64 { return math.Round(x*100) / 100 }
 
 // --- address helpers (mirrors internal/incident; the change package stays pure) ---
+
+// sameHost tells whether two targets are one host, and names it. A port parts them only
+// when both have one: a deploy tool says shop.example.com, a web test shop.example.com:443.
+func sameHost(a, b string) (string, bool) {
+	hostA, portA := hostPort(a)
+	hostB, portB := hostPort(b)
+	return hostA, hostA != "" && hostA == hostB && (portA == "" || portB == "" || portA == portB)
+}
+
+// hostPort splits a target as people and tools write it: a web address, a host with a port,
+// or a host.
+func hostPort(target string) (host, port string) {
+	host = strings.TrimSpace(target)
+	if strings.Contains(host, "://") {
+		u, err := url.Parse(host)
+		if err != nil {
+			return "", ""
+		}
+		host, port = u.Hostname(), u.Port()
+		if port == "" {
+			port = map[string]string{"http": "80", "https": "443"}[strings.ToLower(u.Scheme)]
+		}
+	} else if h, p, err := net.SplitHostPort(host); err == nil {
+		host, port = h, p
+	}
+	host = strings.ToLower(strings.TrimSuffix(strings.Trim(host, "[]"), "."))
+	if addr, err := netip.ParseAddr(host); err == nil {
+		host = addr.Unmap().String()
+	}
+	return host, port
+}
 
 func asAddr(target string) (netip.Addr, bool) {
 	if target == "" {

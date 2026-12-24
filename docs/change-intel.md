@@ -391,7 +391,10 @@ recent change the way a detective questions a suspect: were you near the scene
 (topology), and were you there right before it happened (time)?
 
 - **Topology proximity.** Exact target match, compared without regard to case,
-  scores `1.0`. The change's target IP inside the incident's prefix scores `0.8`,
+  scores `1.0`. The same host scores `0.9`: a release of `shop.example.com` is a
+  suspect when the web test of `https://shop.example.com/checkout` fails. Two
+  different ports of one host are two services, and do not match. The change's
+  target IP inside the incident's prefix scores `0.8`,
   and so does the incident's target IP inside the change's prefix. Overlapping
   prefixes score `0.7` (lines 84-98).
 - **Time proximity.** A change at the incident's start scores `1.0`. A change a

@@ -247,6 +247,33 @@ func TestCandidates(t *testing.T) {
 	}
 }
 
+// A deploy tool names the host. A test asks a port or a page on it.
+func TestCandidatesMatchTheHostOfATest(t *testing.T) {
+	for _, tc := range []struct {
+		incident, change string
+		want             float64
+	}{
+		{"shop.example.com:443", "shop.example.com", 0.94},
+		{"shop.example.com:443", "https://Shop.example.com/checkout", 0.94},
+		{"shop.example.com:443", "shop.example.com:443", 1},
+		{"shop.example.com", "shop.example.com.:8443", 0.94},
+		{"[2001:db8::1]:443", "2001:DB8:0::1", 0.94},
+		{"shop.example.com:443", "shop.example.com:5432", 0}, // another service on that host
+		{"shop.example.com:443", "http://shop.example.com/", 0},
+		{"shop.example.com:443", "example.com", 0},
+		{"shop.example.com:443", "://", 0},
+		{"shop.example.com:443", "", 0},
+	} {
+		got := 0.0
+		for _, c := range Candidates([]Event{{Title: "release", Target: tc.change, OccurredAt: t0}}, tc.incident, "", t0, time.Hour) {
+			got = c.Score
+		}
+		if got != tc.want {
+			t.Errorf("a change at %q for an incident at %q scores %v, want %v", tc.change, tc.incident, got, tc.want)
+		}
+	}
+}
+
 func hdr(k, v string) http.Header {
 	h := http.Header{}
 	h.Set(k, v)

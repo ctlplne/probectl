@@ -24,6 +24,12 @@ func TestTargetsRelatedKeepsServicesOnOneHostApart(t *testing.T) {
 		{"[2001:db8::1]:443", "", "[2001:db8::1]:80", "", false},
 		{"10.0.0.5:443", "", "10.0.0.6:443", "", false},
 		{"api.example.com", "", "api.example.com", "", true},
+		// A name that stops resolving: its DNS test and the web test of its page are one fault.
+		{"api.example.com", "", "api.example.com:443", "", true},
+		{"API.example.com.:443", "", "https://api.example.com/health", "", true},
+		{"api.example.com:443", "", "api.example.com:5432", "", false},
+		{"api.example.com", "", "www.example.com:443", "", false},
+		{"payments", "", "payments:443", "", false}, // a service's own name is no host
 		{"127.0.0.1:18443", "", "https://127.0.0.1:18443/readyz", "", true},
 		{"127.0.0.1:443", "", "https://127.0.0.1/health", "", true},
 		{"127.0.0.1:1", "", "https://127.0.0.1:18443/readyz", "", false},

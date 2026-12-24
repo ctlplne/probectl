@@ -92,8 +92,10 @@ func TargetsRelated(incTarget, incPrefix, target, prefix string) bool {
 	return targetsRelated(incTarget, incPrefix, target, prefix)
 }
 
-// splitServiceTarget splits a target into its host and port ("" when there is
-// no port). Only an IP host qualifies; a DNS name or prefix does not.
+// splitServiceTarget splits a target into its host and port ("" when there is no
+// port). An IP address and a full DNS name are hosts: when a name stops resolving,
+// the DNS test of the name and the web test of its page fail for one reason. A
+// prefix, or a word without a dot such as a service or an AS, is no host.
 func splitServiceTarget(target string) (host, port string, ok bool) {
 	if strings.Contains(target, "://") {
 		// A URL names a service too (a TLS finding is keyed by the probed URL):
@@ -102,25 +104,33 @@ func splitServiceTarget(target string) (host, port string, ok bool) {
 		if err != nil {
 			return "", "", false
 		}
-		a, err := netip.ParseAddr(u.Hostname())
-		if err != nil {
-			return "", "", false
-		}
 		port := u.Port()
 		if port == "" {
 			port = map[string]string{"https": "443", "http": "80"}[strings.ToLower(u.Scheme)]
 		}
-		return a.String(), port, true
+		host, ok = hostOf(u.Hostname())
+		return host, port, ok
 	}
-	if a, err := netip.ParseAddr(target); err == nil {
-		return a.String(), "", true
+	if host, ok = hostOf(target); ok {
+		return host, "", true
 	}
 	if h, p, err := net.SplitHostPort(target); err == nil {
-		if a, err := netip.ParseAddr(h); err == nil {
-			return a.String(), p, true
-		}
+		host, ok = hostOf(h)
+		return host, p, ok
 	}
 	return "", "", false
+}
+
+// hostOf returns an IP address or a full DNS name in one spelling.
+func hostOf(name string) (string, bool) {
+	if a, err := netip.ParseAddr(name); err == nil {
+		return a.String(), true
+	}
+	name = strings.ToLower(strings.TrimSuffix(name, "."))
+	odd := strings.ContainsFunc(name, func(r rune) bool {
+		return r != '.' && r != '-' && r != '_' && (r < 'a' || r > 'z') && (r < '0' || r > '9')
+	})
+	return name, strings.Contains(name, ".") && !odd
 }
 
 // asAddr extracts an IP from a target that may be a bare IP, a host:port, or a
