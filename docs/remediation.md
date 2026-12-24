@@ -34,7 +34,7 @@ The core model and the `Service` seam live in `internal/remediation`. The workfl
 ### The life of one proposal
 
 1. **File.** A caller with `remediation.propose` sends `POST /v1/remediation/proposals` ([`v1.go`](../internal/control/v1.go) line 394), or the assistant calls the `propose_remediation` tool of the Model Context Protocol ([MCP](glossary.md#mcp)) (see [MCP tool](#mcp-tool)). `Propose` checks the kind and title, resolves the caller's account, runs the dry-run, and stores the row with state `proposed` ([`remediation.go`](../ee/remediation/remediation.go) lines 106-157). The state is `proposed` for every caller and every setting (line 142).
-2. **Review.** The proposal waits in the Admin card **AI remediation proposals** ([`messages.ts`](../web/src/i18n/messages.ts) line 1869).
+2. **Review.** The proposal waits in the Admin card **AI remediation proposals** ([`messages.ts`](../web/src/i18n/messages.ts) line 1929).
 3. **Decide.** A different human approves or rejects it. Approval passes the checks in [Approval checks](#approval-checks). Rejection records a decline.
 4. **Stop.** The proposal is now `approved` or `rejected`. probectl does nothing further. The operator acts, or does not, in their own tooling.
 
@@ -193,7 +193,7 @@ Two permissions, kept apart on purpose:
 
 Migration `0035` defines both permissions and grants them to the `admin` role of the default tenant ([`0035_remediation.sql`](../migrations/0035_remediation.sql) lines 51-62). A tenant created later gets an `admin` role that holds every catalog permission except `ir.investigate`, so it holds both ([`rbac.go`](../internal/store/rbac.go) lines 450-475 and 500). The `viewer` and `editor` system roles hold neither permission, because their seeds take only `.read` keys and a fixed list of write keys ([`rbac.go`](../internal/store/rbac.go) lines 476-485).
 
-Every `/v1/remediation` route is also route-audited, with one of two facets: operational for most, and sensitive-read for five routes: `GET .../diversion-review`, `GET .../flowspec-handoff`, `POST /routing-transfer-dry-run`, `GET /routing-transfer-reviews/{id}` and `GET .../rollback`. The sensitive-read map is checked before the `/v1/remediation` prefix rule ([`audit_policy.go`](../internal/control/audit_policy.go) lines 99-105, 174-177, 200-202 and 548-557).
+Every `/v1/remediation` route is also route-audited, with one of two facets: operational for most, and sensitive-read for five routes: `GET .../diversion-review`, `GET .../flowspec-handoff`, `POST /routing-transfer-dry-run`, `GET /routing-transfer-reviews/{id}` and `GET .../rollback`. The sensitive-read map is checked before the `/v1/remediation` prefix rule ([`audit_policy.go`](../internal/control/audit_policy.go) lines 99-105, 174-177, 200-202 and 549-558).
 
 ## Tenant scoping
 
@@ -217,7 +217,7 @@ Entries go to the tenant's tamper-evident audit stream ([`store.go`](../ee/remed
 | `remediation.flowspec_withdraw` | a FlowSpec handoff withdrawal is recorded | [`flowspec_handoff_store.go`](../ee/remediation/flowspec_handoff_store.go) line 93 |
 | `remediation.routing_transfer_withdraw` | a routing-transfer withdrawal is recorded | [`routing_transfer_rollback.go`](../ee/remediation/routing_transfer_rollback.go) line 167 |
 
-The route audit is written before the handler runs, after authentication and the permission check, so it records every request that reached the handler, including approvals the service then refuses ([`audit_policy.go`](../internal/control/audit_policy.go) lines 117-146; [`server.go`](../internal/control/server.go) lines 775-785). A refusal for a disabled switch, a non-proposed state, a missing interactive session or a bearer token therefore leaves a route-audit event but no `approve_blocked` entry. A request refused earlier because the role lacks the permission produces neither ([`auth.go`](../internal/control/auth.go) lines 642-673; [`abac.go`](../internal/control/abac.go) lines 286-287). A denial by an attribute policy is audited separately as an attribute-policy denial ([`abac.go`](../internal/control/abac.go) lines 288-291).
+The route audit is written before the handler runs, after authentication and the permission check, so it records every request that reached the handler, including approvals the service then refuses ([`audit_policy.go`](../internal/control/audit_policy.go) lines 117-146; [`server.go`](../internal/control/server.go) lines 778-788). A refusal for a disabled switch, a non-proposed state, a missing interactive session or a bearer token therefore leaves a route-audit event but no `approve_blocked` entry. A request refused earlier because the role lacks the permission produces neither ([`auth.go`](../internal/control/auth.go) lines 642-673; [`abac.go`](../internal/control/abac.go) lines 286-287). A denial by an attribute policy is audited separately as an attribute-policy denial ([`abac.go`](../internal/control/abac.go) lines 288-291).
 
 ## Edition and licence gating
 
@@ -225,7 +225,7 @@ The route audit is written before the handler runs, after authentication and the
 - Entitlement is checked at one place: the control plane attaches the service only when `lic.Has(license.FeatureRemediation)` ([`ee_attach.go`](../cmd/probectl-control/ee_attach.go) lines 258-267). A core-only build compiles a no-op twin ([`ee_attach_core.go`](../cmd/probectl-control/ee_attach_core.go) lines 34-38).
 - Without the attach, every route answers `404` ([`remediationapi.go`](../internal/control/remediationapi.go) lines 37-42; `TestRemediationHiddenUnlicensed`, [`remediationapi_test.go`](../internal/control/remediationapi_test.go) lines 77-95). The surface is hidden, not locked.
 - After a license ages past its grace period, reads continue and writes stop. The attached service is wrapped so `Propose`, `Approve`, `Reject` and the routing write calls return `license.ErrReadOnly` before the workflow runs, while `List` and `Get` pass through ([`writegate.go`](../internal/remediation/writegate.go) lines 31-44, 92-104). The API maps that to `403` with code `license_read_only` ([`remediationapi.go`](../internal/control/remediationapi.go) lines 196-198). The check reads the license clock on every call, so no restart is needed ([`license.go`](../internal/license/license.go) lines 222-229).
-- The HTTP MCP listener receives the same wrapped service, so the `propose_remediation` tool is read-only after expiry too ([`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) lines 1088-1089; [`ee_attach.go`](../cmd/probectl-control/ee_attach.go) line 265).
+- The HTTP MCP listener receives the same wrapped service, so the `propose_remediation` tool is read-only after expiry too ([`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) lines 1089-1090; [`ee_attach.go`](../cmd/probectl-control/ee_attach.go) line 265).
 
 ## API
 
@@ -273,7 +273,7 @@ The generic `POST .../approve` route accepts a `review_fingerprint` in its body;
 
 ### Request bodies
 
-The bodies are in the OpenAPI spec, so the generated Go and TypeScript SDKs carry typed `ProposeRemediation`, `ApproveRemediationProposal` and `RejectRemediationProposal` calls and a typed `RemediationProposal` response ([`sdk.gen.ts`](../web/src/api/sdk.gen.ts) lines 7923-7940 and 7987).
+The bodies are in the OpenAPI spec, so the generated Go and TypeScript SDKs carry typed `ProposeRemediation`, `ApproveRemediationProposal` and `RejectRemediationProposal` calls and a typed `RemediationProposal` response ([`sdk.gen.ts`](../web/src/api/sdk.gen.ts) lines 7942-7959 and 8006).
 
 | Operation | Body |
 |---|---|
@@ -304,8 +304,8 @@ The switch is checked before the service loads a proposal. An interactive approv
 
 `probectl remediation` mirrors the routes (`probectl remediation -h` lists the subcommands). Two details:
 
-- `probectl remediation approve ID --session-cookie-file SESSION --body '{"review_fingerprint":"..."}'` records an independent human approval from an owner-only interactive session file. The command refuses an API token alone before sending a request ([`surfaces.go`](../internal/cli/surfaces.go) line 617; [`generic.go`](../internal/cli/generic.go) lines 283-292). For a proposal without a routing review, supply the decision note in `--body` instead of a fingerprint.
-- `diversion-propose`, `diversion-approve`, `flowspec-approve` and `flowspec-withdraw` also require `--session-cookie-file` ([`surfaces.go`](../internal/cli/surfaces.go) lines 609-615).
+- `probectl remediation approve ID --session-cookie-file SESSION --body '{"review_fingerprint":"..."}'` records an independent human approval from an owner-only interactive session file. The command refuses an API token alone before sending a request ([`surfaces.go`](../internal/cli/surfaces.go) line 618; [`generic.go`](../internal/cli/generic.go) lines 283-292). For a proposal without a routing review, supply the decision note in `--body` instead of a fingerprint.
+- `diversion-propose`, `diversion-approve`, `flowspec-approve` and `flowspec-withdraw` also require `--session-cookie-file` ([`surfaces.go`](../internal/cli/surfaces.go) lines 610-616).
 
 ## MCP tool
 
@@ -358,7 +358,7 @@ A scrubbing diversion would move traffic for a prefix through a cleaning service
 
 Both approved decisions appear in the tenant's DDoS incident report ([`ddos_report_decisions.go`](../internal/store/ddos_report_decisions.go) lines 14-30). The separate steps of qualifying a scrubbing provider's account and network are not part of the local simulation: the connector accepts neither a provider address nor a credential.
 
-The command-line equivalents are `probectl remediation diversion-preview`, `diversion-propose`, `diversion-review` and `diversion-approve`. Filing and approval need `--session-cookie-file` ([`surfaces.go`](../internal/cli/surfaces.go) lines 610-613; `probectl remediation diversion-approve -h` prints `--session-cookie-file <0600-file>`). The start preview uses a current protected observation. The stop preview uses the recorded `start_preview_id` ([`diversion_preview.go`](../internal/remediation/diversion_preview.go) lines 26-30).
+The command-line equivalents are `probectl remediation diversion-preview`, `diversion-propose`, `diversion-review` and `diversion-approve`. Filing and approval need `--session-cookie-file` ([`surfaces.go`](../internal/cli/surfaces.go) lines 611-614; `probectl remediation diversion-approve -h` prints `--session-cookie-file <0600-file>`). The start preview uses a current protected observation. The stop preview uses the recorded `start_preview_id` ([`diversion_preview.go`](../internal/remediation/diversion_preview.go) lines 26-30).
 
 ## Review an exact routing transfer
 

@@ -750,7 +750,7 @@ never loads another tenant's rows to do so.
 
 Sources: [`v1.go`](../internal/control/v1.go), lines 150-153;
 [`endpointview.go`](../internal/control/endpointview.go), lines 257-313;
-[`surfaces.go`](../internal/cli/surfaces.go), line 405. A saved view stores
+[`surfaces.go`](../internal/cli/surfaces.go), line 406. A saved view stores
 filters, not endpoint rows, so opening one always re-queries the caller's own
 tenant ([`inventoryviews.go`](../internal/control/inventoryviews.go), lines
 14-18 and 44-70).

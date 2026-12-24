@@ -230,7 +230,7 @@ ok  	github.com/ctlplne/probectl/internal/control	0.765s
 tenant comes from the caller's identity, never from the request
 ([`carbonapi.go`](../internal/control/carbonapi.go) lines 65 to 69). The audit
 policy records the read as a sensitive read
-([`audit_policy.go`](../internal/control/audit_policy.go) line 501). The route is
+([`audit_policy.go`](../internal/control/audit_policy.go) line 502). The route is
 described in the [OpenAPI document](../internal/control/openapi.json) as
 `getCarbon`.
 

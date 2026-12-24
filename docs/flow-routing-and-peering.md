@@ -267,7 +267,7 @@ and
 Filter values, including complete path values, share the whole-plan byte budget
 instead of a smaller text ceiling
 ([`query_predicates.go:30-32`](../internal/flow/query_predicates.go),
-[`query_plan.go:32`](../internal/flow/query_plan.go), `openapi.json:42610`). How to
+[`query_plan.go:32`](../internal/flow/query_plan.go), `openapi.json:42790`). How to
 build a query lives in [Explorer](explorer.md).
 
 ### Who may read a capture

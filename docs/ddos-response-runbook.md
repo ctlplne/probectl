@@ -474,7 +474,7 @@ template can propagate to peers and other upstreams (same file, lines 31-53).
 Run `probectl remediation rtbh-templates` to read the catalog from the
 authorized control plane. The route needs `remediation.propose`
 ([`v1.go`](../internal/control/v1.go) line 395; [`surfaces.go`](../internal/cli/surfaces.go)
-line 601). Use the exact community and `upstream_template_id` from its response
+line 602). Use the exact community and `upstream_template_id` from its response
 in the preview call. When no published template matches your agreement, use the
 community from your verified routing policy. The community must be two numbers
 from 0 to 65535 with no leading zeros, joined by a colon

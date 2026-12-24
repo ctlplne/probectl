@@ -243,7 +243,7 @@ The HTTP transport runs inside the `serve` process. It starts only when the addr
 `PROBECTL_MCP_HTTP_ADDR`, `PROBECTL_MCP_TLS_CERT_FILE` and `PROBECTL_MCP_TLS_KEY_FILE`. An address without
 the TLS files fails config validation, so the endpoint never comes up as plaintext
 ([`config.go:2101-2103`](../internal/config/config.go),
-[`serve_runtime.go:1077-1092`](../cmd/probectl-control/serve_runtime.go)). Defaults and ranges are in
+[`serve_runtime.go:1078-1093`](../cmd/probectl-control/serve_runtime.go)). Defaults and ranges are in
 [Configuration](configuration.md#mcp-server).
 
 Keep the token in an environment variable and let the shell expand it, so it never sits in the command text:
@@ -431,7 +431,7 @@ without `remediation.propose` never reaches the backend, and that no initial too
 The tool is live only on the HTTP transport of a licensed server. `serve` hands the MCP server the
 remediation service only when the remediation feature is licensed
 ([`ee_attach.go:252-266`](../cmd/probectl-control/ee_attach.go),
-[`serve_runtime.go:1087-1089`](../cmd/probectl-control/serve_runtime.go)). Unlicensed, or on stdio, the backend has no
+[`serve_runtime.go:1088-1090`](../cmd/probectl-control/serve_runtime.go)). Unlicensed, or on stdio, the backend has no
 remediation service and refuses the call. The service wraps the proposal in the license write gate, so
 a deployment whose license write capability is off refuses it with a read-only error before the proposal is created
 ([`internal/remediation/writegate.go:31-35`](../internal/remediation/writegate.go)). In every one of these cases the

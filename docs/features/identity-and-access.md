@@ -76,9 +76,9 @@ Every login, logout and failed login writes to the tenant's tamper-evident
 audit stream (`auth.login`, `auth.logout`, `auth.login_failed`:
 [`auth.go:979`](../../internal/control/auth.go),
 [`auth.go:1048-1077`](../../internal/control/auth.go),
-[`audit.go:112`](../../internal/control/audit.go)). So do token, policy,
+[`audit.go:113`](../../internal/control/audit.go)). So do token, policy,
 directory and identity-settings changes
-([`audit_policy.go:522-588`](../../internal/control/audit_policy.go)).
+([`audit_policy.go:523-589`](../../internal/control/audit_policy.go)).
 No edition gates any of these parts: [`internal/license`](../../internal/license/)
 has no feature entry for SSO, SCIM, RBAC or ABAC, so [Editions](../editions.md)
 does not list them.
@@ -179,7 +179,7 @@ mint an API token (returned once): name, expires_in_hours (<=8760), optional sco
   session ([`remediationapi.go:147`](../../internal/control/remediationapi.go)).
 - Create, revoke and the first use of a token are audited
   ([`auth.go:541`](../../internal/control/auth.go),
-  [`audit_policy.go:523-524`](../../internal/control/audit_policy.go)).
+  [`audit_policy.go:524-525`](../../internal/control/audit_policy.go)).
 - Create and revoke commit the token, its authentication locator and the audit
   event in one tenant transaction. If the audit append fails, the API returns
   an error; creation does not disclose a usable token, and revocation leaves
@@ -196,7 +196,7 @@ holding **projects**. This page is the home of that structure.
 | Surface | How |
 | --- | --- |
 | UI | **Admin → Organizations, teams and projects** ([`HierarchyCard.tsx:146`](../../web/src/routes/admin/HierarchyCard.tsx)) |
-| CLI | `probectl hierarchy show`, `create-org`, `create-team`, `create-project` ([`surfaces.go:423-428`](../../internal/cli/surfaces.go)) |
+| CLI | `probectl hierarchy show`, `create-org`, `create-team`, `create-project` ([`surfaces.go:424-429`](../../internal/cli/surfaces.go)) |
 | API | `GET /v1/hierarchy`, `POST /v1/hierarchy/orgs`, `POST /v1/hierarchy/orgs/{id}/teams`, `POST /v1/hierarchy/teams/{id}/projects` ([`v1.go:84-87`](../../internal/control/v1.go)) |
 
 - **Reading** needs `org.read`. **Creating** an organization needs `org.write`
@@ -214,11 +214,11 @@ holding **projects**. This page is the home of that structure.
   `POST /v1/hierarchy/teams/{id}/projects` accept a scoped grant
   ([`hierarchyapi.go:45-49`](../../internal/control/hierarchyapi.go)).
   `POST /v1/hierarchy/orgs` and every other route need the permission tenant-wide
-  ([`server.go:779-782`](../../internal/control/server.go)). The scope must
+  ([`server.go:782-785`](../../internal/control/server.go)). The scope must
   exist in the caller's tenant ([`directoryapi.go:347`](../../internal/control/directoryapi.go)).
 - Creations are audited as `directory.hierarchy_org_create`,
   `directory.hierarchy_team_create` and `directory.hierarchy_project_create`
-  ([`audit_policy.go:374-376`](../../internal/control/audit_policy.go)).
+  ([`audit_policy.go:375-377`](../../internal/control/audit_policy.go)).
 
 ## One user, start to finish
 
@@ -230,7 +230,7 @@ routes and commands; no output below was captured from a live server.
    `permissions` list, and every scoped route answers 403.
 2. **An administrator grants `viewer`.** The administrator lists people with
    `probectl directory users`, then runs `probectl directory grant <user-id>
-   --body '{"role":"viewer"}'` ([`surfaces.go:643-649`](../../internal/cli/surfaces.go)).
+   --body '{"role":"viewer"}'` ([`surfaces.go:644-650`](../../internal/cli/surfaces.go)).
    The grant changes Ana's permission fingerprint, so her session is replaced on
    her next request, and `permissions` now lists the `.read` keys
    ([`ResolveAndRotateForTenant`](../../internal/auth/middleware.go)).

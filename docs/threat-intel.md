@@ -166,7 +166,7 @@ provenance and acceptable-use model. Three parts do the work.
 2. **The shared indicator store.** The `IOCStore` is not tied to any [tenant](glossary.md#tenant).
    Every refresh builds a new index off to the side and swaps it in under a
    lock, so a query never sees a half-loaded list
-   ([`intelstore.go:58-112`](../internal/opendata/intelstore.go);
+   ([`intelstore.go:58-113`](../internal/opendata/intelstore.go);
    `TestIOCStoreLoadIsAtomicReplace`).
 3. **The scorers.** Consumers compare what probectl observed with the store
    and emit one signal per hit. Section "The two scoring paths" below says
@@ -224,7 +224,7 @@ address and scores it ([`threatintel.go:111-132`](../internal/control/threatinte
   ([`threatintel.go:185-200`](../internal/control/threatintel.go);
   `TestPeerHostExtractsURLHost`).
 - An IP matches exactly, and it also matches every containing CIDR range
-  ([`intelstore.go:114-132`](../internal/opendata/intelstore.go)). One bad
+  ([`intelstore.go:115-133`](../internal/opendata/intelstore.go)). One bad
   `/24` therefore flags every address inside it.
 - A name matches exactly, in lower case, against `domain` indicators. None of
   the built-in feeds emits a `domain` indicator, so this index stays empty
@@ -238,7 +238,7 @@ from `crypto.CertSHA1`, so no hash primitive leaves `internal/crypto`
 handshake the HTTPS [canary](glossary.md#canary) recorded. It never opens a new connection to the
 target ([`observation.go:17-20`](../internal/threat/observation.go)). The
 control plane attaches the store to the analyzer only when threat-intel is on
-([`serve_runtime.go:1117-1121`](../cmd/probectl-control/serve_runtime.go)).
+([`serve_runtime.go:1118-1122`](../cmd/probectl-control/serve_runtime.go)).
 [TLS observability](tls-observability.md) covers the posture data itself.
 
 > **JA3 client matching is scoring-only today, not served on live traffic.**
@@ -264,7 +264,7 @@ The `urlhaus` feed lists whole URLs, and nothing probectl watches carries one.
 An entry whose host is an IP address matches traffic to that address. An entry
 that names a site matches nothing, because one bad file on a shared site would
 accuse everyone who visits it
-([`intelstore.go:129`](../internal/opendata/intelstore.go)).
+([`intelstore.go:130`](../internal/opendata/intelstore.go)).
 
 Everything scored is data probectl already had. The feature opens no
 connection to a monitored target, which keeps detection observe-only. It is
@@ -435,7 +435,7 @@ threat-intel off, the route still lists the built-in descriptors with status
   adjudication. It adds context to what you saw and gives no verdict on it.
 - **Overlapping feeds.** When two feeds list the same exact IP, a match names
   the one with the higher confidence, or the first by name when they are equal
-  ([`intelstore.go:66`](../internal/opendata/intelstore.go)).
+  ([`intelstore.go:67`](../internal/opendata/intelstore.go)).
 - **Untrusted input.** The refresher fetches the public URLs and an `https://`
   mirror with TLS and certificate validation on, through
   `crypto.HardenedHTTPClient`
@@ -444,7 +444,7 @@ threat-intel off, the route still lists the built-in descriptors with status
   That client sets a TLS 1.2 floor and verifies certificates
   ([`tls.go:40-53`](../internal/crypto/tls.go)). The parser treats the body as
   untrusted. It skips lines that do not parse, and the store skips IP and
-  CIDR values that do not parse ([`intelstore.go:58-107`](../internal/opendata/intelstore.go)).
+  CIDR values that do not parse ([`intelstore.go:58-108`](../internal/opendata/intelstore.go)).
   A compromised feed is itself a threat vector, and the parser assumes so.
 
 ## The triage surface
@@ -470,10 +470,10 @@ watching", not "nothing was found"
 
 The console page `/security` shows the feed-status table and a detection list
 with severity, source and text filters
-([`SecurityPage.tsx:335-349`](../web/src/routes/SecurityPage.tsx),
-[`SecurityPage.tsx:431-451`](../web/src/routes/SecurityPage.tsx)). A detail
+([`SecurityPage.tsx:336-350`](../web/src/routes/SecurityPage.tsx),
+[`SecurityPage.tsx:440-460`](../web/src/routes/SecurityPage.tsx)). A detail
 view states that feeds can list benign infrastructure and that probectl never
-blocks traffic ([`SecurityPage.tsx:272-275`](../web/src/routes/SecurityPage.tsx)).
+blocks traffic ([`SecurityPage.tsx:273-276`](../web/src/routes/SecurityPage.tsx)).
 Its "Open incident timeline" link opens `/incidents` with the incident ID in a
 `ctx_incident` query field
 ([`pivotContext.ts:233-234`](../web/src/routes/pivotContext.ts)). The older

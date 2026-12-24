@@ -100,7 +100,7 @@ The report and the bundle routes are in the generated Go client ([`pkg/sdk/sdk.g
 
 A provider-plane bundle, with the deployment-wide configuration view, is not available today. The only bundles are the tenant bundle ([`diagnostics.go`](../internal/control/diagnostics.go) lines 318-322) and the offline one.
 
-Each call is audited: the report is a sensitive read and the bundle an export ([`audit_policy.go`](../internal/control/audit_policy.go) lines 535-536). [Audit log](audit.md) shows how to read those entries.
+Each call is audited: the report is a sensitive read and the bundle an export ([`audit_policy.go`](../internal/control/audit_policy.go) lines 536-537). [Audit log](audit.md) shows how to read those entries.
 
 #### Worked example: a degraded deployment
 

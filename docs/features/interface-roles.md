@@ -371,7 +371,7 @@ API command and the generated Go client
 ## Admin, MCP and SDKs
 
 **Admin.** The **Interface roles** card is in **Admin**
-([`AdminPage.tsx:1046`](../../web/src/routes/admin/AdminPage.tsx)). It shows for
+([`AdminPage.tsx:1049`](../../web/src/routes/admin/AdminPage.tsx)). It shows for
 users with `entities.read`, and its edit controls need `agent.write`
 ([`InterfaceRolesCard.tsx:61-71`](../../web/src/routes/admin/InterfaceRolesCard.tsx)).
 You choose a routing context, edit the ASN lists and rules (25 rules per page;

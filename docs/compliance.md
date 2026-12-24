@@ -642,7 +642,7 @@ end to end.
 | Offline verification | none | none | `probectl verify-bundle` |
 
 Sources: [`v1.go:165-169`](../internal/control/v1.go),
-[`surfaces.go:325-333`](../internal/cli/surfaces.go). The **Compliance** page of
+[`surfaces.go:326-334`](../internal/cli/surfaces.go). The **Compliance** page of
 the web console at `/compliance` offers both downloads. `GET /v1/compliance`
 also returns `compliance_running`, so a caller can tell "no verdicts from a
 running validator" from "no verdicts because nothing is watching". When the

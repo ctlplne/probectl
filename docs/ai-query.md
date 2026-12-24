@@ -88,7 +88,7 @@ The control plane adds the ABAC authorizer only when it has a policy loader
 policies and calls `auth.Authorize`. The [API](glossary.md#api) server's loader is nil when the
 server has no ABAC store ([`ai.go:117-122`](../internal/control/ai.go)), and
 that store exists only when there is a database pool
-([`server.go:611`](../internal/control/server.go)). Without a database there
+([`server.go:614`](../internal/control/server.go)). Without a database there
 is no ABAC policy to apply, so the API path enforces RBAC only. The MCP server
 always sets a loader. Without a pool its loader refuses every read with "MCP
 ABAC policy store is unavailable" ([`mcp.go:89-97`](../internal/control/mcp.go)).

@@ -78,7 +78,7 @@ peer and still shows the connection's lifecycle
 The route is `GET /v1/bgp/sessions/{router_id}`, in the `preview` lifecycle
 stage, with the `events.read` permission
 ([`v1.go:130`](../internal/control/v1.go),
-[`openapi.json:13254`](../internal/control/openapi.json)):
+[`openapi.json:13354`](../internal/control/openapi.json)):
 
 ```sh
 probectl bgp session-history "$ROUTER_ID" \

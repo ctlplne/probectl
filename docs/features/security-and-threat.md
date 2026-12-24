@@ -78,7 +78,7 @@ evidence and the source, and raise a tenant-scoped signal. Nothing re-probes a
 target. The consumer for each capability hands every signal to the incident
 correlator and, when a SIEM is configured, to the SIEM forwarder
 ([`tls.go:111-123`](../../internal/control/tls.go),
-[`serve_runtime.go:1000-1126`](../../cmd/probectl-control/serve_runtime.go)).
+[`serve_runtime.go:1000-1127`](../../cmd/probectl-control/serve_runtime.go)).
 
 | Input probectl already has | Capability that reads it | Where the signal goes |
 | --- | --- | --- |
@@ -226,14 +226,14 @@ All routes are tenant-scoped and versioned under `/v1`
 | Approve a proposal | `POST /v1/remediation/proposals/{id}/approve` | `remediation.approve` |
 
 The `probectl threat` and `probectl compliance` commands wrap the same routes
-([`surfaces.go:326-327`](../../internal/cli/surfaces.go),
-[`surfaces.go:664-672`](../../internal/cli/surfaces.go)). In the web interface the
+([`surfaces.go:327-328`](../../internal/cli/surfaces.go),
+[`surfaces.go:665-673`](../../internal/cli/surfaces.go)). In the web interface the
 **Security** page at `/security` shows what was found first, then what finds it:
 the detections, the certificates that expire soon, the certificate inventory, the
 state of the threat-intel lists and the detection rules
-([`SecurityPage.tsx:787-818`](../../web/src/routes/SecurityPage.tsx)). A
+([`SecurityPage.tsx:820-850`](../../web/src/routes/SecurityPage.tsx)). A
 detection can open a remediation proposal from there
-([`SecurityPage.tsx:456-461`](../../web/src/routes/SecurityPage.tsx)). The
+([`SecurityPage.tsx:465-470`](../../web/src/routes/SecurityPage.tsx)). The
 segmentation verdicts and evidence are on the separate **Compliance** page at
 `/compliance` ([`AppRoutes.tsx:180`](../../web/src/routes/AppRoutes.tsx)).
 

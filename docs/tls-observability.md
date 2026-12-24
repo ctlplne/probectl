@@ -86,7 +86,7 @@ When `PROBECTL_TRUSTCTL_URL` is set, the handoff also carries a link, `<base>/re
 
 Where the handoff goes:
 
-- The `/security` detail view shows the payload as returned by the API and offers a **Copy handoff JSON** button and the payload's own link ([`SecurityPage.tsx:97-103`](../web/src/routes/SecurityPage.tsx), [`SecurityPage.tsx:177-193`](../web/src/routes/SecurityPage.tsx)).
+- The `/security` detail view shows the payload as returned by the API and offers a **Copy handoff JSON** button and the payload's own link ([`SecurityPage.tsx:98-104`](../web/src/routes/SecurityPage.tsx), [`SecurityPage.tsx:178-194`](../web/src/routes/SecurityPage.tsx)).
 - The incident signal carries the link as the attribute `trustctl.handoff_url` ([`signals.go:34-36`](../internal/threat/signals.go)). The SIEM event copies every signal attribute, so the link travels to the SIEM when one is configured ([`siem.go:158-182`](../internal/control/siem.go)).
 - No code in `internal/` or `cmd/` calls a trustctl endpoint. The only use of the base URL is building that link (`analyze.go:222-231`). An operator follows the link in a browser.
 
@@ -131,7 +131,7 @@ Every row is keyed on a target: the server name (or destination address) plus th
 
 ## Out of scope
 
-- **Threat-intel matching.** When a threat-intel scorer is wired, the analyzer matches the leaf's SHA-1 fingerprint and the client [JA3](glossary.md#ja3) hash against indicator feeds and raises critical `malicious_cert` or `malicious_ja3` findings ([`analyze.go:127-138`](../internal/threat/analyze.go), [`analyze.go:142-162`](../internal/threat/analyze.go)). The control plane wires it when the IOC store exists ([`serve_runtime.go:1117-1121`](../cmd/probectl-control/serve_runtime.go)). The feeds, their licences and their settings belong to [Threat intelligence](threat-intel.md).
+- **Threat-intel matching.** When a threat-intel scorer is wired, the analyzer matches the leaf's SHA-1 fingerprint and the client [JA3](glossary.md#ja3) hash against indicator feeds and raises critical `malicious_cert` or `malicious_ja3` findings ([`analyze.go:127-138`](../internal/threat/analyze.go), [`analyze.go:142-162`](../internal/threat/analyze.go)). The control plane wires it when the IOC store exists ([`serve_runtime.go:1118-1122`](../cmd/probectl-control/serve_runtime.go)). The feeds, their licences and their settings belong to [Threat intelligence](threat-intel.md).
 - **JA3 values.** The observation carries `tls.ja3` and `tls.ja3s` when a source supplies them ([`observation.go:35-36`](../internal/threat/observation.go)). Nothing in this repository fills them: the canary, the eBPF proto and the eBPF consumer never set them. JA3 scoring therefore has no producer today, and JA3S is carried but never scored.
 - **Full network detection and response.** Detections beyond certificate posture belong to network detection and response ([NDR](glossary.md#ndr)). See [the NDR page](ndr.md).
 
@@ -155,7 +155,7 @@ Each stored posture holds these fields ([`model.go:117-131`](../internal/threat/
 
 The eBPF lane copies only the handshake and certificate fields. It does not copy the call's method, resource, status or payload ([`ebpftls.go:41-43`](../internal/control/ebpftls.go), [`ebpftls.go:343-347`](../internal/control/ebpftls.go)). The reasoning is in [the raw-history decision](adr/ebpf-raw-history.md).
 
-Because the store is memory only, a restarted control-plane replica starts empty and fills from the result and eBPF streams as they arrive. Each replica uses its own consumer group, so every replica builds the full view ([`viewgroup.go:21-35`](../internal/control/viewgroup.go), [`serve_runtime.go:1117-1129`](../cmd/probectl-control/serve_runtime.go)). How much history a restarted replica replays depends on the bus, and this page does not prove it *(unverified: the bus offset policy was not traced)*.
+Because the store is memory only, a restarted control-plane replica starts empty and fills from the result and eBPF streams as they arrive. Each replica uses its own consumer group, so every replica builds the full view ([`viewgroup.go:21-35`](../internal/control/viewgroup.go), [`serve_runtime.go:1118-1130`](../cmd/probectl-control/serve_runtime.go)). How much history a restarted replica replays depends on the bus, and this page does not prove it *(unverified: the bus offset policy was not traced)*.
 
 ### How tenants are kept apart
 
@@ -168,11 +168,11 @@ Because the store is memory only, a restarted control-plane replica starts empty
 
 | Surface | What it needs | Evidence |
 | --- | --- | --- |
-| `GET /v1/tls/posture` | The role-based access control ([RBAC](glossary.md#rbac-and-abac)) permission `threat.read`. | [`v1.go:154`](../internal/control/v1.go), [`openapi.json:15334-15337`](../internal/control/openapi.json) |
-| `probectl tls posture` | The same route, so the same permission. | [`surfaces.go:671-673`](../internal/cli/surfaces.go) |
+| `GET /v1/tls/posture` | The role-based access control ([RBAC](glossary.md#rbac-and-abac)) permission `threat.read`. | [`v1.go:154`](../internal/control/v1.go), [`openapi.json:15434-15437`](../internal/control/openapi.json) |
+| `probectl tls posture` | The same route, so the same permission. | [`surfaces.go:672-674`](../internal/cli/surfaces.go) |
 | `/security` page | The same route. | [`AppRoutes.tsx:171`](../web/src/routes/AppRoutes.tsx), [`tls.ts`](../web/src/api/tls.ts) |
 
-The migration that created `threat.read` grants it to the `admin`, `editor` and `viewer` roles of the default tenant ([`0023_threat_permissions.sql`](../migrations/0023_threat_permissions.sql)). Migration `0094_system_roles_every_tenant.sql` backfills every existing tenant: `admin` gets every permission, and `viewer` and `editor` get every `%.read` key ([`0094`](../migrations/0094_system_roles_every_tenant.sql)). New tenants are seeded by `Roles.EnsureSystemRoles`, where `admin` gets everything except `ir.investigate`, and `viewer` and `editor` get every `*.read` key except `ir.investigate`, `diagnostics.read`, `fairness.read` and `flow.agreements.read` ([`rbac.go:451-503`](../internal/store/rbac.go)). `threat.read` is not excluded. This page makes no claim about custom roles. The route is also recorded as a sensitive read in the audit policy ([`audit_policy.go:483`](../internal/control/audit_policy.go)).
+The migration that created `threat.read` grants it to the `admin`, `editor` and `viewer` roles of the default tenant ([`0023_threat_permissions.sql`](../migrations/0023_threat_permissions.sql)). Migration `0094_system_roles_every_tenant.sql` backfills every existing tenant: `admin` gets every permission, and `viewer` and `editor` get every `%.read` key ([`0094`](../migrations/0094_system_roles_every_tenant.sql)). New tenants are seeded by `Roles.EnsureSystemRoles`, where `admin` gets everything except `ir.investigate`, and `viewer` and `editor` get every `*.read` key except `ir.investigate`, `diagnostics.read`, `fairness.read` and `flow.agreements.read` ([`rbac.go:451-503`](../internal/store/rbac.go)). `threat.read` is not excluded. This page makes no claim about custom roles. The route is also recorded as a sensitive read in the audit policy ([`audit_policy.go:484`](../internal/control/audit_policy.go)).
 
 The response is `{"items": [...], "collector_running": true|false}`. Items are sorted by severity, then soonest leaf expiry, then target. `collector_running` is `false` when the store is not wired, so an empty list is never ambiguous ([`tlsposture.go:48-67`](../internal/control/tlsposture.go), [`store.go:75-98`](../internal/threat/store.go)).
 
@@ -186,7 +186,7 @@ probectl tls posture -h
 usage: GET /v1/tls/posture [--query k=v] [--body JSON | --body-file <0600-file|->]
 ```
 
-The `/security` page shows the inventory with evidence source, capture, state, confidence and freshness. A text filter matches target, issuer, subject and SANs, and a flag filter offers flagged, expiring, expired, weak, self-signed, CT and intel. The expiring-soon worklist lists certificates with 30 days or fewer left, including expired ones, soonest first ([`SecurityPage.tsx:615-641`](../web/src/routes/SecurityPage.tsx), [`SecurityPage.tsx:722-746`](../web/src/routes/SecurityPage.tsx)).
+The `/security` page shows the inventory with evidence source, capture, state, confidence and freshness. A text filter matches target, issuer, subject and SANs, and a flag filter offers flagged, expiring, expired, weak, self-signed, CT and intel. The expiring-soon worklist lists certificates with 30 days or fewer left, including expired ones, soonest first ([`SecurityPage.tsx:648-674`](../web/src/routes/SecurityPage.tsx), [`SecurityPage.tsx:755-779`](../web/src/routes/SecurityPage.tsx)).
 
 The shipped-stack proof is `TestShippedHTTPSCanariesExposeOnlyOwnedCertificatePosture`, which enrolls two agents and checks that each tenant sees only its own certificate in the API, the CLI and the console ([`shipped_tls_posture_integration_test.go`](../internal/canary/shipped_tls_posture_integration_test.go)). It carries the `integration` build tag, so it is not part of the default test run and was not run for this page.
 

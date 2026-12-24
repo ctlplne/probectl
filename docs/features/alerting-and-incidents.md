@@ -82,7 +82,7 @@ The bus delivers events at least once, and the [BGP](../glossary.md#bgp) analyze
 
 ### The incident room
 
-The web **Incidents** view lists what is open and matters. Choosing one opens it on a page of its own, which starts with what happened, for how long, and a link to the traffic behind it. Below that is one workbench for the incident. It groups what was seen by where it was measured: tests and paths, routing ([BGP](../glossary.md#bgp)), traffic, devices, and servers and laptops (which includes [eBPF](../glossary.md#ebpf) host and Layer 7 ([L7](../glossary.md#l4-and-l7)) data), plus "everything else" and a changes lane ([`IncidentRoom.tsx`](../../web/src/routes/IncidentRoom.tsx) lines 78 and 245-247; [`messages.ts`](../../web/src/i18n/messages.ts) lines 1424-1429). Each finding names the agent that measured it. One line names the groups that recorded nothing: that can be a gap in what you measure, and is never shown as "zero" or "healthy" ([`incidents.test.tsx`](../../web/src/test/incidents.test.tsx) line 100). BGP is Border Gateway Protocol routing, and eBPF is the extended Berkeley Packet Filter.
+The web **Incidents** view lists what is open and matters. Choosing one opens it on a page of its own, which starts with what happened, for how long, and a link to the traffic behind it. Below that is one workbench for the incident. It groups what was seen by where it was measured: tests and paths, routing ([BGP](../glossary.md#bgp)), traffic, devices, and servers and laptops (which includes [eBPF](../glossary.md#ebpf) host and Layer 7 ([L7](../glossary.md#l4-and-l7)) data), plus "everything else" and a changes lane ([`IncidentRoom.tsx`](../../web/src/routes/IncidentRoom.tsx) lines 78 and 245-247; [`messages.ts`](../../web/src/i18n/messages.ts) lines 1484-1489). Each finding names the agent that measured it. One line names the groups that recorded nothing: that can be a gap in what you measure, and is never shown as "zero" or "healthy" ([`incidents.test.tsx`](../../web/src/test/incidents.test.tsx) line 100). BGP is Border Gateway Protocol routing, and eBPF is the extended Berkeley Packet Filter.
 
 One incident read is bounded, and `signal_count`, `signals_truncated` and `signals_limit` say when the evidence list was cut ([Incident evidence](../incident-evidence.md)). Compare them before you conclude that coverage is whole.
 
@@ -146,7 +146,7 @@ probectl --json incident journal <id>
 - `incident changes` returns the scored ranking from the changes route above.
 - `journal-append` writes the note and records the audit event. `journal` reads it back oldest first.
 
-The verbs come from [`incident.go`](../../internal/cli/incident.go) line 59 and [`surfaces.go`](../../internal/cli/surfaces.go) lines 458-459.
+The verbs come from [`incident.go`](../../internal/cli/incident.go) line 59 and [`surfaces.go`](../../internal/cli/surfaces.go) lines 459-460.
 
 ## Limits
 

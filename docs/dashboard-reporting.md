@@ -46,9 +46,9 @@ maps a budget miss to `429` and a lifecycle race to `409`).
 The `/dashboards` screen has two presets, **Operator** and **Executive**
 ([`DashboardsPage.tsx`](../web/src/routes/DashboardsPage.tsx)). Operator shows
 detailed plane evidence. Executive shows summary and risk panels
-([`messages.ts`](../web/src/i18n/messages.ts) lines 586-587) and hides five
+([`messages.ts`](../web/src/i18n/messages.ts) lines 645-646) and hides five
 operator cards: Active tests, the [BGP](glossary.md#bgp) card, Flow contributors, Device
-inventory and [eBPF](glossary.md#ebpf) / [L7](glossary.md#l4-and-l7) (`DashboardsPage.tsx` lines 613-668).
+inventory and [eBPF](glossary.md#ebpf) / [L7](glossary.md#l4-and-l7) (`DashboardsPage.tsx` lines 629-684).
 
 The time controller offers `15m`, `1h`, `6h` and `24h`, held in one `range`
 query parameter ([`dashboardTimeScope.ts`](../web/src/routes/dashboardTimeScope.ts)).
@@ -63,12 +63,12 @@ query parameter ([`dashboardTimeScope.ts`](../web/src/routes/dashboardTimeScope.
   `dashboardTimeScope.ts` lines 66-76).
 - Flow top talkers, flow capacity, flow anomalies and synthetic result
   history use the selected duration. Other panels keep their own clocks
-  ([`DashboardsPage.tsx`](../web/src/routes/DashboardsPage.tsx) lines 132-134 and 187).
+  ([`DashboardsPage.tsx`](../web/src/routes/DashboardsPage.tsx) lines 135-137 and 196).
 
 The screen shows the tenant name and ID, the selected interval, and a
 "Coverage, provenance, and redaction details" panel. **Save** stores exactly
 what the screen shows: the absolute interval, the exact metric strings and the
-disclosure notes (lines 271-295 of the same file).
+disclosure notes (lines 276-300 of the same file).
 
 ## Custom dashboards
 
@@ -182,7 +182,7 @@ complete, and numeric cells keep exact decimal strings.
 
 This example uses one tenant, `Example MSP`, and one saved query, and follows
 it from recipe to verified download. The commands are the CLI forms
-([`surfaces.go`](../internal/cli/surfaces.go) lines 351-371). The CLI prints
+([`surfaces.go`](../internal/cli/surfaces.go) lines 352-372). The CLI prints
 this help at this commit:
 
 ```text
@@ -604,7 +604,7 @@ The tenant audit stream records these events: `dashboard.save`,
 ([`provider_report_queue.go`](../internal/control/provider_report_queue.go)
 line 175)
 (the request-driven ones are in [`audit_policy.go`](../internal/control/audit_policy.go)
-lines 307-319; `dashboard.report_delivery` is written by the scheduler at
+lines 308-320; `dashboard.report_delivery` is written by the scheduler at
 [`dashboardreportsupervisor.go`](../internal/control/dashboardreportsupervisor.go)
 line 288 and
 [`dashboard_report_source_scheduler.go`](../internal/control/dashboard_report_source_scheduler.go)
@@ -654,7 +654,7 @@ probectl dashboard-report download ARTIFACT_ID > report.csv
 ```
 
 `--file` defaults to standard input, and binding files must be real files
-([`commands.go`](../internal/cli/commands.go) lines 363-397). Besides
+([`commands.go`](../internal/cli/commands.go) lines 383-417). Besides
 `--source-bindings-file`, `dashboard import` accepts
 `--agreement-bindings-file` and `--compliance-bindings-file`. A recipe with no
 source slots needs no bindings file. The UI offers the same library binding,

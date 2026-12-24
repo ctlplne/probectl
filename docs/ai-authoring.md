@@ -40,7 +40,7 @@ An invalid or malformed configuration never reaches you. If step 3 fails, author
 | `timeout_seconds` | `0` becomes 3 | 1 to 300 ([`spec.go:105-107`](../internal/testspec/spec.go)) |
 | `params` | unchanged | the path-change and routing-probe rules ([`spec.go:108-122`](../internal/testspec/spec.go)) |
 
-The defaults are the constants in [`spec.go:47-48`](../internal/testspec/spec.go). Both authors set `enabled` to `true` ([`author.go:142`](../internal/ai/author/author.go), [`author.go:242`](../internal/ai/author/author.go)).
+The defaults are the constants in [`spec.go:47-48`](../internal/testspec/spec.go). Both authors set `enabled` to `true` ([`author.go:142`](../internal/ai/author/author.go), [`author.go:264`](../internal/ai/author/author.go)).
 
 ### Authoring: plain English to a configuration
 
@@ -49,7 +49,7 @@ The defaults are the constants in [`spec.go:47-48`](../internal/testspec/spec.go
 | Author | When it runs | What it does |
 | --- | --- | --- |
 | `heuristic` | The model provider is the default built-in one ([Configuration](configuration.md#ai-assistant)), or the model adapter could not be built | A fixed set of rules, no model and no network call ([`authoring.go:28-41`](../internal/control/authoring.go), [`model_builtin.go:32`](../internal/ai/model_builtin.go)) |
-| the model's name | `PROBECTL_AI_MODEL_PROVIDER` selects a model | Asks the [LLM](glossary.md#llm) (large language model) for strict JSON (JavaScript Object Notation) ([`author.go:213-245`](../internal/ai/author/author.go)) |
+| the model's name | `PROBECTL_AI_MODEL_PROVIDER` selects a model | Asks the [LLM](glossary.md#llm) (large language model) for strict JSON (JavaScript Object Notation) ([`author.go:235-267`](../internal/ai/author/author.go)) |
 
 The `source` field of the proposal names the author. The provider keys are in [Configuration](configuration.md#ai-assistant). If the adapter cannot be built, the [control plane](glossary.md#control-plane) logs a warning and falls back to the heuristic ([`ai.go:267-270`](../internal/control/ai.go)).
 
@@ -57,14 +57,14 @@ The `source` field of the proposal names the author. The provider keys are in [C
 
 1. A URL (uniform resource locator, starting `http://` or `https://`) becomes an `http` test on that URL.
 2. An [IP](glossary.md#ip) address becomes an `icmp` test. A port in the prompt (`port 5432` or `:5432`) makes it `tcp`, or `udp` if the prompt says "udp". Without a port, "http", "https", "web", "login" or "site" makes it `http` unless a reachability word ("ping", "icmp", "reachab", "alive") appears, which wins.
-3. A hostname becomes an `http` test on `https://<host>`, unless the prompt carries a port (`tcp` or `udp`), a [DNS](glossary.md#dns) word ("dns", "resolve", "lookup", "nameserver", giving `dns`) or a reachability word (`icmp`) ([`author.go:145-156`](../internal/ai/author/author.go)).
+3. A hostname becomes an `http` test on `https://<host>`, unless the prompt carries a port (`tcp` or `udp`), a [DNS](glossary.md#dns) word ("dns", "resolve", "lookup", "nameserver", giving `dns`) or a reachability word (`icmp`) ([`author.go:167-178`](../internal/ai/author/author.go)).
 4. A well-known service name maps to a fixed host over `https`. The nine names are in [`author.go:94-104`](../internal/ai/author/author.go).
 
 Words such as "every 2 minutes" or "each half hour" set how often the test runs.
 
 If none of the four matches, the route returns [HTTP](glossary.md#http) 422 with "no hostname, IP, or URL found" and a hint to include one or to configure a model ([`author.go:137`](../internal/ai/author/author.go)).
 
-**The model-backed author** sends one system prompt and your request, strips any code fence from the reply, and parses the JSON. The system prompt names five types: `icmp`, `tcp`, `udp`, `dns` and `http` ([`author.go:213-216`](../internal/ai/author/author.go)). The prompt only asks. `testspec.Clean` is what decides, and it accepts all nine types in the table above. The model's reply is data, never an instruction. A remote model the tenant has not consented to returns HTTP 403 with the consent message the root-cause assistant uses. A transport failure or an unreachable provider returns HTTP 503 (`Propose` in [`author.go`](../internal/ai/author/author.go), `handleAIAuthor` in [`authoring.go`](../internal/control/authoring.go)). Unparseable JSON returns 422 ([`author.go:233-235`](../internal/ai/author/author.go)).
+**The model-backed author** sends one system prompt and your request, strips any code fence from the reply, and parses the JSON. The system prompt names five types: `icmp`, `tcp`, `udp`, `dns` and `http` ([`author.go:235-238`](../internal/ai/author/author.go)). The prompt only asks. `testspec.Clean` is what decides, and it accepts all nine types in the table above. The model's reply is data, never an instruction. A remote model the tenant has not consented to returns HTTP 403 with the consent message the root-cause assistant uses. A transport failure or an unreachable provider returns HTTP 503 (`Propose` in [`author.go`](../internal/ai/author/author.go), `handleAIAuthor` in [`authoring.go`](../internal/control/authoring.go)). Unparseable JSON returns 422 ([`author.go:255-257`](../internal/ai/author/author.go)).
 
 A remote model receives your prompt, so authoring rides the same egress gate as the other AI features: per-tenant consent, redaction and an egress audit row. A loopback model needs no consent ([`egressgate.go:153-181`](../internal/ai/egressgate.go)). [AI egress](ai-egress.md) owns that behaviour, including the order of audit and masking. The heuristic needs none of it.
 
@@ -160,13 +160,13 @@ The route table is [`v1.go:227-228`](../internal/control/v1.go), and the contrac
 
 ### Audit
 
-Each successful authoring call writes an `ai.author` audit event holding the proposed type and target, not the prompt ([`authoring.go:74-80`](../internal/control/authoring.go)). The event goes into the tenant's tamper-evident audit stream, and the route audit policy marks it a sensitive read ([`audit_policy.go:208`](../internal/control/audit_policy.go), [`audit_policy.go:574`](../internal/control/audit_policy.go)). Discovery is recorded as an operational route ([`audit_policy.go:220`](../internal/control/audit_policy.go), [`audit_policy.go:575`](../internal/control/audit_policy.go)). The write happens only when the control plane has a database pool ([`authoring.go:74`](../internal/control/authoring.go)). If the write fails, the control plane logs a warning and still returns the proposal ([`authoring.go:77-79`](../internal/control/authoring.go)).
+Each successful authoring call writes an `ai.author` audit event holding the proposed type and target, not the prompt ([`authoring.go:74-80`](../internal/control/authoring.go)). The event goes into the tenant's tamper-evident audit stream, and the route audit policy marks it a sensitive read ([`audit_policy.go:208`](../internal/control/audit_policy.go), [`audit_policy.go:575`](../internal/control/audit_policy.go)). Discovery is recorded as an operational route ([`audit_policy.go:220`](../internal/control/audit_policy.go), [`audit_policy.go:576`](../internal/control/audit_policy.go)). The write happens only when the control plane has a database pool ([`authoring.go:74`](../internal/control/authoring.go)). If the write fails, the control plane logs a warning and still returns the proposal ([`authoring.go:77-79`](../internal/control/authoring.go)).
 
 ### Surfaces
 
 | Surface | How it works |
 | --- | --- |
-| Targets page | An "Author with AI" box (describe, then "Propose a test", then "Create test") and a "Suggested to monitor" list (each with an "Add" button named after its target, such as "Add example.com"). An authored proposal also offers "View as YAML" (YAML Ain't Markup Language) to review the exact configuration before you create it ([`AuthoringPanel.tsx:121`](../web/src/routes/AuthoringPanel.tsx)). Creation sends the proposal's name, type, target, interval, timeout, enabled state and parameters unchanged, apart from the private-target opt-in below ([`authoring.ts:60-70`](../web/src/api/authoring.ts)). Without `test.write` the panel shows a read-only message ([`AuthoringPanel.tsx:141-241`](../web/src/routes/AuthoringPanel.tsx)). |
+| Targets page | An "Author with AI" box (describe, then "Propose a test", then "Create test") and a "Suggested to monitor" list (each with an "Add" button named after its target, such as "Add example.com"). An authored proposal also offers "View as YAML" (YAML Ain't Markup Language) to review the exact configuration before you create it ([`AuthoringPanel.tsx:131`](../web/src/routes/AuthoringPanel.tsx)). Creation sends the proposal's name, type, target, interval, timeout, enabled state and parameters unchanged, apart from the private-target opt-in below ([`authoring.ts:60-70`](../web/src/api/authoring.ts)). Without `test.write` the panel shows a read-only message ([`AuthoringPanel.tsx:151-251`](../web/src/routes/AuthoringPanel.tsx)). |
 | CLI | `probectl ai author` and `probectl ai discover` call the two routes ([`surfaces.go:138-141`](../internal/cli/surfaces.go)). Neither creates a test. |
 
 ### Private and loopback targets

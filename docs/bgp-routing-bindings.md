@@ -15,7 +15,7 @@ entry is proposed; the repository's own wording is "selected-RIB")*.
 BMP can stream that selected view to probectl. This page calls it the
 **selected RIB**. It describes what the router chose. It does not prove that
 traffic took that path. The API schema says the same: a read grants no route or forwarding state
-([`openapi.json:8898`](../internal/control/openapi.json)).
+([`openapi.json:8933`](../internal/control/openapi.json)).
 
 Terms used on this page, defined once (glossary entries are proposed):
 **FRR** (FRRouting) is an open-source router. A **Peer Up** is the BMP message that
@@ -196,7 +196,7 @@ To withdraw every selector, send `"bindings": []` with the current epoch.
 | `PUT /v1/entity-contexts/{context_id}/bgp-routing-bindings` | `agent.write` | [`v1.go:122`](../internal/control/v1.go) |
 
 The OpenAPI document describes both
-([`openapi.json:8894-9016`](../internal/control/openapi.json)).
+([`openapi.json:8929-9051`](../internal/control/openapi.json)).
 
 A request needs the permission three ways. The user needs it globally. The
 user needs it on the base context. The user needs it on every context in the
@@ -236,7 +236,7 @@ A missing `expected_epoch` or `bindings`, or `null`, returns `400`
 `collector_agent_id` and `source_ref` must be in canonical form for a BMP
 source key ([`bgp_routing_bindings.go:58-62`](../internal/store/bgp_routing_bindings.go)).
 The OpenAPI schema marks `additionalProperties: false`
-([`openapi.json:38127-38160`](../internal/control/openapi.json)).
+([`openapi.json:38307-38340`](../internal/control/openapi.json)).
 
 ### Binding fields
 
@@ -251,7 +251,7 @@ The OpenAPI schema marks `additionalProperties: false`
 | `source_format` | string | `""` (strict negotiated capabilities) or `frr_loc_rib_v1`. See [Source formats](#source-formats). |
 
 Sources: [`bgp_routing_bindings.go:188-222`](../internal/store/bgp_routing_bindings.go)
-and [`openapi.json:38008-38066`](../internal/control/openapi.json).
+and [`openapi.json:38188-38246`](../internal/control/openapi.json).
 
 ### Validation rules
 
@@ -280,7 +280,7 @@ stored. The store sorts the stored array by distinguisher, then by identifier
 
 `GET` and `PUT` return the same object
 ([`bgp_routing_configuration.go:31-37`](../internal/store/bgp_routing_configuration.go),
-[`openapi.json:38091-38126`](../internal/control/openapi.json)):
+[`openapi.json:38271-38306`](../internal/control/openapi.json)):
 
 | Field | Meaning |
 | --- | --- |
@@ -364,7 +364,7 @@ If you copy the OPEN value, the stored view's identifier (read from the
 header) differs from the selector, and the store refuses the view
 ([`bgp_routing_bound_authority.go:184`](../internal/store/bgp_routing_bound_authority.go),
 [`bgp_routing_stage.go:96`](../internal/agenttransport/bgp_routing_stage.go)). A zero identifier is valid when the source really reports it
-([`openapi.json:38037-38042`](../internal/control/openapi.json)). For FRR, take the
+([`openapi.json:38217-38222`](../internal/control/openapi.json)). For FRR, take the
 value from the BMP header. The lab sets `bgp router-id` to each router's lab
 address ([`realstack_integration_test.go:1087-1093`](../internal/bgp/realstack_integration_test.go)),
 and its bindings pass that same address. The rule that the header carries the
@@ -508,7 +508,7 @@ The tenant boundary holds in storage, not only in the handler.
 - **Audit.** A `PUT` appends `bgp.routing_bindings.replaced`, with the source
   reference as the target and the collector, base context, epoch and binding
   count as details. A `GET` is classed as a sensitive read
-  ([`audit_policy.go:287-288`](../internal/control/audit_policy.go),
+  ([`audit_policy.go:288-289`](../internal/control/audit_policy.go),
   [`bgp_routing_api.go:121-122`](../internal/control/bgp_routing_api.go)).
 
 ## Qualification status

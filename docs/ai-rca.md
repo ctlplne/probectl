@@ -618,7 +618,7 @@ Topology and each tab of the Planes page
 ([`IncidentRoom.tsx`](../web/src/routes/IncidentRoom.tsx) line 582,
 [`ExplorerPage.tsx`](../web/src/routes/ExplorerPage.tsx) line 1154,
 [`PathPage.tsx`](../web/src/routes/PathPage.tsx) line 1332,
-[`TopologyPage.tsx`](../web/src/routes/TopologyPage.tsx) line 479,
+[`TopologyPage.tsx`](../web/src/routes/TopologyPage.tsx) line 480,
 [`PlanesPage.tsx`](../web/src/routes/PlanesPage.tsx) line 348). It needs the
 `ai.query` permission. Clicking it sends the view's pivot context (the time
 range, the filters and the selected entity) as the request's `subject` and
@@ -690,7 +690,7 @@ persistence off there is no ledger of issued IDs, so that check does not run.
 
 - **Audit.** The two routes write the audit events `ai.ask` and `ai.feedback` to
   the tenant's tamper-evident audit log ([`audit_policy.go`](../internal/control/audit_policy.go)
-  lines 572-573; [Audit](audit.md)). The `ai.ask` record is written before the
+  lines 573-574; [Audit](audit.md)). The `ai.ask` record is written before the
   answer leaves: if it cannot be saved, the request gets `503` and no answer. The
   row stores the question after redaction and the flag
   `question_redacted` ([`ai.go`](../internal/control/ai.go) `aiAskAuditData`). The `ai.feedback` write happens in the

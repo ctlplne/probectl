@@ -53,7 +53,7 @@ both sides of the join carry an explicit `tenant_id` predicate beside the
 database's own tenant isolation ([`store/coverage.go`](../internal/store/coverage.go)
 lines 111-115, [Isolation](isolation.md)). The read is local. It does no
 geolocation and no network lookup
-([`openapi.json`](../internal/control/openapi.json) line 13054).
+([`openapi.json`](../internal/control/openapi.json) line 13154).
 
 The coverage projection survives a control-plane restart and is shared across
 replicas. The consumer acknowledges a result only after its tenant-scoped
@@ -134,7 +134,7 @@ probectl coverage vantages --json
 ```
 
 The command is a read-only wrapper over the route
-([`surfaces.go`](../internal/cli/surfaces.go) line 348). I did not run it
+([`surfaces.go`](../internal/cli/surfaces.go) line 349). I did not run it
 against a live control plane for this page, so no output is shown.
 
 Each row is one enabled test at one `region` and `site`

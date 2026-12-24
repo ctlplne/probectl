@@ -44,7 +44,7 @@ Each producer maps its own event onto a signal and calls the correlator. These a
 | Entity fault from an authenticated agent | per fault | per fault | [`entity_fault.go`](../internal/agenttransport/entity_fault.go) lines 74-79 and 106 |
 | Agent-to-agent mesh degradation | `synthetic` | `a2a.mesh.degraded` | [`mesh.go`](../internal/a2a/mesh.go) lines 420-423 |
 | Outage detection | `outage` | `outage.vantage_detected`, `outage.external_correlated` | [`outage/engine.go`](../internal/outage/engine.go) lines 266-269 and 304-307 |
-| Service level objective ([SLO](glossary.md#slo)) burn | `slo` | `slo.burn_rate` | [`slo/engine.go`](../internal/slo/engine.go) lines 257-260 |
+| Service level objective ([SLO](glossary.md#slo)) burn | `slo` | `slo.burn_rate` | [`slo/engine.go`](../internal/slo/engine.go) lines 258-261 |
 | Cost budget exceeded | `cost` | `cost.budget_exceeded` | [`cost/engine.go`](../internal/cost/engine.go) lines 292-295 |
 | Segmentation violation | `compliance` | `compliance.segmentation_violation` | [`validator.go`](../internal/compliance/validator.go) lines 267-270 |
 | Real user monitoring ([RUM](glossary.md#rum)) | `rum` | per signal | [`rum/engine.go`](../internal/rum/engine.go) lines 419-422 |
@@ -130,8 +130,8 @@ The journal is a tenant-local list of notes on one incident. A **note** is text 
 
 | Action | Route | Permission | CLI | Evidence |
 | --- | --- | --- | --- | --- |
-| Read the journal | `GET /v1/incidents/{id}/journal` | `incident.read` | `probectl incident journal <id>` | [`v1.go`](../internal/control/v1.go) line 73; [`surfaces.go`](../internal/cli/surfaces.go) line 458 |
-| Append an entry | `POST /v1/incidents/{id}/journal` | `incident.write` | `probectl incident journal-append <id>` | [`v1.go`](../internal/control/v1.go) line 74; [`surfaces.go`](../internal/cli/surfaces.go) line 459 |
+| Read the journal | `GET /v1/incidents/{id}/journal` | `incident.read` | `probectl incident journal <id>` | [`v1.go`](../internal/control/v1.go) line 73; [`surfaces.go`](../internal/cli/surfaces.go) line 459 |
+| Append an entry | `POST /v1/incidents/{id}/journal` | `incident.write` | `probectl incident journal-append <id>` | [`v1.go`](../internal/control/v1.go) line 74; [`surfaces.go`](../internal/cli/surfaces.go) line 460 |
 
 An append body is `{"kind": "note" | "checkpoint", "body": "...", "citation": {"share_id": "...", "evidence_id": "..."}}`. The server trims the text, then applies these rules ([`incidentjournal.go`](../internal/control/incidentjournal.go) lines 167-197):
 
@@ -157,7 +157,7 @@ Each entry in the response has `format: "plain_text"`, so a client must render t
 - **Subject export and erasure.** A data-subject request matches entries by author (`created_by`, exact) and by `body` (contains), for both export and erasure ([`subject.go`](../internal/tenantlife/subject.go) lines 499-503, 704-720 and 1455-1482).
 - **Isolation.** The table has a `tenant_isolation` RLS policy, and each statement also filters on `tenant_id` ([`0064_incident_investigation_journal.sql`](../migrations/0064_incident_investigation_journal.sql) lines 43-48; [`incidentjournals.go`](../internal/store/incidentjournals.go) lines 12-14). The integration test [`TestIncidentJournalTenantIsolationCitationReauthorizationAndRetention`](../internal/control/incidentjournal_integration_test.go) exercises isolation, citation checks and retention.
 
-Journal reads and appends are both audited, by different mechanisms. The route policy wraps `GET /v1/incidents/{id}/journal` as a sensitive read, so a route audit event with the action `access.read.incidents.id.journal` is written before the handler runs ([`audit_policy.go`](../internal/control/audit_policy.go) lines 362 and 64-82, and 112-136). An append writes the explicit event `incident.journal_append` ([`audit_policy.go`](../internal/control/audit_policy.go) line 363; [`incidentjournal.go`](../internal/control/incidentjournal.go) line 155).
+Journal reads and appends are both audited, by different mechanisms. The route policy wraps `GET /v1/incidents/{id}/journal` as a sensitive read, so a route audit event with the action `access.read.incidents.id.journal` is written before the handler runs ([`audit_policy.go`](../internal/control/audit_policy.go) lines 363 and 64-82, and 112-136). An append writes the explicit event `incident.journal_append` ([`audit_policy.go`](../internal/control/audit_policy.go) line 364; [`incidentjournal.go`](../internal/control/incidentjournal.go) line 155).
 
 ## Shared snapshots
 
@@ -165,7 +165,7 @@ A shared snapshot is a fixed, redacted copy of an incident and its cited answer.
 
 ### Create a snapshot
 
-`POST /v1/incidents/{id}/shares` is registered with the `incident.read` permission ([`v1.go`](../internal/control/v1.go) line 75). The handler also requires `ai.query`, because creating a snapshot runs the cited analysis. It checks that permission before it gathers any evidence ([`incidentshare.go`](../internal/control/incidentshare.go) lines 79-93). A user with only `incident.read` receives a forbidden error. The CLI form is `probectl incident share <id>` ([`surfaces.go`](../internal/cli/surfaces.go) lines 461-464).
+`POST /v1/incidents/{id}/shares` is registered with the `incident.read` permission ([`v1.go`](../internal/control/v1.go) line 75). The handler also requires `ai.query`, because creating a snapshot runs the cited analysis. It checks that permission before it gathers any evidence ([`incidentshare.go`](../internal/control/incidentshare.go) lines 79-93). A user with only `incident.read` receives a forbidden error. The CLI form is `probectl incident share <id>` ([`surfaces.go`](../internal/cli/surfaces.go) lines 462-465).
 
 The body names the view you want to freeze:
 
@@ -191,7 +191,7 @@ The response holds the share `id` (prefix `share_`), the redacted incident, the 
 
 ### Replay a snapshot
 
-`GET /v1/incident-shares/{id}` needs `incident.read` only ([`v1.go`](../internal/control/v1.go) line 80). It returns the stored payload and records `incident.share_read` with the incident ID ([`incidentshare.go`](../internal/control/incidentshare.go) lines 176-200). The CLI form is `probectl incident shared <share-id>` ([`surfaces.go`](../internal/cli/surfaces.go) lines 481-484).
+`GET /v1/incident-shares/{id}` needs `incident.read` only ([`v1.go`](../internal/control/v1.go) line 80). It returns the stored payload and records `incident.share_read` with the incident ID ([`incidentshare.go`](../internal/control/incidentshare.go) lines 176-200). The CLI form is `probectl incident shared <share-id>` ([`surfaces.go`](../internal/cli/surfaces.go) lines 482-485).
 
 A missing, expired, revoked or other-tenant ID all return the same not-found error. The query filters on `tenant_id`, `revoked_at IS NULL` and `expires_at > clock_timestamp()` ([`incidentshares.go`](../internal/store/incidentshares.go) lines 52-67), so a caller cannot tell the cases apart. Test: [`TestIncidentShareArtifactTenantIsolationAndExpiry`](../internal/control/incidentshare_integration_test.go).
 
@@ -216,7 +216,7 @@ When the incident room opens a snapshot, it turns the live parts off. It hides t
 
 ## Signed package contents
 
-`POST /v1/incidents/{id}/exports`, the incident room's download button and `probectl incident export <id>` all return the same bytes ([`incidentevidence.go`](../internal/control/incidentevidence.go) lines 30-189; [`surfaces.go`](../internal/cli/surfaces.go) lines 465-468):
+`POST /v1/incidents/{id}/exports`, the incident room's download button and `probectl incident export <id>` all return the same bytes ([`incidentevidence.go`](../internal/control/incidentevidence.go) lines 30-189; [`surfaces.go`](../internal/cli/surfaces.go) lines 466-469):
 
 - one canonical JavaScript Object Notation (JSON) manifest, contract `probectl-evidence/v1` ([`package.go`](../internal/evidence/package.go) line 27);
 - one content-addressed JSON attachment for each retained, redacted incident signal;
@@ -274,7 +274,7 @@ The [control plane](glossary.md#control-plane) signs each package with one Ed255
 **Choosing the window in the incident room.** The Fault domain, Traffic and customer impact, Carrier ticket pack and incident draft tools are folded under **More tools** at the end of the incident room. Each opens on the incident's own window, from when it started to when it ended, or to now while it is open; an incident that was over at once gets a minute. A window menu offers the incident with 15 minutes or an hour either side, the last hour, or a custom range picked with the browser's date and time control in the page's display time zone (UTC or the user's or tenant's zone, as the header toggle shows), to the millisecond. Nobody types an ISO 8601 timestamp ([`IncidentWindowPicker.tsx`](../web/src/routes/IncidentWindowPicker.tsx)). The [API](glossary.md#api), CLI and [MCP](glossary.md#mcp) tools still take exact RFC 3339 times.
 
 
-The incident room's **Traffic and customer impact** card, `POST /v1/incidents/{id}/impact`, `probectl incident impact <id> --body '<JSON>'` and the native [MCP](glossary.md#mcp) (Model Context Protocol) tool `incident_impact` compare an explicit half-open window (start included, end excluded) with the window of the same length one week earlier ([`v1.go`](../internal/control/v1.go) line 69; [`surfaces.go`](../internal/cli/surfaces.go) lines 436-437; [`incident_impact_service.go`](../internal/control/incident_impact_service.go) line 63). The rest of this page follows one running incident, `<incident-id>`, and one window, 10:00 to 10:15 UTC on 12 November 2026.
+The incident room's **Traffic and customer impact** card, `POST /v1/incidents/{id}/impact`, `probectl incident impact <id> --body '<JSON>'` and the native [MCP](glossary.md#mcp) (Model Context Protocol) tool `incident_impact` compare an explicit half-open window (start included, end excluded) with the window of the same length one week earlier ([`v1.go`](../internal/control/v1.go) line 69; [`surfaces.go`](../internal/cli/surfaces.go) lines 437-438; [`incident_impact_service.go`](../internal/control/incident_impact_service.go) line 63). The rest of this page follows one running incident, `<incident-id>`, and one window, 10:00 to 10:15 UTC on 12 November 2026.
 
 The body has these fields ([`impact.go`](../internal/incident/impact.go) lines 14-20):
 
@@ -401,7 +401,7 @@ Qualification status, not a code fact: the actual trace vantages, original gaps,
 
 ## Signed incident drafts (preview)
 
-In the incident room, choose **Incident drafts** and pick a carrier ticket, a postmortem or an executive summary. The same operation is `POST /v1/incidents/{id}/drafts`, `probectl incident draft <id>`, the generated software development kits (SDKs) and the native tool `incident_draft` ([`v1.go`](../internal/control/v1.go) line 77; [`surfaces.go`](../internal/cli/surfaces.go) lines 469-472; [`mcp/incident_draft.go`](../internal/ai/mcp/incident_draft.go) line 136).
+In the incident room, choose **Incident drafts** and pick a carrier ticket, a postmortem or an executive summary. The same operation is `POST /v1/incidents/{id}/drafts`, `probectl incident draft <id>`, the generated software development kits (SDKs) and the native tool `incident_draft` ([`v1.go`](../internal/control/v1.go) line 77; [`surfaces.go`](../internal/cli/surfaces.go) lines 470-473; [`mcp/incident_draft.go`](../internal/ai/mcp/incident_draft.go) line 136).
 
 The kinds are `carrier_ticket`, `postmortem` and `executive_summary` ([`draft.go`](../internal/evidence/draft.go) lines 23-25). A carrier draft needs a `carrier` window that lies in the past. A postmortem or summary may carry `impact` or `verdict` selections but not a `carrier` one ([`incident_draft.go`](../internal/control/incident_draft.go) lines 64-78). The caller needs `incident.read`, `ai.query` and the permissions of any selected source ([`incident_draft.go`](../internal/control/incident_draft.go) line 139).
 

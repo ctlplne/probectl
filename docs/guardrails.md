@@ -602,7 +602,7 @@ otherwise. [Hardening](hardening.md) is the home of the full TLS posture.
 
 | Check | What it does | Where |
 | --- | --- | --- |
-| HTTPS by default | A control-plane listener with no TLS configuration starts only when it binds to loopback or the operator sets `PROBECTL_ALLOW_PLAINTEXT_HTTP`, and it logs a warning when it does. | [`server.go`](../internal/control/server.go), lines 824-836, 922-929 |
+| HTTPS by default | A control-plane listener with no TLS configuration starts only when it binds to loopback or the operator sets `PROBECTL_ALLOW_PLAINTEXT_HTTP`, and it logs a warning when it does. | [`server.go`](../internal/control/server.go), lines 827-839, 925-932 |
 | Security headers | The control plane sets HSTS when enabled, a Content Security Policy, `X-Frame-Options: DENY` and `Referrer-Policy: no-referrer`. Cookies are secure when TLS is on or `PROBECTL_PUBLIC_TLS` says a TLS ingress fronts it. | [`middleware.go`](../internal/control/middleware.go), lines 39-86; [`config.go`](../internal/config/config.go), line 2379 |
 | OTLP receiver | The receiver refuses to build without a TLS configuration. | [`server.go`](../internal/otel/otlp/server.go), lines 53-68 |
 | Agent channel | The agent listener requires mTLS (G7-4 above). | [`server.go`](../internal/agenttransport/server.go), lines 131, 168 |
@@ -619,7 +619,7 @@ narrow, and the rule text above is unchanged.
 
 | Exception | What the code does | Where |
 | --- | --- | --- |
-| Control plane on loopback, or behind a TLS ingress | Serves plain HTTP when it binds loopback, or when `PROBECTL_ALLOW_PLAINTEXT_HTTP` is set. The opt-in is for a TLS-terminating ingress in front of the process. | [`server.go`](../internal/control/server.go), lines 824-836, 922-943 |
+| Control plane on loopback, or behind a TLS ingress | Serves plain HTTP when it binds loopback, or when `PROBECTL_ALLOW_PLAINTEXT_HTTP` is set. The opt-in is for a TLS-terminating ingress in front of the process. | [`server.go`](../internal/control/server.go), lines 827-839, 925-946 |
 | OTLP export to a local collector | The export client may be plaintext only for a loopback endpoint. A remote endpoint with the insecure flag is refused. | [`otlpexport.go`](../cmd/probectl-control/otlpexport.go), lines 26-29, 55-58 |
 | TLS posture probe | The probe that observes a server's TLS settings offers old versions and does not trust the chain, because it records what the server offers. It is an observation, not a request that carries data. | [`http.go`](../internal/canary/http.go), lines 412-420 |
 | HTTP canary certificate capture | The HTTP canary sets the standard check aside and verifies the chain itself, so it can record an invalid chain. An invalid chain still fails the probe. | [`http.go`](../internal/canary/http.go), lines 366-382 |

@@ -140,7 +140,7 @@ compared in constant time over their hashes, with no early exit (`auth.go:133-16
 The creating and revoking routes need an ordinary API credential with the
 `metrics.write` permission, and the list route `metrics.read`
 (`v1.go:139-175`). Both are recorded in the audit stream
-(`audit_policy.go:423-434`).
+(`audit_policy.go:424-435`).
 
 A failed authentication returns gRPC `Unauthenticated` or HTTP `401`
 (`auth.go:248-268`). One case differs. If the [control plane](glossary.md#control-plane) has quarantined the tenant (`tenancy.ErrTenantQuarantined`), the receiver answers gRPC `Unavailable` or HTTP `503` with

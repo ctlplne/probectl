@@ -210,7 +210,7 @@ The merged rule set is an [API](glossary.md#api) (application programming interf
 version, kind, severity, base confidence, suppression window, thresholds and `enabled` flag, plus `rules_running` and the
 overlay directory it merged from ([`threatrules.go`](../internal/control/threatrules.go) lines 20 to 74). The call needs the `diagnostics.read` permission ([`v1.go`](../internal/control/v1.go) line 98).
 The rules are the same for every tenant. The `probectl threat rules` command and the **Detection rules** card on the Security page
-([`SecurityPage.tsx`](../web/src/routes/SecurityPage.tsx) line 681) show the same answer.
+([`SecurityPage.tsx`](../web/src/routes/SecurityPage.tsx) line 714) show the same answer.
 
 ## Worked example: tune one rule
 

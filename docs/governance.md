@@ -289,7 +289,7 @@ probectl lifecycle subject-export --subject user:ada@example.com --redact
 
 The first command calls `GET /v1/lifecycle/export?redact=true`, and the second
 calls `POST /v1/lifecycle/subjects/export` with `{"subject": ..., "redact": true}`
-([`commands.go:440-488`](../internal/cli/commands.go),
+([`commands.go:460-508`](../internal/cli/commands.go),
 [`lifecycleapi.go:86-122`](../internal/control/lifecycleapi.go)). They need a live Postgres and a
 licensed control plane, so no archive is shown. The behaviour below comes from
 the code.
@@ -399,7 +399,7 @@ A tenant administrator manages its own policy from the core tenant
 
 The command line has matching subcommands: `probectl governance policy` and
 `probectl governance set-policy --body '<json>'`
-([`surfaces.go:417-422`](../internal/cli/surfaces.go)).
+([`surfaces.go:418-423`](../internal/cli/surfaces.go)).
 
 Send only what you want to change. On this route and on the provider's, a field
 you leave out stays as it is, a field you send replaces that field, and an empty
@@ -421,7 +421,7 @@ Audit: a `GET` is recorded as a sensitive read, and a `PUT` appends
 `governance.policy_set` to the tenant chain, with the old and new
 `ai_remote_egress`, `redact_export`, effective `redact_from` and `strategies`,
 and whether a policy existed before (`prior_policy_existed`)
-([`audit_policy.go:526-532`](../internal/control/audit_policy.go),
+([`audit_policy.go:527-533`](../internal/control/audit_policy.go),
 [`governanceapi.go`](../internal/control/governanceapi.go) `handleGovernancePolicyPut`).
 
 **Read-only license.** The `PUT` goes through `GatePolicyWrites`. Past the

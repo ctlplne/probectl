@@ -251,7 +251,7 @@ watches gets points without waiting for the next baseline
 ### Routes and permissions
 
 The operations are `preview` in the OpenAPI lifecycle
-([`openapi.json`](../internal/control/openapi.json), line 7463 onward). The
+([`openapi.json`](../internal/control/openapi.json), line 7498 onward). The
 routes are registered in [`v1.go:126-132`](../internal/control/v1.go).
 
 | Route | CLI | Permission | Notes |

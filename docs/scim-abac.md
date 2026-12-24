@@ -51,7 +51,7 @@ fills the rate-limit map ([`scim.go`](../internal/control/scim.go) lines 126-135
 test `TestSCIMRateLimitNotResetByUnknownTokensAUTHZ08`). The bucket is per
 tenant, not per token: two tokens in one tenant share it. It lives in the memory
 of one [control plane](glossary.md#control-plane) replica ([`rumapi.go`](../internal/control/rumapi.go) lines
-399-424; [`server.go`](../internal/control/server.go) line 589), so each replica
+399-424; [`server.go`](../internal/control/server.go) line 592), so each replica
 keeps its own count and the effective limit is the configured rate per tenant
 per replica.
 
@@ -151,7 +151,7 @@ token once:
 | Console | **Admin & Settings → Identity & access → Directory sync (SCIM)** | Needs `directory.write`; the optional expiry field uses your browser's local time zone. The roles field starts at Viewer and Editor. |
 | API | `POST /v1/directory/scim-tokens` with `{"name":"okta","roles":["viewer","editor"],"expires_at":"2027-01-01T00:00:00Z"}` | `roles` and `expires_at` are optional. `expires_at` must be a future RFC3339 timestamp, and `roles` must name roles that exist. Returns `id`, `name`, `token`, and the expiry when set. Writes audit event `directory.scim_token_create`. |
 | Control-plane command | `probectl-control scim-token --tenant <tenant-uuid> --name okta --roles viewer,editor --expires-at 2027-01-01T00:00:00Z` | `--roles` and `--expires-at` are optional. Prints only the token to standard output; structured logs go to standard error. Default tenant is the default tenant id. The token and its tenant/provider audit receipts commit in one database transaction; any audit error rolls back the mint ([`scim.go`](../cmd/probectl-control/scim.go)). |
-| CLI | `probectl scim create-token`, `probectl scim tokens`, `probectl scim revoke-token <id>` | Calls the same `/v1` routes ([`surfaces.go`](../internal/cli/surfaces.go) lines 650-654). |
+| CLI | `probectl scim create-token`, `probectl scim tokens`, `probectl scim revoke-token <id>` | Calls the same `/v1` routes ([`surfaces.go`](../internal/cli/surfaces.go) lines 651-655). |
 
 `GET /v1/directory/scim-tokens` lists metadata only: `id`, `tenant_id`,
 `name`, `created_at`, `last_used_at`, `revoked_at`, and optional `expires_at` and `roles`. It never returns the
@@ -196,7 +196,7 @@ A token created without an expiry lives until you revoke it.
 The SCIM routes share the control plane listener with `/v1`, so the [TLS](glossary.md#tls) rule for
 that listener ([G7-12](guardrails.md#g7-12--tls-everywhere-fail-closed)) covers
 them. Twelve routes are mounted in
-[`server.go`](../internal/control/server.go) lines 756-767. They are not in
+[`server.go`](../internal/control/server.go) lines 759-770. They are not in
 the OpenAPI document, which covers `/v1` only. Responses use the media type
 `application/scim+json`.
 
@@ -642,7 +642,7 @@ lines 100-141).
 
 Both permissions are honored tenant-wide only. The directory routes use the
 tenant-wide check, so a role delegated to one org, team or project never
-satisfies them ([`server.go`](../internal/control/server.go) lines 778-785;
+satisfies them ([`server.go`](../internal/control/server.go) lines 781-788;
 `Principal.Has` in [`auth.go`](../internal/auth/auth.go) lines 148-161).
 
 The console's cards for people, sign-in, directory sync and access rules are

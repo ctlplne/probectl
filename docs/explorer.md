@@ -89,7 +89,7 @@ The response holds a `proposal` with a `status` of `ready`, `clarify` or `refuse
 
 MCP exposes `flow_explorer_plan` with `{"question":"show bps all rows"}` and returns the same proposal. Call `flow_explorer_query` or `flow_explorer_compare` to execute ([`native_tools.go`](../internal/ai/mcp/native_tools.go), lines 107-114). See [MCP](mcp.md#native-flow-preview) for the tool list. Execution rechecks the source, saved-filter, retention, cost and tenant restrictions.
 
-The `PROBECTL_FLOW_QUESTION_*` keys bound the planner: question bytes, lexer tokens, nesting depth and the model response and output size. Their defaults live in [Configuration](configuration.md#flow-collector-probectl-flow-agent). The shared 2 MiB request limit also applies ([`surfaces.go`](../internal/cli/surfaces.go), line 381). These limits cap resources. They do not cap which fields or how many days a query may reach.
+The `PROBECTL_FLOW_QUESTION_*` keys bound the planner: question bytes, lexer tokens, nesting depth and the model response and output size. Their defaults live in [Configuration](configuration.md#flow-collector-probectl-flow-agent). The shared 2 MiB request limit also applies ([`surfaces.go`](../internal/cli/surfaces.go), line 382). These limits cap resources. They do not cap which fields or how many days a query may reach.
 
 A failed plan maps to a domain error ([`ai_flow_question.go`](../internal/control/ai_flow_question.go), lines 88-100):
 
@@ -355,7 +355,7 @@ A saved query that uses `tag.<key>` fields needs `tags.read`. The server writes 
 
 List with `search`, `label`, `visibility`, `owner`, `sort` (`name`, `created_at`, `updated_at`) and `tab` (`all`, `favorites`, `recents`). Page with `after` and `limit` from 1 to 1,000 and follow `next` ([`explorer_flow_views.go`](../internal/control/explorer_flow_views.go), lines 161-168). A page stops at 8 MiB ([`query_views_store.go`](../internal/flow/query_views_store.go), line 22). A request body is limited to 2 MiB (`MaxPlanGrammarBytes`, [`query_plan.go`](../internal/flow/query_plan.go), line 32).
 
-The CLI commands are `view-list`, `view-get`, `view-create`, `view-update`, `view-delete`, `view-favorite` and `view-run`. Mutations take JSON through `--body-file`. Delete takes `--query version=<text>`. Reusable filters have `filter-list`, `filter-get`, `filter-create`, `filter-update` and `filter-delete` ([`surfaces.go`](../internal/cli/surfaces.go), lines 380-403). Portability exports include saved configuration. Subject and full erasure delete the matching views and preferences and leave sibling tenants alone *(unverified here: read from the old page, not re-checked in the erasure code)*.
+The CLI commands are `view-list`, `view-get`, `view-create`, `view-update`, `view-delete`, `view-favorite` and `view-run`. Mutations take JSON through `--body-file`. Delete takes `--query version=<text>`. Reusable filters have `filter-list`, `filter-get`, `filter-create`, `filter-update` and `filter-delete` ([`surfaces.go`](../internal/cli/surfaces.go), lines 381-404). Portability exports include saved configuration. Subject and full erasure delete the matching views and preferences and leave sibling tenants alone *(unverified here: read from the old page, not re-checked in the erasure code)*.
 
 ### Saved library capacity
 
@@ -457,7 +457,7 @@ The control plane counts and times every native flow operation under `/metrics`.
 | `probectl_flow_explorer_<op>_duration_seconds` | histogram | none |
 | `probectl_flow_explorer_<op>_active` | gauge | none |
 
-The labels carry no tenant and no query text ([`explorer_flow_metrics.go`](../internal/control/explorer_flow_metrics.go), lines 30-48). These metrics are registered at server start and are not a no-op ([`server.go`](../internal/control/server.go), line 598). `TestNativeFlowMetricsSharedServicesStayTenantFreeAndCountOnce` passes at this commit and checks the counter and histogram values after real calls ([`explorer_flow_metrics_test.go`](../internal/control/explorer_flow_metrics_test.go), lines 149-158). An operation name outside the fixed list returns a no-op closer, which only protects against a typo in code ([`explorer_flow_metrics.go`](../internal/control/explorer_flow_metrics.go), lines 50-54).
+The labels carry no tenant and no query text ([`explorer_flow_metrics.go`](../internal/control/explorer_flow_metrics.go), lines 30-48). These metrics are registered at server start and are not a no-op ([`server.go`](../internal/control/server.go), line 601). `TestNativeFlowMetricsSharedServicesStayTenantFreeAndCountOnce` passes at this commit and checks the counter and histogram values after real calls ([`explorer_flow_metrics_test.go`](../internal/control/explorer_flow_metrics_test.go), lines 149-158). An operation name outside the fixed list returns a no-op closer, which only protects against a typo in code ([`explorer_flow_metrics.go`](../internal/control/explorer_flow_metrics.go), lines 50-54).
 
 ## Failure modes
 

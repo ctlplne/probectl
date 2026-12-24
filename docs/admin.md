@@ -57,7 +57,7 @@ takes effect on the person's next request
 **The exception.** `POST /v1/audit/ir/{event_ref}/reveal` runs the tenant check,
 then requires a second factor whatever `PROBECTL_REQUIRE_MFA` says, then the
 `ir.investigate` permission
-([`server.go`](../internal/control/server.go) lines 778-780,
+([`server.go`](../internal/control/server.go) lines 781-783,
 [`irattribution.go`](../internal/control/irattribution.go) lines 93-140).
 Without a license that opens the [provider plane](glossary.md#provider-plane), the route answers `404`,
 because no investigator is attached
@@ -140,7 +140,7 @@ What that means in practice:
 - **One seeded key has no route behind it.** No handler checks `audit.export`.
   The audit read route needs `audit.read`, and `?export=true` only records an
   `audit.export` entry
-  ([`audit.go`](../internal/control/audit.go) lines 145-158). Whoever may read
+  ([`audit.go`](../internal/control/audit.go) lines 161-174). Whoever may read
   the log can copy it, so a second key on the recorded download would only make
   people use the unrecorded way.
 - **Every tenant has the same three roles.** Before v0.7.11 the default tenant
@@ -314,7 +314,7 @@ break-glass actions go to a separate provider stream. As an administrator:
   The read and verify routes, `audit.read` and the CLI are in [Audit log](audit.md).
 - A fetch with `?export=true` appends one `audit.export` entry, and returns no
   data if it cannot record it
-  ([`audit.go`](../internal/control/audit.go) lines 145-158).
+  ([`audit.go`](../internal/control/audit.go) lines 161-174).
 
 **Erased subjects.** Erasing a person does not rewrite old rows. It appends a
 `privacy.subject_erase` marker, and the same transaction stores a one-way hash
@@ -342,7 +342,7 @@ and `PROBECTL_OIDC_REDIRECT_URL` (`https://HOST/auth/callback`), and add
 `PROBECTL_OIDC_CA_FILE` for a private certificate authority. Register the
 callback with the provider. Login begins at `GET /auth/login`, the callback is
 `GET /auth/callback` and logout is `POST /auth/logout`
-([`server.go`](../internal/control/server.go) lines 721-723). Every key and
+([`server.go`](../internal/control/server.go) lines 724-726). Every key and
 default, including `PROBECTL_SESSION_TTL` and `PROBECTL_SESSION_IDLE_TIMEOUT`,
 is in [Configuration](configuration.md#sso--rbac).
 

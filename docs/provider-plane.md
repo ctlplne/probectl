@@ -20,7 +20,7 @@ lists `provider_plane` and `metering` under the MSP tier only
 `if lic.Has(license.FeatureProviderPlane)`
 ([`ee_attach.go`](../cmd/probectl-control/ee_attach.go), line 271). Without it,
 every `/provider/` path answers a plain `404`, the same as any unknown path
-([`server.go`](../internal/control/server.go), lines 796-807). The feature is
+([`server.go`](../internal/control/server.go), lines 799-810). The feature is
 hidden, not locked. [Editions](editions.md) is the home for tiers and license
 states.
 
@@ -258,7 +258,7 @@ the answer is `409 conflict`
 The command-line interface (CLI) has a named command for each step: `probectl provider bootstrap`,
 `enroll-start`, `enroll-complete` and `login`, plus `logout`, `provisioning`,
 `abandon-provision` and `quarantine`
-([`surfaces.go`](../internal/cli/surfaces.go), lines 551-587). The first four
+([`surfaces.go`](../internal/cli/surfaces.go), lines 552-588). The first four
 carry credentials, so the CLI refuses inline `--body`. Pass the one JSON (JavaScript Object Notation) object
 on standard input (`--body-file -`) or from a real, non-symlinked file with mode
 `0600` ([`generic.go`](../internal/cli/generic.go), lines 265-273;

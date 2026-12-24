@@ -69,7 +69,7 @@ tenant isolation outermost, and guardrail
 
 | Check | What the code does | Evidence |
 | --- | --- | --- |
-| Route is not session-authenticated | The route is mounted outside `/v1`. Cookie sessions and application programming interface ([API](glossary.md#api)) bearer tokens do not authorize it. Each delivery authenticates itself. | [`openapi.json`](../internal/control/openapi.json) line 1314; [`server.go`](../internal/control/server.go) lines 732-737; OpenAPI description of `/ingest/changes/{provider}/{id}` |
+| Route is not session-authenticated | The route is mounted outside `/v1`. Cookie sessions and application programming interface ([API](glossary.md#api)) bearer tokens do not authorize it. Each delivery authenticates itself. | [`openapi.json`](../internal/control/openapi.json) line 1314; [`server.go`](../internal/control/server.go) lines 735-740; OpenAPI description of `/ingest/changes/{provider}/{id}` |
 | Rate limit | A per-client-IP key and a per-credential-ID key throttle the route. A rejected authentication counts against both keys. A throttled request gets `429` with `Retry-After`. | [`authlimit.go`](../internal/control/authlimit.go) lines 112-150 |
 | Credential lookup | `{id}` must be a configured credential and `{provider}` must match its provider. | [`change.go`](../internal/control/change.go) |
 | One identical `401` | An unknown ID, a provider mismatch, an unknown provider, a bad or missing signature and a missing delivery ID all return the same `401` with the same message, `webhook authentication failed`. The response cannot tell a valid ID from an invalid one, including when its tenant is suspended. | [`change.go`](../internal/control/change.go), [`webhook_lifecycle_oracle_test.go`](../internal/control/webhook_lifecycle_oracle_test.go) |
@@ -359,7 +359,7 @@ tenant ([`change.go`](../internal/control/change.go) lines 153-171). If it is
 
 The command-line interface (CLI) reads the same route:
 `probectl oncall changes --json --query cursor=<next_cursor>`
-([`surfaces.go`](../internal/cli/surfaces.go) line 546). A configuration
+([`surfaces.go`](../internal/cli/surfaces.go) line 547). A configuration
 change carries the identifiers of its exact, already-redacted predecessor pair.
 The configuration content itself needs the separate device archive read.
 
@@ -497,9 +497,9 @@ change landed?" and get an answer built only from original measurements.
 | `from`, `to` | Required RFC 3339 timestamps (for example `2026-06-22T14:00:00Z`). Missing or malformed values get `400`. The window must contain the change's own time strictly between them, or the call fails validation ([`change_effects_api.go`](../internal/control/change_effects_api.go) lines 20-26; [`change_effects_service.go`](../internal/control/change_effects_service.go) lines 105-107). |
 | `dataseries` | Optional: `auto` (default), `raw` or `rollup` ([`query_plan.go`](../internal/flow/query_plan.go) lines 108-112). |
 | Permissions | `change.read`, `flow.read`, `entities.read`, `metrics.read`, `events.read` and `test.read`, all required ([`change_effects_service.go`](../internal/control/change_effects_service.go) lines 56-63). |
-| CLI | `probectl oncall change-effects <id> --query from=<time> --query to=<time>`; both bounds are required ([`surfaces.go`](../internal/cli/surfaces.go) line 547). |
+| CLI | `probectl oncall change-effects <id> --query from=<time> --query to=<time>`; both bounds are required ([`surfaces.go`](../internal/cli/surfaces.go) line 548). |
 | Model Context Protocol ([MCP](glossary.md#mcp)) | The native MCP tool `change_effects` ([`change_effects.go`](../internal/ai/mcp/change_effects.go) line 34). The timeline tool is `changes_list` ([`change_timeline.go`](../internal/ai/mcp/change_timeline.go) line 32). |
-| SDK | The generated Go client has `ListChanges` ([`sdk.gen.go`](../pkg/sdk/sdk.gen.go) line 7563) and `GetChangeEffects` ([`sdk.gen.go`](../pkg/sdk/sdk.gen.go) line 7593). |
+| SDK | The generated Go client has `ListChanges` ([`sdk.gen.go`](../pkg/sdk/sdk.gen.go) line 7579) and `GetChangeEffects` ([`sdk.gen.go`](../pkg/sdk/sdk.gen.go) line 7621). |
 
 ### How the comparison is built
 

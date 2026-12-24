@@ -302,15 +302,15 @@ to stay visible.
 | CLI | `probectl topology show --query include_cloud=true` | `topology.read` |
 | [MCP](glossary.md#mcp) | The `topology_cloud` tool returns the cloud part of the graph, with an optional `at` time. | `topology.read` and `ai.query`, plus the tenant's MCP egress consent |
 
-Sources: [`TopologyPage.tsx:343-357`](../web/src/routes/TopologyPage.tsx),
-[`messages.ts:218`](../web/src/i18n/messages.ts),
+Sources: [`TopologyPage.tsx:344-358`](../web/src/routes/TopologyPage.tsx),
+[`messages.ts:238`](../web/src/i18n/messages.ts),
 [`topologyapi.go:121-129`](../internal/control/topologyapi.go),
 [`v1.go:159`](../internal/control/v1.go),
-[`surfaces.go:675`](../internal/cli/surfaces.go),
+[`surfaces.go:676`](../internal/cli/surfaces.go),
 [`mcp/cloud_topology.go:26-32`](../internal/ai/mcp/cloud_topology.go),
 [`mcp_cloud_topology.go:22-48`](../internal/control/mcp_cloud_topology.go).
 The `History & filters` label is asserted by
-[`topology.test.tsx:149`](../web/src/test/topology.test.tsx).
+[`topology.test.tsx:150`](../web/src/test/topology.test.tsx).
 
 The response carries `cloud_latest_only: true`, which names the policy "each
 source shows only its latest complete snapshot"

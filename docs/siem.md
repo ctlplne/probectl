@@ -97,7 +97,7 @@ message and a set of attributes
 | [BGP](glossary.md#bgp) (Border Gateway Protocol) routing signals | `bgp.origin_change`, `bgp.possible_hijack`, `bgp.possible_leak`, `bgp.rpki_invalid` | `threat` | from the event's own severity | [`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) line 919, [`incidents.go`](../internal/control/incidents.go) lines 537 to 541 and 586 to 591 |
 | Threat-intelligence matches (IOC, indicator of compromise) | `ioc.<category>` | `threat` | from the signal | `serve_runtime.go` line 1000, [`threatintel.go`](../internal/control/threatintel.go) lines 104 to 106 |
 | [NDR](glossary.md#ndr) (network detection and response)-lite detections | `ndr.<detector kind>` | `threat` | from the rule | `serve_runtime.go` line 1024, [`ndr.go`](../internal/control/ndr.go) lines 409 to 413 |
-| [TLS](glossary.md#tls) (Transport Layer Security) posture findings | `tls.<finding kind>` | `threat` | from the finding | `serve_runtime.go` line 1126, [`tls.go`](../internal/control/tls.go) lines 113 to 121 |
+| [TLS](glossary.md#tls) (Transport Layer Security) posture findings | `tls.<finding kind>` | `threat` | from the finding | `serve_runtime.go` line 1127, [`tls.go`](../internal/control/tls.go) lines 113 to 121 |
 | Compliance segmentation violations | `compliance.segmentation_violation` | `threat` | always `critical` | `serve_runtime.go` line 846, [`complianceapi.go`](../internal/control/complianceapi.go) lines 377 to 381 |
 
 Signal severity maps `critical` to `critical`, `warning` to `warning` and
@@ -177,7 +177,7 @@ The presets are `generic`, `splunk`, `sentinel`, `elastic` and `chronicle`.
 [Configuration](configuration.md#siem-export) lists each preset's header scheme
 and default format.
 
-Code: [`sender.go`](../internal/siem/sender.go) lines 39 to 108.
+Code: [`sender.go`](../internal/siem/sender.go) lines 38 to 107.
 
 `PROBECTL_SIEM_AUTH_SCHEME` overrides the header when your target disagrees
 with the preset. With
@@ -202,13 +202,13 @@ With the `elastic` preset and `ecs` format, a page of several events sent to an
 endpoint that ends in `/_doc` goes to the matching `/_bulk` URL as action and
 document pairs. An endpoint that already ends in `/_bulk` is used as given, even
 for a single event. A single event sent to a `/_doc` endpoint stays a plain
-document request ([`sender.go`](../internal/siem/sender.go) lines 137 to 160).
+document request ([`sender.go`](../internal/siem/sender.go) lines 136 to 159).
 
 The sender then reads the bulk receipt. It accepts the page only when the
 reply says `errors: false`, lists exactly one item per sent event, and every
 item has a 2xx status. A reply of HTTP 200 with a rejected item counts as a
 failure, and the whole page is retried
-([`sender.go`](../internal/siem/sender.go) lines 182 to 203, test
+([`sender.go`](../internal/siem/sender.go) lines 180 to 201, test
 `TestElasticBulkRejectsIncompleteOrFailedReceipt`). Because a retry re-sends the
 whole page, items the SIEM already accepted can arrive twice.
 
@@ -227,7 +227,7 @@ HEC is Splunk's HTTP Event Collector, its token-authenticated ingest endpoint.
 With the `splunk` preset and `cef`, probectl posts plain text to the raw HEC
 endpoint. probectl treats any 2xx HTTP reply as accepted and never asks Splunk for an
 acknowledgment status, so it cannot see an acknowledgment that arrives later
-([`sender.go`](../internal/siem/sender.go) lines 204 to 206). See Splunk's
+([`sender.go`](../internal/siem/sender.go) lines 202 to 204). See Splunk's
 [raw event format](https://help.splunk.com/en/data-management/collect-http-event-data/use-hec-in-splunk-enterprise/format-events-for-http-event-collector).
 
 ## How delivery works
@@ -382,7 +382,7 @@ signals ([`siem.go`](../internal/control/siem.go) lines 155 to 192).
 - **HTTPS endpoint.** The configuration check and the builder accept an
   `https` URL, or an `http` URL whose host is `localhost` or a loopback [IP](glossary.md#ip) (Internet Protocol)
   address, for local testing ([`config.go`](../internal/config/config.go) lines
-  2063 to 2067, [`siemapi.go`](../internal/control/siemapi.go) lines 137 to 155,
+  2063 to 2067, [`siemapi.go`](../internal/control/siemapi.go) lines 189 to 207,
   test `TestBuildSIEMGating`). Any other `http` URL disables the export.
 - **Proxies and redirects.** The client honours the standard `HTTPS_PROXY`,
   `HTTP_PROXY` and `NO_PROXY` variables. It refuses a redirect that downgrades
@@ -507,7 +507,7 @@ Re-run them with
 **4. Know what arrives.** probectl posts one HTTP request per page of up to
 100 audit events, with the CEF lines joined by newlines
 ([`siem.go`](../internal/control/siem.go) lines 480 to 488,
-[`forwarder.go`](../internal/siem/forwarder.go) lines 108 to 112). Each line's
+[`forwarder.go`](../internal/siem/forwarder.go) lines 110 to 114). Each line's
 header starts `CEF:0|probectl|probectl|1.0|` and whose extension holds
 `cs1Label=tenant` and `cs1=<tenant ID>`. For a BGP hijack signal, the line
 carries the action `bgp.possible_hijack` and `cat=threat` (test

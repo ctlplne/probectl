@@ -342,7 +342,7 @@ rejects a foreign tenant before any store or DLQ write
 | The command exits with `tenant registry unavailable`. | Re-verification could not reach the registry. The DLQ offset stays pending; no record is counted as refused for this attempt. | Restore the registry and rerun with the same group. The command exits nonzero so automation can retry. |
 | Records are gone from the dead-letter topic before you replay. | The bus expired them. On the [NATS](../glossary.md#nats) bus every stream keeps records for `PROBECTL_BUS_STREAM_MAX_AGE` ([Configuration](../configuration.md) has the default) ([`nats.go`](../../internal/bus/nats.go) lines 99 and 195-205). On Kafka, probectl sets no retention when it creates a topic ([`kafka.go`](../../internal/bus/kafka.go) lines 260-296), so the broker default applies. | Replay within the retention window. Size retention for the longest outage you plan to recover from. |
 | The topic is not accepted. | It is not in the table above, or it is the BGP topic. | Pass a topic from the table. |
-| A publish or flush error stops the run. | The bus refused or could not confirm a re-publish. The record stays on the dead-letter topic ([`replay_test.go`](../../internal/pipeline/replay_test.go) lines 115-205). | Fix the bus and run the command again. |
+| A publish or flush error stops the run. | The bus refused or could not confirm a re-publish. The record stays on the dead-letter topic ([`replay_test.go`](../../internal/pipeline/replay_test.go) lines 117-207). | Fix the bus and run the command again. |
 
 ## Evidence
 

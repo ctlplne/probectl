@@ -315,14 +315,14 @@ Cloudflare Radar is skipped, with a log line, when no
 What the code does with those commands:
 
 - `probectl opendata enrich` calls `GET /v1/opendata/enrichment?ip=<addr>`
-  ([`surfaces.go`](../../internal/cli/surfaces.go), line 669). The handler requires
+  ([`surfaces.go`](../../internal/cli/surfaces.go), line 670). The handler requires
   the `flow.read` permission, answers 400 for an address that does not parse, and
   answers 503 when no source is configured
   ([`enrichment.go`](../../internal/control/enrichment.go), lines 125-144;
   [`v1.go`](../../internal/control/v1.go), line 82). You see the merged context plus
   a `sources` list that names each contributing source with its license.
 - `probectl outage list` calls `GET /v1/outages`
-  ([`surfaces.go`](../../internal/cli/surfaces.go), line 538), which needs the
+  ([`surfaces.go`](../../internal/cli/surfaces.go), line 539), which needs the
   `metrics.read` permission ([`v1.go`](../../internal/control/v1.go), line 171). The
   JSON holds `outage_running`, `feeds_enabled`, a boolean `scope_resolution`,
   `tested` (the networks that your tests reach, and whether an outage is reported
@@ -364,7 +364,7 @@ source in an MSP deployment.
 | --- | --- | --- |
 | Enrichment route | `GET /v1/opendata/enrichment?ip=<addr>`, permission `flow.read` | [`v1.go`](../../internal/control/v1.go), line 82; [`auth.go`](../../internal/control/auth.go), line 58 |
 | Outage route | `GET /v1/outages`, permission `metrics.read` | [`v1.go`](../../internal/control/v1.go), line 171; [`permissions.go`](../../internal/ai/permissions.go), line 13 |
-| CLI | `probectl opendata enrich`, `probectl opendata fetch-ranges`, `probectl outage list` | [`surfaces.go`](../../internal/cli/surfaces.go), lines 537 and 668; [`service_ranges.go`](../../internal/cli/service_ranges.go), line 24 |
+| CLI | `probectl opendata enrich`, `probectl opendata fetch-ranges`, `probectl outage list` | [`surfaces.go`](../../internal/cli/surfaces.go), lines 538 and 669; [`service_ranges.go`](../../internal/cli/service_ranges.go), line 24 |
 | Enrichment keys | The ten keys that enable enrichment, listed under [How enrichment works](#how-enrichment-works), plus `PROBECTL_FLOW_ENRICH_CACHE_MAX` | [`enrichment.go`](../../internal/control/enrichment.go) line 32; [`config.go`](../../internal/config/config.go), line 1347; [Configuration](../configuration.md#open-data-enrichment) |
 | Outage keys | `PROBECTL_OUTAGE_ENABLED`, `_FEEDS_ENABLED`, `_FEEDS`, `_REFRESH`, `_RETENTION`, `_RADAR_TOKEN`, `_MIRROR` | [`config.go`](../../internal/config/config.go), lines 1548-1554; [Configuration](../configuration.md#collective-internet-outage-view) |
 | Event shape | `source`, `scope` (kind and code), `severity`, `confidence`, `start`, `end`, `evidence_url` | [`outage.go`](../../internal/outage/outage.go), lines 51-62 |
