@@ -241,6 +241,7 @@ export function PlanesPage() {
                     })
             }
             tone={onlyAnomalies ? 'warning' : toneForCount(routingEdges.length || followed)}
+            loading={topology.isLoading || bgpEvents.isLoading || watched.isLoading}
             onOpen={() => setActive('bgp')}
             locale={locale}
           />
@@ -253,6 +254,7 @@ export function PlanesPage() {
                 : t('planes.stat.flow.detail', { bytes: bytes(flowBytes, locale) })
             }
             tone={toneForCount(topTalkers.data?.items.length ?? 0)}
+            loading={topTalkers.isLoading}
             onOpen={() => setActive('flow')}
             locale={locale}
           />
@@ -263,6 +265,7 @@ export function PlanesPage() {
               count: compact(impairedEndpoints, locale),
             })}
             tone={toneForCount(deviceNodes.length + endpointItems.length)}
+            loading={topology.isLoading || endpoints.isLoading}
             onOpen={() => setActive('device')}
             locale={locale}
           />
@@ -273,6 +276,7 @@ export function PlanesPage() {
               count: compact(serviceNodes.length, locale),
             })}
             tone={toneForCount(flowEdges.length)}
+            loading={topology.isLoading}
             onOpen={() => setActive('ebpf')}
             locale={locale}
           />
@@ -295,7 +299,11 @@ export function PlanesPage() {
             {capacity.isError ? (
               <ErrorState description="Could not load flow capacity samples." />
             ) : null}
-            <FlowPanel anomalies={anomalies} latestCapacity={latestCapacity} />
+            <FlowPanel
+              anomalies={anomalies}
+              capacityLoading={capacity.isLoading}
+              latestCapacity={latestCapacity}
+            />
           </>
         ) : null}
         {active === 'device' ? (
@@ -381,6 +389,7 @@ function PlaneStat({
   value,
   detail,
   tone,
+  loading,
   onOpen,
   locale,
 }: {
@@ -388,27 +397,36 @@ function PlaneStat({
   value: number
   detail: string
   tone: 'success' | 'warning'
+  /** Nothing is known yet: no number, and no word on whether something is missing. */
+  loading: boolean
   onOpen: () => void
   locale: string
 }) {
   const { t } = useI18n()
+  const said = loading ? t('planes.stat.loading') : `${compact(value, locale)}, ${detail}`
   return (
     <Card>
       <Button
         variant="ghost"
         className={styles.stat}
         onClick={onOpen}
-        aria-label={`${t('planes.stat.open')} ${title}: ${compact(value, locale)}, ${detail}`}
+        aria-label={`${t('planes.stat.open')} ${title}: ${said}`}
       >
         <span className={styles.statTitle}>
           {title}
-          <Badge tone={tone}>
-            {value > 0 ? t('planes.stat.observed') : t('planes.stat.waiting')}
+          <Badge tone={loading ? 'neutral' : tone}>
+            {t(
+              loading
+                ? 'planes.stat.loading'
+                : value > 0
+                  ? 'planes.stat.observed'
+                  : 'planes.stat.waiting',
+            )}
           </Badge>
         </span>
         <span className={styles.statBody}>
-          <span className={styles.statValue}>{compact(value, locale)}</span>
-          <span className={styles.muted}>{detail}</span>
+          <span className={styles.statValue}>{loading ? '…' : compact(value, locale)}</span>
+          <span className={styles.muted}>{loading ? '' : detail}</span>
         </span>
       </Button>
     </Card>
@@ -638,9 +656,11 @@ function BGPEventsCard({
 
 function FlowPanel({
   anomalies,
+  capacityLoading,
   latestCapacity,
 }: {
   anomalies: ReturnType<typeof useFlowAnomalies>
+  capacityLoading: boolean
   latestCapacity?: { bps: number; pps: number; exporter: string; iface: number; ts: string }
 }) {
   const { locale, t } = useI18n()
@@ -721,6 +741,7 @@ function FlowPanel({
             ],
           ]}
           footer={latestCapacity ? <DateTime value={latestCapacity.ts} /> : undefined}
+          loading={capacityLoading}
         />
       </div>
       <FlowIngestQualityCard />
@@ -1315,10 +1336,12 @@ function PlaneSummary({
   title,
   items,
   footer,
+  loading = false,
 }: {
   title: string
   items: Array<[string, string]>
   footer?: ReactNode
+  loading?: boolean
 }) {
   return (
     <Card>
@@ -1328,7 +1351,7 @@ function PlaneSummary({
           {items.map(([k, v]) => (
             <Fragment key={k}>
               <dt>{k}</dt>
-              <dd>{v}</dd>
+              <dd>{loading ? '…' : v}</dd>
             </Fragment>
           ))}
         </dl>

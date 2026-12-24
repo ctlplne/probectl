@@ -381,6 +381,7 @@ const en = {
   'planes.stat.ebpf.detail': '{count} services in topology',
   'planes.stat.open': 'Open',
   'planes.stat.observed': 'observed',
+  'planes.stat.loading': 'loading',
   'planes.stat.waiting': 'waiting for telemetry',
   'planes.value.any': 'any',
   'planes.value.local': 'local',

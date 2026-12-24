@@ -14,6 +14,17 @@ import { renderApp } from './renderApp'
 import { pivotHref } from '../routes/pivotContext'
 
 describe('plane workspaces', () => {
+  test('says that it is loading, and no number, before anything has arrived', async () => {
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) =>
+      pathOf(input) === '/v1/me' ? defaultFetch()(input, init) : new Promise<Response>(() => {}),
+    )
+    renderApp('/planes/flow')
+    const traffic = await screen.findByRole('button', { name: 'Open Flow analytics: loading' })
+    expect(traffic).toHaveTextContent('…')
+    expect(screen.queryByText('waiting for telemetry')).toBeNull()
+    expect(screen.queryByText('0 bps')).toBeNull()
+  })
+
   test('compares one observed syslog pattern over the latest completed UTC hour', async () => {
     const pattern = 'a'.repeat(64)
     const requestPath = '/v1/device/syslog/patterns'

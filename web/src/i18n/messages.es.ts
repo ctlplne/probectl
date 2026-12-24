@@ -388,6 +388,7 @@ export const es: Catalog = {
   'planes.stat.ebpf.detail': '{count} servicios en topología',
   'planes.stat.open': 'Abrir',
   'planes.stat.observed': 'observado',
+  'planes.stat.loading': 'cargando',
   'planes.stat.waiting': 'esperando telemetría',
   'planes.value.any': 'cualquiera',
   'planes.value.local': 'local',

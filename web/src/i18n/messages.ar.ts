@@ -355,6 +355,7 @@ export const ar: Partial<Catalog> = {
   'planes.stat.ebpf.detail': '{count} خدمات في الطوبولوجيا',
   'planes.stat.open': 'فتح',
   'planes.stat.observed': 'مرصود',
+  'planes.stat.loading': 'جارٍ التحميل',
   'planes.stat.waiting': 'بانتظار القياسات',
   'planes.value.any': 'أي',
   'planes.value.local': 'محلي',
