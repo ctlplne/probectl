@@ -102,7 +102,9 @@ The example uses a shop at `shop.example.com`, an application named
 the tenant that owns the shop.
 
 **1. Register the key on the control plane.** Set these two variables in the
-control plane's environment:
+control plane's environment. On the [trial](getting-started.md) that is the file
+`deploy/compose/trial.env`, and the second one starts with the entry of the sample
+shop from `trial-defaults.env` if you want to keep it:
 
 ```sh
 PROBECTL_RUM_ENABLED=true

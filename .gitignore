@@ -57,6 +57,7 @@ internal/webui/dist/*.del.*
 .env.*
 !.env.example
 /deploy/compose/control.env
+/deploy/compose/trial.env
 *.local
 
 # Locally generated TLS material — never commit private keys (S3)

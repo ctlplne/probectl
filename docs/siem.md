@@ -433,7 +433,8 @@ See [Tenant isolation](isolation.md) for the model behind this.
 This example follows one deployment, from configuration to a posture check. Its
 endpoint, `splunk.example:8088`, is a reserved example host.
 
-**1. Configure.** Put these in the control plane's environment. The token is a
+**1. Configure.** Put these in the control plane's environment. On the
+[trial](getting-started.md) that is the file `deploy/compose/trial.env`. The token is a
 secret reference, so the real value stays in a secret manager.
 
 ```sh

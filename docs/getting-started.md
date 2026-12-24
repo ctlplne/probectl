@@ -207,6 +207,12 @@ The other commands:
 | `./scripts/trial.sh down` | Removes it with everything it stored |
 | `docker compose -p probectl-eval logs control` | Shows the control plane's log. `ps` in place of `logs control` lists every part |
 
+**Change a setting of the server.** Some features, such as a security event collector
+([SIEM](siem.md)) or page visits of your own site ([RUM](rum.md)), are set up on the
+server. For the trial that is the file `deploy/compose/trial.env`: write one
+`NAME=value` a line, then run `./scripts/trial.sh` again. [Configuration](configuration.md)
+lists every name. Git ignores the file, so a token in it stays on your computer.
+
 When your computer or Docker restarts, the trial comes back by itself, unless you had
 stopped it. If you then cannot sign in, or charts stay empty, run `./scripts/trial.sh`
 again: it reconnects the parts that some versions of Docker leave out, and your data stays.

@@ -48,18 +48,22 @@ x-trial-agent: &trial-agent
 
 services:
   control:
+    # Any other setting is yours to make in trial.env, one NAME=value a line, and wins over
+    # trial-defaults.env. A setting that a compose file makes keeps its value.
+    env_file:
+      - trial-defaults.env
+      - path: trial.env
+        required: false
     environment:
       PROBECTL_AGENT_GRPC_ADDR: "0.0.0.0:9443"
       # OpenTelemetry: your own app can send here with a token from Admin.
       PROBECTL_OTLP_HTTP_ADDR: "0.0.0.0:4318"
       PROBECTL_OTLP_TLS_CERT_FILE: /certs/tls.crt
       PROBECTL_OTLP_TLS_KEY_FILE: /certs/tls.key
-      # The sample shop of trial-samples.yml, which reports page visits and changes.
-      PROBECTL_RUM_ENABLED: "true"
-      PROBECTL_RUM_APPS: "pk_sample_shop=00000000-0000-0000-0000-000000000001/sample-shop;origins=https://shop.sample.example;hosts=shop.sample.example"
       # Measurements outlive a restart: see metrics below.
       PROBECTL_TSDB_MODE: prometheus
       PROBECTL_TSDB_URL: http://127.0.0.1:9090
+      # The sample shop of trial-samples.yml reports its changes here.
       PROBECTL_CHANGE_WEBHOOKS: "sample-shop:00000000-0000-0000-0000-000000000001:generic:${PROBECTL_TRIAL_CHANGE_SECRET:?run ./scripts/trial.sh, which makes this secret}"
     ports: ["127.0.0.1:${PROBECTL_EVAL_OTLP_PORT:-4318}:4318"]
 
