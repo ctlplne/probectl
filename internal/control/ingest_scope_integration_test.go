@@ -74,9 +74,9 @@ func TestSharedFeedsIngestOnceAndBGPIngestsPerTenantRealStack(t *testing.T) {
 	log := quietLog()
 	tenantA, tenantB, tenantC := freshTenant(t, db, "scope-a"), freshTenant(t, db, "scope-b"), freshTenant(t, db, "scope-c")
 
-	// 1. One mirror, one store, one refresh. The C2 IP and the DROP block sit
-	// in documentation ranges no other receipt uses.
-	const c2IP, dropBlock, dropHost = "203.0.113.66", "198.18.0.0/15", "198.18.4.4"
+	// 1. One mirror, one store, one refresh. The C2 IP and the DROP block sit in a
+	// documentation range: a list may not name the inside of a network.
+	const c2IP, dropBlock, dropHost = "203.0.113.66", "203.0.113.128/25", "203.0.113.200"
 	mirror := t.TempDir()
 	fcWrite(t, mirror, "feodo_tracker", []byte(c2IP+"\n"))
 	fcWrite(t, mirror, "spamhaus_drop", []byte(dropBlock+" ; SBL-scope\n"))

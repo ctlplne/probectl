@@ -143,7 +143,8 @@ func proveAssessmentServed(t *testing.T, withSample bool) {
 	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: socket.Certificate().Raw}), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	to := time.Now().UTC().Truncate(time.Millisecond)
+	// Its milliseconds end in a zero, which Go leaves out of the text and a browser does not.
+	to := time.Now().UTC().Truncate(10 * time.Millisecond)
 	from := to.AddDate(0, 0, -14)
 	for lane, tenant := range f.tenants {
 		for _, theme := range []string{"light", "dark"} {
@@ -191,7 +192,11 @@ func proveAssessmentRendered(t *testing.T, f *roleExplanationAPIFixture, socket 
 		return sc.Q.QueryRow(ctx, `SELECT id,definition FROM dashboard_views WHERE tenant_id=$1 AND owner_id=$2 AND name=$3`, tenant, f.users[tenant], name).Scan(&view.ID, &view.Definition)
 	})
 	var definition reporting.DashboardDefinition
-	if json.Unmarshal(view.Definition, &definition) != nil || definition.ClientReport == nil || definition.ClientReport.Assessment == nil || definition.ClientReport.Assessment.From != from.Format(time.RFC3339Nano) || definition.ClientReport.Assessment.To != to.Format(time.RFC3339Nano) || definition.ClientReport.Assessment.Preparer != preparer {
+	at := func(text string, want time.Time) bool {
+		got, err := time.Parse(time.RFC3339Nano, text)
+		return err == nil && got.Equal(want)
+	}
+	if json.Unmarshal(view.Definition, &definition) != nil || definition.ClientReport == nil || definition.ClientReport.Assessment == nil || !at(definition.ClientReport.Assessment.From, from) || !at(definition.ClientReport.Assessment.To, to) || definition.ClientReport.Assessment.Preparer != preparer {
 		t.Fatal("browser-saved assessment changed its explicit period or preparer")
 	}
 	if topology.FlowSourceID != "" && (len(definition.FlowSources) != 1 || definition.FlowSources[0].ID != topology.FlowSourceID) {
