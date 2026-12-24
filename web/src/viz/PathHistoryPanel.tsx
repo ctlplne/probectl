@@ -29,14 +29,13 @@ function nodeValue(node: HopNode | undefined) {
   return `${Math.round(node.loss_ratio * 100)}% loss · ${node.rtt_avg_ms} ms${labels ? ` · MPLS ${labels}` : ''}`
 }
 
+/** No two round trips take the same time. A hop changed when its loss or its labels did, or its
+ * delay by 5 ms and by a quarter. */
 function sameMeasurement(left: HopNode, right: HopNode) {
+  const apart = Math.abs(left.rtt_avg_ms - right.rtt_avg_ms)
   return (
-    left.sent === right.sent &&
-    left.received === right.received &&
     left.loss_ratio === right.loss_ratio &&
-    left.rtt_min_ms === right.rtt_min_ms &&
-    left.rtt_avg_ms === right.rtt_avg_ms &&
-    left.rtt_max_ms === right.rtt_max_ms &&
+    (apart < 5 || apart < Math.min(left.rtt_avg_ms, right.rtt_avg_ms) / 4) &&
     JSON.stringify(left.mpls ?? []) === JSON.stringify(right.mpls ?? [])
   )
 }

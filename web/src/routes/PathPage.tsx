@@ -68,7 +68,13 @@ const PathGeoView = lazy(() => import('../viz/PathGeoView'))
 import { NodeDetailModal } from '../viz/NodeDetailModal'
 import { PathHopTable } from '../viz/PathHopTable'
 import { PathHistoryPanel } from '../viz/PathHistoryPanel'
-import { layoutPath, worstPathNode, type VizNode } from '../viz/layout'
+import {
+  layoutPath,
+  nothingStandsOut,
+  SLOW_LINK_MS,
+  worstPathNode,
+  type VizNode,
+} from '../viz/layout'
 import { parsePivotContext, pivotHref, replacePivotContext } from './pivotContext'
 import { latestTime, readPathView, writePathView, type PathView } from './pathViewLink'
 import { ownedEntityIDs, ownedInterfaces } from '../viz/ownedInterfaces'
@@ -162,7 +168,10 @@ export function PathPage() {
   const testId =
     chosen ||
     tests.data?.find((candidate) => candidate.target === requestedTarget)?.id ||
-    tests.data?.[0]?.id
+    // The oldest one, because the list comes in no order that means something.
+    [...(tests.data ?? [])].sort((a, b) =>
+      (a.created_at ?? '').localeCompare(b.created_at ?? ''),
+    )[0]?.id
   const test = tests.data?.find((t) => t.id === testId)
   // Where the path was traced from (blind test G1): the control plane, or one
   // of the tenant's agents that runs this test.
@@ -307,6 +316,7 @@ export function PathPage() {
     () => (displayedPath ? layoutPath(displayedPath).nodes : []),
     [displayedPath],
   )
+  const calm = displayedPath ? nothingStandsOut(displayedPath) : false
   const worst = useMemo(
     () => (displayedPath ? worstPathNode(displayedPath) : undefined),
     [displayedPath],
@@ -715,17 +725,30 @@ export function PathPage() {
         <>
           {displayedPath ? (
             <section className={styles.worst} aria-label="Path triage summary">
-              <span className={styles.triageLabel}>Worst hop</span>
-              <strong>{worst ? `Hop ${worst.ttl} · ${worst.branchLabel}` : 'No responder'}</strong>
-              <span>
-                {worst
-                  ? worst.node?.forwarding_loss_ratio !== undefined
-                    ? `${worst.ip} · ${Math.round(worst.node.forwarding_loss_ratio * 100)}% forwarding loss · ${worst.node.rtt_min_ms} ms min`
-                    : `${worst.ip} · ${Math.round(worst.lossRatio * 100)}% loss · ${worst.node?.rtt_avg_ms ?? 0} ms avg`
-                  : 'No hop evidence'}
-              </span>
+              {calm ? (
+                <>
+                  <strong>Nothing stands out</strong>
+                  <span>
+                    {`No hop loses packets, and none adds ${SLOW_LINK_MS} ms or more to the way.`}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <span className={styles.triageLabel}>Worst hop</span>
+                  <strong>
+                    {worst ? `Hop ${worst.ttl} · ${worst.branchLabel}` : 'No responder'}
+                  </strong>
+                  <span>
+                    {worst
+                      ? worst.node?.forwarding_loss_ratio !== undefined
+                        ? `${worst.ip} · ${Math.round(worst.node.forwarding_loss_ratio * 100)}% forwarding loss · ${worst.node.rtt_min_ms} ms min`
+                        : `${worst.ip} · ${Math.round(worst.lossRatio * 100)}% loss · ${worst.node?.rtt_avg_ms ?? 0} ms avg`
+                      : 'No hop evidence'}
+                  </span>
+                </>
+              )}
               <div className={styles.nextActions}>
-                {worst ? (
+                {worst && !calm ? (
                   <Button size="sm" variant="primary" onClick={() => selectNode(worst)}>
                     Inspect worst hop
                   </Button>

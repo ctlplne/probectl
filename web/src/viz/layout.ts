@@ -279,3 +279,21 @@ export function lossTone(loss: number): 'ok' | 'warning' | 'danger' {
   if (loss < 0.3) return 'warning'
   return 'danger'
 }
+
+/** What a link has to add to the way before anybody looks at it. */
+export const SLOW_LINK_MS = 30
+
+/** Whether a path reaches its target with no hop that loses packets and no slow link. */
+export function nothingStandsOut(path: Path): boolean {
+  if (!path.destination_reached) return false
+  let before = 0
+  for (const hop of path.hops) {
+    const answered = hop.nodes.filter((node) => node.received > 0)
+    if (answered.some((node) => (node.forwarding_loss_ratio ?? node.loss_ratio) > 0)) return false
+    if (answered.length === 0) continue // a router that keeps silent is no fault
+    const now = Math.min(...answered.map((node) => node.rtt_min_ms))
+    if (now - before >= SLOW_LINK_MS) return false
+    before = now
+  }
+  return true
+}
