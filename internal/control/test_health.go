@@ -204,8 +204,10 @@ func testHealths(latest, recent []ResultView, ids map[string]bool) map[string]*t
 // measures one. Such a run lasts much longer, because it sends several packets
 // and waits between them, or places a call of some seconds.
 func latencyOf(rv ResultView) float64 {
-	if rtt, measured := rv.Metrics["rtt.avg.ms"]; measured {
-		return rtt
+	for _, average := range []string{"rtt.avg.ms", "connect.avg.ms"} { // a TCP test connects
+		if ms, measured := rv.Metrics[average]; measured {
+			return ms
+		}
 	}
 	return rv.DurationMs
 }

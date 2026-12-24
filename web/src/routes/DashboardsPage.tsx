@@ -40,7 +40,7 @@ import {
   type FlowTopRow,
 } from '../api/planes'
 import { useIncidents, severityTone, type Incident } from '../api/incidents'
-import { useLatestResults, useResultsHistory, type LatestResult } from '../api/results'
+import { latencyOf, useLatestResults, useResultsHistory, type LatestResult } from '../api/results'
 import { isApiStatus } from '../api/client'
 import { pct, useSLOs, type SLOStatus } from '../api/slos'
 import { formatThreatConfidence, useDetections, type Detection } from '../api/threat'
@@ -179,7 +179,7 @@ export function DashboardsPage() {
   const costSummary = cost.data?.summary
   const costTrend = (costSummary?.trend ?? []).map((p) => p.usd)
   const latencyTrend = latestResults.flatMap((result) => {
-    const value = result.metrics?.['rtt.avg.ms'] ?? result.duration_ms
+    const value = latencyOf(result)
     return value === undefined ? [] : [value]
   })
   // Real latency series from /v1/results/history (oldest first); an older
@@ -187,11 +187,11 @@ export function DashboardsPage() {
   const resultsHistory = useResultsHistory(timeScope.value)
   const resultsHistoryFailed = resultsHistory.isError && !isApiStatus(resultsHistory.error, 404)
   const historyPoints = (resultsHistory.data?.items ?? []).flatMap((result) => {
-    const value = result.metrics?.['rtt.avg.ms'] ?? result.duration_ms
+    const value = latencyOf(result)
     return value === undefined ? [] : [{ ts: result.observed_at, value }]
   })
   const snapshotPoints = latestResults.flatMap((result) => {
-    const value = result.metrics?.['rtt.avg.ms'] ?? result.duration_ms
+    const value = latencyOf(result)
     return value === undefined ? [] : [{ ts: result.observed_at, value }]
   })
   // Honesty: history renders only when BOTH result surfaces agree the

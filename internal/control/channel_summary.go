@@ -199,10 +199,12 @@ func (s *Server) summarizeTests(ctx context.Context, tenant string, from, to tim
 		rtt, rounds                     float64
 	}
 	tests := map[string]*tally{}
+	roundTrip := func(t *tally, one promapi.Total) { t.rtt, t.rounds = t.rtt+one.Sum/1000, t.rounds+one.Count }
 	for metric, add := range map[string]func(*tally, promapi.Total){
 		"probectl_probe_success":          func(t *tally, one promapi.Total) { t.worked, t.runs = t.worked+one.Sum, t.runs+one.Count },
 		"probectl_probe_duration_seconds": func(t *tally, one promapi.Total) { t.seconds, t.measured = t.seconds+one.Sum, t.measured+one.Count },
-		"probectl_probe_rtt_avg_ms":       func(t *tally, one promapi.Total) { t.rtt, t.rounds = t.rtt+one.Sum/1000, t.rounds+one.Count },
+		"probectl_probe_rtt_avg_ms":       roundTrip,
+		"probectl_probe_connect_avg_ms":   roundTrip,
 	} {
 		totals, err := s.metricTotals(ctx, tenant, metric, from, to)
 		if err != nil {

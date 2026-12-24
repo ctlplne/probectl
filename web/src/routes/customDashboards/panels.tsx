@@ -28,7 +28,7 @@ import { flattenAgents, useAgentNames, useAgents } from '../../api/agents'
 import { useFlowTop, type FlowTopRow } from '../../api/planes'
 import type { Test } from '../../api/tests'
 import { useAllTests } from './useAllTests'
-import { sendsPackets } from '../testForm'
+import { roundTripOf } from '../testForm'
 import {
   alignSeries,
   flowRateQuery,
@@ -38,6 +38,7 @@ import {
   type CustomDashboardWindow,
   type CustomStatMetric,
   type CustomTestMetric,
+  type TestMeasure,
   type CustomTrafficBy,
 } from '../../api/customDashboards'
 
@@ -107,8 +108,8 @@ export function CustomPanel({
 }
 
 /** The latency of a test that sends packets is its round trip: its run also waits between them. */
-const measureOf = (metric: CustomTestMetric, test: Test | undefined): CustomTestMetric =>
-  metric === 'latency' && test && sendsPackets(test) ? 'rtt' : metric
+const measureOf = (metric: CustomTestMetric, test: Test | undefined): TestMeasure =>
+  (metric === 'latency' && test && roundTripOf(test)) || metric
 
 function TestMetricPanel({
   panel,

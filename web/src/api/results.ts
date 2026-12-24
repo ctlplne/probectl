@@ -27,6 +27,10 @@ export interface LatestResult {
   observed_at: string
 }
 
+/** How long the answer took: what was measured of each packet, or else the whole run. */
+export const latencyOf = ({ metrics, duration_ms }: LatestResult): number | undefined =>
+  metrics?.['rtt.avg.ms'] ?? metrics?.['connect.avg.ms'] ?? duration_ms
+
 interface LatestResultsResponse {
   items: LatestResult[]
   collector_running: boolean

@@ -191,9 +191,14 @@ export const emptyDraft: TestDraft = {
   agents: emptyAgentTest,
 }
 
-/** Tests that send packets and measure how long each answer takes. */
-const SENDS_PACKETS = new Set(['icmp', 'udp', 'tcp', 'voice', 'sip', 'agent'])
-export const sendsPackets = (test: { type?: string }): boolean => SENDS_PACKETS.has(test.type ?? '')
+/**
+ * What a test that sends packets measures of each: its round trip, or how long a connection takes.
+ * Its whole run lasts much longer, because it waits between the packets.
+ */
+export function roundTripOf(test: { type?: string }): 'rtt' | 'connect' | undefined {
+  if (test.type === 'tcp') return 'connect'
+  return ['icmp', 'udp', 'voice', 'sip', 'agent'].includes(test.type ?? '') ? 'rtt' : undefined
+}
 
 export const callsAgent = (draft: TestDraft): boolean =>
   draft.kind === 'voice' && draft.voice.far === 'agent'

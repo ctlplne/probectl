@@ -9,7 +9,7 @@ import { Button, Field, Modal, Select } from '../components'
 import { useAgents } from '../api/agents'
 import { useTests } from '../api/tests'
 import { WATCH_OPTIONS, type WatchKind, type WatchOption, type WatchSubject } from './alertWatch'
-import { sendsPackets } from './testForm'
+import { roundTripOf } from './testForm'
 import styles from './WatchChooser.module.css'
 
 /**
@@ -121,7 +121,7 @@ function SubjectStep({
           key: 'test_id',
           value,
           name: test?.name ?? value,
-          sendsPackets: Boolean(test && sendsPackets(test)),
+          roundTrip: test && roundTripOf(test),
         })
       }
       case 'agent': {

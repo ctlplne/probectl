@@ -484,16 +484,20 @@ describe('synthetic result views (S-FE5)', () => {
     renderApp('/targets')
     const dialog = await openResults('voip probe')
 
-    // The contract fields: MOS prominent with the satisfaction tone…
-    expect(within(dialog).getByText('3.1')).toBeDefined()
-    expect(within(dialog).getByText(/R-factor\s*61\.4/)).toBeDefined()
-    // …jitter/loss…
-    expect(within(dialog).getByText(/12\.4 ms \(RFC 3550\) · loss 8\.5%/)).toBeDefined()
-    expect(within(dialog).getByText(/137\/150 packets/)).toBeDefined()
-    // …the delay estimate stated AS an estimate…
-    expect(within(dialog).getByText(/one-way est\. 96\.5 ms/)).toBeDefined()
+    // First in a word how it would sound, with the score…
+    expect(within(dialog).getByText('poor')).toBeVisible()
+    expect(within(dialog).getByText(/3\.1 out of 5 \(MOS\)/)).toBeVisible()
+    // …then loss, jitter and delay…
+    expect(within(dialog).getByText('137 of 150 came back, 8.5% lost')).toBeVisible()
+    expect(within(dialog).getByText('12.4 ms')).toBeVisible()
+    expect(
+      within(dialog).getByText(/^96\.5 ms one way, .*; 64\.2 ms there and back$/),
+    ).toBeVisible()
     // …and the model honesty: a computed score, never a measured one.
-    expect(within(dialog).getByText(/g711 · itu-t-g107-e-model-simplified/)).toBeDefined()
+    await userEvent.click(within(dialog).getByText('How the score is made'))
+    expect(within(dialog).getByText('61.4')).toBeVisible()
+    expect(within(dialog).getByText('g711')).toBeVisible()
+    expect(within(dialog).getByText('itu-t-g107-e-model-simplified')).toBeVisible()
     expect(await axe(dialog)).toHaveNoViolations()
   })
 
@@ -556,7 +560,7 @@ describe('synthetic result views (S-FE5)', () => {
     renderApp('/targets')
     const dialog = await openResults('call to branch')
     expect(within(dialog).getByLabelText('Show')).toHaveDisplayValue('How a call would sound')
-    expect(within(dialog).getAllByText('MOS')).toHaveLength(1)
+    expect(within(dialog).getAllByText('It would sound')).toHaveLength(1)
   })
 
   test('silent voice shows measured total loss without inventing quality or delay', async () => {
@@ -570,13 +574,11 @@ describe('synthetic result views (S-FE5)', () => {
     renderApp('/targets')
     const dialog = await openResults('voip probe')
 
-    expect(within(dialog).getByText(/loss 100%/)).toBeDefined()
-    expect(within(dialog).getByText(/0\/50 packets/)).toBeDefined()
+    expect(within(dialog).getByText('0 of 50 came back, 100% lost')).toBeVisible()
     expect(
       within(dialog).getByText('— (nothing came back, so there is nothing to score)'),
     ).toBeDefined()
-    expect(within(dialog).queryByText(/R-factor/)).toBeNull()
-    expect(within(dialog).getByText(/one-way est\. — · RTT avg —/)).toBeDefined()
+    expect(within(dialog).queryByText(/R-factor|out of 5|one way/)).toBeNull()
     expect(await axe(dialog)).toHaveNoViolations()
   })
 

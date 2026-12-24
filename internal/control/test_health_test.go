@@ -65,8 +65,11 @@ func TestLatencyOfATestIsItsRoundTrip(t *testing.T) {
 		Metrics: map[string]float64{"rtt.avg.ms": 0.5}, Attributes: map[string]string{otel.AttrTestID: "call"}}
 	page := ResultView{AgentID: "a1", Type: "http", Success: true, DurationMs: 62, ObservedAt: at,
 		Metrics: map[string]float64{"http.total.ms": 62}, Attributes: map[string]string{otel.AttrTestID: "page"}}
-	got := testHealths([]ResultView{run, page}, []ResultView{run, page}, map[string]bool{"call": true, "page": true})
-	for id, want := range map[string]float64{"call": 0.5, "page": 62} {
+	port := ResultView{AgentID: "a1", Type: "tcp", Success: true, DurationMs: 40, ObservedAt: at,
+		Metrics: map[string]float64{"connect.avg.ms": 3}, Attributes: map[string]string{otel.AttrTestID: "port"}}
+	all := []ResultView{run, page, port}
+	got := testHealths(all, all, map[string]bool{"call": true, "page": true, "port": true})
+	for id, want := range map[string]float64{"call": 0.5, "page": 62, "port": 3} {
 		if h := got[id]; h.LatencyMs == nil || *h.LatencyMs != want || len(h.Recent) != 1 || h.Recent[0].DurationMs != want {
 			t.Errorf("%s: health = %+v, want a latency of %v ms", id, h, want)
 		}

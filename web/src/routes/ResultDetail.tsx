@@ -184,9 +184,10 @@ function mosTone(mos: number): 'success' | 'warning' | 'danger' {
   return 'danger'
 }
 
-/** VoiceBreakdown renders the RTP voice-quality result (S47c): MOS up front,
- *  then R-factor / jitter / loss / delay — with the model named so a computed
- *  MOS is never mistaken for a measured listening score. */
+const MOS_WORDS = { success: 'good', warning: 'fair', danger: 'poor' }
+
+/** A call as a person would hear it, then what it was measured from. The model is named, so that a
+ * computed score is never mistaken for one that listeners gave. */
 function VoiceBreakdown({ r }: { r: LatestResult }) {
   const { locale } = useI18n()
   const fmt = (v: number | undefined, unit = '', digits = 1) => num(v, unit, digits, locale)
@@ -194,33 +195,54 @@ function VoiceBreakdown({ r }: { r: LatestResult }) {
   const lossRatio = m(r, 'loss.ratio')
   const lossPct = m(r, 'voice.loss.pct') ?? (lossRatio === undefined ? undefined : lossRatio * 100)
   return (
-    <dl className={styles.kv}>
-      <dt>MOS</dt>
-      <dd>
+    <>
+      <dl className={styles.kv}>
+        <dt>It would sound</dt>
+        <dd>
+          {mos !== undefined ? (
+            <>
+              <Badge tone={mosTone(mos)}>{MOS_WORDS[mosTone(mos)]}</Badge> {fmt(mos, '', 2)} out of
+              5 (MOS)
+            </>
+          ) : (
+            '— (nothing came back, so there is nothing to score)'
+          )}
+        </dd>
+        <dt>Packets</dt>
+        <dd>
+          {fmt(m(r, 'packets.received'), '', 0)} of {fmt(m(r, 'packets.sent'), '', 0)} came back,{' '}
+          {fmt(lossPct, '%', 1)} lost
+        </dd>
         {mos !== undefined ? (
           <>
-            <Badge tone={mosTone(mos)}>{fmt(mos, '', 2)}</Badge> · R-factor{' '}
-            {fmt(m(r, 'voice.r_factor'), '', 1)}
+            <dt>Jitter</dt>
+            <dd>{fmt(m(r, 'voice.jitter.ms'), 'ms')}</dd>
+            <dt>Delay</dt>
+            <dd>
+              {fmt(m(r, 'voice.one_way.ms'), 'ms')} one way, as a phone would play it;{' '}
+              {fmt(m(r, 'rtt.avg.ms'), 'ms')} there and back
+            </dd>
           </>
-        ) : (
-          '— (nothing came back, so there is nothing to score)'
-        )}
-      </dd>
-      <dt>Jitter / loss</dt>
-      <dd>
-        {fmt(m(r, 'voice.jitter.ms'), 'ms')} (RFC 3550) · loss {fmt(lossPct, '%', 1)} ·{' '}
-        {fmt(m(r, 'packets.received'), '', 0)}/{fmt(m(r, 'packets.sent'), '', 0)} packets
-      </dd>
-      <dt>Delay</dt>
-      <dd>
-        one-way est. {fmt(m(r, 'voice.one_way.ms'), 'ms')} · RTT avg {fmt(m(r, 'rtt.avg.ms'), 'ms')}
-      </dd>
-      <dt>Model</dt>
-      <dd>
-        {a(r, 'voice.codec') ?? '—'} · {a(r, 'voice.model') ?? '—'} · one-way ={' '}
-        {a(r, 'voice.one_way_estimate') ?? '—'}
-      </dd>
-    </dl>
+        ) : null}
+      </dl>
+      {mos !== undefined ? (
+        <details>
+          <summary>How the score is made</summary>
+          <dl className={styles.kv}>
+            <dt>R-factor</dt>
+            <dd>{fmt(m(r, 'voice.r_factor'), '', 1)}</dd>
+            <dt>Codec</dt>
+            <dd>{a(r, 'voice.codec') ?? '—'}</dd>
+            <dt>Model</dt>
+            <dd>{a(r, 'voice.model') ?? '—'}</dd>
+            <dt>One way</dt>
+            <dd>{a(r, 'voice.one_way_estimate') ?? '—'}</dd>
+            <dt>Jitter</dt>
+            <dd>as RFC 3550 estimates it</dd>
+          </dl>
+        </details>
+      ) : null}
+    </>
   )
 }
 

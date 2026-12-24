@@ -106,7 +106,7 @@ func TestCallsBetweenAgentsRealStack(t *testing.T) {
 		Expect: []string{fmt.Sprintf("calls from %s to %s", A.caller.name, A.answers.name)}, Absent: []string{B.testName},
 		Steps: []testsupport.RenderStep{
 			{Click: "Actions for " + A.testName},
-			{Click: "Results for " + A.testName, Role: "menuitem", Expect: []string{A.caller.name, "MOS", "R-factor", "150/150 packets"}},
+			{Click: "Results for " + A.testName, Role: "menuitem", Expect: []string{A.caller.name, "It would sound", "out of 5 (MOS)", "of 150 came back"}},
 		},
 	})
 

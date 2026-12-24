@@ -31971,7 +31971,7 @@
           "last_run_at": {"type": "string", "format": "date-time"},
           "agents_reporting": {"type": "integer", "minimum": 0},
           "agents_failing": {"type": "integer", "minimum": 0},
-          "latency_ms": {"type": "number", "description": "Mean round trip of the passing agents' latest runs. For a test that measures no round trip, such as a web test, how long the run took."},
+          "latency_ms": {"type": "number", "description": "Mean round trip of the passing agents' latest runs, or for a TCP test the mean time to connect. For a test that measures neither, such as a web test, how long the run took."},
           "loss_ratio": {"type": "number", "minimum": 0, "maximum": 1, "description": "The highest packet loss among the agents' latest runs, when the test type measures it."},
           "last_error": {"type": "string", "description": "The newest error among failing agents."},
           "problem": {"type": "string", "description": "The same error in words, such as: the name shop.example does not exist."},

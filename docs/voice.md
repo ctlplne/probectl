@@ -290,11 +290,10 @@ The table names the raw result attributes used by the UI. In [OTLP](glossary.md#
 `probectl.voice.codec`, `.model`, `.method` and `.one_way_estimate` respectively;
 the raw result remains unchanged ([OTel mapping](otel-mapping.md)).
 
-The result-detail page in the web interface shows MOS first, as a coloured badge:
-4.0 and above is good, 3.6 and above is fair, and anything lower is poor. Next to
-it are the R-factor, jitter, loss with the packet counts, the one-way estimate,
-the average RTT, and a line that names the codec, the model and the one-way
-method ([`ResultDetail.tsx`](../web/src/routes/ResultDetail.tsx)). For a run with
+The results of a test in the web interface say in a word how a call would sound, with the
+MOS beside it: 4.0 and above is good, 3.6 and above is fair, and anything lower is poor.
+Below it are the packets that came back, the jitter and the delay. **How the score is made**
+opens to the R-factor, the codec, the model and the one-way method ([`ResultDetail.tsx`](../web/src/routes/ResultDetail.tsx)). For a run with
 no echoes it shows `nothing came back, so there is nothing to score` in place of the MOS and
 keeps the packet counts. The history above it draws how a call would have sounded over
 time, with jitter, round trip and loss one choice away

@@ -18,14 +18,15 @@ import { LoadingState, Select } from '../components'
 import { TimeSeries } from '../components/TimeSeries'
 import { formatDecimal } from '../i18n/number'
 import { useI18n } from '../i18n/useI18n'
-import { sendsPackets } from './testForm'
+import { roundTripOf } from './testForm'
 
-const MEASURES: Record<TestMeasure, { label: string; unit: string }> = {
+const MEASURES: Record<TestMeasure, { label: string; unit: string; range?: [number, number] }> = {
   latency: { label: 'How long it took', unit: 'ms' },
-  availability: { label: 'How often it worked', unit: '%' },
+  availability: { label: 'How often it worked', unit: '%', range: [0, 100] },
   loss: { label: 'Packets lost', unit: '%' },
   rtt: { label: 'Round trip', unit: 'ms' },
-  quality: { label: 'How a call would sound', unit: 'out of 5' },
+  connect: { label: 'Time to connect', unit: 'ms' },
+  quality: { label: 'How a call would sound', unit: 'out of 5', range: [1, 5] },
   jitter: { label: 'How unevenly packets came (jitter)', unit: 'ms' },
 }
 
@@ -40,7 +41,8 @@ const WINDOWS: { value: CustomDashboardWindow; label: string }[] = [
 function measuresOf(test: Test): TestMeasure[] {
   if (test.type === 'voice' || test.params?.measure === 'voice')
     return ['quality', 'jitter', 'rtt', 'loss', 'availability']
-  return sendsPackets(test) ? ['rtt', 'loss', 'availability'] : ['latency', 'availability']
+  const roundTrip = roundTripOf(test)
+  return roundTrip ? [roundTrip, 'loss', 'availability'] : ['latency', 'availability']
 }
 
 /** One test over time, with a line for each agent that runs it. */
@@ -57,7 +59,7 @@ export function TestHistory({ test }: { test: Test }) {
     [history.data],
   )
   const aligned = useMemo(() => alignSeries(series, window), [series, window])
-  const { label, unit } = MEASURES[measure]
+  const { label, unit, range } = MEASURES[measure]
 
   return (
     <section aria-label={`${test.name} over time`} className="flex flex-col gap-3">
@@ -90,6 +92,7 @@ export function TestHistory({ test }: { test: Test }) {
           label={`${label}: ${test.name}, by agent`}
           timestamps={aligned.timestamps}
           plotHeight="calc(var(--space-8) * 6)"
+          yRange={range}
           series={series.map((one, index) => ({
             label: names.get(one.agentID) ?? one.agentID,
             values: aligned.values[index],
