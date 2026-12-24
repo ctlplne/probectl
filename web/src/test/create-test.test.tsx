@@ -246,7 +246,10 @@ describe('creating a test', () => {
     await user.selectOptions(await within(dialog).findByLabelText('Call this agent'), agents[1].id)
     expect(within(dialog).queryByLabelText('Direction')).toBeNull()
     // Of two agents, the other one calls.
-    expect(within(dialog).getByRole('checkbox', { name: /^hq/ })).toBeChecked()
+    expect(within(dialog).getByText(/^The call comes from/)).toHaveTextContent(
+      /^The call comes from hq .*, your only other agent\.$/,
+    )
+    expect(within(dialog).queryByRole('group', { name: 'Call from' })).toBeNull()
     expect(within(dialog).getByText(/The agent answers by itself, on UDP port 5004/)).toBeVisible()
     // Its address is inside a network. Picking your own agent says that this is meant.
     expect(

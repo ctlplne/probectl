@@ -56,10 +56,11 @@ describe('agent-to-agent tests', () => {
       await within(dialog).findByLabelText('Target agent'),
       within(dialog).getByRole('option', { name: 'agent-1 (203.0.113.20)' }),
     )
-    const from = within(dialog).getByRole('group', { name: 'Probe from' })
-    expect(within(from).queryByLabelText(/agent-1/)).not.toBeInTheDocument()
-    // Of two agents, the other one probes.
-    expect(within(from).getByLabelText('branch-1 (198.51.100.10)')).toBeChecked()
+    // Of two agents, the other one probes: there is no box to tick, and none to untick by mistake.
+    expect(within(dialog).getByText(/^The probes come from/)).toHaveTextContent(
+      'The probes come from branch-1 (198.51.100.10), your only other agent.',
+    )
+    expect(within(dialog).queryByRole('group', { name: 'Probe from' })).toBeNull()
     await user.selectOptions(within(dialog).getByLabelText('Direction'), 'both')
     expect(create).toBeEnabled()
     await user.click(create)

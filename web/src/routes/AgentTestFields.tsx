@@ -65,25 +65,33 @@ export function AgentTestFields({
           ...agents.map((a) => ({ value: a.id, label: agentOption(a) })),
         ]}
       />
-      <fieldset className={styles.agentSources}>
-        <legend className={styles.agentSourcesLegend}>{call ? 'Call from' : 'Probe from'}</legend>
-        {sources.map((a) => (
-          <label key={a.id} className={styles.checkboxLabel}>
-            <input
-              type="checkbox"
-              checked={value.sources.includes(a.id)}
-              onChange={(e) => toggle(a.id, e.target.checked)}
-            />
-            <span>{agentOption(a)}</span>
-          </label>
-        ))}
-        {more ? (
-          <p className={styles.fieldHint}>
-            Showing the first {agents.length} agents. Create the test from the CLI or API to name
-            any other agent.
-          </p>
-        ) : null}
-      </fieldset>
+      {value.target && sources.length === 1 && !more ? (
+        // The only other agent is chosen already. A box to tick would ask to untick it.
+        <p className="text-data">
+          {call ? 'The call comes from' : 'The probes come from'}{' '}
+          <strong>{agentOption(sources[0])}</strong>, your only other agent.
+        </p>
+      ) : (
+        <fieldset className={styles.agentSources}>
+          <legend className={styles.agentSourcesLegend}>{call ? 'Call from' : 'Probe from'}</legend>
+          {sources.map((a) => (
+            <label key={a.id} className={styles.checkboxLabel}>
+              <input
+                type="checkbox"
+                checked={value.sources.includes(a.id)}
+                onChange={(e) => toggle(a.id, e.target.checked)}
+              />
+              <span>{agentOption(a)}</span>
+            </label>
+          ))}
+          {more ? (
+            <p className={styles.fieldHint}>
+              Showing the first {agents.length} agents. Create the test from the CLI or API to name
+              any other agent.
+            </p>
+          ) : null}
+        </fieldset>
+      )}
       {call ? null : (
         <Select
           label="Direction"
