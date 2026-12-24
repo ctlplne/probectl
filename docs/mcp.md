@@ -201,6 +201,8 @@ standard output stays a clean JSON-RPC channel (`cmd/probectl-control/main.go:10
 PROBECTL_MCP_TOKEN=MCP_TOKEN PROBECTL_DATABASE_URL=DATABASE_URL probectl-control mcp-stdio
 ```
 
+The [trial](getting-started.md) brings a command of its own that needs no token: `scripts/trial.sh mcp`.
+
 A Claude Desktop entry (Settings, Developer, Edit Config) runs the same command with the token in its environment. Mint
 the token with `mcp-token` first and paste its printed value in place of `MCP_TOKEN`
 ([Using the AI, step 5](ai-quickstart.md#step-5-connect-your-own-ai-app-through-mcp) has the walk-through):

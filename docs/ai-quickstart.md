@@ -276,7 +276,22 @@ a suggestion that a person approves in the web console
 ([`tools.go`](../internal/ai/mcp/tools.go) lines 49 to 160). [MCP server](mcp.md#tools-initial-catalog)
 lists them and the further tools in its preview sections.
 
-Mint a token on the control host. On the development rig, run it with the
+**On the [trial](getting-started.md)** there is nothing to mint. Add this to your AI app's
+MCP configuration, with the path of your own checkout, and allow outside AI as described
+below:
+
+```json
+{
+  "mcpServers": {
+    "probectl-trial": {
+      "command": "/path/to/probectl/scripts/trial.sh",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+**Everywhere else,** mint a token on the control host. On the development rig, run it with the
 same environment you used to start the control plane:
 
 ```sh

@@ -6,6 +6,7 @@
 #   ./scripts/trial.sh          start it; run it again to pick up new code (keeps your data)
 #   ./scripts/trial.sh token    print an API token for the CLI, the API or an MCP client
 #   ./scripts/trial.sh cli ...  run the command line on it, such as: cli test list
+#   ./scripts/trial.sh mcp      connect an AI app to it: the command that the app starts
 #   ./scripts/trial.sh samples  add routers, a laptop and a shop that send sample data
 #   ./scripts/trial.sh browser  add an agent that renders pages in Chromium (a 4 GB image)
 #   ./scripts/trial.sh stop     stop it and keep the data
@@ -16,6 +17,7 @@
 # weakened and why). Its secrets are made here and kept in
 # deploy/compose/.env.eval, readable by you only and ignored by git.
 set -euo pipefail
+PATH="$PATH:/usr/local/bin:/opt/homebrew/bin" # an AI app starts this without the PATH of a shell
 cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 env_file=deploy/compose/.env.eval
@@ -48,18 +50,26 @@ say() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 die() { printf 'trial: %s\n' "$*" >&2; exit 1; }
 saved() { sed -n "s/^$1=//p" "$env_file" 2>/dev/null | tail -1 | tr -d "'"; }
 keep() { [ -n "$(saved "$1")" ] || printf "%s='%s'\n" "$1" "$2" >> "$env_file"; }
-# forget_samples: the sample senders' IDs and tokens, and the command line's, name rows of this
-# trial's database, so they go when it goes. Kept, the next trial would refuse all that uses them.
+# forget_samples: the sample senders' IDs and tokens, and those of the command line and an AI app,
+# name rows of this trial's database, so they go when it goes. Kept, the next trial would refuse
+# all that uses them.
 forget_samples() {
   [ -f "$env_file" ] || return 0
-  (umask 077 && grep -vE '^PROBECTL_TRIAL_((FLOW|DEVICE|LAPTOP)_ID|(OTLP|FLOW|DEVICE|CLI)_TOKEN)=' "$env_file" > "$env_file.new" || true)
+  (umask 077 && grep -vE '^PROBECTL_TRIAL_((FLOW|DEVICE|LAPTOP)_ID|(OTLP|FLOW|DEVICE|CLI|MCP)_TOKEN)=' "$env_file" > "$env_file.new" || true)
   mv "$env_file.new" "$env_file"
 }
 sql() { "${base[@]}" exec -T postgres psql -U probectl -d "$1" -qtA -v ON_ERROR_STOP=1; }
 control() { "${stack[@]}" exec -T -e PROBECTL_LOG_LEVEL=error control /usr/local/bin/app "$@"; }
 # agent_id NAME: that agent's ID once it has enrolled, else empty.
 agent_id() { printf "SELECT id FROM agents WHERE hostname='%s' AND status <> 'revoked' ORDER BY last_seen_at DESC NULLS LAST LIMIT 1;" "$1" | sql probectl; }
+admin() { printf "SELECT id FROM users WHERE email='%s';" "$email" | sql probectl; }
 mint() { control mcp-token -user "$user" -name "$1" -expires-days "$2" | tail -1; }
+# own_token KEY NAME: makes a token of the trial's administrator once, for a year, and keeps it as KEY.
+own_token() {
+  [ -n "$(saved "$1")" ] && return 0
+  user="$(admin)"
+  keep "$1" "$(mint "$2" 365)"
+}
 # api METHOD PATH [JSON]: uses $setup. The token and the body, which can hold another
 # one, travel on stdin, never in a command line.
 api() {
@@ -130,22 +140,25 @@ case "$command" in
   down) "${project[@]}" down -v --remove-orphans; forget_samples; echo "Removed the trial and everything it stored."; exit 0 ;;
   token)
     running control || die "the trial is not running. Start it with ./scripts/trial.sh"
-    user="$(printf "SELECT id FROM users WHERE email='%s';" "$email" | sql probectl)"
+    user="$(admin)"
     mint trial 7
     exit 0 ;;
+  mcp)
+    running control || die "the trial is not running. Start it with ./scripts/trial.sh"
+    own_token PROBECTL_TRIAL_MCP_TOKEN trial-mcp
+    PROBECTL_MCP_TOKEN="$(saved PROBECTL_TRIAL_MCP_TOKEN)" exec "${stack[@]}" exec -T -e PROBECTL_MCP_TOKEN control /usr/local/bin/app mcp-stdio ;;
   cli)
     running control || die "the trial is not running. Start it with ./scripts/trial.sh"
     shift
     docker image inspect probectl-cli-eval:dev >/dev/null 2>&1 || say "Compiling the command line. This happens once" >&2
     docker build -q -t probectl-cli-eval:dev --build-arg COMPONENT=probectl -f deploy/docker/Dockerfile . >/dev/null ||
       die "the command line could not be built. See: docker build --build-arg COMPONENT=probectl -f deploy/docker/Dockerfile ."
-    user="$(printf "SELECT id FROM users WHERE email='%s';" "$email" | sql probectl)"
-    keep PROBECTL_TRIAL_CLI_TOKEN "$([ -n "$(saved PROBECTL_TRIAL_CLI_TOKEN)" ] || mint trial-cli 365)"
+    own_token PROBECTL_TRIAL_CLI_TOKEN trial-cli
     PROBECTL_API_TOKEN="$(saved PROBECTL_TRIAL_CLI_TOKEN)" exec docker run --rm -i \
       --network "container:$("${project[@]}" ps -q control)" -v probectl-eval_certs:/certs:ro \
       -e PROBECTL_API_TOKEN -e PROBECTL_CA_FILE=/certs/ca.crt probectl-cli-eval:dev "$@" ;;
   browser | samples) running control || die "the trial is not running. Start it with ./scripts/trial.sh" ;;
-  *) sed -n '3,12p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '3,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
 command -v openssl >/dev/null || die "openssl is needed to make this trial's secrets."
 
@@ -267,6 +280,7 @@ Dashboards and Changes. Everything of theirs is named sample.")
   ./scripts/trial.sh samples  add routers, a laptop and a shop that send sample data
   ./scripts/trial.sh token    an API token for the CLI, the API or an MCP client
   ./scripts/trial.sh cli ...  the command line, with nothing to install: cli test list
+  ./scripts/trial.sh mcp      the command with which an AI app connects to it
   ./scripts/trial.sh stop     stop it and keep the data
   ./scripts/trial.sh down     remove it with everything it stored
 TEXT
