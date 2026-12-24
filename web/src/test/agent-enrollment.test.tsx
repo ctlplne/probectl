@@ -106,7 +106,7 @@ describe('adding a test agent (JOURNEY-002)', () => {
     const command = (await within(dialog).findByLabelText('Install command')).textContent
     expect(command).toContain('docker run -d --name probectl-agent')
     expect(screen.getByText(/holds the fingerprint of this server's certificate/)).toBeVisible()
-    expect(command).toContain('ghcr.io/ctlplne/probectl-agent:v0.7.11')
+    expect(command).toContain('ghcr.io/ctlplne/probectl-agent:0.7.11')
     expect(command).toContain("-e PROBECTL_AGENT_ENROLL_SERVER='https://control.example:8443' ")
     expect(command).toContain("-e PROBECTL_AGENT_HOSTNAME='branch office'")
     expect(command).toContain("-e PROBECTL_AGENT_ALLOW_PRIVATE_TARGETS='true'")
@@ -184,7 +184,7 @@ describe('the install command', () => {
 
   test('installs the version this server runs', () => {
     expect(agentInstallCommand('docker', install)).toContain(
-      'ghcr.io/ctlplne/probectl-agent:v0.7.11\n',
+      'ghcr.io/ctlplne/probectl-agent:0.7.11\n',
     )
     expect(agentInstallCommand('docker', { ...install, controlVersion: undefined })).toContain(
       'ghcr.io/ctlplne/probectl-agent:latest\n',

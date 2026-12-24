@@ -74,7 +74,8 @@ export function agentInstallCommand(host: AgentHost, install: AgentInstall): str
         ([key, value]) =>
           `  -e PROBECTL_AGENT_${key}${value === undefined ? '' : `=${shellQuote(value)}`} \\`,
       ),
-      `  ghcr.io/ctlplne/probectl-${host === 'browser' ? 'browser-' : ''}agent:${version ? `v${version}` : 'latest'}`,
+      // A release tags its images without the v.
+      `  ghcr.io/ctlplne/probectl-${host === 'browser' ? 'browser-' : ''}agent:${version ?? 'latest'}`,
       'unset PROBECTL_AGENT_JOIN_TOKEN',
     ].join('\n')
   }
