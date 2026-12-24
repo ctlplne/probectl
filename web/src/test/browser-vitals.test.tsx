@@ -5,6 +5,7 @@
 // each version converts to the Mozilla Public License 2.0.
 
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { MemoryRouter } from 'react-router-dom'
 import { act, render, screen } from '@testing-library/react'
 import { expect, test, vi } from 'vitest'
 import type { LatestResult } from '../api/results'
@@ -65,26 +66,28 @@ test('browser results stay scoped when tenants reuse identifiers and history acc
       signOut: () => {},
     }
     return (
-      <QueryClientProvider client={client}>
-        <AuthContext.Provider value={auth}>
-          <I18nProvider initialLocale="en">
-            <TimeProvider>
-              <ResultDetail
-                test={{
-                  id: testID,
-                  tenant_id: id,
-                  name: 'Synthetic result',
-                  target,
-                  type: 'browser',
-                  created_at: observed,
-                  updated_at: observed,
-                }}
-                onClose={() => {}}
-              />
-            </TimeProvider>
-          </I18nProvider>
-        </AuthContext.Provider>
-      </QueryClientProvider>
+      <MemoryRouter>
+        <QueryClientProvider client={client}>
+          <AuthContext.Provider value={auth}>
+            <I18nProvider initialLocale="en">
+              <TimeProvider>
+                <ResultDetail
+                  test={{
+                    id: testID,
+                    tenant_id: id,
+                    name: 'Synthetic result',
+                    target,
+                    type: 'browser',
+                    created_at: observed,
+                    updated_at: observed,
+                  }}
+                  onClose={() => {}}
+                />
+              </TimeProvider>
+            </I18nProvider>
+          </AuthContext.Provider>
+        </QueryClientProvider>
+      </MemoryRouter>
     )
   }
   const { rerender, unmount } = render(view())

@@ -1995,6 +1995,14 @@ async function targetsHierarchyCheck(page, viewportName) {
         );
       }
       const seenTestIDs = new Set();
+      // What the page calls each state (coverage.cadence.status.* in web/src/i18n/messages.ts).
+      const stateWords = {
+        uncovered: "Nobody looks",
+        stale: "Answers are old",
+        non_redundant: "From one place only",
+        covered: "From two places or more",
+        unknown: "Not known",
+      };
       for (const [index, record] of records.entries()) {
         const testID = record.getAttribute("data-test-id") ?? "";
         const expectedText = [
@@ -2002,7 +2010,8 @@ async function targetsHierarchyCheck(page, viewportName) {
           record.getAttribute("data-probe-family"),
           record.getAttribute("data-target"),
         ].filter(Boolean);
-        const coverageState = record.getAttribute("data-coverage-status") ?? "";
+        const coverageState =
+          stateWords[record.getAttribute("data-coverage-status") ?? ""] ?? "";
         const receipt = record.querySelector("[data-cadence-receipt]");
         const evidence = record.querySelector("[data-coverage-evidence]");
         const recordBox = record.getBoundingClientRect();
@@ -2021,9 +2030,7 @@ async function targetsHierarchyCheck(page, viewportName) {
           !coverageState ||
           !evidence ||
           !evidence.textContent?.trim() ||
-          !record.textContent
-            ?.toLowerCase()
-            .includes(coverageState.replaceAll("_", "-"))
+          !record.textContent?.includes(coverageState)
         ) {
           problems.push(
             `mobile coverage receipt ${index + 1} does not visibly group test, probe, target, and coverage state`,
@@ -3884,7 +3891,7 @@ async function selfCheck(browser, axeSource) {
           data-target="1.1.1.1"
           data-coverage-status="uncovered"
         >
-          edge-one icmp 1.1.1.1 uncovered
+          edge-one icmp 1.1.1.1 Nobody looks
           <span data-cadence-receipt data-test-id="t2">wrong receipt</span>
         </li>
         <li
