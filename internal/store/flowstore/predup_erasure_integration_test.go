@@ -54,13 +54,13 @@ func TestFlowPreDedupErasure(t *testing.T) {
 	}
 	// seed inserts a residual pre-dedup flow row for the tenant, exactly as a
 	// dedup-migration upgrade leaves behind (identity field agent_id carries the
-	// subject so DeleteSubject can target it). Only the columns we assert on are
-	// set; the rest take ClickHouse defaults.
+	// subject so DeleteSubject can target it). It is a recent one: the copy ages
+	// out like the live table, and ClickHouse may drop a row of 1970 at any time.
 	seed := func(t *testing.T, tenant, subject string) {
 		t.Helper()
 		if err := c.exec(ctx, "",
-			"INSERT INTO "+pre+" (tenant_id, agent_id) VALUES ({tenant:String}, {subject:String})",
-			chParams{"tenant": tenant, "subject": subject}, nil); err != nil {
+			"INSERT INTO "+pre+" (tenant_id, agent_id, ts) VALUES ({tenant:String}, {subject:String}, {ts:DateTime64(3)})",
+			chParams{"tenant": tenant, "subject": subject, "ts": chTimeParam(time.Now().Add(-time.Hour))}, nil); err != nil {
 			t.Fatalf("seed pre-dedup: %v", err)
 		}
 	}

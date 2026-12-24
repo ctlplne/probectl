@@ -53,13 +53,15 @@ func TestOtelPreDedupErasure(t *testing.T) {
 	}
 	// seed inserts a residual pre-dedup span and log row for the tenant, exactly
 	// as a dedup-migration upgrade leaves behind (service carries the subject so
-	// EraseSubject can target it). Only the asserted columns are set.
+	// EraseSubject can target it). They are recent: the copies age out like the
+	// live tables, and ClickHouse may drop a row of 1970 at any time.
 	seed := func(t *testing.T, tenant, subject string) {
 		t.Helper()
-		for _, table := range []string{spansTable, logsTable} {
+		at := time.Now().UTC().Add(-time.Hour).Format("2006-01-02 15:04:05.000000")
+		for table, column := range map[string]string{spansTable: "start", logsTable: "ts"} {
 			if err := c.execAt(ctx, "",
-				"INSERT INTO "+table+"_pre_dedup"+" (tenant_id, service) VALUES ({tenant:String}, {subject:String})",
-				chParams{"tenant": tenant, "subject": subject}, nil); err != nil {
+				"INSERT INTO "+table+"_pre_dedup"+" (tenant_id, service, "+column+") VALUES ({tenant:String}, {subject:String}, {at:DateTime64(6)})",
+				chParams{"tenant": tenant, "subject": subject, "at": at}, nil); err != nil {
 				t.Fatalf("seed pre-dedup %s: %v", table, err)
 			}
 		}
