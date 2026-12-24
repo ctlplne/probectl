@@ -232,7 +232,7 @@ run_checks() { # run_checks <root>
   # The README's own first command is the trial, which waits the same way: for
   # the control plane, for each agent to enroll, and for a real result.
   if ! grep -q '^\./scripts/trial\.sh$' "$r/README.md" 2>/dev/null \
-     || ! grep -q '^wait_ready || die' "$r/scripts/trial.sh" 2>/dev/null \
+     || ! grep -q '^wait_ready || not_started$' "$r/scripts/trial.sh" 2>/dev/null \
      || ! grep -q '/v1/results/latest' "$r/scripts/trial.sh" 2>/dev/null; then
     echo "DOCS-S17: the README must start from ./scripts/trial.sh, and that script must wait for readiness and a real result" >&2; f=1
   fi
@@ -441,7 +441,7 @@ Reducing MTTI or MTTR is a design intent, not a measured outcome.
 EOF
   mkdir -p "$d/scripts"
   cat > "$d/scripts/trial.sh" <<'EOF'
-wait_ready || die "not ready"
+wait_ready || not_started
 api GET /v1/results/latest
 EOF
   cat > "$d/deploy/compose/eval.yml" <<'EOF'

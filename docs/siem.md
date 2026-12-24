@@ -435,9 +435,10 @@ See [Tenant isolation](isolation.md) for the model behind this.
 This example follows one deployment, from configuration to a posture check. Its
 endpoint, `splunk.example:8088`, is a reserved example host.
 
-**1. Configure.** Put these in the control plane's environment. On the
-[trial](getting-started.md) that is the file `deploy/compose/trial.env`. The token is a
-secret reference, so the real value stays in a secret manager.
+**1. Configure.** Put these in the control plane's environment. The token is a
+[secret reference](secrets.md): it names the variable `SIEM_TOKEN_REF`, which your secret
+manager sets. On the [trial](getting-started.md) both go into the file
+`deploy/compose/trial.env`, so add the line `SIEM_TOKEN_REF=<your token>` there.
 
 ```sh
 PROBECTL_SIEM_ENABLED=true

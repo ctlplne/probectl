@@ -28,10 +28,20 @@ stack=("${base[@]}" -f deploy/compose/eval-synthetic.yml -f deploy/compose/eval-
 project=(docker compose -p probectl-eval)
 samples=(sample-router-hq sample-router-branch sample-exporter-hq sample-exporter-branch sample-web sample-reader sample-partner sample-flows sample-devices sample-laptop sample-shop)
 ready() { "${stack[@]}" --progress quiet --profile tools run --rm -T --no-deps -e URL=/readyz viewer >/dev/null; }
-# wait_ready: nothing can join a container while it restarts, as control does until its database is back.
+# restarts: how often Docker has started the control plane again since somebody did.
+restarts() { docker inspect -f '{{.RestartCount}}' "$("${project[@]}" ps -aq control)" 2>/dev/null || echo 0; }
+# wait_ready: nothing can join a container while it restarts. The control plane does so until its
+# database is back, and for ever over a setting that it refuses: after four more times it is that.
 wait_ready() {
-  for _ in $(seq 1 40); do running control && break; sleep 3; done
-  ready || { sleep 10; ready; }
+  local first now
+  first="$(restarts)"
+  for _ in $(seq 1 40); do
+    now="$(restarts)"
+    sleep 3
+    if running control && [ "$(restarts)" = "$now" ] && ready 2>/dev/null; then return 0; fi
+    [ "$now" -lt $((first + 4)) ] || return 1
+  done
+  return 1
 }
 
 # rejoin: sign-in, the measurements and the sample shop share the control plane's network. When
@@ -48,11 +58,10 @@ rejoin() {
 
 say() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 die() { printf 'trial: %s\n' "$*" >&2; exit 1; }
-# not_started: ends with what the control plane said last. A setting that it refuses is named there,
-# while Docker only reports that something else could not join it.
+# not_started: ends with what the control plane said last. A setting that it refuses is named there.
 not_started() {
   echo >&2
-  "${project[@]}" logs --no-log-prefix --tail 5 control 2>/dev/null | cut -c1-600 >&2
+  "${project[@]}" logs --no-log-prefix --tail 20 control 2>/dev/null | cut -c1-600 | uniq | tail -5 >&2
   [ ! -f deploy/compose/trial.env ] || echo "trial: your own settings are in deploy/compose/trial.env" >&2
   die "probectl did not start. Above is what it said last. All of it: docker compose -p probectl-eval logs control"
 }
@@ -182,7 +191,7 @@ port() { local was; was="$(saved "$1")"; printf '%s' "${!1:-${was:-$2}}"; }
 ui_port="$(port PROBECTL_EVAL_UI_PORT 8443)"
 dex_port="$(port PROBECTL_EVAL_DEX_PORT 5556)"
 otlp_port="$(port PROBECTL_EVAL_OTLP_PORT 4318)"
-if ! running control; then
+if [ -z "$("${project[@]}" ps --status running --status restarting -q control 2>/dev/null)" ]; then
   for pair in "$ui_port:PROBECTL_EVAL_UI_PORT=8444" "$dex_port:PROBECTL_EVAL_DEX_PORT=5557" "$otlp_port:PROBECTL_EVAL_OTLP_PORT=4319"; do
     if (exec 3<>"/dev/tcp/127.0.0.1/${pair%%:*}") 2>/dev/null; then
       die "port ${pair%%:*} is already in use. Pick another, for example: ${pair#*:} ./scripts/trial.sh"
@@ -221,11 +230,17 @@ agents=(agent-hq agent-branch)
 running postgres || "${base[@]}" up -d --wait postgres
 if [ "$command" = browser ] || [ -n "$(agent_id browser 2>/dev/null)" ]; then agents+=(agent-browser); fi
 
-say "Building probectl from this checkout. The first time, this can take 10 minutes or more"
+if docker image inspect probectl-control-eval:dev >/dev/null 2>&1; then
+  say "Building what changed in this checkout"
+else
+  say "Building probectl from this checkout. The first time, this can take 10 minutes or more"
+fi
 "${stack[@]}" --profile trial-agents --profile trial-browser build control ebpf-agent "${agents[@]}"
 say "Starting it"
-"${stack[@]}" up -d || not_started
+# Sign-in, the measurements and the first agent join the network of the control plane, so it goes first.
+"${stack[@]}" up -d control || not_started
 wait_ready || not_started
+"${stack[@]}" up -d || not_started
 rejoin
 user="$(control bootstrap-admin -email "$email" -display-name "Trial admin" | sed -n 's/.*(user \([0-9a-f-]*\).*/\1/p')"
 [ -n "$user" ] || die "could not make $email an administrator"
@@ -269,7 +284,7 @@ if [ "$command" = samples ] || [ -n "$(saved PROBECTL_TRIAL_OTLP_TOKEN)" ]; then
   [[ "$(api GET /v1/cost/maps)" != *'"revision":0'* ]] ||
     api PUT /v1/cost/maps '{"zones":"198.18.1.0/24=hq/sample,198.18.2.0/24=branch/sample","services":"198.18.1.0/24=reports:hq,198.18.2.0/24=files:branch","budgets":"","revision":0}' >/dev/null
   "${stack[@]}" --profile trial-samples up -d --build --no-deps "${samples[@]}"
-  [ "$command" != samples ] || sample_change "Sample shop: release 42 to production"
+  [ "$command" != samples ] || sample_change "Sample: release 42 to production"
 fi
 
 cat <<TEXT

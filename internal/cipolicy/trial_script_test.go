@@ -7,6 +7,7 @@
 package cipolicy
 
 import (
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -35,11 +36,18 @@ func trialCopy(t *testing.T, docker, env string) (run func(args ...string) (stri
 	envFile = "deploy/compose/.env.eval"
 	write("scripts/trial.sh", string(script), 0o700)
 	write("bin/docker", docker, 0o700)
+	write("bin/sleep", "#!/bin/sh\n", 0o700)
 	write(envFile, env, 0o600)
 	return func(args ...string) (string, error) {
+		uiPort := "1"
+		if len(args) > 0 {
+			if port, ok := strings.CutPrefix(args[0], "ui-port="); ok {
+				uiPort, args = port, args[1:]
+			}
+		}
 		cmd := exec.Command("bash", append([]string{filepath.Join(root, "scripts", "trial.sh")}, args...)...)
 		cmd.Env = append(os.Environ(), "PATH="+filepath.Join(root, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"),
-			"PROBECTL_EVAL_UI_PORT=1", "PROBECTL_EVAL_DEX_PORT=2", "PROBECTL_EVAL_OTLP_PORT=3") // nobody listens there
+			"PROBECTL_EVAL_UI_PORT="+uiPort, "PROBECTL_EVAL_DEX_PORT=2", "PROBECTL_EVAL_OTLP_PORT=3") // nobody listens there
 		out, err := cmd.CombinedOutput()
 		return string(out), err
 	}, filepath.Join(root, envFile)
@@ -81,22 +89,52 @@ esac
 	}
 }
 
-// TestAFailedStartSaysWhatTheServerSaid: Docker reports only that another container could not join
-// the control plane's network. The reason, a setting that it refuses, was in a log that nobody was
-// told of.
+// TestAFailedStartSaysWhatTheServerSaid: a control plane that refuses a setting stops again and again.
+// What joins its network fails with it, and Docker's words for that came first and named no reason.
 func TestAFailedStartSaysWhatTheServerSaid(t *testing.T) {
 	const refusal = "PROBECTL_SIEM_CA_FILE must be a readable PEM bundle"
 	run, _ := trialCopy(t, `#!/bin/sh
 case "$*" in
+"inspect "*) echo x >> "$0.restarts"; wc -l < "$0.restarts" ;;
+*"ps --status running --services"*) echo postgres; echo control ;;
 *"-d postgres"*) cat >/dev/null; echo '$2a$10$hash' ;;
 *"-d probectl"*) cat >/dev/null ;;
-*" logs "*) echo '`+refusal+`' ;;
-*" up -d") echo 'failed to create shim task' >&2; exit 1 ;;
+*" logs "*) echo 'starting'; for _ in 1 2 3 4 5 6; do echo '`+refusal+`'; done ;;
+*" up -d" | *" run "*) echo 'OCI runtime create failed' >&2; exit 1 ;;
 esac
 `, "")
 	out, err := run()
-	if err == nil || !strings.Contains(out, refusal) || !strings.Contains(out, "probectl did not start") {
-		t.Fatalf("a start that fails must say why: %v\n%s", err, out)
+	if err == nil || strings.Count(out, refusal) != 1 || !strings.Contains(out, "probectl did not start") {
+		t.Fatalf("a start that fails must say why, once: %v\n%s", err, out)
+	}
+	if strings.Contains(out, "OCI runtime") {
+		t.Fatalf("something was started that cannot join a control plane that keeps stopping:\n%s", out)
+	}
+}
+
+// TestAPortOfTheTrialItselfIsNotTaken: right after a start that failed, the control plane was
+// restarting and still held its port, and the script asked for another one.
+func TestAPortOfTheTrialItselfIsNotTaken(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = listener.Close() }()
+	_, port, _ := net.SplitHostPort(listener.Addr().String())
+	for name, tc := range map[string]struct {
+		restarting string
+		taken      bool
+	}{"somebody else's": {"", true}, "its own": {"0f3a", false}} {
+		run, _ := trialCopy(t, `#!/bin/sh
+case "$*" in
+*"--status restarting -q control"*) echo `+tc.restarting+` ;;
+*" build "*) exit 9 ;;
+esac
+`, "DEX_DEMO_PASSWORD_HASH='made before'\n")
+		out, _ := run("ui-port=" + port)
+		if got := strings.Contains(out, "port "+port+" is already in use"); got != tc.taken {
+			t.Errorf("%s port, called taken: %t, want %t\n%s", name, got, tc.taken, out)
+		}
 	}
 }
 
