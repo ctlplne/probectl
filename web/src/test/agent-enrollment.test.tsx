@@ -25,6 +25,8 @@ interface Backend {
   agent?: Record<string, unknown>
   profile?: string
   listening?: boolean
+  /** The server's certificate is from an authority that computers know, so the key holds no fingerprint. */
+  publicCertificate?: boolean
 }
 
 function enrollmentFetch(backend: Backend) {
@@ -35,7 +37,13 @@ function enrollmentFetch(backend: Backend) {
     const method = init?.method ?? 'GET'
     if (path === '/v1/agents/enroll-tokens' && method === 'POST') {
       backend.body = JSON.parse(String(init!.body)) as Record<string, unknown>
-      return jsonResponse(token, 201)
+      return jsonResponse(
+        {
+          ...token,
+          server_cert_pin: backend.publicCertificate ? undefined : token.server_cert_pin,
+        },
+        201,
+      )
     }
     const url = new URL(String(input instanceof Request ? input.url : input), 'https://x.invalid')
     if (path === '/v1/agents' && url.searchParams.has('id')) {
@@ -68,6 +76,18 @@ async function makeCommand(user: ReturnType<typeof userEvent.setup>) {
 }
 
 describe('adding a test agent (JOURNEY-002)', () => {
+  test('speaks of a fingerprint only when the command holds one', async () => {
+    vi.stubGlobal('fetch', enrollmentFetch({ publicCertificate: true }))
+    const user = userEvent.setup()
+    renderApp('/admin', { me })
+    await user.click(await screen.findByRole('button', { name: 'Add a test agent' }))
+    await makeCommand(user)
+    const command = (await screen.findByLabelText('Install command')).textContent
+    expect(command).not.toContain('ENROLL_CA_PIN')
+    expect(screen.getByText(/^The key in it works once, until/)).toBeVisible()
+    expect(screen.queryByText(/fingerprint/)).toBeNull()
+  })
+
   test('gives one whole command, and says when the agent is online', async () => {
     const backend: Backend = { profile: 'single' }
     vi.stubGlobal('fetch', enrollmentFetch(backend))
