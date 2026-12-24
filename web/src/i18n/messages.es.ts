@@ -2538,7 +2538,7 @@ export const es: Catalog = {
     'No se pudieron cargar los cambios. Eso no demuestra que no hubiera ninguno.',
   'incidents.room.changes.empty':
     'No se informó de ningún cambio cerca de ese momento. Aquí solo se conocen los cambios de los que se informa.',
-  'incidents.room.changes.score': 'puntaje causal {score}',
+  'incidents.room.changes.score': 'encaja en un {score} %',
   'incidents.room.changes.reviewConfig': 'Revisar cambio censurado',
   'incidents.room.changes.reviewConfigDescription':
     'Abre la comparación exacta con el archivo anterior; no contacta al dispositivo ni permite cambios.',

@@ -2423,7 +2423,7 @@ export const ar: Partial<Catalog> = {
   'incidents.room.changes.error': 'تعذّر تحميل التغييرات. هذا لا يثبت أنه لم يتغيّر شيء.',
   'incidents.room.changes.empty':
     'لم يُبلَّغ عن أي تغيير قرب ذلك الوقت. لا تُعرف هنا إلا التغييرات المبلَّغ عنها.',
-  'incidents.room.changes.score': 'درجة السببية {score}',
+  'incidents.room.changes.score': 'يناسب بنسبة {score}%',
   'incidents.room.changes.reviewConfig': 'راجع التغيير المنقح',
   'incidents.room.changes.reviewConfigDescription':
     'يفتح المقارنة الدقيقة مع النسخة المؤرشفة السابقة؛ لا يتصل بالجهاز ولا يغير شيئا.',

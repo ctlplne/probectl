@@ -1142,14 +1142,16 @@ function ChangeEvidence({
               <li key={candidate.event.id}>
                 <Button
                   variant={selectedID === candidate.event.id ? 'primary' : 'ghost'}
+                  className="h-auto max-w-full justify-start justify-self-start whitespace-normal py-1 text-start"
                   aria-pressed={selectedID === candidate.event.id}
                   onClick={() => onSelect(candidate.event.id)}
                 >
                   {candidate.event.title}
                 </Button>
-                <span>{t('incidents.room.changes.score', { score: candidate.score })}</span>
-                <span>{candidate.reason}</span>
-                <DateTime value={candidate.event.occurred_at} />
+                <span className="text-caption text-muted-foreground">
+                  <DateTime value={candidate.event.occurred_at} /> · {candidate.reason} ·{' '}
+                  {t('incidents.room.changes.score', { score: Math.round(candidate.score * 100) })}
+                </span>
               </li>
             ))}
           </ol>

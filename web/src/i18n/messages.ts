@@ -2506,7 +2506,7 @@ const en = {
     'What was changed could not be loaded. That does not prove that nothing was.',
   'incidents.room.changes.empty':
     'No change was reported near this time. Only changes that somebody or something reports are known here.',
-  'incidents.room.changes.score': 'cause score {score}',
+  'incidents.room.changes.score': 'fits {score}%',
   'incidents.room.changes.reviewConfig': 'Review redacted change',
   'incidents.room.changes.reviewConfigDescription':
     'Opens the exact archived predecessor comparison; no device is contacted and nothing can be changed.',

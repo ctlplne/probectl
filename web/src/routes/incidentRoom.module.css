@@ -120,9 +120,7 @@
 
 .changes li {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) max-content max-content max-content;
-  gap: var(--space-3);
-  align-items: center;
+  gap: var(--space-1);
   padding-block: var(--space-2);
   border-bottom: 1px solid hsl(var(--border));
   font-size: var(--font-size-sm);
@@ -271,9 +269,5 @@
 
   .inspectorColumn {
     position: static;
-  }
-
-  .changes li {
-    grid-template-columns: 1fr;
   }
 }
