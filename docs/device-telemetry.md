@@ -827,7 +827,8 @@ reports the devices that answered. The scan list shows how many addresses were
 asked, how many answered and how many still wait for a decision, and a scan reads
 **Reviewed** once none waits. The first and the last address of a [CIDR](glossary.md#prefix)
 range stand for the network itself and are not asked: name such an address on a line of its own if a device
-has it. The admin ticks the ones to keep and
+has it. The collector asks 32 addresses at a time and waits four seconds for a silent one, so a /24
+takes about half a minute and the largest scan about two, for each credential. The admin ticks the ones to keep and
 chooses **Add selected to monitoring**; from its next pull the collector
 polls them with its own defaults and collection profile, as if they were in
 its `devices:` list. A device that is no longer approved (or whose scan is

@@ -94,6 +94,20 @@ func (l *Link) token() (string, error) {
 	return "", errors.New("the token file is empty")
 }
 
+// Refused is an answer of the control plane other than a success.
+type Refused struct {
+	Path   string
+	Status int
+	Said   string
+}
+
+func (r *Refused) Error() string { return fmt.Sprintf("%s: HTTP %d: %s", r.Path, r.Status, r.Said) }
+
+// Final says that the same request would be refused again.
+func (r *Refused) Final() bool {
+	return r.Status/100 == 4 && r.Status != http.StatusRequestTimeout && r.Status != http.StatusTooManyRequests
+}
+
 // Post sends one JSON question and reads the answer into out, unless out is nil.
 func (l *Link) Post(ctx context.Context, path string, body, out any) error {
 	token, err := l.token()
@@ -120,7 +134,7 @@ func (l *Link) Post(ctx context.Context, path string, body, out any) error {
 		return err
 	}
 	if resp.StatusCode/100 != 2 {
-		return fmt.Errorf("%s: HTTP %d: %s", path, resp.StatusCode, strings.TrimSpace(string(data)))
+		return &Refused{Path: path, Status: resp.StatusCode, Said: strings.TrimSpace(string(data))}
 	}
 	if out == nil {
 		return nil

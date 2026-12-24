@@ -8,6 +8,7 @@ package device
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
@@ -217,6 +218,27 @@ func (r *Runtime) discoveryLoop(ctx context.Context, wg *sync.WaitGroup) {
 	}
 }
 
+// discoveryReportWaits are the pauses before a report is sent again. The control plane offers a scan
+// that nobody reported again only after an hour, and its devices would be found twice.
+var discoveryReportWaits = []time.Duration{2 * time.Second, 10 * time.Second, 30 * time.Second, time.Minute}
+
+func reportScan(ctx context.Context, link DiscoveryLink, jobID string, devices []DiscoveredDevice, failure string, waits []time.Duration) error {
+	err := link.Report(ctx, jobID, devices, failure)
+	for _, wait := range waits {
+		var refused *collectorlink.Refused
+		if err == nil || errors.As(err, &refused) && refused.Final() {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(wait):
+		}
+		err = link.Report(ctx, jobID, devices, failure)
+	}
+	return err
+}
+
 func (r *Runtime) discoveryOnce(ctx context.Context, wg *sync.WaitGroup) {
 	work, err := r.discoveryLink.Pull(ctx)
 	if err != nil {
@@ -231,7 +253,7 @@ func (r *Runtime) discoveryOnce(ctx context.Context, wg *sync.WaitGroup) {
 		if err != nil {
 			failure = err.Error()
 		}
-		if err := r.discoveryLink.Report(ctx, job.ID, result.Devices, failure); err != nil {
+		if err := reportScan(ctx, r.discoveryLink, job.ID, result.Devices, failure, discoveryReportWaits); err != nil {
 			r.log.Warn("device discovery report failed", "job", job.ID, "error", err.Error())
 			continue
 		}

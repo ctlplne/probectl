@@ -10,8 +10,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/netip"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -267,5 +269,80 @@ func fixedClock(t time.Time) func() time.Time {
 	return func() time.Time {
 		t = t.Add(time.Second)
 		return t
+	}
+}
+
+// crowd answers for one address in twenty, and counts how many addresses are asked at once.
+type crowd struct {
+	now, most, asked atomic.Int64
+}
+
+func (c *crowd) Probe(ctx context.Context, target Target, _ Credential) (Inventory, error) {
+	c.asked.Add(1)
+	for busy := c.now.Add(1); ; {
+		most := c.most.Load()
+		if busy <= most || c.most.CompareAndSwap(most, busy) {
+			break
+		}
+	}
+	defer c.now.Add(-1)
+	time.Sleep(5 * time.Millisecond)
+	last := netip.MustParseAddr(target.Address).As4()[3]
+	if last%20 != 0 {
+		return Inventory{}, errors.New("nobody there")
+	}
+	return Inventory{SysName: "sw-" + target.Address}, ctx.Err()
+}
+
+// A /24 asked one address after the other took forty minutes on a real network, because every
+// address without a device has to time out.
+func TestAScanAsksManyAddressesAtATime(t *testing.T) {
+	prober := &crowd{}
+	job := DiscoveryJob{ID: "job", TenantID: "t", Ranges: []string{"10.9.8.0/24"},
+		Credentials: []DiscoveryCredential{{TenantID: "t", Name: "ro", Transport: TransportSNMPv2c}}}
+	result, err := RunDiscovery(t.Context(), job, mapCreds{"ro": {Community: "public"}}, prober, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var found []string
+	for _, d := range result.Devices {
+		found = append(found, d.Address)
+	}
+	if want := "10.9.8.100 10.9.8.120 10.9.8.140 10.9.8.160 10.9.8.180 10.9.8.20 10.9.8.200 10.9.8.220 10.9.8.240 10.9.8.40 10.9.8.60 10.9.8.80"; strings.Join(found, " ") != want {
+		t.Errorf("found %s\nwant %s", strings.Join(found, " "), want)
+	}
+	if asked, most := prober.asked.Load(), prober.most.Load(); asked != 254 || most < 8 || most > discoveryWorkers {
+		t.Errorf("asked %d addresses, at most %d at a time; want 254 and up to %d", asked, most, discoveryWorkers)
+	}
+	if len(result.AuditEvents) != 14 || result.AuditEvents[1].Metadata["address"] != "10.9.8.20" {
+		t.Errorf("the audit trail follows the addresses: %d events, first found %v", len(result.AuditEvents), result.AuditEvents[1].Metadata)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := RunDiscovery(ctx, job, mapCreds{"ro": {Community: "public"}}, prober, nil); !errors.Is(err, context.Canceled) {
+		t.Errorf("a scan that was stopped: %v", err)
+	}
+}
+
+// Nothing answers at this address: a scan waits for it twice two seconds, not twice five.
+func TestAScanWaitsBrieflyForAFirstAnswer(t *testing.T) {
+	silent, err := net.ListenPacket("udp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer silent.Close()
+	port := uint16(silent.LocalAddr().(*net.UDPAddr).Port) //nolint:gosec // a port
+	began := time.Now()
+	_, err = SNMPDiscoveryProber{}.Probe(t.Context(), Target{Address: "127.0.0.1", Port: port, Transport: TransportSNMPv2c, Credential: "ro"}, Credential{Community: "public"})
+	if took := time.Since(began); err == nil || took < 2*discoveryPatience-time.Second || took > 9*time.Second {
+		t.Fatalf("a silent address took %s: %v", took, err)
+	}
+	conn, err := dialForDiscovery(Target{Address: "127.0.0.1", Port: port, Transport: TransportSNMPv2c}, Credential{Community: "public"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if session := conn.(discoveryConn); session.g.Timeout != discoveryPatience || session.patient != 5*time.Second {
+		t.Fatalf("a session waits %s and then %s", session.g.Timeout, session.patient)
 	}
 }

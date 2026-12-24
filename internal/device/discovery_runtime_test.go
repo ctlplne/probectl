@@ -7,7 +7,10 @@
 package device
 
 import (
+	"cmp"
 	"context"
+	"errors"
+	"fmt"
 	"net"
 	"strings"
 	"sync"
@@ -210,4 +213,43 @@ func TestConsoleStreamingRunsBesidesPolling(t *testing.T) {
 	}
 	cancel()
 	wg.Wait()
+}
+
+// A report that is lost once would hide a scan's devices for an hour.
+func TestAScansReportIsSentAgain(t *testing.T) {
+	waits := []time.Duration{time.Millisecond, time.Millisecond}
+	for name, c := range map[string]struct {
+		fails, sent int
+		ok          bool
+	}{"at once": {0, 1, true}, "after two failures": {2, 3, true}, "never": {9, 3, false}} {
+		link := &failingLink{fails: c.fails}
+		err := reportScan(t.Context(), link, "job", nil, "", waits)
+		if (err == nil) != c.ok || link.sent != c.sent {
+			t.Errorf("%s: sent %d times, %v; want %d", name, link.sent, err, c.sent)
+		}
+	}
+	refused := &failingLink{fails: 9, with: fmt.Errorf("device: discovery: %w", &collectorlink.Refused{Path: "/results", Status: 404})}
+	if err := reportScan(t.Context(), refused, "job", nil, "", waits); err == nil || refused.sent != 1 {
+		t.Errorf("a report that the control plane refuses is final: sent %d times, %v", refused.sent, err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	link := &failingLink{fails: 9}
+	if err := reportScan(ctx, link, "job", nil, "", []time.Duration{time.Hour}); err == nil || link.sent != 1 {
+		t.Errorf("a collector that stops sends no more: %d, %v", link.sent, err)
+	}
+}
+
+type failingLink struct {
+	fails, sent int
+	with        error
+}
+
+func (l *failingLink) Pull(context.Context) (DiscoveryWork, error) { return DiscoveryWork{}, nil }
+func (l *failingLink) Report(context.Context, string, []DiscoveredDevice, string) error {
+	l.sent++
+	if l.sent <= l.fails {
+		return cmp.Or(l.with, errors.New("not reached"))
+	}
+	return nil
 }

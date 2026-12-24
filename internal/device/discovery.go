@@ -17,11 +17,15 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
+
+	"github.com/gosnmp/gosnmp"
 )
 
 const (
 	DefaultDiscoveryMaxHosts = 1024
+	discoveryWorkers         = 32
 
 	DiscoveryStatusReviewRequired = "review_required"
 	ActivationPendingReview       = "pending_review"
@@ -151,7 +155,7 @@ func (p SNMPDiscoveryProber) Probe(ctx context.Context, target Target, cred Cred
 	}
 	dial := p.Dial
 	if dial == nil {
-		dial = dialSNMP
+		dial = dialForDiscovery
 	}
 	now := p.Now
 	if now == nil {
@@ -164,6 +168,37 @@ func (p SNMPDiscoveryProber) Probe(ctx context.Context, target Target, cred Cred
 	defer conn.Close()
 	_, inv, err := pollSNMP(ctx, conn, target, "", "", now())
 	return inv, err
+}
+
+// discoveryPatience is how long a scan waits for a first answer. A device that has given one gets
+// the time of a poll for the rest.
+const discoveryPatience = 2 * time.Second
+
+func dialForDiscovery(target Target, cred Credential) (snmpConn, error) {
+	conn, err := dialSNMP(target, cred)
+	if err != nil {
+		return nil, err
+	}
+	session, ok := conn.(gosnmpConn)
+	if !ok {
+		return conn, nil
+	}
+	patient := session.g.Timeout
+	session.g.Timeout = discoveryPatience
+	return discoveryConn{gosnmpConn: session, patient: patient}, nil
+}
+
+type discoveryConn struct {
+	gosnmpConn
+	patient time.Duration
+}
+
+func (c discoveryConn) Get(oids []string) ([]gosnmp.SnmpPDU, error) {
+	answer, err := c.gosnmpConn.Get(oids)
+	if err == nil {
+		c.g.Timeout = c.patient
+	}
+	return answer, err
 }
 
 // FixtureDiscoveryProber lets tests and air-gapped demos run the full
@@ -224,6 +259,7 @@ func (j DiscoveryJob) Validate() error {
 
 // RunDiscovery probes the safe ranges, classifies answering devices, and
 // returns review-only candidates plus audit events.
+// It asks discoveryWorkers addresses at a time, so the prober has to be safe for that.
 func RunDiscovery(ctx context.Context, job DiscoveryJob, creds CredentialSource, prober DiscoveryProber, now func() time.Time) (DiscoveryResult, error) {
 	if err := job.Validate(); err != nil {
 		return DiscoveryResult{}, err
@@ -269,46 +305,44 @@ func RunDiscovery(ctx context.Context, job DiscoveryJob, creds CredentialSource,
 		}},
 	}
 
-	for _, addr := range targets {
-		if err := ctx.Err(); err != nil {
-			return DiscoveryResult{}, err
+	// Most addresses of a range belong to nobody and only time out. One after the other, a /24
+	// took forty minutes.
+	found := make([]*discoveryAnswer, len(targets))
+	var asked atomic.Int64
+	var clock sync.Mutex
+	var workers sync.WaitGroup
+	at := func() time.Time { clock.Lock(); defer clock.Unlock(); return now() }
+	for range min(discoveryWorkers, len(targets)) {
+		workers.Go(func() {
+			for next := int(asked.Add(1)) - 1; next < len(targets) && ctx.Err() == nil; next = int(asked.Add(1)) - 1 {
+				found[next] = askAddress(ctx, job, targets[next], resolved, prober, at)
+			}
+		})
+	}
+	workers.Wait()
+	if err := ctx.Err(); err != nil {
+		return DiscoveryResult{}, err
+	}
+	for _, answer := range found {
+		if answer == nil {
+			continue
 		}
-		for _, ref := range job.Credentials {
-			target := Target{
-				Address:    addr.String(),
-				Transport:  ref.Transport,
-				Port:       ref.Port,
-				Credential: ref.Name,
-			}
-			if target.Port == 0 {
-				target.Port = 161
-			}
-			inv, err := prober.Probe(ctx, target, resolved[ref.Name])
-			if err != nil {
-				continue
-			}
-			if inv.Device == "" {
-				inv.Device = target.Address
-			}
-			role, confidence := ClassifyInventory(inv, job.ClassifierRules)
-			dev := discoveredDevice(job, inv, ref, role, confidence)
-			result.Devices = append(result.Devices, dev)
-			result.AuditEvents = append(result.AuditEvents, DiscoveryAuditEvent{
-				TenantID: job.TenantID,
-				JobID:    job.ID,
-				Action:   AuditDiscoveryDeviceFound,
-				Subject:  dev.ID,
-				Actor:    job.CreatedBy,
-				At:       now(),
-				Metadata: map[string]string{
-					"address":    dev.Address,
-					"role":       dev.Role,
-					"credential": dev.Credential,
-					"transport":  dev.Transport,
-				},
-			})
-			break
-		}
+		dev := answer.device
+		result.Devices = append(result.Devices, dev)
+		result.AuditEvents = append(result.AuditEvents, DiscoveryAuditEvent{
+			TenantID: job.TenantID,
+			JobID:    job.ID,
+			Action:   AuditDiscoveryDeviceFound,
+			Subject:  dev.ID,
+			Actor:    job.CreatedBy,
+			At:       answer.at,
+			Metadata: map[string]string{
+				"address":    dev.Address,
+				"role":       dev.Role,
+				"credential": dev.Credential,
+				"transport":  dev.Transport,
+			},
+		})
 	}
 	sort.Slice(result.Devices, func(i, j int) bool { return result.Devices[i].Address < result.Devices[j].Address })
 	result.FinishedAt = now()
@@ -667,6 +701,32 @@ func discoveredDevice(job DiscoveryJob, inv Inventory, ref DiscoveryCredential, 
 
 func discoveryDeviceID(jobID, addr string) string {
 	return jobID + ":" + strings.NewReplacer(".", "-", ":", "-").Replace(addr)
+}
+
+// discoveryAnswer is a device that answered, and when.
+type discoveryAnswer struct {
+	device DiscoveredDevice
+	at     time.Time
+}
+
+// askAddress tries the job's credentials on one address. It returns nil when none gets an answer.
+func askAddress(ctx context.Context, job DiscoveryJob, addr netip.Addr, creds map[string]Credential, prober DiscoveryProber, now func() time.Time) *discoveryAnswer {
+	for _, ref := range job.Credentials {
+		target := Target{Address: addr.String(), Transport: ref.Transport, Port: ref.Port, Credential: ref.Name}
+		if target.Port == 0 {
+			target.Port = 161
+		}
+		inv, err := prober.Probe(ctx, target, creds[ref.Name])
+		if err != nil {
+			continue
+		}
+		if inv.Device == "" {
+			inv.Device = target.Address
+		}
+		role, confidence := ClassifyInventory(inv, job.ClassifierRules)
+		return &discoveryAnswer{device: discoveredDevice(job, inv, ref, role, confidence), at: now()}
+	}
+	return nil
 }
 
 func safeDiscoveryTargets(job DiscoveryJob) ([]netip.Addr, error) {
