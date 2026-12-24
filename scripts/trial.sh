@@ -5,6 +5,7 @@
 #
 #   ./scripts/trial.sh          start it; run it again to pick up new code (keeps your data)
 #   ./scripts/trial.sh token    print an API token for the CLI, the API or an MCP client
+#   ./scripts/trial.sh cli ...  run the command line on it, such as: cli test list
 #   ./scripts/trial.sh samples  add routers, a laptop and a shop that send sample data
 #   ./scripts/trial.sh browser  add an agent that renders pages in Chromium (a 4 GB image)
 #   ./scripts/trial.sh stop     stop it and keep the data
@@ -47,11 +48,11 @@ say() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 die() { printf 'trial: %s\n' "$*" >&2; exit 1; }
 saved() { sed -n "s/^$1=//p" "$env_file" 2>/dev/null | tail -1 | tr -d "'"; }
 keep() { [ -n "$(saved "$1")" ] || printf "%s='%s'\n" "$1" "$2" >> "$env_file"; }
-# forget_samples: the sample senders' IDs and tokens name rows of this trial's database, so
-# they go when it goes. Kept, the next trial would refuse everything its samples send.
+# forget_samples: the sample senders' IDs and tokens, and the command line's, name rows of this
+# trial's database, so they go when it goes. Kept, the next trial would refuse all that uses them.
 forget_samples() {
   [ -f "$env_file" ] || return 0
-  (umask 077 && grep -vE '^PROBECTL_TRIAL_((FLOW|DEVICE|LAPTOP)_ID|(OTLP|FLOW|DEVICE)_TOKEN)=' "$env_file" > "$env_file.new" || true)
+  (umask 077 && grep -vE '^PROBECTL_TRIAL_((FLOW|DEVICE|LAPTOP)_ID|(OTLP|FLOW|DEVICE|CLI)_TOKEN)=' "$env_file" > "$env_file.new" || true)
   mv "$env_file.new" "$env_file"
 }
 sql() { "${base[@]}" exec -T postgres psql -U probectl -d "$1" -qtA -v ON_ERROR_STOP=1; }
@@ -132,8 +133,19 @@ case "$command" in
     user="$(printf "SELECT id FROM users WHERE email='%s';" "$email" | sql probectl)"
     mint trial 7
     exit 0 ;;
+  cli)
+    running control || die "the trial is not running. Start it with ./scripts/trial.sh"
+    shift
+    docker image inspect probectl-cli-eval:dev >/dev/null 2>&1 || say "Compiling the command line. This happens once" >&2
+    docker build -q -t probectl-cli-eval:dev --build-arg COMPONENT=probectl -f deploy/docker/Dockerfile . >/dev/null ||
+      die "the command line could not be built. See: docker build --build-arg COMPONENT=probectl -f deploy/docker/Dockerfile ."
+    user="$(printf "SELECT id FROM users WHERE email='%s';" "$email" | sql probectl)"
+    keep PROBECTL_TRIAL_CLI_TOKEN "$([ -n "$(saved PROBECTL_TRIAL_CLI_TOKEN)" ] || mint trial-cli 365)"
+    PROBECTL_API_TOKEN="$(saved PROBECTL_TRIAL_CLI_TOKEN)" exec docker run --rm -i \
+      --network "container:$("${project[@]}" ps -q control)" -v probectl-eval_certs:/certs:ro \
+      -e PROBECTL_API_TOKEN -e PROBECTL_CA_FILE=/certs/ca.crt probectl-cli-eval:dev "$@" ;;
   browser | samples) running control || die "the trial is not running. Start it with ./scripts/trial.sh" ;;
-  *) sed -n '3,11p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '3,12p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
 command -v openssl >/dev/null || die "openssl is needed to make this trial's secrets."
 
@@ -254,6 +266,7 @@ Dashboards and Changes. Everything of theirs is named sample.")
 
   ./scripts/trial.sh samples  add routers, a laptop and a shop that send sample data
   ./scripts/trial.sh token    an API token for the CLI, the API or an MCP client
+  ./scripts/trial.sh cli ...  the command line, with nothing to install: cli test list
   ./scripts/trial.sh stop     stop it and keep the data
   ./scripts/trial.sh down     remove it with everything it stored
 TEXT

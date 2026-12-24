@@ -198,6 +198,7 @@ The other commands:
 | --- | --- |
 | `./scripts/trial.sh` | Starts it. Run it again after a `git pull` to move to the new code; your data stays |
 | `./scripts/trial.sh token` | Prints an API token, valid for 7 days, for the CLI, the API or an MCP client |
+| `./scripts/trial.sh cli test list` | Runs the CLI on the trial, with nothing to install. `cli help` lists its commands. The first time it is compiled in a container, which takes a minute or two |
 | `./scripts/trial.sh samples` | Adds the sample routers, laptop and shop. They come back with every later start |
 | `./scripts/trial.sh browser` | Adds an agent that renders pages in Chromium, for page and login tests (a 4 GB image) |
 | `./scripts/trial.sh stop` | Stops it and keeps the data |

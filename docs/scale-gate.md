@@ -526,7 +526,7 @@ that take longer each hour. A short run hides all of these.
 One command starts the load, records it and judges it:
 
 ```sh
-make soak                 # two hours, the run before a release
+make soak                 # two hours
 make soak DURATION=10m    # a rehearsal
 make soak DURATION=72h    # the endurance run on reference hardware
 ```
@@ -587,6 +587,8 @@ Record each soak here:
 | _pending_ | 2h | _to be recorded_ | — | — | — | — | — | — |
 | _pending_ | 72h | _to be recorded_ | — | — | — | — | — | — |
 
-A two-hour run proves the software. The 72-hour run on the hardware above
-proves the platform, and it has not been done: no machine of that size is
-available to this project yet.
+A two-hour run proves the software, and the 72-hour run on the hardware above
+proves the platform. **Neither has been done yet, so no release so far, v0.7.11
+included, has a soak behind it.** Every CI run holds the same load for a minute.
+The two-hour run waits for a machine that can be left alone for that long, the
+72-hour run for one of that size.

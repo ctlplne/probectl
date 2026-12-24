@@ -426,10 +426,11 @@ application holds no agent-update endpoint, artifact URL or executable.
 1. The **Agents** table is read-only evidence. `GET /v1/agents` joins each
    registry row to the tenant's newest rollout membership and derives one
    readiness state per agent ([`agentfleet.go`](../../internal/control/agentfleet.go)).
-   The console labels are Ready, Stale heartbeat, No heartbeat, Capability
-   unavailable, Version skew and Health unavailable; the API also reports
-   `identity_expired` and `identity_renewal_overdue`. Each row carries one next
-   safe action, which is advice only.
+   The console calls them Online, Offline, Never connected, Can do nothing, Other
+   version than the server, Certificate expired, Certificate not renewed and Health
+   unavailable. A row says more only when something is wrong: its button then names
+   the next safe action, which is advice only, and **Details** holds the rest. The
+   rollout column shows while an agent is in a rollout.
 2. **Staged rollout control** loads `GET /v1/rollouts` and shows every wave, its
    agent count, the digest pin, progress and halt evidence. You can Advance,
    Verify, Halt or Resume an existing plan. Each action opens a confirmation

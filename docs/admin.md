@@ -432,9 +432,10 @@ once a minute ([`agents.go`](../internal/store/agents.go) lines 213-235,
 [`tenantverify.go`](../internal/pipeline/tenantverify.go) lines 225-232,
 [`config.go`](../internal/agent/config.go) line 464).
 
-The **Agents** card on **Admin & Settings** shows per agent its health, version
-state, identity state and expiry, test-set sync, capabilities, rollout cohort,
-last failure and a next safe action. The **Add a test agent** and **Register
+The **Agents** card on **Admin & Settings** shows per agent its status, version
+and test-set sync, and a button that opens its details: the certificate and until
+when it is valid, what the agent can do, its rollout cohort, its last failure and
+the next safe action. The **Add a test agent** and **Register
 collector** buttons need `agent.write`
 ([`AdminPage.tsx`](../web/src/routes/admin/AdminPage.tsx)). The operator
 touchpoints:
