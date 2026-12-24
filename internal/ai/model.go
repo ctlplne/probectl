@@ -49,6 +49,8 @@ type SynthesisInput struct {
 	// IncidentID is the incident that the question is about, when it names one. Only the
 	// built-in model reads it; an adapter gets the question and the evidence.
 	IncidentID string
+	// IncidentAlone says that nothing but that incident was read.
+	IncidentAlone bool
 }
 
 // Synthesis is a model's structured answer. It is structured (not free text) on

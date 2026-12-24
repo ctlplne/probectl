@@ -101,7 +101,7 @@ func (BuiltinModel) Synthesize(_ context.Context, in SynthesisInput) (Synthesis,
 	}
 	ranked := rankRCAEvidence(evidence)
 	if in.IncidentID != "" {
-		if told, ok := incidentSynthesis(in.IncidentID, ranked); ok {
+		if told, ok := incidentSynthesis(in.IncidentID, ranked, in.IncidentAlone); ok {
 			return told, nil
 		}
 	}
@@ -184,7 +184,7 @@ func (BuiltinModel) Synthesize(_ context.Context, in SynthesisInput) (Synthesis,
 // another signal of the incident, or something recorded before the incident began. Without one the
 // answer says so, instead of calling the incident its own cause. It is not ok when no signal of
 // the incident in the evidence shows a fault.
-func incidentSynthesis(incidentID string, ranked []Evidence) (Synthesis, bool) {
+func incidentSynthesis(incidentID string, ranked []Evidence, alone bool) (Synthesis, bool) {
 	own := func(e Evidence) bool { return e.Fields["incident_id"] == incidentID }
 	noticed := -1
 	var began time.Time
@@ -220,7 +220,10 @@ func incidentSynthesis(incidentID string, ranked []Evidence) (Synthesis, bool) {
 		if look := alert.FirstCheck(describe(seen)); look != "" {
 			happened += " What to check first: " + look + "."
 		}
-		out.RootCause, out.Confidence = happened+" Nothing that was recorded before it explains it.", ConfidenceLow
+		if !alone {
+			happened += " Nothing that was recorded before it explains it."
+		}
+		out.RootCause, out.Confidence = happened, ConfidenceLow
 	} else {
 		likeliest := ranked[cause]
 		out.RootCause = "Most likely root cause: " + describe(likeliest) + ". " + happened
@@ -252,9 +255,16 @@ func incidentSynthesis(incidentID string, ranked []Evidence) (Synthesis, bool) {
 		}
 	}
 	out.Silent = silentPlanes(planes)
-	out.RootCause += silenceSentence(out.Silent)
+	if alone {
+		out.RootCause += incidentAlone
+	} else {
+		out.RootCause += silenceSentence(out.Silent)
+	}
 	return out, true
 }
+
+// incidentAlone stands where an answer would say what was silent: nobody asked.
+const incidentAlone = " Nothing else was looked at, because the incident names no address or host to look for."
 
 // Stable ranking: score, then most-recent first, then ID for determinism.
 func rankRCAEvidence(evidence []Evidence) []Evidence {

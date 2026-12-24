@@ -178,15 +178,6 @@ func (s *Server) changeWindow() time.Duration {
 	return s.cfg.ChangeCorrelationWindow
 }
 
-// incidentRange lets a question about an incident look at what changed before it began, as
-// the page of the incident does. Everything else keeps to the range that was asked for.
-func (s *Server) incidentRange(subject map[string]string, r ai.TimeRange) ai.TimeRange {
-	if subject["incident_id"] == "" || r.Start.IsZero() {
-		return r
-	}
-	return r.WithChangeStart(r.Start.Add(-s.changeWindow()))
-}
-
 // handleIncidentChanges returns the change events correlated to an incident —
 // recent changes that share the incident's target/prefix within the correlation
 // window, ranked as candidate causes (the "what changed" view, fed to RCA).

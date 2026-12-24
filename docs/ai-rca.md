@@ -93,7 +93,18 @@ part in this decision.
 
 **What happens inside.** A **planner** turns free text into **typed queries**:
 values with fixed fields (which data family, which subject, which time window),
-not strings an AI wrote. The planner is `HeuristicPlanner`
+not strings an AI wrote.
+
+A question about an incident is first turned into one about what the incident
+concerns ([`incident_question.go`](../internal/ai/incident_question.go),
+`aboutIncident`). It is about an incident when it carries an `incident_id`, says
+"latest incident" or "most recent incident", or repeats a part of an incident's
+title: "Why is the shop checkout failing?". probectl reads that incident with the
+caller's permissions, then plans with its target and prefix and the time that it
+lasted. Without such an incident, or when the question names an address itself,
+the question stays as it was asked.
+
+The planner is `HeuristicPlanner`
 ([`planner.go`](../internal/ai/planner.go) line 71). It does four things in
 order:
 
@@ -109,7 +120,7 @@ order:
    ([`planner.go`](../internal/ai/planner.go), `planRange`). A question about an
    incident looks at the time that the incident lasted, and also at what changed
    before it, as far back as `PROBECTL_CHANGE_CORRELATION_WINDOW` (24 hours by default)
-   ([`change.go`](../internal/control/change.go), `incidentRange`).
+   ([`incident_question.go`](../internal/ai/incident_question.go)).
 3. It picks the [planes](glossary.md#telemetry-plane) to read from the words in the question. A plane
    here is one family of evidence, such as metrics, routing events or change
    records. The match is a plain substring test on the lower-cased question, so
@@ -142,14 +153,15 @@ Four rules narrow the plan further:
   ([`planner.go`](../internal/ai/planner.go) lines 115-126; test
   `TestPlannerTopologySkippedWithoutSubject`).
 - The phrases "latest incident" and "most recent incident" select only the
-  caller's most recently active incident and its correlated signals. They do
-  not read unrelated changes or metrics. An explicit `incident_id`, `target`,
+  caller's most recently active incident. An explicit `incident_id`, `target`,
   `prefix` or `node` takes precedence
   ([`planner.go`](../internal/ai/planner.go) lines 89-95; test
   `TestAnalyzeLatestIncidentDoesNotFallbackToUnrelatedEvidence`). With no
   authorized incident the answer is "insufficient evidence".
-- An `incident_id` with no other anchor reads incidents only, so a stale or
-  foreign ID cannot pull in unrelated evidence
+- An incident that names no address or host, such as one about the traffic of a
+  router, is read alone, and the answer says that nothing else was looked at. So
+  is an `incident_id` that no incident of the caller has: a stale or foreign ID
+  cannot pull in unrelated evidence
   ([`planner.go`](../internal/ai/planner.go) lines 96-102).
 - A `path_test_id` subject reads only the path-health metrics source
   ([`planner.go`](../internal/ai/planner.go) lines 104-107).

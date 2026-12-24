@@ -161,6 +161,7 @@ func buildAnalyzerWithPolicyLoader(
 	return ai.NewAnalyzer(buildEngineWithPolicyLoader(cfg, pool, policyLoader, sources...),
 		ai.WithModel(buildModel(cfg, log)),
 		ai.WithMaxEvidence(cfg.AIMaxEvidence),
+		ai.WithChangeLookback(cfg.ChangeCorrelationWindow),
 		// U-048: process-wide concurrency backstop (fail-fast 429), effective
 		// even when no fairness gate is configured.
 		ai.WithMaxConcurrent(cfg.AIMaxConcurrent),
@@ -307,7 +308,7 @@ func (s incidentEntitiesSource) QueryEntities(ctx context.Context, tenant string
 			rows = append(rows, ai.Row{
 				"id": inc.ID, "kind": "incident", "plane": "incident",
 				"severity": string(inc.Severity), "title": inc.Title,
-				"target": inc.Target, "prefix": inc.Prefix, "occurred_at": inc.LastSeenAt,
+				"target": inc.Target, "prefix": inc.Prefix, "started_at": inc.StartedAt, "occurred_at": inc.LastSeenAt,
 			})
 			full, err := (store.Incidents{}).Get(ctx, sc, inc.ID)
 			if err != nil || full == nil {
@@ -434,7 +435,7 @@ func (s *Server) handleAIAsk(w http.ResponseWriter, r *http.Request) error {
 		}
 		defer release()
 	}
-	ans, err := s.answerQuestion(analysisCtx, r, p, ai.Question{Text: q, Subject: req.Subject, Range: s.incidentRange(req.Subject, queryRange)})
+	ans, err := s.answerQuestion(analysisCtx, r, p, ai.Question{Text: q, Subject: req.Subject, Range: queryRange})
 	if err != nil {
 		if errors.Is(err, ai.ErrNoTenant) {
 			return apierror.Unauthorized("authentication required")

@@ -90,6 +90,8 @@ type Analyzer struct {
 	maxEvidence int
 	newID       func() string
 
+	changeLookback time.Duration
+
 	// sem caps concurrent Analyze calls process-wide (U-048): a default
 	// backstop so a burst of AI calls cannot exhaust the control plane even
 	// when no per-tenant fairness gate is configured. Fail-fast: a saturated
@@ -142,8 +144,11 @@ func NewAnalyzer(engine *Engine, opts ...AnalyzerOption) *Analyzer {
 		planner:     HeuristicPlanner{},
 		maxEvidence: 50,
 		newID:       defaultIDGen,
-		sem:         make(chan struct{}, DefaultMaxConcurrent),
-		log:         slog.New(slog.DiscardHandler),
+
+		changeLookback: changeLookback,
+
+		sem: make(chan struct{}, DefaultMaxConcurrent),
+		log: slog.New(slog.DiscardHandler),
 	}
 	for _, o := range opts {
 		o(a)
@@ -201,7 +206,10 @@ func (a *Analyzer) Analyze(ctx context.Context, p *auth.Principal, q Question) (
 	start := time.Now()
 
 	// 1. Plan deterministically (probectl code, never the model).
+	q = a.aboutIncident(ctx, p, q)
 	queries := a.planner.Plan(q)
+	// An incident without an address is read alone: there is nothing to look for elsewhere.
+	alone := len(queries) == 1 && queries[0].Domain == DomainEntities && q.Subject["incident_id"] != ""
 	investigationPlan := a.investigationPlan(q, queries)
 
 	// 2. Gather evidence via the engine. Domains the caller cannot read
@@ -252,7 +260,7 @@ func (a *Analyzer) Analyze(ctx context.Context, p *auth.Principal, q Question) (
 	// 3. Synthesize over the gathered evidence (the model has no tools). A
 	// REMOTE model is gated on the tenant's egress consent and audited
 	// (U-013); the air-gapped builtin and loopback local models skip both.
-	in := SynthesisInput{Question: q.Text, Evidence: evidence, IncidentID: q.Subject["incident_id"]}
+	in := SynthesisInput{Question: q.Text, Evidence: evidence, IncidentID: q.Subject["incident_id"], IncidentAlone: alone}
 	if err := CheckCurrentEvidence(ctx); err != nil {
 		return Answer{}, err
 	}
@@ -344,7 +352,7 @@ func (a *Analyzer) Analyze(ctx context.Context, p *auth.Principal, q Question) (
 	if len(seenPlanes) == 1 && len(syn.Silent) > 0 && syn.Confidence == ConfidenceHigh {
 		syn.Confidence = ConfidenceMedium
 	}
-	if len(syn.Silent) > 0 && !strings.Contains(syn.RootCause, silenceIsNoProof) {
+	if len(syn.Silent) > 0 && !strings.Contains(syn.RootCause, silenceIsNoProof) && !strings.HasSuffix(syn.RootCause, incidentAlone) {
 		syn.RootCause += silenceSentence(syn.Silent)
 	}
 

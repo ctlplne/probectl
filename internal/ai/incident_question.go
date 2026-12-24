@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: BUSL-1.1
+//
+// Use of this source code is governed by the Business Source License 1.1
+// in the LICENSE file at the root of this repository; on its Change Date
+// each version converts to the Mozilla Public License 2.0.
+
+package ai
+
+import (
+	"context"
+	"maps"
+	"net/netip"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/ctlplne/probectl/internal/auth"
+)
+
+// changeLookback is how long before an incident a change is still a suspect, unless configured.
+const changeLookback = 24 * time.Hour
+
+// WithChangeLookback sets how long before an incident a change is still a suspect.
+func WithChangeLookback(d time.Duration) AnalyzerOption {
+	return func(a *Analyzer) {
+		if d > 0 {
+			a.changeLookback = d
+		}
+	}
+}
+
+// aboutIncident turns a question about an incident into one about what the incident concerns and
+// the time that it lasted, so that the answer rests on what the page of the incident shows. The
+// question names the incident by its ID, asks for the latest one, or repeats a part of its title,
+// as in "Why is the shop checkout failing?". The incident is read like all other evidence, from the
+// caller's own tenant and with the caller's permissions. Without one, or when the question names an
+// address itself, it stays as it was asked.
+func (a *Analyzer) aboutIncident(ctx context.Context, p *auth.Principal, q Question) Question {
+	subject := extractSubject(q)
+	if subject["target"] == "" && subject["prefix"] == "" && subject["node"] == "" && subject["path_test_id"] == "" {
+		q = a.anchored(ctx, p, q, subject["incident_id"])
+	}
+	if q.Subject["incident_id"] != "" && !q.Range.Start.IsZero() && q.Range.changeStart.IsZero() {
+		q.Range = q.Range.WithChangeStart(q.Range.Start.Add(-a.changeLookback))
+	}
+	return q
+}
+
+func (a *Analyzer) anchored(ctx context.Context, p *auth.Principal, q Question, id string) Question {
+	read := Query{Domain: DomainEntities, Selector: map[string]string{}, Range: planRange(q.Range), Limit: 1}
+	byTitle := false
+	switch {
+	case id != "":
+		read.Selector["incident_id"] = id
+	case reLatestIncident.MatchString(strings.ToLower(q.Text)):
+		read.Selector["latest_incident"] = "true"
+	default:
+		byTitle, read.Limit = true, 50
+	}
+	found, err := a.engine.Query(ctx, p, read)
+	if err != nil {
+		return q // the plan reads it again and says why it could not
+	}
+	var about Row
+	longest := 1
+	for _, row := range found.Rows { // the newest comes first
+		if row["kind"] != "incident" || id != "" && row["id"] != id {
+			continue
+		}
+		if !byTitle {
+			about = row
+			break
+		}
+		if run := sharedWords(q.Text, strField(row, "title")); run > longest && onNetwork(strField(row, "target")) {
+			about, longest = row, run
+		}
+	}
+	if about == nil || strField(about, "id") == "" {
+		return q
+	}
+	q.Subject = maps.Clone(q.Subject)
+	if q.Subject == nil {
+		q.Subject = map[string]string{}
+	}
+	q.Subject["incident_id"] = strField(about, "id")
+	if target := strField(about, "target"); onNetwork(target) {
+		q.Subject["target"] = target
+	}
+	if prefix := strField(about, "prefix"); prefix != "" {
+		q.Subject["prefix"] = prefix
+	}
+	began, last := timeField(about, "started_at"), timeField(about, "occurred_at")
+	if q.Range.Start.IsZero() && q.Range.End.IsZero() && !began.IsZero() && !last.Before(began) {
+		q.Range.Start, q.Range.End = began, last
+	}
+	return q
+}
+
+// onNetwork tells whether a target is an address or a host name. A rule also keeps an incident
+// under a key of its own, which nothing else was recorded under.
+func onNetwork(target string) bool {
+	host := strings.ToLower(subjectHost(target))
+	if _, err := netip.ParseAddr(host); err == nil {
+		return true
+	}
+	return host != "" && reHost.FindString(host) == host
+}
+
+// commonWords name no incident by themselves.
+var commonWords = func() map[string]bool {
+	out := map[string]bool{}
+	for _, word := range strings.Fields("a an and are at be by did do does down fail failed failing fails for from has have in incident is it last not now of on or over slow test tests that the there this to up was what when where which why with") {
+		out[word] = true
+	}
+	return out
+}()
+
+// sharedWords is the length of the longest run of words that a question and a title share. A run of
+// common words alone counts for nothing.
+func sharedWords(question, title string) int {
+	split := func(s string) []string {
+		return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+	}
+	asked, named, longest := split(question), split(title), 0
+	for i := range asked {
+		for j := range named {
+			run, says := 0, false
+			for i+run < len(asked) && j+run < len(named) && asked[i+run] == named[j+run] {
+				says = says || !commonWords[asked[i+run]]
+				run++
+			}
+			if says {
+				longest = max(longest, run)
+			}
+		}
+	}
+	return longest
+}
