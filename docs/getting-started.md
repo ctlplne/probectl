@@ -181,9 +181,9 @@ What to try first:
 3. **New test** again: type **Web address**, target `https://example.com/checkout`. That page
    does not exist, so the test fails. After two failed runs, about two minutes, the default
    **Test failing** [alert](glossary.md#alert) fires and opens an
-   [incident](glossary.md#incident). Open it and choose **Explain this incident**.
-   [Alerting](alerting.md#channels) shows how to send alerts to Slack, Teams, PagerDuty,
-   Opsgenie or your own webhook.
+   [incident](glossary.md#incident). Open it and choose **Explain this incident**. With the
+   samples added, it names their release as a suspect. [Alerting](alerting.md#channels)
+   shows how to send alerts to Slack, Teams, PagerDuty, Opsgenie or your own webhook.
 4. **Ask**, with "What caused the latest incident?": the built-in assistant
    answers with its evidence, and sends nothing anywhere.
 5. **Admin → Data & retention → AI outside probectl**, then connect your own AI

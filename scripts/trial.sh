@@ -65,11 +65,12 @@ work_token() {
   [ -n "$(saved "$1")" ] ||
     keep "$1" "$(api POST /v1/api-tokens '{"name":"'"$2"'","scopes":["'"$3"'"],"expires_in_hours":8760}' | field token)"
 }
-# sample_change TITLE: tells probectl of a change at the sample shop, signed as a deploy tool would.
+# sample_change TITLE: tells probectl of a change at the site that the first web test asks, signed as a
+# deploy tool would. A test of a page there that fails later finds it among the suspects.
 sample_change() {
   local ts body
   ts="$(date +%s)"
-  body='{"title":"'"$1"'","kind":"deploy","target":"shop.sample.example"}'
+  body='{"title":"'"$1"'","kind":"deploy","target":"example.com"}'
   { printf 'header = "X-Probectl-Signature: sha256=%s"\n' "$(printf '%s.%s' "$ts" "$body" | openssl dgst -sha256 -hmac "$(saved PROBECTL_TRIAL_CHANGE_SECRET)" | sed 's/^.*= *//')"
     printf 'data = "%s"\n' "$(printf '%s' "$body" | sed 's/[\\"]/\\&/g')"
   } | "${stack[@]}" --progress quiet --profile tools run --rm -T --no-deps --entrypoint curl viewer -fsS --max-time 20 --cacert /certs/ca.crt -K - \
