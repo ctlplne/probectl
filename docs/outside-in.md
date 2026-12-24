@@ -3,7 +3,7 @@
 > - **Kind:** Concept
 > - **What it is:** The model for testing a service from places that act like users, partners, branch offices or cloud regions, using probes you own, and for proving which of those places have fresh evidence.
 > - **Why it exists:** A hosted outside-in service (as described for other products, unverified here) rents you probe points that its vendor owns. probectl does not operate a global probe fleet, so coverage is only as wide as the places where you run a [sensor](glossary.md#sensor). This page explains how to label those places, how the coverage map reports gaps instead of hiding them, and what leaves your network when you add public data.
-> - **Use it when:** You plan vantage points, read the Owned-vantage coverage panel, assemble proof of coverage for a review, or ask whether an outside-in feature calls out to the internet.
+> - **Use it when:** You plan vantage points, read the panel **Where your tests look from**, assemble proof of coverage for a review, or ask whether an outside-in feature calls out to the internet.
 > - **Read before:** [Active testing](features/active-testing.md) — what a test and a result are, and [Deploying agents](deploying-agents.md) — how a sensor enrolls into a [tenant](glossary.md#tenant).
 > - **Read after:** [Internet-outage view](features/open-data-and-outage.md) — how public outage data joins your results, and [Provider plane](provider-plane.md) — how an [MSP](glossary.md#msp) hosts many tenants.
 
@@ -123,7 +123,7 @@ branch probe of an internal service needs that override.
 
 ## Native coverage cockpit
 
-Targets → **Owned-vantage coverage** is the read-only coverage map for owned-vantage monitoring
+Targets → **Where your tests look from** is the read-only coverage map for owned-vantage monitoring
 ([`CoveragePanel.tsx`](../web/src/routes/CoveragePanel.tsx) line 281). It is
 served by `GET /v1/coverage/vantages` (permissions `test.read` and `agent.read`:
 [`v1.go`](../internal/control/v1.go) line 54, [`coverage.go`](../internal/control/coverage.go) line 484)
@@ -144,6 +144,10 @@ where you defined no test gets no row, so the [API](glossary.md#api) cannot list
 forgot; the review table below is where you record that gap.
 
 ### Coverage status
+
+The page says it in words: `uncovered` is **Nobody looks**, `stale` **Answers are old**,
+`non_redundant` **From one place only**, `covered` **From two places or more** and `unknown`
+**Not known**.
 
 | `status` | Meaning | Rule |
 | --- | --- | --- |
@@ -186,7 +190,7 @@ Rules that follow from the code:
 
 ### Execution cadence
 
-Each row also carries `execution_cadence`. It is a separate proof, not another
+Each row also carries `execution_cadence`, the column **On time**. It is a separate proof, not another
 status color: did the exact test keep producing its configured rounds? To get
 one, the result must carry the server's test ID. Central tests stamp it
 themselves; for a test in a sensor's local YAML, copy the ID from
@@ -221,7 +225,7 @@ installed now, and nothing here assigns or rebalances work.
 
 ### Cross-plane coverage debt
 
-Targets → **Cross-plane coverage debt** ([`CoveragePanel.tsx`](../web/src/routes/CoveragePanel.tsx)
+Targets → **What nothing watches yet** ([`CoveragePanel.tsx`](../web/src/routes/CoveragePanel.tsx)
 line 632) is served by `GET /v1/coverage/debt` and `probectl coverage debt --json`. It needs
 `test.read`, `agent.read` and `topology.read`
 ([`coverage_debt.go`](../internal/control/coverage_debt.go) lines 441-446). It

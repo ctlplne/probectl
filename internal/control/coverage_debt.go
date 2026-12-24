@@ -140,12 +140,12 @@ func buildCoverageDebt(
 				State: "unknown", StaleAfterSeconds: int(coverageDebtStaleAfter.Seconds()),
 				EvidenceBasis: "no_exact_entity_correlation",
 				NextAction: coverageDebtAction{
-					Kind: "navigate", Label: "Inspect topology", Href: "/topology",
+					Kind: "navigate", Label: "Open the map", Href: "/topology",
 				},
 			}
 			if entity.kind == "site" {
 				item.NextAction = coverageDebtAction{
-					Kind: "navigate", Label: "Inspect tests", Href: "/targets",
+					Kind: "navigate", Label: "See the tests", Href: "/targets",
 				}
 			}
 			if plane == "synthetic" && entity.kind == "site" {

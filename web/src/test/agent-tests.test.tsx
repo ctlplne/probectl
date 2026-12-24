@@ -113,7 +113,7 @@ describe('agent-to-agent tests', () => {
       })
     })
     renderApp('/targets', { me: { permissions: ['test.read', 'agent.read'] } })
-    const table = await screen.findByRole('table', { name: 'Owned-vantage coverage matrix' })
+    const table = await screen.findByRole('table', { name: 'Places and the tests that they run' })
     expect(await within(table).findByText('agent-1')).toBeInTheDocument()
     expect(within(table).queryByText(AGENT_1)).not.toBeInTheDocument()
   })

@@ -543,7 +543,7 @@ function apiPayload(path, method, pagePath = "") {
           },
           next_action: {
             kind: "author_test",
-            label: "Author another test",
+            label: "Test from another place",
             href: "/targets?create=test",
           },
         },
@@ -576,7 +576,7 @@ function apiPayload(path, method, pagePath = "") {
           },
           next_action: {
             kind: "enroll_vantage",
-            label: "Enroll or restore a vantage",
+            label: "Add or restore an agent",
             href: "/admin",
           },
         },

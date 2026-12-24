@@ -28,6 +28,7 @@ import {
   useCoverageMatrix,
   type CoverageDebtItem,
   type CoverageDebtPlane,
+  type CoverageDebtProducer,
   type CoverageDebtState,
   type CoverageMatrixItem,
   type CoverageStatus,
@@ -44,11 +45,11 @@ import styles from './pages.module.css'
 import { FilterBar } from './listControls'
 
 const statusLabels: Record<CoverageStatus, string> = {
-  unknown: 'Unknown',
-  uncovered: 'Uncovered',
-  stale: 'Stale',
-  non_redundant: 'Non-redundant',
-  covered: 'Covered',
+  unknown: 'Not known',
+  uncovered: 'Nobody looks',
+  stale: 'Answers are old',
+  non_redundant: 'From one place only',
+  covered: 'From two places or more',
 }
 
 const statusTones: Record<CoverageStatus, BadgeTone> = {
@@ -102,6 +103,9 @@ function formatCadenceDuration(seconds: number, locale: string, t: I18nContextVa
   return t('coverage.cadence.duration.seconds', { count: formatInteger(seconds, locale) })
 }
 
+const agentsReady = (item: CoverageMatrixItem) =>
+  `${item.ready_agent_count} of ${item.agent_count} ${item.agent_count === 1 ? 'agent' : 'agents'} ready`
+
 function CadenceReceipt({ item }: { item: CoverageMatrixItem }) {
   const navigate = useNavigate()
   const { locale, t } = useI18n()
@@ -118,7 +122,9 @@ function CadenceReceipt({ item }: { item: CoverageMatrixItem }) {
   return (
     <span className={styles.fleetCell} data-cadence-receipt data-test-id={item.test_id}>
       <StatusDot tone={cadenceTones[cadence.state]} label={t(cadenceLabelKeys[cadence.state])} />
-      <small>{t(cadenceReasonKeys[cadence.reason])}</small>
+      {cadence.state === 'on_cadence' ? null : (
+        <small>{t(cadenceReasonKeys[cadence.reason])}</small>
+      )}
       <small>
         {t('coverage.cadence.rounds', { observed, expected })} ·{' '}
         {t(
@@ -216,14 +222,14 @@ export function CoveragePanel({
               {item.next_action.label}
             </Button>
           ) : (
-            <Badge tone="success">No gap</Badge>
+            <Badge tone="success">Nothing to do</Badge>
           )}
         </span>
       ),
     },
     {
       key: 'location',
-      header: 'Owned vantage',
+      header: 'Place',
       render: (item) => (
         <span className={styles.fleetCell}>
           <strong>{item.site}</strong>
@@ -236,14 +242,14 @@ export function CoveragePanel({
                   ? 'warning'
                   : 'danger'
             }
-            label={`${item.agent_readiness} · ${item.ready_agent_count}/${item.agent_count} ready`}
+            label={agentsReady(item)}
           />
         </span>
       ),
     },
     {
       key: 'target',
-      header: 'Probe / target',
+      header: 'Test',
       render: (item) => (
         <span className={styles.fleetCell}>
           <strong>{item.test_name}</strong>
@@ -254,19 +260,23 @@ export function CoveragePanel({
     },
     {
       key: 'evidence',
-      header: 'Evidence',
+      header: 'Last answer',
       render: (item) => (
         <span className={styles.fleetCell}>
           {item.last_evidence_at ? (
             <DateTime value={item.last_evidence_at} />
           ) : item.status === 'unknown' ? (
-            'Unknown'
+            'Not known'
           ) : (
             'Never'
           )}
           <small>
-            {item.independent_vantage_count}{' '}
-            {item.independent_vantage_count === 1 ? 'independent vantage' : 'independent vantages'}
+            {t(
+              item.independent_vantage_count === 1
+                ? 'coverage.cadence.independentVantage.one'
+                : 'coverage.cadence.independentVantage.other',
+              { count: formatInteger(item.independent_vantage_count, locale) },
+            )}
           </small>
         </span>
       ),
@@ -286,8 +296,8 @@ export function CoveragePanel({
     <>
       <Card data-targets-coverage>
         <CardHeader
-          title="Owned-vantage coverage"
-          description="Local agent labels × enabled tests × recent evidence. Region and site are operator-declared; no geolocation or external service is used."
+          title="Where your tests look from"
+          description="Each test with the places that run it, and how fresh its last answer is. A place is the region and the site that you gave an agent."
           actions={
             data ? (
               <span className={styles.fleetBadges}>
@@ -302,19 +312,18 @@ export function CoveragePanel({
                     { count: formatInteger(cadenceGapCount, locale) },
                   )}
                 </Badge>
-                <Badge tone="neutral">{data.items.length} matrix rows</Badge>
               </span>
             ) : null
           }
         />
         <CardBody>
           {isPending ? (
-            <LoadingState label="Deriving tenant coverage…" />
+            <LoadingState label="Working out where your tests look from…" />
           ) : isError ? (
             <HonestDataState
               state={classifySurfaceTruth({ error })}
-              producer="Owned-vantage coverage query"
-              producerReadiness={`The server did not return an authoritative tenant-scoped matrix: ${error?.message ?? 'request failed'}`}
+              producer="Where your tests look from"
+              producerReadiness={`The server did not answer: ${error?.message ?? 'request failed'}`}
               lastSuccessfulIngest={null}
               coverageLimitation="Agent placement, test definitions, and evidence recency are not shown while this read is unavailable."
               action={
@@ -326,8 +335,8 @@ export function CoveragePanel({
           ) : (data?.items.length ?? 0) === 0 ? (
             <HonestDataState
               state="ready-no-data"
-              producer="Owned-vantage coverage query"
-              producerReadiness="Ready; no enabled test definitions produced matrix rows"
+              producer="Where your tests look from"
+              producerReadiness="Ready; no test is switched on yet"
               lastSuccessfulIngest={null}
               coverageLimitation="Coverage cannot be measured until at least one synthetic test is enabled."
               action={
@@ -347,35 +356,33 @@ export function CoveragePanel({
             <>
               {!data?.evidence_running ? (
                 <p role="status" className={styles.fleetNotice}>
-                  Result evidence is not wired on this control-plane instance. Rows remain
-                  uncovered; they are not presented as healthy.
+                  This server keeps no recent results, so nobody can say whether these tests answer.
                 </p>
               ) : null}
               {data?.truncated ? (
                 <p role="status" className={styles.fleetNotice}>
-                  Candidate scan reached its {data.candidate_limit}-row safety bound. Refine the
-                  tenant inventory before treating this snapshot as complete.
+                  There are more than {data.candidate_limit} rows, and only that many are shown.
                 </p>
               ) : null}
               {data?.evidence_truncated ? (
                 <p role="status" className={styles.fleetNotice}>
-                  The tenant evidence store reached its 5,000-series safety bound. Rows with no
-                  retained result are unknown until fresh exact-test evidence arrives.
+                  There are more results than the server keeps at hand. A test without one here may
+                  still answer: the next round shows it.
                 </p>
               ) : null}
               <FilterBar>
                 <Field
-                  label="Find coverage"
+                  label="Find a place or a test"
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
-                  placeholder="site, region, probe, target"
+                  placeholder="site, region, test, target"
                 />
                 <Select
-                  label="Coverage state"
+                  label="Looked at"
                   value={status}
                   onChange={(event) => setStatus(event.target.value as CoverageStatus | 'all')}
                   options={[
-                    { value: 'all', label: 'All coverage states' },
+                    { value: 'all', label: 'All' },
                     ...Object.entries(statusLabels).map(([value, label]) => ({ value, label })),
                   ]}
                 />
@@ -391,14 +398,14 @@ export function CoveragePanel({
               </FilterBar>
               <div className={styles.coverageDesktop}>
                 <Table
-                  caption="Owned-vantage coverage matrix"
+                  caption="Places and the tests that they run"
                   columns={columns}
                   rows={filtered}
                   rowKey={(item) => `${item.test_id}:${item.region}:${item.site}`}
                   empty={
                     <EmptyState
-                      title="No coverage rows match these filters"
-                      description="Clear or change the local filters; no server data was deleted."
+                      title="Nothing matches these filters"
+                      description="Clear or change them to see the rest."
                       action={
                         <Button
                           variant="secondary"
@@ -450,7 +457,7 @@ export function CoveragePanel({
                           {item.next_action.label}
                         </Button>
                       ) : (
-                        <Badge tone="success">No gap</Badge>
+                        <Badge tone="success">Nothing to do</Badge>
                       )}
                     </div>
                     <div className={styles.coverageRecordGroup}>
@@ -466,7 +473,7 @@ export function CoveragePanel({
                               ? 'warning'
                               : 'danger'
                         }
-                        label={`${item.agent_readiness} · ${item.ready_agent_count}/${item.agent_count} ready`}
+                        label={agentsReady(item)}
                       />
                     </div>
                     <div
@@ -497,8 +504,8 @@ export function CoveragePanel({
                 {filtered.length === 0 ? (
                   <li>
                     <EmptyState
-                      title="No coverage rows match these filters"
-                      description="Clear or change the local filters; no server data was deleted."
+                      title="Nothing matches these filters"
+                      description="Clear or change them to see the rest."
                       action={
                         <Button
                           variant="secondary"
@@ -525,10 +532,10 @@ export function CoveragePanel({
 }
 
 const debtStateLabels: Record<CoverageDebtState, string> = {
-  uncovered: 'Uncovered',
-  stale: 'Stale',
-  unknown: 'Unknown',
-  covered: 'Covered',
+  uncovered: 'Nothing seen',
+  stale: 'Old',
+  unknown: 'Not known',
+  covered: 'Seen lately',
 }
 
 const debtStateTones: Record<CoverageDebtState, BadgeTone> = {
@@ -539,12 +546,32 @@ const debtStateTones: Record<CoverageDebtState, BadgeTone> = {
 }
 
 const debtPlaneLabels: Record<CoverageDebtPlane, string> = {
-  synthetic: 'Synthetic',
-  path: 'Path',
-  flow: 'Flow / eBPF',
-  routing: 'Routing / BGP',
-  device: 'Device telemetry',
+  synthetic: 'Tests',
+  path: 'Paths',
+  flow: 'Traffic',
+  routing: 'Routes',
+  device: 'Devices',
 }
+
+/** What the last sighting rests on, or why there is none. A reason without words here shows itself. */
+const BASIS_WORDS: Record<string, string> = {
+  latest_test_result: 'a test result',
+  no_exact_entity_correlation: 'no measurement names it',
+  producer_unwired: 'this server does not collect that',
+  result_evidence_truncated: 'more results than are kept at hand',
+  candidate_scan_truncated: 'more rows than are read',
+  future_evidence_timestamp: 'a result from the future: check the clock of its agent',
+}
+
+const PRODUCER_WORDS: Record<CoverageDebtProducer['status'], string> = {
+  observed: 'seen',
+  idle: 'set up, nothing seen yet',
+  unregistered: 'not set up',
+  unwired: 'not collected here',
+}
+
+const producerWords = ({ status, evidence_count }: CoverageDebtProducer) =>
+  `${PRODUCER_WORDS[status]}${evidence_count > 0 ? ` (${evidence_count})` : ''}`
 
 function formatEvidenceAge(seconds: number): string {
   if (seconds < 60) return `${seconds}s old`
@@ -584,7 +611,7 @@ function CoverageDebtPanel({ canCreateTest }: { canCreateTest: boolean }) {
   const columns: Column<CoverageDebtItem>[] = [
     {
       key: 'state',
-      header: 'Debt state',
+      header: 'State',
       render: (item) => (
         <span className={styles.fleetCell}>
           <StatusDot tone={debtStateTones[item.state]} label={debtStateLabels[item.state]} />
@@ -594,7 +621,7 @@ function CoverageDebtPanel({ canCreateTest }: { canCreateTest: boolean }) {
     },
     {
       key: 'entity',
-      header: 'Known entity / site',
+      header: 'What',
       render: (item) => (
         <span className={styles.fleetCell}>
           <strong>{item.label || item.entity_id}</strong>
@@ -611,22 +638,26 @@ function CoverageDebtPanel({ canCreateTest }: { canCreateTest: boolean }) {
     },
     {
       key: 'evidence',
-      header: 'Exact local evidence',
+      header: 'Last seen',
       render: (item) => (
         <span className={styles.fleetCell}>
-          {item.observed_at ? <DateTime value={item.observed_at} /> : 'No exact evidence'}
+          {item.observed_at ? <DateTime value={item.observed_at} /> : 'Never'}
           <small>
-            {item.evidence_age_seconds === undefined
-              ? item.evidence_basis
-              : `${formatEvidenceAge(item.evidence_age_seconds)} · ${item.evidence_basis}`}
+            {[
+              item.evidence_age_seconds === undefined
+                ? ''
+                : formatEvidenceAge(item.evidence_age_seconds),
+              BASIS_WORDS[item.evidence_basis] ?? item.evidence_basis.replace(/_/g, ' '),
+            ]
+              .filter(Boolean)
+              .join(', ')}
           </small>
-          {item.evidence_ref ? <code>{item.evidence_ref}</code> : null}
         </span>
       ),
     },
     {
       key: 'pivot',
-      header: 'Read-only pivot',
+      header: <span className="sr-only">Where to look</span>,
       render: (item) => (
         <Button size="sm" variant="secondary" onClick={() => void navigate(item.next_action.href)}>
           {item.next_action.label}
@@ -643,59 +674,57 @@ function CoverageDebtPanel({ canCreateTest }: { canCreateTest: boolean }) {
   return (
     <Card data-targets-coverage-debt>
       <CardHeader
-        title="Cross-plane coverage debt"
-        description="Tenant-local sites and topology entities × five signal planes. Green requires fresh exact evidence; registration or topology presence alone never counts."
+        title="What nothing watches yet"
+        description="Your sites and what the map knows, and when each kind of measurement last saw them. Being on a list does not count: green needs a recent measurement."
         actions={
           data ? (
             <span className={styles.fleetBadges}>
-              <Badge tone={debtCount > 0 ? 'warning' : 'success'}>
-                {debtCount} {debtCount === 1 ? 'debt row' : 'debt rows'}
-              </Badge>
-              <Badge tone="neutral">{unknownCount} unknown</Badge>
+              <Badge tone={debtCount > 0 ? 'warning' : 'success'}>{debtCount} not watched</Badge>
+              <Badge tone="neutral">{unknownCount} not known</Badge>
             </span>
           ) : null
         }
       />
       <CardBody>
         {isPending ? (
-          <LoadingState label="Deriving cross-plane debt…" />
+          <LoadingState label="Working out what nothing watches…" />
         ) : isError ? (
           <HonestDataState
             state={classifySurfaceTruth({ error })}
-            producer="Cross-plane coverage-debt query"
-            producerReadiness={`The server did not return an authoritative tenant-scoped debt map: ${error?.message ?? 'request failed'}`}
+            producer="What nothing watches yet"
+            producerReadiness={`The server did not answer: ${error?.message ?? 'request failed'}`}
             lastSuccessfulIngest={null}
-            coverageLimitation="Entity, plane, and evidence-age rows are unavailable while this local read fails."
+            coverageLimitation="Until it does, nobody can say what is not watched."
             action={
               <Button variant="secondary" onClick={() => void refetch()}>
-                Retry debt query
+                Try again
               </Button>
             }
           />
         ) : (data?.items.length ?? 0) === 0 && (data?.partial_reasons?.length ?? 0) > 0 ? (
           <HonestDataState
             state="degraded"
-            producer="Cross-plane coverage-debt query"
+            producer="What nothing watches yet"
             producerReadiness={`Incomplete: ${(data?.partial_reasons ?? []).join('; ')}`}
             lastSuccessfulIngest={null}
-            coverageLimitation="No entity rows can be treated as an authoritative empty inventory while a required local producer is unavailable."
+            coverageLimitation="An empty list does not mean that everything is watched."
             action={
               <Button variant="secondary" onClick={() => void refetch()}>
-                Retry debt query
+                Try again
               </Button>
             }
           />
         ) : (data?.items.length ?? 0) === 0 ? (
           <HonestDataState
             state="ready-no-data"
-            producer="Cross-plane coverage-debt query"
-            producerReadiness={`Ready; no tenant-local sites or topology entities are known. Producer states: ${
+            producer="What nothing watches yet"
+            producerReadiness={`Ready; no site and nothing on the map is known yet. ${
               (data?.producers ?? [])
-                .map((producer) => `${debtPlaneLabels[producer.plane]} ${producer.status}`)
-                .join(', ') || 'not reported'
+                .map((producer) => `${debtPlaneLabels[producer.plane]}: ${producerWords(producer)}`)
+                .join(', ') || 'Nothing measures yet'
             }`}
             lastSuccessfulIngest={null}
-            coverageLimitation="Coverage cannot be derived until a local test/site or topology observation exists."
+            coverageLimitation="There is something to say once a test runs or something shows on the map."
             action={
               <div className={styles.permissionAction}>
                 <Button
@@ -713,11 +742,10 @@ function CoverageDebtPanel({ canCreateTest }: { canCreateTest: boolean }) {
           <>
             {(data?.partial_reasons?.length ?? 0) > 0 ? (
               <p role="status" className={styles.fleetNotice}>
-                Partial snapshot: {(data?.partial_reasons ?? []).join('; ')}. Unknown remains
-                unknown.
+                Not complete: {(data?.partial_reasons ?? []).join('; ')}.
               </p>
             ) : null}
-            <div className={styles.fleetBadges} aria-label="Signal producer readiness">
+            <div className={styles.fleetBadges} aria-label="What measures">
               {(data?.producers ?? []).map((producer) => (
                 <Badge
                   key={producer.plane}
@@ -729,46 +757,45 @@ function CoverageDebtPanel({ canCreateTest }: { canCreateTest: boolean }) {
                         : 'neutral'
                   }
                 >
-                  {debtPlaneLabels[producer.plane]}: {producer.status} · {producer.registered_count}{' '}
-                  registered · {producer.evidence_count} evidence
+                  {debtPlaneLabels[producer.plane]}: {producerWords(producer)}
                 </Badge>
               ))}
             </div>
             <FilterBar>
               <Field
-                label="Find debt entity"
+                label="Find a site or a thing"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder="entity, site, evidence basis"
+                placeholder="name, address, site"
               />
               <Select
-                label="Signal plane"
+                label="Measured by"
                 value={plane}
                 onChange={(event) => setPlane(event.target.value as CoverageDebtPlane | 'all')}
                 options={[
-                  { value: 'all', label: 'All signal planes' },
+                  { value: 'all', label: 'Anything' },
                   ...Object.entries(debtPlaneLabels).map(([value, label]) => ({ value, label })),
                 ]}
               />
               <Select
-                label="Debt state"
+                label="Seen"
                 value={state}
                 onChange={(event) => setState(event.target.value as CoverageDebtState | 'all')}
                 options={[
-                  { value: 'all', label: 'All debt states' },
+                  { value: 'all', label: 'All' },
                   ...Object.entries(debtStateLabels).map(([value, label]) => ({ value, label })),
                 ]}
               />
             </FilterBar>
             <Table
-              caption="Cross-plane coverage debt map"
+              caption="What each kind of measurement last saw"
               columns={columns}
               rows={filtered}
               rowKey={(item) => `${item.entity_id}:${item.plane}`}
               empty={
                 <EmptyState
-                  title="No debt rows match these filters"
-                  description="Clear or change the local filters; no server evidence was changed."
+                  title="Nothing matches these filters"
+                  description="Clear or change them to see the rest."
                   action={
                     <Button
                       variant="secondary"

@@ -2165,7 +2165,7 @@ export function fixtureFetch(
             },
             next_action: {
               kind: 'author_test',
-              label: 'Author another test',
+              label: 'Test from another place',
               href: '/targets?create=test',
             },
           },
@@ -2192,7 +2192,7 @@ export function fixtureFetch(
             stale_after_seconds: 300,
             evidence_basis: 'latest_test_result',
             evidence_ref: `${EDGE_DNS_TEST_ID}/agent-a`,
-            next_action: { kind: 'navigate', label: 'Inspect tests', href: '/targets' },
+            next_action: { kind: 'navigate', label: 'See the tests', href: '/targets' },
           },
           {
             entity_id: 'service:checkout',
@@ -2205,7 +2205,7 @@ export function fixtureFetch(
             stale_after_seconds: 900,
             evidence_basis: 'topology_flow_edge',
             evidence_ref: 'service:checkout|flow|service:payments',
-            next_action: { kind: 'navigate', label: 'Inspect topology', href: '/topology' },
+            next_action: { kind: 'navigate', label: 'Open the map', href: '/topology' },
           },
           {
             entity_id: 'service:checkout',
@@ -2215,7 +2215,7 @@ export function fixtureFetch(
             state: 'unknown',
             stale_after_seconds: 900,
             evidence_basis: 'no_exact_entity_correlation',
-            next_action: { kind: 'navigate', label: 'Inspect topology', href: '/topology' },
+            next_action: { kind: 'navigate', label: 'Open the map', href: '/topology' },
           },
         ],
         producers: [

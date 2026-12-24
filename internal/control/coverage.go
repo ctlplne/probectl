@@ -232,16 +232,16 @@ func buildCoverageMatrix(
 			switch {
 			case item.AgentCount == 0 || item.AgentReadiness == "unavailable":
 				item.NextAction = &coverageNextAction{
-					Kind: "enroll_vantage", Label: "Enroll or restore a vantage", Href: "/admin",
+					Kind: "enroll_vantage", Label: "Add or restore an agent", Href: "/admin",
 				}
 			case item.Status == "stale" || item.Status == "uncovered" || item.Status == "unknown":
 				item.NextAction = &coverageNextAction{
-					Kind: "inspect_test", Label: "Inspect test and result delivery",
+					Kind: "inspect_test", Label: "See the test",
 					Href: "/targets?test_id=" + url.QueryEscape(item.TestID) + "#tests",
 				}
 			default:
 				item.NextAction = &coverageNextAction{
-					Kind: "author_test", Label: "Author another test", Href: "/targets?create=test",
+					Kind: "author_test", Label: "Test from another place", Href: "/targets?create=test",
 				}
 			}
 		}

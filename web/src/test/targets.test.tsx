@@ -18,21 +18,19 @@ describe('Targets & Tests (live /v1/tests CRUD)', () => {
     renderApp('/targets')
 
     const debtMap = await screen.findByRole('table', {
-      name: /cross-plane coverage debt map/i,
+      name: 'What each kind of measurement last saw',
     })
-    expect(within(debtMap).getByText('Stale')).toBeInTheDocument()
-    expect(within(debtMap).getByText('Unknown')).toBeInTheDocument()
-    expect(within(debtMap).getByText('No exact evidence')).toBeInTheDocument()
-    expect(
-      screen.getByText(/routing \/ bgp: unregistered · 0 registered · 0 evidence/i),
-    ).toBeInTheDocument()
+    expect(within(debtMap).getByText('Old')).toBeInTheDocument()
+    expect(within(debtMap).getByText('Not known')).toBeInTheDocument()
+    expect(within(debtMap).getByText('Never')).toBeInTheDocument()
+    expect(screen.getByText('Routes: not set up')).toBeInTheDocument()
 
-    await user.selectOptions(screen.getByLabelText('Signal plane'), 'routing')
-    expect(within(debtMap).getByText('Unknown')).toBeInTheDocument()
-    expect(within(debtMap).queryByText('Stale')).not.toBeInTheDocument()
+    await user.selectOptions(screen.getByLabelText('Measured by'), 'routing')
+    expect(within(debtMap).getByText('Not known')).toBeInTheDocument()
+    expect(within(debtMap).queryByText('Old')).not.toBeInTheDocument()
 
-    await user.selectOptions(screen.getByLabelText('Debt state'), 'unknown')
-    const pivot = within(debtMap).getByRole('button', { name: 'Inspect topology' })
+    await user.selectOptions(screen.getByLabelText('Seen'), 'unknown')
+    const pivot = within(debtMap).getByRole('button', { name: 'Open the map' })
     await user.click(pivot)
     expect(await screen.findByRole('heading', { name: 'Topology' })).toBeInTheDocument()
   })
@@ -64,7 +62,7 @@ describe('Targets & Tests (live /v1/tests CRUD)', () => {
       await screen.findByText(/incomplete: topology evidence store is not wired/i),
     ).toBeInTheDocument()
     expect(
-      screen.getByText(/no entity rows can be treated as an authoritative empty inventory/i),
+      screen.getByText(/an empty list does not mean that everything is watched/i),
     ).toBeInTheDocument()
   })
 
@@ -151,7 +149,7 @@ describe('Targets & Tests (live /v1/tests CRUD)', () => {
         },
         next_action: {
           kind: 'author_test',
-          label: 'Author another test',
+          label: 'Test from another place',
           href: '/targets?create=test',
         },
       },
@@ -184,7 +182,7 @@ describe('Targets & Tests (live /v1/tests CRUD)', () => {
         },
         next_action: {
           kind: 'enroll_vantage',
-          label: 'Enroll or restore a vantage',
+          label: 'Add or restore an agent',
           href: '/admin',
         },
       },
@@ -277,26 +275,28 @@ describe('Targets & Tests (live /v1/tests CRUD)', () => {
     )
 
     renderApp('/targets', { me: { permissions: ['test.write'] } })
-    const matrix = await screen.findByRole('table', { name: /owned-vantage coverage matrix/i })
-    expect(within(matrix).getByText('Non-redundant')).toBeInTheDocument()
-    expect(within(matrix).getByText('Uncovered')).toBeInTheDocument()
+    const matrix = await screen.findByRole('table', { name: 'Places and the tests that they run' })
+    expect(within(matrix).getByText('From one place only')).toBeInTheDocument()
+    expect(within(matrix).getByText('Nobody looks')).toBeInTheDocument()
     expect(within(matrix).getAllByText('Never')).toHaveLength(2)
-    expect(within(matrix).getByText('Gaps observed')).toBeInTheDocument()
-    expect(within(matrix).getByText('Never observed')).toBeInTheDocument()
-    expect(within(matrix).getByText('Unknown')).toBeInTheDocument()
-    expect(within(matrix).getAllByText(/Current local assignment is not verified/)).toHaveLength(3)
-    expect(screen.getByText('1 cadence gap')).toBeInTheDocument()
+    expect(within(matrix).getByText('Rounds are missing')).toBeInTheDocument()
+    expect(within(matrix).getByText('Never ran')).toBeInTheDocument()
+    expect(within(matrix).getByText('Not known')).toBeInTheDocument()
     expect(
-      within(matrix).getByRole('button', { name: 'Inspect test edge-dns (t1)' }),
+      within(matrix).getAllByText(/Whether the agent still has this test is not checked/),
+    ).toHaveLength(3)
+    expect(screen.getByText('1 not on time')).toBeInTheDocument()
+    expect(
+      within(matrix).getByRole('button', { name: 'See the test edge-dns (t1)' }),
     ).toBeInTheDocument()
     expect(
-      within(matrix).getByRole('button', { name: 'Inspect test apac-api (t2)' }),
+      within(matrix).getByRole('button', { name: 'See the test apac-api (t2)' }),
     ).toBeInTheDocument()
     expect(
-      within(matrix).getByRole('button', { name: 'Inspect test legacy-tcp (t4)' }),
+      within(matrix).getByRole('button', { name: 'See the test legacy-tcp (t4)' }),
     ).toBeInTheDocument()
     expect(
-      within(matrix).queryByRole('button', { name: 'Inspect test edge-dns (t3)' }),
+      within(matrix).queryByRole('button', { name: 'See the test edge-dns (t3)' }),
     ).not.toBeInTheDocument()
     const mobileT1 = document.querySelector<HTMLElement>(
       '[data-coverage-mobile-record][data-test-id="t1"]',
@@ -310,24 +310,24 @@ describe('Targets & Tests (live /v1/tests CRUD)', () => {
       'datetime',
       '2026-07-26T11:59:00.000Z',
     )
-    expect(within(mobileT1!).getByText('1 independent vantage')).toBeInTheDocument()
+    expect(within(mobileT1!).getByText('from 1 place')).toBeInTheDocument()
     expect(within(mobileT2!).getByText('Never')).toBeInTheDocument()
-    expect(within(mobileT2!).getByText('0 independent vantages')).toBeInTheDocument()
+    expect(within(mobileT2!).getByText('from 0 places')).toBeInTheDocument()
 
     await user.selectOptions(screen.getByLabelText('Region'), 'ap-south')
     expect(within(matrix).getByText('apac-api')).toBeInTheDocument()
     expect(within(matrix).queryByText('edge-dns')).not.toBeInTheDocument()
-    await user.type(screen.getByLabelText('Find coverage'), 'no matching vantage')
-    expect(within(matrix).getByText('No coverage rows match these filters')).toBeInTheDocument()
+    await user.type(screen.getByLabelText('Find a place or a test'), 'no matching vantage')
+    expect(within(matrix).getByText('Nothing matches these filters')).toBeInTheDocument()
     await user.click(within(matrix).getByRole('button', { name: 'Clear filters' }))
     expect(within(matrix).getByText('apac-api')).toBeInTheDocument()
 
-    await user.selectOptions(screen.getByLabelText('Coverage state'), 'uncovered')
+    await user.selectOptions(screen.getByLabelText('Looked at'), 'uncovered')
     expect(within(matrix).getByText('apac-api')).toBeInTheDocument()
     expect(within(matrix).queryByText('edge-dns')).not.toBeInTheDocument()
 
-    await user.selectOptions(screen.getByLabelText('Coverage state'), 'all')
-    await user.click(within(matrix).getByRole('button', { name: 'Inspect test edge-dns (t1)' }))
+    await user.selectOptions(screen.getByLabelText('Looked at'), 'all')
+    await user.click(within(matrix).getByRole('button', { name: 'See the test edge-dns (t1)' }))
     const inventory = await screen.findByRole('table', { name: 'Synthetic tests' })
     await waitFor(() => expect(within(inventory).getAllByRole('row')).toHaveLength(2))
     expect(within(inventory).getByText('1.1.1.1')).toBeInTheDocument()
@@ -351,7 +351,7 @@ describe('Targets & Tests (live /v1/tests CRUD)', () => {
     await user.click(within(inventory).getByRole('button', { name: 'Clear filters' }))
     expect(await within(inventory).findByText('9.9.9.9')).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: 'Author another test' }))
+    await user.click(screen.getByRole('button', { name: 'Test from another place' }))
     expect(await screen.findByRole('dialog', { name: /create test/i })).toBeInTheDocument()
   })
 
@@ -395,8 +395,8 @@ describe('Targets & Tests (live /v1/tests CRUD)', () => {
   })
 
   test.each([
-    ['es', 'Brechas detectadas', 'Una o más rondas configuradas no tienen un resultado exacto'],
-    ['ar', 'فجوات مرصودة', 'لا توجد نتيجة مطابقة لجولة مهيأة واحدة أو أكثر'],
+    ['es', 'Faltan rondas', 'Al menos una ronda no tiene resultado'],
+    ['ar', 'تنقص جولات', 'جولة واحدة على الأقل بلا نتيجة'],
     [
       'en-xa',
       messages['en-xa']['coverage.cadence.state.gapsObserved'],
@@ -441,7 +441,7 @@ describe('Targets & Tests (live /v1/tests CRUD)', () => {
                 },
                 next_action: {
                   kind: 'author_test',
-                  label: 'Author another test',
+                  label: 'Test from another place',
                   href: '/targets?create=test',
                 },
               },
@@ -472,12 +472,12 @@ describe('Targets & Tests (live /v1/tests CRUD)', () => {
 
       if (locale === 'ar') expect(document.documentElement).toHaveAttribute('dir', 'rtl')
       if (locale === 'en-xa') {
-        expect(receipt).not.toHaveTextContent('Gaps observed')
+        expect(receipt).not.toHaveTextContent('Rounds are missing')
         expect(receipt).not.toHaveTextContent('One or more configured rounds')
         expect(receipt).not.toHaveTextContent('largest gap')
         expect(receipt).not.toHaveTextContent('complete history')
         expect(receipt).not.toHaveTextContent('Current local assignment')
-        expect(receipt).not.toHaveTextContent('Inspect test')
+        expect(receipt).not.toHaveTextContent('See the test')
       }
     },
   )
@@ -812,7 +812,7 @@ describe('Targets & Tests (live /v1/tests CRUD)', () => {
     await user.click(retryInventory)
     await user.click(retryCoverage)
     expect(await screen.findAllByText(/tenant has no test definitions/i)).not.toHaveLength(0)
-    await screen.findByText(/no enabled test definitions produced matrix rows/i)
+    await screen.findByText(/no test is switched on yet/i)
     const coverage = document.querySelector<HTMLElement>('[data-targets-coverage]')
     const inventory = document.querySelector<HTMLElement>('[data-targets-inventory]')
     if (!coverage || !inventory) throw new Error('missing scoped coverage or inventory card')
