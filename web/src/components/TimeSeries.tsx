@@ -121,7 +121,7 @@ function readVizTheme(): VizTheme {
     previousDash: read('--viz-comparison-previous-dash').split(/\s+/).map(Number),
     totalColor: readColor('--viz-total-color'),
     totalWidth: Number(read('--viz-total-width')),
-    grid: readColor('--chart-grid'),
+    grid: `hsl(${read('--chart-grid')} / ${read('--viz-grid-alpha')})`,
     axis: readColor('--chart-axis'),
     font: `${fontPx}px ${read('--font-sans') || 'sans-serif'}`,
     axisSpace: fontPx + (Number.parseFloat(read('--space-2')) || 0) * rootPx,

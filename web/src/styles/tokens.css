@@ -298,6 +298,8 @@
   --viz-total-color: var(--foreground);
   --viz-total-width: 3;
   --viz-stack-fill-alpha: 0.18;
+  /* The lines behind a chart stay behind it. */
+  --viz-grid-alpha: 0.35;
   /* Five opaque density bands progress toward the theme foreground. */
   --viz-horizon-band-1: color-mix(in srgb, hsl(var(--chart-1)) 100%, hsl(var(--foreground)));
   --viz-horizon-band-2: color-mix(in srgb, hsl(var(--chart-1)) 80%, hsl(var(--foreground)));
