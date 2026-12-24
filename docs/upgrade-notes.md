@@ -29,6 +29,7 @@ v0.6.6 was never published ([Verifying release artifacts](ops/verify-artifacts.m
 | v0.7.11 | [Incidents that are over close by themselves](#0711-incidents-that-are-over-close-by-themselves) | You have open [incidents](glossary.md#incident), and pages or tickets that follow them | [`incident_endings.go`](../internal/control/incident_endings.go) |
 | v0.7.11 | [Alert messages are written for people](#0711-alert-messages-are-written-for-people) | A script reads the subject or the text of an [alert](glossary.md#alert) message, or a rule of yours matches `probectl_device_reachable` by `device_name` | [`words.go`](../internal/alert/words.go) |
 | v0.7.11 | [A detection override keeps what it leaves out](#0711-a-detection-override-keeps-what-it-leaves-out) | You have rule files in `PROBECTL_NDR_RULES_DIR` that change a shipped rule | [`rules.go`](../internal/threat/rules.go) |
+| v0.7.11 | [URLhaus is read from a mirror only](#0711-urlhaus-is-read-from-a-mirror-only) | You turned the public threat lists on, or named `urlhaus` in `PROBECTL_THREATINTEL_FEEDS` | [`feeds.go`](../internal/opendata/feeds.go) |
 | v0.7.0 | [Historical audit records](#historical-audit-records-during-upgrade) | Upgrading from v0.6.5 | [`audit.go`](../internal/audit/audit.go) |
 | v0.7.0 | [Per-tenant quarantine by default](#070-per-tenant-quarantine-by-default) | `siloed_isolation` license with a siloed or hybrid [tenant](glossary.md#tenant) | [`config.go`](../internal/config/config.go), [`0130_tenant_quarantine.sql`](../migrations/0130_tenant_quarantine.sql) |
 | v0.7.0 | [Per-tenant ClickHouse databases](#066-first-published-in-070-per-tenant-clickhouse-databases-are-read-as-the-reader-too) | Scoping on, and a siloed or hybrid tenant | [`config.go`](../internal/config/config.go), [`siloscope.go`](../internal/store/chclient/siloscope.go) |
@@ -149,6 +150,16 @@ An alert also ends when its test is deleted or switched off, when its agent is r
 **What changed:** a key you left out used to be reset. A missing `suppress` became zero, so the rule raised a signal for every observation, and a missing `ports` list made `ndr-lateral-default` watch every port. A key you leave out now keeps the shipped value. Two rules of one kind also keep separate histories; they used to count each observation twice.
 
 **Before upgrading:** if you left `ports` out so that every port is watched, write `ports: []`. If you left `suppress` out on purpose, write `suppress: 0s`. `GET /v1/threat/rules` shows the values in force.
+
+### 0.7.11: URLhaus is read from a mirror only
+
+**Release:** v0.7.11. Evidence: [`feeds.go`](../internal/opendata/feeds.go) (`OnlyFromMirror`).
+
+**Who this affects:** installs with the public threat lists on.
+
+**What changed:** since 21 October 2026, abuse.ch gives the URLhaus files only to holders of a personal key, which is a part of the address. The list has failed since then for every install. probectl no longer asks for it, and the other six lists load as before.
+
+**If you want the list:** download it with your own key and serve it from your mirror ([Threat intelligence](threat-intel.md#urlhaus-needs-a-mirror)).
 
 ### Historical audit records during upgrade
 
