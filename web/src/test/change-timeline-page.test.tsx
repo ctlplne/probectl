@@ -87,7 +87,7 @@ test('timeline continues past the first page, opens the exact old pair and clear
     await screen.findByText('primary change 199')
     await user.click(screen.getByRole('button', { name: 'Next page' }))
     await user.click(await screen.findByRole('button', { name: 'primary old config' }))
-    const diff = screen.getByRole('link', { name: 'Open exact redacted configuration diff' })
+    const diff = screen.getByRole('link', { name: 'See what changed in the configuration' })
     const target = new URL(diff.getAttribute('href') ?? '', 'https://example.invalid')
     expect(target.searchParams.get('config')).toBe('original-501')
     expect(target.searchParams.get('previous_config')).toBe('original-500')
@@ -97,7 +97,7 @@ test('timeline continues past the first page, opens the exact old pair and clear
     rendered.rerender(view())
     expect(screen.queryByText('primary old config')).not.toBeInTheDocument()
     expect(
-      screen.queryByRole('link', { name: 'Open exact redacted configuration diff' }),
+      screen.queryByRole('link', { name: 'See what changed in the configuration' }),
     ).not.toBeInTheDocument()
     await waitFor(() => expect(finishPaired).toBeTypeOf('function'))
     finishPaired?.(

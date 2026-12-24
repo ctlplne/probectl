@@ -653,8 +653,8 @@ export function TimeSeries({
           <thead>
             <tr>
               <th scope="col">Time</th>
-              {series.map((entry) => (
-                <th key={entry.label} scope="col">
+              {series.map((entry, index) => (
+                <th key={`${index} ${entry.label}`} scope="col">
                   {entry.label}
                 </th>
               ))}
@@ -667,7 +667,7 @@ export function TimeSeries({
                   <DateTime value={new Date(row.x * 1000)} />
                 </th>
                 {row.values.map((value, index) => (
-                  <td key={series[index].label}>
+                  <td key={`${index} ${series[index].label}`}>
                     {value == null
                       ? '—'
                       : (exactData[index]?.[row.index] ??
@@ -754,7 +754,8 @@ export function TimeSeries({
           <div className={styles.readout} aria-hidden="true">
             <span ref={timeReadoutRef} className={styles.readoutTime} />
             {series.map((entry, index) => (
-              <span key={entry.label} className={styles.readoutSeries}>
+              // Two series can have one name, such as two agents that are both called edge.
+              <span key={`${index} ${entry.label}`} className={styles.readoutSeries}>
                 <svg className={styles.swatch} viewBox="0 0 20 8">
                   <line
                     x1="1"

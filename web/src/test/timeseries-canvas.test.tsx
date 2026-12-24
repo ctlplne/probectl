@@ -93,3 +93,27 @@ test('multiple timestamps keep the ordinary automatic range and gaps', async () 
     [12, null, 34],
   ])
 })
+
+test('the names of two lines may be the same for a moment, and no old one stays', async () => {
+  vi.stubGlobal('CanvasRenderingContext2D', class {})
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+    {} as CanvasRenderingContext2D,
+  )
+  const chart = (names: [string, string]) => (
+    <I18nProvider initialLocale="en">
+      <TimeContext.Provider value={timeStub}>
+        <TimeSeries
+          timestamps={[1793061900, 1793061960]}
+          series={names.map((label) => ({ label, values: [1, 2] }))}
+          label="Round trip"
+        />
+      </TimeContext.Provider>
+    </I18nProvider>
+  )
+  const { rerender, container } = render(chart(['…', '…']))
+  await waitFor(() => expect(mounts).toHaveBeenCalled())
+  rerender(chart(['hq', 'branch']))
+  await waitFor(() => expect(container).toHaveTextContent('branch'))
+  expect(container).toHaveTextContent('hq')
+  expect(container).not.toHaveTextContent('…')
+})
