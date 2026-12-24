@@ -65,6 +65,25 @@ esac
 	}
 }
 
+// TestAFailedStartSaysWhatTheServerSaid: Docker reports only that another container could not join
+// the control plane's network. The reason, a setting that it refuses, was in a log that nobody was
+// told of.
+func TestAFailedStartSaysWhatTheServerSaid(t *testing.T) {
+	const refusal = "PROBECTL_SIEM_CA_FILE must be a readable PEM bundle"
+	run, _ := trialCopy(t, `#!/bin/sh
+case "$*" in
+*"-d postgres"*) cat >/dev/null; echo '$2a$10$hash' ;;
+*"-d probectl"*) cat >/dev/null ;;
+*" logs "*) echo '`+refusal+`' ;;
+*" up -d") echo 'failed to create shim task' >&2; exit 1 ;;
+esac
+`, "")
+	out, err := run()
+	if err == nil || !strings.Contains(out, refusal) || !strings.Contains(out, "probectl did not start") {
+		t.Fatalf("a start that fails must say why: %v\n%s", err, out)
+	}
+}
+
 // TestRemovingTheTrialForgetsItsSampleSenders: the samples' IDs and tokens name rows of the
 // trial's database. They used to outlive it in .env.eval, so the next trial reused identities its
 // own database had never seen and refused everything the sample routers and laptop sent.

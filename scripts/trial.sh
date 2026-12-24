@@ -48,6 +48,14 @@ rejoin() {
 
 say() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 die() { printf 'trial: %s\n' "$*" >&2; exit 1; }
+# not_started: ends with what the control plane said last. A setting that it refuses is named there,
+# while Docker only reports that something else could not join it.
+not_started() {
+  echo >&2
+  "${project[@]}" logs --no-log-prefix --tail 5 control 2>/dev/null | cut -c1-600 >&2
+  [ ! -f deploy/compose/trial.env ] || echo "trial: your own settings are in deploy/compose/trial.env" >&2
+  die "probectl did not start. Above is what it said last. All of it: docker compose -p probectl-eval logs control"
+}
 saved() { sed -n "s/^$1=//p" "$env_file" 2>/dev/null | tail -1 | tr -d "'"; }
 keep() { [ -n "$(saved "$1")" ] || printf "%s='%s'\n" "$1" "$2" >> "$env_file"; }
 # forget_samples: the sample senders' IDs and tokens, and those of the command line and an AI app,
@@ -161,6 +169,8 @@ case "$command" in
   *) sed -n '3,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
 command -v openssl >/dev/null || die "openssl is needed to make this trial's secrets."
+# The samples are started by a file of their own. Without this, every other start warns of them as orphans.
+export COMPOSE_IGNORE_ORPHANS=1
 
 umask 077
 touch "$env_file"
@@ -212,8 +222,8 @@ if [ "$command" = browser ] || { running postgres && [ -n "$(agent_id browser 2>
 say "Building probectl from this checkout. The first time, this can take 10 minutes or more"
 "${stack[@]}" --profile trial-agents --profile trial-browser build control ebpf-agent "${agents[@]}"
 say "Starting it"
-"${stack[@]}" up -d
-wait_ready || die "probectl did not become ready. Its log: docker compose -p probectl-eval logs control"
+"${stack[@]}" up -d || not_started
+wait_ready || not_started
 rejoin
 user="$(control bootstrap-admin -email "$email" -display-name "Trial admin" | sed -n 's/.*(user \([0-9a-f-]*\).*/\1/p')"
 [ -n "$user" ] || die "could not make $email an administrator"

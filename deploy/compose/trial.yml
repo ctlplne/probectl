@@ -54,6 +54,9 @@ services:
       - trial-defaults.env
       - path: trial.env
         required: false
+    # A file that a setting names, such as your own authority's certificate, goes into trial-files.
+    volumes:
+      - ./trial-files:/trial:ro
     environment:
       PROBECTL_AGENT_GRPC_ADDR: "0.0.0.0:9443"
       # OpenTelemetry: your own app can send here with a token from Admin.

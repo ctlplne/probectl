@@ -211,7 +211,10 @@ The other commands:
 ([SIEM](siem.md)) or page visits of your own site ([RUM](rum.md)), are set up on the
 server. For the trial that is the file `deploy/compose/trial.env`: write one
 `NAME=value` a line, then run `./scripts/trial.sh` again. [Configuration](configuration.md)
-lists every name. Git ignores the file, so a token in it stays on your computer.
+lists every name. A file that a setting names, such as the certificate of your own
+authority, goes into `deploy/compose/trial-files/`; the server sees it under `/trial/`. Git
+ignores both, so a token stays on your computer. If the server refuses a setting, the
+script ends with what it said.
 
 When your computer or Docker restarts, the trial comes back by itself, unless you had
 stopped it. If you then cannot sign in, or charts stay empty, run `./scripts/trial.sh`
