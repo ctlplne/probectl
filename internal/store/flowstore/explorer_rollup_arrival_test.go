@@ -9,6 +9,7 @@ package flowstore
 import (
 	"errors"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -26,10 +27,19 @@ func TestAFlowStoredBetweenTheReadsIsNoHistoryBeyondRaw(t *testing.T) {
 		if !strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
 			return // schema preparation when the store opens
 		}
-		if err := r.ParseMultipartForm(1 << 20); err != nil || r.FormValue("param_tenant") != "red" {
+		form := map[string]string{}
+		parts, err := r.MultipartReader()
+		for err == nil {
+			var part *multipart.Part
+			if part, err = parts.NextPart(); err == nil {
+				value, _ := io.ReadAll(io.LimitReader(part, 1<<20))
+				form[part.FormName()] = string(value)
+			}
+		}
+		if !errors.Is(err, io.EOF) || form["param_tenant"] != "red" {
 			t.Error("a read left the tenant's scope", err)
 		}
-		switch query := r.FormValue("query"); {
+		switch query := form["query"]; {
 		case strings.HasPrefix(query, "SELECT ts FROM "+sharedFlowsTable+" WHERE tenant_id={tenant:String} "):
 			looks++
 			if stored && strings.Contains(query, "ORDER BY ts") {
@@ -38,10 +48,10 @@ func TestAFlowStoredBetweenTheReadsIsNoHistoryBeyondRaw(t *testing.T) {
 		case strings.Contains(query, " AS before_raw FROM "):
 			probes++
 			before := `"1"`
-			if r.FormValue("param_raw_from") == chTimeParam(at) {
+			if form["param_raw_from"] == chTimeParam(at) {
 				before = `"0"`
 			}
-			stored = stored || probes == 1 && r.FormValue("param_to") == chTimeParam(at.Add(time.Second))
+			stored = stored || probes == 1 && form["param_to"] == chTimeParam(at.Add(time.Second))
 			_, _ = io.WriteString(w, `{"legacy":"0","before_raw":`+before+"}\n")
 		default:
 			t.Error("unexpected statement", query)
