@@ -98,7 +98,9 @@ func TestFlowConsumerEndToEnd(t *testing.T) {
 	if err := b.Publish(ctx, bus.FlowEventsTopic, []byte("t-a"), []byte("garbage")); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(20 * time.Millisecond)
+	if err := b.Flush(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if st.Len() != 2 {
 		t.Errorf("garbage changed the store: %d rows", st.Len())
 	}

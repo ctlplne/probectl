@@ -57,7 +57,11 @@ func TestOTLPThreeSignalRoundTrip(t *testing.T) {
 	go func() { _ = mc.Run(ctx) }()
 	go func() { _ = tc.Run(ctx) }()
 	go func() { _ = lc.Run(ctx) }()
-	time.Sleep(50 * time.Millisecond)
+	for _, topic := range []string{bus.OTLPMetricsTopic, bus.OTLPTracesTopic, bus.OTLPLogsTopic} {
+		if !b.WaitForSubscribers(ctx, topic, 1) {
+			t.Fatalf("nobody subscribed to %s", topic)
+		}
+	}
 
 	// The receiver sinks publish to the per-signal topics (tenant-keyed).
 	sinks := otlp.Sinks{

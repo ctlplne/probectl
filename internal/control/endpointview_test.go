@@ -47,7 +47,9 @@ func TestEndpointViewEndToEnd(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() { _ = consumer.Run(ctx) }()
-	time.Sleep(20 * time.Millisecond)
+	if !b.WaitForSubscribers(ctx, bus.EndpointResultsTopic, 1) {
+		t.Fatal("the view consumer never subscribed")
+	}
 
 	at := time.Date(2026, 6, 4, 12, 0, 0, 0, time.UTC)
 	publish := func(r *resultv1.Result) {

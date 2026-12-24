@@ -10,7 +10,6 @@ import (
 	"context"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/ctlplne/probectl/internal/bus"
 	"github.com/ctlplne/probectl/internal/pipeline"
@@ -45,11 +44,15 @@ func runQuarantineSharedLane(t *testing.T, quarantined bool, key []byte) []strin
 			return nil
 		})
 	}()
-	time.Sleep(100 * time.Millisecond)
+	if !b.WaitForSubscribers(ctx, bus.NetworkResultsTopic, 1) {
+		t.Fatal("the shared lane never subscribed")
+	}
 	if err := b.Publish(ctx, bus.NetworkResultsTopic, key, []byte("payload")); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(300 * time.Millisecond)
+	if err := b.Flush(ctx); err != nil { // the record was read: not handled means refused, not late
+		t.Fatal(err)
+	}
 	cancel()
 	<-done
 	mu.Lock()

@@ -30,7 +30,9 @@ func TestDeviceConsumerEndToEnd(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go func() { _ = c.Run(ctx) }()
-	time.Sleep(20 * time.Millisecond)
+	if !b.WaitForSubscribers(ctx, bus.DeviceMetricsTopic, 1) {
+		t.Fatal("the device consumer never subscribed")
+	}
 
 	at := time.Date(2026, 6, 4, 12, 0, 0, 0, time.UTC)
 	batch := &devicev1.DeviceMetricBatch{Metrics: []*devicev1.DeviceMetric{{

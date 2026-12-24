@@ -12,7 +12,6 @@ import (
 	"log/slog"
 	"sync"
 	"testing"
-	"time"
 
 	"google.golang.org/protobuf/proto"
 
@@ -58,10 +57,16 @@ func runQuarantineResultConsumer(t *testing.T, quarantined bool) []string {
 			t.Logf("Run: %v", err)
 		}
 	}()
-	time.Sleep(150 * time.Millisecond)
+	if !b.WaitForSubscribers(ctx, bus.NetworkResultsTopic, 1) {
+		t.Fatal("the results consumer never subscribed")
+	}
 	payload, _ := proto.Marshal(&resultv1.Result{TenantId: "t-x", AgentId: "a1", CanaryType: "noop", Success: true})
-	_ = b.Publish(ctx, bus.NetworkResultsTopic, bus.TenantKey("t-x", "a1"), payload)
-	time.Sleep(500 * time.Millisecond)
+	if err := b.Publish(ctx, bus.NetworkResultsTopic, bus.TenantKey("t-x", "a1"), payload); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Flush(ctx); err != nil { // the record was read: nothing written means refused, not late
+		t.Fatal(err)
+	}
 	cancel()
 	<-done
 	w.mu.Lock()

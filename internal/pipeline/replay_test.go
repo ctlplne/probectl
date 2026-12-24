@@ -77,8 +77,10 @@ func TestDeadLetterReplayReingests(t *testing.T) {
 		replayDone <- res
 	}()
 
-	// Give both subscribers a moment to register, then dead-letter a record.
-	time.Sleep(50 * time.Millisecond)
+	// Once both listen, dead-letter a record.
+	if !b.WaitForSubscribers(srcCtx, bus.NetworkResultsTopic, 1) || !b.WaitForSubscribers(srcCtx, bus.DeadLetterResultsTopic, 1) {
+		t.Fatal("the source or the replayer never subscribed")
+	}
 	origKey := []byte("tenant-a")
 	origVal := legacyResultPayload(t, "tenant-a", "agent-1")
 	if err := b.Publish(context.Background(), bus.DeadLetterResultsTopic, origKey, origVal); err != nil {
