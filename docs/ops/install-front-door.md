@@ -117,7 +117,7 @@ that one of them exists; the installer never handles a bus credential.
 This example installs a synthetic sensor at two branch offices, verifies one,
 handles a failure, and defers the other. Every output block below is real.
 
-The download commands use the published v0.7.10 release. The installer output
+The download commands use the published v0.7.11 release. The installer output
 was recorded at commit `5e720ed` with the installer's own test lab in
 [`install_test.go`](../../internal/cli/install_test.go): a sealed test bundle
 at version 9.9.9, a stand-in control plane, and a stand-in for
@@ -133,18 +133,18 @@ Two archives exist for each release. Both are on the
 [release page](https://github.com/ctlplne/probectl/releases), each with a
 `.sig` (signature) and `.pem` (signing certificate) file beside it:
 
-| You are | Download | Contents | Size of v0.7.10 |
+| You are | Download | Contents | Size of v0.7.11 |
 | --- | --- | --- | --- |
-| Connected to the internet | `probectl-deploy-<version>.tar.gz` | The installer, both Helm charts, every sensor package (deb and rpm, amd64 and arm64), the Ansible role and playbooks, the Terraform modules, the RMM site script, the offline [Sigstore](../glossary.md#sigstore) proofs and trust root, and the signed file list. | 187,635,312 bytes |
-| Installing inside an [air gap](../glossary.md#air-gap) | `probectl-airgap-<version>.tar.gz` | Everything above, plus every release binary for both architectures (the offline license verifier among them) and the container images as archives (amd64). | 1,691,471,590 bytes |
-| Installing inside an air gap on arm64 nodes | `probectl-airgap-<version>-arm64.tar.gz` | The same, with arm64 image archives. | 1,654,011,029 bytes |
+| Connected to the internet | `probectl-deploy-<version>.tar.gz` | The installer, both Helm charts, every sensor package (deb and rpm, amd64 and arm64), the Ansible role and playbooks, the Terraform modules, the RMM site script, the offline [Sigstore](../glossary.md#sigstore) proofs and trust root, and the signed file list. | 189,516,981 bytes |
+| Installing inside an [air gap](../glossary.md#air-gap) | `probectl-airgap-<version>.tar.gz` | Everything above, plus every release binary for both architectures (the offline license verifier among them) and the container images as archives (amd64). | 1,699,555,826 bytes |
+| Installing inside an air gap on arm64 nodes | `probectl-airgap-<version>-arm64.tar.gz` | The same, with arm64 image archives. | 1,661,883,131 bytes |
 
 The contents come from [`scripts/airgap-bundle.sh`](../../scripts/airgap-bundle.sh);
-the sizes come from the v0.7.10 release assets. Verify the archive once, on a
+the sizes come from the v0.7.11 release assets. Verify the archive once, on a
 connected machine, with `cosign`:
 
 ```sh
-VERSION=0.7.10
+VERSION=0.7.11
 ARCHIVE="probectl-deploy-${VERSION}.tar.gz"
 cosign verify-blob \
   --certificate "${ARCHIVE}.pem" --signature "${ARCHIVE}.sig" \
@@ -260,7 +260,7 @@ version:
 
 ```json
 {
-  "version": "0.7.10",
+  "version": "0.7.11",
   "tenant_id": "11111111-1111-4111-8111-111111111111",
   "control_url": "https://control.example:8443",
   "agent_address": "control.example:9443",

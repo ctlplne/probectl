@@ -786,7 +786,7 @@ writes a sample config that refuses to start until `tenant_id` and the bus are
 set (`install.sh:122-145`).
 
 ```sh
-sudo deploy/agent/install.sh --release-tag v0.7.10 ./bin/probectl-ebpf-agent
+sudo deploy/agent/install.sh --release-tag v0.7.11 ./bin/probectl-ebpf-agent
 $EDITOR /etc/probectl/ebpf-agent.yaml   # set tenant_id + brokers
 sudo systemctl start probectl-ebpf-agent
 ```

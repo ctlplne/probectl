@@ -265,7 +265,7 @@ bus:
   tls: {existingSecret: probectl-bus-tls}
   sasl: {mechanism: scram-sha-512, existingSecret: probectl-bus-sasl}
 image:
-  tag: "0.7.10@sha256:<digest>"
+  tag: "0.7.11@sha256:<digest>"
 EOF
 ```
 
@@ -320,7 +320,7 @@ This example places one flow collector, `edge-flow-1`, for the tenant `11111111-
 2. **Install the package.** After you verify it, install it on the host. The file name follows the release asset pattern `probectl-<sensor>_<version>_<arch>.deb`.
 
    ```sh
-   sudo dpkg --install probectl-flow-agent_0.7.10_amd64.deb
+   sudo dpkg --install probectl-flow-agent_0.7.11_amd64.deb
    ```
 
    The package creates the `probectl-flow-agent` account and the files in the table above, and leaves the service stopped.
@@ -392,7 +392,7 @@ It is observe-only: it loads no enforcing program and blocks no packet, a guaran
 For a VM or bare-metal host, `deploy/agent/install.sh` installs a local binary:
 
 ```sh
-sudo deploy/agent/install.sh --release-tag v0.7.10 ./probectl-ebpf-agent
+sudo deploy/agent/install.sh --release-tag v0.7.11 ./probectl-ebpf-agent
 ```
 
 The installer verifies the binary's cosign signature before it copies anything: put `<binary>.sig` and `<binary>.pem` next to the binary and supply the release tag chosen independently of that download. It fails if `cosign`, the signature or the exact tag is missing. It creates the `probectl-ebpf-agent` account, installs the binary to `/usr/local/bin`, writes a sample `/etc/probectl/ebpf-agent.yaml` if none exists, and installs and enables the hardened unit from [`deploy/agent`](../deploy/agent). It does not start the service; set `tenant_id` and the brokers, then run `sudo systemctl start probectl-ebpf-agent`. It is air-gap friendly: it downloads nothing and never updates itself, so you re-run it with a new binary to update. The unverified path is a documented [break-glass](glossary.md#break-glass) in [`deploy/agent/README.md`](../deploy/agent/README.md). The package route installs the binary to `/usr/bin` instead; use one route per host.

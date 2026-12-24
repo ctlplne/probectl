@@ -12,13 +12,13 @@ metadata:
 spec:
   project: default
   # SUP-23: Argo CD 3.1+ native OCI chart source, pinned to the same published
-  # v0.7.10 digest as Flux. Verify this digest's exact release signer before
+  # v0.7.11 digest as Flux. Verify this digest's exact release signer before
   # approving an upgrade (docs/ops/verify-artifacts.md). Argo CD does not
   # perform inline cosign verification of this source.
   source:
     repoURL: oci://ghcr.io/ctlplne/charts/probectl
     path: .
-    targetRevision: sha256:ec868558fcbcbb7b760582d4c3c0a83fb66268c93a944b62852307879445033b
+    targetRevision: sha256:49618387843ea33ff031b7d55055b1173a0641846154e4c555789ae2c1989f6c
     helm:
       # Pick the sizing profile (small | medium | large), and/or the provider one.
       valueFiles:

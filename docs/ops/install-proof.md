@@ -50,6 +50,24 @@ collector's account read the synthetic agent's mTLS key; after the upgrade
 each sensor ran as its own account and the collector's account could read
 neither the agent's key nor its config.
 
+With the published v0.7.10 and v0.7.11 arm64 deployment bundles, on 25 December
+2026: two sites installed at 0.7.10 by the steps of
+[Install probectl: start here](install-front-door.md), then the control plane
+moved to the 0.7.11 image and `install upgrade` ran from the 0.7.11 bundle, in
+two approved waves. Both sites were verified at 0.7.11 under the same agent ids,
+with no new enrollment token. Two fresh sites then installed from the 0.7.11
+bundle, from its signature check to the last verified site in 35 seconds. The
+commands that the console gives for a new agent (Docker, deb and rpm) and for a
+Linux laptop ran word for word against the published files, and each joined at
+0.7.11.
+
+On the same day the v0.7.11 amd64 air-gap bundle ran on an x86 GitHub runner
+(the manual `replay-release-install` workflow, run 51653753785): the control
+plane loaded from the bundle's archive, 20 sites in waves of 1, 4 and 15, a host
+down in wave 1 and a masked service in wave 3, each named, fixed and retried
+alone, and nothing outside reachable. The control plane's API proved all 20
+sites at 0.7.11.
+
 That harness uses containers as site hosts. It proves the installer, the
 packages, the role and the evidence gates. It is **not** a throughput, latency
 or hardware performance proof; the reference-hardware gate is separate in
