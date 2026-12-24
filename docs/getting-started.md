@@ -204,6 +204,10 @@ The other commands:
 | `./scripts/trial.sh down` | Removes it with everything it stored |
 | `docker compose -p probectl-eval logs control` | Shows the control plane's log. `ps` in place of `logs control` lists every part |
 
+When your computer or Docker restarts, the trial comes back by itself, unless you had
+stopped it. If you then cannot sign in, or charts stay empty, run `./scripts/trial.sh`
+again: it reconnects the parts that some versions of Docker leave out, and your data stays.
+
 If port 8443, 5556 or 4318 is taken, the script says so. Choose others with
 `PROBECTL_EVAL_UI_PORT=8444 PROBECTL_EVAL_DEX_PORT=5557 PROBECTL_EVAL_OTLP_PORT=4319 ./scripts/trial.sh`.
 The trial keeps them, so later commands need only the script's name.

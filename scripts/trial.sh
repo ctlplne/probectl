@@ -31,6 +31,18 @@ wait_ready() {
   ready || { sleep 10; ready; }
 }
 
+# rejoin: sign-in, the measurements and the sample shop share the control plane's network. When
+# that container restarts on its own they are cut off, and some versions of Docker do not start
+# them again after a restart of the computer.
+rejoin() {
+  local parts=(metrics dex)
+  "${stack[@]}" --progress quiet --profile tools run --rm -T --no-deps --entrypoint curl viewer -fsS --fail-early \
+    --retry 10 --retry-delay 2 --retry-connrefused --cacert /certs/ca.crt -o /dev/null http://127.0.0.1:9090/-/ready \
+    -o /dev/null "https://localhost:$dex_port/dex/.well-known/openid-configuration" 2>/dev/null && return 0
+  ! running sample-shop || parts+=(sample-shop)
+  "${project[@]}" --progress quiet restart "${parts[@]}"
+}
+
 say() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 die() { printf 'trial: %s\n' "$*" >&2; exit 1; }
 saved() { sed -n "s/^$1=//p" "$env_file" 2>/dev/null | tail -1 | tr -d "'"; }
@@ -176,6 +188,7 @@ say "Building probectl from this checkout. The first time, this can take 10 minu
 say "Starting it"
 "${stack[@]}" up -d
 wait_ready || die "probectl did not become ready. Its log: docker compose -p probectl-eval logs control"
+rejoin
 user="$(control bootstrap-admin -email "$email" -display-name "Trial admin" | sed -n 's/.*(user \([0-9a-f-]*\).*/\1/p')"
 [ -n "$user" ] || die "could not make $email an administrator"
 
