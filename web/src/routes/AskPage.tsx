@@ -442,7 +442,7 @@ export function AnswerView({
           ) : null}
           <p className={styles.provenance}>
             {t('ask.provenance', {
-              model: answer.model,
+              model: answer.model === 'builtin' ? t('ask.model.builtin') : answer.model,
               degraded: answer.degraded ? t('ask.provenance.degraded') : '',
               grounding: rootCauseGrounded
                 ? t('ask.grounding.grounded')

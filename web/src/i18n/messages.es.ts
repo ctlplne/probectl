@@ -720,14 +720,15 @@ export const es: Catalog = {
   'device.stream.stop': 'Detener el envío continuo',
   'device.stream.start': 'Iniciar el envío continuo',
   'device.stream.what':
-    'El dispositivo envía entonces los contadores y el estado de sus interfaces cada 30 segundos por gNMI. El sondeo sigue para lo demás. El colector se suscribe a:',
-  'device.stream.port': 'Puerto donde el equipo responde a gNMI',
+    'Cada 30 segundos el dispositivo envía entonces por sí mismo lo que llevan sus interfaces y si están activas. Lo demás se sigue preguntando como antes.',
+  'device.stream.paths': 'Lo que se le pide, para quien cuida del dispositivo',
+  'device.stream.port': 'Puerto del dispositivo para el envío (gNMI)',
   'device.stream.port.usual': '{port}, el habitual',
   'device.stream.port.makes': '{port}, como en {makes}',
   'device.stream.port.other': 'Otro puerto',
   'device.stream.port.number': 'Número del puerto',
   'device.stream.tls':
-    'El dispositivo debe tener gNMI activado, con un certificado en el que confíe el colector. Sin él no empieza el envío.',
+    'En el dispositivo debe estar activado el envío por gNMI, con un certificado en el que confíe el colector. Sin eso no se envía nada y se le sigue preguntando como antes.',
   'device.discovery.title': 'Descubrir dispositivos',
   'device.discovery.subtitle':
     'Explore un rango privado con uno de sus colectores de dispositivos, revise lo que respondió y añada dispositivos a la supervisión. Las credenciales SNMP nunca salen del colector.',
@@ -864,6 +865,8 @@ export const es: Catalog = {
   'planes.flow.limit.line': 'El límite de la regla',
   'targets.inside.ask':
     '{address} parece una dirección dentro de su red. ¿Puede esta prueba ir allí? El registro de auditoría guarda su respuesta.',
+  'targets.inside.own':
+    '{address} está dentro de su red. Al elegir un agente propio, permite que esta prueba vaya allí, y el registro de auditoría lo guarda.',
   'targets.inside.admin':
     '{address} parece una dirección dentro de su red. Solo un administrador puede permitir que una prueba vaya allí, así que esta espera hasta que alguien lo haga.',
   'targets.inside.back': 'No, cambiarla',
@@ -1541,6 +1544,7 @@ export const es: Catalog = {
   'alerts.rule.createTitle': 'Crear regla de alerta',
   'traffic.rule.title': 'El tráfico supera una tasa',
   'traffic.rule.name': '{what} por encima de {rate}',
+  'traffic.rule.called': 'Si queda vacío, se llama {name}.',
   'traffic.rule.of': 'Tráfico de',
   'traffic.rule.of.network': 'una red o dirección',
   'traffic.rule.of.router': 'un router',
@@ -1914,9 +1918,9 @@ export const es: Catalog = {
   'ask.toast.proposalFailed': 'La propuesta fallo',
   'ask.toast.proposalFailedMessage': 'No se pudo crear la propuesta',
   'ask.root.title': 'Causa raiz',
-  'ask.confidence': '{value} de confianza',
-  'ask.grounding.grounded': 'respaldada por evidencia',
-  'ask.grounding.ungrounded': 'sin evidencia que la respalde',
+  'ask.confidence': 'confianza {value} en la causa',
+  'ask.grounding.grounded': 'cada afirmación tiene su fuente',
+  'ask.grounding.ungrounded': 'sin fuentes',
   'ask.grounding.degraded': 'respaldo degradado',
   'ask.propose.disabledTitle':
     'La evidencia RCA es insuficiente para una propuesta de remediacion.',
@@ -1930,6 +1934,7 @@ export const es: Catalog = {
   'ask.note.degraded':
     'El asistente uso una ruta degradada; el alcance de tenant y las citas siguen aplicando.',
   'ask.rootCauseCited': 'Evidencia:',
+  'ask.model.builtin': 'el motor integrado',
   'ask.provenance':
     'Respondido por {model}{degraded} a partir de {signals} en {planes}{planeList}.',
   'ask.provenance.degraded': ' (respaldo degradado)',
@@ -2302,6 +2307,7 @@ export const es: Catalog = {
   'onboarding.agent.description':
     'Un programa pequeño que ejecuta sus pruebas desde donde está. Ponga uno en cada sitio cuya visión de la red le interese.',
   'onboarding.test.title': 'Crear la primera prueba',
+  'onboarding.test.another': 'Crear otra prueba',
   'onboarding.test.description':
     'Diga qué debería funcionar siempre: una dirección web, un nombre, un equipo.',
   'onboarding.test.createdBadge': 'prueba creada',
@@ -2375,7 +2381,7 @@ export const es: Catalog = {
   'incidents.filter.notable': 'Aviso y crítica',
   'incidents.hidden': 'No se muestran: {list}.',
   'incidents.hidden.over': '{count} terminados',
-  'incidents.hidden.minor': '{count} menores',
+  'incidents.hidden.minor': '{count} de gravedad info',
   'incidents.showAll': 'Mostrar todos',
   'incidents.quiet.title': 'Ahora mismo no pasa nada',
   'incidents.page.title': 'Incidentes',
@@ -2468,7 +2474,7 @@ export const es: Catalog = {
   'incidents.meta.target': 'Objetivo',
   'incidents.meta.signals': 'Senales',
   'incidents.meta.started': 'Inicio',
-  'incidents.meta.lastActivity': 'Ultima actividad',
+  'incidents.meta.lastActivity': 'Último cambio',
   'incidents.timeline.aria': 'Linea de tiempo del incidente',
   'incidents.draft.title': 'Borradores de incidente',
   'incidents.draft.kind': 'Tipo de borrador',
@@ -2517,7 +2523,7 @@ export const es: Catalog = {
   'incidents.room.plane.host': 'Servidores y portátiles',
   'incidents.room.plane.other': 'Todo lo demás',
   'incidents.room.coverage.missing':
-    'Nada registrado por: {planes}. Puede ser un hueco en lo que mide. No demuestra que allí todo fuera bien.',
+    'Ninguna parte de este incidente vino de: {planes}. Puede ser un hueco en lo que mide. No demuestra que allí todo fuera bien.',
   'incidents.room.coverage.truncated':
     'Se muestran {returned} de {total} señales. Exporte el incidente para leerlas todas.',
   'incidents.room.column.time': 'Hora',

@@ -137,7 +137,7 @@ describe('AI assistant surface', () => {
       2,
     )
     expect(screen.getByText(/high confidence/i)).toBeTruthy()
-    expect(screen.getAllByText(/^backed by evidence/i).length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText(/^every statement has its source/i).length).toBeGreaterThanOrEqual(1)
     expect(screen.getByText(/built-in · local\/air-gapped/i)).toBeTruthy()
     expect(screen.getAllByText('Evidence:').length).toBeGreaterThanOrEqual(1)
     // Evidence is numbered; its internal id means nothing to a reader.
@@ -206,7 +206,7 @@ describe('AI assistant surface', () => {
     fireEvent.click(screen.getByRole('button', { name: /^ask$/i }))
 
     expect(await screen.findByText(/did not find enough evidence/i)).toBeInTheDocument()
-    expect(screen.getAllByText(/not backed by evidence/i).length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText(/^without sources/i).length).toBeGreaterThanOrEqual(1)
     expect(screen.getByText(/built-in · local\/air-gapped/i)).toBeInTheDocument()
     expect(screen.queryByText(/cannot read properties of null/i)).not.toBeInTheDocument()
   })
@@ -347,7 +347,7 @@ describe('AI assistant surface', () => {
     fireEvent.click(screen.getByRole('button', { name: /^ask$/i }))
     await screen.findByText(/treat the cited findings as the source of truth/i)
 
-    expect(screen.getAllByText(/not backed by evidence/i).length).toBeGreaterThanOrEqual(1)
+    expect(screen.getAllByText(/^without sources/i).length).toBeGreaterThanOrEqual(1)
     expect(screen.getAllByText(/degraded fallback/i).length).toBeGreaterThanOrEqual(1)
     expect(screen.getByText(/treat the cited findings as the source of truth/i)).toBeTruthy()
     expect(screen.getByText(/used a degraded fallback path/i)).toBeTruthy()

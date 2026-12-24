@@ -59,8 +59,8 @@ func TestCallsBetweenAgentsRealStack(t *testing.T) {
 		tn.start(t, st, op)
 	}
 
-	// Tenant A's admin makes the test in the console. The answering agent is
-	// at a private address, so the console asks before it is created.
+	// Tenant A's admin makes the test in the console. The answering agent is at a
+	// private address: picking it is the permission, and the console says so.
 	A.port, A.testName = testspec.DefaultVoicePort, fmt.Sprintf("Call from %s to %s", A.caller.name, A.answers.name)
 	testsupport.RenderUI(t, testsupport.RenderSpec{
 		URL:            st.BaseURL + "/ui/targets",
@@ -70,11 +70,10 @@ func TestCallsBetweenAgentsRealStack(t *testing.T) {
 		Steps: []testsupport.RenderStep{
 			{Click: "New test", Expect: []string{"Create test"}},
 			{Select: `[role=dialog] select:has(option[value="voice"])`, Value: "voice"},
-			{Select: `label:text-is("Call this agent") + div select`, Value: A.answers.id, Expect: []string{"The agent answers by itself"}},
+			{Select: `label:text-is("Call this agent") + div select`, Value: A.answers.id, Expect: []string{
+				"The agent answers by itself", A.answers.name + " (127.0.0.1) is inside your network"}},
 			// Of two agents, the other one calls: nothing is left to choose.
-			{Click: "Create", Within: "[role=dialog]", Expect: []string{
-				A.answers.name + " (127.0.0.1) looks like an address inside your network"}},
-			{Click: "Yes, create it", Within: "[role=dialog]", Expect: []string{A.testName}},
+			{Click: "Create", Within: "[role=dialog]", Expect: []string{A.testName}},
 		},
 	})
 	A.testID = A.findTest(t, st, A.testName)

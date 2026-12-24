@@ -321,7 +321,7 @@ func TestCentralTestsReachAgentsRealStack(t *testing.T) {
 		testsupport.RenderUI(t, admin)
 		targets.Steps = []testsupport.RenderStep{
 			{Click: "Actions for " + tn.testName},
-			{Click: "Results for " + tn.testName, Role: "menuitem", Expect: []string{tn.testName + " — latest results", tn.agent, "ok"}},
+			{Click: "Results for " + tn.testName, Role: "menuitem", Expect: []string{tn.testName + " — latest results", tn.agentName, "ok"}},
 		}
 		testsupport.RenderUI(t, targets)
 	}

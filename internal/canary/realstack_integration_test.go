@@ -245,7 +245,7 @@ func TestSyntheticProbesRealStack(t *testing.T) {
 			targets.Expect = append(targets.Expect, test.Name)
 			targets.Steps = append(targets.Steps,
 				testsupport.RenderStep{Click: "Actions for " + test.Name},
-				testsupport.RenderStep{Click: "Results for " + test.Name, Role: "menuitem", Expect: []string{test.Name + " — latest results", tn.agent, "ok"}},
+				testsupport.RenderStep{Click: "Results for " + test.Name, Role: "menuitem", Expect: []string{test.Name + " — latest results", tn.agentName, "ok"}},
 				testsupport.RenderStep{Click: "Close dialog", Gone: true})
 		}
 		testsupport.RenderUI(t, targets)

@@ -377,7 +377,7 @@ function AlertHistory({
                 </div>
                 <span>{receipt.reason}</span>
                 <details>
-                  <summary>The numbers</summary>
+                  <summary>What was measured then</summary>
                   <ReceiptNumbers
                     alert={alert}
                     receipt={receipt}

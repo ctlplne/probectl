@@ -268,7 +268,7 @@ function EvidenceList({ evidence, cited }: { evidence: Evidence[]; cited: number
       <EvidenceItems evidence={evidence.slice(0, shown)} />
       {evidence.length > shown ? (
         <details>
-          <summary>{evidence.length - shown} more that were read and not cited</summary>
+          <summary>{evidence.length - shown} more that were read and are not used above</summary>
           <EvidenceItems evidence={evidence.slice(shown)} />
         </details>
       ) : null}

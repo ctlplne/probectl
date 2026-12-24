@@ -403,6 +403,10 @@ describe('rules about traffic in the console', () => {
     expect(await within(dialog).findByRole('option', { name: 'HQ' })).toBeInTheDocument()
     await user.clear(within(dialog).getByLabelText('More than, in Mbps'))
     await user.type(within(dialog).getByLabelText('More than, in Mbps'), '50')
+    expect(
+      within(dialog).getByText('Left empty, it is called HQ over 50 Mbps.'),
+    ).toBeInTheDocument()
+    await user.type(within(dialog).getByLabelText('Name'), 'Head office is full')
     await user.click(within(dialog).getByRole('button', { name: 'Create rule' }))
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
     const [view, created] = sent.filter((each) => each.method === 'POST')
@@ -414,7 +418,7 @@ describe('rules about traffic in the console', () => {
       },
     })
     expect(created.body).toMatchObject({
-      name: 'HQ over 50 Mbps',
+      name: 'Head office is full',
       severity: 'warning',
       query_source: {
         view_id: 'v2',

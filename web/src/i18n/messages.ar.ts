@@ -673,14 +673,15 @@ export const ar: Partial<Catalog> = {
   'device.stream.stop': 'إيقاف البث',
   'device.stream.start': 'بدء البث',
   'device.stream.what':
-    'يرسل الجهاز عندها عدادات واجهاته وحالتها كل 30 ثانية عبر gNMI. ويستمر الاستطلاع لما سواها. يشترك المجمّع في:',
-  'device.stream.port': 'المنفذ الذي يجيب عليه الجهاز عبر gNMI',
+    'يرسل الجهاز عندها من تلقاء نفسه كل 30 ثانية ما تحمله واجهاته وهل هي عاملة. أما الباقي فيُسأل عنه كما كان.',
+  'device.stream.paths': 'ما يُطلب منه، لمن يعتني بالجهاز',
+  'device.stream.port': 'منفذ البث في الجهاز (gNMI)',
   'device.stream.port.usual': '{port}، المعتاد',
   'device.stream.port.makes': '{port}، كما في {makes}',
   'device.stream.port.other': 'منفذ آخر',
   'device.stream.port.number': 'رقم المنفذ',
   'device.stream.tls':
-    'يجب أن يكون gNMI مفعّلًا على الجهاز بشهادة يثق بها المجمّع. وبدونها لا يبدأ البث.',
+    'يجب أن يكون البث عبر gNMI مفعّلًا على الجهاز بشهادة يثق بها المجمّع. وبدون ذلك لا يُبث شيء ويُسأل الجهاز كما كان.',
   'device.discovery.title': 'اكتشاف الأجهزة',
   'device.discovery.subtitle':
     'افحص نطاقًا خاصًا بأحد مجمّعات الأجهزة لديك، وراجع ما استجاب، وأضف الأجهزة إلى المراقبة. لا تغادر بيانات اعتماد SNMP المجمّع أبدًا.',
@@ -814,6 +815,8 @@ export const ar: Partial<Catalog> = {
   'planes.flow.limit.line': 'حدّ القاعدة',
   'targets.inside.ask':
     'يبدو أن {address} عنوان داخل شبكتك. هل يُسمح لهذا الاختبار بالوصول إليه؟ يحتفظ سجل التدقيق بإجابتك.',
+  'targets.inside.own':
+    '{address} داخل شبكتك. باختيارك وكيلًا من وكلائك تسمح لهذا الاختبار بالذهاب إليه، ويحفظ سجل التدقيق ذلك.',
   'targets.inside.admin':
     'يبدو أن {address} عنوان داخل شبكتك. لا يمكن إلا لمسؤول أن يسمح لاختبار بالوصول إليه، لذا ينتظر هذا الاختبار حتى يسمح أحدهم بذلك.',
   'targets.inside.back': 'لا، سأغيّره',
@@ -1465,6 +1468,7 @@ export const ar: Partial<Catalog> = {
   'alerts.rule.createTitle': 'إنشاء قاعدة تنبيه',
   'traffic.rule.title': 'تتجاوز الحركة معدّلًا',
   'traffic.rule.name': '{what} فوق {rate}',
+  'traffic.rule.called': 'إن تُرك فارغًا سُمّيت {name}.',
   'traffic.rule.of': 'حركة',
   'traffic.rule.of.network': 'شبكة أو عنوان',
   'traffic.rule.of.router': 'موجّه',
@@ -1825,9 +1829,9 @@ export const ar: Partial<Catalog> = {
   'ask.toast.proposalFailed': 'فشل المقترح',
   'ask.toast.proposalFailedMessage': 'تعذر إنشاء المقترح',
   'ask.root.title': 'السبب الجذري',
-  'ask.confidence': 'ثقة {value}',
-  'ask.grounding.grounded': 'مدعوم بالأدلة',
-  'ask.grounding.ungrounded': 'غير مدعوم بالأدلة',
+  'ask.confidence': 'ثقة {value} في السبب',
+  'ask.grounding.grounded': 'لكل عبارة مصدرها',
+  'ask.grounding.ungrounded': 'بلا مصادر',
   'ask.grounding.degraded': 'مسار احتياطي متدهور',
   'ask.propose.disabledTitle': 'دليل RCA غير كاف لمقترح معالجة.',
   'ask.propose.pending': 'جار الاقتراح...',
@@ -1839,6 +1843,7 @@ export const ar: Partial<Catalog> = {
   'ask.note.degraded':
     'استخدم المساعد مسارا احتياطيا متدهورا؛ ما زال نطاق المستأجر والاستشهادات مطبقا.',
   'ask.rootCauseCited': 'الأدلة:',
+  'ask.model.builtin': 'المحرك المدمج',
   'ask.provenance': 'أجاب {model}{degraded} استنادًا إلى {signals} عبر {planes}{planeList}.',
   'ask.provenance.degraded': ' (مسار احتياطي متدهور)',
   'ask.signal.singular': 'إشارة',
@@ -2194,6 +2199,7 @@ export const ar: Partial<Catalog> = {
   'onboarding.agent.description':
     'برنامج صغير يشغّل اختباراتك من مكانه. ضع واحداً في كل موقع تريد أن ترى الشبكة منه.',
   'onboarding.test.title': 'إنشاء الاختبار الأول',
+  'onboarding.test.another': 'إنشاء اختبار آخر',
   'onboarding.test.description': 'قل ما يجب أن يعمل دائمًا: عنوان ويب أو اسم أو جهاز.',
   'onboarding.test.createdBadge': 'تم إنشاء الاختبار',
   'onboarding.test.name': 'اسم الاختبار',
@@ -2262,7 +2268,7 @@ export const ar: Partial<Catalog> = {
   'incidents.filter.notable': 'تحذير وحرج',
   'incidents.hidden': 'غير معروض: {list}.',
   'incidents.hidden.over': '{count} منتهية',
-  'incidents.hidden.minor': '{count} ثانوية',
+  'incidents.hidden.minor': '{count} بخطورة info',
   'incidents.showAll': 'اعرض الكل',
   'incidents.quiet.title': 'لا مشكلة الآن',
   'incidents.page.title': 'الحوادث',
@@ -2354,7 +2360,7 @@ export const ar: Partial<Catalog> = {
   'incidents.meta.target': 'الهدف',
   'incidents.meta.signals': 'الإشارات',
   'incidents.meta.started': 'البداية',
-  'incidents.meta.lastActivity': 'آخر نشاط',
+  'incidents.meta.lastActivity': 'آخر تغيير',
   'incidents.timeline.aria': 'خط الحادث الزمني',
   'incidents.draft.title': 'مسودات الحادث',
   'incidents.draft.kind': 'نوع المسودة',
@@ -2402,7 +2408,7 @@ export const ar: Partial<Catalog> = {
   'incidents.room.plane.host': 'الخوادم والحواسيب المحمولة',
   'incidents.room.plane.other': 'كل ما عدا ذلك',
   'incidents.room.coverage.missing':
-    'لم يُسجَّل شيء من: {planes}. قد تكون فجوة فيما تقيسه، ولا يثبت أن كل شيء كان سليمًا هناك.',
+    'لم يأتِ أي جزء من هذا الحادث من: {planes}. قد تكون فجوة فيما تقيسه، ولا يثبت أن كل شيء كان سليمًا هناك.',
   'incidents.room.coverage.truncated':
     'يُعرض {returned} من {total} إشارة. صدّر الحادث لقراءتها كلها.',
   'incidents.room.column.time': 'الوقت',

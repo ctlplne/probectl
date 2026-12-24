@@ -32,6 +32,7 @@ export function TrafficRuleDialog({ onClose }: { onClose: () => void }) {
   const [minutes, setMinutes] = useState('5')
   const [severity, setSeverity] = useState<AlertRule['severity']>('warning')
   const [told, setTold] = useState<string[]>([])
+  const [called, setCalled] = useState('')
   const [tried, setTried] = useState(false)
 
   const routers = senders.data?.items ?? []
@@ -55,15 +56,17 @@ export function TrafficRuleDialog({ onClose }: { onClose: () => void }) {
           ? prefix.trim()
           : t('traffic.rule.port', { port })
 
+  const ownName = t('traffic.rule.name', {
+    what: named || '…',
+    rate: rate > 0 ? formatScaledBitRate(rate * 1_000_000, locale) : '…',
+  })
+
   function submit(event: FormEvent) {
     event.preventDefault()
     setTried(true)
     if (!filter || !(rate > 0)) return
     const seconds = Number(minutes) * 60
-    const name = t('traffic.rule.name', {
-      what: named ?? '',
-      rate: formatScaledBitRate(rate * 1_000_000, locale),
-    })
+    const name = called.trim() || ownName
     create.mutate(
       {
         name,
@@ -171,6 +174,12 @@ export function TrafficRuleDialog({ onClose }: { onClose: () => void }) {
             { value: 'critical', label: t('alerts.rule.severityCritical') },
           ]}
           onChange={(event) => setSeverity(event.target.value as AlertRule['severity'])}
+        />
+        <Field
+          label={t('alerts.rule.name')}
+          hint={t('traffic.rule.called', { name: ownName })}
+          value={called}
+          onChange={(event) => setCalled(event.target.value)}
         />
         <ChannelPicker value={told} onChange={setTold} />
         {create.isError ? <ErrorState description={create.error.message} /> : null}

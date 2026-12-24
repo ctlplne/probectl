@@ -120,10 +120,13 @@ function StreamForm({ device, onClose }: { device: StreamableDevice; onClose: ()
   return (
     <form className="flex flex-col gap-4" onSubmit={submit}>
       <p className="text-data">{t('device.stream.what')}</p>
-      <ul className="list-disc pl-5 text-caption" dir="ltr">
-        <li>/interfaces/interface/state/counters</li>
-        <li>/interfaces/interface/state/oper-status</li>
-      </ul>
+      <details className="text-caption">
+        <summary>{t('device.stream.paths')}</summary>
+        <ul className="list-disc pl-5" dir="ltr">
+          <li>/interfaces/interface/state/counters</li>
+          <li>/interfaces/interface/state/oper-status</li>
+        </ul>
+      </details>
       {known.length > 0 ? (
         <Select
           label={t('device.discovery.credentialPick')}

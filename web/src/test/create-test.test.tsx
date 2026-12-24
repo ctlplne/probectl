@@ -248,13 +248,14 @@ describe('creating a test', () => {
     // Of two agents, the other one calls.
     expect(within(dialog).getByRole('checkbox', { name: /^hq/ })).toBeChecked()
     expect(within(dialog).getByText(/The agent answers by itself, on UDP port 5004/)).toBeVisible()
+    // Its address is inside a network. Picking your own agent says that this is meant.
+    expect(
+      within(dialog).getByText(
+        /^branch \(10\.20\.0\.7\) is inside your network\. By choosing your own agent/,
+      ),
+    ).toBeVisible()
+    expect(within(dialog).queryByText('Allow an address inside your network')).toBeNull()
     await user.click(within(dialog).getByRole('button', { name: 'Create' }))
-    // Its address is inside a network: somebody has to say that this is meant.
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
-      /^branch \(10\.20\.0\.7\) looks like an address inside your network\. May this test/,
-    )
-    expect(posted).toHaveLength(0)
-    await user.click(within(dialog).getByRole('button', { name: 'Yes, create it' }))
     await waitFor(() => expect(posted).toHaveLength(1))
     expect(posted[0]).toMatchObject({
       name: 'Call from hq to branch',

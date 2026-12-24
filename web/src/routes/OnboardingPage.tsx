@@ -429,7 +429,11 @@ export function OnboardingPage() {
 
         <Card>
           <CardHeader
-            title={t('onboarding.test.title')}
+            title={t(
+              persistedProgress?.first_test_created
+                ? 'onboarding.test.another'
+                : 'onboarding.test.title',
+            )}
             description={t('onboarding.test.description')}
             actions={
               createdTest ? <Badge tone="success">{t('onboarding.test.createdBadge')}</Badge> : null
@@ -497,7 +501,11 @@ export function OnboardingPage() {
                   <Icon name="targets" />{' '}
                   {createTest.isPending
                     ? t('onboarding.test.creating')
-                    : t('onboarding.test.create')}
+                    : t(
+                        persistedProgress?.first_test_created
+                          ? 'onboarding.test.another'
+                          : 'onboarding.test.create',
+                      )}
                 </Button>
               )}
               {!canCreateTest ? (

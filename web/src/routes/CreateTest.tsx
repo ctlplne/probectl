@@ -73,10 +73,14 @@ export function CreateTestModal({
   const problem = (toAgent && agentTestProblem(draft.agents)) || draftProblem(draft, names)
   const change = (patch: Partial<TestDraft>) => setDraft((old) => ({ ...old, ...patch }))
 
+  const asked = draft.allowPrivate ? undefined : insideOf(draft, agents)
+  // Whoever picks one of their own agents has said that the test goes there. The form says it too.
+  const ownInside = toAgent && canAllowPrivate ? asked : undefined
+
   /** Creates it, or first asks about a target inside a network, which agents would refuse. */
   function start() {
-    const asked = draft.allowPrivate ? undefined : insideOf(draft, agents)
-    if (asked) setInside(asked)
+    if (ownInside) void submit(true)
+    else if (asked) setInside(asked)
     else void submit(draft.allowPrivate)
   }
 
@@ -175,11 +179,16 @@ export function CreateTestModal({
           />
         ) : null}
         {toAgent ? (
-          <AgentTestFields
-            value={draft.agents}
-            call={kind === 'voice'}
-            onChange={(chosen) => change({ agents: chosen })}
-          />
+          <>
+            <AgentTestFields
+              value={draft.agents}
+              call={kind === 'voice'}
+              onChange={(chosen) => change({ agents: chosen })}
+            />
+            {ownInside ? (
+              <p className={styles.fieldHint}>{t('targets.inside.own', { address: ownInside })}</p>
+            ) : null}
+          </>
         ) : kind === 'browser-recorded' ? (
           <RecordingFields draft={draft} onChange={change} />
         ) : (
@@ -236,7 +245,7 @@ export function CreateTestModal({
           value={draft.interval}
           onChange={(event) => change({ interval: Number(event.target.value) })}
         />
-        {canAllowPrivate && kind !== 'noop' ? (
+        {canAllowPrivate && kind !== 'noop' && !ownInside ? (
           <div>
             <label className={styles.checkboxLabel}>
               <input

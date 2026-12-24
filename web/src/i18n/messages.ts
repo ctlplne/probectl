@@ -709,14 +709,15 @@ const en = {
   'device.stream.stop': 'Stop streaming',
   'device.stream.start': 'Start streaming',
   'device.stream.what':
-    'The device then sends its interface counters and status every 30 seconds over gNMI. Polling goes on for the rest. The collector subscribes to:',
-  'device.stream.port': 'Port where the device answers gNMI',
+    'Every 30 seconds the device then sends by itself what its interfaces carry and whether they are up. Everything else is asked for as before.',
+  'device.stream.paths': 'What it is asked for, for whoever looks after the device',
+  'device.stream.port': 'Port of the device for streaming (gNMI)',
   'device.stream.port.usual': '{port}, the usual one',
   'device.stream.port.makes': '{port}, as on {makes}',
   'device.stream.port.other': 'Another port',
   'device.stream.port.number': 'Number of the port',
   'device.stream.tls':
-    'The device must have gNMI turned on, with a certificate that the collector trusts. Without one the stream does not start.',
+    'On the device, streaming over gNMI has to be on, with a certificate that the collector trusts. Without that nothing is streamed, and the device is asked as before.',
   'device.discovery.title': 'Discover devices',
   'device.discovery.subtitle':
     'Scan a private range with one of your device collectors, review what answered, and add devices to monitoring. SNMP credentials never leave the collector.',
@@ -853,6 +854,8 @@ const en = {
   'planes.flow.limit.line': 'The limit of the rule',
   'targets.inside.ask':
     '{address} looks like an address inside your network. May this test go there? The audit log keeps your answer.',
+  'targets.inside.own':
+    '{address} is inside your network. By choosing your own agent you let this test go there, and the audit log keeps that.',
   'targets.inside.admin':
     '{address} looks like an address inside your network. Only an administrator may let a test go there, so this one waits until somebody does.',
   'targets.inside.back': 'No, change it',
@@ -1519,6 +1522,7 @@ const en = {
   'alerts.rule.createTitle': 'Create alert rule',
   'traffic.rule.title': 'Traffic goes over a rate',
   'traffic.rule.name': '{what} over {rate}',
+  'traffic.rule.called': 'Left empty, it is called {name}.',
   'traffic.rule.of': 'Traffic of',
   'traffic.rule.of.network': 'a network or address',
   'traffic.rule.of.router': 'a router',
@@ -1889,9 +1893,9 @@ const en = {
   'ask.toast.proposalFailed': 'Proposal failed',
   'ask.toast.proposalFailedMessage': 'Could not create proposal',
   'ask.root.title': 'Root cause',
-  'ask.confidence': '{value} confidence',
-  'ask.grounding.grounded': 'backed by evidence',
-  'ask.grounding.ungrounded': 'not backed by evidence',
+  'ask.confidence': '{value} confidence in the cause',
+  'ask.grounding.grounded': 'every statement has its source',
+  'ask.grounding.ungrounded': 'without sources',
   'ask.grounding.degraded': 'degraded fallback',
   'ask.propose.disabledTitle': 'RCA evidence is insufficient for a remediation proposal.',
   'ask.propose.pending': 'Proposing...',
@@ -1904,6 +1908,7 @@ const en = {
   'ask.note.degraded':
     'The assistant used a degraded fallback path; tenant scope and citations still apply.',
   'ask.rootCauseCited': 'Evidence:',
+  'ask.model.builtin': 'the built-in engine',
   'ask.provenance': 'Answered by {model}{degraded} from {signals} across {planes}{planeList}.',
   'ask.provenance.degraded': ' (degraded fallback)',
   'ask.signal.singular': 'signal',
@@ -2270,6 +2275,7 @@ const en = {
   'onboarding.agent.description':
     'A small program that runs your tests from where it stands. Put one at each site whose view of the network you want.',
   'onboarding.test.title': 'Create the first test',
+  'onboarding.test.another': 'Create another test',
   'onboarding.test.description': 'Say what should always work: a web address, a name, a host.',
   'onboarding.test.createdBadge': 'test created',
   'onboarding.test.name': 'Test name',
@@ -2343,7 +2349,7 @@ const en = {
   'incidents.filter.notable': 'Warning and critical',
   'incidents.hidden': 'Not shown: {list}.',
   'incidents.hidden.over': '{count} that ended',
-  'incidents.hidden.minor': '{count} minor',
+  'incidents.hidden.minor': '{count} of severity info',
   'incidents.showAll': 'Show all',
   'incidents.quiet.title': 'Nothing is wrong right now',
   'incidents.page.title': 'Incidents',
@@ -2436,7 +2442,7 @@ const en = {
   'incidents.meta.target': 'Target',
   'incidents.meta.signals': 'Signals',
   'incidents.meta.started': 'Started',
-  'incidents.meta.lastActivity': 'Last activity',
+  'incidents.meta.lastActivity': 'Last change',
   'incidents.timeline.aria': 'Incident timeline',
   'incidents.draft.title': 'Incident drafts',
   'incidents.draft.kind': 'Draft type',
@@ -2485,7 +2491,7 @@ const en = {
   'incidents.room.plane.host': 'Servers and laptops',
   'incidents.room.plane.other': 'Everything else',
   'incidents.room.coverage.missing':
-    'Nothing was recorded by: {planes}. That can be a gap in what you measure. It does not prove that all was well there.',
+    'No part of this incident came from: {planes}. That can be a gap in what you measure. It does not prove that all was well there.',
   'incidents.room.coverage.truncated':
     'Showing {returned} of {total} signals. Export the incident to read them all.',
   'incidents.room.column.time': 'Time',

@@ -280,7 +280,7 @@ test('streaming is turned on and off where the device is listed', async () => {
   const dialog = await turnOn('edge-1')
   const credential = await within(dialog).findByLabelText<HTMLSelectElement>('Credential')
   expect([...credential.options].map((option) => option.text)).toEqual(['reader'])
-  const port = within(dialog).getByLabelText('Port where the device answers gNMI')
+  const port = within(dialog).getByLabelText('Port of the device for streaming (gNMI)')
   expect(port).toHaveDisplayValue('9339, the usual one')
   fireEvent.change(port, { target: { value: '6030' } })
   expect(port).toHaveDisplayValue('6030, as on Arista EOS')
@@ -303,7 +303,7 @@ test('streaming is turned on and off where the device is listed', async () => {
 
   // A device of the collector's own file has the same switch, and nobody edits the file.
   const listed = await turnOn('edge-2')
-  const at7000 = await within(listed).findByLabelText('Port where the device answers gNMI')
+  const at7000 = await within(listed).findByLabelText('Port of the device for streaming (gNMI)')
   fireEvent.change(at7000, { target: { value: 'other' } })
   fireEvent.change(within(listed).getByLabelText('Number of the port'), {
     target: { value: '7000' },

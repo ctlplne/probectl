@@ -106,7 +106,7 @@ describe('unified incident room', () => {
     // One line names what recorded nothing, in place of a warning for each.
     expect(
       screen.getByText(
-        /Nothing was recorded by: Traffic, Devices, Servers and laptops\. That can be a gap/,
+        /No part of this incident came from: Traffic, Devices, Servers and laptops\. That can be a gap/,
       ),
     ).toBeInTheDocument()
   })
@@ -191,7 +191,7 @@ describe('unified incident room', () => {
 
     // Only traffic was counted: a test would not help, and the rule's own name means nothing.
     renderApp('/incidents?incident=inc-traffic', { me })
-    expect(await screen.findByText(/Nothing was recorded by: Tests and paths/)).toBeVisible()
+    expect(await screen.findByText(/No part of this incident came from: Tests and paths/)).toBeVisible()
     expect(screen.queryByRole('button', { name: 'Run a test now' })).not.toBeInTheDocument()
     expect(screen.queryByText(/query:7/)).not.toBeInTheDocument()
     expect(screen.queryByText('Target')).not.toBeInTheDocument()
@@ -381,7 +381,7 @@ describe('unified incident room', () => {
     // A rule about traffic has no target that a reader would know.
     expect(within(table).getByRole('button', { name: 'Uplink over 500 Mbps' })).toBeInTheDocument()
     expect(within(table).queryByText(/query:/)).toBeNull()
-    expect(screen.getByText(/Not shown: 1 that ended, 1 minor/)).toBeInTheDocument()
+    expect(screen.getByText(/Not shown: 1 that ended, 1 of severity info/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Show all' }))
     const all = await screen.findByRole('table', {
       name: 'Incidents by severity and recent activity',

@@ -284,10 +284,10 @@ func TestNetworkTestsRealStack(t *testing.T) {
 		targets.Absent = append(targets.Absent, other.mark, other.agent)
 		targets.Steps = []testsupport.RenderStep{
 			{Click: "Actions for " + tn.icmp.Name},
-			{Click: "Results for " + tn.icmp.Name, Role: "menuitem", Expect: []string{tn.icmp.Name + " — latest results", tn.agent, "ok", "3/3 received", "RTT"}},
+			{Click: "Results for " + tn.icmp.Name, Role: "menuitem", Expect: []string{tn.icmp.Name + " — latest results", tn.agentName, "ok", "3/3 received", "RTT"}},
 			{Click: "Close dialog", Gone: true},
 			{Click: "Actions for " + tn.tcp.Name},
-			{Click: "Results for " + tn.tcp.Name, Role: "menuitem", Expect: []string{tn.tcp.Name + " — latest results", tn.agent, "ok", "3/3 received", "Connect"}},
+			{Click: "Results for " + tn.tcp.Name, Role: "menuitem", Expect: []string{tn.tcp.Name + " — latest results", tn.agentName, "ok", "3/3 received", "Connect"}},
 			{Click: "Close dialog", Gone: true},
 		}
 		if tn == B {
