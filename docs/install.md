@@ -71,7 +71,15 @@ you bring your own certificate, add it yourself.
   `PROBECTL_IMAGE` in `deploy/compose/.env` to a
   digest-pinned control-plane image such as
   `ghcr.io/ctlplne/probectl-control:0.7.10@sha256:<release-digest>` for
-  both `certgen` and `control`. Public core images should pull anonymously;
+  both `certgen` and `control`. This prints the whole line for a release:
+
+  ```sh
+  IMG=ghcr.io/ctlplne/probectl-control:0.7.10
+  echo "PROBECTL_IMAGE=$IMG@$(docker buildx imagetools inspect "$IMG" --format '{{.Manifest.Digest}}')"
+  ```
+
+  [Verify artifacts](ops/verify-artifacts.md) shows how to check the signature
+  of that digest before you trust it. Public core images should pull anonymously;
   a `401 Unauthorized` on one is a package visibility or mirror problem to
   investigate, not a reason to require every customer to log in. An intentionally
   private mirror or partner-only package needs its own registry credentials.
@@ -445,6 +453,9 @@ helm install probectl deploy/helm/probectl \
   --set oidc.clientId=probectl \
   --set oidc.redirectUrl=https://probectl.example.com/auth/callback
 ```
+
+`<release-digest>` is the digest of the control-plane image; [What you need](#what-you-need)
+shows the command that prints it.
 
 Use a runtime login that is not a superuser and cannot bypass row policies (for
 example `probectl_runtime`), not the schema owner. The [Helm README](../deploy/helm/README.md#install-single-tenant--sovereign)
