@@ -488,7 +488,11 @@ export function PathOverlayGraph({
                 onMouseLeave={() =>
                   setHover((h) => (h?.kind === 'node' && h.id === node.id ? null : h))
                 }
-                onFocus={() => setHover({ kind: 'node', id: node.id })}
+                onFocus={(e) => {
+                  setHover({ kind: 'node', id: node.id })
+                  // Not every browser scrolls to a part of a drawing that gets the focus.
+                  e.currentTarget.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+                }}
                 onBlur={() => setHover((h) => (h?.kind === 'node' && h.id === node.id ? null : h))}
               >
                 {node.kind === 'source' ? (

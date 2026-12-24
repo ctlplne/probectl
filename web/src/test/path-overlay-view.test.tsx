@@ -4,8 +4,8 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
-import { describe, expect, test } from 'vitest'
-import { screen, within } from '@testing-library/react'
+import { describe, expect, test, vi } from 'vitest'
+import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { axe } from 'jest-axe'
 import { renderApp } from './renderApp'
@@ -76,7 +76,10 @@ describe('path overlay view', () => {
     const shared = within(graph).getByRole('button', {
       name: /hop 192\.0\.2\.9, ae-3\.transit\.example/i,
     })
-    shared.focus()
+    const revealed = vi.fn()
+    shared.scrollIntoView = revealed // on a phone the graph is wider than its frame
+    act(() => shared.focus())
+    expect(revealed).toHaveBeenCalledOnce()
     await user.keyboard('{Enter}')
     expect(shared).toHaveAttribute('aria-pressed', 'true')
     const details = screen.getByRole('region', { name: /selected hop/i })
