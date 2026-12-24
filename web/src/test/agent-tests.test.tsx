@@ -74,6 +74,34 @@ describe('agent-to-agent tests', () => {
     })
   })
 
+  test('with several other agents, each has a box of its own', async () => {
+    const user = userEvent.setup()
+    const base = defaultFetch()
+    const agent = (id: string, name: string) => ({
+      id,
+      name,
+      hostname: name,
+      status: 'online',
+      advertise_address: `198.51.100.${id.length}`,
+      capabilities: ['icmp'],
+    })
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) =>
+      pathOf(input) === '/v1/agents'
+        ? jsonResponse({ items: [agent('a', 'hq'), agent('ab', 'branch'), agent('abc', 'depot')] })
+        : base(input, init),
+    )
+    renderApp('/targets', { me: { permissions: ['test.read', 'test.write', 'agent.read'] } })
+    await user.click(await screen.findByRole('button', { name: /new test/i }))
+    const dialog = await screen.findByRole('dialog', { name: /create test/i })
+    await user.selectOptions(within(dialog).getByLabelText('Type'), 'agent')
+    await user.selectOptions(await within(dialog).findByLabelText('Target agent'), 'a')
+    const from = within(dialog).getByRole('group', { name: 'Probe from' })
+    expect(within(from).queryByLabelText(/^hq/)).toBeNull()
+    expect(within(from).getByLabelText(/^branch/)).not.toBeChecked()
+    await user.click(within(from).getByLabelText(/^depot/))
+    expect(within(dialog).getByRole('button', { name: /^create$/i })).toBeEnabled()
+  })
+
   test('say what is missing before they can be saved', () => {
     const ok = { target: AGENT_1, sources: [BRANCH_1], direction: 'both' as const }
     expect(agentTestProblem(ok)).toBe('')
