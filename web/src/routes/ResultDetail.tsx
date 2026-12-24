@@ -464,7 +464,6 @@ export function ResultDetail({ test, onClose }: { test: Test; onClose: () => voi
           <Link to={pathHref(test)}>See the path that it takes</Link>
         </p>
       )}
-      <TestResultTagContext results={matches} />
       {latest.isPending ? (
         <LoadingState label="Loading latest results…" />
       ) : latest.isError ? (
@@ -507,6 +506,7 @@ export function ResultDetail({ test, onClose }: { test: Test; onClose: () => voi
           </div>
         ))
       )}
+      <TestResultTagContext results={matches} />
     </Modal>
   )
 }

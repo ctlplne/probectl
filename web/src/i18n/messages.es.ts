@@ -866,6 +866,8 @@ export const es: Catalog = {
     '{address} parece una dirección dentro de su red. ¿Puede esta prueba ir allí? El registro de auditoría guarda su respuesta.',
   'targets.inside.own':
     '{address} está dentro de su red. Al elegir un agente propio, permite que esta prueba vaya allí, y el registro de auditoría lo guarda.',
+  'targets.inside.tick':
+    '{address} está dentro de su red. Márquelo para dejar que la prueba vaya allí; el registro de auditoría lo guarda.',
   'targets.inside.admin':
     '{address} parece una dirección dentro de su red. Solo un administrador puede permitir que una prueba vaya allí, así que esta espera hasta que alguien lo haga.',
   'targets.inside.back': 'No, cambiarla',

@@ -55,6 +55,8 @@ test('without the right to read the fleet the ID stays', async () => {
       </AuthContext.Provider>
     </QueryClientProvider>,
   )
-  await vi.waitFor(() => expect(fetcher).toHaveBeenCalledTimes(1))
-  expect(screen.getByText('id-1')).toBeVisible()
+  // Until the answer is in, no ID stands where a name may follow.
+  expect(screen.getByText('…')).toBeVisible()
+  expect(await screen.findByText('id-1')).toBeVisible()
+  expect(fetcher).toHaveBeenCalledTimes(1)
 })

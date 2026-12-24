@@ -200,6 +200,14 @@ const NAME_PAGE_SIZE = 1000
 const NAME_PAGES = 10
 const noNames: ReadonlyMap<string, string> = new Map()
 
+/** Until the names are in, so that no ID stands where a name will be a moment later. */
+class NamesToCome extends Map<string, string> {
+  override get(): string {
+    return '…'
+  }
+}
+const namesToCome: ReadonlyMap<string, string> = new NamesToCome()
+
 /**
  * What each agent is called, by ID. Telemetry names its agent by ID alone, which
  * tells nobody whose laptop or which site it came from. Without the right to read
@@ -228,7 +236,7 @@ export function useAgentNames(): ReadonlyMap<string, string> {
       return found
     },
   })
-  return names.isError ? noNames : (names.data ?? noNames)
+  return names.data ?? (names.isPending ? namesToCome : noNames)
 }
 
 /** What an agent has to know of the control plane: its version, and that it listens. */

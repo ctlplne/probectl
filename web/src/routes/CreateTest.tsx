@@ -73,7 +73,8 @@ export function CreateTestModal({
   const problem = (toAgent && agentTestProblem(draft.agents)) || draftProblem(draft, names)
   const change = (patch: Partial<TestDraft>) => setDraft((old) => ({ ...old, ...patch }))
 
-  const asked = draft.allowPrivate ? undefined : insideOf(draft, agents)
+  const insideAddress = insideOf(draft, agents)
+  const asked = draft.allowPrivate ? undefined : insideAddress
   // Whoever picks one of their own agents has said that the test goes there. The form says it too.
   const ownInside = toAgent && canAllowPrivate ? asked : undefined
 
@@ -226,6 +227,23 @@ export function CreateTestModal({
             }}
           />
         ) : null}
+        {canAllowPrivate && kind !== 'noop' && !ownInside ? (
+          <div>
+            <label className={styles.checkboxLabel}>
+              <input
+                type="checkbox"
+                checked={draft.allowPrivate}
+                onChange={(event) => change({ allowPrivate: event.target.checked })}
+              />
+              <span>{t('onboarding.test.allowPrivate')}</span>
+            </label>
+            <p className={styles.fieldHint}>
+              {insideAddress
+                ? t('targets.inside.tick', { address: insideAddress })
+                : t('onboarding.test.allowPrivateHint')}
+            </p>
+          </div>
+        ) : null}
         <Field
           label="Name"
           value={draft.name}
@@ -245,19 +263,6 @@ export function CreateTestModal({
           value={draft.interval}
           onChange={(event) => change({ interval: Number(event.target.value) })}
         />
-        {canAllowPrivate && kind !== 'noop' && !ownInside ? (
-          <div>
-            <label className={styles.checkboxLabel}>
-              <input
-                type="checkbox"
-                checked={draft.allowPrivate}
-                onChange={(event) => change({ allowPrivate: event.target.checked })}
-              />
-              <span>{t('onboarding.test.allowPrivate')}</span>
-            </label>
-            <p className={styles.fieldHint}>{t('onboarding.test.allowPrivateHint')}</p>
-          </div>
-        ) : null}
         <MoreOptions draft={draft} onChange={change} />
       </div>
     </Modal>

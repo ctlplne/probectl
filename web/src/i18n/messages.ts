@@ -855,6 +855,8 @@ const en = {
     '{address} looks like an address inside your network. May this test go there? The audit log keeps your answer.',
   'targets.inside.own':
     '{address} is inside your network. By choosing your own agent you let this test go there, and the audit log keeps that.',
+  'targets.inside.tick':
+    '{address} is inside your network. Tick this to let the test go there; the audit log keeps it.',
   'targets.inside.admin':
     '{address} looks like an address inside your network. Only an administrator may let a test go there, so this one waits until somebody does.',
   'targets.inside.back': 'No, change it',

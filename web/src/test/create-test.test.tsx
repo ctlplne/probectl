@@ -273,6 +273,25 @@ describe('creating a test', () => {
     expect(within(results).getByLabelText('Show')).toHaveDisplayValue('How a call would sound')
   })
 
+  test('says beside the address that it needs a permission, and creates once it is given', async () => {
+    const posted = backend()
+    const user = userEvent.setup()
+    const dialog = await openForm(user)
+    await user.type(within(dialog).getByLabelText('Target'), '10.0.0.5')
+    expect(
+      within(dialog).getByText(/^10\.0\.0\.5 is inside your network\. Tick this/),
+    ).toBeVisible()
+    await user.click(
+      within(dialog).getByRole('checkbox', { name: 'Allow an address inside your network' }),
+    )
+    await user.click(within(dialog).getByRole('button', { name: 'Create' }))
+    await waitFor(() => expect(posted).toHaveLength(1))
+    expect(posted[0]).toMatchObject({
+      target: '10.0.0.5',
+      params: { allow_private_targets: 'true' },
+    })
+  })
+
   test('asks before a test goes inside the network, and takes no for an answer', async () => {
     const posted = backend()
     const user = userEvent.setup()
