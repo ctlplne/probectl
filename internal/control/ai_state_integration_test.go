@@ -87,6 +87,10 @@ func TestAQuestionAboutTheStateOfThingsStaysInItsTenant(t *testing.T) {
 	if got := ask(owner, "Is branch-berlin online?"); !strings.HasPrefix(got, "The agent branch-berlin is online.") {
 		t.Errorf("about its own agent the owner is told %s", got)
 	}
+	// About something that no test covers, everything else is no answer.
+	if got := ask(owner, "Any issues with 192.0.2.0/24?"); strings.Contains(got, "Checkout") {
+		t.Errorf("about a prefix without a test the owner is told %s", got)
+	}
 	// Its name is nothing to the neighbor, whether it exists or not.
 	if got := ask(other, "Is branch-elsewhere online?"); strings.Contains(got, "is online") {
 		t.Errorf("about an unknown agent the neighbor is told %s", got)

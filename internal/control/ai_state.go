@@ -74,7 +74,7 @@ func (s *Server) answerState(ctx context.Context, r *http.Request, p *auth.Princ
 		state.Named = things.words
 		state.Tests = testStates(things.tests, latest, refusals, agents, things.from, now)
 		state.Agents = agentStates(things.agents)
-	case !asked.All:
+	case !asked.All, ai.NamesSomething(q.Text): // it is about something else
 		return ai.Answer{}, false
 	default:
 		if asked.Tests && mayTests {

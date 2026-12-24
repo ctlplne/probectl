@@ -30,7 +30,10 @@ var (
 	reWhichOf   = regexp.MustCompile(`\b(?:which|what|any|all|both|how many|every|each|list|show)\b.*\b(?:tests?|agents?|incidents?)\b`)
 	reCondition = regexp.MustCompile(`\b(?:fail|fails|failing|failed|broken|down|offline|online|up|work|works|working|pass|passes|passing|healthy|unhealthy|ok|okay|fine|open|active|wrong|reachable|unreachable|responding|alright)\b`)
 	reEvery     = regexp.MustCompile(`\b(?:everything|anything|something|nothing|all well)\b`)
-	reWhatIs    = regexp.MustCompile(`\bwhat(?:'s| is| are)? (?:currently |now )?(?:failing|down|broken|wrong|offline)\b`)
+	reOverview  = regexp.MustCompile(`\bwhat(?:'s| is| are)? (?:currently |now )?(?:failing|down|broken|wrong|offline|going on)\b` +
+		`|\b(?:any|what|which|there) (?:other |open |current )?(?:problems?|issues?|trouble|errors?|faults?)\b` +
+		`|\bhow (?:is|are) (?:my|our|the) (?:whole |entire )?(?:network|networks|site|sites|systems?|things|services)\b` +
+		`|\b(?:overview|summary)\b`)
 	reCauseWord = regexp.MustCompile(`\b(?:why|causes?|caused|causing|reasons?|explain|changed|happened)\b`)
 	reAsksHow   = regexp.MustCompile(`^(?:is|are|does|do|can|how|what's|what is|what are|show|give|tell)\b`)
 	reMeasured  = regexp.MustCompile(`\b(?:how (?:fast|slow|quick|quickly|long|well|healthy|good|bad)|latency|round[- ]?trip|response time|rtt|loss|jitter|delay|status|state|health|slow|fast)\b`)
@@ -55,12 +58,19 @@ func AsksForState(text string) (StateQuestion, bool) {
 		return about, true
 	case why:
 		return StateQuestion{}, false
-	case reWhatIs.MatchString(t), reEvery.MatchString(t) && reCondition.MatchString(t):
+	case reOverview.MatchString(t), reEvery.MatchString(t) && reCondition.MatchString(t):
 		about.All = true
 		return about, true
 	default:
 		return about, reAsksHow.MatchString(t) && (reMeasured.MatchString(t) || reCondition.MatchString(t))
 	}
+}
+
+// NamesSomething says whether a question names an address, a host or a thing such as core-sw-1.
+// "Any issues with 192.0.2.0/24?" is not about everything.
+func NamesSomething(text string) bool {
+	subject := extractSubject(Question{Text: text})
+	return subject["target"] != "" || subject["prefix"] != "" || len(questionSubjectTerms(text)) > 0
 }
 
 // State is how the tenant's things are now. What the caller may not read is nil, and what the

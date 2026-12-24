@@ -17,13 +17,19 @@ func TestAQuestionAboutTheStateOfThingsIsNotAQuestionAboutACause(t *testing.T) {
 	something := StateQuestion{Tests: true, Agents: true, Incidents: true}
 	for question, want := range map[string]*StateQuestion{
 		"Which of my tests is failing right now and why?": {Tests: true, All: true, Why: true},
-		"Which tests fail?":             {Tests: true, All: true},
-		"Are all agents online?":        {Agents: true, All: true},
-		"Are there any open incidents?": {Incidents: true, All: true},
-		"What is down right now?":       &everything,
-		"What's wrong?":                 &everything,
-		"Is everything ok?":             &everything,
-		"Is anything broken?":           &everything,
+		"Which tests fail?":                  {Tests: true, All: true},
+		"Are all agents online?":             {Agents: true, All: true},
+		"Are there any open incidents?":      {Incidents: true, All: true},
+		"What is down right now?":            &everything,
+		"What's wrong?":                      &everything,
+		"Is everything ok?":                  &everything,
+		"Are there any problems right now?":  &everything,
+		"any issues?":                        &everything,
+		"How is my network?":                 &everything,
+		"What's going on?":                   &everything,
+		"Give me an overview":                &everything,
+		"Is there a hijack of 192.0.2.0/24?": nil,
+		"Is anything broken?":                &everything,
 		"Is the path between hq and branch healthy, and how fast?": &something,
 		"How fast is example.com?":                                 &something,
 		"what is the latency to 1.1.1.1?":                          &something,
@@ -41,6 +47,17 @@ func TestAQuestionAboutTheStateOfThingsIsNotAQuestionAboutACause(t *testing.T) {
 		got, ok := AsksForState(question)
 		if ok != (want != nil) || ok && got != *want {
 			t.Errorf("%q: %+v %v, want %+v", question, got, ok, want)
+		}
+	}
+}
+
+func TestAQuestionThatNamesSomethingIsNotAboutEverything(t *testing.T) {
+	for question, want := range map[string]bool{
+		"Any issues with 192.0.2.0/24?": true, "Is anything wrong on core-sw-1?": true, "Any problems at shop.example?": true,
+		"What is wrong right now?": false, "Which tests fail, and why?": false, "How is my network?": false,
+	} {
+		if got := NamesSomething(question); got != want {
+			t.Errorf("%q names something: %v, want %v", question, got, want)
 		}
 	}
 }
