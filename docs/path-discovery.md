@@ -624,6 +624,8 @@ the overlay has nothing to draw.
   carries on toward the target, then the one whose minimum response rose most
   over the hop before it. That is where the path got slow, not merely the
   slowest hop. The line offers **Inspect worst hop** and **Open in Topology**.
+  When the target is reached, no hop loses packets and none adds 30 ms or more,
+  the line says that nothing stands out, and names no hop.
   Below the graph, cards show the selected path, the tenant and time scope, and
   how precisely it was measured. Looking at a path never changes the network:
   this surface is observe-only.
@@ -645,7 +647,8 @@ The same page owns history. Its time range bounds the history, incident and
 change reads. A range control moves between rounds, and the Topology view
 follows the selected round: each vantage shows its newest round at or before
 that time, and a side-by-side table
-labels each responder as common, changed or unique to one round
+labels each responder as common, changed or unique to one round. A responder has
+changed when its loss or its labels did, or its delay by at least 5 ms and a quarter
 ([`PathHistoryPanel.tsx`](../web/src/viz/PathHistoryPanel.tsx)). The selected
 test, up to two round IDs and the time range serialize into the page link through
 the shared pivot context. The rest of the view rides in the page's own
