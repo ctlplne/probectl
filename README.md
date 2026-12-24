@@ -7,9 +7,17 @@
 <a href="LICENSING.md"><img alt="license: BUSL-1.1 core · MPL-2.0 client · commercial ee/" src="docs/assets/badges/license.svg"></a>
 </p>
 
-**Start here:** To deploy for a customer, follow
-[Install probectl: start here](docs/ops/install-front-door.md). To see first
-data on a laptop, follow [Getting started](docs/getting-started.md).
+**Start here:** To try it on your computer, run `./scripts/trial.sh` and sign in
+([Getting started](docs/getting-started.md)). To deploy for a customer, follow
+[Install probectl: start here](docs/ops/install-front-door.md).
+
+| What broke, and what changed before it | The way between two sites, in both directions |
+| --- | --- |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/screens/incident-dark.webp"><img alt="A checkout page answers 404. The explanation names a release 39 seconds earlier as the most likely cause and cites both." src="docs/assets/screens/incident-light.webp"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/screens/path-dark.webp"><img alt="The path between two agents, hop by hop, in both directions" src="docs/assets/screens/path-light.webp"></picture> |
+| **Traffic against the limit of a rule** | **Which devices and services belong together** |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/screens/traffic-dark.webp"><img alt="The traffic of one router over two hours, well above the 500 Kbps that a rule allows" src="docs/assets/screens/traffic-light.webp"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/screens/map-dark.webp"><img alt="The service map: routers with their addresses, and services with their connections" src="docs/assets/screens/map-light.webp"></picture> |
+
+These pictures come from the trial with its samples: `./scripts/trial.sh samples`.
 
 ## What probectl is
 
