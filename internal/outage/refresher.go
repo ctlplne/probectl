@@ -20,7 +20,7 @@ import (
 type FeedHealth struct {
 	Name          string    `json:"name"`
 	Status        string    `json:"status"` // "ok" | "failed" | "pending"
-	LastSuccess   time.Time `json:"last_success,omitempty"`
+	LastSuccess   time.Time `json:"last_success,omitzero"`
 	LastError     string    `json:"last_error,omitempty"`
 	Events        int       `json:"events"`
 	License       string    `json:"license"`

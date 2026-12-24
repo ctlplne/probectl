@@ -161,9 +161,9 @@ type BackendHealth struct {
 	Configured   bool      `json:"configured"`
 	Resolves     int       `json:"resolves"`
 	Failures     int       `json:"failures"`
-	LastOK       time.Time `json:"last_ok,omitempty"`
+	LastOK       time.Time `json:"last_ok,omitzero"`
 	LastError    string    `json:"last_error,omitempty"` // fixed deployment error category
-	LastErrorAt  time.Time `json:"last_error_at,omitempty"`
+	LastErrorAt  time.Time `json:"last_error_at,omitzero"`
 	CachedLeases int       `json:"cached_leases"`
 }
 

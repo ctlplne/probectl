@@ -54,8 +54,8 @@ type deviceInventoryItem struct {
 	Address   string            `json:"address"`
 	Name      string            `json:"name,omitempty"`
 	Labels    map[string]string `json:"labels,omitempty"`
-	FirstSeen time.Time         `json:"first_seen,omitempty"`
-	LastSeen  time.Time         `json:"last_seen,omitempty"`
+	FirstSeen time.Time         `json:"first_seen,omitzero"`
+	LastSeen  time.Time         `json:"last_seen,omitzero"`
 }
 
 type deviceMetricSummary struct {

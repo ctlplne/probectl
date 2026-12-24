@@ -61,6 +61,14 @@ function requestURL(input: RequestInfo | URL) {
 }
 
 describe('timezone-aware DateTime rendering', () => {
+  test('a time that never was is shown as nothing, not as the year 1', () => {
+    expect(formatDateTime('0001-01-01T00:00:00Z', { timeZone: 'UTC' })).toMatchObject({
+      text: '',
+      valid: false,
+    })
+    expect(formatDateTime('1970-01-01T00:00:00Z', { timeZone: 'UTC' }).valid).toBe(true)
+  })
+
   test.each(['America/New_York', 'Asia/Tokyo'])(
     'UTC fallback stays deterministic when browser TZ=%s',
     async (browserTZ) => {

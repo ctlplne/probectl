@@ -43,6 +43,8 @@ export function formatDateTime(
     return { text: '', dateTime: '', timeZone: options.timeZone ?? UTC_TIME_ZONE, valid: false }
   }
   const date = value instanceof Date ? value : new Date(value)
+  // The server's zero time stands for one that never was.
+  if (date.getTime() === Date.parse('0001-01-01T00:00:00Z')) return formatDateTime(null, options)
   if (Number.isNaN(date.getTime())) {
     return {
       text: String(value),

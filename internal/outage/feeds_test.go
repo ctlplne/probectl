@@ -8,6 +8,7 @@ package outage
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -344,5 +345,17 @@ func TestRadarRangeMapping(t *testing.T) {
 		if got := radarRange(d); got != want {
 			t.Errorf("radarRange(%v) = %s want %s", d, got, want)
 		}
+	}
+}
+
+// A feed that has never answered has no last success, and the year 1 is no way to say so.
+func TestAFeedThatNeverAnsweredHasNoLastSuccess(t *testing.T) {
+	r := NewRefresher(NewStore(0), []Feed{NewIODA(nil)}, time.Minute, 48*time.Hour, slog.Default())
+	body, err := json.Marshal(r.Health())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(body), `"status":"pending"`) || strings.Contains(string(body), "last_success") || strings.Contains(string(body), "0001-01-01") {
+		t.Fatalf("a feed that was never read: %s", body)
 	}
 }
