@@ -402,7 +402,9 @@ function Reading() {
   const sources = usePublicData() // api-error-covered: sources — without the source's state, the waiting text stands alone
   const routes = sources.data?.items.find((item) => item.source === 'routes')
   if (routes && !routes.on) return null // nothing is being read: the prompt above says how to turn it on
-  if (routes?.status === 'ok') return <p role="status">{t('route.reading.quick')}</p>
+  // It keeps a table once it has read one. Until somebody looks a prefix up there is none.
+  if (routes?.status === 'ok' && routes.last_success)
+    return <p role="status">{t('route.reading.quick')}</p>
   return (
     <div role="status" className="flex flex-col gap-1">
       <strong>{t('route.reading.title')}</strong>

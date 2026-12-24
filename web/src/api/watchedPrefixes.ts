@@ -36,7 +36,10 @@ export function useSaveWatchedPrefix() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(input),
       }),
-    onSuccess: () => client.invalidateQueries({ queryKey: KEY }),
+    onSuccess: () => {
+      void client.invalidateQueries({ queryKey: ['public-data'] }) // the first one starts a download
+      return client.invalidateQueries({ queryKey: KEY })
+    },
   })
 }
 

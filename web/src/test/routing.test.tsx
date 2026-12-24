@@ -185,10 +185,12 @@ describe('Planes > BGP', () => {
   let saved: BGPVisibilityMonitorInput[]
   let peers: Partial<PeeringCandidateList>
   let asked: string[]
+  let tableRead: boolean
 
   beforeEach(() => {
     ;[items, on, saved, asked] = [[], ['routes', 'route-origins', 'networks'], [], []]
     peers = {}
+    tableRead = true
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -243,7 +245,9 @@ describe('Planes > BGP', () => {
                 on: on.includes(source),
                 decided_by: 'console',
                 items: 1,
-                ...(on.includes(source) ? { status: 'ok' } : {}),
+                ...(on.includes(source)
+                  ? { status: 'ok', ...(tableRead ? { last_success: '2026-12-24T09:00:00Z' } : {}) }
+                  : {}),
               }),
             ),
           })
@@ -271,6 +275,16 @@ describe('Planes > BGP', () => {
     await user.click(screen.getByRole('button', { name: 'Look up' }))
     expect(await screen.findByText(/This takes a few seconds/)).toBeInTheDocument()
     expect(saved).toEqual([{ prefix: '203.0.113.0/24', minimum_visible_basis_points: 9500 }])
+  })
+
+  test('the first look says that a whole table has to come first', async () => {
+    const user = userEvent.setup()
+    tableRead = false
+    open()
+    await user.type(await screen.findByLabelText('Prefix or address'), '203.0.113.9')
+    await user.click(screen.getByRole('button', { name: 'Look up' }))
+    expect(await screen.findByText(/The first time this takes a few minutes/)).toBeInTheDocument()
+    expect(screen.queryByText(/This takes a few seconds/)).toBeNull()
   })
 
   test('a word is no prefix', async () => {
