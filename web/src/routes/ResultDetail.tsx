@@ -460,7 +460,7 @@ export function ResultDetail({ test, onClose }: { test: Test; onClose: () => voi
     <Modal open onClose={onClose} title={`${test.name} — latest results`}>
       <TestHistory test={test} />
       {test.type === 'noop' ? null : (
-        <p>
+        <p className="my-3">
           <Link to={pathHref(test)}>See the path that it takes</Link>
         </p>
       )}
