@@ -153,6 +153,15 @@ describe('AI assistant surface', () => {
     await screen.findByText(/thanks/i)
   })
 
+  test('what the answer rests on comes first, and is number one', async () => {
+    // The store hands over the measurements first; the cause is the last of them.
+    await askAndRender({ ...answer, evidence: [...answer.evidence].reverse() })
+    expect(
+      screen.getAllByRole('link', { name: '1: possible hijack 192.0.2.0/24' }).length,
+    ).toBeGreaterThanOrEqual(1)
+    expect(screen.getByText(/from 2 signals across 2 planes: bgp, metrics/i)).toBeTruthy()
+  })
+
   test('a question asked again after its answer got lost keeps its key', async () => {
     stubAI(answer)
     const served = globalThis.fetch

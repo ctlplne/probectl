@@ -292,9 +292,21 @@ export function AnswerView({
     }
     groups[gi].items.push(e)
   })
+  // What the answer rests on comes first, in the order in which it is read.
+  const cited = [
+    ...new Set(
+      [...rootCauseCitations, ...groundedFindings.flatMap((f) => f.citations)].map(
+        (c) => c.evidence_id,
+      ),
+    ),
+  ]
+  const rank = (e: Evidence) => (cited.includes(e.id) ? cited.indexOf(e.id) : cited.length)
   groups.forEach((g) =>
-    g.items.sort((a, b) => (b.occurred_at ?? '').localeCompare(a.occurred_at ?? '')),
+    g.items.sort(
+      (a, b) => rank(a) - rank(b) || (b.occurred_at ?? '').localeCompare(a.occurred_at ?? ''),
+    ),
   )
+  groups.sort((a, b) => rank(a.items[0]) - rank(b.items[0]))
   const planes = groups.map((g) => g.plane)
   const numbers = new Map(groups.flatMap((g) => g.items).map((e, i) => [e.id, i + 1]))
   const citation = (id: string) => (
@@ -433,7 +445,6 @@ export function AnswerView({
             </p>
           ) : null}
           {answer.degraded ? <p className={styles.note}>{t('ask.note.degraded')}</p> : null}
-          <RCATestTagContext answer={answer} />
           {rootCauseCitations.length > 0 ? (
             <p className={[styles.cites, styles.rootCites].join(' ')}>
               <span className={styles.citeLabel}>{t('ask.rootCauseCited')}</span>
@@ -462,6 +473,7 @@ export function AnswerView({
               planeList: planes.length ? `: ${planes.join(', ')}` : '',
             })}
           </p>
+          <RCATestTagContext answer={answer} />
         </CardBody>
       </Card>
 
