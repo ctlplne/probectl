@@ -301,6 +301,90 @@ func TestEnrollPinCapturesIssuingCANotLeaf(t *testing.T) {
 	}
 }
 
+// The test above says "exactly as a real control plane would", and a real one sent its own certificate alone.
+// Its agents kept that one, and the renewal after nine months would have locked them all out (DPR-1351). They
+// are helped as soon as the server sends its authority, before the certificate changes.
+func TestAnAgentOfAServerThatSentNoAuthorityOutlivesARenewal(t *testing.T) {
+	ca, err := crypto.GenerateCA("probectl on server", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var presented tls.Certificate
+	present := func(certificate, key []byte) {
+		t.Helper()
+		if presented, err = tls.X509KeyPair(certificate, key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first, firstKey, err := ca.IssueServerCert("server", []string{"127.0.0.1"}, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	present(first, firstKey)
+	const tenant, agentID = "11111111-1111-4111-8111-111111111111", "33333333-3333-4333-8333-333333333333"
+	id := crypto.AgentSPIFFEID(tenant, agentID)
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cert, _, err := testLeafCA.SignCSR([]byte(csrOf(r)), id, time.Hour)
+		if err != nil {
+			t.Error(err)
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"cert_pem": string(cert), "ca_bundle": string(testLeafCA.CertPEM()), "spiffe_id": id,
+			"tenant_id": tenant, "agent_id": agentID, "serial": "ab12", "not_after": time.Now().Add(time.Hour).UTC().Format(time.RFC3339Nano)})
+	}))
+	srv.TLS = &tls.Config{GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) {
+		return &tls.Config{Certificates: []tls.Certificate{presented}}, nil
+	}}
+	srv.StartTLS()
+	defer srv.Close()
+
+	dir := filepath.Join(t.TempDir(), "identity")
+	block, _ := pem.Decode(first)
+	if _, _, err := Enroll(t.Context(), EnrollOptions{Server: srv.URL, Token: "pjt_good", Dir: dir, Hostname: "h1", CAPin: hex.EncodeToString(crypto.Hash(block.Bytes))}); err != nil {
+		t.Fatal(err)
+	}
+	own := filepath.Join(dir, IdentityServerCAFile)
+	trusts := func() string {
+		t.Helper()
+		raw, err := os.ReadFile(own)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	rotate := func(trust string) error {
+		_, err := Rotate(t.Context(), srv.URL, filepath.Join(dir, IdentityCertFile), filepath.Join(dir, IdentityKeyFile), trust)
+		return err
+	}
+	if trusts() != string(first) {
+		t.Fatalf("test setup: the agent trusts %s", trusts())
+	}
+	present(append(bytes.Clone(first), ca.CertPEM()...), firstKey)
+	managed := filepath.Join(t.TempDir(), "company.pem")
+	if err := os.WriteFile(managed, first, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := rotate(managed); err != nil {
+		t.Fatal(err)
+	}
+	if raw, _ := os.ReadFile(managed); string(raw) != string(first) || trusts() != string(first) {
+		t.Fatal("a trust file that somebody manages was changed")
+	}
+	if err := rotate(own); err != nil || trusts() != string(ca.CertPEM()) {
+		t.Fatalf("the server sent its authority and the agent does not trust it: %v\n%s", err, trusts())
+	}
+	renewed, renewedKey, err := ca.IssueServerCert("server", []string{"127.0.0.1"}, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	present(append(bytes.Clone(renewed), ca.CertPEM()...), renewedKey)
+	if err := rotate(own); err != nil {
+		t.Fatalf("the renewed certificate locks the agent out: %v", err)
+	}
+	if err := rotate(managed); err == nil {
+		t.Fatal("the certificate of before verifies the renewed one, so this test proves nothing")
+	}
+}
+
 // A WRONG pin must refuse before anything is sent (no TOFU fallback).
 func TestEnrollRefusesPinMismatch(t *testing.T) {
 	srv, _ := fakeControl(t)

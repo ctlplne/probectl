@@ -8,6 +8,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -18,6 +19,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ctlplne/probectl/internal/backup"
 	"github.com/ctlplne/probectl/internal/bus"
 	"github.com/ctlplne/probectl/internal/config"
 	"github.com/ctlplne/probectl/internal/control"
@@ -35,6 +37,7 @@ import (
 func runAgentCAInit(ctx context.Context, db *store.DB, args []string) error {
 	fs := flag.NewFlagSet("agent-ca init", flag.ContinueOnError)
 	keyOut := fs.String("key-out", "", "write the root private key to this file (0600) instead of stdout")
+	seal := fs.Bool("seal", false, "with -key-out: encrypt the file with the envelope key; backup-open opens it")
 	printKey := fs.Bool("print-key", false, "print the root private key to stdout even when stdout is not a terminal (it will be stored wherever that output goes)")
 	ifMissing := fs.Bool("if-missing", false, "succeed and change nothing when the agent CA already exists (for repeatable bootstrap one-shots)")
 	years := fs.Int("years", 1, "lifetime of the issuing intermediate, in years; agents stop when it ends, unless `agent-ca renew` came before")
@@ -71,10 +74,21 @@ func runAgentCAInit(ctx context.Context, db *store.DB, args []string) error {
 			"Use -key-out <file> to write it 0600 for offline custody, or -print-key if the destination " +
 			"really is safe custody (a pipe into your vault)")
 	}
+	if *seal && *keyOut == "" {
+		return errors.New("agent-ca init: -seal needs -key-out, the file to write")
+	}
+	var keys crypto.KeyProvider
+	if *seal { // before anything is made: this key is shown once
+		var err error
+		if keys, err = backupKeyProvider(os.Getenv("PROBECTL_ENVELOPE_KEY_FILE"), cmp.Or(os.Getenv("PROBECTL_ENVELOPE_KEY_ID"), "file")); err != nil {
+			return fmt.Errorf("agent-ca init: %w", err)
+		}
+	}
 	rootKey, err := enroll.InitCAFor(ctx, db.Pool(), *years)
 	if err != nil {
 		return err
 	}
+	defer crypto.Zeroize(rootKey)
 	// AUD-09: the CA mint is the highest-value credential op; record it in the
 	// provider/system stream (deployment-global, no tenant) — never the key.
 	if err := auditProviderOneShot(ctx, db.Pool(), "agent_ca.initialized", "agent-ca", nil); err != nil {
@@ -82,6 +96,18 @@ func runAgentCAInit(ctx context.Context, db *store.DB, args []string) error {
 	}
 	fmt.Printf("agent CA initialized: root (10y) -> issuing intermediate (%dy, sealed at rest)\n", *years)
 	fmt.Println()
+	if *seal {
+		var file bytes.Buffer
+		if err := backup.Seal(ctx, &file, bytes.NewReader(rootKey), keys); err != nil {
+			return fmt.Errorf("encrypt root key: %w", err)
+		}
+		if err := os.WriteFile(*keyOut, file.Bytes(), 0o600); err != nil {
+			return fmt.Errorf("write root key: %w", err)
+		}
+		fmt.Printf("ROOT CA PRIVATE KEY written to %s, encrypted with the envelope key (open it with backup-open).\n", *keyOut)
+		fmt.Println("It is needed only to issue a future intermediate; runtime operation does not use it.")
+		return nil
+	}
 	if *keyOut != "" {
 		if err := os.WriteFile(*keyOut, rootKey, 0o600); err != nil {
 			return fmt.Errorf("write root key: %w", err)

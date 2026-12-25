@@ -7,6 +7,8 @@
 package main
 
 import (
+	"bytes"
+	"cmp"
 	"context"
 	"encoding/pem"
 	"errors"
@@ -33,21 +35,26 @@ import (
 //	probectl-control gen-cert [--if-missing] [dir] # default dir: current directory
 //	probectl-control gen-cert --renew [dir]        # makes it if missing, renews it when it is time
 //	probectl-control gen-cert --renew --every 12h  # stays, and looks that often
+//	probectl-control gen-cert --renew --ca-key F   # where the authority's key is (default: ca.key in dir)
 //	PROBECTL_CERT_HOSTS=host1,host2 ...            # SANs (default: localhost,127.0.0.1)
 //	PROBECTL_CERT_DAYS=3650                        # how long it is valid (default: 365)
 //
-// With --renew the authority's key stays in the directory too (ca.key, 0600), so
-// that a new certificate comes from the same authority and everybody who trusts
-// ca.crt goes on trusting the server. A certificate that somebody else issued has
-// no ca.key beside it, and is left alone.
+// With --renew the authority's key stays too (0600), so that a new certificate comes
+// from the same authority and everybody who trusts ca.crt goes on trusting the server.
+// Give it a place that the server itself cannot read. The authority may sign for these
+// hosts only. A certificate that somebody else issued has no such key, and is left alone.
+//
+// tls.crt holds the certificate and after it that of the authority, because an agent
+// that joins by a fingerprint goes on trusting the last one that the server sends.
 func genCert(args []string) error {
 	fs := flag.NewFlagSet("gen-cert", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 	ifMissing := fs.Bool("if-missing", false, "")
 	renew := fs.Bool("renew", false, "")
 	every := fs.Duration("every", 0, "")
-	if err := fs.Parse(args); err != nil || fs.NArg() > 1 || *every < 0 || (*every > 0 && !*renew) {
-		return fmt.Errorf("usage: probectl-control gen-cert [--if-missing | --renew [--every 12h]] [dir]")
+	caKey := fs.String("ca-key", "", "")
+	if err := fs.Parse(args); err != nil || fs.NArg() > 1 || *every < 0 || ((*every > 0 || *caKey != "") && !*renew) {
+		return fmt.Errorf("usage: probectl-control gen-cert [--if-missing | --renew [--every 12h] [--ca-key file]] [dir]")
 	}
 	dir := "."
 	if fs.Arg(0) != "" {
@@ -60,7 +67,7 @@ func genCert(args []string) error {
 	if *renew {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 		defer stop()
-		return keepCertRenewed(ctx, dir, hosts, *every, os.Stdout)
+		return keepCertRenewed(ctx, ownBundle{dir: dir, caKey: cmp.Or(*caKey, filepath.Join(dir, certAuthorityKey)), hosts: hosts}, *every, os.Stdout)
 	}
 	days := 365
 	if env := strings.TrimSpace(os.Getenv("PROBECTL_CERT_DAYS")); env != "" {
@@ -78,7 +85,7 @@ func genCert(args []string) error {
 	if complete {
 		if *ifMissing {
 			fmt.Fprintf(os.Stdout, "kept existing tls.crt, tls.key, ca.crt in %s\n", dir)
-			return nil
+			return sendAuthorityAlong(dir, os.Stdout)
 		}
 		return fmt.Errorf("certificate bundle in %s already exists; move it to a new directory for deliberate rotation", dir)
 	}
@@ -88,16 +95,15 @@ func genCert(args []string) error {
 	if err != nil {
 		return fmt.Errorf("generate CA: %w", err)
 	}
-	if err := writeCertBundle(dir, ca, hosts, ttl, false); err != nil {
+	if err := writeCertBundle(dir, ca, hosts, ttl); err != nil {
 		return err
 	}
 	fmt.Fprintf(os.Stdout, "wrote tls.crt, tls.key, ca.crt to %s (SANs: %s; valid %dd)\n", dir, strings.Join(hosts, ","), days)
 	return nil
 }
 
-// writeCertBundle issues a server certificate and writes it with its authority into
-// a directory that has none, and with keepKey the authority's key too.
-func writeCertBundle(dir string, ca *crypto.CA, hosts []string, ttl time.Duration, keepKey bool) error {
+// writeCertBundle issues a server certificate and writes it with its authority into a directory that has none.
+func writeCertBundle(dir string, ca *crypto.CA, hosts []string, ttl time.Duration) error {
 	certPEM, keyPEM, err := ca.IssueServerCert("probectl", hosts, ttl)
 	if err != nil {
 		return fmt.Errorf("issue server cert: %w", err)
@@ -105,24 +111,47 @@ func writeCertBundle(dir string, ca *crypto.CA, hosts []string, ttl time.Duratio
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("create %s: %w", dir, err)
 	}
-	type certFile struct {
-		name string
-		data []byte
-		mode os.FileMode
-	}
-	files := []certFile{{"tls.crt", certPEM, 0o644}, {"tls.key", keyPEM, 0o600}, {"ca.crt", ca.CertPEM(), 0o644}}
-	if keepKey {
-		caKey, err := ca.KeyPEM()
-		if err != nil {
-			return err
-		}
-		files = append([]certFile{{certAuthorityKey, caKey, 0o600}}, files...)
-	}
-	for _, f := range files {
+	for _, f := range []certFile{{"tls.crt", append(certPEM, ca.CertPEM()...), 0o644}, {"tls.key", keyPEM, 0o600}, {"ca.crt", ca.CertPEM(), 0o644}} {
 		if err := writeNewCertFile(filepath.Join(dir, f.name), f.data, f.mode); err != nil {
 			return fmt.Errorf("write %s: %w", f.name, err)
 		}
 	}
+	return nil
+}
+
+type certFile struct {
+	name string
+	data []byte
+	mode os.FileMode
+}
+
+// replaceCertFile puts a file in the place of another one at once, so that nobody reads half of it.
+func replaceCertFile(path string, data []byte, mode os.FileMode) error {
+	_ = os.Remove(path + ".new") // of a renewal that was cut off
+	if err := writeNewCertFile(path+".new", data, mode); err != nil {
+		return fmt.Errorf("write %s: %w", filepath.Base(path), err)
+	}
+	return os.Rename(path+".new", path)
+}
+
+// sendAuthorityAlong completes a tls.crt from before the authority was sent with it. The certificate itself
+// stays, which gives the agents that trust nothing but it the time to learn whom to trust after it (DPR-1351).
+func sendAuthorityAlong(dir string, out io.Writer) error {
+	leaf, err := os.ReadFile(filepath.Join(dir, "tls.crt"))
+	if err != nil {
+		return err
+	}
+	ca, err := os.ReadFile(filepath.Join(dir, "ca.crt"))
+	if err != nil {
+		return err
+	}
+	if bytes.Count(leaf, []byte("-----BEGIN CERTIFICATE-----")) != 1 || crypto.VerifyPublicCertificateIssuedByPEM(leaf, ca) != nil {
+		return nil // it has a chain already, or somebody else issued it
+	}
+	if err := replaceCertFile(filepath.Join(dir, "tls.crt"), append(append(bytes.TrimRight(leaf, "\n"), '\n'), ca...), 0o644); err != nil {
+		return err
+	}
+	fmt.Fprintf(out, "the server in %s now sends the certificate of its authority along\n", dir)
 	return nil
 }
 
@@ -134,12 +163,19 @@ const (
 	renewedCATTL   = 10 * 365 * 24 * time.Hour
 )
 
+// ownBundle is a certificate that the server makes for itself and renews.
+type ownBundle struct {
+	dir   string
+	caKey string // the file with the key of its authority
+	hosts []string
+}
+
 // keepCertRenewed makes the bundle if there is none. If the certificate is in the last
 // third of its life or lacks one of hosts, it issues a new one from the same authority,
 // which the listeners take up by themselves. With every it stays and looks again.
-func keepCertRenewed(ctx context.Context, dir string, hosts []string, every time.Duration, out io.Writer) error {
+func keepCertRenewed(ctx context.Context, b ownBundle, every time.Duration, out io.Writer) error {
 	for {
-		if err := renewCert(dir, hosts, time.Now(), out); err != nil || every == 0 {
+		if err := b.renew(time.Now(), out); err != nil || every == 0 {
 			return err
 		}
 		select {
@@ -150,39 +186,42 @@ func keepCertRenewed(ctx context.Context, dir string, hosts []string, every time
 	}
 }
 
-func renewCert(dir string, hosts []string, now time.Time, out io.Writer) error {
-	complete, err := certBundleComplete(dir)
+func (b ownBundle) renew(now time.Time, out io.Writer) error {
+	complete, err := certBundleComplete(b.dir)
 	if err != nil {
 		return err
 	}
 	if !complete {
-		ca, err := crypto.GenerateCA("probectl on "+hosts[0], renewedCATTL)
+		ca, err := b.newAuthority()
 		if err != nil {
-			return fmt.Errorf("generate CA: %w", err)
-		}
-		if err := writeCertBundle(dir, ca, hosts, renewedCertTTL, true); err != nil {
 			return err
 		}
-		fmt.Fprintf(out, "wrote a certificate for %s and its authority to %s\n", strings.Join(hosts, ", "), dir)
+		if err := writeCertBundle(b.dir, ca, b.hosts, renewedCertTTL); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "wrote a certificate for %s and its authority to %s\n", strings.Join(b.hosts, ", "), b.dir)
 		return nil
 	}
-	caKey, err := os.ReadFile(filepath.Join(dir, certAuthorityKey))
+	caKey, err := os.ReadFile(b.caKey)
 	if errors.Is(err, os.ErrNotExist) {
-		fmt.Fprintf(out, "the certificate in %s comes from another authority, which renews it\n", dir)
+		fmt.Fprintf(out, "the certificate in %s comes from another authority, which renews it\n", b.dir)
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	caPEM, err := os.ReadFile(filepath.Join(dir, "ca.crt"))
+	if err := sendAuthorityAlong(b.dir, out); err != nil {
+		return err
+	}
+	caPEM, err := os.ReadFile(filepath.Join(b.dir, "ca.crt"))
 	if err != nil {
 		return err
 	}
-	leafPEM, err := os.ReadFile(filepath.Join(dir, "tls.crt"))
+	leafPEM, err := os.ReadFile(filepath.Join(b.dir, "tls.crt"))
 	if err != nil {
 		return err
 	}
-	due, err := certRenewalDue(leafPEM, hosts, now)
+	due, err := certRenewalDue(leafPEM, b.hosts, now)
 	if err != nil || !due {
 		return err
 	}
@@ -190,27 +229,39 @@ func renewCert(dir string, hosts []string, now time.Time, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	certPEM, keyPEM, err := ca.IssueServerCert("probectl", hosts, renewedCertTTL)
+	if !ca.MaySignFor(b.hosts) {
+		if ca, err = b.newAuthority(); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "the server has another name now, and a new authority: whoever trusted the old one has to trust it anew\n")
+	}
+	certPEM, keyPEM, err := ca.IssueServerCert("probectl", b.hosts, renewedCertTTL)
 	if err != nil {
 		return fmt.Errorf("issue server cert: %w", err)
 	}
 	// The listeners go on with the old pair until both files are there.
-	for _, f := range []struct {
-		name string
-		data []byte
-		mode os.FileMode
-	}{{"tls.key", keyPEM, 0o600}, {"tls.crt", certPEM, 0o644}} {
-		path := filepath.Join(dir, f.name)
-		_ = os.Remove(path + ".new") // of a renewal that was cut off
-		if err := writeNewCertFile(path+".new", f.data, f.mode); err != nil {
-			return fmt.Errorf("write %s: %w", f.name, err)
-		}
-		if err := os.Rename(path+".new", path); err != nil {
+	for _, f := range []certFile{{"ca.crt", ca.CertPEM(), 0o644}, {"tls.key", keyPEM, 0o600}, {"tls.crt", append(certPEM, ca.CertPEM()...), 0o644}} {
+		if err := replaceCertFile(filepath.Join(b.dir, f.name), f.data, f.mode); err != nil {
 			return err
 		}
 	}
-	fmt.Fprintf(out, "renewed the certificate for %s\n", strings.Join(hosts, ", "))
+	fmt.Fprintf(out, "renewed the certificate for %s\n", strings.Join(b.hosts, ", "))
 	return nil
+}
+
+func (b ownBundle) newAuthority() (*crypto.CA, error) {
+	ca, err := crypto.GenerateCAFor("probectl on "+b.hosts[0], b.hosts, renewedCATTL)
+	if err != nil {
+		return nil, fmt.Errorf("generate CA: %w", err)
+	}
+	key, err := ca.KeyPEM()
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(filepath.Dir(b.caKey), 0o755); err != nil {
+		return nil, err
+	}
+	return ca, replaceCertFile(b.caKey, key, 0o600)
 }
 
 // certRenewalDue says whether a certificate has used two thirds of its life, or is not for one of hosts.

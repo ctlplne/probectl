@@ -31,6 +31,36 @@ type CA struct {
 
 // GenerateCA creates a self-signed ECDSA P-256 CA valid for ttl.
 func GenerateCA(commonName string, ttl time.Duration) (*CA, error) {
+	return generateCA(commonName, ttl, func(*x509.Certificate) {})
+}
+
+// GenerateCAFor is GenerateCA for an authority that may sign for hosts, names or addresses, and for nothing
+// else. People put the authority of their server into the trust store of their computers. Without this limit,
+// whoever got its key could sign for every site that they visit.
+func GenerateCAFor(commonName string, hosts []string, ttl time.Duration) (*CA, error) {
+	return generateCA(commonName, ttl, func(tmpl *x509.Certificate) {
+		tmpl.PermittedDNSDomainsCritical = true // the whole extension is meant
+		for _, host := range hosts {
+			if ip := net.ParseIP(host); ip != nil {
+				if four := ip.To4(); four != nil {
+					ip = four
+				}
+				tmpl.PermittedIPRanges = append(tmpl.PermittedIPRanges, &net.IPNet{IP: ip, Mask: net.CIDRMask(8*len(ip), 8*len(ip))})
+			} else {
+				tmpl.PermittedDNSDomains = append(tmpl.PermittedDNSDomains, host)
+			}
+		}
+		// A kind of name that nothing is said about would be free.
+		if len(tmpl.PermittedDNSDomains) == 0 {
+			tmpl.ExcludedDNSDomains = []string{""}
+		}
+		if len(tmpl.PermittedIPRanges) == 0 {
+			tmpl.ExcludedIPRanges = []*net.IPNet{{IP: net.IPv4zero.To4(), Mask: net.CIDRMask(0, 32)}, {IP: net.IPv6zero, Mask: net.CIDRMask(0, 128)}}
+		}
+	})
+}
+
+func generateCA(commonName string, ttl time.Duration, limit func(*x509.Certificate)) (*CA, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return nil, fmt.Errorf("crypto: generate ca key: %w", err)
@@ -49,6 +79,7 @@ func GenerateCA(commonName string, ttl time.Duration) (*CA, error) {
 		IsCA:                  true,
 		MaxPathLenZero:        true,
 	}
+	limit(tmpl)
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
 	if err != nil {
 		return nil, fmt.Errorf("crypto: create ca cert: %w", err)
@@ -58,6 +89,22 @@ func GenerateCA(commonName string, ttl time.Duration) (*CA, error) {
 		return nil, err
 	}
 	return &CA{cert: cert, key: key, certPEM: pemEncode("CERTIFICATE", der)}, nil
+}
+
+// MaySignFor says whether the authority may sign for all hosts (GenerateCAFor).
+func (ca *CA) MaySignFor(hosts []string) bool {
+	certPEM, _, err := ca.IssueServerCert("probectl", hosts, time.Minute)
+	if err != nil {
+		return false
+	}
+	cert, err := parseSingleCertificatePEM(certPEM)
+	if err != nil {
+		return false
+	}
+	roots := x509.NewCertPool()
+	roots.AddCert(ca.cert)
+	_, err = cert.Verify(x509.VerifyOptions{Roots: roots})
+	return err == nil
 }
 
 // CertPEM returns the CA certificate in PEM form (the trust anchor / CA file).

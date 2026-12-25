@@ -123,59 +123,140 @@ func readCertFile(t *testing.T, dir, name string) []byte {
 	return body
 }
 
+// parsedCerts are the certificates in a PEM file, in their order.
+func parsedCerts(t *testing.T, data []byte) (out []*x509.Certificate) {
+	t.Helper()
+	for block, rest := pem.Decode(data); block != nil; block, rest = pem.Decode(rest) {
+		cert, err := crypto.ParseCertificate(block.Bytes)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out = append(out, cert)
+	}
+	return out
+}
+
 // Nobody looks after a server for years. Its certificate has to be renewed in time, from the same authority, or
 // every browser and agent that trusts it loses it on one day.
 func TestGenCertRenewKeepsACertificateValidForYears(t *testing.T) {
-	dir := t.TempDir()
+	root := t.TempDir()
 	hosts := []string{"probectl.example.com", "192.0.2.10"}
+	b := ownBundle{dir: filepath.Join(root, "front"), caKey: filepath.Join(root, "apart", certAuthorityKey), hosts: hosts}
 	start := time.Now()
-	if err := renewCert(dir, hosts, start, io.Discard); err != nil {
+	if err := b.renew(start, io.Discard); err != nil {
 		t.Fatal(err)
 	}
-	authority, first := readCertFile(t, dir, "ca.crt"), readCertFile(t, dir, "tls.crt")
-	if info, err := os.Stat(filepath.Join(dir, certAuthorityKey)); err != nil || info.Mode().Perm() != 0o600 {
+	authority, last := readCertFile(t, b.dir, "ca.crt"), readCertFile(t, b.dir, "tls.crt")
+	if info, err := os.Stat(b.caKey); err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("the authority's key must be there for its owner alone: %v, %v", info, err)
+	}
+	if _, err := os.Stat(filepath.Join(b.dir, certAuthorityKey)); !os.IsNotExist(err) {
+		t.Fatalf("the authority's key lies where the server reads its certificate (DPR-1352): %v", err)
 	}
 
 	for _, step := range []struct {
-		name    string
-		at      time.Time
-		hosts   []string
-		renewed bool
+		name            string
+		at              time.Time
+		hosts           []string
+		renewed, anyNew bool
 	}{
-		{"half a year later", start.Add(180 * 24 * time.Hour), hosts, false},
-		{"in the last third", start.Add(270 * 24 * time.Hour), hosts, true},
-		{"the server has another name", start, []string{"other.example.com"}, true},
+		{"half a year later", start.Add(180 * 24 * time.Hour), hosts, false, false},
+		{"in the last third", start.Add(270 * 24 * time.Hour), hosts, true, false},
+		{"one of its names is enough", start, hosts[:1], false, false},
+		{"the server has another name", start, []string{"other.example.com"}, true, true},
+		{"it is known by its address alone", start, []string{"192.0.2.77"}, true, true},
 	} {
-		if err := renewCert(dir, step.hosts, step.at, io.Discard); err != nil {
+		b.hosts = step.hosts
+		if err := b.renew(step.at, io.Discard); err != nil {
 			t.Fatalf("%s: %v", step.name, err)
 		}
-		now := readCertFile(t, dir, "tls.crt")
-		if renewed := !bytes.Equal(now, first); renewed != step.renewed {
+		now := readCertFile(t, b.dir, "tls.crt")
+		if renewed := !bytes.Equal(now, last); renewed != step.renewed {
 			t.Fatalf("%s: renewed = %v, want %v", step.name, renewed, step.renewed)
 		}
-		first = now
-		if !bytes.Equal(readCertFile(t, dir, "ca.crt"), authority) {
-			t.Fatalf("%s: the authority changed, so everybody would have to trust a new one", step.name)
+		if anyNew := !bytes.Equal(readCertFile(t, b.dir, "ca.crt"), authority); anyNew != step.anyNew {
+			t.Fatalf("%s: a new authority = %v, want %v: everybody has to trust it anew", step.name, anyNew, step.anyNew)
 		}
-		if _, err := crypto.ServerTLSConfig(filepath.Join(dir, "tls.crt"), filepath.Join(dir, "tls.key")); err != nil {
+		last, authority = now, readCertFile(t, b.dir, "ca.crt")
+		if _, err := crypto.ServerTLSConfig(filepath.Join(b.dir, "tls.crt"), filepath.Join(b.dir, "tls.key")); err != nil {
 			t.Fatalf("%s: %v", step.name, err)
+		}
+		sent := parsedCerts(t, now)
+		if len(sent) != 2 || !bytes.Equal(sent[1].Raw, parsedCerts(t, authority)[0].Raw) {
+			t.Fatalf("%s: the server sends %d certificates, want its own and the authority's (DPR-1351)", step.name, len(sent))
 		}
 		pool, err := crypto.CertPoolFromPEM(authority)
 		if err != nil {
 			t.Fatal(err)
 		}
-		block, _ := pem.Decode(now)
-		leaf, err := crypto.ParseCertificate(block.Bytes)
+		if _, err := sent[0].Verify(x509.VerifyOptions{Roots: pool, DNSName: step.hosts[0], CurrentTime: sent[0].NotBefore.Add(time.Hour)}); err != nil {
+			t.Fatalf("%s: %v", step.name, err)
+		}
+		if sent[0].NotAfter.Sub(sent[0].NotBefore) > 825*24*time.Hour {
+			t.Fatalf("%s: Apple's systems refuse a certificate for more than 825 days", step.name)
+		}
+	}
+}
+
+// People put the authority of their server into the trust store of their computers. It must not be good for
+// anything but that server (DPR-1352).
+func TestTheServersAuthoritySignsForItAlone(t *testing.T) {
+	for _, tc := range []struct{ hosts, allowed, refused []string }{
+		{[]string{"probectl.example.com"}, []string{"probectl.example.com"}, []string{"bank.example.com", "example.com", "192.0.2.10", "2001:db8::1"}},
+		{[]string{"192.0.2.10"}, []string{"192.0.2.10"}, []string{"192.0.2.11", "probectl.example.com", "2001:db8::1"}},
+		{[]string{"2001:db8::1"}, []string{"2001:db8::1"}, []string{"2001:db8::2", "192.0.2.10", "example.com"}},
+	} {
+		ca, err := crypto.GenerateCAFor("probectl on "+tc.hosts[0], tc.hosts, time.Hour)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := leaf.Verify(x509.VerifyOptions{Roots: pool, DNSName: step.hosts[0], CurrentTime: leaf.NotBefore.Add(time.Hour)}); err != nil {
-			t.Fatalf("%s: %v", step.name, err)
+		for _, host := range tc.allowed {
+			if !ca.MaySignFor([]string{host}) {
+				t.Errorf("the authority of %v may not sign for %s", tc.hosts, host)
+			}
 		}
-		if leaf.NotAfter.Sub(leaf.NotBefore) > 825*24*time.Hour {
-			t.Fatalf("%s: Apple's systems refuse a certificate for more than 825 days", step.name)
+		for _, host := range tc.refused {
+			if ca.MaySignFor([]string{host}) || ca.MaySignFor([]string{tc.hosts[0], host}) {
+				t.Errorf("the authority of %v may sign for %s", tc.hosts, host)
+			}
 		}
+	}
+}
+
+// Installations from before the authority was sent along keep their certificate, so that agents which trust
+// nothing but it can learn whom to trust next (DPR-1351).
+func TestAServerFromBeforeSendsItsAuthorityFromNowOn(t *testing.T) {
+	dir := t.TempDir()
+	if err := genCert([]string{dir}); err != nil {
+		t.Fatal(err)
+	}
+	ca, own := readCertFile(t, dir, "ca.crt"), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: parsedCerts(t, readCertFile(t, dir, "tls.crt"))[0].Raw})
+	path := filepath.Join(dir, "tls.crt")
+	if err := os.WriteFile(path, own, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := genCert([]string{"--if-missing", dir}); err != nil {
+			t.Fatal(err)
+		}
+		if got := readCertFile(t, dir, "tls.crt"); !bytes.Equal(got, append(bytes.Clone(own), ca...)) {
+			t.Fatalf("tls.crt is now\n%s", got)
+		}
+	}
+	// What somebody else issued stays as it is.
+	other, err := crypto.GenerateCA("company", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	foreign, _, err := other.IssueServerCert("server", []string{"probectl.example.com"}, time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, foreign, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := genCert([]string{"--if-missing", dir}); err != nil || !bytes.Equal(readCertFile(t, dir, "tls.crt"), foreign) {
+		t.Fatalf("a certificate of somebody else was changed (%v)", err)
 	}
 }
 
@@ -186,7 +267,8 @@ func TestGenCertRenewLeavesAForeignCertificateAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := readCertFile(t, dir, "tls.crt")
-	if err := renewCert(dir, []string{"another.example.com"}, time.Now().Add(400*24*time.Hour), io.Discard); err != nil {
+	b := ownBundle{dir: dir, caKey: filepath.Join(dir, certAuthorityKey), hosts: []string{"another.example.com"}}
+	if err := b.renew(time.Now().Add(400*24*time.Hour), io.Discard); err != nil {
 		t.Fatal(err)
 	}
 	if !bytes.Equal(readCertFile(t, dir, "tls.crt"), before) {

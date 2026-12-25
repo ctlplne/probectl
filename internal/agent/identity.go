@@ -421,11 +421,16 @@ func Rotate(ctx context.Context, server, certFile, keyFile, caFile string) (time
 	if err != nil {
 		return time.Time{}, err
 	}
+	chain := &presentedChain{}
+	hc.Transport.(*http.Transport).TLSClientConfig.VerifyPeerCertificate = chain.keep
 	id, newKeyPEM, err := requestRotation(ctx, hc, endpoint, curCert, curKey)
 	if err != nil {
 		return time.Time{}, err
 	}
 	dir := filepath.Dir(certFile)
+	if err := chain.improveTrust(dir, caFile); err != nil {
+		return time.Time{}, err
+	}
 	if err := writeIdentityDir(dir, []byte(id.CertPEM), newKeyPEM, []byte(id.CABundle)); err != nil {
 		return time.Time{}, err
 	}
@@ -433,6 +438,41 @@ func Rotate(ctx context.Context, server, certFile, keyFile, caFile string) (time
 		return time.Time{}, err
 	}
 	return id.NotAfter, nil
+}
+
+// presentedChain is what a server showed in a handshake that was verified.
+type presentedChain struct {
+	mu  sync.Mutex
+	raw [][]byte
+}
+
+func (c *presentedChain) keep(raw [][]byte, _ [][]*x509.Certificate) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.raw = raw
+	return nil
+}
+
+// improveTrust helps an agent that joined by a fingerprint when the server sent nothing but its own
+// certificate. The agent trusts only that one, and the next renewal would lock it out (DPR-1351). As soon
+// as the same certificate comes with its authority, the agent trusts the authority instead. A trust file
+// that an operator manages is left alone.
+func (c *presentedChain) improveTrust(dir, caFile string) error {
+	own := filepath.Join(dir, IdentityServerCAFile)
+	if caFile == "" || filepath.Clean(caFile) != own {
+		return nil
+	}
+	current, err := os.ReadFile(own)
+	if err != nil {
+		return err
+	}
+	c.mu.Lock()
+	better := crypto.BetterServerAnchor(current, c.raw, nil)
+	c.mu.Unlock()
+	if better == nil {
+		return nil
+	}
+	return writeOwnerOnly(own, better)
 }
 
 // RotateStoredIdentity renews an identity using the same proof protocol as
@@ -621,9 +661,9 @@ func RotationDue(notBefore, notAfter, now time.Time) bool {
 
 // enrollHTTPClientCapturing is enrollHTTPClient plus a function that returns
 // the server trust material to persist: the --ca-file bytes, or — under a pin
-// — the ISSUING CA from the chain the server presented (PEM), captured during
-// the pinned handshake (serverTrustAnchor; the leaf itself only when the server
-// presents no chain). Neither: nothing (system roots verify the gRPC server too).
+// — the AUTHORITY behind the certificate that the server presented (PEM), so
+// that a renewed certificate still verifies (ING-35, crypto.ServerAnchor).
+// Neither: nothing (system roots verify the gRPC server too).
 func enrollHTTPClientCapturing(caPin, caFile string) (*http.Client, func() []byte, error) {
 	if caPin == "" && caFile != "" {
 		// Persist the exact CA that verified the enrollment connection even
@@ -650,7 +690,7 @@ func enrollHTTPClientCapturing(caPin, caFile string) (*http.Client, func() []byt
 				return err
 			}
 			mu.Lock()
-			captured = serverTrustAnchor(raw)
+			captured = crypto.ServerAnchor(raw, nil)
 			mu.Unlock()
 			return nil
 		}
@@ -681,26 +721,6 @@ func enrollmentClientForCA(caPEM []byte) (*http.Client, error) {
 // Refuse every redirect on enrollment and rotation. A 307/308 replays the
 // secret-bearing POST body, including join tokens and possession proofs.
 func refuseIdentityRedirect(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-
-// serverTrustAnchor picks the certificate to PERSIST as the control-plane trust
-// (server-ca.pem) from the chain the server presented during a pinned handshake.
-// The leaf (raw[0]) already authenticated the server against the pin; what we
-// store is the ISSUING CA — the top of the presented chain — so that a later
-// server-certificate renewal (a fresh leaf under the SAME CA) still verifies
-// against the stored anchor instead of silently breaking every pinned agent
-// (ING-35). server-ca.pem is loaded as a RootCAs pool at runtime
-// (crypto.ClientMTLSConfig), so a CA anchor trusts the whole hierarchy.
-//
-// raw[len-1] is the top of the chain: for a leaf+CA (or leaf+intermediate+root)
-// chain it is the issuing CA, and for a lone self-signed leaf (a quickstart with
-// no chain) it collapses to that leaf — the historical leaf-pin behavior, which
-// still carries the renewal caveat because the server presents no CA to pin.
-func serverTrustAnchor(raw [][]byte) []byte {
-	if len(raw) == 0 {
-		return nil
-	}
-	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: raw[len(raw)-1]})
-}
 
 // enrollHTTPClient verifies the server by pin (first contact, self-signed
 // quickstarts) or CA bundle; with neither, the system roots apply. A pin
