@@ -64,7 +64,7 @@ func TestPeeringHTTPRefusesTenantAndAuthorityHintsBeforeServiceReads(t *testing.
 			r := httptest.NewRequest(http.MethodPost, "/v1/flows/peering-estimate", strings.NewReader(body))
 			r.Header.Set("Content-Type", "application/json")
 			r = r.WithContext(auth.WithPrincipal(t.Context(), &auth.Principal{TenantID: tenant, UserID: "current-user"}))
-			if err := server.handlePeeringEstimate(httptest.NewRecorder(), r); err == nil || !strings.Contains(err.Error(), "invalid JSON") {
+			if err := server.handlePeeringEstimate(httptest.NewRecorder(), r); err == nil || !strings.Contains(err.Error(), "there is no field") {
 				t.Fatal("served peering accepted client authority or reached a missing backend", tenant, hint, err)
 			}
 		}

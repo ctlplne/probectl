@@ -71,3 +71,41 @@ func TestDecodeHTTPJSONStrictUsesMaxBytesReader(t *testing.T) {
 		t.Fatalf("oversized HTTP JSON must return ErrTooLarge, got %v", err)
 	}
 }
+
+// "invalid JSON request body" was all that the API said to somebody who wrote "to" instead of "recipients".
+func TestExplainNamesWhatIsWrong(t *testing.T) {
+	type channel struct {
+		Recipients []string `json:"recipients"`
+	}
+	type body struct {
+		Name     string  `json:"name"`
+		Interval int     `json:"interval_seconds"`
+		Limit    float64 `json:"limit"`
+		Enabled  bool    `json:"enabled"`
+		Channel  channel `json:"channel"`
+	}
+	for in, want := range map[string]string{
+		`{"channel":{"to":["a"]}}`:              `there is no field "to"`,
+		`{"interval_seconds":"s3cret"}`:         `the field "interval_seconds" has to be a whole number`,
+		`{"limit":"s3cret"}`:                    `the field "limit" has to be a number`,
+		`{"enabled":"s3cret"}`:                  `the field "enabled" has to be true or false`,
+		`{"name":7}`:                            `the field "name" has to be a text`,
+		`{"channel":{"recipients":"s3cret"}}`:   `the field "channel.recipients" has to be a list`,
+		`{"channel":"s3cret"}`:                  `the field "channel" has to be an object`,
+		`[1]`:                                   `the request body has to be an object`,
+		``:                                      `the request body is empty`,
+		`{"name":"a"`:                           `the request body ends in the middle of its JSON`,
+		`{"name":"a",}`:                         `the request body is not valid JSON, from byte 13 on`,
+		`{"name":"a"}{}`:                        `the request body holds more than one JSON value`,
+		`{"` + strings.Repeat("x", 90) + `":1}`: ``,
+	} {
+		var dst body
+		err := DecodeJSONStrict(strings.NewReader(in), 1<<10, &dst)
+		if err == nil {
+			t.Fatalf("%s was taken", in)
+		}
+		if got := Explain(err); got != want || strings.Contains(got, "s3cret") {
+			t.Errorf("%s: %q, want %q", in, got, want)
+		}
+	}
+}

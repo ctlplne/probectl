@@ -7,6 +7,7 @@
 package control
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -1018,7 +1019,7 @@ func (s *Server) handleDeleteAgent(w http.ResponseWriter, r *http.Request) error
 const maxJSONBody = 1 << 20
 
 // decodeJSON decodes one size-limited JSON request body. Oversized bodies map
-// to 413; malformed, unknown-field, or trailing JSON maps to 400.
+// to 413; malformed, unknown-field, or trailing JSON maps to 400, with the field or the place that is wrong.
 func decodeJSON(r *http.Request, dst any) error {
 	return decodeJSONLimit(r, maxJSONBody, dst)
 }
@@ -1033,7 +1034,7 @@ func decodeJSONLimit(r *http.Request, maxBytes int64, dst any) error {
 		if errors.Is(err, httpbody.ErrTooLarge) {
 			return apierror.TooLarge("request body exceeds size cap")
 		}
-		return apierror.BadRequest("invalid JSON request body")
+		return apierror.BadRequest(cmp.Or(httpbody.Explain(err), "invalid JSON request body"))
 	}
 	return nil
 }

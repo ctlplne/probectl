@@ -1569,7 +1569,7 @@ These journeys have CLI coverage today:
 | Incident triage, cited sharing, and tenant-local journal | `probectl incident list\|get\|changes\|journal\|journal-append\|cis\|share\|shared\|share-revoke` | `/v1/incidents*`, `/v1/incident-shares/*` |
 | Alert review and response | `probectl alert active\|ack\|silence` | `/v1/alerts*` |
 | Topology and path investigation | `probectl topology show\|whatif` plus `probectl test path <id>` | `/v1/topology*`, `/v1/tests/{id}/path` |
-| Ask and [RCA](glossary.md#rca) (root cause analysis) answer, with a local Markdown handoff | `probectl ai ask --body JSON`; add `--handoff` for the versioned point-in-time artifact | `/v1/ai/ask` |
+| Ask and [RCA](glossary.md#rca) (root cause analysis) answer, with a local Markdown handoff | `probectl ai ask "a question"`, or `--body JSON` for the whole answer as JSON; add `--handoff` for the versioned point-in-time artifact | `/v1/ai/ask` |
 | Whether a remote AI model or an MCP client may receive this tenant's data | `probectl ai consent\|set-consent` | `/v1/ai/consent` |
 | Human-gated remediation review | `probectl remediation list\|get\|create\|approve\|reject` | `/v1/remediation/proposals*` |
 | Live detection rules (defaults + overlay) | `probectl threat rules` | `/v1/threat/rules` |

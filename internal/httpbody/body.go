@@ -15,6 +15,8 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"reflect"
+	"strings"
 )
 
 // FormSafeContentType reports whether the request body carries one of the CORS
@@ -140,4 +142,49 @@ func normalizeDecodeError(err error) error {
 		return ErrTooLarge
 	}
 	return err
+}
+
+// Explain says in words what is wrong with a JSON body: by the names of its fields, never by their values.
+// It is empty when there is nothing better to say than that the body cannot be read.
+func Explain(err error) string {
+	var syntax *json.SyntaxError
+	var kind *json.UnmarshalTypeError
+	switch {
+	case errors.Is(err, io.EOF):
+		return "the request body is empty"
+	case errors.Is(err, io.ErrUnexpectedEOF):
+		return "the request body ends in the middle of its JSON"
+	case errors.Is(err, ErrTrailingJSON):
+		return "the request body holds more than one JSON value"
+	case errors.As(err, &syntax):
+		return fmt.Sprintf("the request body is not valid JSON, from byte %d on", syntax.Offset)
+	case errors.As(err, &kind) && kind.Field != "":
+		return fmt.Sprintf("the field %q has to be %s", kind.Field, kindInWords(kind.Type))
+	case errors.As(err, &kind):
+		return "the request body has to be " + kindInWords(kind.Type)
+	}
+	if name, ok := strings.CutPrefix(err.Error(), "json: unknown field "); ok && len(name) <= 80 {
+		return "there is no field " + name
+	}
+	return ""
+}
+
+func kindInWords(t reflect.Type) string {
+	switch t.Kind() {
+	case reflect.String:
+		return "a text"
+	case reflect.Bool:
+		return "true or false"
+	case reflect.Slice, reflect.Array:
+		return "a list"
+	case reflect.Struct, reflect.Map:
+		return "an object"
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return "a whole number"
+	case reflect.Float32, reflect.Float64:
+		return "a number"
+	default:
+		return "of another kind"
+	}
 }

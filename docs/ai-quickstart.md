@@ -131,16 +131,17 @@ What happens inside ([`ai.go`](../internal/control/ai.go) `handleAIAsk`, lines
    record cannot be saved, no answer is given (`503`,
    [`ai.go`](../internal/control/ai.go) lines 486 to 491).
 
-You also have a command-line path. `probectl ai ask` posts the same body to the
-same route ([`internal/cli/ai.go`](../internal/cli/ai.go) lines 36 to 56).
-The command prints this at the commit this page describes:
+You also have a command-line path. `probectl ai ask "What is wrong right now?"` prints
+the answer as text: what it says, what that rests on and how sure it is. With `--body` you send the
+same JSON as above to the same route ([`internal/cli/ai.go`](../internal/cli/ai.go)), and get the
+whole answer as JSON. Options stand before the question:
 
 ```sh
 go run ./cmd/probectl ai ask -h
 ```
 
 ```text
-Usage of ai ask:
+Usage: probectl ai ask [options] "What is wrong right now?"
   -body string
     	Ask JSON request body
   -handoff
@@ -150,7 +151,7 @@ Usage of ai ask:
 exit status 2
 ```
 
-What you should see: a JSON document, the `Answer` type
+What you should see for a request body: a JSON document, the `Answer` type
 ([`rca.go`](../internal/ai/rca.go) lines 33 to 61). On a fresh install with
 no producers there is no evidence to cite. The root cause is then
 `Insufficient evidence: no signals were found for this question within your scope.`

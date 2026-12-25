@@ -140,7 +140,7 @@ var surfaceCommands = map[string]surfaceCommand{
 		"revoke": {Method: http.MethodDelete, Path: "/v1/api-tokens/{id}", ArgName: "id", Description: "revoke one API token by id, leaving the user's others working"},
 	}},
 	"ai": {Name: "ai", Summary: "AI/RCA and authoring", Ops: map[string]apiOp{
-		"ask":         {Method: http.MethodPost, Path: "/v1/ai/ask", Description: "ask once; add --handoff for a deterministic local Markdown investigation receipt"},
+		"ask":         {Method: http.MethodPost, Path: "/v1/ai/ask", Description: "ask in plain words: ai ask \"What is wrong right now?\"; add --handoff for a deterministic local Markdown investigation receipt"},
 		"author":      {Method: http.MethodPost, Path: "/v1/ai/author"},
 		"discover":    {Method: http.MethodPost, Path: "/v1/ai/discover", Description: "propose tests for uncovered incident targets and the flow, service-map and resolver-name sources you may read; never creates tests"},
 		"feedback":    {Method: http.MethodPost, Path: "/v1/ai/feedback"},
