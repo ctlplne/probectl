@@ -19,6 +19,8 @@ v0.6.6 was never published ([Verifying release artifacts](ops/verify-artifacts.m
 
 | First published in | Entry | Applies when | Required by |
 | --- | --- | --- | --- |
+| v0.7.14 | [Your own certificate only needs the server's name](#0714-your-own-certificate-only-needs-the-servers-name) | You run the Compose stack with `PROBECTL_TLS_DIR` set, or a script of yours copies `/certs/ca.crt` out of the [control plane](glossary.md#control-plane) | [`probectl.yml`](../deploy/compose/probectl.yml) |
+| v0.7.14 | [The durable Compose stack starts, and keeps its measurements in a backup](#0714-the-durable-compose-stack-starts-and-keeps-its-measurements-in-a-backup) | You run `probectl.prod.yml`, or tried to and gave up | [`probectl.prod.yml`](../deploy/compose/probectl.prod.yml) |
 | v0.7.13 | [Consented TLS capture starts on nodes with several CPUs](#0713-consented-tls-capture-starts-on-nodes-with-several-cpus) | You switched consented [TLS](glossary.md#tls) capture on for the [eBPF](glossary.md#ebpf) agent, and it never started | [`uprobe_tracefs_attach_linux.go`](../internal/ebpf/uprobe_tracefs_attach_linux.go) |
 | v0.7.12 | [A path change names the host it leads to](#0712-a-path-change-names-the-host-it-leads-to) | A script, a notification or a [SIEM](glossary.md#siem) rule of yours reads the target of a path-change signal or of its [incident](glossary.md#incident) | [`path_changes.go`](../internal/control/path_changes.go) |
 | v0.7.11 | [Flow collectors installed by a playbook name their exporters](#0711-ansible-flow-collectors-name-their-exporters) | You install flow collectors with the `probectl_agents` [Ansible](glossary.md#ansible) role and never set its `allowed_sources` variables | [`main.yml`](../deploy/ansible/roles/probectl_agents/tasks/main.yml) |
@@ -40,6 +42,30 @@ v0.6.6 was never published ([Verifying release artifacts](ops/verify-artifacts.m
 | v0.5.0 | [Path-discovery history](#path-discovery-history) | You cross the path-store v1 to v2 boundary | [`clickhouse.go`](../internal/store/pathstore/clickhouse.go) |
 
 Four terms recur below. A **siloed** or **hybrid** tenant keeps its data in its own database rather than in the shared pooled one ([Isolation](isolation.md#how-you-choose-a-model)). A **residency plane** is a ClickHouse server that holds data in one region ([Isolation](isolation.md#residency)). The **control login** is the ClickHouse account the [control plane](glossary.md#control-plane) uses to write and to manage schema. The **reader login** is a second, SELECT-only account. A **row policy** is a ClickHouse rule that filters every query by the tenant named in the session setting, so the reader sees only that tenant's rows.
+
+### 0.7.14: your own certificate only needs the server's name
+
+**Release:** v0.7.14. Evidence: [`probectl.yml`](../deploy/compose/probectl.yml) (the volume `/front` of `control`).
+
+**Who this affects:** you run the Compose stack and set `PROBECTL_TLS_DIR` to a folder with your company's certificate, or a script of yours copies `/certs/ca.crt` out of the control plane to trust the console.
+
+**What changed:** the folder used to serve every part of the stack, so your certificate also had to name `postgres`, `nats` and `clickhouse`. Company authorities refuse such names. Now the folder is for the console alone. The parts keep certificates of their own, made by the stack, which nobody outside sees.
+
+**Before the upgrade:** nothing to prepare. A certificate that names the parts keeps working.
+
+**During the upgrade:** the first start makes the inner certificates, so the database, the bus and the stores restart once with them.
+
+**After the upgrade:** read the console's authority from `/front/ca.crt`, for example `docker compose -f deploy/compose/probectl.yml cp control:/front/ca.crt ./ca.crt`. A certificate that you renew in the folder is served within a minute, without a restart.
+
+### 0.7.14: the durable Compose stack starts, and keeps its measurements in a backup
+
+**Release:** v0.7.14. Evidence: [`probectl.prod.yml`](../deploy/compose/probectl.prod.yml) (`audit-key-init`, `prometheus`).
+
+**Who this affects:** you run the stack with `probectl.prod.yml`, or tried to and it did not come up.
+
+**What changed:** two faults kept a new installation from starting: Docker refused the temporary folders of some parts, and the worker that keeps the audit log waited for a public key that nobody had written. Both are fixed. [Prometheus](glossary.md#prometheus) now also accepts the request for a snapshot, so that a backup can hold the measurements. The same request interface can delete measurements. It stays inside the stack's network and asks for the same certificate and password as before.
+
+**Before the upgrade:** nothing to prepare. If you want one server and no files to edit, use [the server install](server-install.md) instead: it uses the same parts.
 
 ### 0.7.13: consented TLS capture starts on nodes with several CPUs
 

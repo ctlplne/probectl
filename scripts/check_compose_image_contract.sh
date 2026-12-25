@@ -136,12 +136,17 @@ run_checks() {
       || err "certgen must directly invoke gen-cert --if-missing /certs"
   fi
 
-  # DPR-008: the certificate directory is env-selectable on every /certs mount
-  # (certgen, postgres, control) and documented; a hard-wired named volume
-  # would send operators back to "somehow copy files into a Docker volume".
-  tls_mounts="$(grep -c '\${PROBECTL_TLS_DIR:-certs}:/certs' "$root/deploy/compose/probectl.yml" || true)"
-  [ "$tls_mounts" -ge 3 ] \
-    || err "deploy/compose/probectl.yml must mount \${PROBECTL_TLS_DIR:-certs}:/certs for certgen, postgres and control (found $tls_mounts)"
+  # DPR-008: an operator's certificate directory is env-selectable; a hard-wired
+  # named volume would send operators back to "somehow copy files into a Docker
+  # volume". It replaces what browsers and agents see and nothing else: the parts
+  # of the stack check each other under names like `postgres`, which no
+  # company certificate carries.
+  tls_front="$(sed -n '/^  control:[[:space:]]*$/,/^volumes:[[:space:]]*$/p' "$root/deploy/compose/probectl.yml" | grep -c -F -- '- ${PROBECTL_TLS_DIR:-certs}:/front:ro' || true)"
+  tls_mounts="$(cat "$root/deploy/compose/probectl.yml" "$root/deploy/compose/probectl.prod.yml" 2>/dev/null | grep -c -F -- '- ${PROBECTL_TLS_DIR' || true)"
+  [ "$tls_front" -eq 1 ] && [ "$tls_mounts" -eq 1 ] \
+    || err "deploy/compose/probectl.yml must mount \${PROBECTL_TLS_DIR:-certs}:/front:ro for control and for nothing else (found $tls_front there, $tls_mounts in all)"
+  grep -Fq 'PROBECTL_TLS_CERT_FILE: /front/tls.crt' "$root/deploy/compose/probectl.yml" \
+    || err "deploy/compose/probectl.yml must serve the certificate in /front"
   grep -Eq '^PROBECTL_TLS_DIR=' "$root/deploy/compose/.env.example" \
     || err "deploy/compose/.env.example must document PROBECTL_TLS_DIR (bring-your-own certificate directory)"
   grep -Fq 'PROBECTL_TLS_DIR' "$root/docs/install.md" \
@@ -261,21 +266,23 @@ YAML
 services:
   postgres:
     volumes:
-      - ${PROBECTL_TLS_DIR:-certs}:/certs:ro
+      - certs:/certs:ro
   certgen:
     image: "${PROBECTL_IMAGE:?set PROBECTL_IMAGE}"
     command: ["gen-cert", "--if-missing", "/certs"]
     volumes:
-      - ${PROBECTL_TLS_DIR:-certs}:/certs
+      - certs:/certs
   control:
     image: "${PROBECTL_IMAGE:?set PROBECTL_IMAGE}"
     environment:
+      PROBECTL_TLS_CERT_FILE: /front/tls.crt
       PROBECTL_IR_PUBLIC_KEY_DIR: /var/lib/probectl/ir-keys
     env_file:
       - path: ./control.env
         required: false
     volumes:
-      - ${PROBECTL_TLS_DIR:-certs}:/certs:ro
+      - certs:/certs:ro
+      - ${PROBECTL_TLS_DIR:-certs}:/front:ro
     ports:
       - "${PROBECTL_BIND_ADDR:-127.0.0.1}:8443:8443"
     read_only: true
@@ -383,21 +390,23 @@ YAML
 services:
   postgres:
     volumes:
-      - ${PROBECTL_TLS_DIR:-certs}:/certs:ro
+      - certs:/certs:ro
   certgen:
     image: "${PROBECTL_IMAGE:?set PROBECTL_IMAGE}"
     command: ["gen-cert", "--if-missing", "/certs"]
     volumes:
-      - ${PROBECTL_TLS_DIR:-certs}:/certs
+      - certs:/certs
   control:
     image: "${PROBECTL_IMAGE:?set PROBECTL_IMAGE}"
     environment:
+      PROBECTL_TLS_CERT_FILE: /front/tls.crt
       PROBECTL_IR_PUBLIC_KEY_DIR: /var/lib/probectl/ir-keys
     env_file:
       - path: ./control.env
         required: false
     volumes:
-      - ${PROBECTL_TLS_DIR:-certs}:/certs:ro
+      - certs:/certs:ro
+      - ${PROBECTL_TLS_DIR:-certs}:/front:ro
     ports:
       - "${PROBECTL_BIND_ADDR:-127.0.0.1}:8443:8443"
     read_only: true
@@ -437,6 +446,7 @@ services:
   control:
     image: "${PROBECTL_IMAGE:?set PROBECTL_IMAGE}"
     environment:
+      PROBECTL_TLS_CERT_FILE: /front/tls.crt
       PROBECTL_IR_PUBLIC_KEY_DIR: /var/lib/probectl/ir-keys
     env_file:
       - path: ./control.env
@@ -453,21 +463,23 @@ YAML
 services:
   postgres:
     volumes:
-      - ${PROBECTL_TLS_DIR:-certs}:/certs:ro
+      - certs:/certs:ro
   certgen:
     image: "${PROBECTL_IMAGE:?set PROBECTL_IMAGE}"
     command: ["gen-cert", "--if-missing", "/certs"]
     volumes:
-      - ${PROBECTL_TLS_DIR:-certs}:/certs
+      - certs:/certs
   control:
     image: "${PROBECTL_IMAGE:?set PROBECTL_IMAGE}"
     environment:
+      PROBECTL_TLS_CERT_FILE: /front/tls.crt
       PROBECTL_IR_PUBLIC_KEY_DIR: /var/lib/probectl/ir-keys
     env_file:
       - path: ./control.env
         required: false
     volumes:
-      - ${PROBECTL_TLS_DIR:-certs}:/certs:ro
+      - certs:/certs:ro
+      - ${PROBECTL_TLS_DIR:-certs}:/front:ro
     ports:
       - "${PROBECTL_BIND_ADDR:-127.0.0.1}:8443:8443"
     read_only: true

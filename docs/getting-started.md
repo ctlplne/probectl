@@ -67,6 +67,7 @@ Two things shape every step.
 | You have | Do this |
 | --- | --- |
 | Docker, and want to see it working | [Path A: try it on your computer](#path-a-try-it-on-your-computer) |
+| A server with Docker, and want to use it for good | [Install on one server](server-install.md) |
 | A control plane running in session auth (the production-shaped stack, [Helm](glossary.md#helm) or a bundle install) | [Path B: against a running control plane](#path-b-against-a-running-control-plane) |
 | Many sites to install | [Install probectl: start here](ops/install-front-door.md) |
 | The release binaries and an existing [PostgreSQL](glossary.md#postgres), but no Docker, [Kubernetes](glossary.md#kubernetes) or Go toolchain | [The native quickstart](#the-native-quickstart-one-binary-and-an-existing-postgresql) |
@@ -413,7 +414,7 @@ You need:
   and the `agents.yml` overlay).
 - The control plane's CA certificate, `ca.crt`, copied to the machines that run
   the command-line interface (CLI) and the sensor. In Compose,
-  `docker compose -f deploy/compose/probectl.yml cp control:/certs/ca.crt ./ca.crt`
+  `docker compose -f deploy/compose/probectl.yml cp control:/front/ca.crt ./ca.crt`
   copies it ([Install](install.md), Option A, step 3).
 - A shell on the control host. The examples use a shell function so the
   Compose flags stay in one place. Use the same `-f` files you started the

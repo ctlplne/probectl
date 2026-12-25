@@ -26,15 +26,14 @@
 # TLS everywhere (docs/guardrails.md G7-12): every backing service serves TLS
 # from the certgen bundle, which this overlay extends with the nats, clickhouse
 # and prometheus SANs. The control plane verifies each one against /certs/ca.crt
-# (SSL_CERT_FILE adds it to the system roots; the public roots stay trusted for
-# OIDC and the SIEM). No backing service publishes a host port; only the
-# control plane's HTTPS API is published, exactly as in probectl.yml.
+# (SSL_CERT_FILE in probectl.yml adds it to the system roots; the public roots
+# stay trusted for OIDC and the SIEM). No backing service publishes a host port;
+# only the control plane's HTTPS API is published, exactly as in probectl.yml.
 #
 # Upgrading from the plain stack: certgen keeps an existing complete bundle,
 # so a self-signed certificate minted before this overlay lacks the new SANs.
 # Remove the certs volume once (docker volume rm probectl_certs) so certgen
-# re-issues it, or add nats, clickhouse and prometheus to your own certificate
-# in PROBECTL_TLS_DIR.
+# re-issues it. Your own certificate in PROBECTL_TLS_DIR needs none of them.
 
 services:
   pg-audituser:
@@ -51,10 +50,10 @@ services:
       - exec psql "host=postgres user=probectl dbname=probectl sslmode=verify-full sslrootcert=/certs/ca.crt" -v ON_ERROR_STOP=1 -f /provision-audit-maintenance-login.sql
     volumes:
       - ./provision-audit-maintenance-login.sql:/provision-audit-maintenance-login.sql:ro
-      - ${PROBECTL_TLS_DIR:-certs}:/certs:ro
+      - certs:/certs:ro
     networks: [probectl]
     read_only: true
-    tmpfs: [/tmp:size=16m,mode=1777]
+    tmpfs: ["/tmp:size=16m,mode=1777"]
     cap_drop: ["ALL"]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 256m
@@ -75,10 +74,10 @@ services:
       - exec psql "host=postgres user=probectl dbname=probectl sslmode=verify-full sslrootcert=/certs/ca.crt" -v ON_ERROR_STOP=1 -f /provision-envelope-maintenance-login.sql
     volumes:
       - ./provision-envelope-maintenance-login.sql:/provision-envelope-maintenance-login.sql:ro
-      - ${PROBECTL_TLS_DIR:-certs}:/certs:ro
+      - certs:/certs:ro
     networks: [probectl]
     read_only: true
-    tmpfs: [/tmp:size=16m,mode=1777]
+    tmpfs: ["/tmp:size=16m,mode=1777"]
     cap_drop: ["ALL"]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 256m
@@ -94,11 +93,14 @@ services:
     environment:
       PROBECTL_WORM_SIGNING_KEY_FILE: /var/lib/probectl/audit-keys/worm-signing-ed25519.pem
       PROBECTL_IR_PUBLIC_KEY_DIR: /var/lib/probectl/audit-keys/ir-keys
+      # The public half goes beside the export, which the worker below may only read.
+      PROBECTL_AUDIT_WORM_DIR: /var/lib/probectl/audit-worm
     volumes:
       - auditkeys:/var/lib/probectl/audit-keys
+      - auditworm:/var/lib/probectl/audit-worm
     networks: [probectl]
     read_only: true
-    tmpfs: [/tmp:size=16m,mode=1777]
+    tmpfs: ["/tmp:size=16m,mode=1777"]
     cap_drop: ["ALL"]
     security_opt: ["no-new-privileges:true"]
     restart: "no"
@@ -122,12 +124,12 @@ services:
       PROBECTL_SIEM_AUDIT_IDENTITY: ${PROBECTL_SIEM_AUDIT_IDENTITY:-clear}
       PROBECTL_SIEM_AUDIT_PRUNE_MASKED: ${PROBECTL_SIEM_AUDIT_PRUNE_MASKED:-false}
     volumes:
-      - ${PROBECTL_TLS_DIR:-certs}:/certs:ro
+      - certs:/certs:ro
       - auditkeys:/var/lib/probectl/audit-keys:ro
       - auditworm:/var/lib/probectl/audit-worm:ro
     networks: [probectl]
     read_only: true
-    tmpfs: [/tmp:size=16m,mode=1777]
+    tmpfs: ["/tmp:size=16m,mode=1777"]
     cap_drop: ["ALL"]
     security_opt: ["no-new-privileges:true"]
     mem_limit: 256m
@@ -165,7 +167,7 @@ services:
       PROMETHEUS_CONTROL_PASSWORD: ${PROMETHEUS_CONTROL_PASSWORD:?PROMETHEUS_CONTROL_PASSWORD must be set in .env (openssl rand -hex 24)}
     volumes:
       - ./prod/secrets-init.sh:/prod/secrets-init.sh:ro
-      - ${PROBECTL_TLS_DIR:-certs}:/certs:ro
+      - certs:/certs:ro
       - natssecrets:/out/nats
       - chsecrets:/out/clickhouse
       - promsecrets:/out/prometheus
@@ -323,6 +325,9 @@ services:
       - --storage.tsdb.retention.time=${PROBECTL_PROMETHEUS_RETENTION:-30d}
       - --web.config.file=/run/probectl-prometheus/web.yml
       - --web.enable-remote-write-receiver
+      # A tenant's erasure deletes its series, and a backup asks for a copy. Only the
+      # control plane has the password, and the port is not published.
+      - --web.enable-admin-api
     volumes:
       - ./prod/prometheus.yml:/etc/prometheus/prometheus.yml:ro
       - promdata:/prometheus
@@ -374,9 +379,6 @@ services:
       PROBECTL_SIEM_AUDIT_IDENTITY: ${PROBECTL_SIEM_AUDIT_IDENTITY:-clear}
       PROBECTL_SIEM_AUDIT_PRUNE_MASKED: ${PROBECTL_SIEM_AUDIT_PRUNE_MASKED:-false}
       PROBECTL_INGEST_STRICT_TENANT_LANES: "true"
-      # Adds the certgen CA to the system roots (which stay trusted) so the
-      # HTTPS ClickHouse and Prometheus hops verify CA + hostname.
-      SSL_CERT_FILE: /certs/ca.crt
 
       # Bus: NATS JetStream over TLS with user/password auth (DPR-119, U-010).
       PROBECTL_BUS_MODE: nats

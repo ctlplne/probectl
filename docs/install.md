@@ -2,8 +2,8 @@
 
 > - **Kind:** How-to
 > - **What it is:** The manual procedure for running a production-shaped probectl [control plane](glossary.md#control-plane): the [HTTPS](glossary.md#tls) Docker Compose stack in `deploy/compose`, a real certificate, and the [Kubernetes](glossary.md#kubernetes) [Helm](glossary.md#helm) chart in `deploy/helm`.
-> - **Why it exists:** The [installer](ops/install-front-door.md) deploys the control plane to Kubernetes only. This page covers the Compose host it does not deploy, and it names what the chart needs, so you can inspect, repair or script an install.
-> - **Use it when:** You run the control plane on a Docker host, you hand-install it on Kubernetes, you host customers as an [MSP](glossary.md#msp), or you need to know what the installer's values file must supply.
+> - **Why it exists:** [Install on one server](server-install.md) does all of the Compose part with one command for one organization, and the [installer](ops/install-front-door.md) deploys to Kubernetes. This page is for what neither does: a Compose stack that you put together and run with tools of your own, and what the chart needs, so you can inspect, repair or script an install.
+> - **Use it when:** You host customers as an [MSP](glossary.md#msp) on a Docker host, you want to know what `server.sh` does for you, you hand-install on Kubernetes, or you need to know what the installer's values file must supply.
 > - **Read before:** [Install probectl: start here](ops/install-front-door.md), the supported way to install, and [Architecture](architecture.md), for what the control plane is.
 > - **Read after:** [Getting started](getting-started.md), to grant the first admin and see first data, and [Deploying agents](deploying-agents.md), to attach [sensors](glossary.md#sensor).
 
@@ -55,12 +55,17 @@ The Compose stack runs these services in this order
 | `control` | long-running | Serves the API on `:8443`. Runs with `PROBECTL_MIGRATE_ON_BOOT=false`, a read-only root filesystem and every [Linux capability](glossary.md#linux-capability) dropped. |
 
 Because the control plane connects with `sslmode=verify-full`, the
-certificate must carry the name `postgres`. `certgen` adds it for you. If
-you bring your own certificate, add it yourself.
+certificate of the database must carry the name `postgres`. `certgen` makes one
+that does. A certificate that you bring is for browsers and agents alone, so it
+needs no name but your own.
 
 ## What you need
 
-- **Compose path:** Docker with Compose v2.
+- **Compose path:** Docker with Compose v2, and the files under `deploy/` and `scripts/`
+  of the release you install:
+  `git clone --depth 1 --branch v0.7.12 https://github.com/ctlplne/probectl.git`.
+  Every command below starts in that folder. The `make` targets are short forms of the
+  `docker compose` commands beside them, for hosts that have `make`.
 - **Helm path:** a Kubernetes cluster with an ingress controller (the
   cluster's HTTP front door, which routes outside traffic to in-cluster
   services; the built-in Ingress supports ingress-nginx only), a way to
@@ -75,7 +80,8 @@ you bring your own certificate, add it yourself.
 
   ```sh
   IMG=ghcr.io/ctlplne/probectl-control:0.7.12
-  echo "PROBECTL_IMAGE=$IMG@$(docker buildx imagetools inspect "$IMG" --format '{{.Manifest.Digest}}')"
+  docker pull -q "$IMG"
+  echo "PROBECTL_IMAGE=$IMG@$(docker image inspect "$IMG" --format '{{index .RepoDigests 0}}' | cut -d@ -f2)"
   ```
 
   [Verify artifacts](ops/verify-artifacts.md) shows how to check the signature
@@ -216,7 +222,9 @@ On first start, `certgen` writes the certificate and logs
 `wrote tls.crt, tls.key, ca.crt to <dir> (SANs: <names>; valid 365d)`. On
 every later start it logs `kept existing tls.crt, tls.key, ca.crt in <dir>`
 (`<dir>` and `<names>` are placeholders: the directory is `/certs` in the container) and changes nothing. A self-signed certificate lasts 365 days, and
-`--if-missing` never renews it.
+`--if-missing` never renews it. The database serves it too, so the stack stops when it
+expires: put `PROBECTL_CERT_DAYS: "3650"` under `certgen` in an overlay of your own for a stack that
+nobody looks after, as [`server.yml`](../deploy/compose/server.yml) does.
 
 ### Step 3: trust the certificate and check it
 
@@ -227,7 +235,7 @@ out of the container, then call the API with it:
 
 ```sh
 docker compose --env-file deploy/compose/.env -f deploy/compose/probectl.yml \
-  cp control:/certs/ca.crt ./ca.crt
+  cp control:/front/ca.crt ./ca.crt
 curl --cacert ./ca.crt https://probectl.example.com:8443/readyz
 curl --cacert ./ca.crt https://probectl.example.com:8443/.well-known/security.txt
 ```
@@ -247,19 +255,19 @@ There is **no** plaintext port: `http://localhost:8443` will not connect.
 Put three files in a directory on
 the host: `tls.crt` (the server certificate with intermediates appended),
 `tls.key` (its private key, readable by the container user: `chown 65532
-tls.key && chmod 600 tls.key`), and `ca.crt` (the issuing chain, which the
-`curl --cacert` examples and the Dex overlay, the demo identity provider, use). Set
-`PROBECTL_TLS_DIR=/absolute/path` in `.env`. Every service that needs the
-certificate (control, Postgres, the one-shot `certgen`) then mounts that
-directory instead of the named `certs` volume. `certgen --if-missing` keeps a
-complete bundle untouched and refuses to touch a partial one, so it never
-overwrites your files. Leave `PROBECTL_TLS_DIR` empty to keep the self-signed
-quickstart certificate.
-
-Your certificate must also name `postgres`, because the control plane checks
-that name on its database connection. The durable profile adds `nats`,
-`clickhouse` and `prometheus`. The env preflight checks that the directory
+tls.key && chmod 600 tls.key`), and `ca.crt` (the issuing chain). Set
+`PROBECTL_TLS_DIR=/absolute/path` in `.env`. The control plane then shows that
+certificate to browsers and agents. Leave `PROBECTL_TLS_DIR` empty to keep the self-signed
+quickstart certificate. The env preflight checks that the directory
 holds a non-empty `tls.crt` and `tls.key`.
+
+The certificate needs no name but that of the server: between its parts the stack
+goes on using certificates that `certgen` made. When you renew yours, put the new
+files in place of the old ones. The control plane takes them up within half a
+minute, without a restart.
+
+The control plane also trusts the authority in `ca.crt` when it calls out, for
+example to a sign-in service whose certificate comes from the same authority.
 
 ### Install your license
 
@@ -385,8 +393,8 @@ Things to know:
 - **Upgrading from the plain stack:** `certgen` keeps an existing certificate,
   and one minted without this overlay lacks the `nats`, `clickhouse` and
   `prometheus` names. Remove the `certs` volume once
-  (`docker volume rm probectl_certs`) so it is re-issued, or, with
-  `PROBECTL_TLS_DIR`, add those three names to your own certificate.
+  (`docker volume rm probectl_certs`) so it is re-issued. A certificate of your
+  own in `PROBECTL_TLS_DIR` needs none of these names.
 - **First sign-in:** under `multi-tenant`, a first-time SSO user is created
   automatically only when they sign in through their tenant's own identity
   provider. A user of the deployment-wide provider must be pre-provisioned
@@ -395,10 +403,11 @@ Things to know:
 - **Back up** `chdata`, `promdata`, `natsdata` and `auditworm` with `pgdata`
   and `controldata`. A plain Docker volume is durable, not immutable: for true
   write-once audit segments, back `auditworm` with object-lock storage.
-- **Not boot-verified in CI.** The overlay is rendered and structurally gated on
-  every build ([`compose_prod_durable_test.go`](../internal/cipolicy/compose_prod_durable_test.go)),
-  and its control-plane environment passes the real config loader. A full boot
-  and restart on your host is the acceptance test.
+- **Booted in CI.** [`server.sh`](../scripts/server.sh) runs on these same files, and every
+  change to them starts it on an empty machine, signs in, measures, restarts it, backs it up and
+  restores it (the `one-server` job of [`ci.yml`](../.github/workflows/ci.yml)). What that job does not
+  run is the `multi-tenant` profile's export to your SIEM. A structural gate
+  ([`compose_prod_durable_test.go`](../internal/cipolicy/compose_prod_durable_test.go)) covers the rest.
 
 ## Option B: Kubernetes (Helm)
 
@@ -549,7 +558,9 @@ make compose-prod-up PROBECTL_COMPOSE_OVERLAYS='-f deploy/compose/agents.yml'
 ```
 
 `agent-ca init` refuses to print the root key to anything but a terminal.
-Pass `-key-out <file>` to write it to a mode-0600 file instead, or
+Pass `-key-out <file>` to write it to a mode-0600 file instead (in the container, only
+`/var/lib/probectl` keeps a file: `-key-out /var/lib/probectl/agent-ca-root.key`, then copy it out with
+`docker compose … cp control:/var/lib/probectl/agent-ca-root.key .` and delete it there), or
 `-print-key` to print it anyway
 ([`enroll.go`](../cmd/probectl-control/enroll.go)). The overlay reads the
 exported bundle at startup, so without it the control plane does not start;

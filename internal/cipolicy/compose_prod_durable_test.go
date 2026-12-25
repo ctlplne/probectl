@@ -134,6 +134,9 @@ func loadComposeModel(t *testing.T, files ...string) composeModel {
 
 func mergeComposeEnv(t *testing.T, file, svc string, n *yaml.Node, into map[string]string) {
 	t.Helper()
+	if n.Kind == yaml.AliasNode {
+		n = n.Alias
+	}
 	switch n.Kind {
 	case 0:
 		return
@@ -430,4 +433,73 @@ func composeServiceGetenv(t *testing.T, m composeModel, svc string) func(string)
 		env[k] = strings.ReplaceAll(v, "$$", "$")
 	}
 	return func(k string) string { return env[k] }
+}
+
+// Compose passes a list on as it stands. In [/tmp:size=16m,mode=1777] YAML sees two entries, Docker refuses the second
+// ("mount path must be absolute"), and the stack does not start. Rendering the files does not find that.
+func TestComposeTmpfsEntriesAreMountPaths(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join(repoRoot(t), "deploy/compose/*.yml"))
+	if err != nil || len(files) < 10 {
+		t.Fatalf("compose files: %d, %v", len(files), err)
+	}
+	mounts := 0
+	for _, file := range files {
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc struct {
+			Services map[string]struct {
+				Tmpfs yaml.Node `yaml:"tmpfs"`
+			} `yaml:"services"`
+		}
+		if err := yaml.Unmarshal(raw, &doc); err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+		for name, service := range doc.Services {
+			entries := []*yaml.Node{&service.Tmpfs}
+			if service.Tmpfs.Kind == yaml.SequenceNode {
+				entries = service.Tmpfs.Content
+			}
+			for _, entry := range entries {
+				if entry.Kind == 0 {
+					continue
+				}
+				mounts++
+				if !strings.HasPrefix(entry.Value, "/") {
+					t.Errorf("%s: the tmpfs entry %q of %s is not a path. Put the whole entry in quotes", filepath.Base(file), entry.Value, name)
+				}
+			}
+		}
+	}
+	if mounts < 10 {
+		t.Fatalf("only %d tmpfs entries were read", mounts)
+	}
+}
+
+// A service that may only read a volume needs somebody before it who wrote what it needs. The retention worker holds
+// up the control plane, so on a new installation only the step before both can put the audit key there.
+func TestTheRetentionWorkerFindsItsKeyOnANewInstallation(t *testing.T) {
+	raw := readRepoFile(t, composeDurable)
+	var doc struct {
+		Services map[string]struct {
+			Volumes     []string          `yaml:"volumes"`
+			Environment map[string]string `yaml:"environment"`
+			DependsOn   map[string]any    `yaml:"depends_on"`
+		} `yaml:"services"`
+	}
+	if err := yaml.Unmarshal([]byte(raw), &doc); err != nil {
+		t.Fatal(err)
+	}
+	worker, first := doc.Services["audit-retention"], doc.Services["audit-key-init"]
+	const store = "auditworm:/var/lib/probectl/audit-worm"
+	if !containsString(worker.Volumes, store+":ro") {
+		t.Fatalf("the retention worker must read the export and nothing more: %v", worker.Volumes)
+	}
+	if worker.DependsOn["audit-key-init"] == nil {
+		t.Fatal("the retention worker must wait for audit-key-init")
+	}
+	if !containsString(first.Volumes, store) || first.Environment["PROBECTL_AUDIT_WORM_DIR"] != "/var/lib/probectl/audit-worm" {
+		t.Fatalf("audit-key-init must put the key into the export: volumes %v, PROBECTL_AUDIT_WORM_DIR=%q", first.Volumes, first.Environment["PROBECTL_AUDIT_WORM_DIR"])
+	}
 }

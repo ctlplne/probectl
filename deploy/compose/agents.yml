@@ -24,8 +24,8 @@ services:
   control:
     environment:
       PROBECTL_AGENT_GRPC_ADDR: ":9443"
-      PROBECTL_AGENT_TLS_CERT_FILE: /certs/tls.crt
-      PROBECTL_AGENT_TLS_KEY_FILE: /certs/tls.key
+      PROBECTL_AGENT_TLS_CERT_FILE: /front/tls.crt
+      PROBECTL_AGENT_TLS_KEY_FILE: /front/tls.key
       PROBECTL_AGENT_TLS_CA_FILE: /var/lib/probectl/agent-ca.crt
     ports:
       - "9443:9443" # agent gRPC/mTLS — the only agent transport

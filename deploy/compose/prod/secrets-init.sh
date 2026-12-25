@@ -52,7 +52,7 @@ done
 [ "${#NATS_PASSWORD}" -ge 32 ] || die "NATS_PASSWORD is shorter than 32 characters (openssl rand -hex 24)"
 
 for f in tls.crt tls.key ca.crt; do
-  [ -s "$CERTS/$f" ] || die "$CERTS/$f is missing or empty; certgen (or PROBECTL_TLS_DIR) must provide the full bundle"
+  [ -s "$CERTS/$f" ] || die "$CERTS/$f is missing or empty; certgen must provide the full bundle"
 done
 
 own_dir() { # own_dir <dir> <uid> <gid> — the volume root itself, created or not

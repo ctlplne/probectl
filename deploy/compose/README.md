@@ -71,7 +71,7 @@ cp deploy/compose/.env.example deploy/compose/.env     # set POSTGRES_PASSWORD +
 bash scripts/compose_env_preflight.sh
 bash scripts/compose_image_preflight.sh
 make compose-prod-up
-docker compose -f deploy/compose/probectl.yml cp control:/certs/ca.crt ./ca.crt
+docker compose -f deploy/compose/probectl.yml cp control:/front/ca.crt ./ca.crt
 curl --cacert ./ca.crt https://localhost:8443/readyz
 ```
 
@@ -148,8 +148,8 @@ policy-bound `probectl_reader` login (DPR-285), verified TLS to every datastore,
 retention that prunes only below the signed WORM (`auditworm` volume) and SIEM
 watermarks — which is why `PROBECTL_SIEM_ENDPOINT` is required. A certificate
 minted by `certgen` before this overlay lacks the `nats`, `clickhouse` and
-`prometheus` SANs: remove the `certs` volume once so it is re-issued, or add
-those names to your own certificate in `PROBECTL_TLS_DIR`. The structural gate
+`prometheus` SANs: remove the `certs` volume once so it is re-issued. Your own
+certificate in `PROBECTL_TLS_DIR` needs none of them. The structural gate
 `internal/cipolicy/compose_prod_durable_test.go` fails the build if the merged
 stack ever regains a memory mode, a non-TLS backing-service URL, a backing
 service without a named data volume or with a host port, or the volatile
