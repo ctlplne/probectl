@@ -11,9 +11,10 @@
 sites, internet routes, traffic, devices and servers, in one place that you run yourself
 and that sends nothing home.
 
-**Start here:** To try it on your computer, run `./scripts/trial.sh` and sign in
-([Getting started](docs/getting-started.md)). To deploy for a customer, follow
-[Install probectl: start here](docs/ops/install-front-door.md).
+**Start here:** Look around in the [demo](https://demo.probectl.com/), a recording of the
+real console with a walkthrough of two minutes. To try it on your computer, run
+`./scripts/trial.sh` and sign in ([Getting started](docs/getting-started.md)). To deploy for
+a customer, follow [Install probectl: start here](docs/ops/install-front-door.md).
 
 | What broke, and what changed before it | The way between two sites, in both directions |
 | --- | --- |
