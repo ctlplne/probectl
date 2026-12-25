@@ -40,9 +40,8 @@ comes before every credential.
 
 - A running control plane in session auth. Install it with the
   [install front door](../ops/install-front-door.md), or by hand with
-  [Install](../install.md). The trial is the other route:
-  [`./scripts/trial.sh`](../getting-started.md#path-a-try-it-on-your-computer)
-  starts a throwaway control plane, its console and two sensors on one computer.
+  [Install](../install.md). The [trial](../getting-started.md#path-a-try-it-on-your-computer) is the other
+  route: it starts a throwaway control plane, its console and two sensors on one computer.
   Use it to see the loop once, not to install.
 - The control plane's sensor listener turned on, with the agent
   [certificate authority](../glossary.md#ca) created. The production-shaped

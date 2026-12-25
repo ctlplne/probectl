@@ -533,7 +533,7 @@ canaries:
       browser_driver: browser
 ```
 
-**Compose.** On the trial stack, `./scripts/trial.sh browser` builds the image,
+**Compose.** On the trial stack, `./probectl-trial/trial.sh browser` fetches the image,
 enrolls the agent and creates a first rendered test. The `browser-synthetic`
 profile in [`eval-synthetic.yml`](../deploy/compose/eval-synthetic.yml) does the
 same by hand: it runs the image with `shm_size: 1gb`, and it is opt-in, so no

@@ -12,9 +12,18 @@ sites, internet routes, traffic, devices and servers, in one place that you run 
 and that sends nothing home.
 
 **Start here:** Look around in the [demo](https://demo.probectl.com/), a recording of the
-real console with a walkthrough of two minutes. To try it on your computer, run
-`./scripts/trial.sh` and sign in ([Getting started](docs/getting-started.md)). To deploy for
-a customer, follow [Install probectl: start here](docs/ops/install-front-door.md).
+real console with a walkthrough of two minutes. Then run it on your own computer. With
+Docker on a Mac or a Linux machine:
+
+```sh
+curl -fsSL https://github.com/ctlplne/probectl/releases/latest/download/probectl-trial.tar.gz | tar xz
+./probectl-trial/trial.sh
+```
+
+The first start downloads about 600 MB. Then it shows an address, a user and a password, and
+two test agents are already measuring. Only your own computer can reach it
+([Getting started](docs/getting-started.md)). To deploy for a customer, follow
+[Install probectl: start here](docs/ops/install-front-door.md).
 
 | What broke, and what changed before it | The way between two sites, in both directions |
 | --- | --- |
@@ -22,7 +31,7 @@ a customer, follow [Install probectl: start here](docs/ops/install-front-door.md
 | **Traffic against the limit of a rule** | **Which devices and services belong together** |
 | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/screens/traffic-dark.webp"><img alt="The traffic of one router over two hours, well above the 500 Kbps that a rule allows" src="docs/assets/screens/traffic-light.webp"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/assets/screens/map-dark.webp"><img alt="The service map: routers with their addresses, and services with their connections" src="docs/assets/screens/map-light.webp"></picture> |
 
-These pictures come from the trial with its samples: `./scripts/trial.sh samples`.
+These pictures come from the trial with its samples: `./probectl-trial/trial.sh samples`.
 
 ## What probectl is
 
@@ -110,19 +119,13 @@ consumes data and never observes the network itself.
 
 ## Try it
 
-**Try it on your computer.** One command builds probectl from this checkout and
-starts a console you can sign in to, with two test agents already measuring:
-
-```sh
-./scripts/trial.sh
-```
-
-It needs Docker with Compose v2, `openssl` and about 10 GB of free disk. The first
-run can take 10 minutes or more, because it builds everything. When it is ready
-it shows the address, the user and the password in your terminal. Only your own
-computer can reach it, and `./scripts/trial.sh down` removes it.
+**Try it on your computer.** The two commands [at the top of this page](#probectl)
+start a console you can sign in to. They need Docker with Compose v2, `openssl` and
+about 3 GB of free disk, and work on macOS, on Linux and on Windows inside WSL 2.
+`./probectl-trial/trial.sh down` removes everything again.
 [Getting started](docs/getting-started.md#path-a-try-it-on-your-computer) says
-what you are looking at and what to try first.
+what you are looking at and what to try first. In a checkout, `./scripts/trial.sh`
+builds the same from the code, which can take 10 minutes or more the first time.
 
 **Install for a customer.** Start at
 [Install probectl: start here](docs/ops/install-front-door.md). One signed

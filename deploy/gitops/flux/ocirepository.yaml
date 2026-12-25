@@ -9,18 +9,18 @@ metadata:
   namespace: flux-system
   annotations:
     # Change this, ref.digest and the exact subject together on upgrade.
-    probectl.io/chart-release: v0.7.11
+    probectl.io/chart-release: v0.7.12
 spec:
   interval: 10m
   url: oci://ghcr.io/ctlplne/charts/probectl
   ref:
-    # From the published probectl-0.7.11.chart-digest.txt receipt. A tag alone
+    # From the published probectl-0.7.12.chart-digest.txt receipt. A tag alone
     # can be moved to a different release signed by the same workflow.
-    digest: sha256:49618387843ea33ff031b7d55055b1173a0641846154e4c555789ae2c1989f6c
+    digest: sha256:c7f67d7d03838f0942cde2b118b713920e1431bc0b02a2c87acadb7f3ddb2e62
   # Refuse any chart whose keyless cosign signature was not produced by THIS
   # repository's tagged release workflow (docs/ops/verify-artifacts.md).
   verify:
     provider: cosign
     matchOIDCIdentity:
       - issuer: '^https://token\.actions\.githubusercontent\.com$'
-        subject: '^https://github\.com/ctlplne/probectl/\.github/workflows/release\.yml@refs/tags/v0\.7\.11$'
+        subject: '^https://github\.com/ctlplne/probectl/\.github/workflows/release\.yml@refs/tags/v0\.7\.12$'

@@ -110,33 +110,27 @@ default **Test failing** [alert](glossary.md#alert) takes about a minute.
 
 ## Path A: try it on your computer
 
-You need Docker with Compose v2, `openssl` and about 10 GB of free disk. It works
+You need Docker with Compose v2, `openssl` and about 3 GB of free disk. It works
 on macOS and Linux, and on Windows inside WSL 2. No Go toolchain, no accounts and
 nothing to edit:
-
-```sh
-./scripts/trial.sh
-```
-
-The trial is evaluation-only: the console listens on `127.0.0.1` and is never
-published to your network.
-
-From a checkout, the first run builds probectl, which can take 10 minutes or more.
-Later runs reuse the build.
-
-**From v0.7.12 on, nothing has to be built.** Each release has the trial as a small
-download that fetches finished images. The first start downloads about 600 MB, and
-after that it takes less than a minute:
 
 ```sh
 curl -fsSL https://github.com/ctlplne/probectl/releases/latest/download/probectl-trial.tar.gz | tar xz
 ./probectl-trial/trial.sh
 ```
 
-It takes the same commands as `./scripts/trial.sh` below, and a checkout at the tag of
-such a release fetches the same images. To move to a newer release, unpack its download
-over the old one and start it again; your data stays. The download is signed like every
-other file of a release ([Verify what you install](ops/verify-artifacts.md)).
+The first start downloads about 600 MB of finished images. After that it takes less
+than a minute. The trial is evaluation-only: the console listens on `127.0.0.1` and is
+never published to your network.
+
+To move to a newer release, run both commands again in the same folder: the new files go
+over the old ones, and your data stays. The download is signed like every other file of a release
+([Verify what you install](ops/verify-artifacts.md)).
+
+**In a checkout of the source**, the same script is `./scripts/trial.sh`. It builds the
+code in front of it, which can take 10 minutes or more the first time and needs about
+10 GB of free disk. Later runs reuse the build. At the tag of a release it fetches that
+release's images instead. It takes every command below.
 
 The script waits until each part is ready, then prints where to go:
 
@@ -169,7 +163,7 @@ What is running:
 until something sends them. To see them at work, add the samples:
 
 ```sh
-./scripts/trial.sh samples
+./probectl-trial/trial.sh samples
 ```
 
 The two routers then answer [SNMP](glossary.md#snmp) and export flow records of the traffic between the
@@ -183,7 +177,7 @@ The sample flow collector takes your own routers too. On Linux, open it to your
 network, with this computer's address in place of `192.0.2.50`:
 
 ```sh
-PROBECTL_TRIAL_FLOW_BIND=0.0.0.0 PROBECTL_TRIAL_FLOW_ADDRESS=192.0.2.50 ./scripts/trial.sh samples
+PROBECTL_TRIAL_FLOW_BIND=0.0.0.0 PROBECTL_TRIAL_FLOW_ADDRESS=192.0.2.50 ./probectl-trial/trial.sh samples
 ```
 
 Then choose **Planes → Flow → Connect a router**. Flow records travel unencrypted, so
@@ -205,38 +199,38 @@ What to try first:
 4. **Ask**, with "What is wrong right now?" and then "What caused the latest incident?":
    the built-in assistant answers with its evidence, and sends nothing anywhere.
 5. **Admin → Data & retention → AI outside probectl**, then connect your own AI
-   app over [MCP](glossary.md#mcp): the command that it starts is `scripts/trial.sh mcp`
+   app over [MCP](glossary.md#mcp): the command that it starts is `probectl-trial/trial.sh mcp`
    ([how](ai-quickstart.md#step-5-connect-your-own-ai-app-through-mcp)).
 
 The other commands:
 
 | Command | What it does |
 | --- | --- |
-| `./scripts/trial.sh` | Starts it. Run it again after a `git pull` to move to the new code; your data stays. With `PROBECTL_TRIAL_RELEASE=0.7.11` before it, it fetches the finished images of that release instead of building |
-| `./scripts/trial.sh token` | Prints an API token, valid for 7 days, for the CLI, the API or an MCP client |
-| `./scripts/trial.sh cli test list` | Runs the CLI on the trial, with nothing to install. `cli help` lists its commands. In a checkout it is compiled the first time, which takes a minute or two |
-| `./scripts/trial.sh mcp` | Connects an AI app over MCP. You do not run it yourself: the app does |
-| `./scripts/trial.sh samples` | Adds the sample routers, laptop and shop. They come back with every later start |
-| `./scripts/trial.sh browser` | Adds an agent that renders pages in Chromium, for page and login tests (a 4 GB image) |
-| `./scripts/trial.sh stop` | Stops it and keeps the data |
-| `./scripts/trial.sh down` | Removes it with everything it stored |
+| `./probectl-trial/trial.sh` | Starts it, and starts it again after an update; your data stays. In a checkout, `PROBECTL_TRIAL_RELEASE=0.7.12` before the command fetches the finished images of that release instead of building |
+| `./probectl-trial/trial.sh token` | Prints an API token, valid for 7 days, for the CLI, the API or an MCP client |
+| `./probectl-trial/trial.sh cli test list` | Runs the CLI on the trial, with nothing to install. `cli help` lists its commands. In a checkout it is compiled the first time, which takes a minute or two |
+| `./probectl-trial/trial.sh mcp` | Connects an AI app over MCP. You do not run it yourself: the app does |
+| `./probectl-trial/trial.sh samples` | Adds the sample routers, laptop and shop. They come back with every later start |
+| `./probectl-trial/trial.sh browser` | Adds an agent that renders pages in Chromium, for page and login tests (a 4 GB image) |
+| `./probectl-trial/trial.sh stop` | Stops it and keeps the data |
+| `./probectl-trial/trial.sh down` | Removes it with everything it stored |
 | `docker compose -p probectl-eval logs control` | Shows the control plane's log. `ps` in place of `logs control` lists every part |
 
 **Change a setting of the server.** Some features, such as a security event collector
 ([SIEM](siem.md)) or page visits of your own site ([RUM](rum.md)), are set up on the
-server. For the trial that is the file `deploy/compose/trial.env`: write one
-`NAME=value` a line, then run `./scripts/trial.sh` again. [Configuration](configuration.md)
+server. For the trial that is the file `deploy/compose/trial.env` in its folder: write one
+`NAME=value` a line, then run `./probectl-trial/trial.sh` again. [Configuration](configuration.md)
 lists every name. A file that a setting names, such as the certificate of your own
-authority, goes into `deploy/compose/trial-files/`; the server sees it under `/trial/`. Git
-ignores both, so a token stays on your computer. If the server refuses a setting, the
-script ends with what it said.
+authority, goes into `deploy/compose/trial-files/`; the server sees it under `/trial/`. In
+a checkout Git ignores both, so a token never ends up in a commit. If the server refuses a
+setting, the script ends with what it said.
 
 When your computer or Docker restarts, the trial comes back by itself, unless you had
-stopped it. If you then cannot sign in, or charts stay empty, run `./scripts/trial.sh`
+stopped it. If you then cannot sign in, or charts stay empty, run `./probectl-trial/trial.sh`
 again: it reconnects the parts that some versions of Docker leave out, and your data stays.
 
 If port 8443, 5556 or 4318 is taken, the script says so. Choose others with
-`PROBECTL_EVAL_UI_PORT=8444 PROBECTL_EVAL_DEX_PORT=5557 PROBECTL_EVAL_OTLP_PORT=4319 ./scripts/trial.sh`.
+`PROBECTL_EVAL_UI_PORT=8444 PROBECTL_EVAL_DEX_PORT=5557 PROBECTL_EVAL_OTLP_PORT=4319 ./probectl-trial/trial.sh`.
 The trial keeps them, so later commands need only the script's name.
 
 **Send your own app's [OpenTelemetry](glossary.md#opentelemetry) data.** The trial listens on
@@ -543,8 +537,8 @@ that installs, enrolls and starts a test agent on any Linux host, and says when 
 is online ([Agent enrollment](agent/enrollment.md#the-short-way-one-command)). Then
 go on with step 4. The rest of this step does the same by hand.
 
-Get `probectl-agent` onto the sensor host. The v0.7.11 release carries signed
-binaries (`probectl-agent_v0.7.11_linux_amd64` and `..._arm64`) and `.deb` and
+Get `probectl-agent` onto the sensor host. The v0.7.12 release carries signed
+binaries (`probectl-agent_v0.7.12_linux_amd64` and `..._arm64`) and `.deb` and
 `.rpm` packages. The [install front door](ops/install-front-door.md#step-1-download-and-verify-the-bundle)
 shows how to verify a release download with
 [cosign](glossary.md#sigstore). To compile it yourself, see

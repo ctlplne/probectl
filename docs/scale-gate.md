@@ -588,7 +588,7 @@ Record each soak here:
 | _pending_ | 72h | _to be recorded_ | — | — | — | — | — | — |
 
 A two-hour run proves the software, and the 72-hour run on the hardware above
-proves the platform. **Neither has been done yet, so no release so far, v0.7.11
+proves the platform. **Neither has been done yet, so no release so far, v0.7.12
 included, has a soak behind it.** Every CI run holds the same load for a minute.
 The two-hour run waits for a machine that can be left alone for that long, the
 72-hour run for one of that size.

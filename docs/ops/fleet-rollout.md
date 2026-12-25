@@ -381,7 +381,7 @@ lists them:
 ```sh
 probectl --url "$PROBECTL_URL" --tenant "$TENANT_ID" \
   rollout create --body '{
-    "version": "v0.7.11",
+    "version": "v0.7.12",
     "digest": "sha256:<image index digest>",
     "kubernetes": true,
     "verify_method": "cosign verify ..."

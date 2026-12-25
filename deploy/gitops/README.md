@@ -59,7 +59,7 @@ key and a session-HMAC key (no default credentials), and is HTTPS-by-default.
 ## ArgoCD
 
 These examples require Argo CD 3.1 or later for its native OCI chart source.
-Both pin the published v0.7.11 chart **digest**. Before changing it, verify the
+Both pin the published v0.7.12 chart **digest**. Before changing it, verify the
 new digest and exact release signer with the OCI-chart command in
 [`docs/ops/verify-artifacts.md`](../../docs/ops/verify-artifacts.md#helm-charts),
 then update both Argo sources and the Flux source together. Argo CD does not
@@ -98,7 +98,7 @@ kubectl apply -f deploy/gitops/flux/helmrelease.yaml
 Pin the OCIRepository `ref.digest` to the selected chart's published digest
 receipt and update `probectl.io/chart-release` plus the exact-tag `verify`
 subject together (Flux verifies that chart's keyless cosign signature before
-reconciling). The sample pins v0.7.11's published chart digest. Edit
+reconciling). The sample pins v0.7.12's published chart digest. Edit
 the HelmRelease `values`, including replacing the deliberately invalid
 `image.digest` placeholder with the signed release or approved-mirror digest
 (or use `valuesFrom` with a ConfigMap holding a full size profile).

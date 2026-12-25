@@ -278,14 +278,14 @@ approves in the web console
 lists every tool with what it needs.
 
 **On the [trial](getting-started.md)** there is nothing to mint. Add this to your AI app's
-MCP configuration, with the path of your own checkout, and allow outside AI as described
+MCP configuration, with the path of your own download, and allow outside AI as described
 below:
 
 ```json
 {
   "mcpServers": {
     "probectl-trial": {
-      "command": "/path/to/probectl/scripts/trial.sh",
+      "command": "/path/to/probectl-trial/trial.sh",
       "args": ["mcp"]
     }
   }

@@ -51,7 +51,7 @@ Two scripts make up the gate. [`scripts/check_docs_claims.sh`](../../scripts/che
 is the driver. It first runs 20 fixed property checks (see
 [The 20 older properties](#the-20-older-properties)), then runs
 [`scripts/claims_register_check.py`](../../scripts/claims_register_check.py),
-which reads the register (`check_docs_claims.sh:284-293`).
+which reads the register (`check_docs_claims.sh:287-296`).
 
 The checker applies one rule in three directions, plus a floor on the grammar.
 
@@ -112,7 +112,7 @@ line is honest.
 
 | Code | Raised when | Planted in the self-test |
 | --- | --- | --- |
-| `REG-UNCOVERED` | A grammar-matching line has no exemption and no covering claim. | Yes (`check_docs_claims.sh:621-645`) |
+| `REG-UNCOVERED` | A grammar-matching line has no exemption and no covering claim. | Yes (`check_docs_claims.sh:626-650`) |
 | `REG-STALE-CODE` | A claim's `code` path does not exist. | Yes (`:616-626`) |
 | `REG-STALE-PATTERN` | A claim's pattern matches nothing in any of its surfaces. | Yes (`:627-638`) |
 | `REG-BAD-PROOF` | A claim has no proof, an unknown proof kind, or a proof that does not resolve. | Yes (`:639-649`) |
@@ -123,7 +123,7 @@ line is honest.
 The self-test (`./scripts/check_docs_claims.sh SELFTEST`) first builds a good
 fixture tree that must pass, so a gate that fails on everything cannot pass
 the test. It then plants each failure and requires the run to fail with an
-output line that starts with that label (`check_docs_claims.sh:696-742`). The
+output line that starts with that label (`check_docs_claims.sh:701-747`). The
 labels are the 20 `legacy-property` ids read from the register by
 `claims_register_check.py --list-legacy`, plus the five `REG-*` labels in the
 table above (`:705-707`). Dropping a property from the register therefore
@@ -255,7 +255,7 @@ self-test, from the repository root:
 
 The second command ends with
 `check_docs_claims: honest-claim properties + claim register hold (see docs/claims/register.json)`
-(`check_docs_claims.sh:747`).
+(`check_docs_claims.sh:752`).
 
 ## Adding or changing a claim
 

@@ -68,6 +68,14 @@ down in wave 1 and a masked service in wave 3, each named, fixed and retried
 alone, and nothing outside reachable. The control plane's API proved all 20
 sites at 0.7.11.
 
+v0.7.12 went through the same on its first day, 25 December 2026: the upgrade of
+two sites from v0.7.11 in 62 seconds under the same agent ids, two fresh sites in
+59 seconds, the console's commands for a new agent and a laptop, and the 20 sites
+of its amd64 air-gap bundle (`replay-release-install`, run 51758606260). That run
+also did what the homepage tells a visitor, on an x86 machine that had nothing:
+the published [trial](../getting-started.md#path-a-try-it-on-your-computer) was up,
+with its first tests answered, 60 seconds after the command, download included.
+
 That harness uses containers as site hosts. It proves the installer, the
 packages, the role and the evidence gates. It is **not** a throughput, latency
 or hardware performance proof; the reference-hardware gate is separate in

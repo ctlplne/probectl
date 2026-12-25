@@ -295,7 +295,7 @@ signature first ([Verify artifacts](../../docs/ops/verify-artifacts.md)). Then p
 it in the mirror and write the lock from it:
 
 ```bash
-version=0.7.11; platform=linux_amd64; mirror="$HOME/probectl-tf-mirror"
+version=0.7.12; platform=linux_amd64; mirror="$HOME/probectl-tf-mirror"
 dir="$mirror/registry.terraform.io/ctlplne/probectl/$version/$platform"
 mkdir -p "$dir"
 install -m 755 "terraform-provider-probectl_v${version}_${platform}" "$dir/terraform-provider-probectl_v${version}"

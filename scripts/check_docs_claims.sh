@@ -229,12 +229,15 @@ run_checks() { # run_checks <root>
      || ! grep -q 'sample topology data did not arrive' "$r/deploy/compose/eval.yml" 2>/dev/null; then
     echo "DOCS-S17: eval viewer must gate success on readiness plus non-empty sample topology data" >&2; f=1
   fi
-  # The README's own first command is the trial, which waits the same way: for
-  # the control plane, for each agent to enroll, and for a real result.
-  if ! grep -q '^\./scripts/trial\.sh$' "$r/README.md" 2>/dev/null \
+  # The README's own first command is the trial of the newest release, which waits
+  # the same way: for the control plane, for each agent to enroll, and for a real
+  # result. Its address must lead to the file that a release packs.
+  if ! grep -q 'releases/latest/download/probectl-trial\.tar\.gz | tar xz$' "$r/README.md" 2>/dev/null \
+     || ! grep -q '^\./probectl-trial/trial\.sh$' "$r/README.md" 2>/dev/null \
+     || ! grep -q '^out="\${2:-probectl-trial\.tar\.gz}"$' "$r/scripts/trial_bundle.sh" 2>/dev/null \
      || ! grep -q '^wait_ready || not_started$' "$r/scripts/trial.sh" 2>/dev/null \
      || ! grep -q '/v1/results/latest' "$r/scripts/trial.sh" 2>/dev/null; then
-    echo "DOCS-S17: the README must start from ./scripts/trial.sh, and that script must wait for readiness and a real result" >&2; f=1
+    echo "DOCS-S17: the README must start from the download of the trial, and its script must wait for readiness and a real result" >&2; f=1
   fi
 
   # DOCS-S18: evidence consolidation is implemented; incident-duration
@@ -436,7 +439,8 @@ EOF
 The viewer waits for control-plane readiness and sample topology data.
 EOF
   cat >> "$d/README.md" <<'EOF'
-./scripts/trial.sh
+curl -fsSL https://github.com/ctlplne/probectl/releases/latest/download/probectl-trial.tar.gz | tar xz
+./probectl-trial/trial.sh
 Reducing MTTI or MTTR is a design intent, not a measured outcome.
 EOF
   mkdir -p "$d/scripts"
@@ -444,6 +448,7 @@ EOF
 wait_ready || not_started
 api GET /v1/results/latest
 EOF
+  echo 'out="${2:-probectl-trial.tar.gz}"' > "$d/scripts/trial_bundle.sh"
   cat > "$d/deploy/compose/eval.yml" <<'EOF'
 services:
   viewer:

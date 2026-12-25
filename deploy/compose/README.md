@@ -59,7 +59,7 @@ replaces it with a CA-issued cert.
 ```sh
 cp deploy/compose/.env.example deploy/compose/.env     # set POSTGRES_PASSWORD + envelope/session-HMAC keys
 # Set PROBECTL_IMAGE in .env to a digest-pinned release image, for example:
-# ghcr.io/ctlplne/probectl-control:0.7.11@sha256:<release-digest>
+# ghcr.io/ctlplne/probectl-control:0.7.12@sha256:<release-digest>
 # Public core images should pull anonymously. A 401 means package visibility or
 # mirror configuration needs repair; private mirrors need their own credentials.
 # Tag-only local

@@ -70,11 +70,11 @@ you bring your own certificate, add it yourself.
 - **A released image.** Production Compose has no mutable image default. Set
   `PROBECTL_IMAGE` in `deploy/compose/.env` to a
   digest-pinned control-plane image such as
-  `ghcr.io/ctlplne/probectl-control:0.7.11@sha256:<release-digest>` for
+  `ghcr.io/ctlplne/probectl-control:0.7.12@sha256:<release-digest>` for
   both `certgen` and `control`. This prints the whole line for a release:
 
   ```sh
-  IMG=ghcr.io/ctlplne/probectl-control:0.7.11
+  IMG=ghcr.io/ctlplne/probectl-control:0.7.12
   echo "PROBECTL_IMAGE=$IMG@$(docker buildx imagetools inspect "$IMG" --format '{{.Manifest.Digest}}')"
   ```
 
@@ -93,7 +93,7 @@ you bring your own certificate, add it yourself.
   failure stops with exact repair commands instead of halfway through first boot:
 
   ```sh
-  PROBECTL_IMAGE='registry.internal/probectl-control:0.7.11@sha256:<release-digest>'
+  PROBECTL_IMAGE='registry.internal/probectl-control:0.7.12@sha256:<release-digest>'
   # or build from this checkout (it trusts the committed license public keys
   # under internal/license/trusted_keys/, so a vendor license file works —
   # docs/editions.md, "Trust anchor"):
@@ -197,10 +197,10 @@ image preflight and exits with status 2:
 
 ```text
 compose preflight: PROBECTL_IMAGE must be digest-pinned for production Compose:
-  registry.internal/probectl-control:0.7.11
+  registry.internal/probectl-control:0.7.12
 
 Use an immutable ref such as:
-  ghcr.io/ctlplne/probectl-control:0.7.11@sha256:<release-digest>
+  ghcr.io/ctlplne/probectl-control:0.7.12@sha256:<release-digest>
 
 For a local or mirrored tag-only image, set:
   PROBECTL_ALLOW_TAG_IMAGE=i-understand-this-is-mutable
@@ -585,9 +585,9 @@ public trust bundle itself on every start. See the
 
 To see data without any of this, use the evaluation stack:
 
-- **Try the console on one computer (no Go toolchain, any OS):** run
-  `./scripts/trial.sh`. It starts a console you can sign in to, with two test
-  agents already measuring ([Getting started](getting-started.md#path-a-try-it-on-your-computer)).
+- **Try the console on one computer (no Go toolchain, any OS):** two commands
+  download the trial and start a console you can sign in to, with two test agents
+  already measuring ([Getting started](getting-started.md#path-a-try-it-on-your-computer)).
 - **See data through the API only:** the **evaluation stack** under it,
   [`deploy/compose/eval.yml`](../deploy/compose/eval.yml), brings up a control plane
   plus a sample producer so you can watch real data flow end to end:
