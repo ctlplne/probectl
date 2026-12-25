@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 
 	"google.golang.org/grpc/credentials"
@@ -31,16 +32,25 @@ type eitherDoor struct {
 	useOwn                           *atomic.Bool
 }
 
-func newEitherDoor(cfg *tls.Config, agentCA []byte) credentials.TransportCredentials {
+// doors remembers for each control plane which of the two certificates this agent knows it by. An agent makes a
+// new client for every session, and one session ends with its first refused handshake: what it learned there has
+// to be known to the next.
+var doors sync.Map // address -> *atomic.Bool, true = by the agents' own certificate
+
+func newEitherDoor(addr string, cfg *tls.Config, agentCA []byte) credentials.TransportCredentials {
 	front := credentials.NewTLS(cfg)
 	own, err := crypto.ThroughAgentDoor(cfg, agentCA)
 	if err != nil {
 		return front // an identity from outside, without the certificate of its authority
 	}
-	return eitherDoor{front, credentials.NewTLS(own), &atomic.Bool{}}
+	useOwn := &atomic.Bool{}
+	if known, found := doors.LoadOrStore(addr, useOwn); found {
+		useOwn, _ = known.(*atomic.Bool)
+	}
+	return eitherDoor{front, credentials.NewTLS(own), useOwn}
 }
 
-// ClientHandshake tries one door. gRPC connects again in a moment, and then it is the other one's turn.
+// ClientHandshake tries one door. The agent connects again in a moment, and then it is the other one's turn.
 func (d eitherDoor) ClientHandshake(ctx context.Context, authority string, raw net.Conn) (net.Conn, credentials.AuthInfo, error) {
 	own := d.useOwn.Load()
 	door := d.TransportCredentials

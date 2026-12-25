@@ -68,7 +68,7 @@ func dialEntityEvidenceConn(addr, certFile, keyFile, caFile, serverName, spiffeI
 	if serverName != "" {
 		cfg.ServerName = serverName
 	}
-	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(newEitherDoor(cfg, issuerBeside(certFile))), grpc.WithDisableServiceConfig())
+	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(newEitherDoor(addr, cfg, issuerBeside(certFile))), grpc.WithDisableServiceConfig())
 	if err != nil {
 		return nil, err
 	}

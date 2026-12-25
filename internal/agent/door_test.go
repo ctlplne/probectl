@@ -97,14 +97,26 @@ func TestAgentsOutliveANewCertificateOfTheServer(t *testing.T) {
 			defer func() { stop(); <-ended }()
 
 			cert, key, trust := identity(tc.serverCA, tc.ownCA)
-			client, err := Dial(listener.Addr().String(), cert, key, trust, "")
-			must(err)
-			defer func() { _ = client.Close() }()
-			// The server says its first word when both sides trust each other.
-			var connected bool
-			for end := time.Now().Add(6 * time.Second); !connected && time.Now().Before(end); time.Sleep(50 * time.Millisecond) {
+			// An agent makes a new client for each session, and a session ends with its first refused handshake.
+			session := func() bool {
+				client, err := Dial(listener.Addr().String(), cert, key, trust, "")
+				must(err)
+				defer func() { _ = client.Close() }()
+				wait, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+				defer cancel()
 				client.conn.Connect()
-				connected = client.conn.GetState() == connectivity.Ready
+				for {
+					switch state := client.conn.GetState(); {
+					case state == connectivity.Ready: // the server says its first word when both sides trust each other
+						return true
+					case state == connectivity.TransientFailure || !client.conn.WaitForStateChange(wait, state):
+						return false
+					}
+				}
+			}
+			connected := false
+			for range 3 {
+				connected = connected || session()
 			}
 			if connected != tc.connects {
 				t.Fatalf("connected = %t, want %t", connected, tc.connects)
