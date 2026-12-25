@@ -68,7 +68,8 @@ func TestCallsBetweenAgentsRealStack(t *testing.T) {
 		TrustCertFiles: st.TrustCerts(), CAFile: st.CAFile, Accessibility: true,
 		Expect: []string{"Targets & Tests"}, Absent: []string{B.caller.name, B.answers.name},
 		Steps: []testsupport.RenderStep{
-			{Click: "New test", Expect: []string{"Create test"}},
+			// A list that is still empty has a button of the same name, as soon as it has loaded.
+			{Click: "New test", Within: "[aria-label='Page actions']", Expect: []string{"Create test"}},
 			{Select: `[role=dialog] select:has(option[value="voice"])`, Value: "voice"},
 			{Select: `label:text-is("Call this agent") + div select`, Value: A.answers.id, Expect: []string{
 				"The agent answers by itself", A.answers.name + " (127.0.0.1) is inside your network"}},
