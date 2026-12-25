@@ -79,7 +79,7 @@ password column in any migration belongs to the operators of the [provider plane
 request every permission with no authentication. Release binaries refuse to
 start with it, and a `devauth` build also needs `PROBECTL_DEV_AUTH_ACK` and a
 loopback bind ([`builders.go`](../cmd/probectl-control/builders.go) lines
-135-165). Both keys are in [Configuration](configuration.md#sso--rbac).
+136-166). Both keys are in [Configuration](configuration.md#sso--rbac).
 
 A login grants no role. Where first-login provisioning is allowed, a new SSO
 user is created with no roles, and every scoped route answers `403` until an
@@ -382,7 +382,7 @@ is in [Configuration](configuration.md#sso--rbac).
 **Sessions.** The session cookie is `probectl_session`, `HttpOnly`,
 `SameSite=Lax`, and `Secure` when the process or its edge serves Transport Layer Security ([TLS](glossary.md#tls))
 ([`manager.go`](../internal/auth/manager.go) lines 226-236,
-[`config.go`](../internal/config/config.go) line 2379). The browser holds an
+[`config.go`](../internal/config/config.go) line 2388). The browser holds an
 opaque token and the database holds a keyed hash. A session rotates when the
 person's permissions change.
 

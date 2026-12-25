@@ -192,7 +192,7 @@ deployment and how every later operator enrolls.
 1. **Bootstrap the first admin.** Set `PROBECTL_PROVIDER_BOOTSTRAP_TOKEN` on
    the control plane, then `POST /provider/v1/auth/bootstrap` with that token.
    The control plane refuses to start if the token is set but weak
-   ([`config.go`](../internal/config/config.go), lines 1790-1819).
+   ([`config.go`](../internal/config/config.go), lines 1796-1825).
    [Configuration](configuration.md#provider--management-plane-ee) owns the
    exact rule.
    - The route is throttled per source address before the token is checked, and

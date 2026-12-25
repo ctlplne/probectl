@@ -197,7 +197,7 @@ probectl never calls out by default. The outbound fetch exists only once someone
 turned the feeds on, in the console or with `PROBECTL_OUTAGE_FEEDS_ENABLED`; the
 default is in
 [Configuration](configuration.md#collective-internet-outage-view)
-([`config.go:1549`](../internal/config/config.go),
+([`config.go:1555`](../internal/config/config.go),
 [`outageapi.go:37-45`](../internal/control/outageapi.go),
 `TestBuildOutageGating` in [`outageapi_test.go:55-76`](../internal/control/outageapi_test.go)).
 This is the registered no-phone-home claim; see [Guardrails](guardrails.md#g7-2--no-phone-home-ever).
@@ -220,7 +220,7 @@ an ASN is configured on its own. `PROBECTL_FLOW_ENRICH_ASN` registers the Team
 Cymru source, which sends a [DNS](glossary.md#dns) query for each failing peer IP through the system
 resolver ([`enrichment.go:84-86`](../internal/control/enrichment.go),
 [`cymru.go:51`, `91`, `133-134`](../internal/opendata/cymru.go)). It is off by
-default ([`config.go:1347`](../internal/config/config.go)). To resolve scope with
+default ([`config.go:1353`](../internal/config/config.go)). To resolve scope with
 no egress, use the file-based source `PROBECTL_FLOW_ENRICH_ASN_FILE`
 ([`enrichment.go:76`](../internal/control/enrichment.go)) or a geo database;
 both read local files. The enrichment keys are in
@@ -251,7 +251,7 @@ The outage feeds meet it like this.
 | --- | --- |
 | Shared, then scoped | One store holds the public events for every tenant. Per-tenant impact is computed from the store at read time, in the engine ([`outage.go:75-79`](../internal/outage/outage.go), [`engine.go:342-374`](../internal/outage/engine.go)) |
 | Read-only | Every request is a GET ([`feeds.go:131`, `298`](../internal/outage/feeds.go)) |
-| Transport Layer Security (TLS) validated | The default client is `crypto.HardenedHTTPClient` with a 20-second timeout; certificate validation is on ([`feeds.go:46`](../internal/outage/feeds.go), [`tls.go:131-137`](../internal/crypto/tls.go)). With a mirror configured, an HTTPS mirror uses the hardened client from `defaultIntelClient`, which has a 15-second timeout ([`mirror.go:64-72`](../internal/opendata/mirror.go), [`intelsource.go:81`](../internal/opendata/intelsource.go)) |
+| Transport Layer Security (TLS) validated | The default client is `crypto.HardenedHTTPClient` with a 20-second timeout; certificate validation is on ([`feeds.go:46`](../internal/outage/feeds.go), [`tls.go:132-138`](../internal/crypto/tls.go)). With a mirror configured, an HTTPS mirror uses the hardened client from `defaultIntelClient`, which has a 15-second timeout ([`mirror.go:64-72`](../internal/opendata/mirror.go), [`intelsource.go:81`](../internal/opendata/intelsource.go)) |
 | Untrusted content | Bodies are read through an 8 MiB limit. A malformed item is skipped without failing the batch. The store drops events with an empty ID, no start or a mismatched source ([`feeds.go:43`, `146-156`](../internal/outage/feeds.go), [`outage.go:104-106`](../internal/outage/outage.go)) |
 | Cached, degrades gracefully | A failed or rate-limited refresh (a non-200 status such as 429, [`feeds.go:171-173`](../internal/outage/feeds.go)) leaves the store untouched, so the last good events stay ([`refresher.go:81-85`](../internal/outage/refresher.go)). Without an enricher the external events still render, with `scope_resolution` false ([`engine.go:349-368`](../internal/outage/engine.go), [`outageapi.go:139-147`](../internal/control/outageapi.go)). The feed's health turns `failed` and carries the error ([`refresher.go:70-92`](../internal/outage/refresher.go)). `TestRefresherKeepsLastGoodAndReportsHealth` covers it ([`feeds_test.go:275-310`](../internal/outage/feeds_test.go)) |
 | Acceptable-use policy ([AUP](glossary.md#aup)) and provenance | Each feed's descriptor carries its license, attribution, link and a commercial-use label. The refresher serves them in the `feeds` array ([`refresher.go:16-28`, `56-64`](../internal/outage/refresher.go)) |
@@ -352,13 +352,13 @@ not repeat them.
 
 | Key | What it controls | Read at |
 | --- | --- | --- |
-| `PROBECTL_OUTAGE_ENABLED` | The local engine | [`config.go:1548`](../internal/config/config.go) |
-| `PROBECTL_OUTAGE_FEEDS_ENABLED` | The opt-in public feeds | [`config.go:1549`](../internal/config/config.go) |
-| `PROBECTL_OUTAGE_FEEDS` | Which feeds load | [`config.go:1550`](../internal/config/config.go), [`feeds.go:59-62`](../internal/outage/feeds.go) |
-| `PROBECTL_OUTAGE_REFRESH` | Refresh interval | [`config.go:1551`](../internal/config/config.go) |
-| `PROBECTL_OUTAGE_RETENTION` | Event retention | [`config.go:1552`](../internal/config/config.go) |
-| `PROBECTL_OUTAGE_MIRROR` | Feed mirror | [`config.go:1554`](../internal/config/config.go) |
-| `PROBECTL_OUTAGE_RADAR_TOKEN` | Radar token ([redacted in support bundles](../cmd/probectl-control/support.go)) | [`config.go:1553`](../internal/config/config.go) |
+| `PROBECTL_OUTAGE_ENABLED` | The local engine | [`config.go:1554`](../internal/config/config.go) |
+| `PROBECTL_OUTAGE_FEEDS_ENABLED` | The opt-in public feeds | [`config.go:1555`](../internal/config/config.go) |
+| `PROBECTL_OUTAGE_FEEDS` | Which feeds load | [`config.go:1556`](../internal/config/config.go), [`feeds.go:59-62`](../internal/outage/feeds.go) |
+| `PROBECTL_OUTAGE_REFRESH` | Refresh interval | [`config.go:1557`](../internal/config/config.go) |
+| `PROBECTL_OUTAGE_RETENTION` | Event retention | [`config.go:1558`](../internal/config/config.go) |
+| `PROBECTL_OUTAGE_MIRROR` | Feed mirror | [`config.go:1560`](../internal/config/config.go) |
+| `PROBECTL_OUTAGE_RADAR_TOKEN` | Radar token ([redacted in support bundles](../cmd/probectl-control/support.go)) | [`config.go:1559`](../internal/config/config.go) |
 | `PROBECTL_FLOW_ENRICH_ASN` and the other `PROBECTL_FLOW_ENRICH_*` sources | Scope resolution; see [Open-data enrichment](configuration.md#open-data-enrichment) | [`enrichment.go:31-34`](../internal/control/enrichment.go) |
 
 ## Worked example: AS64500 goes dark

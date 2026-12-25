@@ -95,8 +95,8 @@ and [`secrets.go:77-103`](../internal/secrets/secrets.go). Supplying flags
 for more than one source, or for none, ends the run with an error. The
 subcommand needs the same database and secrets environment as `serve`; the
 dispatcher registers it with the other database commands
-([`builders.go:803`](../cmd/probectl-control/builders.go),
-[`builders.go:827-828`](../cmd/probectl-control/builders.go)).
+([`builders.go:804`](../cmd/probectl-control/builders.go),
+[`builders.go:831-832`](../cmd/probectl-control/builders.go)).
 The configuration home for the secret backends is
 [Configuration: Secrets integration](configuration.md#secrets-integration).
 
@@ -215,7 +215,7 @@ Sources: [`crypto/aws_sigv4.go:47-53`](../internal/crypto/aws_sigv4.go),
 Each refresh opens connections to the provider only, plus two exceptions. If your reference is `vault:` or another
 secret manager, the command also calls that backend, which you operate. If
 `HTTPS_PROXY` is set in the process environment, the provider calls go through
-that proxy ([`tls.go:186-190`](../internal/crypto/tls.go)).
+that proxy ([`tls.go:187-191`](../internal/crypto/tls.go)).
 
 The transport rules (guardrail [G7-10](guardrails.md#g7-10--open-data-and-threat-intelligence)
 for outbound calls):
@@ -275,7 +275,7 @@ this commit (`go test ./internal/topology -run 'AWS|Azure|GCP|Cloud'`).
 
 The retention window defaults to 90 days from
 `PROBECTL_DERIVED_IDENTITY_RETENTION_DAYS`
-([`config.go:1346`](../internal/config/config.go)). A tenant's
+([`config.go:1352`](../internal/config/config.go)). A tenant's
 `derived_identity` policy overrides the deployment value, and a tighter
 `flow_retention_days` shortens it. A value of 0 or below disables pruning, so
 rows stay until the tenant is deleted

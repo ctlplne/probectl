@@ -313,4 +313,4 @@ Six keys control the engine. This page does not repeat their defaults. [Configur
 | `PROBECTL_COST_PRICES_FILE` | a JSON price table that replaces the built-in rates |
 | `PROBECTL_COST_PRICED` | `false` switches to volume-only mode |
 
-The settings are read in [`internal/config/config.go`](../internal/config/config.go) lines 1538 to 1543.
+The settings are read in [`internal/config/config.go`](../internal/config/config.go) lines 1544 to 1549.

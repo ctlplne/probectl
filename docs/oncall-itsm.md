@@ -95,9 +95,9 @@ PROBECTL_NOTIFY_CONNECTORS=00000000-0000-4000-8000-000000000001|pagerduty|https:
 PROBECTL_NOTIFY_INBOUND=jira1:00000000-0000-4000-8000-000000000001:jira:<webhook-secret-of-at-least-32-bytes>
 ```
 
-[Configuration](configuration.md#on-call--itsm-integration) is the home for the entry formats (`tenant|provider|endpoint|secret` and `id:tenant:provider:secret`), the [HTTPS](glossary.md#tls) (HTTP over [TLS](glossary.md#tls)) rule for remote endpoints and the [CA](glossary.md#ca) (certificate authority) file. Bad entries stop startup with a message that names the key and entry number ([`config.go:3080-3181`](../internal/config/config.go)).
+[Configuration](configuration.md#on-call--itsm-integration) is the home for the entry formats (`tenant|provider|endpoint|secret` and `id:tenant:provider:secret`), the [HTTPS](glossary.md#tls) (HTTP over [TLS](glossary.md#tls)) rule for remote endpoints and the [CA](glossary.md#ca) (certificate authority) file. Bad entries stop startup with a message that names the key and entry number ([`config.go:3089-3190`](../internal/config/config.go)).
 
-One rule is not documented there. An inbound secret must be at least 32 bytes. The loader measures the configured text **before** it resolves secret references, so a reference such as `env:X` must itself be 32 characters or longer, and the resolved value is not measured again ([`config.go:3169-3178`](../internal/config/config.go), [`resolve.go:90-100`](../internal/config/resolve.go)).
+One rule is not documented there. An inbound secret must be at least 32 bytes. The loader measures the configured text **before** it resolves secret references, so a reference such as `env:X` must itself be 32 characters or longer, and the resolved value is not measured again ([`config.go:3178-3187`](../internal/config/config.go), [`resolve.go:90-100`](../internal/config/resolve.go)).
 
 The Jira entry above carries `project` and `resolve_transition` in the query string. The connector reads them and strips the query before it sends a request ([`itsm.go:111-126`](../internal/notify/itsm.go)). Treat the Slack and Teams URLs as credentials, because the URL authorizes delivery.
 
@@ -118,11 +118,11 @@ The Jira entry above carries `project` and `resolve_transition` in the query str
 
 ## Transport security and secrets
 
-- **[TLS](glossary.md#tls) (Transport Layer Security).** Every connector uses the hardened HTTP client from `internal/crypto`. It validates server certificates and sets a minimum of TLS 1.2 ([`http.go:37-39`](../internal/notify/http.go), [`tls.go:40-42`](../internal/crypto/tls.go), [`tls.go:181-197`](../internal/crypto/tls.go)). The code never sets `InsecureSkipVerify` ([`tls.go:100`](../internal/crypto/tls.go)).
+- **[TLS](glossary.md#tls) (Transport Layer Security).** Every connector uses the hardened HTTP client from `internal/crypto`. It validates server certificates and sets a minimum of TLS 1.2 ([`http.go:37-39`](../internal/notify/http.go), [`tls.go:40-42`](../internal/crypto/tls.go), [`tls.go:182-198`](../internal/crypto/tls.go)). The code never sets `InsecureSkipVerify` ([`tls.go:101`](../internal/crypto/tls.go)).
 - **Private [CA](glossary.md#ca) (certificate authority).** `PROBECTL_NOTIFY_CA_FILE` replaces the system roots for connector delivery and `POST /v1/oncall/test` ([`configuration.md`](configuration.md#on-call--itsm-integration), [`control/notify.go:217-229`](../internal/control/notify.go), [`oncallapi.go:175-178`](../internal/control/oncallapi.go)). A privately signed endpoint without the bundle fails certificate validation *(unverified: no test in this repository exercises that failure; it follows from the system-root default at [`tls.go:40-52`](../internal/crypto/tls.go))*. If the bundle cannot be loaded when the control plane builds the dispatcher, it logs an error and leaves **all** delivery off ([`control/notify.go:189-195`](../internal/control/notify.go)).
-- **HTTPS endpoints.** Remote endpoints must be `https://` ([`config.go:3134-3144`](../internal/config/config.go)). The Autotask and HaloPSA connectors require `https://` even on loopback ([`http.go:89-96`](../internal/notify/http.go)).
-- **Redirects.** The default client follows at most 5 redirects and rejects an HTTPS-to-HTTP downgrade, a cross-origin hop on a request that carries credential headers, and loopback, link-local or metadata targets ([`tls.go:216-262`](../internal/crypto/tls.go)). The Autotask and HaloPSA connectors follow no redirect at all, so a form body or API key never reaches another host ([`http.go:98-109`](../internal/notify/http.go)).
-- **Proxy.** The client honors `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` ([`tls.go:186-190`](../internal/crypto/tls.go)).
+- **HTTPS endpoints.** Remote endpoints must be `https://` ([`config.go:3143-3153`](../internal/config/config.go)). The Autotask and HaloPSA connectors require `https://` even on loopback ([`http.go:89-96`](../internal/notify/http.go)).
+- **Redirects.** The default client follows at most 5 redirects and rejects an HTTPS-to-HTTP downgrade, a cross-origin hop on a request that carries credential headers, and loopback, link-local or metadata targets ([`tls.go:217-263`](../internal/crypto/tls.go)). The Autotask and HaloPSA connectors follow no redirect at all, so a form body or API key never reaches another host ([`http.go:98-109`](../internal/notify/http.go)).
+- **Proxy.** The client honors `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY` ([`tls.go:187-191`](../internal/crypto/tls.go)).
 - **Timeouts.** One HTTP client call is bounded at 15 seconds ([`http.go:39`](../internal/notify/http.go)). The dispatcher also bounds each attempt at 10 seconds ([`dispatch.go:22`](../internal/notify/dispatch.go)).
 - **Failure text.** An endpoint URL can carry a credential in its path or query. The delivery code replaces request and transport errors with fixed messages, and reports a provider rejection as the method and status code only. The endpoint and the response body stay out of the logs ([`http.go:53-79`](../internal/notify/http.go)). Provider responses are read up to 64 KiB ([`http.go:26`](../internal/notify/http.go)).
 - **Signing.** Signatures use HMAC-SHA256 through `internal/crypto` ([`psa.go:113`](../internal/notify/psa.go), [`inbound.go:40`](../internal/notify/inbound.go)).
@@ -211,7 +211,7 @@ New correlated signals emit idempotent `update` transitions. An explicit `incide
 
 ### Autotask ticket mapping
 
-Set one `autotask` connector per tenant ([`config.go:3123-3127`](../internal/config/config.go)). The endpoint is the tenant's Autotask zone URL: `https`, no credentials, query or fragment, and a path that ends in `/atservicesrest/v1.0` ([`autotask.go:40-44`](../internal/notify/autotask.go), [`http.go:89-96`](../internal/notify/http.go)). The fourth field is a secret reference that resolves to a JSON document, which the control plane loads at startup. Unknown JSON fields and trailing documents are rejected ([`autotask.go:146-165`](../internal/notify/autotask.go)).
+Set one `autotask` connector per tenant ([`config.go:3132-3136`](../internal/config/config.go)). The endpoint is the tenant's Autotask zone URL: `https`, no credentials, query or fragment, and a path that ends in `/atservicesrest/v1.0` ([`autotask.go:40-44`](../internal/notify/autotask.go), [`http.go:89-96`](../internal/notify/http.go)). The fourth field is a secret reference that resolves to a JSON document, which the control plane loads at startup. Unknown JSON fields and trailing documents are rejected ([`autotask.go:146-165`](../internal/notify/autotask.go)).
 
 ```sh
 PROBECTL_NOTIFY_CONNECTORS='00000000-0000-4000-8000-000000000001|autotask|https://webservices4.autotask.net/atservicesrest/v1.0|env:AUTOTASK_CONNECTOR_JSON'
@@ -258,7 +258,7 @@ An Autotask workflow can instead send `{"external_ref":"12345","status":"resolve
 
 ### HaloPSA ticket mapping
 
-Set one `halopsa` connector per tenant ([`config.go:3123-3127`](../internal/config/config.go)). The endpoint is the HTTPS origin of the Halo instance, with no path. The fourth field is a secret reference that resolves to a JSON object ([`halopsa.go:54-82`](../internal/notify/halopsa.go), [`halopsa_auth.go:38-40`](../internal/notify/halopsa_auth.go)).
+Set one `halopsa` connector per tenant ([`config.go:3132-3136`](../internal/config/config.go)). The endpoint is the HTTPS origin of the Halo instance, with no path. The fourth field is a secret reference that resolves to a JSON object ([`halopsa.go:54-82`](../internal/notify/halopsa.go), [`halopsa_auth.go:38-40`](../internal/notify/halopsa_auth.go)).
 
 ```sh
 PROBECTL_NOTIFY_CONNECTORS='00000000-0000-4000-8000-000000000001|halopsa|https://tenant.halopsa.example.com|env:HALOPSA_CONNECTOR_JSON'
@@ -412,8 +412,8 @@ The outbound HMAC secret and the inbound secret are separate settings. Use a sec
 
 | Symptom | Cause | Where to look |
 | --- | --- | --- |
-| The control plane stops at startup with `PROBECTL_NOTIFY_CA_FILE must be a readable PEM bundle` | the CA file is unreadable or holds no certificate | [`config.go:1618-1620`](../internal/config/config.go) |
-| Startup error `entry N: ...` for a connector or inbound credential | wrong field count, unknown provider, plain `http` on a remote host, empty required secret, or a short inbound secret | [`config.go:3083-3181`](../internal/config/config.go) |
+| The control plane stops at startup with `PROBECTL_NOTIFY_CA_FILE must be a readable PEM bundle` | the CA file is unreadable or holds no certificate | [`config.go:1624-1626`](../internal/config/config.go) |
+| Startup error `entry N: ...` for a connector or inbound credential | wrong field count, unknown provider, plain `http` on a remote host, empty required secret, or a short inbound secret | [`config.go:3092-3190`](../internal/config/config.go) |
 | Log `notify: connector configuration is invalid; skipping` | the connector's JSON settings do not parse or fail a rule | [`control/notify.go:198-203`](../internal/control/notify.go) |
 | Log `notify: PROBECTL_NOTIFY_CA_FILE is unusable; on-call/ITSM delivery stays off` | the CA bundle failed to load when the dispatcher was built | [`control/notify.go:189-195`](../internal/control/notify.go) |
 | Log `notify: open failed` (or `resolve failed`, `update failed after retries`) with `HTTP <status>` | the provider rejected the request | [`http.go:28-35`](../internal/notify/http.go), [`dispatch.go:259-262`](../internal/notify/dispatch.go) |

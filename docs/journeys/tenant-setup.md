@@ -65,11 +65,11 @@ period.
   built-in tenant `default` as active
   ([`0008_seed_default_tenant.sql`](../../migrations/0008_seed_default_tenant.sql)),
   and the default profile is `single`
-  ([`config.go`](../../internal/config/config.go) line 1166). On `single`, creating another tenant fails with `409
+  ([`config.go`](../../internal/config/config.go) line 1170). On `single`, creating another tenant fails with `409
   single_profile_tenant_cap` unless every [ClickHouse](../glossary.md#clickhouse)
   lane has tenant scoping on (flow, [OpenTelemetry](../glossary.md#opentelemetry), [eBPF](../glossary.md#ebpf), path and endpoint) and
   `PROBECTL_INGEST_STRICT_TENANT_LANES` is true
-  ([`config.go`](../../internal/config/config.go) lines 2389 to 2393,
+  ([`config.go`](../../internal/config/config.go) lines 2398 to 2402,
   [`service.go`](../../ee/provider/service.go) lines 778 to 794). The simpler fix is
   `PROBECTL_DEPLOYMENT_PROFILE=multi-tenant`, which turns those on. The keys are in
   [Configuration](../configuration.md#cli-environment) under the deployment profile and

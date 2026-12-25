@@ -66,8 +66,8 @@ starts. Three checks guard it:
 - **Config load.** An unknown `PROBECTL_SIEM_PRESET`, an unknown
   `PROBECTL_SIEM_FORMAT`, or a remote endpoint that uses plain `http` makes
   config loading fail, and the control plane does not start
-  ([`config.go`](../internal/config/config.go) lines 1594 to 1595, 2063 to 2065
-  and 2186 to 2193, test `TestSIEMRejectsPlaintextRemote`).
+  ([`config.go`](../internal/config/config.go) lines 1600 to 1601, 2072 to 2074
+  and 2195 to 2202, test `TestSIEMRejectsPlaintextRemote`).
 - **Private [CA](glossary.md#ca).** Set `PROBECTL_SIEM_CA_FILE` to a mounted public PEM bundle
   when your SIEM uses a private issuer. Config load rejects an unreadable or
   certificate-less file; delivery verifies the certificate and hostname against
@@ -382,12 +382,12 @@ signals ([`siem.go`](../internal/control/siem.go) lines 155 to 192).
 - **HTTPS endpoint.** The configuration check and the builder accept an
   `https` URL, or an `http` URL whose host is `localhost` or a loopback [IP](glossary.md#ip) (Internet Protocol)
   address, for local testing ([`config.go`](../internal/config/config.go) lines
-  2063 to 2067, [`siemapi.go`](../internal/control/siemapi.go) lines 189 to 207,
+  2072 to 2076, [`siemapi.go`](../internal/control/siemapi.go) lines 189 to 207,
   test `TestBuildSIEMGating`). Any other `http` URL disables the export.
 - **Proxies and redirects.** The client honours the standard `HTTPS_PROXY`,
   `HTTP_PROXY` and `NO_PROXY` variables. It refuses a redirect that downgrades
   HTTPS to HTTP or that sends credential headers to another origin
-  ([`tls.go`](../internal/crypto/tls.go) lines 186 to 190 and 218 to 239).
+  ([`tls.go`](../internal/crypto/tls.go) lines 187 to 191 and 219 to 240).
 - **No credentials in URLs or logs.** The token is sent only as a header.
   Delivery errors name the HTTP status or the failure type, never the URL,
   because a URL can carry a query-string credential (test
@@ -579,11 +579,11 @@ The key table, with each default, lives in
 | `PROBECTL_SIEM_AUDIT_IDENTITY` | clear or masked actor identity |
 | `PROBECTL_SIEM_AUDIT_PRUNE_MASKED` | prune local rows after a masked export |
 
-The loader is [`config.go`](../internal/config/config.go) lines 1593 to 1608. The
+The loader is [`config.go`](../internal/config/config.go) lines 1599 to 1614. The
 `multi-tenant` and `regulated` deployment profiles refuse to start without
 `PROBECTL_SIEM_ENABLED` and an endpoint, because local audit rows are pruned
 only up to the SIEM cursor
-([`config.go`](../internal/config/config.go) line 1889).
+([`config.go`](../internal/config/config.go) line 1898).
 
 ## Failure modes
 

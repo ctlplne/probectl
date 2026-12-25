@@ -439,7 +439,7 @@ The wire path and authentication header of each adapter are in
 [AI quickstart: choose an adapter](ai-quickstart.md#choose-an-adapter).
 
 A non-loopback endpoint that is not `https` is refused when the control plane
-starts ([`config.go`](../internal/config/config.go) lines 2079-2086). The
+starts ([`config.go`](../internal/config/config.go) lines 2088-2095). The
 adapter does not follow redirects
 ([`model_http.go`](../internal/ai/model_http.go) lines 101-112). Both rules, and
 the loopback exception, are in [AI egress](ai-egress.md#the-endpoint-you-configure).
@@ -555,7 +555,7 @@ is refused ([What you see when it fails](#what-you-see-when-it-fails)).
 `anthropic-version` headers for you ([`model_http.go`](../internal/ai/model_http.go)
 lines 411-414). It adds `x-api-key` only when `PROBECTL_AI_MODEL_TOKEN` is set;
 nothing at startup checks that the token is present
-([`config.go`](../internal/config/config.go) lines 2075-2098).
+([`config.go`](../internal/config/config.go) lines 2084-2107).
 
 ```sh
 PROBECTL_AI_MODEL_PROVIDER=anthropic \

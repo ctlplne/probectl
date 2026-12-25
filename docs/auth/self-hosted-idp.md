@@ -237,8 +237,8 @@ The control plane verifies the IdP's TLS certificate. No code path sets
 For a private [CA](../glossary.md#ca), set `PROBECTL_OIDC_CA_FILE` to a PEM bundle
 ([Configuration](../configuration.md)). The bundle replaces the system roots for
 the deployment IdP connection only. A missing or certificate-less bundle refuses
-startup ([`config.go:2096-2099`](../../internal/config/config.go),
-[`tls.go:109-125`](../../internal/crypto/tls.go)). A tenant IdP never uses this
+startup ([`config.go:2105-2108`](../../internal/config/config.go),
+[`tls.go:110-126`](../../internal/crypto/tls.go)). A tenant IdP never uses this
 key ([`oidc.go:55-65`](../../internal/auth/oidc.go)).
 
 Without the key, the system trust store applies. On Linux, `SSL_CERT_FILE` points
@@ -351,7 +351,7 @@ their defaults.
 | `PROBECTL_AUTH_MODE` | Must be `session` for OIDC login. |
 | `PROBECTL_OIDC_ISSUER`, `PROBECTL_OIDC_CLIENT_ID`, `PROBECTL_OIDC_CLIENT_SECRET`, `PROBECTL_OIDC_REDIRECT_URL` | The deployment IdP. |
 | `PROBECTL_OIDC_CA_FILE` | Private CA for the deployment IdP. |
-| `PROBECTL_SESSION_HMAC_KEY` | Required whenever `PROBECTL_AUTH_MODE` is `session`, with or without OIDC ([`config.go:1675`](../../internal/config/config.go), [`config.go:2293-2304`](../../internal/config/config.go)). `session` is the default mode ([`config.go:1438`](../../internal/config/config.go)). |
+| `PROBECTL_SESSION_HMAC_KEY` | Required whenever `PROBECTL_AUTH_MODE` is `session`, with or without OIDC ([`config.go:1681`](../../internal/config/config.go), [`config.go:2302-2313`](../../internal/config/config.go)). `session` is the default mode ([`config.go:1444`](../../internal/config/config.go)). |
 | `PROBECTL_DEPLOYMENT_PROFILE` | Decides whether the deployment IdP may create accounts. |
 | `PROBECTL_REQUIRE_MFA` | Refuses every authenticated request from a session without the `mfa` flag, including routes that need no permission ([`auth.go:654-659`](../../internal/control/auth.go)). |
 | `PROBECTL_ENVELOPE_KEY` | Seals a tenant IdP's client secret. |

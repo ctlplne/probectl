@@ -44,7 +44,7 @@ The mechanics of each store are in [Isolation](../isolation.md#how-each-store-en
 
 Before the [control plane](../glossary.md#control-plane) accepts traffic, it checks its own database
 configuration and exits when a check fails
-([`builders.go:183-198`](../../cmd/probectl-control/builders.go)). The checks
+([`builders.go:184-199`](../../cmd/probectl-control/builders.go)). The checks
 exist because RLS binds only a role that cannot bypass it. A superuser
 connection ignores every policy.
 
@@ -82,14 +82,14 @@ and, in each silo, the provider grants on `audit_subject_erasures`
 | Ordinary [BYOK](../glossary.md#byok) operations use a separate online key login and tenant-scoped RLS with a write-fence lease ([`0276`](../../migrations/0276_online_tenant_key_role.sql)). The request and provider roles have no raw `tenant_keys` grant. The online key login can assume the app role for atomic audit and can set any tenant GUC, so its credential remains a cross-tenant secret. A separate one-shot login can inventory and compare-and-swap managed wrapped KEKs, never BYOK refs ([`0274`](../../migrations/0274_sensitive_provider_function_boundary.sql)). | G7-1, [G7-6](../guardrails.md#g7-6--secrets) | [BYOK](../byok.md#who-can-read-the-key-table) |
 | The audit retention function `probectl_prune_tenant_audit_prefix` trusts the tenant, watermark and cutoff its caller passes in. `EXECUTE` is granted to `probectl_app` as well as the provider role, so a session holding either role can delete an older prefix of any tenant's chain ([`0109:158-246, 254-256`](../../migrations/0109_audit_retention_definer_least_priv.sql)). | [G7-7](../guardrails.md#g7-7--audit-everything) | [Audit](../audit.md#retention-and-the-chain) |
 | The ClickHouse control login is not filtered by any row policy ([`siloscope.go:25-27`](../../internal/store/chclient/siloscope.go), [`clickhouse-init.sh:15-19`](../../deploy/compose/prod/clickhouse-init.sh)). It inserts, migrates, erases and counts, and holds `INSERT` on every database ([`clickhouse-init.sh:68`](../../deploy/compose/prod/clickhouse-init.sh)), so it can write into any tenant's partition. | G7-1 | [Configuration](../configuration.md) |
-| The control login serves tenant reads only when tenant scoping is off, which is the `single` profile default ([`config.go:1166-1167`](../../internal/config/config.go), [`reader.go:119-122`](../../internal/store/chclient/reader.go)). The application filter is then the only boundary. With scoping on, reads use the reader lane. The profile check above refuses `single` with more than one tenant. | G7-1 | [Isolation](../isolation.md#clickhouse-database-level-tenancy) |
+| The control login serves tenant reads only when tenant scoping is off, which is the `single` profile default ([`config.go:1170-1171`](../../internal/config/config.go), [`reader.go:119-122`](../../internal/store/chclient/reader.go)). The application filter is then the only boundary. With scoping on, reads use the reader lane. The profile check above refuses `single` with more than one tenant. | G7-1 | [Isolation](../isolation.md#clickhouse-database-level-tenancy) |
 
 ## ClickHouse
 
 Production installs one row policy, `probectl_reader_scope`, through
 `installCHReaderPolicy` and `EnsureReaderRowPolicy`, and the control plane
 exits if the live proof of the reader fails
-([`builders.go:649-675`](../../cmd/probectl-control/builders.go)). The policy,
+([`builders.go:650-676`](../../cmd/probectl-control/builders.go)). The policy,
 the per-tenant silo scope, the reader's boot proof and the scoping defaults are
 described in [Isolation](../isolation.md#clickhouse-database-level-tenancy), and
 the keys are in [Configuration](../configuration.md). The review points are:
@@ -134,7 +134,7 @@ per-tenant case is in [BYOK](../byok.md). Two behaviours matter to a reviewer:
 - Without an envelope key, the control plane refuses to start unless the
   keyless development flag is set. The flag is in
   [Configuration](../configuration.md) and stores tenant secrets in plaintext
-  ([`builders.go:940-946`](../../cmd/probectl-control/builders.go)).
+  ([`builders.go:943-949`](../../cmd/probectl-control/builders.go)).
 - A stored value with a sealed prefix (`dv1` or `tk1`) and no registered sealer
   fails to open. It is never returned as text
   ([`tenantcrypto.go:114-128, 199-217`](../../internal/tenantcrypto/tenantcrypto.go)).

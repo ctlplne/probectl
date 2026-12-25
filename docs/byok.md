@@ -63,7 +63,7 @@ Four values in the current code seal through this door:
   ([`tenantidp.go`](../internal/store/tenantidp.go));
 - the private part of flow snapshots ([`stage.go`](../internal/store/flowsnapshot/stage.go));
 - the agent certificate authority's intermediate key
-  ([`enroll.go`](../internal/enroll/enroll.go), lines 170, 220 and 378).
+  ([`enroll.go`](../internal/enroll/enroll.go), lines 170, 220 and 386).
 
 The first three are bound to a tenant ID. The fourth is not: its scope is the
 literal string `deployment` (`caSealScope`, `enroll.go:58`), and

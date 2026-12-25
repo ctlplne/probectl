@@ -165,7 +165,7 @@ are not in [Configuration](../configuration.md).
 ## What the CI drills prove, and what they do not
 
 Two jobs in [`ci.yml`](../../.github/workflows/ci.yml) run the drills. Both run
-only when the change scope is `full` (lines 2558 and 2606), on a
+only when the change scope is `full` (lines 2604 and 2652), on a
 GitHub-hosted `ubuntu-latest` runner, with a 30-minute limit.
 
 | Job | Runs | After the run | What it proves |

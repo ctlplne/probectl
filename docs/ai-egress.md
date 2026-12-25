@@ -20,7 +20,7 @@ hardware.
 
 A **remote model** changes that. A model is remote when the endpoint host is
 anything other than `localhost` or a loopback address
-([`config.go`](../internal/config/config.go) lines 2222 to 2243). Once you
+([`config.go`](../internal/config/config.go) lines 2231 to 2252). Once you
 configure one, answering a question sends some tenant data to a computer
 someone else operates.
 
@@ -207,15 +207,15 @@ the provider does with the bytes after they arrive. DPA inputs you can copy:
 processor is the model provider; data categories are the lists above; the
 transfer trigger is one call to one of the four doors by a consenting tenant;
 safeguards are TLS ([Transport Layer Security](glossary.md#tls)) with a
-certificate-validating client ([`tls.go`](../internal/crypto/tls.go) lines 148
-to 154), the redaction pass, per-tenant consent and a per-call audit record.
+certificate-validating client ([`tls.go`](../internal/crypto/tls.go) lines 149
+to 155), the redaction pass, per-tenant consent and a per-call audit record.
 
 ### The endpoint you configure
 
 The endpoint must be an `http(s)` URL with a host and no embedded credentials:
 `https://user:password@model.example` is refused at configuration time and again
 when the adapter is built, and the error does not echo the URL
-([`config.go`](../internal/config/config.go) lines 2079 to 2085,
+([`config.go`](../internal/config/config.go) lines 2088 to 2094,
 [`model_http.go`](../internal/ai/model_http.go) lines 84 to 92). The token
 belongs in `PROBECTL_AI_MODEL_TOKEN`. Plain `http` is accepted only for a
 loopback host. The adapter does not follow HTTP redirects: a redirect arrives as
@@ -242,8 +242,8 @@ PROBECTL_AI_EGRESS_ACK=yes-send-tenant-data-to-the-remote-model
 
 Configuration validation rejects a remote `PROBECTL_AI_MODEL_ENDPOINT` without
 this phrase, so the control plane does not boot
-([`config.go`](../internal/config/config.go) lines 2087 to 2090; the phrase is
-defined at line 2220). The ack is a full sentence on purpose. A `=true` flag
+([`config.go`](../internal/config/config.go) lines 2096 to 2099; the phrase is
+defined at line 2229). The ack is a full sentence on purpose. A `=true` flag
 gets flipped by a copied template or a default nobody read; nobody types
 *yes-send-tenant-data-to-the-remote-model* without understanding what it
 authorizes. Sending data off-network is a decision, never a side effect of

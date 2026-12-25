@@ -205,7 +205,7 @@ owns their defaults and ranges:
 
 | Key | Effect |
 | --- | --- |
-| `PROBECTL_BMP_SESSION_SIGNALS_ENABLED` | Turns both findings on or off. Off registers no signal policy ([`builders.go:1063-1066`](../cmd/probectl-control/builders.go)) |
+| `PROBECTL_BMP_SESSION_SIGNALS_ENABLED` | Turns both findings on or off. Off registers no signal policy ([`builders.go:1090-1093`](../cmd/probectl-control/builders.go)) |
 | `PROBECTL_BMP_SESSION_FLAP_THRESHOLD` | Confirmed losses needed for a flap finding |
 | `PROBECTL_BMP_SESSION_FLAP_WINDOW_MINUTES` | The window for those losses |
 

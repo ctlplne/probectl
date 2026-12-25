@@ -549,7 +549,7 @@ IDs. The key `PROBECTL_FLOW_ENRICH_IX_PREFIX_MAX_AGE` sets the maximum age,
 counted from `observed_at`, and must be positive; its default is in
 [Configuration](../configuration.md). Reading the file, its modification time
 and a restart never renew `observed_at`
-([`config.go:1355-1359`](../../internal/config/config.go),
+([`config.go:1361-1365`](../../internal/config/config.go),
 [`peeringdb_prefixes.go:176-179`](../../internal/opendata/peeringdb_prefixes.go)).
 An expired or invalid file contributes no IX evidence and shows as unavailable
 in `GET /v1/threat/intel/status`. Other evidence and manual overrides keep
@@ -586,7 +586,7 @@ the IX file a **synthetic** `ixpfx`, and its own header says stale or down sourc
 clocks and other lifecycle controls keep separate required proofs
 ([`interface_role_realstack_integration_test.go:55-60`](../../internal/bgp/interface_role_realstack_integration_test.go)).
 Continuous integration (CI) runs it in the step "Same-router FRR SNMP path health and captured IPFIX
-role proof" ([`ci.yml:2258-2272`](../../.github/workflows/ci.yml)). The
+role proof" ([`ci.yml:2304-2318`](../../.github/workflows/ci.yml)). The
 product contract still says that "permitted real-source, served/frozen and
 complete real-router qualification remain unfinished"
 ([`product-contract.json:140`](../contract/product-contract.json)). This

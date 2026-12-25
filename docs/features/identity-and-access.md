@@ -279,6 +279,6 @@ error: request failed: Get "https://localhost:8443/v1/me": dial tcp [::1]:8443: 
 - **Dev mode grants every request full access.** Release binaries refuse to
   start with `PROBECTL_AUTH_MODE=dev`. A `devauth` build also needs
   `PROBECTL_DEV_AUTH_ACK=i-understand` and a loopback bind
-  ([`builders.go:135-165`](../../cmd/probectl-control/builders.go)).
+  ([`builders.go:136-166`](../../cmd/probectl-control/builders.go)).
 
 **Covers:** F22, F24, F25

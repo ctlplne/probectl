@@ -629,10 +629,10 @@ and the durable event writer
   lane is refused ([`tenantverify.go`](../internal/pipeline/tenantverify.go),
   lines 416-418). The deployment profile sets that key's default, and startup
   refuses a value of false under any profile other than `single`
-  ([`config.go`](../internal/config/config.go), lines 1167-1168 and 1729-1730).
+  ([`config.go`](../internal/config/config.go), lines 1171-1172 and 1735-1736).
   Second, when it is off, the claimed `(tenant, agent)` pair must exist in the
   agent registry, as UUIDs, and the tenant must not be offboarding or deleted
-  (lines 418-423; `Verify`, lines 189-268, and `gateTenantLifecycle`, line 270).
+  (lines 422-427; `Verify`, lines 193-272, and `gateTenantLifecycle`, line 274).
   Third, even with strict mode off, a shared-lane record whose tenant the router
   sends to its own lane is refused and counted, and a quarantined tenant's
   record is refused too
@@ -723,7 +723,7 @@ per endpoint, and it evicts the stalest first
 ([`snapshot.go`](../internal/endpoint/snapshot.go), lines 63-66 and 92-128).
 `PROBECTL_ENDPOINTSTORE_MODE` selects the durable store and defaults to
 `memory`; `clickhouse` is the other value
-([`config.go`](../internal/config/config.go), line 1339). The control plane
+([`config.go`](../internal/config/config.go), line 1345). The control plane
 always builds the store and always starts both endpoint consumers, so in
 memory mode the durable consumer writes to an in-process store
 ([`store.go`](../internal/store/endpointstore/store.go), lines 72-75;

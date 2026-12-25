@@ -305,7 +305,7 @@ When Prometheus answers a result or device write with a 4xx status other than
 retry path because the receiver can clear the rate limit. The usual permanent
 cause is a sample that is out of order or older
 than the receiver's out-of-order window
-([`prometheus.go`](../../internal/store/tsdb/prometheus.go) lines 391-403). The
+([`prometheus.go`](../../internal/store/tsdb/prometheus.go) lines 392-404). The
 result and device consumers do not retry it or dead-letter it. They count it on
 `probectl_pipeline_results_terminally_rejected_total` or
 `probectl_pipeline_device_terminally_rejected_total`, log the tenant and source

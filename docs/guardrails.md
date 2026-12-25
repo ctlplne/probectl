@@ -103,7 +103,7 @@ the [control plane](glossary.md#control-plane) checks its own login role at star
 | Tenant transaction | `InTenant` takes the tenant from the request context and returns `ErrNoTenant` when there is none. It then assumes the least-privilege application role and sets the session's tenant before any statement runs. | [`tenancy.go`](../internal/tenancy/tenancy.go), lines 150-158, 173-178, 200, 222 |
 | Table policy | The tenancy migration forces the RLS policy on each tenant table, so the table owner is not exempt. | [0002_tenancy_core.sql](../migrations/0002_tenancy_core.sql), line 95 |
 | Login role at startup | The control plane refuses to start when its Postgres login is a superuser or has the `BYPASSRLS` attribute. | [`posture.go`](../internal/tenancy/posture.go), lines 63-89 |
-| Standing suite | `make test-isolation` runs every test tagged `isolation` with the race detector. The CI job `cross-tenant-isolation` runs it. `TestCrossTenantIsolation` proves that a raw query with no tenant predicate still returns only the caller's rows. | [`Makefile`](../Makefile), lines 178-180; [ci.yml](../.github/workflows/ci.yml), lines 1466 (job), 1472-1477 (run step); [`isolation_gate_test.go`](../internal/tenancy/isolation_gate_test.go), line 68 |
+| Standing suite | `make test-isolation` runs every test tagged `isolation` with the race detector. The CI job `cross-tenant-isolation` runs it. `TestCrossTenantIsolation` proves that a raw query with no tenant predicate still returns only the caller's rows. | [`Makefile`](../Makefile), lines 178-180; [ci.yml](../.github/workflows/ci.yml), lines 1512 (job), 1472-1477 (run step); [`isolation_gate_test.go`](../internal/tenancy/isolation_gate_test.go), line 68 |
 | AI and MCP order | The query engine takes the tenant from the signed-in principal, never from the query, then checks RBAC, then the ABAC deny rules. The MCP server answers a request with no tenant with an error and learns nothing more. | [`engine.go`](../internal/ai/engine.go), lines 94-110, 174-182 (ABAC override); [`server.go`](../internal/ai/mcp/server.go), lines 172-194 |
 | Break-glass | `RequestBreakGlass` opens a pending grant that a tenant admin must consent to, with a capped time to live. `BreakGlassResults` is the only telemetry read path for a provider operator, and it writes a provider audit record before it returns data. | [`service.go`](../ee/provider/service.go), lines 923-924 (consent and capped time to live), 913 (`RequestBreakGlass`), 1275-1283 (`BreakGlassResults`) |
 
@@ -203,7 +203,7 @@ FIPS 140-3 module. [Hardening](hardening.md#1-fips-140-3-mode) describes the FIP
 | --- | --- | --- |
 | Import gate | The script [check_crypto_imports.sh](../scripts/check_crypto_imports.sh) searches every Go file outside `internal/crypto` for an import of a primitive package from the Go standard library's crypto tree (AES, random bytes, SHA-2, Ed25519 and the other listed ones) or of `golang.org/x/crypto`, and exits non-zero on a hit. | [check_crypto_imports.sh](../scripts/check_crypto_imports.sh), lines 12-25 |
 | CI wiring | `make lint-go` runs the gate, and the CI job `lint-go` runs `make lint-go`. | [`Makefile`](../Makefile), line 494; [ci.yml](../.github/workflows/ci.yml), lines 158-181 |
-| One TLS policy | The TLS floors and cipher lists live in `internal/crypto`, so a caller builds a configuration through it. | [`tls.go`](../internal/crypto/tls.go), lines 26-129 |
+| One TLS policy | The TLS floors and cipher lists live in `internal/crypto`, so a caller builds a configuration through it. | [`tls.go`](../internal/crypto/tls.go), lines 26-130 |
 | Envelope encryption | The envelope type wraps a fresh data key under a key provider. | [`envelope.go`](../internal/crypto/envelope.go), lines 118-135 |
 
 The FIPS build and its algorithm table are in [Hardening](hardening.md#1-fips-140-3-mode).
@@ -334,7 +334,7 @@ every commit.
 | Secret scan | The CI job `secret-scan` runs gitleaks (a secret scanner) over every reachable commit, with an allowlist in `.gitleaks.toml`. | [ci.yml](../.github/workflows/ci.yml), lines 88 (job), 102-105 (scan steps) |
 | Envelope encryption | Each value gets a fresh data key. The data key is wrapped by the key provider. The ciphertext is AES-256-GCM with a nonce prefix. | [`envelope.go`](../internal/crypto/envelope.go), lines 118-135 |
 | Agent keys stay on the agent | Enrollment is CSR-based, the private key never leaves the agent, and the server ignores extensions the CSR requests. | [`enroll.go`](../internal/enroll/enroll.go), lines 9-17 |
-| Plaintext at rest refused | Without a configured key, the control plane refuses to start unless the operator sets the keyless development switch. | [`builders.go`](../cmd/probectl-control/builders.go), lines 940, 944-946 |
+| Plaintext at rest refused | Without a configured key, the control plane refuses to start unless the operator sets the keyless development switch. | [`builders.go`](../cmd/probectl-control/builders.go), lines 943, 947-949 |
 
 The resolver, the logging and URL rules, and file modes are in [Secrets](secrets.md).
 Key custody is in [BYOK](byok.md).
@@ -590,8 +590,8 @@ endpoints have nothing older to serve, and monitored targets may
 
 The rule text allows TLS 1.2 and prefers 1.3. The code sets these floors:
 
-- Own listeners and probectl-to-probectl clients (API, OTLP and MCP servers, agent mTLS, the enrollment client): TLS 1.3 ([`tls.go`](../internal/crypto/tls.go), lines 59-70, 76-84, 129).
-- The shared outbound client (remote AI, open-data fetches, [gNMI](glossary.md#gnmi) device connections): TLS 1.2 floor ([`tls.go`](../internal/crypto/tls.go), lines 40-53, 102, 108-110).
+- Own listeners and probectl-to-probectl clients (API, OTLP and MCP servers, agent mTLS, the enrollment client): TLS 1.3 ([`tls.go`](../internal/crypto/tls.go), lines 59-70, 77-85, 130).
+- The shared outbound client (remote AI, open-data fetches, [gNMI](glossary.md#gnmi) device connections): TLS 1.2 floor ([`tls.go`](../internal/crypto/tls.go), lines 40-53, 103, 109-111).
 - The HTTP and DNS-over-TLS [canary](glossary.md#canary) probes build their own `tls.Config` with a TLS 1.2 floor ([`http.go`](../internal/canary/http.go), line 363; [`dns.go`](../internal/canary/dns.go), line 234).
 - The enrollment client starts from the TLS 1.3 client policy and swaps chain verification for a pin check when a pin is set ([`identity.go`](../internal/agent/identity.go), lines 709, 717).
 
@@ -602,14 +602,14 @@ otherwise. [Hardening](hardening.md) is the home of the full TLS posture.
 
 | Check | What it does | Where |
 | --- | --- | --- |
-| HTTPS by default | A control-plane listener with no TLS configuration starts only when it binds to loopback or the operator sets `PROBECTL_ALLOW_PLAINTEXT_HTTP`, and it logs a warning when it does. | [`server.go`](../internal/control/server.go), lines 827-839, 925-932 |
-| Security headers | The control plane sets HSTS when enabled, a Content Security Policy, `X-Frame-Options: DENY` and `Referrer-Policy: no-referrer`. Cookies are secure when TLS is on or `PROBECTL_PUBLIC_TLS` says a TLS ingress fronts it. | [`middleware.go`](../internal/control/middleware.go), lines 39-86; [`config.go`](../internal/config/config.go), line 2379 |
+| HTTPS by default | A control-plane listener with no TLS configuration starts only when it binds to loopback or the operator sets `PROBECTL_ALLOW_PLAINTEXT_HTTP`, and it logs a warning when it does. | [`server.go`](../internal/control/server.go), lines 827-839, 930-937 |
+| Security headers | The control plane sets HSTS when enabled, a Content Security Policy, `X-Frame-Options: DENY` and `Referrer-Policy: no-referrer`. Cookies are secure when TLS is on or `PROBECTL_PUBLIC_TLS` says a TLS ingress fronts it. | [`middleware.go`](../internal/control/middleware.go), lines 39-86; [`config.go`](../internal/config/config.go), line 2388 |
 | OTLP receiver | The receiver refuses to build without a TLS configuration. | [`server.go`](../internal/otel/otlp/server.go), lines 53-68 |
 | Agent channel | The agent listener requires mTLS (G7-4 above). | [`server.go`](../internal/agenttransport/server.go), lines 131, 168 |
-| Datastores | Under the `multi-tenant` and `regulated` deployment profiles, the control plane refuses a Postgres URL that does not verify the server certificate, and a ClickHouse or [Prometheus](glossary.md#prometheus) endpoint that is not `https://`. | [`config.go`](../internal/config/config.go), lines 1943-1968, 1971-2018 |
+| Datastores | Under the `multi-tenant` and `regulated` deployment profiles, the control plane refuses a Postgres URL that does not verify the server certificate, and a ClickHouse or [Prometheus](glossary.md#prometheus) endpoint that is not `https://`. | [`config.go`](../internal/config/config.go), lines 1952-1977, 1980-2027 |
 | Bus | A networked bus ([Kafka](glossary.md#kafka) or [NATS](glossary.md#nats)) without TLS fails validation unless the operator sets the development-only plaintext flag. | [`security.go`](../internal/bus/security.go), lines 65-83 |
 | Signed senders | A GitHub change webhook is accepted only with a valid `X-Hub-Signature-256`. The OTLP receiver can require a signed, timestamped, single-use request. | [`github.go`](../internal/change/github.go), lines 20-32; [OTLP](otlp.md) |
-| Outbound validation | The shared outbound client config never sets `InsecureSkipVerify`. The agent rejects a config setting that would disable verification. | [`tls.go`](../internal/crypto/tls.go), lines 98-102; [`config.go`](../internal/agent/config.go), lines 588-590 |
+| Outbound validation | The shared outbound client config never sets `InsecureSkipVerify`. The agent rejects a config setting that would disable verification. | [`tls.go`](../internal/crypto/tls.go), lines 99-103; [`config.go`](../internal/agent/config.go), lines 588-590 |
 | Missing tenant | A call with no tenant in context returns `ErrNoTenant` instead of reading unscoped. | [`tenancy.go`](../internal/tenancy/tenancy.go), lines 173-178 |
 
 **Exceptions the code makes**
@@ -619,7 +619,7 @@ narrow, and the rule text above is unchanged.
 
 | Exception | What the code does | Where |
 | --- | --- | --- |
-| Control plane on loopback, or behind a TLS ingress | Serves plain HTTP when it binds loopback, or when `PROBECTL_ALLOW_PLAINTEXT_HTTP` is set. The opt-in is for a TLS-terminating ingress in front of the process. | [`server.go`](../internal/control/server.go), lines 827-839, 925-946 |
+| Control plane on loopback, or behind a TLS ingress | Serves plain HTTP when it binds loopback, or when `PROBECTL_ALLOW_PLAINTEXT_HTTP` is set. The opt-in is for a TLS-terminating ingress in front of the process. | [`server.go`](../internal/control/server.go), lines 827-839, 930-951 |
 | OTLP export to a local collector | The export client may be plaintext only for a loopback endpoint. A remote endpoint with the insecure flag is refused. | [`otlpexport.go`](../cmd/probectl-control/otlpexport.go), lines 26-29, 55-58 |
 | TLS posture probe | The probe that observes a server's TLS settings offers old versions and does not trust the chain, because it records what the server offers. It is an observation, not a request that carries data. | [`http.go`](../internal/canary/http.go), lines 412-420 |
 | HTTP canary certificate capture | The HTTP canary sets the standard check aside and verifies the chain itself, so it can record an invalid chain. An invalid chain still fails the probe. | [`http.go`](../internal/canary/http.go), lines 366-382 |

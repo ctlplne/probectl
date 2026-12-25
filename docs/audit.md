@@ -154,7 +154,7 @@ Two limits apply:
   anchor are configured in the same step that builds the WORM exporter. Without
   that directory, verification is hash-only, and the forgery above passes. The
   `multi-tenant` and `regulated` deployment profiles refuse to start without
-  the directory ([`config.go`](../internal/config/config.go) lines 1876-1892; the key check is 1840-1842 and the SIEM check 1843-1845).
+  the directory ([`config.go`](../internal/config/config.go) lines 1885-1901; the key check is 1840-1842 and the SIEM check 1843-1845).
 - **A signature proves a head was issued, not that it is the newest.** The
   signed tuple includes `seq`, but `seq` is a counter that the signature cannot
   compare with anything newer. An attacker with database access who restores an
@@ -488,7 +488,7 @@ in [Data retention](data-retention.md#audit-entries-and-the-erase-boundary).
 The `single` deployment profile keeps audit rows indefinitely by default. The
 `multi-tenant` and `regulated` profiles use a finite window and refuse to
 start unless the WORM directory, the signing key and a SIEM endpoint are set
-([`config.go`](../internal/config/config.go) lines 1876-1892; the key check is 1840-1842 and the SIEM check 1843-1845). WORM retention
+([`config.go`](../internal/config/config.go) lines 1885-1901; the key check is 1840-1842 and the SIEM check 1843-1845). WORM retention
 cannot be shortened after the fact, so size it deliberately.
 
 ### Upgrade recovery for a provider stream pruned before migration 0075

@@ -189,7 +189,7 @@ are in [Configuration](configuration.md).
 `ResolveSecretRefs` list ([`resolve.go:58-65`](../internal/config/resolve.go)); the
 control plane resolves references first and then loads the envelope key. The
 no-key error also names the licensed per-tenant keyring as a third source
-([`builders.go:942-946`](../cmd/probectl-control/builders.go)). `preflight` warns when the key file is
+([`builders.go:945-949`](../cmd/probectl-control/builders.go)). `preflight` warns when the key file is
 missing, unreadable, a directory or empty
 ([`posture.go:44-62`](../internal/preflight/posture.go)). Key rotation, `envelope-rewrap`
 and what the operator must encrypt on disk are in
@@ -216,15 +216,15 @@ The resolver, the configuration loader and the [HTTP](glossary.md#http) (Hyperte
   goes in a form body.
 - **Database URLs are redacted before they are shown.** `redactURL` replaces a
   URL password and the password query parameters with `xxxxx`
-  ([`config.go:2648`](../internal/config/config.go)). Support bundles scrub the
+  ([`config.go:2657`](../internal/config/config.go)). Support bundles scrub the
   envelope key, integration secrets and database credentials from their output
   ([`support.go:97`](../cmd/probectl-control/support.go)).
 - **No credentials inside URLs.** The [Prometheus](glossary.md#prometheus) and [ClickHouse](glossary.md#clickhouse) credential
   files exist so a password never sits in URL user information
-  ([`config.go:376-379`](../internal/config/config.go)). The AI model endpoint
-  must have no embedded credentials ([`config.go:2082`](../internal/config/config.go)),
+  ([`config.go:380-383`](../internal/config/config.go)). The AI model endpoint
+  must have no embedded credentials ([`config.go:2091`](../internal/config/config.go)),
   and the production profiles refuse URL credentials on the data-plane endpoints
-  ([`config.go:2010`](../internal/config/config.go), [`:2018`](../internal/config/config.go)).
+  ([`config.go:2019`](../internal/config/config.go), [`:2027`](../internal/config/config.go)).
 - **The CLI keeps credentials off the command line.** A request that carries
   credentials refuses `--body` and requires `--body-file`
   ([`generic.go:267`](../internal/cli/generic.go)).
@@ -247,7 +247,7 @@ requires all of the following, and re-checks them after it opens the file:
 | Deployment envelope key file | `PROBECTL_ENVELOPE_KEY_FILE` | Existing file must be regular, not a symlink, and deny group/other access on POSIX systems ([`keyfile.go`](../internal/tenantcrypto/keyfile.go)). |
 | GCP service-account key file | `GOOGLE_APPLICATION_CREDENTIALS` | Existing file must be regular, not a symlink, and deny group/other access on POSIX systems ([`fromenv.go`](../internal/secrets/fromenv.go)). |
 | Credential files staged for a [Helm](glossary.md#helm) pod | `probectl-control stage-credentials` | Copies each file as an owner-only `0600` file, because a [Kubernetes](glossary.md#kubernetes) Secret volume cannot supply that shape ([`stage_credentials.go:39`](../cmd/probectl-control/stage_credentials.go)). |
-| Keys and files probectl writes | root key, `--key-out`, device-agent exports, install plans | Written with mode `0600` (for example [`enroll.go:78`](../cmd/probectl-control/enroll.go), [`install_paths.go:236`](../internal/cli/install_paths.go)). |
+| Keys and files probectl writes | root key, `--key-out`, device-agent exports, install plans | Written with mode `0600` (for example [`enroll.go:82`](../cmd/probectl-control/enroll.go), [`install_paths.go:236`](../internal/cli/install_paths.go)). |
 
 The deployment envelope key and GCP service-account readers also compare the
 named path with the opened file before reading, so a file swap fails closed.

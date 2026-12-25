@@ -60,7 +60,7 @@ the ingest surface is that connection, described next.
    `serverMTLSConfig`: TLS 1.3 floor, a verified client certificate required,
    and session tickets off ([`mtls.go:111-128`](../internal/crypto/mtls.go),
    [`tls.go:59-61`](../internal/crypto/tls.go),
-   [`tls.go:76-83`](../internal/crypto/tls.go)). If the certificate,
+   [`tls.go:77-84`](../internal/crypto/tls.go)). If the certificate,
    key or CA cannot load, the command stops with
    `verified resolver evidence identity is unavailable` and sends nothing
    ([`dnstap.go:106-109`](../internal/cli/dnstap.go)).
@@ -252,7 +252,7 @@ not one per minute ([`resolver_dns.go:163-176`](../internal/agenttransport/resol
 
 The detector is part of [NDR](glossary.md#ndr) (network detection and response; see [Configuration](configuration.md#ndr-lite-detection)). It runs only when `PROBECTL_NDR_ENABLED` and
 `PROBECTL_DNSTAP_PRESSURE_ENABLED` are both on
-([`builders.go:1107-1111`](../cmd/probectl-control/builders.go)). The three
+([`builders.go:1134-1138`](../cmd/probectl-control/builders.go)). The three
 floors are `PROBECTL_DNSTAP_MIN_RESPONSES`, `PROBECTL_DNSTAP_MIN_ERRORS` and
 `PROBECTL_DNSTAP_ERROR_SHARE_BP`. Their defaults and ranges live in
 [Configuration](configuration.md#ndr-lite-detection). The signal is

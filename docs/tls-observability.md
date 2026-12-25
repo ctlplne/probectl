@@ -82,7 +82,7 @@ An [IPS](glossary.md#ips) (intrusion prevention system) blocks traffic it judges
 
 When a posture has a parsed leaf and at least one of `cert_expired`, `cert_expiring_soon`, `cert_not_yet_valid`, `cert_self_signed`, `weak_key` or `untrusted_chain`, the analyzer builds a handoff with the target, subject, issuer, subject alternative names (SANs, the hostnames the certificate is valid for), serial, expiry and a `reason` ([`analyze.go:122-124`](../internal/threat/analyze.go), [`analyze.go:202-247`](../internal/threat/analyze.go)). The `reason` is the kind of the highest-severity certificate finding. When two findings have equal severity, the later one in the list wins ([`analyze.go:242`](../internal/threat/analyze.go), `>=`).
 
-When `PROBECTL_TRUSTCTL_URL` is set, the handoff also carries a link, `<base>/renew?domain=…&serial=…&reason=…`. The `domain` is the first SAN, or the subject's common name when there is no SAN ([`analyze.go:212-253`](../internal/threat/analyze.go)). Configuration accepts only an HTTPS base, or plain HTTP on loopback ([`config.go:2055-2061`](../internal/config/config.go)).
+When `PROBECTL_TRUSTCTL_URL` is set, the handoff also carries a link, `<base>/renew?domain=…&serial=…&reason=…`. The `domain` is the first SAN, or the subject's common name when there is no SAN ([`analyze.go:212-253`](../internal/threat/analyze.go)). Configuration accepts only an HTTPS base, or plain HTTP on loopback ([`config.go:2064-2070`](../internal/config/config.go)).
 
 Where the handoff goes:
 
@@ -96,7 +96,7 @@ Where the handoff goes:
 
 What the lookup sends: one HTTP GET to `<endpoint>/?serial=<hex serial>&output=json` per uncached leaf ([`ct.go:162-165`](../internal/threat/ct.go)). The serial number is the only certificate detail in the request.
 
-CT is off by default because it is an outbound fetch to a third party, and probectl sends no default outbound telemetry or phone-home. When on, it behaves like the other external feeds ([`ct.go`](../internal/threat/ct.go), [`config.go:2042-2046`](../internal/config/config.go)):
+CT is off by default because it is an outbound fetch to a third party, and probectl sends no default outbound telemetry or phone-home. When on, it behaves like the other external feeds ([`ct.go`](../internal/threat/ct.go), [`config.go:2051-2055`](../internal/config/config.go)):
 
 - Configuration rejects a non-HTTPS endpoint unless it is loopback.
 - A CT service that is down, throttled or returns bad JSON produces no finding and no error. Posture analysis carries on.

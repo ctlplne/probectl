@@ -90,7 +90,7 @@ correlator and, when a SIEM is configured, to the SIEM forwarder
 
 NDR-lite detection runs over local data and makes no outbound call. Threat-intel
 matching and CT correlation fetch from third parties, so each has its own switch
-([`config.go:1516-1526`](../../internal/config/config.go)). Each switch and its
+([`config.go:1522-1532`](../../internal/config/config.go)). Each switch and its
 default are in Configuration: [TLS and CT](../configuration.md#tls--certificate-observability),
 [threat intelligence](../configuration.md#threat-intel-enrichment) and
 [NDR](../configuration.md#ndr-lite-detection).
@@ -182,12 +182,12 @@ The rules that make this structural, not a promise:
 - Approval is off until an operator turns it on. Until then the assistant still
   proposes and people still review, but Approve is unavailable
   ([`remediation.go:173-176`](../../ee/remediation/remediation.go),
-  [`config.go:1581`](../../internal/config/config.go)).
+  [`config.go:1587`](../../internal/config/config.go)).
 - Every proposal carries a read-only dry-run that sizes its blast radius. A
   proposal over the configured ceiling, or with an unknown blast radius, cannot be
   approved, so the guard fails closed, and each blocked attempt is audited
   ([`remediation.go:209-224`](../../ee/remediation/remediation.go),
-  [`config.go:1582`](../../internal/config/config.go)).
+  [`config.go:1588`](../../internal/config/config.go)).
 
 [Guarded agentic remediation](../remediation.md) covers the full policy, the audit
 events and the edition gate.
@@ -204,7 +204,7 @@ prefix reaches your SIEM, not only the incident timeline
 [`incidents.go:587-592`](../../internal/control/incidents.go)). A plain route
 announcement with an unchanged origin is an observation and is not forwarded
 ([`incidents.go:578-584`](../../internal/control/incidents.go)).
-The forwarder is off until you enable it ([`config.go:1593`](../../internal/config/config.go)). [SIEM export](../siem.md) lists the
+The forwarder is off until you enable it ([`config.go:1599`](../../internal/config/config.go)). [SIEM export](../siem.md) lists the
 formats, presets and delivery behavior.
 
 ## Where to read the signals

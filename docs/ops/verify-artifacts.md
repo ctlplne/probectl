@@ -415,7 +415,7 @@ chmod +x "$BIN" && "./$BIN" version
 
 For `probectl-control`, the command prints its version and a count of license
 trust anchors
-([`builders.go`](../../cmd/probectl-control/builders.go) lines 752-757). This is
+([`builders.go`](../../cmd/probectl-control/builders.go) lines 753-758). This is
 the real output of a build from source at this commit
 (`go run ./cmd/probectl-control version`); a release binary prints its own
 version and commit in the first line:

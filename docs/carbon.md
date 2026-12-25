@@ -321,7 +321,7 @@ private CIDRs cannot carry one tenant's labels into another tenant's summary.
 | No zone rules are set | Every flow is class `unknown` at 0.01 kWh per GB, so the numbers are a single mid-band guess, not a locality split. | [`cost.go`](../internal/cost/cost.go) line 178; [`carbon.go`](../internal/carbon/carbon.go) line 54 |
 | A flow batch fails tenant verification | The batch is dropped and counted; no tenant's totals change. | [`carbonapi.go`](../internal/control/carbonapi.go) lines 147 to 164 |
 | The control plane restarts | The totals live in memory, so the engine starts empty. With a unique per-process consumer group, a restarted process is a new group, and on [Kafka](glossary.md#kafka) a new group reads the topic from its start, so it rebuilds from whatever the broker still retains. Whether a deployment sets that unique group, and what [NATS](glossary.md#nats) does, is *(unverified: not traced)*. | [`carbon.go`](../internal/carbon/carbon.go) lines 104 to 117; [`viewgroup.go`](../internal/control/viewgroup.go) lines 20 to 60; [`kafka.go`](../internal/bus/kafka.go) lines 438 to 453 |
-| The grid setting is out of range | The loader reports an error; see Configuration for the range. | [`config.go`](../internal/config/config.go) lines 1564 and 2809 to 2825 |
+| The grid setting is out of range | The loader reports an error; see Configuration for the range. | [`config.go`](../internal/config/config.go) lines 1570 and 2818 to 2834 |
 
 Not built, by design of the current code:
 

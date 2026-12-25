@@ -51,7 +51,7 @@ recovery objectives are in [Backup and restore](backup-restore.md) and
 
 `PROBECTL_BUS_MODE` selects the bus. The code accepts three values, and the
 control plane's built-in default is `memory`
-([`config.go`](../../internal/config/config.go) line 1265). The Helm chart
+([`config.go`](../../internal/config/config.go) line 1269). The Helm chart
 overrides it with `kafka`
 ([`values.yaml`](../../deploy/helm/probectl/values.yaml) line 45).
 
@@ -135,7 +135,7 @@ the loss of one broker does not lose an acknowledged record
 A two-tenant install with three planes producing (browser beacons, OTLP metrics
 from a collector and [NetFlow](../glossary.md#netflow) v5) ran on one NATS 2.11 server with JetStream
 file storage. The compose files pin NATS 2.11
-([`probectl.prod.yml`](../../deploy/compose/probectl.prod.yml) line 89).
+([`probectl.prod.yml`](../../deploy/compose/probectl.prod.yml) line 88).
 
 | Measure | Value |
 | --- | --- |
@@ -193,7 +193,7 @@ and handler-error counters to stay flat.
 ## The bus counters
 
 The control plane registers these at `GET /metrics`
-([`builders.go`](../../cmd/probectl-control/builders.go) lines 1575-1634).
+([`builders.go`](../../cmd/probectl-control/builders.go) lines 1602-1661).
 They carry no tenant label.
 
 | Metric | Meaning | Modes |
@@ -237,7 +237,7 @@ broker's consumer acknowledgement floor with `probectl_bus_handler_errors`.
 | `probectl_bus_shed` rises | The bus is at its in-flight limit (`PROBECTL_BUS_MAX_BUFFERED`, [Configuration](../configuration.md)). Consumers or stores are not keeping up. | Scale the slow tier first. Do not raise the buffer without finding the slow tier. |
 | `probectl_bus_handler_errors` rises | A handler failed, usually because a store write failed. | Check the stores, then the `*_dead_lettered_total` counters ([Dead-letter replay](dead-letter-replay.md)). |
 | `probectl_tsdb_remote_write_rejected` rises | The TSDB refused samples with a 4xx status, usually because they were older than its out-of-order window. This counter exists only with `PROBECTL_TSDB_MODE=prometheus`. | Widen the receiver's out-of-order window ([Permanent rejects](dead-letter-replay.md#permanent-rejects-are-not-replayable)). |
-| A `probectl_clickhouse_<plane>_breaker_open` gauge is 1 | The circuit breaker of a ClickHouse endpoint that plane uses is open, or the pooled one is half-open. Data planes that tenants are routed to count too. Only the open state skips calls. The matching `_trips_total` and `_short_circuits_total` count trips and skipped calls ([`builders.go`](../../cmd/probectl-control/builders.go) lines 1737-1750). | Check that ClickHouse is reachable, the pooled one and each entry of `PROBECTL_DATAPLANES`. |
+| A `probectl_clickhouse_<plane>_breaker_open` gauge is 1 | The circuit breaker of a ClickHouse endpoint that plane uses is open, or the pooled one is half-open. Data planes that tenants are routed to count too. Only the open state skips calls. The matching `_trips_total` and `_short_circuits_total` count trips and skipped calls ([`builders.go`](../../cmd/probectl-control/builders.go) lines 1764-1777). | Check that ClickHouse is reachable, the pooled one and each entry of `PROBECTL_DATAPLANES`. |
 
 The shed and handler-error counters feed the Helm alert `ProbectlBusShedOrHandlerErrors`,
 which also sums the `probectl_bus_memory_*` drop, lost and error series. The
@@ -251,7 +251,7 @@ ClickHouse breakers are kept per endpoint, so one siloed tenant's outage does
 not open the breaker of another
 ([`chclient.go`](../../internal/store/chclient/chclient.go) lines 164-174). The
 gauges report only the default pooled endpoint for the path and flow planes
-([`builders.go`](../../cmd/probectl-control/builders.go) lines 1721-1749 and
+([`builders.go`](../../cmd/probectl-control/builders.go) lines 1748-1776 and
 [`chclient.go`](../../internal/store/chclient/chclient.go) line 249), so a
 siloed endpoint's breaker has no gauge.
 
@@ -285,7 +285,7 @@ The control plane connects to the bus and to each store over TLS. The bus rule i
 above. For the stores, the `multi-tenant` and `regulated` deployment profiles
 refuse a Postgres URL that does not verify the server certificate, and a
 ClickHouse or Prometheus endpoint that is not `https://`
-([`config.go`](../../internal/config/config.go) lines 2002-2018). Do not run the
+([`config.go`](../../internal/config/config.go) lines 2011-2027). Do not run the
 data tier on plaintext outside a single-node development machine.
 [Guardrails](../guardrails.md) (rule G7-12) and
 [Hardening](../hardening.md) are the homes of the TLS rules.

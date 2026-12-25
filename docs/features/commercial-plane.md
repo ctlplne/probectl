@@ -199,7 +199,7 @@ Four pieces of code enforce the human gate:
 - **Approvals off by default.** `Approve` returns `ErrApprovalsDisabled`
   while the master switch is off. The switch is
   `PROBECTL_REMEDIATION_APPROVALS_ENABLED` and defaults to false
-  ([`config.go:1581`](../../internal/config/config.go),
+  ([`config.go:1587`](../../internal/config/config.go),
   [Configuration](../configuration.md),
   [`remediation.go:173-176`](../../ee/remediation/remediation.go)).
 - **Four eyes.** The proposer cannot approve their own proposal. The attempt

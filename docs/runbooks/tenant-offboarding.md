@@ -79,7 +79,7 @@ Work through this checklist. Each item names what goes wrong if you skip it.
 6. **State your backup window.** Set `PROBECTL_BACKUP_RETENTION_DAYS` so the
    attestation records `backup_erasure_deadline`, and `PROBECTL_BACKUP_RETENTION_NOTE`
    for your own policy sentence
-   ([`config.go`](../../internal/config/config.go), lines 1579-1580; both keys are in
+   ([`config.go`](../../internal/config/config.go), lines 1585-1586; both keys are in
    [Configuration](../configuration.md)). [Backups and tenant erasure](../ops/backup-restore.md#backups-and-tenant-erasure)
    explains the window.
 7. **Stop the tenant's [sensors](../glossary.md#sensor).** The [control plane](../glossary.md#control-plane) blocks writes that pass through it,
@@ -90,14 +90,14 @@ Work through this checklist. Each item names what goes wrong if you skip it.
    deletes series through the admin API. If that API is off, you remove the series by hand
    and run the erase again (see [below](#prometheus-with-its-admin-api-off)).
    Start Prometheus with `--web.enable-admin-api`
-   ([`prometheus.go`](../../internal/store/tsdb/prometheus.go), lines 107-140).
+   ([`prometheus.go`](../../internal/store/tsdb/prometheus.go), lines 108-141).
 9. **Provider plane only: mount the IR key directory.** With the provider plane
    composed, the erase first signs a plan to destroy the tenant's IR attribution key. A
    missing key capability fails the erase before anything is deleted
    ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 744-782). The
    directory settings are `PROBECTL_IR_PRIVATE_KEY_DIR` and the three that it requires
    (public key directory, unlock key ID and unlock key;
-   [`config.go`](../../internal/config/config.go), lines 1900-1905). The set is in
+   [`config.go`](../../internal/config/config.go), lines 1909-1914). The set is in
    [Configuration](../configuration.md).
 
 ## 1. Export (portability)

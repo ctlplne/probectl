@@ -48,7 +48,7 @@ Evidence: the TTL statements are in
 (lines 360-368, 405-410), [`pathstore/clickhouse.go`](../internal/store/pathstore/clickhouse.go)
 (lines 415-422) and [`endpointstore/clickhouse.go`](../internal/store/endpointstore/clickhouse.go)
 (lines 233-243). The timers are registered in
-[`builders.go`](../cmd/probectl-control/builders.go) (lines 1418-1423 for the
+[`builders.go`](../cmd/probectl-control/builders.go) (lines 1445-1450 for the
 daily sweep and 1415-1432 for the audit runner). The
 audit-retention runner wakes hourly in every deployment profile: the same code
 registers it whatever the profile.
@@ -251,7 +251,7 @@ erase does.
   raises a tenant window that is shorter than `PROBECTL_AUDIT_RETENTION_MIN`
   up to it (`retention.go` lines 298-307), and a `NULL` tenant value inherits
   the deployment window
-  ([`builders.go`](../cmd/probectl-control/builders.go) lines 1447-1464;
+  ([`builders.go`](../cmd/probectl-control/builders.go) lines 1474-1491;
   [`tenantlife.go`](../internal/tenantlife/tenantlife.go) lines 1408-1442).
   An actual prune appends an `audit.retention_prune` receipt
   ([`retention.go`](../internal/audit/retention.go) lines 54, 401).
@@ -260,7 +260,7 @@ erase does.
   attribution is attached, the watermark is the lower of the WORM sequence and
   the independently signed companion-coverage sequence, and a coverage
   sequence above the WORM sequence is an error
-  ([`worm.go`](../internal/audit/worm.go) lines 701-736). Once the coverage
+  ([`worm.go`](../internal/audit/worm.go) lines 728-763). Once the coverage
   schema is installed, the prune is refused without a verified coverage proof
   and refused when the watermark exceeds the coverage head
   ([`retention.go`](../internal/audit/retention.go) lines 486-729).
@@ -268,7 +268,7 @@ erase does.
   profiles refuse to start without a finite audit retention, an audit WORM
   directory, a WORM signing key and a [SIEM](glossary.md#siem) (security
   information and event management) endpoint
-  ([`config.go`](../internal/config/config.go) lines 1878-1894). A `single`
+  ([`config.go`](../internal/config/config.go) lines 1887-1903). A `single`
   deployment starts without them.
 - **What you can watch.** `/readyz` carries an `audit_retention` field
   ([`handlers.go`](../internal/control/handlers.go) line 82), and the control
@@ -426,7 +426,7 @@ rest in the section named in the last column.
 | `PROBECTL_BACKUP_RETENTION_NOTE` | The backup policy statement in an attestation | [Tenant lifecycle](configuration.md#tenant-lifecycle-export-retention-erasure-core) |
 
 The ranges, 0 to 3650 days for the day-count keys, are in
-[`config.go`](../internal/config/config.go) lines 1335-1346, 1579-1580.
+[`config.go`](../internal/config/config.go) lines 1341-1352, 1585-1586.
 
 ## Failure modes and limits
 
