@@ -111,7 +111,7 @@ func TestPathSignalsAlertOnlyWhenTheyGetWorse(t *testing.T) {
 	for _, event := range timeline[0] {
 		byTitle[event.Title] = append(byTitle[event.Title], event)
 	}
-	if len(timeline[0]) != 3 || len(byTitle["Routing loop confirmed"]) != 1 || len(byTitle["Path change confirmed"]) != 2 {
+	if len(timeline[0]) != 3 || len(byTitle["Routing loop confirmed"]) != 1 || len(byTitle["The path to 9.9.9.9 changed"]) != 2 {
 		t.Fatalf("changed tenant's timeline = %+v", timeline[0])
 	}
 	loop := byTitle["Routing loop confirmed"][0]
@@ -119,11 +119,11 @@ func TestPathSignalsAlertOnlyWhenTheyGetWorse(t *testing.T) {
 		t.Fatalf("loop event = %+v", loop)
 	}
 	var worse, better *change.Event
-	for i, event := range byTitle["Path change confirmed"] {
+	for i, event := range byTitle["The path to 9.9.9.9 changed"] {
 		if event.Attributes["dscp_after"] == "0" {
-			worse = &byTitle["Path change confirmed"][i]
+			worse = &byTitle["The path to 9.9.9.9 changed"][i]
 		} else {
-			better = &byTitle["Path change confirmed"][i]
+			better = &byTitle["The path to 9.9.9.9 changed"][i]
 		}
 	}
 	if worse == nil || worse.Attributes["dscp_hop"] != "2" || worse.Attributes["mtu_after"] != "1400" ||

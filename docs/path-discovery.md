@@ -424,7 +424,11 @@ writes the change-timeline event, the [incident](glossary.md#incident) and an
 everything a round confirmed, in words ("Probes sent as EF (46) now reach hop 2
 as CS0 (0). Path MTU dropped from 1500 to 1400 bytes."), with its kind `route`
 for a changed route or a loop and `config` for marking or size alone
-([`path_change_events.go`](../internal/control/path_change_events.go)). Only a
+([`path_change_events.go`](../internal/control/path_change_events.go)). It says
+which host the path leads to, which agent traced it, which hops are new and how
+long the whole way takes now and took before, and it is dated by the first of the
+two rounds. Its incident is about that host. So a slow test of the same host and
+the new route that slows it down are one incident, whichever shows first. Only a
 change for the worse opens an incident: a re-marked or lost marking, a lower
 path MTU, a route change or a loop. The marking kept again or a higher MTU goes
 on the timeline and in the audit entry (`degraded: false`) without one. Setting the test

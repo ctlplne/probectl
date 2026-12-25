@@ -130,7 +130,7 @@ func TestAgentRoundsConfirmPathChangesPerAgent(t *testing.T) {
 	}
 	var incidents int
 	f.in(f.tenants[0], func(ctx context.Context, sc tenancy.Scope) error {
-		return sc.Q.QueryRow(ctx, `SELECT count(*) FROM incidents WHERE tenant_id=$1 AND title LIKE 'Path change%'`, sc.Tenant.String()).Scan(&incidents)
+		return sc.Q.QueryRow(ctx, `SELECT count(*) FROM incidents WHERE tenant_id=$1 AND title LIKE 'The path to % changed'`, sc.Tenant.String()).Scan(&incidents)
 	})
 	if incidents != 1 {
 		t.Fatalf("want one path change incident, got %d", incidents)

@@ -34,7 +34,7 @@ Each producer maps its own event onto a signal and calls the correlator. These a
 | Border Gateway Protocol ([BGP](glossary.md#bgp)) event from the analyzer, read off the bus | `bgp` | `bgp.<event type>` | [`incidents.go`](../internal/control/incidents.go) lines 424-444 and 578-593 |
 | BGP visibility monitor | `bgp` | `bgp.visibility_*` | [`bgp_visibility_publish.go`](../internal/control/bgp_visibility_publish.go) lines 151-157 |
 | BGP Monitoring Protocol ([BMP](glossary.md#bmp)) session loss | `bgp` | `bgp.session_loss` | [`bmp_session_detection.go`](../internal/store/bmp_session_detection.go) lines 105-110 |
-| Path change confirmed | `network` | `path.change` | [`path_changes.go`](../internal/control/path_changes.go) lines 220-225 |
+| The route or path to a target changed | `network` | `path.change` | [`path_changes.go`](../internal/control/path_changes.go) lines 223-228 |
 | Threat-intelligence indicator match | `threat` | `ioc.<category>` | [`threatintel.go`](../internal/control/threatintel.go) lines 159-162 |
 | Transport Layer Security ([TLS](glossary.md#tls)) findings | `threat` | `tls.<kind>` | [`signals.go`](../internal/threat/signals.go) lines 62-65 |
 | Network detection rules | `threat` | `ndr.<kind>` | [`ndr.go`](../internal/threat/ndr.go) lines 318-321 |

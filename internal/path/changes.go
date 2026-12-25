@@ -23,6 +23,8 @@ type ChangeRound struct {
 	TraceCount int                 `json:"trace_count"`
 	Hops       []ChangeHop         `json:"hops"`
 	Segments   []ChangeSegment     `json:"segments"`
+	// WayMS is the fastest answer of the destination: there and back, in milliseconds.
+	WayMS float64 `json:"way_ms,omitempty"`
 	// Remark and MTU are absent when the round's routers quoted nothing or
 	// no path-MTU probe ran.
 	Remark *ChangeRemark `json:"remark,omitempty"`
@@ -100,6 +102,9 @@ func NewChangeRound(p *Path, origin func(netip.Addr) uint32) (ChangeRound, bool)
 			}
 			nodes[hop.TTL][node.IP] = node
 			observed.Responders = append(observed.Responders, node.IP)
+			if node.IP == round.TargetIP && validChangeRTT(node) && (round.WayMS == 0 || node.RTTMinMs < round.WayMS) {
+				round.WayMS = node.RTTMinMs
+			}
 			if origin != nil {
 				asn := origin(address)
 				completeOrigins = completeOrigins && asn != 0

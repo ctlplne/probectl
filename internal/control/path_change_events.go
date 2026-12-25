@@ -17,18 +17,30 @@ import (
 	"github.com/ctlplne/probectl/internal/testspec"
 )
 
+// pathChangeSubject is the way that a change is about: where it leads, and who traced it.
+type pathChangeSubject struct {
+	test *store.Test
+	// target is the host that the way leads to, spelled as an alert on the same service spells it. A
+	// changed route and the slowness that it causes meet in one incident by it.
+	target       string
+	from         string // the tracing agent's name, empty for the control plane
+	vantage, key string
+	// firstSeen is when the first of the two rounds that agree came in. The change is at least that old.
+	firstSeen     time.Time
+	before, after float64 // the whole way there and back in milliseconds, 0 where it is not known
+}
+
 // pathChangeEvent is the one timeline event a round confirms, if any: a
 // changed route, the probes' DSCP or the path MTU confirmed by two rounds,
 // and a routing loop confirmed by two rounds in a row. alert reports whether
 // anything in it is worse than before; a marking kept again or a higher MTU
 // alone goes on the timeline without raising an incident.
-func pathChangeEvent(test *store.Test, vantage, key string, state pathChangeState, id string,
-	changes path.RoundChanges, loop *loopFinding, completed time.Time) (*change.Event, bool) {
+func pathChangeEvent(way pathChangeSubject, state pathChangeState, id string, changes path.RoundChanges, loop *loopFinding) (*change.Event, bool) {
 	if changes.Empty() && loop == nil {
 		return nil, false
 	}
 	attrs := map[string]string{
-		"test_id": test.ID, "vantage": vantage, "vantage_id": key, "confirmed_round_id": id,
+		"test_id": way.test.ID, "vantage": way.vantage, "vantage_id": way.key, "confirmed_round_id": id,
 		"confidence": "confirmed", "confirmation_rounds": "2",
 	}
 	var titles, parts []string
@@ -39,9 +51,8 @@ func pathChangeEvent(test *store.Test, vantage, key string, state pathChangeStat
 		attrs["changed_latency_segments"] = fmt.Sprint(len(changes.LatencySegments))
 	}
 	if changes.RouteChanged() {
-		titles = append(titles, "Path change confirmed")
-		parts = append(parts, fmt.Sprintf("Two rounds confirmed changes at %d hop positions, %d ASN positions and %d latency segments.",
-			len(changes.HopTTLs), len(changes.OriginTTLs), len(changes.LatencySegments)))
+		titles = append(titles, "The route to "+way.target+" changed")
+		parts = append(parts, routeSentence(way, changes))
 	}
 	if d := changes.DSCP; d != nil {
 		attrs["dscp_sent"], attrs["dscp_before"], attrs["dscp_after"] = fmt.Sprint(d.Sent), fmt.Sprint(d.Before), fmt.Sprint(d.After)
@@ -69,15 +80,50 @@ func pathChangeEvent(test *store.Test, vantage, key string, state pathChangeStat
 	}
 	title := titles[0]
 	if len(titles) > 1 {
-		title = "Path change confirmed"
+		title = "The path to " + way.target + " changed"
 	}
 	kind := change.KindConfig
 	if changes.RouteChanged() || loop != nil {
 		kind = change.KindRoute
 	}
 	event := &change.Event{Source: pathChangeSource, Kind: kind, Title: title, Summary: strings.Join(parts, " "),
-		Ref: test.ID, Attributes: attrs, OccurredAt: completed}
+		Target: way.target, Ref: way.test.ID, Attributes: attrs, OccurredAt: way.firstSeen}
 	return event, changes.Degraded() || loop != nil
+}
+
+// routeSentence says what two rounds agree on, for somebody who has never seen a trace.
+func routeSentence(way pathChangeSubject, changes path.RoundChanges) string {
+	from := "Two traces in a row"
+	if way.from != "" {
+		from = "Two traces in a row from " + way.from
+	}
+	var said []string
+	if len(changes.HopTTLs) > 0 {
+		said = append(said, "went another way: "+hops(changes.HopTTLs)+" different")
+	}
+	if len(changes.OriginTTLs) > 0 {
+		verb := map[bool]string{true: "belong", false: "belongs"}[len(changes.OriginTTLs) > 1]
+		said = append(said, strings.TrimSuffix(strings.TrimSuffix(hops(changes.OriginTTLs), " are"), " is")+" now "+verb+" to another network")
+	}
+	if len(changes.LatencySegments) > 0 {
+		said = append(said, fmt.Sprintf("the delay changed on %d of the links", len(changes.LatencySegments)))
+	}
+	sentence := from + " " + strings.Join(said, ", and ") + "."
+	if len(changes.HopTTLs) == 0 {
+		sentence = from + " agree: " + strings.Join(said, ", and ") + "."
+	}
+	if way.before > 0 && way.after > 0 {
+		sentence += fmt.Sprintf(" There and back takes %.1f ms now, and took %.1f ms before.", way.after, way.before)
+	}
+	return sentence
+}
+
+// hops names hop positions in words: "hop 3 is", "hops 3 and 4 are".
+func hops(ttls []int) string {
+	if len(ttls) == 1 {
+		return fmt.Sprintf("hop %d is", ttls[0])
+	}
+	return "hops " + joinInts(ttls[:len(ttls)-1], ", ") + fmt.Sprintf(" and %d are", ttls[len(ttls)-1])
 }
 
 func dscpSentence(d path.DSCPChange) string {

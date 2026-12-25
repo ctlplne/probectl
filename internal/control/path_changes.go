@@ -8,6 +8,7 @@ package control
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -203,6 +204,7 @@ func (s *Server) advancePathChanges(ctx context.Context, run pathChangeRun, test
 		origin = index.Origin
 	}
 	rounds := make(map[string]path.ChangeRound, len(retained))
+	seen := make(map[string]time.Time, len(retained))
 	var currentPath *path.Path
 	for _, original := range retained {
 		completedAt, dated := roundClock(run, original)
@@ -213,6 +215,7 @@ func (s *Server) advancePathChanges(ctx context.Context, run pathChangeRun, test
 			return errors.New("retained path clocks changed")
 		}
 		stampPathVantage(&original.Path)
+		seen[original.ID] = completedAt
 		if original.ID == id {
 			retainedCurrent := original.Path
 			currentPath = &retainedCurrent
@@ -246,8 +249,49 @@ func (s *Server) advancePathChanges(ctx context.Context, run pathChangeRun, test
 		}
 	}
 	byVantage[key] = next
-	event, alert := pathChangeEvent(test, vantage, key, state, id, changes, loop, completed)
+	var event *change.Event
+	var alert bool
+	if !changes.Empty() || loop != nil {
+		way := pathChangeSubject{test: test, target: pathChangeTarget(test, currentPath), from: vantageName(ctx, run, vantage), vantage: vantage, key: key,
+			firstSeen: completed, before: rounds[state.Baseline].WayMS, after: rounds[id].WayMS}
+		first := state.Candidate
+		if loop != nil {
+			first = loop.firstRound
+		}
+		if at, ok := seen[first]; ok {
+			way.firstSeen = at
+		}
+		event, alert = pathChangeEvent(way, state, id, changes, loop)
+	}
 	return s.commitPathChange(ctx, run, test, previous, byVantage, event, alert)
+}
+
+// pathChangeTarget is the host that a test's path leads to. A test between two agents names an agent, so
+// the address that was reached stands for it.
+func pathChangeTarget(test *store.Test, current *path.Path) string {
+	host := pathHost(test.Target)
+	if uuidRe.MatchString(host) && current.TargetIP != "" {
+		return current.TargetIP
+	}
+	return host
+}
+
+// vantageName is what people call the agent that traced, or nothing for the control plane. A name that
+// cannot be read is left out: the change matters more.
+func vantageName(ctx context.Context, run pathChangeRun, vantage string) string {
+	id, ok := path.AgentOfVantage(vantage)
+	if !ok {
+		return ""
+	}
+	name := ""
+	_ = run.inTenant(ctx, func(ctx context.Context, sc tenancy.Scope) error {
+		agent, err := (store.Agents{}).Get(ctx, sc, id)
+		if err == nil {
+			name = cmp.Or(agent.Name, agent.Hostname)
+		}
+		return err
+	})
+	return name
 }
 
 // roundClock is when a retained round completed by the run's clock: the
@@ -356,7 +400,7 @@ func (s *Server) commitPathChange(ctx context.Context, run pathChangeRun, test *
 			return err
 		}
 		signal := incident.Signal{TenantID: tenant, Plane: "network", Kind: "path.change", Severity: incident.SeverityWarning,
-			Target: "test:" + test.ID + ":" + event.Attributes["vantage_id"], Title: event.Title, Summary: event.Summary,
+			Target: event.Target, Title: event.Title, Summary: event.Summary,
 			OccurredAt: event.OccurredAt, Attributes: map[string]string{"probectl.path.change_id": entry.ID, "probectl.test.id": test.ID}}
 		correlator := incident.NewCorrelator(pgIncidentTxStore{scope: sc}, s.cfg.IncidentWindow, s.log,
 			incident.WithObserver(func(_ context.Context, _ *incident.Incident, wasOpened bool) { opened = wasOpened }))
