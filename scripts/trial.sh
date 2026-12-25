@@ -139,10 +139,10 @@ go_on() {
 Start it from there, or remove that data and start again: $me down"
   fi
 }
-# images: what the trial runs on, as far as it is on this computer.
+# images: what the trial runs on, as far as it is on this computer, also from before an update.
 images() {
   { sed -nE 's/^ *image: *([^ ]+).*/\1/p' deploy/compose/eval.yml deploy/compose/eval-synthetic.yml deploy/compose/eval-sso.yml deploy/compose/trial.yml deploy/compose/trial-samples.yml
-    docker images --format '{{.Repository}}:{{.Tag}}' | sed -nE "s#^(ghcr\.io/ctlplne/probectl[a-z-]*:${release:-none})\$#\1#p"; } | sort -u |
+    docker images --format '{{.Repository}}:{{.Tag}}' | sed -nE 's#^((ghcr\.io/ctlplne/probectl[a-z-]*:|probectl-[a-z-]+-eval:).*)$#\1#p'; } | sort -u |
     while IFS= read -r image; do ! docker image inspect "$image" >/dev/null 2>&1 || echo "$image"; done
 }
 # folders [FILTER]: where the parts of the trial were started from.
