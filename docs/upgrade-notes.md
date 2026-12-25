@@ -19,6 +19,7 @@ v0.6.6 was never published ([Verifying release artifacts](ops/verify-artifacts.m
 
 | First published in | Entry | Applies when | Required by |
 | --- | --- | --- | --- |
+| v0.7.13 | [Consented TLS capture starts on nodes with several CPUs](#0713-consented-tls-capture-starts-on-nodes-with-several-cpus) | You switched consented [TLS](glossary.md#tls) capture on for the [eBPF](glossary.md#ebpf) agent, and it never started | [`uprobe_tracefs_attach_linux.go`](../internal/ebpf/uprobe_tracefs_attach_linux.go) |
 | v0.7.12 | [A path change names the host it leads to](#0712-a-path-change-names-the-host-it-leads-to) | A script, a notification or a [SIEM](glossary.md#siem) rule of yours reads the target of a path-change signal or of its [incident](glossary.md#incident) | [`path_changes.go`](../internal/control/path_changes.go) |
 | v0.7.11 | [Flow collectors installed by a playbook name their exporters](#0711-ansible-flow-collectors-name-their-exporters) | You install flow collectors with the `probectl_agents` [Ansible](glossary.md#ansible) role and never set its `allowed_sources` variables | [`main.yml`](../deploy/ansible/roles/probectl_agents/tasks/main.yml) |
 | v0.7.11 | [A collector without a bus refuses to start](#0711-a-collector-without-a-bus-refuses-to-start) | You run a flow, device, [eBPF](glossary.md#ebpf) or endpoint collector, or the [BMP](glossary.md#bmp) listener, and never set its bus mode | [`bus.go`](../internal/bus/bus.go) |
@@ -39,6 +40,18 @@ v0.6.6 was never published ([Verifying release artifacts](ops/verify-artifacts.m
 | v0.5.0 | [Path-discovery history](#path-discovery-history) | You cross the path-store v1 to v2 boundary | [`clickhouse.go`](../internal/store/pathstore/clickhouse.go) |
 
 Four terms recur below. A **siloed** or **hybrid** tenant keeps its data in its own database rather than in the shared pooled one ([Isolation](isolation.md#how-you-choose-a-model)). A **residency plane** is a ClickHouse server that holds data in one region ([Isolation](isolation.md#residency)). The **control login** is the ClickHouse account the [control plane](glossary.md#control-plane) uses to write and to manage schema. The **reader login** is a second, SELECT-only account. A **row policy** is a ClickHouse rule that filters every query by the tenant named in the session setting, so the reader sees only that tenant's rows.
+
+### 0.7.13: consented TLS capture starts on nodes with several CPUs
+
+**Release:** v0.7.13. Evidence: [`uprobe_tracefs_attach_linux.go`](../internal/ebpf/uprobe_tracefs_attach_linux.go) (`activatePerfEvents`).
+
+**Who this affects:** you run the agent chart with `l7Capture.enabled: true`, and its nodes report the posture `attach_failed`. If you never switched capture on, nothing changes: it stays off, as it always was by default.
+
+**What changed:** with the chart's own privileges the agent could not attach on a node with more than one CPU, so it captured nothing although consent, scope and the tenant's floor allowed it. Now it attaches.
+
+**Before the upgrade:** decide whether you still want what you once switched on. If not, set `l7Capture.enabled: false` first. If yes, look at the scope: only the programs named there are read, in the redaction mode that the tenant's floor allows ([the guide on capture](ebpf-l7-capture.md)). On a node that is a container itself, such as `kind` or `k3d`, the scope takes `cgroup:` entries only: the agent now refuses `exe:` and `pid:` there, because they could have meant another program.
+
+**After the upgrade:** **Admin → Fleet**, the agent's row for [L7](glossary.md#l4-and-l7) capture, and the metric `probectl_ebpf_l7_capture_active` say whether a node captures. The audit log has an entry for each change of that posture.
 
 ### 0.7.12: a path change names the host it leads to
 

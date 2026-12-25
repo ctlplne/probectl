@@ -31,6 +31,10 @@ func (NopEnricher) Enrich(*Flow) {}
 // Kubernetes client. ProcRoot defaults to "/proc"; tests inject a fixture root.
 type ProcEnricher struct {
 	ProcRoot string
+	// Foreign says that ProcRoot numbers processes otherwise than the kernel
+	// does (kernelProcessNumbers). A flow's PID then means another process
+	// there, so the owner is what the kernel itself reported, or unknown.
+	Foreign bool
 }
 
 // NewProcEnricher returns an enricher reading the given procfs root ("" => /proc).
@@ -55,6 +59,12 @@ func (p *ProcEnricher) Enrich(f *Flow) {
 // workload. An endpoint without a PID is left alone.
 func (p *ProcEnricher) EnrichEndpoint(e *Endpoint) {
 	if e.PID == 0 {
+		return
+	}
+	if p.Foreign {
+		if e.Workload == "" {
+			e.Workload = resolveProcessWorkload(*e)
+		}
 		return
 	}
 	pid := strconv.FormatUint(uint64(e.PID), 10)

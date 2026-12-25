@@ -177,9 +177,11 @@ func (a *uprobeAttachment) Close() error {
 	return errors.Join(errs...)
 }
 
-// parseOnlineCPUs reads the kernel's CPU list, including sparse CPU ids. A
-// system-wide tracepoint needs one perf event for every online CPU; silently
-// assuming CPU 0 drops TLS calls scheduled anywhere else.
+// parseOnlineCPUs reads the kernel's CPU list, including sparse CPU ids. A perf
+// event for all processes (pid -1) names one CPU, so the agent opens one for
+// each. The BPF program does not depend on that: the kernel keeps it with the
+// trace event, and it runs on every CPU as soon as one perf event is open
+// (measured on Linux 7.0 by TestLiveTracefsProbeRunsOnEveryCPU).
 func parseOnlineCPUs(raw string) ([]int, error) {
 	raw = strings.TrimSpace(raw)
 	if raw == "" {

@@ -106,7 +106,7 @@ about speed.
 thousand flows/s), the agent's *userspace* cost is a low single-digit percentage
 of one core and tens of MiB of memory. The eBPF agent chart's default limits are
 500m CPU and 256Mi memory
-([`deploy/helm/probectl-agent/values.yaml:295-297`](../deploy/helm/probectl-agent/values.yaml)),
+([`deploy/helm/probectl-agent/values.yaml:297-299`](../deploy/helm/probectl-agent/values.yaml)),
 which leaves several times that much headroom.
 
 The reference-host row is intentionally left for a human to fill: run the script

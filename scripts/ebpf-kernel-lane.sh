@@ -29,7 +29,8 @@
 #
 # Measured on an arm64 Mac (10 CPU, Docker Desktop): a VM boot is ~6 s, the
 # ING-24 pair (TestLiveInboundEdgeOrientation|TestLiveNonRootL4Attach) ~40 s.
-# The VM gets one vCPU, like CI; the run is CPU-heavy for its duration.
+# The VM gets two vCPUs, like CI: with one, nothing that is done for each CPU is
+# tested (DPR-1130). The run is CPU-heavy for its duration.
 set -euo pipefail
 
 repo_root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -129,4 +130,4 @@ exec docker run --rm --pull=never --init --name "$name-$$" \
 	-e VIMTO_DISABLE_KVM=1 -e CGO_ENABLED=0 \
 	-e PROBECTL_TEST_SET_LOCKDOWN \
 	"$image" \
-	go test -tags ebpf -exec "vimto -memory $memory -kernel $kernel_image -sudo exec --" -run "$run" -count=1 -v ./internal/ebpf/
+	go test -tags ebpf -exec "vimto -memory $memory -smp cpus=2 -kernel $kernel_image -sudo exec --" -run "$run" -count=1 -v ./internal/ebpf/

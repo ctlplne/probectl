@@ -97,6 +97,24 @@ func checkScopePrivilege(entries []ScopeEntry, canPtrace bool) error {
 	return nil
 }
 
+// checkScopeNumbers refuses pid: and exe: entries where the agent's process
+// numbers are not the kernel's (kernelProcessNumbers, DPR-1309). Both end as
+// numbers in the kernel's allowlist. In a pod with numbers of its own, or on a
+// node that is a container itself, such a number means another process: the
+// named one is never read, and one that nobody named could be. A cgroup has the
+// same identity everywhere.
+func checkScopeNumbers(entries []ScopeEntry, kernelNumbers bool) error {
+	if kernelNumbers {
+		return nil
+	}
+	for _, e := range entries {
+		if e.Kind != scopeCgroup {
+			return fmt.Errorf("ebpf: l7_capture_scope names a workload by its process (%s:), but process numbers mean something else here than in the kernel: the node is a container itself (kind, k3d), or the agent does not share the host's PID namespace — name the workload with cgroup:/abs/path instead", e.Kind)
+		}
+	}
+	return nil
+}
+
 // resolveScope materializes the allowlist into the two kernel-map key sets:
 // tgids (pid: entries + exe: matches under procRoot) and cgroup ids (cgroup:
 // entries). exe: entries that currently match no process are NOT an error —

@@ -586,7 +586,7 @@ the IX file a **synthetic** `ixpfx`, and its own header says stale or down sourc
 clocks and other lifecycle controls keep separate required proofs
 ([`interface_role_realstack_integration_test.go:55-60`](../../internal/bgp/interface_role_realstack_integration_test.go)).
 Continuous integration (CI) runs it in the step "Same-router FRR SNMP path health and captured IPFIX
-role proof" ([`ci.yml:2256-2270`](../../.github/workflows/ci.yml)). The
+role proof" ([`ci.yml:2258-2272`](../../.github/workflows/ci.yml)). The
 product contract still says that "permitted real-source, served/frozen and
 complete real-router qualification remain unfinished"
 ([`product-contract.json:140`](../contract/product-contract.json)). This

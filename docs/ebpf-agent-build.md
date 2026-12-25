@@ -215,11 +215,11 @@ The job is defined in [`ci.yml`](../.github/workflows/ci.yml) as
    kernel's hardware-assisted virtualization. Without it the VM would emulate
    every instruction, far too slowly. A missing device is an infrastructure
    failure, never a green compile-only pass.
-5. Run `go test -tags ebpf -exec "vimto -memory size=256M -kernel <image> -sudo exec --" -run <regex> ./internal/ebpf/`.
+5. Run `go test -tags ebpf -exec "vimto -memory size=256M -smp cpus=2 -kernel <image> -sudo exec --" -run <regex> ./internal/ebpf/`.
    `-exec` makes `go test` hand the compiled test binary to `vimto`, which
    boots the kernel and runs the binary inside it as root.
 
-The guest gets 256 MiB instead of the `vimto` default of 128 MiB. The non-root test starts a second copy of the test binary, and in 128 MiB the 5.15 guest was killed ([`ci.yml`](../.github/workflows/ci.yml), the comment above the step). The local lane script adds a second reason: on an arm64 6.6 guest the [L4](glossary.md#l4-and-l7) (layer 4, transport) ring buffer could not be created in the little memory left.
+The guest gets 256 MiB instead of the `vimto` default of 128 MiB. The non-root test starts a second copy of the test binary, and in 128 MiB the 5.15 guest was killed ([`ci.yml`](../.github/workflows/ci.yml), the comment above the step). The local lane script adds a second reason: on an arm64 6.6 guest the [L4](glossary.md#l4-and-l7) (layer 4, transport) ring buffer could not be created in the little memory left. It gets two CPUs instead of one, because some of what the agent does it does for each CPU: `TestLiveTracefsProbeRunsOnEveryCPU` attaches a counter the way the agent attaches under its two capabilities and calls it from every CPU.
 
 ### The rows
 
@@ -265,8 +265,8 @@ make ebpf-kernel-lane KERNEL=5.15 RUN=TestLiveInboundEdgeOrientation
 3. Builds a small lane image: the repository's pinned Go, QEMU,
    `iproute2`, `util-linux` and the same `vimto` version.
 4. Runs the same `go test -tags ebpf -exec "vimto ..."` command as CI, with
-   `VIMTO_DISABLE_KVM=1` so QEMU emulates in software. The guest memory is
-   256 MiB; `PROBECTL_EBPF_LANE_MEMORY` overrides it.
+   `VIMTO_DISABLE_KVM=1` so QEMU emulates in software. The guest has two CPUs
+   and 256 MiB of memory; `PROBECTL_EBPF_LANE_MEMORY` overrides the memory.
 5. Passes `PROBECTL_TEST_SET_LOCKDOWN` through, so the lockdown row reproduces
    with `PROBECTL_TEST_SET_LOCKDOWN=integrity scripts/ebpf-kernel-lane.sh 6.6 TestLiveHardenedLockdown`.
 

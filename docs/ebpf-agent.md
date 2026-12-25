@@ -102,9 +102,14 @@ flowchart LR
    (`localjoin.go`); both raw flows are still published.
 5. **Enrich.** Each flow is tagged with its process, cgroup, container and, when
    the cgroup path carries a pod UID, the local Kubernetes pod
-   (`enrich.go:83-91`). The lookups are read-only `/proc` reads that turn a bare
-   process id into a name of the form `k8s-pod:<first 12 hex digits of the pod UID>/<process>`
-(`enrich.go:83-91`).
+   (`enrich.go:93-101`). The lookups are read-only `/proc` reads that turn a bare
+   process id into a name of the form `k8s-pod:<first 12 hex digits of the pod UID>/<process>`.
+   This needs the process numbers that the kernel uses. The agent has them on a host,
+   and in a pod that shares the node's PID namespace, which the chart gives it only with
+   `l7Capture`. In the chart's default the agent sees other numbers: it then names a flow
+   by the process that the kernel reported, and says so once in its log, because a lookup
+   under a number of its own would find somebody else
+   ([`pidspace.go`](../internal/ebpf/pidspace.go)).
 6. **Emit.** The `BusEmitter` marshals a batch to protobuf and publishes it to
    `probectl.ebpf.flows`, keyed by [tenant](glossary.md#tenant) (`emit.go:100-110`).
 
@@ -112,7 +117,7 @@ The agent logs how it seeded pre-existing listeners at start. `ebpf pre-existing
 listeners seeded` carries `method="bpf task_file iterator"` and the per-stage
 counts `files_visited`, `socket_files`, `tcp_listeners` and `owners_recorded`.
 `ebpf pre-existing listeners NOT seeded` is a WARN with `method=none` and the
-`reason` (`runtime.go:995-999`, `listener_seed.go:17,69-75`). The reason is a
+`reason` (`runtime.go:1000-1004`, `listener_seed.go:17,69-75`). The reason is a
 kernel that refuses the iterator (it needs `bpf_sock_from_file`, kernel 5.11 or
 later), an iterator that failed, or one that read to the end without ever being
 handed a file. Only an iterator that walked open files counts as seeded. When
@@ -190,7 +195,7 @@ environment, or adds an object-path config key
    `*_bpfel.o`, so both TLS architectures and `l4flow` are covered.
 4. **Before the kernel sees any bytes**, the loader compares the embedded object
    against its manifest digest (`source_live_linux.go:153`,
-   `source_live_l7_linux.go:136`, `integrity.go:57-68`). A mismatch, or an empty
+   `source_live_l7_linux.go:139`, `integrity.go:57-68`). A mismatch, or an empty
    manifest row, refuses the load and returns an error naming the object. A
    missing digest is a refusal, never a skip. A test fails if a loader calls the
    kernel before it verifies (`trustboundary_test.go:72-92`).
@@ -381,8 +386,8 @@ agent [gRPC](glossary.md#grpc) channel that the synthetic [canary](glossary.md#c
 **On the agent.** Every flow is stamped with the agent's own tenant and its own
 registered `agent_id`. A flow whose source asserts a *foreign* tenant is
 refused, never forwarded and never silently rewritten, and the agent logs an
-error and drops it (`runtime.go:659-666`). A source-supplied `agent_id` is
-overwritten with the collector's own (`runtime.go:650-658`). The bus topic is
+error and drops it (`runtime.go:664-671`). A source-supplied `agent_id` is
+overwritten with the collector's own (`runtime.go:655-663`). The bus topic is
 `probectl.ebpf.flows`, or the tenant's siloed lane when `bus.namespace` is set
 (`emit.go:66-74`). The record key is the tenant key (`emit.go:100`).
 
@@ -458,7 +463,7 @@ limit (the broker's `message.max.bytes` defaults to 1 MiB), and it does so
 asynchronously, after `Publish` has already returned nil. Without a guard, the
 agent logged `ebpf flows emitted` with `dropped_total=0` while nothing reached
 the bus, and every downstream view went quietly blind. Two changes close that
-(`emit.go:30-39`, `runtime.go:888-921`):
+(`emit.go:30-39`, `runtime.go:893-926`):
 
 - A flush larger than `max_batch_bytes` is split into several `FlowBatch`
   records that together carry exactly the flush. A service edge names no agent,
@@ -491,7 +496,7 @@ measured CPU, memory and throughput figures live in
 | In-kernel maps | `conn_roles` holds 65,536 entries; `listeners` is an LRU hash of 16,384; the TLS scope and cgroup maps hold 4,096 each; `active_reads` holds 8,192. | `conn_role.h:30`, `l4flow.bpf.c:111`, `sslsniff.bpf.c:66,74,110` |
 | Locked memory | The loader removes the memlock rlimit; the unit sets `LimitMEMLOCK=infinity`. | `source_live_linux.go:146`, `probectl-ebpf-agent.service:33` |
 | systemd unit | `CPUQuota=100%`, `MemoryHigh=384M`, `MemoryMax=512M`, `TasksMax=128`. Deliberately looser, whole-unit ceilings for bare-metal hosts. | `probectl-ebpf-agent.service:40-45` |
-| Kubernetes container | requests 50m CPU and 64Mi memory, limits 500m CPU and 256Mi memory, from `resources` in the chart values. | `deploy/helm/probectl-agent/values.yaml:291-297` |
+| Kubernetes container | requests 50m CPU and 64Mi memory, limits 500m CPU and 256Mi memory, from `resources` in the chart values. | `deploy/helm/probectl-agent/values.yaml:293-299` |
 | Syscalls | `SystemCallFilter=@system-service bpf perf_event_open`, with mount, module, reboot, swap, ptrace and others denied. | `probectl-ebpf-agent.service:49-51` |
 
 The Kubernetes limits and the unit's caps serve the same principle: a host agent
@@ -511,7 +516,7 @@ sources sum those counters on flush and fold them into `dropped_total`
 (`l4flow.bpf.c:164`, `source_live_linux.go:253-260`).
 
 The flush log carries the roll-up and the reason labels
-(`runtime.go:921-947`): `dropped_total`, `drop_decode_failures_total`,
+(`runtime.go:926-952`): `dropped_total`, `drop_decode_failures_total`,
 `drop_l4_ring_buffer_full_total`, `drop_l7_ring_buffer_full_total`,
 `drop_l7_active_read_failures_total`, `drop_flow_queue_full_total`,
 `drop_l7_queue_full_total`, `drop_other_total`, plus `observed_total`,
@@ -519,7 +524,7 @@ The flush log carries the roll-up and the reason labels
 `l7_evicted_total`, `service_map_evicted_total`, `l7_manager_evicted_total` and
 `filtered_non_ipv4_total`. When only counters changed and there is no batch, the
 agent still logs `ebpf counters updated`, so an all-dropped window is visible
-(`runtime.go:837-841`).
+(`runtime.go:842-846`).
 
 **Delivery is observed the same way.** Every `ebpf flows emitted`
 line carries `publish_batches_total` (flushes the bus acknowledged),
@@ -762,7 +767,7 @@ The seccomp profile is declared on the agent container. The
 pod-level `Localhost` profile would have governed the installer too, and a fresh
 node that did not have the profile yet could never start the pod.
 Use `seccomp.type: Localhost` for the installed default-deny profile, or
-`RuntimeDefault` for the portable baseline (`values.yaml:266-276`). The
+`RuntimeDefault` for the portable baseline (`values.yaml:268-278`). The
 installer runs the agent image itself
 (`/usr/local/bin/app install-seccomp-profile`, which writes the profile
 atomically and refuses anything that is not a seccomp profile;

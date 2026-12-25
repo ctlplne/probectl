@@ -352,12 +352,17 @@ func newAgent(cfg *Config, b bus.Bus, log *slog.Logger, src Source, policy L7Pol
 	agg.ServiceMap().SetBounds(cfg.MaxServiceEdges, cfg.L7ConnIdleTTL)
 	l7man := l7.NewManager()
 	l7man.SetBounds(cfg.MaxL7Conns, cfg.L7ConnIdleTTL)
+	enricher := NewProcEnricher(cfg.ProcRoot)
+	if cfg.FixturePath == "" && !kernelProcessNumbers(cfg.ProcRoot) {
+		enricher.Foreign = true
+		log.Info("ebpf: flows name the process only, not its container or pod: this agent does not share the host's PID namespace, so process numbers mean something else here than in the kernel")
+	}
 	a := &Agent{
 		cfg:        cfg,
 		log:        log,
 		source:     src,
 		policy:     policy,
-		enricher:   NewProcEnricher(cfg.ProcRoot),
+		enricher:   enricher,
 		emitter:    emitter,
 		agg:        agg,
 		l7man:      l7man,

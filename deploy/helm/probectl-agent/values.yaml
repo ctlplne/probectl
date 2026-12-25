@@ -212,7 +212,9 @@ maxBatchBytes: 786432
 l7Capture:
   enabled: false
   consentTenant: ""
-  # Scope entries: pid:<n>, exe:/abs/path, or cgroup:/abs/cgroup-dir.
+  # Scope entries: pid:<n>, exe:/abs/path, or cgroup:/abs/cgroup-dir. On a
+  # node that is a container itself (kind, k3d) only cgroup: is taken, with a
+  # path under hostRoot: cgroup:/host/sys/fs/cgroup/...
   # Host-wide capture is not expressible; the template fails when enabled
   # without at least one scoped workload.
   scope: []

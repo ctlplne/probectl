@@ -56,13 +56,16 @@ func attachUprobeViaTracefs(libPath, symbol string, prog *cebpf.Program, ret boo
 	return att, nil
 }
 
-// Set the program on every descriptor before enabling any CPU. A failed ioctl
-// leaves cleanup to the caller, which closes every descriptor and the event.
+// activatePerfEvents has the program run on every CPU. The kernel keeps the programs of a trace event in one
+// list that all CPUs share, not one for each perf event: the program is set through the first descriptor, and
+// the kernel refuses the same program a second time with EEXIST. Switching on is per CPU, and comes after the
+// program. A failed ioctl leaves cleanup to the caller, which closes every descriptor and the event.
 func activatePerfEvents(fds, cpus []int, programFD int, ioctl func(int, uint, int) error) error {
-	for i, fd := range fds {
-		if err := ioctl(fd, unix.PERF_EVENT_IOC_SET_BPF, programFD); err != nil {
-			return fmt.Errorf("set BPF on CPU %d: %w", cpus[i], err)
-		}
+	if len(fds) == 0 {
+		return errors.New("no perf event to set the program on")
+	}
+	if err := ioctl(fds[0], unix.PERF_EVENT_IOC_SET_BPF, programFD); err != nil {
+		return fmt.Errorf("set BPF on CPU %d: %w", cpus[0], err)
 	}
 	for i, fd := range fds {
 		if err := ioctl(fd, unix.PERF_EVENT_IOC_ENABLE, 0); err != nil {

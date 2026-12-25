@@ -14,30 +14,43 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 )
 
-// captureWorkload holds this test's own TLS traffic, in a Pod of its own: two
-// clients of the same program and the same TLS library, under two names. The
-// tenant opts in the first name only. Each client stays connected long enough for
-// the agent to find it before it sends, and carries a canary in its query string.
+// captureWorkload holds this test's own TLS traffic, in a Pod of its own: a server and
+// two clients of the same program and the same TLS library, each in a container of its
+// own. The tenant opts in the container "orders" only, which asks every quarter of a
+// minute and stays connected long enough for the agent to find it before it sends. Its
+// neighbor "ledger" asks all the time and says how often. Both carry a canary in their
+// query string.
 const captureWorkload = `apiVersion: v1
 kind: Pod
 metadata: {name: shop, labels: {app: shop}}
 spec:
   containers:
-  - name: shop
-    image: %q
+  - name: server
+    image: %[1]q
     command: ["sh", "-c"]
     args:
     - |
-      cp /usr/bin/openssl /tmp/server && cp /usr/bin/openssl /tmp/unscoped
       openssl req -x509 -newkey rsa:2048 -nodes -subj /CN=shop -keyout /tmp/key -out /tmp/cert -days 1
-      /tmp/server s_server -accept 8443 -cert /tmp/cert -key /tmp/key -www >/dev/null &
-      call() { while :; do { sleep 14; printf 'GET /%%s/42?card=%s HTTP/1.1\r\nHost: shop\r\n\r\n' "$2"; sleep 3; } | "$1" s_client -connect 127.0.0.1:8443 -quiet >/dev/null 2>&1; done; }
-      call /tmp/unscoped ledger & call /usr/bin/openssl orders
+      exec openssl s_server -accept 8443 -cert /tmp/cert -key /tmp/key -www >/dev/null
+  - name: orders
+    image: %[1]q
+    command: ["sh", "-c"]
+    args:
+    - |
+      while :; do { sleep 14; printf 'GET /items/42?card=%[2]s HTTP/1.1\r\nHost: shop\r\n\r\n'; sleep 3; } | openssl s_client -connect 127.0.0.1:8443 -quiet >/dev/null 2>&1; done
+  - name: ledger
+    image: %[1]q
+    command: ["sh", "-c"]
+    args:
+    - |
+      while :; do { printf 'GET /ledger/42?card=%[2]s HTTP/1.1\r\nHost: shop\r\n\r\n'; sleep 0.3; } | openssl s_client -connect 127.0.0.1:8443 -quiet 2>/dev/null | grep -q '^HTTP/1.0 200' && echo asked; done
 `
 
 const captureCanary = "e2ecanary4111"
@@ -62,8 +75,9 @@ func (c *cluster) posture(t *testing.T, reader api) (p capturePosture) {
 	return p
 }
 
-// capturedPrograms are the sources of the tenant's edges that carry parsed calls.
-func capturedPrograms(t *testing.T, reader api) (sources []string) {
+// capturedCalls are the protocols of the tenant's edges that carry parsed calls. The
+// preview names no program and no peer of a captured call (docs/ebpf-l7-capture.md).
+func capturedCalls(t *testing.T, reader api) (protocols []string) {
 	t.Helper()
 	var service struct {
 		Items []struct {
@@ -74,16 +88,28 @@ func capturedPrograms(t *testing.T, reader api) (sources []string) {
 	reader.json(t, http.StatusOK, http.MethodGet, "/v1/ebpf/service-map?limit=1000", nil, &service)
 	for _, edge := range service.Items {
 		if edge.L7Protocol != "" {
-			sources = append(sources, edge.Source+" "+edge.L7Protocol)
+			protocols = append(protocols, edge.L7Protocol)
 		}
 	}
-	return sources
+	return protocols
 }
 
-// proveCaptureConsent proves who decides about TLS capture through the shipped chart
-// and image (docs/ebpf-l7-capture.md): the tenant's floor refuses an agent that asks
-// for more, only the tenant's own admin raises it, and a tenant that never asked is
-// untouched. It adds no capture code; it turns on what ships, for traffic this test
+// callsRead is how many calls the running agent has read since it started, by its own log.
+func (c *cluster) callsRead(t *testing.T) (total int) {
+	t.Helper()
+	for _, count := range regexp.MustCompile(`"l7_total":(\d+)`).FindAllStringSubmatch(c.kubectl(t, "-n", agentsSpace, "logs", c.agentPod(t)), -1) {
+		total, _ = strconv.Atoi(count[1])
+	}
+	return total
+}
+
+// proveCaptureConsent proves consented TLS capture through the shipped chart and image
+// on a real kernel with several CPUs (docs/ebpf-l7-capture.md): the tenant's floor
+// refuses an agent that asks for more, only the tenant's own admin raises it, one
+// container's calls are then read and no other's, and a tenant that never asked is
+// untouched. A kind node is a container itself, so naming a program there is refused
+// (DPR-1309); TestLiveScopedCaptureWithTheChartsPrivileges proves that form on a kernel
+// of its own. It adds no capture code; it turns on what ships, for traffic this test
 // makes itself.
 func proveCaptureConsent(t *testing.T, r *release, reg registry, digest string, red, blue *cluster) {
 	const space = "shop"
@@ -109,8 +135,8 @@ func proveCaptureConsent(t *testing.T, r *release, reg registry, digest string, 
 	reader, blueReader := r.as(t, red.tenant, red.email, scopes), r.as(t, blue.tenant, blue.email, scopes)
 	t.Cleanup(func() {
 		if t.Failed() {
-			out, _ := exec.Command("kubectl", "--kubeconfig", red.kubeconfig, "-n", space, "logs", "shop", "--tail=20").CombinedOutput()
-			t.Logf("---- workload ----\n%s\n---- posture ----\n%+v\n---- captured ----\n%v", out, red.posture(t, reader), capturedPrograms(t, reader))
+			out, _ := exec.Command("kubectl", "--kubeconfig", red.kubeconfig, "-n", space, "logs", "shop", "--all-containers", "--tail=5").CombinedOutput()
+			t.Logf("---- workload ----\n%s\n---- posture ----\n%+v\n---- captured ----\n%v", out, red.posture(t, reader), capturedCalls(t, reader))
 		}
 	})
 	red.capture = map[string]any{"enabled": true, "consentTenant": red.tenant, "scope": []string{"exe:/usr/bin/openssl"}, "redaction": "full"}
@@ -122,7 +148,7 @@ func proveCaptureConsent(t *testing.T, r *release, reg registry, digest string, 
 		p := red.posture(t, reader)
 		return p.Enabled && p.State == "refused_floor" && !p.Active
 	})
-	if captured := capturedPrograms(t, reader); len(captured) != 0 {
+	if captured := capturedCalls(t, reader); len(captured) != 0 {
 		t.Fatalf("calls were captured before the tenant allowed it: %v", captured)
 	}
 
@@ -136,36 +162,56 @@ func proveCaptureConsent(t *testing.T, r *release, reg registry, digest string, 
 	time.Sleep(31 * time.Second)
 	red.kubectl(t, "-n", agentsSpace, "rollout", "restart", "daemonset/agent-probectl-agent")
 	red.kubectl(t, "-n", agentsSpace, "rollout", "status", "daemonset/agent-probectl-agent", "--timeout=3m")
-	waitFor(t, "red's agent to accept the raised floor", 2*time.Minute, func() bool {
+	// Process numbers mean something else on this node than in the kernel, so a program
+	// named by its path would be another one there.
+	waitFor(t, "red's agent to refuse a program named by its path", 2*time.Minute, func() bool {
 		r.running()
 		p := red.posture(t, reader)
-		return p.EffectiveMode == "full" && (p.Active && p.State == "capturing" || p.State == "attach_failed")
+		return p.State == "attach_failed" && !p.Active
 	})
-	read := "one opted-in program's calls were read inside its own TLS library, and a second program on that library was not"
-	if red.posture(t, reader).Active {
-		waitFor(t, "the opted-in program's calls in red's service map", 3*time.Minute, func() bool {
-			r.running()
-			return strings.Contains(strings.Join(capturedPrograms(t, reader), "\n"), "openssl http1")
-		})
-		for _, source := range capturedPrograms(t, reader) {
-			if !strings.Contains(source, "openssl") || !strings.HasPrefix(source, "k8s-pod:") {
-				t.Fatalf("a program outside the scope was captured: %s", source)
-			}
-		}
-	} else {
-		// A known problem of this release on nodes with several CPUs (the guide's
-		// failure modes): the agent says so and captures nothing.
-		read = "NOT PROVEN: reading calls, because the agent could not attach to the TLS library here"
-		if captured := capturedPrograms(t, reader); len(captured) != 0 {
-			t.Fatalf("an agent that could not attach reports calls: %v", captured)
-		}
+	if agent := red.kubectl(t, "-n", agentsSpace, "logs", red.agentPod(t)); !strings.Contains(agent, "name the workload with cgroup:/abs/path instead") {
+		t.Fatalf("the refusal does not say what to do:\n%s", agent)
+	}
+
+	// The container "orders" is a cgroup, and that means the same everywhere.
+	id := strings.TrimPrefix(strings.TrimSpace(red.kubectl(t, "-n", space, "get", "pod", "shop", "-o",
+		`jsonpath={.status.containerStatuses[?(@.name=="orders")].containerID}`)), "containerd://")
+	dir := strings.TrimSpace(runCmdOutput(t, r.root, nil, "docker", "exec", red.node+"-control-plane", "sh", "-c",
+		"cd /sys/fs/cgroup && find . -type d -name 'cri-containerd-"+id+".scope'"))
+	if len(id) != 64 || !strings.HasPrefix(dir, "./") || strings.Contains(dir, "\n") {
+		t.Fatalf("the container %q has no single cgroup: %q", id, dir)
+	}
+	red.capture["scope"] = []string{"cgroup:/host/sys/fs/cgroup/" + strings.TrimPrefix(dir, "./")}
+	red.install(t, digest)
+	waitFor(t, "red's agent to capture under the raised floor", 2*time.Minute, func() bool {
+		r.running()
+		p := red.posture(t, reader)
+		return p.Active && p.State == "capturing" && p.EffectiveMode == "full"
+	})
+	asked := func() int {
+		return strings.Count(red.kubectl(t, "-n", space, "logs", "shop", "-c", "ledger"), "asked")
+	}
+	before := asked()
+	waitFor(t, "the opted-in container's calls in red's service map", 3*time.Minute, func() bool {
+		r.running()
+		return slices.Contains(capturedCalls(t, reader), "http1") && red.callsRead(t) >= 2
+	})
+	waitFor(t, "its neighbor to have asked a hundred times", 3*time.Minute, func() bool { return asked()-before >= 100 })
+	if read := red.callsRead(t); read > 40 {
+		t.Fatalf("the agent read %d calls while the opted-in container made a few and its neighbor %d: a container outside the scope was captured", read, asked()-before)
+	}
+
+	// The chart grants CAP_BPF and CAP_PERFMON, which leaves one way to attach. It is the
+	// way that failed on every node with more than one CPU (DPR-1130).
+	if agent := red.kubectl(t, "-n", agentsSpace, "logs", red.agentPod(t)); !strings.Contains(agent, `"mechanism":"tracefs"`) {
+		t.Fatalf("the agent did not attach through tracefs, so this run does not prove that way:\n%s", agent)
 	}
 
 	// Blue never consented: its agent captures nothing and it sees nothing of red's.
 	if p := blue.posture(t, blueReader); p.Enabled || p.Active {
 		t.Fatalf("blue's agent captures without consent: %+v", p)
 	}
-	if captured := capturedPrograms(t, blueReader); len(captured) != 0 {
+	if captured := capturedCalls(t, blueReader); len(captured) != 0 {
 		t.Fatalf("CROSS-TENANT ACCESS: blue sees captured calls: %v", captured)
 	}
 
@@ -191,7 +237,7 @@ func proveCaptureConsent(t *testing.T, r *release, reg registry, digest string, 
 		t.Fatalf("the audit trail misses the consent or the capture: %v", seen)
 	}
 	// Nothing of the request's query string is kept, not even in full mode.
-	raw, _ := json.Marshal(capturedPrograms(t, reader))
+	raw, _ := json.Marshal(capturedCalls(t, reader))
 	logs := runCmdOutput(t, r.root, nil, "docker", "logs", r.project+"-control")
 	for where, text := range map[string]string{"audit trail": string(body), "service map": string(raw), "control plane's log": logs} {
 		if strings.Contains(text, captureCanary) {
@@ -199,5 +245,5 @@ func proveCaptureConsent(t *testing.T, r *release, reg registry, digest string, 
 		}
 	}
 	red.capture = nil
-	t.Logf("capture consent PASS: refused above the default floor, allowed only by the tenant's own admin, audited, and stopped when the floor tightened; blue was untouched. %s", read)
+	t.Logf("consented capture PASS: refused above the default floor, allowed only by the tenant's own admin and audited; a program named by its path was refused on this nested node; one opted-in container's HTTP calls were read inside its own TLS library, a busier neighbor on that library was not; blue saw nothing; the capture stopped when the floor tightened")
 }

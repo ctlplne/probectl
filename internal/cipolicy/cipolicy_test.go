@@ -659,11 +659,12 @@ func TestArm64EBPFKernelMatrixRequiresLiveKVM(t *testing.T) {
 // TestEBPFKernelMatrixBootsEnoughMemory closes DPR-402: at vimto's default
 // 128M the 5.15 guest was SIGKILLed during the non-root attach, which runs a
 // second copy of the test binary. The matrix boots 256M, the same size as the
-// local reproduction lane.
+// local reproduction lane. Both boot two CPUs: with vimto's one, an attach that
+// fails at the second CPU looked fine here for two weeks (DPR-1130).
 func TestEBPFKernelMatrixBootsEnoughMemory(t *testing.T) {
 	ci := readWorkflow(t, "ci.yml")
-	if !strings.Contains(ci, `vimto -memory size=256M -kernel ${{ matrix.image }}`) {
-		t.Error("ci.yml ebpf-kernel-matrix must boot vimto with -memory size=256M (DPR-402)")
+	if !strings.Contains(ci, `vimto -memory size=256M -smp cpus=2 -kernel ${{ matrix.image }}`) {
+		t.Error("ci.yml ebpf-kernel-matrix must boot vimto with -memory size=256M and -smp cpus=2 (DPR-402, DPR-1130)")
 	}
 	lane, err := os.ReadFile(filepath.Join(repoRoot(t), "scripts", "ebpf-kernel-lane.sh"))
 	if err != nil {
@@ -671,6 +672,9 @@ func TestEBPFKernelMatrixBootsEnoughMemory(t *testing.T) {
 	}
 	if !strings.Contains(string(lane), `PROBECTL_EBPF_LANE_MEMORY:-size=256M`) {
 		t.Error("scripts/ebpf-kernel-lane.sh must default to the matrix's 256M (DPR-402)")
+	}
+	if !strings.Contains(string(lane), "vimto -memory $memory -smp cpus=2 ") {
+		t.Error("scripts/ebpf-kernel-lane.sh must boot two CPUs like the matrix (DPR-1130)")
 	}
 }
 

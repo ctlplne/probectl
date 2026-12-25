@@ -636,10 +636,10 @@ and sees it refused; the same record on the tenant lane is stored.
 `make test-isolation` runs `go test -tags=isolation -race -count=1 -timeout
 60m ./...` ([`Makefile:179-180`](../Makefile)). Continuous integration (CI)
 runs it in the job `cross-tenant-isolation`
-([`ci.yml:1464`](../.github/workflows/ci.yml)), step "Cross-tenant isolation
+([`ci.yml:1466`](../.github/workflows/ci.yml)), step "Cross-tenant isolation
 tests", with `PROBECTL_TEST_REQUIRE_SERVICES=1` so a missing Postgres or
 ClickHouse fails the job instead of skipping
-([`ci.yml:1573-1578`](../.github/workflows/ci.yml)). These tests need a real
+([`ci.yml:1575-1580`](../.github/workflows/ci.yml)). These tests need a real
 stack. The `-tags=isolation` run compiles only tests tagged `isolation`
 (directly or as one side of an `||`). Tests tagged only `integration` run in
 the separate integration lane.

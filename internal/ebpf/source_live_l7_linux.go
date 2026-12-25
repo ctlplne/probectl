@@ -131,6 +131,9 @@ func newLiveL7Source(cfg *Config, log *slog.Logger) (L7Source, error) {
 	if err := checkScopePrivilege(scope, effectiveCaps().has(capSysPtrace)); err != nil {
 		return nil, err
 	}
+	if err := checkScopeNumbers(scope, kernelProcessNumbers(cfg.ProcRoot)); err != nil {
+		return nil, err
+	}
 	s := &liveL7Source{
 		cfg: cfg, scope: scope, log: log,
 		exePIDs:    map[uint32]struct{}{},

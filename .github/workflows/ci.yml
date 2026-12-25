@@ -1236,8 +1236,10 @@ jobs:
           # 256M, not vimto's default 128M (DPR-402): TestLiveNonRootL4Attach runs a
           # second copy of the test binary beside the first, and in 128M the 5.15
           # guest was SIGKILLed mid-test ("exec: guest: signal: killed"). The local
-          # lane (scripts/ebpf-kernel-lane.sh) uses the same size.
-          env ${{ matrix.env_extra }} CGO_ENABLED=0 go test -tags ebpf -exec "$(go env GOPATH)/bin/vimto -memory size=256M -kernel ${{ matrix.image }} -sudo exec --" -run '${{ matrix.run }}' -count=1 -v ./internal/ebpf/
+          # lane (scripts/ebpf-kernel-lane.sh) uses the same size. Two CPUs, not
+          # vimto's one: what the agent does for each CPU is not tested on one, and
+          # TestLiveTracefsProbeRunsOnEveryCPU refuses to run there (DPR-1130).
+          env ${{ matrix.env_extra }} CGO_ENABLED=0 go test -tags ebpf -exec "$(go env GOPATH)/bin/vimto -memory size=256M -smp cpus=2 -kernel ${{ matrix.image }} -sudo exec --" -run '${{ matrix.run }}' -count=1 -v ./internal/ebpf/
 
   ebpf-image-live:
     needs: action-pins

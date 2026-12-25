@@ -41,7 +41,7 @@ Run these before any alert-specific step. They separate "probectl is unhealthy" 
 
 ## The alerts
 
-The numbers in parentheses are the default values of the named Helm keys, from [`values.yaml`](../../deploy/helm/probectl/values.yaml) lines 568-596 (agent chart: [`values.yaml`](../../deploy/helm/probectl-agent/values.yaml) lines 374-375). Keys ending in `For` set the `for:` duration.
+The numbers in parentheses are the default values of the named Helm keys, from [`values.yaml`](../../deploy/helm/probectl/values.yaml) lines 568-596 (agent chart: [`values.yaml`](../../deploy/helm/probectl-agent/values.yaml) lines 376-377). Keys ending in `For` set the `for:` duration.
 
 | Alert | Severity | Component | Fires when | Thresholds (default) |
 | --- | --- | --- | --- | --- |
@@ -225,7 +225,7 @@ This alert comes from the agent chart, not the control-plane chart, and it reads
 
 **What to check.** Read the agent log for the failure text. Typical causes are a control-plane API (`controlPlane.apiURL`) that the agent cannot reach or whose certificate does not chain to `server-ca.pem`, a revoked identity, and an identity directory the agent cannot write *(the last two are unverified here: no test or code comment names them as causes)* ([`values.yaml`](../../deploy/helm/probectl-agent/values.yaml) lines 160-180).
 
-**After expiry.** A new mTLS handshake may fail; an existing connection can continue until it reconnects. When the policy channel fails, a capture that starts afterward cannot record its posture, so consented layer 7 ([L7](../glossary.md#l4-and-l7)) capture is refused and `probectl_ebpf_l7_capture_channel_refused` is `1` ([`runtime.go`](../../internal/ebpf/runtime.go) lines 390-435). A running headers or full capture detaches after three consecutive failed policy checks, while metadata or length capture may continue ([`l7floor.go`](../../internal/ebpf/l7floor.go) lines 257-299). Layer 4 flows continue. If renewal cannot recover after expiry, re-register the collector with `POST /v1/collectors/register` and `plane=ebpf`, then update the identity Secret. [eBPF L7 capture](../ebpf-l7-capture.md) describes the channel.
+**After expiry.** A new mTLS handshake may fail; an existing connection can continue until it reconnects. When the policy channel fails, a capture that starts afterward cannot record its posture, so consented layer 7 ([L7](../glossary.md#l4-and-l7)) capture is refused and `probectl_ebpf_l7_capture_channel_refused` is `1` ([`runtime.go`](../../internal/ebpf/runtime.go) lines 395-440). A running headers or full capture detaches after three consecutive failed policy checks, while metadata or length capture may continue ([`l7floor.go`](../../internal/ebpf/l7floor.go) lines 257-299). Layer 4 flows continue. If renewal cannot recover after expiry, re-register the collector with `POST /v1/collectors/register` and `plane=ebpf`, then update the identity Secret. [eBPF L7 capture](../ebpf-l7-capture.md) describes the channel.
 
 ## Tuning
 
