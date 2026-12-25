@@ -7,6 +7,7 @@
 #   ./scripts/server.sh setup            answer the questions again: name, certificate, sign-in, administrator
 #   ./scripts/server.sh status           what runs, until when the certificate is valid, how much room is left
 #   ./scripts/server.sh user add EMAIL   an account on this server (also: user password EMAIL, user remove EMAIL, user list)
+#   ./scripts/server.sh mail             the mail server that carries alerts and reports; sends a message to try it
 #   ./scripts/server.sh device-login NAME   what the server signs in to your routers and switches with (SNMP or gNMI)
 #   ./scripts/server.sh cli ...          the command line, such as: cli test list
 #   ./scripts/server.sh license FILE     use a license file
@@ -34,20 +35,29 @@ cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 env_file=deploy/compose/.env
 people=deploy/compose/accounts.tsv # email, ID and password hash of the accounts made here
 logins=deploy/compose/devices.env  # what the device collector signs in to devices with
+others=deploy/compose/control.env  # any other setting of the control plane: docs/configuration.md
 tenant=00000000-0000-0000-0000-000000000001
 tools=postgres:16@sha256:4b7183ac05f8ef417db21fd72d71047a4238340c261d3cc3ddb6d579ab5071ae # has bash, coreutils and bcrypt; the stack runs it anyway
 export COMPOSE_IGNORE_ORPHANS=1 # some parts are started by files of their own
 
 say() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
-die() { printf 'server: %s\n' "$*" >&2; exit 1; }
+die() { said=1; printf 'server: %s\n' "$*" >&2; exit 1; }
+# unforeseen: a command that fails ends this script with that command's own words, and they name no way on.
+unforeseen() {
+  [ "$1" -ne 0 ] && [ -z "${said:-}" ] || return 0
+  printf '\n%s\n' "server: this did not finish. The lines above say what went wrong." >&2
+  echo "  $me       tries again and goes on where it stopped. Your data is kept" >&2
+  echo "  Still stuck? Look for it, or tell us: https://github.com/ctlplne/probectl/issues" >&2
+}
 hex() { od -An -v -N"$1" -tx1 /dev/urandom | tr -d ' \n'; } # hex BYTES: that many random ones
 saved() { sed -n "s/^$1=//p" "${2:-$env_file}" 2>/dev/null | tail -1 | sed "s/^'\(.*\)'$/\1/" || true; }
-# put KEY VALUE: writes a setting, over the one that is there. In single quotes Compose takes a value as it is.
+# put KEY VALUE [FILE]: writes a setting, over the one that is there. In single quotes Compose takes a value as it is.
 put() {
+  local file="${3:-$env_file}"
   case "$2" in *\'* | *$'\n'*) die "$1 cannot hold a quote or a line break" ;; esac
-  touch "$env_file" && chmod 600 "$env_file"
-  { grep -v "^$1=" "$env_file" || true; printf "%s='%s'\n" "$1" "$2"; } > "$env_file.new"
-  mv "$env_file.new" "$env_file"
+  touch "$file" && chmod 600 "$file"
+  { grep -v "^$1=" "$file" || true; printf "%s='%s'\n" "$1" "$2"; } > "$file.new"
+  mv "$file.new" "$file"
 }
 keep() { [ -n "$(saved "$1")" ] || put "$1" "$2"; } # makes it once
 # ask QUESTION DEFAULT: the answer, from the person at the terminal.
@@ -283,6 +293,49 @@ device_login() {
   printf '\nThe server signs in to devices with "%s" now. Find them in the console: Planes, Device, Discover devices.\n' "$name"
 }
 
+# ---- mail -------------------------------------------------------------------
+
+# mail [--server HOST:PORT --from ADDRESS --user NAME]: who carries the messages of alerts and reports.
+mail() {
+  local server='' from='' user='' password="${PROBECTL_ALERT_SMTP_PASSWORD:-}" to mode=starttls why
+  local how="$me mail --server mail.example.com:587 --from probectl@example.com [--user NAME]"
+  while [ $# -gt 0 ]; do
+    [ $# -gt 1 ] || die "$1 needs a value: $how"
+    case "$1" in --server) server="$2" ;; --from) from="$2" ;; --user) user="$2" ;; *) die "I do not know $1: $how" ;; esac
+    shift 2
+  done
+  to="$(saved PROBECTL_SERVER_ADMIN)"
+  if [ -z "$server$from" ]; then
+    { : < /dev/tty; } 2>/dev/null || die "there is no terminal to ask at. Give the answers with the command, and a password as PROBECTL_ALERT_SMTP_PASSWORD:
+  $how"
+    server="$(ask "Your mail server, with its port" "$(saved PROBECTL_ALERT_SMTP_ADDR "$others")")"
+    from="$(saved PROBECTL_ALERT_SMTP_FROM "$others")"; from="$(ask "The sender of the messages" "${from:-probectl@${to#*@}}")"
+    user="$(ask "The user there (Enter: it wants none)" "$(saved PROBECTL_ALERT_SMTP_USERNAME "$others")")"
+    if [ -n "$user" ]; then read -r -s -p "Its password (it is not shown): " password < /dev/tty > /dev/tty 2>&1; echo > /dev/tty; fi
+  fi
+  [[ "$server" =~ ^[A-Za-z0-9.-]+(:[0-9]+)?$ ]] || die "'$server' is not a mail server. Give its name and port: mail.example.com:587"
+  [[ "$server" == *:* ]] || server="$server:587"
+  [ "${server##*:}" != 465 ] || mode=implicit # there the connection is encrypted from its first byte
+  [[ "$from" == ?*@?* ]] || die "'$from' is not an email address. --from is the sender of the messages"
+  [ -z "$user" ] || [ -n "$password" ] || die "the password of $user is missing. Set PROBECTL_ALERT_SMTP_PASSWORD for this command"
+  [ -n "$user" ] || password=
+  put PROBECTL_ALERT_SMTP_ADDR "$server" "$others"
+  put PROBECTL_ALERT_SMTP_TLS_MODE "$mode" "$others"
+  put PROBECTL_ALERT_SMTP_FROM "$from" "$others"
+  put PROBECTL_ALERT_SMTP_USERNAME "$user" "$others"
+  put PROBECTL_ALERT_SMTP_PASSWORD "$password" "$others"
+  running || { echo "Saved. It takes effect with the next start: $me"; return; }
+  stack --progress quiet up -d --no-deps control || not_started
+  wait_ready || not_started
+  if (bash scripts/server.sh cli alert test-channel --body '{"channel":{"type":"email","to":["'"$to"'"]}}') >/dev/null 2>&1; then
+    printf '\nA message to try it out is on its way to %s. Now choose who hears of what: Alerts, Notification channels.\n' "$to"
+  else
+    why="$("${project[@]}" logs --no-log-prefix --since 3m control 2>/dev/null | grep -F 'alert delivery failed' | tail -1 | sed -nE 's/.*"error":"(([^"\\]|\\.)*)".*/\1/p' | sed 's/\\"/"/g')"
+    die "the message to $to did not get through: ${why:-the reason is in $me logs control}
+The settings are saved. Give others with $me mail"
+  fi
+}
+
 # ---- start ------------------------------------------------------------------
 
 need_tools() { docker image inspect "$tools" >/dev/null 2>&1 || docker pull -q "$tools" >/dev/null || die "could not download $tools. Check the connection and run it again."; }
@@ -493,8 +546,11 @@ docker compose version >/dev/null 2>&1 || die "Docker Compose v2 is needed (the 
 [ -z "${PROBECTL_IMAGE:-}" ] || release=
 
 case "$command" in
-up) start "$@" ;;
+up)
+  trap 'unforeseen $?' EXIT
+  start "$@" ;;
 setup)
+  trap 'unforeseen $?' EXIT
   setup "$@"
   start ;;
 status)
@@ -534,6 +590,9 @@ cli)
   terminal=(); [ ! -t 0 ] || [ ! -t 1 ] || terminal=(-t)
   PROBECTL_API_TOKEN="$(saved PROBECTL_SERVER_CLI_TOKEN)" exec docker run --rm -i ${terminal[@]+"${terminal[@]}"} --network probectl_probectl \
     -v probectl_certs:/certs:ro -e PROBECTL_API_TOKEN -e PROBECTL_API_URL=https://control:8443 -e PROBECTL_CA_FILE=/certs/ca.crt "$tool" "$@" ;;
+mail)
+  [ -n "$(saved PROBECTL_SERVER_NAME)" ] || die "it is not set up here. Start with: $me"
+  mail "$@" ;;
 device-login)
   [ -n "$(saved PROBECTL_SERVER_NAME)" ] || die "it is not set up here. Start with: $me"
   device_login "${1:-}" ;;

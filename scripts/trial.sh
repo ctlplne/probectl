@@ -72,7 +72,7 @@ remake_sites() {
 }
 
 say() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
-die() { printf 'trial: %s\n' "$*" >&2; exit 1; }
+die() { said=1; printf 'trial: %s\n' "$*" >&2; exit 1; }
 # The release whose finished images belong to these files, or nothing. A download of a release names it
 # in a file, and a clean checkout at a release's tag is that release. Every other checkout builds its own
 # code. PROBECTL_TRIAL_RELEASE=0.7.11 asks for that release, and with nothing after the = for a build.
@@ -99,6 +99,14 @@ not_started() {
   "${project[@]}" logs --no-log-prefix --tail 20 control 2>/dev/null | cut -c1-600 | uniq | tail -5 >&2
   [ ! -f deploy/compose/trial.env ] || echo "trial: your own settings are in $PWD/deploy/compose/trial.env" >&2
   die "probectl did not start. Above is what it said last. All of it: docker compose -p probectl-eval logs control"
+}
+# unforeseen: a command that fails ends this script with that command's own words, and they name no way on.
+unforeseen() {
+  [ "$1" -ne 0 ] && [ -z "${said:-}" ] || return 0
+  printf '\n%s\n' "trial: this did not finish. The lines above say what went wrong." >&2
+  echo "  $me       tries again and goes on where it stopped. Your data is kept" >&2
+  echo "  $me down  removes the trial and everything it stored, for a new start" >&2
+  echo "  Still stuck? Look for it, or tell us: https://github.com/ctlplne/probectl/issues" >&2
 }
 saved() { sed -n "s/^$1=//p" "${2:-$env_file}" 2>/dev/null | tail -1 | tr -d "'"; }
 keep() { [ -n "$(saved "$1")" ] || printf "%s='%s'\n" "$1" "$2" >> "$env_file"; }
@@ -239,6 +247,7 @@ case "$command" in
   browser | samples) running control || die "the trial is not running. Start it with $me" ;;
   *) sed -n '3,13p' "$0" | sed "s/^# \{0,1\}//; s#\./scripts/trial\.sh#$me#"; exit 2 ;;
 esac
+trap 'unforeseen $?' EXIT
 command -v openssl >/dev/null || die "openssl is needed to make this trial's secrets."
 # The samples are started by a file of their own. Without this, every other start warns of them as orphans.
 export COMPOSE_IGNORE_ORPHANS=1

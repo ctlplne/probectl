@@ -193,6 +193,69 @@ func TestAServerUsesACompanysSignIn(t *testing.T) {
 	}
 }
 
+// TestAServerSendsMail: alerts by mail and the weekly report need a mail server, and the first server guide named
+// neither the settings for it nor the file they belong to (DPR-1343).
+func TestAServerSendsMail(t *testing.T) {
+	docker := `case "$*" in
+"compose version"*|"info"*) ;;
+*"ps -q --status running control"*) echo c1 ;;
+*"ps -aq control"*) echo c1 ;;
+"inspect "*) echo "healthy 0" ;;
+*"mcp-token"*) echo tok ;;
+*"bootstrap-admin"*) echo "(user 11111111-1111-1111-1111-111111111111)" ;;
+*"image inspect"*RepoDigests*) echo "ghcr.io/ctlplne/probectl@sha256:aa" ;;
+*"test-channel"*) echo "$*" >> "$0.calls"; [ ! -e "$0.refuses" ] ;;
+*" logs "*) echo '{"level":"WARN","msg":"alert delivery failed; skipping","type":"email","error":"the mail server mail.example.com:25 offers no encryption (STARTTLS), and probectl sends nothing without it"}' ;;
+esac
+`
+	run, folder := serverCopy(t, docker, map[string]string{"PROBECTL_ALERT_SMTP_PASSWORD": "p w"})
+	settings := filepath.Join(folder, "deploy", "compose", ".env")
+	if err := os.WriteFile(settings, []byte("PROBECTL_SERVER_NAME='probectl.example.com'\nPROBECTL_SERVER_ADMIN='you@example.com'\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	own := filepath.Join(folder, "deploy", "compose", "control.env")
+	if err := os.WriteFile(own, []byte("PROBECTL_LOG_LEVEL='debug'\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := run("mail", "--server", "mail.example.com:465", "--from", "probectl@example.com", "--user", "robot")
+	if err != nil || !strings.Contains(out, "on its way to you@example.com") {
+		t.Fatalf("mail: %v\n%s", err, out)
+	}
+	raw, _ := os.ReadFile(own)
+	for _, want := range []string{
+		"PROBECTL_LOG_LEVEL='debug'", "PROBECTL_ALERT_SMTP_ADDR='mail.example.com:465'", "PROBECTL_ALERT_SMTP_TLS_MODE='implicit'",
+		"PROBECTL_ALERT_SMTP_FROM='probectl@example.com'", "PROBECTL_ALERT_SMTP_USERNAME='robot'", "PROBECTL_ALERT_SMTP_PASSWORD='p w'",
+	} {
+		if !strings.Contains(string(raw), want+"\n") {
+			t.Errorf("control.env lacks %s:\n%s", want, raw)
+		}
+	}
+	if strings.Contains(out, "p w") {
+		t.Errorf("the password was printed:\n%s", out)
+	}
+	if calls, _ := os.ReadFile(filepath.Join(folder, "bin", "docker.calls")); !strings.Contains(string(calls), `"to":["you@example.com"]`) {
+		t.Errorf("the message to try it out went elsewhere: %s", calls)
+	}
+
+	// A server that refuses says why, and a password of before is not kept for a server that wants none.
+	if err := os.WriteFile(filepath.Join(folder, "bin", "docker.refuses"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err = run("mail", "--server", "mail.example.com:25", "--from", "probectl@example.com")
+	if err == nil || !strings.Contains(out, "offers no encryption (STARTTLS)") {
+		t.Errorf("a refused message must say why: %v\n%s", err, out)
+	}
+	raw, _ = os.ReadFile(own)
+	if !strings.Contains(string(raw), "PROBECTL_ALERT_SMTP_PASSWORD=''\n") || !strings.Contains(string(raw), "PROBECTL_ALERT_SMTP_TLS_MODE='starttls'\n") {
+		t.Errorf("control.env after another server without a user:\n%s", raw)
+	}
+	for _, wrong := range [][]string{{"--server", "mail server"}, {"--server", "mail.example.com", "--from", "probectl"}, {"--from"}} {
+		if out, err := run(append([]string{"mail"}, wrong...)...); err == nil || !strings.Contains(out, "server: ") {
+			t.Errorf("mail %q was taken: %v\n%s", wrong, err, out)
+		}
+	}
+}
+
 // TestAServersKeysGoToATerminalOnly: in a file or a log they would lie beside the backups that they open.
 func TestAServersKeysGoToATerminalOnly(t *testing.T) {
 	run, folder := serverCopy(t, serverDocker, nil)

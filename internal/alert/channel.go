@@ -229,7 +229,7 @@ func (s *SMTPSender) send(ctx context.Context, to []string, write func(io.Writer
 
 	if s.mode == SMTPStartTLS {
 		if ok, _ := c.Extension("STARTTLS"); !ok {
-			return fmt.Errorf("smtp: server %s does not offer STARTTLS — refusing plaintext mail transport (guardrail 12)", s.addr)
+			return fmt.Errorf("the mail server %s offers no encryption (STARTTLS), and probectl sends nothing without it", s.addr)
 		}
 		if err := c.StartTLS(tlsCfg); err != nil {
 			return fmt.Errorf("smtp: starttls: %w", err)

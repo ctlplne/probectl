@@ -985,6 +985,9 @@ export const es: Catalog = {
   'router.removeTitle': '¿Dejar de aceptar el flujo de este router?',
   'router.removeBody':
     'En un minuto los colectores rechazan lo que envía {name}. Los registros que llegaron se conservan. Un colector que nombra al router en su propio archivo sigue aceptando su flujo.',
+  'router.noBus.title': 'Esta instalación no puede recibir registros de flujo',
+  'router.noBus.body':
+    'Un colector de flujo los pasa por un bus de mensajes. Este servidor tiene su bus en su propia memoria, donde ningún otro programa llega. La instalación para un servidor (server.sh) trae un bus y un colector. En cualquier otra, ponga primero PROBECTL_BUS_MODE en nats o kafka.',
   'router.noCollector.title': 'Primero hace falta un colector de flujo',
   'router.noCollector.body':
     'Es un programa pequeño cerca de sus routers. Le envían sus registros y él los pasa aquí.',
@@ -1837,7 +1840,7 @@ export const es: Catalog = {
   'notify.recipients': 'Direcciones de correo',
   'notify.recipients.hint': 'Separe varias con comas.',
   'notify.recipients.notReady':
-    'Este servidor aún no puede enviar correo. Su operador define PROBECTL_ALERT_SMTP_ADDR.',
+    'Este servidor aún no puede enviar correo. Su operador le da un servidor de correo: ./server.sh mail, o PROBECTL_ALERT_SMTP_ADDR.',
   'notify.key': 'Clave',
   'notify.signingKey': 'Clave de firma (opcional)',
   'notify.key.hint.pagerduty':

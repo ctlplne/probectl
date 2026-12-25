@@ -932,6 +932,9 @@ export const ar: Partial<Catalog> = {
   'router.removeTitle': 'إيقاف قبول التدفق من هذا الموجّه؟',
   'router.removeBody':
     'خلال دقيقة ترفض المجمّعات ما يرسله {name}. تبقى السجلات التي وصلت. ويستمر المجمّع الذي يذكر الموجّه في ملفه الخاص بقبول تدفقه.',
+  'router.noBus.title': 'لا يمكن لهذا التثبيت استقبال سجلات التدفق',
+  'router.noBus.body':
+    'يمررها مجمّع التدفق عبر ناقل رسائل. هذا الخادم يبقي ناقله في ذاكرته حيث لا يصل إليه أي برنامج آخر. تثبيت الخادم الواحد (server.sh) فيه ناقل ومجمّع جاهزان. في غيره اضبط PROBECTL_BUS_MODE أولًا على nats أو kafka.',
   'router.noCollector.title': 'يلزم مجمّع تدفق أولًا',
   'router.noCollector.body': 'هو برنامج صغير قرب موجّهاتك. ترسل إليه سجلاتها، وهو ينقلها إلى هنا.',
   'router.noCollector.action': 'تسجيل مجمّع تدفق',
@@ -1747,7 +1750,7 @@ export const ar: Partial<Catalog> = {
   'notify.recipients': 'عناوين البريد',
   'notify.recipients.hint': 'افصل بين العناوين بفواصل.',
   'notify.recipients.notReady':
-    'لا يستطيع هذا الخادم إرسال البريد بعد. يضبط مشغّله PROBECTL_ALERT_SMTP_ADDR.',
+    'لا يستطيع هذا الخادم إرسال البريد بعد. يحدّد له مشغّله خادم بريد: ./server.sh mail أو PROBECTL_ALERT_SMTP_ADDR.',
   'notify.key': 'المفتاح',
   'notify.signingKey': 'مفتاح التوقيع (اختياري)',
   'notify.key.hint.pagerduty':

@@ -974,6 +974,9 @@ const en = {
   'router.removeTitle': 'Stop taking flow from this router?',
   'router.removeBody':
     'Within a minute the collectors turn away what {name} sends. Records that arrived stay. A collector that names the router in its own file keeps taking its flow.',
+  'router.noBus.title': 'This installation cannot take flow records',
+  'router.noBus.body':
+    'A flow collector passes them on over a message bus. This server keeps its bus in its own memory, where no other program reaches it. The installation for one server (server.sh) has a bus and a collector built in. For any other, set PROBECTL_BUS_MODE to nats or kafka first.',
   'router.noCollector.title': 'A flow collector comes first',
   'router.noCollector.body':
     'It is a small program near your routers. They send their records to it, and it passes them on here.',
@@ -1812,7 +1815,7 @@ const en = {
   'notify.recipients': 'Mail addresses',
   'notify.recipients.hint': 'Separate several with commas.',
   'notify.recipients.notReady':
-    'This server cannot send mail yet. Its operator sets PROBECTL_ALERT_SMTP_ADDR.',
+    'This server cannot send mail yet. Its operator gives it a mail server: ./server.sh mail, or PROBECTL_ALERT_SMTP_ADDR.',
   'notify.key': 'Key',
   'notify.signingKey': 'Signing key (optional)',
   'notify.key.hint.pagerduty':

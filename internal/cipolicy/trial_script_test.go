@@ -204,6 +204,29 @@ esac
 	}
 }
 
+// TestAStepThatFailsUnforeseenNamesAWayOn: the first evaluator stood before one line of Docker's, with
+// nothing that said what to do next (DPR-1341). A failure that the script explains itself needs no more.
+func TestAStepThatFailsUnforeseenNamesAWayOn(t *testing.T) {
+	const wayOn = "goes on where it stopped"
+	run, _ := trialCopy(t, `#!/bin/sh
+case "$*" in
+*"ps --status running"*) echo postgres ;;
+*"-d postgres"*) cat >/dev/null; echo '$2a$10$hash' ;;
+*"-d probectl"*) cat >/dev/null ;;
+"network inspect "*) echo ''; exit 1 ;;
+*" build "*) echo 'network trial-hq not found' >&2; exit 1 ;;
+esac
+`, "")
+	out, err := run()
+	if err == nil || !strings.Contains(out, "network trial-hq not found") || !strings.Contains(out, wayOn) {
+		t.Fatalf("a step that fails must name a way on: %v\n%s", err, out)
+	}
+	run, _ = trialCopy(t, "#!/bin/sh\nexit 1\n", "")
+	if out, err := run(); err == nil || !strings.Contains(out, "not running") || strings.Contains(out, wayOn) {
+		t.Fatalf("a failure that is explained needs no second explanation: %v\n%s", err, out)
+	}
+}
+
 // TestAPortOfTheTrialItselfIsNotTaken: right after a start that failed, the control plane was
 // restarting and still held its port, and the script asked for another one.
 func TestAPortOfTheTrialItselfIsNotTaken(t *testing.T) {

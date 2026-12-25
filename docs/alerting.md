@@ -41,7 +41,7 @@ The [TSDB](glossary.md#tsdb) (time-series database) holds metric samples. A webh
 
 Rules live in the database because they are operator intent and must survive a restart. "What is firing" is a live computation over the latest samples, so the API and the web UI only render the engine's state and forward operator actions. Nothing about what fires is computed in the browser.
 
-For [incident](glossary.md#incident) response, the alert is only the starting signal. probectl sends the signal into the tenant-scoped [incident](glossary.md#incident) timeline, so the incident view can group it with related signals from other planes ([Incident evidence](incident-evidence.md) lists them). An alert enters the correlator on the `network` plane, a trap rule on `device`, a saved-query rule on `flow` ([`incidents.go`](../internal/control/incidents.go) lines 380-413). The implemented claim stops there: related signals are consolidated into one incident view. Reducing MTTI (mean time to identify) or MTTR (mean time to resolve) is a design intent, not a measured outcome; no customer or proof-of-value receipt in this repository currently measures either one.
+For [incident](glossary.md#incident) response, the alert is only the starting signal. probectl sends the signal into the tenant-scoped [incident](glossary.md#incident) timeline, so the incident view can group it with related signals from other planes ([Incident evidence](incident-evidence.md) lists them). An alert enters the correlator on the `network` plane, a trap rule on `device`, a saved-query rule on `flow` ([`incidents.go`](../internal/control/incidents.go) lines 400-434). The implemented claim stops there: related signals are consolidated into one incident view. Reducing MTTI (mean time to identify) or MTTR (mean time to resolve) is a design intent, not a measured outcome; no customer or proof-of-value receipt in this repository currently measures either one.
 
 ### One running example
 
@@ -74,10 +74,10 @@ A baseline is two-sided unless you give it a direction. With `comparison` set to
 
 ### Default rules
 
-Every tenant starts with four enabled threshold rules, so a failing test or a
-silent agent raises an alert and an incident before anyone writes a rule
-([`defaults.go`](../internal/alert/defaults.go)). Each must breach on two
-evaluations in a row (`for_n` 2) before it fires.
+Every tenant starts with seven enabled threshold rules, so a failing test, a
+silent agent or a line that loses packets raises an alert and an incident before
+anyone writes a rule ([`defaults.go`](../internal/alert/defaults.go)). Each must
+breach on two evaluations in a row (`for_n` 2) before it fires.
 
 | Rule | Metric | Fires when | Severity |
 | --- | --- | --- | --- |
@@ -85,13 +85,32 @@ evaluations in a row (`for_n` 2) before it fires.
 | Agent offline | `probectl_agent_up` | An agent that has connected stops heartbeating for five minutes. | warning |
 | Device unreachable | `probectl_device_reachable` | A polled device stops answering SNMP. | critical |
 | Interface errors increasing | `probectl_device_if_errors_increase` | An interface counts new input or output errors since its previous poll (`gt` 0). | warning |
+| Packets lost | `probectl_probe_recent_loss_ratio` | A test lost 5% or more of its packets over ten minutes (`gte` 0.05). | warning |
+| Poor calls | `probectl_probe_recent_mos` | The last three calls of a test sounded worse than 3.6 of 5 (`lt` 3.6). | warning |
+| Slower than usual | `probectl_probe_added_delay_ms` | The way there and back takes 30 ms or more above its usual range (`gte` 30). | warning |
+
+The last three watch a connection that still answers, which no failing test shows.
+One round of a test has too few packets to judge a line by: a ping of five that
+loses one has lost 20%. So the control plane judges the newest rounds together
+every 30 seconds and writes the result ([`connection_quality.go`](../internal/control/connection_quality.go)):
+
+- **Loss** over the last ten minutes, and over five rounds at least.
+- **Calls** over the last three rounds.
+- **Delay** as the middle of the last three rounds, above what is usual for that
+  test and agent. What is usual is learned over half a day, from the ping's round
+  trip or the time to connect. A time far above it teaches nothing, so a slow line
+  stays slow. If it lasts half a day, it becomes the usual one, for example after a
+  move to another provider. A restart of the control plane starts the learning anew.
+
+By the same limits a test in the list reads **Poor** instead of **Passing**.
 
 The rules carry no notification channels: the alert shows on the Alerts page
 and its incident on the Incidents page. Add a [channel](#channels) and choose
 it in a rule, or let it hear about incidents, to page someone.
 
 A tenant gets the pack once, when it is created. Tenants that existed before
-were given it by migration `0286_default_alert_rules.sql`. A rule you edit or
+were given it by the migrations `0286_default_alert_rules.sql` and
+`0325_connection_alert_rules.sql`. A rule you edit or
 delete stays that way, and a rule of your own that already uses one of these
 names is left alone.
 
@@ -163,7 +182,7 @@ A rule delivers through zero or more channels. The notifier tries each channel o
 
 **Webhook.** An [HTTP](glossary.md#http) POST of the JSON document `probectl.alert.v1` to a URL you choose. With a secret set, the body is signed and the signature goes in the `X-Probectl-Signature` header as `sha256=` plus the hex of an [HMAC](glossary.md#hmac) (hash-based message authentication code) with [SHA-256](glossary.md#sha-256): a keyed hash that only a holder of the shared secret can produce. The signature goes through `internal/crypto`. The payload carries `version`, `state`, `rule` (an object with `id` and `name`), `tenant_id`, `severity`, `metric`, `labels`, `value`, `threshold`, `comparison`, `reason` and `fired_at`. On a branded tenant it also carries `brand`, `powered_by` and `powered_by_url` ([`channel.go`](../internal/alert/channel.go) lines 62-67, [`alert.go`](../internal/alert/alert.go) lines 56-72).
 
-**Email.** Sent through the SMTP (Simple Mail Transfer Protocol) endpoint set by the `PROBECTL_ALERT_SMTP_*` keys, which [Configuration](configuration.md) documents. [TLS](glossary.md#tls) is mandatory: `starttls` refuses a server that does not offer STARTTLS, and `implicit` speaks SMTPS from the first byte. There is no plaintext mail mode ([`channel.go`](../internal/alert/channel.go)). With no SMTP address configured, a rule with an email channel is skipped with a logged warning, and `POST /v1/alerts/test-channel` reports the failure.
+**Email.** Sent through the SMTP (Simple Mail Transfer Protocol) endpoint set by the `PROBECTL_ALERT_SMTP_*` keys, which [Configuration](configuration.md) documents. On a [server of your own](server-install.md#mail), `./server.sh mail` asks for them and sends a message to try it. [TLS](glossary.md#tls) is mandatory: `starttls` refuses a server that does not offer STARTTLS, and `implicit` speaks SMTPS from the first byte. There is no plaintext mail mode ([`channel.go`](../internal/alert/channel.go)). With no SMTP address configured, a rule with an email channel is skipped with a logged warning, and `POST /v1/alerts/test-channel` reports the failure.
 
 **Slack and Microsoft Teams.** A post to the incoming-webhook URL you paste in: what happened, the rule, who measured it and a link ([`channel_integrations.go`](../internal/alert/channel_integrations.go)). On a branded tenant the Powered by probectl line is added.
 
@@ -316,11 +335,11 @@ For a rule that selects tests by tag, `tag_selection` records the snapshot the e
 
 Silence and acknowledge are the two things an operator does to a firing alert, and they differ. **Silence is the smoke alarm's hush button**: the detector keeps detecting and the light stays on, but it stops sounding for a while. **Acknowledge is signing the station logbook**: it says "this one is mine" and changes nothing about the alarm.
 
-- **Silence** stops both channel notifications and the incident sink for one series until the deadline. While a series is silenced, the engine's `transition()` returns "no alert" ([`engine.go`](../internal/alert/engine.go) lines 894-899). The `deliver` function is what calls the notifier and the sink (lines 352-361), and it never runs, so neither the webhook and email channels nor the incident correlator hear about the series. The series keeps evaluating and stays visibly firing, badged as silenced.
-- **After a silence ends,** notification resumes when the series has never notified in this episode, or when `renotify_seconds` is above 0 and has elapsed since the last notification (lines 833-844). With `renotify_seconds` at 0 and a notification already sent, the series stays quiet until it resolves, because `lastNotified` is already set.
-- **Recovery** is still sent after a silence. When a series resolves, the engine clears its silence and acknowledgement, and the `resolved` alert reaches the channels and the incident sink (`engine.go` lines 846-868; `TestSilenceSuppressesNotificationsNotState`).
+- **Silence** stops both channel notifications and the incident sink for one series until the deadline. While a series is silenced, the engine's `transition()` returns "no alert" ([`engine.go`](../internal/alert/engine.go) lines 908-913). The `deliver` function is what calls the notifier and the sink (lines 353-362), and it never runs, so neither the webhook and email channels nor the incident correlator hear about the series. The series keeps evaluating and stays visibly firing, badged as silenced.
+- **After a silence ends,** notification resumes when the series has never notified in this episode, or when `renotify_seconds` is above 0 and has elapsed since the last notification (lines 847-858). With `renotify_seconds` at 0 and a notification already sent, the series stays quiet until it resolves, because `lastNotified` is already set.
+- **Recovery** is still sent after a silence. When a series resolves, the engine clears its silence and acknowledgement, and the `resolved` alert reaches the channels and the incident sink (`engine.go` lines 860-882; `TestSilenceSuppressesNotificationsNotState`).
 - **Acknowledge** is bookkeeping: who has seen it or owns it. Evaluation and delivery do not change, and the acknowledgement clears on resolve.
-- **A maintenance window** is a calendar hush rule. While a window is active it suppresses matching firing notifications the same way, and the alert still shows in the active list with `silenced_until` set to the end of the occurrence. When the window ends, a series that is still breaching and never notified can notify at once, because its firing notification was suppressed ([`engine.go`](../internal/alert/engine.go) lines 883-892).
+- **A maintenance window** is a calendar hush rule. While a window is active it suppresses matching firing notifications the same way, and the alert still shows in the active list with `silenced_until` set to the end of the occurrence. When the window ends, a series that is still breaching and never notified can notify at once, because its firing notification was suppressed ([`engine.go`](../internal/alert/engine.go) lines 897-906).
 - **A new episode starts clean.** A new firing episode never inherits the last episode's silence or acknowledgement.
 
 ### Maintenance windows
@@ -340,13 +359,13 @@ Firing state is engine-derived. It re-computes on the first evaluation after a r
 A **silence or acknowledgement is operator input** that no stream can re-derive: losing it on restart would page someone who had quieted an alert on purpose. So these are persisted in `alert_ops` (migration `0043`, forced RLS), the sanctioned exception to "alerting state is volatile" ([Volatile stores](adr/volatile-stores.md)).
 
 - **On boot,** the API layer loads each tenant's persisted operator state into the engine (`Engine.RestoreOps`). A restored silence or acknowledgement is re-applied the first time its fingerprint fires again, and an expired silence is skipped, so it never revives an episode that already ended.
-- **On resolve,** the resolve hook (`Engine.SetResolveHook`) deletes the persisted row, so the next episode of the same series starts clean. The engine skips the hook for rules with a seasonal source or a dependency policy ([`engine.go`](../internal/alert/engine.go) line 859).
+- **On resolve,** the resolve hook (`Engine.SetResolveHook`) deletes the persisted row, so the next episode of the same series starts clean. The engine skips the hook for rules with a seasonal source or a dependency policy ([`engine.go`](../internal/alert/engine.go) line 873).
 - **On leader failover,** notification bookkeeping survives when its database write succeeds. The leader is a singleton, and a different replica builds fresh engines after failover. The per-series firing-since and last-notified times are persisted in `alert_notifications` (migration `0115`, forced RLS) after each firing attempt (`Engine.SetNotifyHook`), and the new leader restores them (`Engine.RestoreNotifications`). A successfully persisted "notify once" alert is not re-sent after the lease moves; an all-channel failure retains a zero last-notified time so it can retry. A `renotify_seconds` cadence resumes from the stored successful timestamp. A failed bookkeeping write is logged and may lead to a duplicate send after failover.
 - **Planned maintenance** is stored in `alert_maintenance_windows` (migration `0058`, forced RLS) and loaded into each tenant's evaluator.
 
 ### Explainable grouping and reversible false-positive overrides
 
-Incident grouping is deterministic. Signals group when their time window, target and network-prefix facts match the versioned rule `time_target_prefix_v1`. Each signal carries a flat explanation: grouping state, parent incident, rule, reason, window, freshness and match confidence. `match_confidence=1.00` means only that the declared rule matched exactly. It is not a claim that probectl proved the root cause ([`correlator.go`](../internal/incident/correlator.go)).
+Incident grouping is deterministic. Signals group when their time window, target and network-prefix facts match the versioned rule `time_target_prefix_v1`, or when one cause explains them, by the rule `common_cause_v1` ([how a common cause is found](incident-evidence.md#what-several-failures-have-in-common)). Each signal carries a flat explanation: grouping state, parent incident, rule, reason, window, freshness and match confidence. `match_confidence=1.00` means only that the declared rule matched exactly. It is not a claim that probectl proved the root cause ([`correlator.go`](../internal/incident/correlator.go)).
 
 An in-tenant principal with `incident.write` can mark a signal as a false grouping from the incident room. The reason is required, 1 to 500 bytes. The control plane keeps the original signal, creates a new incident for the detached signal, and writes a correlation override (table with forced RLS, migration `0091`) plus an audit event. The override survives a restart because Postgres holds it. Reversal also needs a reason, deactivates the rule and records who reversed it, and keeps the override history. It affects future correlation only.
 
@@ -371,7 +390,7 @@ A path-health rule watches an interface counter on a device that sits on one of 
 
 Clearing the source with `DELETE /v1/alerts/rules/{id}/path-health-source` also disables the rule: the store sets `enabled` to false when the new source is null ([`alert_path_health_source.go`](../internal/store/alert_path_health_source.go) line 99, [`alert_path_health_configuration.go`](../internal/control/alert_path_health_configuration.go) lines 367-395).
 
-The rule's own condition is fixed: metric `probectl_device_path_error_climb`, threshold type, `gte 1`, with no match labels, window or tag filter ([`rule.go`](../internal/alert/rule.go) line 204). It uses the normal debounce, severity and channels, and a firing alert enters the incident correlator on the `device` plane ([`incidents.go`](../internal/control/incidents.go) lines 395-397). CLI: `probectl alert path-health-source`, `path-health-source-set` and `path-health-source-clear`. [MCP](glossary.md#mcp): `alert_path_health_create`, `alert_path_health_get`, `alert_path_health_set` and `alert_path_health_clear`. The source keeps a read-only credential ceiling and no bearer token ([`path_health_source.go`](../internal/alert/path_health_source.go) lines 87-93).
+The rule's own condition is fixed: metric `probectl_device_path_error_climb`, threshold type, `gte 1`, with no match labels, window or tag filter ([`rule.go`](../internal/alert/rule.go) line 204). It uses the normal debounce, severity and channels, and a firing alert enters the incident correlator on the `device` plane ([`incidents.go`](../internal/control/incidents.go) lines 416-418). CLI: `probectl alert path-health-source`, `path-health-source-set` and `path-health-source-clear`. [MCP](glossary.md#mcp): `alert_path_health_create`, `alert_path_health_get`, `alert_path_health_set` and `alert_path_health_clear`. The source keeps a read-only credential ceiling and no bearer token ([`path_health_source.go`](../internal/alert/path_health_source.go) lines 87-93).
 
 ## Seasonal baselines (preview)
 

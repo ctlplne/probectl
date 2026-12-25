@@ -91,6 +91,25 @@ It asks for an [SNMP](glossary.md#snmp) (Simple Network Management Protocol) use
 name, here `core-read`, is all that the console ever sees. Then **Planes → Device → Discover devices**
 finds the devices in the ranges that you give it, and you tick those to watch ([Device telemetry](device-telemetry.md)).
 
+## Mail
+
+Alerts by mail and the weekly report need a mail server. Tell probectl once which one:
+
+```sh
+./server.sh mail
+```
+
+It asks for the mail server with its port, for the sender, and for a user and a password if the mail server
+wants them. Then it sends a message to the first administrator, or says why that did not work. The mail server
+has to offer encryption (STARTTLS, or [TLS](glossary.md#tls) from the first byte on port 465): probectl sends nothing without
+it. The authority of your company that you gave with the certificate is trusted here too.
+
+Without questions: `./server.sh mail --server mail.example.com:587 --from probectl@example.com`. With `--user NAME` it
+takes the password from the environment, as `PROBECTL_ALERT_SMTP_PASSWORD`.
+
+Slack, Microsoft Teams, PagerDuty and others need nothing here: you add them in the console, under
+**Alerts → Notification channels** ([Alerting](alerting.md#channels)).
+
 ## Accounts on this server
 
 If people sign in with accounts of this server, you make them here:
@@ -117,6 +136,7 @@ sign-in service: run `./server.sh setup` again and choose it.
 | Use the command line | `./server.sh cli test list`. It is signed in as you |
 | Read what it says | `./server.sh logs`, or `./server.sh logs control` for one part |
 | Install a license | `./server.sh license license.json` |
+| Change any other setting | Write it into `deploy/compose/control.env`, one `NAME='value'` on each line, and run `./server.sh`. [Configuration](configuration.md) lists them all |
 | Stop it, and start it again | `./server.sh stop`, `./server.sh` |
 | Remove it with everything it stored | `./server.sh down` |
 
