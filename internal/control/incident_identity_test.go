@@ -81,9 +81,11 @@ func TestFindingRepeatsAdmitOncePerIntervalPerTenant(t *testing.T) {
 // they are.
 func TestALaptopsOwnCheckIsNotCalledATest(t *testing.T) {
 	for _, tc := range []struct{ kind, agent, rule, state, want string }{
-		{"endpoint.attribution", "Ana's laptop", alert.TestFailingRuleName, "firing", "Ana's laptop cannot reach https://example.com"},
-		{"endpoint.attribution", "Ana's laptop", alert.TestFailingRuleName, "resolved", "Ana's laptop reaches https://example.com again"},
-		{"endpoint.attribution", "a laptop", alert.TestFailingRuleName, "firing", "A laptop cannot reach https://example.com"},
+		{"endpoint.session", "Ana's laptop", alert.TestFailingRuleName, "firing", "Ana's laptop cannot reach https://example.com"},
+		{"endpoint.session", "Ana's laptop", alert.TestFailingRuleName, "resolved", "Ana's laptop reaches https://example.com again"},
+		{"endpoint.session", "a laptop", alert.TestFailingRuleName, "firing", "A laptop cannot reach https://example.com"},
+		// Its verdict on its own Wi-Fi and router carries the address of a site, and says nothing about the site (DPR-1334).
+		{"endpoint.attribution", "a laptop", alert.TestFailingRuleName, "firing", "A laptop has trouble with its own connection"},
 		{"rum", "", alert.TestFailingRuleName, "firing", "Visitors see errors on https://example.com"},
 		{"endpoint.attribution", "Ana's laptop", "My own rule", "firing", ""}, // a rule somebody named keeps its name
 		{"http", "branch", alert.TestFailingRuleName, "firing", ""},
@@ -93,6 +95,32 @@ func TestALaptopsOwnCheckIsNotCalledATest(t *testing.T) {
 		if title != tc.want {
 			t.Errorf("%s of %q (%s, %s): title %q, want %q", tc.kind, tc.agent, tc.rule, tc.state, title, tc.want)
 		}
+	}
+}
+
+type laptopErrors map[string]string
+
+func (l laptopErrors) SessionError(tenant, agent, target string) string {
+	return l[tenant+" "+agent+" "+target]
+}
+
+// The alarm about a laptop's site used to give no reason (DPR-1334). It reads the newest error of that
+// laptop, in its own tenant.
+func TestALaptopsAlertSaysWhy(t *testing.T) {
+	known := laptopErrors{"t1 l1 https://login.example": `dial tcp: lookup login.example on 10.0.0.53:53: i/o timeout`}
+	site := alert.Alert{TenantID: "t1", RuleName: alert.TestFailingRuleName, Metric: alert.ProbeSuccessMetric, State: alert.StateFiring,
+		Labels: map[string]string{"canary_type": "endpoint.session", "agent_id": "l1", "server_address": "https://login.example"}}
+	about := aboutAlert(t.Context(), nil, nil, nil, known, site)
+	if title, _ := describeOwnCheck(site, about); title != "A laptop cannot reach https://login.example: no name server gave an address for login.example" {
+		t.Errorf("title %q", title)
+	}
+	other := site
+	other.TenantID = "t2"
+	if about := aboutAlert(t.Context(), nil, nil, nil, known, other); about.Detail != "" {
+		t.Errorf("another tenant's alert says %q", about.Detail)
+	}
+	if about := aboutAlert(t.Context(), nil, nil, nil, nil, site); about.Detail != "" {
+		t.Errorf("without a reader it says %q", about.Detail)
 	}
 }
 

@@ -29,9 +29,11 @@ func TestTestListShowsStatusAndLatency(t *testing.T) {
 			Health:   &TestHealth{State: "passing", AgentsReporting: 1}},
 		{ID: "t5", Name: "unseen", Type: "browser", Target: "https://shop.example/", IntervalSeconds: 60, Enabled: true,
 			RunCheck: &TestRunCheck{State: "refused", Reason: "needs_browser"}, Health: &TestHealth{State: "no_data"}},
+		{ID: "t6", Name: "call", Type: "agent", Target: "branch", IntervalSeconds: 60, Enabled: true,
+			Health: &TestHealth{State: "degraded", Problem: "calls sound poor, 2.9 of 5"}},
 	})
 	got := out.String()
-	for _, want := range []string{"STATUS", "LATENCY", "passing", "12.3ms", "will not run: private target", "failing: connection refused",
+	for _, want := range []string{"poor: calls sound poor, 2.9 of 5", "STATUS", "LATENCY", "passing", "12.3ms", "will not run: private target", "failing: connection refused",
 		"passing (2 refused: needs browser)", "refused: needs browser"} {
 		if !strings.Contains(got, want) {
 			t.Fatalf("test list lacks %q:\n%s", want, got)

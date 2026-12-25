@@ -233,6 +233,8 @@ type Server struct {
 	// Latest synthetic results (S-FE5): newest full result per (type, target,
 	// agent). Set via WithLatestResults; nil reports collector_running=false.
 	latestResults *LatestResults
+	// causes finds what several troubles have in common; nil leaves them apart.
+	causes *CauseFinder
 	// Coverage evidence is an RLS-enforced PostgreSQL projection shared across
 	// replicas. A nil reader makes the coverage endpoints unavailable.
 	coverageEvidence coverageEvidenceReader

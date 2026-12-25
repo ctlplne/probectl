@@ -23,7 +23,7 @@ type Incidents struct{}
 
 const incidentCols = `id::text, tenant_id::text, status, severity, title, target, prefix,
 	started_at, last_seen_at, resolved_at, resolution, signal_count,
-	entity_context_id::text, entity_id::text, identity_lookup_attempted`
+	entity_context_id::text, entity_id::text, identity_lookup_attempted, cause_key, cause_summary`
 
 // incidentColsOf names the same columns of one table in a join.
 func incidentColsOf(table string) string {
@@ -42,11 +42,13 @@ const correlationOverrideCols = `id::text, tenant_id::text, source_incident_id::
 func scanIncident(row interface{ Scan(...any) error }, inc *incident.Incident) error {
 	var status, severity string
 	var contextID, entityID *string
+	var causeKey, causeSummary string
 	if err := row.Scan(&inc.ID, &inc.TenantID, &status, &severity, &inc.Title, &inc.Target,
 		&inc.Prefix, &inc.StartedAt, &inc.LastSeenAt, &inc.ResolvedAt, &inc.Resolution, &inc.SignalCount,
-		&contextID, &entityID, &inc.IdentityLookupAttempted); err != nil {
+		&contextID, &entityID, &inc.IdentityLookupAttempted, &causeKey, &causeSummary); err != nil {
 		return err
 	}
+	inc.Cause = incident.NewCommonCause(causeKey, causeSummary)
 	if contextID != nil {
 		inc.IdentityContextID = *contextID
 	}
@@ -61,15 +63,19 @@ func scanIncident(row interface{ Scan(...any) error }, inc *incident.Incident) e
 // Create inserts a new open incident seeded from a signal.
 func (Incidents) Create(ctx context.Context, s tenancy.Scope, in incident.Incident) (*incident.Incident, error) {
 	var inc incident.Incident
+	var causeKey, causeSummary string
+	if in.Cause != nil {
+		causeKey, causeSummary = in.Cause.ID().String(), in.Cause.Summary
+	}
 	err := scanIncident(s.Q.QueryRow(ctx,
 		`INSERT INTO incidents
 		   (tenant_id, status, severity, severity_rank, title, target, prefix, started_at, last_seen_at, signal_count,
-		    entity_context_id, entity_id, identity_lookup_attempted)
-		 VALUES ($1, 'open', $2, $3, $4, $5, $6, $7, $8, 0, NULLIF($9,'')::uuid, NULLIF($10,'')::uuid, $11)
+		    entity_context_id, entity_id, identity_lookup_attempted, cause_key, cause_summary)
+		 VALUES ($1, 'open', $2, $3, $4, $5, $6, $7, $8, 0, NULLIF($9,'')::uuid, NULLIF($10,'')::uuid, $11, $12, $13)
 		 RETURNING `+incidentCols,
 		s.Tenant.String(), string(in.Severity), incident.SeverityRank(in.Severity),
 		in.Title, in.Target, in.Prefix, in.StartedAt, in.LastSeenAt,
-		in.IdentityContextID, in.IdentityEntityID, in.IdentityLookupAttempted), &inc)
+		in.IdentityContextID, in.IdentityEntityID, in.IdentityLookupAttempted, causeKey, causeSummary), &inc)
 	if err != nil {
 		return nil, mapWriteErr("incident", err)
 	}
@@ -83,15 +89,41 @@ func (Incidents) OpenIncidents(ctx context.Context, s tenancy.Scope) ([]incident
 		FROM incidents WHERE status = 'open' ORDER BY last_seen_at DESC LIMIT 200`)
 }
 
+// sameAgent holds where two signals come from the same agent. One that names none, such as a signal
+// from before agents were kept, goes with every other.
+func sameAgent(a, b string) string {
+	return `(coalesce(` + a + `, '') = coalesce(` + b + `, '') OR coalesce(` + a + `, '') = '' OR coalesce(` + b + `, '') = '')`
+}
+
 // OpenIncidentsHolding returns the tenant's open incidents with a signal of the alert that
-// end ends: the same rule about the same target. Most recently active first.
+// end ends: the same rule about the same target, seen by the same agent. Most recently active first.
 func (Incidents) OpenIncidentsHolding(ctx context.Context, s tenancy.Scope, end incident.Signal) ([]incident.Incident, error) {
 	return queryIncidents(ctx, s, `SELECT `+incidentCols+` FROM incidents
 		WHERE tenant_id = $1 AND status = 'open' AND EXISTS (
 		  SELECT 1 FROM incident_signals s WHERE s.tenant_id = $1 AND s.incident_id = incidents.id
 		    AND s.kind LIKE 'alert.%' AND s.kind <> 'alert.resolved'
-		    AND s.attributes->>'rule_id' = $2 AND s.target = $3)
-		ORDER BY last_seen_at DESC LIMIT 20`, s.Tenant.String(), end.Attributes["rule_id"], end.Target)
+		    AND s.attributes->>'rule_id' = $2 AND s.target = $3 AND `+sameAgent(`s.attributes->>'agent_id'`, `$4::text`)+`)
+		ORDER BY last_seen_at DESC LIMIT 20`, s.Tenant.String(), end.Attributes["rule_id"], end.Target, end.Attributes["agent_id"])
+}
+
+// OpenIncidentsExplained returns the tenant's open incidents in which every signal is one of the
+// measurements, most recently active first.
+func (Incidents) OpenIncidentsExplained(ctx context.Context, s tenancy.Scope, measurements []string) ([]incident.Incident, error) {
+	return queryIncidents(ctx, s, `SELECT `+incidentCols+` FROM incidents
+		WHERE tenant_id = $1 AND status = 'open'
+		  AND EXISTS (SELECT 1 FROM incident_signals s WHERE s.tenant_id = $1 AND s.incident_id = incidents.id)
+		  AND NOT EXISTS (SELECT 1 FROM incident_signals s WHERE s.tenant_id = $1 AND s.incident_id = incidents.id
+		    AND coalesce(s.attributes->>'measurement', '') <> ALL ($2::text[]))
+		ORDER BY last_seen_at DESC LIMIT 20`, s.Tenant.String(), measurements)
+}
+
+// SetCause gives an open incident its cause. A cause that is new to it brings its title.
+func (Incidents) SetCause(ctx context.Context, s tenancy.Scope, id string, cause incident.SharedCause) error {
+	_, err := s.Q.Exec(ctx, `UPDATE incidents
+		SET title = CASE WHEN cause_key = $3 THEN title ELSE $4 END, cause_key = $3, cause_summary = $5
+		WHERE tenant_id = $1 AND id = $2 AND status = 'open'`,
+		s.Tenant.String(), id, cause.ID.String(), cause.Title, cause.Summary)
+	return err
 }
 
 // DefaultIncidentListLimit bounds an unqualified incident list read.

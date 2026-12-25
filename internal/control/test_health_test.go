@@ -68,7 +68,7 @@ func TestLatencyOfATestIsItsRoundTrip(t *testing.T) {
 	port := ResultView{AgentID: "a1", Type: "tcp", Success: true, DurationMs: 40, ObservedAt: at,
 		Metrics: map[string]float64{"connect.avg.ms": 3}, Attributes: map[string]string{otel.AttrTestID: "port"}}
 	all := []ResultView{run, page, port}
-	got := testHealths(all, all, map[string]bool{"call": true, "page": true, "port": true})
+	got := testHealths(resultsOf("t", all...).measurements("t"), all, map[string]bool{"call": true, "page": true, "port": true}, at)
 	for id, want := range map[string]float64{"call": 0.5, "page": 62, "port": 3} {
 		if h := got[id]; h.LatencyMs == nil || *h.LatencyMs != want || len(h.Recent) != 1 || h.Recent[0].DurationMs != want {
 			t.Errorf("%s: health = %+v, want a latency of %v ms", id, h, want)
@@ -87,7 +87,7 @@ func TestTestHealthsSummariseLatestAndRecentPerTest(t *testing.T) {
 		rv("t2", "a1", true, 20, 35, ""), rv("other", "a1", false, 0, 1, "x"),
 	}
 	recent := []ResultView{rv("t1", "a1", true, 12, 10, ""), rv("t1", "a2", false, 0, 20, "connection refused"), rv("t2", "a1", true, 20, 35, "")}
-	got := testHealths(latest, recent, map[string]bool{"t1": true, "t2": true, "t3": true})
+	got := testHealths(resultsOf("t", latest...).measurements("t"), recent, map[string]bool{"t1": true, "t2": true, "t3": true}, at)
 	if h := got["t1"]; h.State != healthFailing || h.AgentsReporting != 2 || h.AgentsFailing != 1 || h.LastError != "connection refused" ||
 		h.LatencyMs == nil || *h.LatencyMs != 10 || len(h.Recent) != 2 || !h.Recent[0].At.Before(h.Recent[1].At) {
 		t.Fatalf("t1 health wrong: %+v", h)
@@ -100,5 +100,37 @@ func TestTestHealthsSummariseLatestAndRecentPerTest(t *testing.T) {
 	}
 	if _, leaked := got["other"]; leaked {
 		t.Fatal("health must cover only the requested tests")
+	}
+}
+
+func resultsOf(tenant string, rounds ...ResultView) *LatestResults {
+	results := NewLatestResults(0)
+	for _, round := range rounds {
+		results.Record(tenant, round)
+	}
+	return results
+}
+
+// A call of 2.9 on a scale to 5 used to stand in the list as "Passing" (DPR-1329).
+func TestATestThatAnswersBadlyIsNotPassing(t *testing.T) {
+	o := newOffices(func(test, agent string, round *ResultView) {
+		switch {
+		case test == "call":
+			round.Metrics["voice.mos"] = 2.9
+		case test == "crm" && agent == probeB:
+			round.Metrics["http.connect.ms"] = 97
+		case test == "ping" && agent == probeA:
+			round.Metrics["loss.ratio"] = 0.2
+		}
+	})
+	ids := map[string]bool{"call": true, "crm": true, "ping": true, "shop": true}
+	got := testHealths(o.results("t").measurements("t"), nil, ids, o.now)
+	for id, want := range map[string]string{"call": "calls sound poor, 2.9 of 5", "crm": "answers take 97 ms instead of 11 ms", "ping": "12% of the packets are lost"} {
+		if h := got[id]; h.State != healthDegraded || h.Problem != want || h.AgentsDegraded != 1 || h.AgentsFailing != 0 {
+			t.Errorf("%s: %+v, want degraded: %s", id, h, want)
+		}
+	}
+	if h := got["shop"]; h.State != healthPassing || h.Problem != "" {
+		t.Errorf("shop: %+v, want passing", h)
 	}
 }

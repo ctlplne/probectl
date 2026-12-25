@@ -62,9 +62,9 @@ func (s *Server) answerState(ctx context.Context, r *http.Request, p *auth.Princ
 		s.log.Warn("a question about the state of things could not be read; answering by analysis", "tenant_id", p.TenantID, "error", err)
 		return ai.Answer{}, false
 	}
-	var latest []ResultView
+	var latest []measurement
 	if mayTests && s.latestResults != nil {
-		latest = s.latestResults.List(p.TenantID)
+		latest = s.latestResults.measurements(p.TenantID)
 	}
 	now := time.Now()
 	state := ai.State{More: len(tests) == subjectTestScan, Speed: asked.Speed}
@@ -87,6 +87,9 @@ func (s *Server) answerState(ctx context.Context, r *http.Request, p *auth.Princ
 			state.Incidents = make([]ai.IncidentState, len(incidents))
 			for i, inc := range incidents {
 				state.Incidents[i] = ai.IncidentState{ID: inc.ID, Title: inc.Title, Severity: string(inc.Severity), Started: inc.StartedAt}
+				if inc.Cause != nil {
+					state.Incidents[i].Cause = inc.Cause.Summary
+				}
 			}
 		}
 	}
@@ -123,8 +126,10 @@ func allAgents(ctx context.Context, sc tenancy.Scope) ([]store.Agent, error) {
 type named struct {
 	tests  []store.Test
 	agents []store.Agent
-	from   string // only this agent's results are asked for
-	words  []string
+	// agentsNamed are all agents whose names are in the question, also where agents holds none of them.
+	agentsNamed []store.Agent
+	from        string // only this agent's results are asked for
+	words       []string
 }
 
 func (n named) named() bool { return len(n.tests) > 0 || len(n.agents) > 0 }
@@ -177,6 +182,7 @@ func namedThings(question string, tests []store.Test, agents []store.Agent) name
 			ends, out.words = append(ends, a), append(out.words, a.Name)
 		}
 	}
+	out.agentsNamed = ends
 	switch {
 	case len(ends) == 0:
 	case len(out.tests) > 0 && len(ends) == 1: // "is example.com up from branch?"
@@ -233,15 +239,15 @@ var refusedWords = map[string]string{
 // testStates joins tests with the newest result of each agent, as the list of tests does. A
 // result that three runs should have followed says nothing about now. With from, only that
 // agent's results count, and a test that it does not run is left out.
-func testStates(tests []store.Test, latest []ResultView, refusals []store.AgentTestRefusal, agents []store.Agent, from string, now time.Time) []ai.TestState {
+func testStates(tests []store.Test, latest []measurement, refusals []store.AgentTestRefusal, agents []store.Agent, from string, now time.Time) []ai.TestState {
 	names := make(map[string]string, len(agents))
 	for _, a := range agents {
 		names[a.ID] = cmp.Or(a.Name, a.Hostname)
 	}
-	results := map[string][]ResultView{}
-	for _, rv := range latest {
-		id := rv.Attributes[otel.AttrTestID]
-		results[id] = append(results[id], rv)
+	results := map[string][]measurement{}
+	for _, m := range latest {
+		id := m.Attributes[otel.AttrTestID]
+		results[id] = append(results[id], m)
 	}
 	out := make([]ai.TestState, 0, len(tests))
 	for _, t := range tests {
@@ -262,7 +268,7 @@ func testStates(tests []store.Test, latest []ResultView, refusals []store.AgentT
 				}
 				continue
 			}
-			state.Results = append(state.Results, ai.TestReading{Agent: names[rv.AgentID], Works: rv.Success, Millis: latencyOf(rv), Loss: resultLoss(rv), At: rv.ObservedAt})
+			state.Results = append(state.Results, ai.TestReading{Agent: names[rv.AgentID], Works: rv.Success, Millis: latencyOf(rv.ResultView), Loss: resultLoss(rv.ResultView), Poor: rv.poor(now), At: rv.ObservedAt})
 			if !rv.Success && rv.Error != "" && !rv.ObservedAt.Before(newest) {
 				state.Problem, newest = alert.PlainFailure(rv.Error), rv.ObservedAt
 			}

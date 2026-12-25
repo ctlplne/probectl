@@ -27,7 +27,7 @@ func TestAnIncidentEndsWhenEverythingInItIsOver(t *testing.T) {
 	owner, other := f.tenants[0], f.tenants[1]
 	now := time.Now()
 	correlator := BuildCorrelator(f.pool, 10*time.Minute, f.server.log)
-	sink := AlertSink(correlator, f.server.log)
+	sink := AlertSink(correlator, f.server.log, nil)
 	alertAbout := func(tenant, host string) alert.Alert {
 		return alert.Alert{TenantID: tenant, RuleID: "rule-down", RuleName: "Test failing", Metric: alert.ProbeSuccessMetric,
 			Severity: alert.SeverityCritical, Labels: map[string]string{"server_address": host}}

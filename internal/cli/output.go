@@ -94,8 +94,11 @@ func testStatus(t Test) string {
 		return "-"
 	}
 	status := strings.ReplaceAll(t.Health.State, "_", " ")
-	if t.Health.State == "failing" && t.Health.LastError != "" {
+	switch {
+	case t.Health.State == "failing" && t.Health.LastError != "":
 		status = "failing: " + t.Health.LastError
+	case t.Health.State == "degraded":
+		status = "poor: " + t.Health.Problem
 	}
 	if refused != "" {
 		status += fmt.Sprintf(" (%d refused: %s)", len(t.RunCheck.RefusingAgents), strings.ReplaceAll(t.RunCheck.Reason, "_", " "))

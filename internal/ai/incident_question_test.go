@@ -116,14 +116,62 @@ func TestSharedWords(t *testing.T) {
 		question, title string
 		want            int
 	}{
-		{"Why is Shop checkout failing?", "Shop checkout failing: it answered with status 404", 3},
+		{"Why is Shop checkout failing?", "Shop checkout failing: it answered with status 404", 2},
 		{"what happened to sample-router-branch", "sample-router-branch over 500 Kbps", 3},
 		{"Why is checkout slow?", "checkout failing: nothing listens there", 1},
 		{"Why is it failing?", "is it failing", 0},
 		{"", "Shop checkout failing", 0},
+		// "to" before a name says nothing, and a common word inside a run keeps it together.
+		{"What happened to probe-b?", "Call from probe-a to probe-b failing", 2},
+		{"What happened to probe-b?", "Connection trouble at probe-b", 2},
+		{"Why did the call from probe-a to probe-b fail?", "Call from probe-a to probe-b failing", 7},
 	} {
 		if got := sharedWords(tc.question, tc.title); got != tc.want {
 			t.Errorf("%q and %q share %d words, want %d", tc.question, tc.title, got, tc.want)
 		}
+	}
+}
+
+// officeIncidents are what the evaluation of v0.7.12 had when it asked what happened to office B: a blip of
+// an hour ago, seen when a test was new, and the line that loses packets now.
+func officeIncidents(now time.Time) *Engine {
+	bad := now.Add(-22 * time.Minute)
+	fs := fixtureSource{entities: []Row{
+		{"id": "line", "kind": "incident", "plane": "incident", "severity": "critical", "status": "open", "title": "Connection trouble at probe-b", CommonCauseField: true,
+			"summary": "All 6 things measured from or to probe-b are in trouble. On average 11% of the packets are lost. Look at the line, the router and the provider of probe-b first.",
+			"target":  "shop.example:80", "started_at": bad, "occurred_at": now},
+		{"id": "line:s2", "incident_id": "line", "kind": "alert.firing", "plane": "network", "severity": "warning", "title": "Call from probe-a to probe-b: Poor calls", "occurred_at": bad.Add(3 * time.Minute)},
+		{"id": "line:s1", "incident_id": "line", "kind": "alert.firing", "plane": "network", "severity": "critical", "title": "shop.example failing: no answer in time", "occurred_at": bad},
+		{"id": "blip", "kind": "incident", "plane": "incident", "severity": "critical", "status": "resolved", "title": "Call from probe-a to probe-b failing: the agent at 10.22.0.10:5004 did not answer the call",
+			"target": "10.22.0.10:5004", "started_at": now.Add(-time.Hour), "occurred_at": now.Add(-59 * time.Minute)},
+		{"id": "blip:s1", "incident_id": "blip", "kind": "alert.firing", "plane": "network", "severity": "critical",
+			"title": "Call from probe-a to probe-b failing: the agent at 10.22.0.10:5004 did not answer the call", "occurred_at": now.Add(-time.Hour)},
+	}}
+	return NewEngine(WithMetrics(fs), WithEvents(fs), WithEntities(incidentStore{fs}), WithTopology(fs))
+}
+
+// Asked "What happened to office B?", it used to tell of the blip and to advise a look at a firewall (DPR-1328).
+func TestTheOpenIncidentOfAPlaceAnswersForIt(t *testing.T) {
+	now := time.Date(2026, 12, 25, 15, 0, 17, 0, time.UTC)
+	ask := func(text string) Answer {
+		t.Helper()
+		ans, err := NewAnalyzer(officeIncidents(now)).Analyze(context.Background(), principal("tenant-a", allReadPerms()...), Question{Text: text})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ans
+	}
+	ans := ask("What happened to office B (probe-b) and when did it begin?")
+	want := "Connection trouble at probe-b. It began on 25 December at 14:38:17 UTC and is not over. All 6 things measured from or to probe-b are in trouble. " +
+		"On average 11% of the packets are lost. Look at the line, the router and the provider of probe-b first."
+	if !strings.HasPrefix(ans.RootCause, want) || !ans.RootCauseGrounded || ans.InsufficientEvidence {
+		t.Errorf("it says\n%s\nwant\n%s\n%+v", ans.RootCause, want, ans)
+	}
+	if len(ans.Findings) != 3 || !strings.HasPrefix(ans.Findings[1].Statement, `At 14:38:17 UTC: "shop.example failing`) || !strings.HasPrefix(ans.Findings[2].Statement, "At 14:41:17 UTC") {
+		t.Errorf("the signs are not in the order in which they came: %+v", ans.Findings)
+	}
+	// Who asks about the call gets the call.
+	if ans := ask("Why did the call from probe-a to probe-b fail?"); !strings.Contains(ans.RootCause, "did not answer the call") {
+		t.Errorf("asked about the call: %s", ans.RootCause)
 	}
 }

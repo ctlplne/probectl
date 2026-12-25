@@ -83,7 +83,7 @@ func proveOneIncident(t *testing.T, alertFirst bool) {
 		f.server.ObserveAgentPathRound(ctx, agenttransport.AgentPathRound{TenantID: f.tenants[0], AgentID: agent, TestID: test, RoundID: id, ReceivedAt: at})
 		time.Sleep(3 * time.Millisecond) // the next receipt is a later clock reading
 	}
-	sink := AlertSink(BuildCorrelator(f.pool, 10*time.Minute, f.server.log), f.server.log)
+	sink := AlertSink(BuildCorrelator(f.pool, 10*time.Minute, f.server.log), f.server.log, nil)
 	slow := func() {
 		for _, tenant := range f.tenants {
 			sink(tenancy.WithTenant(ctx, tenancy.ID(tenant)), alert.Alert{RuleID: "slow", RuleName: "Shop checkout is slow", TenantID: tenant,

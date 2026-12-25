@@ -355,7 +355,9 @@ describe('the routers', () => {
     ).toBe(9995)
   })
 
-  function backend(options: { collectors?: unknown[]; arrives?: boolean } = {}) {
+  function backend(
+    options: { collectors?: unknown[]; arrives?: boolean; takesCollectors?: boolean } = {},
+  ) {
     const saved: Record<string, unknown>[] = []
     const removed: string[] = []
     const base = defaultFetch()
@@ -373,7 +375,11 @@ describe('the routers', () => {
         return jsonResponse(sender(address, body.name || address, body.site))
       }
       if (path === '/v1/flow-senders' && options.collectors)
-        return jsonResponse({ items: [], collectors: options.collectors })
+        return jsonResponse({
+          items: [],
+          collectors: options.collectors,
+          takes_collectors: options.takesCollectors ?? true,
+        })
       if (path === '/v1/flows/top' && url.searchParams.getAll('filter')[0]?.startsWith('exporter:'))
         return jsonResponse({
           items: options.arrives ? [{ key: 'x', bytes: 1, packets: 1, flows: 1234 }] : [],
@@ -432,6 +438,18 @@ describe('the routers', () => {
       await within(dialog).findByRole('button', { name: 'Register a flow collector' }),
     )
     expect(await screen.findByRole('dialog', { name: /collector/i })).toBeInTheDocument()
+  })
+
+  // The form used to hand out the settings of a collector that could never reach this server (DPR-1340).
+  test('says so when no collector can reach this server', async () => {
+    backend({ collectors: [], takesCollectors: false })
+    const user = await open()
+    await user.click(screen.getByRole('button', { name: 'Connect a router' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Connect a router' })
+    expect(
+      await within(dialog).findByText('This installation cannot take flow records'),
+    ).toBeInTheDocument()
+    expect(within(dialog).queryByRole('button', { name: /register/i })).not.toBeInTheDocument()
   })
 
   test('a collector that keeps its own list is told how to take this one', async () => {

@@ -896,6 +896,11 @@ const WHY_HERE: Record<string, string> = {
   within_window_and_same_verified_entity:
     'It came close in time to the rest, and is about the same thing.',
   same_finding_on_same_target_again: 'It is the same finding on the same target, again.',
+  same_alert_again: 'It is the same alert as one in here, again.',
+  same_cause: 'What this incident is about explains it too.',
+  within_window_and_same_cause:
+    'It came close in time to the rest, and one thing explains all of them.',
+  end_of_an_alert_in_this_incident: 'It is the end of an alert in here.',
   operator_ungroup_override_created_independent_incident:
     'Somebody moved it out of another incident, and it began this one.',
   operator_ungroup_override_then_related_independent_incident:

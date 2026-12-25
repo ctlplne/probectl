@@ -195,6 +195,8 @@ function VoiceBreakdown({ r }: { r: LatestResult }) {
   const fmt = (v: number | undefined, unit = '', digits = 1) => num(v, unit, digits, locale)
   const mos = m(r, 'voice.mos')
   const lossRatio = m(r, 'loss.ratio')
+  const oneWay = m(r, 'voice.one_way.ms')
+  const thereAndBack = m(r, 'rtt.avg.ms')
   const lossPct = m(r, 'voice.loss.pct') ?? (lossRatio === undefined ? undefined : lossRatio * 100)
   return (
     <>
@@ -221,8 +223,11 @@ function VoiceBreakdown({ r }: { r: LatestResult }) {
             <dd>{fmt(m(r, 'voice.jitter.ms'), 'ms')}</dd>
             <dt>Delay</dt>
             <dd>
-              {fmt(m(r, 'voice.one_way.ms'), 'ms')} one way, as a phone would play it;{' '}
-              {fmt(m(r, 'rtt.avg.ms'), 'ms')} there and back
+              {fmt(oneWay, 'ms')} from mouth to ear
+              {oneWay !== undefined && thereAndBack !== undefined
+                ? `: ${fmt(thereAndBack / 2, 'ms')} on the way and ${fmt(oneWay - thereAndBack / 2, 'ms')} in the phones, which even out the jitter`
+                : ''}
+              . The packets take {fmt(thereAndBack, 'ms')} there and back.
             </dd>
           </>
         ) : null}

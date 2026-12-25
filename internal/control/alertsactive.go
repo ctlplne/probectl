@@ -133,7 +133,7 @@ func (s *Server) namedAlerts(r *http.Request, active []alert.ActiveAlert) ([]nam
 	for i, a := range active {
 		out[i].ActiveAlert = a
 		tests, agents = append(tests, a.Labels["test_id"]), append(agents, a.Labels["agent_id"])
-		firing[i] = store.FiringAlert{RuleID: a.RuleID, Target: signalFromAlert(alert.Alert{RuleID: a.RuleID, Metric: a.Metric, Labels: a.Labels}).Target}
+		firing[i] = store.FiringAlert{RuleID: a.RuleID, Target: signalFromAlert(alert.Alert{RuleID: a.RuleID, Metric: a.Metric, Labels: a.Labels}).Target, Agent: a.Labels["agent_id"]}
 	}
 	var testNames, agentNames map[string]string
 	var incidents map[store.FiringAlert]string
@@ -160,7 +160,10 @@ func (s *Server) namedAlerts(r *http.Request, active []alert.ActiveAlert) ([]nam
 	}
 	var devices map[string]string
 	var results []ResultView
+	tenant := ""
+	laptops, _ := s.endpointViews.(LaptopErrors)
 	if p := auth.PrincipalFrom(r.Context()); p != nil {
+		tenant = p.TenantID
 		if slices.ContainsFunc(active, func(a alert.ActiveAlert) bool { return a.Labels["device"] != "" }) {
 			devices = deviceNames(s.topo, p.TenantID)
 		}
@@ -181,6 +184,10 @@ func (s *Server) namedAlerts(r *http.Request, active []alert.ActiveAlert) ([]nam
 				out[i].Sentence += ": " + said
 				out[i].FirstCheck = alert.FirstCheck(said)
 			}
+		}
+		if said := laptopError(laptops, tenant, a.Labels); said != "" && out[i].Sentence != "" {
+			out[i].Sentence += ": " + said
+			out[i].FirstCheck = alert.FirstCheck(said)
 		}
 		if a.IncidentID == "" {
 			out[i].IncidentID = incidents[firing[i]]

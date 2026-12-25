@@ -52,6 +52,9 @@ func (s *Server) answerQuestion(ctx context.Context, r *http.Request, p *auth.Pr
 	if ans, ok := s.answerState(ctx, r, p, q); ok {
 		return ans, nil
 	}
+	if ans, ok := s.answerComparison(ctx, r, p, q); ok {
+		return ans, nil
+	}
 	if !hasSubjectAnchor(q.Subject) && s.permitted(ctx, p, permTestRead) {
 		if target := s.testNamedIn(r, q.Text); target != "" {
 			subject := make(map[string]string, len(q.Subject)+1)

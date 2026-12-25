@@ -3600,8 +3600,9 @@ type FlowSender struct {
 }
 
 type FlowSenderList struct {
-	Collectors []FlowCollector `json:"collectors"`
-	Items      []FlowSender    `json:"items"`
+	Collectors      []FlowCollector `json:"collectors"`
+	Items           []FlowSender    `json:"items"`
+	TakesCollectors *bool           `json:"takes_collectors,omitempty"`
 }
 
 type FlowSenderRequest struct {
@@ -3806,6 +3807,7 @@ type ITSMServiceNowStatus struct {
 }
 
 type Incident struct {
+	Cause                IncidentCause                 `json:"cause,omitzero"`
 	CorrelationOverrides []IncidentCorrelationOverride `json:"correlation_overrides,omitempty"`
 	Id                   string                        `json:"id,omitempty"`
 	LastSeenAt           string                        `json:"last_seen_at,omitempty"`
@@ -3834,6 +3836,13 @@ type IncidentCarrierCommand struct {
 type IncidentCarrierInput struct {
 	From string `json:"from"`
 	To   string `json:"to"`
+}
+
+// What the signals of an incident have in common although they are about different targets. Absent for an incident about one target.
+type IncidentCause struct {
+	Kind    string   `json:"kind"`
+	Of      []string `json:"of,omitempty"`
+	Summary string   `json:"summary"`
 }
 
 type IncidentCorrelationOverride struct {
@@ -6226,6 +6235,7 @@ type Test struct {
 
 // The test's latest result on each agent and its recent runs, from the control plane's in-memory result view (empty after a restart until results arrive).
 type TestHealth struct {
+	AgentsDegraded  int              `json:"agents_degraded,omitempty"`
 	AgentsFailing   int              `json:"agents_failing"`
 	AgentsReporting int              `json:"agents_reporting"`
 	LastError       string           `json:"last_error,omitempty"`

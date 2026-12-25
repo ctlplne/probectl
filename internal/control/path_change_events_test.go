@@ -80,8 +80,21 @@ func TestPathChangeEventsNameWhatChangedAndAlertOnlyWhenWorse(t *testing.T) {
 		t.Fatalf("slower route says %q, want %q", event.Summary, want)
 	}
 	event, _ = pathChangeEvent(way, state, "r", path.RoundChanges{LatencySegments: []path.Link{{TTL: 2}}}, nil)
-	if want := "Two traces in a row agree: the delay changed on 1 of the links."; event.Summary != want {
-		t.Fatalf("a route that only got slower says %q, want %q", event.Summary, want)
+	if want := "Two traces in a row went the same way. The delay changed on 1 of the links."; event.Summary != want || event.Title != "The way to shop.example has another delay" {
+		t.Fatalf("a delay that changed says %q: %q, want %q", event.Title, event.Summary, want)
+	}
+
+	// The same way that takes longer is no other route, and one that takes less is no trouble.
+	slow := path.RoundChanges{LatencySegments: []path.Link{{TTL: 1, From: "10.22.0.1", To: "198.51.100.2"}, {TTL: 4}}}
+	slower.to = "probe-a"
+	event, alert = pathChangeEvent(slower, state, "r", slow, nil)
+	if want := "Two traces in a row from hq went the same way. The delay changed on 2 of the links, the first of them between 10.22.0.1 and 198.51.100.2. " +
+		"There and back takes 44.6 ms now, and took 12.0 ms before."; !alert || event.Title != "The way from hq to probe-a takes 33 ms longer" || event.Summary != want {
+		t.Fatalf("a slower way says %q: %q", event.Title, event.Summary)
+	}
+	slower.before, slower.after = slower.after, slower.before
+	if event, alert = pathChangeEvent(slower, state, "r", slow, nil); alert || event.Title != "The way from hq to probe-a takes 33 ms less" {
+		t.Fatalf("a way that got faster: alert %t, %q", alert, event.Title)
 	}
 
 	bleached := path.RoundChanges{DSCP: &path.DSCPChange{Sent: 46, Before: 46, After: 0, TTL: 2}}

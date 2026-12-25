@@ -118,7 +118,7 @@ func firingAlerts(ctx context.Context, sc tenancy.Scope, now, before time.Time) 
 	active, err := (store.AlertActiveState{}).List(ctx, sc)
 	for _, a := range active {
 		signal := signalFromAlert(alert.Alert{TenantID: sc.Tenant.String(), RuleID: a.RuleID, Metric: a.Metric, Labels: a.Labels})
-		firing = append(firing, store.FiringAlert{RuleID: a.RuleID, Target: signal.Target})
+		firing = append(firing, store.FiringAlert{RuleID: a.RuleID, Target: signal.Target, Agent: a.Labels["agent_id"]})
 	}
 	return firing, true, err
 }

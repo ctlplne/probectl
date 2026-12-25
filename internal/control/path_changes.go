@@ -263,7 +263,7 @@ func (s *Server) advancePathChanges(ctx context.Context, run pathChangeRun, test
 	var event *change.Event
 	var alert bool
 	if !changes.Empty() || loop != nil {
-		way := pathChangeSubject{test: test, target: pathChangeTarget(test, currentPath), from: vantageName(ctx, run, vantage), vantage: vantage, key: key,
+		way := pathChangeSubject{test: test, target: pathChangeTarget(test, currentPath), to: calledAgent(ctx, run, test, vantage), from: vantageName(ctx, run, vantage), vantage: vantage, key: key,
 			firstSeen: completed, before: rounds[state.Baseline].WayMS, after: rounds[id].WayMS}
 		first := state.Candidate
 		if loop != nil {
@@ -285,6 +285,17 @@ func pathChangeTarget(test *store.Test, current *path.Path) string {
 		return current.TargetIP
 	}
 	return host
+}
+
+// calledAgent is the name of the agent that a test between two agents leads to, or nothing.
+func calledAgent(ctx context.Context, run pathChangeRun, test *store.Test, vantage string) string {
+	from, _ := path.AgentOfVantage(vantage)
+	between, err := testspec.ParseAgentTest(test.Target, test.Params)
+	if err != nil || test.Type != testspec.AgentType {
+		return ""
+	}
+	peer, _, _ := between.Role(from)
+	return vantageName(ctx, run, path.AgentVantage(peer))
 }
 
 // vantageName is what people call the agent that traced, or nothing for the control plane. A name that
@@ -373,6 +384,19 @@ func sharesAddress(left, right []string) bool {
 	return false
 }
 
+// pathChangeSignal is the signal of a change that made a path worse. One that an agent traced names
+// its measurement, so that it finds the other troubles of the same place.
+func pathChangeSignal(test *store.Test, event change.Event) incident.Signal {
+	signal := incident.Signal{TenantID: test.TenantID, Plane: "network", Kind: pathChangeKind, Severity: incident.SeverityWarning,
+		Target: event.Target, Title: event.Title, Summary: event.Summary, OccurredAt: event.OccurredAt,
+		Attributes: map[string]string{"probectl.test.id": test.ID}}
+	if agent, ok := path.AgentOfVantage(event.Attributes["vantage"]); ok {
+		signal.Attributes["agent_id"] = agent
+		signal.Measured(incident.MeasurementOf(test.ID, "", agent))
+	}
+	return signal
+}
+
 // commitPathChange stores a vantage's state and, with an event, records it
 // on the timeline; alert says whether it is worse than before and so raises
 // an incident when the test's path change alerts are on.
@@ -380,6 +404,11 @@ func (s *Server) commitPathChange(ctx context.Context, run pathChangeRun, test *
 	actor, err := run.actor(ctx)
 	if err != nil {
 		return err
+	}
+	var signal incident.Signal
+	if event != nil && alert {
+		signal = pathChangeSignal(test, *event)
+		s.causes.Explain(ctx, &signal)
 	}
 	ctx = tenancy.WithSiloTableLock(ctx)
 	var result *incident.Incident
@@ -416,9 +445,7 @@ func (s *Server) commitPathChange(ctx context.Context, run pathChangeRun, test *
 		if _, err := sc.Q.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('incident:'||$1::text,0))`, tenant); err != nil {
 			return err
 		}
-		signal := incident.Signal{TenantID: tenant, Plane: "network", Kind: pathChangeKind, Severity: incident.SeverityWarning,
-			Target: event.Target, Title: event.Title, Summary: event.Summary,
-			OccurredAt: event.OccurredAt, Attributes: map[string]string{pathChangeIDAttr: entry.ID, "probectl.test.id": test.ID}}
+		signal.TenantID, signal.Attributes[pathChangeIDAttr] = tenant, entry.ID
 		correlator := incident.NewCorrelator(pgIncidentTxStore{scope: sc}, s.cfg.IncidentWindow, s.log,
 			incident.WithObserver(func(_ context.Context, _ *incident.Incident, wasOpened bool) { opened = wasOpened }))
 		result, err = correlator.Ingest(ctx, signal)

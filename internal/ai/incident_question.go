@@ -57,14 +57,14 @@ func (a *Analyzer) anchored(ctx context.Context, p *auth.Principal, q Question, 
 		read.Selector["latest_incident"] = "true"
 	default:
 		byTitle, read.Limit = true, 50
-		read.Selector["target"] = target
+		read.Selector["target"], read.Selector["signals"] = target, "none"
 	}
 	found, err := a.engine.Query(ctx, p, read)
 	if err != nil {
 		return q // the plan reads it again and says why it could not
 	}
 	var about Row
-	longest := 1
+	most, aboutOpen := 1, false      // one word is in too many titles
 	for _, row := range found.Rows { // the newest comes first
 		if row["kind"] != "incident" || id != "" && row["id"] != id {
 			continue
@@ -73,8 +73,11 @@ func (a *Analyzer) anchored(ctx context.Context, p *auth.Principal, q Question, 
 			about = row
 			break
 		}
-		if run := sharedWords(q.Text, strField(row, "title")); run > longest && onNetwork(strField(row, "target")) {
-			about, longest = row, run
+		// Of two titles that repeat as much of the question, the open incident is meant: somebody who
+		// asks what happened to an office asks about today, and not about a blip that is over.
+		words, open := sharedWords(q.Text, strField(row, "title")), strField(row, "status") == "open"
+		if fits := onNetwork(strField(row, "target")) || row[CommonCauseField] == true; fits && (words > most || words == most && about != nil && open && !aboutOpen) {
+			about, most, aboutOpen = row, words, open
 		}
 	}
 	if about == nil || strField(about, "id") == "" {
@@ -85,7 +88,8 @@ func (a *Analyzer) anchored(ctx context.Context, p *auth.Principal, q Question, 
 		q.Subject = map[string]string{}
 	}
 	q.Subject["incident_id"] = strField(about, "id")
-	if its := strField(about, "target"); target == "" && onNetwork(its) {
+	// An incident with a common cause keeps the target of its first signal, and is not about that.
+	if its := strField(about, "target"); target == "" && onNetwork(its) && about[CommonCauseField] != true {
 		q.Subject["target"] = its
 	}
 	if prefix := strField(about, "prefix"); prefix != "" {
@@ -97,6 +101,9 @@ func (a *Analyzer) anchored(ctx context.Context, p *auth.Principal, q Question, 
 	}
 	return q
 }
+
+// CommonCauseField marks an incident whose signals have a cause in common. Its summary says which.
+const CommonCauseField = "common_cause"
 
 // onNetwork tells whether a target is an address or a host name. A rule also keeps an incident
 // under a key of its own, which nothing else was recorded under.
@@ -117,22 +124,22 @@ var commonWords = func() map[string]bool {
 	return out
 }()
 
-// sharedWords is the length of the longest run of words that a question and a title share. A run of
-// common words alone counts for nothing.
+// sharedWords is the length of the longest run of words that a question and a title share, without the
+// common words at its ends. A run of common words alone counts for nothing.
 func sharedWords(question, title string) int {
 	split := func(s string) []string {
 		return strings.FieldsFunc(strings.ToLower(s), func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
 	}
 	asked, named, longest := split(question), split(title), 0
 	for i := range asked {
+		if commonWords[asked[i]] {
+			continue
+		}
 		for j := range named {
-			run, says := 0, false
-			for i+run < len(asked) && j+run < len(named) && asked[i+run] == named[j+run] {
-				says = says || !commonWords[asked[i+run]]
-				run++
-			}
-			if says {
-				longest = max(longest, run)
+			for run := 0; i+run < len(asked) && j+run < len(named) && asked[i+run] == named[j+run]; run++ {
+				if !commonWords[asked[i+run]] {
+					longest = max(longest, run+1)
+				}
 			}
 		}
 	}

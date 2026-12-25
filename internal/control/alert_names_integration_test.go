@@ -68,7 +68,7 @@ func TestAnAlertNamesWhatItIsAbout(t *testing.T) {
 			Metric: "probectl_probe_duration_seconds", Value: 3.01, Reason: "took 3.01 s, more than 2 s", At: now,
 			Labels: map[string]string{"test_id": testID, "agent_id": agents[tenant], "server_address": "shop.example", "canary_type": "http"}}
 	}
-	sink := AlertSink(BuildCorrelator(f.pool, time.Minute, f.server.log), f.server.log, ProbeAlertDescriber(f.pool, nil, nil))
+	sink := AlertSink(BuildCorrelator(f.pool, time.Minute, f.server.log), f.server.log, nil, ProbeAlertDescriber(f.pool, nil, nil, nil))
 	for _, tenant := range f.tenants {
 		a := slow(tenant, tests[tenant])
 		sink(t.Context(), a)
@@ -152,7 +152,7 @@ func TestAnAlertNamesWhatItIsAbout(t *testing.T) {
 		return alert.Alert{TenantID: tenant, RuleID: "r-device", RuleName: "Device unreachable", State: alert.StateFiring, Metric: alert.DeviceReachableMetric,
 			Reason: "does not answer", Labels: map[string]string{"device": "192.0.2.1", "agent_id": agents[tenant]}}
 	}
-	describe := ProbeAlertDescriber(f.pool, nil, graph)
+	describe := ProbeAlertDescriber(f.pool, nil, graph, nil)
 	for i, tenant := range f.tenants {
 		name := []string{"edge-berlin", "edge-lagos"}[i]
 		title, summary := describe(t.Context(), down(tenant))

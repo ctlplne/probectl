@@ -111,6 +111,12 @@ type Signal struct {
 	// Ends marks the end of an alert. It joins the open incident that holds the alert,
 	// however long ago that began, and never opens one of its own.
 	Ends bool `json:"-"`
+	// Cause is what this signal has in common with others that are in trouble at the same time.
+	// Fits are all causes that hold at the moment and explain it, and Touches are the ones that
+	// would explain it, held or not. They come from FindCauses and never from a sender.
+	Cause   *SharedCause `json:"-"`
+	Fits    []CauseID    `json:"-"`
+	Touches []CauseID    `json:"-"`
 	// Server-resolved correlation authority is persisted in dedicated columns.
 	// Free-form Attributes and bus payloads may contain claimed IDs but never
 	// populate these fields at the Ingest boundary.
@@ -211,22 +217,24 @@ func (s Signal) validateCorrelationKey() error {
 
 // Incident groups related signals. Signals is its timeline (populated on read).
 type Incident struct {
-	ID                      string     `json:"id"`
-	TenantID                string     `json:"tenant_id"`
-	Status                  Status     `json:"status"`
-	Severity                Severity   `json:"severity"`
-	Title                   string     `json:"title"`
-	Target                  string     `json:"target,omitempty"`
-	Prefix                  string     `json:"prefix,omitempty"`
-	StartedAt               time.Time  `json:"started_at"`
-	LastSeenAt              time.Time  `json:"last_seen_at"`
-	ResolvedAt              *time.Time `json:"resolved_at,omitempty"`
-	Resolution              Resolution `json:"resolution,omitempty"`
-	SignalCount             int        `json:"signal_count"`
-	IdentityContextID       string     `json:"-"`
-	IdentityEntityID        string     `json:"-"`
-	IdentityLookupAttempted bool       `json:"-"`
-	Signals                 []Signal   `json:"signals,omitempty"`
+	ID          string     `json:"id"`
+	TenantID    string     `json:"tenant_id"`
+	Status      Status     `json:"status"`
+	Severity    Severity   `json:"severity"`
+	Title       string     `json:"title"`
+	Target      string     `json:"target,omitempty"`
+	Prefix      string     `json:"prefix,omitempty"`
+	StartedAt   time.Time  `json:"started_at"`
+	LastSeenAt  time.Time  `json:"last_seen_at"`
+	ResolvedAt  *time.Time `json:"resolved_at,omitempty"`
+	Resolution  Resolution `json:"resolution,omitempty"`
+	SignalCount int        `json:"signal_count"`
+	// Cause is what the signals have in common, if that is not their target.
+	Cause                   *CommonCause `json:"cause,omitempty"`
+	IdentityContextID       string       `json:"-"`
+	IdentityEntityID        string       `json:"-"`
+	IdentityLookupAttempted bool         `json:"-"`
+	Signals                 []Signal     `json:"signals,omitempty"`
 	// SignalsTruncated is explicit coverage metadata for bounded incident-room
 	// reads. SignalsLimit states the server cap when truncation occurred.
 	SignalsTruncated bool `json:"signals_truncated"`
@@ -242,11 +250,16 @@ func newIncident(sig Signal) *Incident {
 	if target == "" {
 		target = sig.Prefix
 	}
+	title, cause := sig.Title, (*CommonCause)(nil)
+	if sig.Cause != nil {
+		title, cause = sig.Cause.Title, NewCommonCause(sig.Cause.ID.String(), sig.Cause.Summary)
+	}
 	return &Incident{
 		TenantID:                sig.TenantID,
 		Status:                  StatusOpen,
 		Severity:                sig.Severity,
-		Title:                   sig.Title,
+		Title:                   title,
+		Cause:                   cause,
 		Target:                  target,
 		Prefix:                  sig.Prefix,
 		StartedAt:               sig.OccurredAt,

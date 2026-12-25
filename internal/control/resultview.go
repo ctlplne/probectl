@@ -10,7 +10,9 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -63,6 +65,7 @@ type LatestResults struct {
 	tenants map[string]map[string]ResultView // tenant -> test|type|target|agent -> latest
 	recent  map[string][]ResultView          // tenant -> bounded recent ring
 	evicted map[string]bool                  // tenant -> at least one latest series was evicted
+	usual   map[string]map[string]*usualTime // tenant -> series -> how long its way usually takes
 	// recentStartedAt is the process-local instant from which this store could
 	// observe results. A window crossing it is incomplete after restart even
 	// when the bounded ring has not evicted anything.
@@ -84,6 +87,7 @@ func NewLatestResults(maxPerTenant int) *LatestResults {
 		tenants:              map[string]map[string]ResultView{},
 		recent:               map[string][]ResultView{},
 		evicted:              map[string]bool{},
+		usual:                map[string]map[string]*usualTime{},
 		recentStartedAt:      time.Now().UTC(),
 		recentEvictedThrough: map[string]time.Time{},
 	}
@@ -95,7 +99,7 @@ func (s *LatestResults) Record(tenant string, rv ResultView) {
 	if tenant == "" || rv.Type == "" {
 		return
 	}
-	key := rv.Attributes[otel.AttrTestID] + "\x00" + rv.Type + "\x00" + rv.Target + "\x00" + rv.AgentID
+	key := seriesOf(rv)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// Every accepted observation joins the trend ring (evict-oldest), even
@@ -113,13 +117,14 @@ func (s *LatestResults) Record(tenant string, rv ResultView) {
 	part, ok := s.tenants[tenant]
 	if !ok {
 		part = map[string]ResultView{}
-		s.tenants[tenant] = part
+		s.tenants[tenant], s.usual[tenant] = part, map[string]*usualTime{}
 	}
 	if prev, exists := part[key]; exists {
 		if rv.ObservedAt.Before(prev.ObservedAt) {
 			return
 		}
 		part[key] = rv
+		s.learn(tenant, key, rv)
 		return
 	}
 	if len(part) >= s.max {
@@ -131,10 +136,63 @@ func (s *LatestResults) Record(tenant string, rv ResultView) {
 		}
 		if found {
 			delete(part, stalest)
+			delete(s.usual[tenant], stalest)
 			s.evicted[tenant] = true
 		}
 	}
 	part[key] = rv
+	s.learn(tenant, key, rv)
+}
+
+// learn remembers how long the way of a series usually takes. The caller holds the lock.
+func (s *LatestResults) learn(tenant, key string, rv ResultView) {
+	way := wayTime(rv)
+	if way <= 0 {
+		return
+	}
+	usual := s.usual[tenant][key]
+	if usual == nil {
+		usual = &usualTime{}
+		s.usual[tenant][key] = usual
+	}
+	usual.learn(rv.ObservedAt, way)
+}
+
+// seriesOf names the series that a result belongs to inside its tenant.
+func seriesOf(rv ResultView) string {
+	return strings.Join([]string{rv.Attributes[otel.AttrTestID], rv.Type, rv.Target, rv.AgentID}, "\x00")
+}
+
+// measurement is one series: what it measured lately, and how long its way usually takes.
+type measurement struct {
+	ResultView              // the newest round
+	rounds     []ResultView // the recent ones with it, the newest first
+	usual      usualTime
+}
+
+// measurements returns every series of the tenant.
+func (s *LatestResults) measurements(tenant string) []measurement {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rounds := map[string][]ResultView{}
+	for _, rv := range s.recent[tenant] {
+		key := seriesOf(rv)
+		rounds[key] = append(rounds[key], rv)
+	}
+	out := make([]measurement, 0, len(s.tenants[tenant]))
+	for key, newest := range s.tenants[tenant] {
+		m := measurement{ResultView: newest, rounds: rounds[key]}
+		if usual := s.usual[tenant][key]; usual != nil {
+			m.usual = *usual
+			m.usual.kept = slices.Clone(usual.kept)
+		}
+		slices.SortStableFunc(m.rounds, func(a, b ResultView) int { return b.ObservedAt.Compare(a.ObservedAt) })
+		if len(m.rounds) == 0 { // the ring has lost it
+			m.rounds = []ResultView{newest}
+		}
+		out = append(out, m)
+	}
+	return out
 }
 
 // List returns the tenant's latest results, newest first (stable on ties).

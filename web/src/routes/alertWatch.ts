@@ -22,6 +22,21 @@ export const WATCH_METRICS: WatchMetric[] = [
   { metric: 'probectl_probe_duration_seconds', label: 'Test duration', unit: 'seconds' },
   { metric: 'probectl_probe_loss_ratio', label: 'Test packet loss', unit: 'ratio 0 to 1' },
   { metric: 'probectl_probe_rtt_avg_ms', label: 'Test average round trip', unit: 'milliseconds' },
+  {
+    metric: 'probectl_probe_recent_loss_ratio',
+    label: 'Test packet loss over ten minutes',
+    unit: 'ratio 0 to 1',
+  },
+  {
+    metric: 'probectl_probe_recent_mos',
+    label: 'How the last three calls sounded',
+    unit: '1 to 5',
+  },
+  {
+    metric: 'probectl_probe_added_delay_ms',
+    label: 'Test round trip above its usual',
+    unit: 'milliseconds',
+  },
   { metric: 'probectl_agent_up', label: 'Agent online (1) or offline (0)', unit: '1 or 0' },
   { metric: 'probectl_device_reachable', label: 'Device answered its last poll', unit: '1 or 0' },
   {

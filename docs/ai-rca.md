@@ -79,10 +79,11 @@ shows the answer.
 
 ### Before the plan: what kind of question is it?
 
-Three kinds of question are routed before planning ([`ai_question_routing.go`](../internal/control/ai_question_routing.go)):
+Four kinds of question are routed before planning ([`ai_question_routing.go`](../internal/control/ai_question_routing.go)):
 
 - **A traffic question** ("which hosts send the most traffic?", "top talkers") is not a failure to explain. It is answered from the tenant's flow records for the last hour, with each top talker cited as evidence. With no flow records, the answer says so instead of naming an unrelated root cause. It needs `flow.read`; without it the question goes to analysis.
 - **A question about how things are now** is not one about a cause ([`state_question.go`](../internal/ai/state_question.go)). "What is wrong right now?", "Which tests fail?", "Are all agents online?" and "Which [incidents](glossary.md#incident) are open?" are answered from the tests, agents and open incidents themselves, as the console's own pages show them. So are questions about something that has a test: "Is Checkout up?", "How fast is example.com?", "Is the path between hq and branch healthy?" The answer gives the newest times and losses of each agent. A result that three runs should have followed says nothing about now, and the answer says how old it is. A question about speed, such as "Which tests are slow?" or "What is the fastest site?", gets the tests in the order of their times. Tests need `test.read`, agents `agent.read` and incidents `incident.read`; the answer leaves out what the caller may not read. "Which tests fail, and why?" adds the likeliest cause when exactly one test fails. Such an answer names no cause, so the console calls it **Answer**, without a confidence badge.
+- **A question that compares two agents** ("why is the CRM slower from the Pune agent than from the Delhi agent?") names no failure either ([`compare_question.go`](../internal/ai/compare_question.go)). When it names two agents and one test that both run, the answer sets their newest results side by side: how long each takes, how much of that is the way there and back, and whether that is as usual. With a [path](path-discovery.md) for the slower one, it names the link that adds the most time. It needs `test.read`. An agent goes by its name or hostname, not by the city it stands in.
 - **A question that names a test** ("why is legacy-tcp failing?") is scoped to that test's host before planning, when the caller has `test.read`.
 
 The builtin model then answers only from evidence that mentions a name the question asks about (a word joined by a hyphen or underscore, such as `legacy-tcp` or `edge_01`). When no signal mentions it, the answer is insufficient evidence rather than the tenant's loudest unrelated signal ([`question_subject.go`](../internal/ai/question_subject.go)). An incident raised by a test alert carries the test's name and its newest error in its title, so that error is what the answer quotes.
@@ -289,7 +290,7 @@ publication ([`rca.go`](../internal/ai/rca.go) lines 296-332):
    (`alert.resolved`) or passing probe readings is context, not a fault, so it
    gets this answer too, plus cited findings that describe what was seen
    ([`rca.go`](../internal/ai/rca.go) lines 298-332 and 440-451;
-   [`model_builtin.go`](../internal/ai/model_builtin.go) lines 413-447).
+   [`model_builtin.go`](../internal/ai/model_builtin.go) lines 450-484).
 
 The check proves that a claim points at real evidence and shares words with it.
 It does not guarantee that the root cause is true: it "cannot prove semantic
@@ -412,7 +413,7 @@ Four facts are specific to RCA:
   the question's target or prefix, or when its title or target contains the
   target text. A question about a host therefore finds an incident opened on the
   prefix that holds it. With no subject, recent incidents all match
-  ([`ai.go`](../internal/control/ai.go) lines 350-362).
+  ([`ai.go`](../internal/control/ai.go) lines 357-369).
 - **Events use the plan's time window.** With no `range` in the request, the
   planner's last-hour window applies, so the change timeline covers the last
   hour ([`planner.go`](../internal/ai/planner.go) lines 242-252;
@@ -423,7 +424,7 @@ Four facts are specific to RCA:
   ([`ai_sources.go`](../internal/control/ai_sources.go) lines 45 and 150-157).
 - **Topology is context, never a cause by itself.** When it is the only evidence,
   the answer is "insufficient evidence" with the topology listed as cited findings
-  ([`model_builtin.go`](../internal/ai/model_builtin.go) lines 413-447).
+  ([`model_builtin.go`](../internal/ai/model_builtin.go) lines 450-484).
 
 ## Model adapters
 
@@ -458,7 +459,7 @@ construction, so it cannot hallucinate. What you give up against an LLM is prose
 fluency. What you keep is determinism, grounding and zero egress.
 
 How it ranks ([`model_builtin.go`](../internal/ai/model_builtin.go) lines 34-71
-and 166-179):
+and 169-182):
 
 1. Each piece of evidence scores **10 × plane weight + 3 × severity weight**.
 2. Ties break by newest first, then by evidence ID.
@@ -472,7 +473,7 @@ and 166-179):
 4. The answer lists up to six findings: the top signal first, then corroborating
    signals. A clear is listed as "Recovery context" and does not raise
    confidence. A passing probe series is left out of corroboration
-   ([`model_builtin.go`](../internal/ai/model_builtin.go) lines 111-141).
+   ([`model_builtin.go`](../internal/ai/model_builtin.go) lines 114-144).
 
 **A question about one incident** is answered from the incident first
 (`incidentSynthesis` in [`model_builtin.go`](../internal/ai/model_builtin.go)).
@@ -500,7 +501,7 @@ is usually a *cause*.
 Confidence follows two facts: whether the top signal is **strong** (plane weight
 of at least 5 and severity weight of at least 2) and how many distinct planes
 corroborate it ([`model_builtin.go`](../internal/ai/model_builtin.go) lines
-489-506):
+526-543):
 
 | Top signal | Distinct planes | Confidence |
 | --- | --- | --- |
@@ -617,7 +618,7 @@ shared fixtures in [`test/fixtures/ai-handoff/`](../test/fixtures/ai-handoff/)
 Topology and each tab of the Planes page
 ([`IncidentRoom.tsx`](../web/src/routes/IncidentRoom.tsx) line 582,
 [`ExplorerPage.tsx`](../web/src/routes/ExplorerPage.tsx) line 1154,
-[`PathPage.tsx`](../web/src/routes/PathPage.tsx) line 1332,
+[`PathPage.tsx`](../web/src/routes/PathPage.tsx) line 1340,
 [`TopologyPage.tsx`](../web/src/routes/TopologyPage.tsx) line 486,
 [`PlanesPage.tsx`](../web/src/routes/PlanesPage.tsx) line 348). It needs the
 `ai.query` permission. Clicking it sends the view's pivot context (the time
@@ -675,7 +676,7 @@ The answer is an `Answer` ([`rca.go`](../internal/ai/rca.go) lines 30-61):
 The body is `{answer_id, rating, comment?, question?}` and the success response is
 `204`. `rating` is `up` or `down`. The comment may be at most 2,000 characters
 ([`feedback.go`](../internal/ai/feedback.go) lines 44-51;
-[`ai.go`](../internal/control/ai.go) lines 554-578). The question is stored
+[`ai.go`](../internal/control/ai.go) lines 561-585). The question is stored
 redacted, and only while answers are kept; feedback ages out with the answers.
 Feedback is stored for the
 tenant under row-level security ([RLS](glossary.md#rls)): the database itself
@@ -683,7 +684,7 @@ filters every row by tenant, with `FORCE ROW LEVEL SECURITY` on the table
 ([`0015_ai_feedback.sql`](../migrations/0015_ai_feedback.sql) lines 20-25).
 
 When answer persistence is on, an `answer_id` that this tenant was not issued
-returns `404` ([`ai.go`](../internal/control/ai.go) lines 596-603). With
+returns `404` ([`ai.go`](../internal/control/ai.go) lines 603-610). With
 persistence off there is no ledger of issued IDs, so that check does not run.
 
 ### Audit, limits and persistence
@@ -695,7 +696,7 @@ persistence off there is no ledger of issued IDs, so that check does not run.
   row stores the question after redaction and the flag
   `question_redacted` ([`ai.go`](../internal/control/ai.go) `aiAskAuditData`). The `ai.feedback` write happens in the
   same transaction as the feedback row, so a failed audit write fails the request
-  ([`ai.go`](../internal/control/ai.go) lines 607-612).
+  ([`ai.go`](../internal/control/ai.go) lines 614-619).
 - **Repeats.** Send an `Idempotency-Key` header with a question to make it safe to
   send again after a lost response. For ten minutes a repeat of the same request by
   the same person with the same key returns the first answer, with the header
@@ -709,20 +710,20 @@ persistence off there is no ledger of issued IDs, so that check does not run.
   beyond its limit with `429`; [AI assistant](features/ai-assistant.md#limits-on-one-answer)
   owns the behavior. The per-tenant fairness budget wraps the whole analysis when
   a fairness gate is configured ([Fairness](fairness.md);
-  [`ai.go`](../internal/control/ai.go) line 430;
+  [`ai.go`](../internal/control/ai.go) line 437;
   [`fairnessapi.go`](../internal/control/fairnessapi.go) lines 55-87).
 - **Persistence.** [`PROBECTL_AI_PERSIST_ANSWERS`](configuration.md#ai-assistant)
   stores a privacy-minimized copy of each answer for the tenant, with the model
   name and a hash of the AI configuration that produced it, so you can answer
   "what did the AI tell us that day?". The hash covers the provider, endpoint,
   model, evidence cap and redaction settings, never the token
-  ([`ai.go`](../internal/control/ai.go) lines 544-552). The live response is
+  ([`ai.go`](../internal/control/ai.go) lines 551-559). The live response is
   unchanged. The stored copy, like the `ai.ask` audit row, has prompts, IP
   addresses, emails, secrets and your custom patterns replaced by tokens before it
   enters Postgres ([`redact.go`](../internal/ai/redact.go) lines 232-265).
   [`PROBECTL_AI_ANSWER_RETENTION`](configuration.md#ai-assistant) prunes old
   copies, and it runs only when a new answer is written
-  ([`ai.go`](../internal/control/ai.go) lines 498-518). It prunes only the
+  ([`ai.go`](../internal/control/ai.go) lines 505-525). It prunes only the
   tenant that wrote the answer, in the same transaction as the save, with a
   cutoff taken at statement time
   ([`aianswers.go`](../internal/store/aianswers.go) lines 66-79). The values, including
@@ -730,21 +731,21 @@ persistence off there is no ledger of issued IDs, so that check does not run.
   Persistence is
   best-effort and never blocks or alters the answer. Answers that read path-health or
   current configuration evidence are not persisted
-  ([`ai.go`](../internal/control/ai.go) line 456).
+  ([`ai.go`](../internal/control/ai.go) line 463).
 
 ### What you see when it fails
 
 | You see | Cause | Evidence |
 | --- | --- | --- |
-| `422` validation error | Empty or over-long question, a forbidden `subject` key, or a bad `range` | [`ai.go`](../internal/control/ai.go) lines 392-409; [`errors.go`](../internal/control/errors.go) line 47 |
+| `422` validation error | Empty or over-long question, a forbidden `subject` key, or a bad `range` | [`ai.go`](../internal/control/ai.go) lines 399-416; [`errors.go`](../internal/control/errors.go) line 47 |
 | `400` | The body is not valid JSON, has an unknown field, or has trailing JSON after the object (the decode is strict) | [`v1.go`](../internal/control/v1.go) lines 940-945; [`body.go`](../internal/httpbody/body.go) lines 109-135 |
 | `413` | The request body is over the size cap | [`v1.go`](../internal/control/v1.go) lines 942-944; [`body.go`](../internal/httpbody/body.go) lines 109-135 |
-| `401` | No authenticated principal or no tenant | [`ai.go`](../internal/control/ai.go) lines 385-389 |
-| `403`, "remote AI model egress is disabled for this tenant" | A remote model is configured and the tenant has not consented | [`ai.go`](../internal/control/ai.go) lines 440-443 |
-| `429` with `Retry-After: 1` | The process-wide concurrency cap, or the tenant fairness gate | [`ai.go`](../internal/control/ai.go) lines 444-449 |
+| `401` | No authenticated principal or no tenant | [`ai.go`](../internal/control/ai.go) lines 392-396 |
+| `403`, "remote AI model egress is disabled for this tenant" | A remote model is configured and the tenant has not consented | [`ai.go`](../internal/control/ai.go) lines 447-450 |
+| `429` with `Retry-After: 1` | The process-wide concurrency cap, or the tenant fairness gate | [`ai.go`](../internal/control/ai.go) lines 451-456 |
 | An investigation step with status `skipped` and "this source could not be read, so the answer leaves it out" | One store failed. The answer uses the others, and the control plane log names the store's error and the tenant | [`rca.go`](../internal/ai/rca.go), `Analyze` |
-| `503`, "the AI assistant is temporarily unavailable" | Any other analysis error, including when no source could be read | [`ai.go`](../internal/control/ai.go) lines 450-451; [`rca.go`](../internal/ai/rca.go), `Analyze` |
-| `404` on feedback | Unknown or foreign `answer_id` while persistence is on | [`ai.go`](../internal/control/ai.go) lines 596-603 |
+| `503`, "the AI assistant is temporarily unavailable" | Any other analysis error, including when no source could be read | [`ai.go`](../internal/control/ai.go) lines 457-458; [`rca.go`](../internal/ai/rca.go), `Analyze` |
+| `404` on feedback | Unknown or foreign `answer_id` while persistence is on | [`ai.go`](../internal/control/ai.go) lines 603-610 |
 | An answer with `insufficient_evidence: true` | Step 4 found nothing grounded, or the tenant has no matching evidence | [`rca.go`](../internal/ai/rca.go) lines 321-327 |
 | An answer with `degraded: true` | The configured model was unavailable and the builtin answered | [`rca.go`](../internal/ai/rca.go) lines 323-325 |
 

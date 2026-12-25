@@ -62,6 +62,11 @@ func (c RoundChanges) RouteChanged() bool {
 	return len(c.HopTTLs)+len(c.OriginTTLs)+len(c.LatencySegments) > 0
 }
 
+// OnlyDelay reports a route that goes the same way and got slower or faster.
+func (c RoundChanges) OnlyDelay() bool {
+	return len(c.LatencySegments) > 0 && len(c.HopTTLs)+len(c.OriginTTLs) == 0
+}
+
 // Degraded reports whether anything confirmed is worse than before: a
 // route change, the probes losing their marking, or a lower path MTU.
 // A marking kept again or a higher MTU alone is not.

@@ -40,7 +40,7 @@ other planes ──────────────────────�
                                                                              └─► connectors, SIEM
 ```
 
-An [alert](../glossary.md#alert) is one firing series of a rule. Each change to firing or resolved goes to the correlator as a signal ([`engine.go`](../../internal/alert/engine.go) lines 233-236 and 350-351; [`incidents.go`](../../internal/control/incidents.go) line 380). A signal is a generic envelope with a plane, a kind and a target or prefix ([`incident.go`](../../internal/incident/incident.go) line 91). Alerts and other plane detectors (threat, device syslog, path change, DDoS source and more) feed the correlator, for example [`threatintel.go`](../../internal/control/threatintel.go) line 161 and [`path_changes.go`](../../internal/control/path_changes.go) line 419. [Incident evidence](../incident-evidence.md#incident-timeline-and-correlation) describes the timeline.
+An [alert](../glossary.md#alert) is one firing series of a rule. Each change to firing or resolved goes to the correlator as a signal ([`engine.go`](../../internal/alert/engine.go) lines 234-237 and 351-352; [`incidents.go`](../../internal/control/incidents.go) line 400). A signal is a generic envelope with a plane, a kind and a target or prefix ([`incident.go`](../../internal/incident/incident.go) line 91). Alerts and other plane detectors (threat, device syslog, path change, DDoS source and more) feed the correlator, for example [`threatintel.go`](../../internal/control/threatintel.go) line 161 and [`path_changes.go`](../../internal/control/path_changes.go) line 390. [Incident evidence](../incident-evidence.md#incident-timeline-and-correlation) describes the timeline.
 
 ## Alerting
 
@@ -52,11 +52,11 @@ A rule is one of three kinds ([`rule.go`](../../internal/alert/rule.go) lines 31
 
 Each rule also carries a debounce count (`for_n`, the number of consecutive evaluations that must breach before it fires), a renotify cadence, a severity and delivery channels ([`rule.go`](../../internal/alert/rule.go) lines 185-187). The evaluator runs every `PROBECTL_ALERT_EVAL_INTERVAL`, whose default is in [Configuration](../configuration.md). The evaluator reads metrics from a time-series database ([TSDB](../glossary.md#tsdb)), a store of timestamped metric samples. When a deployment has neither an in-process TSDB nor a [Prometheus](../glossary.md#prometheus)/VictoriaMetrics instant-query backend, the evaluation loop is skipped ([`alerteval.go`](../../internal/control/alerteval.go) lines 276-279). In that case, or when the leader heartbeat is stale, the [API](../glossary.md#api) (application programming interface) says `evaluator_running: false` instead of showing an empty list that looks healthy ([`alertsshared.go`](../../internal/control/alertsshared.go) lines 271-282; [Alerting](../alerting.md#active-alert-api)).
 
-Rules are stored in [Postgres](../glossary.md#postgres). What is firing is recomputed on every pass, so the screen shows the engine's current state and never a guess made in the browser. The evaluator runs on exactly one control-plane replica, registered as the `alert-evaluator` singleton ([`serve_runtime.go`](../../cmd/probectl-control/serve_runtime.go) line 662), so a rule is evaluated and notified once. Every replica serves the shared state ([Alerting](../alerting.md)).
+Rules are stored in [Postgres](../glossary.md#postgres). What is firing is recomputed on every pass, so the screen shows the engine's current state and never a guess made in the browser. The evaluator runs on exactly one control-plane replica, registered as the `alert-evaluator` singleton ([`serve_runtime.go`](../../cmd/probectl-control/serve_runtime.go) line 665), so a rule is evaluated and notified once. Every replica serves the shared state ([Alerting](../alerting.md)).
 
 Two operator actions differ on purpose:
 
-- **Silence** stops both notifications and the incident signal for a series until a deadline, while the series stays listed as firing ([`active.go`](../../internal/alert/active.go) lines 20-22; [`engine.go`](../../internal/alert/engine.go) lines 892-899). [Alerting](../alerting.md#semantics-the-operator-contract) holds the limits and renotify behaviour.
+- **Silence** stops both notifications and the incident signal for a series until a deadline, while the series stays listed as firing ([`active.go`](../../internal/alert/active.go) lines 20-22; [`engine.go`](../../internal/alert/engine.go) lines 906-913). [Alerting](../alerting.md#semantics-the-operator-contract) holds the limits and renotify behaviour.
 - **Acknowledge** records who owns the alert. It changes nothing about evaluation or delivery ([`active.go`](../../internal/alert/active.go) line 23).
 
 Operator state persists across a control-plane restart. [Alerting](../alerting.md#semantics-the-operator-contract) explains how.
@@ -71,18 +71,20 @@ A path-error alert fires when an original interface error or discard counter cli
 
 ## Incidents
 
-The correlator ([`correlate.go`](../../internal/incident/correlate.go) lines 14-35) puts a signal into an open incident of the same [tenant](../glossary.md#tenant) when two tests both pass:
+The correlator ([`correlate.go`](../../internal/incident/correlate.go) lines 14-35) puts a signal into an open incident of the same [tenant](../glossary.md#tenant) when two checks both pass:
 
 1. The signal is close in time to the incident's activity. `PROBECTL_INCIDENT_WINDOW` sets the window, and [Configuration](../configuration.md) holds the default.
 2. The signal shares a target or prefix with the incident: the same target, an address inside the other's prefix, or overlapping prefixes ([Incident evidence](../incident-evidence.md#incident-timeline-and-correlation)).
 
+Failures with one cause join as well, although their targets differ: the pages, pings and calls of an office whose line is bad are one incident, "Connection trouble at probe-b", which says how bad the line is and who reaches the same targets without trouble ([What several failures have in common](../incident-evidence.md#what-several-failures-have-in-common)).
+
 No match opens a new [incident](../glossary.md#incident). An incident's severity is the highest severity among its signals. An incident is `open` or `resolved` ([`incident.go`](../../internal/incident/incident.go) lines 75-78). It ends by itself ten minutes after its last alert stopped, or after a day without anything new ([How an incident ends](../incident-evidence.md#how-an-incident-ends)). A lookup that could not resolve a device identity never falls back to a reused private address ([`correlate.go`](../../internal/incident/correlate.go) lines 26-31).
 
-The bus delivers events at least once, and the [BGP](../glossary.md#bgp) analyzer re-runs. So every signal carries a content fingerprint, and a duplicate in the same incident changes nothing ([`correlator.go`](../../internal/incident/correlator.go) lines 629-635).
+The bus delivers events at least once, and the [BGP](../glossary.md#bgp) analyzer re-runs. So every signal carries a content fingerprint, and a duplicate in the same incident changes nothing ([`correlator.go`](../../internal/incident/correlator.go) lines 684-690).
 
 ### The incident room
 
-The web **Incidents** view lists what is open and matters. Choosing one opens it on a page of its own, which starts with what happened, for how long, and a link to the traffic behind it. Below that is one workbench for the incident. It groups what was seen by where it was measured: tests and paths, routing ([BGP](../glossary.md#bgp)), traffic, devices, and servers and laptops (which includes [eBPF](../glossary.md#ebpf) host and Layer 7 ([L7](../glossary.md#l4-and-l7)) data), plus "everything else" and a changes lane ([`IncidentRoom.tsx`](../../web/src/routes/IncidentRoom.tsx) lines 78 and 245-247; [`messages.ts`](../../web/src/i18n/messages.ts) lines 1484-1489). Each finding names the agent that measured it. One line names the groups that recorded nothing: that can be a gap in what you measure, and is never shown as "zero" or "healthy" ([`incidents.test.tsx`](../../web/src/test/incidents.test.tsx) line 100). BGP is Border Gateway Protocol routing, and eBPF is the extended Berkeley Packet Filter.
+The web **Incidents** view lists what is open and matters. Choosing one opens it on a page of its own, which starts with what happened, for how long, and a link to the traffic behind it. Below that is one workbench for the incident. It groups what was seen by where it was measured: tests and paths, routing ([BGP](../glossary.md#bgp)), traffic, devices, and servers and laptops (which includes [eBPF](../glossary.md#ebpf) host and Layer 7 ([L7](../glossary.md#l4-and-l7)) data), plus "everything else" and a changes lane ([`IncidentRoom.tsx`](../../web/src/routes/IncidentRoom.tsx) lines 78 and 245-247; [`messages.ts`](../../web/src/i18n/messages.ts) lines 1487-1492). Each finding names the agent that measured it. One line names the groups that recorded nothing: that can be a gap in what you measure, and is never shown as "zero" or "healthy" ([`incidents.test.tsx`](../../web/src/test/incidents.test.tsx) line 100). BGP is Border Gateway Protocol routing, and eBPF is the extended Berkeley Packet Filter.
 
 One incident read is bounded, and `signal_count`, `signals_truncated` and `signals_limit` say when the evidence list was cut ([Incident evidence](../incident-evidence.md)). Compare them before you conclude that coverage is whole.
 
@@ -96,7 +98,7 @@ The incident RCA and the incident's change list are two different readers of two
 - **Changes, in the RCA.** The RCA's changes source keeps a change only when it matches the incident subject, a yes/no test (`change.Relevant`, [`change.go`](../../internal/control/change.go) line 457). With no subject at all, every recent change is context.
 - **Changes, in the API.** `GET /v1/incidents/{id}/changes` returns a scored ranking, not a yes/no filter (`CandidatesForIdentity`, [`change.go`](../../internal/control/change.go) line 206). [Change intelligence](../change-intel.md) explains the scoring.
 
-Change events are evidence for correlation and RCA. The change ingest route never starts automatic remediation ([`openapi.json`](../../internal/control/openapi.json) line 1314). Path-change detection is separate: it does raise incident signals ([`path_changes.go`](../../internal/control/path_changes.go) line 419).
+Change events are evidence for correlation and RCA. The change ingest route never starts automatic remediation ([`openapi.json`](../../internal/control/openapi.json) line 1314). Path-change detection is separate: it does raise incident signals ([`path_changes.go`](../../internal/control/path_changes.go) line 390).
 
 ### Journal and shared snapshots
 

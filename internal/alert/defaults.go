@@ -22,13 +22,31 @@ const (
 	// DeviceIfErrorsIncreaseMetric is how many input plus output errors an
 	// interface counted since the previous poll (internal/device runtime).
 	DeviceIfErrorsIncreaseMetric = "probectl_device_if_errors_increase"
+	// RecentLossMetric is the share of a test's packets that were lost over the last
+	// ten minutes, and over five rounds at least (internal/control connection quality
+	// writer). One round has too few packets to judge a line by.
+	RecentLossMetric = "probectl_probe_recent_loss_ratio"
+	// RecentMOSMetric is how the last three calls of a test sounded, from 1 to 5.
+	RecentMOSMetric = "probectl_probe_recent_mos"
+	// AddedDelayMetric is how many milliseconds more than usual the way there and
+	// back took in the last three rounds.
+	AddedDelayMetric = "probectl_probe_added_delay_ms"
+)
+
+// The limits at which a connection that still answers counts as trouble: in the
+// default rules, in the state of a test and in the search for a common cause.
+const (
+	LossyShare   = 0.05 // of the packets
+	PoorCallMOS  = 3.6  // below it many people complain about a call
+	SlowerMillis = 30   // the path view uses the same for one link
 )
 
 // DefaultRules is the rule pack every tenant starts with, so a failing test,
-// a silent agent, an unreachable device or an interface taking errors raises
-// an alert and an incident before anyone writes a rule. The pack is seeded
-// once, when a tenant is created (and by migration 0286 for tenants that
-// existed before it); a rule an operator edits or deletes stays that way.
+// a silent agent, an unreachable device, an interface taking errors, lost
+// packets, a poor call or a slow way raises an alert and an incident before
+// anyone writes a rule. The pack is seeded once, when a tenant is created (and
+// by migrations 0286 and 0325 for tenants that existed before them); a rule an
+// operator edits or deletes stays that way.
 // The rules carry no notification channels: alerts and incidents appear in
 // the console, and notification routing decides who is paged.
 // TestFailingRuleName names the default rule that fires when a test fails.
@@ -51,6 +69,18 @@ func DefaultRules() []Rule {
 		{
 			Name: "Interface errors increasing", Enabled: true, Metric: DeviceIfErrorsIncreaseMetric,
 			Type: Threshold, Comparison: GT, Threshold: 0, ForN: 2, Severity: SeverityWarning,
+		},
+		{
+			Name: "Packets lost", Enabled: true, Metric: RecentLossMetric,
+			Type: Threshold, Comparison: GTE, Threshold: LossyShare, ForN: 2, Severity: SeverityWarning,
+		},
+		{
+			Name: "Poor calls", Enabled: true, Metric: RecentMOSMetric,
+			Type: Threshold, Comparison: LT, Threshold: PoorCallMOS, ForN: 2, Severity: SeverityWarning,
+		},
+		{
+			Name: "Slower than usual", Enabled: true, Metric: AddedDelayMetric,
+			Type: Threshold, Comparison: GTE, Threshold: SlowerMillis, ForN: 2, Severity: SeverityWarning,
 		},
 	}
 }

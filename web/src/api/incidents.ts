@@ -86,6 +86,12 @@ export interface Incident {
   /** How it ended: by a person, because every alert is over, or because nothing new came. */
   resolution?: 'person' | 'alerts_over' | 'quiet'
   signal_count: number
+  /** What the signals have in common although they are about different targets. */
+  cause?: {
+    kind: 'place' | 'between' | 'names' | 'network' | 'host'
+    of?: string[]
+    summary: string
+  }
   signals?: Signal[]
   signals_truncated?: boolean
   signals_limit?: number

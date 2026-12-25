@@ -497,7 +497,9 @@ describe('synthetic result views (S-FE5)', () => {
     expect(within(dialog).getByText('137 of 150 came back, 8.5% lost')).toBeVisible()
     expect(within(dialog).getByText('12.4 ms')).toBeVisible()
     expect(
-      within(dialog).getByText(/^96\.5 ms one way, .*; 64\.2 ms there and back$/),
+      within(dialog).getByText(
+        /^96\.5 ms from mouth to ear: 32\.1 ms on the way and 64\.4 ms in the phones, .*64\.2 ms there and back\.$/,
+      ),
     ).toBeVisible()
     // …and the model honesty: a computed score, never a measured one.
     await userEvent.click(within(dialog).getByText('How the score is made'))
@@ -584,7 +586,7 @@ describe('synthetic result views (S-FE5)', () => {
     expect(
       within(dialog).getByText('— (nothing came back, so there is nothing to score)'),
     ).toBeDefined()
-    expect(within(dialog).queryByText(/R-factor|out of 5|one way/)).toBeNull()
+    expect(within(dialog).queryByText(/R-factor|out of 5|mouth to ear/)).toBeNull()
     expect(await axe(dialog)).toHaveNoViolations()
   })
 

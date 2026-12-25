@@ -7,7 +7,9 @@
 package control
 
 import (
+	"cmp"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -104,9 +106,10 @@ func runCheck(t store.Test, refusals []store.AgentTestRefusal) testRunCheck {
 
 // Health states for a test's latest results.
 const (
-	healthPassing = "passing"
-	healthFailing = "failing"
-	healthNoData  = "no_data"
+	healthPassing  = "passing"
+	healthDegraded = "degraded" // it answers, and loses packets, sounds poor or takes much longer than usual
+	healthFailing  = "failing"
+	healthNoData   = "no_data"
 )
 
 const testHealthRecentPoints = 20
@@ -119,10 +122,11 @@ type testHealth struct {
 	LastRunAt       *time.Time        `json:"last_run_at,omitempty"`
 	AgentsReporting int               `json:"agents_reporting"`
 	AgentsFailing   int               `json:"agents_failing"`
+	AgentsDegraded  int               `json:"agents_degraded"`
 	LatencyMs       *float64          `json:"latency_ms,omitempty"`
 	LossRatio       *float64          `json:"loss_ratio,omitempty"`
 	LastError       string            `json:"last_error,omitempty"`
-	Problem         string            `json:"problem,omitempty"` // LastError in words
+	Problem         string            `json:"problem,omitempty"` // LastError in words, or what is poor about its answers
 	Recent          []testHealthPoint `json:"recent"`
 }
 
@@ -141,7 +145,7 @@ func resultLoss(rv ResultView) *float64 {
 }
 
 // testHealths builds one testHealth per requested test id.
-func testHealths(latest, recent []ResultView, ids map[string]bool) map[string]*testHealth {
+func testHealths(measured []measurement, recent []ResultView, ids map[string]bool, now time.Time) map[string]*testHealth {
 	out := make(map[string]*testHealth, len(ids))
 	for id := range ids {
 		out[id] = &testHealth{State: healthNoData, Recent: []testHealthPoint{}}
@@ -149,7 +153,9 @@ func testHealths(latest, recent []ResultView, ids map[string]bool) map[string]*t
 	latencySum := map[string]float64{}
 	latencyN := map[string]int{}
 	var errorAt = map[string]time.Time{}
-	for _, rv := range latest {
+	slices.SortFunc(measured, func(a, b measurement) int { return cmp.Compare(seriesOf(a.ResultView), seriesOf(b.ResultView)) })
+	for _, m := range measured {
+		rv := m.ResultView
 		h := out[rv.Attributes[otel.AttrTestID]]
 		if h == nil {
 			continue
@@ -165,6 +171,11 @@ func testHealths(latest, recent []ResultView, ids map[string]bool) map[string]*t
 			latencySum[id] += latency
 			latencyN[id]++
 		}
+		if poor := m.poor(now); poor != "" {
+			if h.AgentsDegraded++; h.Problem == "" {
+				h.Problem = poor
+			}
+		}
 		if loss := resultLoss(rv); loss != nil && (h.LossRatio == nil || *loss > *h.LossRatio) {
 			h.LossRatio = loss
 		}
@@ -178,6 +189,8 @@ func testHealths(latest, recent []ResultView, ids map[string]bool) map[string]*t
 		case h.AgentsReporting == 0:
 		case h.AgentsFailing > 0:
 			h.State = healthFailing
+		case h.AgentsDegraded > 0:
+			h.State = healthDegraded
 		default:
 			h.State = healthPassing
 		}

@@ -37,10 +37,8 @@ var labelNames = map[string]string{
 	otel.AttrServerPort: "server_port",
 }
 
-// ResultToSeries converts a probe Result into time series with OTel-aligned,
-// cardinality-bounded labels. It always emits probectl_probe_success and
-// probectl_probe_duration_seconds, plus one probectl_probe_<name> per custom metric.
-func ResultToSeries(r *resultv1.Result) []tsdb.Series {
+// ResultLabels are the labels of every series of a result.
+func ResultLabels(r *resultv1.Result) map[string]string {
 	attrs := otel.ResultAttributes(r)
 	labels := make(map[string]string, len(labelNames))
 	for otelKey, promName := range labelNames {
@@ -48,7 +46,14 @@ func ResultToSeries(r *resultv1.Result) []tsdb.Series {
 			labels[promName] = v
 		}
 	}
+	return labels
+}
 
+// ResultToSeries converts a probe Result into time series with OTel-aligned,
+// cardinality-bounded labels. It always emits probectl_probe_success and
+// probectl_probe_duration_seconds, plus one probectl_probe_<name> per custom metric.
+func ResultToSeries(r *resultv1.Result) []tsdb.Series {
+	labels := ResultLabels(r)
 	tms := ResultEventTime(r, time.Now()).UnixMilli()
 
 	out := []tsdb.Series{

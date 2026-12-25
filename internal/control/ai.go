@@ -305,11 +305,18 @@ func (s incidentEntitiesSource) QueryEntities(ctx context.Context, tenant string
 				break
 			}
 			inc := incs[i]
-			rows = append(rows, ai.Row{
-				"id": inc.ID, "kind": "incident", "plane": "incident",
+			row := ai.Row{
+				"id": inc.ID, "kind": "incident", "plane": "incident", "status": string(inc.Status),
 				"severity": string(inc.Severity), "title": inc.Title,
 				"target": inc.Target, "prefix": inc.Prefix, "started_at": inc.StartedAt, "occurred_at": inc.LastSeenAt,
-			})
+			}
+			if inc.Cause != nil {
+				row["summary"], row[ai.CommonCauseField] = inc.Cause.Summary, true
+			}
+			rows = append(rows, row)
+			if sel["signals"] == "none" { // only the incidents are asked for
+				continue
+			}
 			full, err := (store.Incidents{}).Get(ctx, sc, inc.ID)
 			if err != nil || full == nil {
 				continue

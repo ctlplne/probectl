@@ -95,7 +95,7 @@ func TestDependencyRouterPhysicalFailureRecoveryAndTenantIsolation(t *testing.T)
 	t.Cleanup(socket.Close)
 	build := func(lane *dependencyPhysicalLane) *alert.Evaluator {
 		t.Helper()
-		sink := AlertSink(BuildCorrelator(d.f.pool, 5*time.Minute, d.f.server.log), d.f.server.log)
+		sink := AlertSink(BuildCorrelator(d.f.pool, 5*time.Minute, d.f.server.log), d.f.server.log, nil)
 		evaluator, ok := BuildAlertEvaluator(d.f.pool, writer, alert.ChannelDeps{Mail: lane.mail}, time.Second, tenancy.ID(lane.tenant), sink, d.f.server.log,
 			AlertTagDependencies{Gate: d.f.server.fairnessGate, FlowStore: d.f.server.flowStore, Queries: d.f.server})
 		if !ok {

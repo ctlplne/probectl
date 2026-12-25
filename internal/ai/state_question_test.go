@@ -79,6 +79,9 @@ func TestTheAnswerSaysWhatFailsAndCitesIt(t *testing.T) {
 		{Agent: "hq", Works: true, Millis: 0.4, Loss: &none, At: now.Add(-20 * time.Second)},
 	}}
 	lossy := TestState{ID: "t3", Name: "Resolver", Kind: "icmp", Results: []TestReading{{Works: true, Millis: 120.4, Loss: &some, At: now}}}
+	poor := TestState{ID: "t8", Name: "Call to the branch", Kind: "agent", Results: []TestReading{
+		{Agent: "hq", Works: true, Millis: 119, Loss: &some, Poor: "calls sound poor, 2.9 of 5", At: now},
+		{Agent: "lab", Works: true, Millis: 4, Loss: &none, At: now}}}
 	silent := TestState{ID: "t4", Name: "New one"}
 	late := TestState{ID: "t7", Name: "Far site", Last: now.Add(-3 * time.Hour)}
 	refused := TestState{ID: "t5", Name: "Inside", Refused: "it asks an address inside your network, which it may not do yet"}
@@ -87,6 +90,7 @@ func TestTheAnswerSaysWhatFailsAndCitesIt(t *testing.T) {
 	gone := AgentState{ID: "a2", Name: "branch", LastSeen: now.Add(-7 * time.Minute)}
 	waiting := AgentState{ID: "a3", Name: "new-site"}
 	hijack := IncidentState{ID: "i1", Title: "Route hijack", Severity: "critical", Started: now.Add(-3 * time.Hour)}
+	line := IncidentState{ID: "i2", Title: "Connection trouble at branch", Severity: "critical", Started: now.Add(-22 * time.Minute), Cause: "All 6 things measured from or to branch are in trouble."}
 
 	for name, c := range map[string]struct {
 		state State
@@ -106,6 +110,13 @@ func TestTheAnswerSaysWhatFailsAndCitesIt(t *testing.T) {
 			`The agent branch is offline. It was last heard from 7 minutes ago. No test runs between hq and branch.`, 1},
 		"an agent is gone": {State{Agents: []AgentState{online, gone}}, `1 of 2 agents is offline: branch (last heard from 7 minutes ago).`, 2},
 		"incidents":        {State{Incidents: []IncidentState{hijack}}, `1 incident is open: "Route hijack".`, 1},
+		"something works badly": {State{Tests: []TestState{works, poor}, Incidents: []IncidentState{}},
+			`1 of 2 tests answers, but badly: "Call to the branch" (calls sound poor, 2.9 of 5). 1 passes. No incident is open.`, 2},
+		"what several troubles have in common comes first": {State{Tests: []TestState{poor, fails}, Incidents: []IncidentState{hijack, line}},
+			`2 incidents are open: "Route hijack" and "Connection trouble at branch". About "Connection trouble at branch": All 6 things measured from or to branch are in trouble. ` +
+				`1 of 2 tests fails: "Checkout page" (it answered with status 404, expected was 200-399). 1 of 2 tests answers, but badly: "Call to the branch" (calls sound poor, 2.9 of 5).`, 4},
+		"one that works badly": {State{Named: []string{"Call to the branch"}, Tests: []TestState{poor}},
+			`"Call to the branch" answers, but badly on 1 of 2 agents: calls sound poor, 2.9 of 5. It measured 119 ms there and back from hq, 4.0 ms from lab, 25% lost, just now.`, 1},
 		"one test": {State{Named: []string{"hq", "branch"}, Tests: []TestState{works}},
 			`"Branch to HQ" works: 0.5 ms there and back from branch, 0.4 ms from hq, nothing lost, measured 12 seconds ago.`, 1},
 		"one that loses packets": {State{Named: []string{"Resolver"}, Tests: []TestState{lossy}}, `"Resolver" works: 120 ms there and back, 25% lost, measured just now.`, 1},

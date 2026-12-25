@@ -51,6 +51,7 @@ type TestHealth struct {
 	AgentsReporting int      `json:"agents_reporting"`
 	LatencyMs       *float64 `json:"latency_ms,omitempty"`
 	LastError       string   `json:"last_error,omitempty"`
+	Problem         string   `json:"problem,omitempty"`
 }
 
 // testRequest is the create/update body.

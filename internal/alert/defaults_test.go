@@ -9,14 +9,15 @@ package alert
 import (
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
 
 func TestDefaultRulesAreValidUniqueAndChannelFree(t *testing.T) {
 	rules := DefaultRules()
-	if len(rules) != 4 {
-		t.Fatalf("default pack has %d rules, want 4", len(rules))
+	if len(rules) != 7 {
+		t.Fatalf("default pack has %d rules, want 7", len(rules))
 	}
 	seen := map[string]bool{}
 	for _, r := range rules {
@@ -44,26 +45,70 @@ func TestDefaultTestFailingRuleFiresOnlyOnFailure(t *testing.T) {
 	}
 }
 
-func TestDefaultRuleMigrationMatchesThePack(t *testing.T) {
-	raw, err := os.ReadFile("../../migrations/0286_default_alert_rules.sql")
-	if err != nil {
-		t.Fatal(err)
+// A line that loses a packet now and then is well, and so is a call that people understand.
+func TestConnectionRulesFireOnTrouble(t *testing.T) {
+	for metric, values := range map[string][2]float64{RecentLossMetric: {0.02, 0.11}, RecentMOSMetric: {4.1, 2.9}, AddedDelayMetric: {12, 82}} {
+		i := slices.IndexFunc(DefaultRules(), func(r Rule) bool { return r.Metric == metric })
+		if i < 0 {
+			t.Fatalf("no default rule watches %s", metric)
+		}
+		if r := DefaultRules()[i]; breaches(r.Comparison, values[0], r.Threshold) || !breaches(r.Comparison, values[1], r.Threshold) {
+			t.Errorf("%s: must be quiet at %g and fire at %g", r.Name, values[0], values[1])
+		}
 	}
-	sql := string(raw)
+}
+
+func TestDefaultRuleMigrationMatchesThePack(t *testing.T) {
+	sql := ""
+	for _, name := range []string{"0286_default_alert_rules.sql", "0325_connection_alert_rules.sql"} {
+		raw, err := os.ReadFile("../../migrations/" + name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sql += string(raw)
+	}
 	for _, r := range DefaultRules() {
 		row := fmt.Sprintf("'%s',", r.Name)
 		i := strings.Index(sql, row)
 		if i < 0 {
-			t.Fatalf("migration 0286 lacks the %q row", r.Name)
+			t.Fatalf("no migration has the %q row", r.Name)
 		}
 		line := sql[i : i+strings.Index(sql[i:], "\n")]
 		for _, want := range []string{"'" + r.Metric + "'", "'" + string(r.Comparison) + "'", "'" + string(r.Severity) + "'", fmt.Sprintf("%g::double precision", r.Threshold)} {
 			if !strings.Contains(line, want) {
-				t.Fatalf("migration 0286 row for %q has no %s: %s", r.Name, want, line)
+				t.Fatalf("the migration row for %q has no %s: %s", r.Name, want, line)
 			}
 		}
 		if r.ForN != 2 || r.Type != Threshold {
-			t.Fatalf("migration 0286 hard-codes for_n 2 and threshold type; %q differs", r.Name)
+			t.Fatalf("the migrations hard-code for_n 2 and threshold type; %q differs", r.Name)
 		}
+	}
+}
+
+// A laptop reports the verdict on its own Wi-Fi and router under the address of a site that it checks.
+// "Test failing" took it for that site, and rang for as long as the router was slow (DPR-1334).
+func TestALaptopsSurroundingsAreNoFailingTest(t *testing.T) {
+	samples := func() []Sample {
+		var out []Sample
+		for _, kind := range []string{"http", "endpoint.session", "endpoint.attribution", "endpoint.wifi", "endpoint.gateway", "endpoint.lastmile"} {
+			out = append(out, Sample{Labels: map[string]string{"canary_type": kind}})
+		}
+		return out
+	}
+	kinds := func(rule Rule) (out []string) {
+		for _, s := range checksOnly(rule, samples()) {
+			out = append(out, s.Labels["canary_type"])
+		}
+		return out
+	}
+	if got := kinds(DefaultRules()[0]); !slices.Equal(got, []string{"http", "endpoint.session"}) {
+		t.Errorf("Test failing watches %v, want tests and the sites that laptops check", got)
+	}
+	// Somebody who asks for a laptop's router gets it.
+	if got := kinds(Rule{Metric: ProbeSuccessMetric, Match: map[string]string{"canary_type": "endpoint.gateway"}}); len(got) != 6 {
+		t.Errorf("a rule about the router is given %v", got)
+	}
+	if got := kinds(Rule{Metric: "probectl_probe_rtt_ms"}); len(got) != 6 {
+		t.Errorf("a rule about another measurement is given %v", got)
 	}
 }

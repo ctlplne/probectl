@@ -111,6 +111,7 @@ type serveRuntime struct {
 	dispatcher    *notify.Dispatcher
 	cmdbResolver  *cmdb.Resolver
 	correlator    *incident.Correlator
+	causes        *control.CauseFinder
 	tenantBinding pipeline.TenantBinding
 	topoStore     topology.Store
 	neighborStore device.NeighborStore
@@ -325,6 +326,7 @@ func (rt *serveRuntime) buildServeEngines() error {
 	rt.tlsPostures = threat.NewPostureStore(0)
 	rt.endpointViews = endpoint.NewRepository(rt.endpointStore, endpoint.NewSnapshotStore(0))
 	rt.latestResults = control.NewLatestResults(0)
+	rt.causes = control.NewCauseFinder(rt.db.Pool(), rt.latestResults, rt.log)
 	// Hop geolocation is exclusively operator-supplied (never fetched): a
 	// malformed table fails closed to "no enrichment" with a loud log.
 	if rt.cfg.HopGeoFile != "" {
@@ -386,6 +388,7 @@ func (rt *serveRuntime) buildAPIServer() error {
 		WithPublicData(rt.publicData).
 		WithEndpointViews(rt.endpointViews).
 		WithLatestResults(rt.latestResults).
+		WithCauseFinder(rt.causes).
 		WithCoverageEvidence().
 		WithHopGeo(rt.hopGeo).
 		WithHopIdentity(rt.ipEnricher, rt.cfg.PathRDNS).
@@ -691,12 +694,14 @@ func (rt *serveRuntime) startLifecycleAndServe() error {
 	channelDeps.InternalClient = control.AlertInternalClient(rt.db.Pool(), rt.cfg.AlertWebhookCAFile)
 	rt.srv.WithAlertChannelDeps(channelDeps)
 	if sup, ok := control.BuildAlertEvaluatorSupervisor(rt.db.Pool(), rt.tsdbWriter, channelDeps,
-		rt.cfg.AlertEvalInterval, control.AlertSink(rt.correlator, rt.log, control.ProbeAlertDescriber(rt.db.Pool(), rt.latestResults, rt.topoStore)), rt.log,
+		rt.cfg.AlertEvalInterval, control.AlertSink(rt.correlator, rt.log, rt.causes, control.ProbeAlertDescriber(rt.db.Pool(), rt.latestResults, rt.topoStore, rt.endpointViews)), rt.log,
 		func(tenant string, src control.AlertStateSource) { rt.srv.WithAlertState(tenant, src) },
 		func(tenant string) { rt.srv.WithoutAlertState(tenant) },
 		control.AlertTagDependencies{Gate: rt.fairGate, FlowStore: rt.flowStore, Queries: rt.srv, IncidentWindow: rt.cfg.IncidentWindow, IncidentObserver: control.NotifyObserver(rt.dispatcher, rt.log)}); ok {
 		rt.alertingActive = true
 		if err := rt.singletons.Register("alert-evaluator", func(ctx context.Context, _ cluster.LeaseToken) error {
+			// The default rules about lost packets, poor calls and slow ways judge what this writes.
+			go control.RunConnectionQuality(ctx, rt.db.Pool(), rt.latestResults, rt.tenantTSDBWriter, 30*time.Second, rt.log)
 			sup.Run(ctx)
 			return nil
 		}); err != nil {

@@ -371,29 +371,30 @@ func (c *Correlator) ingestWithStore(ctx context.Context, st Store, sig Signal,
 		updated, err := c.endWithStore(ctx, st, holding, sig, overrides)
 		return updated, false, err
 	}
-	open, err := st.OpenIncidents(ctx, sig.TenantID)
+	home, reason, err := c.homeOf(ctx, st, sig, overrides)
 	if err != nil {
-		return nil, false, fmt.Errorf("incident: load open incidents: %w", err)
+		return nil, false, err
 	}
-	for _, inc := range open {
-		if excludedByOverride(inc.ID, overrides) {
-			continue
+	if home != nil {
+		if err := c.giveCause(ctx, st, home, sig); err != nil {
+			return nil, false, err
 		}
-		if related(inc, sig, c.window) {
-			sig = withCorrelationExplanation(sig, inc, c.window, overrides)
-			updated, err := st.AppendSignal(ctx, sig.TenantID, inc.ID, sig)
-			if err != nil {
-				return nil, false, fmt.Errorf("incident: append signal: %w", err)
-			}
-			if receipt != nil {
-				if err := receipt.CompleteFaultReceipt(ctx, *source, faultObservationID, updated.ID); err != nil {
-					return nil, false, err
-				}
-			}
-			c.log.Info("signal correlated to incident",
-				"incident_id", inc.ID, "plane", sig.Plane, "kind", sig.Kind, "tenant_id", sig.TenantID)
-			return updated, false, nil
+		sig = withCorrelationExplanation(sig, home, c.window, overrides)
+		if reason != "" && len(overrides) == 0 {
+			sig.Attributes["correlation.reason"], sig.Attributes["correlation.rule"] = reason, "common_cause_v1"
 		}
+		updated, err := st.AppendSignal(ctx, sig.TenantID, home.ID, sig)
+		if err != nil {
+			return nil, false, fmt.Errorf("incident: append signal: %w", err)
+		}
+		if receipt != nil {
+			if err := receipt.CompleteFaultReceipt(ctx, *source, faultObservationID, updated.ID); err != nil {
+				return nil, false, err
+			}
+		}
+		c.log.Info("signal correlated to incident",
+			"incident_id", home.ID, "plane", sig.Plane, "kind", sig.Kind, "tenant_id", sig.TenantID)
+		return updated, false, nil
 	}
 
 	created, err := st.Create(ctx, newIncident(sig))
@@ -413,6 +414,32 @@ func (c *Correlator) ingestWithStore(ctx context.Context, st Store, sig Signal,
 	c.log.Info("opened incident",
 		"incident_id", created.ID, "plane", sig.Plane, "kind", sig.Kind, "tenant_id", sig.TenantID)
 	return updated, true, nil
+}
+
+// homeOf finds the open incident that a signal belongs to, and says why if it is not by its target.
+func (c *Correlator) homeOf(ctx context.Context, st Store, sig Signal, overrides []CorrelationOverride) (*Incident, string, error) {
+	open, err := st.OpenIncidents(ctx, sig.TenantID)
+	if err != nil {
+		return nil, "", fmt.Errorf("incident: load open incidents: %w", err)
+	}
+	measured := sig.Measurement() != ""
+	if measured {
+		if inc, reason, err := c.sameTrouble(ctx, st, open, sig, overrides); err != nil || inc != nil {
+			return inc, reason, err
+		}
+	}
+	for _, inc := range open {
+		if excludedByOverride(inc.ID, overrides) {
+			continue
+		}
+		if measured && inc.Cause != nil {
+			continue // its target failed for that cause, and the cause does not explain this signal
+		}
+		if related(inc, sig, c.window) {
+			return inc, "", nil
+		}
+	}
+	return nil, "", nil
 }
 
 // endWithStore adds the end of an alert to the incident that holds the alert. Without one
@@ -602,9 +629,37 @@ func (m *MemoryStore) OpenIncidentsHolding(ctx context.Context, tenant string, e
 	defer m.mu.Unlock()
 	return slices.DeleteFunc(open, func(inc *Incident) bool {
 		return !slices.ContainsFunc(inc.Signals, func(s Signal) bool {
-			return !s.Ends && s.Target == end.Target && s.Attributes["rule_id"] == end.Attributes["rule_id"]
+			return !s.Ends && s.Target == end.Target && s.Attributes["rule_id"] == end.Attributes["rule_id"] &&
+				(s.Attributes["agent_id"] == end.Attributes["agent_id"] || s.Attributes["agent_id"] == "" || end.Attributes["agent_id"] == "")
 		})
 	}), err
+}
+
+// OpenIncidentsExplained returns the open incidents in which every signal is one of the measurements.
+func (m *MemoryStore) OpenIncidentsExplained(ctx context.Context, tenant string, measurements []string) ([]*Incident, error) {
+	open, err := m.OpenIncidents(ctx, tenant)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return slices.DeleteFunc(open, func(inc *Incident) bool {
+		return len(inc.Signals) == 0 || slices.ContainsFunc(inc.Signals, func(s Signal) bool {
+			return !slices.Contains(measurements, s.Measurement())
+		})
+	}), err
+}
+
+// SetCause gives an open incident its cause.
+func (m *MemoryStore) SetCause(_ context.Context, tenant, incidentID string, cause SharedCause) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	inc, ok := m.incidents[incidentID]
+	if !ok || inc.TenantID != tenant {
+		return errors.New("incident: not found")
+	}
+	if inc.Cause == nil || inc.Cause.ID() != cause.ID {
+		inc.Title = cause.Title
+	}
+	inc.Cause = NewCommonCause(cause.ID.String(), cause.Summary)
+	return nil
 }
 
 // Create stores a new incident with a generated id.

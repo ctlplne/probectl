@@ -55,6 +55,10 @@ var readings = map[string]reading{
 	"probectl_probe_voice_one_way_ms": {says: "took %s one way", unit: millis},
 	"probectl_probe_voice_loss_pct":   {says: "lost %s of its packets", unit: percent},
 
+	RecentLossMetric: {says: "lost %s of its packets lately", unit: func(v float64) string { return percent(v * 100) }},
+	RecentMOSMetric:  {says: "sounded like %s out of 5 lately", unit: number},
+	AddedDelayMetric: {says: "takes %s longer than usual", unit: millis},
+
 	DeviceIfErrorsIncreaseMetric:                 {says: "counted %s since the last poll", unit: func(v float64) string { return counted(v, "error") }},
 	"probectl_device_if_utilization":             {says: "is %s full", unit: percent},
 	"probectl_device_if_in_bits_per_second":      {says: "takes in %s", unit: bits},

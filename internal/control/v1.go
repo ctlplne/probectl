@@ -721,7 +721,7 @@ func (s *Server) testListItems(tenant string, tests []store.Test, refusals []sto
 	var healths map[string]*testHealth
 	if s.latestResults != nil && tenant != "" {
 		recent, _ := s.latestResults.RecentSnapshot(tenant)
-		healths = testHealths(s.latestResults.List(tenant), recent, ids)
+		healths = testHealths(s.latestResults.measurements(tenant), recent, ids, time.Now())
 	}
 	items := make([]testListItem, 0, len(tests))
 	for _, t := range tests {

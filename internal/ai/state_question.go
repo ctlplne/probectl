@@ -119,6 +119,7 @@ type TestReading struct {
 	Works  bool
 	Millis float64
 	Loss   *float64
+	Poor   string // what is wrong with an answer that came: lost packets, a poor call, a slow way
 	At     time.Time
 }
 
@@ -133,6 +134,7 @@ type AgentState struct {
 type IncidentState struct {
 	ID, Title, Severity string
 	Started             time.Time
+	Cause               string // what its signals have in common, in words; empty for one about one target
 }
 
 const (
@@ -152,21 +154,48 @@ func (t TestState) failing() int {
 	return n
 }
 
-// rank puts what needs a look first: what fails, what does not run, what has no result, what works.
+// poor is what is wrong with a test that works, and for how many agents.
+func (t TestState) poor() (what string, agents int) {
+	for _, r := range t.Results {
+		if r.Works && r.Poor != "" {
+			if agents++; what == "" {
+				what = r.Poor
+			}
+		}
+	}
+	return what, agents
+}
+
+// The order puts what needs a look first.
+const (
+	rankFails = iota
+	rankPoor
+	rankRefused
+	rankSilent
+	rankWorks
+	rankOff
+)
+
 func (t TestState) rank() int {
+	_, poor := t.poor()
 	switch {
 	case t.Off:
-		return 4
+		return rankOff
 	case t.failing() > 0:
-		return 0
+		return rankFails
+	case poor > 0:
+		return rankPoor
 	case len(t.Results) == 0 && t.Refused != "":
-		return 1
+		return rankRefused
 	case len(t.Results) == 0:
-		return 2
+		return rankSilent
 	default:
-		return 3
+		return rankWorks
 	}
 }
+
+// timed says whether its times count: it answers every agent.
+func (t TestState) timed() bool { return t.rank() == rankWorks || t.rank() == rankPoor }
 
 func (t TestState) lastRun() time.Time {
 	var at time.Time
@@ -181,7 +210,7 @@ func (t TestState) lastRun() time.Time {
 // sentence says how the test is.
 func (t TestState) sentence(now time.Time) string {
 	switch t.rank() {
-	case 0:
+	case rankFails:
 		on := ""
 		if len(t.Results) > 1 {
 			on = fmt.Sprintf(" on %d of %d agents", t.failing(), len(t.Results))
@@ -190,14 +219,21 @@ func (t TestState) sentence(now time.Time) string {
 			return fmt.Sprintf("%s fails%s.", quoted(t.Name), on)
 		}
 		return fmt.Sprintf("%s fails%s: %s.", quoted(t.Name), on, t.Problem)
-	case 1:
+	case rankPoor:
+		what, agents := t.poor()
+		on := ""
+		if len(t.Results) > 1 {
+			on = fmt.Sprintf(" on %d of %d agents", agents, len(t.Results))
+		}
+		return fmt.Sprintf("%s answers, but badly%s: %s. It measured %s, %s.", quoted(t.Name), on, what, t.measured(), ago(now.Sub(t.lastRun())))
+	case rankRefused:
 		return fmt.Sprintf("%s does not run: %s.", quoted(t.Name), t.Refused)
-	case 2:
+	case rankSilent:
 		if long := lasting(now.Sub(t.Last)); !t.Last.IsZero() && long != "" {
 			return quoted(t.Name) + " has had no result for " + long + "."
 		}
 		return quoted(t.Name) + " has no result yet."
-	case 4:
+	case rankOff:
 		return quoted(t.Name) + " is switched off."
 	}
 	return fmt.Sprintf("%s works: %s, measured %s.", quoted(t.Name), t.measured(), ago(now.Sub(t.lastRun())))
@@ -217,10 +253,10 @@ func speedSummary(tests []TestState, more bool, speed Order) string {
 	var timed []TestState
 	var failing []string
 	for _, t := range tests {
-		switch t.rank() {
-		case 0:
+		switch {
+		case t.rank() == rankFails:
 			failing = append(failing, quoted(t.Name))
-		case 3:
+		case t.timed():
 			timed = append(timed, t)
 		}
 	}
@@ -327,6 +363,13 @@ func ago(d time.Duration) string {
 	return "just now"
 }
 
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
 func plural(n int, word string) string {
 	if n == 1 {
 		return word
@@ -364,17 +407,20 @@ func testsSummary(tests []TestState, more bool, now time.Time) string {
 	count, silentWord := 0, "yet"
 	for _, t := range tests {
 		rank := t.rank()
-		if rank == 4 {
+		if rank == rankOff {
 			continue
 		}
 		count++
 		said := quoted(t.Name)
 		switch reason := t.Problem; {
-		case rank == 0 && reason != "":
+		case rank == rankFails && reason != "":
 			said += " (" + reason + ")"
-		case rank == 1:
+		case rank == rankPoor:
+			what, _ := t.poor()
+			said += " (" + what + ")"
+		case rank == rankRefused:
 			said += " (" + t.Refused + ")"
-		case rank == 2 && !t.Last.IsZero():
+		case rank == rankSilent && !t.Last.IsZero():
 			said, silentWord = said+" (the last one was "+ago(now.Sub(t.Last))+")", "now"
 		}
 		byRank[rank] = append(byRank[rank], said)
@@ -387,26 +433,38 @@ func testsSummary(tests []TestState, more bool, now time.Time) string {
 		of = "the first " + of
 	}
 	var out []string
-	if fails := byRank[0]; len(fails) == 1 && count == 1 {
+	if fails := byRank[rankFails]; len(fails) == 1 && count == 1 {
 		out = append(out, "The only test fails: "+fails[0]+".")
 	} else if len(fails) > 0 {
-		out = append(out, fmt.Sprintf("%d of %s %s: %s.", len(fails), of+" "+plural(count, "test"), map[bool]string{true: "fails", false: "fail"}[len(fails) == 1], listed(fails)))
+		out = append(out, fmt.Sprintf("%d of %s %s: %s.", len(fails), of+" "+plural(count, "test"), oneOr(len(fails), "fails", "fail"), listed(fails)))
 	}
-	if refused := byRank[1]; len(refused) > 0 {
-		out = append(out, fmt.Sprintf("%d %s: %s.", len(refused), map[bool]string{true: "does not run", false: "do not run"}[len(refused) == 1], listed(refused)))
+	if poor := byRank[rankPoor]; len(poor) == 1 && count == 1 {
+		out = append(out, "The only test answers, but badly: "+poor[0]+".")
+	} else if len(poor) > 0 {
+		out = append(out, fmt.Sprintf("%d of %s %s, but badly: %s.", len(poor), of+" "+plural(count, "test"), oneOr(len(poor), "answers", "answer"), listed(poor)))
 	}
-	if silent := byRank[2]; len(silent) > 0 {
-		out = append(out, fmt.Sprintf("%d %s no result %s: %s.", len(silent), map[bool]string{true: "has", false: "have"}[len(silent) == 1], silentWord, listed(silent)))
+	if refused := byRank[rankRefused]; len(refused) > 0 {
+		out = append(out, fmt.Sprintf("%d %s: %s.", len(refused), oneOr(len(refused), "does not run", "do not run"), listed(refused)))
 	}
-	switch works := len(byRank[3]); {
+	if silent := byRank[rankSilent]; len(silent) > 0 {
+		out = append(out, fmt.Sprintf("%d %s no result %s: %s.", len(silent), oneOr(len(silent), "has", "have"), silentWord, listed(silent)))
+	}
+	switch works := len(byRank[rankWorks]); {
 	case works == count && count == 1:
 		out = append(out, "The only test passes.")
 	case works == count:
 		out = append(out, capital(every(count, "test"))+" pass.")
 	case works > 0:
-		out = append(out, fmt.Sprintf("%d %s.", works, map[bool]string{true: "passes", false: "pass"}[works == 1]))
+		out = append(out, fmt.Sprintf("%d %s.", works, oneOr(works, "passes", "pass")))
 	}
 	return strings.Join(out, " ")
+}
+
+func oneOr(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
 }
 
 func (a AgentState) sentence(now time.Time) string {
@@ -436,7 +494,7 @@ func agentsSummary(agents []AgentState, now time.Time) string {
 	case count == 0:
 		return "No agent has connected yet."
 	case len(offline) > 0:
-		return fmt.Sprintf("%d of %d %s offline: %s.", len(offline), count, map[bool]string{true: "agents is", false: "agents are"}[len(offline) == 1], listed(offline))
+		return fmt.Sprintf("%d of %d %s offline: %s.", len(offline), count, oneOr(len(offline), "agents is", "agents are"), listed(offline))
 	case count == 1:
 		return "The only agent is online."
 	default:
@@ -444,18 +502,26 @@ func agentsSummary(agents []AgentState, now time.Time) string {
 	}
 }
 
+// incidentsSummary names the open incidents, and says of the first one that is about several things
+// what these have in common: that is what is wrong, and the rest is what follows from it.
 func incidentsSummary(incidents []IncidentState) string {
-	names := make([]string, len(incidents))
+	names, cause := make([]string, len(incidents)), ""
 	for i, inc := range incidents {
 		names[i] = quoted(inc.Title)
+		if cause == "" && inc.Cause != "" {
+			cause = " " + inc.Cause
+			if len(incidents) > 1 {
+				cause = " About " + quoted(inc.Title) + ": " + inc.Cause
+			}
+		}
 	}
 	switch len(incidents) {
 	case 0:
 		return "No incident is open."
 	case 1:
-		return "1 incident is open: " + names[0] + "."
+		return "1 incident is open: " + names[0] + "." + cause
 	default:
-		return fmt.Sprintf("%d incidents are open: %s.", len(incidents), listed(names))
+		return fmt.Sprintf("%d incidents are open: %s.", len(incidents), listed(names)) + cause
 	}
 }
 
@@ -485,8 +551,11 @@ func StateAnswer(id, tenant, question string, st State, now time.Time) Answer {
 	switch {
 	case st.Speed != "" && len(st.Named) == 0:
 		slices.SortStableFunc(tests, func(a, b TestState) int {
-			if (a.rank() == 3) != (b.rank() == 3) || a.rank() != 3 { // those with a time come first
-				return cmp.Compare(b.rank()%4, a.rank()%4)
+			if a.timed() != b.timed() { // those with a time come first
+				return cmp.Compare(btoi(b.timed()), btoi(a.timed()))
+			}
+			if !a.timed() {
+				return cmp.Compare(a.rank(), b.rank())
 			}
 			if st.Speed == Fastest {
 				return cmp.Compare(a.millis(), b.millis())
@@ -509,16 +578,19 @@ func StateAnswer(id, tenant, question string, st State, now time.Time) Answer {
 		}
 		told := 0
 		for _, t := range tests {
-			if t.rank() == 3 && told < maxStateNames {
+			if t.timed() && told < maxStateNames {
 				said, told = append(said, t.sentence(now)), told+1
 			}
 		}
 	default:
+		if len(st.Incidents) > 0 {
+			said = append(said, incidentsSummary(st.Incidents))
+		}
 		if st.Tests != nil {
 			said = append(said, testsSummary(tests, st.More, now))
 		}
-		if st.Incidents != nil {
-			said = append(said, incidentsSummary(st.Incidents))
+		if st.Incidents != nil && len(st.Incidents) == 0 {
+			said = append(said, incidentsSummary(nil))
 		}
 		if st.Agents != nil {
 			said = append(said, agentsSummary(st.Agents, now))
@@ -527,7 +599,7 @@ func StateAnswer(id, tenant, question string, st State, now time.Time) Answer {
 	ans.RootCause = strings.Join(said, " ")
 	for _, t := range tests {
 		fields := Row{"test_id": t.ID, "target": t.Target}
-		if t.rank() == 3 {
+		if t.timed() {
 			fields["value"], fields["unit"] = t.millis(), "ms"
 		}
 		sentence := t.sentence(now)
@@ -538,7 +610,7 @@ func StateAnswer(id, tenant, question string, st State, now time.Time) Answer {
 	}
 	for _, inc := range st.Incidents {
 		cite(Evidence{
-			Domain: DomainEntities, Plane: "incident", Severity: inc.Severity, Title: inc.Title, Summary: "It began " + ago(now.Sub(inc.Started)) + ".",
+			Domain: DomainEntities, Plane: "incident", Severity: inc.Severity, Title: inc.Title, Summary: strings.TrimSpace("It began " + ago(now.Sub(inc.Started)) + ". " + inc.Cause),
 			Ref: "incident:" + inc.ID, OccurredAt: inc.Started, Fields: Row{"id": inc.ID, "kind": "incident"},
 		}, fmt.Sprintf("The incident %s is open. It began %s.", quoted(inc.Title), ago(now.Sub(inc.Started))))
 	}
@@ -563,7 +635,7 @@ func (st State) OnlyFailure() (TestState, bool) {
 	var only TestState
 	fails := 0
 	for _, t := range st.Tests {
-		if t.rank() == 0 {
+		if t.rank() == rankFails {
 			only, fails = t, fails+1
 		}
 	}

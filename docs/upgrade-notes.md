@@ -19,8 +19,9 @@ v0.6.6 was never published ([Verifying release artifacts](ops/verify-artifacts.m
 
 | First published in | Entry | Applies when | Required by |
 | --- | --- | --- | --- |
-| v0.7.14 | [Your own certificate only needs the server's name](#0714-your-own-certificate-only-needs-the-servers-name) | You run the Compose stack with `PROBECTL_TLS_DIR` set, or a script of yours copies `/certs/ca.crt` out of the [control plane](glossary.md#control-plane) | [`probectl.yml`](../deploy/compose/probectl.yml) |
-| v0.7.14 | [The durable Compose stack starts, and keeps its measurements in a backup](#0714-the-durable-compose-stack-starts-and-keeps-its-measurements-in-a-backup) | You run `probectl.prod.yml`, or tried to and gave up | [`probectl.prod.yml`](../deploy/compose/probectl.prod.yml) |
+| v0.7.15 | [One cause is one incident, and three more rules watch every tenant](#0715-one-cause-is-one-incident-and-three-more-rules-watch-every-tenant) | You have notification channels, tickets or scripts that follow [incidents](glossary.md#incident), or rules of your own for lost packets and slow answers | [`common_cause.go`](../internal/incident/common_cause.go), [`0325`](../migrations/0325_connection_alert_rules.sql) |
+| v0.7.15 | [Your own certificate only needs the server's name](#0715-your-own-certificate-only-needs-the-servers-name) | You run the Compose stack with `PROBECTL_TLS_DIR` set, or a script of yours copies `/certs/ca.crt` out of the [control plane](glossary.md#control-plane) | [`probectl.yml`](../deploy/compose/probectl.yml) |
+| v0.7.15 | [The durable Compose stack starts, and keeps its measurements in a backup](#0715-the-durable-compose-stack-starts-and-keeps-its-measurements-in-a-backup) | You run `probectl.prod.yml`, or tried to and gave up | [`probectl.prod.yml`](../deploy/compose/probectl.prod.yml) |
 | v0.7.13 | [Consented TLS capture starts on nodes with several CPUs](#0713-consented-tls-capture-starts-on-nodes-with-several-cpus) | You switched consented [TLS](glossary.md#tls) capture on for the [eBPF](glossary.md#ebpf) agent, and it never started | [`uprobe_tracefs_attach_linux.go`](../internal/ebpf/uprobe_tracefs_attach_linux.go) |
 | v0.7.12 | [A path change names the host it leads to](#0712-a-path-change-names-the-host-it-leads-to) | A script, a notification or a [SIEM](glossary.md#siem) rule of yours reads the target of a path-change signal or of its [incident](glossary.md#incident) | [`path_changes.go`](../internal/control/path_changes.go) |
 | v0.7.11 | [Flow collectors installed by a playbook name their exporters](#0711-ansible-flow-collectors-name-their-exporters) | You install flow collectors with the `probectl_agents` [Ansible](glossary.md#ansible) role and never set its `allowed_sources` variables | [`main.yml`](../deploy/ansible/roles/probectl_agents/tasks/main.yml) |
@@ -43,9 +44,21 @@ v0.6.6 was never published ([Verifying release artifacts](ops/verify-artifacts.m
 
 Four terms recur below. A **siloed** or **hybrid** tenant keeps its data in its own database rather than in the shared pooled one ([Isolation](isolation.md#how-you-choose-a-model)). A **residency plane** is a ClickHouse server that holds data in one region ([Isolation](isolation.md#residency)). The **control login** is the ClickHouse account the [control plane](glossary.md#control-plane) uses to write and to manage schema. The **reader login** is a second, SELECT-only account. A **row policy** is a ClickHouse rule that filters every query by the tenant named in the session setting, so the reader sees only that tenant's rows.
 
-### 0.7.14: your own certificate only needs the server's name
+### 0.7.15: one cause is one incident, and three more rules watch every tenant
 
-**Release:** v0.7.14. Evidence: [`probectl.yml`](../deploy/compose/probectl.yml) (the volume `/front` of `control`).
+**Release:** v0.7.15. Evidence: [`common_cause.go`](../internal/incident/common_cause.go), [`defaults.go`](../internal/alert/defaults.go), [`0324`](../migrations/0324_incident_cause.sql) and [`0325`](../migrations/0325_connection_alert_rules.sql).
+
+**Who this affects:** channels, tickets or scripts of yours follow incidents, or you have rules of your own that watch lost packets, calls or slow answers.
+
+**What changed:** failures that have one cause are one incident now, with a title such as "Connection trouble at probe-b", and the [API](glossary.md#api) returns the reason as `cause`. They used to be one incident for each target. Every tenant also gets three more default rules: **Packets lost**, **Poor calls** and **Slower than usual**. They have no channel, so they show in the console and open incidents. A test that answers badly has the state `degraded` instead of `passing`.
+
+**Before the upgrade:** if a script matches the title or the target of an incident, let it read `cause` too. If you do not want the new rules, switch them off after the upgrade. A rule of yours with one of these names is left as it is.
+
+**After the upgrade:** incidents that are open keep the title and target they have.
+
+### 0.7.15: your own certificate only needs the server's name
+
+**Release:** v0.7.15. Evidence: [`probectl.yml`](../deploy/compose/probectl.yml) (the volume `/front` of `control`).
 
 **Who this affects:** you run the Compose stack and set `PROBECTL_TLS_DIR` to a folder with your company's certificate, or a script of yours copies `/certs/ca.crt` out of the control plane to trust the console.
 
@@ -57,9 +70,9 @@ Four terms recur below. A **siloed** or **hybrid** tenant keeps its data in its 
 
 **After the upgrade:** read the console's authority from `/front/ca.crt`, for example `docker compose -f deploy/compose/probectl.yml cp control:/front/ca.crt ./ca.crt`. A certificate that you renew in the folder is served within a minute, without a restart.
 
-### 0.7.14: the durable Compose stack starts, and keeps its measurements in a backup
+### 0.7.15: the durable Compose stack starts, and keeps its measurements in a backup
 
-**Release:** v0.7.14. Evidence: [`probectl.prod.yml`](../deploy/compose/probectl.prod.yml) (`audit-key-init`, `prometheus`).
+**Release:** v0.7.15. Evidence: [`probectl.prod.yml`](../deploy/compose/probectl.prod.yml) (`audit-key-init`, `prometheus`).
 
 **Who this affects:** you run the stack with `probectl.prod.yml`, or tried to and it did not come up.
 

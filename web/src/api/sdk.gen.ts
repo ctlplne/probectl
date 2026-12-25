@@ -3444,6 +3444,7 @@ export interface FlowSender {
 export interface FlowSenderList {
   collectors: FlowCollector[]
   items: FlowSender[]
+  takes_collectors?: boolean
 }
 
 export interface FlowSenderRequest {
@@ -3643,6 +3644,7 @@ export interface ITSMServiceNowStatus {
 }
 
 export interface Incident {
+  cause?: IncidentCause
   correlation_overrides?: IncidentCorrelationOverride[]
   id?: string
   last_seen_at?: string
@@ -3670,6 +3672,12 @@ export interface IncidentCarrierCommand {
 export interface IncidentCarrierInput {
   from: string
   to: string
+}
+
+export interface IncidentCause {
+  kind: "place" | "between" | "names" | "network" | "host"
+  of?: string[]
+  summary: string
 }
 
 export interface IncidentCorrelationOverride {
@@ -6019,6 +6027,7 @@ export interface Test {
 }
 
 export interface TestHealth {
+  agents_degraded?: number
   agents_failing: number
   agents_reporting: number
   last_error?: string
@@ -6027,7 +6036,7 @@ export interface TestHealth {
   loss_ratio?: number
   problem?: string
   recent: JsonObject[]
-  state: "passing" | "failing" | "no_data"
+  state: "passing" | "degraded" | "failing" | "no_data"
 }
 
 export interface TestList {

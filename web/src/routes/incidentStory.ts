@@ -14,10 +14,13 @@ import {
   type FlowRange,
 } from './flowView'
 
-/** What an incident is about, for a reader. Some rules only have an internal key. */
-export function readableTarget(incident: Pick<Incident, 'target' | 'prefix'>): string {
+/** What an incident is about, for a reader. Some rules only have an internal key, and an incident
+ * with a common cause keeps the target of its first signal, which is only one of the things it is about. */
+export function readableTarget(
+  incident: Pick<Incident, 'target' | 'prefix'> & { cause?: unknown },
+): string {
   const target = incident.target ?? ''
-  if (/^(query|path-error):/.test(target)) return ''
+  if (incident.cause || /^(query|path-error):/.test(target)) return ''
   return target.replace(/^agent:/, '') || incident.prefix || ''
 }
 
@@ -41,7 +44,8 @@ const LIKELY = 7_200
 
 const isAlert = (signal: Signal) => signal.kind.startsWith('alert.')
 const isEnd = (signal: Signal) => signal.kind === 'alert.resolved'
-const subject = (signal: Signal) => `${signal.attributes?.rule_id ?? ''}|${signal.target ?? ''}`
+const subject = (signal: Signal) =>
+  [signal.attributes?.rule_id, signal.target, signal.attributes?.agent_id].join('|')
 
 export function storyOf(
   incident: Incident,
@@ -61,9 +65,11 @@ export function storyOf(
       ),
   )
   const state = alerts.length === 0 ? 'seen' : fires ? 'going' : 'stopped'
-  const what = signals.find((each) => !isEnd(each) && each.summary)?.summary ?? ''
+  const what =
+    incident.cause?.summary ?? signals.find((each) => !isEnd(each) && each.summary)?.summary ?? ''
   const open = incident.status === 'open'
-  const before = changes
+  // The changes are those of one target. They say nothing about the line of an office.
+  const before = (incident.cause ? [] : changes)
     .map((each) => ({
       title: each.event.title,
       seconds: seconds(each.event.occurred_at, incident.started_at),

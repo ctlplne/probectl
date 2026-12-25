@@ -72,15 +72,15 @@ func TestTheStateOfATestComesFromEachAgentsNewestResult(t *testing.T) {
 		result("t1", "a1", false, "unexpected HTTP status 404 (want 200-399)", now), result("t1", "a1x", true, "", now), result("other", "a1", true, "", now),
 	}
 	agents := []store.Agent{{ID: "a1", Name: "hq", Status: "online"}, {ID: "a1x", Name: "branch", Status: "online"}}
-	states := testStates(tests, latest, nil, agents, "", now)
+	states := testStates(tests, resultsOf("t", latest...).measurements("t"), nil, agents, "", now)
 	if len(states) != 2 || states[0].Problem != "it answered with status 404, expected was 200-399" || len(states[0].Results) != 2 ||
 		states[0].Results[0].Agent != "branch" || states[0].Results[1].Works || states[1].Refused != refusedWords["private_target"] {
 		t.Fatalf("states: %+v", states)
 	}
-	if only := testStates(tests, latest, nil, agents, "a1x", now); len(only) != 1 || len(only[0].Results) != 1 || !only[0].Results[0].Works || only[0].Problem != "" {
+	if only := testStates(tests, resultsOf("t", latest...).measurements("t"), nil, agents, "a1x", now); len(only) != 1 || len(only[0].Results) != 1 || !only[0].Results[0].Works || only[0].Problem != "" {
 		t.Fatalf("one agent's own results: %+v", only)
 	}
-	if late := testStates(tests, latest, nil, agents, "", now.Add(time.Hour)); len(late[0].Results) != 0 || !late[0].Last.Equal(now) {
+	if late := testStates(tests, resultsOf("t", latest...).measurements("t"), nil, agents, "", now.Add(time.Hour)); len(late[0].Results) != 0 || !late[0].Last.Equal(now) {
 		t.Fatalf("an hour later none of it says how things are: %+v", late[0])
 	}
 	seen := now.Add(-time.Hour)

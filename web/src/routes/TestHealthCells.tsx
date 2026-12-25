@@ -107,6 +107,21 @@ export function TestStatus({
           {note}
         </span>
       )
+    case 'degraded':
+      return (
+        <span className={styles.status}>
+          <StatusDot
+            tone="warning"
+            label={
+              health.agents_reporting > 1
+                ? `Poor on ${health.agents_degraded} of ${health.agents_reporting}`
+                : 'Poor'
+            }
+          />
+          <small className={styles.reason}>{health.problem}</small>
+          {note}
+        </span>
+      )
     case 'passing':
       return (
         <span className={styles.status}>

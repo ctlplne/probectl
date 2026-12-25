@@ -196,6 +196,25 @@ func (p pgIncidentTxStore) OpenIncidentsHolding(ctx context.Context, tenant stri
 	return out, err
 }
 
+func (p pgIncidentTxStore) OpenIncidentsExplained(ctx context.Context, tenant string, measurements []string) ([]*incident.Incident, error) {
+	if err := p.requireTenant(tenant); err != nil {
+		return nil, err
+	}
+	found, err := (store.Incidents{}).OpenIncidentsExplained(ctx, p.scope, measurements)
+	out := make([]*incident.Incident, len(found))
+	for i := range found {
+		out[i] = &found[i]
+	}
+	return out, err
+}
+
+func (p pgIncidentTxStore) SetCause(ctx context.Context, tenant, incidentID string, cause incident.SharedCause) error {
+	if err := p.requireTenant(tenant); err != nil {
+		return err
+	}
+	return (store.Incidents{}).SetCause(ctx, p.scope, incidentID, cause)
+}
+
 func (p pgIncidentStore) Create(ctx context.Context, inc *incident.Incident) (*incident.Incident, error) {
 	var created *incident.Incident
 	err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(inc.TenantID)), p.pool,
@@ -369,8 +388,9 @@ func BuildCorrelator(pool *pgxpool.Pool, window time.Duration, log *slog.Logger,
 // --- signal mappers (plane-native event → generic Signal) ---
 
 // AlertSink returns an alert sink that correlates each fired/resolved alert into
-// an incident. A correlation failure is logged, never fatal.
-func AlertSink(c *incident.Correlator, log *slog.Logger, describe ...AlertDescriber) func(context.Context, alert.Alert) {
+// an incident, by its target and by what it has in common with other failures
+// (causes may be nil). A correlation failure is logged, never fatal.
+func AlertSink(c *incident.Correlator, log *slog.Logger, causes *CauseFinder, describe ...AlertDescriber) func(context.Context, alert.Alert) {
 	return func(ctx context.Context, a alert.Alert) {
 		sig := signalFromAlert(a)
 		for _, d := range describe {
@@ -382,6 +402,7 @@ func AlertSink(c *incident.Correlator, log *slog.Logger, describe ...AlertDescri
 				break
 			}
 		}
+		causes.Explain(ctx, &sig)
 		if _, err := c.Ingest(ctx, sig); err != nil {
 			log.Warn("correlate alert into incident failed", "rule", a.RuleName, "error", err)
 		}
@@ -442,6 +463,9 @@ func signalFromAlert(a alert.Alert) incident.Signal {
 		attributes["path_test_id"] = a.Labels["path_test_id"]
 		attributes["path_health_group"] = a.Labels["path_health_group"]
 	}
+	if measurement := alertMeasurement(a); measurement != "" {
+		attributes["measurement"] = measurement
+	}
 	return incident.Signal{
 		TenantID:   a.TenantID,
 		Plane:      plane,
@@ -454,6 +478,22 @@ func signalFromAlert(a alert.Alert) incident.Signal {
 		Attributes: attributes,
 		Ends:       a.State == alert.StateResolved,
 	}
+}
+
+// alertMeasurement names the measurement that an alert judges, for the search of what several have in
+// common. It is empty for an alert about anything else than what an agent measures of a target, or
+// than the agent itself.
+func alertMeasurement(a alert.Alert) string {
+	agent := a.Labels["agent_id"]
+	switch {
+	case agent == "":
+		return ""
+	case a.Metric == alert.AgentUpMetric:
+		return incident.MeasurementOf("", serverItself, agent)
+	case strings.HasPrefix(a.Metric, "probectl_probe_") && a.Labels["canary_type"] != "rum":
+		return incident.MeasurementOf(a.Labels["test_id"], a.Labels["server_address"], agent)
+	}
+	return ""
 }
 
 // alertSignalTitle names the rule and what it is about. The state is the

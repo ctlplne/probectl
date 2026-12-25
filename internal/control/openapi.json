@@ -32067,14 +32067,15 @@
         "type": "object",
         "description": "The test's latest result on each agent and its recent runs, from the control plane's in-memory result view (empty after a restart until results arrive).",
         "properties": {
-          "state": {"type": "string", "enum": ["passing", "failing", "no_data"]},
+          "state": {"type": "string", "enum": ["passing", "degraded", "failing", "no_data"], "description": "degraded: it answers every agent, and for at least one of them it loses packets, sounds poor or takes much longer than usual."},
           "last_run_at": {"type": "string", "format": "date-time"},
           "agents_reporting": {"type": "integer", "minimum": 0},
           "agents_failing": {"type": "integer", "minimum": 0},
+          "agents_degraded": {"type": "integer", "minimum": 0, "description": "Agents that get an answer over a poor connection: 5% or more of the packets lost over ten minutes, a call below 3.6 of 5, or 30 ms more than the way usually takes."},
           "latency_ms": {"type": "number", "description": "Mean round trip of the passing agents' latest runs, or for a TCP test the mean time to connect. For a test that measures neither, such as a web test, how long the run took."},
           "loss_ratio": {"type": "number", "minimum": 0, "maximum": 1, "description": "The highest packet loss among the agents' latest runs, when the test type measures it."},
           "last_error": {"type": "string", "description": "The newest error among failing agents."},
-          "problem": {"type": "string", "description": "The same error in words, such as: the name shop.example does not exist."},
+          "problem": {"type": "string", "description": "The same error in words, such as: the name shop.example does not exist. For a degraded test, what is poor about its answers, such as: 11% of the packets are lost."},
           "recent": {
             "type": "array",
             "maxItems": 20,
@@ -36283,6 +36284,9 @@
             "type": "integer",
             "description": "Total durable signal count, including evidence omitted by the bounded detail response."
           },
+          "cause": {
+            "$ref": "#/components/schemas/IncidentCause"
+          },
           "signals": {
             "type": "array",
             "items": {
@@ -36305,6 +36309,38 @@
             }
           }
         }
+      },
+      "IncidentCause": {
+        "type": "object",
+        "description": "What the signals of an incident have in common although they are about different targets. Absent for an incident about one target.",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "place",
+              "between",
+              "names",
+              "network",
+              "host"
+            ],
+            "description": "place: where one agent stands, with its line. between: the way between two agents. names: the name service. network: several machines of one network. host: the server that agents report to."
+          },
+          "of": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The IDs of the agents, or the network prefix, that it is about. Absent for a name service that fails for everybody."
+          },
+          "summary": {
+            "type": "string",
+            "description": "In words: how much is in trouble, how bad it is, what works meanwhile and where to look first."
+          }
+        },
+        "required": [
+          "kind",
+          "summary"
+        ]
       },
       "IncidentCorrelationOverride": {
         "type": "object",
@@ -43891,6 +43927,10 @@
             "items": {
               "$ref": "#/components/schemas/FlowCollector"
             }
+          },
+          "takes_collectors": {
+            "type": "boolean",
+            "description": "False when this installation keeps its message bus in the control plane's own memory. No collector reaches it then, whatever its settings are."
           }
         }
       },

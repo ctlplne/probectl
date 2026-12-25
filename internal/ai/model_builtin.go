@@ -101,6 +101,9 @@ func (BuiltinModel) Synthesize(_ context.Context, in SynthesisInput) (Synthesis,
 	}
 	ranked := rankRCAEvidence(evidence)
 	if in.IncidentID != "" {
+		if told, ok := commonCauseSynthesis(in.IncidentID, in.Evidence); ok {
+			return told, nil
+		}
 		if told, ok := incidentSynthesis(in.IncidentID, ranked, in.IncidentAlone); ok {
 			return told, nil
 		}
@@ -263,6 +266,40 @@ func incidentSynthesis(incidentID string, ranked []Evidence, alone bool) (Synthe
 		out.RootCause += incidentAlone
 	} else {
 		out.RootCause += silenceSentence(out.Silent)
+	}
+	return out, true
+}
+
+// commonCauseSynthesis answers a question about an incident whose signals have a cause in common. The
+// cause is what happened, and the pages, pings and calls are the signs of it: naming one of them as
+// what happened would send people to a server that is well.
+func commonCauseSynthesis(incidentID string, evidence []Evidence) (Synthesis, bool) {
+	at := slices.IndexFunc(evidence, func(e Evidence) bool {
+		return e.Fields["kind"] == "incident" && e.Fields["id"] == incidentID && e.Fields[CommonCauseField] == true
+	})
+	if at < 0 {
+		return Synthesis{}, false
+	}
+	about := evidence[at]
+	out := Synthesis{RootCause: about.Title + ".", RootCauseCitations: []Citation{{EvidenceID: about.ID}}, Confidence: ConfidenceMedium}
+	if began := timeField(about.Fields, "started_at"); !began.IsZero() {
+		out.RootCause += " It began on " + began.UTC().Format("2 January at 15:04:05 UTC")
+		if about.Fields["status"] == "open" {
+			out.RootCause += " and is not over."
+		} else {
+			out.RootCause += ", and the last sign of it came at " + about.OccurredAt.UTC().Format("15:04:05 UTC") + "."
+		}
+	}
+	out.RootCause += " " + about.Summary
+	out.Findings = []Finding{{Statement: about.Title + ": " + about.Summary, Citations: []Citation{{EvidenceID: about.ID}}}}
+	signs := slices.DeleteFunc(slices.Clone(evidence), func(e Evidence) bool { return e.Fields["incident_id"] != incidentID || recoveryEvidence(e) })
+	slices.SortStableFunc(signs, func(a, b Evidence) int { return a.OccurredAt.Compare(b.OccurredAt) })
+	told := map[string]bool{}
+	for _, e := range signs {
+		if len(out.Findings) < 6 && !told[gist(e)] {
+			told[gist(e)] = true
+			out.Findings = append(out.Findings, Finding{Statement: "At " + e.OccurredAt.UTC().Format("15:04:05 UTC") + ": " + describe(e) + ".", Citations: []Citation{{EvidenceID: e.ID}}})
+		}
 	}
 	return out, true
 }

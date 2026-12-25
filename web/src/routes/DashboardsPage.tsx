@@ -109,6 +109,9 @@ function dashboardScopeAnchor(scope: DashboardTimeScope): Date {
   }
 }
 
+const troubleRank = (test: { health?: { state?: string } }) =>
+  ['degraded', 'failing'].indexOf(test.health?.state ?? '')
+
 export function DashboardsPage() {
   const navigate = useNavigate()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -206,14 +209,9 @@ export function DashboardsPage() {
   const latency = latencyLines(latencySamples, (id) => testNames.get(id), timeScope.value)
   const threatItems = detections.data?.items ?? []
   const criticalThreats = threatItems.filter((d) => d.severity === 'critical').length
-  // What fails comes first: the table shows only a few.
+  // What fails comes first, then what works badly: the table shows only a few.
   const activeTestRows = useMemo(
-    () =>
-      [...testItems]
-        .sort(
-          (a, b) => Number(b.health?.state === 'failing') - Number(a.health?.state === 'failing'),
-        )
-        .slice(0, 6),
+    () => [...testItems].sort((a, b) => troubleRank(b) - troubleRank(a)).slice(0, 6),
     [testItems],
   )
   const bgpRows = useMemo(

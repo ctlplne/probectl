@@ -94,6 +94,40 @@ describe('the story of an incident', () => {
       seconds: 3600,
     })
   })
+
+  // Pages, pings and calls of one office, and what they have in common. A change of the page that
+  // failed first is no reason for the line, and that page is not what the incident is about.
+  test('starts with the common cause, and names no change of one target', () => {
+    const cause = {
+      kind: 'place' as const,
+      of: ['b'],
+      summary: 'All 6 things measured from or to probe-b are in trouble.',
+    }
+    const office = incident(
+      [alert('firing', 0), alert('firing', 3, '10.22.0.10', 'Ping of the office: Packets lost')],
+      { title: 'Connection trouble at probe-b', cause },
+    )
+    const release = {
+      event: { title: 'Release 42', occurred_at: at(-5) },
+    } as unknown as ChangeCandidate
+    expect(storyOf(office, [release], now)).toEqual({
+      what: cause.summary,
+      state: 'going',
+      seconds: 90 * 60,
+      also: ['checkout failing', 'Ping of the office: Packets lost'],
+    })
+    expect(readableTarget(office)).toBe('')
+  })
+
+  // Two offices watch one page. That one of them reaches it again does not end it for the other.
+  test('goes on while one of two agents still sees it fail', () => {
+    const seen = (state: string, minute: number, agent: string) => ({
+      ...alert(state, minute),
+      attributes: { rule_id: 'r1', agent_id: agent },
+    })
+    const signals = [seen('firing', 0, 'a'), seen('firing', 1, 'b'), seen('resolved', 20, 'a')]
+    expect(storyOf(incident(signals), [], now)).toMatchObject({ state: 'going' })
+  })
 })
 
 describe('the traffic behind an incident', () => {

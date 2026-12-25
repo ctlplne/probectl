@@ -7,6 +7,7 @@
 package control
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 	"time"
@@ -23,6 +24,7 @@ type pathChangeSubject struct {
 	// target is the host that the way leads to, spelled as an alert on the same service spells it. A
 	// changed route and the slowness that it causes meet in one incident by it.
 	target       string
+	to           string // what people call the target: another agent's name, or the host
 	from         string // the tracing agent's name, empty for the control plane
 	vantage, key string
 	// firstSeen is when the first of the two rounds that agree came in. The change is at least that old.
@@ -51,7 +53,7 @@ func pathChangeEvent(way pathChangeSubject, state pathChangeState, id string, ch
 		attrs["changed_latency_segments"] = fmt.Sprint(len(changes.LatencySegments))
 	}
 	if changes.RouteChanged() {
-		titles = append(titles, "The route to "+way.target+" changed")
+		titles = append(titles, routeTitle(way, changes))
 		parts = append(parts, routeSentence(way, changes))
 	}
 	if d := changes.DSCP; d != nil {
@@ -80,7 +82,7 @@ func pathChangeEvent(way pathChangeSubject, state pathChangeState, id string, ch
 	}
 	title := titles[0]
 	if len(titles) > 1 {
-		title = "The path to " + way.target + " changed"
+		title = "The path to " + way.name() + " changed"
 	}
 	kind := change.KindConfig
 	if changes.RouteChanged() || loop != nil {
@@ -88,7 +90,30 @@ func pathChangeEvent(way pathChangeSubject, state pathChangeState, id string, ch
 	}
 	event := &change.Event{Source: pathChangeSource, Kind: kind, Title: title, Summary: strings.Join(parts, " "),
 		Target: way.target, Ref: way.test.ID, Attributes: attrs, OccurredAt: way.firstSeen}
-	return event, changes.Degraded() || loop != nil
+	faster := changes.OnlyDelay() && way.after < way.before && changes.DSCP == nil && changes.MTU == nil
+	return event, changes.Degraded() && !faster || loop != nil
+}
+
+func (way pathChangeSubject) name() string { return cmp.Or(way.to, way.target) }
+
+// routeTitle does not call it another route when the same way only takes longer.
+func routeTitle(way pathChangeSubject, changes path.RoundChanges) string {
+	if !changes.OnlyDelay() {
+		return "The route to " + way.name() + " changed"
+	}
+	title := "The way "
+	if way.from != "" {
+		title += "from " + way.from + " "
+	}
+	title += "to " + way.name()
+	switch by := way.after - way.before; {
+	case way.before <= 0 || way.after <= 0:
+		return title + " has another delay"
+	case by < 0:
+		return fmt.Sprintf("%s takes %.0f ms less", title, -by)
+	default:
+		return fmt.Sprintf("%s takes %.0f ms longer", title, by)
+	}
 }
 
 // routeSentence says what two rounds agree on, for somebody who has never seen a trace.
@@ -97,6 +122,18 @@ func routeSentence(way pathChangeSubject, changes path.RoundChanges) string {
 	if way.from != "" {
 		from = "Two traces in a row from " + way.from
 	}
+	sentence := from + " " + newWay(changes)
+	if changes.OnlyDelay() {
+		sentence = from + " went the same way. " + capitalized(delayAt(changes.LatencySegments)) + "."
+	}
+	if way.before > 0 && way.after > 0 {
+		sentence += fmt.Sprintf(" There and back takes %.1f ms now, and took %.1f ms before.", way.after, way.before)
+	}
+	return sentence
+}
+
+// newWay says what is different about a way that leads over other stations.
+func newWay(changes path.RoundChanges) string {
 	var said []string
 	if len(changes.HopTTLs) > 0 {
 		said = append(said, "went another way: "+hops(changes.HopTTLs)+" different")
@@ -106,16 +143,27 @@ func routeSentence(way pathChangeSubject, changes path.RoundChanges) string {
 		said = append(said, strings.TrimSuffix(strings.TrimSuffix(hops(changes.OriginTTLs), " are"), " is")+" now "+verb+" to another network")
 	}
 	if len(changes.LatencySegments) > 0 {
-		said = append(said, fmt.Sprintf("the delay changed on %d of the links", len(changes.LatencySegments)))
+		said = append(said, delayAt(changes.LatencySegments))
 	}
-	sentence := from + " " + strings.Join(said, ", and ") + "."
 	if len(changes.HopTTLs) == 0 {
-		sentence = from + " agree: " + strings.Join(said, ", and ") + "."
+		return "agree: " + strings.Join(said, ", and ") + "."
 	}
-	if way.before > 0 && way.after > 0 {
-		sentence += fmt.Sprintf(" There and back takes %.1f ms now, and took %.1f ms before.", way.after, way.before)
+	return strings.Join(said, ", and ") + "."
+}
+
+// delayAt names the first link whose delay changed, and how many there are.
+func delayAt(links []path.Link) string {
+	where := ""
+	if l := links[0]; l.From != "" && l.To != "" {
+		where = " between " + l.From + " and " + l.To
 	}
-	return sentence
+	if len(links) == 1 {
+		return "the delay changed on 1 of the links" + where
+	}
+	if where != "" {
+		where = ", the first of them" + where
+	}
+	return fmt.Sprintf("the delay changed on %d of the links%s", len(links), where)
 }
 
 // hops names hop positions in words: "hop 3 is", "hops 3 and 4 are".

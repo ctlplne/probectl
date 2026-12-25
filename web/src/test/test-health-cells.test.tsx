@@ -129,6 +129,27 @@ describe('test health cells', () => {
       ),
     )
     expect(screen.getByText('Passing')).toBeInTheDocument()
+    // A call that nobody can follow is not passing, although the other side answered.
+    rerender(
+      wrap(
+        <TestStatus
+          test={{
+            ...base,
+            health: {
+              state: 'degraded',
+              agents_reporting: 2,
+              agents_failing: 0,
+              agents_degraded: 1,
+              problem: 'calls sound poor, 2.9 of 5',
+              recent: [],
+            },
+          }}
+        />,
+      ),
+    )
+    expect(screen.getByText('Poor on 1 of 2')).toBeInTheDocument()
+    expect(screen.getByText('calls sound poor, 2.9 of 5')).toBeInTheDocument()
+    expect(screen.queryByText('Passing')).not.toBeInTheDocument()
     rerender(wrap(<TestStatus test={{ ...base, enabled: false }} />))
     expect(screen.getByText('Disabled')).toBeInTheDocument()
   })
