@@ -58,31 +58,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
-      - name: Start the published trial, with its samples, and read its tests
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - name: Do with the published trial what the homepage tells a visitor to do
         env:
           RELEASE_TAG: ${{ inputs.tag }}
         shell: bash
         run: |
           set -euo pipefail
           [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
-          cd "$RUNNER_TEMP"
-          curl -fsSL "https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/probectl-trial.tar.gz" | tar xz
-          test "$(cat probectl-trial/deploy/compose/release)" = "${RELEASE_TAG#v}"
-          # Like a computer that also runs Kubernetes: the kernel filters what crosses a bridge.
-          sudo modprobe br_netfilter
-          sudo sysctl -w net.bridge.bridge-nf-call-iptables=1
-          time ./probectl-trial/trial.sh | tee started.txt
-          grep -q "Downloading probectl ${RELEASE_TAG#v}" started.txt
-          time ./probectl-trial/trial.sh samples
-          tests="$(./probectl-trial/trial.sh cli test list)"
-          echo "$tests"
-          grep -q 'Branch to HQ .*passing' <<<"$tests"
-          # The same two lines in another folder go on with that trial and its data.
-          mkdir again
-          curl -fsSL "https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/probectl-trial.tar.gz" | tar xz -C again
-          ./again/probectl-trial/trial.sh
-          test "$(./again/probectl-trial/trial.sh cli test list | awk '/Branch to HQ/ {print $1}')" = "$(awk '/Branch to HQ/ {print $1}' <<<"$tests")"
-          ./again/probectl-trial/trial.sh down
+          curl -fsSL "https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/probectl-trial.tar.gz" | tar xz -C "$RUNNER_TEMP"
+          test "$(cat "$RUNNER_TEMP/probectl-trial/deploy/compose/release")" = "${RELEASE_TAG#v}"
+          bash scripts/trial_drill.sh "$RUNNER_TEMP/probectl-trial"
 
   airgap-lab:
     runs-on: ubuntu-latest

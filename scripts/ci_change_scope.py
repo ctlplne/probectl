@@ -63,6 +63,7 @@ UNSCOPED = (
     "image-scan",
     "e2e",
     "kubernetes-rollout",
+    "trial",
     "integration",
     "integration-merge",
     "integration-prefix",

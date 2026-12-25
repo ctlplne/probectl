@@ -60,11 +60,11 @@ rejoin() {
 # remake_sites: Docker cannot change a network. Compose would make a new one under the running sites, and give them
 # other addresses than those they know each other by. So the parts of the sites go first, once. They hold no data.
 remake_sites() {
-  local net parts
+  local net mode parts
   for net in probectl-eval_trial-hq probectl-eval_trial-branch probectl-eval_trial-wan; do
-    case "$(docker network inspect -f '{{index .Options "com.docker.network.bridge.gateway_mode_ipv4"}}' "$net" 2>/dev/null || echo none)" in
-      routed | none) continue ;;
-    esac
+    # Docker also prints an empty line for a network that is not there, so what it prints does not tell.
+    mode="$(docker network inspect -f '{{index .Options "com.docker.network.bridge.gateway_mode_ipv4"}}' "$net" 2>/dev/null)" || continue
+    [ "$mode" != routed ] || continue
     parts="$(docker ps -aq --filter "network=$net")"
     [ -z "$parts" ] || xargs docker rm -f <<< "$parts" >/dev/null
     docker network rm "$net" >/dev/null

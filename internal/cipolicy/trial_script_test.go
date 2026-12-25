@@ -341,7 +341,7 @@ func TestAnUpdateMakesTheSitesAnew(t *testing.T) {
 	for mode, removed := range map[string]bool{"": true, "routed": false, "missing": false} {
 		answer := "echo '" + mode + "'"
 		if mode == "missing" {
-			answer = "exit 1"
+			answer = "echo; exit 1" // as Docker does: an empty line first. v0.7.13 took it for a network, and no new trial started
 		}
 		run, _ := trialCopy(t, `#!/bin/sh
 case "$*" in

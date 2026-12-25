@@ -1453,6 +1453,45 @@ jobs:
           PROBECTL_E2E_IMAGE: probectl/probectl-control:e2e
         run: make e2e-kubernetes
 
+  trial:
+    needs: build-images
+    name: trial (what the homepage tells a visitor to do, on the images of this build)
+    # The first thing that a visitor does, from an empty computer: unpack the trial,
+    # start it, send the samples, read the tests, take it away. The trial of v0.7.13
+    # did not start on a computer that never had one, and only the replay after its
+    # publication showed that. A release needs this run to be green on its commit.
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Load the images of this build under the names that a release gives them
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for component in probectl-control probectl-ebpf-agent probectl-agent probectl; do
+            python3 scripts/ci_image.py download --component "$component" \
+              --destination "$RUNNER_TEMP/$component-image"
+            python3 scripts/ci_image.py load --docker "$RUNNER_TEMP/$component-image/image.tar" \
+              --receipt "$RUNNER_TEMP/$component-image/image-proof.json" \
+              --component "$component" --edition core --tag "probectl/$component:e2e" \
+              --output "artifacts/image-consumer/trial-$component.json"
+            docker tag "probectl/$component:e2e" "ghcr.io/ctlplne/$component:$(cat VERSION)"
+            rm -rf "$RUNNER_TEMP/$component-image"
+          done
+      - name: Start the trial on a computer that has none
+        run: |
+          set -euo pipefail
+          bash scripts/trial_bundle.sh "$(cat VERSION)" "$RUNNER_TEMP/probectl-trial.tar.gz"
+          tar -xzf "$RUNNER_TEMP/probectl-trial.tar.gz" -C "$RUNNER_TEMP"
+          bash scripts/trial_drill.sh "$RUNNER_TEMP/probectl-trial"
+
   first-data:
     needs: action-pins
     if: ${{ needs.action-pins.outputs.scope == 'full' }}
@@ -3401,6 +3440,7 @@ jobs:
       - e2e
       - e2e-fips
       - kubernetes-rollout
+      - trial
       - first-data
       - cross-tenant-isolation
       - integration
