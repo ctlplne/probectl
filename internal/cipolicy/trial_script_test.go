@@ -249,3 +249,30 @@ func TestRemovingTheTrialForgetsItsSampleSenders(t *testing.T) {
 		t.Fatalf("the file with the trial's secrets must stay private to its owner: %v %v", info.Mode(), err)
 	}
 }
+
+// TestTheTrialIsRenderedFromTheFilesItStarts: a file that changes another file's service renders only beside
+// it, so the check of the compose files reads the set that trial.sh starts, in the same order.
+func TestTheTrialIsRenderedFromTheFilesItStarts(t *testing.T) {
+	read := func(name string) string {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join("..", "..", "scripts", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
+	var started []string
+	script := read("trial.sh")
+	for _, line := range regexp.MustCompile(`(?m)^(?:base|stack)=\(.*$`).FindAllString(script, -1) {
+		for _, file := range regexp.MustCompile(`-f deploy/compose/(\S+\.yml)`).FindAllStringSubmatch(line, -1) {
+			started = append(started, file[1])
+		}
+	}
+	rendered := regexp.MustCompile(`(?m)^\s+trial\.yml\) echo (.*) ;;$`).FindStringSubmatch(read("check_compose_render.sh"))
+	if len(started) < 2 || rendered == nil {
+		t.Fatalf("the trial starts %v, and the check renders %q", started, rendered)
+	}
+	if got, want := rendered[1]+" trial.yml", strings.Join(started, " "); got != want {
+		t.Errorf("the check renders %q, and the trial starts %q", got, want)
+	}
+}

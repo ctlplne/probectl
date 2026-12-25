@@ -58,8 +58,10 @@ cd "$(dirname "$0")/../deploy/compose"
 base_of() {
   case "$1" in
     dr-drill.yml) echo dev.yml ;;
-    eval-synthetic.yml | eval-sso.yml | trial.yml) echo eval.yml ;;
-    trial-samples.yml) echo eval.yml trial.yml ;;
+    eval-synthetic.yml | eval-sso.yml) echo eval.yml ;;
+    # The trial is never started from fewer files than these: scripts/trial.sh names the same ones.
+    trial.yml) echo eval.yml eval-synthetic.yml eval-sso.yml ;;
+    trial-samples.yml) echo eval.yml eval-synthetic.yml eval-sso.yml trial.yml ;;
     license.yml | dex-demo.yml | provider.yml | agents.yml | probectl.prod.yml) echo probectl.yml ;;
   esac
 }
