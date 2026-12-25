@@ -220,7 +220,7 @@ describe('first-run onboarding journey (JOURNEY-001)', () => {
       type: 'http',
       target: 'https://checkout.example/health',
       interval_seconds: 60,
-      timeout_seconds: 3,
+      timeout_seconds: 10,
       params: {},
       enabled: true,
     })

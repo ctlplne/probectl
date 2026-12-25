@@ -166,18 +166,8 @@ probectl test create \
   --param 'script={"name":"login","start_url":"https://app.example/login","steps":[{"action":"goto"},{"action":"assert_status","status":200}]}'
 ```
 
-Pass `--timeout` for browser tests. The fleet's run timeout is the test's
-timeout, and `probectl test create` sends 3 seconds when you omit the flag. The
-usage text says so (output of `probectl test create -h`):
-
-```text
-  -interval int
-    	interval seconds (default 60)
-  -timeout int
-    	timeout seconds (default 3)
-```
-
-A page load rarely finishes inside 3 seconds. The API accepts 1 to 300 seconds
+The fleet's run timeout is the test's timeout. A browser test without one gets
+60 seconds. The API accepts 1 to 300 seconds
 ([`testspec/spec.go`](../internal/testspec/spec.go)). For a rendered test, set
 `--param browser_driver=browser` and add `allow_private_targets` only when the
 tenant has the permission and the audit entry it needs

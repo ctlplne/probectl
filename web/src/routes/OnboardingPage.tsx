@@ -26,6 +26,7 @@ import { AddTestAgent } from './AddTestAgent'
 import { agentTestSyncYAML, handoutAllowsPrivateTargets } from './agentTestSync'
 import { InsideQuestion } from './InsideQuestion'
 import { looksPrivate } from './privateTarget'
+import { waitOf } from './testForm'
 import styles from './onboarding.module.css'
 import { useI18n } from '../i18n/useI18n'
 import type { MessageKey } from '../i18n/messages'
@@ -276,7 +277,7 @@ export function OnboardingPage() {
         type: testType,
         target: testTarget.trim(),
         interval_seconds: Number.isFinite(interval) && interval > 0 ? Math.round(interval) : 60,
-        timeout_seconds: 3,
+        timeout_seconds: waitOf(testType),
         params: allowPrivate ? { allow_private_targets: 'true' } : {},
         enabled: true,
       },

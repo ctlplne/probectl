@@ -96,7 +96,7 @@ Central tests have these fields. `probectl test create`, `POST /v1/tests` and
 | `type` | One of `icmp`, `tcp`, `udp`, `dns`, `http`, `browser`, `voice`, `sip`, `noop`. A2A uses brokered sessions. |
 | `target` | Required for every type except `noop`. Its form depends on the type. A target no sensor could probe, such as two hosts joined by an arrow or a `tcp` target with no port, is refused with HTTP 422 and the reason when you save the test ([`target.go`](../../internal/testspec/target.go)). A test saved before this check can still be paused or renamed. |
 | `interval_seconds` | 1 to 86400. Default 60. |
-| `timeout_seconds` | 1 to 300. Default 3. |
+| `timeout_seconds` | 1 to 300. Default 3; 10 for `http`, 60 for `browser`. |
 | `params` | String-to-string map of per-type parameters. |
 | `enabled` | Default true. A disabled test is left out of the bundle, so sensors stop it. |
 
@@ -122,8 +122,8 @@ Four rules decide what happens next:
   event. `insecure_skip_verify=true` is always refused with a 422: certificate
   checks cannot be turned off, and `ca_file` is the way to trust a private
   authority.
-- A test created through the API always carries a timeout (3 seconds unless you
-  set one). The plugin fallbacks below apply only to a local test whose YAML
+- A test created through the API always carries a timeout (the default of its
+  type unless you set one). The plugin fallbacks below apply only to a local test whose YAML
   omits `timeout`.
 
 A local test has the same shape in YAML: `type`, `target`, `interval`, `timeout`, `params` and an optional `test_id`. Copy the central test's
@@ -673,7 +673,7 @@ producing rounds. The routes are `GET /v1/coverage/vantages` and
 | A new central test never reports | No sensor is enrolled and running for the tenant, the sensor has no `testsync.pub`, or the sensor refused the test. | Check the sensor log for `test sync: refused a central test` and the reason code above. Confirm the control plane has `PROBECTL_TESTSYNC_SIGNING_KEY_FILE`. |
 | `GET /v1/tests/bundle` returns 503 | Central distribution is off. | Set the signing key ([Configuration](../configuration.md#central-tests-test_sync)). |
 | Test refused as `private_target` | The target is internal and the sensor policy forbids it. | Set `test_sync.allow_private_targets` only where you run both ends, and add the per-test override. |
-| An HTTP test fails on a good page | The 3 second API default timeout is too short, or the certificate fails validation. | Set `timeout_seconds`. Use `ca_file` for a private authority. |
+| An HTTP test fails on a good page | The page needs longer than the timeout, the site refuses programs (403), or the certificate fails validation. | Set `timeout_seconds`; tests made before v0.7.15 wait 3 seconds. Set `user_agent`. Use `ca_file` for a private authority. |
 | An `icmp` test shows no results and the sensor logs `canary fault` | Neither socket type can open. | Grant `CAP_NET_RAW` or widen `ping_group_range` ([Configuration](../configuration.md#icmp-test)). |
 | A UDP test shows 100% loss | The target does not echo. | Point it at an echo service or an A2A responder. |
 | Results stop during an outage, then resume with a gap | The on-disk buffer reached its record or byte cap and dropped the newest results. | Size `buffer.max_records` and `buffer.max_bytes` for the longest outage you accept ([Configuration](../configuration.md)). |

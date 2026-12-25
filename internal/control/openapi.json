@@ -31989,7 +31989,7 @@
             "type": "integer",
             "minimum": 1,
             "maximum": 300,
-            "default": 3
+            "description": "How long the test waits for its answer. Left out: 10 for a web test (http), 60 for a browser test, 3 for every other."
           },
           "params": {
             "type": "object",

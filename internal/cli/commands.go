@@ -153,7 +153,7 @@ func testCreate(cfg Config, c *client, args []string, stdout, stderr io.Writer) 
 	typ := fs.String("type", "", "probe type (required)")
 	target := fs.String("target", "", "target (host:port or address)")
 	interval := fs.Int("interval", 60, "interval seconds")
-	timeout := fs.Int("timeout", 3, "timeout seconds")
+	timeout := fs.Int("timeout", 0, "timeout seconds (default 3; 10 for http, 60 for browser)")
 	disabled := fs.Bool("disabled", false, "create disabled")
 	params := kvFlag{}
 	fs.Var(&params, "param", "a k=v parameter (repeatable)")

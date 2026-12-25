@@ -16,8 +16,16 @@ func TestCleanDefaultsAndNormalization(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if s.IntervalSeconds != DefaultIntervalSeconds || s.TimeoutSeconds != DefaultTimeoutSeconds {
+	if s.IntervalSeconds != DefaultIntervalSeconds || s.TimeoutSeconds != 10 {
 		t.Errorf("defaults not applied: %+v", s)
+	}
+	for testType, want := range map[string]int{"icmp": 3, "browser": 60} {
+		if own := Normalize(Spec{Type: testType}); own.TimeoutSeconds != want {
+			t.Errorf("%s waits %d seconds, want %d", testType, own.TimeoutSeconds, want)
+		}
+	}
+	if own := Normalize(Spec{Type: "http", TimeoutSeconds: 2}); own.TimeoutSeconds != 2 {
+		t.Errorf("a timeout that was asked for became %d", own.TimeoutSeconds)
 	}
 	if s.Type != "http" {
 		t.Errorf("type not lowercased: %q", s.Type)

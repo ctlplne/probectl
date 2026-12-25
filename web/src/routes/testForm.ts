@@ -9,6 +9,13 @@ import { agentTestParams, emptyAgentTest, type AgentTestChoice } from './agentTe
 import type { ChromeRecording } from './chromeRecording'
 import { pivotHref } from './pivotContext'
 
+/**
+ * How many seconds a new test waits for its answer. A whole page often takes longer than a
+ * packet, and one in a real browser much longer. The API has the same defaults.
+ */
+export const waitOf = (kind: string): number =>
+  kind.startsWith('browser') ? 60 : kind === 'http' ? 10 : 3
+
 /** What a person picks; several of them are one test type to the agents. */
 export type TestKind =
   | 'http'
@@ -379,7 +386,7 @@ export function testRequests(draft: TestDraft, names = NOBODY): TestInput[] {
       type: kind.startsWith('browser') ? 'browser' : toAgent ? 'agent' : kind,
       target,
       interval_seconds: draft.interval,
-      timeout_seconds: kind.startsWith('browser') ? 60 : 3,
+      timeout_seconds: waitOf(kind),
       ...(Object.keys(all).length > 0 ? { params: all } : {}),
       enabled: true,
       ...own,

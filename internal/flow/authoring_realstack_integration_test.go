@@ -96,7 +96,7 @@ func TestAuthoringDiscoveryRealStack(t *testing.T) {
 				stack.SecretFile(t, map[string]string{"prompt": "Check " + lane.cliTarget}))
 			spec := lane.proposal.Spec
 			if lane.proposal.Source != "heuristic" || spec.Target != lane.cliTarget || spec.Type != "http" ||
-				spec.IntervalSeconds != testspec.DefaultIntervalSeconds || spec.TimeoutSeconds != testspec.DefaultTimeoutSeconds || !spec.Enabled {
+				spec.IntervalSeconds != testspec.DefaultIntervalSeconds || spec.TimeoutSeconds != testspec.DefaultTimeout("http") || !spec.Enabled {
 				t.Fatalf("CLI did not receive the schema-validated proposal: %+v", lane.proposal)
 			}
 			testsupport.RenderUI(t, lane.browser)

@@ -58,6 +58,20 @@ const (
 	maxTimeout                 = 300
 )
 
+// DefaultTimeout is how long a test of a type waits for its answer, in seconds. A packet is back or lost within
+// three. A whole web page often takes longer than that, and one in a real browser much longer: a healthy site read
+// as failing (DPR-1363).
+func DefaultTimeout(testType string) int {
+	switch testType {
+	case "http":
+		return 10
+	case "browser":
+		return 60
+	default:
+		return DefaultTimeoutSeconds
+	}
+}
+
 // Types returns the valid test types, sorted (for docs / schemas / messages).
 func Types() []string {
 	out := make([]string, 0, len(ValidTypes))
@@ -78,7 +92,7 @@ func Normalize(s Spec) Spec {
 		s.IntervalSeconds = DefaultIntervalSeconds
 	}
 	if s.TimeoutSeconds == 0 {
-		s.TimeoutSeconds = DefaultTimeoutSeconds
+		s.TimeoutSeconds = DefaultTimeout(s.Type)
 	}
 	if s.Type == AgentType {
 		s = normalizeAgentTest(s)
