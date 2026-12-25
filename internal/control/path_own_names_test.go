@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ctlplne/probectl/internal/ai"
+	"github.com/ctlplne/probectl/internal/auth"
 	"github.com/ctlplne/probectl/internal/path"
 	"github.com/ctlplne/probectl/internal/topology"
 )
@@ -46,19 +48,28 @@ func TestOwnStationsOfAPathHaveTheNamesTheTenantGaveThem(t *testing.T) {
 		}
 		return out
 	}
+	reader := &auth.Principal{TenantID: "mine", UserID: "u", Permissions: map[string]bool{ai.PermMetricsRead: true}}
 	mine := trace()
-	srv.nameHops(t.Context(), "mine", mine)
+	srv.nameHops(t.Context(), reader, "mine", mine)
 	want := []string{"office-b-edge", "", "", "", "", "dc-core"}
 	for i, name := range names(mine) {
 		if name != want[i] {
 			t.Errorf("station %d (%s) is called %q, want %q", i+1, mine.Hops[i].Nodes[0].IP, name, want[i])
 		}
 	}
-	nobodys := trace()
-	srv.nameHops(t.Context(), "", nobodys)
-	for i, name := range names(nobodys) {
-		if name != "" {
-			t.Errorf("without a tenant station %d is called %q", i+1, name)
+	// A person who may read tests and no devices sees addresses, as before (DPR-1357).
+	for who, p := range map[string]*auth.Principal{"without a tenant": reader, "nobody": nil,
+		"somebody who may read tests alone": {TenantID: "mine", UserID: "u", Permissions: map[string]bool{permTestRead: true}}} {
+		tenant := "mine"
+		if who == "without a tenant" {
+			tenant = ""
+		}
+		traced := trace()
+		srv.nameHops(t.Context(), p, tenant, traced)
+		for i, name := range names(traced) {
+			if name != "" {
+				t.Errorf("%s: station %d is called %q", who, i+1, name)
+			}
 		}
 	}
 }

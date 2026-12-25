@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/ctlplne/probectl/internal/apierror"
+	"github.com/ctlplne/probectl/internal/auth"
 	"github.com/ctlplne/probectl/internal/canary"
 	"github.com/ctlplne/probectl/internal/path"
 	"github.com/ctlplne/probectl/internal/store"
@@ -65,7 +66,7 @@ func (s *Server) handleGetPath(w http.ResponseWriter, r *http.Request) error {
 	normalizePathCollections(p)
 	stampPathVantage(p)
 	s.hopGeo.Enrich(p)
-	s.nameHops(r.Context(), tid, p)
+	s.nameHops(r.Context(), auth.PrincipalFrom(r.Context()), tid, p)
 	writeJSON(w, http.StatusOK, p)
 	return nil
 }
@@ -91,7 +92,7 @@ func (s *Server) handleGetPathHistory(w http.ResponseWriter, r *http.Request) er
 	if err != nil {
 		return err
 	}
-	rounds, err := s.readPathHistory(r.Context(), tid, key, query)
+	rounds, err := s.readPathHistory(r.Context(), auth.PrincipalFrom(r.Context()), tid, key, query)
 	if err != nil {
 		return err
 	}
@@ -99,7 +100,7 @@ func (s *Server) handleGetPathHistory(w http.ResponseWriter, r *http.Request) er
 	return nil
 }
 
-func (s *Server) readPathHistory(ctx context.Context, tenant, target string, query pathstore.HistoryQuery) ([]pathstore.Snapshot, error) {
+func (s *Server) readPathHistory(ctx context.Context, p *auth.Principal, tenant, target string, query pathstore.HistoryQuery) ([]pathstore.Snapshot, error) {
 	rounds, err := s.pathStore.History(ctx, tenant, target, query)
 	if err != nil {
 		return nil, apierror.Internal("path history lookup failed").Wrap(err)
@@ -111,7 +112,7 @@ func (s *Server) readPathHistory(ctx context.Context, tenant, target string, que
 		s.hopGeo.Enrich(&rounds[i].Path)
 		served[i] = &rounds[i].Path
 	}
-	s.nameHops(ctx, tenant, served...)
+	s.nameHops(ctx, p, tenant, served...)
 	return rounds, nil
 }
 

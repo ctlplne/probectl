@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ctlplne/probectl/internal/apierror"
+	"github.com/ctlplne/probectl/internal/auth"
 	"github.com/ctlplne/probectl/internal/path"
 	"github.com/ctlplne/probectl/internal/store/pathstore"
 	"github.com/ctlplne/probectl/internal/testspec"
@@ -89,7 +90,7 @@ func (s *Server) handleGetPathOverlay(w http.ResponseWriter, r *http.Request) er
 	for i := range items {
 		served[i] = &items[i].Path
 	}
-	s.nameHops(r.Context(), tid, served...)
+	s.nameHops(r.Context(), auth.PrincipalFrom(r.Context()), tid, served...)
 	writeJSON(w, http.StatusOK, map[string]any{"test_id": test.ID, "target": host, "items": items, "truncated": truncated})
 	return nil
 }

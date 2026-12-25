@@ -9,6 +9,7 @@ package control
 import (
 	"cmp"
 	"context"
+	"errors"
 	"log/slog"
 	"net/netip"
 	"slices"
@@ -31,6 +32,7 @@ const (
 	causeNow      = 10 * time.Minute // how old the newest round of a measurement may be and still speak about now
 	causeSilent   = 30 * time.Minute // an agent that is offline for longer is no news
 	causeViewKept = 5 * time.Second  // the rules of a tenant are judged one after the other
+	causePatience = 3 * time.Second  // an alert waits for its cause no longer than this
 )
 
 // serverItself is the machine that agents report to.
@@ -38,18 +40,35 @@ const serverItself = "probectl"
 
 // CauseFinder says what the troubles of a tenant have in common, from what its agents measure now.
 type CauseFinder struct {
-	pool   *pgxpool.Pool
 	latest *LatestResults
 	log    *slog.Logger
 	now    func() time.Time
+	read   func(ctx context.Context, tenant string) ([]store.Test, []store.Agent, error)
 
-	mu    sync.Mutex
-	views map[string]*causeView // by tenant
+	mu      sync.Mutex // for the map alone: a tenant with a slow store must not hold up the others
+	tenants map[string]*tenantCauses
+}
+
+// tenantCauses is what one tenant's agents saw at the last look.
+type tenantCauses struct {
+	mu     sync.Mutex
+	view   *causeView
+	failed time.Time // when the last look could not read
 }
 
 // NewCauseFinder builds a finder over the newest results.
 func NewCauseFinder(pool *pgxpool.Pool, latest *LatestResults, log *slog.Logger) *CauseFinder {
-	return &CauseFinder{pool: pool, latest: latest, log: log, now: time.Now, views: map[string]*causeView{}}
+	read := func(ctx context.Context, tenant string) (tests []store.Test, agents []store.Agent, err error) {
+		err = tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenant)), pool, func(ctx context.Context, sc tenancy.Scope) (err error) {
+			if tests, err = (store.Tests{}).List(ctx, sc); err != nil {
+				return err
+			}
+			agents, err = allAgents(ctx, sc)
+			return err
+		})
+		return tests, agents, err
+	}
+	return &CauseFinder{latest: latest, log: log, now: time.Now, read: read, tenants: map[string]*tenantCauses{}}
 }
 
 // WithCauseFinder lets path changes and questions use what troubles have in common.
@@ -73,28 +92,34 @@ func (f *CauseFinder) Explain(ctx context.Context, sig *incident.Signal) {
 }
 
 func (f *CauseFinder) view(ctx context.Context, tenant string) (*causeView, error) {
-	now := f.now()
 	f.mu.Lock()
-	defer f.mu.Unlock()
-	if kept := f.views[tenant]; kept != nil && now.Sub(kept.at) < causeViewKept {
-		return kept, nil
+	own := f.tenants[tenant]
+	if own == nil {
+		own = &tenantCauses{}
+		f.tenants[tenant] = own
 	}
-	var tests []store.Test
-	var agents []store.Agent
-	err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenant)), f.pool, func(ctx context.Context, sc tenancy.Scope) (err error) {
-		if tests, err = (store.Tests{}).List(ctx, sc); err != nil {
-			return err
-		}
-		agents, err = allAgents(ctx, sc)
-		return err
-	})
+	f.mu.Unlock()
+	own.mu.Lock()
+	defer own.mu.Unlock()
+	now := f.now()
+	switch {
+	case own.view != nil && now.Sub(own.view.at) < causeViewKept:
+		return own.view, nil
+	case now.Sub(own.failed) < causeViewKept:
+		return nil, errCauseNotRead // each of a hundred alerts would wait for it again
+	}
+	ctx, cancel := context.WithTimeout(ctx, causePatience)
+	defer cancel()
+	tests, agents, err := f.read(ctx, tenant)
 	if err != nil {
+		own.failed = f.now()
 		return nil, err
 	}
-	view := newCauseView(now, f.latest.measurements(tenant), tests, agents)
-	f.views[tenant] = view
-	return view, nil
+	own.view = newCauseView(now, f.latest.measurements(tenant), tests, agents)
+	return own.view, nil
 }
+
+var errCauseNotRead = errors.New("the tests and agents could not be read a moment ago")
 
 // causeView is what the agents of one tenant see at one moment.
 type causeView struct {

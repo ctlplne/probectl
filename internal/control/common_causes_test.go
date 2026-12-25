@@ -7,6 +7,9 @@
 package control
 
 import (
+	"context"
+	"errors"
+	"log/slog"
 	"slices"
 	"strings"
 	"testing"
@@ -287,5 +290,42 @@ func TestATroubleThatIsOverIsToldInThePast(t *testing.T) {
 		if got := inThePast.Replace(now); got != then {
 			t.Errorf("got  %s\nwant %s", got, then)
 		}
+	}
+}
+
+// One lock for all tenants was held while the database was read. A tenant whose store hangs held up the
+// incidents and the alerts of everybody (DPR-1355).
+func TestATenantWithASlowStoreHoldsUpNobodyElse(t *testing.T) {
+	o := newOffices(func(string, string, *ResultView) {})
+	hangs, reads := make(chan struct{}), 0
+	f := NewCauseFinder(nil, o.results("quick"), slog.New(slog.DiscardHandler))
+	f.read = func(ctx context.Context, tenant string) ([]store.Test, []store.Agent, error) {
+		if tenant == "slow" {
+			reads++
+			close(hangs)
+			<-ctx.Done()
+			return nil, nil, ctx.Err()
+		}
+		return o.tests, o.agents, nil
+	}
+	ended := make(chan error, 1)
+	go func() {
+		_, err := f.view(t.Context(), "slow")
+		ended <- err
+	}()
+	<-hangs
+	if view, err := f.view(t.Context(), "quick"); err != nil || view == nil {
+		t.Fatalf("the other tenant gets %v, %v", view, err)
+	}
+	select {
+	case err := <-ended:
+		t.Fatalf("the slow store answered (%v), so this test proves nothing", err)
+	default:
+	}
+	if err := <-ended; !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("the slow store ends with %v, want its deadline", err)
+	}
+	if _, err := f.view(t.Context(), "slow"); !errors.Is(err, errCauseNotRead) || reads != 1 {
+		t.Fatalf("the next alert waited for the same store again: %v after %d reads", err, reads)
 	}
 }

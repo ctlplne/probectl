@@ -59,7 +59,7 @@ func (s *Server) nativePathHistory(ctx context.Context, actor *auth.Principal, c
 	if test.TenantID != actor.TenantID {
 		return nil, tenancy.ErrNoTenant
 	}
-	rounds, err := s.readPathHistory(ctx, test.TenantID, pathHost(test.Target), query)
+	rounds, err := s.readPathHistory(ctx, actor, test.TenantID, pathHost(test.Target), query)
 	if err != nil {
 		return nil, err
 	}

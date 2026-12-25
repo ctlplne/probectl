@@ -27,7 +27,7 @@ import (
 // measured and from the paths that they traced. It is not ok when the question does not name two agents
 // and one thing that both measure, so that the analysis can look further.
 func (s *Server) answerComparison(ctx context.Context, r *http.Request, p *auth.Principal, q ai.Question) (ai.Answer, bool) {
-	if !ai.AsksToCompare(q.Text) || s.pool == nil || s.latestResults == nil || !s.permitted(ctx, p, permTestRead) {
+	if !ai.AsksToCompare(q.Text) || s.pool == nil || s.latestResults == nil || !s.permitted(ctx, p, permTestRead) || !s.permitted(ctx, p, permAgentRead) {
 		return ai.Answer{}, false
 	}
 	var tests []store.Test
@@ -58,7 +58,7 @@ func (s *Server) answerComparison(ctx context.Context, r *http.Request, p *auth.
 			if i < 0 {
 				break
 			}
-			sides = append(sides, sideOf(measured[i], cmp.Or(agent.Name, agent.Hostname), s.longestStep(ctx, p.TenantID, test, agent.ID), now))
+			sides = append(sides, sideOf(measured[i], cmp.Or(agent.Name, agent.Hostname), s.longestStep(ctx, p, test, agent.ID), now))
 		}
 		if len(sides) == 2 {
 			return ai.CompareAnswer(ai.NewAnswerID(), p.TenantID, q.Text, cmp.Or(testHost(test.Target), test.Name), sides[0], sides[1], now), true
@@ -81,15 +81,15 @@ func sideOf(m measurement, agent string, step *ai.Step, now time.Time) ai.Side {
 
 // longestStep is the link that adds the most on an agent's newest path to a test's target, or nil. The
 // fastest answer of each station counts, because a busy router answers late and passes on in time.
-func (s *Server) longestStep(ctx context.Context, tenant string, test store.Test, agent string) *ai.Step {
+func (s *Server) longestStep(ctx context.Context, principal *auth.Principal, test store.Test, agent string) *ai.Step {
 	if s.pathStore == nil {
 		return nil
 	}
-	p, found, err := s.pathStore.Latest(ctx, tenant, path.VantageKey(pathHost(test.Target), path.AgentVantage(agent)))
+	p, found, err := s.pathStore.Latest(ctx, principal.TenantID, path.VantageKey(pathHost(test.Target), path.AgentVantage(agent)))
 	if err != nil || !found || p == nil {
 		return nil
 	}
-	s.nameHops(ctx, tenant, p)
+	s.nameHops(ctx, principal, principal.TenantID, p)
 	return longestStepOf(p)
 }
 
