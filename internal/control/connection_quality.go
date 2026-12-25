@@ -10,6 +10,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"math"
 	"slices"
 	"time"
 
@@ -31,6 +32,7 @@ const (
 	// Loss needs more packets than three rounds have: those of ten minutes, and of five rounds at least.
 	lossRounds = 5
 	lossSpan   = 10 * time.Minute
+	chance     = 0.02 // what is less likely than this is not taken for luck
 )
 
 // quality is how good a connection is. What was not measured is nil or 0.
@@ -42,7 +44,7 @@ type quality struct {
 }
 
 func qualityOf(rounds []ResultView, usual usualTime) quality {
-	q := quality{loss: meanOf(rounds, "loss.ratio"), mos: meanOf(rounds, "voice.mos"), usual: usual.at(0.5)}
+	q := quality{loss: lossOf(rounds), mos: meanOf(rounds, "voice.mos"), usual: usual.at(0.5)}
 	var ways []time.Duration
 	for _, round := range rounds {
 		if way := wayTime(round); way > 0 {
@@ -55,6 +57,22 @@ func qualityOf(rounds []ResultView, usual usualTime) quality {
 		q.added = usual.added(q.way)
 	}
 	return q
+}
+
+// lossOf is the share of packets that are lost lately. A line that is well again is not blamed for what it
+// lost before: once so many packets in a row arrived that chance does not explain it, only those count.
+func lossOf(rounds []ResultView) *float64 {
+	arrived, well := 0.0, 0
+	for ; well < len(rounds); well++ {
+		if loss, measured := rounds[well].Metrics["loss.ratio"]; !measured || loss > 0 {
+			break
+		}
+		arrived += rounds[well].Metrics["packets.sent"]
+	}
+	if before := meanOf(rounds[well:], "loss.ratio"); before != nil && math.Pow(1-*before, arrived) < chance {
+		return new(float64)
+	}
+	return meanOf(rounds, "loss.ratio")
 }
 
 // newest returns at most n of the newest rounds, none of them older than span.
@@ -114,7 +132,7 @@ func (m measurement) judged(now time.Time) (values map[string]float64, q quality
 	q = qualityOf(newest, m.usual)
 	q.loss = nil
 	if rounds := m.newest(len(m.rounds), max(lossSpan, lossRounds*interval(m.ResultView)+time.Minute), now); len(rounds) >= lossRounds {
-		if q.loss = meanOf(rounds, "loss.ratio"); q.loss != nil {
+		if q.loss = lossOf(rounds); q.loss != nil {
 			values[alert.RecentLossMetric] = *q.loss
 		}
 	}

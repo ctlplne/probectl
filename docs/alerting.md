@@ -94,7 +94,7 @@ One round of a test has too few packets to judge a line by: a ping of five that
 loses one has lost 20%. So the control plane judges the newest rounds together
 every 30 seconds and writes the result ([`connection_quality.go`](../internal/control/connection_quality.go)):
 
-- **Loss** over the last ten minutes, and over five rounds at least.
+- **Loss** over the last ten minutes, and over five rounds at least. It ends as soon as so many packets in a row arrived that luck does not explain it: at 12% loss that is 31 packets, seven rounds of a ping test or one call.
 - **Calls** over the last three rounds.
 - **Delay** as the middle of the last three rounds, above what is usual for that
   test and agent. What is usual is learned over half a day, from the ping's round

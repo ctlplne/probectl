@@ -76,3 +76,39 @@ func TestNothingIsWrittenWithoutEnoughRounds(t *testing.T) {
 		}
 	}
 }
+
+// Eight minutes after a line was repaired, the page still said that it loses packets, because the share is that of
+// ten minutes. Somebody on call wants to know whether it is over (DPR-1347).
+func TestALineThatIsWellAgainIsNotBlamedForBefore(t *testing.T) {
+	// rounds, newest first: well ones without loss, then twenty with one packet in eight lost.
+	rounds := func(well int, packets float64) []ResultView {
+		var out []ResultView
+		for i := range well + 20 {
+			loss := 0.0
+			if i >= well {
+				loss = 0.12
+			}
+			out = append(out, ResultView{Success: true, Metrics: map[string]float64{"loss.ratio": loss, "packets.sent": packets}})
+		}
+		return out
+	}
+	for name, tc := range map[string]struct {
+		rounds []ResultView
+		lost   bool
+	}{
+		"while it loses":                          {rounds(0, 5), true},
+		"thirty packets in a row can be luck":     {rounds(6, 5), true},
+		"thirty-five hardly":                      {rounds(7, 5), false},
+		"one good call of 150 packets is no luck": {rounds(1, 150), false},
+		"nobody knows how many packets":           {rounds(9, 0), true},
+		"after an outage, the first good round":   {append(rounds(1, 5)[:1], ResultView{Metrics: map[string]float64{"loss.ratio": 1}}), false},
+		"it never lost any":                       {rounds(3, 5)[:3], false},
+	} {
+		if loss := lossOf(tc.rounds); loss == nil || (*loss > 0) != tc.lost {
+			t.Errorf("%s: %v, want loss %t", name, loss, tc.lost)
+		}
+	}
+	if loss := lossOf([]ResultView{{Success: true}}); loss != nil {
+		t.Errorf("a test that counts no packets has the loss %v", *loss)
+	}
+}
