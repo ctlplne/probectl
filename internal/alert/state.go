@@ -19,6 +19,7 @@ import (
 // per-series rather than per-rule.
 type seriesState struct {
 	breachCount        int
+	measuredAt         time.Time // when the last breaching value was measured
 	firing             bool
 	lastNotified       time.Time
 	dependency         *DependencyDecision

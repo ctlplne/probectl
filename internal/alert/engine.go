@@ -30,6 +30,8 @@ type Sample struct {
 	// Reason, when set, is the source's own explanation of the value (a trap
 	// source names the trap that set it); metric sources leave it empty.
 	Reason string
+	// MeasuredAt is when the value was measured, not when it was read. Zero = the source cannot tell.
+	MeasuredAt time.Time
 }
 
 // TrapSource yields a trap rule's current per-device state (D-61): one sample
@@ -86,6 +88,7 @@ type Engine struct {
 	dependencyRules   map[string]bool
 	seasonalPublisher SeasonalPublisher
 	gone              GoneCheck
+	clockOf           MeasurementClock
 	started           time.Time
 
 	mu     sync.Mutex
@@ -301,6 +304,7 @@ func (en *Engine) Evaluate(ctx context.Context, rule Rule) ([]Alert, error) {
 	if read.Skip {
 		return nil, nil
 	}
+	en.askWhenMeasured(ctx, rule, read.Samples)
 	if rule.HasSeasonalSource {
 		return en.evaluateSeasonalRead(ctx, rule, read)
 	}
@@ -667,6 +671,33 @@ func (en *Engine) samples(ctx context.Context, rule Rule) (RuleMetricRead, error
 	return RuleMetricRead{Samples: checksOnly(rule, samples)}, nil
 }
 
+// MeasurementClock says when the current values of a metric were measured, for a source whose samples
+// do not carry it.
+type MeasurementClock func(ctx context.Context, metric string, match map[string]string) (func(labels map[string]string) time.Time, error)
+
+// WithMeasurementClock lets a rule that waits for several bad measurements tell them apart from one
+// that is read several times.
+func WithMeasurementClock(clock MeasurementClock) EngineOption {
+	return func(en *Engine) { en.clockOf = clock }
+}
+
+// askWhenMeasured fills in when samples were measured, if a rule has to know it now. Without an answer
+// every look counts, as it did before: a late alert is worse than an early one.
+func (en *Engine) askWhenMeasured(ctx context.Context, rule Rule, samples []Sample) {
+	if en.clockOf == nil || rule.ForN < 2 || rule.Type == Trap || selectedSourceMetric(rule.Metric) || rule.HasSeasonalSource ||
+		rule.Type == Threshold && !slices.ContainsFunc(samples, func(s Sample) bool { return breaches(rule.Comparison, s.Value, rule.Threshold) }) {
+		return
+	}
+	at, err := en.clockOf(ctx, rule.Metric, rule.Match)
+	if err != nil {
+		en.log.Warn("alert: the times of the measurements are not known, so every look counts", "rule", rule.ID, "error", err)
+		return
+	}
+	for i := range samples {
+		samples[i].MeasuredAt = at(samples[i].Labels)
+	}
+}
+
 // checksOnly leaves out what a laptop says about its own surroundings, unless the rule asks for that by
 // canary_type. The verdict on its Wi-Fi, its router and its provider has the address of a site that the
 // laptop checks. So "the router is slow" stood as a critical alert that the site fails.
@@ -859,8 +890,13 @@ func (en *Engine) transition(key string, rule Rule, st *seriesState, s Sample, d
 	}
 
 	if decision.breached {
-		st.breachCount++
-		if st.breachCount < forN {
+		// A measurement that is read twice is still one. A test that runs once a minute is looked at every
+		// half minute, and one slow answer became a critical incident that way (DPR-1363).
+		if st.breachCount == 0 || s.MeasuredAt.IsZero() || s.MeasuredAt.After(st.measuredAt) {
+			st.breachCount++
+		}
+		st.measuredAt = s.MeasuredAt
+		if st.breachCount < forN && !st.firing { // one that fires went through this before a restart
 			return Alert{}, false, EvaluationPending // still pending (debounce)
 		}
 		firstFiring := !st.firing

@@ -182,7 +182,7 @@ type Rule struct {
 	Sensitivity float64 `json:"sensitivity,omitempty"` // deviation in standard deviations
 
 	// Firing behavior.
-	ForN            int           `json:"for_n,omitempty"`            // consecutive breaching evals before firing (debounce)
+	ForN            int           `json:"for_n,omitempty"`            // consecutive breaching measurements before firing (debounce)
 	RenotifySeconds int           `json:"renotify_seconds,omitempty"` // re-notify cadence while firing (0 = notify once)
 	Severity        Severity      `json:"severity"`
 	Channels        []ChannelSpec `json:"channels,omitempty"`

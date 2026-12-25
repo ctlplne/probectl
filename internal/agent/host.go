@@ -7,6 +7,7 @@
 package agent
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"log/slog"
@@ -90,6 +91,7 @@ type Host struct {
 	log           *slog.Logger
 	metrics       *agentmetrics.Runtime
 	probeEvidence *probeEvidenceQueue
+	confirm       time.Duration // test seam; zero = confirmAfter
 
 	mu      sync.Mutex
 	runCtx  context.Context // set while Run is active; nil before and after
@@ -127,6 +129,11 @@ type centralDef struct {
 // host with many of them, and every agent in a fleet restarted together would
 // burst the control plane. A short random offset gives both.
 const firstProbeJitter = 3 * time.Second
+
+// confirmAfter is when a test that has begun to fail is measured once more. One failed measurement does
+// not tell a fault from a hiccup, so an alert waits for a second one, and that must not take a whole
+// interval of five minutes.
+const confirmAfter = 10 * time.Second
 
 func (h *Host) Run(ctx context.Context) {
 	var g errgroup.Group
@@ -167,11 +174,19 @@ func (h *Host) loop(ctx context.Context, s scheduled) {
 	}
 	first := time.NewTimer(s.after + time.Duration(rand.Int64N(int64(jitter)+1)))
 	defer first.Stop()
+	failing := false
+	measure := func() {
+		failed := h.probe(ctx, s)
+		if failed && !failing && s.interval >= 2*h.confirmAfter() && sleep(ctx, h.confirmAfter()) {
+			failed = h.probe(ctx, s)
+		}
+		failing = failed
+	}
 	select {
 	case <-ctx.Done():
 		return
 	case <-first.C:
-		h.probe(ctx, s)
+		measure()
 	}
 
 	t := time.NewTicker(s.interval)
@@ -181,10 +196,12 @@ func (h *Host) loop(ctx context.Context, s scheduled) {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			h.probe(ctx, s)
+			measure()
 		}
 	}
 }
+
+func (h *Host) confirmAfter() time.Duration { return cmp.Or(h.confirm, confirmAfter) }
 
 // applyCentral replaces the central test set with defs by diff: a test whose
 // id and definition hash are unchanged keeps running untouched; a removed or
@@ -247,9 +264,10 @@ func (h *Host) centralIDs() []string {
 	return ids
 }
 
-func (h *Host) probe(ctx context.Context, s scheduled) {
+// probe measures once and keeps the result. It says whether the target failed.
+func (h *Host) probe(ctx context.Context, s scheduled) (failed bool) {
 	if configschema.ProspectCollectionEnded(ctx) {
-		return
+		return false
 	}
 	c := s.canary
 	if h.metrics != nil {
@@ -269,7 +287,7 @@ func (h *Host) probe(ctx context.Context, s scheduled) {
 		// Keep the configured test's canceled attempt for evidence without
 		// charging it as monitored service downtime.
 		h.enqueueProbeEvidence(ctx, s, res, probeStarted, probeCompleted)
-		return
+		return false
 	}
 	if err != nil {
 		// A plugin/internal fault — distinct from a probe failure, which is a
@@ -278,7 +296,7 @@ func (h *Host) probe(ctx context.Context, s scheduled) {
 		if h.metrics != nil {
 			h.metrics.Error()
 		}
-		return
+		return false
 	}
 	if s.testID != "" {
 		if res.Attributes == nil {
@@ -302,7 +320,7 @@ func (h *Host) probe(ctx context.Context, s scheduled) {
 		if h.metrics != nil {
 			h.metrics.Error()
 		}
-		return
+		return false
 	}
 	if err := h.buffer.Enqueue(payload); err != nil {
 		h.log.Warn("dropping result (buffer full)", "type", res.Type, "error", err.Error())
@@ -310,7 +328,7 @@ func (h *Host) probe(ctx context.Context, s scheduled) {
 			h.metrics.Error()
 			h.metrics.SetBufferDepth(h.buffer.Len())
 		}
-		return
+		return false
 	}
 	if h.metrics != nil {
 		h.metrics.SetBufferDepth(h.buffer.Len())
@@ -323,4 +341,5 @@ func (h *Host) probe(ctx context.Context, s scheduled) {
 		h.log.Warn("store-and-forward buffer nearing capacity (impending low-disk drop)",
 			"records", h.buffer.Len(), "bytes", h.buffer.Bytes(), "dropped", h.buffer.Dropped())
 	}
+	return !res.Success
 }

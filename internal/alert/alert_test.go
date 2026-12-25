@@ -185,6 +185,38 @@ func TestEngineThresholdDebounceFireDedupeResolve(t *testing.T) {
 	}
 }
 
+// A test that runs once a minute is looked at every half minute. One slow answer of a healthy site was read twice,
+// and a critical incident followed (DPR-1363).
+func TestOneMeasurementReadTwiceIsOneFailure(t *testing.T) {
+	src := &fakeSource{}
+	en := NewEngine(src, NewNotifier(ChannelDeps{}, discard()), discard())
+	rule := thresholdRule()
+	rule.ForN = 2
+	labels := map[string]string{"server_address": "1.1.1.1"}
+	noon := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	look := func(value float64, measured time.Time) []Alert {
+		t.Helper()
+		src.samples = []Sample{{Labels: labels, Value: value, MeasuredAt: measured}}
+		alerts, err := en.Evaluate(context.Background(), rule)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return alerts
+	}
+	for range 3 {
+		if a := look(0.9, noon); len(a) != 0 {
+			t.Fatalf("one failed measurement raised %+v", a)
+		}
+	}
+	if a := look(0.1, noon.Add(time.Minute)); len(a) != 0 {
+		t.Fatalf("the hiccup is over, and somebody hears of it: %+v", a)
+	}
+	look(0.9, noon.Add(2*time.Minute))
+	if a := look(0.9, noon.Add(2*time.Minute+10*time.Second)); len(a) != 1 || a[0].State != StateFiring {
+		t.Fatalf("two failed measurements in a row must fire: %+v", a)
+	}
+}
+
 func TestEngineEmitsBoundedLogicalEvaluationTransitions(t *testing.T) {
 	now := time.Date(2026, 7, 27, 12, 0, 0, 0, time.UTC)
 	src := &fakeSource{}

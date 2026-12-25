@@ -8,6 +8,7 @@ package control
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 	"testing"
 
@@ -56,18 +57,32 @@ func TestAlertEvaluatorResistsTenantInjection(t *testing.T) {
 		if q.last != "" {
 			t.Fatalf("a query was sent for an injected metric: %q", q.last)
 		}
+		if _, err := src.MeasuredAt(context.Background(), `m} or m{tenant_id="victim"`, nil); err == nil || q.last != "" {
+			t.Fatalf("injected metric name accepted by the question for times; query=%q", q.last)
+		}
 		// A legitimate query pins exactly one tenant_id and carries no operators.
-		if _, err := src.Current(context.Background(), "m", map[string]string{"server_address": "a", "tenant_id": "victim"}); err != nil {
-			t.Fatal(err)
-		}
-		if n := strings.Count(q.last, `tenant_id=`); n != 1 {
-			t.Fatalf("want exactly one tenant_id matcher, got %d: %q", n, q.last)
-		}
-		if !strings.Contains(q.last, `tenant_id="t1"`) || strings.Contains(q.last, "victim") {
-			t.Fatalf("query not pinned to own tenant: %q", q.last)
-		}
-		if strings.Contains(q.last, " or ") || strings.Contains(q.last, "}{") {
-			t.Fatalf("query contains a second selector / operator: %q", q.last)
+		for name, ask := range map[string]func(context.Context, string, map[string]string) error{
+			"values": func(ctx context.Context, metric string, match map[string]string) error {
+				_, err := src.Current(ctx, metric, match)
+				return err
+			},
+			"times": func(ctx context.Context, metric string, match map[string]string) error {
+				_, err := src.MeasuredAt(ctx, metric, match)
+				return err
+			},
+		} {
+			if err := ask(context.Background(), "m", map[string]string{"server_address": "a", "tenant_id": "victim"}); err != nil {
+				t.Fatal(name, err)
+			}
+			if n := strings.Count(q.last, `tenant_id=`); n != 1 {
+				t.Fatalf("%s: want exactly one tenant_id matcher, got %d: %q", name, n, q.last)
+			}
+			if !strings.Contains(q.last, `tenant_id="t1"`) || strings.Contains(q.last, "victim") {
+				t.Fatalf("%s: query not pinned to own tenant: %q", name, q.last)
+			}
+			if strings.Contains(q.last, " or ") || strings.Contains(q.last, "}{") {
+				t.Fatalf("%s: query contains a second selector / operator: %q", name, q.last)
+			}
 		}
 	})
 }
@@ -100,5 +115,40 @@ func TestAlertRuleValidateRejectsInjection(t *testing.T) {
 	ok.Match = map[string]string{"server_address": "a"}
 	if err := ok.Validate(); err != nil {
 		t.Fatalf("clean rule rejected: %v", err)
+	}
+}
+
+// instantAnswers answers a question as Prometheus does: values with the name of the metric, times without it.
+type instantAnswers struct{ asked []string }
+
+func (a *instantAnswers) InstantVector(_ context.Context, promql string) ([]tsdb.LabeledSample, error) {
+	a.asked = append(a.asked, promql)
+	labels := map[string]string{"tenant_id": "t1", "agent_id": "a", "test_id": "x"}
+	if strings.HasPrefix(promql, "timestamp(") {
+		return []tsdb.LabeledSample{{Labels: labels, Value: 1798286400.5}}, nil
+	}
+	labels["__name__"] = alert.ProbeSuccessMetric
+	return []tsdb.LabeledSample{{Labels: labels, Value: 0}}, nil
+}
+
+// One failed measurement that is read at several looks raises nothing in the durable stack either, where a value
+// does not say when it was measured. A value that is well needs no second question.
+func TestAnUpstreamsMeasurementIsCountedOnce(t *testing.T) {
+	upstream := &instantAnswers{}
+	source := promMetricSource{q: upstream, tenant: "t1"}
+	engine := alert.NewEngine(source, alert.NewNotifier(alert.ChannelDeps{}, slog.New(slog.DiscardHandler)), slog.New(slog.DiscardHandler), alert.WithMeasurementClock(source.MeasuredAt))
+	rule := alert.DefaultRules()[0]
+	rule.ID, rule.TenantID = "r", "t1"
+	for range 4 {
+		if raised, err := engine.Evaluate(t.Context(), rule); err != nil || len(raised) != 0 {
+			t.Fatalf("one failed measurement raised %+v (%v)", raised, err)
+		}
+	}
+	if len(upstream.asked) != 8 {
+		t.Fatalf("asked %q", upstream.asked)
+	}
+	rule.Comparison = alert.GT // the value 0 is well now
+	if _, err := engine.Evaluate(t.Context(), rule); err != nil || len(upstream.asked) != 9 {
+		t.Fatalf("a value that is well was asked for its time: %d (%v)", len(upstream.asked), err)
 	}
 }

@@ -77,7 +77,9 @@ A baseline is two-sided unless you give it a direction. With `comparison` set to
 Every tenant starts with seven enabled threshold rules, so a failing test, a
 silent agent or a line that loses packets raises an alert and an incident before
 anyone writes a rule ([`defaults.go`](../internal/alert/defaults.go)). Each must
-breach on two evaluations in a row (`for_n` 2) before it fires.
+breach in two measurements in a row (`for_n` 2) before it fires. An agent does not
+wait for that: a test that begins to fail is measured again after ten seconds, so a
+fault still shows within a minute, and a single slow answer raises nothing.
 
 | Rule | Metric | Fires when | Severity |
 | --- | --- | --- | --- |
@@ -145,7 +147,7 @@ nobody knows yet that all is well ([`engine.go`](../internal/alert/engine.go),
 | `comparison`, `threshold` | The line a threshold rule compares against. | `comparison` is one of six values. |
 | `window`, `sensitivity` | Baseline history length and band width in standard deviations. | `window` at least 2, `sensitivity` above 0. |
 | `comparison` on a baseline | Which side fires: empty for either, `gt` for higher than usual, `lt` for lower than usual. | Empty, `gt` or `lt`. |
-| `for_n` | **Debounce**: consecutive breaching evaluations before the rule fires. | `0` or unset acts as 1. A negative value is refused ("for_n and renotify_seconds must be non-negative"). |
+| `for_n` | **Debounce**: consecutive breaching measurements before the rule fires. A value that is read at several evaluations counts once. | `0` or unset acts as 1. A negative value is refused ("for_n and renotify_seconds must be non-negative"). |
 | `renotify_seconds` | How often a still-firing alert may repeat its notification. | `0` means notify once per episode. A negative value is refused. |
 | `severity` | `info`, `warning` or `critical`. | Defaults to `warning`. |
 | `channels` | Where to send notifications. | `{"type":"saved","channel_id":"…"}` for a saved channel, or a channel written into the rule itself, see [Channels](#channels). |
@@ -154,7 +156,7 @@ The metric name and match keys are checked as bare identifiers, so a rule cannot
 
 ### Storm avoidance
 
-State moves `ok`, then `pending`, then `firing`. The `for_n` debounce keeps one noisy sample from paging anyone. While firing, a rule with channels records a notification time after at least one channel succeeds, then repeats only every `renotify_seconds`; a rule with no channels still records its incident-sink action. It sends one `resolved` notification on recovery. Evaluation runs per series (per label set), so one rule covers many targets independently.
+State moves `ok`, then `pending`, then `firing`. The `for_n` debounce keeps one noisy sample from paging anyone: it counts measurements, not looks at the same one. While firing, a rule with channels records a notification time after at least one channel succeeds, then repeats only every `renotify_seconds`; a rule with no channels still records its incident-sink action. It sends one `resolved` notification on recovery. Evaluation runs per series (per label set), so one rule covers many targets independently.
 
 ### Channels
 

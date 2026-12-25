@@ -263,6 +263,51 @@ func (failedResultCanary) Run(context.Context) (canary.Result, error) {
 	}, nil
 }
 
+// answers is a target that answers as listed, and well after that.
+type answers struct {
+	list []bool
+	at   []time.Time
+}
+
+func (*answers) Describe() canary.Spec { return canary.Spec{Type: "http", Version: "test"} }
+
+func (a *answers) Run(context.Context) (canary.Result, error) {
+	well := len(a.at) >= len(a.list) || a.list[len(a.at)]
+	a.at = append(a.at, time.Now())
+	return canary.Result{Type: "http", Target: "https://example.com/", StartedAt: time.Now(), Success: well}, nil
+}
+
+// An alert waits for the second failed measurement. It must come within seconds, not after another interval, and a
+// target that stays down is not asked more often than its test says.
+func TestATestThatBeginsToFailIsMeasuredAgainSoon(t *testing.T) {
+	const interval, soon = 400 * time.Millisecond, 20 * time.Millisecond
+	buf, err := openBuffer(t.TempDir(), 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+	target := &answers{list: []bool{true, false, false, false, true}}
+	h := &Host{buffer: buf, tenantID: "tenant-a", agentID: "agent-a", log: slog.New(slog.DiscardHandler), confirm: soon,
+		scheduled: []scheduled{{canary: target, interval: interval}}}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan struct{})
+	go func() { h.Run(ctx); close(done) }()
+	for end := time.Now().Add(20 * time.Second); time.Now().Before(end) && buf.Len() < 5; {
+		time.Sleep(5 * time.Millisecond)
+	}
+	cancel()
+	<-done
+	if len(target.at) < 5 {
+		t.Fatalf("%d measurements", len(target.at))
+	}
+	between := func(i int) time.Duration { return target.at[i].Sub(target.at[i-1]) }
+	if between(2) < soon || between(2) >= interval {
+		t.Errorf("the first failure was measured again after %s", between(2))
+	}
+	if between(3) < interval/2 || between(4) < interval/2 {
+		t.Errorf("a target that stays down is asked after %s and %s", between(3), between(4))
+	}
+}
+
 func TestHostProbeEnqueuesFailedResultEnvelope(t *testing.T) {
 	buf, err := openBuffer(t.TempDir(), 10)
 	if err != nil {

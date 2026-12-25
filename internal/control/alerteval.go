@@ -10,6 +10,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net"
 	"net/smtp"
 	"sort"
@@ -61,7 +62,7 @@ func (m metricSource) Current(_ context.Context, metric string, match map[string
 		if _, seen := latest[fp]; !seen {
 			order = append(order, fp)
 		}
-		latest[fp] = alert.Sample{Labels: s.Labels, Value: s.Value}
+		latest[fp] = alert.Sample{Labels: s.Labels, Value: s.Value, MeasuredAt: time.UnixMilli(s.TimeMillis)}
 	}
 	out := make([]alert.Sample, 0, len(order))
 	for _, fp := range order {
@@ -86,24 +87,11 @@ type promMetricSource struct {
 }
 
 func (m promMetricSource) Current(ctx context.Context, metric string, match map[string]string) ([]alert.Sample, error) {
-	// Build the instant query through the validating selector, never by string
-	// concatenation: a non-identifier metric name or match key would otherwise
-	// let a rule inject a second selector and escape the tenant_id pin (G7-1).
-	// ForceTenant drops any caller tenant_id matcher and pins exactly one.
-	if !promapi.ValidMetricName(metric) {
-		return nil, fmt.Errorf("alert: metric is not a bare metric name")
+	sel, err := m.selector(metric, match)
+	if err != nil {
+		return nil, err
 	}
-	sel := promapi.Selector{Metric: metric}
-	for k, v := range match {
-		if k == promapi.TenantLabel {
-			continue
-		}
-		if !promapi.ValidLabelName(k) {
-			return nil, fmt.Errorf("alert: match key %q is not a valid label name", k)
-		}
-		sel.Matchers = append(sel.Matchers, promapi.Matcher{Name: k, Op: "=", Value: v})
-	}
-	rows, err := m.q.InstantVector(ctx, promapi.ForceTenant(sel, m.tenant).String())
+	rows, err := m.q.InstantVector(ctx, sel)
 	if err != nil {
 		return nil, err
 	}
@@ -112,6 +100,51 @@ func (m promMetricSource) Current(ctx context.Context, metric string, match map[
 		out = append(out, alert.Sample{Labels: r.Labels, Value: r.Value})
 	}
 	return out, nil
+}
+
+// selector builds the query through the validating selector, never by string concatenation: a
+// non-identifier metric name or match key would otherwise let a rule inject a second selector and
+// escape the tenant_id pin (G7-1). ForceTenant drops any caller tenant_id matcher and pins exactly one.
+func (m promMetricSource) selector(metric string, match map[string]string) (string, error) {
+	if !promapi.ValidMetricName(metric) {
+		return "", fmt.Errorf("alert: metric is not a bare metric name")
+	}
+	sel := promapi.Selector{Metric: metric}
+	for k, v := range match {
+		if k == promapi.TenantLabel {
+			continue
+		}
+		if !promapi.ValidLabelName(k) {
+			return "", fmt.Errorf("alert: match key %q is not a valid label name", k)
+		}
+		sel.Matchers = append(sel.Matchers, promapi.Matcher{Name: k, Op: "=", Value: v})
+	}
+	return promapi.ForceTenant(sel, m.tenant).String(), nil
+}
+
+// MeasuredAt asks when the values of Current were measured: an instant vector carries the time of the
+// question instead. It is a question of its own, so that every one holds a single pinned selector.
+func (m promMetricSource) MeasuredAt(ctx context.Context, metric string, match map[string]string) (func(map[string]string) time.Time, error) {
+	sel, err := m.selector(metric, match)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := m.q.InstantVector(ctx, "timestamp("+sel+")")
+	if err != nil {
+		return nil, err
+	}
+	at := make(map[string]time.Time, len(rows))
+	for _, r := range rows {
+		at[labelFingerprint(unnamed(r.Labels))] = time.UnixMilli(int64(r.Value * 1000))
+	}
+	return func(labels map[string]string) time.Time { return at[labelFingerprint(unnamed(labels))] }, nil
+}
+
+// unnamed leaves out the name of the metric, which timestamp() drops.
+func unnamed(labels map[string]string) map[string]string {
+	out := maps.Clone(labels)
+	delete(out, "__name__")
+	return out
 }
 
 func labelFingerprint(labels map[string]string) string {
@@ -291,11 +324,13 @@ func BuildAlertEvaluator(pool *pgxpool.Pool, writer any, deps alert.ChannelDeps,
 	// (the production Kafka+CH+Prom profile) → query the upstream over its
 	// instant API, so rules ACTUALLY evaluate instead of silently never firing.
 	var source alert.MetricSource
+	var clock alert.MeasurementClock
 	switch w := writer.(type) {
 	case tsdbQuerier:
 		source = metricSource{q: w, tenant: tenant.String()}
 	case promInstantQuerier:
-		source = promMetricSource{q: w, tenant: tenant.String()}
+		upstream := promMetricSource{q: w, tenant: tenant.String()}
+		source, clock = upstream, upstream.MeasuredAt
 		log.Info("alerting: evaluating against the remote-write upstream (instant queries)", "tenant", tenant.String())
 	default:
 		return nil, false
@@ -310,6 +345,7 @@ func BuildAlertEvaluator(pool *pgxpool.Pool, writer any, deps alert.ChannelDeps,
 	opts := []alert.EngineOption{
 		alert.WithTrapSource(trapSource{traps: store.NewDeviceTraps(pool), tenant: tenant.String()}),
 		alert.WithGoneCheck(alertSubjectGone(pool, tenant, log)),
+		alert.WithMeasurementClock(clock),
 	}
 	if tagDeps.Queries != nil {
 		opts = append(opts, alert.WithDependencyRouter(tagDeps.Queries.alertDependencyRouter(tenant, dependencyIncidentPublication{window: tagDeps.IncidentWindow, observer: tagDeps.IncidentObserver})))
