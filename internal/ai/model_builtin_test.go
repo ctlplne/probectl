@@ -199,3 +199,16 @@ func TestBuiltinRecoveryIsContextNotCause(t *testing.T) {
 		})
 	}
 }
+
+// A deploy tool writes its summary as a sentence. Inside another sentence its period made "network.., recorded".
+func TestASummaryKeepsNoPeriodInsideASentence(t *testing.T) {
+	for summary, want := range map[string]string{
+		"New pictures. No change to the network.": `"release 128" — New pictures. No change to the network`,
+		"no period": `"release 128" — no period`,
+		".":         `"release 128"`,
+	} {
+		if got := describe(Evidence{Title: "release 128", Summary: summary}); got != want {
+			t.Errorf("%q reads %q, want %q", summary, got, want)
+		}
+	}
+}

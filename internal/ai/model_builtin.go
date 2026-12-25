@@ -534,14 +534,17 @@ func confidenceFor(primary Evidence, distinctPlanes int) Confidence {
 	}
 }
 
+// describe puts an item into the middle of a sentence, so a summary that is a sentence of its own loses its
+// last period: "no change to the network.., recorded for" was nobody's sentence.
 func describe(e Evidence) string {
+	summary := strings.TrimSuffix(strings.TrimSpace(e.Summary), ".")
 	switch {
-	case e.Title != "" && e.Summary != "" && !strings.Contains(e.Title, e.Summary):
-		return quoted(e.Title) + " — " + e.Summary
+	case e.Title != "" && summary != "" && !strings.Contains(e.Title, summary):
+		return quoted(e.Title) + " — " + summary
 	case e.Title != "":
 		return quoted(e.Title)
-	case e.Summary != "":
-		return e.Summary
+	case summary != "":
+		return summary
 	default:
 		return string(e.Domain) + " signal"
 	}
