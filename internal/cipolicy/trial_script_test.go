@@ -13,6 +13,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -358,6 +359,30 @@ esac
 		for _, gone := range []string{"docker rm -f site-1 site-2", "docker network rm probectl-eval_trial-hq", "docker network rm probectl-eval_trial-branch", "docker network rm probectl-eval_trial-wan"} {
 			if strings.Contains(out, gone) != removed {
 				t.Errorf("mode %q: %q, want done %t:\n%s", mode, gone, removed, out)
+			}
+		}
+	}
+}
+
+// TestTheTrialJobHasEveryImageOfTheTrial: CI starts the trial on the images of its own build, under the names of a
+// release that does not exist yet. An image that the job forgets cannot be downloaded from anywhere.
+func TestTheTrialJobHasEveryImageOfTheTrial(t *testing.T) {
+	ci := readWorkflow(t, "ci.yml")
+	job := ci[strings.Index(ci, "\n  trial:\n"):]
+	job = job[:strings.Index(job[1:], "\n  first-data:\n")]
+	loop := regexp.MustCompile(`for component in ([a-z -]+); do`).FindStringSubmatch(job)
+	if loop == nil {
+		t.Fatal("the trial job loads no images")
+	}
+	loaded := strings.Fields(loop[1])
+	asked := regexp.MustCompile(`(?m)^\s*(?:.*\|\| )?download (probectl[a-z -]*)$`).FindAllStringSubmatch(readRepoFile(t, "scripts", "trial.sh"), -1)
+	if len(asked) < 3 {
+		t.Fatalf("found only %d downloads in trial.sh", len(asked))
+	}
+	for _, line := range asked {
+		for _, image := range strings.Fields(line[1]) {
+			if image != "probectl-browser-agent" && !slices.Contains(loaded, image) { // that one comes with "trial.sh browser" only
+				t.Errorf("trial.sh downloads %s, and the trial job of ci.yml does not load it", image)
 			}
 		}
 	}

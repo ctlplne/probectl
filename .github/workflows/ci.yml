@@ -1475,7 +1475,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          for component in probectl-control probectl-ebpf-agent probectl-agent probectl; do
+          for component in probectl-control probectl-ebpf-agent probectl-agent probectl probectl-flow-agent probectl-device-agent probectl-endpoint; do
             python3 scripts/ci_image.py download --component "$component" \
               --destination "$RUNNER_TEMP/$component-image"
             python3 scripts/ci_image.py load --docker "$RUNNER_TEMP/$component-image/image.tar" \
