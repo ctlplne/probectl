@@ -7,6 +7,7 @@
 package cipolicy
 
 import (
+	"context"
 	"net"
 	"os"
 	"os/exec"
@@ -14,6 +15,9 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+	"time"
+
+	"gopkg.in/yaml.v3"
 )
 
 // trialCopy puts the trial's script beside a stand-in for docker, a shell script, and runs it there.
@@ -293,6 +297,99 @@ esac
 		if took := err == nil; took != (tc.there+tc.later != "" && tc.args == nil) {
 			t.Errorf("%s: took the settings along: %t\n%s", name, took, out)
 		}
+	}
+}
+
+// TestTheTrialShowsItsPasswordInATerminal: it named the hidden file that holds the password, in a terminal too,
+// because the question whether there is a terminal was asked where the output is always a pipe.
+func TestTheTrialShowsItsPasswordInATerminal(t *testing.T) {
+	python, err := exec.LookPath("python3")
+	if err != nil {
+		t.Fatalf("python3 opens the terminal of this test: %v", err)
+	}
+	// This docker says yes to everything, and answers what the script reads.
+	run, env := trialCopy(t, `#!/bin/sh
+case "$*" in
+*"ps --status running --services"*) echo postgres; echo control ;;
+*"-d probectl"*) [ -t 0 ] || cat >/dev/null; echo 0f3a0000-0000-4000-8000-000000000001 ;;
+*" bootstrap-admin "*) echo "bound (user 0f3a0000-0000-4000-8000-000000000001)" ;;
+*curl*) [ -t 0 ] || cat >/dev/null; echo '"result_id" "revision":1' ;;
+esac
+`, "DEX_DEMO_PASSWORD_HASH='made before'\nPROBECTL_TRIAL_PASSWORD='shown-to-a-person'\n")
+	if err := os.WriteFile(filepath.Join(filepath.Dir(env), "release"), []byte("0.7.13\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := run()
+	if err != nil || strings.Contains(out, "shown-to-a-person") || !strings.Contains(out, "PROBECTL_TRIAL_PASSWORD in "+env) {
+		t.Fatalf("into a file it must name the file that holds the password, by its full path: %v\n%s", err, out)
+	}
+	script := filepath.Join(filepath.Dir(env), "..", "..", "scripts", "trial.sh")
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, python, "-c", "import os, pty, sys\nsys.exit(os.waitstatus_to_exitcode(pty.spawn(['bash', sys.argv[1]])))", script)
+	cmd.Env = append(os.Environ(), "PATH="+filepath.Join(filepath.Dir(env), "..", "..", "bin")+string(os.PathListSeparator)+os.Getenv("PATH"),
+		"PROBECTL_EVAL_UI_PORT=1", "PROBECTL_EVAL_DEX_PORT=2", "PROBECTL_EVAL_OTLP_PORT=3")
+	shown, err := cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(shown), "Password   shown-to-a-person") {
+		t.Fatalf("in a terminal it must show the password: %v\n%s", err, shown)
+	}
+}
+
+// TestAnUpdateMakesTheSitesAnew: when a network changes, Compose makes it again under the running containers and gives
+// them other addresses. After an update to routed networks no site would have found the other (DPR-1312).
+func TestAnUpdateMakesTheSitesAnew(t *testing.T) {
+	for mode, removed := range map[string]bool{"": true, "routed": false, "missing": false} {
+		answer := "echo '" + mode + "'"
+		if mode == "missing" {
+			answer = "exit 1"
+		}
+		run, _ := trialCopy(t, `#!/bin/sh
+case "$*" in
+"network inspect "*) `+answer+` ;;
+"ps -aq --filter network=probectl-eval_trial-hq") echo site-1; echo site-2 ;;
+"rm "* | "network rm "*) echo "docker $*" >> "$0.gone" ;;
+*" up -d control") cat "$0.gone" 2>/dev/null; echo "starting"; exit 9 ;;
+esac
+`, "DEX_DEMO_PASSWORD_HASH='made before'\n")
+		out, _ := run()
+		if !strings.Contains(out, "starting") {
+			t.Fatalf("mode %q: the trial does not start:\n%s", mode, out)
+		}
+		for _, gone := range []string{"docker rm -f site-1 site-2", "docker network rm probectl-eval_trial-hq", "docker network rm probectl-eval_trial-branch", "docker network rm probectl-eval_trial-wan"} {
+			if strings.Contains(out, gone) != removed {
+				t.Errorf("mode %q: %q, want done %t:\n%s", mode, gone, removed, out)
+			}
+		}
+	}
+}
+
+// TestTheTrialsSitesAreRouted: from Docker 28 on, two sites that routers join cannot reach each other where the
+// kernel filters what crosses a bridge, unless their networks say that they are routed (DPR-1312).
+func TestTheTrialsSitesAreRouted(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "deploy", "compose", "trial.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file struct {
+		Networks map[string]struct {
+			DriverOpts map[string]string `yaml:"driver_opts"`
+		} `yaml:"networks"`
+	}
+	if err := yaml.Unmarshal(raw, &file); err != nil {
+		t.Fatal(err)
+	}
+	sites := 0
+	for name, network := range file.Networks {
+		if !strings.HasPrefix(name, "trial-") {
+			continue
+		}
+		sites++
+		if got := network.DriverOpts["com.docker.network.bridge.gateway_mode_ipv4"]; got != "routed" {
+			t.Errorf("the network %s has the gateway mode %q, want routed", name, got)
+		}
+	}
+	if sites != 3 {
+		t.Errorf("found %d networks of the sites, want 3", sites)
 	}
 }
 

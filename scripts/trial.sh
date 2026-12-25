@@ -57,6 +57,20 @@ rejoin() {
   "${project[@]}" --progress quiet restart "${parts[@]}"
 }
 
+# remake_sites: Docker cannot change a network. Compose would make a new one under the running sites, and give them
+# other addresses than those they know each other by. So the parts of the sites go first, once. They hold no data.
+remake_sites() {
+  local net parts
+  for net in probectl-eval_trial-hq probectl-eval_trial-branch probectl-eval_trial-wan; do
+    case "$(docker network inspect -f '{{index .Options "com.docker.network.bridge.gateway_mode_ipv4"}}' "$net" 2>/dev/null || echo none)" in
+      routed | none) continue ;;
+    esac
+    parts="$(docker ps -aq --filter "network=$net")"
+    [ -z "$parts" ] || xargs docker rm -f <<< "$parts" >/dev/null
+    docker network rm "$net" >/dev/null
+  done
+}
+
 say() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 die() { printf 'trial: %s\n' "$*" >&2; exit 1; }
 # The release whose finished images belong to these files, or nothing. A download of a release names it
@@ -291,6 +305,7 @@ else
   "${stack[@]}" --profile trial-agents --profile trial-browser build control ebpf-agent "${agents[@]}"
 fi
 say "Starting it"
+remake_sites
 # Sign-in, the measurements and the first agent join the network of the control plane, so it goes first.
 "${stack[@]}" up -d control || not_started
 wait_ready || not_started
@@ -347,13 +362,17 @@ if [ "$command" = samples ] || [ -n "$(saved PROBECTL_TRIAL_OTLP_TOKEN)" ]; then
   [ "$command" != samples ] || sample_change "Sample: release 42 to production"
 fi
 
+# Asked here, because inside the text below the output is never a terminal.
+password="PROBECTL_TRIAL_PASSWORD in $PWD/$env_file"
+[ ! -t 1 ] || password="$(saved PROBECTL_TRIAL_PASSWORD)"
+
 cat <<TEXT
 
 probectl is running.
 
   Open       https://localhost:$ui_port/ui/
   Sign in    $email
-  Password   $([ -t 1 ] && saved PROBECTL_TRIAL_PASSWORD || echo "PROBECTL_TRIAL_PASSWORD in $PWD/$env_file")
+  Password   $password
 
 Your browser will warn that it does not know this site's certificate, once here
 and once at sign-in: the trial made its own. Continue past it for localhost.

@@ -172,10 +172,16 @@ services:
     shm_size: 1gb
     restart: unless-stopped
 
+# Routers join the sites, so a packet reaches a container by way of another network. Docker 28 and later drop
+# such packets where the kernel filters what crosses a bridge, as on hosts that also run Kubernetes, unless the
+# network says that it is routed. Docker before 27 does not know the option and lets them pass.
+x-site-network: &site-network
+  driver_opts: { com.docker.network.bridge.gateway_mode_ipv4: routed }
+
 networks:
-  trial-hq: { ipam: { config: [{ subnet: 198.18.1.0/24 }] } }
-  trial-branch: { ipam: { config: [{ subnet: 198.18.2.0/24 }] } }
-  trial-wan: { ipam: { config: [{ subnet: 198.18.0.0/24 }] } }
+  trial-hq: { <<: *site-network, ipam: { config: [{ subnet: 198.18.1.0/24 }] } }
+  trial-branch: { <<: *site-network, ipam: { config: [{ subnet: 198.18.2.0/24 }] } }
+  trial-wan: { <<: *site-network, ipam: { config: [{ subnet: 198.18.0.0/24 }] } }
 
 volumes:
   metrics: {}
