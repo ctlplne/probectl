@@ -119,12 +119,20 @@ company_certificate() {
     elif ! openssl x509 -in tls.crt.new -noout -checkend 0 >/dev/null; then echo "CERT has expired: $(openssl x509 -in tls.crt.new -noout -enddate | cut -d= -f2)"
     elif ! openssl x509 -in tls.crt.new -noout -checkhost "$name" | grep "does match" >/dev/null && ! openssl x509 -in tls.crt.new -noout -checkip "$name" 2>/dev/null | grep "does match" >/dev/null; then
       echo "CERT is not for $name. It is for$(openssl x509 -in tls.crt.new -noout -ext subjectAltName | tail -1 | sed "s/^ */ /")"
-    elif ! openssl x509 -in ca.crt.new -noout 2>/dev/null; then echo "CA is not a certificate in PEM form"; fi')"
-  wrong="${wrong/#CERT/$cert}"; wrong="${wrong/#KEY/$key}"; wrong="${wrong/#CA /$ca }"
+    elif ! openssl x509 -in ca.crt.new -noout 2>/dev/null; then echo "CA is not a certificate in PEM form"
+    elif [ "$(openssl x509 -in tls.crt.new -noout -issuer_hash)" = "$(openssl x509 -in tls.crt.new -noout -subject_hash)" ]; then :
+    elif [ "$(grep -c "BEGIN CERTIFICATE" tls.crt.new)" = 1 ] && cmp -s ca.crt.new tls.crt.new; then
+      echo "CERT holds the certificate of this server alone, so computers cannot tell who issued it. Give the file that has the whole chain (often called fullchain.pem), or the certificate of your own authority with --ca"
+    elif ! cmp -s ca.crt.new tls.crt.new && ! openssl verify -partial_chain -CAfile ca.crt.new -untrusted tls.crt.new tls.crt.new >/dev/null 2>&1; then
+      echo "CERT does not lead to CA. If there is an authority between the two, put its certificate into the same file, after that of the server"; fi')"
+  wrong="${wrong/#CERT/$cert}"; wrong="${wrong/#KEY/$key}"; wrong="${wrong/#CA /$ca }"; wrong="${wrong/ to CA./ to $ca.}"
   [ -z "$wrong" ] || { in_volume front 'rm -f /v/*.new' < /dev/null; die "${wrong/ CERT/ $cert}"; }
+  in_volume frontca 'rm -f /v/ca.key' < /dev/null
+  # The certificate of a company's authority goes along with that of the server, for agents that join by a fingerprint.
   # shellcheck disable=SC2016 # so does this
-  in_volume front 'chown 65532:65532 /v /v/*.new; chmod 600 /v/tls.key.new; chmod 644 /v/tls.crt.new /v/ca.crt.new
-    rm -f /v/ca.key; for f in tls.key tls.crt ca.crt; do mv "/v/$f.new" "/v/$f"; done' < /dev/null
+  in_volume front 'cd /v; if ! cmp -s ca.crt.new tls.crt.new; then { cat tls.crt.new; echo; cat ca.crt.new; } > both; mv both tls.crt.new; fi
+    chown 65532:65532 . ./*.new; chmod 600 tls.key.new; chmod 644 tls.crt.new ca.crt.new
+    for f in tls.key tls.crt ca.crt; do mv "$f.new" "$f"; done' < /dev/null
 }
 # certificate_beside FILE: the key that lies beside a certificate, if there is one with its name.
 certificate_beside() { local f; for f in "${1%.*}.key" "${1%/*}/privkey.pem" "${1%.*}-key.pem"; do [ ! -r "$f" ] || { printf '%s' "$f"; return; }; done; }
@@ -173,14 +181,18 @@ $me help lists all of them"
   if [ -n "$issuer" ]; then
     [[ "$issuer" == https://* ]] || die "the issuer address has to start with https://"
     [ -n "$client" ] || die "--client-id is missing: the ID that $issuer gave to this application"
-    [ -n "$secret" ] || secret="$(saved PROBECTL_OIDC_CLIENT_SECRET)"
+    [ -n "$secret" ] || [ "${issuer%/}" != "$(saved PROBECTL_SERVER_ISSUER)" ] || secret="$(saved PROBECTL_OIDC_CLIENT_SECRET)"
     [ -n "$secret" ] || die "the client secret is missing. Set PROBECTL_OIDC_CLIENT_SECRET for this command"
   fi
 
+  local before; before="$(saved PROBECTL_SERVER_NAME)"
+  [ -z "$before" ] || [ "$before" = "$name" ] || printf '\nThis server was %s until now. Agents that joined under that name go on asking for it: let the old name lead\nhere too, or join them again. The certificate has to name it as well.\n' "$before"
   put PROBECTL_SERVER_NAME "$name"
   put PROBECTL_SERVER_ADMIN "$(printf '%s' "$admin" | tr '[:upper:]' '[:lower:]')"
+  put PROBECTL_SERVER_ADMIN_MADE '' # who runs setup on the server may name an administrator
   put PROBECTL_TLS_HOSTS "$name"
-  put PROBECTL_SERVER_ISSUER "$issuer"
+  [ "$(saved PROBECTL_SERVER_ISSUER)" = "${issuer%/}" ] || put PROBECTL_OIDC_CLIENT_SECRET '' # it belongs to the sign-in service of before
+  put PROBECTL_SERVER_ISSUER "${issuer%/}"
   if [ -n "$issuer" ]; then
     put PROBECTL_OIDC_ISSUER "${issuer%/}"
     put PROBECTL_OIDC_CLIENT_ID "$client"
@@ -193,8 +205,8 @@ $me help lists all of them"
     put PROBECTL_SERVER_AUTHORITY "$(in_volume front 'sha256sum /v/ca.crt | cut -c1-16' < /dev/null)"
   elif [ -n "$(docker volume ls -q --filter name='^probectl_front$')" ]; then
     need_tools
-    # From a company's certificate to the server's own one: that has a key of its authority beside it.
-    in_volume front '[ -e /v/ca.key ] || rm -f /v/tls.crt /v/tls.key /v/ca.crt' < /dev/null
+    # From a company's certificate to the server's own one: that has a key of its authority.
+    own_certificate || in_volume front 'rm -f /v/tls.crt /v/tls.key /v/ca.crt' < /dev/null
     put PROBECTL_SERVER_AUTHORITY own
   fi
 }
@@ -208,6 +220,8 @@ bcrypt() { # the password is on standard input
     my $salt = join("", map { $a[ord($_) & 63] } split(//, substr($raw, 0, 21))) . $l[ord(substr($raw, 21, 1)) & 3];
     my $h = crypt($pw, "\$2b\$12\$" . $salt); length($h) == 60 or die "no bcrypt here\n"; print $h'
 }
+# others_than EMAIL: the accounts of everybody else.
+others_than() { [ ! -e "$people" ] || awk -F'\t' -v e="$1" '$1 != e' "$people"; }
 # account EMAIL: makes it, or gives it a new password. Prints the password.
 account() {
   local email id password hash
@@ -217,7 +231,7 @@ account() {
   [ -n "$id" ] || id="$(hex 16)"
   password="$(head -c 12 /dev/urandom | base64 | tr '+/' '-_')"
   hash="$(printf '%s\n' "$password" | bcrypt)"
-  { grep -v "^$email	" "$people" 2>/dev/null || true; printf '%s\t%s\t%s\n' "$email" "$id" "$hash"; } | sort > "$people.new"
+  { others_than "$email"; printf '%s\t%s\t%s\n' "$email" "$id" "$hash"; } | sort > "$people.new"
   mv "$people.new" "$people"
   printf '%s' "$password"
 }
@@ -248,7 +262,18 @@ YAML
 
 # ---- the collectors of this server ------------------------------------------
 
-admin_id() { control bootstrap-admin -email "$(saved PROBECTL_SERVER_ADMIN)" | sed -n 's/.*(user \([0-9a-f-]*\).*/\1/p'; }
+# admin_id: the ID of the first administrator, who is made one when setup names them, and never again by a start: what
+# they may do is decided in People & roles after that.
+admin_id() {
+  local email id
+  email="$(saved PROBECTL_SERVER_ADMIN)"
+  if [ "$(saved PROBECTL_SERVER_ADMIN_MADE)" != "$email" ]; then
+    id="$(control bootstrap-admin -email "$email" | sed -n 's/.*(user \([0-9a-f-]*\).*/\1/p')"
+    [ -n "$id" ] || return 0
+    put PROBECTL_SERVER_ADMIN_ID "$id"; put PROBECTL_SERVER_ADMIN_MADE "$email"
+  fi
+  saved PROBECTL_SERVER_ADMIN_ID
+}
 # collector NAME PLANE SCOPE: registers it once, with a token that can ask for its work and do nothing else.
 # Nobody may be there to renew that token, so it does not expire.
 collector() {
@@ -288,7 +313,8 @@ device_login() {
   *) die "1, 2 or 3" ;;
   esac
   [ "${#lines[@]}" -gt 0 ] || die "nothing was entered"
-  { grep -v "^${key}_" "$logins" 2>/dev/null || true; printf '%s\n' "${lines[@]}"; } > "$logins.new"; mv "$logins.new" "$logins"
+  # Another login may begin with the same word: snmp and snmp-read.
+  { grep -vE "^${key}_(USERNAME|PASSWORD|COMMUNITY|AUTH_PASS|AUTH_PROTO|PRIV_PASS|PRIV_PROTO)=" "$logins" 2>/dev/null || true; printf '%s\n' "${lines[@]}"; } > "$logins.new"; mv "$logins.new" "$logins"
   ! running || stack up -d --no-deps devices >/dev/null 2>&1
   printf '\nThe server signs in to devices with "%s" now. Find them in the console: Planes, Device, Discover devices.\n' "$name"
 }
@@ -371,11 +397,21 @@ wait_ready() {
   return 1
 }
 
+# not_from_here: a computer has one probectl server, and the folder that set it up holds its keys and answers. Another
+# folder would make new ones, which open nothing of what is there.
+not_from_here() {
+  local home
+  [ -n "$(docker volume ls -q --filter name='^probectl_pgdata$')" ] || return 0
+  home="$(docker ps -a --filter label=com.docker.compose.project=probectl --format '{{.Label "com.docker.compose.project.working_dir"}}' | sort -u | head -1)"
+  home="${home%/deploy/compose}"
+  die "this computer has a probectl server already${home:+, set up from $home}. Go on in that folder: it holds the keys to the data. To update it, unpack the new files there. If its data may go, remove it there first, with: server.sh down"
+}
+
 start() {
   local key first=
   [ -n "$release" ] || [ -n "${PROBECTL_IMAGE:-}$(saved PROBECTL_IMAGE)" ] || die "these files name no release. Take probectl-server.tar.gz from https://github.com/ctlplne/probectl/releases/latest, or set PROBECTL_IMAGE"
   [ -n "$(docker volume ls -q --filter name='^probectl_pgdata$')" ] || first=1
-  [ -n "$(saved PROBECTL_SERVER_NAME)" ] || setup "$@"
+  [ -n "$(saved PROBECTL_SERVER_NAME)" ] || { not_from_here; setup "$@"; }
   for key in POSTGRES_PASSWORD POSTGRES_APP_PASSWORD POSTGRES_KEY_PASSWORD POSTGRES_AUDIT_MAINTENANCE_PASSWORD POSTGRES_ENVELOPE_MAINTENANCE_PASSWORD \
     NATS_PASSWORD CLICKHOUSE_ADMIN_PASSWORD CLICKHOUSE_CONTROL_PASSWORD CLICKHOUSE_READER_PASSWORD PROMETHEUS_CONTROL_PASSWORD; do
     keep "$key" "$(hex 24)"
@@ -446,15 +482,22 @@ UDP 2055 (NetFlow), 4739 (IPFIX) and 6343 (sFlow).
   $me help        everything else
 TEXT
 }
-own_certificate() { in_volume front '[ -e /v/ca.key ]' < /dev/null 2>/dev/null; }
+root_key() { in_volume agentca 'cat /v/agent-ca-root.sealed' < /dev/null 2>/dev/null | sealed "$(saved PROBECTL_ENVELOPE_KEY)" open 2>/dev/null; }
+own_certificate() { in_volume frontca '[ -e /v/ca.key ]' < /dev/null 2>/dev/null; }
 
 # ---- backup and restore -----------------------------------------------------
 
 # A backup is one file. Each part is encrypted with the key of this server before it reaches the disk, and says when
 # something is missing or changed (probectl-control backup-seal and backup-open; the key travels in the environment).
+# The last part, the manifest, names the backup and the checksums of all others, so that parts of two backups do not mix.
+# The database writes its own copy of paths, flows and events first, into a volume of this server, and that copy is
+# removed as soon as it is encrypted.
 sealed() { PROBECTL_ENVELOPE_KEY="$1" docker run --rm -i --network none -e PROBECTL_ENVELOPE_KEY "$(saved PROBECTL_IMAGE)" "backup-$2"; }
 events() { "${project[@]}" exec -T clickhouse clickhouse-client --secure --host clickhouse --port 9440 --query "$1"; }
-folders=(controldata front accounts collectors auditkeys auditworm) # small ones, copied as they are
+folders=(controldata front frontca agentca accounts collectors auditkeys auditworm) # small ones, copied as they are
+parts=(settings events measurements folders answers)
+# manifest FOLDER: what belongs together in an unpacked backup.
+manifest() { (cd "$1" && cat about && for part in "${parts[@]}"; do printf '%s ' "$part"; { sha256sum "$part" 2>/dev/null || shasum -a 256 "$part"; } | cut -d' ' -f1; done); }
 folders_with() { local v args=(); for v in "${folders[@]}"; do args+=(-v "probectl_$v:/v/$v"); done; docker run --rm -i --network none "${args[@]}" -w /v --entrypoint bash "$tools" -euo pipefail -c "$1"; }
 own_files() { local f; for f in .env accounts.tsv devices.env control.env license.json; do [ ! -e "deploy/compose/$f" ] || printf '%s\n' "$f"; done; }
 
@@ -467,7 +510,7 @@ backup() {
   key="$(saved PROBECTL_ENVELOPE_KEY)"; name="$(saved PROBECTL_SERVER_NAME)"; stamp="$(date -u +%Y%m%dT%H%M%SZ)"
   work="$(mktemp -d "$folder/.unfinished.XXXXXX")"
   # shellcheck disable=SC2064 # now, while the names are known
-  trap "rm -rf '$work'" EXIT
+  trap "rm -rf '$work'; ${project[*]} exec -T clickhouse rm -f '/backups/$stamp.zip' >/dev/null 2>&1 || true" EXIT
   say "Saving users, tests, settings and incidents"
   "${project[@]}" exec -T postgres pg_basebackup -U probectl -D - -Ft -X fetch -c fast | sealed "$key" seal > "$work/settings"
   say "Saving paths, flows and events"
@@ -485,8 +528,9 @@ backup() {
   folders_with "tar --exclude=./controldata/public-data -cf - ." < /dev/null | sealed "$key" seal > "$work/folders" # public data is downloaded again
   own_files | tar -C deploy/compose -cf - -T - | sealed "$key" seal > "$work/answers"
   printf 'probectl %s\n%s\n%s\n' "$(saved PROBECTL_IMAGE | sed 's/@.*//; s/.*://')" "$name" "$stamp" > "$work/about"
+  manifest "$work" | sealed "$key" seal > "$work/manifest"
   file="$folder/probectl-$name-$stamp.backup"
-  tar -C "$work" -cf "$work/all" about settings events measurements folders answers
+  tar -C "$work" -cf "$work/all" about manifest "${parts[@]}"
   mv "$work/all" "$file"
   # shellcheck disable=SC2012 # the names are ours
   [ -z "$keep" ] || ls -1 "$folder/probectl-$name-"*.backup | sort -r | tail -n "+$((keep + 1))" | while IFS= read -r old; do rm -f "$old"; done
@@ -501,7 +545,7 @@ restore() {
   work="$(mktemp -d "$PWD/.restore.XXXXXX")"
   # shellcheck disable=SC2064 # now, while the name is known
   trap "rm -rf '$work'" EXIT
-  tar -C "$work" -xf "$file" about settings events measurements folders answers 2>/dev/null || die "$file is not a backup of $me, or a part of it is missing"
+  tar -C "$work" -xf "$file" about manifest "${parts[@]}" 2>/dev/null || die "$file is not a backup of $me, or a part of it is missing"
   while IFS= read -r v; do from+=("$v"); done < "$work/about"
   if [ -n "$release" ]; then
     [ "$(printf '%s\n%s\n' "${from[0]#probectl }" "$release" | sort -V | tail -1)" = "$release" ] || die "this backup comes from ${from[0]}, and these files are probectl $release. Take the download of ${from[0]#probectl } or a newer one"
@@ -519,7 +563,9 @@ restore() {
   # unseal PART: a part that was changed, or another key, ends the restore and leaves nothing behind.
   unseal() { sealed "$key" open < "$work/$1"; }
   mkdir "$work/new"
-  unseal answers 2>"$work/why" | tar -C "$work/new" -xf - || { undo; die "that key does not open this backup, or the backup is damaged: $(tail -1 "$work/why" | cut -c1-300)"; }
+  unseal manifest > "$work/said" 2>"$work/why" || { undo; die "that key does not open this backup, or the backup is damaged: $(tail -1 "$work/why" | cut -c1-300)"; }
+  manifest "$work" | cmp -s - "$work/said" || { undo; die "the backup is damaged, or a part of it comes from another one. Nothing was restored"; }
+  unseal answers | tar -C "$work/new" -xf - || { undo; die "the backup is damaged. Nothing was restored"; }
   say "Restoring ${from[1]} as it was on $(printf '%s' "${from[2]}" | sed -E 's/^(....)(..)(..)T(..)(..).*/\1-\2-\3 \4:\5 UTC/')"
   f="$(saved PROBECTL_IMAGE)"; cp -Rp "$work/new/." deploy/compose/; put PROBECTL_IMAGE "$f"
   { unseal settings | in_volume pgdata 'tar -C /v -xf -; chown -R 999:999 /v; chmod 700 /v' &&
@@ -551,6 +597,7 @@ up)
   start "$@" ;;
 setup)
   trap 'unforeseen $?' EXIT
+  [ -n "$(saved PROBECTL_SERVER_NAME)" ] || not_from_here
   setup "$@"
   start ;;
 status)
@@ -575,9 +622,10 @@ user)
     [ "$1" = password ] || echo "After the first sign-in, give them a role: Admin & Settings, People & roles. Until then they see nothing." ;;
   remove)
     [ -n "${2:-}" ] || die "which one? $me user remove anna@example.com"
-    grep -q "^$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')	" "$people" || die "there is no account for $2. $me user list shows them"
+    who="$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')"
+    cut -f1 "$people" | grep -Fx -e "$who" >/dev/null || die "there is no account for $2. $me user list shows them"
     [ "$(wc -l < "$people")" -gt 1 ] || die "$2 is the only account. Make another one first"
-    grep -v "^$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')	" "$people" > "$people.new"; mv "$people.new" "$people"
+    others_than "$who" > "$people.new"; mv "$people.new" "$people"
     write_accounts; stack restart accounts >/dev/null 2>&1
     echo "$2 cannot sign in any more. To end open sessions too, remove them in Admin & Settings, People & roles." ;;
   list) cut -f1 "$people" ;;
@@ -619,8 +667,12 @@ What is encrypted in the database opens with this key alone:
 
 The root key of the agents' certificates. It is needed once in ten years:
 
-$(in_volume controldata 'cat /v/agent-ca-root.key 2>/dev/null || echo "  (it is not here any more)"' < /dev/null)
+$(root_key || echo "  (it is not here any more)")
 TEXT
+  if in_volume agentca '[ -e /v/agent-ca-root.sealed ]' < /dev/null 2>/dev/null &&
+    [ "$(ask "Do you have both now, somewhere else? Then the root key can go from this server. Type yes to remove it" "")" = yes ]; then
+    in_volume agentca 'rm -f /v/agent-ca-root.sealed' < /dev/null; echo "The root key is gone from this server."
+  fi
   ;;
 logs) "${project[@]}" logs --tail "${PROBECTL_LOG_LINES:-200}" "$@" ;;
 stop) "${project[@]}" stop; echo "Stopped. Your data is kept: $me starts it again." ;;
@@ -630,7 +682,7 @@ down)
     [ "$(ask "This removes probectl with everything it stored: measurements, users, settings and keys. Type the server's name to go on" "")" = "$(saved PROBECTL_SERVER_NAME)" ] || die "nothing was removed"
   fi
   stack --profile accounts --profile collectors down -v --remove-orphans
-  docker volume rm -f probectl_front probectl_accounts probectl_collectors >/dev/null 2>&1 || true
+  docker volume rm -f probectl_front probectl_frontca probectl_agentca probectl_accounts probectl_collectors >/dev/null 2>&1 || true
   rm -f "$env_file" "$people" "$logins" probectl-ca.crt deploy/compose/license.json
   echo "Removed probectl and everything it stored. These files are left: $PWD" ;;
 *) die "I do not know '$command'. $me help lists what I can do" ;;

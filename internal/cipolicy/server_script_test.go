@@ -263,6 +263,226 @@ esac
 	}
 }
 
+// writeServerFile puts a file beside the script's own ones.
+func writeServerFile(t *testing.T, folder, name, content string) string {
+	t.Helper()
+	path := filepath.Join(folder, "deploy", "compose", name)
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// TestAServerNamesItsFirstAdministratorOnce: every start used to make that person an administrator again, also
+// after somebody had taken the role away (DPR-1354). Running setup is a decision of whoever holds the server.
+func TestAServerNamesItsFirstAdministratorOnce(t *testing.T) {
+	docker := strings.Replace(serverDocker, `*" up -d"*) echo "starting: $*"; exit 9 ;;`, `*bootstrap-admin*) echo "$*" >> "$0.calls"; echo "(user 11111111-1111-1111-1111-111111111111)" ;;
+*"ps -aq control"*) echo c1 ;;
+"inspect "*) echo "healthy 0" ;;
+*enroll-token*) echo pjt_x ;;
+*register-collector*) cat >/dev/null; echo "agent_id: a1" ;;
+*mcp-token*) echo tok ;;`, 1)
+	run, folder := serverCopy(t, docker, nil)
+	made := func() int {
+		raw, _ := os.ReadFile(filepath.Join(folder, "bin", "docker.calls"))
+		return strings.Count(string(raw), "bootstrap-admin")
+	}
+	for _, step := range []struct {
+		args []string
+		want int
+	}{
+		{[]string{"setup", "--name", "probectl.example.com", "--admin", "you@example.com"}, 1},
+		{nil, 1},
+		{nil, 1},
+		{[]string{"setup", "--name", "probectl.example.com", "--admin", "you@example.com"}, 2},
+		{[]string{"setup", "--name", "probectl.example.com", "--admin", "other@example.com"}, 3},
+	} {
+		if out, err := run(step.args...); err != nil || made() != step.want {
+			t.Fatalf("%v: somebody was made an administrator %d times by now, want %d (%v)\n%s", step.args, made(), step.want, err, out)
+		}
+	}
+	if got := savedSettings(t, folder)["PROBECTL_SERVER_ADMIN_ID"]; got != "11111111-1111-1111-1111-111111111111" {
+		t.Errorf("the ID that the collectors and the command line go by is %q", got)
+	}
+}
+
+// TestASecretStaysWithItsSignInService: the secret of the accounts on this server went to the company's service
+// when nobody gave another one, and back (DPR-1358).
+func TestASecretStaysWithItsSignInService(t *testing.T) {
+	run, folder := serverCopy(t, serverDocker, nil)
+	here := []string{"setup", "--name", "probectl.example.com", "--admin", "you@example.com"}
+	company := append(append([]string{}, here...), "--issuer", "https://login.example.com", "--client-id", "probectl")
+	_, _ = run(here...)
+	own := savedSettings(t, folder)["PROBECTL_OIDC_CLIENT_SECRET"]
+	if out, err := run(company...); err == nil || !strings.Contains(out, "the client secret is missing") {
+		t.Fatalf("the secret of the accounts here was sent to the company's service: %v\n%s", err, out)
+	}
+	settings := writeServerFile(t, folder, ".env", "PROBECTL_SERVER_NAME='probectl.example.com'\nPROBECTL_SERVER_ISSUER='https://login.example.com'\nPROBECTL_OIDC_CLIENT_SECRET='of the company'\n")
+	if out, _ := run(company...); !strings.Contains(out, "starting: ") || savedSettings(t, folder)["PROBECTL_OIDC_CLIENT_SECRET"] != "of the company" {
+		t.Fatalf("the same service again needs its secret no second time:\n%s", out)
+	}
+	_, _ = run(here...)
+	if got := savedSettings(t, folder)["PROBECTL_OIDC_CLIENT_SECRET"]; got == "of the company" || got == own || len(got) != 64 {
+		raw, _ := os.ReadFile(settings)
+		t.Fatalf("the accounts here use a secret of %d characters that is not their own:\n%s", len(got), raw)
+	}
+}
+
+// TestOneAccountIsOneAccount: a dot in an address stood for any character, and the login snmp took snmp-read with it.
+func TestOneAccountIsOneAccount(t *testing.T) {
+	docker := strings.Replace(serverDocker, `*" up -d"*)`, `*" ps -q --status running control"*) echo c1 ;;
+*"restart accounts"*) ;;
+*" up -d"*)`, 1)
+	run, folder := serverCopy(t, docker, nil)
+	writeServerFile(t, folder, ".env", "PROBECTL_SERVER_NAME='probectl.example.com'\nPROBECTL_ACCOUNTS_PORT='5556'\n")
+	people := writeServerFile(t, folder, "accounts.tsv", "j.doe@example.com\t1\ta\njxdoe@example.com\t2\tb\nj_doe@example.com\t3\tc\n")
+	if out, err := run("user", "remove", "J.Doe@example.com"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if raw, _ := os.ReadFile(people); string(raw) != "jxdoe@example.com\t2\tb\nj_doe@example.com\t3\tc\n" {
+		t.Errorf("after one account was removed:\n%s", raw)
+	}
+	if out, err := run("user", "remove", "j.doe@example.com"); err == nil || !strings.Contains(out, "there is no account") {
+		t.Errorf("an account that is not there: %v\n%s", err, out)
+	}
+	if out, err := run("user", "password", "j_doe@example.com"); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	if raw, _ := os.ReadFile(people); strings.Count(string(raw), "\n") != 2 || !strings.Contains(string(raw), "jxdoe@example.com\t2\tb\n") || !strings.Contains(string(raw), "j_doe@example.com\t3\t$2b$") {
+		t.Errorf("after one password was changed:\n%s", raw)
+	}
+}
+
+// TestASecondFolderKeepsItsHandsOff: it has no keys to the data that is there, and made new ones (DPR-1358).
+func TestASecondFolderKeepsItsHandsOff(t *testing.T) {
+	docker := strings.Replace(serverDocker, `"info -f"*)`, `"volume ls"*pgdata*) echo probectl_pgdata ;;
+"ps -a"*working_dir*) echo /opt/probectl-server/deploy/compose ;;
+"info -f"*)`, 1)
+	for _, args := range [][]string{nil, {"setup", "--name", "probectl.example.com", "--admin", "you@example.com"}} {
+		run, folder := serverCopy(t, docker, nil)
+		out, err := run(args...)
+		if err == nil || !strings.Contains(out, "set up from /opt/probectl-server. Go on in that folder") {
+			t.Fatalf("%v: %v\n%s", args, err, out)
+		}
+		if _, err := os.Stat(filepath.Join(folder, "deploy", "compose", ".env")); !os.IsNotExist(err) {
+			t.Fatal("it left settings of its own")
+		}
+	}
+}
+
+// TestACompanysCertificateLeadsToItsAuthority: agents and browsers have to be able to follow it, also after the next one.
+func TestACompanysCertificateLeadsToItsAuthority(t *testing.T) {
+	if _, err := exec.LookPath("openssl"); err != nil {
+		t.Skip("openssl is needed to look at certificates")
+	}
+	// The stand-in runs what the script would run beside a volume in a folder of that name.
+	docker := strings.Replace(serverDocker, `"info -f"*)`, `"run "*"probectl_front"*) for a in "$@"; do case "$a" in probectl_*:/v) v="$(cd "$(dirname "$0")/.." && pwd)/${a%:/v}" ;; esac; done; mkdir -p "$v"
+  c="${@: -1}"; c="${c//\/v/$v}"; c="$(printf '%s' "$c" | sed 's/chown [0-9:]* [^;]*;//')"; bash -euo pipefail -c "$c" ;;
+"info -f"*)`, 1)
+	dir := t.TempDir()
+	at := func(name string) string { return filepath.Join(dir, name) }
+	shell := func(script string) {
+		t.Helper()
+		cmd := exec.Command("bash", "-ec", script)
+		cmd.Dir = dir
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+	}
+	shell(`ca() { openssl req -newkey rsa:2048 -nodes -subj "/CN=$1" -keyout "$1.key" -out "$1.csr" 2>/dev/null
+  if [ "$2" = "$1" ]; then openssl x509 -req -in "$1.csr" -signkey "$1.key" -days 30 -extfile ext.ca -out "$1.crt" 2>/dev/null
+  else openssl x509 -req -in "$1.csr" -CA "$2.crt" -CAkey "$2.key" -CAcreateserial -days 30 -extfile "$3" -out "$1.crt" 2>/dev/null; fi; }
+echo 'basicConstraints=critical,CA:TRUE' > ext.ca; echo 'subjectAltName=DNS:probectl.example.com' > ext.leaf
+ca root root; ca between root ext.ca; ca direct root ext.leaf; ca below between ext.leaf; ca other other
+cat below.crt between.crt > chain.crt; cp below.key chain.key`)
+	for _, tc := range []struct{ name, cert, ca, refused, sends string }{
+		{"straight from the authority", "direct", "root", "", "direct root"},
+		{"with what is between", "chain", "root", "", "chain root"},
+		{"a chain from a public authority", "chain", "", "", "chain"},
+		{"alone", "direct", "", "holds the certificate of this server alone", ""},
+		{"without what is between", "below", "root", "does not lead to", ""},
+		{"of another authority", "direct", "other", "does not lead to", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			run, folder := serverCopy(t, docker, nil)
+			args := []string{"setup", "--name", "probectl.example.com", "--admin", "you@example.com", "--cert", at(tc.cert + ".crt"), "--key", at(tc.cert + ".key")}
+			if tc.ca != "" {
+				args = append(args, "--ca", at(tc.ca+".crt"))
+			}
+			out, _ := run(args...)
+			sent, err := os.ReadFile(filepath.Join(folder, "probectl_front", "tls.crt"))
+			if tc.refused != "" {
+				if !strings.Contains(out, tc.refused) || err == nil {
+					t.Fatalf("want a refusal with %q (%v):\n%s", tc.refused, err, out)
+				}
+				return
+			}
+			var want strings.Builder
+			for _, name := range strings.Fields(tc.sends) {
+				raw, _ := os.ReadFile(at(name + ".crt"))
+				want.Write(raw)
+			}
+			if err != nil || strings.ReplaceAll(string(sent), "\n\n", "\n") != want.String() {
+				t.Fatalf("agents and browsers get (%v)\n%s\nwant %s\n%s", err, sent, tc.sends, out)
+			}
+		})
+	}
+}
+
+// TestPartsOfTwoBackupsDoNotMix: each part was sealed alone, so an old list of accounts could go into a new
+// backup without the key (DPR-1356).
+func TestPartsOfTwoBackupsDoNotMix(t *testing.T) {
+	// Sealing is a letter in front here. That it holds is tested where it is made (internal/backup).
+	docker := strings.Replace(serverDocker, `"info -f"*)`, `*backup-seal*) printf x; cat ;;
+*backup-open*) IFS= read -r -n 1 first; [ "$first" = x ] || { echo "wrong key" >&2; exit 1; }; cat ;;
+*pg_basebackup*) echo "users of $(cat "$(dirname "$0")/../when")" ;;
+*clickhouse-client*) ;;
+*"cat /backups/"*) echo flows ;;
+*metrics-snapshot*) echo snap ;;
+*" ps -q --status running control"*) echo c1 ;;
+"run "*"-w /v"*) cat >/dev/null; tar -cf - -T /dev/null ;;
+"run "*"probectl_promdata"*) echo measured ;;
+"info -f"*)`, 1)
+	run, folder := serverCopy(t, docker, map[string]string{"PROBECTL_ENVELOPE_KEY": "k"})
+	settings := "PROBECTL_SERVER_NAME='probectl.example.com'\nPROBECTL_ENVELOPE_KEY='k'\nPROBECTL_IMAGE='probectl-control:0.7.14'\n"
+	take := func(when string) string {
+		t.Helper()
+		writeServerFile(t, folder, ".env", settings+"PROBECTL_WHEN='"+when+"'\n")
+		if err := os.WriteFile(filepath.Join(folder, "when"), []byte(when), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		target := filepath.Join(folder, "backups-"+when)
+		if out, err := run("backup", target); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		found, _ := filepath.Glob(filepath.Join(target, "*.backup"))
+		if len(found) != 1 {
+			t.Fatalf("%s holds %v", target, found)
+		}
+		return found[0]
+	}
+	first, second := take("monday"), take("tuesday")
+	if err := os.Remove(filepath.Join(folder, "deploy", "compose", ".env")); err != nil {
+		t.Fatal(err)
+	}
+	mixed := filepath.Join(folder, "mixed.backup")
+	mix := exec.Command("bash", "-ec", `mkdir a b; tar -C a -xf "$1"; tar -C b -xf "$2"; cp a/answers b/answers; tar -C b -cf "$3" about manifest settings events measurements folders answers`, "-", first, second, mixed)
+	mix.Dir = t.TempDir()
+	if out, err := mix.CombinedOutput(); err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	out, err := run("restore", mixed)
+	if err == nil || !strings.Contains(out, "a part of it comes from another one") {
+		t.Fatalf("the accounts of monday went into the backup of tuesday: %v\n%s", err, out)
+	}
+	if _, err := os.Stat(filepath.Join(folder, "deploy", "compose", ".env")); !os.IsNotExist(err) {
+		t.Fatal("the refused backup left settings behind")
+	}
+	if out, _ := run("restore", second); strings.Contains(out, "comes from another one") || !strings.Contains(out, "Restoring probectl.example.com as it was") {
+		t.Fatalf("a whole backup is refused:\n%s", out)
+	}
+}
+
 // TestAServersKeysGoToATerminalOnly: in a file or a log they would lie beside the backups that they open.
 func TestAServersKeysGoToATerminalOnly(t *testing.T) {
 	run, folder := serverCopy(t, serverDocker, nil)

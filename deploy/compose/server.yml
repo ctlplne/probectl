@@ -51,28 +51,31 @@ services:
   # Makes the server's own certificate and its authority if there is none, and
   # leaves a company's certificate alone. (/certs, because the image has that
   # folder for its own user, and a new volume takes the owner over.)
+  # The key of that authority has a volume of its own, which nothing else mounts:
+  # people trust the authority on their computers.
   front:
     <<: *control-tool
-    command: ["gen-cert", "--renew", "/certs"]
+    command: ["gen-cert", "--renew", "--ca-key", "/var/lib/probectl/ca.key", "/certs"]
     environment: *front-names
-    volumes: ["front:/certs"]
+    volumes: ["front:/certs", "frontca:/var/lib/probectl"]
     restart: "no"
   # Renews it in the last third of its life. The listeners take it up by themselves.
   front-renewal:
     <<: *control-tool
-    command: ["gen-cert", "--renew", "--every", "12h", "/certs"]
+    command: ["gen-cert", "--renew", "--every", "12h", "--ca-key", "/var/lib/probectl/ca.key", "/certs"]
     environment: *front-names
     depends_on:
       front: { condition: service_completed_successfully }
-    volumes: ["front:/certs"]
+    volumes: ["front:/certs", "frontca:/var/lib/probectl"]
     restart: unless-stopped
 
   # The authority that issues the agents' identities, once and for ten years, as
-  # nobody may be there to renew it. Its root key goes to the controldata volume,
-  # for you to take offline: ./server.sh keys
+  # nobody may be there to renew it. Its root key is needed once in ten years. It is
+  # written encrypted into a volume that nothing else mounts, for you to take
+  # offline: ./server.sh keys
   agent-ca:
     <<: *control-tool
-    command: ["agent-ca", "init", "-if-missing", "-years", "10", "-key-out", "/var/lib/probectl/agent-ca-root.key"]
+    command: ["agent-ca", "init", "-if-missing", "-years", "10", "-seal", "-key-out", "/var/lib/probectl/agent-ca-root.sealed"]
     environment: &agent-ca-env
       PROBECTL_DATABASE_URL: postgres://probectl_runtime:${POSTGRES_APP_PASSWORD:?POSTGRES_APP_PASSWORD must be set in .env}@postgres:5432/probectl?sslmode=verify-full&sslrootcert=/certs/ca.crt
       PROBECTL_MIGRATE_ON_BOOT: "false"
@@ -81,7 +84,7 @@ services:
       PROBECTL_REQUIRE_AT_REST_ENCRYPTION: "true"
     depends_on:
       pg-appuser: { condition: service_completed_successfully }
-    volumes: ["certs:/certs:ro", "controldata:/var/lib/probectl"]
+    volumes: ["certs:/certs:ro", "agentca:/var/lib/probectl"]
     restart: "no"
   agent-ca-export:
     <<: *control-tool
@@ -195,6 +198,8 @@ services:
 
 volumes:
   front: {}
+  frontca: {}
+  agentca: {}
   accounts: {}
   # Two tokens that each do one thing: ask from which routers to take flow, and
   # which devices to ask.
