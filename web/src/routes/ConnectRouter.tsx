@@ -52,7 +52,16 @@ function Steps({ onClose }: { onClose: () => void }) {
         {t('router.error')}
       </p>
     )
-  const { collectors } = senders.data
+  const { collectors, takes_collectors: takesCollectors } = senders.data
+  if (collectors.length === 0 && takesCollectors === false)
+    return (
+      <EmptyState
+        icon="path"
+        headingLevel={3}
+        title={t('router.noBus.title')}
+        description={t('router.noBus.body')}
+      />
+    )
   if (collectors.length === 0)
     return (
       <EmptyState

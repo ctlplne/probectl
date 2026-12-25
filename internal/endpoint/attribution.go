@@ -101,6 +101,7 @@ func Attribute(s Sample, t Thresholds) Attribution {
 		ConfidenceFloor: MinimumActionableConfidence, CalibrationStatus: AttributionCalibrationStatus,
 	}
 	a.Slow = worstSessionMs(s.Sessions) >= t.SessionSlowMs
+	a.Unmeasured = unmeasuredLayers(s) // also when something else is to blame: no value is no good value
 
 	switch {
 	case a.WiFi.Impaired:
@@ -122,7 +123,7 @@ func Attribute(s Sample, t Thresholds) Attribution {
 		}
 	default:
 		a.Cause, a.Confidence, a.Summary = CauseNone, 1, "no impairment detected"
-		if a.Unmeasured = unmeasuredLayers(s); len(a.Unmeasured) > 0 {
+		if len(a.Unmeasured) > 0 {
 			a.Confidence = UnmeasuredLayerConfidence
 			a.Summary = "no impairment detected in the measured layers; unmeasured: " + strings.Join(a.Unmeasured, ", ")
 		}

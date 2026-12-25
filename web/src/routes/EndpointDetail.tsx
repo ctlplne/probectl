@@ -154,17 +154,18 @@ export function EndpointDetail({ view, onClose }: { view: EndpointView; onClose:
 
   const ispDelay = metric(way, 'isp_rtt_ms')
   const ispLoss = metric(way, 'isp_loss_pct')
+  // An agent before 0.7.15 sends zeros for a router that did not answer.
+  const noProvider = missing.has('isp') || !way || (!ispDelay && !ispLoss)
   layers.push({
     key: 'isp',
     title: t('laptop.isp'),
-    state: missing.has('isp') || !way ? 'unknown' : lossState(ispLoss, ispDelay, 60),
-    detail:
-      missing.has('isp') || !way
-        ? t('laptop.unmeasured')
-        : t('laptop.isp.detail', {
-            delay: number(ispDelay, 'ms', 1),
-            loss: number(ispLoss ?? 0, '%'),
-          }),
+    state: noProvider ? 'unknown' : lossState(ispLoss, ispDelay, 60),
+    detail: noProvider
+      ? t('laptop.unmeasured')
+      : t('laptop.isp.detail', {
+          delay: number(ispDelay, 'ms', 1),
+          loss: number(ispLoss ?? 0, '%'),
+        }),
   })
 
   const vpn = metric(attribution, 'vpn')

@@ -32,6 +32,8 @@ export interface FlowCollector {
 export interface FlowSendersResponse {
   items: FlowSender[]
   collectors: FlowCollector[]
+  /** False when the message bus is in the control plane's own memory, where no collector reaches it. */
+  takes_collectors?: boolean
 }
 
 export interface FlowSenderInput {

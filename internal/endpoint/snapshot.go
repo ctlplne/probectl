@@ -150,6 +150,22 @@ func (s *SnapshotStore) RecordCache(tenant, agent string, rv ResultView) {
 
 // List assembles the tenant's endpoint views: impaired (slow) endpoints first,
 // then most recently seen.
+// SessionError is why the newest check of a site from one laptop failed, or "" when it went well or is
+// not known.
+func (s *SnapshotStore) SessionError(tenant, agent, target string) string {
+	for _, view := range s.List(tenant) {
+		if view.AgentID != agent {
+			continue
+		}
+		for _, session := range view.Sessions {
+			if session.Target == target && !session.Success {
+				return session.Error
+			}
+		}
+	}
+	return ""
+}
+
 func (s *SnapshotStore) List(tenant string) []View {
 	s.mu.Lock()
 	defer s.mu.Unlock()

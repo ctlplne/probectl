@@ -69,6 +69,14 @@ func (r *Repository) ListFilteredContext(ctx context.Context, tenant string, fil
 	return r.cache.ListFiltered(tenant, filter)
 }
 
+// SessionError is why the newest check of a site from one laptop failed, as far as this replica has seen it.
+func (r *Repository) SessionError(tenant, agent, target string) string {
+	if r == nil {
+		return ""
+	}
+	return r.cache.SessionError(tenant, agent, target)
+}
+
 func (r *Repository) ensureLoaded(ctx context.Context, tenant string) error {
 	if tenant == "" || r == nil || r.durable == nil {
 		return nil

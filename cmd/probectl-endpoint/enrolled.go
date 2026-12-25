@@ -34,6 +34,10 @@ type endpointIdentity struct {
 	rotate   func(context.Context, *slog.Logger)
 }
 
+// endpointCapability is what a laptop can do: report on itself and on the sites it checks. Without it the
+// list of agents said that the laptop can do nothing.
+const endpointCapability = "endpoint"
+
 func runEnrolled(ctx context.Context, cfg *endpoint.Config, metrics *agentmetrics.Runtime, log *slog.Logger) error {
 	identity, err := loadEndpointIdentity(cfg)
 	if err != nil {
@@ -60,7 +64,7 @@ func runEnrolled(ctx context.Context, cfg *endpoint.Config, metrics *agentmetric
 		registerCtx = metadata.AppendToOutgoingContext(registerCtx, wire.ManagedProcessMetadata, process.HeaderValue())
 	}
 	registered, err := client.Register(registerCtx, &agentv1.RegisterRequest{
-		Hostname: cfg.AgentID, AgentVersion: version.Get().Version,
+		Hostname: cfg.AgentID, AgentVersion: version.Get().Version, Capabilities: []string{endpointCapability},
 	})
 	registerCancel()
 	if err != nil {

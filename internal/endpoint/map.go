@@ -103,13 +103,18 @@ func (s Sample) ToResults() []canary.Result {
 
 	// Last-mile path segments.
 	if len(s.LastMile.Hops) > 0 {
+		metrics := map[string]float64{"hops": float64(len(s.LastMile.Hops))}
+		for name, ms := range map[string]float64{"local_rtt_ms": s.LastMile.LocalRTTMs, "isp_rtt_ms": s.LastMile.ISPRTTMs, "beyond_rtt_ms": s.LastMile.BeyondRTTMs} {
+			if ms > 0 { // a router that did not answer has no time, and 0 ms would be the best one
+				metrics[name] = ms
+			}
+		}
+		if s.LastMile.ISPRTTMs > 0 || s.LastMile.ISPLossPct > 0 {
+			metrics["isp_loss_pct"] = s.LastMile.ISPLossPct
+		}
 		out = append(out, canary.Result{
 			Type: TypeLastMile, Target: s.LastMile.Target, Success: s.LastMile.Reached, StartedAt: ts,
-			Metrics: map[string]float64{
-				"local_rtt_ms": s.LastMile.LocalRTTMs, "isp_rtt_ms": s.LastMile.ISPRTTMs,
-				"isp_loss_pct": s.LastMile.ISPLossPct, "beyond_rtt_ms": s.LastMile.BeyondRTTMs,
-				"hops": float64(len(s.LastMile.Hops)),
-			},
+			Metrics:    metrics,
 			Attributes: map[string]string{"lastmile.reached": fmt.Sprintf("%t", s.LastMile.Reached)},
 		})
 	}

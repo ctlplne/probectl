@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -310,6 +311,28 @@ func TestCollectRecordsUnavailableSignalsAndVerdictCoverage(t *testing.T) {
 			t.Fatalf("fully measured sample = unavailable %v attribution %+v", s.Unavailable, s.Attribution)
 		}
 	})
+}
+
+// A slow router is to blame, and nothing is known about the provider behind it. The page of the laptop
+// read "Its internet provider: good, 0 ms" then (DPR-1333).
+func TestWhatIsNotMeasuredIsNamedBesideAnyVerdict(t *testing.T) {
+	cfg := Default()
+	cfg.Targets = []string{"https://login.example"}
+	trace := " 1  10.21.0.1  179.1 ms  179.5 ms\n 2  10.20.0.1  180.2 ms  181.0 ms\n 3  * *\n"
+	s := NewCollector(cfg, nil, stubLastMile{out: trace}, nil).Collect(context.Background())
+	if s.Attribution.Cause != CauseLocal || !slices.Contains(s.Attribution.Unmeasured, "isp") {
+		t.Fatalf("attribution = %+v, want the local network, and no word about the provider", s.Attribution)
+	}
+	for _, r := range s.ToResults() {
+		for _, name := range []string{"isp_rtt_ms", "isp_loss_pct"} {
+			if value, sent := r.Metrics[name]; sent {
+				t.Errorf("%s sends %s = %v, which nobody measured", r.Type, name, value)
+			}
+		}
+		if r.Type == TypeAttribution && !strings.Contains(r.Attributes["endpoint.unmeasured"], "isp") {
+			t.Errorf("the verdict names %q as not measured", r.Attributes["endpoint.unmeasured"])
+		}
+	}
 }
 
 type sessionFunc func(context.Context, string) (Session, error)

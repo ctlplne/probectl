@@ -73,9 +73,13 @@ func (s *Server) handleListFlowSenders(w http.ResponseWriter, r *http.Request) e
 			return err
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items, "collectors": collectors})
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "collectors": collectors, "takes_collectors": s.takesCollectors()})
 	return nil
 }
+
+// takesCollectors says whether a collector on another machine can pass anything on to this
+// installation. With the bus in the control plane's own memory it cannot, whatever its settings are.
+func (s *Server) takesCollectors() bool { return s.cfg == nil || s.cfg.BusMode != "memory" }
 
 func viewFlowCollector(c store.Collector, now time.Time) flowCollectorView {
 	view := flowCollectorView{Collector: c, Addresses: []string{}, Listeners: []flow.SenderListener{}}

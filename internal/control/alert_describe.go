@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/ctlplne/probectl/internal/alert"
+	"github.com/ctlplne/probectl/internal/endpoint"
 	"github.com/ctlplne/probectl/internal/otel"
 	"github.com/ctlplne/probectl/internal/store"
 	"github.com/ctlplne/probectl/internal/tenancy"
@@ -35,9 +36,9 @@ const maxErrorInTitle = 120
 // newest error that test's agent reported, so an incident reads "checkout
 // failing: nothing listens there" instead of "Test failing firing 10.0.0.5". An
 // alert about a device carries the name that the device gave itself.
-func ProbeAlertDescriber(pool *pgxpool.Pool, latest *LatestResults, topo topology.Store) AlertDescriber {
+func ProbeAlertDescriber(pool *pgxpool.Pool, latest *LatestResults, topo topology.Store, laptops LaptopErrors) AlertDescriber {
 	return func(ctx context.Context, a alert.Alert) (string, string) {
-		about := aboutAlert(ctx, pool, latest, topo, a)
+		about := aboutAlert(ctx, pool, latest, topo, laptops, a)
 		if a.Labels["device"] != "" && about.Name != "" && a.Metric != alert.TrapMetric {
 			a.About = about
 			return alertSignalTitle(a, about.Name), alert.Sentence(a)
@@ -61,7 +62,8 @@ func ProbeAlertDescriber(pool *pgxpool.Pool, latest *LatestResults, topo topolog
 // AlertAbout names what an alert is about for the people who are told of it, and the page that
 // shows it.
 func (s *Server) AlertAbout(ctx context.Context, a alert.Alert) alert.About {
-	about := aboutAlert(ctx, s.pool, s.latestResults, s.topo, a)
+	laptops, _ := s.endpointViews.(LaptopErrors)
+	about := aboutAlert(ctx, s.pool, s.latestResults, s.topo, laptops, a)
 	origin := s.consoleOrigin(ctx, a.TenantID)
 	if origin == "" {
 		return about
@@ -100,7 +102,7 @@ func (s *Server) consoleOrigin(ctx context.Context, tenant string) string {
 
 // aboutAlert reads the names of an alert's test and agent inside the alert's own tenant, and the
 // newest error from that tenant's part of the results.
-func aboutAlert(ctx context.Context, pool *pgxpool.Pool, latest *LatestResults, topo topology.Store, a alert.Alert) alert.About {
+func aboutAlert(ctx context.Context, pool *pgxpool.Pool, latest *LatestResults, topo topology.Store, laptops LaptopErrors, a alert.Alert) alert.About {
 	var testName, target, agentName string
 	testID, agentID := a.Labels["test_id"], a.Labels["agent_id"]
 	if a.TenantID == "" {
@@ -129,7 +131,23 @@ func aboutAlert(ctx context.Context, pool *pgxpool.Pool, latest *LatestResults, 
 	if testID != "" && a.State != alert.StateResolved {
 		out.Detail = shortError(alert.PlainFailure(latestProbeError(latest.List(a.TenantID), testID, agentID)))
 	}
+	if a.State != alert.StateResolved && out.Detail == "" {
+		out.Detail = laptopError(laptops, a.TenantID, a.Labels)
+	}
 	return out
+}
+
+// LaptopErrors knows why the newest check of a site from a laptop failed.
+type LaptopErrors interface {
+	SessionError(tenant, agent, target string) string
+}
+
+// laptopError is that reason in words for a laptop's own check, and "" for everything else.
+func laptopError(laptops LaptopErrors, tenant string, labels map[string]string) string {
+	if laptops == nil || labels["canary_type"] != endpoint.TypeSession {
+		return ""
+	}
+	return shortError(alert.PlainFailure(laptops.SessionError(tenant, labels["agent_id"], labels["server_address"])))
 }
 
 // deviceNames are the names that the tenant's devices gave themselves, by address.
@@ -189,8 +207,16 @@ func describeOwnCheck(a alert.Alert, about alert.About) (string, string) {
 	}
 	failing := a.State != alert.StateResolved
 	switch {
-	case strings.HasPrefix(kind, "endpoint."):
+	case strings.HasPrefix(kind, "endpoint.") && kind != endpoint.TypeSession: // somebody's own rule about Wi-Fi, the router or the provider
+		if failing {
+			return capitalized(about.Agent) + " has trouble with its own connection", "The laptop's verdict on its surroundings, not a test of " + target + "."
+		}
+		return capitalized(about.Agent) + " has no more trouble with its own connection", "The laptop's verdict on its surroundings, not a test of " + target + "."
+	case kind == endpoint.TypeSession:
 		who := capitalized(about.Agent)
+		if failing && about.Detail != "" {
+			return who + " cannot reach " + target + ": " + about.Detail, "Measured by the laptop itself, not by a test."
+		}
 		if failing {
 			return who + " cannot reach " + target, "Measured by the laptop itself, not by a test."
 		}

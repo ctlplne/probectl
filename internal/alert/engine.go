@@ -11,6 +11,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -663,7 +664,20 @@ func (en *Engine) samples(ctx context.Context, rule Rule) (RuleMetricRead, error
 	if err != nil {
 		return RuleMetricRead{}, fmt.Errorf("alert: query %q: %w", rule.Metric, err)
 	}
-	return RuleMetricRead{Samples: samples}, nil
+	return RuleMetricRead{Samples: checksOnly(rule, samples)}, nil
+}
+
+// checksOnly leaves out what a laptop says about its own surroundings, unless the rule asks for that by
+// canary_type. The verdict on its Wi-Fi, its router and its provider has the address of a site that the
+// laptop checks. So "the router is slow" stood as a critical alert that the site fails.
+func checksOnly(rule Rule, samples []Sample) []Sample {
+	if rule.Metric != ProbeSuccessMetric || rule.Match["canary_type"] != "" {
+		return samples
+	}
+	return slices.DeleteFunc(samples, func(s Sample) bool {
+		kind := s.Labels["canary_type"]
+		return strings.HasPrefix(kind, "endpoint.") && kind != "endpoint.session"
+	})
 }
 
 // pendingNotify carries one series' notification state out of the locked

@@ -813,7 +813,9 @@ func (s *Service) registerCollector(ctx context.Context, req collectorRequest) (
 			if e := req.spend(ctx, sc); e != nil {
 				return e
 			}
-			if _, e := (store.Agents{}).Register(ctx, sc, agentID, name, hostname, "", spiffe, caps); e != nil {
+			// It is registered, and nobody has heard from it yet. Its first telemetry makes it online. A
+			// collector that nobody ever started used to go "offline" after five minutes and raise an alert.
+			if _, e := (store.Agents{}).Reserve(ctx, sc, agentID, name, hostname, "", spiffe, caps); e != nil {
 				return e
 			}
 			if e := (store.Agents{}).MarkCollector(ctx, sc, agentID, plane); e != nil {

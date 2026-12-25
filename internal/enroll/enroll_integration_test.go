@@ -895,8 +895,20 @@ func TestCollectorRegistrationHonoursTheAgentQuota(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := svc.RegisterCollectorForTenant(ctx, tn.ID, token2, tc.plane+"-1", tc.plane, csr, nil); err != nil {
+			registered, err := svc.RegisterCollectorForTenant(ctx, tn.ID, token2, tc.plane+"-1", tc.plane, csr, nil)
+			if err != nil {
 				t.Fatalf("%s registration under the cap must succeed: %v", tc.plane, err)
+			}
+			// A collector that nobody has started yet has not been heard from. It used to count as online, and
+			// five minutes later as offline, which raised an alert (DPR-1338).
+			if err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tn.ID)), pool, func(ctx context.Context, sc tenancy.Scope) error {
+				row, err := (store.Agents{}).Get(ctx, sc, registered.AgentID)
+				if err == nil && (row.LastSeenAt != nil || row.Status == "online" || row.Status == "offline") {
+					t.Errorf("a %s collector that never ran is %s, last heard from %v", tc.plane, row.Status, row.LastSeenAt)
+				}
+				return err
+			}); err != nil {
+				t.Fatal(err)
 			}
 		})
 	}

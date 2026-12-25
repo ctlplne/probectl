@@ -8,6 +8,7 @@ package control
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/ctlplne/probectl/internal/agent"
@@ -107,8 +108,8 @@ func applyFleetTestSet(views []fleetAgentView, current *uint64) {
 		return
 	}
 	for i := range views {
-		if busCollector(views[i].Capabilities) {
-			continue
+		if busCollector(views[i].Capabilities) || slices.Contains(views[i].Capabilities, "endpoint") {
+			continue // neither a collector nor a laptop runs the tests of the console
 		}
 		applied := views[i].TestSetVersion
 		views[i].TestSet = &fleetTestSet{AppliedVersion: applied, CurrentVersion: *current, InSync: applied == *current}
