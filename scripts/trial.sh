@@ -83,11 +83,33 @@ download() {
 not_started() {
   echo >&2
   "${project[@]}" logs --no-log-prefix --tail 20 control 2>/dev/null | cut -c1-600 | uniq | tail -5 >&2
-  [ ! -f deploy/compose/trial.env ] || echo "trial: your own settings are in deploy/compose/trial.env" >&2
+  [ ! -f deploy/compose/trial.env ] || echo "trial: your own settings are in $PWD/deploy/compose/trial.env" >&2
   die "probectl did not start. Above is what it said last. All of it: docker compose -p probectl-eval logs control"
 }
-saved() { sed -n "s/^$1=//p" "$env_file" 2>/dev/null | tail -1 | tr -d "'"; }
+saved() { sed -n "s/^$1=//p" "${2:-$env_file}" 2>/dev/null | tail -1 | tr -d "'"; }
 keep() { [ -n "$(saved "$1")" ] || printf "%s='%s'\n" "$1" "$2" >> "$env_file"; }
+# go_on: a computer has one trial, and the folder that started it holds the keys to its data. The same
+# download in another folder goes on with that trial, because with keys of its own it could not read it.
+go_on() {
+  local key=PROBECTL_EVAL_ENVELOPE_KEY first home theirs=
+  # The folder of the database goes first: a later one may have tried with keys of its own, and failed.
+  first="$(folders --filter label=com.docker.compose.service=postgres)"
+  while [ -z "$theirs" ] && IFS= read -r home; do
+    theirs="$(saved "$key" "$home/.env.eval" || true)"
+  done <<< "$first"$'\n'"$(folders)"
+  if [ -n "$theirs" ] && [ "$theirs" != "$(saved "$key")" ]; then
+    say "This computer has a trial from ${home%/deploy/compose} already. Going on with that one" >&2
+    (umask 077 && cp "$home/.env.eval" "$env_file.new")
+    mv "$env_file.new" "$env_file"
+    [ -e deploy/compose/trial.env ] || cp -p "$home/trial.env" deploy/compose/ 2>/dev/null || true
+    cp -Rn "$home/trial-files/." deploy/compose/trial-files/ 2>/dev/null || true
+  elif [ -z "$theirs$(saved "$key")" ] && [ -n "$(docker volume ls -q --filter 'name=^probectl-eval_pgdata$')" ]; then
+    die "this computer has the data of an earlier trial, but its keys are not here. They were in ${first:-the folder that started it}.
+Start it from there, or remove that data and start again: $me down"
+  fi
+}
+# folders [FILTER]: where the parts of the trial were started from.
+folders() { docker ps -a --filter label=com.docker.compose.project=probectl-eval "$@" --format '{{.Label "com.docker.compose.project.working_dir"}}' | sort -u; }
 # forget_samples: the sample senders' IDs and tokens, and those of the command line and an AI app,
 # name rows of this trial's database, so they go when it goes. Kept, the next trial would refuse
 # all that uses them.
@@ -172,6 +194,7 @@ docker info >/dev/null 2>&1 || die "Docker is installed but not running. Start i
 docker compose version >/dev/null 2>&1 || die "Docker Compose v2 is needed (the 'docker compose' command)."
 
 command="${1:-up}"
+case "$command" in stop | down) ;; *) go_on ;; esac
 case "$command" in
   up) ;;
   stop) "${project[@]}" stop; echo "Stopped. Your data is kept: $me starts it again."; exit 0 ;;
@@ -330,7 +353,7 @@ probectl is running.
 
   Open       https://localhost:$ui_port/ui/
   Sign in    $email
-  Password   $([ -t 1 ] && saved PROBECTL_TRIAL_PASSWORD || echo "PROBECTL_TRIAL_PASSWORD in $env_file")
+  Password   $([ -t 1 ] && saved PROBECTL_TRIAL_PASSWORD || echo "PROBECTL_TRIAL_PASSWORD in $PWD/$env_file")
 
 Your browser will warn that it does not know this site's certificate, once here
 and once at sign-in: the trial made its own. Continue past it for localhost.

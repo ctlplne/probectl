@@ -74,7 +74,12 @@ jobs:
           tests="$(./probectl-trial/trial.sh cli test list)"
           echo "$tests"
           grep -q 'Branch to HQ .*passing' <<<"$tests"
-          ./probectl-trial/trial.sh down
+          # The same two lines in another folder go on with that trial and its data.
+          mkdir again
+          curl -fsSL "https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/probectl-trial.tar.gz" | tar xz -C again
+          ./again/probectl-trial/trial.sh
+          test "$(./again/probectl-trial/trial.sh cli test list | awk '/Branch to HQ/ {print $1}')" = "$(awk '/Branch to HQ/ {print $1}' <<<"$tests")"
+          ./again/probectl-trial/trial.sh down
 
   airgap-lab:
     runs-on: ubuntu-latest

@@ -67,7 +67,7 @@ care about.
 | `endpoint-package-standins.yml` | push or pull request that touches endpoint packaging paths, manual | Native macOS and Windows endpoint package stand-ins (see [Deploy and packaging](#6-deploy-and-packaging)). |
 | `nightly.yml` | daily 03:17 UTC, manual | The black-box end-to-end run, the sharded fuzz run, the upgrade and rollback drill, the ingest benchmark and the M-profile scale gate. |
 | `release.yml` | push of a `v*` tag, manual dispatch against a tag | Release build, signing, the [eBPF](glossary.md#ebpf) agent integrity proof (`scripts/release_ebpf_integrity.sh`) and publication. See [Release gates](#release-gates). |
-| `replay-release-install.yml` | manual only | Downloads a published release, verifies the deployment bundle, and runs the bundle's own installer on a Linux runner, then repeats the install from the offline bundle on a network with no route out. |
+| `replay-release-install.yml` | manual only | Downloads a published release, verifies the deployment bundle, and runs the bundle's own installer on a Linux runner, then repeats the install from the offline bundle on a network with no route out. A third job does what the homepage tells a visitor: it starts the published [trial](getting-started.md#path-a-try-it-on-your-computer), adds the samples, reads a test, and goes on with the same trial from a second folder. |
 | `routing-transfer.yml` | manual only | Stock routing-transfer qualification, or a focused diagnostic. |
 | `ci-speed-prefix-qualification.yml` | manual only | A nonrequired trial that runs the interface-prefix stack on a separate runner against a green `ci.yml` run on the same main commit. It never replaces `ci.yml`. |
 

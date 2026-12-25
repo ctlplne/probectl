@@ -225,6 +225,77 @@ esac
 	}
 }
 
+// TestASecondDownloadGoesOnWithTheTrial: the same two lines, run in another folder, made keys of their own.
+// The control plane could not open the first trial's data with them, said "message authentication failed",
+// and the first trial was down as well.
+func TestASecondDownloadGoesOnWithTheTrial(t *testing.T) {
+	const key = "PROBECTL_EVAL_ENVELOPE_KEY="
+	for name, tc := range map[string]struct {
+		here, there string // the keys in this folder, and in the one that started the trial
+		later       string // the keys in a folder that went on with it
+		args        []string
+		want        string // the key that this folder ends with
+		refused     bool
+	}{
+		"a new folder":                   {there: "first", want: "first"},
+		"a folder with keys of its own":  {here: "old", there: "first", want: "first"},
+		"the folder was moved":           {here: "first", want: "first"},
+		"a third folder":                 {later: "first", want: "first"},
+		"one that tried with other keys": {there: "first", later: "wrong", want: "first"},
+		"the first folder is gone":       {refused: true},
+		"removing it needs no keys":      {here: "old", there: "first", args: []string{"down"}, want: "old"},
+	} {
+		first, later := filepath.Join(t.TempDir(), "my trial", "deploy", "compose"), filepath.Join(t.TempDir(), "deploy", "compose")
+		for folder, kept := range map[string]string{first: tc.there, later: tc.later} {
+			if kept == "" {
+				continue // that folder is gone
+			}
+			if err := os.MkdirAll(folder, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			for file, content := range map[string]string{".env.eval": key + "'" + kept + "'\n", "trial.env": "PROBECTL_LOG_LEVEL=debug\n"} {
+				if err := os.WriteFile(filepath.Join(folder, file), []byte(content), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		here := ""
+		if tc.here != "" {
+			here = key + "'" + tc.here + "'\n"
+		}
+		run, env := trialCopy(t, `#!/bin/sh
+case "$*" in
+"ps -a "*"service=postgres"*) echo '`+first+`' ;;
+"ps -a "*) echo '`+first+`'; echo '`+later+`' ;;
+"volume ls "*pgdata*) echo probectl-eval_pgdata ;;
+*" build "*) echo "building"; exit 9 ;;
+*"-d postgres"*) cat >/dev/null; echo '$2a$10$hash' ;;
+esac
+`, here)
+		out, _ := run(tc.args...)
+		after, err := os.ReadFile(env)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tc.refused {
+			if !strings.Contains(out, first) || !strings.Contains(out, "trial.sh down") || strings.Contains(string(after), key) || strings.Contains(out, "building") {
+				t.Errorf("%s: it must say where the keys were and how to start again, and change nothing:\n%s", name, out)
+			}
+			continue
+		}
+		if got := strings.Count(string(after), key); got != 1 || !strings.Contains(string(after), key+"'"+tc.want+"'") {
+			t.Errorf("%s: this folder has the keys\n%s\nwant %s\n%s", name, after, tc.want, out)
+		}
+		if tc.args == nil && !strings.Contains(out, "building") {
+			t.Errorf("%s: the trial does not start:\n%s", name, out)
+		}
+		_, err = os.Stat(filepath.Join(filepath.Dir(env), "trial.env"))
+		if took := err == nil; took != (tc.there+tc.later != "" && tc.args == nil) {
+			t.Errorf("%s: took the settings along: %t\n%s", name, took, out)
+		}
+	}
+}
+
 // TestRemovingTheTrialForgetsItsSampleSenders: the samples' IDs and tokens name rows of the
 // trial's database. They used to outlive it in .env.eval, so the next trial reused identities its
 // own database had never seen and refused everything the sample routers and laptop sent.
