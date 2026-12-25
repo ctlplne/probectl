@@ -367,9 +367,11 @@ esac
 // TestTheTrialJobHasEveryImageOfTheTrial: CI starts the trial on the images of its own build, under the names of a
 // release that does not exist yet. An image that the job forgets cannot be downloaded from anywhere.
 func TestTheTrialJobHasEveryImageOfTheTrial(t *testing.T) {
-	ci := readWorkflow(t, "ci.yml")
-	job := ci[strings.Index(ci, "\n  trial:\n"):]
-	job = job[:strings.Index(job[1:], "\n  first-data:\n")]
+	_, job, found := strings.Cut(readWorkflow(t, "ci.yml"), "\n  trial:\n")
+	job, _, ends := strings.Cut(job, "\n  first-data:\n")
+	if !found || !ends {
+		t.Fatal("ci.yml has no trial job before first-data")
+	}
 	loop := regexp.MustCompile(`for component in ([a-z -]+); do`).FindStringSubmatch(job)
 	if loop == nil {
 		t.Fatal("the trial job loads no images")
