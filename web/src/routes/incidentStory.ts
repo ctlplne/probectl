@@ -43,7 +43,8 @@ const seconds = (from: string, to: string | number) =>
 const LIKELY = 7_200
 
 const isAlert = (signal: Signal) => signal.kind.startsWith('alert.')
-const isEnd = (signal: Signal) => signal.kind === 'alert.resolved'
+/** An alert that ended carries the severity of the alert, and is good news. */
+export const isEnd = (signal: Pick<Signal, 'kind'>) => signal.kind === 'alert.resolved'
 const subject = (signal: Signal) =>
   [signal.attributes?.rule_id, signal.target, signal.attributes?.agent_id].join('|')
 

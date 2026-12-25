@@ -175,3 +175,32 @@ func TestAnIncidentEndsWhenEverythingInItIsOver(t *testing.T) {
 		t.Errorf("after something new the reopened incident is %+v, want it to end", inc)
 	}
 }
+
+// The same on the database: the failure of a page that nobody tested before is no part of an incident of its site
+// that is over, and it is one of an incident that goes on.
+func TestAnotherPageIsNoPartOfAnIncidentThatIsOver(t *testing.T) {
+	f := newRoleExplanationAPIFixture(t)
+	tenant := f.tenants[0]
+	sink := AlertSink(BuildCorrelator(f.pool, 10*time.Minute, f.server.log), f.server.log, nil)
+	send := func(page string, state alert.State, ago time.Duration) {
+		sink(t.Context(), alert.Alert{TenantID: tenant, RuleID: "rule-down", RuleName: "Test failing", Metric: alert.ProbeSuccessMetric, Severity: alert.SeverityCritical,
+			State: state, At: time.Now().Add(-ago), Labels: map[string]string{"server_address": page, "agent_id": "11111111-1111-4111-8111-111111111111", "test_id": page}})
+	}
+	send("https://over.example/", alert.StateFiring, 8*time.Minute)
+	send("https://over.example/", alert.StateResolved, 7*time.Minute)
+	send("https://over.example/no-such-page", alert.StateFiring, 3*time.Minute)
+	send("https://down.example/", alert.StateFiring, 8*time.Minute)
+	send("https://down.example/login", alert.StateFiring, 3*time.Minute)
+
+	signals := map[string]int{}
+	f.in(tenant, func(ctx context.Context, sc tenancy.Scope) error {
+		all, _, err := (store.Incidents{}).List(ctx, sc, 100)
+		for _, inc := range all {
+			signals[inc.Target] = inc.SignalCount
+		}
+		return err
+	})
+	if signals["https://over.example/"] != 2 || signals["https://over.example/no-such-page"] != 1 || signals["https://down.example/"] != 2 || signals["https://down.example/login"] != 0 {
+		t.Fatalf("signals of each incident: %v", signals)
+	}
+}

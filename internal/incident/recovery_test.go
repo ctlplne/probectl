@@ -49,6 +49,34 @@ func TestARecoveryJoinsTheIncidentOfItsAlert(t *testing.T) {
 	}
 }
 
+// A page that does not exist was hidden in an incident of the same site that had begun, and ended, before anybody
+// tested that page. What comes back to the incident is its own trouble; what still goes on takes the others in.
+func TestAnotherTestOfTheServiceStaysOutOfAnIncidentThatIsOver(t *testing.T) {
+	const site, page = "https://shop.example/", "https://shop.example/no-such-page"
+	measured := func(target, kind string, after time.Duration) Signal {
+		s := alertOf("down", target, kind, t0.Add(after))
+		s.Attributes["agent_id"] = "hq"
+		s.Measured(MeasurementOf(target, target, "hq"))
+		return s
+	}
+	for name, c := range map[string]struct {
+		signals []Signal
+		joins   bool
+	}{
+		"while it goes on":             {[]Signal{measured(site, "firing", 0), measured(page, "firing", 5*time.Minute)}, true},
+		"after it is over":             {[]Signal{measured(site, "firing", 0), measured(site, "resolved", time.Minute), measured(page, "firing", 5*time.Minute)}, false},
+		"its own trouble comes back":   {[]Signal{measured(site, "firing", 0), measured(site, "resolved", time.Minute), measured(site, "firing", 5*time.Minute)}, true},
+		"it came back, and still goes": {[]Signal{measured(site, "firing", 0), measured(site, "resolved", time.Minute), measured(site, "firing", 2*time.Minute), measured(page, "firing", 5*time.Minute)}, true},
+	} {
+		store := NewMemoryStore()
+		correlator := NewCorrelator(store, 10*time.Minute, discard()).withClock(func() time.Time { return t0.Add(time.Hour) })
+		got := ingestAll(t, correlator, c.signals...)
+		if joins := got[len(got)-1].ID == got[0].ID; joins != c.joins {
+			t.Errorf("%s: the last signal joins the first incident: %t, want %t", name, joins, c.joins)
+		}
+	}
+}
+
 func TestARecoveryOpensNoIncident(t *testing.T) {
 	store, told := NewMemoryStore(), 0
 	c := NewCorrelator(store, 10*time.Minute, discard(), WithObserver(func(context.Context, *Incident, bool) { told++ }))

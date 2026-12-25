@@ -12,8 +12,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -435,11 +437,40 @@ func (c *Correlator) homeOf(ctx context.Context, st Store, sig Signal, overrides
 		if measured && inc.Cause != nil {
 			continue // its target failed for that cause, and the cause does not explain this signal
 		}
-		if related(inc, sig, c.window) {
-			return inc, "", nil
+		if !related(inc, sig, c.window) {
+			continue
 		}
+		if measured && inc.Target != sig.Target {
+			over, err := isOver(ctx, st, inc)
+			if err != nil {
+				return nil, "", err
+			}
+			if over {
+				continue
+			}
+		}
+		return inc, "", nil
 	}
 	return nil, "", nil
+}
+
+// OverStore is a store that can tell since when everything in open incidents is over (RecoveredAt).
+type OverStore interface {
+	Recovered(ctx context.Context, tenant string, incidents ...*Incident) error
+}
+
+// isOver keeps the failure of another test of the same service out of an incident in which everything is well
+// again, and which only waits whether its own trouble comes back. A page that did not exist was hidden in an
+// incident that had begun, and ended, before anybody tested that page (DPR-1365).
+func isOver(ctx context.Context, st Store, inc *Incident) (bool, error) {
+	store, ok := st.(OverStore)
+	if !ok {
+		return false, nil
+	}
+	if err := store.Recovered(ctx, inc.TenantID, inc); err != nil {
+		return false, fmt.Errorf("incident: ask whether an incident is over: %w", err)
+	}
+	return inc.RecoveredAt != nil, nil
 }
 
 // endWithStore adds the end of an alert to the incident that holds the alert. Without one
@@ -645,6 +676,29 @@ func (m *MemoryStore) OpenIncidentsExplained(ctx context.Context, tenant string,
 			return !slices.Contains(measurements, s.Measurement())
 		})
 	}), err
+}
+
+// Recovered fills in since when everything in the open ones among some incidents is over.
+func (m *MemoryStore) Recovered(_ context.Context, tenant string, incidents ...*Incident) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, inc := range incidents {
+		inc.RecoveredAt = nil
+		if inc.TenantID != tenant || inc.Status != StatusOpen {
+			continue
+		}
+		going, last := map[string]bool{}, time.Time{}
+		for _, s := range inc.Signals {
+			series := strings.Join([]string{s.Attributes["rule_id"], s.Target, s.Attributes["agent_id"]}, "|")
+			if going[series] = !s.Ends; s.Ends && s.OccurredAt.After(last) {
+				last = s.OccurredAt
+			}
+		}
+		if !last.IsZero() && !slices.Contains(slices.Collect(maps.Values(going)), true) {
+			inc.RecoveredAt = &last
+		}
+	}
+	return nil
 }
 
 // SetCause gives an open incident its cause.

@@ -56,6 +56,17 @@ func TestAnAnswerAboutAnIncidentStartsWithTheIncident(t *testing.T) {
 		return ans
 	}
 
+	// The values are from an hour after the incident, and the traffic is that of its own window.
+	said := map[string]int{}
+	for _, finding := range ask().Findings {
+		if when, _, ok := strings.Cut(finding.Statement, ": "); ok && strings.HasPrefix(when, "Measured") {
+			said[when]++
+		}
+	}
+	if said["Measured after it"] == 0 || said["Measured before it"] != 0 || said["Measured at that time"] != 0 {
+		t.Errorf("when the values were measured: %v", said)
+	}
+
 	const happened = `What happened: "Checkout: Shop is slow" — Checkout took 3.01 s, more than 2 s.`
 	deploy := func(at time.Time) Row {
 		return Row{"id": "ev1", "kind": "change", "plane": "change", "title": "Deploy checkout v2.31", "summary": "rollout to production",

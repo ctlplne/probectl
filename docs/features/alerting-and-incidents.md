@@ -76,6 +76,8 @@ The correlator ([`correlate.go`](../../internal/incident/correlate.go) lines 14-
 1. The signal is close in time to the incident's activity. `PROBECTL_INCIDENT_WINDOW` sets the window, and [Configuration](../configuration.md) holds the default.
 2. The signal shares a target or prefix with the incident: the same target, an address inside the other's prefix, or overlapping prefixes ([Incident evidence](../incident-evidence.md#incident-timeline-and-correlation)).
 
+The failure of another test, on the same service but at another address, joins only while the incident still goes on. Once everything in it is well again, that failure opens an incident of its own.
+
 Failures with one cause join as well, although their targets differ: the pages, pings and calls of an office whose line is bad are one incident, "Connection trouble at probe-b", which says how bad the line is and who reaches the same targets without trouble ([What several failures have in common](../incident-evidence.md#what-several-failures-have-in-common)).
 
 No match opens a new [incident](../glossary.md#incident). An incident's severity is the highest severity among its signals. An incident is `open` or `resolved` ([`incident.go`](../../internal/incident/incident.go) lines 75-78). It ends by itself ten minutes after its last alert stopped, or after a day without anything new ([How an incident ends](../incident-evidence.md#how-an-incident-ends)). A lookup that could not resolve a device identity never falls back to a reused private address ([`correlate.go`](../../internal/incident/correlate.go) lines 26-31).

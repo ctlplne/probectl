@@ -72,7 +72,7 @@ import { IncidentStory } from './IncidentStoryCard'
 import { IncidentVerdictCard } from './IncidentVerdictCard'
 import { EntityCurrentPivot } from './EntityCurrentPivot'
 import { observedIPs } from './entityObservedIPs'
-import { readableTarget } from './incidentStory'
+import { isEnd, readableTarget } from './incidentStory'
 
 interface PlaneGroup {
   id: string
@@ -238,7 +238,7 @@ export function IncidentRoom({
       meta: row.signal.plane,
       title: row.signal.title || row.signal.kind,
       occurredAt: row.signal.occurred_at,
-      severity: row.signal.severity,
+      severity: isEnd(row.signal) ? 'info' : row.signal.severity,
       kind: 'signal',
     }))
     for (const candidate of changes.data ?? []) {
@@ -1091,7 +1091,10 @@ function PlaneEvidence({
       key: 'severity',
       header: t('incidents.column.severity'),
       render: (row) => (
-        <StatusDot tone={severityTone(row.signal.severity)} label={row.signal.severity} />
+        <StatusDot
+          tone={isEnd(row.signal) ? 'success' : severityTone(row.signal.severity)}
+          label={isEnd(row.signal) ? t('incidents.signal.ended') : row.signal.severity}
+        />
       ),
     },
   ]

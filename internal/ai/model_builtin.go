@@ -190,8 +190,11 @@ func (BuiltinModel) Synthesize(_ context.Context, in SynthesisInput) (Synthesis,
 func incidentSynthesis(incidentID string, ranked []Evidence, alone bool) (Synthesis, bool) {
 	own := func(e Evidence) bool { return e.Fields["incident_id"] == incidentID }
 	noticed := -1
-	var began time.Time
+	var began, ended time.Time
 	for i, e := range ranked {
+		if own(e) && recoveryEvidence(e) && e.OccurredAt.After(ended) {
+			ended = e.OccurredAt
+		}
 		if !own(e) || !faultCandidate(e) {
 			continue
 		}
@@ -255,7 +258,7 @@ func incidentSynthesis(incidentID string, ranked []Evidence, alone bool) (Synthe
 		case recoveryEvidence(e):
 			add("It ended: ", e)
 		case passingProbeEvidence(e) || measurementEvidence(e):
-			add("Measured at that time: ", e)
+			add(whenMeasured(e.OccurredAt, began, ended), e)
 		default:
 			add("Also seen: ", e)
 			planes[strings.ToLower(e.Plane)] = true
@@ -268,6 +271,19 @@ func incidentSynthesis(incidentID string, ranked []Evidence, alone bool) (Synthe
 		out.RootCause += silenceSentence(out.Silent)
 	}
 	return out, true
+}
+
+// whenMeasured says how a measurement lies to an incident. "At that time" stood beside a good answer that another
+// agent got seven minutes after the end, and read as if the site had been well while it failed.
+func whenMeasured(at, began, ended time.Time) string {
+	switch {
+	case !at.IsZero() && at.Before(began):
+		return "Measured before it: "
+	case !ended.IsZero() && at.After(ended):
+		return "Measured after it: "
+	default:
+		return "Measured meanwhile: "
+	}
 }
 
 // commonCauseSynthesis answers a question about an incident whose signals have a cause in common. The

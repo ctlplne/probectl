@@ -208,6 +208,13 @@ func (p pgIncidentTxStore) OpenIncidentsExplained(ctx context.Context, tenant st
 	return out, err
 }
 
+func (p pgIncidentTxStore) Recovered(ctx context.Context, tenant string, incidents ...*incident.Incident) error {
+	if err := p.requireTenant(tenant); err != nil {
+		return err
+	}
+	return (store.Incidents{}).Recovered(ctx, p.scope, incidents...)
+}
+
 func (p pgIncidentTxStore) SetCause(ctx context.Context, tenant, incidentID string, cause incident.SharedCause) error {
 	if err := p.requireTenant(tenant); err != nil {
 		return err
