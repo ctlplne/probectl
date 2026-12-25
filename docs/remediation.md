@@ -95,7 +95,7 @@ The proposing **account** is retained for the independence check, including for 
 
 ### 3. Advisory-only by default
 
-Approvals are **off** until an operator sets `PROBECTL_REMEDIATION_APPROVALS_ENABLED=true` ([`config.go`](../internal/config/config.go) line 1587; the key and its default live in [Configuration](configuration.md#guarded-agentic-remediation-remediation-ee)). Until then the assistant still proposes and humans still review, but Approve is unavailable:
+Approvals are **off** until an operator sets `PROBECTL_REMEDIATION_APPROVALS_ENABLED=true` ([`config.go`](../internal/config/config.go) line 1594; the key and its default live in [Configuration](configuration.md#guarded-agentic-remediation-remediation-ee)). Until then the assistant still proposes and humans still review, but Approve is unavailable:
 
 - The service returns `409 approvals_disabled` before it loads the proposal ([`remediation.go`](../ee/remediation/remediation.go) lines 174-176).
 - The Admin card shows an **advisory-only** badge and the message that names the key ([`AdminCards.tsx`](../web/src/routes/admin/AdminCards.tsx) lines 184-190), and the Approve button is disabled ([`AdminCards.tsx`](../web/src/routes/admin/AdminCards.tsx) lines 236-239).
@@ -273,7 +273,7 @@ The generic `POST .../approve` route accepts a `review_fingerprint` in its body;
 
 ### Request bodies
 
-The bodies are in the OpenAPI spec, so the generated Go and TypeScript SDKs carry typed `ProposeRemediation`, `ApproveRemediationProposal` and `RejectRemediationProposal` calls and a typed `RemediationProposal` response ([`sdk.gen.ts`](../web/src/api/sdk.gen.ts) lines 7951-7968 and 8015).
+The bodies are in the OpenAPI spec, so the generated Go and TypeScript SDKs carry typed `ProposeRemediation`, `ApproveRemediationProposal` and `RejectRemediationProposal` calls and a typed `RemediationProposal` response ([`sdk.gen.ts`](../web/src/api/sdk.gen.ts) lines 7956-7973 and 8020).
 
 | Operation | Body |
 |---|---|

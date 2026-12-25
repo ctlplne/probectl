@@ -346,7 +346,7 @@ they connect to the tag.
 
 1. In **Capacity planning**, use **Recorded terms** to pick the upstream
    agreement. Its target is a tagged circuit or an interface, which are the
-   two target kinds ([`openapi.json`](../internal/control/openapi.json) line 45403).
+   two target kinds ([`openapi.json`](../internal/control/openapi.json) line 45413).
 2. Choose **Add selected agreement to claim**. The selection holds the agreement
    ID, its exact recorded revision and a time inside the carrier's completed
    billing period

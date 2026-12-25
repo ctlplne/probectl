@@ -689,7 +689,7 @@ target and sensor for your tenant, built from what the consumer read off the bus
 
 What you should see: an object with `items`, a list of results, and
 `collector_running`, which is `false` when no result consumer is wired
-([`resultview.go`](../internal/control/resultview.go) lines 381 to 396). Each
+([`resultview.go`](../internal/control/resultview.go) lines 380 to 395). Each
 item has `result_id`, `agent_id`, `type`, `target`, `success`, `duration_ms`,
 `metrics`, `attributes` and `observed_at`. A successful HTTP check
 shows `"success": true`. A failed probe is a result too, with `"success":
@@ -708,8 +708,8 @@ Two more places show the same progress:
   count ([`onboardingapi.go`](../internal/control/onboardingapi.go) lines 25,
   262 to 274 and the test `TestOnboardingProgressMilestonesExcludeToken`). The
   page suggests an Internet Control Message Protocol ([ICMP](glossary.md#icmp)) check of `127.0.0.1` as the first test
-  ([`OnboardingPage.tsx`](../web/src/routes/OnboardingPage.tsx) lines 163 to
-  164).
+  ([`OnboardingPage.tsx`](../web/src/routes/OnboardingPage.tsx) lines 164 to
+  165).
 - **The journey budget.** The web journey test for this path asserts at most
   seven pointer interactions and at most 15 minutes of active time on a healthy
   reference Compose stack. It records four pointer interactions plus the shell

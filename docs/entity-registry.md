@@ -256,7 +256,7 @@ later than the binding time
 ([`pathentities.go:36-51`](../internal/control/pathentities.go)).
 The control plane reads its start time from [PostgreSQL](glossary.md#postgres)'s `clock_timestamp()`,
 the same clock family that dates the assignment, before it runs the trace
-([`paths.go:184-189`](../internal/control/paths.go), completion at `212-218`). Earlier rounds keep their
+([`paths.go:185-190`](../internal/control/paths.go), completion at `212-218`). Earlier rounds keep their
 raw history and never join current identity.
 
 One context per destination holds in storage: `entity_path_targets` is keyed by
@@ -268,7 +268,7 @@ Three more path-binding rules:
 
 - Discovery takes a row lock on the test before it starts, so a concurrent
   retarget cannot slip through
-  ([`paths.go:186`](../internal/control/paths.go)).
+  ([`paths.go:187`](../internal/control/paths.go)).
 - Editing a test's target releases its old binding in the same transaction
   ([`0136_entity_registry.sql:44-60`](../migrations/0136_entity_registry.sql)).
 - A `noop` test with no target gets a metadata context only, with no path
@@ -423,7 +423,7 @@ says an outcome is never proof of packet loss or an upstream cause.
 After a successful [SNMP](glossary.md#snmp) (Simple Network Management Protocol) poll and raw metric publish, the
 device collector sends the configured target address, `sysName`, each
 interface's `ifIndex`, `ifName`, `ifDescr` and interface addresses, in batches
-of at most 64 ([`entity_client.go:127`](../internal/agent/entity_client.go),
+of at most 64 ([`entity_client.go:126`](../internal/agent/entity_client.go),
 [`entity_evidence.go:213`](../internal/device/entity_evidence.go)).
 `sysName` is at most 1024 bytes, valid UTF-8 with no control characters
 ([`observation.go:173-178`](../internal/entity/observation.go)). `sysDescr` has the same 1024-byte bound
@@ -458,7 +458,7 @@ are in [Canonical entity evidence](#canonical-entity-evidence). The other timers
 | Pending fault older than 6 days | The next failure gets a fresh fault UUID, so a continuing outage is a new event | [`entity_evidence.go:33,147-151`](../internal/device/entity_evidence.go), [`flow/entity_evidence.go:229`](../internal/flow/entity_evidence.go) |
 
 The certificate renews at two thirds of its lifetime
-([`identity.go:620`](../internal/agent/identity.go)). A renewal failure leaves
+([`identity.go:660`](../internal/agent/identity.go)). A renewal failure leaves
 raw telemetry running and the canonical joins expire.
 
 ### Faults
@@ -485,7 +485,7 @@ The control plane exposes `probectl_entity_evidence_batches_total` with
 outcomes `accepted`, `partial`, `unresolved` and `rejected`, and
 `probectl_entity_evidence_observations_total` with `accepted` and
 `unresolved`. They have no tenant, address, agent or entity labels
-([`server.go:219-227`](../internal/agenttransport/server.go)). The agent
+([`server.go:222-230`](../internal/agenttransport/server.go)). The agent
 counters are `probectl_agent_entity_evidence_accepted_total`, `_unresolved_total`,
 `_errors_total` and `_queue_drops_total`
 ([`metrics.go:134-137`](../internal/agent/metrics/metrics.go)).

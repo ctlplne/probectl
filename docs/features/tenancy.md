@@ -33,17 +33,17 @@ repository shows it three ways:
   ([`tenancy.go:150`](../../internal/tenancy/tenancy.go)).
 - The deployment profile `PROBECTL_DEPLOYMENT_PROFILE` takes `single`,
   `multi-tenant` or `regulated`, and `single` is the default
-  ([`config.go:1170`](../../internal/config/config.go)). The profile does not
+  ([`config.go:1175`](../../internal/config/config.go)). The profile does not
   pick a different storage path. It sets the defaults for the [ClickHouse](../glossary.md#clickhouse) and bus
   protections: off under `single`, on under the other two
-  ([`config.go:1171-1172`](../../internal/config/config.go),
-  [`config.go:1376-1386`](../../internal/config/config.go)). The [Postgres](../glossary.md#postgres)
+  ([`config.go:1176-1177`](../../internal/config/config.go),
+  [`config.go:1382-1392`](../../internal/config/config.go)). The [Postgres](../glossary.md#postgres)
   row-security boot check (`AssertIsolationPosture`) runs in every profile
   ([`builders.go:188`](../../cmd/probectl-control/builders.go)). A separate
   login-role check (`AssertLoginRolePosture`,
   [`posture.go:56-62`](../../internal/tenancy/posture.go)) can be relaxed only
   by the explicit, dangerous override `PROBECTL_DANGEROUS_ALLOW_SUPERUSER_DB`
-  ([`config.go:1204`](../../internal/config/config.go)). [Configuration](../configuration.md)
+  ([`config.go:1209`](../../internal/config/config.go)). [Configuration](../configuration.md)
   lists both keys.
 - A control plane that runs `single` refuses to start once Postgres holds more
   than one tenant, unless you turn the ClickHouse protections on yourself
@@ -77,7 +77,7 @@ own way:
 | Postgres (state) | Every tenant-owned table carries a non-null `tenant_id` and has `FORCE ROW LEVEL SECURITY` (row-level security, or [RLS](../glossary.md#rls)) with a `tenant_isolation` policy that matches the session's tenant. `FORCE` binds the table owner too. | [`0002_tenancy_core.sql:61-100`](../../migrations/0002_tenancy_core.sql) |
 | Postgres (access path) | `InTenant` assumes the non-superuser role `probectl_app` and sets the tenant for the transaction. No tenant in context returns `ErrNoTenant`. | [`tenancy.go:33-67`](../../internal/tenancy/tenancy.go), [`tenancy.go:150`](../../internal/tenancy/tenancy.go) |
 | Postgres (boot check) | At startup the control plane checks, inside a real `probectl_app` transaction, that the role is neither superuser nor `BYPASSRLS`, and that every table with a `tenant_id` column forces row security. A violation stops the start. | [`posture.go:35-62`](../../internal/tenancy/posture.go), [`builders.go:188`](../../cmd/probectl-control/builders.go) |
-| ClickHouse (events) | `tenant_id` leads the partition key. Under `multi-tenant` and `regulated`, tenant scoping on reads is on by default for every plane (`WithTenantScoping`). The row policy and reader login are described in [How each store enforces isolation](../isolation.md#how-each-store-enforces-isolation). | [`clickhouse.go:47`](../../internal/store/flowstore/clickhouse.go), [`clickhouse.go:374-379`](../../internal/store/flowstore/clickhouse.go), [`config.go:1376`](../../internal/config/config.go) |
+| ClickHouse (events) | `tenant_id` leads the partition key. Under `multi-tenant` and `regulated`, tenant scoping on reads is on by default for every plane (`WithTenantScoping`). The row policy and reader login are described in [How each store enforces isolation](../isolation.md#how-each-store-enforces-isolation). | [`clickhouse.go:47`](../../internal/store/flowstore/clickhouse.go), [`clickhouse.go:374-379`](../../internal/store/flowstore/clickhouse.go), [`config.go:1382`](../../internal/config/config.go) |
 | Siloed Postgres | A per-tenant schema. Row security is recreated there as `FORCE` plus a `RESTRICTIVE` guard tied to the schema's tenant, so a stray permissive policy cannot open it. The boot check scans every schema. | [`planner.go:75-101`](../../ee/silo/planner.go), [`posture.go:164-175`](../../internal/tenancy/posture.go) |
 | Bus (message pipe) | A siloed tenant's topics sit in a namespace: `TopicFor("t-acme", "probectl.network.results")` gives `probectl.t-acme.network.results`. An invalid namespace is an error, never a fall back to the shared topic. | [`bus.go:302-322`](../../internal/bus/bus.go), [`isolation.go:151`](../../internal/tenancy/isolation.go) |
 | Object store | A siloed or hybrid tenant's artifacts use the key prefix `silo/<tenant-id>`. A pooled tenant keeps `tenant/<id>/`. | [`isolation.go:159-162`](../../internal/tenancy/isolation.go) |
@@ -275,7 +275,7 @@ operator, a tenant, a reason and a scope, and it carries an
 consents to it, and each access is written to the provider audit stream before
 data is returned ([`provider.go:21-23`](../../ee/provider/provider.go)). The
 maximum lifetime is `PROBECTL_PROVIDER_BREAKGLASS_MAX_TTL_MINUTES`
-([`config.go:1576`](../../internal/config/config.go)); the request, consent and
+([`config.go:1583`](../../internal/config/config.go)); the request, consent and
 audit steps are on the [provider plane page](../provider-plane.md#break-glass-the-only-path-to-tenant-telemetry).
 
 Without the `provider_plane` license feature, the handler is never attached
@@ -306,8 +306,8 @@ exported by the operator and not sent anywhere by probectl. See
   row-security boot check never turns off (the login-role check has the override named above). `single` with several tenants is refused at boot,
   and the `multi-tenant` profile adds stricter requirements, such as durable
   stores and verified Transport Layer Security ([TLS](../glossary.md#tls)) to the datastores
-  ([`config.go:1735-1739`](../../internal/config/config.go),
-  [`config.go:1996-2011`](../../internal/config/config.go)).
+  ([`config.go:1742-1746`](../../internal/config/config.go),
+  [`config.go:2003-2018`](../../internal/config/config.go)).
 - Residency, schema upgrades across silos and the object-store namespace limits
   belong to the isolation page; this page does not repeat them.
 - When a tenant cannot be established, a path returns nothing. Empty results are

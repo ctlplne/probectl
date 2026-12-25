@@ -382,14 +382,14 @@ is in [Configuration](configuration.md#sso--rbac).
 **Sessions.** The session cookie is `probectl_session`, `HttpOnly`,
 `SameSite=Lax`, and `Secure` when the process or its edge serves Transport Layer Security ([TLS](glossary.md#tls))
 ([`manager.go`](../internal/auth/manager.go) lines 226-236,
-[`config.go`](../internal/config/config.go) line 2388). The browser holds an
+[`config.go`](../internal/config/config.go) line 2400). The browser holds an
 opaque token and the database holds a keyed hash. A session rotates when the
 person's permissions change.
 
 **Multi-factor authentication** comes from the provider. The control plane reads
 the ID token (the signed proof of login that the provider returns) and its `amr`
 and `acr` claims (the authentication-method and authentication-context claims, which say how the person proved who they are), and sets one flag
-([`oidc.go`](../internal/auth/oidc.go) lines 173 and 192-232). It runs no second
+([`oidc.go`](../internal/auth/oidc.go) lines 186 and 205-245). It runs no second
 factor of its own for tenant users. `PROBECTL_REQUIRE_MFA` refuses sessions
 without the flag. Failed logins count against `PROBECTL_AUTH_RATE_*`.
 
@@ -452,7 +452,7 @@ Rotation runs on its own once `identity.server` is set in the agent
 configuration ([Rotation](agent/enrollment.md#rotation)). Watch the agent log
 for `agent SVID rotated` and for `identity rotation FAILED`, which means the
 agent retries and its identity is refused once it expires
-([`identity.go`](../internal/agent/identity.go) lines 602-606). Each renewal
+([`identity.go`](../internal/agent/identity.go) lines 642-646). Each renewal
 appends the audit action `agent.identity.rotated`. There is no agent
 self-update: the control plane plans and verifies waves, and your orchestrator
 pushes the new version.

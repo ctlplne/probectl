@@ -136,7 +136,7 @@ When the fetches happen:
 - Each request is an [HTTP](glossary.md#http) (Hypertext Transfer Protocol) GET with a 15-second client timeout
   ([`intelsource.go:81`](../internal/opendata/intelsource.go)). The client
   honors `HTTPS_PROXY` and `NO_PROXY`
-  ([`tls.go:191`](../internal/crypto/tls.go)).
+  ([`tls.go:212`](../internal/crypto/tls.go)).
 - A feed that answers with anything but 200 counts as a failed fetch
   ([`intelsource.go:57-59`](../internal/opendata/intelsource.go)).
 

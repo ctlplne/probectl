@@ -197,7 +197,7 @@ probectl never calls out by default. The outbound fetch exists only once someone
 turned the feeds on, in the console or with `PROBECTL_OUTAGE_FEEDS_ENABLED`; the
 default is in
 [Configuration](configuration.md#collective-internet-outage-view)
-([`config.go:1555`](../internal/config/config.go),
+([`config.go:1562`](../internal/config/config.go),
 [`outageapi.go:37-45`](../internal/control/outageapi.go),
 `TestBuildOutageGating` in [`outageapi_test.go:55-76`](../internal/control/outageapi_test.go)).
 This is the registered no-phone-home claim; see [Guardrails](guardrails.md#g7-2--no-phone-home-ever).
@@ -220,7 +220,7 @@ an ASN is configured on its own. `PROBECTL_FLOW_ENRICH_ASN` registers the Team
 Cymru source, which sends a [DNS](glossary.md#dns) query for each failing peer IP through the system
 resolver ([`enrichment.go:84-86`](../internal/control/enrichment.go),
 [`cymru.go:51`, `91`, `133-134`](../internal/opendata/cymru.go)). It is off by
-default ([`config.go:1353`](../internal/config/config.go)). To resolve scope with
+default ([`config.go:1359`](../internal/config/config.go)). To resolve scope with
 no egress, use the file-based source `PROBECTL_FLOW_ENRICH_ASN_FILE`
 ([`enrichment.go:76`](../internal/control/enrichment.go)) or a geo database;
 both read local files. The enrichment keys are in
@@ -352,13 +352,13 @@ not repeat them.
 
 | Key | What it controls | Read at |
 | --- | --- | --- |
-| `PROBECTL_OUTAGE_ENABLED` | The local engine | [`config.go:1554`](../internal/config/config.go) |
-| `PROBECTL_OUTAGE_FEEDS_ENABLED` | The opt-in public feeds | [`config.go:1555`](../internal/config/config.go) |
-| `PROBECTL_OUTAGE_FEEDS` | Which feeds load | [`config.go:1556`](../internal/config/config.go), [`feeds.go:59-62`](../internal/outage/feeds.go) |
-| `PROBECTL_OUTAGE_REFRESH` | Refresh interval | [`config.go:1557`](../internal/config/config.go) |
-| `PROBECTL_OUTAGE_RETENTION` | Event retention | [`config.go:1558`](../internal/config/config.go) |
-| `PROBECTL_OUTAGE_MIRROR` | Feed mirror | [`config.go:1560`](../internal/config/config.go) |
-| `PROBECTL_OUTAGE_RADAR_TOKEN` | Radar token ([redacted in support bundles](../cmd/probectl-control/support.go)) | [`config.go:1559`](../internal/config/config.go) |
+| `PROBECTL_OUTAGE_ENABLED` | The local engine | [`config.go:1561`](../internal/config/config.go) |
+| `PROBECTL_OUTAGE_FEEDS_ENABLED` | The opt-in public feeds | [`config.go:1562`](../internal/config/config.go) |
+| `PROBECTL_OUTAGE_FEEDS` | Which feeds load | [`config.go:1563`](../internal/config/config.go), [`feeds.go:59-62`](../internal/outage/feeds.go) |
+| `PROBECTL_OUTAGE_REFRESH` | Refresh interval | [`config.go:1564`](../internal/config/config.go) |
+| `PROBECTL_OUTAGE_RETENTION` | Event retention | [`config.go:1565`](../internal/config/config.go) |
+| `PROBECTL_OUTAGE_MIRROR` | Feed mirror | [`config.go:1567`](../internal/config/config.go) |
+| `PROBECTL_OUTAGE_RADAR_TOKEN` | Radar token ([redacted in support bundles](../cmd/probectl-control/support.go)) | [`config.go:1566`](../internal/config/config.go) |
 | `PROBECTL_FLOW_ENRICH_ASN` and the other `PROBECTL_FLOW_ENRICH_*` sources | Scope resolution; see [Open-data enrichment](configuration.md#open-data-enrichment) | [`enrichment.go:31-34`](../internal/control/enrichment.go) |
 
 ## Worked example: AS64500 goes dark

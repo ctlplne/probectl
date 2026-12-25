@@ -257,7 +257,7 @@ only when the same router peer previously announced that prefix from a
 different origin (`bmp.go:937-946`). The listener does not run the hijack,
 leak or RPKI rules. The incident consumer drops `route_observation` events, so
 a router re-sending its whole table cannot open incidents
-([`incidents.go:618-625`](../internal/control/incidents.go)).
+([`incidents.go:625-632`](../internal/control/incidents.go)).
 The route decoder consumes the entire BGP path-attribute block before it emits
 any announcement. A truncated attribute after a valid AS_PATH invalidates the
 whole UPDATE; a partial route is never published ([`bmp.go`](../internal/bgp/bmp.go)).
@@ -270,7 +270,7 @@ Both sources publish to the bus, and the control plane does not trust either
 one's claim. The incident consumer and the topology consumer both call
 `bindBGPEventAuthenticatedTenant`
 ([`bgp_tenant.go:34-58`](../internal/control/bgp_tenant.go);
-[`incidents.go:613`](../internal/control/incidents.go);
+[`incidents.go:620`](../internal/control/incidents.go);
 [`topologyapi.go:629`](../internal/control/topologyapi.go)). It works as
 follows.
 
@@ -393,7 +393,7 @@ in [Deploying BGP monitoring](bgp-deploy.md). The BMP listener suppresses an
 unchanged route from the same peer; its key `PROBECTL_BMP_EVENT_SUPPRESSION`
 and default are in [Configuration](configuration.md#bgp-routing-intelligence). The control plane
 forwards confirmed events to your [SIEM](glossary.md#siem) (security information and event management)
-(`incidents.go:626-631`).
+(`incidents.go:633-638`).
 
 ## What probectl promises
 

@@ -95,7 +95,7 @@ The first call needs no credential. The second reads `PROBECTL_API_TOKEN` and
 ([`cli.go:69-92`](../../internal/cli/cli.go)); mint a token as
 [Getting started, step 2](../getting-started.md#step-2-mint-the-first-api-token)
 shows. On a fresh install `/v1/results/latest` returns an empty `items`
-list until a sensor reports ([`resultview.go:382`](../../internal/control/resultview.go)).
+list until a sensor reports ([`resultview.go:381`](../../internal/control/resultview.go)).
 
 ## Where it is delivered
 

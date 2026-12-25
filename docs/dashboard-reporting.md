@@ -302,7 +302,7 @@ grants nothing.
 
 | Code | When | Evidence |
 | --- | --- | --- |
-| `400` | Malformed JSON, an unknown field or trailing data | [`v1.go`](../internal/control/v1.go) lines 936-948 |
+| `400` | Malformed JSON, an unknown field or trailing data | [`v1.go`](../internal/control/v1.go) lines 939-951 |
 | `413` | A body above its cap; a manifest above 64 KiB | [`dashboardreporting.go`](../internal/control/dashboardreporting.go) lines 36 and 541 |
 | `422` | A validation failure: bounds, duplicate names, kinds, versions, missing destination | [`errors.go`](../internal/control/errors.go) line 46 |
 | `404` | The object is missing, private or in another tenant. All three look the same | [`dashboard_report_download.go`](../internal/control/dashboard_report_download.go) lines 222 and 236 |
@@ -568,7 +568,7 @@ When a schedule delivers by email, this is what leaves:
   ([Configuration](configuration.md)). The sender dials it, and requires
   STARTTLS (the command that upgrades a plain SMTP connection to [TLS](glossary.md#tls)) or implicit TLS, with a validated certificate before any
   credential or message byte is sent
-  ([`channel.go`](../internal/alert/channel.go) lines 199-236). A relay without
+  ([`channel.go`](../internal/alert/channel.go) lines 206-243). A relay without
   STARTTLS is refused.
 - **After the relay:** probectl cannot control how the relay and the
   recipient's mail system store or forward the message. The body inside the
@@ -576,8 +576,8 @@ When a schedule delivers by email, this is what leaves:
   report itself.
 
 Before every send, the supervisor rechecks the owner's current grants and the
-complete body digest, then writes `dashboard.report_email_attempt` (line 180); after a
-successful send it writes `dashboard.report_email_sent` (line 222)
+complete body digest, then writes `dashboard.report_email_attempt` (line 187); after a
+successful send it writes `dashboard.report_email_sent` (line 229)
 ([`report_email_delivery.go`](../internal/control/report_email_delivery.go)
 lines 195-262). A failed send retries after one minute, doubling per attempt
 up to one hour (lines 94-95). The inbox keeps the immutable artifact the whole

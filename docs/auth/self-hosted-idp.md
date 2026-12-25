@@ -12,8 +12,8 @@
 The control plane fetches the issuer's discovery document, then the
 `token_endpoint` and `jwks_uri` that document names, which may sit on other hosts.
 The code treats that fetched content as untrusted and sends every call through one
-outbound client ([`oidc.go:27-30`](../../internal/auth/oidc.go),
-[`oidc.go:127-131`](../../internal/auth/oidc.go)). The rule that telemetry stays on
+outbound client ([`oidc.go:29-32`](../../internal/auth/oidc.go),
+[`oidc.go:140-144`](../../internal/auth/oidc.go)). The rule that telemetry stays on
 your network is [G7-2, no phone-home](../guardrails.md#g7-2--no-phone-home-ever).
 
 OIDC is a login layer on top of OAuth 2.0, the standard protocol for delegated
@@ -27,15 +27,15 @@ plane reads these claims from the ID token and nothing else:
 
 | Claim | Used for | Code |
 | --- | --- | --- |
-| `sub` and the verified `iss` | The stable account key (see [How a login is matched to an account](#how-a-login-is-matched-to-an-account)) | [`oidc.go:145-175`](../../internal/auth/oidc.go) |
-| `email`, `email_verified` | Matching and creating the account; a login with no email is refused | [`oidc.go:145-175`](../../internal/auth/oidc.go), [`auth.go:860-863`](../../internal/control/auth.go) |
-| `name`, else `preferred_username` | Display name | [`oidc.go:159-162`](../../internal/auth/oidc.go) |
-| `zoneinfo`, `locale` | The session's time zone and language | [`oidc.go:150-151`](../../internal/auth/oidc.go) |
-| `amr`, `acr` | The `mfa` flag (see [Multi-factor flag](#multi-factor-flag)) | [`oidc.go:178-230`](../../internal/auth/oidc.go) |
+| `sub` and the verified `iss` | The stable account key (see [How a login is matched to an account](#how-a-login-is-matched-to-an-account)) | [`oidc.go:158-188`](../../internal/auth/oidc.go) |
+| `email`, `email_verified` | Matching and creating the account; a login with no email is refused | [`oidc.go:158-188`](../../internal/auth/oidc.go), [`auth.go:860-863`](../../internal/control/auth.go) |
+| `name`, else `preferred_username` | Display name | [`oidc.go:172-175`](../../internal/auth/oidc.go) |
+| `zoneinfo`, `locale` | The session's time zone and language | [`oidc.go:163-164`](../../internal/auth/oidc.go) |
+| `amr`, `acr` | The `mfa` flag (see [Multi-factor flag](#multi-factor-flag)) | [`oidc.go:191-243`](../../internal/auth/oidc.go) |
 | `nonce` | Compared with the value minted at login | [`auth.go:867-874`](../../internal/control/auth.go) |
 
 The code reads no `groups` claim and turns no claim into a role
-([`oidc.go:145-155`](../../internal/auth/oidc.go) is the whole claim struct).
+([`oidc.go:158-168`](../../internal/auth/oidc.go) is the whole claim struct).
 A claim is a snapshot minted at sign-in, so a group revoked at the IdP would
 keep working until the next login. Roles come from one of two places instead:
 
@@ -68,7 +68,7 @@ Code Exchange, defined in RFC 7636, an Internet standards document). Each step n
 2. **Authorize.** The redirect carries the `state`, the `nonce`, and a
    `code_challenge` with `code_challenge_method=S256`. The control plane keeps
    the random `code_verifier` in the PKCE cookie and sends only its [SHA-256](../glossary.md#sha-256)
-   challenge to the IdP ([`oidc.go:113-119`](../../internal/auth/oidc.go)).
+   challenge to the IdP ([`oidc.go:126-132`](../../internal/auth/oidc.go)).
 3. **Return.** The IdP redirects the browser to `GET /auth/callback` with a
    one-time `code`. The callback compares `state` with its cookie in constant
    time, and refuses a login with a missing PKCE cookie
@@ -78,7 +78,7 @@ Code Exchange, defined in RFC 7636, an Internet standards document). Each step n
    is the one-time code at the IdP.
 4. **Exchange.** The control plane sends the code and the verifier to the IdP's
    token endpoint, then verifies the ID token: signature, issuer, audience equal
-   to the client id, and expiry ([`oidc.go:121-141`](../../internal/auth/oidc.go)).
+   to the client id, and expiry ([`oidc.go:134-154`](../../internal/auth/oidc.go)).
    An IdP that enforces PKCE refuses a code redeemed without the verifier.
    probectl sends the S256 challenge and the verifier on every login.
 5. **Replay check.** The token's `nonce` must equal the nonce cookie. A mismatch
@@ -149,17 +149,17 @@ request from a session without the flag ([`auth.go:654-659`](../../internal/cont
 | Rule | Enforced by | Proof |
 | --- | --- | --- |
 | The issuer and the redirect URL are absolute `https://` URLs with a host, no credentials and no fragment. | `validateOIDCHTTPSURL` ([`auth.go:289-294`](../../internal/control/auth.go)), called for the deployment IdP ([`auth.go:237-251`](../../internal/control/auth.go)) and for tenant IdPs on save. | read |
-| `${issuer}/.well-known/openid-configuration` is reachable from the control plane. The issuer in the document must match the configured issuer. | go-oidc's `NewProvider`, called at [`oidc.go:89`](../../internal/auth/oidc.go). | Library behavior; no probectl test names it. |
-| The ID token's audience is the client id. | `oidc.Config{ClientID}` ([`oidc.go:105`](../../internal/auth/oidc.go)). | `TestOIDCProviderRejectsWrongAudience` |
+| `${issuer}/.well-known/openid-configuration` is reachable from the control plane. The issuer in the document must match the configured issuer. | go-oidc's `NewProvider`, called at [`oidc.go:102`](../../internal/auth/oidc.go). | Library behavior; no probectl test names it. |
+| The ID token's audience is the client id. | `oidc.Config{ClientID}` ([`oidc.go:118`](../../internal/auth/oidc.go)). | `TestOIDCProviderRejectsWrongAudience` |
 | The IdP honors PKCE `S256` and returns the `nonce`. | The control plane sends both on every login. | Callback tests above |
 | The ID token carries a non-empty `email`. | [`auth.go:860-863`](../../internal/control/auth.go). | read |
-| Scopes: default `openid`, `email`, `profile`. A tenant IdP may set up to 16 and must include `openid`. | [`oidc.go:93-96`](../../internal/auth/oidc.go), [`auth.go:272-287`](../../internal/control/auth.go). | read |
+| Scopes: default `openid`, `email`, `profile`. A tenant IdP may set up to 16 and must include `openid`. | [`oidc.go:106-109`](../../internal/auth/oidc.go), [`auth.go:272-287`](../../internal/control/auth.go). | read |
 | RSA public keys in the IdP's JWKS (JSON Web Key Set) have a modulus of at most 4096 bits. | The `go-jose` dependency refuses larger keys, for [GHSA-mgcc-cww5-fp2q](https://github.com/go-jose/go-jose/security/advisories/GHSA-mgcc-cww5-fp2q). | [`TestOIDCJWKParsingBoundsRSAModulus`](../../internal/auth/oidc_jwk_limits_test.go) |
 | Behind a branded customer host, the redirect URL's path is exactly `/auth/callback`, with no query, on the same host and port as the request. | `customerCallbackMatches` ([`auth.go:301-317`](../../internal/control/auth.go)). | read |
 
 The redirect URL you register at the IdP must equal
 `PROBECTL_OIDC_REDIRECT_URL` byte for byte, because the control plane sends it in
-the authorization request ([`oidc.go:98-104`](../../internal/auth/oidc.go)).
+the authorization request ([`oidc.go:111-117`](../../internal/auth/oidc.go)).
 
 ## Where the IdP may live
 
@@ -170,7 +170,7 @@ Two kinds of IdP exist, and they are reached differently on purpose.
 | Set by | The operator: `PROBECTL_OIDC_ISSUER`, `PROBECTL_OIDC_CLIENT_ID`, `PROBECTL_OIDC_CLIENT_SECRET`, `PROBECTL_OIDC_REDIRECT_URL`, `PROBECTL_OIDC_CA_FILE` | A tenant admin: **Admin & Settings → Identity & access → Your own login: OpenID Connect**, `PUT /v1/identity/settings`, or `probectl identity set-settings` |
 | Used when | No enabled tenant row exists | An enabled tenant row exists; it wins for that tenant |
 | Address it may have | In-cluster [DNS](../glossary.md#dns), RFC1918 (private), or loopback | A public address only |
-| Outbound client | `DeploymentIDPClient`: verified TLS, optional [CA](../glossary.md#ca) bundle ([`oidc.go:63-65`](../../internal/auth/oidc.go)) | `GuardedHTTPClient`: verified TLS plus a dialer that refuses reserved addresses ([`oidc.go:39`](../../internal/auth/oidc.go)) |
+| Outbound client | `DeploymentIDPClient`: verified TLS, optional [CA](../glossary.md#ca) bundle ([`oidc.go:68-78`](../../internal/auth/oidc.go)) | `GuardedHTTPClient`: verified TLS plus a dialer that refuses reserved addresses ([`oidc.go:41`](../../internal/auth/oidc.go)) |
 | Permission | Not applicable | `directory.read` to read, `directory.write` to write ([`v1.go:233-234`](../../internal/control/v1.go)) |
 
 The tenant IdP is tenant input, so every call to it (discovery, keys, code
@@ -180,7 +180,7 @@ resolved address is loopback, link-local, metadata, private, carrier-grade NAT
 (CGNAT), unspecified or multicast, and it re-checks every redirect hop. If a
 proxy is selected, tenant IdP hostnames fail closed because the proxy can
 resolve them differently; a direct `NO_PROXY` route stays dial-guarded
-([`oidc.go:27-39`](../../internal/auth/oidc.go)). The proof is
+([`oidc.go:29-41`](../../internal/auth/oidc.go)). The proof is
 [`oidc_ssrf_test.go`](../../internal/auth/oidc_ssrf_test.go). The control plane
 resolves the tenant row first, then falls back
 ([`auth.go:209-251`](../../internal/control/auth.go)):
@@ -237,14 +237,14 @@ The control plane verifies the IdP's TLS certificate. No code path sets
 For a private [CA](../glossary.md#ca), set `PROBECTL_OIDC_CA_FILE` to a PEM bundle
 ([Configuration](../configuration.md)). The bundle replaces the system roots for
 the deployment IdP connection only. A missing or certificate-less bundle refuses
-startup ([`config.go:2105-2108`](../../internal/config/config.go),
+startup ([`config.go:2112-2115`](../../internal/config/config.go),
 [`tls.go:110-126`](../../internal/crypto/tls.go)). A tenant IdP never uses this
-key ([`oidc.go:55-65`](../../internal/auth/oidc.go)).
+key ([`oidc.go:57-78`](../../internal/auth/oidc.go)).
 
 Without the key, the system trust store applies. On Linux, `SSL_CERT_FILE` points
 Go at a bundle and the system certificate directories still load, so public
 endpoints stay verifiable. The shipped compose files use that route
-([`dex-demo.yml:22-26`](../../deploy/compose/dex-demo.yml)), and the [Helm](../glossary.md#helm) chart
+([`dex-demo.yml:17-22`](../../deploy/compose/dex-demo.yml)), and the [Helm](../glossary.md#helm) chart
 exposes it as `control.trustBundle.existingConfigMap`
 ([Helm README](../../deploy/helm/README.md#private-ca-for-the-identity-provider-database-siem-or-cmdb)).
 The Helm chart has no value for `PROBECTL_OIDC_CA_FILE` itself.
@@ -265,13 +265,8 @@ tests and demos, not for a production directory.
 | [`scripts/ci_dex.sh`](../../scripts/ci_dex.sh) | Starts Dex under a throwaway CA for the integration tests. |
 
 The Compose README has the walkthrough
-([Compose README](../../deploy/compose/README.md#local-demo-login-dex-overlay)). The
-header of `dex-demo.yml` says to bring the stack up as a whole, with `make
-compose-prod-up` or `docker compose ... up -d` and no service name, because `up -d
-control` alone leaves Dex attached to a deleted network namespace and every login
-fails ([`dex-demo.yml:7-11`](../../deploy/compose/dex-demo.yml)). The command below
-follows that header. The Compose README's command names `dex control`, which also
-recreates both services.
+([Compose README](../../deploy/compose/README.md#local-demo-login-dex-overlay)). In
+short:
 
 ```sh
 export DEX_CLIENT_SECRET="$(openssl rand -hex 32)"
@@ -280,15 +275,19 @@ export DEX_DEMO_PASSWORD_HASH="$(htpasswd -bnBC 12 demo "$DEX_DEMO_PASSWORD" | c
 docker compose -f deploy/compose/probectl.yml -f deploy/compose/dex-demo.yml up -d
 ```
 
-The overlay sets the four keys on the control container
-([`dex-demo.yml:19-27`](../../deploy/compose/dex-demo.yml)):
+The overlay sets these keys on the control container
+([`dex-demo.yml:14-18`](../../deploy/compose/dex-demo.yml)):
 
 ```sh
 PROBECTL_OIDC_ISSUER=https://localhost:5556/dex
 PROBECTL_OIDC_CLIENT_ID=probectl-demo
 PROBECTL_OIDC_CLIENT_SECRET=$DEX_CLIENT_SECRET
 PROBECTL_OIDC_REDIRECT_URL=https://localhost:8443/auth/callback
+PROBECTL_OIDC_CONNECT_ADDR=dex:5556
 ```
+
+The last one is for this stack alone: a browser finds Dex at `localhost`, and the
+control plane finds it at the name of its container.
 
 For a [Kubernetes](../glossary.md#kubernetes) install, set the chart's `oidc.issuer`, `oidc.clientId`,
 `oidc.clientSecret` and `oidc.redirectUrl`
@@ -351,7 +350,7 @@ their defaults.
 | `PROBECTL_AUTH_MODE` | Must be `session` for OIDC login. |
 | `PROBECTL_OIDC_ISSUER`, `PROBECTL_OIDC_CLIENT_ID`, `PROBECTL_OIDC_CLIENT_SECRET`, `PROBECTL_OIDC_REDIRECT_URL` | The deployment IdP. |
 | `PROBECTL_OIDC_CA_FILE` | Private CA for the deployment IdP. |
-| `PROBECTL_SESSION_HMAC_KEY` | Required whenever `PROBECTL_AUTH_MODE` is `session`, with or without OIDC ([`config.go:1681`](../../internal/config/config.go), [`config.go:2302-2313`](../../internal/config/config.go)). `session` is the default mode ([`config.go:1444`](../../internal/config/config.go)). |
+| `PROBECTL_SESSION_HMAC_KEY` | Required whenever `PROBECTL_AUTH_MODE` is `session`, with or without OIDC ([`config.go:1688`](../../internal/config/config.go), [`config.go:2314-2325`](../../internal/config/config.go)). `session` is the default mode ([`config.go:1450`](../../internal/config/config.go)). |
 | `PROBECTL_DEPLOYMENT_PROFILE` | Decides whether the deployment IdP may create accounts. |
 | `PROBECTL_REQUIRE_MFA` | Refuses every authenticated request from a session without the `mfa` flag, including routes that need no permission ([`auth.go:654-659`](../../internal/control/auth.go)). |
 | `PROBECTL_ENVELOPE_KEY` | Seals a tenant IdP's client secret. |

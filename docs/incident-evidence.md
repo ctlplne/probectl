@@ -27,11 +27,11 @@ Each producer maps its own event onto a signal and calls the correlator. These a
 
 | Producer | Plane | Kind | Mapped in |
 | --- | --- | --- | --- |
-| Alert firing or resolved | `network` (`device` for trap and path-error rules, `flow` for saved-query rules) | `alert.firing`, `alert.resolved` | [`incidents.go`](../internal/control/incidents.go) lines 399-437 |
+| Alert firing or resolved | `network` (`device` for trap and path-error rules, `flow` for saved-query rules) | `alert.firing`, `alert.resolved` | [`incidents.go`](../internal/control/incidents.go) lines 406-444 |
 | Seasonal-baseline alert | `flow` | `alert.*` | [`alert_seasonal_incident.go`](../internal/control/alert_seasonal_incident.go) lines 190-193 |
 | Saved flow-field alert | `flow` | `alert.field_change` | [`alert_field_source.go`](../internal/control/alert_field_source.go) line 128 |
 | Distributed denial-of-service (DDoS) alert | `flow` | `alert.ddos_assessment` | [`alert_ddos_source.go`](../internal/control/alert_ddos_source.go) line 167 |
-| Border Gateway Protocol ([BGP](glossary.md#bgp)) event from the analyzer, read off the bus | `bgp` | `bgp.<event type>` | [`incidents.go`](../internal/control/incidents.go) lines 445-465 and 618-633 |
+| Border Gateway Protocol ([BGP](glossary.md#bgp)) event from the analyzer, read off the bus | `bgp` | `bgp.<event type>` | [`incidents.go`](../internal/control/incidents.go) lines 452-472 and 625-640 |
 | BGP visibility monitor | `bgp` | `bgp.visibility_*` | [`bgp_visibility_publish.go`](../internal/control/bgp_visibility_publish.go) lines 151-157 |
 | BGP Monitoring Protocol ([BMP](glossary.md#bmp)) session loss | `bgp` | `bgp.session_loss` | [`bmp_session_detection.go`](../internal/store/bmp_session_detection.go) lines 105-110 |
 | The route or path to a target changed | `network` | `path.change` | [`path_changes.go`](../internal/control/path_changes.go) lines 390-392 |
@@ -51,19 +51,19 @@ Each producer maps its own event onto a signal and calls the correlator. These a
 
 Two rules shape what a producer may send.
 
-- **No target and no prefix means no signal.** The correlator refuses a signal that has neither, and the error names the plane and kind ([`incident.go`](../internal/incident/incident.go) lines 198-216; [`correlator.go`](../internal/incident/correlator.go) line 281). Without a key the signal could never join anything and would open one incident of its own.
-- **A plain route announcement is not a signal.** The BGP consumer drops `ROUTE_OBSERVATION` events. Only genuine anomalies such as an origin change, a possible hijack or leak, or an RPKI-invalid route correlate ([`incidents.go`](../internal/control/incidents.go) lines 618-625).
+- **No target and no prefix means no signal.** The correlator refuses a signal that has neither, and the error names the plane and kind ([`incident.go`](../internal/incident/incident.go) lines 198-216; [`correlator.go`](../internal/incident/correlator.go) line 283). Without a key the signal could never join anything and would open one incident of its own.
+- **A plain route announcement is not a signal.** The BGP consumer drops `ROUTE_OBSERVATION` events. Only genuine anomalies such as an origin change, a possible hijack or leak, or an RPKI-invalid route correlate ([`incidents.go`](../internal/control/incidents.go) lines 625-632).
 
-A silenced alert stops both its notifications and its incident signal, while the series stays listed as firing ([`active.go`](../internal/alert/active.go) lines 20-22; [`engine.go`](../internal/alert/engine.go) lines 353-362 and 906-913). [Alerting](alerting.md) owns silences.
+A silenced alert stops both its notifications and its incident signal, while the series stays listed as firing ([`active.go`](../internal/alert/active.go) lines 20-22; [`engine.go`](../internal/alert/engine.go) lines 357-366 and 942-949). [Alerting](alerting.md) owns silences.
 
 ### How the correlator groups signals
 
-`Correlator.ingest` runs these steps for each signal ([`correlator.go`](../internal/incident/correlator.go) lines 265-337):
+`Correlator.ingest` runs these steps for each signal ([`correlator.go`](../internal/incident/correlator.go) lines 267-339):
 
-1. It refuses a signal with no tenant ID (lines 270-272) and one with no correlation key (line 281).
-2. It clamps an `OccurredAt` that lies more than five minutes in the future to the ingest time and logs a warning (lines 287-297). `MaxFutureSkew` is `5 * time.Minute` (line 36). A far-future time would otherwise stretch the incident's window and swallow unrelated later signals.
-3. It takes a per-tenant lock, and for the [Postgres](glossary.md#postgres) store a tenant-keyed advisory lock, so two replicas cannot both open an incident for one event (lines 311-330; [`incidents.go`](../internal/control/incidents.go) lines 368-375).
-4. It loads the tenant's active correlation overrides and skips any incident an operator excluded the signal from ([`correlator.go`](../internal/incident/correlator.go) lines 364-432).
+1. It refuses a signal with no tenant ID (lines 272-274) and one with no correlation key (line 283).
+2. It clamps an `OccurredAt` that lies more than five minutes in the future to the ingest time and logs a warning (lines 289-299). `MaxFutureSkew` is `5 * time.Minute` (line 38). A far-future time would otherwise stretch the incident's window and swallow unrelated later signals.
+3. It takes a per-tenant lock, and for the [Postgres](glossary.md#postgres) store a tenant-keyed advisory lock, so two replicas cannot both open an incident for one event (lines 311-330; [`incidents.go`](../internal/control/incidents.go) lines 375-382).
+4. It loads the tenant's active correlation overrides and skips any incident an operator excluded the signal from ([`correlator.go`](../internal/incident/correlator.go) lines 366-434).
 5. It joins the signal to an open incident of the same tenant when both tests pass ([`correlate.go`](../internal/incident/correlate.go) lines 18-47):
    - The signal is close in time. It may arrive up to one window before the incident started and up to one window after its last activity. `PROBECTL_INCIDENT_WINDOW` sets the window; [Configuration](configuration.md) holds the default.
    - The signal shares a target or prefix: the same target, an address inside the other's prefix (either direction), or overlapping prefixes ([`correlate.go`](../internal/incident/correlate.go) `targetsRelated`).
@@ -72,7 +72,7 @@ A silenced alert stops both its notifications and its incident signal, while the
 7. Two kinds of signal look further than the window:
    - **The end of an alert** joins the open incident that holds the alert, whether the test failed for five minutes or for five days. When a person has already resolved that incident, the recovery is only logged: good news alone opens no incident.
    - **A detection that comes back** joins its open incident for 24 hours after its last signal, when title and target are the same. A detector reports a steady caller about once an hour, and that is one incident, not one an hour ([`correlate.go`](../internal/incident/correlate.go) `repeats`).
-8. No match opens a new incident. An alert's incident is titled after its test and the newest error that test reported, in words: `checkout failing: nothing listens at 10.0.0.5:8080`. The error as the network library wrote it stays in the test's results. A rule other than the default `Test failing` stays named, as in `checkout failing (service down): connection refused`, so two rules on one test stay apart ([`alert_describe.go`](../internal/control/alert_describe.go)); other alerts name the rule and the target. An incident's severity is the highest severity among its signals ([`incident.go`](../internal/incident/incident.go) lines 59-67; [`correlator.go`](../internal/incident/correlator.go) line 616).
+8. No match opens a new incident. An alert's incident is titled after its test and the newest error that test reported, in words: `checkout failing: nothing listens at 10.0.0.5:8080`. The error as the network library wrote it stays in the test's results. A rule other than the default `Test failing` stays named, as in `checkout failing (service down): connection refused`, so two rules on one test stay apart ([`alert_describe.go`](../internal/control/alert_describe.go)); other alerts name the rule and the target. An incident's severity is the highest severity among its signals ([`incident.go`](../internal/incident/incident.go) lines 59-67; [`correlator.go`](../internal/incident/correlator.go) line 647).
 
 When a signal or an incident went through an authenticated entity lookup that could not resolve a device, the two join only if they carry the same resolved context and entity. A reused private address never joins them ([`correlate.go`](../internal/incident/correlate.go) lines 22-38).
 
@@ -98,7 +98,7 @@ The join is the payoff. A loss alert on `192.0.2.10` and a BGP possible-hijack o
 
 Every HTTPS result re-observes the same certificate, so an unchanged TLS finding on the same target is sent once an hour, not once per probe ([`finding_repeats.go`](../internal/control/finding_repeats.go)).
 
-The bus delivers events at least once, and analyzers re-run. So every signal carries a content fingerprint of its tenant, plane, kind, target, prefix, time, text and attributes, and an event already on the timeline changes nothing ([`incident.go`](../internal/incident/incident.go) lines 128-156; [`correlator.go`](../internal/incident/correlator.go) lines 684-690; [`store/incidents.go`](../internal/store/incidents.go) line 563).
+The bus delivers events at least once, and analyzers re-run. So every signal carries a content fingerprint of its tenant, plane, kind, target, prefix, time, text and attributes, and an event already on the timeline changes nothing ([`incident.go`](../internal/incident/incident.go) lines 128-156; [`correlator.go`](../internal/incident/correlator.go) lines 738-744; [`store/incidents.go`](../internal/store/incidents.go) line 563).
 
 ### How an incident ends
 
@@ -121,19 +121,19 @@ Every read of incident data is bounded, and the response says when it was cut. C
 | What is bounded | Cap | Where the response says so | Evidence |
 | --- | --- | --- | --- |
 | Signals returned for one incident | 500 | `signal_count` is the full durable count. `signals_truncated` is `true` and `signals_limit` is `500` when the list was cut. | [`incident.go`](../internal/incident/incident.go) line 34; [`store/incidents.go`](../internal/store/incidents.go) lines 238-280 |
-| Incidents in `GET /v1/incidents` | 500 | `effective_limit` and `truncated` | [`store/incidents.go`](../internal/store/incidents.go) line 130; [`incidents.go`](../internal/control/incidents.go) lines 641-661 |
-| Future-dated signal time | 5 minutes ahead of ingest | a warning in the server log | [`correlator.go`](../internal/incident/correlator.go) lines 36 and 287-297 |
+| Incidents in `GET /v1/incidents` | 500 | `effective_limit` and `truncated` | [`store/incidents.go`](../internal/store/incidents.go) line 130; [`incidents.go`](../internal/control/incidents.go) lines 648-668 |
+| Future-dated signal time | 5 minutes ahead of ingest | a warning in the server log | [`correlator.go`](../internal/incident/correlator.go) lines 38 and 289-299 |
 | Journal entries in one read | 200 | `truncated` and `limit` | [`incidentjournals.go`](../internal/store/incidentjournals.go) line 18 |
 | Journal entry body | 4,000 characters and 16,000 bytes | a validation error | [`incidentjournal.go`](../internal/control/incidentjournal.go) lines 28-30 and 176-179 |
 | Filters in a snapshot context | 24 filters, 512 bytes per value | a validation error | [`incidentshare.go`](../internal/control/incidentshare.go) lines 31-32 and 236-243 |
 
-The incident list also reports `correlation_running`. It is `false` when the correlator is off on this deployment, and an empty list then says nothing about health ([`incidents.go`](../internal/control/incidents.go) line 655).
+The incident list also reports `correlation_running`. It is `false` when the correlator is off on this deployment, and an empty list then says nothing about health ([`incidents.go`](../internal/control/incidents.go) line 662).
 
 ### Tenancy
 
-Incidents are tenant-owned. The `incidents` and `incident_signals` tables carry a `tenant_isolation` [RLS](glossary.md#rls) policy, which makes Postgres filter every query to the tenant's rows ([`0012_incidents.sql`](../migrations/0012_incidents.sql) lines 53-58), and every handler reads inside a tenant transaction (`inTenant`, for example [`incidents.go`](../internal/control/incidents.go) line 643). The correlator groups only one tenant's own signals: its store interface is tenant-parameterized, ingest refuses a signal with no tenant, and `AppendSignal` inserts the signal and updates last-seen, severity and count atomically inside the tenant transaction ([`correlator.go`](../internal/incident/correlator.go) lines 38-41, 270-272 and 364-421; [`correlate.go`](../internal/incident/correlate.go) lines 19-36). A foreign incident ID and a missing one return the same not-found error ([`store/incidents.go`](../internal/store/incidents.go) lines 229-233).
+Incidents are tenant-owned. The `incidents` and `incident_signals` tables carry a `tenant_isolation` [RLS](glossary.md#rls) policy, which makes Postgres filter every query to the tenant's rows ([`0012_incidents.sql`](../migrations/0012_incidents.sql) lines 53-58), and every handler reads inside a tenant transaction (`inTenant`, for example [`incidents.go`](../internal/control/incidents.go) line 650). The correlator groups only one tenant's own signals: its store interface is tenant-parameterized, ingest refuses a signal with no tenant, and `AppendSignal` inserts the signal and updates last-seen, severity and count atomically inside the tenant transaction ([`correlator.go`](../internal/incident/correlator.go) lines 40-43, 272-274 and 366-423; [`correlate.go`](../internal/incident/correlate.go) lines 19-36). A foreign incident ID and a missing one return the same not-found error ([`store/incidents.go`](../internal/store/incidents.go) lines 229-233).
 
-Operators resolve or reopen an incident with `PATCH /v1/incidents/{id}`; each change is audited as `incident.resolve` or `incident.reopen` ([`incidents.go`](../internal/control/incidents.go) lines 680-707). An operator detaches one falsely grouped signal with a correlation override, audited as `incident.correlation_override_create` and `incident.correlation_override_reverse` ([`incidents.go`](../internal/control/incidents.go) lines 755 and 791).
+Operators resolve or reopen an incident with `PATCH /v1/incidents/{id}`; each change is audited as `incident.resolve` or `incident.reopen` ([`incidents.go`](../internal/control/incidents.go) lines 687-714). An operator detaches one falsely grouped signal with a correlation override, audited as `incident.correlation_override_create` and `incident.correlation_override_reverse` ([`incidents.go`](../internal/control/incidents.go) lines 762 and 798).
 
 ## What the incident room reads
 

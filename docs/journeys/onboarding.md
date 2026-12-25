@@ -191,7 +191,7 @@ probectl --json result latest
 
 `GET /v1/results/latest` (permission `test.read`) returns it
 ([`v1.go`](../../internal/control/v1.go) line 149) from an in-memory view of the
-latest result per series ([`resultview.go`](../../internal/control/resultview.go) lines 199 to 227). A successful HTTP check
+latest result per series ([`resultview.go`](../../internal/control/resultview.go) lines 198 to 226). A successful HTTP check
 shows `"success": true`. A failed probe is also a result, with `"success":
 false`. The fields are listed in
 [Getting started, step 5](../getting-started.md#step-5-read-the-first-result).

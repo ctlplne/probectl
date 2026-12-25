@@ -242,7 +242,7 @@ forwards that text to the client (`server.go:539`; [`cmd/probectl-control/mcp.go
 The HTTP transport runs inside the `serve` process. It starts only when the address and both TLS files are set:
 `PROBECTL_MCP_HTTP_ADDR`, `PROBECTL_MCP_TLS_CERT_FILE` and `PROBECTL_MCP_TLS_KEY_FILE`. An address without
 the TLS files fails config validation, so the endpoint never comes up as plaintext
-([`config.go:2110-2112`](../internal/config/config.go),
+([`config.go:2117-2119`](../internal/config/config.go),
 [`serve_runtime.go:1083-1098`](../cmd/probectl-control/serve_runtime.go)). Defaults and ranges are in
 [Configuration](configuration.md#mcp-server).
 
@@ -277,9 +277,9 @@ client rule covers both signals (`http.go:22-36`, `205-212`; `server.go:414-422`
 ([`origin.go:20-56`](../internal/ai/mcp/origin.go)). The list is `PROBECTL_MCP_ALLOWED_ORIGINS`; its default and
 format are in [Configuration](configuration.md#mcp-server). A request with more than one `Origin` header is refused
 (`origin.go:46-48`). Request `Host` and forwarded headers never grant trust. Diagnostics report only the number of
-configured origins (`config.go:2529`). An invalid entry makes the transport answer `503`
+configured origins (`config.go:2541`). An invalid entry makes the transport answer `503`
 for every request, and the config loader rejects it at start
-([`config.go:1509-1515`](../internal/config/config.go)).
+([`config.go:1515-1521`](../internal/config/config.go)).
 
 ### Protocol revisions and methods
 

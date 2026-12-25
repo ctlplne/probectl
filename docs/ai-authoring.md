@@ -24,7 +24,7 @@ Every proposal passes the same steps, in this order.
 | --- | --- | --- |
 | 1. Check the caller | The route requires the `test.write` permission, after the [tenant](glossary.md#tenant) boundary. | [`v1.go:228-229`](../internal/control/v1.go) |
 | 2. Propose | An **author** turns the prompt into a candidate configuration. Discovery turns observations into candidates. | [`author.go:55-65`](../internal/ai/author/author.go), [`discovery.go:59-98`](../internal/ai/author/discovery.go) |
-| 3. Clean | `testspec.Clean` normalizes the candidate, then validates it. | [`spec.go:144-150`](../internal/testspec/spec.go) |
+| 3. Clean | `testspec.Clean` normalizes the candidate, then validates it. | [`spec.go:158-164`](../internal/testspec/spec.go) |
 | 4. Return | Only a candidate that passed step 3 is returned. | [`author.go:60-64`](../internal/ai/author/author.go), [`discovery.go:80-83`](../internal/ai/author/discovery.go) |
 
 An invalid or malformed configuration never reaches you. If step 3 fails, authoring returns an error and discovery drops that candidate silently. A model that answers with broken JSON, or with a configuration that breaks a rule, is rejected the same way.
@@ -33,12 +33,12 @@ An invalid or malformed configuration never reaches you. If step 3 fails, author
 
 | Field | Normalize does | Validate requires |
 | --- | --- | --- |
-| `name` | trims whitespace | 1 to 200 characters ([`spec.go:85-87`](../internal/testspec/spec.go)) |
+| `name` | trims whitespace | 1 to 200 characters ([`spec.go:99-101`](../internal/testspec/spec.go)) |
 | `type` | trims and lowercases | one of `browser`, `dns`, `http`, `icmp`, `noop`, `sip`, `tcp`, `udp`, `voice` ([`spec.go:37-40`](../internal/testspec/spec.go)); A2A uses brokered sessions instead |
-| `target` | trims whitespace | non-empty for every type except `noop` ([`spec.go:91-101`](../internal/testspec/spec.go)) |
-| `interval_seconds` | `0` becomes 60 | 1 to 86400 ([`spec.go:102-104`](../internal/testspec/spec.go)) |
-| `timeout_seconds` | `0` becomes 3 | 1 to 300 ([`spec.go:105-107`](../internal/testspec/spec.go)) |
-| `params` | unchanged | the path-change and routing-probe rules ([`spec.go:108-122`](../internal/testspec/spec.go)) |
+| `target` | trims whitespace | non-empty for every type except `noop` ([`spec.go:105-115`](../internal/testspec/spec.go)) |
+| `interval_seconds` | `0` becomes 60 | 1 to 86400 ([`spec.go:116-118`](../internal/testspec/spec.go)) |
+| `timeout_seconds` | `0` becomes 3 | 1 to 300 ([`spec.go:119-121`](../internal/testspec/spec.go)) |
+| `params` | unchanged | the path-change and routing-probe rules ([`spec.go:122-136`](../internal/testspec/spec.go)) |
 
 The defaults are the constants in [`spec.go:47-48`](../internal/testspec/spec.go). Both authors set `enabled` to `true` ([`author.go:142`](../internal/ai/author/author.go), [`author.go:264`](../internal/ai/author/author.go)).
 

@@ -44,7 +44,7 @@ that does it.
 | 1. Declare | You set `agent.labels` (at least `site` and `region`) in the sensor's YAML (YAML Ain't Markup Language, a text config format), or the [Terraform](glossary.md#terraform) module sets them. The sensor sends them on its mTLS registration; the control plane validates and stores them on the agent's row. | [`agent/config.go`](../internal/agent/config.go) line 606, [`agentlabel/labels.go`](../internal/agentlabel/labels.go), [migration 0063](../migrations/0063_agent_coverage_labels.sql) |
 | 2. Define tests | You create tests on the server, or write `canaries:` in the sensor's YAML. | [Active testing](features/active-testing.md#the-test-definition) |
 | 3. Collect evidence | An authenticated, agent-bound result with an exact test ID enters a tenant-RLS [PostgreSQL](glossary.md#postgres) projection: up to 5,000 latest test/agent series and 2,048 recent rounds per tenant. The full-detail latest and history routes still have separate process-memory views. | [`coverage_evidence_consumer.go`](../internal/control/coverage_evidence_consumer.go), [`store/coverage_evidence.go`](../internal/store/coverage_evidence.go) |
-| 4. Join | A read joins every enabled test of the caller's tenant to every agent of that tenant that can run its probe family. | [`store/coverage.go`](../internal/store/coverage.go) lines 117-162 |
+| 4. Join | A read joins every enabled test of the caller's tenant to every agent of that tenant that can run its probe family. | [`store/coverage.go`](../internal/store/coverage.go) lines 117-164 |
 | 5. Classify | The control plane scores each row from the join and durable evidence. | [`coverage.go`](../internal/control/coverage.go) |
 
 The caller's tenant comes from the authenticated principal, never from a
@@ -175,13 +175,13 @@ Rules that follow from the code:
 - An agent that changed its advertised capabilities still contributes its exact
   historical results to evidence and cadence. It does not count toward
   `agent_count` or `ready_agent_count` ([`coverage.go`](../internal/control/coverage.go) lines 161-167,
-  [`store/coverage.go`](../internal/store/coverage.go) lines 139-153).
+  [`store/coverage.go`](../internal/store/coverage.go) lines 141-155).
 - Exact historical results are located by the agent's current registered
   region and site, not by a historical location record
   ([`store/coverage.go`](../internal/store/coverage.go) lines 130-131). The test and agent must both belong to the
   caller's tenant, and the observed test ID, probe family and target must match
   the enabled definition. A legacy result without a test ID cannot recover an
-  incompatible vantage ([`store/coverage.go`](../internal/store/coverage.go) lines 139-153;
+  incompatible vantage ([`store/coverage.go`](../internal/store/coverage.go) lines 141-155;
   [`coverage.go`](../internal/control/coverage.go) lines 169-172). The durable
   projection accepts only exact test IDs; legacy results without them cannot
   establish coverage after a restart.
@@ -268,7 +268,7 @@ A **probe pack** is a repeatable bundle of tests that every vantage in one class
 runs. It is an operating habit, not a new feature: you apply it with the
 sensor's `canaries:` config or with `probectl test create`. Parameter meanings
 are in [Active testing](features/active-testing.md#test-types); each name below
-is checked against the code in [`http.go`](../internal/canary/http.go) lines 128-144, [`dns.go`](../internal/canary/dns.go) lines 91-115,
+is checked against the code in [`http.go`](../internal/canary/http.go) lines 130-146, [`dns.go`](../internal/canary/dns.go) lines 91-115,
 [`voice.go`](../internal/canary/voice.go) lines 90-97 and [`script.go`](../internal/browser/script.go).
 
 **`edge-http`** proves user-facing availability and phase timing from each site.
@@ -376,7 +376,7 @@ that touch this page, and who starts each one.
 | --- | --- | --- | --- |
 | A probe to its target | A test you define, run by a sensor in your network. | No test runs until one exists. The guard refuses private targets unless the test overrides ([`ssrf.go`](../internal/canary/ssrf.go) lines 40, 59-93). | Only some probes use TLS. The [HTTP](glossary.md#http) probe over `https` verifies the certificate and fails on a bad chain; `insecure_skip_verify=true` is refused ([`http.go`](../internal/canary/http.go)). A [DNS](glossary.md#dns) test with `transport` `dot` uses TLS 1.2 or later, and `doh` requires HTTPS with certificate validation and rejects redirects ([`dns.go`](../internal/canary/dns.go)). The [TCP](glossary.md#tcp-and-udp), UDP, [ICMP](glossary.md#icmp) and voice probes import no TLS ([`tcp.go`](../internal/canary/tcp.go), [`udp.go`](../internal/canary/udp.go), [`icmp.go`](../internal/canary/icmp.go), [`voice.go`](../internal/canary/voice.go)), and DNS over [UDP](glossary.md#tcp-and-udp) (User Datagram Protocol) is plain. TCP is Transmission Control Protocol. |
 | Public outage feeds (IODA, the Internet Outage Detection and Analysis project, and Cloudflare Radar) | The control plane's refresher, once at start and then every refresh interval, only once someone turned them on, in the console or with `PROBECTL_OUTAGE_FEEDS_ENABLED`. Direct Radar needs `PROBECTL_OUTAGE_RADAR_TOKEN`; a mirror can serve Radar without it ([`outageapi.go`](../internal/control/outageapi.go), [`feeds.go`](../internal/outage/feeds.go)). | Off ([`config.go`](../internal/config/config.go)). | The hardened client validates certificates ([`feeds.go`](../internal/outage/feeds.go)). `PROBECTL_OUTAGE_MIRROR` loads feeds from a local directory or your own HTTPS server instead. The Cloudflare token is never forwarded to the mirror; [`outage.md`](outage.md#what-leaves-your-network) owns that detail. |
-| [ASN](glossary.md#asn) lookup through Team Cymru | The control plane, once someone turned **Names of networks** on in the console or set `PROBECTL_FLOW_ENRICH_ASN`. | Off ([`config.go`](../internal/config/config.go) line 1317). | Plain [DNS](glossary.md#dns) TXT queries through the host's resolver, so no TLS applies ([`enrichment.go`](../internal/control/enrichment.go) line 85). Two query names: `<reversed-IP>.origin.asn.cymru.com` (`origin6` for IPv6) and `AS<asn>.asn.cymru.com` ([`cymru.go`](../internal/opendata/cymru.go) lines 50-51, 86-98, 133-134). The probe or flow addresses you look up leave in clear DNS. `PROBECTL_FLOW_ENRICH_ASN_FILE` replaces it with a local file and no lookup (`enrichment.go` lines 69-85). |
+| [ASN](glossary.md#asn) lookup through Team Cymru | The control plane, once someone turned **Names of networks** on in the console or set `PROBECTL_FLOW_ENRICH_ASN`. | Off ([`config.go`](../internal/config/config.go) line 1322). | Plain [DNS](glossary.md#dns) TXT queries through the host's resolver, so no TLS applies ([`enrichment.go`](../internal/control/enrichment.go) line 85). Two query names: `<reversed-IP>.origin.asn.cymru.com` (`origin6` for IPv6) and `AS<asn>.asn.cymru.com` ([`cymru.go`](../internal/opendata/cymru.go) lines 50-51, 86-98, 133-134). The probe or flow addresses you look up leave in clear DNS. `PROBECTL_FLOW_ENRICH_ASN_FILE` replaces it with a local file and no lookup (`enrichment.go` lines 69-85). |
 | `probectl vantage deploy` | You, from your own shell. | Plan only; `--apply` is explicit. | probectl opens no connection; Terraform and your cloud credentials do ([`vantage.go`](../internal/cli/vantage.go) lines 57-77). |
 
 Keys, defaults and the full list live in [Configuration](configuration.md#collective-internet-outage-view).

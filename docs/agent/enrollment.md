@@ -111,7 +111,7 @@ flow, device and BGP collectors, and the [API](../glossary.md#api) plane named `
 `POST /v1/collectors/register`, register with a token too, but they
 receive a registry ID to stamp on records and no certificate: they publish to
 the [message bus](../glossary.md#message-bus) under the bus's own credentials
-([`enroll.go`](../../internal/enroll/enroll.go) lines 761-788). The
+([`enroll.go`](../../internal/enroll/enroll.go) lines 786-813). The
 `probectl-endpoint enroll` program is different: it calls the same
 `agent.Enroll` and receives an agent-plane certificate
 ([`enroll.go`](../../cmd/probectl-endpoint/enroll.go) lines 75-82). So does
@@ -142,10 +142,10 @@ probectl-control agent-ca init -key-out ./agent-root.key
 
 The command refuses to run twice: re-running it fails with `agent CA already
 initialized (refusing to overwrite the trust root)`
-([`enroll.go`](../../internal/enroll/enroll.go) line 247). A repeatable
+([`enroll.go`](../../internal/enroll/enroll.go) line 253). A repeatable
 bootstrap job can pass `-if-missing`, which succeeds and changes nothing when
 the CA exists
-([`enroll.go`](../../cmd/probectl-control/enroll.go) lines 35-56). `-years 10` gives the
+([`enroll.go`](../../cmd/probectl-control/enroll.go) lines 37-59). `-years 10` gives the
 issuing intermediate ten years instead of one, for an installation where nobody
 will be there to renew it with the root key ([one server](../server-install.md) uses it).
 
@@ -166,7 +166,7 @@ deployment.
 To anything else it refuses, because a Job's pod log or a continuous integration artifact would
 keep the key. Choose `-key-out <file>`, which creates the file with mode 0600 (an existing file keeps its mode),
 or `-print-key` when you pipe into a vault
-([`enroll.go`](../../cmd/probectl-control/enroll.go) lines 57-94). Move the
+([`enroll.go`](../../cmd/probectl-control/enroll.go) lines 60-120). Move the
 key to offline custody (a hardware security module, a sealed envelope or an
 offline vault) and delete the file. With `-seal`, that file is encrypted with the
 envelope key, for a place that is not offline yet: `probectl-control backup-open`
@@ -190,7 +190,7 @@ probectl-control agent-ca export /etc/probectl/agent-ca.crt   # "-" writes to st
 superseded intermediate while one is still valid), so it needs no envelope
 key. It writes a world-readable file (mode 0644) and does not create parent
 directories
-([`enroll.go`](../../cmd/probectl-control/enroll.go) lines 211-229).
+([`enroll.go`](../../cmd/probectl-control/enroll.go) lines 237-255).
 
 ## Enrolling an agent
 
@@ -624,7 +624,7 @@ kubectl -n probectl exec deploy/probectl -c control -- \
 and refuses. The command reads at most 64 KiB. Do not mount the root key as a
 Secret to get around this. That writes the offline root into the cluster
 store and onto every replica, which is what keeping it offline prevents
-([`enroll.go`](../../cmd/probectl-control/enroll.go) lines 98-194).
+([`enroll.go`](../../cmd/probectl-control/enroll.go) lines 124-220).
 
 **Renewal is safe at any time.** The superseded intermediate stays valid in
 the trust bundle until its own expiry, so every agent that holds a leaf it
@@ -637,7 +637,7 @@ same 30-second cycle that installs revocations. Check `GET /v1/diagnostics`:
 `checks[agent_ca].detail` names the issuing expiry and changes to the new date
 within that window. A replica that cannot read the new certificate logs the
 failure and keeps signing with the working one
-([`builders.go`](../../cmd/probectl-control/builders.go) lines 1133-1163).
+([`builders.go`](../../cmd/probectl-control/builders.go) lines 1133-1166).
 
 **You do not have to remember the date.** `GET /v1/diagnostics` (admin)
 reports the `agent_ca` check as degraded once the intermediate has passed 75%

@@ -19,7 +19,7 @@ different objects, and the journey follows the hand-off between them.
 An **alert** is one firing series of an alert rule. The evaluator recomputes
 what is firing on every pass, so the list is never a stale copy. When a series
 fires or resolves, the evaluator also forwards it to the correlator as a signal
-([`alerteval.go`](../../internal/control/alerteval.go) line 319). The
+([`alerteval.go`](../../internal/control/alerteval.go) line 355). The
 **correlator** groups a signal with other signals for the same target or prefix
 inside a time window. Signals from other [telemetry planes](../glossary.md#telemetry-plane)
 (routing, flow, device, host) join the same group. The group is an
@@ -39,7 +39,7 @@ An alert and its incident carry separate state:
 Acknowledging an alert does not resolve its incident, and resolving an incident
 does not clear an alert. Each is a separate action with a separate audit record
 ([`alertsactive.go`](../../internal/control/alertsactive.go) lines 284 to 337,
-[`incidents.go`](../../internal/control/incidents.go) lines 680 to 707).
+[`incidents.go`](../../internal/control/incidents.go) lines 687 to 714).
 
 The [AI assistant](../ai-rca.md) then answers *why*. It plans typed queries in
 probectl code, reads evidence through the tenant-first, then
@@ -151,10 +151,10 @@ probectl incident get <incident-id>
 bounded: `truncated: true` means more exist than the page holds. It also returns
 `correlation_running`. When that is `false`, nothing correlates on this
 deployment, so an empty list is a stopped correlator, not a calm tenant
-([`incidents.go`](../../internal/control/incidents.go) lines 641 to 659).
+([`incidents.go`](../../internal/control/incidents.go) lines 648 to 666).
 
 Pick the incident that holds your alert's signal. How to match depends on the
-rule ([`incidents.go`](../../internal/control/incidents.go) lines 397 to 437):
+rule ([`incidents.go`](../../internal/control/incidents.go) lines 404 to 444):
 
 | Rule | Signal plane | Signal `target` to look for |
 | --- | --- | --- |
@@ -333,8 +333,8 @@ This is `PATCH /v1/incidents/{id}`. The body takes only `status`, either
 `resolved` or `open`; anything else returns 422. The handler updates the
 incident and appends an `incident.resolve` or `incident.reopen` audit event in
 one tenant transaction, then passes the change to linked on-call and ticket
-connectors ([`incidents.go`](../../internal/control/incidents.go) lines 680 to
-719). Resolving the incident does not clear the alert: the alert leaves the
+connectors ([`incidents.go`](../../internal/control/incidents.go) lines 687 to
+726). Resolving the incident does not clear the alert: the alert leaves the
 firing list when its condition clears, and the recovery notification goes out
 then ([Alerting](../alerting.md#semantics-the-operator-contract)).
 

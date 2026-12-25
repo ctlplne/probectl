@@ -87,9 +87,9 @@ defaults live in [Configuration](configuration.md):
 - `PROBECTL_DEPLOYMENT_PROFILE` picks the posture. The production-like
   profiles (`multi-tenant`, `regulated`) turn on database-level ClickHouse
   scoping and strict tenant lanes by default
-  ([`config.go:1170-1171`](../internal/config/config.go)).
+  ([`config.go:1175-1176`](../internal/config/config.go)).
 - `PROBECTL_DATAPLANES` names the residency planes a siloed or hybrid tenant
-  can be pinned to ([`config.go:1577`](../internal/config/config.go)).
+  can be pinned to ([`config.go:1584`](../internal/config/config.go)).
 
 The CLI lists the isolation commands:
 
@@ -218,7 +218,7 @@ and runs as a SELECT-only reader login, so a read that loses its `WHERE`
 returns only the caller's rows
 ([`rowpolicy.go:31-37`](../internal/store/chclient/rowpolicy.go)). The scoping
 keys default on under `multi-tenant` and `regulated` and off under `single`
-([`config.go:1171, 1376-1386`](../internal/config/config.go)). With them off,
+([`config.go:1176, 1382-1392`](../internal/config/config.go)). With them off,
 the application `WHERE tenant_id = ...` is the only filter.
 `chclient.RouteRead` picks the lane and refuses a scoped read with no tenant,
 no reader, or a routed (siloed) target on a pooled call
@@ -293,7 +293,7 @@ retries, so a routing blip delays data
 
 **Strict tenant lanes.** `PROBECTL_INGEST_STRICT_TENANT_LANES` refuses
 agent-published collector planes on the shared lane: flow, eBPF, device and
-endpoint ([`config.go:667-670`](../internal/config/config.go)), and
+endpoint ([`config.go:672-675`](../internal/config/config.go)), and
 [BGP](glossary.md#bgp) (Border Gateway Protocol) from the analyzer bridge
 ([`bridge.go:104`](../internal/bgp/bridge.go)) and the
 [BMP](glossary.md#bmp) (BGP Monitoring Protocol) listener
@@ -302,7 +302,7 @@ shared lane is rejected before the agent registry is consulted
 ([`tenantverify.go:413-418`](../internal/pipeline/tenantverify.go)). The key
 is on by default in the `multi-tenant` and `regulated` profiles, and startup
 fails if you turn it off there; in `single` it is off by default
-([`config.go:1171, 1386, 1735-1736`](../internal/config/config.go)). Its
+([`config.go:1176, 1392, 1742-1743`](../internal/config/config.go)). Its
 description is in [Configuration](configuration.md). To make strict mode
 possible, every active tenant owns a lane `probectl.t-<slug>.<plane>`, even a
 pooled one ([`isolation.go:116-124`](../internal/tenancy/isolation.go)). A
@@ -460,7 +460,7 @@ At startup the control plane proves every siloed and hybrid tenant's targets:
 its residency plane exists, its schema is current, and its reader scope is
 installed. `PROBECTL_SILO_FAILURE_MODE` chooses `stop` (refuse to start) or
 `quarantine` (isolate only the failing tenant)
-([`config.go:1580, 3392-3403`](../internal/config/config.go)); the default,
+([`config.go:1587, 3424-3435`](../internal/config/config.go)); the default,
 the timers and the reasons are in [Configuration](configuration.md) and the
 [ProbectlTenantQuarantined runbook](runbooks/probectl-self-alerts.md#probectltenantquarantined).
 
@@ -491,7 +491,7 @@ detail. API and `/v1` calls keep the JSON `503`
 lane is acknowledged unprocessed and counted in
 `probectl_pipeline_quarantine_dropped_total`
 ([`misrouted.go:35-47`](../internal/pipeline/misrouted.go);
-[`builders.go:1595`](../cmd/probectl-control/builders.go)). On the tenant's own
+[`builders.go:1598`](../cmd/probectl-control/builders.go)). On the tenant's own
 lane, a record in flight after a runtime quarantine is left unacknowledged
 (`ErrLaneQuarantined`), so it is read again after release
 ([`misrouted.go:64-100`](../internal/pipeline/misrouted.go)). The metrics store
@@ -519,7 +519,7 @@ in the [runbook](runbooks/probectl-self-alerts.md#probectltenantquarantined).
   stream only, as `tenant.quarantine_notice_provider_only`. It gives up after
   20 attempts and counts in `probectl_tenant_quarantine_notices_dropped_total`
   ([`quarantine.go:74-77, 733-738`](../ee/silo/quarantine.go);
-  [`builders.go:1795`](../cmd/probectl-control/builders.go)).
+  [`builders.go:1798`](../cmd/probectl-control/builders.go)).
 - A change of cause is written to the provider stream as
   `tenant.quarantine_cause_changed`.
 

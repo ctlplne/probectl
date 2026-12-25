@@ -119,7 +119,7 @@ resource until someone grants access ([`auth.go:950-959`](../../internal/control
 JIT is allowed under the `single` deployment profile, or when the login used the
 tenant's own IdP ([`auth.go:888-894`](../../internal/control/auth.go)). The full rule is in [Self-hosted / air-gapped OIDC IdP](../auth/self-hosted-idp.md).
 probectl reads no `groups` claim from the ID token
-([`oidc.go:145-156`](../../internal/auth/oidc.go) is the whole claim set), so a
+([`oidc.go:158-169`](../../internal/auth/oidc.go) is the whole claim set), so a
 group revoked at the identity provider cannot keep working through a stale
 token. Roles arrive in one of three ways:
 

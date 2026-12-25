@@ -554,7 +554,7 @@ This page holds the keys and the checks the loader makes.
 Setting any evidence key turns the block on. The loader then requires all of
 these, and refuses the file with a `config:` error when one is missing
 ([`config.go:217-235`, `:611-635`](../internal/agent/config.go),
-[`identity.go:526-537`](../internal/agent/identity.go)):
+[`identity.go:566-577`](../internal/agent/identity.go)):
 
 - `control_addr`, `cert_file`, `key_file` and `ca_file` together;
 - the three files in one dedicated directory, named `cert.pem`, `key.pem` and
@@ -579,7 +579,7 @@ unresolved evidence never stops tests, heartbeats or raw results
 | Memory for queued ICMP and outcome evidence | the same `buffer.max_records` and `buffer.max_bytes`; when `max_bytes` is negative (unbounded on disk), 256 MiB |
 
 ([`entity_site.go:67-69`, `:118-125`](../internal/agent/entity_site.go),
-[`entity_client.go:45`](../internal/agent/entity_client.go),
+[`entity_client.go:44`](../internal/agent/entity_client.go),
 [`probe_evidence.go:48-58`](../internal/agent/probe_evidence.go).)
 
 A full evidence queue refuses the new item, logs `probe evidence refused;
@@ -671,7 +671,7 @@ These YAML keys have no environment variable:
 
 ([`config.go:193-199`, `:464-473`](../internal/agent/config.go),
 [`agent.go:215-222`](../internal/agent/agent.go),
-[`client.go:35-43`](../internal/agent/client.go).)
+[`client.go:34-42`](../internal/agent/client.go).)
 
 #### Result buffer
 
@@ -704,7 +704,7 @@ age of the oldest result, at debug level only; the default log level is `info`,
 so set `PROBECTL_AGENT_LOG_LEVEL=debug` to see them.
 
 ([`buffer.go:21-24`, `:57-91`](../internal/agent/buffer.go),
-[`host.go:315-322`](../internal/agent/host.go),
+[`host.go:333-340`](../internal/agent/host.go),
 [`agent.go:419-489`](../internal/agent/agent.go),
 [`config.go:237-247`, `:597-605`](../internal/agent/config.go).)
 
@@ -926,7 +926,7 @@ A streamed result flows in this order:
 #### The three bus modes
 
 `PROBECTL_BUS_MODE` accepts `memory`, `nats` or `kafka`; the default is
-`memory` ([`config.go:1269`](../internal/config/config.go)). The word
+`memory` ([`config.go:1274`](../internal/config/config.go)). The word
 "lightweight" once covered two of them, which let a deployment end up on a
 transport that loses everything when the process exits. They now have separate
 names: `memory` is the **volatile lightweight** bus (in-process publish and
@@ -954,7 +954,7 @@ instead of reading as a silent publish success. Memory mode stays valid for the
 embedded single-process and test case. For a standalone collector, use a
 durable `nats` or `kafka` bus with `PROBECTL_*_BUS_BROKERS`
 ([`bus.go:365-381`](../internal/bus/bus.go),
-[`builders.go:1660`](../cmd/probectl-control/builders.go)).
+[`builders.go:1663`](../cmd/probectl-control/builders.go)).
 
 In `nats` mode:
 
@@ -1024,7 +1024,7 @@ stores are set by these keys:
 - `PROBECTL_ENDPOINTSTORE_MODE`
 
 Each accepts `memory` (default) or `clickhouse`
-([`config.go:1330-1346`](../internal/config/config.go)).
+([`config.go:1335-1352`](../internal/config/config.go)).
 
 **Every synthetic result, metric series, path, flow, OTLP trace and log, eBPF
 edge and endpoint event is erased on any restart, upgrade, out-of-memory (OOM) kill or
@@ -1052,7 +1052,7 @@ For a deployment whose history must survive, configure durable modes: a `nats`
 Production-like profiles (`PROBECTL_DEPLOYMENT_PROFILE` other than `single`)
 **refuse** memory modes outright, with the error `requires durable bus/store
 modes; volatile lightweight modes are not allowed`
-([`config.go:1691-1693`, `:2290-2299`](../internal/config/config.go)).
+([`config.go:1691-1693`, `:2302-2311`](../internal/config/config.go)).
 
 To run volatile on purpose on a development or test single-binary deployment,
 set the acknowledgment below. It records that you understand the trade-off. It
@@ -2075,8 +2075,8 @@ explains the channel.
 directory, because the renewal loop rewrites them; otherwise validation fails
 with `evidence rotation requires cert.pem, key.pem and server-ca.pem in one
 dedicated directory` ([`identity.go`](../internal/agent/identity.go) lines
-526-538). The loop checks each minute and renews the certificate once two thirds
-of its total lifetime has passed (`identity.go` lines 576-578 and 613-621).
+566-578). The loop checks each minute and renews the certificate once two thirds
+of its total lifetime has passed (`identity.go` lines 616-618 and 653-661).
 
 #### Exact counter history
 
@@ -2096,14 +2096,14 @@ explains the lane and its checks. These control-plane keys bound that history:
 
 The loader reads these at [`public_routing.go`](../internal/config/public_routing.go)
 lines 23-34 and logs them at startup ([`config.go`](../internal/config/config.go)
-lines 2485-2490). A value below its range, or a total below the per-tenant value,
+lines 2497-2502). A value below its range, or a total below the per-tenant value,
 stops startup. Raise the values together for a larger polling workload: the
 collector refuses an over-budget poll and never trims it.
 
 The device-agent YAML keys `counter_memory_bytes` and `counter_work_units`
 bound whole-poll validation on the collector. Each defaults to 2 GiB, `0` selects
 the default, and a negative value is refused with `counter_memory_bytes and
-counter_work_units must be positive` (`config.go` lines 376-383 and 190-190;
+counter_work_units must be positive` (`config.go` lines 378-385 and 191-191;
 [`counter_batch.go`](../internal/device/counter_batch.go) line 26).
 
 #### Device agent variables
@@ -2134,7 +2134,7 @@ counter_work_units must be positive` (`config.go` lines 376-383 and 190-190;
 | `PROBECTL_DEVICE_LOG_LEVEL`      | `info`      | `debug` \| `info` \| `warn` \| `error`                            |
 | `PROBECTL_DEVICE_LOG_FORMAT`     | `json`      | `json` \| `text`                                                  |
 
-(`config.go` lines 148-190 and 265-369; `main.go` line 114.) The quick-start
+(`config.go` lines 149-191 and 267-371; `main.go` line 114.) The quick-start
 interval, sensor and neighbor settings have no effect without
 `PROBECTL_DEVICE_TARGET`.
 
@@ -2142,10 +2142,10 @@ Set `neighbors: true` on an SNMP target (or `collection_overrides.neighbors:
 true` with a profile) to collect the Link Layer Discovery
 Protocol ([LLDP](glossary.md#lldp-and-cdp)) and Cisco Discovery Protocol (CDP)
 neighbor tables. A gNMI target with `neighbors` is refused (`config.go` lines
-457-462). The snapshot size limit, retention, read limit and receipt rules are
+459-464). The snapshot size limit, retention, read limit and receipt rules are
 in [Physical adjacency](device-telemetry.md#physical-adjacency--direct-lldpcdp-evidence).
 Set `physical_inventory: true` on an SNMP target to collect its physical
-components; a gNMI target with it is refused (`config.go` lines 454-456), and the
+components; a gNMI target with it is refused (`config.go` lines 456-458), and the
 collection cadence is in [Physical hardware inventory](device-telemetry.md#physical-hardware-inventory).
 The trap read model keeps 30 days and 10,000 rows per tenant, and no key changes
 either ([Trap read model](device-telemetry.md#snmp-traps--the-read-model)).
@@ -2181,7 +2181,7 @@ loader checks this at startup: the poll logs `snmp dial failed` each cycle
 
 SNMP trap ingestion is opt-in in YAML. A trap-only agent is valid, but
 `traps.sources` must name at least one sender and its credential
-(`config.go` lines 667-691):
+(`config.go` lines 672-696):
 
 ```yaml
 traps:
@@ -2207,7 +2207,7 @@ rules are in [SNMP trap authentication](device-telemetry.md#snmp-trap-authentica
 gNMI always uses TLS with certificate verification, against the system roots or
 a per-device `ca_file`. A `plaintext: true` value is refused with
 `gnmi.plaintext is forbidden; verified TLS is required` (`config.go` line
-464). [gNMI transport security](device-telemetry.md#gnmi-transport-security)
+466). [gNMI transport security](device-telemetry.md#gnmi-transport-security)
 has the channel rules.
 
 #### Console discovery
@@ -2298,7 +2298,7 @@ data into probectl. It is off by default. When it is on, it serves TLS only,
 authenticates every push with a bearer token, and binds the push to that token's
 tenant, on listeners separate from the `/v1` REST API. Setting an address
 without both TLS files stops startup
-([`config.go`](../internal/config/config.go) lines 2077-2079). The listeners,
+([`config.go`](../internal/config/config.go) lines 2084-2086). The listeners,
 the authentication order, the limits and the bus topics are in
 [OTLP exposure](otlp.md).
 
@@ -2308,7 +2308,7 @@ bootstrap use. Static tokens never expire, so each must clear a strength floor
 when the config loads: at least 32 characters and at least 64 bits of Shannon
 entropy. A random secret such as the output of `openssl rand -hex 32` clears
 both. A shorter or repetitive token stops startup, and the error names the
-length or entropy and never the token (`config.go` lines 1826-1860).
+length or entropy and never the token (`config.go` lines 1833-1867).
 
 | Variable                    | Default | Description                                                  |
 | --------------------------- | ------- | ------------------------------------------------------------ |
@@ -2323,7 +2323,7 @@ length or entropy and never the token (`config.go` lines 1826-1860).
 | `PROBECTL_OTLP_FRESHNESS_HMAC_KEY` | (none) | hex-encoded 32-byte key; when set, every OTLP/gRPC and OTLP/HTTP push must carry a signed timestamp and nonce ([freshness](otlp.md#freshness-and-replay-protection)) |
 | `PROBECTL_OTLP_FRESHNESS_WINDOW` | `5m` | accepted clock-skew and replay window for that envelope; must be positive when the key is set |
 
-(`config.go` lines 1339-1341, 1464-1475 and 2080-2082.) A missing, unknown,
+(`config.go` lines 1344-1346, 1470-1481 and 2087-2089.) A missing, unknown,
 revoked or freshness-invalid credential fails that request.
 
 ### Syslog receiver
@@ -2348,7 +2348,7 @@ connections, ends incomplete TLS handshakes after 10 seconds, and closes a
 connection that sends no complete line for five minutes. A sender may reconnect
 after a slot becomes free.
 
-These checks stop startup (`config.go` lines 2168-2192):
+These checks stop startup (`config.go` lines 2175-2199):
 
 - An address, certificate, key or source without the others: the listener needs an
   address, both TLS files and at least one source.
@@ -2366,7 +2366,7 @@ These checks stop startup (`config.go` lines 2168-2192):
 | `PROBECTL_SYSLOG_MAX_LINE_BYTES`   | `65536` | maximum line length; range 0 to 1 MiB, and `0` selects the 64 KiB default |
 | `PROBECTL_SYSLOG_SOURCES`          | (none)  | JSON array of senders, for example `[{"name":"edge-fw","tenant_id":"tenant-a","tls_client_subject":"CN=edge-fw,O=probectl"}]`; a source holds the fields below |
 
-Source fields (`config.go` lines 1148-1158):
+Source fields (`config.go` lines 1153-1163):
 
 | Field | Meaning |
 | --- | --- |
@@ -2410,7 +2410,7 @@ bus telemetry can still be exported.
   `PROBECTL_OTLP_EXPORT_TENANT_ENDPOINTS` is the way to export there. A tenant
   with no configured endpoint is dropped, never forwarded
   ([OTLP exposure](otlp.md#export)). The two keys are mutually exclusive
-  (`config.go` lines 2123-2129).
+  (`config.go` lines 2130-2136).
 
 | Variable                        | Default | Description                                                  |
 | ------------------------------- | ------- | ------------------------------------------------------------ |
@@ -2421,7 +2421,7 @@ bus telemetry can still be exported.
 | `PROBECTL_OTLP_EXPORT_CA_FILE` | (none) | optional PEM trust bundle for the shared HTTPS/gRPC collector; requires the shared endpoint and TLS |
 | `PROBECTL_OTLP_EXPORT_TENANT_ENDPOINTS` | (none) | JSON object of per-tenant targets: `{"<tenant>":{"endpoint":"https://collector.example.com","token":"example-token","protocol":"grpc\|http","insecure":false,"ca_file":"/etc/probectl/collector-ca.pem"}}`. Each tenant exports only to its own collector and can use its own PEM trust bundle |
 
-(`config.go` lines 1464-1468 and 1133-1138.)
+(`config.go` lines 1470-1474 and 1138-1143.)
 
 An explicit `ca_file` replaces system roots for that export target. The file must
 contain a PEM certificate bundle readable at startup; an unreadable or invalid
@@ -2460,7 +2460,7 @@ has the routes, the lookup rules and the tenant checks).
 | `PROBECTL_CMDB_NETBOX_TENANT_MAP` | (none) | JSON object that maps each probectl tenant UUID to its own positive-integer NetBox tenant ID, for example `{"11111111-1111-4111-8111-111111111111":"7"}`. Required for every tenant that uses NetBox correlation; a tenant with no entry gets no NetBox data |
 | `PROBECTL_CMDB_CA_FILE` | (none) | PEM bundle that replaces the system roots when validating the CMDB's server certificate, for a self-hosted NetBox or a ServiceNow endpoint behind a private CA. Needs `PROBECTL_CMDB_PROVIDER`. An unreadable bundle or one with no certificate stops startup. Certificate validation is never disabled |
 
-(`config.go` lines 1387-1400 and 2055-2063; [`cmdb.go`](../internal/config/cmdb.go)
+(`config.go` lines 1393-1406 and 2062-2070; [`cmdb.go`](../internal/config/cmdb.go)
 lines 21-77; [`lookup_budget.go`](../internal/cmdb/lookup_budget.go) lines 95 and
 109.) The map must name canonical tenant UUIDs and distinct IDs: a duplicate key,
 a duplicate NetBox ID, a malformed ID or a map over 1 MiB stops startup with
@@ -3418,14 +3418,14 @@ changes and erasure run as the `probectl` login.
 
 The overlay sets `PROBECTL_DEPLOYMENT_PROFILE=multi-tenant` and
 `PROBECTL_INGEST_STRICT_TENANT_LANES=true`. The config loader refuses that
-profile with a memory mode (`config.go` line 1739), a plaintext ClickHouse or
-Prometheus URL (lines 2019 and 2027), a Postgres `sslmode` that does not verify
-the server certificate (line 2011), or a ClickHouse store without tenant
-scoping and a reader user (lines 2337 and 2340), all in
+profile with a memory mode (`config.go` line 1746), a plaintext ClickHouse or
+Prometheus URL (lines 2026 and 2034), a Postgres `sslmode` that does not verify
+the server certificate (line 2018), or a ClickHouse store without tenant
+scoping and a reader user (lines 2349 and 2352), all in
 [`config.go`](../internal/config/config.go). The overlay never sets
 `PROBECTL_ALLOW_VOLATILE`. The profile also needs a finite audit retention,
 `PROBECTL_AUDIT_WORM_DIR`, a WORM signing key and a SIEM export (`config.go`
-lines 1890-1899). The overlay mounts the `auditworm` volume at
+lines 1897-1906). The overlay mounts the `auditworm` volume at
 `/var/lib/probectl/audit-worm`, points `PROBECTL_WORM_SIGNING_KEY_FILE` at
 `/var/lib/probectl/audit-keys/worm-signing-ed25519.pem` on `auditkeys`, where the
 `audit-key-init` one-shot generates it before the control and retention worker

@@ -66,8 +66,8 @@ starts. Three checks guard it:
 - **Config load.** An unknown `PROBECTL_SIEM_PRESET`, an unknown
   `PROBECTL_SIEM_FORMAT`, or a remote endpoint that uses plain `http` makes
   config loading fail, and the control plane does not start
-  ([`config.go`](../internal/config/config.go) lines 1600 to 1601, 2072 to 2074
-  and 2195 to 2202, test `TestSIEMRejectsPlaintextRemote`).
+  ([`config.go`](../internal/config/config.go) lines 1607 to 1608, 2079 to 2081
+  and 2202 to 2209, test `TestSIEMRejectsPlaintextRemote`).
 - **Private [CA](glossary.md#ca).** Set `PROBECTL_SIEM_CA_FILE` to a mounted public PEM bundle
   when your SIEM uses a private issuer. Config load rejects an unreadable or
   certificate-less file; delivery verifies the certificate and hostname against
@@ -94,7 +94,7 @@ message and a set of attributes
 | Source | Action | Category | Severity | Wired in |
 | --- | --- | --- | --- | --- |
 | [Audit log](audit.md): config changes, logins, data access | the audit action name | `audit` | `info`, or `warning` when the outcome is `failure`, `failed`, `denied` or `error` | [`siem.go`](../internal/control/siem.go) lines 146 to 154 |
-| [BGP](glossary.md#bgp) (Border Gateway Protocol) routing signals | `bgp.origin_change`, `bgp.possible_hijack`, `bgp.possible_leak`, `bgp.rpki_invalid` | `threat` | from the event's own severity | [`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) line 924, [`incidents.go`](../internal/control/incidents.go) lines 577 to 581 and 626 to 631 |
+| [BGP](glossary.md#bgp) (Border Gateway Protocol) routing signals | `bgp.origin_change`, `bgp.possible_hijack`, `bgp.possible_leak`, `bgp.rpki_invalid` | `threat` | from the event's own severity | [`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) line 924, [`incidents.go`](../internal/control/incidents.go) lines 584 to 588 and 633 to 638 |
 | Threat-intelligence matches (IOC, indicator of compromise) | `ioc.<category>` | `threat` | from the signal | `serve_runtime.go` line 1005, [`threatintel.go`](../internal/control/threatintel.go) lines 111 to 113 |
 | [NDR](glossary.md#ndr) (network detection and response)-lite detections | `ndr.<detector kind>` | `threat` | from the rule | `serve_runtime.go` line 1029, [`ndr.go`](../internal/control/ndr.go) lines 411 to 415 |
 | [TLS](glossary.md#tls) (Transport Layer Security) posture findings | `tls.<finding kind>` | `threat` | from the finding | `serve_runtime.go` line 1132, [`tls.go`](../internal/control/tls.go) lines 113 to 121 |
@@ -110,10 +110,10 @@ Four rules narrow this table:
   announcement whose origin matches the baseline is an observation, not a
   detection, so the BGP consumer returns before it builds a signal. It reaches
   neither the SIEM nor an [incident](glossary.md#incident) ([`incidents.go`](../internal/control/incidents.go)
-  lines 618 to 625, test `TestBGPRouteObservationIsNotForwardedOrIncident`).
+  lines 625 to 632, test `TestBGPRouteObservationIsNotForwardedOrIncident`).
 - **An unrecognised BGP event type is forwarded.** The consumer drops only the
   route observation. An event whose type the control plane does not know leaves
-  as `bgp.unknown` ([`incidents.go`](../internal/control/incidents.go) lines 526 to 541).
+  as `bgp.unknown` ([`incidents.go`](../internal/control/incidents.go) lines 533 to 548).
 - **Only these sinks are wired.** Other incident signals, such as [alert](glossary.md#alert)
   evaluations or path changes, join incidents and do not reach the SIEM.
 - **The `configuration` category is defined and unused.** The mapper sends a
@@ -382,12 +382,12 @@ signals ([`siem.go`](../internal/control/siem.go) lines 155 to 192).
 - **HTTPS endpoint.** The configuration check and the builder accept an
   `https` URL, or an `http` URL whose host is `localhost` or a loopback [IP](glossary.md#ip) (Internet Protocol)
   address, for local testing ([`config.go`](../internal/config/config.go) lines
-  2072 to 2076, [`siemapi.go`](../internal/control/siemapi.go) lines 189 to 207,
+  2079 to 2083, [`siemapi.go`](../internal/control/siemapi.go) lines 189 to 207,
   test `TestBuildSIEMGating`). Any other `http` URL disables the export.
 - **Proxies and redirects.** The client honours the standard `HTTPS_PROXY`,
   `HTTP_PROXY` and `NO_PROXY` variables. It refuses a redirect that downgrades
   HTTPS to HTTP or that sends credential headers to another origin
-  ([`tls.go`](../internal/crypto/tls.go) lines 187 to 191 and 219 to 240).
+  ([`tls.go`](../internal/crypto/tls.go) lines 208 to 212 and 240 to 261).
 - **No credentials in URLs or logs.** The token is sent only as a header.
   Delivery errors name the HTTP status or the failure type, never the URL,
   because a URL can carry a query-string credential (test
@@ -579,11 +579,11 @@ The key table, with each default, lives in
 | `PROBECTL_SIEM_AUDIT_IDENTITY` | clear or masked actor identity |
 | `PROBECTL_SIEM_AUDIT_PRUNE_MASKED` | prune local rows after a masked export |
 
-The loader is [`config.go`](../internal/config/config.go) lines 1599 to 1614. The
+The loader is [`config.go`](../internal/config/config.go) lines 1606 to 1621. The
 `multi-tenant` and `regulated` deployment profiles refuse to start without
 `PROBECTL_SIEM_ENABLED` and an endpoint, because local audit rows are pruned
 only up to the SIEM cursor
-([`config.go`](../internal/config/config.go) line 1898).
+([`config.go`](../internal/config/config.go) line 1905).
 
 ## Failure modes
 

@@ -35,7 +35,7 @@ license file never changes which source license applies.
 The runtime path has five steps. Each step names the file that does it.
 
 1. **Load.** At startup the control plane reads the path in
-   `PROBECTL_LICENSE_FILE` ([`config.go:1574`](../internal/config/config.go);
+   `PROBECTL_LICENSE_FILE` ([`config.go:1581`](../internal/config/config.go);
    the key and default are in [Configuration](configuration.md)). An empty path
    means the free core ([`license.go:322-325`](../internal/license/license.go)).
 2. **Verify.** [`license.Verify`](../internal/license/license.go) decodes the

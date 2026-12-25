@@ -50,7 +50,7 @@ Each part has one job. In the diagram, REST /v1 is the [HTTP](glossary.md#http) 
 | AI layer | Answer questions and propose root causes over the same stores. | [`internal/ai`](../internal/ai/doc.go), [`internal/ai/mcp`](../internal/ai/mcp/doc.go) |
 | Provider plane | Let an [MSP](glossary.md#msp) run many tenants without reading their data. | `ee/provider` |
 
-The control plane keeps no state of its own in its request path. Durable state lives in the stores, and background loops that must run once at a time take a database lease ([`cmd/probectl-control/builders.go:1445`](../cmd/probectl-control/builders.go)). The package map is in [Repository layout](repository-layout.md). Package lists are not repeated here.
+The control plane keeps no state of its own in its request path. Durable state lives in the stores, and background loops that must run once at a time take a database lease ([`cmd/probectl-control/builders.go:1448`](../cmd/probectl-control/builders.go)). The package map is in [Repository layout](repository-layout.md). Package lists are not repeated here.
 
 The five kinds of measurement, called [telemetry planes](glossary.md#telemetry-plane), are described in [Telemetry planes](features/telemetry-planes.md). This page covers what they share.
 
@@ -79,8 +79,8 @@ The rest of the page follows one result: an HTTP check of `example.com` that a `
 
 | # | What happens | Where |
 | --- | --- | --- |
-| 1 | The agent's scheduler runs the compiled-in HTTP [canary](glossary.md#canary). A failed probe is a result with `Success=false`. Only a fault in the plugin itself is logged as a fault. | [`host.go:247`](../internal/agent/host.go) |
-| 2 | The agent wraps the result in a JSON envelope stamped with its tenant, agent id and a fresh result id, and appends it to a disk buffer. | [`host.go:304`](../internal/agent/host.go), [`buffer.go:111`](../internal/agent/buffer.go) |
+| 1 | The agent's scheduler runs the compiled-in HTTP [canary](glossary.md#canary). A failed probe is a result with `Success=false`. Only a fault in the plugin itself is logged as a fault. | [`host.go:264`](../internal/agent/host.go) |
+| 2 | The agent wraps the result in a JSON envelope stamped with its tenant, agent id and a fresh result id, and appends it to a disk buffer. | [`host.go:322`](../internal/agent/host.go), [`buffer.go:111`](../internal/agent/buffer.go) |
 | 3 | A forwarder takes a batch from the buffer's head and sends it over one gRPC stream. It removes records only after the control plane acknowledges them. | [`agent.go:362`](../internal/agent/agent.go) |
 | 4 | The control plane authenticates the stream from the client certificate. | [`service.go:452`](../internal/agenttransport/service.go) |
 | 5 | It overwrites the result's `TenantId` and `AgentId` with the certificate's identity. | [`service.go:550`](../internal/agenttransport/service.go) |
@@ -88,8 +88,8 @@ The rest of the page follows one result: an HTTP check of `example.com` that a `
 | 7 | It flushes the bus, and only then acknowledges the batch. | [`service.go:490`](../internal/agenttransport/service.go) |
 | 8 | A consumer reads the record, compares the payload's tenant with the bus key's tenant, and fails closed: it drops the record on a mismatch. | [`consumer.go:572`](../internal/pipeline/consumer.go) |
 | 9 | It converts the result to time series and writes them to the time-series store. | [`convert.go:39`](../internal/pipeline/convert.go), [`consumer.go:443`](../internal/pipeline/consumer.go) |
-| 10 | A second consumer keeps the newest result per test, target and agent in a per-tenant read model. | [`resultview.go:323`](../internal/control/resultview.go) |
-| 11 | The web UI calls `GET /v1/results/latest`. The control plane takes the tenant from the signed-in caller, checks the caller's permission, and reads only that tenant's partition. | [`auth.go:642`](../internal/control/auth.go), [`resultview.go:378`](../internal/control/resultview.go) |
+| 10 | A second consumer keeps the newest result per test, target and agent in a per-tenant read model. | [`resultview.go:322`](../internal/control/resultview.go) |
+| 11 | The web UI calls `GET /v1/results/latest`. The control plane takes the tenant from the signed-in caller, checks the caller's permission, and reads only that tenant's partition. | [`auth.go:642`](../internal/control/auth.go), [`resultview.go:377`](../internal/control/resultview.go) |
 
 The sections below explain steps 1 to 11 in order.
 
@@ -99,7 +99,7 @@ The sections below explain steps 1 to 11 in order.
 
 Delivery is at-least-once. A result can arrive twice, because the agent removes a record only after the acknowledgement. It cannot be lost on the wire. Redelivery is safe because the time-series store treats a sample with the same series and timestamp as one sample ([`agent.go:355`](../internal/agent/agent.go)).
 
-The buffer is bounded. When it is full, `Enqueue` returns `ErrBufferFull` and the host drops the newest result with a log line ([`buffer.go:24`](../internal/agent/buffer.go), [`host.go:304`](../internal/agent/host.go)). A frame the agent cannot decode is moved to a quarantine file so the frames behind it can drain ([`agent.go:385`](../internal/agent/agent.go)).
+The buffer is bounded. When it is full, `Enqueue` returns `ErrBufferFull` and the host drops the newest result with a log line ([`buffer.go:24`](../internal/agent/buffer.go), [`host.go:322`](../internal/agent/host.go)). A frame the agent cannot decode is moved to a quarantine file so the frames behind it can drain ([`agent.go:385`](../internal/agent/agent.go)).
 
 ### Steps 4 and 5: identity comes from the certificate
 
@@ -111,7 +111,7 @@ The sensor service is `probectl.agent.v1.AgentService` ([`agent.proto`](../proto
 
 ### Steps 6 and 7: the bus carries a tenant key
 
-The bus decouples producers from consumers. `PROBECTL_BUS_MODE` selects one of three transports ([`internal/config/config.go:234-249`](../internal/config/config.go), [`bus.go:333`](../internal/bus/bus.go)):
+The bus decouples producers from consumers. `PROBECTL_BUS_MODE` selects one of three transports ([`internal/config/config.go:236-251`](../internal/config/config.go), [`bus.go:333`](../internal/bus/bus.go)):
 
 | Mode | What it is |
 | --- | --- |
@@ -119,7 +119,7 @@ The bus decouples producers from consumers. `PROBECTL_BUS_MODE` selects one of t
 | `nats` | One [NATS](glossary.md#nats) server with JetStream. Records are on disk and consumer positions survive a restart. For small deployments. |
 | `kafka` | [Kafka](glossary.md#kafka) brokers. The choice at scale. |
 
-The networked modes require broker addresses and TLS settings, and refuse to start without them ([`config.go:1650`](../internal/config/config.go)). The `multi-tenant` and `regulated` deployment profiles refuse volatile modes ([`config.go:1738`](../internal/config/config.go)). Keys and defaults are in [Configuration](configuration.md).
+The networked modes require broker addresses and TLS settings, and refuse to start without them ([`config.go:1657`](../internal/config/config.go)). The `multi-tenant` and `regulated` deployment profiles refuse volatile modes ([`config.go:1745`](../internal/config/config.go)). Keys and defaults are in [Configuration](configuration.md).
 
 Every message carries a key. For results the key is the tenant id plus a hash bucket of the agent id, `<tenant>|b<letter>` ([`bus.go:400`](../internal/bus/bus.go)). Records of one agent keep their order, and one large tenant spreads over 16 partitions instead of one. A tenant that the deployment isolates in a silo gets its own namespaced topics, such as `probectl.t-acme.network.results` ([`bus.go:302`](../internal/bus/bus.go)). If the control plane cannot resolve that lane, it drops the result with an error and the agent retries from its buffer; it never falls back to the shared lane ([`service.go:590`](../internal/agenttransport/service.go)).
 
@@ -143,7 +143,7 @@ Many consumers share one decoded copy of each result through a fan-out ([`serve_
 
 The handler never takes a tenant from the request. It reads the tenant from the signed-in principal ([`auth.go:619`](../internal/control/auth.go)). Before the handler runs, the control plane checks the tenant's lifecycle state, then [RBAC](glossary.md#rbac-and-abac) (role-based access control) and the tenant's ABAC (attribute-based access control) deny policies ([`auth.go:642-673`](../internal/control/auth.go)).
 
-If the read model has no result source attached, the response says `"collector_running": false` instead of an empty list that looks healthy ([`resultview.go:378`](../internal/control/resultview.go)). To see the loop on your machine, call it with a token for your tenant:
+If the read model has no result source attached, the response says `"collector_running": false` instead of an empty list that looks healthy ([`resultview.go:377`](../internal/control/resultview.go)). To see the loop on your machine, call it with a token for your tenant:
 
 ```sh
 curl -sS -H "Authorization: Bearer $PROBECTL_TOKEN" https://control.example.com/v1/results/latest
@@ -182,7 +182,7 @@ The hierarchy is Tenant, Organization, Team, Project ([`migrations/0002_tenancy_
 | Store | Holds | How it separates tenants |
 | --- | --- | --- |
 | [Postgres](glossary.md#postgres) | state: tenants, users, tests, agents, settings, audit | pooled mode: forced [RLS](glossary.md#rls) on `tenant_id`. Siloed mode: a schema per tenant |
-| [ClickHouse](glossary.md#clickhouse) | event data: flow, path, eBPF, endpoint, OTLP traces and logs | `tenant_id` leads the partition key and the sort key, for example [`flowstore/clickhouse.go:47`](../internal/store/flowstore/clickhouse.go). A setting-scoped row policy on a reader user adds a database-side filter. The deployment profile decides whether it is on ([`PROBECTL_DEPLOYMENT_PROFILE`](configuration.md), [`config.go:1376`](../internal/config/config.go)) |
+| [ClickHouse](glossary.md#clickhouse) | event data: flow, path, eBPF, endpoint, OTLP traces and logs | `tenant_id` leads the partition key and the sort key, for example [`flowstore/clickhouse.go:47`](../internal/store/flowstore/clickhouse.go). A setting-scoped row policy on a reader user adds a database-side filter. The deployment profile decides whether it is on ([`PROBECTL_DEPLOYMENT_PROFILE`](configuration.md), [`config.go:1382`](../internal/config/config.go)) |
 | [Prometheus](glossary.md#prometheus) or VictoriaMetrics | probe time series | a `tenant_id` label, forced at write and at query |
 | Object store | screenshots and artifacts | a per-tenant key prefix |
 
@@ -211,7 +211,7 @@ There are two append-only, hash-chained logs: the tenant stream (`audit_events`,
 
 The AI layer and the [MCP](glossary.md#mcp) server read the same stores through one query layer, [`internal/ai`](../internal/ai/doc.go). A `Query` has no tenant field. The tenant comes from the authenticated principal, so a query cannot name another tenant ([`query.go:31`](../internal/ai/query.go)). The layer applies the tenant first and the caller's RBAC second, then tenant ABAC deny policies, and does not rely on a model to censor itself. The MCP server follows the same order, lists only the tools the caller may use, and exposes read tools ([`internal/ai/mcp/doc.go:13-25`](../internal/ai/mcp/doc.go)).
 
-The model provider is `builtin` (deterministic, inside the control plane), `ollama`, `openai` or `anthropic` ([`config.go:1483`](../internal/config/config.go)). A remote model needs the tenant's consent before data leaves, and the call is audited ([`internal/ai/egress.go:81`](../internal/ai/egress.go)). A root-cause answer carries validated citations to the evidence it used ([`internal/ai/rca.go:38`](../internal/ai/rca.go)). See [AI query](ai-query.md), [AI root cause](ai-rca.md), [AI egress](ai-egress.md) and [MCP](mcp.md).
+The model provider is `builtin` (deterministic, inside the control plane), `ollama`, `openai` or `anthropic` ([`config.go:1489`](../internal/config/config.go)). A remote model needs the tenant's consent before data leaves, and the call is audited ([`internal/ai/egress.go:81`](../internal/ai/egress.go)). A root-cause answer carries validated citations to the evidence it used ([`internal/ai/rca.go:38`](../internal/ai/rca.go)). See [AI query](ai-query.md), [AI root cause](ai-rca.md), [AI egress](ai-egress.md) and [MCP](mcp.md).
 
 ## Failure modes
 
@@ -219,7 +219,7 @@ The model provider is `builtin` (deterministic, inside the control plane), `olla
 | --- | --- | --- |
 | New control plane, no sensors | Healthy UI, no data | No producer is attached |
 | Control plane unreachable | Agent logs reconnects. Results queue on disk. They drain on reconnect | The buffer decouples probing from the link |
-| Agent buffer full | Newest results dropped, logged `dropping result (buffer full)` | Bounded buffer ([`host.go:304`](../internal/agent/host.go)) |
+| Agent buffer full | Newest results dropped, logged `dropping result (buffer full)` | Bounded buffer ([`host.go:322`](../internal/agent/host.go)) |
 | Bus flush fails | Agent gets `Unavailable`, retries the batch | No acknowledgement before durability ([`service.go:490`](../internal/agenttransport/service.go)) |
 | Payload tenant differs from the bus key | Record dropped, `probectl_pipeline_tenant_rejected_total` rises; a derived topology consumer also counts a batch it rejects after tenant verification | [`consumer.go:572`](../internal/pipeline/consumer.go), [`topologyapi.go`](../internal/control/topologyapi.go) |
 | Siloed tenant's lane cannot be resolved | Result dropped with an error, agent retries | No fallback to the shared lane ([`service.go:590`](../internal/agenttransport/service.go)) |

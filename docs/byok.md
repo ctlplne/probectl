@@ -63,10 +63,10 @@ Four values in the current code seal through this door:
   ([`tenantidp.go`](../internal/store/tenantidp.go));
 - the private part of flow snapshots ([`stage.go`](../internal/store/flowsnapshot/stage.go));
 - the agent certificate authority's intermediate key
-  ([`enroll.go`](../internal/enroll/enroll.go), lines 170, 220 and 386).
+  ([`enroll.go`](../internal/enroll/enroll.go), lines 176, 226 and 392).
 
 The first three are bound to a tenant ID. The fourth is not: its scope is the
-literal string `deployment` (`caSealScope`, `enroll.go:58`), and
+literal string `deployment` (`caSealScope`, `enroll.go:59`), and
 `tenantcrypto.Seal` hands that scope to whichever primary sealer is installed
 ([`tenantcrypto.go`](../internal/tenantcrypto/tenantcrypto.go)). The `tenant_id`
 column of `tenant_keys` is a `uuid` ([`0030`](../migrations/0030_tenant_keys.sql)).

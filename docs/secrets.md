@@ -153,7 +153,7 @@ resolves a fixed list of control-plane settings at startup, and any failure abor
 startup. [Configuration](configuration.md#secrets-integration) lists the settings
 and the lease length. The [alert](glossary.md#alert) SMTP (Simple Mail Transfer Protocol)
 password is resolved the same way when the alert channels are built
-([`alerteval.go:253`](../internal/control/alerteval.go)).
+([`alerteval.go:286`](../internal/control/alerteval.go)).
 
 Two things are **not** references. [OTLP](glossary.md#otlp) ([OpenTelemetry](glossary.md#opentelemetry) Protocol) ingest tokens are tokens probectl issues
 to senders, and their `token=tenant,...` list syntax cannot hold a reference
@@ -216,15 +216,15 @@ The resolver, the configuration loader and the [HTTP](glossary.md#http) (Hyperte
   goes in a form body.
 - **Database URLs are redacted before they are shown.** `redactURL` replaces a
   URL password and the password query parameters with `xxxxx`
-  ([`config.go:2657`](../internal/config/config.go)). Support bundles scrub the
+  ([`config.go:2689`](../internal/config/config.go)). Support bundles scrub the
   envelope key, integration secrets and database credentials from their output
   ([`support.go:97`](../cmd/probectl-control/support.go)).
 - **No credentials inside URLs.** The [Prometheus](glossary.md#prometheus) and [ClickHouse](glossary.md#clickhouse) credential
   files exist so a password never sits in URL user information
-  ([`config.go:380-383`](../internal/config/config.go)). The AI model endpoint
-  must have no embedded credentials ([`config.go:2091`](../internal/config/config.go)),
+  ([`config.go:382-385`](../internal/config/config.go)). The AI model endpoint
+  must have no embedded credentials ([`config.go:2098`](../internal/config/config.go)),
   and the production profiles refuse URL credentials on the data-plane endpoints
-  ([`config.go:2019`](../internal/config/config.go), [`:2027`](../internal/config/config.go)).
+  ([`config.go:2026`](../internal/config/config.go), [`:2034`](../internal/config/config.go)).
 - **The CLI keeps credentials off the command line.** A request that carries
   credentials refuses `--body` and requires `--body-file`
   ([`generic.go:267`](../internal/cli/generic.go)).
@@ -247,7 +247,7 @@ requires all of the following, and re-checks them after it opens the file:
 | Deployment envelope key file | `PROBECTL_ENVELOPE_KEY_FILE` | Existing file must be regular, not a symlink, and deny group/other access on POSIX systems ([`keyfile.go`](../internal/tenantcrypto/keyfile.go)). |
 | GCP service-account key file | `GOOGLE_APPLICATION_CREDENTIALS` | Existing file must be regular, not a symlink, and deny group/other access on POSIX systems ([`fromenv.go`](../internal/secrets/fromenv.go)). |
 | Credential files staged for a [Helm](glossary.md#helm) pod | `probectl-control stage-credentials` | Copies each file as an owner-only `0600` file, because a [Kubernetes](glossary.md#kubernetes) Secret volume cannot supply that shape ([`stage_credentials.go:39`](../cmd/probectl-control/stage_credentials.go)). |
-| Keys and files probectl writes | root key, `--key-out`, device-agent exports, install plans | Written with mode `0600` (for example [`enroll.go:82`](../cmd/probectl-control/enroll.go), [`install_paths.go:236`](../internal/cli/install_paths.go)). |
+| Keys and files probectl writes | root key, `--key-out`, device-agent exports, install plans | Written with mode `0600` (for example [`enroll.go:96`](../cmd/probectl-control/enroll.go), [`install_paths.go:236`](../internal/cli/install_paths.go)). |
 
 The deployment envelope key and GCP service-account readers also compare the
 named path with the opened file before reading, so a file swap fails closed.
@@ -376,10 +376,10 @@ probectl trust domain, and there is no unpinned mode. A renewed certificate with
 wrong identity is rejected, and the agent keeps the last good pair. A half-written
 file that fails to parse is also skipped. The agent and the [eBPF](glossary.md#ebpf) (extended Berkeley Packet Filter) layer-7 ([L7](glossary.md#l4-and-l7)) collector
 use `ClientMTLSConfigRotating`
-([`client.go:37`](../internal/agent/client.go), [`l7floor.go:84`](../internal/ebpf/l7floor.go)).
+([`client.go:36`](../internal/agent/client.go), [`l7floor.go:84`](../internal/ebpf/l7floor.go)).
 The server-side twin, `serverMTLSConfigRotating`, is not exported and only a test calls it.
 The agent transport listener loads its certificate once at startup
-([`server.go:131`](../internal/agenttransport/server.go)).
+([`server.go:132`](../internal/agenttransport/server.go)).
 
 ## Known limits
 

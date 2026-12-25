@@ -246,11 +246,11 @@ a [CSR](glossary.md#csr) (certificate signing request)
 
 | Check | What it does | Where |
 | --- | --- | --- |
-| Mutual TLS handshake | The agent [gRPC](glossary.md#grpc) server uses a configuration that requires and verifies a client certificate. A connection with no certificate fails at the handshake. | [`server.go`](../internal/agenttransport/server.go), lines 131, 168; [`mtls.go`](../internal/crypto/mtls.go), lines 112-129 |
+| Mutual TLS handshake | The agent [gRPC](glossary.md#grpc) server uses a configuration that requires and verifies a client certificate. A connection with no certificate fails at the handshake. | [`server.go`](../internal/agenttransport/server.go), lines 132, 171; [`mtls.go`](../internal/crypto/mtls.go), lines 112-129 |
 | Tenant from the certificate | The `authenticate` wrappers read the identity from the verified certificate, and the A2A mesh handler sets the tenant with `tenancy.WithTenant` from `id.TenantID`. | [`peer.go`](../internal/agenttransport/peer.go), lines 87-102; [`a2a_mesh.go`](../internal/agenttransport/a2a_mesh.go), line 40; [`spiffe.go`](../internal/crypto/spiffe.go), line 138 |
 | No session resumption | The server turns session tickets off, so the identity checks run on every handshake and a revoked agent cannot resume. | [`tls.go`](../internal/crypto/tls.go), lines 59-70 |
 | Revocation | A revoked certificate is refused by serial number or SPIFFE identity; an already-open results stream rechecks before each frame reaches the bus. | [`peer.go`](../internal/agenttransport/peer.go), lines 104-131; [`service.go`](../internal/agenttransport/service.go) |
-| No plaintext client | The agent dials with TLS credentials only, and its setting that skips certificate checks is rejected at load. | [`client.go`](../internal/agent/client.go), line 50; [`config.go`](../internal/agent/config.go), lines 588-590 |
+| No plaintext client | The agent dials with TLS credentials only, and its setting that skips certificate checks is rejected at load. | [`client.go`](../internal/agent/client.go), line 49; [`config.go`](../internal/agent/config.go), lines 588-590 |
 
 Enrollment is in [Agent enrollment](agent/enrollment.md).
 
@@ -261,7 +261,7 @@ Enrollment is in [Agent enrollment](agent/enrollment.md).
 - The enrollment client can verify the control plane by a pinned certificate
   digest in place of a chain, for a first contact with a self-signed server. A
   mismatch refuses the connection, and there is no trust-on-first-use fallback
-  ([`identity.go`](../internal/agent/identity.go), lines 704-728).
+  ([`identity.go`](../internal/agent/identity.go), lines 724-748).
 
 ## G7-5 — Tenant boundary plus RBAC/ABAC on every path
 
@@ -592,8 +592,8 @@ The rule text allows TLS 1.2 and prefers 1.3. The code sets these floors:
 
 - Own listeners and probectl-to-probectl clients (API, OTLP and MCP servers, agent mTLS, the enrollment client): TLS 1.3 ([`tls.go`](../internal/crypto/tls.go), lines 59-70, 77-85, 130).
 - The shared outbound client (remote AI, open-data fetches, [gNMI](glossary.md#gnmi) device connections): TLS 1.2 floor ([`tls.go`](../internal/crypto/tls.go), lines 40-53, 103, 109-111).
-- The HTTP and DNS-over-TLS [canary](glossary.md#canary) probes build their own `tls.Config` with a TLS 1.2 floor ([`http.go`](../internal/canary/http.go), line 363; [`dns.go`](../internal/canary/dns.go), line 234).
-- The enrollment client starts from the TLS 1.3 client policy and swaps chain verification for a pin check when a pin is set ([`identity.go`](../internal/agent/identity.go), lines 709, 717).
+- The HTTP and DNS-over-TLS [canary](glossary.md#canary) probes build their own `tls.Config` with a TLS 1.2 floor ([`http.go`](../internal/canary/http.go), line 379; [`dns.go`](../internal/canary/dns.go), line 234).
+- The enrollment client starts from the TLS 1.3 client policy and swaps chain verification for a pin check when a pin is set ([`identity.go`](../internal/agent/identity.go), lines 729, 737).
 
 Certificate validation is on in each, except where the exceptions below say
 otherwise. [Hardening](hardening.md) is the home of the full TLS posture.
@@ -602,11 +602,11 @@ otherwise. [Hardening](hardening.md) is the home of the full TLS posture.
 
 | Check | What it does | Where |
 | --- | --- | --- |
-| HTTPS by default | A control-plane listener with no TLS configuration starts only when it binds to loopback or the operator sets `PROBECTL_ALLOW_PLAINTEXT_HTTP`, and it logs a warning when it does. | [`server.go`](../internal/control/server.go), lines 829-841, 932-939 |
-| Security headers | The control plane sets HSTS when enabled, a Content Security Policy, `X-Frame-Options: DENY` and `Referrer-Policy: no-referrer`. Cookies are secure when TLS is on or `PROBECTL_PUBLIC_TLS` says a TLS ingress fronts it. | [`middleware.go`](../internal/control/middleware.go), lines 39-86; [`config.go`](../internal/config/config.go), line 2388 |
+| HTTPS by default | A control-plane listener with no TLS configuration starts only when it binds to loopback or the operator sets `PROBECTL_ALLOW_PLAINTEXT_HTTP`, and it logs a warning when it does. | [`server.go`](../internal/control/server.go), lines 829-841, 935-942 |
+| Security headers | The control plane sets HSTS when enabled, a Content Security Policy, `X-Frame-Options: DENY` and `Referrer-Policy: no-referrer`. Cookies are secure when TLS is on or `PROBECTL_PUBLIC_TLS` says a TLS ingress fronts it. | [`middleware.go`](../internal/control/middleware.go), lines 39-86; [`config.go`](../internal/config/config.go), line 2400 |
 | OTLP receiver | The receiver refuses to build without a TLS configuration. | [`server.go`](../internal/otel/otlp/server.go), lines 53-68 |
-| Agent channel | The agent listener requires mTLS (G7-4 above). | [`server.go`](../internal/agenttransport/server.go), lines 131, 168 |
-| Datastores | Under the `multi-tenant` and `regulated` deployment profiles, the control plane refuses a Postgres URL that does not verify the server certificate, and a ClickHouse or [Prometheus](glossary.md#prometheus) endpoint that is not `https://`. | [`config.go`](../internal/config/config.go), lines 1952-1977, 1980-2027 |
+| Agent channel | The agent listener requires mTLS (G7-4 above). | [`server.go`](../internal/agenttransport/server.go), lines 132, 171 |
+| Datastores | Under the `multi-tenant` and `regulated` deployment profiles, the control plane refuses a Postgres URL that does not verify the server certificate, and a ClickHouse or [Prometheus](glossary.md#prometheus) endpoint that is not `https://`. | [`config.go`](../internal/config/config.go), lines 1959-1984, 1987-2034 |
 | Bus | A networked bus ([Kafka](glossary.md#kafka) or [NATS](glossary.md#nats)) without TLS fails validation unless the operator sets the development-only plaintext flag. | [`security.go`](../internal/bus/security.go), lines 65-83 |
 | Signed senders | A GitHub change webhook is accepted only with a valid `X-Hub-Signature-256`. The OTLP receiver can require a signed, timestamped, single-use request. | [`github.go`](../internal/change/github.go), lines 20-32; [OTLP](otlp.md) |
 | Outbound validation | The shared outbound client config never sets `InsecureSkipVerify`. The agent rejects a config setting that would disable verification. | [`tls.go`](../internal/crypto/tls.go), lines 99-103; [`config.go`](../internal/agent/config.go), lines 588-590 |
@@ -619,11 +619,11 @@ narrow, and the rule text above is unchanged.
 
 | Exception | What the code does | Where |
 | --- | --- | --- |
-| Control plane on loopback, or behind a TLS ingress | Serves plain HTTP when it binds loopback, or when `PROBECTL_ALLOW_PLAINTEXT_HTTP` is set. The opt-in is for a TLS-terminating ingress in front of the process. | [`server.go`](../internal/control/server.go), lines 829-841, 932-953 |
+| Control plane on loopback, or behind a TLS ingress | Serves plain HTTP when it binds loopback, or when `PROBECTL_ALLOW_PLAINTEXT_HTTP` is set. The opt-in is for a TLS-terminating ingress in front of the process. | [`server.go`](../internal/control/server.go), lines 829-841, 935-956 |
 | OTLP export to a local collector | The export client may be plaintext only for a loopback endpoint. A remote endpoint with the insecure flag is refused. | [`otlpexport.go`](../cmd/probectl-control/otlpexport.go), lines 26-29, 55-58 |
-| TLS posture probe | The probe that observes a server's TLS settings offers old versions and does not trust the chain, because it records what the server offers. It is an observation, not a request that carries data. | [`http.go`](../internal/canary/http.go), lines 412-420 |
-| HTTP canary certificate capture | The HTTP canary sets the standard check aside and verifies the chain itself, so it can record an invalid chain. An invalid chain still fails the probe. | [`http.go`](../internal/canary/http.go), lines 366-382 |
-| Enrollment pin | The enrollment client may check a pinned certificate digest instead of a chain, and refuses a mismatch. | [`identity.go`](../internal/agent/identity.go), lines 704-728 |
+| TLS posture probe | The probe that observes a server's TLS settings offers old versions and does not trust the chain, because it records what the server offers. It is an observation, not a request that carries data. | [`http.go`](../internal/canary/http.go), lines 428-436 |
+| HTTP canary certificate capture | The HTTP canary sets the standard check aside and verifies the chain itself, so it can record an invalid chain. An invalid chain still fails the probe. | [`http.go`](../internal/canary/http.go), lines 382-398 |
+| Enrollment pin | The enrollment client may check a pinned certificate digest instead of a chain, and refuses a mismatch. | [`identity.go`](../internal/agent/identity.go), lines 724-748 |
 | Flow collectors | [NetFlow](glossary.md#netflow), IPFIX and sFlow (flow export protocols) arrive over [UDP](glossary.md#tcp-and-udp) and cannot carry a certificate. The collector sets the tenant from its own configuration and ignores any tenant in a datagram. It checks each datagram's source address against the listener's `allowed_sources` list, and an empty list admits every sender. A non-loopback listener must have the list or startup is refused, so only a loopback listener can run with an empty list and accept any local sender. | [`collector.go`](../internal/flow/collector.go), lines 321, 342, 512-532; [`config.go`](../internal/flow/config.go), lines 348-349; [Flow: trust and tenant binding](flow.md#trust-and-tenant-binding) |
 | [SNMP](glossary.md#snmp) trap listener | A trap is a [UDP](glossary.md#tcp-and-udp) datagram and cannot carry a certificate. The listener is off unless `traps.enabled` is set, and it refuses to start without at least one named source. An SNMPv3 trap must carry a verified signature; an SNMPv2c trap must match the source's address and community, which cross the network readable, so the agent logs a warning for each such source. The tenant comes from the agent's own configuration. | [`trap.go`](../internal/device/trap.go); [SNMP trap authentication](device-telemetry.md#snmp-trap-authentication) |
 

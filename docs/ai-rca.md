@@ -290,7 +290,7 @@ publication ([`rca.go`](../internal/ai/rca.go) lines 296-332):
    (`alert.resolved`) or passing probe readings is context, not a fault, so it
    gets this answer too, plus cited findings that describe what was seen
    ([`rca.go`](../internal/ai/rca.go) lines 298-332 and 440-451;
-   [`model_builtin.go`](../internal/ai/model_builtin.go) lines 450-484).
+   [`model_builtin.go`](../internal/ai/model_builtin.go) lines 466-500).
 
 The check proves that a claim points at real evidence and shares words with it.
 It does not guarantee that the root cause is true: it "cannot prove semantic
@@ -424,7 +424,7 @@ Four facts are specific to RCA:
   ([`ai_sources.go`](../internal/control/ai_sources.go) lines 45 and 150-157).
 - **Topology is context, never a cause by itself.** When it is the only evidence,
   the answer is "insufficient evidence" with the topology listed as cited findings
-  ([`model_builtin.go`](../internal/ai/model_builtin.go) lines 450-484).
+  ([`model_builtin.go`](../internal/ai/model_builtin.go) lines 466-500).
 
 ## Model adapters
 
@@ -440,7 +440,7 @@ The wire path and authentication header of each adapter are in
 [AI quickstart: choose an adapter](ai-quickstart.md#choose-an-adapter).
 
 A non-loopback endpoint that is not `https` is refused when the control plane
-starts ([`config.go`](../internal/config/config.go) lines 2088-2095). The
+starts ([`config.go`](../internal/config/config.go) lines 2095-2102). The
 adapter does not follow redirects
 ([`model_http.go`](../internal/ai/model_http.go) lines 101-112). Both rules, and
 the loopback exception, are in [AI egress](ai-egress.md#the-endpoint-you-configure).
@@ -501,7 +501,7 @@ is usually a *cause*.
 Confidence follows two facts: whether the top signal is **strong** (plane weight
 of at least 5 and severity weight of at least 2) and how many distinct planes
 corroborate it ([`model_builtin.go`](../internal/ai/model_builtin.go) lines
-526-543):
+542-559):
 
 | Top signal | Distinct planes | Confidence |
 | --- | --- | --- |
@@ -556,7 +556,7 @@ is refused ([What you see when it fails](#what-you-see-when-it-fails)).
 `anthropic-version` headers for you ([`model_http.go`](../internal/ai/model_http.go)
 lines 411-414). It adds `x-api-key` only when `PROBECTL_AI_MODEL_TOKEN` is set;
 nothing at startup checks that the token is present
-([`config.go`](../internal/config/config.go) lines 2084-2107).
+([`config.go`](../internal/config/config.go) lines 2091-2114).
 
 ```sh
 PROBECTL_AI_MODEL_PROVIDER=anthropic \
@@ -738,8 +738,8 @@ persistence off there is no ledger of issued IDs, so that check does not run.
 | You see | Cause | Evidence |
 | --- | --- | --- |
 | `422` validation error | Empty or over-long question, a forbidden `subject` key, or a bad `range` | [`ai.go`](../internal/control/ai.go) lines 399-416; [`errors.go`](../internal/control/errors.go) line 47 |
-| `400` | The body is not valid JSON, has an unknown field, or has trailing JSON after the object (the decode is strict) | [`v1.go`](../internal/control/v1.go) lines 941-946; [`body.go`](../internal/httpbody/body.go) lines 111-137 |
-| `413` | The request body is over the size cap | [`v1.go`](../internal/control/v1.go) lines 943-945; [`body.go`](../internal/httpbody/body.go) lines 111-137 |
+| `400` | The body is not valid JSON, has an unknown field, or has trailing JSON after the object (the decode is strict) | [`v1.go`](../internal/control/v1.go) lines 944-949; [`body.go`](../internal/httpbody/body.go) lines 111-137 |
+| `413` | The request body is over the size cap | [`v1.go`](../internal/control/v1.go) lines 946-948; [`body.go`](../internal/httpbody/body.go) lines 111-137 |
 | `401` | No authenticated principal or no tenant | [`ai.go`](../internal/control/ai.go) lines 392-396 |
 | `403`, "remote AI model egress is disabled for this tenant" | A remote model is configured and the tenant has not consented | [`ai.go`](../internal/control/ai.go) lines 447-450 |
 | `429` with `Retry-After: 1` | The process-wide concurrency cap, or the tenant fairness gate | [`ai.go`](../internal/control/ai.go) lines 451-456 |

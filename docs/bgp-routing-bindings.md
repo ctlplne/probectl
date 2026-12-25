@@ -236,7 +236,7 @@ A missing `expected_epoch` or `bindings`, or `null`, returns `400`
 `collector_agent_id` and `source_ref` must be in canonical form for a BMP
 source key ([`bgp_routing_bindings.go:58-62`](../internal/store/bgp_routing_bindings.go)).
 The OpenAPI schema marks `additionalProperties: false`
-([`openapi.json:38343-38376`](../internal/control/openapi.json)).
+([`openapi.json:38353-38386`](../internal/control/openapi.json)).
 
 ### Binding fields
 
@@ -251,7 +251,7 @@ The OpenAPI schema marks `additionalProperties: false`
 | `source_format` | string | `""` (strict negotiated capabilities) or `frr_loc_rib_v1`. See [Source formats](#source-formats). |
 
 Sources: [`bgp_routing_bindings.go:188-222`](../internal/store/bgp_routing_bindings.go)
-and [`openapi.json:38224-38282`](../internal/control/openapi.json).
+and [`openapi.json:38234-38292`](../internal/control/openapi.json).
 
 ### Validation rules
 
@@ -280,7 +280,7 @@ stored. The store sorts the stored array by distinguisher, then by identifier
 
 `GET` and `PUT` return the same object
 ([`bgp_routing_configuration.go:31-37`](../internal/store/bgp_routing_configuration.go),
-[`openapi.json:38307-38342`](../internal/control/openapi.json)):
+[`openapi.json:38317-38352`](../internal/control/openapi.json)):
 
 | Field | Meaning |
 | --- | --- |
@@ -293,12 +293,12 @@ stored. The store sorts the stored array by distinguisher, then by identifier
 | Code | Cause | Source |
 | --- | --- | --- |
 | `200` | Read, or replacement stored. | [`bgp_routing_api.go:38`](../internal/control/bgp_routing_api.go) |
-| `400` | A body that is not valid JSON, has unknown fields, or misses required fields. A binding that breaks a validation rule. | [`v1.go:936-949`](../internal/control/v1.go), [`entityapi_admin.go:208-211`](../internal/control/entityapi_admin.go) |
+| `400` | A body that is not valid JSON, has unknown fields, or misses required fields. A binding that breaks a validation rule. | [`v1.go:939-952`](../internal/control/v1.go), [`entityapi_admin.go:208-211`](../internal/control/entityapi_admin.go) |
 | `403` | Missing permission, a context policy denial, or no multi-factor session where required. | [`bgp_routing_api.go:76-84`](../internal/control/bgp_routing_api.go) |
 | `404` | The collector and `source_ref` have no current, anchored `bmp_peer` assignment: it expired or its collector identity is revoked. A `PUT` naming a target context that does not exist. On `GET`, also: the manifest still points at a deleted context. | [`bgp_routing_bindings.go`](../internal/store/bgp_routing_bindings.go), [`bgp_routing_binding_lookup.go`](../internal/store/bgp_routing_binding_lookup.go) |
 | `409` | A stale epoch, or an empty epoch when a manifest exists, or a non-empty epoch when none exists. Also: the path context is not the source's base context, or a target router is not a device in its context. | [`bgp_routing_bindings.go:95-97`](../internal/store/bgp_routing_bindings.go), [`bgp_routing_configuration.go:77-79`](../internal/store/bgp_routing_configuration.go), [`entityapi_admin.go:212-213`](../internal/control/entityapi_admin.go) |
-| `413` | The request body exceeds the size cap. | [`v1.go:941-945`](../internal/control/v1.go) |
-| `415` | The `Content-Type` is a form type instead of JSON. | [`v1.go:937-940`](../internal/control/v1.go) |
+| `413` | The request body exceeds the size cap. | [`v1.go:944-948`](../internal/control/v1.go) |
+| `415` | The `Content-Type` is a form type instead of JSON. | [`v1.go:940-943`](../internal/control/v1.go) |
 | `429` | Tenant query concurrency or budget reached, or the complete configuration exceeds the operation budget. No partial replacement is written. | [`tag_query_errors.go:17-22`](../internal/control/tag_query_errors.go), [`bgp_routing_api.go:151-152`](../internal/control/bgp_routing_api.go) |
 | `503` | The stored configuration cannot be read back, or the store or admission budget is unavailable. | [`bgp_routing_api.go:155-156`](../internal/control/bgp_routing_api.go), [`interface_role_api.go:60-80`](../internal/control/interface_role_api.go) |
 
@@ -364,7 +364,7 @@ If you copy the OPEN value, the stored view's identifier (read from the
 header) differs from the selector, and the store refuses the view
 ([`bgp_routing_bound_authority.go:184`](../internal/store/bgp_routing_bound_authority.go),
 [`bgp_routing_stage.go:96`](../internal/agenttransport/bgp_routing_stage.go)). A zero identifier is valid when the source really reports it
-([`openapi.json:38253-38258`](../internal/control/openapi.json)). For FRR, take the
+([`openapi.json:38263-38268`](../internal/control/openapi.json)). For FRR, take the
 value from the BMP header. The lab sets `bgp router-id` to each router's lab
 address ([`realstack_integration_test.go:1087-1093`](../internal/bgp/realstack_integration_test.go)),
 and its bindings pass that same address. The rule that the header carries the

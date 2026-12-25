@@ -60,7 +60,7 @@ detector lives:
   with source attribution, "never an inline block"
   ([`analyze.go:22-24`](../../internal/threat/analyze.go)).
 - The synthetic test that captures TLS facts records a signal and never blocks
-  ([`http.go:238-239`](../../internal/canary/http.go)).
+  ([`http.go:254-255`](../../internal/canary/http.go)).
 - Remediation has no executor at all. The unit test `TestNoExecutor` fails if the
   service gains a method that applies a change
   ([`remediation_test.go:505`](../../ee/remediation/remediation_test.go)).
@@ -90,7 +90,7 @@ correlator and, when a SIEM is configured, to the SIEM forwarder
 
 NDR-lite detection runs over local data and makes no outbound call. Threat-intel
 matching and CT correlation fetch from third parties, so each has its own switch
-([`config.go:1522-1532`](../../internal/config/config.go)). Each switch and its
+([`config.go:1528-1538`](../../internal/config/config.go)). Each switch and its
 default are in Configuration: [TLS and CT](../configuration.md#tls--certificate-observability),
 [threat intelligence](../configuration.md#threat-intel-enrichment) and
 [NDR](../configuration.md#ndr-lite-detection).
@@ -105,7 +105,7 @@ ordering another scan ([`observation.go:21-30`](../../internal/threat/observatio
 The one exception sits in the synthetic test, not the analyzer. When an HTTPS
 probe fails with nothing captured and did not time out, the test makes one
 record-only handshake that accepts legacy TLS, so deprecated protocols and weak
-ciphers still show up ([`http.go:227-246`](../../internal/canary/http.go),
+ciphers still show up ([`http.go:243-262`](../../internal/canary/http.go),
 [the legacy-TLS peek](../tls-observability.md#one-extra-handshake-the-legacy-tls-peek)). The inventory
 therefore covers exactly the targets your HTTPS tests reach. The finding kinds
 and the expiry window setting (`PROBECTL_TLS_EXPIRY_WARNING`) are in
@@ -182,12 +182,12 @@ The rules that make this structural, not a promise:
 - Approval is off until an operator turns it on. Until then the assistant still
   proposes and people still review, but Approve is unavailable
   ([`remediation.go:173-176`](../../ee/remediation/remediation.go),
-  [`config.go:1587`](../../internal/config/config.go)).
+  [`config.go:1594`](../../internal/config/config.go)).
 - Every proposal carries a read-only dry-run that sizes its blast radius. A
   proposal over the configured ceiling, or with an unknown blast radius, cannot be
   approved, so the guard fails closed, and each blocked attempt is audited
   ([`remediation.go:209-224`](../../ee/remediation/remediation.go),
-  [`config.go:1588`](../../internal/config/config.go)).
+  [`config.go:1595`](../../internal/config/config.go)).
 
 [Guarded agentic remediation](../remediation.md) covers the full policy, the audit
 events and the edition gate.
@@ -200,11 +200,11 @@ the routing signals `bgp.possible_hijack`, `bgp.possible_leak`,
 `bgp.rpki_invalid` and `bgp.origin_change`, which the
 [BGP](../glossary.md#bgp) analyzer and the router feed raise. A hijack of your
 prefix reaches your SIEM, not only the incident timeline
-([`incidents.go:577-581`](../../internal/control/incidents.go),
-[`incidents.go:627-632`](../../internal/control/incidents.go)). A plain route
+([`incidents.go:584-588`](../../internal/control/incidents.go),
+[`incidents.go:634-639`](../../internal/control/incidents.go)). A plain route
 announcement with an unchanged origin is an observation and is not forwarded
-([`incidents.go:618-624`](../../internal/control/incidents.go)).
-The forwarder is off until you enable it ([`config.go:1599`](../../internal/config/config.go)). [SIEM export](../siem.md) lists the
+([`incidents.go:625-631`](../../internal/control/incidents.go)).
+The forwarder is off until you enable it ([`config.go:1606`](../../internal/config/config.go)). [SIEM export](../siem.md) lists the
 formats, presets and delivery behavior.
 
 ## Where to read the signals

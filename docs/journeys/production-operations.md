@@ -105,7 +105,7 @@ curl --fail --cacert ca.crt -H "Authorization: Bearer $PROBECTL_API_TOKEN" \
 
 **What it does.** It writes one archive of JSON files that a diagnostician can read without any secret in it.
 
-**What happens inside.** `GET /v1/diagnostics/bundle` needs `diagnostics.read` and resolves the caller's tenant first ([`diagnostics.go`](../../internal/control/diagnostics.go) lines 291 to 314). The bundle uses an allowlist of known-non-secret configuration keys, counts-only topology for that tenant, and a final scrub of this deployment's own secret values ([Supportability](../supportability.md#how-it-stays-secret-free-defense-in-depth)). The tenant endpoint drops the deployment-wide infrastructure keys, for example `database_url` and `region` ([`config.go`](../../internal/config/config.go) lines 2603 to 2632).
+**What happens inside.** `GET /v1/diagnostics/bundle` needs `diagnostics.read` and resolves the caller's tenant first ([`diagnostics.go`](../../internal/control/diagnostics.go) lines 291 to 314). The bundle uses an allowlist of known-non-secret configuration keys, counts-only topology for that tenant, and a final scrub of this deployment's own secret values ([Supportability](../supportability.md#how-it-stays-secret-free-defense-in-depth)). The tenant endpoint drops the deployment-wide infrastructure keys, for example `database_url` and `region` ([`config.go`](../../internal/config/config.go) lines 2635 to 2664).
 
 ```sh
 curl --fail --cacert ca.crt -H "Authorization: Bearer $PROBECTL_API_TOKEN" \

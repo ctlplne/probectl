@@ -52,11 +52,11 @@ the ingest surface is that connection, described next.
    The certificate must carry an entity-plane [SPIFFE](glossary.md#spiffe) identity (Secure
    Production Identity Framework for Everyone): the command reads it first
    and stops if it is absent
-   ([`entity_client.go:49-77`](../internal/agent/entity_client.go),
+   ([`entity_client.go:48-76`](../internal/agent/entity_client.go),
    `crypto.EntitySPIFFEIDFromCertFile` in [`spiffe.go:211`](../internal/crypto/spiffe.go)).
    The client floor is TLS 1.3 ([`identity_test.go:85-88`](../internal/crypto/identity_test.go)).
    The agent listener is built with `crypto.ServerMTLSConfigRevocable`
-   ([`server.go:131`](../internal/agenttransport/server.go)), which reaches
+   ([`server.go:132`](../internal/agenttransport/server.go)), which reaches
    `serverMTLSConfig`: TLS 1.3 floor, a verified client certificate required,
    and session tickets off ([`mtls.go:111-128`](../internal/crypto/mtls.go),
    [`tls.go:59-61`](../internal/crypto/tls.go),

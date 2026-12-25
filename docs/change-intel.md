@@ -77,7 +77,7 @@ tenant isolation outermost, and guardrail
 | Body cap | The handler reads at most `changeWebhookMaxBody` bytes, 1 MiB, for known and unknown IDs alike. A larger body gets `413` in both cases. | [`change.go`](../internal/control/change.go) |
 | Signature before parsing | `Verify` runs on the raw bytes before `Normalize` parses them. A forged delivery is never parsed, stored or shown to the RCA. | [`change.go`](../internal/control/change.go) |
 | Constant-time compare | The comparison time does not depend on content. For equal-length values it is independent of the bytes; for the GitLab token, Go's `subtle.ConstantTimeCompare` returns at once when the lengths differ, so a caller can learn the token's length, not its content. [HMAC](glossary.md#hmac): `crypto.Verify` ends in `hmac.Equal`. GitLab token: `crypto.ConstantTimeEqual` ends in `hmac.Equal`. Handlers never call `crypto/hmac` directly (guardrail G7-3). | [`provider.go`](../internal/change/provider.go) lines 88-97; [`gitlab.go`](../internal/change/gitlab.go) lines 34-40; [`crypto.go`](../internal/crypto/crypto.go) lines 101-103, 159, 161-166; Go standard library `crypto/subtle/constant_time.go` (`ConstantTimeCompare` doc comment) |
-| Minimum secret length | A configured secret shorter than 32 bytes is a configuration error, because a short secret on an open route can be guessed online. | [`config.go`](../internal/config/config.go) lines 1087-1092, 3070-3074 |
+| Minimum secret length | A configured secret shorter than 32 bytes is a configuration error, because a short secret on an open route can be guessed online. | [`config.go`](../internal/config/config.go) lines 1092-1097, 3102-3106 |
 | Tenant from the credential | The tenant comes from the credential that matched. The generic wire schema has no `tenant_id` field. The store binds each event to the credential's tenant. | [`provider.go`](../internal/change/provider.go) lines 157-170; [`change.go`](../internal/control/change.go) |
 | Storage-layer isolation | `change_events` and `webhook_deliveries` carry a per-tenant [RLS](glossary.md#rls) policy that the database applies even when handler code is wrong. | [`0017_change_events.sql`](../migrations/0017_change_events.sql) lines 36-39; [`0051_webhook_deliveries.sql`](../migrations/0051_webhook_deliveries.sql) lines 25-26 |
 | Replay | Two keys mark a delivery as seen. See [Replay handling](#replay-handling). | [`changes.go`](../internal/store/changes.go) lines 41-48 |
@@ -502,7 +502,7 @@ change landed?" and get an answer built only from original measurements.
 | Permissions | `change.read`, `flow.read`, `entities.read`, `metrics.read`, `events.read` and `test.read`, all required ([`change_effects_service.go`](../internal/control/change_effects_service.go) lines 56-63). |
 | CLI | `probectl oncall change-effects <id> --query from=<time> --query to=<time>`; both bounds are required ([`surfaces.go`](../internal/cli/surfaces.go) line 548). |
 | Model Context Protocol ([MCP](glossary.md#mcp)) | The native MCP tool `change_effects` ([`change_effects.go`](../internal/ai/mcp/change_effects.go) line 34). The timeline tool is `changes_list` ([`change_timeline.go`](../internal/ai/mcp/change_timeline.go) line 32). |
-| SDK | The generated Go client has `ListChanges` ([`sdk.gen.go`](../pkg/sdk/sdk.gen.go) line 7589) and `GetChangeEffects` ([`sdk.gen.go`](../pkg/sdk/sdk.gen.go) line 7631). |
+| SDK | The generated Go client has `ListChanges` ([`sdk.gen.go`](../pkg/sdk/sdk.gen.go) line 7594) and `GetChangeEffects` ([`sdk.gen.go`](../pkg/sdk/sdk.gen.go) line 7636). |
 
 ### How the comparison is built
 
@@ -653,7 +653,7 @@ is their home and lists their format and default.
 
 Every secret must be at least 32 bytes. A shorter secret is reported as a
 configuration error ([`config.go`](../internal/config/config.go) lines
-1087-1092, 3070-3074). [Configuration](configuration.md#change-intelligence)
+1092-1097, 3102-3106). [Configuration](configuration.md#change-intelligence)
 owns the entry format and the advice to use URL-safe (hex or base64) secrets.
 Inject secrets from a secret manager and never commit them ([Secrets](secrets.md)).
 

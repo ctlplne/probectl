@@ -178,12 +178,12 @@ The rules that hold for all three providers:
 - **The collector validates the server certificate.** Every request uses
   `crypto.HardenedHTTPClient`: TLS 1.2 or later, [AEAD](glossary.md#aead) (authenticated encryption) cipher suites, the system root
   store, and no `InsecureSkipVerify`
-  ([`tls.go`](../internal/crypto/tls.go) lines 40-53, 182-199;
+  ([`tls.go`](../internal/crypto/tls.go) lines 40-53, 203-220;
   [`pull_object.go`](../internal/flow/cloudflow/pull_object.go) line 50). S3 requests use the
   same client, and the S3 store refuses a non-HTTPS endpoint except on a loopback test
   address ([`s3.go`](../internal/objectstore/s3.go) lines 55, 63-65). The client honors the
   standard `HTTPS_PROXY` and `NO_PROXY` environment variables
-  ([`tls.go`](../internal/crypto/tls.go) line 191). The cloud client has no setting for a custom [CA](glossary.md#ca) (certificate authority) bundle.
+  ([`tls.go`](../internal/crypto/tls.go) line 212). The cloud client has no setting for a custom [CA](glossary.md#ca) (certificate authority) bundle.
 - **The collector follows no redirect.** The transfer client returns the redirect
   response itself, and any status other than 200 is an error. A redirect to another
   bucket cannot receive your token

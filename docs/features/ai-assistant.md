@@ -71,7 +71,7 @@ Remediation stays a separate, human-gated path.
 A model adapter is the backend that writes the answer prose.
 [`PROBECTL_AI_MODEL_PROVIDER`](../configuration.md#ai-assistant) selects it.
 The values are `builtin`, `ollama`, `openai` and `anthropic`
-([`config.go:1483`](../../internal/config/config.go)). The `openai` adapter
+([`config.go:1489`](../../internal/config/config.go)). The `openai` adapter
 accepts any OpenAI-compatible chat endpoint, such as Azure OpenAI or vLLM
 ([`model_http.go:32`](../../internal/ai/model_http.go)).
 
@@ -85,9 +85,9 @@ A remote model sends tenant evidence out of your network, so probectl gates it:
 
 1. **Operator acknowledgment.** A non-loopback model endpoint fails
    configuration validation unless `PROBECTL_AI_EGRESS_ACK` carries the
-   acknowledgment phrase ([`config.go:2096`](../../internal/config/config.go)).
+   acknowledgment phrase ([`config.go:2103`](../../internal/config/config.go)).
    A loopback endpoint, and the builtin adapter, need no acknowledgment
-   ([`config.go:2233`](../../internal/config/config.go)) and skip the runtime
+   ([`config.go:2240`](../../internal/config/config.go)) and skip the runtime
    egress checks ([`egress.go:123`](../../internal/ai/egress.go)).
 2. **Tenant consent.** The tenant's `ai_remote_egress` setting decides, and a
    missing setting means denied
@@ -139,7 +139,7 @@ evidence is complete.
 [`PROBECTL_AI_MAX_CONCURRENT`](../configuration.md#ai-assistant) bounds how many
 analyses run at once across the process; extra requests fail fast
 ([`ai.go:163`](../../internal/control/ai.go),
-[`config.go:1490`](../../internal/config/config.go)).
+[`config.go:1496`](../../internal/config/config.go)).
 
 Prompt injection is bounded, not neutralized. The model has no tools, but
 injected text in evidence can still steer what it writes. The defense is

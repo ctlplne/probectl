@@ -57,13 +57,13 @@ Each diagnostic file is limited to 4 MiB (`maxFileBytes`, [`bundle.go`](../inter
 
 Three layers work independently, so one mistake in one layer does not leak a secret.
 
-**1. An allowlist builds the configuration file.** An allowlist names what may enter. A blocklist names what may not, and it fails the first time someone adds a secret field and forgets to list it. `Config.Redacted()` ([`config.go`](../internal/config/config.go) line 2508) returns a map literal of known-safe settings, so a field added to `Config` later stays out until someone lists it. Three rules shape the values:
+**1. An allowlist builds the configuration file.** An allowlist names what may enter. A blocklist names what may not, and it fails the first time someone adds a secret field and forgets to list it. `Config.Redacted()` ([`config.go`](../internal/config/config.go) line 2520) returns a map literal of known-safe settings, so a field added to `Config` later stays out until someone lists it. Three rules shape the values:
 
-- A database URL keeps its host, database and `sslmode`. The password in the URL, and the values of the `password` and `sslpassword` query keys, become `xxxxx` (`redactURL`, line 2657). A URL that cannot be parsed becomes `invalid-database-url`.
+- A database URL keeps its host, database and `sslmode`. The password in the URL, and the values of the `password` and `sslpassword` query keys, become `xxxxx` (`redactURL`, line 2689). A URL that cannot be parsed becomes `invalid-database-url`.
 - The envelope key appears only as `envelope_key_configured` (true or false) and `envelope_key_source` (`env`, `file` or `none`). Neither the key nor the key file's path is written.
 - Where the setting is a path or an address that could identify infrastructure, the file carries a boolean, such as `flow_enrich_geoip_db`.
 
-The tenant view, `RedactedForTenant()` (line 2626), also removes the 11 keys that describe the whole deployment rather than the caller: `http_addr`, `database_url`, `database_read_url`, `database_max_conns`, `database_min_conns`, `oidc_issuer`, `backup_retention_note`, `region`, `regions`, `residency` and `replication_mode` (`deploymentInfraRedactedKeys`, line 2604). In an MSP deployment these would show every customer the provider's database host and identity provider.
+The tenant view, `RedactedForTenant()` (line 2658), also removes the 11 keys that describe the whole deployment rather than the caller: `http_addr`, `database_url`, `database_read_url`, `database_max_conns`, `database_min_conns`, `oidc_issuer`, `backup_retention_note`, `region`, `regions`, `residency` and `replication_mode` (`deploymentInfraRedactedKeys`, line 2636). In an MSP deployment these would show every customer the provider's database host and identity provider.
 
 The tenant bundle omits deployment region from both `config-redacted.json` and `topology-summary.json`. `topologySummary` includes it only when the provider privilege domain requests the deployment view ([`diagnostics.go`](../internal/control/diagnostics.go)).
 

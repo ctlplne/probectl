@@ -116,7 +116,7 @@ A save body is `{"version": "...", "definition": {...}}`. A create body has no `
 
 | Status | Cause |
 | --- | --- |
-| 400 | The body fails the strict JSON decode (`decodeJSONLimit`, `v1.go` lines 936-949). |
+| 400 | The body fails the strict JSON decode (`decodeJSONLimit`, `v1.go` lines 939-952). |
 | 415 | The `Content-Type` is a form type. OpenAPI does not list 415 for these routes. |
 | 401 | No valid credential. OpenAPI declares 401 on all six routes. |
 | 403 | No current tenant user, inactive tenant, MFA unmet, or a missing permission. |
