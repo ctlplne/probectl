@@ -365,3 +365,42 @@ func TestFirstProbeJitterNeverExceedsTheInterval(t *testing.T) {
 		t.Fatalf("a 5ms canary must keep its cadence, got %d results in 2s", buf.Len())
 	}
 }
+
+// notingCanary says when it ran for the first time.
+type notingCanary struct{ ran chan time.Time }
+
+func (notingCanary) Describe() canary.Spec { return canary.Spec{Type: "noop"} }
+func (c notingCanary) Run(context.Context) (canary.Result, error) {
+	select {
+	case c.ran <- time.Now():
+	default:
+	}
+	return canary.Result{Type: "noop", Success: true, StartedAt: time.Now()}, nil
+}
+
+// A test that needs the other side to be ready waits for as long as that may take, and then runs as any other does.
+func TestAHeldBackTestRunsLaterAndNotNever(t *testing.T) {
+	buf, err := openBuffer(filepath.Join(t.TempDir(), "buffer"), 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &Host{buffer: buf, tenantID: "00000000-0000-0000-0000-000000000001", agentID: "agent-1", log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	t.Cleanup(func() { cancel(); <-done })
+	const after = 200 * time.Millisecond
+	c := notingCanary{ran: make(chan time.Time, 1)}
+	start := time.Now()
+	go func() {
+		defer close(done)
+		h.loop(ctx, scheduled{canary: c, interval: 5 * time.Millisecond, after: after})
+	}()
+	select {
+	case at := <-c.ran:
+		if waited := at.Sub(start); waited < after {
+			t.Fatalf("it ran after %s, want at least %s", waited, after)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("it never ran")
+	}
+}

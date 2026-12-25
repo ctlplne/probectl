@@ -33,6 +33,9 @@ type scheduled struct {
 	// target and params are the test's own, for agent path tracing.
 	target string
 	params map[string]string
+	// after holds the first run back, for as long as the other side of the test may
+	// need to hear of it.
+	after time.Duration
 }
 
 const resultEnvelopeSchemaVersion uint32 = 1
@@ -162,7 +165,7 @@ func (h *Host) loop(ctx context.Context, s scheduled) {
 	if s.interval < jitter {
 		jitter = s.interval
 	}
-	first := time.NewTimer(time.Duration(rand.Int64N(int64(jitter) + 1)))
+	first := time.NewTimer(s.after + time.Duration(rand.Int64N(int64(jitter)+1)))
 	defer first.Stop()
 	select {
 	case <-ctx.Done():

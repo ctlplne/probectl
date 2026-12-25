@@ -8,6 +8,8 @@ package canary
 
 import (
 	"context"
+	"fmt"
+	"net"
 	"strings"
 	"testing"
 	"time"
@@ -97,5 +99,36 @@ func TestUDPDialFailureReturnsFailedResult(t *testing.T) {
 	}
 	if res.Duration <= 0 || res.Type != udpType || res.Target != target {
 		t.Fatalf("dial failure metadata = %+v", res)
+	}
+}
+
+// A failed TCP test that does not say why sends people to look at a server that may be fine: the port can be closed,
+// the name unknown, or the test may not be allowed to go there, in which case nothing was sent at all.
+func TestAFailedTCPTestSaysWhy(t *testing.T) {
+	closed, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	port := closed.Addr().(*net.TCPAddr).Port
+	_ = closed.Close()
+	for _, tc := range []struct {
+		name, target string
+		params       map[string]string
+		want         string
+	}{
+		{"nothing listens", fmt.Sprintf("127.0.0.1:%d", port), map[string]string{AllowPrivateParam: "true"}, "connection refused"},
+		{"it may not go there", fmt.Sprintf("localhost:%d", port), nil, "this test may not ask those"},
+		{"no such name", "no-such-host.invalid:443", nil, "lookup no-such-host.invalid"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := NewTCP(Config{Type: "tcp", Target: tc.target, Params: tc.params, Timeout: 2 * time.Second})
+			if err != nil {
+				t.Fatal(err)
+			}
+			res, err := c.Run(context.Background())
+			if err != nil || res.Success || !strings.Contains(res.Error, "TCP connects to "+tc.target+" failed: ") || !strings.Contains(res.Error, tc.want) {
+				t.Fatalf("want the cause %q, got %q (%v)", tc.want, res.Error, err)
+			}
+		})
 	}
 }

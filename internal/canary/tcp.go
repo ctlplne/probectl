@@ -71,15 +71,16 @@ func (c *tcpCanary) Run(ctx context.Context) (Result, error) {
 
 	dialer := net.Dialer{Timeout: c.timeout, Control: c.guard.DialControl(dialControl(c.dscp))}
 	samples := make([]time.Duration, c.count)
+	var cause error // of the last connect that failed
 	for i := 0; i < c.count; i++ {
 		if ctx.Err() != nil {
-			samples[i] = -1
+			samples[i], cause = -1, ctx.Err()
 			continue
 		}
 		t0 := time.Now()
 		conn, err := dialer.DialContext(ctx, "tcp", addr)
 		if err != nil {
-			samples[i] = -1
+			samples[i], cause = -1, err
 		} else {
 			samples[i] = time.Since(t0)
 			_ = conn.Close()
@@ -94,7 +95,9 @@ func (c *tcpCanary) Run(ctx context.Context) (Result, error) {
 	res.Metrics = stats.latencyMetrics("connect")
 	if stats.Received == 0 {
 		res.Success = false
-		res.Error = fmt.Sprintf("all %d TCP connects to %s failed", c.count, addr)
+		// The cause decides what to do next: nothing listens, no answer, no such name,
+		// or this test may not go there. internal/alert says it in words.
+		res.Error = fmt.Sprintf("all %d TCP connects to %s failed: %v", c.count, addr, cause)
 	} else {
 		res.Success = true
 	}

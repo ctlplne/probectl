@@ -452,7 +452,14 @@ func (s *testSyncer) admitOne(t testsync.Test, seen map[string]bool, peers map[s
 	if err != nil {
 		return "invalid_test", centralDef{}
 	}
-	return "", centralDef{id: t.ID, hash: hash, sched: scheduled{canary: c, interval: interval, testID: t.ID, definitionHash: hash, target: target, params: copyParams(t.Params)}}
+	sched := scheduled{canary: c, interval: interval, testID: t.ID, definitionHash: hash, target: target, params: copyParams(t.Params)}
+	if t.Type == testspec.AgentType && probeType == voiceType {
+		// The agent that is called opens its port when it hears of the test, which can be
+		// one pull later than here. A call before that would fail, and alert, although
+		// nothing is wrong.
+		sched.after = s.cfg.Interval.Std()
+	}
+	return "", centralDef{id: t.ID, hash: hash, sched: sched}
 }
 
 func copyParams(p map[string]string) map[string]string {

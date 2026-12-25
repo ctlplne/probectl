@@ -184,6 +184,11 @@ func TestAgentAnswersCallsWhileATestCallsIt(t *testing.T) {
 	if want := net.JoinHostPort("127.0.0.1", strconv.Itoa(port)); !runs || caller.sched.target != want || len(f.host.central) != 1 {
 		t.Fatalf("central tests = %v, want one that calls %s", keys(f.host.central), want)
 	}
+	// The agent that is called may hear of the test one pull later. A call before that
+	// fails, and raises an alert, although nothing is wrong.
+	if pull := f.sync.cfg.Interval.Std(); pull <= 0 || caller.sched.after != pull {
+		t.Errorf("the first call waits %s, want the %s between two pulls", caller.sched.after, pull)
+	}
 	accept(3, agentTestDef(callsSelf, selfAgent, peerAgent, "", call))
 	if !ring() {
 		t.Fatal("does not answer the calls of a test that calls it")
