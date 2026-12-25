@@ -571,6 +571,12 @@ The tracefs attach registers the probe by writing the node's `uprobe_events` fil
 `l7Capture.enabled` ([`daemonset.yaml:316-327,405-413`](../deploy/helm/probectl-agent/templates/daemonset.yaml)). A probe registered this way
 is a kernel-global event that outlives the process, so the agent removes it on close
 ([`source_live_l7_linux.go`](../internal/ebpf/source_live_l7_linux.go)). The tracefs fallback opens one perf event per CPU online at attachment time, including sparse CPU IDs. If any CPU refuses the attach, the agent closes the partial set and reports an attach failure instead of silently monitoring only part of the host ([`uprobe_tracefs_linux.go`](../internal/ebpf/uprobe_tracefs_linux.go)). CPU hotplug after attachment requires an agent restart to refresh that set; dynamic hotplug remains a visibility limitation.
+
+**Known limit: a node with more than one CPU.** With the chart's default privileges only the tracefs path is open, and on a node with several
+CPUs it ends in `attach_failed`. The agent sets its program once for each CPU, but the kernel keeps one list of programs for the whole probe and
+refuses the second ([`uprobe_tracefs_attach_linux.go`](../internal/ebpf/uprobe_tracefs_attach_linux.go)). Capture then stays off and nothing is
+read, and the posture says so. The other path needs `CAP_SYS_ADMIN`, which the chart grants only in its legacy mode; do not turn that on for this.
+
 The repository no longer supports treating L7 as unavailable on
 Debian-family nodes. The `probectl_ebpf_l7_capture_active` gauge shows whether a given node attached. L4 flow and the service map are unaffected either way. An uprobe that does not attach loses the `encrypted_unknown` records
 the uprobe would have produced ([`l7chunk.go:68-69`](../internal/ebpf/l7chunk.go)).
