@@ -170,6 +170,18 @@ func TestTheOpenIncidentOfAPlaceAnswersForIt(t *testing.T) {
 	if len(ans.Findings) != 3 || !strings.HasPrefix(ans.Findings[1].Statement, `At 14:38:17 UTC: "shop.example failing`) || !strings.HasPrefix(ans.Findings[2].Statement, "At 14:41:17 UTC") {
 		t.Errorf("the signs are not in the order in which they came: %+v", ans.Findings)
 	}
+	// Repaired, it stays open for a while, and the answer says that it is over.
+	repaired := officeIncidents(now)
+	repairedAt := now.Add(-4 * time.Minute)
+	for _, row := range repaired.entities.(incidentStore).entities {
+		if row["id"] == "line" {
+			row["recovered_at"] = repairedAt
+		}
+	}
+	after, err := NewAnalyzer(repaired).Analyze(context.Background(), principal("tenant-a", allReadPerms()...), Question{Text: "What happened to office B (probe-b) and when did it begin?"})
+	if err != nil || !strings.HasPrefix(after.RootCause, "Connection trouble at probe-b. It began on 25 December at 14:38:17 UTC, and everything in it is well again since 14:56:17 UTC. ") {
+		t.Errorf("after the repair: %s %v", after.RootCause, err)
+	}
 	// Who asks about the call gets the call.
 	if ans := ask("Why did the call from probe-a to probe-b fail?"); !strings.Contains(ans.RootCause, "did not answer the call") {
 		t.Errorf("asked about the call: %s", ans.RootCause)

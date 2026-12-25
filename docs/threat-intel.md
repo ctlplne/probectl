@@ -350,7 +350,7 @@ ok  	github.com/ctlplne/probectl/internal/control	0.666s
 
 On a running control plane, read the same facts through the [API](glossary.md#api) (application programming interface) or the CLI (command-line interface).
 Both need the `threat.read` permission
-([`v1.go:156-156`](../internal/control/v1.go)). The commands print JSON, and
+([`v1.go:157-157`](../internal/control/v1.go)). The commands print JSON, and
 this page has no recorded output for them.
 
 ```sh
@@ -462,7 +462,7 @@ threat-intel off, the route still lists the built-in descriptors with status
 
 Matches reach analysts as tenant-scoped **detections**, newest first.
 `GET /v1/threat/detections` serves them to callers with the `threat.read`
-permission ([`v1.go:156`](../internal/control/v1.go)). The control plane reads
+permission ([`v1.go:157`](../internal/control/v1.go)). The control plane reads
 them back from the durable incident signal timeline, at most 1,000 per tenant
 ([`detections.go:98-99`](../internal/threat/detections.go),
 [`store/incidents.go:499-534`](../internal/store/incidents.go)). One

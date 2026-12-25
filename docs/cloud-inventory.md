@@ -305,7 +305,7 @@ to stay visible.
 Sources: [`TopologyPage.tsx:348-362`](../web/src/routes/TopologyPage.tsx),
 [`messages.ts:238`](../web/src/i18n/messages.ts),
 [`topologyapi.go:121-129`](../internal/control/topologyapi.go),
-[`v1.go:159`](../internal/control/v1.go),
+[`v1.go:160`](../internal/control/v1.go),
 [`surfaces.go:676`](../internal/cli/surfaces.go),
 [`mcp/cloud_topology.go:26-32`](../internal/ai/mcp/cloud_topology.go),
 [`mcp_cloud_topology.go:22-48`](../internal/control/mcp_cloud_topology.go).

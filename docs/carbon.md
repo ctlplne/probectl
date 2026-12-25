@@ -226,7 +226,7 @@ ok  	github.com/ctlplne/probectl/internal/control	0.765s
 ### API
 
 `GET /v1/carbon` returns the calling tenant's estimate. It needs the
-`metrics.read` permission ([`v1.go`](../internal/control/v1.go) line 173). The
+`metrics.read` permission ([`v1.go`](../internal/control/v1.go) line 174). The
 tenant comes from the caller's identity, never from the request
 ([`carbonapi.go`](../internal/control/carbonapi.go) lines 65 to 69). The audit
 policy records the read as a sensitive read

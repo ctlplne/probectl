@@ -373,6 +373,9 @@ describe('unified incident room', () => {
         id: 'inc-4',
         title: 'Uplink over 500 Mbps',
         target: 'query:58c68040:e78c7edb',
+        // It is over and waits whether it comes back.
+        started_at: '2026-01-01T00:00:00Z',
+        recovered_at: '2026-01-01T00:12:00Z',
       },
     ])
     renderApp('/incidents')
@@ -383,6 +386,7 @@ describe('unified incident room', () => {
     // A rule about traffic has no target that a reader would know.
     expect(within(table).getByRole('button', { name: 'Uplink over 500 Mbps' })).toBeInTheDocument()
     expect(within(table).queryByText(/query:/)).toBeNull()
+    expect(within(table).getByText('well again after 12m 0s')).toBeInTheDocument()
     expect(screen.getByText(/Not shown: 1 that ended, 1 of severity info/)).toBeInTheDocument()
     await user.click(screen.getByRole('button', { name: 'Show all' }))
     const all = await screen.findByRole('table', {

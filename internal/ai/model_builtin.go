@@ -284,7 +284,9 @@ func commonCauseSynthesis(incidentID string, evidence []Evidence) (Synthesis, bo
 	out := Synthesis{RootCause: about.Title + ".", RootCauseCitations: []Citation{{EvidenceID: about.ID}}, Confidence: ConfidenceMedium}
 	if began := timeField(about.Fields, "started_at"); !began.IsZero() {
 		out.RootCause += " It began on " + began.UTC().Format("2 January at 15:04:05 UTC")
-		if about.Fields["status"] == "open" {
+		if well := timeField(about.Fields, "recovered_at"); !well.IsZero() {
+			out.RootCause += ", and everything in it is well again since " + well.UTC().Format("15:04:05 UTC") + "."
+		} else if about.Fields["status"] == "open" {
 			out.RootCause += " and is not over."
 		} else {
 			out.RootCause += ", and the last sign of it came at " + about.OccurredAt.UTC().Format("15:04:05 UTC") + "."

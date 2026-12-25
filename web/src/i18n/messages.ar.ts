@@ -2370,6 +2370,7 @@ export const ar: Partial<Catalog> = {
   'incidents.column.what': 'ما الذي حدث',
   'incidents.column.when': 'متى',
   'incidents.when.open': 'مفتوح منذ {lasted}',
+  'incidents.when.recovered': 'تعافى بعد {lasted}',
   'incidents.when.over': 'انتهى، دام {lasted}',
   'incidents.filter.notable': 'تحذير وحرج',
   'incidents.hidden': 'غير معروض: {list}.',

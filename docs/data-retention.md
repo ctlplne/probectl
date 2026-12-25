@@ -120,7 +120,7 @@ Raw-row TTLs set by the deployment keep running independently.
 
 A tenant admin reads and sets the policy with `GET` and `PUT`
 `/v1/lifecycle/retention`. Both need the `lifecycle.erase` permission
-([`v1.go`](../internal/control/v1.go) lines 178-179). The command-line interface has the same two
+([`v1.go`](../internal/control/v1.go) lines 179-180). The command-line interface has the same two
 calls:
 
 ```sh

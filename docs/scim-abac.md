@@ -663,7 +663,7 @@ instead of an error that suggests the service is down
 ([`AdminQueryError.tsx`](../web/src/routes/admin/AdminQueryError.tsx) lines 19-26).
 
 Registering a collector and minting an [enrollment token](glossary.md#enrollment-token) need a tenant-wide
-`agent.write` ([`v1.go`](../internal/control/v1.go) lines 61-62). Only three
+`agent.write` ([`v1.go`](../internal/control/v1.go) lines 62-63). Only three
 hierarchy routes accept a scoped grant at the route edge: `GET /v1/hierarchy`
 and the two child-creation routes
 ([`hierarchyapi.go`](../internal/control/hierarchyapi.go) lines 45-55).

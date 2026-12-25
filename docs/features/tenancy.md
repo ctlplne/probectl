@@ -243,7 +243,7 @@ How a license is checked and what happens when it lapses:
   the interface. Admin → Editions (`GET /v1/editions`) is the one place that
   lists what exists and what your file grants
   ([`editions.md`](../editions.md#unlicensed-ux),
-  [`v1.go:174`](../../internal/control/v1.go)).
+  [`v1.go:175`](../../internal/control/v1.go)).
 
 ## Provider plane, console and break-glass
 

@@ -130,7 +130,7 @@ token. Roles arrive in one of three ways:
    revocation succeeds, the user's next request fails.
 2. **A tenant administrator** grants a role in the product: **Admin → Identity
    & access → People and roles**, `/v1/directory/users`, or `probectl directory`
-   ([`v1.go:238-242`](../../internal/control/v1.go)). The last active administrator of a
+   ([`v1.go:239-243`](../../internal/control/v1.go)). The last active administrator of a
    tenant cannot be removed through the directory or SCIM user/group routes
    ([`directoryapi.go`](../../internal/control/directoryapi.go),
    [`scim.go`](../../internal/control/scim.go)).
@@ -146,7 +146,7 @@ In the console, tokens are under **Admin → Identity & access → API tokens** 
 
 `POST`, `GET` and `DELETE /v1/api-tokens` mint, list and revoke bearer tokens.
 They need the `security.keys` permission
-([`v1.go:188-190`](../../internal/control/v1.go)). The command-line form is
+([`v1.go:189-191`](../../internal/control/v1.go)). The command-line form is
 `probectl api-tokens create`:
 
 ```sh
@@ -197,7 +197,7 @@ holding **projects**. This page is the home of that structure.
 | --- | --- |
 | UI | **Admin → Organizations, teams and projects** ([`HierarchyCard.tsx:146`](../../web/src/routes/admin/HierarchyCard.tsx)) |
 | CLI | `probectl hierarchy show`, `create-org`, `create-team`, `create-project` ([`surfaces.go:424-429`](../../internal/cli/surfaces.go)) |
-| API | `GET /v1/hierarchy`, `POST /v1/hierarchy/orgs`, `POST /v1/hierarchy/orgs/{id}/teams`, `POST /v1/hierarchy/teams/{id}/projects` ([`v1.go:84-87`](../../internal/control/v1.go)) |
+| API | `GET /v1/hierarchy`, `POST /v1/hierarchy/orgs`, `POST /v1/hierarchy/orgs/{id}/teams`, `POST /v1/hierarchy/teams/{id}/projects` ([`v1.go:85-88`](../../internal/control/v1.go)) |
 
 - **Reading** needs `org.read`. **Creating** an organization needs `org.write`
   tenant-wide. Creating a team or project needs `org.write` that covers its

@@ -172,7 +172,7 @@ A quota gates creation of control-plane resources and nothing else. `AllowCreate
 
 | Creation path | Refusal |
 | --- | --- |
-| Create a test, `POST /v1/tests` ([`v1.go:599-605`](../internal/control/v1.go)) | `403` with code `quota_exceeded` |
+| Create a test, `POST /v1/tests` ([`v1.go:600-606`](../internal/control/v1.go)) | `403` with code `quota_exceeded` |
 | Register a new agent over [gRPC](glossary.md#grpc) ([`service.go:249-258`](../internal/agenttransport/service.go)) | gRPC `ResourceExhausted` |
 | Register a bus collector, `POST /v1/collectors/register` ([`enroll.go:677-831`](../internal/enroll/enroll.go), [`enrollapi.go`](../internal/control/enrollapi.go) `handleRegisterCollector`) | `403` with code `quota_exceeded` |
 

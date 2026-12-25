@@ -332,7 +332,7 @@ pending full real-router qualification
 ## Reading the timeline
 
 `GET /v1/changes` returns the tenant's change timeline. It needs the
-`change.read` permission ([`v1.go`](../internal/control/v1.go) line 89). It merges
+`change.read` permission ([`v1.go`](../internal/control/v1.go) line 90). It merges
 stored change events with read-time, content-free projections of device
 configuration changes, newest first, with ties broken by ID
 ([`change_timeline.go`](../internal/store/change_timeline.go) lines 26-56).
@@ -448,7 +448,7 @@ projections and ranking them. Later changes cannot use up the stored candidate
 limit for an earlier incident
 ([`change.go`](../internal/control/change.go) lines 187-234;
 [`changes.go`](../internal/store/changes.go) lines 160-166). The route needs
-`incident.read` ([`v1.go`](../internal/control/v1.go) line 72). Candidates bound
+`incident.read` ([`v1.go`](../internal/control/v1.go) line 73). Candidates bound
 to configuration or routing evidence also need the current grants for that
 evidence, including `change.read`, `metrics.read` and `entities.read`
 ([`config_event_authority.go`](../internal/control/config_event_authority.go) lines
@@ -496,7 +496,7 @@ change landed?" and get an answer built only from original measurements.
 
 | Part | Detail |
 | --- | --- |
-| Route | `GET /v1/changes/{id}/effects` ([`v1.go`](../internal/control/v1.go) line 90) |
+| Route | `GET /v1/changes/{id}/effects` ([`v1.go`](../internal/control/v1.go) line 91) |
 | `from`, `to` | Required RFC 3339 timestamps (for example `2026-06-22T14:00:00Z`). Missing or malformed values get `400`. The window must contain the change's own time strictly between them, or the call fails validation ([`change_effects_api.go`](../internal/control/change_effects_api.go) lines 20-26; [`change_effects_service.go`](../internal/control/change_effects_service.go) lines 105-107). |
 | `dataseries` | Optional: `auto` (default), `raw` or `rollup` ([`query_plan.go`](../internal/flow/query_plan.go) lines 108-112). |
 | Permissions | `change.read`, `flow.read`, `entities.read`, `metrics.read`, `events.read` and `test.read`, all required ([`change_effects_service.go`](../internal/control/change_effects_service.go) lines 56-63). |

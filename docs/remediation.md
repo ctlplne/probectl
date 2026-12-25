@@ -33,7 +33,7 @@ The core model and the `Service` seam live in `internal/remediation`. The workfl
 
 ### The life of one proposal
 
-1. **File.** A caller with `remediation.propose` sends `POST /v1/remediation/proposals` ([`v1.go`](../internal/control/v1.go) line 394), or the assistant calls the `propose_remediation` tool of the Model Context Protocol ([MCP](glossary.md#mcp)) (see [MCP tool](#mcp-tool)). `Propose` checks the kind and title, resolves the caller's account, runs the dry-run, and stores the row with state `proposed` ([`remediation.go`](../ee/remediation/remediation.go) lines 106-157). The state is `proposed` for every caller and every setting (line 142).
+1. **File.** A caller with `remediation.propose` sends `POST /v1/remediation/proposals` ([`v1.go`](../internal/control/v1.go) line 395), or the assistant calls the `propose_remediation` tool of the Model Context Protocol ([MCP](glossary.md#mcp)) (see [MCP tool](#mcp-tool)). `Propose` checks the kind and title, resolves the caller's account, runs the dry-run, and stores the row with state `proposed` ([`remediation.go`](../ee/remediation/remediation.go) lines 106-157). The state is `proposed` for every caller and every setting (line 142).
 2. **Review.** The proposal waits in the Admin card **AI remediation proposals** ([`messages.ts`](../web/src/i18n/messages.ts) line 1957).
 3. **Decide.** A different human approves or rejects it. Approval passes the checks in [Approval checks](#approval-checks). Rejection records a decline.
 4. **Stop.** The proposal is now `approved` or `rejected`. probectl does nothing further. The operator acts, or does not, in their own tooling.
@@ -85,7 +85,7 @@ The lifecycle is `proposed` then `approved` or `rejected`. "Approve" is a record
 ### 2. Ingested data can never trigger or approve an action
 
 - The `propose_remediation` tool can only create a `proposed` proposal. The base MCP tool catalog has no tool whose name contains `approve`, `execute`, `apply`, `remediate_now` or `enact`; the test `TestProposeRemediationToolIsProposalOnly` asserts it ([`mcp_test.go`](../internal/ai/mcp/mcp_test.go) lines 414-560).
-- The only path to `approved` is `POST /v1/remediation/proposals/{id}/approve`, which needs `remediation.approve` ([`v1.go`](../internal/control/v1.go) line 422).
+- The only path to `approved` is `POST /v1/remediation/proposals/{id}/approve`, which needs `remediation.approve` ([`v1.go`](../internal/control/v1.go) line 423).
 - The handler refuses an [API](glossary.md#api) or MCP bearer token with `403` before it calls the service ([`remediationapi.go`](../internal/control/remediationapi.go) lines 147-149). An approval needs an interactive session.
 - The service refuses an approval whose caller is a bearer-token principal ([`remediation.go`](../ee/remediation/remediation.go) lines 87-95 and 187-190).
 
@@ -188,8 +188,8 @@ Two permissions, kept apart on purpose:
 
 | Permission | Lets the holder | Evidence |
 |---|---|---|
-| `remediation.propose` | file proposals; read proposals and reviews; run previews | [`v1.go`](../internal/control/v1.go) lines 389-423 |
-| `remediation.approve` | approve or reject; approve and withdraw routing reviews | [`v1.go`](../internal/control/v1.go) lines 404, 406, 411, 418, 421-423 |
+| `remediation.propose` | file proposals; read proposals and reviews; run previews | [`v1.go`](../internal/control/v1.go) lines 390-424 |
+| `remediation.approve` | approve or reject; approve and withdraw routing reviews | [`v1.go`](../internal/control/v1.go) lines 405, 407, 412, 419, 422-424 |
 
 Migration `0035` defines both permissions and grants them to the `admin` role of the default tenant ([`0035_remediation.sql`](../migrations/0035_remediation.sql) lines 51-62). A tenant created later gets an `admin` role that holds every catalog permission except `ir.investigate`, so it holds both ([`rbac.go`](../internal/store/rbac.go) lines 450-475 and 500). The `viewer` and `editor` system roles hold neither permission, because their seeds take only `.read` keys and a fixed list of write keys ([`rbac.go`](../internal/store/rbac.go) lines 476-485).
 
@@ -229,7 +229,7 @@ The route audit is written before the handler runs, after authentication and the
 
 ## API
 
-All routes are tenant-scoped and answer `404` when the feature is unlicensed. Each route's permission is in [`v1.go`](../internal/control/v1.go) lines 388-424 and is explained in [Permissions](#permissions).
+All routes are tenant-scoped and answer `404` when the feature is unlicensed. Each route's permission is in [`v1.go`](../internal/control/v1.go) lines 389-425 and is explained in [Permissions](#permissions).
 
 ### Proposal workflow
 

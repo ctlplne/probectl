@@ -51,7 +51,7 @@ Work through this checklist. Each item names what goes wrong if you skip it.
    irreversible, and nothing in the engine checks who the requester is beyond
    the permission and the typed slug.
 2. **Hold the right permission.** Export needs `lifecycle.export` and erase needs
-   `lifecycle.erase` ([`v1.go`](../../internal/control/v1.go), lines 175 and 180). The
+   `lifecycle.erase` ([`v1.go`](../../internal/control/v1.go), lines 176 and 181). The
    system role `admin` holds every catalog permission except the separation-of-duty
    keys ([`rbac.go`](../../internal/store/rbac.go), `EnsureSystemRoles`). The provider
    erase route needs a provider operator with the `admin` role

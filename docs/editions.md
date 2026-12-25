@@ -333,7 +333,7 @@ behavior, not gating.
 
 Commercial features are **hidden** when unlicensed. There is no locked
 feature and no upgrade prompt. The one exception is **Admin → Editions**,
-served by `GET /v1/editions` ([`v1.go:174`](../internal/control/v1.go),
+served by `GET /v1/editions` ([`v1.go:175`](../internal/control/v1.go),
 [`editionsapi.go:71-87`](../internal/control/editionsapi.go)). The
 `EditionsCard` renders the license state and the whole feature table, with
 "Not licensed" for what the file does not grant

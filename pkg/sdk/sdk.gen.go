@@ -3812,6 +3812,7 @@ type Incident struct {
 	Id                   string                        `json:"id,omitempty"`
 	LastSeenAt           string                        `json:"last_seen_at,omitempty"`
 	Prefix               string                        `json:"prefix,omitempty"`
+	RecoveredAt          string                        `json:"recovered_at,omitempty"`
 	Resolution           string                        `json:"resolution,omitempty"`
 	ResolvedAt           string                        `json:"resolved_at,omitempty"`
 	Severity             string                        `json:"severity,omitempty"`

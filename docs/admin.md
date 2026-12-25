@@ -130,7 +130,7 @@ What that means in practice:
   ([`0094`](../migrations/0094_system_roles_every_tenant.sql) lines 26-38). They
   can list every person and role, the SCIM token metadata, the ABAC policies and
   the tenant's identity-provider settings
-  ([`v1.go`](../internal/control/v1.go) lines 203-204 and 229-242), and the
+  ([`v1.go`](../internal/control/v1.go) lines 204-205 and 230-243), and the
   audit trail shows every actor's email and client address. Weigh that when you
   assign these roles.
 - **Only `admin` holds the administrative writes:** `directory.write`,
@@ -274,7 +274,7 @@ The API and the CLI do the same:
 `POST`, `GET` and `DELETE /v1/api-tokens`, or `probectl api-tokens create`,
 `list` and `revoke <id>`, mint, list and revoke bearer tokens for scripts. They
 need `security.keys`, which only `admin` holds
-([`v1.go`](../internal/control/v1.go) lines 188-190). The secret is returned
+([`v1.go`](../internal/control/v1.go) lines 189-191). The secret is returned
 once. The lifetime is 90 days unless the request sets `expires_in_hours`, and
 365 days at most ([`apitokensapi.go`](../internal/control/apitokensapi.go) lines
 28-33 and 131-141). Creating and revoking a token append `apitoken.create` and
@@ -405,8 +405,8 @@ without the flag. Failed logins count against `PROBECTL_AUTH_RATE_*`.
 | Isolation posture (read) | `GET /v1/isolation/status`; `tenant.read`; `probectl isolation status` | [Tenant isolation models](isolation.md) |
 | Create, suspend, offboard a tenant | Provider plane: `/provider/v1/tenants`; `probectl tenant` | [Provider plane](provider-plane.md#tenant-lifecycle), [Provider console](provider-console.md) |
 
-The routes and keys are in [`v1.go`](../internal/control/v1.go) lines 84-88 and
-175-200.
+The routes and keys are in [`v1.go`](../internal/control/v1.go) lines 85-89 and
+176-201.
 
 ## Operating the agent fleet (day-2)
 

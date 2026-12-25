@@ -300,6 +300,9 @@ func (s incidentEntitiesSource) QueryEntities(ctx context.Context, tenant string
 		if err != nil {
 			return err
 		}
+		if err := inTime(ctx, sc, pointersTo(incs)...); err != nil {
+			return err
+		}
 		for i := range incs {
 			if len(rows) >= limit {
 				break
@@ -312,6 +315,9 @@ func (s incidentEntitiesSource) QueryEntities(ctx context.Context, tenant string
 			}
 			if inc.Cause != nil {
 				row["summary"], row[ai.CommonCauseField] = inc.Cause.Summary, true
+			}
+			if inc.RecoveredAt != nil {
+				row["recovered_at"] = *inc.RecoveredAt
 			}
 			rows = append(rows, row)
 			if sel["signals"] == "none" { // only the incidents are asked for

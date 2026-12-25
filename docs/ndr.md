@@ -208,7 +208,7 @@ file and rejects a larger one before it parses YAML ([`rules.go`](../internal/th
 
 The merged rule set is an [API](glossary.md#api) (application programming interface) answer, not a log line. `GET /v1/threat/rules` returns every rule, including rules you switched off, with its
 version, kind, severity, base confidence, suppression window, thresholds and `enabled` flag, plus `rules_running` and the
-overlay directory it merged from ([`threatrules.go`](../internal/control/threatrules.go) lines 20 to 74). The call needs the `diagnostics.read` permission ([`v1.go`](../internal/control/v1.go) line 98).
+overlay directory it merged from ([`threatrules.go`](../internal/control/threatrules.go) lines 20 to 74). The call needs the `diagnostics.read` permission ([`v1.go`](../internal/control/v1.go) line 99).
 The rules are the same for every tenant. The `probectl threat rules` command and the **Detection rules** card on the Security page
 ([`SecurityPage.tsx`](../web/src/routes/SecurityPage.tsx) line 714) show the same answer.
 
@@ -278,7 +278,7 @@ A detection reaches the places below, all tenant-scoped ([`control/ndr.go`](../i
 | Where | What you get |
 | --- | --- |
 | Incidents | The correlator adds the signal to an open incident or opens one, and stores it. |
-| Triage | `GET /v1/threat/detections` (permission `threat.read`, [`v1.go`](../internal/control/v1.go) line 156), `probectl threat detections`, and the Security page at `/security`. The list is read back from the stored incident signals that carry a detector rule or an intel source ([`incidents.go`](../internal/store/incidents.go) lines 503 to 542), so NDR detections and threat-intel matches share it. Each item carries the rule, the confidence and the evidence. |
+| Triage | `GET /v1/threat/detections` (permission `threat.read`, [`v1.go`](../internal/control/v1.go) line 157), `probectl threat detections`, and the Security page at `/security`. The list is read back from the stored incident signals that carry a detector rule or an intel source ([`incidents.go`](../internal/store/incidents.go) lines 503 to 542), so NDR detections and threat-intel matches share it. Each item carries the rule, the confidence and the evidence. |
 | SIEM | A `threat` event whose action is `ndr.<kind>` and whose attributes carry the `detector.*` and evidence keys ([`siem.go`](../internal/control/siem.go) lines 158 to 182). Export is off until you enable it; see [SIEM export](siem.md). |
 | Log | One `ndr detection raised` line with tenant, kind, entity, rule, confidence and incident id. |
 

@@ -369,7 +369,7 @@ usage: GET /v1/fairness [--query k=v] [--body JSON | --body-file <0600-file|->]
 | `GET /provider/v1/fairness`, CLI `probectl provider fairness` | Provider plane | Provider operator | `items`: live accounting and effective policy for every tenant the gate has seen. `overrides`: every stored override row. |
 | `PUT /provider/v1/tenants/{id}/fairness`, CLI `probectl provider set-fairness` | Provider plane | Provider operator, admin role | Replaces one tenant's override row. Applies once the tenant's next policy fetch lands (see [How the gate reads an override](#how-the-gate-reads-an-override-without-slowing-ingest)). |
 
-Sources: [`internal/control/v1.go:191`](../internal/control/v1.go),
+Sources: [`internal/control/v1.go:192`](../internal/control/v1.go),
 [`internal/cli/surfaces.go:410`](../internal/cli/surfaces.go),
 [`internal/cli/surfaces.go:595`](../internal/cli/surfaces.go),
 [`ee/provider/fairness.go:31`](../ee/provider/fairness.go), the

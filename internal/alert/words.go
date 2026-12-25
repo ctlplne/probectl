@@ -68,7 +68,7 @@ var readings = map[string]reading{
 }
 
 var limits = map[Comparison]string{
-	GT: "more than", GTE: "not less than", LT: "less than", LTE: "not more than", EQ: "exactly", NEQ: "not",
+	GT: "more than", GTE: "the limit is", LT: "less than", LTE: "the limit is", EQ: "exactly", NEQ: "not",
 }
 
 // Reading says what one value means without naming what it was measured on: "took 3.01 s",

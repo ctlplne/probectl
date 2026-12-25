@@ -217,17 +217,20 @@ func (s Signal) validateCorrelationKey() error {
 
 // Incident groups related signals. Signals is its timeline (populated on read).
 type Incident struct {
-	ID          string     `json:"id"`
-	TenantID    string     `json:"tenant_id"`
-	Status      Status     `json:"status"`
-	Severity    Severity   `json:"severity"`
-	Title       string     `json:"title"`
-	Target      string     `json:"target,omitempty"`
-	Prefix      string     `json:"prefix,omitempty"`
-	StartedAt   time.Time  `json:"started_at"`
-	LastSeenAt  time.Time  `json:"last_seen_at"`
-	ResolvedAt  *time.Time `json:"resolved_at,omitempty"`
-	Resolution  Resolution `json:"resolution,omitempty"`
+	ID         string     `json:"id"`
+	TenantID   string     `json:"tenant_id"`
+	Status     Status     `json:"status"`
+	Severity   Severity   `json:"severity"`
+	Title      string     `json:"title"`
+	Target     string     `json:"target,omitempty"`
+	Prefix     string     `json:"prefix,omitempty"`
+	StartedAt  time.Time  `json:"started_at"`
+	LastSeenAt time.Time  `json:"last_seen_at"`
+	ResolvedAt *time.Time `json:"resolved_at,omitempty"`
+	Resolution Resolution `json:"resolution,omitempty"`
+	// RecoveredAt is since when everything in an open incident is over. It stays open for a while,
+	// because what failed may fail again.
+	RecoveredAt *time.Time `json:"recovered_at,omitempty"`
 	SignalCount int        `json:"signal_count"`
 	// Cause is what the signals have in common, if that is not their target.
 	Cause                   *CommonCause `json:"cause,omitempty"`

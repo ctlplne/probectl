@@ -10,6 +10,8 @@ import (
 	"context"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/ctlplne/probectl/internal/incident"
 	"github.com/ctlplne/probectl/internal/tenancy"
 )
@@ -45,6 +47,46 @@ type IncidentEndings struct {
 	AlertsKnown bool
 }
 
+// What an incident i holds: alerts of rules, and something that did not end, so far as anybody reported.
+// A route that changed happened once and has no end.
+var (
+	holdsAlerts = `EXISTS (SELECT 1 FROM incident_signals s WHERE s.tenant_id = i.tenant_id AND s.incident_id = i.id
+	      AND s.kind LIKE 'alert.%' AND s.attributes ? 'rule_id')`
+	holdsUnended = `EXISTS (SELECT 1 FROM incident_signals s WHERE s.tenant_id = i.tenant_id AND s.incident_id = i.id
+	      AND s.kind NOT IN ('alert.resolved', 'path.change') AND NOT EXISTS (SELECT 1 FROM incident_signals e
+	        WHERE e.tenant_id = s.tenant_id AND e.incident_id = s.incident_id AND e.kind = 'alert.resolved'
+	          AND s.kind LIKE 'alert.%' AND e.attributes->>'rule_id' = s.attributes->>'rule_id'
+	          AND e.target = s.target AND ` + sameAgent(`e.attributes->>'agent_id'`, `s.attributes->>'agent_id'`) + `
+	          AND e.occurred_at >= s.occurred_at))`
+)
+
+// Recovered fills in since when everything in the open ones among some incidents is over.
+func (Incidents) Recovered(ctx context.Context, s tenancy.Scope, incidents ...*incident.Incident) error {
+	at := map[string]*incident.Incident{}
+	var open []string
+	for _, inc := range incidents {
+		if inc != nil && inc.Status == incident.StatusOpen {
+			at[inc.ID], open = inc, append(open, inc.ID)
+		}
+	}
+	if len(open) == 0 {
+		return nil
+	}
+	rows, err := s.Q.Query(ctx, `SELECT i.id::text, (SELECT max(s.occurred_at) FROM incident_signals s
+	    WHERE s.tenant_id = i.tenant_id AND s.incident_id = i.id AND s.kind = 'alert.resolved')
+	  FROM incidents i WHERE i.tenant_id = $1 AND i.id = ANY($2::uuid[]) AND `+holdsAlerts+` AND NOT `+holdsUnended, s.Tenant.String(), open)
+	if err != nil {
+		return err
+	}
+	var id string
+	var since *time.Time
+	_, err = pgx.ForEachRow(rows, []any{&id, &since}, func() error {
+		at[id].RecoveredAt = since
+		return nil
+	})
+	return err
+}
+
 // EndOver closes the tenant's open incidents in which everything is over, and returns
 // them. One that a person opened again stays open until something new happens in it. The
 // caller holds the tenant's correlation lock, so that no signal joins meanwhile.
@@ -52,14 +94,8 @@ func (Incidents) EndOver(ctx context.Context, s tenancy.Scope, when IncidentEndi
 	rules, targets, agents := firingColumns(when.Firing)
 	return queryIncidents(ctx, s, `WITH judged AS (
 	  SELECT i.id,
-	    EXISTS (SELECT 1 FROM incident_signals s WHERE s.tenant_id = i.tenant_id AND s.incident_id = i.id
-	      AND s.kind LIKE 'alert.%' AND s.attributes ? 'rule_id') AS alerts,
-	    EXISTS (SELECT 1 FROM incident_signals s WHERE s.tenant_id = i.tenant_id AND s.incident_id = i.id
-	      AND s.kind NOT IN ('alert.resolved', 'path.change') AND NOT EXISTS (SELECT 1 FROM incident_signals e
-	        WHERE e.tenant_id = s.tenant_id AND e.incident_id = s.incident_id AND e.kind = 'alert.resolved'
-	          AND s.kind LIKE 'alert.%' AND e.attributes->>'rule_id' = s.attributes->>'rule_id'
-	          AND e.target = s.target AND `+sameAgent(`e.attributes->>'agent_id'`, `s.attributes->>'agent_id'`)+`
-	          AND e.occurred_at >= s.occurred_at)) AS unended,
+	    `+holdsAlerts+` AS alerts,
+	    `+holdsUnended+` AS unended,
 	    EXISTS (SELECT 1 FROM incident_signals s
 	      JOIN unnest($4::text[], $5::text[], $10::text[]) AS firing(rule_id, target, agent)
 	        ON firing.rule_id = s.attributes->>'rule_id' AND firing.target = s.target

@@ -88,7 +88,7 @@ The report does not use [ASN](glossary.md#asn) (autonomous system number) enrich
 
 | You need | For | Evidence |
 | --- | --- | --- |
-| `ai.query` | the route, and the saved view | [`v1.go`](../internal/control/v1.go) line 217; [`explorer_flow_views.go`](../internal/control/explorer_flow_views.go) line 64 |
+| `ai.query` | the route, and the saved view | [`v1.go`](../internal/control/v1.go) line 218; [`explorer_flow_views.go`](../internal/control/explorer_flow_views.go) line 64 |
 | `flow.read` | reading flow | [`explorer_flow_views.go`](../internal/control/explorer_flow_views.go) line 64 |
 | `tags.read` and `entities.read` | resolving the prefix tags | [`explorer_flow_tags.go`](../internal/control/explorer_flow_tags.go) lines 116 to 125; [`tag_resolution.go`](../internal/control/tag_resolution.go) lines 85 to 86 |
 | `metrics.read`, `test.read`, `entities.read` | the latency option | [`client_report_capture.go`](../internal/control/client_report_capture.go) lines 290 to 297 |

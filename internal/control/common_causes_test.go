@@ -273,3 +273,19 @@ func TestAgentsThatGoSilentTogether(t *testing.T) {
 		t.Errorf("%d signs of life, want 1", len(v.looks))
 	}
 }
+
+// Twelve minutes after a line was repaired, an incident that was still open said that all of its tests are in
+// trouble, and the next sentence that all of them pass (DPR-1348).
+func TestATroubleThatIsOverIsToldInThePast(t *testing.T) {
+	for now, then := range map[string]string{
+		"All 5 tests from or to probe-b are in trouble: call, crm and ping. On average 11% of the packets are lost, and answers take 109 ms instead of 17 ms. probe-a reaches crm without trouble. Look at the line first.": "All 5 tests from or to probe-b were in trouble: call, crm and ping. On average 11% of the packets were lost, and answers took 109 ms instead of 17 ms. probe-a reached crm without trouble. Look at the line first.",
+		"The one test between them is in trouble: call. Everything else that the two measure is fine.":                                                                                                                      "The one test between them was in trouble: call. Everything else that the two measured was fine.",
+		"2 of 5 tests from or to probe-b are in trouble: call and ping. probe-b itself does not report any more. probe-a and probe-c reach crm without trouble.":                                                            "2 of 5 tests from or to probe-b were in trouble: call and ping. probe-b itself had stopped reporting. probe-a and probe-c reached crm without trouble.",
+		"login and shop do not answer probe-a, and all of it is in the network 10.20.0.0/24.":                                                                                                                               "login and shop did not answer probe-a, and all of it is in the network 10.20.0.0/24.",
+		"probe-a got no address for crm. Look at the name server that is asked there first.":                                                                                                                                "probe-a got no address for crm. Look at the name server that is asked there first.",
+	} {
+		if got := inThePast.Replace(now); got != then {
+			t.Errorf("got  %s\nwant %s", got, then)
+		}
+	}
+}

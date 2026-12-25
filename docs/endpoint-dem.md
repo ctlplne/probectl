@@ -748,7 +748,7 @@ never loads another tenant's rows to do so.
 | `/endpoints` in the console | a fleet list and a per-endpoint detail view | `agent.read` |
 | `GET` and `POST /v1/inventory/views` | saved filter sets for the list | `agent.read`, and `agent.write` to create |
 
-Sources: [`v1.go`](../internal/control/v1.go), lines 150-153;
+Sources: [`v1.go`](../internal/control/v1.go), lines 151-154;
 [`endpointview.go`](../internal/control/endpointview.go), lines 257-313;
 [`surfaces.go`](../internal/cli/surfaces.go), line 406. A saved view stores
 filters, not endpoint rows, so opening one always re-queries the caller's own

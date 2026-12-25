@@ -311,7 +311,7 @@ lines 230-278).
    addresses. The same report is available from the command-line interface (CLI):
    `probectl incident ddos-report ID --query rule_id=RULE --query fingerprint=HANDLE`.
    The route needs `incident.read` ([`v1.go`](../internal/control/v1.go) line
-   70; [Alerting](alerting.md#scheduled-ddos-pressure)). Keep the export with the
+   71; [Alerting](alerting.md#scheduled-ddos-pressure)). Keep the export with the
    customer's case.
 3. Check source coverage and sampling before you compare rates with device
    counters. A window-average rate divides the counters of the reports that
@@ -411,7 +411,7 @@ The steps for the responder are:
    [Remediation](remediation.md#approval-checks). Rejecting needs
    `remediation.approve` but not an interactive session: only approval refuses a
    bearer token ([`remediationapi.go`](../internal/control/remediationapi.go)
-   lines 143-149; [`v1.go`](../internal/control/v1.go) lines 422-423). The RTBH approval request
+   lines 143-149; [`v1.go`](../internal/control/v1.go) lines 423-424). The RTBH approval request
    carries the reviewed `review_fingerprint`, and the service rechecks the
    current evidence before it records the decision
    ([`remediationapi.go`](../internal/control/remediationapi.go) lines 162-171;
@@ -473,7 +473,7 @@ template can propagate to peers and other upstreams (same file, lines 31-53).
 
 Run `probectl remediation rtbh-templates` to read the catalog from the
 authorized control plane. The route needs `remediation.propose`
-([`v1.go`](../internal/control/v1.go) line 395; [`surfaces.go`](../internal/cli/surfaces.go)
+([`v1.go`](../internal/control/v1.go) line 396; [`surfaces.go`](../internal/cli/surfaces.go)
 line 602). Use the exact community and `upstream_template_id` from its response
 in the preview call. When no published template matches your agreement, use the
 community from your verified routing policy. The community must be two numbers
@@ -599,9 +599,9 @@ replay corpus, alert outcomes and measurement limits.
 
 | Action | Permission or role | Evidence |
 | --- | --- | --- |
-| Read the original traffic receipt (API) | `alert.read` | [`v1.go`](../internal/control/v1.go) line 368 |
-| Read the DDoS incident report | `incident.read` | [`v1.go`](../internal/control/v1.go) line 70 |
-| Run an ad-hoc assessment | `ai.query` | [`v1.go`](../internal/control/v1.go) line 216 |
+| Read the original traffic receipt (API) | `alert.read` | [`v1.go`](../internal/control/v1.go) line 369 |
+| Read the DDoS incident report | `incident.read` | [`v1.go`](../internal/control/v1.go) line 71 |
+| Run an ad-hoc assessment | `ai.query` | [`v1.go`](../internal/control/v1.go) line 217 |
 | Read application evidence | `metrics.read` | [`flow_ddos_application.go`](../internal/control/flow_ddos_application.go) line 84 |
 | Queue provider DDoS reports | provider operator role | [`handler.go`](../ee/provider/handler.go) lines 191-192 |
 

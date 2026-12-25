@@ -647,7 +647,7 @@ probectl test create --name first-http --type http \
 What it does: the CLI sends `POST /v1/tests` for your tenant. The control plane
 validates the test against the shared test schema and stores it. It needs the
 `test.write` permission, which the admin role holds
-([`v1.go`](../internal/control/v1.go) lines 46 and 462 to 491). Each sensor then
+([`v1.go`](../internal/control/v1.go) lines 47 and 463 to 492). Each sensor then
 pulls its tenant's enabled tests as a signed bundle and runs the ones its local
 policy admits, next to any inline `canaries:` in its file
 ([Central tests](configuration.md#central-tests-test_sync)). Pull interval,

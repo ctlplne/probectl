@@ -210,8 +210,8 @@ formats, presets and delivery behavior.
 ## Where to read the signals
 
 All routes are tenant-scoped and versioned under `/v1`
-([`v1.go:154-169`](../../internal/control/v1.go),
-[`v1.go:393-422`](../../internal/control/v1.go)).
+([`v1.go:155-170`](../../internal/control/v1.go),
+[`v1.go:394-423`](../../internal/control/v1.go)).
 
 | What you read | Route | Permission |
 | --- | --- | --- |

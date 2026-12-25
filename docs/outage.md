@@ -285,7 +285,7 @@ For this feature:
 - The handler takes the tenant from the authenticated principal, not from the
   request ([`outageapi.go:125-128`](../internal/control/outageapi.go)).
 - The route needs the `metrics.read` permission, and the handler is audited as
-  a sensitive read ([`v1.go:171`](../internal/control/v1.go),
+  a sensitive read ([`v1.go:172`](../internal/control/v1.go),
   [`audit_policy.go:500`](../internal/control/audit_policy.go)). probectl checks the tenant before
   permissions ([Glossary](glossary.md#tenant)), then applies
   [RBAC](glossary.md#rbac-and-abac) (role-based access control).

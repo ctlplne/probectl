@@ -555,7 +555,10 @@ func (b mcpBackend) incident(ctx context.Context, p *auth.Principal, id string) 
 	err := b.scope(ctx, p, func(ctx context.Context, sc tenancy.Scope) error {
 		x, e := store.Incidents{}.Get(ctx, sc, id)
 		inc = x
-		return e
+		if e != nil {
+			return e
+		}
+		return inTime(ctx, sc, inc)
 	})
 	return inc, err
 }

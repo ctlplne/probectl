@@ -92,11 +92,19 @@ func TestTheAnswerSaysWhatFailsAndCitesIt(t *testing.T) {
 	hijack := IncidentState{ID: "i1", Title: "Route hijack", Severity: "critical", Started: now.Add(-3 * time.Hour)}
 	line := IncidentState{ID: "i2", Title: "Connection trouble at branch", Severity: "critical", Started: now.Add(-22 * time.Minute), Cause: "All 6 tests from or to branch are in trouble."}
 
+	well := now.Add(-12 * time.Minute)
+	over := line
+	over.Recovered, over.Cause = &well, "All 6 tests from or to branch were in trouble."
+
 	for name, c := range map[string]struct {
 		state State
 		want  string
 		cites int
 	}{
+		"one that is over waits, and says so": {State{Tests: []TestState{works}, Incidents: []IncidentState{over}},
+			`1 incident is open: "Connection trouble at branch" (well again since ` + well.UTC().Format("15:04:05 UTC") + `). All 6 tests from or to branch were in trouble. The only test passes.`, 2},
+		"what still goes on comes before what is over": {State{Incidents: []IncidentState{over, hijack}},
+			`2 incidents are open: "Route hijack" and "Connection trouble at branch" (well again since ` + well.UTC().Format("15:04:05 UTC") + `). About "Connection trouble at branch": All 6 tests from or to branch were in trouble.`, 2},
 		"something fails": {State{Tests: []TestState{works, off, fails}},
 			`1 of 2 tests fails: "Checkout page" (it answered with status 404, expected was 200-399). 1 passes.`, 3},
 		"the only test fails": {State{Tests: []TestState{fails, off}}, `The only test fails: "Checkout page" (it answered with status 404, expected was 200-399).`, 2},

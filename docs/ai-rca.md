@@ -618,7 +618,7 @@ shared fixtures in [`test/fixtures/ai-handoff/`](../test/fixtures/ai-handoff/)
 Topology and each tab of the Planes page
 ([`IncidentRoom.tsx`](../web/src/routes/IncidentRoom.tsx) line 582,
 [`ExplorerPage.tsx`](../web/src/routes/ExplorerPage.tsx) line 1154,
-[`PathPage.tsx`](../web/src/routes/PathPage.tsx) line 1340,
+[`PathPage.tsx`](../web/src/routes/PathPage.tsx) line 1344,
 [`TopologyPage.tsx`](../web/src/routes/TopologyPage.tsx) line 486,
 [`PlanesPage.tsx`](../web/src/routes/PlanesPage.tsx) line 348). It needs the
 `ai.query` permission. Clicking it sends the view's pivot context (the time
@@ -642,7 +642,7 @@ or an evidence checkpoint in the incident room, is documented in
 ## API
 
 Two routes carry the feature. Both require the `ai.query` permission
-([`v1.go`](../internal/control/v1.go) lines 206 and 226). The caller's read
+([`v1.go`](../internal/control/v1.go) lines 207 and 227). The caller's read
 permissions then scope the evidence further, per plane, so two users with
 different roles can ask the same question and correctly get differently grounded
 answers.
@@ -738,8 +738,8 @@ persistence off there is no ledger of issued IDs, so that check does not run.
 | You see | Cause | Evidence |
 | --- | --- | --- |
 | `422` validation error | Empty or over-long question, a forbidden `subject` key, or a bad `range` | [`ai.go`](../internal/control/ai.go) lines 399-416; [`errors.go`](../internal/control/errors.go) line 47 |
-| `400` | The body is not valid JSON, has an unknown field, or has trailing JSON after the object (the decode is strict) | [`v1.go`](../internal/control/v1.go) lines 940-945; [`body.go`](../internal/httpbody/body.go) lines 109-135 |
-| `413` | The request body is over the size cap | [`v1.go`](../internal/control/v1.go) lines 942-944; [`body.go`](../internal/httpbody/body.go) lines 109-135 |
+| `400` | The body is not valid JSON, has an unknown field, or has trailing JSON after the object (the decode is strict) | [`v1.go`](../internal/control/v1.go) lines 941-946; [`body.go`](../internal/httpbody/body.go) lines 111-137 |
+| `413` | The request body is over the size cap | [`v1.go`](../internal/control/v1.go) lines 943-945; [`body.go`](../internal/httpbody/body.go) lines 111-137 |
 | `401` | No authenticated principal or no tenant | [`ai.go`](../internal/control/ai.go) lines 392-396 |
 | `403`, "remote AI model egress is disabled for this tenant" | A remote model is configured and the tenant has not consented | [`ai.go`](../internal/control/ai.go) lines 447-450 |
 | `429` with `Retry-After: 1` | The process-wide concurrency cap, or the tenant fairness gate | [`ai.go`](../internal/control/ai.go) lines 451-456 |

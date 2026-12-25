@@ -2487,6 +2487,7 @@ export const es: Catalog = {
   'incidents.column.what': 'Qué pasó',
   'incidents.column.when': 'Cuándo',
   'incidents.when.open': 'abierto desde hace {lasted}',
+  'incidents.when.recovered': 'recuperado tras {lasted}',
   'incidents.when.over': 'terminado, duró {lasted}',
   'incidents.filter.notable': 'Aviso y crítica',
   'incidents.hidden': 'No se muestran: {list}.',

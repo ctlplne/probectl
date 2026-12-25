@@ -22,14 +22,14 @@ Five steps take an address from raw telemetry to a canonical ID:
 
 | Step | Who acts | What happens inside | What you can read afterwards |
 | --- | --- | --- | --- |
-| 1. Create a context | Operator | `POST /v1/entity-contexts` derives the site and VRF IDs and mints the context ID ([`v1.go:99`](../internal/control/v1.go)). | `GET /v1/entity-contexts` ([`v1.go:100`](../internal/control/v1.go)). |
-| 2. Create an anchor | Operator | `POST /v1/entities` creates an operator-managed entity, such as a device ([`v1.go:92`](../internal/control/v1.go)). | `GET /v1/entities` and `GET /v1/entities/{id}` ([`v1.go:91`](../internal/control/v1.go)). |
-| 3. Assign a source | Operator | `PUT /v1/entity-source-contexts` binds one registered collector's source reference to the context and, for a device target, to its anchor ([`v1.go:120`](../internal/control/v1.go)). | The assignment, and its tenant audit record. |
-| 4. Send evidence | Collector | The collector calls `SubmitEntityEvidence` on the agent [mTLS](glossary.md#mtls) listener with an evidence-only certificate ([`agent.proto:68`](../proto/probectl/agent/v1/agent.proto)). The packet names no tenant, context or entity; the certificate and the assignment select them. | `GET /v1/entities/{id}/evidence` ([`v1.go:95`](../internal/control/v1.go)). |
-| 5. Resolve | Reader | `GET /v1/entities/resolve` looks an alias up in one context ([`v1.go:94`](../internal/control/v1.go)). A unique current match returns its ID; no match or several matches stay unresolved. | The ID, or an explicit `unresolved` or `conflict` state. |
+| 1. Create a context | Operator | `POST /v1/entity-contexts` derives the site and VRF IDs and mints the context ID ([`v1.go:100`](../internal/control/v1.go)). | `GET /v1/entity-contexts` ([`v1.go:101`](../internal/control/v1.go)). |
+| 2. Create an anchor | Operator | `POST /v1/entities` creates an operator-managed entity, such as a device ([`v1.go:93`](../internal/control/v1.go)). | `GET /v1/entities` and `GET /v1/entities/{id}` ([`v1.go:92`](../internal/control/v1.go)). |
+| 3. Assign a source | Operator | `PUT /v1/entity-source-contexts` binds one registered collector's source reference to the context and, for a device target, to its anchor ([`v1.go:121`](../internal/control/v1.go)). | The assignment, and its tenant audit record. |
+| 4. Send evidence | Collector | The collector calls `SubmitEntityEvidence` on the agent [mTLS](glossary.md#mtls) listener with an evidence-only certificate ([`agent.proto:68`](../proto/probectl/agent/v1/agent.proto)). The packet names no tenant, context or entity; the certificate and the assignment select them. | `GET /v1/entities/{id}/evidence` ([`v1.go:96`](../internal/control/v1.go)). |
+| 5. Resolve | Reader | `GET /v1/entities/resolve` looks an alias up in one context ([`v1.go:95`](../internal/control/v1.go)). A unique current match returns its ID; no match or several matches stay unresolved. | The ID, or an explicit `unresolved` or `conflict` state. |
 
 Reads need the `entities.read` permission. Writes need `agent.write`
-([`v1.go:91-100`](../internal/control/v1.go)).
+([`v1.go:92-101`](../internal/control/v1.go)).
 
 ### Tenant isolation proof
 
@@ -93,7 +93,7 @@ unset ([`network_prefix.go:11`](../internal/entity/network_prefix.go),
    ([`entityapi_admin.go:99-108`](../internal/control/entityapi_admin.go)).
 2. It checks `agent.write` against the routing context
    ([`entityapi_admin.go:109`](../internal/control/entityapi_admin.go),
-   [`v1.go:93`](../internal/control/v1.go)).
+   [`v1.go:94`](../internal/control/v1.go)).
 3. `NormalizeNetworkPrefix` refuses a value over 128 bytes, treats a blank
    value as a clear for any kind, refuses a non-blank value on a non-prefix
    kind, and masks the host bits, so `192.0.2.7/24` becomes `192.0.2.0/24`
@@ -124,7 +124,7 @@ The [MCP](glossary.md#mcp) (Model Context Protocol) tool `entity_network_prefix_
 `entity_create` ([`entity_tools.go:254`](../internal/ai/mcp/entity_tools.go)).
 Reads through `GET /v1/entities` and the `entity_list` and `entity_get` tools
 need `entities.read`
-([`v1.go:91,98`](../internal/control/v1.go),
+([`v1.go:92,99`](../internal/control/v1.go),
 [`entity_tools.go:256-259`](../internal/ai/mcp/entity_tools.go)).
 
 Tag rules read this range in the same tenant snapshot as the rules. The range
@@ -235,7 +235,7 @@ The source kinds are `device_target`, `flow_exporter`, `path_agent`,
 ### Bind a path test
 
 `entities path-context-assign` (`PUT /v1/tests/{id}/entity-context`) binds a
-test to a context ([`v1.go:123`](../internal/control/v1.go)). The current
+test to a context ([`v1.go:124`](../internal/control/v1.go)). The current
 identity view `GET /v1/tests/{id}/path/entities` then works as follows:
 
 | Situation | Response | Evidence |
@@ -247,7 +247,7 @@ identity view `GET /v1/tests/{id}/path/entities` then works as follows:
 `registered_sources_only` means an empty result says nothing about devices that
 are not registered. The view checks `entities.read` globally and again against
 the bound context ([`pathentities.go:68-98`](../internal/control/pathentities.go)).
-The route itself needs `test.read` ([`v1.go:124`](../internal/control/v1.go)).
+The route itself needs `test.read` ([`v1.go:125`](../internal/control/v1.go)).
 With `include_health=true` the handler checks `test.read`, `entities.read` and
 `metrics.read` ([`path_health.go:275`](../internal/control/path_health.go)).
 
@@ -494,7 +494,7 @@ counters are `probectl_agent_entity_evidence_accepted_total`, `_unresolved_total
 
 Admin lists entity records, evidence and typed links. REST and MCP check
 `entities.read` against the resolved routing context, and writes check
-`agent.write` ([`v1.go:91-100,120-123`](../internal/control/v1.go),
+`agent.write` ([`v1.go:92-101,121-124`](../internal/control/v1.go),
 [`entityapi_admin.go:109,140`](../internal/control/entityapi_admin.go)).
 `GET /v1/topology?context_id=...` adds a current annotation; see
 [Topology](topology.md). Interface roles are in

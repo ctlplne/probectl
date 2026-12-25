@@ -133,7 +133,7 @@ func (m *IncidentMessenger) send(ctx context.Context, tenant tenancy.ID, channel
 	defer cancel()
 	state := alert.StateFiring
 	if message.Ended {
-		state = alert.StateResolved
+		state, message.Summary = alert.StateResolved, inThePast.Replace(message.Summary)
 	}
 	return m.notifier.Send(ctx, tenant.String(), channel.Spec, alert.Alert{RuleID: "incident-" + message.IncidentID, RuleName: message.Title,
 		TenantID: tenant.String(), State: state, Severity: alert.Severity(message.Severity), Reason: message.Summary, At: message.At.UTC()})

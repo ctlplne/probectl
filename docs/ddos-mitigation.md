@@ -51,7 +51,7 @@ At this commit the run ends with `PASS` and `ok  github.com/ctlplne/probectl/ee/
 
 The preview measures what an RTBH would hit. It answers one question: in the latest completed window, how much traffic went to the whole protected prefix, and how much of it came from sources you know are good?
 
-Route: `POST /v1/remediation/rtbh-preview`, the generated software development kit (SDK) method, or `probectl remediation rtbh-preview --body-file request.json`. The route needs `remediation.propose` ([`v1.go`](../internal/control/v1.go) line 396). The request body may not exceed 4,096 bytes ([`remediationrtbh.go`](../internal/control/remediationrtbh.go) line 68).
+Route: `POST /v1/remediation/rtbh-preview`, the generated software development kit (SDK) method, or `probectl remediation rtbh-preview --body-file request.json`. The route needs `remediation.propose` ([`v1.go`](../internal/control/v1.go) line 397). The request body may not exceed 4,096 bytes ([`remediationrtbh.go`](../internal/control/remediationrtbh.go) line 68).
 
 ### What you supply
 
@@ -143,7 +143,7 @@ Open the traffic pressure receipt in the incident room and select **Prepare rout
 
 Filing needs `remediation.propose`. The service asks only for a named account on filing, and asks for an interactive one on approval ([`rtbh_proposals.go`](../ee/remediation/rtbh_proposals.go) lines 63 and 141; `remediationActor` at [`remediation.go`](../ee/remediation/remediation.go) lines 88-101).
 
-**What approval does.** An independent authorized account opens the proposal under **Admin → AI remediation proposals** ([`messages.ts`](../web/src/i18n/messages.ts) line 1957). The review shows the exact prefix, community, matching traffic, known-benign and unclassified portions, your benign packet limit and the expiry ([`AdminCards.tsx`](../web/src/routes/admin/AdminCards.tsx) lines 301 and 370). The CLI read is `probectl remediation rtbh-review <id>`; the route is `GET /v1/remediation/proposals/{id}/routing-review`, which needs `remediation.propose` ([`v1.go`](../internal/control/v1.go) line 401).
+**What approval does.** An independent authorized account opens the proposal under **Admin → AI remediation proposals** ([`messages.ts`](../web/src/i18n/messages.ts) line 1957). The review shows the exact prefix, community, matching traffic, known-benign and unclassified portions, your benign packet limit and the expiry ([`AdminCards.tsx`](../web/src/routes/admin/AdminCards.tsx) lines 301 and 370). The CLI read is `probectl remediation rtbh-review <id>`; the route is `GET /v1/remediation/proposals/{id}/routing-review`, which needs `remediation.propose` ([`v1.go`](../internal/control/v1.go) line 402).
 
 The approval request is `POST /v1/remediation/proposals/{id}/approve` with the current `review_fingerprint` in the body. A body with a fingerprint takes the routing-review path ([`remediationapi.go`](../internal/control/remediationapi.go) lines 162-176). An independent reviewer can approve from the Admin card or use `probectl remediation approve ID --session-cookie-file SESSION --body '{"review_fingerprint":"..."}'` with an owner-only interactive session file ([`surfaces.go`](../internal/cli/surfaces.go) line 618; [Remediation](remediation.md#from-the-command-line)). The service then runs, in order ([`rtbh_proposals.go`](../ee/remediation/rtbh_proposals.go) lines 132-179):
 
@@ -163,7 +163,7 @@ FlowSpec narrows an RTBH: instead of discarding everything to the prefix, the ru
 
 From **Prepare routing mitigation proposal** on a sustained traffic receipt, choose **FlowSpec** as the **Proposal method** ([`IncidentRoutingProposal.tsx`](../web/src/routes/IncidentRoutingProposal.tsx) lines 183-191). Select **Transport protocol** (Transmission Control Protocol, [TCP](glossary.md#tcp-and-udp), or User Datagram Protocol, UDP) and optionally an exact source port and an exact destination port (lines 277-300). The protected destination comes from the receipt and its configured routing context. The proposed action is always `discard` ([`flowspec_preview.go`](../ee/remediation/flowspec_preview.go) line 88).
 
-Route: `POST /v1/remediation/flowspec-preview`, needing `remediation.propose` ([`v1.go`](../internal/control/v1.go) line 398). The request has the RTBH fields without `community`, plus `transport` (`protocol`, optional `source_port`, optional `destination_port`) and `routing_policy_agreed` ([`rtbh_proposals.go`](../internal/remediation/rtbh_proposals.go) lines 50-54).
+Route: `POST /v1/remediation/flowspec-preview`, needing `remediation.propose` ([`v1.go`](../internal/control/v1.go) line 399). The request has the RTBH fields without `community`, plus `transport` (`protocol`, optional `source_port`, optional `destination_port`) and `routing_policy_agreed` ([`rtbh_proposals.go`](../internal/remediation/rtbh_proposals.go) lines 50-54).
 
 ### What the preview checks
 
@@ -182,7 +182,7 @@ Filing follows the RTBH rules, including the ten-minute review lifetime ([`rtbh_
 - Your known-benign packet limit compares with the known-benign packets of the **matching** traffic, not of the whole prefix.
 - A preview whose matching traffic has no observed records is refused as an unknown blast radius.
 
-Approval is `POST /v1/remediation/proposals/{id}/flowspec-approve`, which needs `remediation.approve` and an interactive session ([`v1.go`](../internal/control/v1.go) line 404; [`remediation_flowspec_review.go`](../internal/control/remediation_flowspec_review.go) lines 69-72). The body carries `review_fingerprint`, an optional `note` and an optional `handoff` ([`flowspec_handoff.go`](../internal/remediation/flowspec_handoff.go) lines 11-21). From the CLI, `flowspec-approve` takes the shown fingerprint in `--body-file` and an interactive session held in an owner-only file through `--session-cookie-file`:
+Approval is `POST /v1/remediation/proposals/{id}/flowspec-approve`, which needs `remediation.approve` and an interactive session ([`v1.go`](../internal/control/v1.go) line 405; [`remediation_flowspec_review.go`](../internal/control/remediation_flowspec_review.go) lines 69-72). The body carries `review_fingerprint`, an optional `note` and an optional `handoff` ([`flowspec_handoff.go`](../internal/remediation/flowspec_handoff.go) lines 11-21). From the CLI, `flowspec-approve` takes the shown fingerprint in `--body-file` and an interactive session held in an owner-only file through `--session-cookie-file`:
 
 ```text
 usage: POST /v1/remediation/proposals/{id}/flowspec-approve [--query k=v] [--body JSON | --body-file <0600-file|->] --session-cookie-file <0600-file>
@@ -199,9 +199,9 @@ A handoff is a record that says: this exact rule, qualified against this router 
 3. The profile check must admit the rule and your declared free entries must fit it, so a handoff needs `available_entries` (lines 52-55). The qualification fingerprint you send must equal the one recomputed now (lines 60-62).
 4. Approval stores the handoff with the exact qualification and its expiry. The audit entry carries `handoff_expires_at` and `qualification_fingerprint` ([`flowspec_proposals.go`](../ee/remediation/flowspec_proposals.go) lines 152-165).
 
-Open the handoff from the approved row (**Open handoff**, [`AdminCards.tsx`](../web/src/routes/admin/AdminCards.tsx) line 165). Its state is `authorized`, `withdrawal_requested` or `expired` ([`flowspec_handoff.go`](../internal/remediation/flowspec_handoff.go) lines 23-51). The dialog shows **Authorization expired** at the original expiry ([`FlowSpecHandoffDialog.tsx`](../web/src/components/FlowSpecHandoffDialog.tsx) line 64). The read is `probectl remediation flowspec-handoff ID` and needs `remediation.propose` ([`v1.go`](../internal/control/v1.go) line 405).
+Open the handoff from the approved row (**Open handoff**, [`AdminCards.tsx`](../web/src/routes/admin/AdminCards.tsx) line 165). Its state is `authorized`, `withdrawal_requested` or `expired` ([`flowspec_handoff.go`](../internal/remediation/flowspec_handoff.go) lines 23-51). The dialog shows **Authorization expired** at the original expiry ([`FlowSpecHandoffDialog.tsx`](../web/src/components/FlowSpecHandoffDialog.tsx) line 64). The read is `probectl remediation flowspec-handoff ID` and needs `remediation.propose` ([`v1.go`](../internal/control/v1.go) line 406).
 
-**Withdraw handoff** (or `probectl remediation flowspec-withdraw ID --session-cookie-file SESSION`) records a withdrawal request against the same authorization. It needs `remediation.approve` and an interactive session ([`v1.go`](../internal/control/v1.go) line 406; [`remediation_flowspec_review.go`](../internal/control/remediation_flowspec_review.go) lines 111-118). It records the request only while the handoff is `authorized`. After expiry or an earlier withdrawal it writes nothing and returns the current state ([`flowspec_handoff_store.go`](../ee/remediation/flowspec_handoff_store.go) lines 78-80). A recorded withdrawal writes the audit event `remediation.flowspec_withdraw` (line 93).
+**Withdraw handoff** (or `probectl remediation flowspec-withdraw ID --session-cookie-file SESSION`) records a withdrawal request against the same authorization. It needs `remediation.approve` and an interactive session ([`v1.go`](../internal/control/v1.go) line 407; [`remediation_flowspec_review.go`](../internal/control/remediation_flowspec_review.go) lines 111-118). It records the request only while the handoff is `authorized`. After expiry or an earlier withdrawal it writes nothing and returns the current state ([`flowspec_handoff_store.go`](../ee/remediation/flowspec_handoff_store.go) lines 78-80). A recorded withdrawal writes the audit event `remediation.flowspec_withdraw` (line 93).
 
 A withdrawal request is not proof that the rule is gone. The handoff type says that a separate receiver observation is required before the workflow can report removal ([`flowspec_handoff.go`](../internal/remediation/flowspec_handoff.go) lines 40-41). Confirm removal through your authorized change process or the local validation fixture below.
 
@@ -209,7 +209,7 @@ A withdrawal request is not proof that the rule is gone. The handoff type says t
 
 The profile check asks whether the exact reviewed FlowSpec rule is expressible on a documented router profile, and whether a free-entry count you supply is at least the profile's documented minimum. It is a documented-match check. It does not install anything, and it does not read your router.
 
-Open an unexpired FlowSpec review in **Admin → AI remediation proposals** and choose **Router profile** ([`FlowSpecRouterQualification.tsx`](../web/src/components/FlowSpecRouterQualification.tsx) lines 16-22 and 65-73). From the CLI, run `probectl remediation flowspec-qualify <id> --body-file profile.json`. The route is `POST /v1/remediation/proposals/{id}/flowspec-qualification` and needs `remediation.propose` ([`v1.go`](../internal/control/v1.go) line 403).
+Open an unexpired FlowSpec review in **Admin → AI remediation proposals** and choose **Router profile** ([`FlowSpecRouterQualification.tsx`](../web/src/components/FlowSpecRouterQualification.tsx) lines 16-22 and 65-73). From the CLI, run `probectl remediation flowspec-qualify <id> --body-file profile.json`. The route is `POST /v1/remediation/proposals/{id}/flowspec-qualification` and needs `remediation.propose` ([`v1.go`](../internal/control/v1.go) line 404).
 
 The request selects `profile`, a `routing_table` of `default` or `vrf` (a virtual routing and forwarding instance, [VRF](glossary.md#vrf)), and optionally `available_entries`, the count you read from the device ([`flowspec_profile.go`](../internal/remediation/flowspec_profile.go) lines 18-22; [`flowspec_profile.go`](../ee/remediation/flowspec_profile.go) lines 59-65).
 
@@ -280,11 +280,11 @@ In Admin, a distinct signed-in operator reviews the proposal (**Review routing t
 
 | Step | Permission | Session |
 | --- | --- | --- |
-| Dry run, review read | `remediation.propose` plus `flow.agreements.read` ([`v1.go`](../internal/control/v1.go) lines 408 and 410) | not required |
-| Propose | `remediation.propose` plus `flow.agreements.read` (line 409) | interactive |
-| Approve | `remediation.approve` plus `flow.agreements.read` (line 411) | interactive |
-| Rollback read | `remediation.propose` (line 412), plus `entities.read` and `metrics.read` on the approval's router and source | not required |
-| Withdraw | `remediation.approve` (line 418), plus `entities.read` and `metrics.read` on the approval's router and source | interactive |
+| Dry run, review read | `remediation.propose` plus `flow.agreements.read` ([`v1.go`](../internal/control/v1.go) lines 409 and 411) | not required |
+| Propose | `remediation.propose` plus `flow.agreements.read` (line 410) | interactive |
+| Approve | `remediation.approve` plus `flow.agreements.read` (line 412) | interactive |
+| Rollback read | `remediation.propose` (line 413), plus `entities.read` and `metrics.read` on the approval's router and source | not required |
+| Withdraw | `remediation.approve` (line 419), plus `entities.read` and `metrics.read` on the approval's router and source | interactive |
 
 - **Interactive session.** Proposal and approval both require one ([`routing_transfer_reviews.go`](../internal/control/routing_transfer_reviews.go) lines 46-52; [`routing_transfer_review.go`](../ee/remediation/routing_transfer_review.go) lines 38 and 142).
 - **Approvals switch.** Approval, not proposal, also requires `PROBECTL_REMEDIATION_APPROVALS_ENABLED` (line 135).
@@ -305,9 +305,9 @@ probectl --json routing-transfer withdraw REVIEW_ID --session-cookie-file REVIEW
 
 The rollback read returns the saved commands, the router, the prefix, the expected policy attachment (`restore_policy` and `remove_policy`), the approval time and the approval deadline, with a state of `approval_active`, `approval_expired` or `withdrawal_requested` ([`routing_transfer_rollback.go`](../internal/remediation/routing_transfer_rollback.go) lines 17-52). The approval is `approval_active` before the deadline and `approval_expired` at the deadline and after (lines 47-51).
 
-Authorized operators can read the rollback after applying the change or after the approval expires. The read needs `remediation.propose` ([`v1.go`](../internal/control/v1.go) line 412). Access checks use the approval's original router and archive source with the operator's current remediation, `entities.read` and `metrics.read` permissions ([`routing_transfer_rollback.go`](../internal/control/routing_transfer_rollback.go) lines 98-140). When the deployment requires multi-factor authentication, the credential must satisfy it (line 105).
+Authorized operators can read the rollback after applying the change or after the approval expires. The read needs `remediation.propose` ([`v1.go`](../internal/control/v1.go) line 413). Access checks use the approval's original router and archive source with the operator's current remediation, `entities.read` and `metrics.read` permissions ([`routing_transfer_rollback.go`](../internal/control/routing_transfer_rollback.go) lines 98-140). When the deployment requires multi-factor authentication, the credential must satisfy it (line 105).
 
-The withdrawal needs `remediation.approve` and an interactive session ([`v1.go`](../internal/control/v1.go) line 418). It runs the same access checks as the rollback read, with `remediation.approve` in place of `remediation.propose` ([`routing_transfer_rollback.go`](../internal/control/routing_transfer_rollback.go) lines 63 and 73-74). It takes the displayed `review_fingerprint`, records the withdrawal intent once, and ends access to the apply-ready review: reading the review afterwards returns `review_changed` ([`routing_transfer_rollback.go`](../ee/remediation/routing_transfer_rollback.go) lines 131-180; [`routing_transfer_review.go`](../ee/remediation/routing_transfer_review.go) lines 99-101). A repeat withdrawal returns the first one (lines 157-159 of the rollback file). It writes the audit event `remediation.routing_transfer_withdraw` (line 167).
+The withdrawal needs `remediation.approve` and an interactive session ([`v1.go`](../internal/control/v1.go) line 419). It runs the same access checks as the rollback read, with `remediation.approve` in place of `remediation.propose` ([`routing_transfer_rollback.go`](../internal/control/routing_transfer_rollback.go) lines 63 and 73-74). It takes the displayed `review_fingerprint`, records the withdrawal intent once, and ends access to the apply-ready review: reading the review afterwards returns `review_changed` ([`routing_transfer_rollback.go`](../ee/remediation/routing_transfer_rollback.go) lines 131-180; [`routing_transfer_review.go`](../ee/remediation/routing_transfer_review.go) lines 99-101). A repeat withdrawal returns the first one (lines 157-159 of the rollback file). It writes the audit event `remediation.routing_transfer_withdraw` (line 167).
 
 Use the saved commands through the router's change process at expiry or on withdrawal. Check that the candidate still has the approved policy attachment before you restore the previous one.
 

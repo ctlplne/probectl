@@ -687,7 +687,10 @@ func (s *Server) handleListIncidents(w http.ResponseWriter, r *http.Request) err
 	if err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
 		x, more, e := store.Incidents{}.List(ctx, sc, store.DefaultIncidentListLimit)
 		incs, truncated = x, more
-		return e
+		if e != nil {
+			return e
+		}
+		return inTime(ctx, sc, pointersTo(incs)...)
 	}); err != nil {
 		return err
 	}
@@ -709,7 +712,10 @@ func (s *Server) handleGetIncident(w http.ResponseWriter, r *http.Request) error
 	if err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
 		x, e := store.Incidents{}.Get(ctx, sc, id)
 		inc = x
-		return e
+		if e != nil {
+			return e
+		}
+		return inTime(ctx, sc, inc)
 	}); err != nil {
 		return err
 	}

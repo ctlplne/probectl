@@ -110,6 +110,8 @@ Nobody has to clean up what ended by itself. Once a minute, one control-plane re
 | `quiet` | It holds something whose end nobody reports (a detection, a route change, or an alert whose rule was deleted), none of its alerts fires, and nothing new came for `PROBECTL_INCIDENT_QUIET_AFTER`. | A host stopped its hourly calls yesterday. |
 | `person` | A person resolved it, or its ticket was closed. | |
 
+While it waits, an incident in which every alert has stopped says so: the list and the page show **well again**, the API returns the time as `recovered_at`, Ask and the tools of an [AI app](mcp.md) tell of it in the past, and its cause does too.
+
 An incident never ends while one of its alerts fires, silenced or not. Right after a restart no alert fires yet, so incidents with alerts wait until the rules have been judged for a full window again. When a person opens an incident again, it stays open until something new happens in it or a person resolves it. An ending closes the incident's page or ticket, tells the [notification channels](alerting.md#channels) that heard of its beginning, and is audited as `incident.resolve` by `system`. `PROBECTL_INCIDENT_QUIET_AFTER=0` turns all of this off.
 
 ### Caps
@@ -149,8 +151,8 @@ The journal is a tenant-local list of notes on one incident. A **note** is text 
 
 | Action | Route | Permission | CLI | Evidence |
 | --- | --- | --- | --- | --- |
-| Read the journal | `GET /v1/incidents/{id}/journal` | `incident.read` | `probectl incident journal <id>` | [`v1.go`](../internal/control/v1.go) line 73; [`surfaces.go`](../internal/cli/surfaces.go) line 459 |
-| Append an entry | `POST /v1/incidents/{id}/journal` | `incident.write` | `probectl incident journal-append <id>` | [`v1.go`](../internal/control/v1.go) line 74; [`surfaces.go`](../internal/cli/surfaces.go) line 460 |
+| Read the journal | `GET /v1/incidents/{id}/journal` | `incident.read` | `probectl incident journal <id>` | [`v1.go`](../internal/control/v1.go) line 74; [`surfaces.go`](../internal/cli/surfaces.go) line 459 |
+| Append an entry | `POST /v1/incidents/{id}/journal` | `incident.write` | `probectl incident journal-append <id>` | [`v1.go`](../internal/control/v1.go) line 75; [`surfaces.go`](../internal/cli/surfaces.go) line 460 |
 
 An append body is `{"kind": "note" | "checkpoint", "body": "...", "citation": {"share_id": "...", "evidence_id": "..."}}`. The server trims the text, then applies these rules ([`incidentjournal.go`](../internal/control/incidentjournal.go) lines 167-197):
 
@@ -184,7 +186,7 @@ A shared snapshot is a fixed, redacted copy of an incident and its cited answer.
 
 ### Create a snapshot
 
-`POST /v1/incidents/{id}/shares` is registered with the `incident.read` permission ([`v1.go`](../internal/control/v1.go) line 75). The handler also requires `ai.query`, because creating a snapshot runs the cited analysis. It checks that permission before it gathers any evidence ([`incidentshare.go`](../internal/control/incidentshare.go) lines 79-93). A user with only `incident.read` receives a forbidden error. The CLI form is `probectl incident share <id>` ([`surfaces.go`](../internal/cli/surfaces.go) lines 462-465).
+`POST /v1/incidents/{id}/shares` is registered with the `incident.read` permission ([`v1.go`](../internal/control/v1.go) line 76). The handler also requires `ai.query`, because creating a snapshot runs the cited analysis. It checks that permission before it gathers any evidence ([`incidentshare.go`](../internal/control/incidentshare.go) lines 79-93). A user with only `incident.read` receives a forbidden error. The CLI form is `probectl incident share <id>` ([`surfaces.go`](../internal/cli/surfaces.go) lines 462-465).
 
 The body names the view you want to freeze:
 
@@ -210,7 +212,7 @@ The response holds the share `id` (prefix `share_`), the redacted incident, the 
 
 ### Replay a snapshot
 
-`GET /v1/incident-shares/{id}` needs `incident.read` only ([`v1.go`](../internal/control/v1.go) line 80). It returns the stored payload and records `incident.share_read` with the incident ID ([`incidentshare.go`](../internal/control/incidentshare.go) lines 176-200). The CLI form is `probectl incident shared <share-id>` ([`surfaces.go`](../internal/cli/surfaces.go) lines 482-485).
+`GET /v1/incident-shares/{id}` needs `incident.read` only ([`v1.go`](../internal/control/v1.go) line 81). It returns the stored payload and records `incident.share_read` with the incident ID ([`incidentshare.go`](../internal/control/incidentshare.go) lines 176-200). The CLI form is `probectl incident shared <share-id>` ([`surfaces.go`](../internal/cli/surfaces.go) lines 482-485).
 
 A missing, expired, revoked or other-tenant ID all return the same not-found error. The query filters on `tenant_id`, `revoked_at IS NULL` and `expires_at > clock_timestamp()` ([`incidentshares.go`](../internal/store/incidentshares.go) lines 52-67), so a caller cannot tell the cases apart. Test: [`TestIncidentShareArtifactTenantIsolationAndExpiry`](../internal/control/incidentshare_integration_test.go).
 
@@ -293,7 +295,7 @@ The [control plane](glossary.md#control-plane) signs each package with one Ed255
 **Choosing the window in the incident room.** The Fault domain, Traffic and customer impact, Carrier ticket pack and incident draft tools are folded under **More tools** at the end of the incident room. Each opens on the incident's own window, from when it started to when it ended, or to now while it is open; an incident that was over at once gets a minute. A window menu offers the incident with 15 minutes or an hour either side, the last hour, or a custom range picked with the browser's date and time control in the page's display time zone (UTC or the user's or tenant's zone, as the header toggle shows), to the millisecond. Nobody types an ISO 8601 timestamp ([`IncidentWindowPicker.tsx`](../web/src/routes/IncidentWindowPicker.tsx)). The [API](glossary.md#api), CLI and [MCP](glossary.md#mcp) tools still take exact RFC 3339 times.
 
 
-The incident room's **Traffic and customer impact** card, `POST /v1/incidents/{id}/impact`, `probectl incident impact <id> --body '<JSON>'` and the native [MCP](glossary.md#mcp) (Model Context Protocol) tool `incident_impact` compare an explicit half-open window (start included, end excluded) with the window of the same length one week earlier ([`v1.go`](../internal/control/v1.go) line 69; [`surfaces.go`](../internal/cli/surfaces.go) lines 437-438; [`incident_impact_service.go`](../internal/control/incident_impact_service.go) line 63). The rest of this page follows one running incident, `<incident-id>`, and one window, 10:00 to 10:15 UTC on 12 November 2026.
+The incident room's **Traffic and customer impact** card, `POST /v1/incidents/{id}/impact`, `probectl incident impact <id> --body '<JSON>'` and the native [MCP](glossary.md#mcp) (Model Context Protocol) tool `incident_impact` compare an explicit half-open window (start included, end excluded) with the window of the same length one week earlier ([`v1.go`](../internal/control/v1.go) line 70; [`surfaces.go`](../internal/cli/surfaces.go) lines 437-438; [`incident_impact_service.go`](../internal/control/incident_impact_service.go) line 63). The rest of this page follows one running incident, `<incident-id>`, and one window, 10:00 to 10:15 UTC on 12 November 2026.
 
 The body has these fields ([`impact.go`](../internal/incident/impact.go) lines 14-20):
 
@@ -360,7 +362,7 @@ Qualification status, not a code fact: the real-flow and week-baseline proof, an
 probectl incident verdict <incident-id> --body '{"from":"2026-11-12T10:00:00Z","to":"2026-11-12T10:15:00Z"}'
 ```
 
-The caller needs `incident.read`, `entities.read`, `metrics.read`, `events.read` and `test.read`, and no `ai.query` ([`incident_verdict_snapshot.go`](../internal/control/incident_verdict_snapshot.go) lines 38-48; [`v1.go`](../internal/control/v1.go) line 71). The native tool also passes the tenant's MCP egress consent gate and redaction policy, and agent labels keep full redaction ([`server.go`](../internal/ai/mcp/server.go) lines 421-432; [`mcp_incident_verdict.go`](../internal/control/mcp_incident_verdict.go) lines 60-68).
+The caller needs `incident.read`, `entities.read`, `metrics.read`, `events.read` and `test.read`, and no `ai.query` ([`incident_verdict_snapshot.go`](../internal/control/incident_verdict_snapshot.go) lines 38-48; [`v1.go`](../internal/control/v1.go) line 72). The native tool also passes the tenant's MCP egress consent gate and redaction policy, and agent labels keep full redaction ([`server.go`](../internal/ai/mcp/server.go) lines 421-432; [`mcp_incident_verdict.go`](../internal/control/mcp_incident_verdict.go) lines 60-68).
 
 ### Verdict rules
 
@@ -420,7 +422,7 @@ Qualification status, not a code fact: the actual trace vantages, original gaps,
 
 ## Signed incident drafts (preview)
 
-In the incident room, choose **Incident drafts** and pick a carrier ticket, a postmortem or an executive summary. The same operation is `POST /v1/incidents/{id}/drafts`, `probectl incident draft <id>`, the generated software development kits (SDKs) and the native tool `incident_draft` ([`v1.go`](../internal/control/v1.go) line 77; [`surfaces.go`](../internal/cli/surfaces.go) lines 470-473; [`mcp/incident_draft.go`](../internal/ai/mcp/incident_draft.go) line 136).
+In the incident room, choose **Incident drafts** and pick a carrier ticket, a postmortem or an executive summary. The same operation is `POST /v1/incidents/{id}/drafts`, `probectl incident draft <id>`, the generated software development kits (SDKs) and the native tool `incident_draft` ([`v1.go`](../internal/control/v1.go) line 78; [`surfaces.go`](../internal/cli/surfaces.go) lines 470-473; [`mcp/incident_draft.go`](../internal/ai/mcp/incident_draft.go) line 136).
 
 The kinds are `carrier_ticket`, `postmortem` and `executive_summary` ([`draft.go`](../internal/evidence/draft.go) lines 23-25). A carrier draft needs a `carrier` window that lies in the past. A postmortem or summary may carry `impact` or `verdict` selections but not a `carrier` one ([`incident_draft.go`](../internal/control/incident_draft.go) lines 64-78). The caller needs `incident.read`, `ai.query` and the permissions of any selected source ([`incident_draft.go`](../internal/control/incident_draft.go) line 139).
 
@@ -467,4 +469,4 @@ The acceptance test `TestGoldenIntermittentISPExportIsOneTenantScopedVerifiableI
 | `POST /v1/incidents/{id}/verdict` | `incident.read` and the source permissions | [Fault-domain verdict](#fault-domain-verdict-preview) |
 | `POST /v1/incidents/{id}/drafts` | `incident.read` and `ai.query` | [Signed incident drafts](#signed-incident-drafts-preview) |
 
-Routes and permissions come from [`v1.go`](../internal/control/v1.go) lines 67-81.
+Routes and permissions come from [`v1.go`](../internal/control/v1.go) lines 68-82.

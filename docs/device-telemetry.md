@@ -614,7 +614,7 @@ Missing or stale references leave the affected coverage unknown. The
 control plane keeps model and firmware matching local.
 
 The read needs the `metrics.read` and `entities.read` permissions for the selected source
-([`v1.go`](../internal/control/v1.go) line 314; [`device_config_policy.go`](../internal/control/device_config_policy.go)
+([`v1.go`](../internal/control/v1.go) line 315; [`device_config_policy.go`](../internal/control/device_config_policy.go)
 line 204). The selection is four canonical values: `context_id` (the routing context),
 `device_entity_id`, `agent_id` and `source_ref`
 ([`device_physical_inventory.go`](../internal/control/device_physical_inventory.go) lines 58-67).

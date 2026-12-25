@@ -257,9 +257,9 @@ cause.
 ## API
 
 Every route sits behind authentication. The handler takes the tenant from the
-authenticated principal ([`v1.go`](../internal/control/v1.go) lines 451-458),
+authenticated principal ([`v1.go`](../internal/control/v1.go) lines 452-459),
 and the route table sets the permission
-([`v1.go`](../internal/control/v1.go) lines 254-268).
+([`v1.go`](../internal/control/v1.go) lines 255-269).
 
 | Route | Permission | Purpose |
 | --- | --- | --- |
@@ -302,7 +302,7 @@ grants nothing.
 
 | Code | When | Evidence |
 | --- | --- | --- |
-| `400` | Malformed JSON, an unknown field or trailing data | [`v1.go`](../internal/control/v1.go) lines 935-947 |
+| `400` | Malformed JSON, an unknown field or trailing data | [`v1.go`](../internal/control/v1.go) lines 936-948 |
 | `413` | A body above its cap; a manifest above 64 KiB | [`dashboardreporting.go`](../internal/control/dashboardreporting.go) lines 36 and 541 |
 | `422` | A validation failure: bounds, duplicate names, kinds, versions, missing destination | [`errors.go`](../internal/control/errors.go) line 46 |
 | `404` | The object is missing, private or in another tenant. All three look the same | [`dashboard_report_download.go`](../internal/control/dashboard_report_download.go) lines 222 and 236 |
@@ -352,8 +352,8 @@ Isolation is enforced in the database, not only in handlers.
   lines 7-20, tested in `dashboardreports_test.go` lines 41-65).
 
 Each route carries a permission
-([`v1.go`](../internal/control/v1.go) lines 254-268), and the handler takes the
-tenant from the authenticated principal when it opens its tenant transaction ([`v1.go`](../internal/control/v1.go) lines 449-458).
+([`v1.go`](../internal/control/v1.go) lines 255-269), and the handler takes the
+tenant from the authenticated principal when it opens its tenant transaction ([`v1.go`](../internal/control/v1.go) lines 450-459).
 The permission and source checks above
 run against that principal. See
 [Tenant isolation](security/tenant-isolation.md) for the general model.
@@ -798,7 +798,7 @@ and 186; the card sits on the Capacity planning page,
 lines 65 and 460). The saved view opens in Dashboards (the component links to
 `/dashboards`, `CapacitySLAClaim.tsx` line 156) for PDF or CSV generation and
 monthly scheduling through the normal inbox and delivery. Saving is `POST /v1/dashboards`, which needs `metrics.write`
-([`v1.go`](../internal/control/v1.go) line 256), and the save path
+([`v1.go`](../internal/control/v1.go) line 257), and the save path
 checks `flow.agreements.read` for the selected agreements
 ([`capacity_agreements.go`](../internal/control/capacity_agreements.go) lines
 27-48; [`carrier_sla_report_definition.go`](../internal/control/carrier_sla_report_definition.go)

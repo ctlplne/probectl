@@ -216,7 +216,9 @@ export function IncidentsPage() {
       render: (r) => {
         const open = r.status === 'open'
         const lasted = formatDuration(
-          (new Date(open ? Date.now() : (r.resolved_at ?? r.last_seen_at)).getTime() -
+          (new Date(
+            r.recovered_at ?? (open ? Date.now() : (r.resolved_at ?? r.last_seen_at)),
+          ).getTime() -
             new Date(r.started_at).getTime()) /
             1000,
           locale,
@@ -225,8 +227,15 @@ export function IncidentsPage() {
           <span className="flex flex-col items-start gap-1">
             <DateTime value={r.started_at} />
             <StatusDot
-              tone={open ? 'warning' : 'success'}
-              label={t(open ? 'incidents.when.open' : 'incidents.when.over', { lasted })}
+              tone={open && !r.recovered_at ? 'warning' : 'success'}
+              label={t(
+                !open
+                  ? 'incidents.when.over'
+                  : r.recovered_at
+                    ? 'incidents.when.recovered'
+                    : 'incidents.when.open',
+                { lasted },
+              )}
             />
           </span>
         )

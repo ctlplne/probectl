@@ -22,7 +22,7 @@ Every proposal passes the same steps, in this order.
 
 | Step | What happens inside | Where |
 | --- | --- | --- |
-| 1. Check the caller | The route requires the `test.write` permission, after the [tenant](glossary.md#tenant) boundary. | [`v1.go:227-228`](../internal/control/v1.go) |
+| 1. Check the caller | The route requires the `test.write` permission, after the [tenant](glossary.md#tenant) boundary. | [`v1.go:228-229`](../internal/control/v1.go) |
 | 2. Propose | An **author** turns the prompt into a candidate configuration. Discovery turns observations into candidates. | [`author.go:55-65`](../internal/ai/author/author.go), [`discovery.go:59-98`](../internal/ai/author/discovery.go) |
 | 3. Clean | `testspec.Clean` normalizes the candidate, then validates it. | [`spec.go:144-150`](../internal/testspec/spec.go) |
 | 4. Return | Only a candidate that passed step 3 is returned. | [`author.go:60-64`](../internal/ai/author/author.go), [`discovery.go:80-83`](../internal/ai/author/discovery.go) |
@@ -156,7 +156,7 @@ control-plane restart.
 | `POST /v1/ai/author` | `test.write` | `{"prompt": "..."}`, 1 to 2000 characters after trimming | 200 with `spec`, `rationale`, `source` | 422 empty or oversized prompt, or no valid configuration; 503 model unavailable ([`authoring.go:52-83`](../internal/control/authoring.go)) |
 | `POST /v1/ai/discover` | `test.write`, plus `incident.read`, `flow.read`, `topology.read` and `threat.read` for their sources | none | 200 with `proposals` | 503 flow, service-map or resolver-name store unavailable; 401 no tenant ([`authoring.go`](../internal/control/authoring.go)) |
 
-The route table is [`v1.go:227-228`](../internal/control/v1.go), and the contract is `/v1/ai/author` and `/v1/ai/discover` in [`openapi.json`](../internal/control/openapi.json).
+The route table is [`v1.go:228-229`](../internal/control/v1.go), and the contract is `/v1/ai/author` and `/v1/ai/discover` in [`openapi.json`](../internal/control/openapi.json).
 
 ### Audit
 
@@ -177,7 +177,7 @@ A proposal can name a private or loopback address. Creating a test against one n
 2. The operator ticks the checkbox for that one proposal, which the page shows when the target looks like an address inside a network. It starts unticked, the button stays off until then, and the page deletes any `allow_private_targets` the proposal carried ([`AuthoringPanel.tsx:76-80`](../web/src/routes/AuthoringPanel.tsx)).
 3. The receiving agent sets `test_sync.allow_private_targets: true` ([`config.go:98-101`](../internal/agent/config.go)).
 
-The control plane enforces the permission again when the test is created (`guardAllowPrivate`, [`v1.go:688`](../internal/control/v1.go), called at [`v1.go:596`](../internal/control/v1.go) and [`v1.go:652`](../internal/control/v1.go)).
+The control plane enforces the permission again when the test is created (`guardAllowPrivate`, [`v1.go:689`](../internal/control/v1.go), called at [`v1.go:597`](../internal/control/v1.go) and [`v1.go:653`](../internal/control/v1.go)).
 
 ## Worked example
 

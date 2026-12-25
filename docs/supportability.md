@@ -94,7 +94,7 @@ The CLI prints a download exactly as the server sent it ([`generic.go`](../inter
 
 The offline `probectl-control support-bundle -o file` creates a private `0600` file and refuses an existing path or symlink. Choose a new filename for each capture; the archive still contains operational details after secret redaction.
 
-**Who holds `diagnostics.read`.** The permission is registered by migration [`0034_diagnostics.sql`](../migrations/0034_diagnostics.sql). The system `admin` role holds every permission ([`0094`](../migrations/0094_system_roles_every_tenant.sql)). Migration [`0103`](../migrations/0103_system_role_operator_key_exclusions.sql) removed it from the `viewer` and `editor` roles, and `EnsureSystemRoles` ([`rbac.go`](../internal/store/rbac.go) lines 501-502) keeps it out of new tenants. The routes are declared with this permission in [`v1.go`](../internal/control/v1.go) lines 198-199.
+**Who holds `diagnostics.read`.** The permission is registered by migration [`0034_diagnostics.sql`](../migrations/0034_diagnostics.sql). The system `admin` role holds every permission ([`0094`](../migrations/0094_system_roles_every_tenant.sql)). Migration [`0103`](../migrations/0103_system_role_operator_key_exclusions.sql) removed it from the `viewer` and `editor` roles, and `EnsureSystemRoles` ([`rbac.go`](../internal/store/rbac.go) lines 501-502) keeps it out of new tenants. The routes are declared with this permission in [`v1.go`](../internal/control/v1.go) lines 199-200.
 
 The report and the bundle routes are in the generated Go client ([`pkg/sdk/sdk.gen.go`](../pkg/sdk/sdk.gen.go), `GetV1Diagnostics`) and the generated TypeScript client ([`web/src/api/sdk.gen.ts`](../web/src/api/sdk.gen.ts)).
 

@@ -3649,6 +3649,7 @@ export interface Incident {
   id?: string
   last_seen_at?: string
   prefix?: string
+  recovered_at?: string
   resolution?: "person" | "alerts_over" | "quiet"
   resolved_at?: string
   severity?: "info" | "warning" | "critical"

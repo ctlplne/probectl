@@ -63,6 +63,9 @@ func TestAnIncidentEndsWhenEverythingInItIsOver(t *testing.T) {
 		byTarget := map[string]incident.Incident{}
 		f.in(tenant, func(ctx context.Context, sc tenancy.Scope) error {
 			all, _, err := (store.Incidents{}).List(ctx, sc, 100)
+			if err == nil {
+				err = inTime(ctx, sc, pointersTo(all)...)
+			}
 			for _, inc := range all {
 				byTarget[inc.Target] = inc
 			}
@@ -117,6 +120,11 @@ func TestAnIncidentEndsWhenEverythingInItIsOver(t *testing.T) {
 		if ended := inc.Status == incident.StatusResolved; ended != (target == oldFinding) {
 			t.Errorf("right after a restart the incident about %s is %s", target, inc.Status)
 		}
+		// All of them wait, and those in which every alert ended say since when (DPR-1348).
+		over, since := map[string]time.Duration{recovered: time.Hour, justNow: 5 * time.Minute, reopened: 4 * time.Hour}[target]
+		if since != (inc.RecoveredAt != nil) || since && inc.RecoveredAt.Sub(now.Add(-over)).Abs() > time.Minute {
+			t.Errorf("the incident about %s is over since %v, want %v ago (%t)", target, inc.RecoveredAt, over, since)
+		}
 	}
 
 	evaluator(owner, time.Hour, failing)
@@ -129,13 +137,13 @@ func TestAnIncidentEndsWhenEverythingInItIsOver(t *testing.T) {
 			t.Errorf("the incident about %s is %s by %q, want %q", target, inc.Status, inc.Resolution, want)
 		}
 	}
-	if inc := got[recovered]; inc.SignalCount != 2 || inc.ResolvedAt == nil || !inc.ResolvedAt.Equal(inc.LastSeenAt) {
+	if inc := got[recovered]; inc.RecoveredAt != nil || inc.SignalCount != 2 || inc.ResolvedAt == nil || !inc.ResolvedAt.Equal(inc.LastSeenAt) {
 		t.Errorf("the recovered incident is %+v, want it to end when the alert did", inc)
 	}
 	if len(told) != 4 {
 		t.Errorf("told about %v, want the four that ended", told)
 	}
-	if inc := read(other)[recovered]; inc.Status != incident.StatusOpen {
+	if inc := read(other)[recovered]; inc.Status != incident.StatusOpen || inc.RecoveredAt != nil {
 		t.Errorf("one tenant's quiet ended another tenant's incident: %+v", inc)
 	}
 

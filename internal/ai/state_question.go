@@ -134,7 +134,16 @@ type AgentState struct {
 type IncidentState struct {
 	ID, Title, Severity string
 	Started             time.Time
-	Cause               string // what its signals have in common, in words; empty for one about one target
+	Recovered           *time.Time // since when everything in it is over, while it waits whether it comes back
+	Cause               string     // what its signals have in common, in words; empty for one about one target
+}
+
+// isOver says since when it is well again, or "".
+func (i IncidentState) isOver() string {
+	if i.Recovered == nil {
+		return ""
+	}
+	return "well again since " + i.Recovered.UTC().Format("15:04:05 UTC")
 }
 
 const (
@@ -511,9 +520,15 @@ func agentsSummary(agents []AgentState, now time.Time) string {
 // incidentsSummary names the open incidents, and says of the first one that is about several things
 // what these have in common: that is what is wrong, and the rest is what follows from it.
 func incidentsSummary(incidents []IncidentState) string {
+	// What is still going on goes first.
+	incidents = slices.Clone(incidents)
+	slices.SortStableFunc(incidents, func(a, b IncidentState) int { return strings.Compare(a.isOver(), b.isOver()) })
 	names, cause := make([]string, len(incidents)), ""
 	for i, inc := range incidents {
 		names[i] = quoted(inc.Title)
+		if over := inc.isOver(); over != "" {
+			names[i] += " (" + over + ")"
+		}
 		if cause == "" && inc.Cause != "" {
 			cause = " " + inc.Cause
 			if len(incidents) > 1 {

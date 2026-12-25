@@ -54,7 +54,9 @@ func (s *Server) answerState(ctx context.Context, r *http.Request, p *auth.Princ
 			}
 		}
 		if mayIncidents {
-			incidents, err = (store.Incidents{}).OpenIncidents(ctx, sc)
+			if incidents, err = (store.Incidents{}).OpenIncidents(ctx, sc); err == nil {
+				err = inTime(ctx, sc, pointersTo(incidents)...)
+			}
 		}
 		return err
 	})
@@ -86,7 +88,7 @@ func (s *Server) answerState(ctx context.Context, r *http.Request, p *auth.Princ
 		if mayIncidents {
 			state.Incidents = make([]ai.IncidentState, len(incidents))
 			for i, inc := range incidents {
-				state.Incidents[i] = ai.IncidentState{ID: inc.ID, Title: inc.Title, Severity: string(inc.Severity), Started: inc.StartedAt}
+				state.Incidents[i] = ai.IncidentState{ID: inc.ID, Title: inc.Title, Severity: string(inc.Severity), Started: inc.StartedAt, Recovered: inc.RecoveredAt}
 				if inc.Cause != nil {
 					state.Incidents[i].Cause = inc.Cause.Summary
 				}

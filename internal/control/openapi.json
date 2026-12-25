@@ -36266,6 +36266,11 @@
             "type": "string",
             "format": "date-time"
           },
+          "recovered_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Since when everything in an open incident is over. It stays open for one correlation window, because what failed may fail again, and then ends by itself. Absent while something in it still goes on."
+          },
           "resolved_at": {
             "type": "string",
             "format": "date-time",

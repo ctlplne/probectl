@@ -340,7 +340,7 @@ Scheduled-erasure consent has stricter rules. It needs:
 - an interactive session (a bearer token is refused);
 - the `lifecycle.export` permission, as the API states, on top of
   `lifecycle.erase`, which every prospect route requires
-  ([`v1.go`](../internal/control/v1.go), lines 181-186);
+  ([`v1.go`](../internal/control/v1.go), lines 182-187);
 - a configured durable delivery destination for that tenant. The tenant report
   inbox is not accepted, because erasure deletes it.
 
@@ -417,7 +417,7 @@ in **Admin → Prospect engagement**. The store accepts a grant only from the
 owner; a withdrawal needs no owner check
 ([`prospect_provider.go`](../internal/store/prospect_provider.go), line 66).
 Both need an interactive session and the `lifecycle.erase` permission
-([`v1.go`](../internal/control/v1.go), lines 185-186). The grant binds the exact
+([`v1.go`](../internal/control/v1.go), lines 186-187). The grant binds the exact
 engagement revision. It lets the provider see the phase and request a retry of
 the due assessment. A conversion or a new engagement revision expires the grant.
 The report, evidence, owner and destination still need tenant authorization. The

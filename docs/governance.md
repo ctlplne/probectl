@@ -390,7 +390,7 @@ A tenant administrator manages its own policy from the core tenant
   `ai_remote_egress`, `redact_export`, `redact_from` (the effective value, `pii`
   when unset) and `classifications` (the effective class of every category)
   ([`governanceapi.go:66-106`](../internal/control/governanceapi.go),
-  [`v1.go:196`](../internal/control/v1.go)).
+  [`v1.go:197`](../internal/control/v1.go)).
 - `PUT /v1/governance/policy` needs `governance.write`. It sets
   `classifications`, `strategies`, `redact_from`, `redact_export` and
   `ai_remote_egress`, and returns the same view. An invalid `redact_from`, class

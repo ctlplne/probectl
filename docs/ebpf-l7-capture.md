@@ -199,7 +199,7 @@ reaches a store, and Kafka and [NATS](glossary.md#nats) JetStream retain message
 - **The floor.** Each tenant has an L7 capture redaction floor: the loosest mode its agents may capture under. With no statement it is
   `metadata` ([`l7redact.go:42-44`](../internal/l7redact/l7redact.go)). A tenant admin (`governance.write`) can opt the tenant into `headers`
   or `full` through the core tenant setting `PUT /v1/ebpf/l7-capture-policy` (`{"redaction":"headers"}`; command-line interface (CLI) `probectl ebpf set-l7-policy`).
-  `GET` needs `governance.read` ([`v1.go:135-136`](../internal/control/v1.go), [`surfaces.go:229-230`](../internal/cli/surfaces.go)). The change is
+  `GET` needs `governance.read` ([`v1.go:136-137`](../internal/control/v1.go), [`surfaces.go:229-230`](../internal/cli/surfaces.go)). The change is
   audited, old and new value, on the tenant's chain as `ebpf.l7_capture_policy_set`, in the same transaction as the write
   ([`l7captureapi.go:28-29,123-141`](../internal/control/l7captureapi.go)). It is a core feature on every edition and needs no licence;
   the `ee/` governance policy and the [provider plane](glossary.md#provider-plane) never write it ([`l7captureapi.go:20-26`](../internal/control/l7captureapi.go)).
@@ -275,7 +275,7 @@ reaches a store, and Kafka and [NATS](glossary.md#nats) JetStream retain message
   [`probectl-ebpf-agent.example.yml:62-64`](../deploy/agent/probectl-ebpf-agent.example.yml)). It holds the collector's private key and its last
   certificate, which stays usable until it expires (the leaf lifetime is 24 hours, per the chart's own comments,
   [`values.yaml:171-172`](../deploy/helm/probectl-agent/values.yaml)). To decommission, revoke the collector first
-  (`POST /v1/agents/{id}/revoke`, [`v1.go:63`](../internal/control/v1.go)). The control plane refuses the revoked identity's next call within one
+  (`POST /v1/agents/{id}/revoke`, [`v1.go:64`](../internal/control/v1.go)). The control plane refuses the revoked identity's next call within one
   refresh interval, and an operator push is immediate ([`peer.go:73-86`](../internal/agenttransport/peer.go)). Then delete the directory on each node. There is no cleanup hook: a
   [Helm](glossary.md#helm) hook runs one Job, not one per node *(unverified: no repository file states this Helm behaviour)*.
 - **Posture.** At start and on every policy tick the agent reports its capture posture (`ReportL7Posture`): enabled, consent tenant, scope,

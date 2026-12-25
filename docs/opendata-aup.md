@@ -159,7 +159,7 @@ source's terms, plus `enabled`, `status`, `last_success` and
 `last_error`
 ([`opendata_status.go:17-34`](../internal/control/opendata_status.go)). The
 route needs the `threat.read` permission
-([`v1.go:156`](../internal/control/v1.go)). A source's `status` is one of `ok`,
+([`v1.go:157`](../internal/control/v1.go)). A source's `status` is one of `ok`,
 `degraded`, `failed`, `disabled` or `unavailable`
 ([`source.go:75-80`](../internal/opendata/source.go)). Only the threat-intel
 feeds set `failed` ([`intelrefresher.go:83`](../internal/opendata/intelrefresher.go)).

@@ -7,6 +7,7 @@
 package control
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -14,6 +15,8 @@ import (
 
 	"github.com/ctlplne/probectl/internal/alert"
 	"github.com/ctlplne/probectl/internal/incident"
+	"github.com/ctlplne/probectl/internal/store"
+	"github.com/ctlplne/probectl/internal/tenancy"
 )
 
 // inWords puts a cause into words: a title that stays the same for as long as the trouble lasts, and
@@ -52,6 +55,38 @@ func (v *causeView) inWords(c *incident.Cause) *incident.SharedCause {
 	}
 	for _, i := range c.For {
 		out.Explains = append(out.Explains, v.measurements[i])
+	}
+	return out
+}
+
+// inThePast turns the sentences of inWords into those of a trouble that is over.
+var inThePast = strings.NewReplacer(
+	" are in trouble:", " were in trouble:", " is in trouble:", " was in trouble:", "of the packets are lost", "of the packets were lost",
+	"answers take ", "answers took ", " reaches ", " reached ", " reach ", " reached ", " does not answer ", " did not answer ", " do not answer ", " did not answer ",
+	"that the two measure is fine.", "that the two measured was fine.", " does not report any more.", " had stopped reporting.",
+)
+
+// inTime tells some incidents as they are now: since when an open one is over, and the cause of one that
+// is over in the past.
+func inTime(ctx context.Context, sc tenancy.Scope, incidents ...*incident.Incident) error {
+	if err := (store.Incidents{}).Recovered(ctx, sc, incidents...); err != nil {
+		return err
+	}
+	for _, inc := range incidents {
+		if inc != nil && inc.Cause != nil && (inc.RecoveredAt != nil || inc.Status == incident.StatusResolved) {
+			past := *inc.Cause
+			past.Summary = inThePast.Replace(past.Summary)
+			inc.Cause = &past
+		}
+	}
+	return nil
+}
+
+// pointersTo is what a function that changes the items of a list wants.
+func pointersTo[T any](items []T) []*T {
+	out := make([]*T, len(items))
+	for i := range items {
+		out[i] = &items[i]
 	}
 	return out
 }

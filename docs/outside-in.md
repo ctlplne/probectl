@@ -118,7 +118,7 @@ A sensor refuses loopback, private, link-local, multicast, unspecified,
 test carries the param `allow_private_targets` with the string value `true`
 ([`ssrf.go`](../internal/canary/ssrf.go) lines 40, 51-53, 59-93). Setting it needs the
 `test.allow_private` permission and is audited
-([`v1.go`](../internal/control/v1.go) line 682, [`auth.go`](../internal/control/auth.go) line 42). A
+([`v1.go`](../internal/control/v1.go) line 683, [`auth.go`](../internal/control/auth.go) line 42). A
 branch probe of an internal service needs that override.
 
 ## Native coverage cockpit
@@ -126,7 +126,7 @@ branch probe of an internal service needs that override.
 Targets → **Where your tests look from** is the read-only coverage map for owned-vantage monitoring
 ([`CoveragePanel.tsx`](../web/src/routes/CoveragePanel.tsx) line 291). It is
 served by `GET /v1/coverage/vantages` (permissions `test.read` and `agent.read`:
-[`v1.go`](../internal/control/v1.go) line 54, [`coverage.go`](../internal/control/coverage.go) line 484)
+[`v1.go`](../internal/control/v1.go) line 55, [`coverage.go`](../internal/control/coverage.go) line 484)
 or by the command below.
 
 ```sh
@@ -325,7 +325,7 @@ POST /v1/a2a/mesh
 The mesh needs permission `agent.write`, at least two distinct sites and at most
 64. `mode` is `udp` (default) or `tcp`; `count` defaults to 5. One agent cannot
 stand for two sites ([`mesh.go`](../internal/a2a/mesh.go) lines 32, 126-176,
-[`v1.go`](../internal/control/v1.go) line 245). A sensor takes part only when
+[`v1.go`](../internal/control/v1.go) line 246). A sensor takes part only when
 its config sets `a2a.enabled: true`, which is off by default
 ([Active testing](features/active-testing.md#network-tests-and-agent-to-agent)).
 The tenant is the authenticated caller's tenant, never a body field. The `site`
@@ -351,7 +351,7 @@ canaries:
 
 Your probes show what your users see. Public outage feeds show what public
 observatories see. `GET /v1/outages` (permission `metrics.read`,
-[`v1.go`](../internal/control/v1.go) line 171) joins the two. The response keeps
+[`v1.go`](../internal/control/v1.go) line 172) joins the two. The response keeps
 them apart:
 
 - `vantage_events` are detections from your own tenant's results. A live one can
@@ -429,7 +429,7 @@ Check these before you claim outside-in coverage:
 - Every critical target has at least two fresh owned vantages (`covered`), or the
   review table names the gap.
 - `GET /v1/results/latest` (permission `test.read`) shows fresh results for each
-  probe pack ([`v1.go`](../internal/control/v1.go) line 148).
+  probe pack ([`v1.go`](../internal/control/v1.go) line 149).
 - `POST /v1/a2a/mesh` succeeds for the sites you mesh-test.
 - `GET /v1/outages` returns `coverage_notes`, and you copy them into the review.
 - Public outage feeds are off, or you enabled them after reading each source's

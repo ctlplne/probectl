@@ -2454,6 +2454,7 @@ const en = {
   'incidents.column.what': 'What happened',
   'incidents.column.when': 'When',
   'incidents.when.open': 'open for {lasted}',
+  'incidents.when.recovered': 'well again after {lasted}',
   'incidents.when.over': 'ended after {lasted}',
   'incidents.filter.notable': 'Warning and critical',
   'incidents.hidden': 'Not shown: {list}.',

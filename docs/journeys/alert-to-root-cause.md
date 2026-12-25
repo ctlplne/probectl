@@ -59,7 +59,7 @@ The journey has six steps. Each leaves a state you can check.
 | 6. Decide | Resolve the incident, or propose a remediation for review. | `status: resolved`, or a stored proposal. | `incident.write` |
 
 The permission names come from the route table in
-[`v1.go`](../../internal/control/v1.go) (lines 67 to 81, 159, 206 and 351 to 354).
+[`v1.go`](../../internal/control/v1.go) (lines 68 to 82, 160, 207 and 352 to 355).
 A caller needs each one to reach its step. The permission model is in
 [Authentication and access](../features/identity-and-access.md).
 

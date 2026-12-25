@@ -72,7 +72,7 @@ The manifest has three states:
    deadline ([`interface_role_api.go:56-100`](../internal/control/interface_role_api.go)).
    The request body has no tenant field, and the JSON decoder refuses unknown
    fields ([`bgp_routing_api.go:26-31`](../internal/control/bgp_routing_api.go),
-   [`httpbody/body.go:116-120`](../internal/httpbody/body.go)).
+   [`httpbody/body.go:118-122`](../internal/httpbody/body.go)).
 2. **Audit lock first.** The writer takes the tenant audit-stream lock before
    any routing lock, the same order source publication and erasure use
    ([`bgp_routing_api.go:67-73`](../internal/control/bgp_routing_api.go)).
@@ -192,8 +192,8 @@ To withdraw every selector, send `"bindings": []` with the current epoch.
 
 | Method and path | Permission | Handler |
 | --- | --- | --- |
-| `GET /v1/entity-contexts/{context_id}/bgp-routing-bindings?collector_agent_id=&source_ref=` | `entities.read` | [`v1.go:121`](../internal/control/v1.go) |
-| `PUT /v1/entity-contexts/{context_id}/bgp-routing-bindings` | `agent.write` | [`v1.go:122`](../internal/control/v1.go) |
+| `GET /v1/entity-contexts/{context_id}/bgp-routing-bindings?collector_agent_id=&source_ref=` | `entities.read` | [`v1.go:122`](../internal/control/v1.go) |
+| `PUT /v1/entity-contexts/{context_id}/bgp-routing-bindings` | `agent.write` | [`v1.go:123`](../internal/control/v1.go) |
 
 The OpenAPI document describes both
 ([`openapi.json:8929-9051`](../internal/control/openapi.json)).
@@ -293,12 +293,12 @@ stored. The store sorts the stored array by distinguisher, then by identifier
 | Code | Cause | Source |
 | --- | --- | --- |
 | `200` | Read, or replacement stored. | [`bgp_routing_api.go:38`](../internal/control/bgp_routing_api.go) |
-| `400` | A body that is not valid JSON, has unknown fields, or misses required fields. A binding that breaks a validation rule. | [`v1.go:935-948`](../internal/control/v1.go), [`entityapi_admin.go:208-211`](../internal/control/entityapi_admin.go) |
+| `400` | A body that is not valid JSON, has unknown fields, or misses required fields. A binding that breaks a validation rule. | [`v1.go:936-949`](../internal/control/v1.go), [`entityapi_admin.go:208-211`](../internal/control/entityapi_admin.go) |
 | `403` | Missing permission, a context policy denial, or no multi-factor session where required. | [`bgp_routing_api.go:76-84`](../internal/control/bgp_routing_api.go) |
 | `404` | The collector and `source_ref` have no current, anchored `bmp_peer` assignment: it expired or its collector identity is revoked. A `PUT` naming a target context that does not exist. On `GET`, also: the manifest still points at a deleted context. | [`bgp_routing_bindings.go`](../internal/store/bgp_routing_bindings.go), [`bgp_routing_binding_lookup.go`](../internal/store/bgp_routing_binding_lookup.go) |
 | `409` | A stale epoch, or an empty epoch when a manifest exists, or a non-empty epoch when none exists. Also: the path context is not the source's base context, or a target router is not a device in its context. | [`bgp_routing_bindings.go:95-97`](../internal/store/bgp_routing_bindings.go), [`bgp_routing_configuration.go:77-79`](../internal/store/bgp_routing_configuration.go), [`entityapi_admin.go:212-213`](../internal/control/entityapi_admin.go) |
-| `413` | The request body exceeds the size cap. | [`v1.go:940-944`](../internal/control/v1.go) |
-| `415` | The `Content-Type` is a form type instead of JSON. | [`v1.go:936-939`](../internal/control/v1.go) |
+| `413` | The request body exceeds the size cap. | [`v1.go:941-945`](../internal/control/v1.go) |
+| `415` | The `Content-Type` is a form type instead of JSON. | [`v1.go:937-940`](../internal/control/v1.go) |
 | `429` | Tenant query concurrency or budget reached, or the complete configuration exceeds the operation budget. No partial replacement is written. | [`tag_query_errors.go:17-22`](../internal/control/tag_query_errors.go), [`bgp_routing_api.go:151-152`](../internal/control/bgp_routing_api.go) |
 | `503` | The stored configuration cannot be read back, or the store or admission budget is unavailable. | [`bgp_routing_api.go:155-156`](../internal/control/bgp_routing_api.go), [`interface_role_api.go:60-80`](../internal/control/interface_role_api.go) |
 

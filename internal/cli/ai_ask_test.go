@@ -53,7 +53,7 @@ How sure: high. Answered by builtin from 2 sources; --json before "ai" shows the
 	if code, out, _ := run("--json", "ai", "ask", "Why?"); code != 0 || !strings.Contains(out, `"evidence"`) || asked["question"] != "Why?" {
 		t.Errorf("--json: exit %d, asked %q, said %s", code, asked["question"], out)
 	}
-	if code, out, errs := run("ai", "ask", "--handoff", "Why?"); code != 0 || !strings.Contains(out, "Connection trouble at probe-b") {
+	if code, out, errs := run("ai", "ask", "--handoff", "Why?"); code != 0 || !strings.Contains(out, "# probectl Ask investigation handoff") || asked["question"] != "Why?" {
 		t.Errorf("--handoff: exit %d %s%s", code, out, errs)
 	}
 	if code, _, errs := run("ai", "ask", "Why?", "--handoff"); code != 2 || !strings.Contains(errs, "put --handoff before the question") {

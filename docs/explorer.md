@@ -30,7 +30,7 @@ in-memory partition or opening a [PostgreSQL](glossary.md#postgres) `FORCE RLS` 
 contradictory tenant context is refused as an unavailable saved item
 ([`query_storage_scope.go`](../internal/flow/query_storage_scope.go)).
 
-The routes live in [`v1.go`](../internal/control/v1.go) (lines 207-225) and the CLI wraps every one of them:
+The routes live in [`v1.go`](../internal/control/v1.go) (lines 208-226) and the CLI wraps every one of them:
 
 ```sh
 go run ./cmd/probectl explorer -h
@@ -192,7 +192,7 @@ The stores enforce the boundary below the handler. For flow, the ClickHouse tabl
 
 Value suggestions come from the rows the caller was already allowed to read, so no global index can leak another tenant's site, endpoint, service or certificate name. Tests prove it: `TestExplorerQuerySuggestionsAndExecutionReceiptAreTenantScoped` and `TestExplorerComparisonRowsSuggestionsAndExecutionReceiptsAreTenantScoped` insert distinguishable rows for two tenants and check the table, aligned values, suggestions and receipt counts ([`explorer_test.go`](../internal/control/explorer_test.go), lines 23 and 89). `TestExplorerSemanticTenantFilterFailsClosed` checks that `tenant`, `tenant_id` and `tenant.name` filters return `422` (line 304), and `TestExplorerSavedViewTenantIsolation` covers saved views (line 451).
 
-A legacy saved view lives at `/v1/inventory/views` and needs `agent.read` to read and `agent.write` to write ([`v1.go`](../internal/control/v1.go), lines 151-153). The Postgres store reads a view with the tenant (through the tenant-scoped transaction) and the owner ID in the `WHERE` clause ([`views_pg.go`](../internal/inventory/views_pg.go), lines 113-139). It holds up to 12 filters ([`inventory/views.go`](../internal/inventory/views.go), line 196) and the grammar choices only. Opening it runs a fresh query. A view ID from another owner or tenant returns `404 saved view not found` ([`inventoryviews.go`](../internal/control/inventoryviews.go), line 129). A comparison view stores both previous-window dates in the same filter fields. Native flow uses the [complete saved queries](#complete-saved-queries) instead.
+A legacy saved view lives at `/v1/inventory/views` and needs `agent.read` to read and `agent.write` to write ([`v1.go`](../internal/control/v1.go), lines 152-154). The Postgres store reads a view with the tenant (through the tenant-scoped transaction) and the owner ID in the `WHERE` clause ([`views_pg.go`](../internal/inventory/views_pg.go), lines 113-139). It holds up to 12 filters ([`inventory/views.go`](../internal/inventory/views.go), line 196) and the grammar choices only. Opening it runs a fresh query. A view ID from another owner or tenant returns `404 saved view not found` ([`inventoryviews.go`](../internal/control/inventoryviews.go), line 129). A comparison view stores both previous-window dates in the same filter fields. Native flow uses the [complete saved queries](#complete-saved-queries) instead.
 
 ## Native flow Explorer (preview)
 
@@ -349,7 +349,7 @@ A create or update body holds `definition` and, for an update, the observed `ver
 
 ([`query_views.go`](../internal/flow/query_views.go), lines 216-310.) Relative bounds are fixed from one server clock at run time. A run takes no overrides and goes through the normal query or comparison service, with the current permissions rechecked ([`explorer_flow_views.go`](../internal/control/explorer_flow_views.go)).
 
-Permissions: reading and running need `ai.query`, `flow.read` and any joined-field permission, including those inside saved filters. Create, update and delete also need `flow.views.write` ([`v1.go`](../internal/control/v1.go), lines 208-217). Only the creator may update or delete. The migration seeds `flow.views.write` to the system `admin` role of each active or suspended tenant ([`0134_flow_query_views.sql`](../migrations/0134_flow_query_views.sql), lines 48-55). A `tenant` view lets other readers run it, and the creator still owns it. Favorites and recent-open state are private to each reader. The preference body is `{"favorite":true}` or `false`, and a successful run records the reader's recent-open state.
+Permissions: reading and running need `ai.query`, `flow.read` and any joined-field permission, including those inside saved filters. Create, update and delete also need `flow.views.write` ([`v1.go`](../internal/control/v1.go), lines 209-218). Only the creator may update or delete. The migration seeds `flow.views.write` to the system `admin` role of each active or suspended tenant ([`0134_flow_query_views.sql`](../migrations/0134_flow_query_views.sql), lines 48-55). A `tenant` view lets other readers run it, and the creator still owns it. Favorites and recent-open state are private to each reader. The preference body is `{"favorite":true}` or `false`, and a successful run records the reader's recent-open state.
 
 A saved query that uses `tag.<key>` fields needs `tags.read`. The server writes each referenced tag's immutable definition ID into `tag_ids`, including tags reached through saved filters. A renamed, deleted or replaced tag, or a saved filter that adds another tag, makes the view stale, and a run refuses with a conflict. Create a refreshed view after you review the new definition.
 

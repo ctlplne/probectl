@@ -101,7 +101,7 @@ request an all-permissions principal on the default tenant unless the request se
 ([`devauth.go`](../internal/control/devauth.go) lines 33 to 40), so the examples
 send no token ([`devauth.go`](../internal/control/devauth.go)). A production
 control plane authenticates the same call with a bearer token whose user holds
-the `ai.query` permission ([`v1.go`](../internal/control/v1.go) line 206).
+the `ai.query` permission ([`v1.go`](../internal/control/v1.go) line 207).
 
 ### Step 1: ask the first question
 
