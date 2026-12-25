@@ -22,8 +22,8 @@ curl -fsSL https://github.com/ctlplne/probectl/releases/latest/download/probectl
 
 The first start downloads about 600 MB. Then it shows an address, a user and a password, and
 two test agents are already measuring. Only your own computer can reach it
-([Getting started](docs/getting-started.md)). To install it in your own company, follow
-[Install probectl: start here](docs/ops/install-front-door.md).
+([Getting started](docs/getting-started.md)). To run it in your own company, follow
+[Install on one server](docs/server-install.md).
 
 | What broke, and what changed before it | The way between two sites, in both directions |
 | --- | --- |

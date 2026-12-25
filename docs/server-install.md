@@ -219,5 +219,5 @@ agents are valid for ten years, and an agent renews its identity every day.
 
 One server is one point of failure: while it is off, agents keep their measurements and deliver them when it is back,
 and nobody is alerted. For a control plane that survives the loss of a machine, use Kubernetes ([High availability](ha.md)).
-For customers of your own, see [Provider plane](provider-plane.md): this page is for one organization.
+It is for one organization, your own.
 [Capacity](capacity.md) says how much one server carries.
