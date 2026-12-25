@@ -101,7 +101,7 @@ describe('the story of an incident', () => {
     const cause = {
       kind: 'place' as const,
       of: ['b'],
-      summary: 'All 6 things measured from or to probe-b are in trouble.',
+      summary: 'All 6 tests from or to probe-b are in trouble.',
     }
     const office = incident(
       [alert('firing', 0), alert('firing', 3, '10.22.0.10', 'Ping of the office: Packets lost')],

@@ -138,7 +138,7 @@ func officeIncidents(now time.Time) *Engine {
 	bad := now.Add(-22 * time.Minute)
 	fs := fixtureSource{entities: []Row{
 		{"id": "line", "kind": "incident", "plane": "incident", "severity": "critical", "status": "open", "title": "Connection trouble at probe-b", CommonCauseField: true,
-			"summary": "All 6 things measured from or to probe-b are in trouble. On average 11% of the packets are lost. Look at the line, the router and the provider of probe-b first.",
+			"summary": "All 6 tests from or to probe-b are in trouble. On average 11% of the packets are lost. Look at the line, the router and the provider of probe-b first.",
 			"target":  "shop.example:80", "started_at": bad, "occurred_at": now},
 		{"id": "line:s2", "incident_id": "line", "kind": "alert.firing", "plane": "network", "severity": "warning", "title": "Call from probe-a to probe-b: Poor calls", "occurred_at": bad.Add(3 * time.Minute)},
 		{"id": "line:s1", "incident_id": "line", "kind": "alert.firing", "plane": "network", "severity": "critical", "title": "shop.example failing: no answer in time", "occurred_at": bad},
@@ -162,7 +162,7 @@ func TestTheOpenIncidentOfAPlaceAnswersForIt(t *testing.T) {
 		return ans
 	}
 	ans := ask("What happened to office B (probe-b) and when did it begin?")
-	want := "Connection trouble at probe-b. It began on 25 December at 14:38:17 UTC and is not over. All 6 things measured from or to probe-b are in trouble. " +
+	want := "Connection trouble at probe-b. It began on 25 December at 14:38:17 UTC and is not over. All 6 tests from or to probe-b are in trouble. " +
 		"On average 11% of the packets are lost. Look at the line, the router and the provider of probe-b first."
 	if !strings.HasPrefix(ans.RootCause, want) || !ans.RootCauseGrounded || ans.InsufficientEvidence {
 		t.Errorf("it says\n%s\nwant\n%s\n%+v", ans.RootCause, want, ans)

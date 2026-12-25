@@ -225,7 +225,7 @@ func (t TestState) sentence(now time.Time) string {
 		if len(t.Results) > 1 {
 			on = fmt.Sprintf(" on %d of %d agents", agents, len(t.Results))
 		}
-		return fmt.Sprintf("%s answers, but badly%s: %s. It measured %s, %s.", quoted(t.Name), on, what, t.measured(), ago(now.Sub(t.lastRun())))
+		return fmt.Sprintf("%s answers, but badly%s: %s. Newest result: %s, %s.", quoted(t.Name), on, what, t.measured(), ago(now.Sub(t.lastRun())))
 	case rankRefused:
 		return fmt.Sprintf("%s does not run: %s.", quoted(t.Name), t.Refused)
 	case rankSilent:
@@ -400,7 +400,13 @@ func every(n int, word string) string {
 	}
 }
 
-func capital(s string) string { return strings.ToUpper(s[:1]) + s[1:] }
+// capital begins a sentence. The name of a computer stays as it is written.
+func capital(s string) string {
+	if first, _, _ := strings.Cut(s, " "); strings.Contains(first, ".") {
+		return s
+	}
+	return strings.ToUpper(s[:1]) + s[1:]
+}
 
 func testsSummary(tests []TestState, more bool, now time.Time) string {
 	byRank := map[int][]string{}

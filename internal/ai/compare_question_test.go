@@ -36,7 +36,7 @@ func TestTwoPlacesAreCompared(t *testing.T) {
 	sick.Way, sick.Millis, sick.Slower = 119, 260, true
 	down.Works, down.Problem = false, "no answer in time"
 	same.Agent, same.Millis = "probe-c", 80
-	const farther = "Crm.example takes 78.0 ms from probe-a and 33.0 ms from probe-b, so 45.0 ms more. " +
+	const farther = "crm.example takes 78.0 ms from probe-a and 33.0 ms from probe-b, so 45.0 ms more. " +
 		"Packets from probe-a travel 38.0 ms there and back, those from probe-b 17.0 ms. Fetching it takes several such trips, so the difference adds up. " +
 		"On the path from probe-a the longest link adds 24.0 ms, between isp-a-1 and 203.0.113.1 (hop 4); on the one from probe-b no link adds more than 6.0 ms. " +
 		"The way is as long as usual, so nothing broke: probe-a is farther away, or its traffic takes a longer route."
@@ -46,15 +46,15 @@ func TestTwoPlacesAreCompared(t *testing.T) {
 	}{
 		"farther away":       {b, a, farther},
 		"in the other order": {a, b, farther},
-		"the server takes longer": {b, slowServer, "Crm.example takes 78.0 ms from probe-a and 33.0 ms from probe-b, so 45.0 ms more. " +
+		"the server takes longer": {b, slowServer, "crm.example takes 78.0 ms from probe-a and 33.0 ms from probe-b, so 45.0 ms more. " +
 			"The way is not the reason, because it takes 18.0 ms and 17.0 ms there and back. The server takes longer to answer probe-a."},
-		"slower than usual": {b, sick, "Crm.example takes 260 ms from probe-a and 33.0 ms from probe-b, so 227 ms more. " +
+		"slower than usual": {b, sick, "crm.example takes 260 ms from probe-a and 33.0 ms from probe-b, so 227 ms more. " +
 			"Packets from probe-a travel 119 ms there and back, those from probe-b 17.0 ms. Fetching it takes several such trips, so the difference adds up. " +
 			"On the path from probe-a the longest link adds 24.0 ms, between isp-a-1 and 203.0.113.1 (hop 4); on the one from probe-b no link adds more than 6.0 ms. " +
 			"That is not as usual: the way from probe-a normally takes 37.0 ms."},
 		"one of them fails": {down, a, "From probe-b crm.example fails: no answer in time. " +
 			"From probe-a crm.example takes 78.0 ms, of which the way there and back is 38.0 ms. The longest link on its path adds 24.0 ms, between isp-a-1 and 203.0.113.1 (hop 4)."},
-		"about the same": {a, same, "Crm.example takes about the same from both: 78.0 ms from probe-a and 80.0 ms from probe-c."},
+		"about the same": {a, same, "crm.example takes about the same from both: 78.0 ms from probe-a and 80.0 ms from probe-c."},
 	} {
 		ans := CompareAnswer("id", "tenant", "question", "crm.example", c.near, c.far, now)
 		if ans.RootCause != c.want {

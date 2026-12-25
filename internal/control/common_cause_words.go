@@ -25,11 +25,11 @@ func (v *causeView) inWords(c *incident.Cause) *incident.SharedCause {
 	case incident.CausePlace:
 		who := v.agentName(c.ID.Of)
 		out.Title = "Connection trouble at " + who
-		out.Summary = said(w.share("measured from or to "+who), w.numbers(), w.othersReach(), "Look at the line, the router and the provider of "+who+" first.")
+		out.Summary = said(w.share("from or to "+who), w.numbers(), w.othersReach(), "Look at the line, the router and the provider of "+who+" first.")
 	case incident.CauseBetween:
 		ends := v.agentNames(c.ID.Ends())
 		out.Title = "Connection trouble between " + listed(ends, len(ends))
-		out.Summary = said(w.share("measured between them"), w.numbers(), w.bothReachTheRest(),
+		out.Summary = said(w.share("between them"), w.numbers(), w.bothReachTheRest(),
 			"Look at what connects the two places first: a tunnel, a leased line or the providers on the way.")
 	case incident.CauseNames:
 		who := listed(v.agentNames(w.agents()), maxNamed)
@@ -64,33 +64,39 @@ type causeWords struct {
 	cause *incident.Cause
 }
 
-// share says how much of what was measured is in trouble, and what.
+// share says how many of the tests are in trouble, and which. A test that measures both directions is one test.
 func (w causeWords) share(what string) string {
-	in, silent := w.measured(w.cause.For)
-	well, _ := w.measured(w.cause.Against)
-	all := in + well
-	part := fmt.Sprintf("%d of %d things", in, all)
-	if in == all {
-		part = fmt.Sprintf("All %d things", all)
+	bad, silent := w.tests(w.cause.For)
+	well, _ := w.tests(w.cause.Against)
+	all := len(distinct(slices.Sorted(slices.Values(slices.Concat(bad, well)))))
+	part := fmt.Sprintf("%d of %d tests %s %s in trouble: ", len(bad), all, what, verb(len(bad), "is", "are"))
+	switch {
+	case all == 1:
+		part = "The one test " + what + " is in trouble: "
+	case len(bad) == all && all == 2:
+		part = "Both tests " + what + " are in trouble: "
+	case len(bad) == all:
+		part = fmt.Sprintf("All %d tests %s are in trouble: ", all, what)
 	}
-	part += " " + what + " are in trouble: " + listed(w.things(), maxNamed) + "."
+	part += listed(bad, maxNamed) + "."
 	if silent {
 		part += " " + w.view.agentName(w.cause.ID.Of) + " itself does not report any more."
 	}
 	return part
 }
 
-// measured counts the tests and checks among some looks, and says whether the sign of life of an agent
-// is one of them.
-func (w causeWords) measured(looks []int) (n int, life bool) {
+// tests names the tests and checks among some looks, and says whether the sign of life of an agent is
+// one of them.
+func (w causeWords) tests(looks []int) (names []string, life bool) {
 	for _, i := range looks {
 		if w.view.looks[i].Host == serverItself {
 			life = true
 		} else {
-			n++
+			names = append(names, w.view.lines[i].name)
 		}
 	}
-	return n, life
+	slices.Sort(names)
+	return distinct(names), life
 }
 
 // numbers says how bad the way is: the share of lost packets and the delay, where they were measured.
@@ -154,14 +160,8 @@ func (w causeWords) bothReachTheRest() string {
 
 // things are the names of what the cause explains, each once.
 func (w causeWords) things() []string {
-	var out []string
-	for _, i := range w.cause.For {
-		if name := w.view.lines[i].name; name != serverItself {
-			out = append(out, name)
-		}
-	}
-	slices.Sort(out)
-	return distinct(out)
+	names, _ := w.tests(w.cause.For)
+	return names
 }
 
 func (w causeWords) agents() []string {

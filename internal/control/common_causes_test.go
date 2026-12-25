@@ -121,7 +121,7 @@ func TestALossyLineIsNamedWithItsNumbers(t *testing.T) {
 	if cause == nil || cause.Title != "Connection trouble at probe-b" {
 		t.Fatalf("cause %+v", cause)
 	}
-	want := "All 6 things measured from or to probe-b are in trouble: call of the company, crm of the company, login of the company and 2 more. " +
+	want := "All 5 tests from or to probe-b are in trouble: call of the company, crm of the company, login of the company and 2 more. " +
 		"On average 11% of the packets are lost, and answers take 109 ms instead of 17 ms. " +
 		"probe-a reaches crm of the company, login of the company and shop of the company without trouble. " +
 		"Look at the line, the router and the provider of probe-b first."
@@ -155,7 +155,7 @@ func TestTheOtherCausesInWords(t *testing.T) {
 				}
 			}, incident.MeasurementOf("call", "", probeA),
 			"Connection trouble between probe-a and probe-b",
-			"All 3 things measured between them are in trouble: call of the company and ping of the company. On average 20% of the packets are lost. " +
+			"Both tests between them are in trouble: call of the company and ping of the company. On average 20% of the packets are lost. " +
 				"Everything else that the two measure is fine. Look at what connects the two places first: a tunnel, a leased line or the providers on the way."},
 		{"the name server is gone",
 			func(test, _ string, round *ResultView) {
@@ -211,7 +211,7 @@ func TestAnOfficeThatIsCutOff(t *testing.T) {
 	})
 	cause, _, _ := o.view().explain(incident.MeasurementOf("", serverItself, probeB))
 	if cause == nil || cause.Title != "Connection trouble at probe-b" ||
-		!strings.HasPrefix(cause.Summary, "All 2 things measured from or to probe-b are in trouble: call of the company and ping of the company. probe-b itself does not report any more.") {
+		!strings.HasPrefix(cause.Summary, "Both tests from or to probe-b are in trouble: call of the company and ping of the company. probe-b itself does not report any more.") {
 		t.Errorf("cause %+v", cause)
 	}
 }

@@ -90,7 +90,7 @@ func TestTheAnswerSaysWhatFailsAndCitesIt(t *testing.T) {
 	gone := AgentState{ID: "a2", Name: "branch", LastSeen: now.Add(-7 * time.Minute)}
 	waiting := AgentState{ID: "a3", Name: "new-site"}
 	hijack := IncidentState{ID: "i1", Title: "Route hijack", Severity: "critical", Started: now.Add(-3 * time.Hour)}
-	line := IncidentState{ID: "i2", Title: "Connection trouble at branch", Severity: "critical", Started: now.Add(-22 * time.Minute), Cause: "All 6 things measured from or to branch are in trouble."}
+	line := IncidentState{ID: "i2", Title: "Connection trouble at branch", Severity: "critical", Started: now.Add(-22 * time.Minute), Cause: "All 6 tests from or to branch are in trouble."}
 
 	for name, c := range map[string]struct {
 		state State
@@ -113,10 +113,10 @@ func TestTheAnswerSaysWhatFailsAndCitesIt(t *testing.T) {
 		"something works badly": {State{Tests: []TestState{works, poor}, Incidents: []IncidentState{}},
 			`1 of 2 tests answers, but badly: "Call to the branch" (calls sound poor, 2.9 of 5). 1 passes. No incident is open.`, 2},
 		"what several troubles have in common comes first": {State{Tests: []TestState{poor, fails}, Incidents: []IncidentState{hijack, line}},
-			`2 incidents are open: "Route hijack" and "Connection trouble at branch". About "Connection trouble at branch": All 6 things measured from or to branch are in trouble. ` +
+			`2 incidents are open: "Route hijack" and "Connection trouble at branch". About "Connection trouble at branch": All 6 tests from or to branch are in trouble. ` +
 				`1 of 2 tests fails: "Checkout page" (it answered with status 404, expected was 200-399). 1 of 2 tests answers, but badly: "Call to the branch" (calls sound poor, 2.9 of 5).`, 4},
 		"one that works badly": {State{Named: []string{"Call to the branch"}, Tests: []TestState{poor}},
-			`"Call to the branch" answers, but badly on 1 of 2 agents: calls sound poor, 2.9 of 5. It measured 119 ms there and back from hq, 4.0 ms from lab, 25% lost, just now.`, 1},
+			`"Call to the branch" answers, but badly on 1 of 2 agents: calls sound poor, 2.9 of 5. Newest result: 119 ms there and back from hq, 4.0 ms from lab, 25% lost, just now.`, 1},
 		"one test": {State{Named: []string{"hq", "branch"}, Tests: []TestState{works}},
 			`"Branch to HQ" works: 0.5 ms there and back from branch, 0.4 ms from hq, nothing lost, measured 12 seconds ago.`, 1},
 		"one that loses packets": {State{Named: []string{"Resolver"}, Tests: []TestState{lossy}}, `"Resolver" works: 120 ms there and back, 25% lost, measured just now.`, 1},
