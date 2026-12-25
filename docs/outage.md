@@ -64,7 +64,7 @@ The steps, in the order data moves:
    operator sets `PROBECTL_OUTAGE_FEEDS_ENABLED`
    ([Public data sources](configuration.md#public-data-sources)). While they are on,
    one refresher goroutine of the [control plane](glossary.md#control-plane)
-   ([`serve_runtime.go:284-289`](../cmd/probectl-control/serve_runtime.go))
+   ([`serve_runtime.go:285-290`](../cmd/probectl-control/serve_runtime.go))
    fetches at once and again on every refresh tick. Turning them off forgets their events
    ([`refresher.go:109-118`](../internal/outage/refresher.go)). Nothing else
    triggers a fetch: a browser or [API](glossary.md#api) (application programming interface) request never does. See
@@ -77,7 +77,7 @@ The steps, in the order data moves:
 3. **Observe every synthetic result.** The `OutageConsumer` reads the network
    results topic on the [message bus](glossary.md#message-bus) and also takes
    results through a result sink ([`outageapi.go:225-227`](../internal/control/outageapi.go),
-   [`serve_runtime.go:892-897`](../cmd/probectl-control/serve_runtime.go)). It drops a
+   [`serve_runtime.go:897-902`](../cmd/probectl-control/serve_runtime.go)). It drops a
    result with no tenant ([`outageapi.go:248-251`](../internal/control/outageapi.go)).
 4. **Resolve the peer IP to a scope.** The IP is the result's
    `network.peer.address` attribute, or the host of its server address
@@ -322,7 +322,7 @@ It returns this object ([`outageapi.go:131-143`](../internal/control/outageapi.g
 
 The command-line interface (CLI) equivalent is `probectl outage list`
 ([`surfaces.go:538-540`](../internal/cli/surfaces.go)). The page in the console is
-**Internet outages** at `/outages` ([`messages.ts:1367`](../web/src/i18n/messages.ts),
+**Internet outages** at `/outages` ([`messages.ts:1370`](../web/src/i18n/messages.ts),
 [`surfaces.ts:809-814`](../web/src/surfaces.ts)).
 
 ### Degraded modes

@@ -78,7 +78,7 @@ The proof is [`TestShippedModelAuthoringThroughAStandInModel`](../internal/ai/mo
 
 | Source | Permission needed besides `test.write` | What is read |
 | --- | --- | --- |
-| [Incident](glossary.md#incident) targets | `incident.read` | The 500 most recent incidents, minus outage-scope incidents ([`authoring.go:115-119`](../internal/control/authoring.go), [`incidents.go:98`](../internal/store/incidents.go), [`incidents.go:159-176`](../internal/store/incidents.go)) |
+| [Incident](glossary.md#incident) targets | `incident.read` | The 500 most recent incidents, minus outage-scope incidents ([`authoring.go:115-119`](../internal/control/authoring.go), [`incidents.go:130`](../internal/store/incidents.go), [`incidents.go:191-208`](../internal/store/incidents.go)) |
 | Flow destinations | `flow.read` | The top 20 destination addresses of the last hour ([`authoring.go:85-89`](../internal/control/authoring.go), [`authoring.go:160-171`](../internal/control/authoring.go)) |
 | Service map | `topology.read` | The busiest [eBPF](glossary.md#ebpf) service-map destinations of the last hour (`discoverServiceObservations` in [`authoring.go`](../internal/control/authoring.go)) |
 | Resolver names | `threat.read` | The 20 registered domains your bound resolvers answered most over the kept days, each with at least 2 lookups (`discoverDNSObservations` in [`resolver_dns_names.go`](../internal/control/resolver_dns_names.go)); see [Resolver names](#resolver-names) |
@@ -101,7 +101,7 @@ A flow destination carries the service its traffic used. For the destinations th
 
 The thresholds, the one-hour window and the caps of 20 are constants in the code. They have no configuration key, so this page is their only home. How long resolver names are kept is the one exception: `PROBECTL_DNSTAP_NAME_DAYS`.
 
-Two failures behave on purpose. If the flow store fails, the route returns HTTP 503 "flow-derived discovery is temporarily unavailable" rather than an empty list that looks like "nothing to suggest"; a failed resolver-name read returns 503 "resolver-name discovery is temporarily unavailable" the same way ([`authoring.go:170-172`](../internal/control/authoring.go), [`authoring_test.go:285-297`](../internal/control/authoring_test.go)). Incident targets that are aggregate outage scopes (an [ASN](glossary.md#asn), a country or a region code) are filtered out, but an outage that names a real test endpoint stays eligible ([`incidents.go:159-176`](../internal/store/incidents.go)).
+Two failures behave on purpose. If the flow store fails, the route returns HTTP 503 "flow-derived discovery is temporarily unavailable" rather than an empty list that looks like "nothing to suggest"; a failed resolver-name read returns 503 "resolver-name discovery is temporarily unavailable" the same way ([`authoring.go:170-172`](../internal/control/authoring.go), [`authoring_test.go:285-297`](../internal/control/authoring_test.go)). Incident targets that are aggregate outage scopes (an [ASN](glossary.md#asn), a country or a region code) are filtered out, but an outage that names a real test endpoint stays eligible ([`incidents.go:191-208`](../internal/store/incidents.go)).
 
 The [eBPF](glossary.md#ebpf) service map feeds discovery too, for a caller with
 `topology.read` (`discoverServiceObservations` in [`authoring.go`](../internal/control/authoring.go)).

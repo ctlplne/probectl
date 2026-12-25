@@ -565,7 +565,7 @@ The failure is quiet, so the product shows it in three places:
 | `probectl agent list` and `probectl agent get` | An `IDENTITY` column and an `identity:` line |
 
 `identity_state` takes one of four values
-([`agentfleet.go`](../../internal/control/agentfleet.go) lines 292-315):
+([`agentfleet.go`](../../internal/control/agentfleet.go) lines 293-316):
 
 | Value | Meaning |
 | --- | --- |

@@ -116,20 +116,20 @@ curl -sS --cacert ./certs/ca.crt -H 'Content-Type: application/json' \
 ```
 
 What happens inside ([`ai.go`](../internal/control/ai.go) `handleAIAsk`, lines
-388 to 515):
+395 to 522):
 
 1. The handler decodes the body. The body has `question` (required) and two
    optional fields: `subject`, an object of string pairs that focuses the
    evidence search, and `range`, whose `start` and `end` are
-   [RFC 3339](https://www.rfc-editor.org/rfc/rfc3339) timestamps (lines 370 to 377).
+   [RFC 3339](https://www.rfc-editor.org/rfc/rfc3339) timestamps (lines 377 to 384).
 2. It refuses a request with no authenticated tenant (`401`), a question that is
    empty or longer than 2,000 characters, a `subject` key named `tenant`,
    `tenant_id` or `evidence_id`, and a `range` whose start is after its end
-   (each `422`, lines 389 to 412; the status mapping is in
+   (each `422`, lines 396 to 419; the status mapping is in
    [`errors.go`](../internal/control/errors.go) lines 46 to 47).
 3. It runs the pipeline above, then writes an `ai.ask` audit record. When that
    record cannot be saved, no answer is given (`503`,
-   [`ai.go`](../internal/control/ai.go) lines 479 to 484).
+   [`ai.go`](../internal/control/ai.go) lines 486 to 491).
 
 You also have a command-line path. `probectl ai ask` posts the same body to the
 same route ([`internal/cli/ai.go`](../internal/cli/ai.go) lines 36 to 56).
@@ -321,10 +321,10 @@ the app and the tools appear.
 - **It does not act.** It explains. The only write path is a proposal that a
   person approves (`tools.go` lines 218 to 220).
 - **It does not read across tenants.** The tenant comes from the principal, and
-  a `subject` may not name one (`ai.go` lines 395 to 399).
+  a `subject` may not name one (`ai.go` lines 402 to 406).
 - **It does not send data without both decisions.** Step 4 describes them.
 - **It does not store answers unless you opt in.** `PROBECTL_AI_PERSIST_ANSWERS`
-  turns persistence on ([Configuration](configuration.md#ai-assistant)) (`config.go` line 1491, `ai.go` lines 498 to 500).
+  turns persistence on ([Configuration](configuration.md#ai-assistant)) (`config.go` line 1491, `ai.go` lines 505 to 507).
 - **It does not show an ungrounded claim.** Step 2 describes the replacement.
 
 ## See also

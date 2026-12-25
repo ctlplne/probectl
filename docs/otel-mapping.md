@@ -34,7 +34,7 @@ A mapping can exist and be tested without any running component calling it. At t
 
 | Signal | Mapping function | Called by a running path |
 | --- | --- | --- |
-| Result | `ResultAttributes` | Yes: time-series labels ([`pipeline/convert.go:40`](../internal/pipeline/convert.go)) and OTLP export ([`otlp/convert.go:39`](../internal/otel/otlp/convert.go)) |
+| Result | `ResultAttributes` | Yes: time-series labels ([`pipeline/convert.go:52`](../internal/pipeline/convert.go)) and OTLP export ([`otlp/convert.go:39`](../internal/otel/otlp/convert.go)) |
 | Device metric | `DeviceMetricAttributes` | Yes: [`pipeline/device.go:327`](../internal/pipeline/device.go) |
 | Entity fault | `EntityFaultAttributes` | Yes: [`agenttransport/entity_fault.go:78`](../internal/agenttransport/entity_fault.go) |
 | [eBPF](glossary.md#ebpf) (extended Berkeley Packet Filter) flow | `flowAttributes` (unexported) | No. Only the conformance test calls it |
@@ -111,7 +111,7 @@ The probe result: the active-testing signal from a [canary](glossary.md#canary).
 | `duration_nano` | duration | Series `probectl_probe_duration_seconds`; OTLP `probectl.probe.duration` in `ns` |
 | `success` | outcome | Series `probectl_probe_success` (1 or 0); OTLP `probectl.probe.success` |
 | `metrics{}` | one data point per entry | Series `probectl_probe_<name>`; OTLP `probectl.metric.<name>` |
-| `error_message` | none | The failure detail the [API](glossary.md#api) surfaces ([`resultview.go:272`](../internal/control/resultview.go), [`endpointview.go:102`](../internal/control/endpointview.go)); the conventions layer does not promote it to an `error.message` attribute |
+| `error_message` | none | The failure detail the [API](glossary.md#api) surfaces ([`resultview.go:330`](../internal/control/resultview.go), [`endpointview.go:102`](../internal/control/endpointview.go)); the conventions layer does not promote it to an `error.message` attribute |
 
 **The `attributes{}` map.** `ResultAttributes` admits only the declared Result keys below. An unregistered key is omitted from the OTLP resource even when it starts with `probectl.` or names another [telemetry plane](glossary.md#telemetry-plane). The typed Result identity overwrites `probectl.tenant.id`, `probectl.agent.id` and `probectl.canary.type`; a canary cannot replace the tenant resource attribute. Raw result details retain their original keys for the local UI and A2A mesh verifier. Shipped `voice.*` and `a2a.*` keys become `probectl.voice.*` and `probectl.a2a.*` only in the mapped resource; a supplied canonical key takes precedence over its legacy alias. The conformance and negative tests cover declared keys, the aliases, unregistered keys and tenant identity.
 

@@ -79,13 +79,13 @@ flowchart LR
 
 ## Query API (the contract everything else consumes)
 
-The `Store` interface ([`store.go:26-28`](../internal/topology/store.go)) is tenant-bound. A caller first asks for `ForTenant(tenant)` and receives a `TenantStore` ([`store.go:33-48`](../internal/topology/store.go)). That handle takes no tenant argument on any method, so a later read or write cannot swap in a different tenant.
+The `Store` interface ([`store.go:26-28`](../internal/topology/store.go)) is tenant-bound. A caller first asks for `ForTenant(tenant)` and receives a `TenantStore` ([`store.go:33-49`](../internal/topology/store.go)). That handle takes no tenant argument on any method, so a later read or write cannot swap in a different tenant.
 
 Tenant isolation is probectl's outermost boundary ([Tenant isolation](security/tenant-isolation.md)). For the topology graph the enforcement sits in the store, below the API, AI and role-based access control ([RBAC](glossary.md#rbac-and-abac)) layers:
 
-- `ForTenant` rejects an empty tenant (`ErrNoTenant`) and an id that has surrounding whitespace, a NUL, `/` or `\`, or is `.` or `..` ([`store.go:75-83`](../internal/topology/store.go)). Invalid or empty tenant scopes fail closed: the caller gets an error and no graph.
-- Each tenant has its own `Graph`, held in a map keyed by tenant ([`store.go:149`](../internal/topology/store.go), [`store.go:197-206`](../internal/topology/store.go)). The graph is in memory, so this map, not a database policy, is the boundary. The default `IndexedStore` uses the same per-tenant map ([`indexed.go:26`](../internal/topology/indexed.go), [`indexed.go:75-83`](../internal/topology/indexed.go)). The control plane wraps the store in `WithTenantWriteFence` ([`serve_runtime.go:273`](../cmd/probectl-control/serve_runtime.go), [`write_fence.go:63-73`](../internal/topology/write_fence.go)).
-- Reading a tenant that has never been seen returns an empty snapshot and does not create a graph ([`store.go:319-333`](../internal/topology/store.go)).
+- `ForTenant` rejects an empty tenant (`ErrNoTenant`) and an id that has surrounding whitespace, a NUL, `/` or `\`, or is `.` or `..` ([`store.go:77-85`](../internal/topology/store.go)). Invalid or empty tenant scopes fail closed: the caller gets an error and no graph.
+- Each tenant has its own `Graph`, held in a map keyed by tenant ([`store.go:156`](../internal/topology/store.go), [`store.go:204-213`](../internal/topology/store.go)). The graph is in memory, so this map, not a database policy, is the boundary. The default `IndexedStore` uses the same per-tenant map ([`indexed.go:26`](../internal/topology/indexed.go), [`indexed.go:75-83`](../internal/topology/indexed.go)). The control plane wraps the store in `WithTenantWriteFence` ([`serve_runtime.go:274`](../cmd/probectl-control/serve_runtime.go), [`write_fence.go:63-73`](../internal/topology/write_fence.go)).
+- Reading a tenant that has never been seen returns an empty snapshot and does not create a graph ([`store.go:334-348`](../internal/topology/store.go)).
 - [`TestMemoryStoreTenantIsolation`](../internal/topology/store_test.go) and `TestTenantStoreBoundary` in the same file test the boundary. The tests cover the ids `""`, `" "`, `"../tenant-b"`, `"tenant/b"` and `"tenant\x00b"`. The rules for `.`, `..`, a backslash and a padded id come from the code alone.
 
 | Method | What it does |
@@ -173,7 +173,7 @@ Four rules keep the result honest.
 
 ## Engine: in-memory vs indexed
 
-`IndexedStore` implements the same `Store` contract as `MemoryStore` but adds forward and reverse adjacency indexes. `Neighbors` and `Traverse` then cost in proportion to a node's degree (how many edges touch it), not to the whole edge set, which is the behavior large graphs need. `PROBECTL_TOPOLOGY_ENGINE` selects the engine; the control plane uses `memory` only when the key is exactly `memory` ([`serve_runtime.go:266`](../cmd/probectl-control/serve_runtime.go)). The key, its values and its default live in [Configuration](configuration.md). The switch is invisible behind the query API. A scale test builds a graph of at least 30,000 nodes and 30,000 edges ([`indexed_test.go:117`](../internal/topology/indexed_test.go)). A dedicated graph engine is not built; [`doc.go:17`](../internal/topology/doc.go) only mentions one as a possible future migration.
+`IndexedStore` implements the same `Store` contract as `MemoryStore` but adds forward and reverse adjacency indexes. `Neighbors` and `Traverse` then cost in proportion to a node's degree (how many edges touch it), not to the whole edge set, which is the behavior large graphs need. `PROBECTL_TOPOLOGY_ENGINE` selects the engine; the control plane uses `memory` only when the key is exactly `memory` ([`serve_runtime.go:267`](../cmd/probectl-control/serve_runtime.go)). The key, its values and its default live in [Configuration](configuration.md). The switch is invisible behind the query API. A scale test builds a graph of at least 30,000 nodes and 30,000 edges ([`indexed_test.go:117`](../internal/topology/indexed_test.go)). A dedicated graph engine is not built; [`doc.go:17`](../internal/topology/doc.go) only mentions one as a possible future migration.
 
 ## API + surface
 

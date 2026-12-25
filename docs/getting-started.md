@@ -679,12 +679,12 @@ probectl --json result latest
 
 What it does: `GET /v1/results/latest` returns the newest result per test, type,
 target and sensor for your tenant, built from what the consumer read off the bus
-([`resultview.go`](../internal/control/resultview.go) lines 34 to 45 and 56 to
-59).
+([`resultview.go`](../internal/control/resultview.go) lines 36 to 47 and 58 to
+61).
 
 What you should see: an object with `items`, a list of results, and
 `collector_running`, which is `false` when no result consumer is wired
-([`resultview.go`](../internal/control/resultview.go) lines 323 to 338). Each
+([`resultview.go`](../internal/control/resultview.go) lines 381 to 396). Each
 item has `result_id`, `agent_id`, `type`, `target`, `success`, `duration_ms`,
 `metrics`, `attributes` and `observed_at`. A successful HTTP check
 shows `"success": true`. A failed probe is a result too, with `"success":

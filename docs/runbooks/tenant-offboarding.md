@@ -122,7 +122,7 @@ redaction on, and an unreadable policy forces it on too
 
 1. The handler extends the write deadline to 15 minutes, resolves the caller's tenant,
    and starts streaming ([`lifecycleapi.go`](../../internal/control/lifecycleapi.go),
-   lines 75-91; [`server.go`](../../internal/control/server.go), line 676).
+   lines 75-91; [`server.go`](../../internal/control/server.go), line 678).
 2. The engine reads each tenant-owned [Postgres](../glossary.md#postgres) table inside the tenant's own scope, so it
    cannot see another tenant's rows. Each table is buffered in memory, then written to the
    archive ([`export.go`](../../internal/tenantlife/export.go), lines 142-194). For the
@@ -210,7 +210,7 @@ when each plane finishes ([`export.go`](../../internal/tenantlife/export.go), li
 | The engine produced no bytes | `500`, `export produced no bundle` | [`lifecycle_export_http.go`](../../internal/control/lifecycle_export_http.go), line 45 |
 
 **Limit:** an export has a 15-minute write budget, and the CLI download timeout defaults to the same 15 minutes
-([`server.go`](../../internal/control/server.go), line 676; [`cli.go`](../../internal/cli/cli.go), line 186).
+([`server.go`](../../internal/control/server.go), line 678; [`cli.go`](../../internal/cli/cli.go), line 186).
 Size the transfer for that.
 
 [Data retention: export and download failures](../data-retention.md#export-and-download-failures)
@@ -366,7 +366,7 @@ later backfills cover tables created afterwards
 `*_write_fence` migrations). The API turns the refusal into `403 tenant_offboarded`
 ([`errors.go`](../../internal/control/errors.go), lines 98-108). The same lease guards the
 flow, endpoint, eBPF, OTLP, path and metric writers and the topology store
-([`serve_runtime.go`](../../cmd/probectl-control/serve_runtime.go), lines 186-271). The
+([`serve_runtime.go`](../../cmd/probectl-control/serve_runtime.go), lines 187-272). The
 blob of a browser artifact is written by the agent straight to the object store, which the
 control plane cannot fence; that is why checklist step 7 says to stop the agents first.
 The fence is enforced at the storage layer, not in the handler. [Tenant isolation

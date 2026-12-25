@@ -204,7 +204,7 @@ the engine looked only at the slow session, it would blame the network, and it
 would be wrong. It is like checking your own tap before you call the water
 company: when the pressure is low at the tap, every reading downstream is low
 too. The nearest fault owns the verdict
-([`attribution.go`](../internal/endpoint/attribution.go), lines 88-110).
+([`attribution.go`](../internal/endpoint/attribution.go), lines 88-111).
 
 ### The verdicts
 
@@ -222,7 +222,7 @@ Each verdict is a value of the result attribute `endpoint.cause`.
 A wired device (no Wi-Fi interface) can never get `wifi`. Noise is collected
 but the engine does not use it: only RSSI or signal percentage decides the
 Wi-Fi layer ([`attribution.go`](../internal/endpoint/attribution.go),
-`assessWiFi`, lines 163-175).
+`assessWiFi`, lines 164-176).
 
 ### The confidence floor
 
@@ -231,7 +231,7 @@ names a fault domain only at confidence **0.80 or higher**
 (`MinimumActionableConfidence`, line 31). Below the floor it emits `unknown`,
 keeps every layer's score, and writes the layer it suspected into the summary
 as "possible local attribution withheld: confidence 0.30 is below 0.80; ..."
-(lines 134-141). It prefers saying nothing to naming the wrong culprit.
+(lines 135-142). It prefers saying nothing to naming the wrong culprit.
 
 The impairment threshold and the naming floor are different numbers. A layer
 is impaired at its threshold, but its score must also reach 0.80 before the
@@ -250,7 +250,7 @@ engine names it. With the default thresholds:
 
 The scores and the thresholds are in `assessWiFi`, `assessLocal`, `assessISP`
 and `assessNetwork` ([`attribution.go`](../internal/endpoint/attribution.go),
-lines 163-218). The last column is arithmetic on those formulas.
+lines 164-219). The last column is arithmetic on those formulas.
 
 The result also carries `endpoint.calibration_status` and `confidence_floor`.
 The status is `provisional-synthetic-corpus` (line 35): the 0.80 floor and the
@@ -312,8 +312,8 @@ still answers `none`, but it lowers the confidence to 0.5 and lists the gaps in
 `endpoint.unmeasured` (`local`, `isp`, `sessions`). The summary then reads "no
 impairment detected in the measured layers; unmeasured: ...". Wi-Fi is never
 counted as a gap, because no wireless link means a wired device
-([`attribution.go`](../internal/endpoint/attribution.go), lines 123-128 and
-147-159). The console shows the same gaps (see the end of
+([`attribution.go`](../internal/endpoint/attribution.go), lines 124-129 and
+148-160). The console shows the same gaps (see the end of
 [Result schema](#result-schema--pipeline)), so a device that cannot trace its
 path never looks healthy.
 
@@ -400,8 +400,8 @@ treat as sensitive:
 - A result's **target** is copied to the wire and is not redacted. For the
   Wi-Fi result the target is the SSID, for the gateway result it is the gateway
   IP address, and for a session or attribution result it is your configured
-  target URL without its query, which may hold a token ([`map.go`](../internal/endpoint/map.go), lines 44, 87, 98, 107
-  and 120). The SSID and the gateway address are blank only when you turn their
+  target URL without its query, which may hold a token ([`map.go`](../internal/endpoint/map.go), lines 44, 87, 98, 116
+  and 125). The SSID and the gateway address are blank only when you turn their
   switches off.
 - A failed session carries the HTTP client's reason in `error_message`, without
   the URL ([`collect.go`](../internal/endpoint/collect.go), `reportedError`).
@@ -409,7 +409,7 @@ treat as sensitive:
 - The control plane turns a result's target into the `server_address` label of
   its time series. The pipeline promotes five attributes to labels: `tenant_id`,
   `agent_id`, `canary_type`, `server_address` and `test_id`
-  ([`convert.go`](../internal/pipeline/convert.go), lines 23-33 and 40-47). A
+  ([`convert.go`](../internal/pipeline/convert.go), lines 23-33 and 52-45). A
   [canary](glossary.md#canary) is one test type; here `canary_type` carries the
   result type, such as `endpoint.wifi`. Endpoint results never set a test ID, so
   their series carry no `test_id`. An SSID or a gateway address that you allow
@@ -571,11 +571,11 @@ records the decision ([threat model, B9](security/threat-model.md)).
 4. **Register and check the answer.** The agent calls `Register`, then stops
    with an error unless the reply names the same tenant and agent as the
    certificate and advertises the endpoint-results capability
-   ([`enrolled.go`](../cmd/probectl-endpoint/enrolled.go), lines 62-72).
+   ([`enrolled.go`](../cmd/probectl-endpoint/enrolled.go), lines 66-76).
 5. **Stream results.** Each batch opens a result stream that names the
    endpoint capability in its metadata, and the server confirms it before any
    frame flows. The call has a 15-second deadline
-   ([`enrolled.go`](../cmd/probectl-endpoint/enrolled.go), lines 81-94;
+   ([`enrolled.go`](../cmd/probectl-endpoint/enrolled.go), lines 85-98;
    [`client.go`](../internal/agent/client.go), lines 116-157;
    [`service.go`](../internal/agenttransport/service.go), lines 466-478). The
    agent leaves the tenant and agent fields empty
@@ -594,7 +594,7 @@ records the decision ([threat model, B9](security/threat-model.md)).
    ([`peer.go`](../internal/agenttransport/peer.go), lines 54-69 and 87-128).
 8. **Renew.** The agent starts a rotation loop and a heartbeat loop
    ([`identity_unix.go`](../cmd/probectl-endpoint/identity_unix.go), line 52;
-   [`enrolled.go`](../cmd/probectl-endpoint/enrolled.go), lines 79-80). The
+   [`enrolled.go`](../cmd/probectl-endpoint/enrolled.go), lines 83-84). The
    timings and the rotation rules are in [Rotation](agent/enrollment.md#rotation).
 
 ### The direct-bus route
@@ -619,7 +619,7 @@ and the durable event writer
   ([`endpointview.go`](../internal/control/endpointview.go), lines 162-182).
   The shipped control plane wires the binding into both endpoint consumers
   ([`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go), lines
-  811-825).
+  816-830).
 - **A tenant lane names the tenant.** A message on a tenant's own namespaced
   lane is stamped with that lane's tenant, and its agent must be registered in
   that tenant ([`tenantverify.go`](../internal/pipeline/tenantverify.go), lines
@@ -679,7 +679,7 @@ capture, no page content, no process list and no user name.
 On the control plane, the result pipeline writes each metric as a series named
 `probectl_probe_<metric>` and adds `probectl_probe_success` and
 `probectl_probe_duration_seconds`
-([`convert.go`](../internal/pipeline/convert.go), lines 34-50), so endpoint
+([`convert.go`](../internal/pipeline/convert.go), lines 34-48), so endpoint
 data flows through the same path as every other probe. The control plane drains
 `probectl.endpoint.results` on its own consumer group, apart from
 `probectl.network.results` ([`consumer.go`](../internal/pipeline/consumer.go),
@@ -727,8 +727,8 @@ per endpoint, and it evicts the stalest first
 always builds the store and always starts both endpoint consumers, so in
 memory mode the durable consumer writes to an in-process store
 ([`store.go`](../internal/store/endpointstore/store.go), lines 72-75;
-[`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go), lines 319 and
-818-826). That store lives in process memory, so a restart empties it. The ClickHouse table
+[`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go), lines 320 and
+823-831). That store lives in process memory, so a restart empties it. The ClickHouse table
 `probectl_endpoint_events` is partitioned by `(tenant_id, day)` and ordered by
 `tenant_id` first
 ([`clickhouse.go`](../internal/store/endpointstore/clickhouse.go), lines 30
@@ -736,7 +736,7 @@ and 59-60).
 
 After a control-plane restart, the first `GET /v1/endpoints` for a tenant loads
 only that tenant's latest rows into the cache
-([`repository.go`](../internal/endpoint/repository.go), lines 62-93; the
+([`repository.go`](../internal/endpoint/repository.go), lines 62-101; the
 ClickHouse query filters on `tenant_id`,
 [`clickhouse.go`](../internal/store/endpointstore/clickhouse.go), line 326). It
 never loads another tenant's rows to do so.
@@ -809,7 +809,7 @@ session targets and attribution labels. Both are in
   blocks connections inbound to them. Both routes need only outbound
   connections from the device: the enrolled route dials the control plane's
   agent listener ([`enrolled.go`](../cmd/probectl-endpoint/enrolled.go), line
-  45), and the direct-bus route publishes to the brokers
+  49), and the direct-bus route publishes to the brokers
   ([`main.go`](../cmd/probectl-endpoint/main.go), line 134). The enrolled route
   is the one that sends results over the tenant-bound mTLS stream instead of
   the bus.

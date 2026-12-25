@@ -310,7 +310,7 @@ Two hardenings apply:
 The loaded license and every state change land on the **provider audit
 stream** as `license.loaded` and `license.state_changed`
 ([`licenseaudit.go:26-27`](../internal/control/licenseaudit.go),
-[`serve_runtime.go:434-442`](../cmd/probectl-control/serve_runtime.go)).
+[`serve_runtime.go:437-445`](../cmd/probectl-control/serve_runtime.go)).
 
 ## Where tier checks live
 
@@ -320,7 +320,7 @@ seams in `cmd/probectl-control`. They are never in handlers, engines or stores
 
 | File | Build tag | Role |
 | --- | --- | --- |
-| [`main.go`](../cmd/probectl-control/main.go) and [`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) | none | Load the license with `control.BuildLicense` ([`serve_runtime.go:292`](../cmd/probectl-control/serve_runtime.go)), then call `attachEE` ([`serve_runtime.go:630`](../cmd/probectl-control/serve_runtime.go)) |
+| [`main.go`](../cmd/probectl-control/main.go) and [`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) | none | Load the license with `control.BuildLicense` ([`serve_runtime.go:293`](../cmd/probectl-control/serve_runtime.go)), then call `attachEE` ([`serve_runtime.go:633`](../cmd/probectl-control/serve_runtime.go)) |
 | [`ee_attach.go`](../cmd/probectl-control/ee_attach.go) | `!probectl_core` ([line 7](../cmd/probectl-control/ee_attach.go)) | The one place core meets `ee/`: one `lic.Has(...)` block per commercial feature ([lines 71, 144, 201, 232, 254, 267](../cmd/probectl-control/ee_attach.go)) |
 | [`ee_attach_core.go`](../cmd/probectl-control/ee_attach_core.go) | `probectl_core` ([line 7](../cmd/probectl-control/ee_attach_core.go)) | A no-op `attachEE` with the same signature |
 
@@ -647,7 +647,7 @@ across `expires_at + GracePeriod` and watches the same write capability flip
 | A siloed tenant request fails with `siloed/hybrid isolation requires the siloed_isolation license feature` | The file does not grant `siloed_isolation` | See the siloed-isolation gap above |
 
 The control plane loads the license once, in `control.BuildLicense` at startup
-([`serve_runtime.go:292`](../cmd/probectl-control/serve_runtime.go)), so a renewed
+([`serve_runtime.go:293`](../cmd/probectl-control/serve_runtime.go)), so a renewed
 file takes effect on the next start.
 
 ## What this is not

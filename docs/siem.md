@@ -94,11 +94,11 @@ message and a set of attributes
 | Source | Action | Category | Severity | Wired in |
 | --- | --- | --- | --- | --- |
 | [Audit log](audit.md): config changes, logins, data access | the audit action name | `audit` | `info`, or `warning` when the outcome is `failure`, `failed`, `denied` or `error` | [`siem.go`](../internal/control/siem.go) lines 146 to 154 |
-| [BGP](glossary.md#bgp) (Border Gateway Protocol) routing signals | `bgp.origin_change`, `bgp.possible_hijack`, `bgp.possible_leak`, `bgp.rpki_invalid` | `threat` | from the event's own severity | [`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) line 919, [`incidents.go`](../internal/control/incidents.go) lines 537 to 541 and 586 to 591 |
-| Threat-intelligence matches (IOC, indicator of compromise) | `ioc.<category>` | `threat` | from the signal | `serve_runtime.go` line 1000, [`threatintel.go`](../internal/control/threatintel.go) lines 111 to 113 |
-| [NDR](glossary.md#ndr) (network detection and response)-lite detections | `ndr.<detector kind>` | `threat` | from the rule | `serve_runtime.go` line 1024, [`ndr.go`](../internal/control/ndr.go) lines 411 to 415 |
-| [TLS](glossary.md#tls) (Transport Layer Security) posture findings | `tls.<finding kind>` | `threat` | from the finding | `serve_runtime.go` line 1127, [`tls.go`](../internal/control/tls.go) lines 113 to 121 |
-| Compliance segmentation violations | `compliance.segmentation_violation` | `threat` | always `critical` | `serve_runtime.go` line 846, [`complianceapi.go`](../internal/control/complianceapi.go) lines 377 to 381 |
+| [BGP](glossary.md#bgp) (Border Gateway Protocol) routing signals | `bgp.origin_change`, `bgp.possible_hijack`, `bgp.possible_leak`, `bgp.rpki_invalid` | `threat` | from the event's own severity | [`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) line 924, [`incidents.go`](../internal/control/incidents.go) lines 577 to 581 and 626 to 631 |
+| Threat-intelligence matches (IOC, indicator of compromise) | `ioc.<category>` | `threat` | from the signal | `serve_runtime.go` line 1005, [`threatintel.go`](../internal/control/threatintel.go) lines 111 to 113 |
+| [NDR](glossary.md#ndr) (network detection and response)-lite detections | `ndr.<detector kind>` | `threat` | from the rule | `serve_runtime.go` line 1029, [`ndr.go`](../internal/control/ndr.go) lines 411 to 415 |
+| [TLS](glossary.md#tls) (Transport Layer Security) posture findings | `tls.<finding kind>` | `threat` | from the finding | `serve_runtime.go` line 1132, [`tls.go`](../internal/control/tls.go) lines 113 to 121 |
+| Compliance segmentation violations | `compliance.segmentation_violation` | `threat` | always `critical` | `serve_runtime.go` line 851, [`complianceapi.go`](../internal/control/complianceapi.go) lines 377 to 381 |
 
 Signal severity maps `critical` to `critical`, `warning` to `warning` and
 everything else to `info` ([`siem.go`](../internal/control/siem.go) lines 192 to
@@ -110,10 +110,10 @@ Four rules narrow this table:
   announcement whose origin matches the baseline is an observation, not a
   detection, so the BGP consumer returns before it builds a signal. It reaches
   neither the SIEM nor an [incident](glossary.md#incident) ([`incidents.go`](../internal/control/incidents.go)
-  lines 578 to 585, test `TestBGPRouteObservationIsNotForwardedOrIncident`).
+  lines 618 to 625, test `TestBGPRouteObservationIsNotForwardedOrIncident`).
 - **An unrecognised BGP event type is forwarded.** The consumer drops only the
   route observation. An event whose type the control plane does not know leaves
-  as `bgp.unknown` ([`incidents.go`](../internal/control/incidents.go) lines 486 to 501).
+  as `bgp.unknown` ([`incidents.go`](../internal/control/incidents.go) lines 526 to 541).
 - **Only these sinks are wired.** Other incident signals, such as [alert](glossary.md#alert)
   evaluations or path changes, join incidents and do not reach the SIEM.
 - **The `configuration` category is defined and unused.** The mapper sends a
@@ -271,7 +271,7 @@ unexpired claim by another owner skips the tenant
 lines 82 to 110). The migration that added the claim columns is
 [`0114_siem_delivery_claim.sql`](../migrations/0114_siem_delivery_claim.sql). The
 poller itself runs only on the replica that holds the cluster's singleton lease
-([`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) lines 985 to 989).
+([`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) lines 990 to 994).
 
 The safeguard can still duplicate. If a lease expires during a slow send, or the
 cursor moves under a poller, two replicas can post the same page. The
@@ -450,7 +450,7 @@ PROBECTL_SIEM_TOKEN=env:SIEM_TOKEN_REF
 At startup the control plane resolves the reference, builds a `cef` formatter
 (the `splunk` preset's default) and a sender that sets
 `Authorization: Splunk <token>`. It logs `siem export enabled`
-([`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) line 990).
+([`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) line 995).
 
 **2. Find the command.** The CLI wraps the status route:
 

@@ -182,7 +182,7 @@ query limits, and counts what it sheds, so the damage stops at that tenant.
 Fairness enforcement is core and runs in every edition. The license table says
 so ([`license.go:108-111`](../../internal/license/license.go)), and the control
 plane builds the gate whatever the license is
-([`serve_runtime.go:521`](../../cmd/probectl-control/serve_runtime.go)). The
+([`serve_runtime.go:524`](../../cmd/probectl-control/serve_runtime.go)). The
 limits, their defaults and the `/v1/fairness` accounting are on the
 [fairness page](../fairness.md) and in [Configuration](../configuration.md).
 

@@ -131,7 +131,7 @@ Every row is keyed on a target: the server name (or destination address) plus th
 
 ## Out of scope
 
-- **Threat-intel matching.** When a threat-intel scorer is wired, the analyzer matches the leaf's SHA-1 fingerprint and the client [JA3](glossary.md#ja3) hash against indicator feeds and raises critical `malicious_cert` or `malicious_ja3` findings ([`analyze.go:127-138`](../internal/threat/analyze.go), [`analyze.go:142-162`](../internal/threat/analyze.go)). The control plane wires it when the IOC store exists ([`serve_runtime.go:1118-1122`](../cmd/probectl-control/serve_runtime.go)). The feeds, their licences and their settings belong to [Threat intelligence](threat-intel.md).
+- **Threat-intel matching.** When a threat-intel scorer is wired, the analyzer matches the leaf's SHA-1 fingerprint and the client [JA3](glossary.md#ja3) hash against indicator feeds and raises critical `malicious_cert` or `malicious_ja3` findings ([`analyze.go:127-138`](../internal/threat/analyze.go), [`analyze.go:142-162`](../internal/threat/analyze.go)). The control plane wires it when the IOC store exists ([`serve_runtime.go:1123-1127`](../cmd/probectl-control/serve_runtime.go)). The feeds, their licences and their settings belong to [Threat intelligence](threat-intel.md).
 - **JA3 values.** The observation carries `tls.ja3` and `tls.ja3s` when a source supplies them ([`observation.go:35-36`](../internal/threat/observation.go)). Nothing in this repository fills them: the canary, the eBPF proto and the eBPF consumer never set them. JA3 scoring therefore has no producer today, and JA3S is carried but never scored.
 - **Full network detection and response.** Detections beyond certificate posture belong to network detection and response ([NDR](glossary.md#ndr)). See [the NDR page](ndr.md).
 
@@ -155,7 +155,7 @@ Each stored posture holds these fields ([`model.go:117-131`](../internal/threat/
 
 The eBPF lane copies only the handshake and certificate fields. It does not copy the call's method, resource, status or payload ([`ebpftls.go:41-43`](../internal/control/ebpftls.go), [`ebpftls.go:343-347`](../internal/control/ebpftls.go)). The reasoning is in [the raw-history decision](adr/ebpf-raw-history.md).
 
-Because the store is memory only, a restarted control-plane replica starts empty and fills from the result and eBPF streams as they arrive. Each replica uses its own consumer group, so every replica builds the full view ([`viewgroup.go:21-35`](../internal/control/viewgroup.go), [`serve_runtime.go:1118-1130`](../cmd/probectl-control/serve_runtime.go)). How much history a restarted replica replays depends on the bus, and this page does not prove it *(unverified: the bus offset policy was not traced)*.
+Because the store is memory only, a restarted control-plane replica starts empty and fills from the result and eBPF streams as they arrive. Each replica uses its own consumer group, so every replica builds the full view ([`viewgroup.go:21-35`](../internal/control/viewgroup.go), [`serve_runtime.go:1123-1135`](../cmd/probectl-control/serve_runtime.go)). How much history a restarted replica replays depends on the bus, and this page does not prove it *(unverified: the bus offset policy was not traced)*.
 
 ### How tenants are kept apart
 

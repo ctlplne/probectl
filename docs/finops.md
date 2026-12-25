@@ -283,7 +283,7 @@ flowchart LR
 The gate has two limits.
 
 - If the database is unreachable when a replica claims, that replica exports the breach itself. A duplicate incident is accepted over a lost one ([`costapi.go`](../internal/control/costapi.go), `handleLane`; the test's third case).
-- Without a database (the single-process and lightweight shapes), no gate is installed and the replica exports every breach locally ([`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) lines 921 to 923).
+- Without a database (the single-process and lightweight shapes), no gate is installed and the replica exports every breach locally ([`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) lines 926 to 928).
 
 ## Failure modes and limits
 

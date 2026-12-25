@@ -51,7 +51,7 @@ fills the rate-limit map ([`scim.go`](../internal/control/scim.go) lines 126-135
 test `TestSCIMRateLimitNotResetByUnknownTokensAUTHZ08`). The bucket is per
 tenant, not per token: two tokens in one tenant share it. It lives in the memory
 of one [control plane](glossary.md#control-plane) replica ([`rumapi.go`](../internal/control/rumapi.go) lines
-399-424; [`server.go`](../internal/control/server.go) line 592), so each replica
+399-424; [`server.go`](../internal/control/server.go) line 594), so each replica
 keeps its own count and the effective limit is the configured rate per tenant
 per replica.
 
@@ -196,7 +196,7 @@ A token created without an expiry lives until you revoke it.
 The SCIM routes share the control plane listener with `/v1`, so the [TLS](glossary.md#tls) rule for
 that listener ([G7-12](guardrails.md#g7-12--tls-everywhere-fail-closed)) covers
 them. Twelve routes are mounted in
-[`server.go`](../internal/control/server.go) lines 759-770. They are not in
+[`server.go`](../internal/control/server.go) lines 761-772. They are not in
 the OpenAPI document, which covers `/v1` only. Responses use the media type
 `application/scim+json`.
 
@@ -642,7 +642,7 @@ lines 100-141).
 
 Both permissions are honored tenant-wide only. The directory routes use the
 tenant-wide check, so a role delegated to one org, team or project never
-satisfies them ([`server.go`](../internal/control/server.go) lines 781-788;
+satisfies them ([`server.go`](../internal/control/server.go) lines 783-790;
 `Principal.Has` in [`auth.go`](../internal/auth/auth.go) lines 148-161).
 
 The console's cards for people, sign-in, directory sync and access rules are

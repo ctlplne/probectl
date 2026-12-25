@@ -359,7 +359,7 @@ The CLI commands are `view-list`, `view-get`, `view-create`, `view-update`, `vie
 
 ### Saved library capacity
 
-`PROBECTL_FLOW_QUERY_LIBRARY_BYTES` bounds the stored configuration bytes for each tenant, separately for the saved-filter library, the saved-query library and the preference set. The same value reaches REST and MCP, including lightweight memory mode ([`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go), line 384; [`mcp_flow_sources.go`](../cmd/probectl-control/mcp_flow_sources.go), line 171). The key, its default and its range live in [Configuration](configuration.md#flow-collector-probectl-flow-agent). The value shows as `flow_query_library_bytes` in the startup log and as `flow_query_cost.library_bytes` in the redacted configuration view ([`config.go`](../internal/config/config.go), lines 2478 and 2541).
+`PROBECTL_FLOW_QUERY_LIBRARY_BYTES` bounds the stored configuration bytes for each tenant, separately for the saved-filter library, the saved-query library and the preference set. The same value reaches REST and MCP, including lightweight memory mode ([`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go), line 386; [`mcp_flow_sources.go`](../cmd/probectl-control/mcp_flow_sources.go), line 171). The key, its default and its range live in [Configuration](configuration.md#flow-collector-probectl-flow-agent). The value shows as `flow_query_library_bytes` in the startup log and as `flow_query_cost.library_bytes` in the redacted configuration view ([`config.go`](../internal/config/config.go), lines 2478 and 2541).
 
 A full library refuses the whole mutation. It never evicts an entry or shortens an expression. The saved-query store takes its byte budget from the same key ([`query_views_pg.go`](../internal/flow/query_views_pg.go), lines 37-41).
 
@@ -457,7 +457,7 @@ The control plane counts and times every native flow operation under `/metrics`.
 | `probectl_flow_explorer_<op>_duration_seconds` | histogram | none |
 | `probectl_flow_explorer_<op>_active` | gauge | none |
 
-The labels carry no tenant and no query text ([`explorer_flow_metrics.go`](../internal/control/explorer_flow_metrics.go), lines 30-48). These metrics are registered at server start and are not a no-op ([`server.go`](../internal/control/server.go), line 601). `TestNativeFlowMetricsSharedServicesStayTenantFreeAndCountOnce` passes at this commit and checks the counter and histogram values after real calls ([`explorer_flow_metrics_test.go`](../internal/control/explorer_flow_metrics_test.go), lines 149-158). An operation name outside the fixed list returns a no-op closer, which only protects against a typo in code ([`explorer_flow_metrics.go`](../internal/control/explorer_flow_metrics.go), lines 50-54).
+The labels carry no tenant and no query text ([`explorer_flow_metrics.go`](../internal/control/explorer_flow_metrics.go), lines 30-48). These metrics are registered at server start and are not a no-op ([`server.go`](../internal/control/server.go), line 603). `TestNativeFlowMetricsSharedServicesStayTenantFreeAndCountOnce` passes at this commit and checks the counter and histogram values after real calls ([`explorer_flow_metrics_test.go`](../internal/control/explorer_flow_metrics_test.go), lines 149-158). An operation name outside the fixed list returns a no-op closer, which only protects against a typo in code ([`explorer_flow_metrics.go`](../internal/control/explorer_flow_metrics.go), lines 50-54).
 
 ## Failure modes
 

@@ -88,7 +88,7 @@ The control plane adds the ABAC authorizer only when it has a policy loader
 policies and calls `auth.Authorize`. The [API](glossary.md#api) server's loader is nil when the
 server has no ABAC store ([`ai.go:117-122`](../internal/control/ai.go)), and
 that store exists only when there is a database pool
-([`server.go:614`](../internal/control/server.go)). Without a database there
+([`server.go:616`](../internal/control/server.go)). Without a database there
 is no ABAC policy to apply, so the API path enforces RBAC only. The MCP server
 always sets a loader. Without a pool its loader refuses every read with "MCP
 ABAC policy store is unavailable" ([`mcp.go:89-97`](../internal/control/mcp.go)).
@@ -124,7 +124,7 @@ equal the engine's tenant and otherwise return `ErrForbidden`
 [`path_health_rca.go:117-121`](../internal/control/path_health_rca.go)).
 
 The [HTTP](glossary.md#http) layer maps `ErrNoTenant` to a 401 "authentication required" response
-([`ai.go:438`](../internal/control/ai.go)). The analyzer treats `ErrForbidden`
+([`ai.go:445`](../internal/control/ai.go)). The analyzer treats `ErrForbidden`
 as a blocked read and `ErrNoSource` or `ErrUnknownDomain` as a skipped read, so
 the answer uses only what the caller may see
 ([`rca.go:230-247`](../internal/ai/rca.go)). The
@@ -277,10 +277,10 @@ What each test shows:
 
 | Error | Raised when | Caller behavior |
 | --- | --- | --- |
-| `ErrNoTenant` | The principal is nil or has no tenant. | The AI endpoint returns 401 ([`ai.go:438`](../internal/control/ai.go)). |
+| `ErrNoTenant` | The principal is nil or has no tenant. | The AI endpoint returns 401 ([`ai.go:445`](../internal/control/ai.go)). |
 | `ErrUnknownDomain` | The domain is not one of the four. | The analyzer skips the read. |
 | `ErrForbidden` | RBAC or an ABAC deny refused the permission. | The analyzer marks the read blocked. |
-| `ErrBusy` | The analyzer's process-wide concurrency cap is full. `Engine.Query` never returns it. | The AI endpoint returns HTTP 429 with `Retry-After: 1` ([`ai.go:445-447`](../internal/control/ai.go)); the cap is in the [AI assistant overview](features/ai-assistant.md#limits-on-one-answer). |
+| `ErrBusy` | The analyzer's process-wide concurrency cap is full. `Engine.Query` never returns it. | The AI endpoint returns HTTP 429 with `Retry-After: 1` ([`ai.go:452-454`](../internal/control/ai.go)); the cap is in the [AI assistant overview](features/ai-assistant.md#limits-on-one-answer). |
 | `ErrNoSource` | No source is registered for the domain. | The analyzer skips the read; the MCP events tool answers that the events store is not configured ([`mcp.go:601-603`](../internal/control/mcp.go)). |
 | Wrapped `ai: authorize <permission>` | The ABAC policies could not be loaded. | The read is refused. |
 

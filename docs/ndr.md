@@ -48,14 +48,14 @@ management system). Here is where the code establishes each property.
 
 Nothing in a detector can act on the network:
 
-- The output type, `incident.Signal`, has no action field ([`incident.go`](../internal/incident/incident.go) lines 95 to 120). The rule type has no
+- The output type, `incident.Signal`, has no action field ([`incident.go`](../internal/incident/incident.go) lines 95 to 126). The rule type has no
   action or block field either, so a rule file cannot ask for one.
 - A signal goes to three places: the [incident](glossary.md#incident) correlator, the SIEM forwarder and a log line
   ([`control/ndr.go`](../internal/control/ndr.go) lines 395 to 421).
 - The package `internal/threat` imports `os/exec` nowhere. Its only `net/http` import is in `ct.go`, the
   certificate-transparency checker, which is not part of this engine.
 - Production wires exactly three sinks for a signal (`control/ndr.go` lines 395 to 421), and none of them calls remediation. An incident that a detection opens can notify the on-call and ticket
-  connectors you configured ([`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) lines 260 to 262). That is a message to a person.
+  connectors you configured ([`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) lines 261 to 263). That is a message to a person.
 
 ## How the engine works
 
@@ -148,7 +148,7 @@ Rule ids, severities, base confidences and suppression windows come from the sam
   - A private destination still fires, but as information, with `beacon.scope=internal` and a lower score, because keepalives and health checks look identical ([`TestInternalBeaconIsScoredDown`](../internal/threat/ndr_test.go)).
 - **`egress_volume`** compares each flow with the source's own EWMA (exponentially weighted moving average, a running average that
   weights recent flows more). The weight is fixed at 0.2. The engine updates the baseline after it judges the flow, so a spike cannot raise its own bar
-  (lines 618 to 627).
+  (lines 620 to 629).
 - **`egress_intel`** has no cold-start guard and fires on the first matching flow. It needs threat-intel enrichment for the indicator path; see
   [Threat-intel enrichment](threat-intel.md). Without that enrichment, only `lists.bad_asns` can match. An autonomous system number
   arrives only on device flow records, so eBPF flows never match `bad_asns` (lines 344 to 350 of [`control/ndr.go`](../internal/control/ndr.go)).
@@ -278,7 +278,7 @@ A detection reaches the places below, all tenant-scoped ([`control/ndr.go`](../i
 | Where | What you get |
 | --- | --- |
 | Incidents | The correlator adds the signal to an open incident or opens one, and stores it. |
-| Triage | `GET /v1/threat/detections` (permission `threat.read`, [`v1.go`](../internal/control/v1.go) line 156), `probectl threat detections`, and the Security page at `/security`. The list is read back from the stored incident signals that carry a detector rule or an intel source ([`incidents.go`](../internal/store/incidents.go) lines 471 to 510), so NDR detections and threat-intel matches share it. Each item carries the rule, the confidence and the evidence. |
+| Triage | `GET /v1/threat/detections` (permission `threat.read`, [`v1.go`](../internal/control/v1.go) line 156), `probectl threat detections`, and the Security page at `/security`. The list is read back from the stored incident signals that carry a detector rule or an intel source ([`incidents.go`](../internal/store/incidents.go) lines 503 to 542), so NDR detections and threat-intel matches share it. Each item carries the rule, the confidence and the evidence. |
 | SIEM | A `threat` event whose action is `ndr.<kind>` and whose attributes carry the `detector.*` and evidence keys ([`siem.go`](../internal/control/siem.go) lines 158 to 182). Export is off until you enable it; see [SIEM export](siem.md). |
 | Log | One `ndr detection raised` line with tenant, kind, entity, rule, confidence and incident id. |
 

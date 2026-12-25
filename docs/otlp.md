@@ -281,7 +281,7 @@ tenant policy row still uses the ordinary built-in PII floor
 
 A stored metric's name is `probectl_otlp_` followed by the incoming name, with
 each character outside ASCII letters, digits and underscore replaced by `_`
-(`pipeline/otlp.go:300`, `pipeline/convert.go:69-78`). `process.memory` becomes
+(`pipeline/otlp.go:300`, `pipeline/convert.go:74-83`). `process.memory` becomes
 `probectl_otlp_process_memory`, and the prefix is added even when the incoming
 name already starts with `probectl_`. Gauge, sum and explicit-bucket histogram
 points are converted; explicit-bucket histograms use `_bucket`, `_sum` and

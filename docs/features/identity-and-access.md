@@ -214,7 +214,7 @@ holding **projects**. This page is the home of that structure.
   `POST /v1/hierarchy/teams/{id}/projects` accept a scoped grant
   ([`hierarchyapi.go:45-49`](../../internal/control/hierarchyapi.go)).
   `POST /v1/hierarchy/orgs` and every other route need the permission tenant-wide
-  ([`server.go:782-785`](../../internal/control/server.go)). The scope must
+  ([`server.go:784-787`](../../internal/control/server.go)). The scope must
   exist in the caller's tenant ([`directoryapi.go:347`](../../internal/control/directoryapi.go)).
 - Creations are audited as `directory.hierarchy_org_create`,
   `directory.hierarchy_team_create` and `directory.hierarchy_project_create`

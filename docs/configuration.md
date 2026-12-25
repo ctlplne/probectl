@@ -1006,7 +1006,7 @@ Every series carries the labels `tenant_id`, `agent_id`, `canary_type` and
 `server_address`. When the canary carries a server definition ID, it also
 carries `test_id`. `server_address` is the host, so two definitions against one
 host need the ID to stay separate series
-([`convert.go:18-64`](../internal/pipeline/convert.go)). The mapping from each
+([`convert.go:18-69`](../internal/pipeline/convert.go)). The mapping from each
 signal to OpenTelemetry is in [`otel-mapping.md`](otel-mapping.md).
 
 ### Volatile stores lose all telemetry on restart

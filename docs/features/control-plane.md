@@ -21,7 +21,7 @@ organization.
 
 | Surface | What it is | Credential | Home page |
 | --- | --- | --- | --- |
-| REST API under `/v1` | The resource API. [`openapi.json`](../../internal/control/openapi.json) describes it in the OpenAPI 3.1 specification, and the server serves the same document at `GET /openapi.json` ([`server.go:707`](../../internal/control/server.go)). | A browser session cookie, or an `Authorization: Bearer` token | [Configuration, CLI environment](../configuration.md#cli-environment) |
+| REST API under `/v1` | The resource API. [`openapi.json`](../../internal/control/openapi.json) describes it in the OpenAPI 3.1 specification, and the server serves the same document at `GET /openapi.json` ([`server.go:709`](../../internal/control/server.go)). | A browser session cookie, or an `Authorization: Bearer` token | [Configuration, CLI environment](../configuration.md#cli-environment) |
 | Agent channel | The gRPC service `probectl.agent.v1.AgentService` over [mTLS](../glossary.md#mtls) (mutual [TLS](../glossary.md#tls), Transport Layer Security). Agents stream observations in. It is not a general-purpose API. | A client certificate that names the agent's tenant | [Agent enrollment](../agent/enrollment.md), [Configuration, Agent transport](../configuration.md#agent-transport) |
 | `probectl` CLI | A client of the `/v1` API for the operations in its command table. | A bearer token: `--token` or `PROBECTL_API_TOKEN` | [Configuration, CLI environment](../configuration.md#cli-environment) |
 | Health probes | `GET /healthz` and `GET /readyz`, for a load balancer. | None | [Health probes](#health-probes) |
@@ -51,7 +51,7 @@ Four exceptions to "the CLI wraps `/v1`":
    session cookie, a mismatched header gives `403` ("request tenant no longer
    matches the session"), and only on `/v1/agents`, `/v1/rollouts*` and
    `/v1/topology` ([`auth.go:477-493`](../../internal/control/auth.go),
-   [`server.go:789`](../../internal/control/server.go)).
+   [`server.go:791`](../../internal/control/server.go)).
 2. **Tenant first, then permission.** Each route requires one role
    permission such as `test.read` ([`v1.go`](../../internal/control/v1.go)).
    [Identity & access](identity-and-access.md) owns the order of checks, [SSO](../glossary.md#sso) (single sign-on, through OpenID Connect) and
@@ -60,7 +60,7 @@ Four exceptions to "the CLI wraps `/v1`":
    listener starts only on a loopback address, or with
    `PROBECTL_ALLOW_PLAINTEXT_HTTP` behind a TLS-terminating ingress. Any
    other bind fails closed: the process refuses to start
-   ([`server.go:835`](../../internal/control/server.go)). This exception covers
+   ([`server.go:837`](../../internal/control/server.go)). This exception covers
    only the API listener. probectl-owned listeners use a TLS 1.3 minimum
    ([`tls.go`](../../internal/crypto/tls.go)). [Hardening](../hardening.md)
    owns the posture.
@@ -95,7 +95,7 @@ The first call needs no credential. The second reads `PROBECTL_API_TOKEN` and
 ([`cli.go:69-92`](../../internal/cli/cli.go)); mint a token as
 [Getting started, step 2](../getting-started.md#step-2-mint-the-first-api-token)
 shows. On a fresh install `/v1/results/latest` returns an empty `items`
-list until a sensor reports ([`resultview.go:324`](../../internal/control/resultview.go)).
+list until a sensor reports ([`resultview.go:382`](../../internal/control/resultview.go)).
 
 ## Where it is delivered
 

@@ -106,7 +106,7 @@ The fetch client refuses redirects and partial responses
 
 The supervisor is registered as the singleton lease job
 `bgp-public-prefix-visibility`
-([`serve_runtime.go:971-973`](../cmd/probectl-control/serve_runtime.go);
+([`serve_runtime.go:976-978`](../cmd/probectl-control/serve_runtime.go);
 [`singleton.go:120`](../internal/cluster/singleton.go)). The code comment says
 one replica owns the job (`bgp_visibility_supervisor.go:47`).
 
@@ -188,7 +188,7 @@ both keys, their defaults and their syntax.
 The control plane starts the supervisor when either key is set. It then returns
 a startup error if the directory is not absolute or the collector list does not hold
 one to three distinct, listed names
-([`serve_runtime.go:962-967`](../cmd/probectl-control/serve_runtime.go),
+([`serve_runtime.go:967-972`](../cmd/probectl-control/serve_runtime.go),
 [`bgp_visibility_supervisor.go:82-102`](../internal/control/bgp_visibility_supervisor.go),
 [`public_mrt_cache.go:46-48`](../internal/opendata/public_mrt_cache.go)).
 Leave both empty to run without the feature. The analyzer, the

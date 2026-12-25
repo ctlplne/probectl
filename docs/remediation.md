@@ -34,7 +34,7 @@ The core model and the `Service` seam live in `internal/remediation`. The workfl
 ### The life of one proposal
 
 1. **File.** A caller with `remediation.propose` sends `POST /v1/remediation/proposals` ([`v1.go`](../internal/control/v1.go) line 394), or the assistant calls the `propose_remediation` tool of the Model Context Protocol ([MCP](glossary.md#mcp)) (see [MCP tool](#mcp-tool)). `Propose` checks the kind and title, resolves the caller's account, runs the dry-run, and stores the row with state `proposed` ([`remediation.go`](../ee/remediation/remediation.go) lines 106-157). The state is `proposed` for every caller and every setting (line 142).
-2. **Review.** The proposal waits in the Admin card **AI remediation proposals** ([`messages.ts`](../web/src/i18n/messages.ts) line 1954).
+2. **Review.** The proposal waits in the Admin card **AI remediation proposals** ([`messages.ts`](../web/src/i18n/messages.ts) line 1957).
 3. **Decide.** A different human approves or rejects it. Approval passes the checks in [Approval checks](#approval-checks). Rejection records a decline.
 4. **Stop.** The proposal is now `approved` or `rejected`. probectl does nothing further. The operator acts, or does not, in their own tooling.
 
@@ -217,7 +217,7 @@ Entries go to the tenant's tamper-evident audit stream ([`store.go`](../ee/remed
 | `remediation.flowspec_withdraw` | a FlowSpec handoff withdrawal is recorded | [`flowspec_handoff_store.go`](../ee/remediation/flowspec_handoff_store.go) line 93 |
 | `remediation.routing_transfer_withdraw` | a routing-transfer withdrawal is recorded | [`routing_transfer_rollback.go`](../ee/remediation/routing_transfer_rollback.go) line 167 |
 
-The route audit is written before the handler runs, after authentication and the permission check, so it records every request that reached the handler, including approvals the service then refuses ([`audit_policy.go`](../internal/control/audit_policy.go) lines 117-146; [`server.go`](../internal/control/server.go) lines 778-788). A refusal for a disabled switch, a non-proposed state, a missing interactive session or a bearer token therefore leaves a route-audit event but no `approve_blocked` entry. A request refused earlier because the role lacks the permission produces neither ([`auth.go`](../internal/control/auth.go) lines 642-673; [`abac.go`](../internal/control/abac.go) lines 286-287). A denial by an attribute policy is audited separately as an attribute-policy denial ([`abac.go`](../internal/control/abac.go) lines 288-291).
+The route audit is written before the handler runs, after authentication and the permission check, so it records every request that reached the handler, including approvals the service then refuses ([`audit_policy.go`](../internal/control/audit_policy.go) lines 117-146; [`server.go`](../internal/control/server.go) lines 780-790). A refusal for a disabled switch, a non-proposed state, a missing interactive session or a bearer token therefore leaves a route-audit event but no `approve_blocked` entry. A request refused earlier because the role lacks the permission produces neither ([`auth.go`](../internal/control/auth.go) lines 642-673; [`abac.go`](../internal/control/abac.go) lines 286-287). A denial by an attribute policy is audited separately as an attribute-policy denial ([`abac.go`](../internal/control/abac.go) lines 288-291).
 
 ## Edition and licence gating
 
@@ -225,7 +225,7 @@ The route audit is written before the handler runs, after authentication and the
 - Entitlement is checked at one place: the control plane attaches the service only when `lic.Has(license.FeatureRemediation)` ([`ee_attach.go`](../cmd/probectl-control/ee_attach.go) lines 258-267). A core-only build compiles a no-op twin ([`ee_attach_core.go`](../cmd/probectl-control/ee_attach_core.go) lines 34-38).
 - Without the attach, every route answers `404` ([`remediationapi.go`](../internal/control/remediationapi.go) lines 37-42; `TestRemediationHiddenUnlicensed`, [`remediationapi_test.go`](../internal/control/remediationapi_test.go) lines 77-95). The surface is hidden, not locked.
 - After a license ages past its grace period, reads continue and writes stop. The attached service is wrapped so `Propose`, `Approve`, `Reject` and the routing write calls return `license.ErrReadOnly` before the workflow runs, while `List` and `Get` pass through ([`writegate.go`](../internal/remediation/writegate.go) lines 31-44, 92-104). The API maps that to `403` with code `license_read_only` ([`remediationapi.go`](../internal/control/remediationapi.go) lines 196-198). The check reads the license clock on every call, so no restart is needed ([`license.go`](../internal/license/license.go) lines 222-229).
-- The HTTP MCP listener receives the same wrapped service, so the `propose_remediation` tool is read-only after expiry too ([`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) lines 1089-1090; [`ee_attach.go`](../cmd/probectl-control/ee_attach.go) line 265).
+- The HTTP MCP listener receives the same wrapped service, so the `propose_remediation` tool is read-only after expiry too ([`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) lines 1094-1095; [`ee_attach.go`](../cmd/probectl-control/ee_attach.go) line 265).
 
 ## API
 
@@ -273,7 +273,7 @@ The generic `POST .../approve` route accepts a `review_fingerprint` in its body;
 
 ### Request bodies
 
-The bodies are in the OpenAPI spec, so the generated Go and TypeScript SDKs carry typed `ProposeRemediation`, `ApproveRemediationProposal` and `RejectRemediationProposal` calls and a typed `RemediationProposal` response ([`sdk.gen.ts`](../web/src/api/sdk.gen.ts) lines 7942-7959 and 8006).
+The bodies are in the OpenAPI spec, so the generated Go and TypeScript SDKs carry typed `ProposeRemediation`, `ApproveRemediationProposal` and `RejectRemediationProposal` calls and a typed `RemediationProposal` response ([`sdk.gen.ts`](../web/src/api/sdk.gen.ts) lines 7951-7968 and 8015).
 
 | Operation | Body |
 |---|---|

@@ -132,7 +132,7 @@ When the fetches happen:
   `PROBECTL_THREATINTEL_REFRESH` sets the interval.
 - Each control-plane process runs its own refresher. Nothing elects one
   process to fetch for the others
-  ([`serve_runtime.go:998`](../cmd/probectl-control/serve_runtime.go)).
+  ([`serve_runtime.go:1003`](../cmd/probectl-control/serve_runtime.go)).
 - Each request is an [HTTP](glossary.md#http) (Hypertext Transfer Protocol) GET with a 15-second client timeout
   ([`intelsource.go:81`](../internal/opendata/intelsource.go)). The client
   honors `HTTPS_PROXY` and `NO_PROXY`
@@ -181,7 +181,7 @@ where a match lands. Each signal carries the tenant of the result that
 produced it ([`threatintel.go:159-160`](../internal/control/threatintel.go)),
 and the control plane reads detections back inside a tenant-scoped
 transaction ([`tlsposture.go:117-125`](../internal/control/tlsposture.go),
-[`store/incidents.go:467-502`](../internal/store/incidents.go)).
+[`store/incidents.go:499-534`](../internal/store/incidents.go)).
 The test `TestSharedFeedsIngestOnceAndBGPIngestsPerTenantRealStack` shows it:
 one refresh fills one store, two tenants see the same feed status, and each
 tenant sees only its own matches
@@ -239,7 +239,7 @@ from `crypto.CertSHA1`, so no hash primitive leaves `internal/crypto`
 handshake the HTTPS [canary](glossary.md#canary) recorded. It never opens a new connection to the
 target ([`observation.go:17-20`](../internal/threat/observation.go)). The
 control plane attaches the store to the analyzer only when threat-intel is on
-([`serve_runtime.go:1118-1122`](../cmd/probectl-control/serve_runtime.go)).
+([`serve_runtime.go:1123-1127`](../cmd/probectl-control/serve_runtime.go)).
 [TLS observability](tls-observability.md) covers the posture data itself.
 
 > **JA3 client matching is scoring-only today, not served on live traffic.**
@@ -465,7 +465,7 @@ Matches reach analysts as tenant-scoped **detections**, newest first.
 permission ([`v1.go:156`](../internal/control/v1.go)). The control plane reads
 them back from the durable incident signal timeline, at most 1,000 per tenant
 ([`detections.go:98-99`](../internal/threat/detections.go),
-[`store/incidents.go:467-502`](../internal/store/incidents.go)). One
+[`store/incidents.go:499-534`](../internal/store/incidents.go)). One
 recognizer, `DetectionFromSignal`, accepts any threat-plane signal that
 carries `intel.*` provenance or an NDR rule, so [NDR-lite](ndr.md) detections
 share the same list ([`detections.go:45-96`](../internal/threat/detections.go)).

@@ -88,8 +88,8 @@ The rest of the page follows one result: an HTTP check of `example.com` that a `
 | 7 | It flushes the bus, and only then acknowledges the batch. | [`service.go:490`](../internal/agenttransport/service.go) |
 | 8 | A consumer reads the record, compares the payload's tenant with the bus key's tenant, and fails closed: it drops the record on a mismatch. | [`consumer.go:572`](../internal/pipeline/consumer.go) |
 | 9 | It converts the result to time series and writes them to the time-series store. | [`convert.go:39`](../internal/pipeline/convert.go), [`consumer.go:443`](../internal/pipeline/consumer.go) |
-| 10 | A second consumer keeps the newest result per test, target and agent in a per-tenant read model. | [`resultview.go:265`](../internal/control/resultview.go) |
-| 11 | The web UI calls `GET /v1/results/latest`. The control plane takes the tenant from the signed-in caller, checks the caller's permission, and reads only that tenant's partition. | [`auth.go:642`](../internal/control/auth.go), [`resultview.go:320`](../internal/control/resultview.go) |
+| 10 | A second consumer keeps the newest result per test, target and agent in a per-tenant read model. | [`resultview.go:323`](../internal/control/resultview.go) |
+| 11 | The web UI calls `GET /v1/results/latest`. The control plane takes the tenant from the signed-in caller, checks the caller's permission, and reads only that tenant's partition. | [`auth.go:642`](../internal/control/auth.go), [`resultview.go:378`](../internal/control/resultview.go) |
 
 The sections below explain steps 1 to 11 in order.
 
@@ -131,7 +131,7 @@ The control plane acknowledges a batch only after the bus confirms the records a
 
 The consumer does not trust the payload. On the shared lane it compares the tenant in the payload with the tenant in the bus key and drops the record on a mismatch, so a hostile or misrouted record fails closed. It counts it in `probectl_pipeline_tenant_rejected_total` ([`consumer.go:572-583`](../internal/pipeline/consumer.go)). The eBPF producer also refuses a whole flush if any flow, service edge or L7 call names a different or missing tenant before it publishes a chunk ([`emit.go`](../internal/ebpf/emit.go)). A credential for tenant A therefore cannot store a record under tenant B. On a siloed tenant's lane, the lane's tenant wins ([`consumer.go:539`](../internal/pipeline/consumer.go)).
 
-Next come per-tenant fairness bounds and series-cardinality caps. Shed and dropped work is counted, never silent ([`consumer.go:584-611`](../internal/pipeline/consumer.go)). The converter maps a result to `probectl_probe_success`, `probectl_probe_duration_seconds` and one series per custom metric. The labels are `tenant_id`, `agent_id`, `canary_type`, `server_address` and `test_id` ([`convert.go:14-58`](../internal/pipeline/convert.go)). Names follow [OpenTelemetry](glossary.md#opentelemetry) conventions; see [OTel mapping](otel-mapping.md).
+Next come per-tenant fairness bounds and series-cardinality caps. Shed and dropped work is counted, never silent ([`consumer.go:584-611`](../internal/pipeline/consumer.go)). The converter maps a result to `probectl_probe_success`, `probectl_probe_duration_seconds` and one series per custom metric. The labels are `tenant_id`, `agent_id`, `canary_type`, `server_address` and `test_id` ([`convert.go:14-63`](../internal/pipeline/convert.go)). Names follow [OpenTelemetry](glossary.md#opentelemetry) conventions; see [OTel mapping](otel-mapping.md).
 
 The write is retried. A transient failure goes to a dead-letter topic that can be replayed. A permanent rejection from the store is counted and dropped, so replay terminates ([`consumer.go:443-478`](../internal/pipeline/consumer.go)). The bus offset moves only after the write is durable or dead-lettered.
 
@@ -143,7 +143,7 @@ Many consumers share one decoded copy of each result through a fan-out ([`serve_
 
 The handler never takes a tenant from the request. It reads the tenant from the signed-in principal ([`auth.go:619`](../internal/control/auth.go)). Before the handler runs, the control plane checks the tenant's lifecycle state, then [RBAC](glossary.md#rbac-and-abac) (role-based access control) and the tenant's ABAC (attribute-based access control) deny policies ([`auth.go:642-673`](../internal/control/auth.go)).
 
-If the read model has no result source attached, the response says `"collector_running": false` instead of an empty list that looks healthy ([`resultview.go:320`](../internal/control/resultview.go)). To see the loop on your machine, call it with a token for your tenant:
+If the read model has no result source attached, the response says `"collector_running": false` instead of an empty list that looks healthy ([`resultview.go:378`](../internal/control/resultview.go)). To see the loop on your machine, call it with a token for your tenant:
 
 ```sh
 curl -sS -H "Authorization: Bearer $PROBECTL_TOKEN" https://control.example.com/v1/results/latest

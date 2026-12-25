@@ -126,7 +126,7 @@ code today reads device power, so the flag is `false` and stays `false`
 1. **Read flows.** The control plane starts one consumer on the
    [message bus](glossary.md#message-bus) flow topic when the engine is
    enabled ([`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go)
-   lines 879 to 887). Each replica uses its own consumer group, so every
+   lines 884 to 892). Each replica uses its own consumer group, so every
    replica holds the full totals
    ([`carbonapi.go`](../internal/control/carbonapi.go) lines 137 to 138;
    [`TestCostAndCarbonLanesArePerReplicaViewGroups`](../internal/control/costapi_test.go)).
@@ -316,7 +316,7 @@ private CIDRs cannot carry one tenant's labels into another tenant's summary.
 
 | Situation | What happens | Evidence |
 | --- | --- | --- |
-| The zone or owner setting is malformed | The control plane refuses to start; the code comment gives the reason: silently mis-attributed numbers are worse than none. | [`carbonapi.go`](../internal/control/carbonapi.go); [`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) lines 280 to 283; `TestBuildCarbonGatingAndFailClosed` |
+| The zone or owner setting is malformed | The control plane refuses to start; the code comment gives the reason: silently mis-attributed numbers are worse than none. | [`carbonapi.go`](../internal/control/carbonapi.go); [`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) lines 281 to 284; `TestBuildCarbonGatingAndFailClosed` |
 | A multi-tenant or regulated profile sets a deployment-wide zone or service map | The control plane refuses to start. The [CIDR](glossary.md#prefix) map has no tenant binding, so overlapping addresses could disclose a service/team label or skew a carbon class. | `TestBuildCarbonRejectsSharedAttributionMapsInMultiTenant`; [`carbonapi.go`](../internal/control/carbonapi.go) |
 | No zone rules are set | Every flow is class `unknown` at 0.01 kWh per GB, so the numbers are a single mid-band guess, not a locality split. | [`cost.go`](../internal/cost/cost.go) line 178; [`carbon.go`](../internal/carbon/carbon.go) line 54 |
 | A flow batch fails tenant verification | The batch is dropped and counted; no tenant's totals change. | [`carbonapi.go`](../internal/control/carbonapi.go) lines 147 to 164 |

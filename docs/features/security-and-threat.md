@@ -78,7 +78,7 @@ evidence and the source, and raise a tenant-scoped signal. Nothing re-probes a
 target. The consumer for each capability hands every signal to the incident
 correlator and, when a SIEM is configured, to the SIEM forwarder
 ([`tls.go:111-123`](../../internal/control/tls.go),
-[`serve_runtime.go:1000-1127`](../../cmd/probectl-control/serve_runtime.go)).
+[`serve_runtime.go:1005-1132`](../../cmd/probectl-control/serve_runtime.go)).
 
 | Input probectl already has | Capability that reads it | Where the signal goes |
 | --- | --- | --- |
@@ -200,10 +200,10 @@ the routing signals `bgp.possible_hijack`, `bgp.possible_leak`,
 `bgp.rpki_invalid` and `bgp.origin_change`, which the
 [BGP](../glossary.md#bgp) analyzer and the router feed raise. A hijack of your
 prefix reaches your SIEM, not only the incident timeline
-([`incidents.go:537-541`](../../internal/control/incidents.go),
-[`incidents.go:587-592`](../../internal/control/incidents.go)). A plain route
+([`incidents.go:577-581`](../../internal/control/incidents.go),
+[`incidents.go:627-632`](../../internal/control/incidents.go)). A plain route
 announcement with an unchanged origin is an observation and is not forwarded
-([`incidents.go:578-584`](../../internal/control/incidents.go)).
+([`incidents.go:618-624`](../../internal/control/incidents.go)).
 The forwarder is off until you enable it ([`config.go:1599`](../../internal/config/config.go)). [SIEM export](../siem.md) lists the
 formats, presets and delivery behavior.
 

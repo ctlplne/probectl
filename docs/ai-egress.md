@@ -458,7 +458,7 @@ The MCP message is the text of `ErrEgressDenied`
 > consent
 
 If the audit store is down, RCA answers `503` "the AI assistant is temporarily
-unavailable" ([`ai.go`](../internal/control/ai.go) lines 450 to 451), and an MCP
+unavailable" ([`ai.go`](../internal/control/ai.go) lines 457 to 458), and an MCP
 call returns an audit-unavailable error.
 
 ### Watching the redaction
@@ -557,7 +557,7 @@ The fallback has limits, and you should plan for them:
 
 - If the fallback also fails, the wrapper returns the original provider error,
   and the API answers `503` "the AI assistant is temporarily unavailable"
-  (lines 140 to 143; [`ai.go`](../internal/control/ai.go) lines 450 to 451).
+  (lines 140 to 143; [`ai.go`](../internal/control/ai.go) lines 457 to 458).
   The wrapper makes a failed provider much less likely to take RCA down; it does
   not make that impossible.
 - A caller that cancels, or whose own deadline passes, gets that error back with

@@ -135,7 +135,7 @@ The guards add a per-tenant dimension on top of the deployment-wide row and time
 ([`fairnessapi.go:51`](../internal/control/fairnessapi.go)); the
 `PROBECTL_AI_MAX_CONCURRENT` cap is described as a backstop beneath this gate
 ([configuration](configuration.md)). The guards sit in front of the expensive tenant query surfaces. These include `/v1/ai/ask`
-([`internal/control/ai.go:430`](../internal/control/ai.go)), the Grafana-compatible
+([`internal/control/ai.go:437`](../internal/control/ai.go)), the Grafana-compatible
 [Prometheus](glossary.md#prometheus) Query Language (PromQL) proxy ([`prometheus.go:130`](../internal/control/prometheus.go)),
 the flow explorer ([`explorer.go:171`](../internal/control/explorer.go)) and the
 Model Context Protocol ([MCP](glossary.md#mcp)) tools ([`mcp.go:384`](../internal/control/mcp.go)). The list in the
@@ -165,7 +165,7 @@ next message builds fresh state with the deployment defaults
 `GET /v1/fairness` exists so a tenant can check its own accounting without relying on the
 provider's word ([`fairnessapi.go:18`](../internal/control/fairnessapi.go)). The provider
 console has a Fairness section
-([`web/src/i18n/messages.ts:2814`](../web/src/i18n/messages.ts),
+([`web/src/i18n/messages.ts:2817`](../web/src/i18n/messages.ts),
 [`web/src/test/provider-console.test.tsx:474`](../web/src/test/provider-console.test.tsx)).
 
 The same counters surface three ways: `GET /v1/fairness`, the provider console's fairness
@@ -390,13 +390,13 @@ When the control plane runs with no gate wired, `GET /v1/fairness` returns a JSO
 `enforcing` set to `false` and the query guards let everything through
 ([`fairnessapi.go:32`](../internal/control/fairnessapi.go),
 [`fairnessapi.go:55`](../internal/control/fairnessapi.go)). A normal `serve` start wires the gate
-([`cmd/probectl-control/serve_runtime.go:521`](../cmd/probectl-control/serve_runtime.go)), so a
+([`cmd/probectl-control/serve_runtime.go:524`](../cmd/probectl-control/serve_runtime.go)), so a
 production tenant sees `"enforcing": true` with `policy`, `ingest` and `queries`.
 
 ## Metrics
 
 The control plane writes fairness series to the time-series database ([TSDB](glossary.md#tsdb)) every 30 seconds
-([`serve_runtime.go:458`](../cmd/probectl-control/serve_runtime.go),
+([`serve_runtime.go:461`](../cmd/probectl-control/serve_runtime.go),
 [`metrics.go:57`](../internal/fairness/metrics.go)). The values are cumulative since the process
 started.
 

@@ -20,7 +20,7 @@ lists `provider_plane` and `metering` under the MSP tier only
 `if lic.Has(license.FeatureProviderPlane)`
 ([`ee_attach.go`](../cmd/probectl-control/ee_attach.go), line 271). Without it,
 every `/provider/` path answers a plain `404`, the same as any unknown path
-([`server.go`](../internal/control/server.go), lines 799-810). The feature is
+([`server.go`](../internal/control/server.go), lines 801-812). The feature is
 hidden, not locked. [Editions](editions.md) is the home for tiers and license
 states.
 
@@ -324,7 +324,7 @@ Every action below is recorded on the provider audit stream with the acting
 operator's identity. The deployment's license lifecycle lands on the same stream
 as `license.loaded` and `license.state_changed`, with actor `system`
 ([`licenseaudit.go`](../internal/control/licenseaudit.go);
-[`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go), line 438).
+[`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go), line 441).
 
 | Action | What happens |
 | --- | --- |
@@ -511,7 +511,7 @@ service always creates `read` ([`service.go`](../ee/provider/service.go), line
    requested it (`GET /provider/v1/breakglass/{id}/results`). The surface is the
    control plane's in-memory latest-results model for that tenant
    ([`service.go`](../ee/provider/service.go), `BreakGlassResults`;
-   [`resultview.go`](../internal/control/resultview.go), line 59).
+   [`resultview.go`](../internal/control/resultview.go), line 61).
 4. **Every access is recorded before the data returns.** The grant check, the
    `use_count` increment and the audit event share one transaction, so an
    access that cannot be recorded does not happen, and a revoke racing a read
