@@ -21,7 +21,7 @@ A network has a shape. Agents reach targets through a chain of router hops, serv
 | Device telemetry | device nodes, and device-to-hop links when interface addresses are known | `probectl.device.metrics` |
 | [LLDP](glossary.md#lldp-and-cdp)/CDP neighbor snapshots (Link Layer Discovery Protocol, Cisco Discovery Protocol) | direct device and port `physical` edges | `probectl.device.neighbors` |
 
-The control plane and every [agent](glossary.md#agent) that traces paths is a node of its own, under the name that people know it by. The control plane is `agent:control`. An agent's trace goes on the map of the tenant that its certificate names, dated by the control plane's clock when it arrived. The other sources reach every control-plane replica over the bus. A trace is on the map of the replica that stored it, and is back there with the agent's next round after a restart.
+The control plane and every agent that traces paths is a node of its own, under the name that people know it by. The control plane is `agent:control`. An agent's trace goes on the map of the tenant that its certificate names, dated by the control plane's clock when it arrived. The other sources reach every control-plane replica over the bus. A trace is on the map of the replica that stored it, and is back there with the agent's next round after a restart.
 
 Two consumers sit on top of the graph. The AI query and root-cause analysis ([RCA](glossary.md#rca)) layer traverses it to explain why an incident happened. The **Topology** page in the web UI draws it.
 

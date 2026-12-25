@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -25,6 +26,7 @@ import (
 	"github.com/ctlplne/probectl/internal/crypto"
 	"github.com/ctlplne/probectl/internal/device"
 	"github.com/ctlplne/probectl/internal/httpbody"
+	"github.com/ctlplne/probectl/internal/incident"
 	"github.com/ctlplne/probectl/internal/store"
 	"github.com/ctlplne/probectl/internal/store/flowstore"
 	"github.com/ctlplne/probectl/internal/tenancy"
@@ -207,6 +209,7 @@ func (s *Server) handleIncidentChanges(w http.ResponseWriter, r *http.Request) e
 			return e
 		}
 		evs = mergeChangeEvents(len(evs)+len(projected), evs, projected)
+		evs = withoutOwnChanges(evs, inc)
 		cands = change.CandidatesForIdentity(evs, inc.Target, inc.Prefix, inc.IdentityContextID, inc.IdentityEntityID, inc.StartedAt, window)
 		if len(cands) > incidentCandidateLimit {
 			cands, candidatesTruncated = cands[:incidentCandidateLimit], true
@@ -462,8 +465,22 @@ func eventTypeMatches(ev change.Event, typ string) bool {
 	}
 }
 
+// withoutOwnChanges leaves out the path changes that the incident is made of: what it saw is no cause of it.
+func withoutOwnChanges(evs []change.Event, inc *incident.Incident) []change.Event {
+	own := map[string]bool{}
+	for _, sig := range inc.Signals {
+		if id := sig.Attributes[pathChangeIDAttr]; id != "" {
+			own[id] = true
+		}
+	}
+	return slices.DeleteFunc(evs, func(ev change.Event) bool { return own[ev.ID] })
+}
+
 func eventPlane(ev change.Event) string {
 	source := strings.ToLower(ev.Source)
+	if source == pathChangeSource {
+		return "path" // a trace saw it, and no routing table was read
+	}
 	kind := strings.ToLower(string(ev.Kind))
 	if source == "bgp" || strings.Contains(kind, "bgp") || strings.Contains(kind, "route") || strings.Contains(kind, "routing") {
 		return "bgp"
@@ -472,6 +489,9 @@ func eventPlane(ev change.Event) string {
 }
 
 func eventKind(ev change.Event, plane string) string {
+	if plane == "path" {
+		return pathChangeKind
+	}
 	if plane == "bgp" {
 		return "bgp." + strings.TrimPrefix(strings.ToLower(string(ev.Kind)), "bgp.")
 	}

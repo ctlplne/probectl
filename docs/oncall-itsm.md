@@ -417,7 +417,7 @@ The outbound HMAC secret and the inbound secret are separate settings. Use a sec
 | Log `notify: connector configuration is invalid; skipping` | the connector's JSON settings do not parse or fail a rule | [`control/notify.go:198-203`](../internal/control/notify.go) |
 | Log `notify: PROBECTL_NOTIFY_CA_FILE is unusable; on-call/ITSM delivery stays off` | the CA bundle failed to load when the dispatcher was built | [`control/notify.go:189-195`](../internal/control/notify.go) |
 | Log `notify: open failed` (or `resolve failed`, `update failed after retries`) with `HTTP <status>` | the provider rejected the request | [`http.go:28-35`](../internal/notify/http.go), [`dispatch.go:259-262`](../internal/notify/dispatch.go) |
-| Webhook returns `401` | unknown ID, provider mismatch, missing or wrong signature or token | [`change.go:43-45`](../internal/control/change.go) |
+| Webhook returns `401` | unknown ID, provider mismatch, missing or wrong signature or token | [`change.go:45-47`](../internal/control/change.go) |
 | Webhook returns `202` with `"resolved": false` | unknown reference, already-resolved incident, or a status that is not a resolution | [`control/notify.go:291-312`](../internal/control/notify.go) |
 | Webhook returns `403` | the credential's tenant is suspended or offboarded | [`tenantstatus.go:169-173`](../internal/control/tenantstatus.go) |
 | `POST /v1/oncall/test` returns an unavailable error | the test delivery failed; check the connector ID and the provider | [`oncallapi.go:206-208`](../internal/control/oncallapi.go) |

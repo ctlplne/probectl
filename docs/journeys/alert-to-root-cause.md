@@ -285,7 +285,7 @@ probectl incident changes <incident-id>
 This is `GET /v1/incidents/{id}/changes` (permission `incident.read`). It
 returns change events that share the incident's target or prefix, ranked as
 candidate causes, inside the change-correlation window
-([`change.go`](../../internal/control/change.go) line 184). Owned by
+([`change.go`](../../internal/control/change.go) line 186). Owned by
 [Change intelligence](../change-intel.md).
 
 Some candidates carry device-configuration or routing evidence. When the list

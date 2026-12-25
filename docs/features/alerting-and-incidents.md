@@ -40,7 +40,7 @@ other planes ──────────────────────�
                                                                              └─► connectors, SIEM
 ```
 
-An [alert](../glossary.md#alert) is one firing series of a rule. Each change to firing or resolved goes to the correlator as a signal ([`engine.go`](../../internal/alert/engine.go) lines 233-236 and 350-351; [`incidents.go`](../../internal/control/incidents.go) line 380). A signal is a generic envelope with a plane, a kind and a target or prefix ([`incident.go`](../../internal/incident/incident.go) line 91). Alerts and other plane detectors (threat, device syslog, path change, DDoS source and more) feed the correlator, for example [`threatintel.go`](../../internal/control/threatintel.go) line 161 and [`path_changes.go`](../../internal/control/path_changes.go) line 413. [Incident evidence](../incident-evidence.md#incident-timeline-and-correlation) describes the timeline.
+An [alert](../glossary.md#alert) is one firing series of a rule. Each change to firing or resolved goes to the correlator as a signal ([`engine.go`](../../internal/alert/engine.go) lines 233-236 and 350-351; [`incidents.go`](../../internal/control/incidents.go) line 380). A signal is a generic envelope with a plane, a kind and a target or prefix ([`incident.go`](../../internal/incident/incident.go) line 91). Alerts and other plane detectors (threat, device syslog, path change, DDoS source and more) feed the correlator, for example [`threatintel.go`](../../internal/control/threatintel.go) line 161 and [`path_changes.go`](../../internal/control/path_changes.go) line 419. [Incident evidence](../incident-evidence.md#incident-timeline-and-correlation) describes the timeline.
 
 ## Alerting
 
@@ -93,10 +93,10 @@ The room's **Explain this incident** action asks the AI for a cited explanation 
 The incident RCA and the incident's change list are two different readers of two stores, so they can disagree.
 
 - **Topology.** The RCA reads the current topology graph, not the graph at incident time. Its question sets no `At` instant ([`incidentevidence.go`](../../internal/control/incidentevidence.go) line 71; [`query.go`](../../internal/ai/query.go) line 24). A past incident can therefore show a graph that has since changed. [Topology graph](../topology.md) explains the versioned graph.
-- **Changes, in the RCA.** The RCA's changes source keeps a change only when it matches the incident subject, a yes/no test (`change.Relevant`, [`change.go`](../../internal/control/change.go) line 454). With no subject at all, every recent change is context.
-- **Changes, in the API.** `GET /v1/incidents/{id}/changes` returns a scored ranking, not a yes/no filter (`CandidatesForIdentity`, [`change.go`](../../internal/control/change.go) line 204). [Change intelligence](../change-intel.md) explains the scoring.
+- **Changes, in the RCA.** The RCA's changes source keeps a change only when it matches the incident subject, a yes/no test (`change.Relevant`, [`change.go`](../../internal/control/change.go) line 457). With no subject at all, every recent change is context.
+- **Changes, in the API.** `GET /v1/incidents/{id}/changes` returns a scored ranking, not a yes/no filter (`CandidatesForIdentity`, [`change.go`](../../internal/control/change.go) line 206). [Change intelligence](../change-intel.md) explains the scoring.
 
-Change events are evidence for correlation and RCA. The change ingest route never starts automatic remediation ([`openapi.json`](../../internal/control/openapi.json) line 1314). Path-change detection is separate: it does raise incident signals ([`path_changes.go`](../../internal/control/path_changes.go) line 413).
+Change events are evidence for correlation and RCA. The change ingest route never starts automatic remediation ([`openapi.json`](../../internal/control/openapi.json) line 1314). Path-change detection is separate: it does raise incident signals ([`path_changes.go`](../../internal/control/path_changes.go) line 419).
 
 ### Journal and shared snapshots
 

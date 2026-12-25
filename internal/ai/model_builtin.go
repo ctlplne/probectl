@@ -238,15 +238,15 @@ func incidentSynthesis(incidentID string, ranked []Evidence, alone bool) (Synthe
 	}
 	out.RootCauseCitations = append(out.RootCauseCitations, Citation{EvidenceID: seen.ID})
 	add("What happened: ", seen)
-	said, healthy, failing := map[string]bool{describe(seen): true}, healthyProbeSeries(ranked), failingTests(ranked)
+	said, healthy, failing := map[string]bool{gist(seen): true}, healthyProbeSeries(ranked), failingTests(ranked)
 	if cause >= 0 {
-		said[describe(ranked[cause])] = true
+		said[gist(ranked[cause])] = true
 	}
 	for i, e := range ranked {
-		if said[describe(e)] || timeOfAFailure(e, healthy, failing) {
-			continue // another agent saw the same, or it says nothing: the evidence stays in the list
+		if said[gist(e)] || timeOfAFailure(e, healthy, failing) {
+			continue // another agent or test saw the same, or it says nothing: the evidence stays in the list
 		}
-		said[describe(e)] = true
+		said[gist(e)] = true
 		switch {
 		case i == noticed || i == cause || strings.EqualFold(e.Plane, "topology") || e.Fields["kind"] == "incident" && e.Fields["id"] == incidentID:
 		case recoveryEvidence(e):
@@ -548,6 +548,14 @@ func describe(e Evidence) string {
 	default:
 		return string(e.Domain) + " signal"
 	}
+}
+
+// gist is what makes two items the same news. Each test that takes a new route reports it, with times of its own.
+func gist(e Evidence) string {
+	if e.Fields["kind"] == "path.change" {
+		return quoted(e.Title)
+	}
+	return describe(e)
 }
 
 // quoted sets a title apart. A quotation mark inside it becomes a single one, so that nobody

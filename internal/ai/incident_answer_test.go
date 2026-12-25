@@ -176,3 +176,42 @@ func TestEverySourceGetsItsShare(t *testing.T) {
 		}
 	}
 }
+
+// TestANewRouteIsToldOnce: each test that takes the new route reports it with times of its own, and the change
+// log has it once more. An answer said the same three times, and had no room for the slow page.
+func TestANewRouteIsToldOnce(t *testing.T) {
+	const id = "0d000000-0000-4000-8000-000000000003"
+	at := time.Date(2026, 12, 25, 3, 46, 40, 0, time.UTC)
+	const moved = "The route to shop.example changed"
+	row := func(name string, after time.Duration, more Row) Row {
+		r := Row{"id": name, "plane": "path", "kind": "path.change", "severity": "warning", "title": moved, "target": "shop.example",
+			"summary": fmt.Sprintf("There and back takes %d.2 ms now.", 43+len(name)), "occurred_at": at.Add(after)}
+		for k, v := range more {
+			r[k] = v
+		}
+		return r
+	}
+	inside := Row{"incident_id": id, "plane": "network"}
+	fs := fixtureSource{
+		entities: []Row{row(id+":s1", 0, inside), row(id+":s02", time.Minute, inside),
+			row(id+":s003", 2*time.Minute, Row{"incident_id": id, "plane": "network", "kind": "alert.firing", "severity": "critical", "title": "Shop checkout is slow", "summary": "100 ms, more than 75 ms"})},
+		events: []Row{row("c1", 0, nil), row("c02", time.Minute, nil),
+			row("policy", -12*time.Second, Row{"plane": "change", "kind": "change", "title": "edge: send the shop's traffic through provider B", "summary": "for the maintenance"})},
+	}
+	ans, err := NewAnalyzer(engineWith(fs)).Analyze(context.Background(), principal("tenant-a", allReadPerms()...), Question{
+		Text: "What is behind this incident?", Subject: map[string]string{"incident_id": id, "target": "shop.example"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(ans.RootCause, `Most likely root cause: "edge: send the shop's traffic through provider B" — for the maintenance, recorded for shop.example 12 seconds before. What happened: "`+moved+`"`) {
+		t.Errorf("the cause: %q", ans.RootCause)
+	}
+	var said []string
+	for _, f := range ans.Findings {
+		said = append(said, f.Statement)
+	}
+	all := strings.Join(said, "\n")
+	if strings.Count(all, moved) != 1 || !strings.Contains(all, "Shop checkout is slow") {
+		t.Errorf("the findings:\n%s", all)
+	}
+}

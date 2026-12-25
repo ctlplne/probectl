@@ -35,6 +35,12 @@ import (
 )
 
 const pathChangeSource = "probectl-path"
+
+// A path change that makes something worse is a signal of its own, which names the change it came from.
+const (
+	pathChangeKind   = "path.change"
+	pathChangeIDAttr = "probectl.path.change_id"
+)
 const pathChangeHistoryBytes = 8 << 20
 const maxTrackedPathVantages = 16
 
@@ -410,9 +416,9 @@ func (s *Server) commitPathChange(ctx context.Context, run pathChangeRun, test *
 		if _, err := sc.Q.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('incident:'||$1::text,0))`, tenant); err != nil {
 			return err
 		}
-		signal := incident.Signal{TenantID: tenant, Plane: "network", Kind: "path.change", Severity: incident.SeverityWarning,
+		signal := incident.Signal{TenantID: tenant, Plane: "network", Kind: pathChangeKind, Severity: incident.SeverityWarning,
 			Target: event.Target, Title: event.Title, Summary: event.Summary,
-			OccurredAt: event.OccurredAt, Attributes: map[string]string{"probectl.path.change_id": entry.ID, "probectl.test.id": test.ID}}
+			OccurredAt: event.OccurredAt, Attributes: map[string]string{pathChangeIDAttr: entry.ID, "probectl.test.id": test.ID}}
 		correlator := incident.NewCorrelator(pgIncidentTxStore{scope: sc}, s.cfg.IncidentWindow, s.log,
 			incident.WithObserver(func(_ context.Context, _ *incident.Incident, wasOpened bool) { opened = wasOpened }))
 		result, err = correlator.Ingest(ctx, signal)

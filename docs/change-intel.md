@@ -106,7 +106,7 @@ A captured delivery can be sent again. probectl stops that in two ways.
    records the delivery in `webhook_deliveries`. The ledger uses two keys, both
    scoped to tenant, credential and provider: the provider's delivery ID, and a
    Secure Hash Algorithm 256 ([SHA-256](glossary.md#sha-256)) fingerprint the server computes from the exact signed body
-   ([`change.go`](../internal/control/change.go) lines 93-97;
+   ([`change.go`](../internal/control/change.go) lines 95-99;
    [`changes.go`](../internal/store/changes.go) lines 41-48, 101-158). Because the
    fingerprint covers the bytes the signature covered, a replay that only changes
    the delivery-ID header is still caught. A replay returns `202` with
@@ -118,7 +118,7 @@ A captured delivery can be sent again. probectl stops that in two ways.
 
 GitHub and GitLab deliveries carry no signed timestamp, so only the ledger stops
 their replay. The ledger records a delivery only when it produced at least one
-event ([`change.go`](../internal/control/change.go) line 106).
+event ([`change.go`](../internal/control/change.go) line 108).
 
 ### Known gaps
 
@@ -160,7 +160,7 @@ Rules common to all providers:
   a GitLab event other than push or deployment) yields zero events. It is not an
   error ([`github.go`](../internal/change/github.go) lines 39-50).
 - A verified delivery whose body cannot be parsed returns `400`
-  ([`change.go`](../internal/control/change.go) lines 99-102).
+  ([`change.go`](../internal/control/change.go) lines 101-104).
 
 What each provider fills in:
 
@@ -223,7 +223,7 @@ ID (`deploys`) and one change all the way through.
 
 4. **Read the reply.** A verified delivery returns `202 Accepted` with a JavaScript Object Notation (JSON)
    object that has the keys `accepted` (events stored), `provider` and
-   `duplicate` ([`change.go`](../internal/control/change.go) line 141). A
+   `duplicate` ([`change.go`](../internal/control/change.go) line 143). A
    replay returns `202` with `"duplicate": true` and `"accepted": 0`. A verified
    delivery with no events (for example a GitHub `ping`) returns `"accepted": 0`.
 
@@ -241,7 +241,7 @@ If a request fails, use this table.
 | `503` | The tenant's lifecycle state could not be read, or the tenant is quarantined ([`tenantstatus.go`](../internal/control/tenantstatus.go) lines 154-167; [`errors.go`](../internal/control/errors.go) lines 145-151). |
 | `413` | The body is over 1 MiB. |
 | `429` with `Retry-After` | The throttle tripped. Wait, then resend. A resend of the same body is a duplicate and writes nothing new (see [Replay handling](#replay-handling)). |
-| `500` `change ingestion requires a database` | The [control plane](glossary.md#control-plane) runs without its database ([`change.go`](../internal/control/change.go) lines 107-109). |
+| `500` `change ingestion requires a database` | The [control plane](glossary.md#control-plane) runs without its database ([`change.go`](../internal/control/change.go) lines 109-111). |
 
 Generated software development kit (SDK) clients must supply the provider's authentication and delivery
 headers, and must sign the exact serialized bytes the transport sends.
@@ -344,7 +344,7 @@ configuration changes, newest first, with ties broken by ID
 | `cursor` | The `next_cursor` of the previous page. The cursor fixes the first page's window and grants no access. |
 
 ([`change_timeline.go`](../internal/control/change_timeline.go) lines 94-121;
-[`change.go`](../internal/control/change.go) line 147.)
+[`change.go`](../internal/control/change.go) line 149.)
 
 The response holds `items`, `change_ingest_configured`, `config_archive_running`,
 `effective_limit`, `truncated` and `next_cursor`
@@ -354,7 +354,7 @@ empty. A page size bounds one response, never the retained history.
 
 `change_ingest_configured` exists because an empty timeline reads as "nothing
 changed". It tells you whether any webhook credential is configured for the
-tenant ([`change.go`](../internal/control/change.go) lines 153-171). If it is
+tenant ([`change.go`](../internal/control/change.go) lines 155-173). If it is
 `false`, the timeline is empty because nothing can feed it.
 
 The command-line interface (CLI) reads the same route:
@@ -415,6 +415,9 @@ The rules that decide what is dropped (lines 42-59):
 - Candidates sort by score, then newest first.
 - A change bound to a device configuration or an owned routing reference is
   skipped here. `CandidatesForIdentity` handles it (below).
+- A path change that the incident is made of is left out
+  ([`change.go`](../internal/control/change.go), `withoutOwnChanges`). It is what the
+  incident saw, and an incident is no cause of itself.
 
 A change that carries a device-configuration binding or an owned routing
 reference joins the ranking through **`change.CandidatesForIdentity`**
@@ -435,15 +438,15 @@ Two parts of probectl read the timeline, and they answer different questions.
 
 | Reader | Question | Test | Evidence |
 | --- | --- | --- | --- |
-| `GET /v1/incidents/{id}/changes` | Which changes are the likeliest causes, in order? | A **scored ranking**: `change.CandidatesForIdentity` scores each change by topology and recency | [`change.go`](../internal/control/change.go) line 204 |
-| The incident RCA's changes source | Which changes concern this incident's subject? | A **yes/no match**: `change.Relevant` keeps a change when it has any topology match with the subject, and gives it no score | [`change.go`](../internal/control/change.go) line 454; [`correlate.go`](../internal/change/correlate.go) lines 78-81 |
+| `GET /v1/incidents/{id}/changes` | Which changes are the likeliest causes, in order? | A **scored ranking**: `change.CandidatesForIdentity` scores each change by topology and recency | [`change.go`](../internal/control/change.go) line 206 |
+| The incident RCA's changes source | Which changes concern this incident's subject? | A **yes/no match**: `change.Relevant` keeps a change when it has any topology match with the subject, and gives it no score | [`change.go`](../internal/control/change.go) line 457; [`correlate.go`](../internal/change/correlate.go) lines 78-81 |
 
 **The ranking endpoint.** `GET /v1/incidents/{id}/changes` loads the incident,
 reads at most 500 stored changes between `started_at - window` and
 `started_at + five minutes` (the clock-skew grace) before merging configuration
 projections and ranking them. Later changes cannot use up the stored candidate
 limit for an earlier incident
-([`change.go`](../internal/control/change.go) lines 185-231;
+([`change.go`](../internal/control/change.go) lines 187-234;
 [`changes.go`](../internal/store/changes.go) lines 160-166). The route needs
 `incident.read` ([`v1.go`](../internal/control/v1.go) line 72). Candidates bound
 to configuration or routing evidence also need the current grants for that

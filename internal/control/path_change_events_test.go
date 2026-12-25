@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ctlplne/probectl/internal/change"
+	"github.com/ctlplne/probectl/internal/incident"
 	"github.com/ctlplne/probectl/internal/path"
 	"github.com/ctlplne/probectl/internal/store"
 )
@@ -124,5 +125,24 @@ func TestPathChangeEventsNameWhatChangedAndAlertOnlyWhenWorse(t *testing.T) {
 	}
 	if !reflect.DeepEqual(event.OccurredAt, at) || event.Ref != "t1" || event.Source != pathChangeSource {
 		t.Fatalf("event identity = %+v", event)
+	}
+}
+
+// The route change that an incident was made of used to be named as what changed "0 s before it began".
+func TestAnIncidentIsNoCauseOfItself(t *testing.T) {
+	at := time.Date(2026, 12, 25, 3, 46, 40, 0, time.UTC)
+	moved := change.Event{ID: "moved", Source: pathChangeSource, Kind: change.KindRoute, Title: "The route to shop.example changed", Target: "shop.example", OccurredAt: at}
+	policy := change.Event{ID: "policy", Source: "generic", Kind: change.KindConfig, Title: "edge: another way to the shop", Target: "shop.example", OccurredAt: at.Add(-12 * time.Second)}
+	inc := &incident.Incident{Target: "shop.example:80", Signals: []incident.Signal{
+		{Kind: pathChangeKind, Attributes: map[string]string{pathChangeIDAttr: "moved"}}, {Kind: "alert.firing"}}}
+	left := change.Candidates(withoutOwnChanges([]change.Event{moved, policy}, inc), inc.Target, "", at, time.Hour)
+	if len(left) != 1 || left[0].Event.ID != "policy" {
+		t.Errorf("what changed before: %+v", left)
+	}
+	if plane := eventPlane(moved); plane != "path" || eventKind(moved, plane) != pathChangeKind || eventTypeMatches(moved, "bgp") {
+		t.Errorf("a trace's news goes by %q, %q", plane, eventKind(moved, plane))
+	}
+	if learned := (change.Event{Source: "bgp", Kind: change.KindRoute}); eventPlane(learned) != "bgp" || !eventTypeMatches(learned, "routing") {
+		t.Error("a routing table's news is no longer routing evidence")
 	}
 }

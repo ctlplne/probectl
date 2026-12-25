@@ -115,7 +115,7 @@ in depth). The topology adapter binds a tenant-keyed graph with
 Postgres-backed sources run inside `tenancy.InTenant`, which opens a
 transaction for that tenant so [RLS](glossary.md#rls) filters every row in the
 database itself ([`ai.go:286`](../internal/control/ai.go),
-[`change.go:251`](../internal/control/change.go)). The metrics source forces the
+[`change.go:254`](../internal/control/change.go)). The metrics source forces the
 tenant label into every time-series selector with `promapi.ForceTenant`
 ([`ai_sources.go:169`](../internal/control/ai_sources.go)). Path-health reads
 (`path_test_id`) return before that step. They require the actor's tenant to
