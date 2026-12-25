@@ -38,6 +38,7 @@ type TenantStore interface {
 	ObservePhysicalAdjacency(in PhysicalAdjacencyInput, at time.Time)
 	ReplacePhysicalAdjacencies(in PhysicalAdjacencySnapshot, at time.Time)
 	IdentityConflicts() IdentityConflictSnapshot
+	InterfaceOwners() map[string]string
 
 	SnapshotAt(at time.Time) Snapshot
 	Latest() Snapshot
@@ -53,6 +54,7 @@ type tenantBackend interface {
 	observePhysicalAdjacencyTenant(tenant string, in PhysicalAdjacencyInput, at time.Time)
 	replacePhysicalAdjacenciesTenant(tenant string, in PhysicalAdjacencySnapshot, at time.Time)
 	identityConflictsTenant(tenant string) IdentityConflictSnapshot
+	interfaceOwnersTenant(tenant string) map[string]string
 	snapshotAtTenant(tenant string, at time.Time) Snapshot
 	latestTenant(tenant string) Snapshot
 	neighborsTenant(tenant, nodeID string, at time.Time) []string
@@ -119,6 +121,11 @@ func (t tenantStore) ReplacePhysicalAdjacencies(in PhysicalAdjacencySnapshot, at
 // IdentityConflicts implements TenantStore.
 func (t tenantStore) IdentityConflicts() IdentityConflictSnapshot {
 	return t.store.identityConflictsTenant(t.tenant)
+}
+
+// InterfaceOwners implements TenantStore.
+func (t tenantStore) InterfaceOwners() map[string]string {
+	return t.store.interfaceOwnersTenant(t.tenant)
 }
 
 // SnapshotAt implements TenantStore.
@@ -314,6 +321,14 @@ func (s *MemoryStore) identityConflictsTenant(tenant string) IdentityConflictSna
 		return IdentityConflictSnapshot{}
 	}
 	return g.IdentityConflicts()
+}
+
+func (s *MemoryStore) interfaceOwnersTenant(tenant string) map[string]string {
+	g, ok := s.graphIfExists(tenant)
+	if !ok {
+		return nil
+	}
+	return g.InterfaceOwners()
 }
 
 func (s *MemoryStore) snapshotAtTenant(tenant string, at time.Time) Snapshot {

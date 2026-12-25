@@ -237,8 +237,8 @@ export function PathLegend({
         </li>
       ) : null}
       <li className={styles.legendItem}>
-        <span className={`${styles.swatch} ${styles.swatchNone}`} aria-hidden="true" />
-        No network (private or unnamed)
+        <span className={`${styles.swatch} ${styles.swatchNone}`} aria-hidden="true" />A private
+        network, or one whose name is not known
       </li>
       {routeChanges ? (
         <li className={styles.legendItem}>

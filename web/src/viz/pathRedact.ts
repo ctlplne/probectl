@@ -45,6 +45,11 @@ export function isPrivateAddress(ip: string): boolean {
   return (first & 0xfe00) === 0xfc00 || (first & 0xffc0) === 0xfe80
 }
 
+/** What to say of a station that belongs to no named network. */
+export function unnamedNetwork(ip?: string): string {
+  return ip && isPrivateAddress(ip) ? 'A private network' : 'Not known'
+}
+
 /** The rounds as they may leave the organisation, and what was replaced. */
 export interface SharedRounds {
   items: PathOverlayItem[]

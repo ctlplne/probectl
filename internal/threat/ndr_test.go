@@ -461,6 +461,8 @@ func (f fakeTenantTopo) ObservePhysicalAdjacency(topology.PhysicalAdjacencyInput
 }
 func (f fakeTenantTopo) ReplacePhysicalAdjacencies(topology.PhysicalAdjacencySnapshot, time.Time) {
 }
+func (f fakeTenantTopo) InterfaceOwners() map[string]string { return nil }
+
 func (f fakeTenantTopo) IdentityConflicts() topology.IdentityConflictSnapshot {
 	return topology.IdentityConflictSnapshot{}
 }

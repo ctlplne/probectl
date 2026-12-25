@@ -185,6 +185,28 @@ func evictOldestIdentityClaimLocked(set *identityClaimSet) {
 	}
 }
 
+// InterfaceOwners names, for each address of an interface, the address of the device that it belongs to.
+// An address that two devices claim belongs to none.
+func (g *Graph) InterfaceOwners() map[string]string {
+	g.mu.RLock()
+	defer g.mu.RUnlock()
+	owners := map[string]string{}
+	for _, set := range g.identityClaims {
+		if set.kind != IdentityInterfaceAddress {
+			continue
+		}
+		owner, one := "", true
+		for _, claim := range set.claims {
+			one = one && (owner == "" || strings.EqualFold(owner, claim.Value))
+			owner = claim.Value
+		}
+		if one && owner != "" {
+			owners[strings.ToLower(strings.TrimSpace(set.subject))] = owner
+		}
+	}
+	return owners
+}
+
 // IdentityConflicts returns only claim sets containing at least two distinct
 // values. Source duplicates for the same value remain available as provenance
 // but cannot manufacture a conflict.

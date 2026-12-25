@@ -178,6 +178,8 @@ func (s *writeFencedTenantStore) IdentityConflicts() IdentityConflictSnapshot {
 	return s.next.IdentityConflicts()
 }
 
+func (s *writeFencedTenantStore) InterfaceOwners() map[string]string { return s.next.InterfaceOwners() }
+
 func (s *writeFencedTenantStore) SnapshotAt(at time.Time) Snapshot {
 	return s.next.SnapshotAt(at)
 }

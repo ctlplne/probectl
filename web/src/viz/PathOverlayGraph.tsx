@@ -16,6 +16,7 @@ import {
   type OverlayGraph,
   type OverlayNode,
 } from './pathOverlay'
+import { unnamedNetwork } from './pathRedact'
 import type { OverlaySize } from './pathOverlayLayout'
 import { deviceName, type OwnedInterface } from './ownedInterfaces'
 import { useI18n } from '../i18n/useI18n'
@@ -684,9 +685,7 @@ export function PathOverlayGraph({
                   <>
                     <dt>Network</dt>
                     <dd>
-                      {hovered.network
-                        ? networkName(hovered.network)
-                        : 'No network (private or unnamed)'}
+                      {hovered.network ? networkName(hovered.network) : unnamedNetwork(hovered.ip)}
                     </dd>
                   </>
                 ) : null}

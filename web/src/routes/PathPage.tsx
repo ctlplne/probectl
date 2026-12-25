@@ -75,6 +75,7 @@ import {
   worstPathNode,
   type VizNode,
 } from '../viz/layout'
+import { comparePlaces, type PlacesCompared } from '../viz/comparePlaces'
 import { parsePivotContext, pivotHref, replacePivotContext } from './pivotContext'
 import { latestTime, readPathView, writePathView, type PathView } from './pathViewLink'
 import { ownedEntityIDs, ownedInterfaces } from '../viz/ownedInterfaces'
@@ -117,6 +118,10 @@ function overlapsTimeWindow(start: string, end: string, from?: string, to?: stri
     (!to || startAt <= Date.parse(to))
   )
 }
+
+const placesInWords = ({ slow, fast, slowMs, moreMs, link }: PlacesCompared) =>
+  `From ${slow} it takes ${Math.round(slowMs)} ms, ${Math.round(moreMs)} ms more than from ${fast}.` +
+  (link ? ` ${Math.round(link.ms)} ms of it pass between ${link.from} and ${link.to}.` : '')
 
 export function PathPage() {
   const { t } = useI18n()
@@ -317,6 +322,8 @@ export function PathPage() {
     [displayedPath],
   )
   const calm = displayedPath ? nothingStandsOut(displayedPath) : false
+  // The two ends of a test between agents lead to different targets, so there is nothing to compare.
+  const places = isAgentTest ? undefined : comparePlaces(overlay.data?.items ?? [])
   const worst = useMemo(
     () => (displayedPath ? worstPathNode(displayedPath) : undefined),
     [displayedPath],
@@ -731,6 +738,7 @@ export function PathPage() {
                   <span>
                     {`No hop loses packets, and none adds ${SLOW_LINK_MS} ms or more to the way.`}
                   </span>
+                  {places ? <span>{placesInWords(places)}</span> : null}
                 </>
               ) : (
                 <>

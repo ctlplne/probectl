@@ -187,6 +187,14 @@ func (s *IndexedStore) identityConflictsTenant(tenant string) IdentityConflictSn
 	return g.inner.IdentityConflicts()
 }
 
+func (s *IndexedStore) interfaceOwnersTenant(tenant string) map[string]string {
+	g, ok := s.graphIfExists(tenant)
+	if !ok {
+		return nil
+	}
+	return g.inner.InterfaceOwners()
+}
+
 func (s *IndexedStore) snapshotAtTenant(tenant string, at time.Time) Snapshot {
 	g, ok := s.graphIfExists(tenant)
 	if !ok {

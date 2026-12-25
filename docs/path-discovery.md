@@ -629,7 +629,10 @@ the overlay has nothing to draw.
   over the hop before it. That is where the path got slow, not merely the
   slowest hop. The line offers **Inspect worst hop** and **Open in Topology**.
   When the target is reached, no hop loses packets and none adds 30 ms or more,
-  the line says that nothing stands out, and names no hop.
+  the line says that nothing stands out, and names no hop. When another agent
+  reaches the same target at least 10 ms and a fifth faster, it adds how much
+  longer the slowest one takes and which link on its way takes the most
+  ([`comparePlaces.ts`](../web/src/viz/comparePlaces.ts)).
   Below the graph, cards show the selected path, the tenant and time scope, and
   how precisely it was measured. Looking at a path never changes the network:
   this surface is observe-only.

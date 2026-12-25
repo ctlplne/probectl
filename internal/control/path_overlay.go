@@ -89,7 +89,7 @@ func (s *Server) handleGetPathOverlay(w http.ResponseWriter, r *http.Request) er
 	for i := range items {
 		served[i] = &items[i].Path
 	}
-	s.hopIdentity.Enrich(r.Context(), served...)
+	s.nameHops(r.Context(), tid, served...)
 	writeJSON(w, http.StatusOK, map[string]any{"test_id": test.ID, "target": host, "items": items, "truncated": truncated})
 	return nil
 }

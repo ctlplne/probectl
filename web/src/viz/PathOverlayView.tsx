@@ -35,7 +35,7 @@ import {
 import { PathLegend, WhereItBreaks } from './PathFindings'
 import { PathSnapshotDocument, type PathSnapshotDocumentProps } from './PathSnapshotDocument'
 import { readOnlyMarkup, snapshotDocument, snapshotStyles } from './pathSnapshotFile'
-import { redactForSharing, sharedTarget } from './pathRedact'
+import { redactForSharing, sharedTarget, unnamedNetwork } from './pathRedact'
 import { downloadFile, safeFileName } from './pathCsv'
 import {
   COLLAPSE_HOPS,
@@ -733,7 +733,7 @@ function NodeDetails({
         ) : node.kind === 'hop' ? (
           <>
             <dt>Network</dt>
-            <dd>No network (private or unnamed)</dd>
+            <dd>{unnamedNetwork(node.ip)}</dd>
           </>
         ) : null}
         {geo ? (

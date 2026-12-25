@@ -65,7 +65,7 @@ func (s *Server) handleGetPath(w http.ResponseWriter, r *http.Request) error {
 	normalizePathCollections(p)
 	stampPathVantage(p)
 	s.hopGeo.Enrich(p)
-	s.hopIdentity.Enrich(r.Context(), p)
+	s.nameHops(r.Context(), tid, p)
 	writeJSON(w, http.StatusOK, p)
 	return nil
 }
@@ -111,7 +111,7 @@ func (s *Server) readPathHistory(ctx context.Context, tenant, target string, que
 		s.hopGeo.Enrich(&rounds[i].Path)
 		served[i] = &rounds[i].Path
 	}
-	s.hopIdentity.Enrich(ctx, served...)
+	s.nameHops(ctx, tenant, served...)
 	return rounds, nil
 }
 
