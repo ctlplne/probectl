@@ -37,8 +37,12 @@ func runAgentCAInit(ctx context.Context, db *store.DB, args []string) error {
 	keyOut := fs.String("key-out", "", "write the root private key to this file (0600) instead of stdout")
 	printKey := fs.Bool("print-key", false, "print the root private key to stdout even when stdout is not a terminal (it will be stored wherever that output goes)")
 	ifMissing := fs.Bool("if-missing", false, "succeed and change nothing when the agent CA already exists (for repeatable bootstrap one-shots)")
+	years := fs.Int("years", 1, "lifetime of the issuing intermediate, in years; agents stop when it ends, unless `agent-ca renew` came before")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	if *years < 1 || *years > 10 {
+		return errors.New("agent-ca init: -years must be between 1 and 10 (the root itself lives ten years)")
 	}
 	// DPR-136: refusing to overwrite the trust root is right, but a bootstrap
 	// one-shot that has to run exactly once is not repeatable — a second
@@ -67,7 +71,7 @@ func runAgentCAInit(ctx context.Context, db *store.DB, args []string) error {
 			"Use -key-out <file> to write it 0600 for offline custody, or -print-key if the destination " +
 			"really is safe custody (a pipe into your vault)")
 	}
-	rootKey, err := enroll.InitCA(ctx, db.Pool())
+	rootKey, err := enroll.InitCAFor(ctx, db.Pool(), *years)
 	if err != nil {
 		return err
 	}
@@ -76,7 +80,7 @@ func runAgentCAInit(ctx context.Context, db *store.DB, args []string) error {
 	if err := auditProviderOneShot(ctx, db.Pool(), "agent_ca.initialized", "agent-ca", nil); err != nil {
 		return err
 	}
-	fmt.Println("agent CA initialized: root (10y) -> issuing intermediate (1y, sealed at rest)")
+	fmt.Printf("agent CA initialized: root (10y) -> issuing intermediate (%dy, sealed at rest)\n", *years)
 	fmt.Println()
 	if *keyOut != "" {
 		if err := os.WriteFile(*keyOut, rootKey, 0o600); err != nil {

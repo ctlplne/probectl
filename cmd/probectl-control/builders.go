@@ -17,6 +17,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -805,7 +806,7 @@ func clickHouseReaderClient(factory *crypto.BasicAuthClientFactory, storeURL str
 }
 
 // dispatchEarlyCommand handles the subcommands that need NO database or config
-// (version/gen-cert/stage-binary/support-bundle/preflight/backup-*/bgp-analyzer)
+// (version/gen-cert/ready/stage-binary/support-bundle/preflight/backup-*/bgp-analyzer)
 // plus the unknown-command error. It returns handled=false for `serve` and the
 // DB-backed subcommands so run() falls through to the configured path.
 // Extracted verbatim from run()'s leading switch (CODE-001) — behavior is
@@ -821,6 +822,9 @@ func dispatchEarlyCommand(cmd string) (handled bool, err error) {
 	case "gen-cert":
 		// Self-signed TLS cert for the HTTPS-by-default quickstart; no DB needed.
 		return true, genCert(os.Args[2:])
+	case "ready":
+		// The container's health check: the image has no shell and no curl.
+		return true, runReady(os.Getenv)
 	case "stage-binary":
 		// Shell-free distroless init-container helper for backup/restore Jobs.
 		return true, stageBinary(os.Args[2:])
@@ -864,8 +868,7 @@ func dispatchEarlyCommand(cmd string) (handled bool, err error) {
 		if path == "" {
 			return true, fmt.Errorf("audit-key-init requires PROBECTL_WORM_SIGNING_KEY_FILE")
 		}
-		_, _, _, err := audit.ResolveWormSigningKey("", path, true)
-		return true, err
+		return true, auditKeyInit(context.Background(), path, os.Getenv("PROBECTL_AUDIT_WORM_DIR"))
 	case "testsync":
 		// G9: print the test-bundle public key agents verify with.
 		return true, runTestSync(os.Args[2:], os.Getenv, os.Stdout)
@@ -873,11 +876,11 @@ func dispatchEarlyCommand(cmd string) (handled bool, err error) {
 		// G8 (blind test): one existing PostgreSQL to a startable control
 		// plane with this binary alone; it runs the other subcommands itself.
 		return true, runQuickstart(os.Args[2:], os.Stdout)
-	case "serve", "migrate", "audit-retention", "audit-retention-check", "mcp-stdio", "mcp-token", "scim-token", "bootstrap-admin", "agent-ca", "enroll-token", "revoke-agent", "revoke-enroll-token", "register-collector", "replay-deadletter", "envelope-rewrap", "backup-control-state", "sync-cloud-topology":
+	case "serve", "migrate", "audit-retention", "audit-retention-check", "mcp-stdio", "mcp-token", "scim-token", "bootstrap-admin", "agent-ca", "enroll-token", "revoke-agent", "revoke-enroll-token", "register-collector", "replay-deadletter", "envelope-rewrap", "backup-control-state", "metrics-snapshot", "sync-cloud-topology":
 		// fall through to the configured path in run()
 		return false, nil
 	default:
-		return true, fmt.Errorf("unknown command %q (want: serve | migrate | audit-retention | audit-retention-check | audit-key-init | mcp-stdio | mcp-token | scim-token | bootstrap-admin | agent-ca | enroll-token | revoke-agent | revoke-enroll-token | register-collector | replay-deadletter | envelope-rewrap | bgp-analyzer | public-mrt-fetch | testsync | quickstart | gen-cert | stage-binary | stage-credentials | ir-key-install | support-bundle | preflight | backup-seal | backup-open | backup-rewrap | backup-control-state | restore-control-state | sync-cloud-topology | version)", cmd)
+		return true, fmt.Errorf("unknown command %q (want: serve | migrate | audit-retention | audit-retention-check | audit-key-init | mcp-stdio | mcp-token | scim-token | bootstrap-admin | agent-ca | enroll-token | revoke-agent | revoke-enroll-token | register-collector | replay-deadletter | envelope-rewrap | bgp-analyzer | public-mrt-fetch | testsync | quickstart | gen-cert | ready | stage-binary | stage-credentials | ir-key-install | support-bundle | preflight | backup-seal | backup-open | backup-rewrap | backup-control-state | restore-control-state | metrics-snapshot | sync-cloud-topology | version)", cmd)
 	}
 }
 
@@ -958,8 +961,32 @@ func dispatchDBCommand(cmd string, cfg *config.Config, db *store.DB, log *slog.L
 		// fresh-host restore boots with no manual steps and an unchanged
 		// evidence-signing fingerprint.
 		return true, backupControlState(context.Background(), cfg, db)
+	case "metrics-snapshot":
+		return true, metricsSnapshot(context.Background(), cfg, os.Stdout)
 	}
 	return false, nil
+}
+
+// metricsSnapshot has the measurements store copy itself for a backup, while it
+// goes on running, and prints the name of the copy (tsdb.Prometheus.Snapshot).
+func metricsSnapshot(ctx context.Context, cfg *config.Config, out io.Writer) error {
+	auth, err := datastoreBasicAuthFactory(cfg.TSDBMode == "prometheus", cfg.TSDBBasicAuthFile)
+	if err != nil {
+		return fmt.Errorf("tsdb credentials: %w", err)
+	}
+	client, err := datastoreBasicAuthClient(cfg.TSDBMode == "prometheus", cfg.TSDBURL, auth)
+	if err != nil {
+		return fmt.Errorf("tsdb credentials: %w", err)
+	}
+	if cfg.TSDBMode != "prometheus" {
+		return fmt.Errorf("metrics-snapshot: the measurements are in %s mode, which has nothing to copy", cfg.TSDBMode)
+	}
+	name, err := tsdb.NewPrometheusWithClient(cfg.TSDBURL, client).Snapshot(ctx)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintln(out, name)
+	return err
 }
 
 // loadCommandConfig loads what a command needs. Only serve and the stdio MCP

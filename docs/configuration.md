@@ -77,7 +77,10 @@ the feature sections that follow add more.
 | ---------- | ------------ | ---- |
 | `migrate` | applies database migrations | — |
 | `version` | prints the build version and the number of license trust anchors | — |
-| `gen-cert [--if-missing] [dir]` | writes a self-signed `tls.crt`, `tls.key` and `ca.crt` for an HTTPS quickstart. `PROBECTL_CERT_HOSTS` (default `localhost,127.0.0.1`) sets the certificate's host names. Existing output entries are never overwritten. `--if-missing` keeps a complete existing bundle; a partial bundle is always refused. Use a new empty directory for deliberate rotation. Production brings its own CA-issued certificate | — |
+| `ready` | asks the control plane beside it for `/readyz` and exits 0 when it is ready: the health check of its container, whose image has no shell. It trusts exactly the certificate in `PROBECTL_TLS_CERT_FILE` | [Install on one server](server-install.md) |
+| `gen-cert [--if-missing] [dir]` | writes a self-signed `tls.crt`, `tls.key` and `ca.crt` for an HTTPS quickstart. `PROBECTL_CERT_HOSTS` (default `localhost,127.0.0.1`) sets the certificate's host names, and `PROBECTL_CERT_DAYS` (default 365, at most 3650) how long it is valid. Existing output entries are never overwritten. `--if-missing` keeps a complete existing bundle; a partial bundle is always refused. Use a new empty directory for deliberate rotation. Production brings its own CA-issued certificate | — |
+| `gen-cert --renew [--every 12h] [dir]` | makes that bundle with an authority for ten years, whose key it keeps beside it (`ca.key`), and a certificate for 397 days. In the last third of its life, or when `PROBECTL_CERT_HOSTS` changes, it issues a new certificate from the same authority, which the listeners take up without a restart. With `--every` it stays and looks that often. A certificate that somebody else issued has no `ca.key` beside it and is left alone | [Install on one server](server-install.md) |
+| `metrics-snapshot` | has the [Prometheus](glossary.md#prometheus) behind `PROBECTL_TSDB_URL` copy itself while it runs, and prints the name of the copy, a folder under `snapshots/` in its data directory. It needs the admin API | [Install on one server](server-install.md#backup-and-restore) |
 | `stage-binary <destination>` | internal, shell-free helper that the [Helm](glossary.md#helm) backup and restore Jobs run in a distroless init container | — |
 | `agent-ca init\|renew\|export`, `enroll-token`, `revoke-agent` | agent transport and enrollment | [Agent enrollment](agent/enrollment.md) |
 | `scim-token` | System for Cross-domain Identity Management ([SCIM](glossary.md#scim)) provisioning token | [SSO & RBAC](#sso--rbac) |
@@ -144,8 +147,10 @@ HTTPS directly, including behind an ingress.
 | `PROBECTL_THEME_OVERRIDES`          | (none)                                                             | JSON object of deployment-wide design-token overrides, for example `{"--radius-panel":"10px"}`. Only shipped color tokens plus `--radius-control\|panel\|pill` and `--font-sans\|mono\|display` are accepted. A color value must be the bare hue-saturation-lightness (HSL) triplet the stylesheet consumes (`"28 85% 30%"`, optionally `"28 85% 30% / 0.12"`) — a hex or `rgb()` value is refused because the stylesheet reads the token as `hsl(var(--token) / <alpha>)`. Unsafe values, unknown token names, or any set that breaks Web Content Accessibility Guidelines (WCAG) contrast in either shipped theme fails startup. Sets the deployment defaults for all tenants. The fixed probectl attribution has its own styling |
 | `PROBECTL_HSTS_ENABLED`             | `true`                                                             | send `Strict-Transport-Security`             |
 | `PROBECTL_HSTS_MAX_AGE`             | `8760h`                                                            | HSTS `max-age`                               |
-| `PROBECTL_TLS_CERT_FILE`            | (none)                                                            | PEM server certificate; the process serves HTTPS directly when set together with the key |
+| `PROBECTL_TLS_CERT_FILE`            | (none)                                                            | PEM server certificate; the process serves HTTPS directly when set together with the key. A renewed file is taken up within half a minute, without a restart |
 | `PROBECTL_TLS_KEY_FILE`             | (none)                                                            | PEM server private key (set together with the cert)        |
+| `PROBECTL_TLS_INTERNAL_CERT_FILE`   | (none)                                                            | PEM certificate of a second name for the same listener, for the parts of the deployment that reach it as, for example, `control`. Whoever asks for a name of this certificate gets it, everybody else gets the first one |
+| `PROBECTL_TLS_INTERNAL_KEY_FILE`    | (none)                                                            | PEM private key of that certificate (set together with it) |
 | `PROBECTL_PUBLIC_TLS`               | `false`                                                          | tells the app its public origin is TLS so browser cookies are `Secure`. Shipped Helm and Compose paths also serve TLS on the application listener |
 | `PROBECTL_ALLOW_PLAINTEXT_HTTP`     | `false`                                                          | explicit, loud compatibility opt-in for a **non-loopback** plaintext control listener. Shipped Helm and Compose paths leave it false; without TLS files, plaintext + a non-loopback bind refuses to start |
 | `PROBECTL_SECURITY_CONTACT`         | (none)                                                          | your vulnerability-disclosure mailbox; published in the served `/.well-known/security.txt` (when unset, `Contact:` is the probectl `SECURITY.md` URL and a comment tells you to set this key) |
@@ -697,7 +702,7 @@ age of the oldest result, at debug level only; the default log level is `info`,
 so set `PROBECTL_AGENT_LOG_LEVEL=debug` to see them.
 
 ([`buffer.go:21-24`, `:57-91`](../internal/agent/buffer.go),
-[`host.go:312-319`](../internal/agent/host.go),
+[`host.go:315-322`](../internal/agent/host.go),
 [`agent.go:419-489`](../internal/agent/agent.go),
 [`config.go:237-247`, `:597-605`](../internal/agent/config.go).)
 
@@ -919,7 +924,7 @@ A streamed result flows in this order:
 #### The three bus modes
 
 `PROBECTL_BUS_MODE` accepts `memory`, `nats` or `kafka`; the default is
-`memory` ([`config.go:1265`](../internal/config/config.go)). The word
+`memory` ([`config.go:1269`](../internal/config/config.go)). The word
 "lightweight" once covered two of them, which let a deployment end up on a
 transport that loses everything when the process exits. They now have separate
 names: `memory` is the **volatile lightweight** bus (in-process publish and
@@ -947,7 +952,7 @@ instead of reading as a silent publish success. Memory mode stays valid for the
 embedded single-process and test case. For a standalone collector, use a
 durable `nats` or `kafka` bus with `PROBECTL_*_BUS_BROKERS`
 ([`bus.go:365-381`](../internal/bus/bus.go),
-[`builders.go:1633`](../cmd/probectl-control/builders.go)).
+[`builders.go:1660`](../cmd/probectl-control/builders.go)).
 
 In `nats` mode:
 
@@ -1017,7 +1022,7 @@ stores are set by these keys:
 - `PROBECTL_ENDPOINTSTORE_MODE`
 
 Each accepts `memory` (default) or `clickhouse`
-([`config.go:1324-1340`](../internal/config/config.go)).
+([`config.go:1330-1346`](../internal/config/config.go)).
 
 **Every synthetic result, metric series, path, flow, OTLP trace and log, eBPF
 edge and endpoint event is erased on any restart, upgrade, out-of-memory (OOM) kill or
@@ -1027,7 +1032,7 @@ start needs no external dependency. It is a development and test posture, not a
 durable one.
 
 The control plane never runs volatile silently
-([`builders.go:210-240`](../cmd/probectl-control/builders.go)):
+([`builders.go:211-241`](../cmd/probectl-control/builders.go)):
 
 - it logs a `WARN` at boot that names every memory-backed plane;
 - `/readyz` lists them under `volatile_stores` for an authenticated caller. The
@@ -1045,7 +1050,7 @@ For a deployment whose history must survive, configure durable modes: a `nats`
 Production-like profiles (`PROBECTL_DEPLOYMENT_PROFILE` other than `single`)
 **refuse** memory modes outright, with the error `requires durable bus/store
 modes; volatile lightweight modes are not allowed`
-([`config.go:1691-1693`, `:2281-2290`](../internal/config/config.go)).
+([`config.go:1691-1693`, `:2290-2299`](../internal/config/config.go)).
 
 To run volatile on purpose on a development or test single-binary deployment,
 set the acknowledgment below. It records that you understand the trade-off. It
@@ -2088,14 +2093,14 @@ explains the lane and its checks. These control-plane keys bound that history:
 
 The loader reads these at [`public_routing.go`](../internal/config/public_routing.go)
 lines 23-34 and logs them at startup ([`config.go`](../internal/config/config.go)
-lines 2476-2481). A value below its range, or a total below the per-tenant value,
+lines 2485-2490). A value below its range, or a total below the per-tenant value,
 stops startup. Raise the values together for a larger polling workload: the
 collector refuses an over-budget poll and never trims it.
 
 The device-agent YAML keys `counter_memory_bytes` and `counter_work_units`
 bound whole-poll validation on the collector. Each defaults to 2 GiB, `0` selects
 the default, and a negative value is refused with `counter_memory_bytes and
-counter_work_units must be positive` (`config.go` lines 372-379 and 182-186;
+counter_work_units must be positive` (`config.go` lines 376-383 and 190-190;
 [`counter_batch.go`](../internal/device/counter_batch.go) line 26).
 
 #### Device agent variables
@@ -2126,7 +2131,7 @@ counter_work_units must be positive` (`config.go` lines 372-379 and 182-186;
 | `PROBECTL_DEVICE_LOG_LEVEL`      | `info`      | `debug` \| `info` \| `warn` \| `error`                            |
 | `PROBECTL_DEVICE_LOG_FORMAT`     | `json`      | `json` \| `text`                                                  |
 
-(`config.go` lines 144-186 and 261-365; `main.go` line 114.) The quick-start
+(`config.go` lines 148-190 and 265-369; `main.go` line 114.) The quick-start
 interval, sensor and neighbor settings have no effect without
 `PROBECTL_DEVICE_TARGET`.
 
@@ -2134,10 +2139,10 @@ Set `neighbors: true` on an SNMP target (or `collection_overrides.neighbors:
 true` with a profile) to collect the Link Layer Discovery
 Protocol ([LLDP](glossary.md#lldp-and-cdp)) and Cisco Discovery Protocol (CDP)
 neighbor tables. A gNMI target with `neighbors` is refused (`config.go` lines
-453-458). The snapshot size limit, retention, read limit and receipt rules are
+457-462). The snapshot size limit, retention, read limit and receipt rules are
 in [Physical adjacency](device-telemetry.md#physical-adjacency--direct-lldpcdp-evidence).
 Set `physical_inventory: true` on an SNMP target to collect its physical
-components; a gNMI target with it is refused (`config.go` lines 450-452), and the
+components; a gNMI target with it is refused (`config.go` lines 454-456), and the
 collection cadence is in [Physical hardware inventory](device-telemetry.md#physical-hardware-inventory).
 The trap read model keeps 30 days and 10,000 rows per tenant, and no key changes
 either ([Trap read model](device-telemetry.md#snmp-traps--the-read-model)).
@@ -2173,7 +2178,7 @@ loader checks this at startup: the poll logs `snmp dial failed` each cycle
 
 SNMP trap ingestion is opt-in in YAML. A trap-only agent is valid, but
 `traps.sources` must name at least one sender and its credential
-(`config.go` lines 663-687):
+(`config.go` lines 667-691):
 
 ```yaml
 traps:
@@ -2199,7 +2204,7 @@ rules are in [SNMP trap authentication](device-telemetry.md#snmp-trap-authentica
 gNMI always uses TLS with certificate verification, against the system roots or
 a per-device `ca_file`. A `plaintext: true` value is refused with
 `gnmi.plaintext is forbidden; verified TLS is required` (`config.go` line
-460). [gNMI transport security](device-telemetry.md#gnmi-transport-security)
+464). [gNMI transport security](device-telemetry.md#gnmi-transport-security)
 has the channel rules.
 
 #### Console discovery
@@ -2290,7 +2295,7 @@ data into probectl. It is off by default. When it is on, it serves TLS only,
 authenticates every push with a bearer token, and binds the push to that token's
 tenant, on listeners separate from the `/v1` REST API. Setting an address
 without both TLS files stops startup
-([`config.go`](../internal/config/config.go) lines 2068-2070). The listeners,
+([`config.go`](../internal/config/config.go) lines 2077-2079). The listeners,
 the authentication order, the limits and the bus topics are in
 [OTLP exposure](otlp.md).
 
@@ -2300,7 +2305,7 @@ bootstrap use. Static tokens never expire, so each must clear a strength floor
 when the config loads: at least 32 characters and at least 64 bits of Shannon
 entropy. A random secret such as the output of `openssl rand -hex 32` clears
 both. A shorter or repetitive token stops startup, and the error names the
-length or entropy and never the token (`config.go` lines 1820-1851).
+length or entropy and never the token (`config.go` lines 1826-1860).
 
 | Variable                    | Default | Description                                                  |
 | --------------------------- | ------- | ------------------------------------------------------------ |
@@ -2315,7 +2320,7 @@ length or entropy and never the token (`config.go` lines 1820-1851).
 | `PROBECTL_OTLP_FRESHNESS_HMAC_KEY` | (none) | hex-encoded 32-byte key; when set, every OTLP/gRPC and OTLP/HTTP push must carry a signed timestamp and nonce ([freshness](otlp.md#freshness-and-replay-protection)) |
 | `PROBECTL_OTLP_FRESHNESS_WINDOW` | `5m` | accepted clock-skew and replay window for that envelope; must be positive when the key is set |
 
-(`config.go` lines 1333-1335, 1458-1469 and 2071-2073.) A missing, unknown,
+(`config.go` lines 1339-1341, 1464-1475 and 2080-2082.) A missing, unknown,
 revoked or freshness-invalid credential fails that request.
 
 ### Syslog receiver
@@ -2340,7 +2345,7 @@ connections, ends incomplete TLS handshakes after 10 seconds, and closes a
 connection that sends no complete line for five minutes. A sender may reconnect
 after a slot becomes free.
 
-These checks stop startup (`config.go` lines 2159-2183):
+These checks stop startup (`config.go` lines 2168-2192):
 
 - An address, certificate, key or source without the others: the listener needs an
   address, both TLS files and at least one source.
@@ -2358,7 +2363,7 @@ These checks stop startup (`config.go` lines 2159-2183):
 | `PROBECTL_SYSLOG_MAX_LINE_BYTES`   | `65536` | maximum line length; range 0 to 1 MiB, and `0` selects the 64 KiB default |
 | `PROBECTL_SYSLOG_SOURCES`          | (none)  | JSON array of senders, for example `[{"name":"edge-fw","tenant_id":"tenant-a","tls_client_subject":"CN=edge-fw,O=probectl"}]`; a source holds the fields below |
 
-Source fields (`config.go` lines 1144-1154):
+Source fields (`config.go` lines 1148-1158):
 
 | Field | Meaning |
 | --- | --- |
@@ -2402,7 +2407,7 @@ bus telemetry can still be exported.
   `PROBECTL_OTLP_EXPORT_TENANT_ENDPOINTS` is the way to export there. A tenant
   with no configured endpoint is dropped, never forwarded
   ([OTLP exposure](otlp.md#export)). The two keys are mutually exclusive
-  (`config.go` lines 2114-2120).
+  (`config.go` lines 2123-2129).
 
 | Variable                        | Default | Description                                                  |
 | ------------------------------- | ------- | ------------------------------------------------------------ |
@@ -2413,7 +2418,7 @@ bus telemetry can still be exported.
 | `PROBECTL_OTLP_EXPORT_CA_FILE` | (none) | optional PEM trust bundle for the shared HTTPS/gRPC collector; requires the shared endpoint and TLS |
 | `PROBECTL_OTLP_EXPORT_TENANT_ENDPOINTS` | (none) | JSON object of per-tenant targets: `{"<tenant>":{"endpoint":"https://collector.example.com","token":"example-token","protocol":"grpc\|http","insecure":false,"ca_file":"/etc/probectl/collector-ca.pem"}}`. Each tenant exports only to its own collector and can use its own PEM trust bundle |
 
-(`config.go` lines 1458-1462 and 1129-1134.)
+(`config.go` lines 1464-1468 and 1133-1138.)
 
 An explicit `ca_file` replaces system roots for that export target. The file must
 contain a PEM certificate bundle readable at startup; an unreadable or invalid
@@ -2452,7 +2457,7 @@ has the routes, the lookup rules and the tenant checks).
 | `PROBECTL_CMDB_NETBOX_TENANT_MAP` | (none) | JSON object that maps each probectl tenant UUID to its own positive-integer NetBox tenant ID, for example `{"11111111-1111-4111-8111-111111111111":"7"}`. Required for every tenant that uses NetBox correlation; a tenant with no entry gets no NetBox data |
 | `PROBECTL_CMDB_CA_FILE` | (none) | PEM bundle that replaces the system roots when validating the CMDB's server certificate, for a self-hosted NetBox or a ServiceNow endpoint behind a private CA. Needs `PROBECTL_CMDB_PROVIDER`. An unreadable bundle or one with no certificate stops startup. Certificate validation is never disabled |
 
-(`config.go` lines 1381-1394 and 2046-2054; [`cmdb.go`](../internal/config/cmdb.go)
+(`config.go` lines 1387-1400 and 2055-2063; [`cmdb.go`](../internal/config/cmdb.go)
 lines 21-77; [`lookup_budget.go`](../internal/cmdb/lookup_budget.go) lines 95 and
 109.) The map must name canonical tenant UUIDs and distinct IDs: a duplicate key,
 a duplicate NetBox ID, a malformed ID or a map over 1 MiB stops startup with
@@ -3410,14 +3415,14 @@ changes and erasure run as the `probectl` login.
 
 The overlay sets `PROBECTL_DEPLOYMENT_PROFILE=multi-tenant` and
 `PROBECTL_INGEST_STRICT_TENANT_LANES=true`. The config loader refuses that
-profile with a memory mode (`config.go` line 1733), a plaintext ClickHouse or
-Prometheus URL (lines 2010 and 2018), a Postgres `sslmode` that does not verify
-the server certificate (line 2002), or a ClickHouse store without tenant
-scoping and a reader user (lines 2328 and 2331), all in
+profile with a memory mode (`config.go` line 1739), a plaintext ClickHouse or
+Prometheus URL (lines 2019 and 2027), a Postgres `sslmode` that does not verify
+the server certificate (line 2011), or a ClickHouse store without tenant
+scoping and a reader user (lines 2337 and 2340), all in
 [`config.go`](../internal/config/config.go). The overlay never sets
 `PROBECTL_ALLOW_VOLATILE`. The profile also needs a finite audit retention,
 `PROBECTL_AUDIT_WORM_DIR`, a WORM signing key and a SIEM export (`config.go`
-lines 1881-1890). The overlay mounts the `auditworm` volume at
+lines 1890-1899). The overlay mounts the `auditworm` volume at
 `/var/lib/probectl/audit-worm`, points `PROBECTL_WORM_SIGNING_KEY_FILE` at
 `/var/lib/probectl/audit-keys/worm-signing-ed25519.pem` on `auditkeys`, where the
 `audit-key-init` one-shot generates it before the control and retention worker
@@ -3426,14 +3431,17 @@ the IR public keys and read-only WORM storage; it does not receive the session
 HMAC or envelope key. The profile also requires `PROBECTL_SIEM_ENDPOINT` in `.env`
 (`PROBECTL_SIEM_PRESET` defaults to `generic`; `PROBECTL_SIEM_TOKEN` is optional).
 
-The overlay sets `SSL_CERT_FILE=/certs/ca.crt`. Its comment says this adds the
-`certgen` CA to the system roots, so the HTTPS ClickHouse and Prometheus hops
-verify against it while public roots stay trusted for the OIDC provider and the
-SIEM *(unverified: the code path that merges the roots was not read)*.
+The base file sets `SSL_CERT_FILE=/certs/ca.crt` and
+`SSL_CERT_DIR=/etc/ssl/certs:/front` for the control plane. Go reads the file and every
+file of the folders, so three kinds of authority are trusted at once: the `certgen` CA,
+against which the HTTPS ClickHouse and Prometheus hops verify; the public roots of the
+image; and the authority beside your own certificate (`ca.crt` in `PROBECTL_TLS_DIR`),
+which often issued the certificate of your sign-in service too.
 
-The overlay leaves the Prometheus admin API off, so tenant erasure reports
-`MANUAL STEP REQUIRED` while the tenant still has metric series, and finishes once
-they are gone. See [Tenant
+The overlay turns the Prometheus admin API on, so that tenant erasure deletes the
+tenant's metric series and a backup can copy the store while it runs. The API asks for
+the password that only the control plane has, over TLS, and its port is not published.
+With a Prometheus of your own that has it off, erasure reports a manual step: see [Tenant
 offboarding](runbooks/tenant-offboarding.md#prometheus-with-its-admin-api-off).
 
 The one-shots `secrets-init` and `clickhouse-init`, the five required overlay

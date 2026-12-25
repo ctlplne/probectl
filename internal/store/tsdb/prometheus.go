@@ -16,6 +16,7 @@ import (
 	"math"
 	"net/http"
 	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -409,3 +410,40 @@ func (p *Prometheus) write(ctx context.Context, series []Series) error {
 
 // Close is a no-op.
 func (p *Prometheus) Close() error { return nil }
+
+// Snapshot asks the store for a copy of all that it holds and returns the copy's
+// name, a folder under snapshots/ beside its data. The copy shares its files with
+// the store, so it takes a moment and hardly any room. Whoever asked removes it.
+func (p *Prometheus) Snapshot(ctx context.Context) (string, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.base+"/api/v1/admin/tsdb/snapshot", nil)
+	if err != nil {
+		return "", err
+	}
+	resp, err := p.promDo(req)
+	if err != nil {
+		return "", fmt.Errorf("tsdb: snapshot: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	switch resp.StatusCode {
+	case http.StatusOK:
+	case http.StatusNotFound, http.StatusMethodNotAllowed, http.StatusForbidden, http.StatusUnauthorized, http.StatusServiceUnavailable:
+		return "", ErrAdminAPIDisabled
+	default:
+		return "", fmt.Errorf("tsdb: snapshot returned %d", resp.StatusCode)
+	}
+	var answer struct {
+		Data struct {
+			Name string `json:"name"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&answer); err != nil {
+		return "", fmt.Errorf("tsdb: snapshot: %w", err)
+	}
+	// The name becomes part of a path in the hands of a backup.
+	if !snapshotNameRE.MatchString(answer.Data.Name) {
+		return "", errors.New("tsdb: snapshot: the store returned no usable name")
+	}
+	return answer.Data.Name, nil
+}
+
+var snapshotNameRE = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z_-]*$`)

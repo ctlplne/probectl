@@ -261,6 +261,14 @@ func CAInitialized(ctx context.Context, pool *pgxpool.Pool) (bool, error) {
 }
 
 func InitCA(ctx context.Context, pool *pgxpool.Pool) (rootKeyPEM []byte, err error) {
+	return InitCAFor(ctx, pool, 1)
+}
+
+// InitCAFor is InitCA with an issuing intermediate that lives for years. One year
+// is right where somebody holds the root key offline and renews with it. An
+// installation that nobody looks after has nobody to do that: its agents would
+// all stop on one day (DPR-177).
+func InitCAFor(ctx context.Context, pool *pgxpool.Pool, years int) (rootKeyPEM []byte, err error) {
 	cas := store.NewAgentCA(pool)
 	if _, _, err := cas.Load(ctx, "root"); err == nil {
 		return nil, fmt.Errorf("enroll: agent CA already initialized (refusing to overwrite the trust root)")
@@ -271,7 +279,7 @@ func InitCA(ctx context.Context, pool *pgxpool.Pool) (rootKeyPEM []byte, err err
 	if err != nil {
 		return nil, err
 	}
-	inter, err := root.IssueIntermediate(interCN, 365*24*time.Hour)
+	inter, err := root.IssueIntermediate(interCN, time.Duration(years)*365*24*time.Hour)
 	if err != nil {
 		return nil, err
 	}

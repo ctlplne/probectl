@@ -138,6 +138,10 @@ type Config struct {
 	HSTSMaxAge  time.Duration
 	TLSCertFile string
 	TLSKeyFile  string
+	// The parts of a deployment reach the API under a name of their own, which a
+	// company's certificate does not carry. Whoever asks for a name of this one gets it.
+	TLSInternalCertFile string
+	TLSInternalKeyFile  string
 
 	// Envelope encryption (at rest). Optional; consumed by sensitive-column
 	// owners from S18. EnvelopeKey is a base64-encoded 32-byte KEK.
@@ -1307,6 +1311,8 @@ func loadCoreRuntimeConfig(l *loader, cfg *Config) {
 	cfg.HSTSMaxAge = l.dur("PROBECTL_HSTS_MAX_AGE", 365*24*time.Hour)
 	cfg.TLSCertFile = l.str("PROBECTL_TLS_CERT_FILE", "")
 	cfg.TLSKeyFile = l.str("PROBECTL_TLS_KEY_FILE", "")
+	cfg.TLSInternalCertFile = l.str("PROBECTL_TLS_INTERNAL_CERT_FILE", "")
+	cfg.TLSInternalKeyFile = l.str("PROBECTL_TLS_INTERNAL_KEY_FILE", "")
 	cfg.EnvelopeKey = l.str("PROBECTL_ENVELOPE_KEY", "")
 	cfg.EnvelopeKeyID = l.str("PROBECTL_ENVELOPE_KEY_ID", "dev")
 	cfg.EnvelopeOpenerKeys = l.str("PROBECTL_ENVELOPE_OPENER_KEYS", "")
@@ -1831,6 +1837,9 @@ func validateConfig(l *loader, cfg *Config) {
 	validateOTLPTokenStrength(l, cfg)
 	if (cfg.TLSCertFile == "") != (cfg.TLSKeyFile == "") {
 		l.errf("PROBECTL_TLS_CERT_FILE and PROBECTL_TLS_KEY_FILE must be set together")
+	}
+	if (cfg.TLSInternalCertFile == "") != (cfg.TLSInternalKeyFile == "") || (cfg.TLSInternalCertFile != "" && cfg.TLSCertFile == "") {
+		l.errf("PROBECTL_TLS_INTERNAL_CERT_FILE and PROBECTL_TLS_INTERNAL_KEY_FILE must be set together, beside PROBECTL_TLS_CERT_FILE")
 	}
 	if !l.oneShot && productionSessionCookiesEnabled(cfg) && len(cfg.SessionHMACKey) != crypto.KeySize {
 		l.errf("PROBECTL_SESSION_HMAC_KEY is required and must be exactly %d bytes (%d hex chars) for production session-cookie deployments (%s)", crypto.KeySize, crypto.KeySize*2, sessionHMACRequirementReason(cfg))

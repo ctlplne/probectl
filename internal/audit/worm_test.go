@@ -1395,3 +1395,43 @@ func TestWormDetectsPurgeGap(t *testing.T) {
 		t.Fatalf("purged source wrote %d WORM objects, want 0", store.Len())
 	}
 }
+
+// The retention worker reads the export and may not write to it. On a new installation it starts before anything
+// was exported, and the control plane waits for it: without the key in place, neither would ever start.
+func TestWormPublicKeyIsThereForAReaderThatMayNotWrite(t *testing.T) {
+	ctx := context.Background()
+	store, err := objectstore.NewFS(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	priv, pub, err := crypto.GenerateEd25519KeyPEM()
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader := func() error {
+		w, err := NewWormExporter(func(context.Context, int64, int) ([]Event, error) { return nil, nil },
+			&failingPutStore{Store: store, failing: true}, priv, pub, testLog())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return w.publishPublicKey(ctx)
+	}
+	if reader() == nil {
+		t.Fatal("the reader starts without the key, so this test proves nothing")
+	}
+	for range 2 { // every start does it again
+		if err := PublishWormPublicKey(ctx, store, priv, pub); err != nil {
+			t.Fatal(err)
+		}
+		if err := reader(); err != nil {
+			t.Fatalf("a reader that may not write cannot start on a new installation: %v", err)
+		}
+	}
+	otherPriv, otherPub, err := crypto.GenerateEd25519KeyPEM()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := PublishWormPublicKey(ctx, store, otherPriv, otherPub); err == nil {
+		t.Fatal("another key replaced the one that signed the export")
+	}
+}

@@ -7,12 +7,18 @@
 package main
 
 import (
+	"context"
+	"encoding/pem"
 	"errors"
+	"flag"
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/ctlplne/probectl/internal/crypto"
@@ -25,67 +31,204 @@ import (
 // CA-issued certificate.
 //
 //	probectl-control gen-cert [--if-missing] [dir] # default dir: current directory
-//	PROBECTL_CERT_HOSTS=host1,host2 ...             # SANs (default: localhost,127.0.0.1)
+//	probectl-control gen-cert --renew [dir]        # makes it if missing, renews it when it is time
+//	probectl-control gen-cert --renew --every 12h  # stays, and looks that often
+//	PROBECTL_CERT_HOSTS=host1,host2 ...            # SANs (default: localhost,127.0.0.1)
+//	PROBECTL_CERT_DAYS=3650                        # how long it is valid (default: 365)
+//
+// With --renew the authority's key stays in the directory too (ca.key, 0600), so
+// that a new certificate comes from the same authority and everybody who trusts
+// ca.crt goes on trusting the server. A certificate that somebody else issued has
+// no ca.key beside it, and is left alone.
 func genCert(args []string) error {
-	ifMissing := false
-	if len(args) > 0 && args[0] == "--if-missing" {
-		ifMissing = true
-		args = args[1:]
+	fs := flag.NewFlagSet("gen-cert", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	ifMissing := fs.Bool("if-missing", false, "")
+	renew := fs.Bool("renew", false, "")
+	every := fs.Duration("every", 0, "")
+	if err := fs.Parse(args); err != nil || fs.NArg() > 1 || *every < 0 || (*every > 0 && !*renew) {
+		return fmt.Errorf("usage: probectl-control gen-cert [--if-missing | --renew [--every 12h]] [dir]")
 	}
-	if len(args) > 1 || (len(args) == 1 && strings.HasPrefix(args[0], "-")) {
-		return fmt.Errorf("usage: probectl-control gen-cert [--if-missing] [dir]")
+	dir := "."
+	if fs.Arg(0) != "" {
+		dir = fs.Arg(0)
+	}
+	hosts := []string{"localhost", "127.0.0.1"}
+	if env := strings.TrimSpace(os.Getenv("PROBECTL_CERT_HOSTS")); env != "" {
+		hosts = splitTrim(env)
+	}
+	if *renew {
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+		defer stop()
+		return keepCertRenewed(ctx, dir, hosts, *every, os.Stdout)
+	}
+	days := 365
+	if env := strings.TrimSpace(os.Getenv("PROBECTL_CERT_DAYS")); env != "" {
+		n, err := strconv.Atoi(env)
+		if err != nil || n < 1 || n > 3650 {
+			return fmt.Errorf("PROBECTL_CERT_DAYS must be a number of days from 1 to 3650, not %q", env)
+		}
+		days = n
 	}
 
-	dir := "."
-	if len(args) > 0 && args[0] != "" {
-		dir = args[0]
-	}
 	complete, err := certBundleComplete(dir)
 	if err != nil {
 		return err
 	}
 	if complete {
-		if ifMissing {
+		if *ifMissing {
 			fmt.Fprintf(os.Stdout, "kept existing tls.crt, tls.key, ca.crt in %s\n", dir)
 			return nil
 		}
 		return fmt.Errorf("certificate bundle in %s already exists; move it to a new directory for deliberate rotation", dir)
 	}
 
-	hosts := []string{"localhost", "127.0.0.1"}
-	if env := strings.TrimSpace(os.Getenv("PROBECTL_CERT_HOSTS")); env != "" {
-		hosts = splitTrim(env)
-	}
-
-	const ttl = 365 * 24 * time.Hour
+	ttl := time.Duration(days) * 24 * time.Hour
 	ca, err := crypto.GenerateCA("probectl quickstart CA", ttl)
 	if err != nil {
 		return fmt.Errorf("generate CA: %w", err)
 	}
+	if err := writeCertBundle(dir, ca, hosts, ttl, false); err != nil {
+		return err
+	}
+	fmt.Fprintf(os.Stdout, "wrote tls.crt, tls.key, ca.crt to %s (SANs: %s; valid %dd)\n", dir, strings.Join(hosts, ","), days)
+	return nil
+}
+
+// writeCertBundle issues a server certificate and writes it with its authority into
+// a directory that has none, and with keepKey the authority's key too.
+func writeCertBundle(dir string, ca *crypto.CA, hosts []string, ttl time.Duration, keepKey bool) error {
 	certPEM, keyPEM, err := ca.IssueServerCert("probectl", hosts, ttl)
 	if err != nil {
 		return fmt.Errorf("issue server cert: %w", err)
 	}
-
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return fmt.Errorf("create %s: %w", dir, err)
 	}
-	files := []struct {
+	type certFile struct {
 		name string
 		data []byte
 		mode os.FileMode
-	}{
-		{"tls.crt", certPEM, 0o644},
-		{"tls.key", keyPEM, 0o600},
-		{"ca.crt", ca.CertPEM(), 0o644},
+	}
+	files := []certFile{{"tls.crt", certPEM, 0o644}, {"tls.key", keyPEM, 0o600}, {"ca.crt", ca.CertPEM(), 0o644}}
+	if keepKey {
+		caKey, err := ca.KeyPEM()
+		if err != nil {
+			return err
+		}
+		files = append([]certFile{{certAuthorityKey, caKey, 0o600}}, files...)
 	}
 	for _, f := range files {
 		if err := writeNewCertFile(filepath.Join(dir, f.name), f.data, f.mode); err != nil {
 			return fmt.Errorf("write %s: %w", f.name, err)
 		}
 	}
-	fmt.Fprintf(os.Stdout, "wrote tls.crt, tls.key, ca.crt to %s (SANs: %s; valid 365d)\n", dir, strings.Join(hosts, ","))
 	return nil
+}
+
+const (
+	certAuthorityKey = "ca.key"
+	// Apple's systems refuse a server certificate that is valid for more than 825 days,
+	// also from an authority that the user trusts.
+	renewedCertTTL = 397 * 24 * time.Hour
+	renewedCATTL   = 10 * 365 * 24 * time.Hour
+)
+
+// keepCertRenewed makes the bundle if there is none. If the certificate is in the last
+// third of its life or lacks one of hosts, it issues a new one from the same authority,
+// which the listeners take up by themselves. With every it stays and looks again.
+func keepCertRenewed(ctx context.Context, dir string, hosts []string, every time.Duration, out io.Writer) error {
+	for {
+		if err := renewCert(dir, hosts, time.Now(), out); err != nil || every == 0 {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(every):
+		}
+	}
+}
+
+func renewCert(dir string, hosts []string, now time.Time, out io.Writer) error {
+	complete, err := certBundleComplete(dir)
+	if err != nil {
+		return err
+	}
+	if !complete {
+		ca, err := crypto.GenerateCA("probectl on "+hosts[0], renewedCATTL)
+		if err != nil {
+			return fmt.Errorf("generate CA: %w", err)
+		}
+		if err := writeCertBundle(dir, ca, hosts, renewedCertTTL, true); err != nil {
+			return err
+		}
+		fmt.Fprintf(out, "wrote a certificate for %s and its authority to %s\n", strings.Join(hosts, ", "), dir)
+		return nil
+	}
+	caKey, err := os.ReadFile(filepath.Join(dir, certAuthorityKey))
+	if errors.Is(err, os.ErrNotExist) {
+		fmt.Fprintf(out, "the certificate in %s comes from another authority, which renews it\n", dir)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	caPEM, err := os.ReadFile(filepath.Join(dir, "ca.crt"))
+	if err != nil {
+		return err
+	}
+	leafPEM, err := os.ReadFile(filepath.Join(dir, "tls.crt"))
+	if err != nil {
+		return err
+	}
+	due, err := certRenewalDue(leafPEM, hosts, now)
+	if err != nil || !due {
+		return err
+	}
+	ca, err := crypto.LoadCA(caPEM, caKey)
+	if err != nil {
+		return err
+	}
+	certPEM, keyPEM, err := ca.IssueServerCert("probectl", hosts, renewedCertTTL)
+	if err != nil {
+		return fmt.Errorf("issue server cert: %w", err)
+	}
+	// The listeners go on with the old pair until both files are there.
+	for _, f := range []struct {
+		name string
+		data []byte
+		mode os.FileMode
+	}{{"tls.key", keyPEM, 0o600}, {"tls.crt", certPEM, 0o644}} {
+		path := filepath.Join(dir, f.name)
+		_ = os.Remove(path + ".new") // of a renewal that was cut off
+		if err := writeNewCertFile(path+".new", f.data, f.mode); err != nil {
+			return fmt.Errorf("write %s: %w", f.name, err)
+		}
+		if err := os.Rename(path+".new", path); err != nil {
+			return err
+		}
+	}
+	fmt.Fprintf(out, "renewed the certificate for %s\n", strings.Join(hosts, ", "))
+	return nil
+}
+
+// certRenewalDue says whether a certificate has used two thirds of its life, or is not for one of hosts.
+func certRenewalDue(leafPEM []byte, hosts []string, now time.Time) (bool, error) {
+	block, _ := pem.Decode(leafPEM)
+	if block == nil {
+		return false, errors.New("tls.crt holds no certificate")
+	}
+	leaf, err := crypto.ParseCertificate(block.Bytes)
+	if err != nil {
+		return false, err
+	}
+	for _, host := range hosts {
+		if leaf.VerifyHostname(host) != nil {
+			return true, nil
+		}
+	}
+	return leaf.NotAfter.Sub(now) < leaf.NotAfter.Sub(leaf.NotBefore)/3, nil
 }
 
 // O_EXCL is the final fence after the bundle preflight: a concurrent creator

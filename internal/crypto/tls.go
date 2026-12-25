@@ -72,14 +72,15 @@ func hardenedServerTLS() *tls.Config {
 
 // ServerTLSConfig builds the hardened server TLS config from a cert/key pair
 // (no client auth) — the ONE config every probectl HTTPS listener uses
-// (API, OTLP, MCP; WIRE-005): TLS 1.3 floor.
+// (API, OTLP, MCP; WIRE-005): TLS 1.3 floor. A certificate that is renewed on
+// disk is taken up without a restart (serverKeyPair).
 func ServerTLSConfig(certFile, keyFile string) (*tls.Config, error) {
-	cert, err := tls.LoadX509KeyPair(certFile, keyFile)
+	pair, err := newServerKeyPair(certFile, keyFile)
 	if err != nil {
-		return nil, fmt.Errorf("crypto: load server keypair: %w", err)
+		return nil, err
 	}
 	cfg := hardenedServerTLS()
-	cfg.Certificates = []tls.Certificate{cert}
+	cfg.GetCertificate = pair.GetCertificate
 	return cfg, nil
 }
 

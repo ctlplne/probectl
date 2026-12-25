@@ -260,3 +260,18 @@ func runAuditRetention(ctx context.Context, cfg auditMaintenanceConfig, pool *pg
 		}
 	}
 }
+
+// auditKeyInit makes the signing key of the write-once audit export, once, and
+// puts its public half beside the export. The retention worker may only read
+// there, and starts before anybody else writes.
+func auditKeyInit(ctx context.Context, keyFile, wormDir string) error {
+	priv, pub, _, err := audit.ResolveWormSigningKey("", keyFile, true)
+	if err != nil || wormDir == "" {
+		return err
+	}
+	objects, err := objectstore.NewFS(wormDir)
+	if err != nil {
+		return fmt.Errorf("audit-key-init: %w", err)
+	}
+	return audit.PublishWormPublicKey(ctx, objects, priv, pub)
+}

@@ -876,6 +876,11 @@ func (s *Server) Run(ctx context.Context) error {
 		if err := crypto.ConfigureServerTLS(s.http, s.cfg.TLSCertFile, s.cfg.TLSKeyFile); err != nil {
 			return fmt.Errorf("configure tls: %w", err)
 		}
+		if s.cfg.TLSInternalCertFile != "" {
+			if err := crypto.AddServerCertificate(s.http.TLSConfig, s.cfg.TLSInternalCertFile, s.cfg.TLSInternalKeyFile); err != nil {
+				return fmt.Errorf("configure the internal certificate: %w", err)
+			}
+		}
 	}
 
 	// AI-01: a background janitor releases A2A broker/mesh state whose agents

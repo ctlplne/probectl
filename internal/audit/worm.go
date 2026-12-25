@@ -570,6 +570,33 @@ func validateProviderSource(events []Event, lastSeq int64, anchorHash string) er
 	return nil
 }
 
+// PublishWormPublicKey puts the public half of the signing key into the store,
+// for whoever reads it and may not write to it. The retention worker is one: on a
+// new installation it starts before anything was exported, and it holds up the
+// control plane, which would otherwise be the first to write there.
+func PublishWormPublicKey(ctx context.Context, objects objectstore.Store, privPEM, pubPEM []byte) error {
+	w, err := NewWormExporter(func(context.Context, int64, int) ([]Event, error) { return nil, nil }, objects, privPEM, pubPEM, nil)
+	if err != nil {
+		return err
+	}
+	return w.publishPublicKey(ctx)
+}
+
+// publishPublicKey repairs a store that has every segment and signature durably
+// written and lacks only the signing.pub companion, as a legacy export or a new
+// installation does. It verifies the complete chain strictly with the configured
+// key first. In particular, allowMissingPublicKey does not make an unsigned tail
+// acceptable.
+func (w *WormExporter) publishPublicKey(ctx context.Context) error {
+	if _, _, err := w.scanWORMChainWithOptions(ctx, false, true, nil); err != nil {
+		return fmt.Errorf("verify provider WORM artifacts before public-key repair: %w", err)
+	}
+	if err := w.ensurePublicKey(ctx); err != nil {
+		return fmt.Errorf("repair provider WORM public key for SQL reconciliation: %w", err)
+	}
+	return nil
+}
+
 func (w *WormExporter) ensurePublicKey(ctx context.Context) error {
 	const key = wormPrefix + "signing.pub"
 	pub, err := w.objects.GetLimited(ctx, key, maxWORMPublicKeyBytes)
@@ -842,16 +869,8 @@ func (w *WormExporter) ReconcileProviderHead(
 	if w == nil || pool == nil {
 		return fmt.Errorf("audit: reconcile provider WORM head requires exporter and database")
 	}
-	// A legacy export can have every segment and signature durably written but
-	// be missing only the signing.pub companion. Verify that complete chain
-	// strictly with the configured key before repairing the public-key object.
-	// In particular, allowMissingPublicKey does not make an unsigned tail
-	// acceptable.
-	if _, _, err := w.scanWORMChainWithOptions(ctx, false, true, nil); err != nil {
-		return fmt.Errorf("verify provider WORM artifacts before public-key repair: %w", err)
-	}
-	if err := w.ensurePublicKey(ctx); err != nil {
-		return fmt.Errorf("repair provider WORM public key for SQL reconciliation: %w", err)
+	if err := w.publishPublicKey(ctx); err != nil {
+		return err
 	}
 	wormSeq, wormHash, err := w.scanWORMChain(ctx, false)
 	if err != nil {

@@ -9,6 +9,9 @@ package tsdb
 import (
 	"context"
 	"errors"
+	"io"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 )
 
@@ -201,5 +204,38 @@ func TestMemoryDeleteTenant(t *testing.T) {
 	}
 	if n, _ := m.DeleteTenant(ctx, "tnB"); n != 1 {
 		t.Fatalf("tenant B must have survived: %d", n)
+	}
+}
+
+// The name of a copy becomes part of a path that a backup reads and removes, so it has to be a plain name.
+func TestPrometheusSnapshot(t *testing.T) {
+	for _, step := range []struct {
+		name, answer string
+		status       int
+		want         string
+	}{
+		{"a copy", `{"status":"success","data":{"name":"20261225T140000Z-6e3f"}}`, http.StatusOK, "20261225T140000Z-6e3f"},
+		{"a path", `{"status":"success","data":{"name":"../../etc"}}`, http.StatusOK, ""},
+		{"no name", `{"status":"success","data":{}}`, http.StatusOK, ""},
+		{"admin interface off", `{"status":"error"}`, http.StatusServiceUnavailable, ""},
+		{"an error", `oops`, http.StatusInternalServerError, ""},
+	} {
+		t.Run(step.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != http.MethodPost || r.URL.Path != "/api/v1/admin/tsdb/snapshot" {
+					t.Errorf("asked %s %s", r.Method, r.URL.Path)
+				}
+				w.WriteHeader(step.status)
+				_, _ = io.WriteString(w, step.answer)
+			}))
+			defer srv.Close()
+			got, err := NewPrometheus(srv.URL).Snapshot(context.Background())
+			if got != step.want || (err == nil) != (step.want != "") {
+				t.Fatalf("got %q, %v", got, err)
+			}
+			if step.status == http.StatusServiceUnavailable && !errors.Is(err, ErrAdminAPIDisabled) {
+				t.Fatalf("the reason has to name the setting: %v", err)
+			}
+		})
 	}
 }

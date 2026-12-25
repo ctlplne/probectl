@@ -1009,6 +1009,21 @@ func TestRefreshAdoptsARenewedIntermediateWithoutAReload(t *testing.T) {
 	if _, err := pool.Exec(ctx, `DELETE FROM agent_ca`); err != nil {
 		t.Fatalf("clear agent CA for a fresh hierarchy: %v", err)
 	}
+	// An installation that nobody looks after gets an authority for as long as it may run:
+	// with the usual year, all its agents would stop on one day.
+	if _, err := enroll.InitCAFor(ctx, pool, 10); err != nil {
+		t.Fatalf("init an agent CA for ten years: %v", err)
+	}
+	long, err := enroll.Load(ctx, pool, nil)
+	if err != nil {
+		t.Fatalf("load the ten-year hierarchy: %v", err)
+	}
+	if _, until := long.IssuingWindow(); time.Until(until) < 9*365*24*time.Hour {
+		t.Fatalf("an authority for ten years issues until %s only", until)
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM agent_ca`); err != nil {
+		t.Fatalf("clear agent CA again: %v", err)
+	}
 	rootKey, err := enroll.InitCA(ctx, pool)
 	if err != nil {
 		t.Fatalf("init a fresh agent CA: %v", err)
