@@ -49,8 +49,9 @@ export function CardHeader({
     >
       {/* grow + an explicit basis, not min-w-0 alone: with a shrink-0 action
           group beside it, a heading that may shrink to nothing never forces a
-          wrap, so flex squeezed the title instead of moving the actions. */}
-      <div className="w-full min-w-0 grow basis-56 space-y-1 sm:w-auto" data-card-heading>
+          wrap, so flex squeezed the title instead of moving the actions. From sm
+          up only: in a column a basis is a height, and left a gap on a phone. */}
+      <div className="w-full min-w-0 space-y-1 sm:w-auto sm:grow sm:basis-56" data-card-heading>
         <h2 className="text-title font-semibold tracking-snug text-card-foreground">{title}</h2>
         {description ? <p className="text-data text-muted-foreground">{description}</p> : null}
       </div>
