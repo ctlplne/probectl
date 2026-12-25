@@ -127,14 +127,19 @@ about 3 GB of free disk, and work on macOS, on Linux and on Windows inside WSL 2
 what you are looking at and what to try first. In a checkout, `./scripts/trial.sh`
 builds the same from the code, which can take 10 minutes or more the first time.
 
-**Install it in your own company.** Start at
+**Run it in your own company, on one server.** Two commands and four questions: a name,
+a certificate, a way to sign in, and your address. It keeps its data, renews its
+certificate, takes flow records from your routers and backs itself up into one file.
+[Install on one server](docs/server-install.md).
+
+**Run it in your own company, across many sites.** Start at
 [Install probectl: start here](docs/ops/install-front-door.md). One signed
 deployment bundle and the command `probectl install` deploy the control plane
 and the sensors, wave by wave, with a person approving each wave. Download the
 bundle from the [latest release](https://github.com/ctlplne/probectl/releases/latest).
 Manual procedures are in [Advanced operations](docs/advanced-operations.md).
 
-**Run a production-shaped control plane.** Follow [Install](docs/install.md)
+**Put a control plane together yourself.** Follow [Install](docs/install.md)
 for the [HTTPS](docs/glossary.md#tls) Compose stack, real certificates and [Kubernetes](docs/glossary.md#kubernetes) with [Helm](docs/glossary.md#helm). Pin a
 version tag or digest for images: `ghcr.io/ctlplne/probectl-*:latest` is a
 mutable pointer that follows the newest release.

@@ -41,5 +41,5 @@ Only this computer can reach it, and it sends nothing about you or your network 
 More: https://docs.probectl.com/getting-started
 EOF
 # macOS adds its own files to an archive unless told not to.
-COPYFILE_DISABLE=1 tar -czf "$out" -C "$work" probectl-trial
+COPYFILE_DISABLE=1 tar --no-xattrs -czf "$out" -C "$work" probectl-trial
 echo "trial_bundle: $out, $(wc -c < "$out" | tr -d ' ') bytes, for release ${version#v}"

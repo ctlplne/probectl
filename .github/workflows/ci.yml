@@ -1453,6 +1453,52 @@ jobs:
           PROBECTL_E2E_IMAGE: probectl/probectl-control:e2e
         run: make e2e-kubernetes
 
+  one-server:
+    needs: build-images
+    name: one-server (docs/server-install.md, from an empty computer to a restore)
+    # What a visitor's server runs (probectl-server.tar.gz, scripts/server.sh), on the
+    # images of this build: start, sign-in, an agent, a router's flow records, a
+    # restart, a backup, the loss of everything, a restore, and a company's
+    # certificate that is renewed while it runs. It is also the one place where the
+    # durable production stack of deploy/compose really starts. Two faults that kept
+    # it from starting at all went unseen while its files were only rendered.
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+      - name: Load the images of this build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          for component in probectl-control probectl-flow-agent probectl-device-agent probectl-agent probectl; do
+            python3 scripts/ci_image.py download --component "$component" \
+              --destination "$RUNNER_TEMP/$component-image"
+            python3 scripts/ci_image.py load --docker "$RUNNER_TEMP/$component-image/image.tar" \
+              --receipt "$RUNNER_TEMP/$component-image/image-proof.json" \
+              --component "$component" --edition core --tag "probectl/$component:e2e" \
+              --output "artifacts/image-consumer/one-server-$component.json"
+            rm -rf "$RUNNER_TEMP/$component-image"
+          done
+      - name: Take one server through its life
+        env:
+          PROBECTL_IMAGE: probectl/probectl-control:e2e
+          PROBECTL_FLOW_IMAGE: probectl/probectl-flow-agent:e2e
+          PROBECTL_DEVICE_IMAGE: probectl/probectl-device-agent:e2e
+          PROBECTL_CLI_IMAGE: probectl/probectl:e2e
+          DRILL_AGENT_IMAGE: probectl/probectl-agent:e2e
+        run: |
+          set -euo pipefail
+          bash scripts/server_bundle.sh "$(cat VERSION)" "$RUNNER_TEMP/probectl-server.tar.gz"
+          tar -xzf "$RUNNER_TEMP/probectl-server.tar.gz" -C "$RUNNER_TEMP"
+          bash scripts/one_server_drill.sh "$RUNNER_TEMP/probectl-server"
+
   trial:
     needs: build-images
     name: trial (what the homepage tells a visitor to do, on the images of this build)
@@ -3440,6 +3486,7 @@ jobs:
       - e2e
       - e2e-fips
       - kubernetes-rollout
+      - one-server
       - trial
       - first-data
       - cross-tenant-isolation

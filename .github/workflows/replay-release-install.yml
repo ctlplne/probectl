@@ -6,7 +6,8 @@ name: replay-release-install
 # release's. The airgap-lab job does the same with the amd64 air-gap bundle on
 # this x86 runner: control plane loaded from the bundle's image archive, a
 # rollout with injected failures, all on a network with no route out. The trial
-# job does what the homepage tells a visitor to do, on a machine that has nothing.
+# job does what the homepage tells a visitor to do, on a machine that has nothing,
+# and the one-server job takes the download for a server through its whole life.
 on:
   workflow_dispatch:
     inputs:
@@ -71,6 +72,24 @@ jobs:
           curl -fsSL "https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/probectl-trial.tar.gz" | tar xz -C "$RUNNER_TEMP"
           test "$(cat "$RUNNER_TEMP/probectl-trial/deploy/compose/release")" = "${RELEASE_TAG#v}"
           bash scripts/trial_drill.sh "$RUNNER_TEMP/probectl-trial"
+
+  one-server:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - name: Take the published server download through its life
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          curl -fsSL "https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/probectl-server.tar.gz" | tar xz -C "$RUNNER_TEMP"
+          test "$(cat "$RUNNER_TEMP/probectl-server/deploy/compose/release")" = "${RELEASE_TAG#v}"
+          bash scripts/one_server_drill.sh "$RUNNER_TEMP/probectl-server"
 
   airgap-lab:
     runs-on: ubuntu-latest

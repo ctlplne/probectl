@@ -51,6 +51,9 @@ export NATS_PASSWORD=ci-render-only PROMETHEUS_CONTROL_PASSWORD=ci-render-only
 export CLICKHOUSE_ADMIN_PASSWORD=ci-render-only CLICKHOUSE_CONTROL_PASSWORD=ci-render-only
 export CLICKHOUSE_READER_PASSWORD=ci-render-only
 export PROBECTL_SIEM_ENDPOINT="https://siem.ci-render-only.example/ingest"
+# server.yml: scripts/server.sh asks for the name and makes the key.
+export PROBECTL_SERVER_NAME="probectl.ci-render-only.example" PROBECTL_TLS_HOSTS="probectl.ci-render-only.example"
+export PROBECTL_ENVELOPE_KEY="ci-render-only"
 cd "$(dirname "$0")/../deploy/compose"
 # Overlays are validated MERGED with the base they extend (each file's
 # header documents the `-f <base> -f <overlay>` invocation): they
@@ -62,6 +65,8 @@ base_of() {
     # The trial is never started from fewer files than these: scripts/trial.sh names the same ones.
     trial.yml) echo eval.yml eval-synthetic.yml eval-sso.yml ;;
     trial-samples.yml) echo eval.yml eval-synthetic.yml eval-sso.yml trial.yml ;;
+    # The same for one server, which scripts/server.sh starts.
+    server.yml) echo probectl.yml probectl.prod.yml agents.yml ;;
     license.yml | dex-demo.yml | provider.yml | agents.yml | probectl.prod.yml) echo probectl.yml ;;
   esac
 }
@@ -73,7 +78,7 @@ for f in *.yml; do
   base="$(base_of "$f")"
   if [ -n "$base" ]; then
     echo "rendering $base + $f (overlay)"
-    # shellcheck disable=SC2046,SC2086 # a base is one or two file names
+    # shellcheck disable=SC2046,SC2086 # a base is one or more file names
     docker compose $(printf -- '-f %s ' $base) -f "$f" config >/dev/null
   else
     echo "rendering $f"

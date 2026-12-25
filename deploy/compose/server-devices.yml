@@ -1,0 +1,16 @@
+# The device collector of one server (deploy/compose/server.yml). Nothing needs
+# editing here: scan for devices in the console and add them there (Planes,
+# Device). What it signs in to them with: ./server.sh device-login
+apiVersion: probectl.io/device-agent/v1
+tenant_id: "00000000-0000-0000-0000-000000000001"
+
+bus:
+  mode: nats
+  brokers: ["tls://nats:4222"]
+  namespace: t-default
+
+discovery:
+  enabled: true
+  api_url: https://control:8443
+  ca_file: /certs/ca.crt
+  token_file: /run/collectors/devices

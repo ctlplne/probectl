@@ -131,7 +131,7 @@ func TestEveryImageScanBlocks(t *testing.T) {
 func TestImageWorkWaitsForExistingEarlyBuilds(t *testing.T) {
 	ci := readWorkflow(t, "ci.yml")
 	needs := jobNeeds(t, ci)
-	for _, job := range []string{"build-images", "image-scan", "e2e", "kubernetes-rollout", "trial"} {
+	for _, job := range []string{"build-images", "image-scan", "e2e", "kubernetes-rollout", "one-server", "trial"} {
 		for _, prerequisite := range []string{"no-devauth-in-release", "web-build"} {
 			if !gatesOn(job, prerequisite, needs, map[string]bool{}) {
 				t.Errorf("%s can start before existing %s compile checks", job, prerequisite)

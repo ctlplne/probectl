@@ -7,6 +7,7 @@
       "items": [
         { "route": "readme", "label": "What probectl is" },
         { "route": "architecture", "label": "How probectl is built" },
+        { "route": "server-install", "label": "Install on one server" },
         { "route": "ops/install-front-door", "label": "Install probectl: start here" },
         { "route": "getting-started", "label": "Evaluate: first data in minutes" },
         { "route": "getting-started-from-source", "label": "Build from source" },

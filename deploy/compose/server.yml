@@ -1,0 +1,201 @@
+# SPDX-License-Identifier: BUSL-1.1
+#
+# probectl on one server, for one organization: what scripts/server.sh starts.
+# It goes on top of the durable production stack and the agent listener, so it
+# is that stack, with the choices that one organization has already made:
+#
+#   docker compose --env-file deploy/compose/.env -f deploy/compose/probectl.yml \
+#     -f deploy/compose/probectl.prod.yml -f deploy/compose/agents.yml \
+#     -f deploy/compose/server.yml up -d
+#
+# scripts/server.sh writes that .env and does what has to happen once: secrets,
+# certificate, agent authority, first administrator. docs/server-install.md.
+#
+# Two kinds of certificate, on purpose (docs/guardrails.md G7-12):
+#   certs   between the parts of the stack. Nobody outside sees them, so they
+#           last ten years and nobody has to think of them.
+#   front   what browsers and agents see: your certificate, or one that the
+#           stack makes, renews and goes on serving without a restart.
+
+x-control-tool: &control-tool
+  image: "${PROBECTL_IMAGE:?set PROBECTL_IMAGE to a digest-pinned probectl-control image ref}"
+  networks: [probectl]
+  read_only: true
+  tmpfs: ["/tmp:size=16m,mode=1777"]
+  cap_drop: ["ALL"]
+  security_opt: ["no-new-privileges:true"]
+  mem_limit: 256m
+  pids_limit: 128
+
+x-front-names: &front-names
+  PROBECTL_CERT_HOSTS: ${PROBECTL_TLS_HOSTS:?run scripts/server.sh, which asks for the name of this server}
+
+x-collector: &collector
+  profiles: ["collectors"] # they start when the control plane has registered them
+  networks: [probectl]
+  read_only: true
+  tmpfs: ["/tmp:size=16m,mode=1777"]
+  cap_drop: ["ALL"]
+  security_opt: ["no-new-privileges:true"]
+  mem_limit: 512m
+  pids_limit: 256
+  logging: { driver: json-file, options: { max-size: "10m", max-file: "5" } }
+  restart: unless-stopped
+
+services:
+  certgen:
+    environment:
+      PROBECTL_CERT_HOSTS: localhost,127.0.0.1,control,postgres,nats,clickhouse,prometheus
+      PROBECTL_CERT_DAYS: "3650"
+
+  # Makes the server's own certificate and its authority if there is none, and
+  # leaves a company's certificate alone. (/certs, because the image has that
+  # folder for its own user, and a new volume takes the owner over.)
+  front:
+    <<: *control-tool
+    command: ["gen-cert", "--renew", "/certs"]
+    environment: *front-names
+    volumes: ["front:/certs"]
+    restart: "no"
+  # Renews it in the last third of its life. The listeners take it up by themselves.
+  front-renewal:
+    <<: *control-tool
+    command: ["gen-cert", "--renew", "--every", "12h", "/certs"]
+    environment: *front-names
+    depends_on:
+      front: { condition: service_completed_successfully }
+    volumes: ["front:/certs"]
+    restart: unless-stopped
+
+  # The authority that issues the agents' identities, once and for ten years, as
+  # nobody may be there to renew it. Its root key goes to the controldata volume,
+  # for you to take offline: ./server.sh keys
+  agent-ca:
+    <<: *control-tool
+    command: ["agent-ca", "init", "-if-missing", "-years", "10", "-key-out", "/var/lib/probectl/agent-ca-root.key"]
+    environment: &agent-ca-env
+      PROBECTL_DATABASE_URL: postgres://probectl_runtime:${POSTGRES_APP_PASSWORD:?POSTGRES_APP_PASSWORD must be set in .env}@postgres:5432/probectl?sslmode=verify-full&sslrootcert=/certs/ca.crt
+      PROBECTL_MIGRATE_ON_BOOT: "false"
+      PROBECTL_SESSION_HMAC_KEY: ${PROBECTL_SESSION_HMAC_KEY:?PROBECTL_SESSION_HMAC_KEY must be set in .env}
+      PROBECTL_ENVELOPE_KEY: ${PROBECTL_ENVELOPE_KEY:?PROBECTL_ENVELOPE_KEY must be set in .env}
+      PROBECTL_REQUIRE_AT_REST_ENCRYPTION: "true"
+    depends_on:
+      pg-appuser: { condition: service_completed_successfully }
+    volumes: ["certs:/certs:ro", "controldata:/var/lib/probectl"]
+    restart: "no"
+  agent-ca-export:
+    <<: *control-tool
+    command: ["agent-ca", "export", "/var/lib/probectl/agent-ca.crt"]
+    environment: *agent-ca-env
+    depends_on:
+      agent-ca: { condition: service_completed_successfully }
+    volumes: ["certs:/certs:ro", "controldata:/var/lib/probectl"]
+    restart: "no"
+
+  control:
+    depends_on:
+      front: { condition: service_completed_successfully }
+      agent-ca-export: { condition: service_completed_successfully }
+    environment:
+      # One organization: the deployment is the tenant boundary, and the audit
+      # trail stays here, so there is no outside collector to wait for.
+      PROBECTL_DEPLOYMENT_PROFILE: single
+      PROBECTL_SIEM_ENABLED: ${PROBECTL_SIEM_ENABLED:-false}
+      # The parts beside it call it `control`, which your certificate does not name.
+      PROBECTL_TLS_INTERNAL_CERT_FILE: /certs/tls.crt
+      PROBECTL_TLS_INTERNAL_KEY_FILE: /certs/tls.key
+    # With another authority the container is made anew, because whom it trusts is
+    # read at the start.
+    labels: { probectl.authority: "${PROBECTL_SERVER_AUTHORITY:-own}" }
+    volumes:
+      - front:/front:ro
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/app", "ready"]
+      interval: 5s
+      timeout: 6s
+      retries: 6
+      start_period: 90s
+
+  # Accounts that are made here, for those without a sign-in service of their
+  # own: ./server.sh user add. It answers under the server's name, as an outside
+  # service would, and shows the same certificate.
+  accounts:
+    image: ghcr.io/dexidp/dex@sha256:8499afd690c437f52301efd2b05b2455da5bd2dfc20332cd697dc9937f808462 # v2.45.1
+    profiles: ["accounts"]
+    user: "65532:65532"
+    depends_on:
+      front: { condition: service_completed_successfully }
+    command: ["dex", "serve", "/accounts/accounts.yaml"]
+    volumes:
+      - accounts:/accounts
+      - front:/front:ro
+    networks:
+      probectl:
+        aliases: ["${PROBECTL_SERVER_NAME:?run scripts/server.sh, which asks for the name of this server}"]
+    # The control plane finds it under the same address as a browser does.
+    ports: ["${PROBECTL_BIND_ADDR:-127.0.0.1}:${PROBECTL_ACCOUNTS_PORT:-5556}:${PROBECTL_ACCOUNTS_PORT:-5556}"]
+    read_only: true
+    tmpfs: ["/tmp:size=16m,mode=1777"]
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    pids_limit: 128
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "5" } }
+    restart: unless-stopped
+
+  # What routers and switches send and answer, from the first start. Both take
+  # their orders from the console, so there is no file to edit.
+  #
+  # NetFlow, IPFIX and sFlow, from the routers that you accept there (Planes,
+  # Flow). Before that it takes nothing from anybody.
+  flows:
+    <<: *collector
+    image: "${PROBECTL_FLOW_IMAGE:-probectl-flow-agent}"
+    environment:
+      PROBECTL_FLOW_TENANT_ID: "00000000-0000-0000-0000-000000000001"
+      PROBECTL_FLOW_AGENT_ID: ${PROBECTL_SERVER_FLOWS_ID:-}
+      PROBECTL_FLOW_BUS_MODE: nats
+      PROBECTL_FLOW_BUS_BROKERS: tls://nats:4222
+      PROBECTL_FLOW_BUS_NAMESPACE: t-default
+      PROBECTL_FLOW_BUS_TLS_ENABLED: "true"
+      PROBECTL_FLOW_BUS_TLS_CA_FILE: /certs/ca.crt
+      PROBECTL_FLOW_BUS_SASL_MECHANISM: plain
+      PROBECTL_FLOW_BUS_SASL_USER: tenant-t-default
+      PROBECTL_FLOW_BUS_SASL_PASSWORD: ${PROBECTL_SERVER_COLLECTOR_PASSWORD:-}
+      PROBECTL_FLOW_NETFLOW_LISTEN: "0.0.0.0:2055"
+      PROBECTL_FLOW_IPFIX_LISTEN: "0.0.0.0:4739"
+      PROBECTL_FLOW_SFLOW_LISTEN: "0.0.0.0:6343"
+      PROBECTL_FLOW_SENDERS_API_URL: https://control:8443
+      PROBECTL_FLOW_SENDERS_CA_FILE: /certs/ca.crt
+      PROBECTL_FLOW_SENDERS_TOKEN_FILE: /run/collectors/flows
+      PROBECTL_FLOW_SENDERS_ADDRESS: ${PROBECTL_SERVER_NAME}
+    volumes: ["certs:/certs:ro", "collectors:/run/collectors:ro"]
+    ports:
+      - "${PROBECTL_BIND_ADDR:-127.0.0.1}:2055:2055/udp"
+      - "${PROBECTL_BIND_ADDR:-127.0.0.1}:4739:4739/udp"
+      - "${PROBECTL_BIND_ADDR:-127.0.0.1}:6343:6343/udp"
+
+  # SNMP and gNMI, from the devices that you find and add there (Planes,
+  # Device). What it signs in to them with is in devices.env: ./server.sh device-login
+  devices:
+    <<: *collector
+    image: "${PROBECTL_DEVICE_IMAGE:-probectl-device-agent}"
+    command: ["-config", "/etc/probectl/devices.yml"]
+    env_file:
+      - path: ./devices.env
+        required: false
+    environment:
+      PROBECTL_DEVICE_AGENT_ID: ${PROBECTL_SERVER_DEVICES_ID:-}
+      PROBECTL_DEVICE_BUS_TLS_ENABLED: "true"
+      PROBECTL_DEVICE_BUS_TLS_CA_FILE: /certs/ca.crt
+      PROBECTL_DEVICE_BUS_SASL_MECHANISM: plain
+      PROBECTL_DEVICE_BUS_SASL_USER: tenant-t-default
+      PROBECTL_DEVICE_BUS_SASL_PASSWORD: ${PROBECTL_SERVER_COLLECTOR_PASSWORD:-}
+    volumes: ["./server-devices.yml:/etc/probectl/devices.yml:ro", "certs:/certs:ro", "collectors:/run/collectors:ro"]
+
+volumes:
+  front: {}
+  accounts: {}
+  # Two tokens that each do one thing: ask from which routers to take flow, and
+  # which devices to ask.
+  collectors: {}

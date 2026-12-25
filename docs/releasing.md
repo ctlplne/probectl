@@ -227,6 +227,7 @@ terms.
 | `.deb` and `.rpm`, one package named `probectl-<agent>` per program and architecture | Sensor packages for `agent`, `ebpf-agent`, `flow-agent`, `device-agent` and `endpoint`, each on both architectures, with `.sig` and `.pem`. | `packages` |
 | `probectl-deploy-<version>.tar.gz` | The deployment bundle that [Install probectl](ops/install-front-door.md) starts from. | `airgap-bundle` |
 | `probectl-trial.tar.gz` | The [trial](getting-started.md) for one computer, from v0.7.12 on: its script and compose files, which name this release's images. The file name has no version, so `releases/latest/download/probectl-trial.tar.gz` always leads to the newest. With `.sig` and `.pem`. | `airgap-bundle` |
+| `probectl-server.tar.gz` | What [one server](server-install.md) needs, from v0.7.14 on: a script and the production compose files, which name this release's images. Its file name has no version either. With `.sig` and `.pem`. | `airgap-bundle` |
 | `probectl-airgap-<version>.tar.gz` and `probectl-airgap-<version>-arm64.tar.gz` | The deployment bundle's contents plus the container images as archives, amd64 in the first file and arm64 in the second, because both together would pass the 2 GiB release-asset limit. [Install probectl](ops/install-front-door.md) says when to choose them. | `airgap-bundle` |
 
 The build refuses a downloadable control-plane binary that still embeds the

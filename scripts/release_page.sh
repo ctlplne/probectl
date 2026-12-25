@@ -37,7 +37,16 @@ curl -fsSL ${files}/probectl-trial.tar.gz | tar xz
 ./probectl-trial/trial.sh
 \`\`\`
 
-**To install it on your servers**, [probectl-deploy-${version}.tar.gz](${files}/probectl-deploy-${version}.tar.gz).
+**To run it for good on one server** that others reach, with Docker:
+
+\`\`\`sh
+curl -fsSL ${files}/probectl-server.tar.gz | tar xz
+cd probectl-server && ./server.sh
+\`\`\`
+
+It asks four questions. [The guide](https://docs.probectl.com/server-install) says what they are for.
+
+**To install it on Kubernetes or at many sites**, [probectl-deploy-${version}.tar.gz](${files}/probectl-deploy-${version}.tar.gz).
 Where there is no internet, [probectl-airgap-${version}.tar.gz](${files}/probectl-airgap-${version}.tar.gz)
 or [the same for arm64](${files}/probectl-airgap-${version}-arm64.tar.gz).
 [The guide](https://docs.probectl.com/ops/install-front-door) goes through it step by step.
