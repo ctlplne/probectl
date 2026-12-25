@@ -232,6 +232,21 @@ func TestCoverageCandidatesOfAnAgentTestAreItsOwnAgents(t *testing.T) {
 				t.Errorf("%s: vantages %v, want the test's own agents %v", name, got, tc.want)
 			}
 		}
-		return nil
+		// A test for one computer leaves no gap at the others (DPR-1368).
+		own, err := (Tests{}).Create(ctx, s, TestInput{Name: "gateway", Type: "icmp", Target: "192.0.2.1", Params: map[string]string{testspec.RunOnAgentsParam: wildcard},
+			IntervalSeconds: 30, TimeoutSeconds: 3, Enabled: true})
+		if err != nil {
+			return err
+		}
+		rows, err := (Agents{}).CoverageCandidates(ctx, s, 50)
+		for _, row := range rows {
+			if row.TestID == own.ID && row.AgentID != wildcard {
+				t.Errorf("an agent that the test does not name counts as a place for it: %+v", row)
+			}
+		}
+		if !slices.ContainsFunc(rows, func(row CoverageCandidate) bool { return row.TestID == own.ID && row.AgentID == wildcard }) {
+			t.Errorf("the agent that it names does not count")
+		}
+		return err
 	})
 }

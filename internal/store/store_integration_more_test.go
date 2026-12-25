@@ -208,6 +208,47 @@ func TestAlertEvaluationReceiptsAreTenantIsolatedAndStorageBounded(t *testing.T)
 	}
 }
 
+// The history of an alert about a new test began 72 minutes before that test: the rule had measured nothing then
+// (DPR-1367). What the rule did not find is part of a series from its own first receipt on.
+func TestTheHistoryOfASeriesBeginsWithTheSeries(t *testing.T) {
+	ctx := context.Background()
+	pool := setup(ctx, t)
+	defer pool.Close()
+	tenant, err := NewTenants(pool).Create(ctx, fmt.Sprintf("history-%d", time.Now().UnixNano()), "History")
+	if err != nil {
+		t.Fatal(err)
+	}
+	inTenant(ctx, t, pool, tenant.ID, func(ctx context.Context, s tenancy.Scope) error {
+		rule, err := (AlertRules{}).Create(ctx, s, alert.Rule{Name: "history", Enabled: true, Metric: "rtt", Type: alert.Threshold,
+			Comparison: alert.GT, Threshold: 100, Severity: alert.SeverityWarning})
+		if err != nil {
+			return err
+		}
+		began := time.Now().UTC().Add(-time.Hour)
+		for minute, state := range map[int]alert.EvaluationState{-72: alert.EvaluationNoData, 0: alert.EvaluationNormal, 5: alert.EvaluationNoData, 6: alert.EvaluationFiring} {
+			fingerprint := "eval:mine"
+			if state == alert.EvaluationNoData {
+				fingerprint = "eval:the-rule"
+			}
+			if err := (AlertEvaluations{}).Append(ctx, s, alert.EvaluationReceipt{ContractVersion: alert.EvaluationReceiptVersion, Fingerprint: fingerprint,
+				RuleID: rule.ID, RuleRevision: "rev-1", State: state, ObservedAt: began.Add(time.Duration(minute) * time.Minute), RequiredBreaches: 1, Reason: "x",
+				Expectation: alert.EvaluationExpectation{Kind: alert.Threshold, Comparison: alert.GT, Threshold: floatRefForStoreTest(100)}}); err != nil {
+				return err
+			}
+		}
+		for fingerprint, want := range map[string]int{"eval:mine": 3, "eval:nobody": 0, "": 4} {
+			items, _, err := (AlertEvaluations{}).List(ctx, s, rule.ID, fingerprint, 0)
+			if err != nil {
+				return err
+			}
+			if len(items) != want {
+				t.Errorf("history of %q: %d entries, want %d", fingerprint, len(items), want)
+			}
+		}
+		return nil
+	})
+}
+
 func floatRefForStoreTest(value float64) *float64 { return &value }
 
 func TestAgentsProducerReadinessTenantIsolation(t *testing.T) {

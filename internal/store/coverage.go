@@ -136,6 +136,8 @@ func (Agents) CoverageCandidates(ctx context.Context, s tenancy.Scope, limit int
 		  LEFT JOIN agents a
 		    ON a.tenant_id = t.tenant_id
 		   AND a.tenant_id = $1::uuid
+		   -- An agent that a test was never meant for leaves no gap.
+		   AND (NOT t.params ? $8 OR a.id::text = ANY(string_to_array(t.params->>$8, ',')))
 		   AND CASE WHEN t.type = $4 THEN
 		        a.id::text = ANY(string_to_array(t.params->>$5, ','))
 		        OR (t.params->>$6 = $7 AND a.id::text = t.target)
@@ -153,7 +155,7 @@ func (Agents) CoverageCandidates(ctx context.Context, s tenancy.Scope, limit int
 		   AND t.enabled = true
 		 ORDER BY t.id, region, site, a.id
 		 LIMIT $2`, s.Tenant.String(), limit, evidenceJSON,
-		testspec.AgentType, testspec.SourceAgentsParam, testspec.DirectionParam, testspec.DirectionBoth)
+		testspec.AgentType, testspec.SourceAgentsParam, testspec.DirectionParam, testspec.DirectionBoth, testspec.RunOnAgentsParam)
 	if err != nil {
 		return nil, err
 	}

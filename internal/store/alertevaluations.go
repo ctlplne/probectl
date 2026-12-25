@@ -174,7 +174,10 @@ func (AlertEvaluations) List(ctx context.Context, s tenancy.Scope, ruleID, finge
 		      FROM alert_evaluation_receipts
 		     WHERE tenant_id = $1 AND rule_id = $2
 		       AND expires_at > clock_timestamp()
-		       AND ($3 = '' OR fingerprint = $3 OR evaluation_state = 'no_data')
+		       AND ($3 = '' OR fingerprint = $3
+		            -- That nothing was measured belongs to the rule. It says something of this series once there is one.
+		            OR evaluation_state = 'no_data' AND observed_at >= (SELECT min(own.observed_at) FROM alert_evaluation_receipts own
+		                 WHERE own.tenant_id = $1 AND own.rule_id = $2 AND own.fingerprint = $3))
 		     ORDER BY observed_at DESC, fingerprint, evaluation_state DESC
 		     LIMIT $4
 		  ) AS recent
