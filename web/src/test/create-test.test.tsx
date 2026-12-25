@@ -157,7 +157,14 @@ describe('what the form asks the server for', () => {
         kind: 'http',
         target: 'https://app.example.com/login',
         runOn: [agents[1].id],
-        http: { method: 'POST', status: '200', text: 'Welcome', follow: false, body: 'a=b' },
+        http: {
+          method: 'POST',
+          status: '200',
+          text: 'Welcome',
+          follow: false,
+          body: 'a=b',
+          userAgent: ' our-monitor/1 ',
+        },
       }),
     )
     expect(web.name).toBe('app.example.com')
@@ -168,6 +175,7 @@ describe('what the form asks the server for', () => {
       expect_text: 'Welcome',
       follow_redirects: 'false',
       body: 'a=b',
+      user_agent: 'our-monitor/1',
     })
     const [call] = testRequests(
       draft({

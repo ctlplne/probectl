@@ -59,6 +59,7 @@ type httpCanary struct {
 	caFile   string
 	maxBody  int64
 	contains string // text that the page must have
+	agent    string // the User-Agent header
 	timeout  time.Duration
 }
 
@@ -78,7 +79,7 @@ func redactURLUserinfo(u *url.URL) string {
 
 // NewHTTP builds an HTTP canary. Target is the URL. Params: method (GET),
 // expect_status ("2xx,3xx" | "200" | "200-204"), follow_redirects (true),
-// ca_file (extra trust anchor), body, max_body_bytes. The historical
+// ca_file (extra trust anchor), body, max_body_bytes, user_agent. The historical
 // insecure_skip_verify option is always rejected: certificate verification is
 // a transport invariant, not an operator-tunable probe behavior.
 func NewHTTP(cfg Config) (Canary, error) {
@@ -106,6 +107,7 @@ func NewHTTP(cfg Config) (Canary, error) {
 		host:     u.Hostname(),
 		follow:   true,
 		maxBody:  defaultMaxBody,
+		agent:    defaultUserAgent,
 		timeout:  cfg.Timeout,
 	}
 	if c.timeout <= 0 {
@@ -149,8 +151,21 @@ func NewHTTP(cfg Config) (Canary, error) {
 	if c.contains = p["expect_text"]; len(c.contains) > maxExpectText {
 		return nil, fmt.Errorf("http: expect_text is longer than %d bytes", maxExpectText)
 	}
+	if v := strings.TrimSpace(p["user_agent"]); v != "" {
+		if len(v) > maxUserAgent || strings.ContainsFunc(v, func(r rune) bool { return r < ' ' || r > '~' }) {
+			return nil, fmt.Errorf("http: user_agent must be printable ASCII of at most %d characters", maxUserAgent)
+		}
+		c.agent = v
+	}
 	return c, nil
 }
+
+// defaultUserAgent is what a web test calls itself. Without a name it carried the one of Go's library,
+// which many sites refuse outright: Wikipedia answers it with 403, and a healthy site read as failing.
+const (
+	defaultUserAgent = "probectl-synthetic"
+	maxUserAgent     = 256
+)
 
 // Describe returns the HTTP canary spec.
 func (c *httpCanary) Describe() Spec {
@@ -190,6 +205,7 @@ func (c *httpCanary) Run(ctx context.Context) (Result, error) {
 	if err != nil {
 		return res, fmt.Errorf("http: build request: %w", err)
 	}
+	req.Header.Set("User-Agent", c.agent)
 
 	lastRequest := c
 	client := &http.Client{Transport: httpProbeRoundTripper(func(request *http.Request) (*http.Response, error) {

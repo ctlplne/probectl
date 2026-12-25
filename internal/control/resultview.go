@@ -65,7 +65,7 @@ type LatestResults struct {
 	tenants map[string]map[string]ResultView // tenant -> test|type|target|agent -> latest
 	recent  map[string][]ResultView          // tenant -> bounded recent ring
 	evicted map[string]bool                  // tenant -> at least one latest series was evicted
-	usual   map[string]map[string]*usualTime // tenant -> series -> how long its way usually takes
+	lately  map[string]map[string]*lately    // tenant -> series -> what it is usually like, and since when
 	// recentStartedAt is the process-local instant from which this store could
 	// observe results. A window crossing it is incomplete after restart even
 	// when the bounded ring has not evicted anything.
@@ -87,7 +87,7 @@ func NewLatestResults(maxPerTenant int) *LatestResults {
 		tenants:              map[string]map[string]ResultView{},
 		recent:               map[string][]ResultView{},
 		evicted:              map[string]bool{},
-		usual:                map[string]map[string]*usualTime{},
+		lately:               map[string]map[string]*lately{},
 		recentStartedAt:      time.Now().UTC(),
 		recentEvictedThrough: map[string]time.Time{},
 	}
@@ -117,7 +117,7 @@ func (s *LatestResults) Record(tenant string, rv ResultView) {
 	part, ok := s.tenants[tenant]
 	if !ok {
 		part = map[string]ResultView{}
-		s.tenants[tenant], s.usual[tenant] = part, map[string]*usualTime{}
+		s.tenants[tenant], s.lately[tenant] = part, map[string]*lately{}
 	}
 	if prev, exists := part[key]; exists {
 		if rv.ObservedAt.Before(prev.ObservedAt) {
@@ -136,7 +136,7 @@ func (s *LatestResults) Record(tenant string, rv ResultView) {
 		}
 		if found {
 			delete(part, stalest)
-			delete(s.usual[tenant], stalest)
+			delete(s.lately[tenant], stalest)
 			s.evicted[tenant] = true
 		}
 	}
@@ -144,18 +144,14 @@ func (s *LatestResults) Record(tenant string, rv ResultView) {
 	s.learn(tenant, key, rv)
 }
 
-// learn remembers how long the way of a series usually takes. The caller holds the lock.
+// learn remembers what a series is usually like. The caller holds the lock.
 func (s *LatestResults) learn(tenant, key string, rv ResultView) {
-	way := wayTime(rv)
-	if way <= 0 {
-		return
+	of := s.lately[tenant][key]
+	if of == nil {
+		of = &lately{}
+		s.lately[tenant][key] = of
 	}
-	usual := s.usual[tenant][key]
-	if usual == nil {
-		usual = &usualTime{}
-		s.usual[tenant][key] = usual
-	}
-	usual.learn(rv.ObservedAt, way)
+	of.learn(rv)
 }
 
 // seriesOf names the series that a result belongs to inside its tenant.
@@ -167,7 +163,10 @@ func seriesOf(rv ResultView) string {
 type measurement struct {
 	ResultView              // the newest round
 	rounds     []ResultView // the recent ones with it, the newest first
-	usual      usualTime
+	usual      usualTime    // of its way
+	whole      usualTime    // of the whole answer
+	since      time.Time    // since when it is as it is now
+	changed    bool         // and that the change was seen
 }
 
 // measurements returns every series of the tenant.
@@ -182,9 +181,9 @@ func (s *LatestResults) measurements(tenant string) []measurement {
 	out := make([]measurement, 0, len(s.tenants[tenant]))
 	for key, newest := range s.tenants[tenant] {
 		m := measurement{ResultView: newest, rounds: rounds[key]}
-		if usual := s.usual[tenant][key]; usual != nil {
-			m.usual = *usual
-			m.usual.kept = slices.Clone(usual.kept)
+		if of := s.lately[tenant][key]; of != nil {
+			m.usual, m.whole, m.since, m.changed = of.way, of.whole, of.since, of.changed
+			m.usual.kept, m.whole.kept = slices.Clone(of.way.kept), slices.Clone(of.whole.kept)
 		}
 		slices.SortStableFunc(m.rounds, func(a, b ResultView) int { return b.ObservedAt.Compare(a.ObservedAt) })
 		if len(m.rounds) == 0 { // the ring has lost it

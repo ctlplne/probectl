@@ -121,6 +121,10 @@ type TestReading struct {
 	Loss   *float64
 	Poor   string // what is wrong with an answer that came: lost packets, a poor call, a slow way
 	At     time.Time
+	// Low and High are what Millis usually lies between, or 0 while that is not known.
+	Low, High float64
+	Since     time.Time // since when it works or fails without a break
+	SinceSeen bool      // the break itself was seen; else Since is only the earliest that is known
 }
 
 // AgentState is one agent. LastSeen is zero for one that never connected.
@@ -246,6 +250,45 @@ func (t TestState) sentence(now time.Time) string {
 		return quoted(t.Name) + " is switched off."
 	}
 	return fmt.Sprintf("%s works: %s, measured %s.", quoted(t.Name), t.measured(), ago(now.Sub(t.lastRun())))
+}
+
+// steady answers what people ask next about a test that works: since when, and whether its time is normal.
+func (t TestState) steady() string {
+	if t.rank() != rankWorks {
+		return ""
+	}
+	var since time.Time
+	var seen bool
+	var low, high float64
+	for _, r := range t.Results {
+		if r.Since.After(since) {
+			since, seen = r.Since, r.SinceSeen
+		}
+		if r.High > 0 && (high == 0 || r.Low < low) {
+			low = r.Low
+		}
+		high = max(high, r.High)
+	}
+	var out string
+	if !since.IsZero() {
+		at := since.UTC().Format("2 January at 15:04 UTC")
+		if out = " It has worked without a break since " + at + "."; !seen {
+			out = " It has not failed since " + at + ", the earliest that this server remembers."
+		}
+	}
+	if high == 0 {
+		return out
+	}
+	between := fmt.Sprintf("between %s and %s", millis(low), millis(high))
+	if millis(low) == millis(high) {
+		between = "about " + millis(high)
+	}
+	switch now := t.millis(); {
+	case now > 1.5*high && now > high+5:
+		return out + " That is slower than usual: it mostly takes " + between + "."
+	default:
+		return out + " That is normal: it mostly takes " + between + "."
+	}
 }
 
 // millis is the mean of what the agents measured.
@@ -589,7 +632,7 @@ func StateAnswer(id, tenant, question string, st State, now time.Time) Answer {
 			said = append(said, a.sentence(now))
 		}
 		if len(tests) == 1 {
-			said = append(said, tests[0].sentence(now))
+			said = append(said, tests[0].sentence(now)+tests[0].steady())
 			break
 		}
 		if len(tests) > 1 {

@@ -443,6 +443,29 @@ function TypedBreakdown({ r }: { r: LatestResult }) {
   }
 }
 
+/** What people ask first about a test: since when is it so, and is its time normal? */
+function Steady({ test }: { test: Test }) {
+  const { locale } = useI18n()
+  const { state, since, since_exact, usual_low_ms, usual_high_ms } = test.health ?? {}
+  const works = state === 'passing'
+  if (!works && state !== 'failing') return null
+  const ms = (value: number) => num(value, 'ms', value < 10 ? 1 : 0, locale)
+  return (
+    <p className="text-data">
+      {since ? (
+        <>
+          {works ? 'It has worked without a break since ' : 'It has failed since '}
+          <DateTime value={since} />
+          {since_exact ? '. ' : ' at least. '}
+        </>
+      ) : null}
+      {usual_low_ms !== undefined && usual_high_ms !== undefined
+        ? `It usually takes ${ms(usual_low_ms)} to ${ms(usual_high_ms)}.`
+        : null}
+    </p>
+  )
+}
+
 /** ResultDetail shows a test's latest result per reporting agent. */
 export function ResultDetail({ test, onClose }: { test: Test; onClose: () => void }) {
   const { tenant, user } = useAuth()
@@ -463,6 +486,7 @@ export function ResultDetail({ test, onClose }: { test: Test; onClose: () => voi
 
   return (
     <Modal open onClose={onClose} title={`${test.name} — latest results`}>
+      <Steady test={test} />
       <TestHistory test={test} />
       {test.type === 'noop' ? null : (
         <p className="my-3">

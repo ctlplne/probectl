@@ -493,6 +493,13 @@ function MoreOptions({ draft, onChange }: PartProps) {
               placeholder="2xx,3xx"
               hint="Such as 200, or 200-204,301."
             />
+            <Field
+              label="What the test calls itself (User-Agent)"
+              value={http.userAgent}
+              onChange={(event) => onChange({ http: { ...http, userAgent: event.target.value } })}
+              placeholder="probectl-synthetic"
+              hint="Some sites refuse programs, or let in only the ones they know."
+            />
             <Select
               label="Method"
               value={http.method}

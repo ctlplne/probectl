@@ -9,6 +9,8 @@ package control
 import (
 	"testing"
 	"time"
+
+	"github.com/ctlplne/probectl/internal/otel"
 )
 
 func TestWhatIsUsualForAWay(t *testing.T) {
@@ -59,5 +61,41 @@ func TestWhatIsUsualForAWay(t *testing.T) {
 	learn(600, func(m int) time.Duration { return time.Duration(30+(m*37)%70) * ms })
 	if u.added(95*ms) != 0 || u.added(190*ms) < 80*ms {
 		t.Errorf("a way between 30 and 100 ms: 95 ms is %s slower, 190 ms is %s slower", u.added(95*ms), u.added(190*ms))
+	}
+}
+
+// "Since when does it work, and is that normal?" is what people ask first about a test that is well. The page and
+// Ask showed the newest value alone, and the graph had to be read for the rest.
+func TestATestRemembersSinceWhenAndWhatIsUsual(t *testing.T) {
+	noon := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	round := func(agent string, minutes int, works bool, ms float64) ResultView {
+		return ResultView{Type: "icmp", Target: "10.0.0.1", AgentID: agent, Success: works, ObservedAt: noon.Add(time.Duration(minutes) * time.Minute),
+			Metrics: map[string]float64{"rtt.avg.ms": ms}, Attributes: map[string]string{otel.AttrTestID: "gw"}}
+	}
+	health := func(rounds ...ResultView) *testHealth {
+		return testHealths(resultsOf("t", rounds...).measurements("t"), nil, map[string]bool{"gw": true}, noon.Add(time.Hour))["gw"]
+	}
+	at := func(h *testHealth) int {
+		if h.Since == nil {
+			return -1
+		}
+		return int(h.Since.Sub(noon) / time.Minute)
+	}
+
+	var steady []ResultView
+	for i := range 12 {
+		steady = append(steady, round("hq", i*10, true, []float64{2, 3, 4}[i%3]), round("branch", 20+i*10, true, 20))
+	}
+	h := health(steady...)
+	if h.State != healthPassing || at(h) != 20 || h.SinceExact || h.UsualLowMs == nil || *h.UsualLowMs != 2 || *h.UsualHighMs != 20 {
+		t.Errorf("two agents, no failure: %+v, since minute %d", h, at(h))
+	}
+	h = health(append(steady, round("hq", 125, false, 0), round("hq", 130, true, 3))...)
+	if h.State != healthPassing || at(h) != 130 || !h.SinceExact {
+		t.Errorf("well again: %+v, since minute %d", h, at(h))
+	}
+	h = health(append(steady, round("hq", 125, false, 0), round("hq", 130, false, 0))...)
+	if h.State != healthFailing || at(h) != 125 || !h.SinceExact {
+		t.Errorf("one agent fails: %+v, since minute %d", h, at(h))
 	}
 }

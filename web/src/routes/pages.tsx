@@ -75,7 +75,7 @@ function testTypeLabel(test: Test): string {
 
 export function TargetsPage() {
   const { data, isPending, error, hasNextPage, fetchNextPage, isFetchingNextPage, refetch } =
-    useTests()
+    useTests(true, 15_000)
   const del = useDeleteTest()
   const navigate = useNavigate()
   const { push } = useToast()
@@ -533,7 +533,12 @@ export function TargetsPage() {
           onClose={() => setInstantFor(null)}
         />
       ) : null}
-      {resultsFor ? <ResultDetail test={resultsFor} onClose={() => setResultsFor(null)} /> : null}
+      {resultsFor ? (
+        <ResultDetail
+          test={data?.find((test) => test.id === resultsFor.id) ?? resultsFor}
+          onClose={() => setResultsFor(null)}
+        />
+      ) : null}
       {/* WEB-21: deleting a test requires an explicit confirmation, not a single click. */}
       <ConfirmDialog
         open={!!confirmDelete}

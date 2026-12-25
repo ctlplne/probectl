@@ -15,10 +15,12 @@ const key = ['tests'] as const
 const discoveryKey = ['ai', 'discover'] as const
 const pageSize = 50
 
-export function useTests(enabled = true) {
+/** The tests with their health. A page that shows how they are doing asks again every so often. */
+export function useTests(enabled = true, refetchInterval: number | false = false) {
   const query = useInfiniteQuery({
     queryKey: key,
     enabled,
+    refetchInterval,
     initialPageParam: '',
     queryFn: ({ pageParam }) => {
       const cursor = typeof pageParam === 'string' ? pageParam : ''

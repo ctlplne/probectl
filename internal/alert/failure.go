@@ -48,6 +48,8 @@ var checks = []struct{ said, look string }{
 	{"its certificate is for", "whether the address is one that the certificate names"},
 	{"has signed its certificate", "whether the certificate comes from your own authority: the test then needs its file"},
 	{"it answered with status 5", "the log of the server itself: it answers, and fails"},
+	{"it answered with status 403", "whether the page asks for a login or refuses programs: a test can call itself something else (User-Agent)"},
+	{"it answered with status 429", "how often the test runs: the site limits that"},
 	{"it answered with status", "the address, and whether the page asks for a login"},
 	{"nothing listens", "whether the service runs, and whether it listens on that port"},
 	{"the agent has no way to it", "the route and the firewall between the agent and the target"},

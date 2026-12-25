@@ -179,7 +179,15 @@ export interface TestDraft {
   /** Empty: every agent, those added later included. */
   runOn: string[]
   dns: { record: string; servers: string; transport: string; dnssec: boolean }
-  http: { method: string; status: string; text: string; follow: boolean; body: string }
+  http: {
+    method: string
+    status: string
+    text: string
+    follow: boolean
+    body: string
+    /** What the test calls itself; empty leaves that to the agent. */
+    userAgent: string
+  }
   /** The far end of a call: another agent, which answers by itself, or an echo at the target. */
   voice: { codec: string; seconds: number; far: 'agent' | 'echo' }
   sip: { transport: string }
@@ -207,7 +215,7 @@ export const emptyDraft: TestDraft = {
   allowPrivate: false,
   runOn: [],
   dns: { record: 'A', servers: '', transport: 'udp', dnssec: false },
-  http: { method: 'GET', status: '', text: '', follow: true, body: '' },
+  http: { method: 'GET', status: '', text: '', follow: true, body: '', userAgent: '' },
   voice: { codec: 'g711', seconds: 3, far: 'agent' },
   sip: { transport: 'udp' },
   recording: null,
@@ -310,10 +318,11 @@ export function testRequests(draft: TestDraft, names = NOBODY): TestInput[] {
       Object.assign(params, agentTestParams(draft.agents))
       break
     case 'http': {
-      const { method, status, text, follow, body } = draft.http
+      const { method, status, text, follow, body, userAgent } = draft.http
       if (method !== 'GET') params.method = method
       if (status.trim()) params.expect_status = status.trim()
       if (text) params.expect_text = text
+      if (userAgent.trim()) params.user_agent = userAgent.trim()
       if (!follow) params.follow_redirects = 'false'
       if (body && method !== 'GET' && method !== 'HEAD') params.body = body
       break

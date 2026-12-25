@@ -43,6 +43,11 @@ func (u *usualTime) learn(at time.Time, way time.Duration) {
 		u.kept = nil
 	}
 	u.slowSince = time.Time{}
+	u.keep(at, way)
+}
+
+// keep takes one more value into account, whatever it is.
+func (u *usualTime) keep(at time.Time, way time.Duration) {
 	if len(u.kept) >= usualFirst && at.Sub(u.last) < usualEvery {
 		return
 	}
@@ -72,3 +77,30 @@ func (u *usualTime) added(way time.Duration) time.Duration {
 	}
 	return max(0, way-u.at(0.9))
 }
+
+// lately is what is remembered of one series besides its newest results.
+type lately struct {
+	way   usualTime // there and back
+	whole usualTime // until the answer was complete, as the console shows it
+	works bool
+	since time.Time // since when it works or fails without a break, or when it was first seen here
+	// changed says that the break itself was seen. Without it, since is only the earliest that is known.
+	changed bool
+}
+
+func (l *lately) learn(rv ResultView) {
+	switch {
+	case l.since.IsZero():
+		l.works, l.since = rv.Success, rv.ObservedAt
+	case l.works != rv.Success:
+		l.works, l.since, l.changed = rv.Success, rv.ObservedAt, true
+	}
+	if whole := latencyOf(rv); rv.Success && whole > 0 {
+		l.whole.keep(rv.ObservedAt, time.Duration(whole*float64(time.Millisecond)))
+	}
+	if way := wayTime(rv); way > 0 {
+		l.way.learn(rv.ObservedAt, way)
+	}
+}
+
+func inMillis(d time.Duration) float64 { return float64(d) / float64(time.Millisecond) }

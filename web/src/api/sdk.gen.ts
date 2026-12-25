@@ -171,6 +171,7 @@ export interface AgentL7CapturePosture {
 }
 
 export interface AgentList {
+  agent_port?: number
   agent_transport_running?: boolean
   control_version: string
   items: FleetAgent[]
@@ -6037,7 +6038,11 @@ export interface TestHealth {
   loss_ratio?: number
   problem?: string
   recent: JsonObject[]
+  since?: string
+  since_exact?: boolean
   state: "passing" | "degraded" | "failing" | "no_data"
+  usual_high_ms?: number
+  usual_low_ms?: number
 }
 
 export interface TestList {

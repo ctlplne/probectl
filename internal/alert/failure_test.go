@@ -20,7 +20,8 @@ func TestAKnownFailureSaysWhatToCheckFirst(t *testing.T) {
 	}
 	for said, want := range map[string]string{
 		"it answered with status 503, expected was 200": "the log of the server itself: it answers, and fails",
-		"it answered with status 403, expected was 200": "the address, and whether the page asks for a login",
+		"it answered with status 401, expected was 200": "the address, and whether the page asks for a login",
+		"it answered with status 403, expected was 200": "whether the page asks for a login or refuses programs: a test can call itself something else (User-Agent)",
 		"100% packet loss": "",
 		"":                 "",
 	} {

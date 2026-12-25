@@ -32076,6 +32076,10 @@
           "loss_ratio": {"type": "number", "minimum": 0, "maximum": 1, "description": "The highest packet loss among the agents' latest runs, when the test type measures it."},
           "last_error": {"type": "string", "description": "The newest error among failing agents."},
           "problem": {"type": "string", "description": "The same error in words, such as: the name shop.example does not exist. For a degraded test, what is poor about its answers, such as: 11% of the packets are lost."},
+          "since": {"type": "string", "format": "date-time", "description": "Since when it works for every agent, or fails for at least one, without a break."},
+          "since_exact": {"type": "boolean", "description": "The change itself was seen. Absent: it is like this at least since then, which is as far back as this control plane remembers."},
+          "usual_low_ms": {"type": "number", "description": "Nine of ten answers of the last twelve hours took longer than this. Absent until enough of them are known."},
+          "usual_high_ms": {"type": "number", "description": "Nine of ten answers of the last twelve hours took no longer than this."},
           "recent": {
             "type": "array",
             "maxItems": 20,
@@ -32502,6 +32506,12 @@
           "agent_transport_running": {
             "type": "boolean",
             "description": "Whether the agent gRPC lane is enabled in this deployment. False means no agent can report at all, so an empty or uniformly stale fleet is a control plane that is not listening rather than a fleet that stopped."
+          },
+          "agent_port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535,
+            "description": "The port on which agents reach this control plane, on the name that browsers use. Absent when it does not listen for agents."
           },
           "items": {
             "type": "array",

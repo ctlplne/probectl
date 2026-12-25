@@ -270,7 +270,8 @@ func testStates(tests []store.Test, latest []measurement, refusals []store.Agent
 				}
 				continue
 			}
-			state.Results = append(state.Results, ai.TestReading{Agent: names[rv.AgentID], Works: rv.Success, Millis: latencyOf(rv.ResultView), Loss: resultLoss(rv.ResultView), Poor: rv.poor(now), At: rv.ObservedAt})
+			state.Results = append(state.Results, ai.TestReading{Agent: names[rv.AgentID], Works: rv.Success, Millis: latencyOf(rv.ResultView), Loss: resultLoss(rv.ResultView), Poor: rv.poor(now), At: rv.ObservedAt,
+				Low: inMillis(rv.whole.at(0.1)), High: inMillis(rv.whole.at(0.9)), Since: rv.since, SinceSeen: rv.changed})
 			if !rv.Success && rv.Error != "" && !rv.ObservedAt.Before(newest) {
 				state.Problem, newest = alert.PlainFailure(rv.Error), rv.ObservedAt
 			}

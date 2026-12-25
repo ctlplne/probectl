@@ -10,6 +10,7 @@ import (
 	"context"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -187,6 +188,36 @@ func TestNewHTTPParams(t *testing.T) {
 	}
 	if !h.statusOK(200) || !h.statusOK(201) || h.statusOK(204) {
 		t.Error("expect_status 200,201 mismatch")
+	}
+}
+
+// Some sites refuse the name that Go's library gives itself, whatever the page. A web test has one of its own.
+func TestAWebTestSaysWhoItIs(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.UserAgent(), "Go-http-client") {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		_, _ = io.WriteString(w, r.UserAgent())
+	}))
+	defer srv.Close()
+	for name, params := range map[string]map[string]string{
+		"probectl-synthetic": {},
+		"our-monitor/1":      {"user_agent": " our-monitor/1 "},
+	} {
+		params["allow_private_targets"], params["expect_text"] = "true", name
+		c, err := NewHTTP(Config{Target: srv.URL, Params: params})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res, err := c.Run(t.Context()); err != nil || !res.Success {
+			t.Errorf("as %s: %v %s", name, err, res.Error)
+		}
+	}
+	for _, wrong := range []string{"a\r\nX-Injected: 1", "caf\u00e9", strings.Repeat("x", 257)} {
+		if _, err := NewHTTP(Config{Target: srv.URL, Params: map[string]string{"user_agent": wrong}}); err == nil {
+			t.Errorf("%q was taken", wrong)
+		}
 	}
 }
 

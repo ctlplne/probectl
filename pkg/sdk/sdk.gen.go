@@ -251,6 +251,7 @@ type AgentL7CapturePosture struct {
 }
 
 type AgentList struct {
+	AgentPort             int          `json:"agent_port,omitempty"`
 	AgentTransportRunning *bool        `json:"agent_transport_running,omitempty"`
 	ControlVersion        string       `json:"control_version"`
 	Items                 []FleetAgent `json:"items"`
@@ -6245,7 +6246,11 @@ type TestHealth struct {
 	LossRatio       float64          `json:"loss_ratio,omitempty"`
 	Problem         string           `json:"problem,omitempty"`
 	Recent          []map[string]any `json:"recent"`
+	Since           string           `json:"since,omitempty"`
+	SinceExact      *bool            `json:"since_exact,omitempty"`
 	State           string           `json:"state"`
+	UsualHighMs     float64          `json:"usual_high_ms,omitempty"`
+	UsualLowMs      float64          `json:"usual_low_ms,omitempty"`
 }
 
 type TestList struct {

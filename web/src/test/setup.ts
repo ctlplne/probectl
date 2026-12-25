@@ -22,8 +22,8 @@ Object.assign(messages, allMessages)
 // fully instrumented coverage run can spend more than one second scheduling a
 // healthy render on a loaded runner. Keep async UI queries bounded, but give
 // them enough headroom to observe that render without turning retries into the
-// test oracle.
-configure({ asyncUtilTimeout: 5_000 })
+// test oracle. On a computer that is busy with other work, PROBECTL_TEST_WAIT_MS gives them more.
+configure({ asyncUtilTimeout: Number(process.env.PROBECTL_TEST_WAIT_MS ?? 5_000) })
 
 // Every test gets a working fetch (the read-only default); CRUD tests override
 // it with their own stateful stub via vi.stubGlobal.

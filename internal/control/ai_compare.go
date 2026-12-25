@@ -70,7 +70,6 @@ func (s *Server) answerComparison(ctx context.Context, r *http.Request, p *auth.
 func sideOf(m measurement, agent string, step *ai.Step, now time.Time) ai.Side {
 	newest := m.newest(newestRounds, max(newestRounds*interval(m.ResultView), causeNow), now)
 	q := qualityOf(newest, m.usual)
-	inMillis := func(d time.Duration) float64 { return float64(d) / float64(time.Millisecond) }
 	side := ai.Side{Agent: agent, TestID: m.Attributes[otel.AttrTestID], Works: m.Success, Millis: latencyOf(m.ResultView),
 		Way: inMillis(q.way), Usual: inMillis(q.usual), Slower: q.added >= slowerBy, Step: step, At: m.ObservedAt}
 	if side.Problem = m.poor(now); !m.Success {

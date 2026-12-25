@@ -69,6 +69,24 @@ func TestAQuestionThatNamesSomethingIsNotAboutEverything(t *testing.T) {
 	}
 }
 
+// "Is the gateway ping normal, how fast is it, and since when does it work?" got the newest value alone.
+func TestATestThatWorksSaysSinceWhenAndWhatIsNormal(t *testing.T) {
+	now := time.Date(2026, 12, 26, 14, 30, 0, 0, time.UTC)
+	reading := func(ms float64, since time.Duration, seen bool) TestReading {
+		return TestReading{Agent: "hq", Works: true, Millis: ms, At: now.Add(-11 * time.Second), Low: 0.1, High: 0.5, Since: now.Add(-since), SinceSeen: seen}
+	}
+	for want, results := range map[string][]TestReading{
+		`"Gateway ping" works: 0.4 ms there and back, measured 11 seconds ago. It has worked without a break since 26 December at 13:30 UTC. That is normal: it mostly takes between 0.1 ms and 0.5 ms.`:                                          {reading(0.4, time.Hour, true)},
+		`"Gateway ping" works: 40.0 ms there and back, measured 11 seconds ago. It has not failed since 26 December at 12:30 UTC, the earliest that this server remembers. That is slower than usual: it mostly takes between 0.1 ms and 0.5 ms.`: {reading(40, 2*time.Hour, false)},
+		`"Gateway ping" works: 0.4 ms there and back, measured 11 seconds ago.`: {{Agent: "hq", Works: true, Millis: 0.4, At: now.Add(-11 * time.Second)}},
+	} {
+		got := StateAnswer("a1", "t", "Is the gateway ping normal?", State{Named: []string{"Gateway ping"}, Tests: []TestState{{ID: "t1", Name: "Gateway ping", Kind: "icmp", Results: results}}}, now)
+		if got.RootCause != want {
+			t.Errorf("got  %s\nwant %s", got.RootCause, want)
+		}
+	}
+}
+
 func TestTheAnswerSaysWhatFailsAndCitesIt(t *testing.T) {
 	now := time.Date(2026, 12, 24, 11, 30, 0, 0, time.UTC)
 	none, some := 0.0, 0.25

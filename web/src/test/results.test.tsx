@@ -676,6 +676,49 @@ describe('synthetic result views (S-FE5)', () => {
     expect(within(dialog).queryByText(/belongs to another test/i)).not.toBeInTheDocument()
   })
 
+  test('says since when a test works and what is usual, and keeps the list current', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      let asked = 0
+      const [http] = testsList
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: RequestInfo | URL) => {
+          if (pathOf(input) !== '/v1/tests') return jsonResponse({ items: [] })
+          asked += 1
+          const health =
+            asked === 1
+              ? { state: 'no_data', agents_reporting: 0, agents_failing: 0, recent: [] }
+              : {
+                  state: 'passing',
+                  agents_reporting: 1,
+                  agents_failing: 0,
+                  recent: [],
+                  last_run_at: '2026-06-04T12:00:00Z',
+                  since: '2026-06-04T10:00:00Z',
+                  since_exact: true,
+                  usual_low_ms: 0.4,
+                  usual_high_ms: 120.4,
+                }
+          return jsonResponse({ items: [{ ...http, health }] })
+        }) as unknown as typeof fetch,
+      )
+      renderApp('/targets')
+      const table = await screen.findByRole('table', { name: 'Synthetic tests' })
+      expect(await within(table).findByText('No results yet')).toBeVisible()
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(await within(table).findByText('Passing')).toBeVisible()
+    } finally {
+      vi.useRealTimers()
+    }
+    const dialog = await openResults('app http')
+    expect(
+      within(dialog).getByText(
+        /It has worked without a break since .*\. It usually takes 0\.4 ms to 120 ms\./,
+      ),
+    ).toBeVisible()
+  })
+
   test('empty latest cache does not claim a test has never run', async () => {
     const { fetcher } = resultsBackend([])
     vi.stubGlobal('fetch', fetcher)

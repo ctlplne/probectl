@@ -127,7 +127,32 @@ type testHealth struct {
 	LossRatio       *float64          `json:"loss_ratio,omitempty"`
 	LastError       string            `json:"last_error,omitempty"`
 	Problem         string            `json:"problem,omitempty"` // LastError in words, or what is poor about its answers
+	Since           *time.Time        `json:"since,omitempty"`
+	SinceExact      bool              `json:"since_exact,omitempty"`
+	UsualLowMs      *float64          `json:"usual_low_ms,omitempty"`
+	UsualHighMs     *float64          `json:"usual_high_ms,omitempty"`
 	Recent          []testHealthPoint `json:"recent"`
+}
+
+// steady notes since when a test works for every agent, or fails for the first of them, and what its
+// times usually lie between.
+func (h *testHealth) steady(m measurement) {
+	if !m.Success && h.AgentsFailing == 1 { // the first that fails: what the others do no longer counts
+		h.Since = nil
+	}
+	if m.Success == (h.AgentsFailing == 0) && !m.since.IsZero() &&
+		(h.Since == nil || m.Success && m.since.After(*h.Since) || !m.Success && m.since.Before(*h.Since)) {
+		h.Since, h.SinceExact = &m.since, m.changed
+	}
+	if high := inMillis(m.whole.at(0.9)); high > 0 {
+		low := inMillis(m.whole.at(0.1))
+		if h.UsualLowMs == nil || low < *h.UsualLowMs {
+			h.UsualLowMs = &low
+		}
+		if h.UsualHighMs == nil || high > *h.UsualHighMs {
+			h.UsualHighMs = &high
+		}
+	}
 }
 
 type testHealthPoint struct {
@@ -171,6 +196,7 @@ func testHealths(measured []measurement, recent []ResultView, ids map[string]boo
 			latencySum[id] += latency
 			latencyN[id]++
 		}
+		h.steady(m)
 		if poor := m.poor(now); poor != "" {
 			if h.AgentsDegraded++; h.Problem == "" {
 				h.Problem = poor
