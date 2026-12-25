@@ -129,14 +129,18 @@ export function causeLabel(cause?: string): string {
   }
 }
 
+/** The parts of the way that are the user's own: Wi-Fi, local network, internet provider. */
+export const nearLayer = (cause?: string): cause is 'wifi' | 'local' | 'isp' =>
+  cause === 'wifi' || cause === 'local' || cause === 'isp'
+
 /** causeTone maps a cause to a badge tone: the user-side layers read as
  *  warnings ("it's your WiFi"), the network side as danger ("it's on us"). */
 export function causeTone(
   cause?: string,
   slow?: boolean,
 ): 'success' | 'warning' | 'danger' | 'neutral' {
+  if (nearLayer(cause)) return 'warning'
   if (!slow || cause === 'none') return 'success'
-  if (cause === 'wifi' || cause === 'local' || cause === 'isp') return 'warning'
   if (cause === 'network') return 'danger'
   return 'neutral'
 }

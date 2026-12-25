@@ -2124,6 +2124,7 @@ const en = {
   'laptop.add.sites': 'Sites to check from there (optional)',
   'laptop.add.sites.hint':
     'Https addresses, separated by commas. The way to the first one is traced too. Without any, only the Wi-Fi is measured.',
+  'laptop.add.sites.refused': 'A laptop checks https addresses only. This is not one: {site}',
   'laptop.add.run.windows':
     'Open PowerShell on the laptop, as its user, and paste this. It needs no administrator.',
   'laptop.add.run.macos':
@@ -2141,6 +2142,9 @@ const en = {
   'laptop.cause.network':
     'It is slow, and the cause is further out: the network beyond the provider, or the site itself.',
   'laptop.cause.unknown': 'It is slow, and the cause is not clear.',
+  'laptop.weak.wifi': 'Its Wi-Fi is weak, although no site was slow yet.',
+  'laptop.weak.local': 'The network at its place is slow, although no site was slow yet.',
+  'laptop.weak.isp': 'Its internet provider is slow, although no site was slow yet.',
   'laptop.silent': 'not reporting',
   'laptop.silent.detail':
     'It does not report right now: it may be off, asleep or offline. This is what it saw last.',

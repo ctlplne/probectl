@@ -201,6 +201,24 @@ function endpointsBackend(items: EndpointView[]) {
 describe('endpoint / WiFi DEM surface (S-FE4)', () => {
   beforeEach(() => vi.restoreAllMocks())
 
+  test('a laptop whose own network is bad is not called healthy, although no site was slow yet', async () => {
+    const endpoint = endpointFixtures()[2]
+    endpoint.slow = false
+    endpoint.cause = 'local'
+    const { fetcher } = endpointsBackend([endpoint])
+    vi.stubGlobal('fetch', fetcher)
+    renderApp('/endpoints')
+    const fleet = await screen.findByRole('table', { name: 'Endpoint fleet' })
+    expect(within(fleet).getByText('weak: local network')).toBeVisible()
+    expect(within(fleet).queryByText('healthy')).not.toBeInTheDocument()
+    await userEvent.click(within(fleet).getByRole('button', { name: 'Details' }))
+    expect(
+      within(await screen.findByRole('dialog')).getByText(
+        'The network at its place is slow, although no site was slow yet.',
+      ),
+    ).toBeVisible()
+  })
+
   test('keeps unmeasured layers out of healthy verdicts and severity scores', async () => {
     const endpoint = endpointFixtures()[2]
     endpoint.attribution!.attributes = {
@@ -440,17 +458,27 @@ describe('endpoint / WiFi DEM surface (S-FE4)', () => {
     await userEvent.type(within(dialog).getByLabelText('What to call it'), "Ana's laptop")
     await userEvent.type(
       within(dialog).getByLabelText('Sites to check from there (optional)'),
-      'https://portal.example, ftp://no',
+      'https://portal.example, http://shop.example/checkout',
     )
     const server = within(dialog).getByLabelText('Address of this server')
     await userEvent.clear(server)
     await userEvent.type(server, 'https://control.example:8443')
     await userEvent.click(within(dialog).getByRole('button', { name: 'Make the install command' }))
+    // An address that cannot be checked is named. It used to be left out without a word, and
+    // the laptop then watched nothing.
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(
+      'A laptop checks https addresses only. This is not one: http://shop.example/checkout',
+    )
+    expect(minted).toHaveLength(0)
+    const sites = within(dialog).getByLabelText('Sites to check from there (optional)')
+    await userEvent.clear(sites)
+    await userEvent.type(sites, 'https://portal.example, wiki.example')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Make the install command' }))
     const command = await within(dialog).findByLabelText('Install command')
     expect(minted[0]).toMatchObject({ name: "Ana's laptop", ttl_seconds: 3600 })
     expect(command).toHaveTextContent("| & $agent join ` --server 'https://control.example:8443'")
     expect(command).toHaveTextContent("--name 'Ana''s laptop' ` --target 'https://portal.example'")
-    expect(command).not.toHaveTextContent('ftp://')
+    expect(command).toHaveTextContent("--target 'https://wiki.example'")
     expect(within(dialog).getByText('Waiting')).toBeInTheDocument()
   })
 

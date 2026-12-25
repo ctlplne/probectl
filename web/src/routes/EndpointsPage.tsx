@@ -28,6 +28,7 @@ import {
   attr,
   causeLabel,
   causeTone,
+  nearLayer,
   isSilent,
   metric,
   unmeasuredLayers,
@@ -56,12 +57,14 @@ function num(v: number | undefined, unit = '', digits = 1, locale = 'en'): strin
 
 function verdictBadge(v: EndpointView, silent: string | undefined) {
   if (silent) return <Badge tone="neutral">{silent}</Badge>
-  if (!v.slow && unmeasuredLayers(v.attribution).size > 0) {
+  // The way out of a laptop can be bad before any site feels slow: its own numbers say so.
+  const weak = !v.slow && nearLayer(v.cause)
+  if (!v.slow && !weak && unmeasuredLayers(v.attribution).size > 0) {
     return <Badge tone="neutral">partial coverage</Badge>
   }
   return (
     <Badge tone={causeTone(v.cause, v.slow)}>
-      {v.slow ? `slow: ${causeLabel(v.cause)}` : 'healthy'}
+      {v.slow ? `slow: ${causeLabel(v.cause)}` : weak ? `weak: ${causeLabel(v.cause)}` : 'healthy'}
     </Badge>
   )
 }

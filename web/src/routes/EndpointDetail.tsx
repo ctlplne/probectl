@@ -26,6 +26,7 @@ import {
   attr,
   isSilent,
   metric,
+  nearLayer,
   unmeasuredLayers,
   type DEMResult,
   type EndpointView,
@@ -201,7 +202,9 @@ export function EndpointDetail({ view, onClose }: { view: EndpointView; onClose:
               ? t('laptop.silent.detail')
               : view.slow
                 ? t(`laptop.cause.${causeKey(view.cause)}`)
-                : t(missing.size > 0 ? 'laptop.fine.partly' : 'laptop.fine')}
+                : nearLayer(view.cause)
+                  ? t(`laptop.weak.${view.cause}`)
+                  : t(missing.size > 0 ? 'laptop.fine.partly' : 'laptop.fine')}
           </strong>{' '}
           <span className="text-muted-foreground">
             {t('laptop.seen')} <DateTime value={view.last_seen_at} />

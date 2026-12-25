@@ -26,6 +26,13 @@ import {
 const SYSTEMS: LaptopSystem[] = ['windows', 'macos', 'linux']
 const KEY_LIFE_SECONDS = 3600
 
+/** The addresses in what somebody typed. A name alone means its https address, as in a browser. */
+const sitesOf = (typed: string): string[] =>
+  typed
+    .split(/[\s,]+/)
+    .filter(Boolean)
+    .map((site) => (site.includes('://') ? site : `https://${site}`))
+
 /**
  * Adding a laptop from start to finish: name it, choose its system, paste one command
  * there, and see it report here. The key in the command works once, so it is forgotten as
@@ -42,6 +49,7 @@ export function AddLaptop({ onDone }: { onDone: () => void }) {
   const [system, setSystem] = useState<LaptopSystem>('windows')
   const [server, setServer] = useState(defaultControlPlaneURL)
   const [sites, setSites] = useState('')
+  const [refused, setRefused] = useState<string>()
   const [made, setMade] = useState<{ token: AgentEnrollToken; agentID: string }>()
   // api-error-covered: arrival — the wait goes on, and the next look asks again
   const arrival = useAgentArrival(made?.agentID)
@@ -49,6 +57,9 @@ export function AddLaptop({ onDone }: { onDone: () => void }) {
   function submit(event: FormEvent) {
     event.preventDefault()
     if (!canEnroll) return
+    const other = sitesOf(sites).find((site) => !site.startsWith('https://'))
+    setRefused(other)
+    if (other) return
     const agentID = crypto.randomUUID()
     mint.mutate(
       {
@@ -81,7 +92,11 @@ export function AddLaptop({ onDone }: { onDone: () => void }) {
           hint={t('laptop.add.sites.hint')}
           placeholder="https://portal.example.com"
           value={sites}
-          onChange={(event) => setSites(event.target.value)}
+          error={refused && t('laptop.add.sites.refused', { site: refused })}
+          onChange={(event) => {
+            setSites(event.target.value)
+            setRefused(undefined)
+          }}
         />
         <Field
           label={t('addAgent.server')}
@@ -124,7 +139,7 @@ export function AddLaptop({ onDone }: { onDone: () => void }) {
           token: made.token,
           server: server.trim().replace(/\/+$/, ''),
           name: name.trim(),
-          sites: sites.split(/[\s,]+/).filter((each) => each.startsWith('https://')),
+          sites: sitesOf(sites),
           controlVersion: gateway.version,
         })}
       />

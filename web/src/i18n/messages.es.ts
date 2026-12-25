@@ -2156,6 +2156,7 @@ export const es: Catalog = {
   'laptop.add.sites': 'Sitios que comprobar desde allí (opcional)',
   'laptop.add.sites.hint':
     'Direcciones https separadas por comas. También se traza el camino a la primera. Sin ninguna, solo se mide el Wi-Fi.',
+  'laptop.add.sites.refused': 'Un portátil solo comprueba direcciones https. Esta no lo es: {site}',
   'laptop.add.run.windows':
     'Abra PowerShell en el portátil con su usuario y pegue esto. No necesita administrador.',
   'laptop.add.run.macos':
@@ -2173,6 +2174,9 @@ export const es: Catalog = {
   'laptop.cause.network':
     'Va lento y la causa está más lejos: la red tras el proveedor o el propio sitio.',
   'laptop.cause.unknown': 'Va lento y la causa no está clara.',
+  'laptop.weak.wifi': 'Su Wi-Fi es débil, aunque ningún sitio ha ido lento todavía.',
+  'laptop.weak.local': 'La red del lugar va lenta, aunque ningún sitio ha ido lento todavía.',
+  'laptop.weak.isp': 'Su proveedor de internet va lento, aunque ningún sitio ha ido lento todavía.',
   'laptop.silent': 'sin informar',
   'laptop.silent.detail':
     'Ahora no informa: puede estar apagado, suspendido o sin conexión. Esto es lo último que vio.',

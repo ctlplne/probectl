@@ -2056,6 +2056,7 @@ export const ar: Partial<Catalog> = {
   'laptop.add.sites': 'مواقع للفحص من هناك (اختياري)',
   'laptop.add.sites.hint':
     'عناوين https مفصولة بفواصل. ويُتتبع الطريق إلى أولها أيضًا. بدون أي عنوان يُقاس الواي فاي فقط.',
+  'laptop.add.sites.refused': 'يفحص الحاسوب عناوين https فقط، وهذا ليس منها: {site}',
   'laptop.add.run.windows':
     'افتح PowerShell على الحاسوب بحساب مستخدمه والصق هذا. لا يحتاج إلى مسؤول.',
   'laptop.add.run.macos':
@@ -2071,6 +2072,9 @@ export const ar: Partial<Catalog> = {
   'laptop.cause.isp': 'البطء بسبب مزود الإنترنت.',
   'laptop.cause.network': 'هناك بطء والسبب أبعد: الشبكة بعد المزود أو الموقع نفسه.',
   'laptop.cause.unknown': 'هناك بطء والسبب غير واضح.',
+  'laptop.weak.wifi': 'الواي فاي ضعيف، مع أن أي موقع لم يكن بطيئًا بعد.',
+  'laptop.weak.local': 'الشبكة في مكانه بطيئة، مع أن أي موقع لم يكن بطيئًا بعد.',
+  'laptop.weak.isp': 'مزود الإنترنت بطيء، مع أن أي موقع لم يكن بطيئًا بعد.',
   'laptop.silent': 'لا يرسل تقارير',
   'laptop.silent.detail':
     'لا يرسل تقارير الآن: قد يكون مطفأ أو في وضع السكون أو غير متصل. هذا آخر ما رآه.',
