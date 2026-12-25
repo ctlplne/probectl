@@ -86,10 +86,13 @@ func TestChannelsNamedOnceServeRulesAndHearAboutIncidents(t *testing.T) {
 		}
 		return string(raw)
 	}
-	raise := func(tenant, kind, title string, severity incident.Severity) string {
+	raise := func(tenant, kind, title string, severity incident.Severity, rule ...string) string {
 		t.Helper()
-		item, err := BuildCorrelator(f.pool, time.Minute, f.server.log).Ingest(t.Context(), incident.Signal{TenantID: tenant, Plane: "bgp", Kind: kind, Severity: severity,
-			Title: title, Summary: "because", Target: title, OccurredAt: time.Now()})
+		signal := incident.Signal{TenantID: tenant, Plane: "bgp", Kind: kind, Severity: severity, Title: title, Summary: "because", Target: title, OccurredAt: time.Now()}
+		if len(rule) == 1 {
+			signal.Attributes = map[string]string{"rule_id": rule[0]}
+		}
+		item, err := BuildCorrelator(f.pool, time.Minute, f.server.log).Ingest(t.Context(), signal)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -146,12 +149,37 @@ func TestChannelsNamedOnceServeRulesAndHearAboutIncidents(t *testing.T) {
 	chat.sent = map[string][]string{}
 	hijack := raise(owner, "bgp.possible_hijack", "AS64666 announces 203.0.113.0/24", incident.SeverityCritical)
 	raise(owner, "bgp.path_change", "a path changed", incident.SeverityInfo)     // too mild for this channel
-	raise(owner, "alert.firing", "a rule fired", incident.SeverityCritical)      // the rule tells its own channels
 	raise(other, "outage.vantage_detected", "tests fail", incident.SeverityInfo) // another tenant's
 	look()
 	look()
 	if got, want := chat.heard(slack+"noc"), "🔴 *AS64666 announces 203.0.113.0/24: because*\nprobectl (critical)"; got != want {
 		t.Errorf("the channel heard %q, want %q once", got, want)
+	}
+
+	// Alert rules raise most incidents. The seven default rules tell nobody, and with them the channel that asked for
+	// incidents heard nothing of a line that was bad for an hour (DPR-1344).
+	ruleThatTells := func(name string, channels ...map[string]any) string {
+		t.Helper()
+		var rule alert.Rule
+		call(owner, http.MethodPost, "/v1/alerts", map[string]any{"name": name, "metric": "probectl_probe_loss_ratio", "type": "threshold", "comparison": "gt", "threshold": 0.5,
+			"channels": append([]map[string]any{}, channels...)}, http.StatusCreated, &rule)
+		return rule.ID
+	}
+	told, untold := ruleThatTells("told", map[string]any{"type": "saved", "channel_id": noc.ID}), ruleThatTells("untold")
+	raise(owner, "alert.firing", "it heard of this", incident.SeverityCritical, told)
+	raise(owner, "alert.firing", "nobody heard of this", incident.SeverityWarning, untold)
+	line := raise(owner, "alert.firing", "Connection trouble at probe-b", incident.SeverityWarning, told)
+	f.in(owner, func(ctx context.Context, sc tenancy.Scope) error {
+		_, err := sc.Q.Exec(ctx, `UPDATE incidents SET cause_key = 'place:b', cause_summary = 'All 8 tests from probe-b are in trouble.' WHERE id = $1`, line)
+		return err
+	})
+	look()
+	look()
+	heard := chat.heard(slack + "noc")
+	for part, times := range map[string]int{"it heard of this": 0, "nobody heard of this: because": 1, "Connection trouble at probe-b: All 8 tests from probe-b are in trouble.": 1} {
+		if strings.Count(heard, part) != times {
+			t.Errorf("%q was told %d times, want %d: %q", part, strings.Count(heard, part), times, heard)
+		}
 	}
 	if got := chat.heard(slack + "rules"); got != "" {
 		t.Errorf("a channel that asked for no incidents heard %q", got)

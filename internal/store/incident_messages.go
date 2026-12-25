@@ -35,12 +35,12 @@ type IncidentMessages struct{}
 const maxIncidentMessageAttempts = 5
 
 // Due lists what the tenant's channels have not been told yet, the oldest first: incidents that
-// are open and severe enough, and the end of those a channel heard about. An incident that only
-// alert rules raised is left out, because a rule tells the channels chosen in it.
+// are open and severe enough, and the end of those a channel heard about. A signal of an alert rule
+// that told this very channel is no news to it. An incident with a known cause always is: no rule says that.
 func (IncidentMessages) Due(ctx context.Context, s tenancy.Scope, now time.Time, limit int) ([]IncidentMessage, error) {
 	rows, err := s.Q.Query(ctx, `
 	WITH rank(severity, n) AS (VALUES ('critical', 1), ('warning', 2), ('info', 3))
-	SELECT c.id::text, i.id::text, i.title, i.severity, i.target, COALESCE(signal.summary, ''), i.status = 'resolved',
+	SELECT c.id::text, i.id::text, i.title, i.severity, i.target, COALESCE(NULLIF(i.cause_summary, ''), signal.summary, ''), i.status = 'resolved',
 	       CASE WHEN i.status = 'resolved' THEN COALESCE(i.resolved_at, i.last_seen_at) ELSE i.started_at END, COALESCE(m.attempts, 0)
 	  FROM notification_channels c
 	  JOIN rank wanted ON wanted.severity = c.incidents
@@ -48,10 +48,12 @@ func (IncidentMessages) Due(ctx context.Context, s tenancy.Scope, now time.Time,
 	  JOIN rank is_ ON is_.severity = i.severity AND is_.n <= wanted.n
 	  LEFT JOIN incident_messages m ON m.tenant_id = c.tenant_id AND m.channel_id = c.id AND m.incident_id = i.id
 	  LEFT JOIN LATERAL (SELECT s.summary FROM incident_signals s
-	        WHERE s.tenant_id = i.tenant_id AND s.incident_id = i.id AND s.kind NOT LIKE 'alert.%'
-	        ORDER BY s.occurred_at DESC LIMIT 1) signal ON true
+	        WHERE s.tenant_id = i.tenant_id AND s.incident_id = i.id AND s.kind <> 'alert.resolved'
+	          AND NOT (s.kind LIKE 'alert.%' AND EXISTS (SELECT 1 FROM alert_rules r, jsonb_array_elements(r.channels) told
+	                WHERE r.tenant_id = s.tenant_id AND r.id::text = s.attributes->>'rule_id' AND told->>'channel_id' = c.id::text))
+	        ORDER BY s.kind LIKE 'alert.%', s.occurred_at DESC LIMIT 1) signal ON true
 	 WHERE c.tenant_id = $1 AND (
-	       i.status = 'open' AND signal.summary IS NOT NULL AND (m.state IS NULL OR m.state = 'opening' AND m.next_at <= $2)
+	       i.status = 'open' AND (signal.summary IS NOT NULL OR i.cause_summary <> '') AND (m.state IS NULL OR m.state = 'opening' AND m.next_at <= $2)
 	    OR i.status = 'resolved' AND m.state = 'opened' AND m.next_at <= $2)
 	 ORDER BY i.last_seen_at LIMIT $3`, s.Tenant.String(), now, limit)
 	if err != nil {

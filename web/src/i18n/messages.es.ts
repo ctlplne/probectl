@@ -1858,7 +1858,7 @@ export const es: Catalog = {
   'notify.url.hint.webhook': 'Cualquier dirección https. Los mensajes son JSON.',
   'notify.incidents': 'Avisar también de incidentes',
   'notify.incidents.hint':
-    'Incidentes que ninguna regla suya genera: un prefijo secuestrado, un corte en un proveedor, una detección.',
+    'Un mensaje cuando algo falla, con lo que los fallos tienen en común, y otro cuando termina. Lo que una regla ya cuenta a este canal no se repite.',
   'notify.incidents.none': 'Ningún incidente',
   'notify.incidents.critical': 'Incidentes críticos',
   'notify.incidents.warning': 'Incidentes de advertencia y críticos',

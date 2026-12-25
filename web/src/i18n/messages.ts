@@ -1832,7 +1832,7 @@ const en = {
   'notify.url.hint.webhook': 'Any https address. Messages are JSON.',
   'notify.incidents': 'Also tell it about incidents',
   'notify.incidents.hint':
-    'Incidents that no rule of yours raises: a hijacked prefix, an outage at a provider, a detection.',
+    'One message when something breaks, with what the failures have in common, and one when it is over. A rule that already tells this channel is not repeated.',
   'notify.incidents.none': 'No incidents',
   'notify.incidents.critical': 'Critical incidents',
   'notify.incidents.warning': 'Warning and critical incidents',

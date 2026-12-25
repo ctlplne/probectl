@@ -1767,7 +1767,7 @@ export const ar: Partial<Catalog> = {
   'notify.url.hint.webhook': 'أي عنوان https. الرسائل بصيغة JSON.',
   'notify.incidents': 'أبلغها أيضًا بالحوادث',
   'notify.incidents.hint':
-    'الحوادث التي لا تثيرها قاعدة لديك: بادئة مخطوفة أو انقطاع لدى مزوّد أو اكتشاف أمني.',
+    'رسالة واحدة عند حدوث عطل، مع ما يجمع بين الأعطال، وأخرى عند انتهائه. ما أبلغته قاعدة لهذه القناة لا يتكرر.',
   'notify.incidents.none': 'لا حوادث',
   'notify.incidents.critical': 'الحوادث الحرجة',
   'notify.incidents.warning': 'حوادث التحذير والحرجة',
