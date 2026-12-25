@@ -660,3 +660,24 @@ func TestDocsAvoidBannedWords(t *testing.T) {
 		})
 	}
 }
+
+// A tool moves the line numbers that the docs cite when the code moves. It once left seven ranges that ran
+// backwards ("lines 176 to 158"), which point a reader at nothing (DPR-1349).
+var citedRange = regexp.MustCompile(`(?:\blines? |\.[a-z]+:)(\d+)(?: to |[-–])(\d+)`)
+
+func TestDocsCitedRangesRunForward(t *testing.T) {
+	seen := 0
+	for rel, page := range loadPages(t) {
+		for _, m := range citedRange.FindAllStringSubmatch(page.body, -1) {
+			seen++
+			from, _ := strconv.Atoi(m[1])
+			to, _ := strconv.Atoi(m[2])
+			if from > to {
+				t.Errorf("%s cites %q", rel, m[0])
+			}
+		}
+	}
+	if seen < 200 {
+		t.Fatalf("only %d ranges were found, so the test reads the pages wrongly", seen)
+	}
+}

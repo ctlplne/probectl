@@ -237,7 +237,7 @@ probectl provider monthly-report-progress <tenant-id> <request-id>
 ```
 
 `<request.json>` holds `{"request_id": "<uuid>"}`. The command table is
-[`surfaces.go`](../internal/cli/surfaces.go), lines 576-549. Both commands need
+[`surfaces.go`](../internal/cli/surfaces.go), lines 611-612. Both commands need
 a live control plane, so this page shows no output for them.
 The real-stack test
 [`monthly_reports_integration_test.go`](../ee/provider/monthly_reports_integration_test.go)

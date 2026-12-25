@@ -94,7 +94,7 @@ identifier. Holding it does not let you read the route behind it (see
    records first-ingestion metadata before enrichment. A claimed sender in the
    raw batch is untrusted, so the candidate stays private and invisible to
    readers ([`flow_capture_store.go:35-43`](../internal/pipeline/flow_capture_store.go),
-   [`bgp_routing_capture_raw.go:82-32`](../internal/store/bgp_routing_capture_raw.go)).
+   [`bgp_routing_capture_raw.go:28-39`](../internal/store/bgp_routing_capture_raw.go)).
 4. **The authenticated witness finalizes it.** Only the authenticated evidence
    writer can finalize a candidate; it does so under the original source
    snapshot, never a newer one

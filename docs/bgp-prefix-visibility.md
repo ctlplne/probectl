@@ -65,7 +65,7 @@ at each point in time:
 | --- | --- | --- |
 | Eligible peers | Collector peers whose full table was large enough to count | [`public_visibility_baseline.go:321-328`](../internal/bgp/public_visibility_baseline.go) |
 | Visible peers | Eligible peers that hold at least one route for the prefix | [`public_prefix_visibility.go:116-132`](../internal/bgp/public_prefix_visibility.go) |
-| Origins | For each [origin AS](glossary.md#origin-as), the number of visible peers that see it | [`public_prefix_visibility.go:145-120`](../internal/bgp/public_prefix_visibility.go) |
+| Origins | For each [origin AS](glossary.md#origin-as), the number of visible peers that see it | [`public_prefix_visibility.go:123-153`](../internal/bgp/public_prefix_visibility.go) |
 
 A peer counts once, even when it sends several paths for the prefix over
 ADD-PATH (a [BGP](glossary.md#bgp) extension that lets one session carry several paths). A peer

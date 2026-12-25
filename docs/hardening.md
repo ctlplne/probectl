@@ -37,7 +37,7 @@ Both layers live in probectl, so the restriction follows: only the [control plan
 may reach the upstream TSDB. Use a network policy, a private listener or mutual
 [TLS](glossary.md#tls) to enforce that. Anyone who can reach the upstream
 directly can read every tenant's series. [Grafana](glossary.md#grafana) and [federation](glossary.md#federation) must query
-probectl's own routes (`/v1/prometheus/federate`, `/v1/prometheus/write` and `/v1/grafana/api/v1/*`, [`v1.go:176-148`](../internal/control/v1.go)), never the upstream.
+probectl's own routes (`/v1/prometheus/federate`, `/v1/prometheus/write` and `/v1/grafana/api/v1/*`, [`v1.go:142-154`](../internal/control/v1.go)), never the upstream.
 
 ## 0b. Audit WORM export
 

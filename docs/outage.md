@@ -316,7 +316,7 @@ It returns this object ([`outageapi.go:131-143`](../internal/control/outageapi.g
 | `tested` | The networks and countries that the caller's tests reached in the last 15 minutes, trouble first: how many `targets`, how many of them are `failing`, and in `reported` the ID of an outage that a public source reports there right now |
 | `events` | Shared external events, each with `ongoing`, `tested` when the caller has a test there, and the caller's `affected_tests`. What the caller tests comes first, then what is still going on, then the worst, then the newest |
 | `events_total` | How many external events match, listed or not |
-| `vantage_events` | The caller's own detections: live first, then history, newest first ([`engine.go:420-373`](../internal/outage/engine.go)) |
+| `vantage_events` | The caller's own detections: live first, then history, newest first ([`engine.go:371-381`](../internal/outage/engine.go)) |
 | `coverage_notes` | Plain-language limits, below |
 | `feeds` | Present only when feeds are enabled: name, `status` (`ok`, `failed`, `pending`), `last_success`, `last_error`, `events`, license, attribution, `commercial_use`, `url` ([`refresher.go:20-30`](../internal/outage/refresher.go)) |
 
