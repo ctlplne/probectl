@@ -471,7 +471,7 @@ Evidence, in order of the rows:
   Linux and for Windows
   ([`build-release-binaries.sh`](../scripts/build-release-binaries.sh)). They
   package the Linux one as `.deb` and `.rpm` for amd64 and arm64
-  ([`release.yml`](../.github/workflows/release.yml), lines 706-728), and
+  ([`release.yml`](../.github/workflows/release.yml), lines 683-705), and
   publish a container image (line 229). No release step builds a macOS binary: reading the Wi-Fi there needs Apple's
   toolchain, and macOS refuses a download that no registered developer signed.
   Nor is there an installer for either system. The installer says so in its own words: "no signed

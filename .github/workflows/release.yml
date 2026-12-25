@@ -501,6 +501,7 @@ jobs:
     steps:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
         with:
+          fetch-depth: 0 # the release page says what is new since the last release
           persist-credentials: false
       - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6.4.0
         with:
@@ -629,7 +630,7 @@ jobs:
       # its own page, in the notes, with the count. Only a vX.Y.Z-suffix tag is
       # flagged a pre-release (2026-12-04 revision). When the ledger is complete
       # this block reduces to an ordinary release.
-      - name: Compose the completeness note
+      - name: Write the release page
         id: notes
         env:
           GH_TOKEN: ${{ github.token }}
@@ -662,31 +663,7 @@ jobs:
           fi
           echo "release notes start at ${previous:-the automatic GitHub base}"
           echo "previous_tag=${previous}" >> "${GITHUB_OUTPUT}"
-          {
-            if [ "${PRERELEASE}" = "true" ]; then
-              echo "> **Pre-release.** This tag carries a semver pre-release suffix, so it is not the"
-              echo "> recommended build and does not move \`latest\`."
-              echo
-            fi
-            if [ "${GAPS:-0}" != "0" ]; then
-              echo "> probectl's capability ledger records **${GAPS} acknowledged evidence gap(s)** at this tag."
-              echo "> Every gap is a declared not-done cell in \`capabilities.yaml\`, not an unknown: run"
-              echo "> \`make completeness-release-gate\` on this tag for the row-by-row list, or read the"
-              echo "> \`capability-completeness-ledger\` artifact on this run. Artifact signing and"
-              echo "> verification are unaffected -- see docs/ops/verify-artifacts.md."
-            else
-              echo "> probectl's capability ledger is **100% complete** at this tag: every shipped"
-              echo "> capability has concrete proof or an approved none-by-design disposition for all"
-              echo "> ten wiring-spine cells."
-            fi
-            echo
-            echo "### Builtin root-cause evaluation"
-            echo
-            echo "- Answer accuracy **${RCA_ANSWER_ACCURACY}%** across ${RCA_POSITIVE} positive scenarios."
-            echo "- Citation precision **${RCA_CITATION_PRECISION}%** across the same positive scenarios."
-            echo "- All ${RCA_RESOLVED} published citations resolved. The ${RCA_SCENARIOS} scenarios included ${RCA_ABSTENTIONS} expected abstentions."
-            echo "- [Reproduce the evaluation](https://github.com/${GITHUB_REPOSITORY}/blob/${GITHUB_SHA}/docs/releasing.md#root-cause-evaluation)."
-          } > release-note.md
+          bash scripts/release_page.sh "${GITHUB_REF_NAME}" "${previous}" > release-note.md
           cat release-note.md
       # A draft: only maintainers see it until publish-release makes it public.
       # Later jobs attach with `gh release upload`, which finds a draft by its

@@ -600,7 +600,7 @@ dco-gate: ## Verify every commit on this branch that origin has not seen carries
 release-notes: ## What changed: grouped Conventional Commits between FROM (default: latest tag) and TO (default: HEAD).
 	bash scripts/release_notes.sh $(FROM) $(TO)
 
-release-notes-gate: ## Release-note preview accounts for every non-merge commit exactly once.
+release-notes-gate: ## Release-note preview accounts for every non-merge commit exactly once, and the release page holds what a visitor needs.
 	bash scripts/check_release_notes.sh
 
 .PHONY: compose-prod-preflight

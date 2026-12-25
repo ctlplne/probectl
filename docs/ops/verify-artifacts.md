@@ -20,7 +20,7 @@ The signing is **keyless**: the workflow holds no private key. Each signing job
 asks GitHub for an identity token
 ([OIDC](../glossary.md#sso), OpenID Connect) by requesting the `id-token: write`
 permission (`release.yml` line 404 for the binaries job). The workflow
-signs with `cosign sign-blob --yes` and no `--key` (line 506), and writes the
+signs with `cosign sign-blob --yes` and no `--key` (line 507), and writes the
 signing certificate next to the signature as a `.pem` (Privacy-Enhanced Mail, the
 text format for certificates and keys) file. The comment at lines
 495-498 describes these as keyless Sigstore/Fulcio signatures whose `.pem` holds
@@ -30,7 +30,7 @@ You therefore check two values, not a key:
 
 | Value | What you pin | Where the repository fixes it |
 | --- | --- | --- |
-| Issuer | `https://token.actions.githubusercontent.com` | [`release.yml`](../../.github/workflows/release.yml) line 514; [`install_bundle.go`](../../internal/cli/install_bundle.go) line 38 |
+| Issuer | `https://token.actions.githubusercontent.com` | [`release.yml`](../../.github/workflows/release.yml) line 515; [`install_bundle.go`](../../internal/cli/install_bundle.go) line 38 |
 | Identity | `https://github.com/ctlplne/probectl/.github/workflows/release.yml@refs/tags/<tag>` | [`install_bundle.go`](../../internal/cli/install_bundle.go) lines 63-67 |
 
 The workflow's own checks and the recipes below use `--certificate-identity`
@@ -243,7 +243,7 @@ go version -m "$BIN" | grep -E 'build[[:space:]]+-tags=.*ebpf'
 The release workflow runs the same check before it signs the download and
 before it wraps the binary into `.deb` and `.rpm` packages
 ([`build-release-binaries.sh`](../../scripts/build-release-binaries.sh) lines
-76-85; [`release.yml`](../../.github/workflows/release.yml) lines 762-769). No
+76-85; [`release.yml`](../../.github/workflows/release.yml) lines 739-746). No
 match means the file is the fixture-only build, the "fixture-only replayer (dev/test mode)" that
 `release.yml` lines 238-240 name, not a build that loads
 [eBPF](../glossary.md#ebpf) programs, so do not install it as the live host
@@ -252,7 +252,7 @@ agent.
 From v0.7.5, the release workflow also proves three things about the signed
 eBPF agent, after signing and before it publishes
 ([`release_ebpf_integrity.sh`](../../scripts/release_ebpf_integrity.sh) lines
-8-26; `release.yml` lines 529-537):
+8-26; `release.yml` lines 530-538):
 
 1. The signatures verify with the `cosign verify-blob` form above.
 2. The BPF objects embedded in each signed binary are byte for byte what the
@@ -303,7 +303,7 @@ cosign verify-blob \
 
 For the OCI chart, the digest file holds one line, the reference
 `ghcr.io/ctlplne/charts/probectl@sha256:<digest>`
-(`release.yml` lines 659-660). The file is not signed. The trust comes from
+(`release.yml` lines 660-661). The file is not signed. The trust comes from
 verifying the reference it names:
 
 ```sh

@@ -137,9 +137,8 @@ completeness-gate: incomplete (1 acknowledged gap(s); 719/720 spine cells covere
 ```
 
 With that ledger, a `v0.*` tag publishes and its notes say "1 acknowledged
-evidence gap(s)"; a `v1.0.0` tag would be refused. The notes block that
-`binaries` writes is in the step "Compose the completeness note"
-([`release.yml`](../.github/workflows/release.yml) lines 542-580).
+evidence gap(s)"; a `v1.0.0` tag would be refused. The page is written
+by [`release_page.sh`](../scripts/release_page.sh), which the job `binaries` runs.
 
 ## Versioning
 
@@ -396,13 +395,16 @@ anchor](#the-license-trust-anchor).
    `.sig` and `.pem` files. The `anonymous-pull-smoke` job does the pull and
    verify for you.
 
-6. **Read the notes.** The workflow writes the page. A `v0.*` tag with gaps
-   opens with the gap count and tells the reader that signing is unaffected.
-   A semver pre-release opens with a "Pre-release" line. Every release lists
-   the builtin root-cause evaluation scores ([below](#root-cause-evaluation)),
-   followed by GitHub's generated notes. Those notes start at the newest
-   published release, not the nearest tag, so a tag whose release never
-   published does not hide the changes made before it.
+6. **Read the page.** The workflow writes it with
+   [`release_page.sh`](../scripts/release_page.sh). It begins with the file that a
+   visitor needs, and a semver pre-release says first that it is one. Then it says what
+   is new, out of the commits that step 2 previews: features and fixes stand open, the
+   rest folds. That part starts at the newest published release, not the nearest tag, so
+   a tag whose release never published does not hide the changes made before it. Then
+   comes how well the release is proven: the count of gaps, with the word that signing
+   is unaffected, and the scores of the builtin root-cause evaluation
+   ([below](#root-cause-evaluation)). `make release-notes-gate` writes such a page on
+   every CI run, so its first use is not a release.
 
 ### What the maintainer sees go wrong
 
