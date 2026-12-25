@@ -233,7 +233,7 @@ esac
 	if strings.Contains(out, "p w") {
 		t.Errorf("the password was printed:\n%s", out)
 	}
-	if calls, _ := os.ReadFile(filepath.Join(folder, "bin", "docker.calls")); !strings.Contains(string(calls), `"to":["you@example.com"]`) {
+	if calls, _ := os.ReadFile(filepath.Join(folder, "bin", "docker.calls")); !strings.Contains(string(calls), `{"channel":{"type":"email","recipients":["you@example.com"]}}`) {
 		t.Errorf("the message to try it out went elsewhere: %s", calls)
 	}
 
@@ -248,6 +248,13 @@ esac
 	raw, _ = os.ReadFile(own)
 	if !strings.Contains(string(raw), "PROBECTL_ALERT_SMTP_PASSWORD=''\n") || !strings.Contains(string(raw), "PROBECTL_ALERT_SMTP_TLS_MODE='starttls'\n") {
 		t.Errorf("control.env after another server without a user:\n%s", raw)
+	}
+	// Without a reason in the log, it still ends with words and not with nothing.
+	if err := os.WriteFile(filepath.Join(folder, "bin", "docker"), []byte("#!/bin/bash\n"+strings.Replace(docker, "alert delivery failed", "started", 1)), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := run("mail", "--server", "mail.example.com:25", "--from", "probectl@example.com"); err == nil || !strings.Contains(out, "the reason is in") {
+		t.Errorf("a failure without a reason in the log: %v\n%s", err, out)
 	}
 	for _, wrong := range [][]string{{"--server", "mail server"}, {"--server", "mail.example.com", "--from", "probectl"}, {"--from"}} {
 		if out, err := run(append([]string{"mail"}, wrong...)...); err == nil || !strings.Contains(out, "server: ") {
@@ -279,6 +286,10 @@ func TestTheServerBundleHoldsAllThatItMounts(t *testing.T) {
 	}
 	if out, err := exec.Command("tar", "-xzf", filepath.Join(dir, "server.tar.gz"), "-C", dir).CombinedOutput(); err != nil {
 		t.Fatalf("the bundle does not open: %v\n%s", err, out)
+	}
+	// As a person starts it. Git did not know once that the script may be run, and every download would have ended here.
+	if out, err := exec.Command(filepath.Join(dir, "probectl-server", "server.sh"), "help").CombinedOutput(); err != nil || !strings.Contains(string(out), "server.sh backup") {
+		t.Fatalf("./server.sh help: %v\n%s", err, out)
 	}
 	compose := filepath.Join(dir, "probectl-server", "deploy", "compose")
 	mounts := 0

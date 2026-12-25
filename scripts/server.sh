@@ -327,10 +327,10 @@ mail() {
   running || { echo "Saved. It takes effect with the next start: $me"; return; }
   stack --progress quiet up -d --no-deps control || not_started
   wait_ready || not_started
-  if (bash scripts/server.sh cli alert test-channel --body '{"channel":{"type":"email","to":["'"$to"'"]}}') >/dev/null 2>&1; then
+  if (bash scripts/server.sh cli alert test-channel --body '{"channel":{"type":"email","recipients":["'"$to"'"]}}') >/dev/null 2>&1; then
     printf '\nA message to try it out is on its way to %s. Now choose who hears of what: Alerts, Notification channels.\n' "$to"
   else
-    why="$("${project[@]}" logs --no-log-prefix --since 3m control 2>/dev/null | grep -F 'alert delivery failed' | tail -1 | sed -nE 's/.*"error":"(([^"\\]|\\.)*)".*/\1/p' | sed 's/\\"/"/g')"
+    why="$("${project[@]}" logs --no-log-prefix --since 3m control 2>/dev/null | grep -F 'alert delivery failed' | tail -1 | sed -nE 's/.*"error":"(([^"\\]|\\.)*)".*/\1/p' | sed 's/\\"/"/g' || true)"
     die "the message to $to did not get through: ${why:-the reason is in $me logs control}
 The settings are saved. Give others with $me mail"
   fi
