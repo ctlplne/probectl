@@ -7,6 +7,7 @@
 package topology
 
 import (
+	"cmp"
 	"net/netip"
 	"strconv"
 	"strings"
@@ -18,11 +19,12 @@ type Link struct{ From, To string }
 
 // PathInput is a discovered path (S10) ready to fold into the graph.
 type PathInput struct {
-	AgentID  string
-	Target   string // path target (hostname / label)
-	TargetIP string
-	Hops     []string // responder IPs (ECMP branches included)
-	Links    []Link   // observed adjacencies between responder IPs
+	AgentID   string
+	AgentName string // what people call the agent; empty shows its ID
+	Target    string // path target (hostname / label)
+	TargetIP  string
+	Hops      []string // responder IPs (ECMP branches included)
+	Links     []Link   // observed adjacencies between responder IPs
 }
 
 // ServiceEdgeInput is an eBPF service edge (S20).
@@ -93,8 +95,13 @@ func deviceID(addr string) string { return "device:" + addr }
 // ObservePath folds a discovered path into the graph: an agent node, hop nodes,
 // hop→hop path edges, and the agent→first-hop / last-hop→target framing.
 func (g *Graph) ObservePath(in PathInput, at time.Time) {
+	var steps []step
+	walk := func(from, to string) {
+		steps = append(steps, step{from, to})
+		g.UpsertEdge(Edge{From: from, To: to, Kind: EdgePath}, at)
+	}
 	if in.AgentID != "" {
-		g.UpsertNode(Node{ID: agentID(in.AgentID), Kind: NodeAgent, Label: in.AgentID}, at)
+		g.UpsertNode(Node{ID: agentID(in.AgentID), Kind: NodeAgent, Label: cmp.Or(in.AgentName, in.AgentID)}, at)
 	}
 	var target string
 	if in.TargetIP != "" {
@@ -106,23 +113,26 @@ func (g *Graph) ObservePath(in PathInput, at time.Time) {
 			g.UpsertNode(Node{ID: hopID(ip), Kind: NodeHop, Label: ip}, at)
 		}
 	}
+	if in.AgentID != "" {
+		if first := firstNonEmpty(in.Hops); first != "" {
+			walk(agentID(in.AgentID), hopID(first))
+		}
+	}
 	for _, l := range in.Links {
 		if l.From == "" || l.To == "" {
 			continue
 		}
 		g.UpsertNode(Node{ID: hopID(l.From), Kind: NodeHop, Label: l.From}, at)
 		g.UpsertNode(Node{ID: hopID(l.To), Kind: NodeHop, Label: l.To}, at)
-		g.UpsertEdge(Edge{From: hopID(l.From), To: hopID(l.To), Kind: EdgePath}, at)
-	}
-	if in.AgentID != "" {
-		if first := firstNonEmpty(in.Hops); first != "" {
-			g.UpsertEdge(Edge{From: agentID(in.AgentID), To: hopID(first), Kind: EdgePath}, at)
-		}
+		walk(hopID(l.From), hopID(l.To))
 	}
 	if target != "" {
 		if last := lastNonEmpty(in.Hops); last != "" && hopID(last) != target {
-			g.UpsertEdge(Edge{From: hopID(last), To: target, Kind: EdgePath}, at)
+			walk(hopID(last), target)
 		}
+	}
+	if in.AgentID != "" && target != "" {
+		g.noteWay(agentID(in.AgentID), target, steps, at)
 	}
 }
 

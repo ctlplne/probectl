@@ -34,7 +34,6 @@ import {
   type WhatIfImpact,
 } from '../api/topology'
 import type { A2AMeshEdge } from '../api/sdk.gen'
-import { useAgentNames } from '../api/agents'
 import { useIncident } from '../api/incidents'
 import {
   edgePath,
@@ -49,6 +48,7 @@ import { filterValue } from './urlFilters'
 import { parsePivotContext, replacePivotContext, type PivotContext } from './pivotContext'
 import { ExplainView } from './ExplainView'
 import { IdentityConflictsCard } from './IdentityConflictsCard'
+import { TopologyAnswer } from './TopologyAnswer'
 import { TopologyNothingKnown } from './TopologyNothingKnown'
 import { TopologyTrafficWhatIf } from './TopologyTrafficWhatIf'
 import { useAuth } from '../auth/useAuth'
@@ -1484,7 +1484,7 @@ function TopologySidePanel({
       {impact && (
         <ImpactCard
           impact={impact}
-          label={nodeLabels.get(impact.target)}
+          names={nodeLabels}
           affectedIncidentID={affectedIncidentID}
           at={at}
         />
@@ -1504,12 +1504,12 @@ function TopologySidePanel({
  * routes, affected tests/services/incidents/SLOs, confidence, and gaps. */
 function ImpactCard({
   impact,
-  label,
+  names,
   affectedIncidentID,
   at,
 }: {
   impact: WhatIfImpact
-  label?: string
+  names: ReadonlyMap<string, string>
   affectedIncidentID?: string
   at: string
 }) {
@@ -1517,9 +1517,14 @@ function ImpactCard({
   // The answer is long and appears below the graph: go to it, or the button seems to do nothing.
   const card = useRef<HTMLDivElement>(null)
   useEffect(() => card.current?.scrollIntoView?.({ block: 'start' }), [impact])
-  // api-error-covered: agentNames — without them an agent goes by its ID
-  const agentNames = useAgentNames()
-  const named = (node: string) => agentNames.get(node.replace(/^agent:/, '')) ?? node
+  // An element goes by the name that the map shows, and by its ID when the map does not hold it.
+  const named = (node: string) => names.get(node) || node
+  // The last answer of a trace comes from the target itself, so it is not a stop of its own.
+  const routeOf = (route: string[]) =>
+    route
+      .filter((node, i) => route[i + 1]?.replace(/^host:/, 'hop:') !== node)
+      .map(named)
+      .join(' → ')
   const nothing = [
     impact.broken_paths,
     impact.rerouted_paths,
@@ -1541,10 +1546,14 @@ function ImpactCard({
       <Card>
         <CardHeader
           title="Predicted impact · observe-only dry-run"
-          description={`If ${label || impact.target} fails — a prediction, not execution or prevention.`}
+          description={`If ${named(impact.target)} fails — a prediction, not execution or prevention.`}
         />
         <CardBody>
-          {nothing ? <TopologyNothingKnown target={impact.target} live={!at} /> : null}
+          {nothing ? (
+            <TopologyNothingKnown target={impact.target} live={!at} />
+          ) : (
+            <TopologyAnswer impact={impact} />
+          )}
           <div className={styles.safetyBar} aria-label="simulation safety">
             <Badge tone="warning">DRY-RUN</Badge>
             <Badge tone="neutral">OBSERVE ONLY</Badge>
@@ -1589,9 +1598,7 @@ function ImpactCard({
                   {impact.broken_paths.map((p) => (
                     <li key={`${p.from}-${p.to}`}>
                       <Badge tone="danger">broken</Badge> {named(p.from)} → {named(p.to)}
-                      <div className={styles.route}>
-                        lost route {p.route.map(named).join(' → ')}
-                      </div>
+                      <div className={styles.route}>lost route {routeOf(p.route)}</div>
                     </li>
                   ))}
                 </ul>
@@ -1606,10 +1613,8 @@ function ImpactCard({
                   {impact.rerouted_paths.map((p) => (
                     <li key={`${p.from}-${p.to}`}>
                       <Badge tone="warning">rerouted</Badge> {named(p.from)} → {named(p.to)}
-                      <div className={styles.route}>original {p.route.map(named).join(' → ')}</div>
-                      <div className={styles.route}>
-                        alternate {p.alt_route?.map(named).join(' → ')}
-                      </div>
+                      <div className={styles.route}>original {routeOf(p.route)}</div>
+                      <div className={styles.route}>alternate {routeOf(p.alt_route ?? [])}</div>
                     </li>
                   ))}
                 </ul>
@@ -1633,11 +1638,11 @@ function ImpactCard({
               )}
             </dd>
             <dt>Services</dt>
-            <dd>{impact.impacted_services.length ? impact.impacted_services.join(', ') : '0'}</dd>
+            <dd>{impact.impacted_services.map(named).join(', ') || '0'}</dd>
             <dt>Prefixes</dt>
-            <dd>{impact.impacted_prefixes.length ? impact.impacted_prefixes.join(', ') : '0'}</dd>
+            <dd>{impact.impacted_prefixes.map(named).join(', ') || '0'}</dd>
             <dt>Disconnected</dt>
-            <dd>{impact.disconnected.length ? impact.disconnected.join(', ') : '0'}</dd>
+            <dd>{impact.disconnected.map(named).join(', ') || '0'}</dd>
             <dt>Affected incidents</dt>
             <dd>{affectedIncidentID ?? '0 linked incident evidence objects'}</dd>
             <dt>Known SLO impact</dt>

@@ -60,6 +60,8 @@ type Snapshot struct {
 	At     time.Time
 	Nodes  []Node
 	Edges  []Edge
+
+	ways []way // which agent goes where, and how
 }
 
 // EdgeID is the canonical id of a directed edge of a kind.

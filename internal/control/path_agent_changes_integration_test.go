@@ -11,6 +11,7 @@ package control
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -21,6 +22,7 @@ import (
 	"github.com/ctlplne/probectl/internal/store"
 	"github.com/ctlplne/probectl/internal/store/pathstore"
 	"github.com/ctlplne/probectl/internal/tenancy"
+	"github.com/ctlplne/probectl/internal/topology"
 )
 
 // TestAgentRoundsConfirmPathChangesPerAgent (FX-47b): two of a tenant's
@@ -32,6 +34,7 @@ import (
 // for this tenant's test changes nothing.
 func TestAgentRoundsConfirmPathChangesPerAgent(t *testing.T) {
 	f := newPathChangeStorageFixture(t)
+	f.server.topo = topology.NewMemoryStore()
 	ctx := context.Background()
 	var tests [2]string
 	for lane, tenant := range f.tenants {
@@ -56,6 +59,7 @@ func TestAgentRoundsConfirmPathChangesPerAgent(t *testing.T) {
 		t.Helper()
 		vantage := path.AgentVantage(agent)
 		round := signalRound("9.9.9.9", phase)
+		seen := *round
 		round.Target, round.Vantage = path.VantageKey("9.9.9.9", vantage), vantage
 		at := time.Now().UTC().Truncate(time.Millisecond)
 		saveCtx := pathstore.WithReceivedAt(pathstore.WithDiscoveryTest(tenancy.WithTenant(ctx, tenancy.ID(tenant)), test), at)
@@ -66,7 +70,7 @@ func TestAgentRoundsConfirmPathChangesPerAgent(t *testing.T) {
 		if err := f.server.pathStore.Save(saveCtx, tenant, round); err != nil {
 			t.Fatal(err)
 		}
-		f.server.ObserveAgentPathRound(ctx, agenttransport.AgentPathRound{TenantID: tenant, AgentID: agent, TestID: test, RoundID: roundID, ReceivedAt: at})
+		f.server.ObserveAgentPathRound(ctx, agenttransport.AgentPathRound{TenantID: tenant, AgentID: agent, TestID: test, RoundID: roundID, ReceivedAt: at, Path: seen})
 		time.Sleep(3 * time.Millisecond) // the next receipt is a later clock reading
 	}
 	for _, phase := range []string{"steady", "bleached", "bleached"} {
@@ -90,7 +94,7 @@ func TestAgentRoundsConfirmPathChangesPerAgent(t *testing.T) {
 	// A round claiming the sibling tenant for this tenant's test is refused at
 	// the test lookup, under the sibling's own scope.
 	f.server.ObserveAgentPathRound(ctx, agenttransport.AgentPathRound{TenantID: f.tenants[1], AgentID: sibling, TestID: tests[0],
-		RoundID: "forged", ReceivedAt: time.Now().UTC().Truncate(time.Millisecond)})
+		RoundID: "forged", ReceivedAt: time.Now().UTC().Truncate(time.Millisecond), Path: *signalRound("203.0.113.66", "steady")})
 	after := stateOf(f.tenants[0], tests[0])
 	if len(after) != 2 || len(before) != 2 {
 		t.Fatalf("want one lineage per agent, got %d then %d", len(before), len(after))
@@ -98,6 +102,28 @@ func TestAgentRoundsConfirmPathChangesPerAgent(t *testing.T) {
 	for key, lineage := range before {
 		if !after[key].LastStart.Equal(lineage.LastStart) {
 			t.Fatal("another tenant's round moved this tenant's path change state")
+		}
+	}
+
+	// Each trace is on the map of its own tenant, and the refused one is on none.
+	for lane, tenant := range f.tenants {
+		graph, err := f.server.topo.ForTenant(tenant)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var agents, targets []string
+		for _, node := range graph.Latest().Nodes {
+			switch node.Kind {
+			case topology.NodeAgent:
+				agents = append(agents, node.ID)
+			case topology.NodeHost:
+				targets = append(targets, node.Label)
+			}
+		}
+		want := [][]string{{"agent:" + changed, "agent:" + steady}, {"agent:" + sibling}}[lane]
+		slices.Sort(want)
+		if !slices.Equal(agents, want) || !slices.Equal(targets, []string{"9.9.9.9"}) {
+			t.Fatalf("the map of tenant %d has the agents %v and the targets %v, want %v", lane, agents, targets, want)
 		}
 	}
 

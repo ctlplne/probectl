@@ -225,7 +225,7 @@ describe('topology blast-radius workspace (X10)', () => {
       'medium confidence · 60% coverage',
     )
     expect(screen.getByRole('list', { name: /affected tests/i })).toHaveTextContent(
-      'agent:edge → service:api',
+      'agent:edge → api-v2', // the map holds no such agent, so it goes by its ID
     )
     expect(screen.getByText('slo:api-availability')).toBeInTheDocument()
     expect(screen.getByText('inc-blast')).toBeInTheDocument()

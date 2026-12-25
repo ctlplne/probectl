@@ -7,6 +7,7 @@
 package topology
 
 import (
+	"maps"
 	"sort"
 	"sync"
 	"time"
@@ -43,6 +44,9 @@ type Graph struct {
 	// observation of the node (a managed device, a snapshot's local end)
 	// clears the mark.
 	physicalRemoteOnly map[string]struct{}
+
+	// ways holds, by agent and target node, what the newest traces walked.
+	ways map[step]*way
 
 	// Bounds (SCALE-004 / CORRECT-014). maxNodes/maxEdges cap per-tenant memory:
 	// when an upsert of a NEW element would exceed the cap, the least-recently-
@@ -113,6 +117,7 @@ func NewGraphWithBounds(tenant string, b Bounds) *Graph {
 		physicalOwners:     map[string]map[physicalSource]struct{}{},
 		physicalRetired:    map[string]time.Time{},
 		physicalRemoteOnly: map[string]struct{}{},
+		ways:               map[step]*way{},
 		now:                time.Now,
 		maxNodes:           b.MaxNodes,
 		maxEdges:           b.MaxEdges,
@@ -270,6 +275,7 @@ func (g *Graph) SnapshotAt(at time.Time) Snapshot {
 			s.Edges = append(s.Edges, *e)
 		}
 	}
+	s.ways = g.waysLocked(false, func(w *way) bool { return validAt(w.first, w.last, at) })
 	sortSnapshot(&s)
 	return s
 }
@@ -311,6 +317,7 @@ func (g *Graph) Latest() Snapshot {
 			s.At = n.LastSeen
 		}
 	}
+	s.ways = g.waysLocked(true, func(w *way) bool { return fresh(w.last) })
 	sortSnapshot(&s)
 	return s
 }
@@ -464,6 +471,7 @@ func (g *Graph) PruneBefore(cutoff time.Time) (nodesDeleted, edgesDeleted int) {
 			edgesDeleted++
 		}
 	}
+	maps.DeleteFunc(g.ways, func(_ step, w *way) bool { return w.last.Before(cutoff) })
 	if len(g.recent) > 0 {
 		kept := g.recent[:0]
 		for _, e := range g.recent {

@@ -747,7 +747,7 @@ ui: ## Build the web UI and embed it in the next control-plane build (Node >=26 
 	cp -R web/dist/. internal/webui/dist/
 
 ui-clean: ## Put the placeholder UI back in internal/webui/dist (undoes `make ui`).
-	rm -rf internal/webui/dist/assets internal/webui/dist/probectl-rum.js internal/webui/dist/.vite
+	find internal/webui/dist -mindepth 1 -delete
 	git show HEAD:internal/webui/dist/index.html > internal/webui/dist/index.html
 
 dev-bootstrap: ## LOCAL EVALUATION ONLY: envelope key, schema, least-privilege runtime login, agent CA and certificates for a from-source control plane; writes .probectl-dev/env.

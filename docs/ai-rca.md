@@ -618,7 +618,7 @@ Topology and each tab of the Planes page
 ([`IncidentRoom.tsx`](../web/src/routes/IncidentRoom.tsx) line 582,
 [`ExplorerPage.tsx`](../web/src/routes/ExplorerPage.tsx) line 1154,
 [`PathPage.tsx`](../web/src/routes/PathPage.tsx) line 1332,
-[`TopologyPage.tsx`](../web/src/routes/TopologyPage.tsx) line 487,
+[`TopologyPage.tsx`](../web/src/routes/TopologyPage.tsx) line 486,
 [`PlanesPage.tsx`](../web/src/routes/PlanesPage.tsx) line 348). It needs the
 `ai.query` permission. Clicking it sends the view's pivot context (the time
 range, the filters and the selected entity) as the request's `subject` and

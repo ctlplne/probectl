@@ -244,17 +244,25 @@ func (s *Server) handleDiscoverPath(w http.ResponseWriter, r *http.Request) erro
 	if vantage, ok := pathChangeVantage(p); ok {
 		s.observePathChange(r, test, roundID, vantage, discoveryStartedAt, discoveryCompletedAt)
 	}
-	// Fold the discovery into the dependency graph (S43): the path plane
-	// feeds topology at save time — no second discovery pass.
-	if s.topo != nil {
-		graph, err := s.topo.ForTenant(tid)
-		if err != nil {
-			return apierror.Forbidden("tenant topology scope is invalid").Wrap(err)
-		}
-		graph.ObservePath(topology.FromPath(*p, "control"), time.Now())
-	}
+	s.mapPath(tid, *p, "control", "Control plane", time.Now())
 	writeJSON(w, http.StatusOK, p)
 	return nil
+}
+
+// mapPath folds a stored trace into the tenant's dependency graph (S43): the path plane feeds topology at
+// save time, with no second discovery pass. It is the same for a trace of the control plane and of an agent.
+func (s *Server) mapPath(tenant string, p path.Path, agent, name string, at time.Time) {
+	if s.topo == nil {
+		return
+	}
+	graph, err := s.topo.ForTenant(tenant)
+	if err != nil {
+		s.log.Warn("a traced path is not on the map: its tenant scope is invalid", "tenant_id", tenant)
+		return
+	}
+	in := topology.FromPath(p, agent)
+	in.AgentName = name
+	graph.ObservePath(in, at)
 }
 
 // normalizePathCollections keeps the required OpenAPI array contract even for

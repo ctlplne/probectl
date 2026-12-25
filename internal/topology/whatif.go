@@ -215,43 +215,14 @@ func SimulateWithBudget(s Store, tenant, target string, at time.Time, slo SLOSou
 
 	imp.Coverage = sim.coverage()
 
-	// --- path plane: every agent→host route, before vs after the failure ---
-	before := sim.adjacency(EdgePath, false, "")
-	after := sim.adjacency(EdgePath, false, target)
+	// --- path plane: every agent→host way, before vs after the failure ---
 	agents := sim.nodesOfKind(NodeAgent)
 	if len(agents) > meter.budget.MaxAgents {
 		agents = agents[:meter.budget.MaxAgents]
 		meter.exhausted = "agent budget"
 	}
-	for _, agent := range agents {
-		if !meter.spend(1) {
-			break
-		}
-		if agent.ID == target {
-			// The agent itself failed: every route it had is broken.
-			for host, route := range routesFrom(before, agent.ID, sim, NodeHost) {
-				imp.BrokenPaths = append(imp.BrokenPaths, PathImpact{
-					From: agent.ID, To: host, Status: PathBroken, Route: route,
-				})
-			}
-			continue
-		}
-		preRoutes := routesFrom(before, agent.ID, sim, NodeHost)
-		for host, route := range preRoutes {
-			if !routeUses(route, target) {
-				continue
-			}
-			if alt := bfsRoute(after, agent.ID, host); alt != nil {
-				imp.ReroutedPaths = append(imp.ReroutedPaths, PathImpact{
-					From: agent.ID, To: host, Status: PathRerouted, Route: route, AltRoute: alt,
-				})
-			} else {
-				imp.BrokenPaths = append(imp.BrokenPaths, PathImpact{
-					From: agent.ID, To: host, Status: PathBroken, Route: route,
-				})
-			}
-		}
-	}
+	failed := sim.fallsWith(target)
+	imp.BrokenPaths, imp.ReroutedPaths = sim.hitWays(snap.ways, agents, failed, meter)
 	sortPathImpacts(imp.BrokenPaths)
 	sortPathImpacts(imp.ReroutedPaths)
 	for _, path := range imp.BrokenPaths {
@@ -272,7 +243,7 @@ func SimulateWithBudget(s Store, tenant, target string, at time.Time, slo SLOSou
 	// --- service plane: transitive callers of a failed service lose their
 	// dependency (reverse reachability over flow edges) ---
 	if isNode && (failedNode.Kind == NodeService || failedNode.Kind == NodeHost) {
-		rev := sim.adjacency(EdgeFlow, true, "")
+		rev := sim.adjacency(EdgeFlow, true, nil)
 		callers := reachableFrom(rev, target)
 		delete(callers, target)
 		for c := range callers {
@@ -289,7 +260,7 @@ func SimulateWithBudget(s Store, tenant, target string, at time.Time, slo SLOSou
 	if isNode {
 		switch failedNode.Kind {
 		case NodeAS:
-			fwd := sim.adjacency(EdgeRouting, false, "")
+			fwd := sim.adjacency(EdgeRouting, false, nil)
 			for pfx := range fwd[target] {
 				imp.ImpactedPrefixes = append(imp.ImpactedPrefixes, pfx)
 			}
@@ -301,8 +272,8 @@ func SimulateWithBudget(s Store, tenant, target string, at time.Time, slo SLOSou
 
 	// --- global disconnections: reachable from any agent before, none after
 	// (all planes, undirected — "what falls off the map") ---
-	allBefore := sim.adjacency("", false, "")
-	allAfter := sim.adjacency("", false, target)
+	allBefore := sim.adjacency("", false, nil)
+	allAfter := sim.adjacency("", false, failed)
 	pre := map[string]bool{}
 	post := map[string]bool{}
 	undirectedBefore := undirect(allBefore)
@@ -322,7 +293,7 @@ func SimulateWithBudget(s Store, tenant, target string, at time.Time, slo SLOSou
 		}
 	}
 	for n := range pre {
-		if !post[n] && n != target {
+		if !post[n] && !failed[n] {
 			imp.Disconnected = append(imp.Disconnected, n)
 		}
 	}
@@ -422,8 +393,8 @@ func (g *simGraph) nodesOfKind(k NodeKind) []Node {
 }
 
 // adjacency builds kind-filtered adjacency (kind "" = all), reversed when
-// rev, excluding the failed node/edge id.
-func (g *simGraph) adjacency(kind EdgeKind, rev bool, failed string) map[string]map[string]bool {
+// rev, excluding the failed node and edge ids.
+func (g *simGraph) adjacency(kind EdgeKind, rev bool, failed map[string]bool) map[string]map[string]bool {
 	adj := map[string]map[string]bool{}
 	add := func(a, b string) {
 		if adj[a] == nil {
@@ -435,7 +406,7 @@ func (g *simGraph) adjacency(kind EdgeKind, rev bool, failed string) map[string]
 		if kind != "" && e.Kind != kind {
 			continue
 		}
-		if id == failed || e.From == failed || e.To == failed {
+		if failed[id] || failed[e.From] || failed[e.To] {
 			continue
 		}
 		if rev {
@@ -496,19 +467,6 @@ func (c *Coverage) annotate() {
 	if c.PhysicalEdges == 0 {
 		c.Notes = append(c.Notes, "no LLDP/CDP physical adjacencies — switch-level impact may be incomplete")
 	}
-}
-
-// routesFrom returns the BFS route from start to every reachable node of the
-// wanted kind: target node id → route (node ids, start..target).
-func routesFrom(adj map[string]map[string]bool, start string, g *simGraph, want NodeKind) map[string][]string {
-	parent := bfsParents(adj, start)
-	out := map[string][]string{}
-	for id := range parent {
-		if n, ok := g.nodes[id]; ok && n.Kind == want && id != start {
-			out[id] = rebuild(parent, start, id)
-		}
-	}
-	return out
 }
 
 // bfsRoute returns one shortest route start→goal, or nil.
@@ -591,16 +549,16 @@ func undirect(adj map[string]map[string]bool) map[string]map[string]bool {
 	return out
 }
 
-// routeUses reports whether the route traverses the failed node or edge id.
-func routeUses(route []string, failed string) bool {
+// routeUses reports whether the route traverses a failed node or edge id.
+func routeUses(route []string, failed map[string]bool) bool {
 	for i, n := range route {
-		if n == failed {
+		if failed[n] {
 			return true
 		}
 		if i+1 < len(route) {
 			// Any edge kind between consecutive route nodes — route edges are
 			// path edges by construction.
-			if EdgeID(route[i], EdgePath, route[i+1]) == failed {
+			if failed[EdgeID(route[i], EdgePath, route[i+1])] {
 				return true
 			}
 		}

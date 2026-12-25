@@ -117,13 +117,18 @@ func (s *Server) ObserveAgentPathRound(ctx context.Context, round agenttransport
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	var test *store.Test
+	var agent string
 	if err := s.inTenantID(ctx, round.TenantID, func(ctx context.Context, sc tenancy.Scope) error {
 		found, err := (store.Tests{}).Get(ctx, sc, round.TestID)
-		test = found
-		return err
+		if err != nil {
+			return err
+		}
+		test, agent = found, agentName(ctx, sc, round.AgentID)
+		return nil
 	}); err != nil || test == nil {
 		return
 	}
+	s.mapPath(round.TenantID, round.Path, round.AgentID, agent, round.ReceivedAt)
 	vantage := path.AgentVantage(round.AgentID)
 	run := pathChangeRun{
 		key:        hex.EncodeToString(crypto.Hash([]byte(round.TenantID + "\x00" + vantage))),
@@ -285,13 +290,19 @@ func vantageName(ctx context.Context, run pathChangeRun, vantage string) string 
 	}
 	name := ""
 	_ = run.inTenant(ctx, func(ctx context.Context, sc tenancy.Scope) error {
-		agent, err := (store.Agents{}).Get(ctx, sc, id)
-		if err == nil {
-			name = cmp.Or(agent.Name, agent.Hostname)
-		}
-		return err
+		name = agentName(ctx, sc, id)
+		return nil
 	})
 	return name
+}
+
+// agentName is what people call an agent, or empty when it is not known.
+func agentName(ctx context.Context, sc tenancy.Scope, id string) string {
+	agent, err := (store.Agents{}).Get(ctx, sc, id)
+	if err != nil {
+		return ""
+	}
+	return cmp.Or(agent.Name, agent.Hostname)
 }
 
 // roundClock is when a retained round completed by the run's clock: the

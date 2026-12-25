@@ -48,18 +48,20 @@ func (s *Server) WithPathStore(st pathstore.Store) *Server {
 	return s
 }
 
-// AgentPathRound is one stored agent-traced round, handed to the path change
-// evaluation (FX-47b). The tenant and agent come from the agent's
-// certificate; ReceivedAt is the control plane's receipt clock, which is the
-// round's observed time in the path store.
+// AgentPathRound is one stored agent-traced round, handed to the map and to
+// the path change evaluation (FX-47b). The tenant and agent come from the
+// agent's certificate; ReceivedAt is the control plane's receipt clock, which
+// is the round's observed time in the path store. Path is what the agent
+// traced, toward the name or address that it went to.
 type AgentPathRound struct {
 	TenantID, AgentID, TestID, RoundID string
 	ReceivedAt                         time.Time
+	Path                               path.Path
 }
 
-// WithPathRoundObserver hands each stored agent round to observe, which
-// evaluates it for confirmed DSCP, MTU, loop and route changes. nil (the
-// default) keeps agent rounds stored and drawn only.
+// WithPathRoundObserver hands each stored agent round to observe, which draws
+// it on the topology map and evaluates it for confirmed DSCP, MTU, loop and
+// route changes. nil (the default) keeps agent rounds stored and drawn only.
 func (s *Server) WithPathRoundObserver(observe func(context.Context, AgentPathRound)) *Server {
 	s.svc.pathRounds = observe
 	return s
@@ -179,6 +181,7 @@ func (svc *service) ReportPath(ctx context.Context, req *agentv1.ReportPathReque
 		return nil, status.Error(codes.ResourceExhausted, "path report too soon after the last one")
 	}
 	vantage := path.AgentVantage(id.AgentID)
+	seen := traced // the store's key is no name to show
 	traced.Target = path.VantageKey(host, vantage)
 	traced.Vantage = vantage
 	// The round is dated by this receipt, never by the agent's clock. The
@@ -201,7 +204,7 @@ func (svc *service) ReportPath(ctx context.Context, req *agentv1.ReportPathReque
 	}
 	if svc.pathRounds != nil {
 		svc.pathRounds(ctx, AgentPathRound{TenantID: id.TenantID, AgentID: id.AgentID, TestID: req.GetTestId(),
-			RoundID: roundID, ReceivedAt: receivedAt})
+			RoundID: roundID, ReceivedAt: receivedAt, Path: seen})
 	}
 	return &agentv1.ReportPathResponse{}, nil
 }

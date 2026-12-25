@@ -131,7 +131,7 @@ The outputs are the response, the audit entry and the stored proposal. Routing-r
 
 ### Generic proposals (reroute, traffic shift)
 
-The estimator runs `topology.Simulate` against the tenant's graph snapshot, fails the proposal's `target` element in a copy, and counts the result ([`estimator.go`](../ee/remediation/estimator.go) lines 38-48; the copy is built in [`whatif.go`](../internal/topology/whatif.go) lines 402-411). The same what-if powers the Topology page's impact preview ([Topology](topology.md)).
+The estimator runs `topology.Simulate` against the tenant's graph snapshot, fails the proposal's `target` element in a copy, and counts the result ([`estimator.go`](../ee/remediation/estimator.go) lines 38-48; the copy is built in [`whatif.go`](../internal/topology/whatif.go) lines 373-382). The same what-if powers the Topology page's impact preview ([Topology](topology.md)).
 
 > Blast radius = impacted services + impacted prefixes + newly disconnected hosts.
 

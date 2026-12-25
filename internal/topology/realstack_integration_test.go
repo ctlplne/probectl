@@ -483,7 +483,7 @@ func (tn *topoTenant) routingEdges() []wantEdge {
 // expectedNodes is the tenant's whole graph: its id -> kind and label.
 func (tn *topoTenant) expectedNodes(n lldpNeighbor) map[string]vizNode {
 	nodes := []vizNode{
-		{"agent:control", "agent", "control"},
+		{"agent:control", "agent", "Control plane"},
 		{"hop:" + sharedAddr, "hop", sharedAddr},
 		{"host:" + sharedAddr, "host", sharedAddr},
 		{"device:" + sharedAddr, "device", tn.sysName},
@@ -1239,12 +1239,11 @@ func (tn *topoTenant) renderTopology(t *testing.T, st *shipped.Stack, other *top
 		Steps: []testsupport.RenderStep{
 			{Click: "hop " + sharedAddr, Expect: []string{"Inspector", "hop:" + sharedAddr, "Simulate failure (dry-run)"}},
 			{Click: "Simulate failure (dry-run)", Expect: []string{"Predicted impact · observe-only dry-run",
-				"agent:control → host:" + sharedAddr, "agent:control → hop:" + sharedAddr + " → host:" + sharedAddr,
-				tn.neighbor.nodeID(), "hop:" + tn.device.ip}},
+				"Control plane → " + sharedAddr, "lost route Control plane → " + sharedAddr, "1 path breaks",
+				tn.sysName, tn.neighbor.name, tn.device.ip}},
 		},
 		Absent: tn.foreignIdentifiers(other),
 	}
-	page.Steps[1].Expect = append(page.Steps[1].Expect, tn.downstream()...)
 	res := testsupport.RenderUI(t, page)
 	tn.keep([]byte(res.Text))
 	t.Logf("the rendered Topology page shows %s its graph and the what-if of hop %s", tn.slug, sharedAddr)

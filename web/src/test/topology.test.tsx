@@ -58,7 +58,13 @@ function impactFixture(): WhatIfImpact {
         to: 'host:203.0.113.10',
         status: 'rerouted',
         route: ['agent:probe-1', 'hop:10.0.0.1', 'hop:10.0.0.2', 'host:203.0.113.10'],
-        alt_route: ['agent:probe-1', 'hop:10.0.0.1', 'hop:10.0.0.3', 'host:203.0.113.10'],
+        alt_route: [
+          'agent:probe-1',
+          'hop:10.0.0.1',
+          'hop:10.0.0.3',
+          'hop:203.0.113.10', // the target's own answer
+          'host:203.0.113.10',
+        ],
       },
     ],
     impacted_tests: [
@@ -87,13 +93,12 @@ function impactFixture(): WhatIfImpact {
   }
 }
 
-function stub(impact = impactFixture(), agents: { id: string; name: string }[] = []) {
+function stub(impact = impactFixture()) {
   return vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = String(input)
     if (url.includes('/v1/topology/whatif') && init?.method === 'POST') {
       return jsonResponse(impact)
     }
-    if (url.includes('/v1/agents')) return jsonResponse({ items: agents })
     if (url.includes('/v1/topology')) return jsonResponse(diamond())
     return jsonResponse({ error: { code: 'not_found', message: 'not found' } }, 404)
   }) as unknown as typeof fetch
@@ -410,12 +415,13 @@ describe('topology + what-if (S43)', () => {
     // Simulate: the impact panel reports the reroute with the alternate route.
     await userEvent.click(screen.getByRole('button', { name: /simulate failure/i }))
     expect(await screen.findByText(/predicted impact/i)).toBeInTheDocument()
+    expect(screen.getByText('1 path takes another way, 1 service is affected.')).toBeInTheDocument()
     const rerouted = screen.getByRole('list', { name: /rerouted paths/i })
-    expect(within(rerouted).getByText(/agent:probe-1 → host:203.0.113.10/)).toBeInTheDocument()
-    expect(within(rerouted).getByText(/alternate .*hop:10.0.0.3/)).toBeInTheDocument()
-    expect(screen.getByRole('list', { name: /affected tests/i })).toHaveTextContent(
-      'agent:probe-1 → host:203.0.113.10',
-    )
+    expect(within(rerouted).getByText('probe-1 → web')).toBeInTheDocument()
+    expect(
+      within(rerouted).getByText('alternate probe-1 → 10.0.0.1 → 10.0.0.3 → web'),
+    ).toBeInTheDocument()
+    expect(screen.getByRole('list', { name: /affected tests/i })).toHaveTextContent('probe-1 → web')
     expect(screen.getByLabelText(/simulation confidence/i)).toHaveTextContent(
       'medium confidence · 40% coverage',
     )
@@ -428,17 +434,17 @@ describe('topology + what-if (S43)', () => {
     expect(screen.getByText(/slo impact not wired/i)).toBeInTheDocument()
   })
 
-  test('the answer names agents, and says so when it knows of nothing', async () => {
+  test('the answer uses the names of the map, and says so when it knows of nothing', async () => {
     const simulate = async () => {
       const graph = await screen.findByRole('group', { name: /topology graph/i })
       await userEvent.click(within(graph).getByRole('button', { name: 'hop 10.0.0.2' }))
       await userEvent.click(screen.getByRole('button', { name: /simulate failure/i }))
       expect(await screen.findByText(/predicted impact/i)).toBeInTheDocument()
     }
-    vi.stubGlobal('fetch', stub(impactFixture(), [{ id: 'probe-1', name: 'branch' }]))
+    vi.stubGlobal('fetch', stub())
     const { unmount } = renderApp('/topology')
     await simulate()
-    expect(await screen.findAllByText('branch → host:203.0.113.10')).toHaveLength(2)
+    expect(await screen.findAllByText('probe-1 → web')).toHaveLength(2)
     expect(screen.queryByText(/Nothing that probectl has seen/)).not.toBeInTheDocument()
     unmount()
 

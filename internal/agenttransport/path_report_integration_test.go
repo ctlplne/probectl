@@ -146,7 +146,7 @@ func TestAgentPathReportIsTenantBoundAndKeptUnderItsVantage(t *testing.T) {
 	rounds := append([]agenttransport.AgentPathRound(nil), observed...)
 	observedMu.Unlock()
 	if len(rounds) != 1 || rounds[0].TenantID != own || rounds[0].AgentID != agentID || rounds[0].TestID != tests[own] ||
-		rounds[0].RoundID == "" || rounds[0].ReceivedAt.IsZero() {
+		rounds[0].RoundID == "" || rounds[0].ReceivedAt.IsZero() || rounds[0].Path.Target != "shop.example" || len(rounds[0].Path.Hops) != 2 {
 		t.Fatalf("observed rounds = %+v, want the one stored round", rounds)
 	}
 	kept, err := paths.History(tenancy.WithTenant(ctx, tenancy.ID(own)), own, key, pathstore.HistoryQuery{IDs: []string{rounds[0].RoundID}})

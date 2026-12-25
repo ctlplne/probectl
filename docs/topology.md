@@ -15,19 +15,19 @@ A network has a shape. Agents reach targets through a chain of router hops, serv
 
 | Source | What it adds | Stream or entry point |
 | --- | --- | --- |
-| Path discovery (traceroute, which lists each router a packet crosses) | vantage, hop, hop and host adjacency | saved when a path discovery is stored ([`paths.go:237`](../internal/control/paths.go)) |
+| Path discovery (traceroute, which lists each router a packet crosses) | vantage, hop, hop and host adjacency | when a trace of the [control plane](glossary.md#control-plane) or of an agent has been stored ([`paths.go`](../internal/control/paths.go), `mapPath`) |
 | [eBPF](glossary.md#ebpf) service map | service-to-service call edges | `probectl.ebpf.flows` |
 | [BGP](glossary.md#bgp) routing events | autonomous system to prefix origin edges | `probectl.bgp.events` |
 | Device telemetry | device nodes, and device-to-hop links when interface addresses are known | `probectl.device.metrics` |
 | [LLDP](glossary.md#lldp-and-cdp)/CDP neighbor snapshots (Link Layer Discovery Protocol, Cisco Discovery Protocol) | direct device and port `physical` edges | `probectl.device.neighbors` |
 
-Path discovery runs on the control-plane host, not on agents. The graph therefore records the vantage as one agent node, `agent:control` ([`paths.go:237`](../internal/control/paths.go) passes the vantage `"control"`).
+The control plane and every [agent](glossary.md#agent) that traces paths is a node of its own, under the name that people know it by. The control plane is `agent:control`. An agent's trace goes on the map of the tenant that its certificate names, dated by the control plane's clock when it arrived. The other sources reach every control-plane replica over the bus. A trace is on the map of the replica that stored it, and is back there with the agent's next round after a restart.
 
 Two consumers sit on top of the graph. The AI query and root-cause analysis ([RCA](glossary.md#rca)) layer traverses it to explain why an incident happened. The **Topology** page in the web UI draws it.
 
 ## Model
 
-A node and an edge each have a **kind** and a **stable id**. The id derives from the identity itself, like a passport number rather than a visitor badge, so the same router or service seen by two planes lands on one vertex ([`builder.go:85-91`](../internal/topology/builder.go)).
+A node and an edge each have a **kind** and a **stable id**. The id derives from the identity itself, like a passport number rather than a visitor badge, so the same router or service seen by two planes lands on one vertex ([`builder.go:87-93`](../internal/topology/builder.go)).
 
 | Node kind | Meaning | Id format |
 | --- | --- | --- |
@@ -49,7 +49,7 @@ The seven kinds are the `NodeKind` constants in [`model.go:15-21`](../internal/t
 | `device` | device to the hop it carries, through an interface address |
 | `physical` | a directly observed LLDP/CDP local-port to remote-port adjacency |
 
-The five kinds are the `EdgeKind` constants in [`model.go:28-32`](../internal/topology/model.go). An edge id is `from|kind|to` ([`model.go:66-68`](../internal/topology/model.go)). A `flow` edge carries OpenTelemetry-style attributes where they exist: `destination.port`, `network.transport` and `network.protocol.name` ([`builder.go:139-145`](../internal/topology/builder.go)).
+The five kinds are the `EdgeKind` constants in [`model.go:28-32`](../internal/topology/model.go). An edge id is `from|kind|to` ([`model.go:68-70`](../internal/topology/model.go)). A `flow` edge carries OpenTelemetry-style attributes where they exist: `destination.port`, `network.transport` and `network.protocol.name` ([`builder.go:149-155`](../internal/topology/builder.go)).
 
 ## Cloud inventory
 
@@ -104,7 +104,7 @@ In the Topology page, select **Show [Kubernetes](glossary.md#kubernetes) invento
 
 ## All planes feed the live graph
 
-`TopologyConsumer` ([`topologyapi.go`](../internal/control/topologyapi.go)) folds the streams the control plane already receives into the graph. It subscribes to `probectl.ebpf.flows`, `probectl.bgp.events`, `probectl.device.metrics`, `probectl.device.neighbors` and `probectl.device.collection-outcomes` ([`topologyapi.go:487-501`](../internal/control/topologyapi.go)). Path discoveries fold in when they are saved. The graph is a view held in memory, with one consumer group per replica, so each replica builds the whole graph ([`topologyapi.go:482-485`](../internal/control/topologyapi.go)).
+`TopologyConsumer` ([`topologyapi.go`](../internal/control/topologyapi.go)) folds the streams the control plane already receives into the graph. It subscribes to `probectl.ebpf.flows`, `probectl.bgp.events`, `probectl.device.metrics`, `probectl.device.neighbors` and `probectl.device.collection-outcomes` ([`topologyapi.go:487-501`](../internal/control/topologyapi.go)). Traced paths fold in when they are saved, on the replica that saved them. The graph is a view held in memory, with one consumer group per replica, so each replica builds the same graph from the streams ([`topologyapi.go:482-485`](../internal/control/topologyapi.go)).
 
 The serving consumer refuses to subscribe without a tenant registry binding;
 the serve runtime supplies one. Agent-published batches then verify claimed
@@ -132,7 +132,7 @@ Bounded LLDP/CDP snapshots arrive on `probectl.device.neighbors`. The consumer v
 
 ### Device to hop links
 
-A device node links to the hops it carries only when its telemetry exposes interface addresses. [SNMP](glossary.md#snmp) (Simple Network Management Protocol) collection reads them from the IP-MIB `ipAddressIfIndex` table (RFC 4293), which covers IPv4 and IPv6 and zone-scoped addresses. It falls back to the legacy IPv4 `ipAddrTable` when the device lacks that table ([`snmp.go:296-321`](../internal/device/snmp.go), [`snmp_interface_addresses.go:24-26`](../internal/device/snmp_interface_addresses.go), [`snmp_interface_addresses.go:193-212`](../internal/device/snmp_interface_addresses.go)). Every non-empty address becomes a `hop:<ip>` linked to the device ([`builder.go:189-191`](../internal/topology/builder.go)). Telemetry without interface addresses, such as [gNMI](glossary.md#gnmi) telemetry, still creates the device node but no links. The consumer says so in its code ([`topologyapi.go:692-694`](../internal/control/topologyapi.go)), and the what-if result reports the gap as a coverage note. The graph never treats a device without links as complete.
+A device node links to the hops it carries only when its telemetry exposes interface addresses. [SNMP](glossary.md#snmp) (Simple Network Management Protocol) collection reads them from the IP-MIB `ipAddressIfIndex` table (RFC 4293), which covers IPv4 and IPv6 and zone-scoped addresses. It falls back to the legacy IPv4 `ipAddrTable` when the device lacks that table ([`snmp.go:296-321`](../internal/device/snmp.go), [`snmp_interface_addresses.go:24-26`](../internal/device/snmp_interface_addresses.go), [`snmp_interface_addresses.go:193-212`](../internal/device/snmp_interface_addresses.go)). Every non-empty address becomes a `hop:<ip>` linked to the device ([`builder.go:199-201`](../internal/topology/builder.go)). Telemetry without interface addresses, such as [gNMI](glossary.md#gnmi) telemetry, still creates the device node but no links. The consumer says so in its code ([`topologyapi.go:692-694`](../internal/control/topologyapi.go)), and the what-if result reports the gap as a coverage note. The graph never treats a device without links as complete.
 
 ### Identity conflicts
 
@@ -152,15 +152,19 @@ Before a device observation changes a node's visible label, the graph keeps the 
 | `disconnected` | nodes reachable from some agent before and from none after |
 | `impacted_slos` | [SLOs](glossary.md#slo) affected, through the `SLOSource` seam when the [SLO](glossary.md#slo) engine is wired |
 | `coverage` | what the graph held when the simulation ran |
-| `confidence` | how many of five evidence sources have data: path, flow, routing, device or physical edges, and a wired SLO source. Each source adds 20 points ([`whatif.go:368-393`](../internal/topology/whatif.go)) |
+| `confidence` | how many of five evidence sources have data: path, flow, routing, device or physical edges, and a wired SLO source. Each source adds 20 points ([`whatif.go:339-364`](../internal/topology/whatif.go)) |
+
+**What goes through an element** is read from the traces themselves, not put together from the map. For each agent and target the graph keeps the steps of the newest three traces ([`ways.go`](../internal/topology/ways.go)), because one trace can miss a router that did not answer, or show one branch of several. A path that no agent ever traced is never listed, even where two traces share a router. After a route has moved, the old way carries nothing, and it is the alternative that a failure of the new way finds. A simulation of a past moment uses the edges of that time.
+
+A device takes the interface addresses that it carries with it. So "what if this router fails?" finds the paths over each of its addresses.
 
 The fields are the `Impact` struct in [`whatif.go:93-109`](../internal/topology/whatif.go).
 
 Four rules keep the result honest.
 
 1. **An unknown target is an error.** It is never an empty "no impact", so a typo cannot look like a clean result. The API answers `404` ([`whatif.go:213`](../internal/topology/whatif.go), [`topologyapi.go:350-352`](../internal/control/topologyapi.go)).
-2. **Every result carries a coverage block.** It holds per-plane edge counts, physical edges included, and notes for missing planes. One note reads "no flow-plane (eBPF) edges — service impact may be incomplete". When no SLO source is configured, the result says "SLO impact unavailable: no SLO source is configured — paths/services only" ([`whatif.go:345-348`](../internal/topology/whatif.go)). Read the block like the station count on a weather forecast: trust the prediction in proportion to how many stations reported.
-3. **The simulation is bounded.** The served routes run under an explicit budget. When the budget runs out, the traversal stops and the result is marked partial, with a note that the impact is a lower bound ([`whatif.go:189-190`](../internal/topology/whatif.go), [`whatif.go:331-337`](../internal/topology/whatif.go), [`topologyapi.go:346-350`](../internal/control/topologyapi.go), [`topologyapi.go:939-948`](../internal/control/topologyapi.go)).
+2. **Every result carries a coverage block.** It holds per-plane edge counts, physical edges included, and notes for missing planes. One note reads "no flow-plane (eBPF) edges — service impact may be incomplete". When no SLO source is configured, the result says "SLO impact unavailable: no SLO source is configured — paths/services only" ([`whatif.go:316-319`](../internal/topology/whatif.go)). Read the block like the station count on a weather forecast: trust the prediction in proportion to how many stations reported.
+3. **The simulation is bounded.** The served routes run under an explicit budget. When the budget runs out, the traversal stops and the result is marked partial, with a note that the impact is a lower bound ([`whatif.go:189-190`](../internal/topology/whatif.go), [`whatif.go:302-308`](../internal/topology/whatif.go), [`topologyapi.go:346-350`](../internal/control/topologyapi.go), [`topologyapi.go:939-948`](../internal/control/topologyapi.go)).
 4. **The simulation is observe-only and read-only.** It runs on a copy and never changes the graph. Acting on a prediction is a separate, human-gated capability ([Remediation](remediation.md)). probectl predicts and a person decides.
 
 ## Visualization

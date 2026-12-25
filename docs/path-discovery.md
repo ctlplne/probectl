@@ -698,8 +698,8 @@ served without a sign-in. The file carries its own styles in the light theme,
 runs no script and fetches nothing (its Content-Security-Policy allows only its
 inline styles), so it opens offline and prints to PDF
 ([`pathSnapshotFile.ts`](../web/src/viz/pathSnapshotFile.ts)). The topology
-rendering of the same discovery is covered in [Topology graph](topology.md). Each discovery also feeds
-that graph as the `agent:control` vantage at save time, with no second pass
+rendering of the same discovery is covered in [Topology graph](topology.md). Each stored trace also feeds
+that graph under the name of the control plane or the agent that took it, with no second pass
 ([`paths.go`](../internal/control/paths.go)).
 
 ## Failure modes
