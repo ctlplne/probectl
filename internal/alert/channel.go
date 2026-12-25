@@ -96,7 +96,14 @@ func (e *EmailChannel) Notify(ctx context.Context, a Alert) error {
 		tag = "resolved"
 	}
 	said := headline(a)
-	return e.sendMessage(ctx, "["+tag+"] "+truncate(said, maxMailSubject), Message{
+	subject := said
+	if strings.HasPrefix(a.RuleID, "incident-") && len(said) > maxMailSubject {
+		// Its title says what is wrong. The text goes on with the cause.
+		title := a
+		title.Reason = ""
+		subject = headline(title)
+	}
+	return e.sendMessage(ctx, "["+tag+"] "+truncate(subject, maxMailSubject), Message{
 		Subject: said, Sections: []MessageSection{{Lines: facts(a)}}, Link: a.About.Link,
 	})
 }

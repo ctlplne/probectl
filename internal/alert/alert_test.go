@@ -59,15 +59,17 @@ func (f *fakeDoer) Do(req *http.Request) (*http.Response, error) {
 }
 
 type fakeMail struct {
-	sent int
-	err  error
+	sent          int
+	subject, body string
+	err           error
 }
 
-func (f *fakeMail) Send(context.Context, []string, string, string) error {
+func (f *fakeMail) Send(_ context.Context, _ []string, subject, body string) error {
 	if f.err != nil {
 		return f.err
 	}
 	f.sent++
+	f.subject, f.body = subject, body
 	return nil
 }
 
@@ -461,6 +463,28 @@ func TestEmailChannel(t *testing.T) {
 	}
 	if mail.sent != 1 {
 		t.Errorf("mail sent = %d, want 1", mail.sent)
+	}
+}
+
+// The cause of an incident takes several sentences. In the subject of a mail they end in the middle of one.
+func TestAMailAboutAnIncidentHasItsTitleAsSubject(t *testing.T) {
+	incident := Alert{RuleID: "incident-1", RuleName: "Connection trouble at probe-b", State: StateFiring, Severity: SeverityWarning, At: time.Now(),
+		Reason: "All 6 tests from or to probe-b are in trouble: CRM, Calls between the offices, Company names and 3 more. On average 8.6% of the packets are lost, and answers take 140 ms instead of 11 ms."}
+	over, short := incident, incident
+	over.State = StateResolved
+	short.Reason = "One neighbor is down."
+	for want, a := range map[string]Alert{
+		"[probectl][warning] Connection trouble at probe-b":                        incident,
+		"[probectl][resolved] Connection trouble at probe-b is over":               over,
+		"[probectl][warning] Connection trouble at probe-b: One neighbor is down.": short,
+	} {
+		mail := &fakeMail{}
+		if err := NewEmailChannel([]string{"ops@example.com"}, mail).Notify(t.Context(), a); err != nil {
+			t.Fatal(err)
+		}
+		if mail.subject != want || !strings.Contains(mail.body, a.Reason) {
+			t.Errorf("subject %q, want %q, over\n%s", mail.subject, want, mail.body)
+		}
 	}
 }
 
