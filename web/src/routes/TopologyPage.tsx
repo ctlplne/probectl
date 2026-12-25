@@ -1516,7 +1516,10 @@ function ImpactCard({
   const impactedTests = impact.impacted_tests ?? []
   // The answer is long and appears below the graph: go to it, or the button seems to do nothing.
   const card = useRef<HTMLDivElement>(null)
-  useEffect(() => card.current?.scrollIntoView?.({ block: 'start' }), [impact])
+  useEffect(() => {
+    // Nothing is returned: scrollIntoView answers with a promise, which React would call as a clean-up.
+    card.current?.scrollIntoView?.({ block: 'start' })
+  }, [impact])
   // An element goes by the name that the map shows, and by its ID when the map does not hold it.
   const named = (node: string) => names.get(node) || node
   // The last answer of a trace comes from the target itself, so it is not a stop of its own.

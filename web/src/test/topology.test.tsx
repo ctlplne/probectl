@@ -434,6 +434,30 @@ describe('topology + what-if (S43)', () => {
     expect(screen.getByText(/slo impact not wired/i)).toBeInTheDocument()
   })
 
+  test('the page can be left after a prediction', async () => {
+    // Browsers answer scrollIntoView with a promise now, and React called that when the page went away.
+    const scroll = vi.fn(() => Promise.resolve())
+    vi.stubGlobal('fetch', stub())
+    Object.defineProperty(Element.prototype, 'scrollIntoView', {
+      configurable: true,
+      value: scroll,
+    })
+    const failed = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const { unmount } = renderApp('/topology')
+      const graph = await screen.findByRole('group', { name: /topology graph/i })
+      await userEvent.click(within(graph).getByRole('button', { name: 'hop 10.0.0.2' }))
+      await userEvent.click(screen.getByRole('button', { name: /simulate failure/i }))
+      expect(await screen.findByText(/predicted impact/i)).toBeInTheDocument()
+      expect(scroll).toHaveBeenCalled()
+      expect(() => unmount()).not.toThrow()
+      expect(failed).not.toHaveBeenCalled()
+    } finally {
+      failed.mockRestore()
+      delete (Element.prototype as Partial<Element>).scrollIntoView
+    }
+  })
+
   test('the answer uses the names of the map, and says so when it knows of nothing', async () => {
     const simulate = async () => {
       const graph = await screen.findByRole('group', { name: /topology graph/i })
