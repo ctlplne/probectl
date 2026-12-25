@@ -125,7 +125,8 @@ From a checkout, the first run builds probectl, which can take 10 minutes or mor
 Later runs reuse the build.
 
 **From v0.7.12 on, nothing has to be built.** Each release has the trial as a small
-download that fetches finished images, so it starts in a minute or two:
+download that fetches finished images. The first start downloads about 600 MB, and
+after that it takes less than a minute:
 
 ```sh
 curl -fsSL https://github.com/ctlplne/probectl/releases/latest/download/probectl-trial.tar.gz | tar xz

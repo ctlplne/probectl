@@ -19,6 +19,7 @@ v0.6.6 was never published ([Verifying release artifacts](ops/verify-artifacts.m
 
 | First published in | Entry | Applies when | Required by |
 | --- | --- | --- | --- |
+| v0.7.12 | [A path change names the host it leads to](#0712-a-path-change-names-the-host-it-leads-to) | A script, a notification or a [SIEM](glossary.md#siem) rule of yours reads the target of a path-change signal or of its [incident](glossary.md#incident) | [`path_changes.go`](../internal/control/path_changes.go) |
 | v0.7.11 | [Flow collectors installed by a playbook name their exporters](#0711-ansible-flow-collectors-name-their-exporters) | You install flow collectors with the `probectl_agents` [Ansible](glossary.md#ansible) role and never set its `allowed_sources` variables | [`main.yml`](../deploy/ansible/roles/probectl_agents/tasks/main.yml) |
 | v0.7.11 | [A collector without a bus refuses to start](#0711-a-collector-without-a-bus-refuses-to-start) | You run a flow, device, [eBPF](glossary.md#ebpf) or endpoint collector, or the [BMP](glossary.md#bmp) listener, and never set its bus mode | [`bus.go`](../internal/bus/bus.go) |
 | v0.7.11 | [A governance edit keeps what it leaves out](#0711-a-governance-edit-keeps-what-it-leaves-out) | You change the governance policy through the [API](glossary.md#api), the CLI or the provider console's API, and rely on a missing field being reset | [`edit.go`](../internal/govern/edit.go) |
@@ -38,6 +39,16 @@ v0.6.6 was never published ([Verifying release artifacts](ops/verify-artifacts.m
 | v0.5.0 | [Path-discovery history](#path-discovery-history) | You cross the path-store v1 to v2 boundary | [`clickhouse.go`](../internal/store/pathstore/clickhouse.go) |
 
 Four terms recur below. A **siloed** or **hybrid** tenant keeps its data in its own database rather than in the shared pooled one ([Isolation](isolation.md#how-you-choose-a-model)). A **residency plane** is a ClickHouse server that holds data in one region ([Isolation](isolation.md#residency)). The **control login** is the ClickHouse account the [control plane](glossary.md#control-plane) uses to write and to manage schema. The **reader login** is a second, SELECT-only account. A **row policy** is a ClickHouse rule that filters every query by the tenant named in the session setting, so the reader sees only that tenant's rows.
+
+### 0.7.12: a path change names the host it leads to
+
+**Release:** v0.7.12. Evidence: [`path_changes.go`](../internal/control/path_changes.go) (`pathChangeTarget`).
+
+**Who this affects:** a script, a notification or a SIEM rule of yours reads the `target` of a signal of the kind `path.change`, or of the incident that it opened. It used to be `test:<test id>:<vantage>`.
+
+**What changed:** the target is now the host that the path leads to, such as `shop.example`, as for every other signal. So a new route and the slow answers that it causes are one incident. The title says what happened, such as "The route to shop.example changed", and the summary names the place it was traced from.
+
+**After the upgrade:** match on the host, or on the attribute `probectl.test.id`, which still names the test. Incidents from before keep the target they were opened with.
 
 ### 0.7.11: Ansible flow collectors name their exporters
 
