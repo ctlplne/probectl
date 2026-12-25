@@ -37,8 +37,9 @@ It asks four questions, and Enter takes what is in brackets:
 
 1. **Under which name do people reach this server?** Agents and browsers use it too.
 2. **A certificate file for that name, if you have one.** It wants the certificate and its
-   private key in PEM form (they start with `-----BEGIN`), and the certificate of the
-   authority if that is your company's own. Without one, the server makes its own.
+   private key in PEM form (they start with `-----BEGIN`). The certificates between it and its authority
+   belong into the same file, often called `fullchain.pem`. If the authority is your company's own, it wants the
+   certificate of that authority too. Without one, the server makes its own.
 3. **How do people sign in?** With an account that you make on this server, or with your
    sign-in service. For the second, the script prints the redirect address to enter there and asks
    for the issuer address, the client ID and the client secret.
@@ -58,8 +59,8 @@ probectl is running.
 **If the server made its own certificate,** browsers warn that they do not know it. The script leaves the
 certificate of its authority in `probectl-ca.crt`. Install that file as a trusted authority on your
 computers, once. The server renews its certificate by itself and keeps the authority, so nobody has to
-do that again. Agents do not need it: the command that installs them carries the fingerprint of the
-server.
+do that again. That authority may sign for this server and for nothing else. Agents do not need the file: the
+command that installs them carries the fingerprint of the server.
 
 **For a start without questions**, give the answers with the command:
 
@@ -131,7 +132,9 @@ sign-in service: run `./server.sh setup` again and choose it.
 | --- | --- |
 | See what runs, until when the certificate is valid, and how much room is left | `./server.sh status` |
 | Update | Run the two commands from [Start it](#start-it) again in the same folder: `curl … \| tar xz`, then `./server.sh`. The new files go over the old ones; your answers, your keys and your data stay |
-| Change the name, the certificate or the sign-in | `./server.sh setup` |
+| Change the certificate or the sign-in | `./server.sh setup`. Agents stay connected, also when the new certificate comes from another authority |
+| Change the name | `./server.sh setup`. Let the old name lead here too: agents go on asking for the name that they joined under |
+| Get back in, if nobody is an administrator any more | `./server.sh setup` with your own address |
 | Renew a certificate of yours | The same, with the new files. The server takes it up while it runs |
 | Use the command line | `./server.sh cli test list`. It is signed in as you |
 | Read what it says | `./server.sh logs`, or `./server.sh logs control` for one part |
@@ -151,12 +154,15 @@ settings. The server keeps running while it is made.
 ./server.sh backup /backups --keep 14   # and remove all but the last 14
 ```
 
-Each part is encrypted with the key of this server before it reaches the disk. So a backup alone is worth nothing to
+Each part is encrypted with the key of this server before it reaches the backup folder. So a backup alone is worth nothing to
 a thief, and nothing to you without the key. Print the key once and put it into your password manager:
 
 ```sh
 ./server.sh keys
 ```
+
+It also prints the root key of your agents, which can name a new authority for them one day, and asks whether to
+remove that one from the server. Say yes once you have both: nothing here needs it, and the server says so itself.
 
 For a backup every night, add a line to the timetable of the server (`crontab -e`), and copy the folder to
 another computer:
@@ -173,8 +179,8 @@ cd probectl-server
 ./server.sh restore /backups/probectl-probectl.example.com-20261225T141313Z.backup
 ```
 
-It asks for the key, puts everything back, and starts. A wrong key or a damaged file ends it before
-anything runs. The agents come back by themselves as soon as the server's name leads to the new
+It asks for the key, puts everything back, and starts. A wrong key, a damaged file, or a part that comes from
+another backup ends it before anything runs. The agents come back by themselves as soon as the server's name leads to the new
 computer. What was measured between the backup and the failure is not in it.
 
 ## What runs, and why

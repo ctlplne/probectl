@@ -20,6 +20,9 @@ v0.6.6 was never published ([Verifying release artifacts](ops/verify-artifacts.m
 | First published in | Entry | Applies when | Required by |
 | --- | --- | --- | --- |
 | v0.7.15 | [One cause is one incident, and three more rules watch every tenant](#0715-one-cause-is-one-incident-and-three-more-rules-watch-every-tenant) | You have notification channels, tickets or scripts that follow [incidents](glossary.md#incident), or rules of your own for lost packets and slow answers | [`common_cause.go`](../internal/incident/common_cause.go), [`0325`](../migrations/0325_connection_alert_rules.sql) |
+| v0.7.15 | [A channel that asks for incidents hears of all of them](#0715-a-channel-that-asks-for-incidents-hears-of-all-of-them) | A notification channel of yours hears about [incidents](glossary.md#incident) | [`incident_messages.go`](../internal/store/incident_messages.go) |
+| v0.7.15 | [A rule counts measurements, not looks](#0715-a-rule-counts-measurements-not-looks) | You rely on when an [alert](glossary.md#alert) rule with `for_n` fires, also a default one | [`engine.go`](../internal/alert/engine.go) |
+| v0.7.15 | [Agents stay connected when the control plane gets another certificate](#0715-agents-stay-connected-when-the-control-plane-gets-another-certificate) | Your agents joined with `--ca-pin`, or you plan to give the [control plane](glossary.md#control-plane) a certificate from another authority | [`agentdoor.go`](../internal/crypto/agentdoor.go) |
 | v0.7.15 | [Your own certificate only needs the server's name](#0715-your-own-certificate-only-needs-the-servers-name) | You run the Compose stack with `PROBECTL_TLS_DIR` set, or a script of yours copies `/certs/ca.crt` out of the [control plane](glossary.md#control-plane) | [`probectl.yml`](../deploy/compose/probectl.yml) |
 | v0.7.15 | [The durable Compose stack starts, and keeps its measurements in a backup](#0715-the-durable-compose-stack-starts-and-keeps-its-measurements-in-a-backup) | You run `probectl.prod.yml`, or tried to and gave up | [`probectl.prod.yml`](../deploy/compose/probectl.prod.yml) |
 | v0.7.13 | [Consented TLS capture starts on nodes with several CPUs](#0713-consented-tls-capture-starts-on-nodes-with-several-cpus) | You switched consented [TLS](glossary.md#tls) capture on for the [eBPF](glossary.md#ebpf) agent, and it never started | [`uprobe_tracefs_attach_linux.go`](../internal/ebpf/uprobe_tracefs_attach_linux.go) |
@@ -55,6 +58,40 @@ Four terms recur below. A **siloed** or **hybrid** tenant keeps its data in its 
 **Before the upgrade:** if a script matches the title or the target of an incident, let it read `cause` too. If you do not want the new rules, switch them off after the upgrade. A rule of yours with one of these names is left as it is.
 
 **After the upgrade:** incidents that are open keep the title and target they have.
+
+### 0.7.15: a channel that asks for incidents hears of all of them
+
+**Release:** v0.7.15. Evidence: [`incident_messages.go`](../internal/store/incident_messages.go), [`incident_endings.go`](../internal/store/incident_endings.go).
+
+**Who this affects:** you have a notification channel that asks for incidents, or a script that reads incidents.
+
+**What changed:** such a channel stayed silent about an incident that only alert rules had raised, although the default rules have no channel of their own. Now it hears of each one, unless a rule already told this same channel, and it gets the cause in words. An incident waits ten minutes whether its trouble comes back before it ends. During that time the API returns `recovered_at`, the time since when everything in it is well. `probectl ai ask "a question"` now also takes a question in plain words and prints the answer as text.
+
+**Before the upgrade:** expect more messages. If a channel should hear of rules only, set its incidents to **none** ([Channels](alerting.md#channels)).
+
+### 0.7.15: a rule counts measurements, not looks
+
+**Release:** v0.7.15. Evidence: [`engine.go`](../internal/alert/engine.go), [`host.go`](../internal/agent/host.go).
+
+**Who this affects:** you have [alert](glossary.md#alert) rules with a debounce (`for_n`), or you use the default rules.
+
+**What changed:** the control plane looks at every rule twice a minute, and `for_n` counted those looks. One slow answer of a test that runs once a minute was seen twice, and raised a critical incident. Now one measurement counts once, however often it is read. So that a real fault is still reported within a minute, an agent measures a test that begins to fail once more after ten seconds.
+
+**Before the upgrade:** a rule of yours on a metric that is written less often than twice a minute now waits for `for_n` new values. If it should fire at the first bad one, set `for_n` to 1.
+
+**After the upgrade:** update the agents too. An older agent does not repeat a failed test, so with a long interval the alert comes one interval later. A new web test now waits 10 seconds for its page, and a new browser test 60, unless you say otherwise. Tests that you have keep their timeout: raise it if a web test of yours waits 3 seconds and fails now and then.
+
+### 0.7.15: agents stay connected when the control plane gets another certificate
+
+**Release:** v0.7.15. Evidence: [`agentdoor.go`](../internal/crypto/agentdoor.go), [`door.go`](../internal/agent/door.go), [`anchor.go`](../internal/crypto/anchor.go).
+
+**Who this affects:** your agents joined with `--ca-pin`, or you plan to move the control plane to a certificate from another authority.
+
+**What changed:** a pinned agent could save the certificate of the server alone, and lost the server when that one was renewed. Now it saves the authority behind it, and an agent that has only the certificate gets the authority at its next daily rotation. The control plane also holds a second certificate, issued by the authority of the agents themselves, and an agent that does not trust the first one asks for that ([Trust in the server](agent/enrollment.md)).
+
+**Before the upgrade:** change nothing about the certificate yet.
+
+**After the upgrade:** update the agents too, and let one day pass before you change the authority of the certificate. An agent from before v0.7.15 knows only what it saved: it needs the new authority in its `ca_file`, as before.
 
 ### 0.7.15: your own certificate only needs the server's name
 

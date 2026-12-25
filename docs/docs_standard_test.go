@@ -514,7 +514,7 @@ func TestREADMEConciseEntryPaths(t *testing.T) {
 		strings.Contains(opening, "> - **Read before:**") {
 		t.Fatal("README front page regained the documentation metadata card")
 	}
-	for _, path := range []string{"docs/ops/install-front-door.md", "docs/getting-started.md"} {
+	for _, path := range []string{"docs/server-install.md", "docs/getting-started.md"} {
 		if !strings.Contains(opening, "]("+path+")") {
 			t.Errorf("README opening lost next-step link %q", path)
 		}

@@ -168,7 +168,10 @@ keep the key. Choose `-key-out <file>`, which creates the file with mode 0600 (a
 or `-print-key` when you pipe into a vault
 ([`enroll.go`](../../cmd/probectl-control/enroll.go) lines 57-94). Move the
 key to offline custody (a hardware security module, a sealed envelope or an
-offline vault) and delete the file. The control plane needs the root key for
+offline vault) and delete the file. With `-seal`, that file is encrypted with the
+envelope key, for a place that is not offline yet: `probectl-control backup-open`
+opens it. [One server](../server-install.md#backup-and-restore) keeps it so until
+you have printed the key and let it be removed. The control plane needs the root key for
 one thing only: issuing a new intermediate (see
 [Renewing the issuing CA](#renewing-the-issuing-ca-once-a-year-with-the-offline-root)).
 
@@ -316,9 +319,13 @@ What the command does, in order
 **Trust in the server on first contact.** A pin is the SHA-256 of the server's
 leaf certificate. A pin that does not match stops the connection. There is no
 trust-on-first-use fallback ("accept whoever answers first and remember
-them"). Under a pin, the agent saves the top certificate of the chain the
-server presented as `server-ca.pem`, so a later renewal of the server's leaf
-under the same CA still verifies. With neither `--ca-pin` nor `--ca-file`, the
+them"). Under a pin, the agent saves the authority behind that certificate as
+`server-ca.pem`: the root that this computer's own trust store leads the chain
+to, or else the last certificate that the server sent
+([`anchor.go`](../../internal/crypto/anchor.go)). So a renewed certificate from
+the same authority still verifies. An agent from before v0.7.15 may have saved
+the server's own certificate alone. It replaces that by the authority at its
+next daily rotation, once the server sends its authority along. With neither `--ca-pin` nor `--ca-file`, the
 system trust roots verify the server, which is right when the control plane
 serves a publicly issued certificate.
 
@@ -384,10 +391,18 @@ certificate a `--ca-pin` matched. The other bundle, `ca.pem`, is the agent CA
 bundle. It vouches for agents. It verifies the control plane only in
 deployments that issue the server certificates from the agent CA. If you
 enrolled with neither flag, the command writes no `server-ca.pem` and prints
-the system bundle path for `ca_file` instead. When the control plane's
-certificate is later replaced by one a pinned enrollment did not see, update
-`ca_file` to the new issuing CA. The worked laptop example is in
+the system bundle path for `ca_file` instead. The worked laptop example is in
 [Getting started](../getting-started.md#step-3-enroll-the-first-sensor).
+
+**When the control plane gets a certificate from another authority**, for example
+your company's in place of its own, agents stay connected. The control plane also
+holds a certificate that the agent CA has signed, made in memory each day, and
+shows it to whoever asks for the name `agents.probectl.internal`. An agent that
+does not trust the certificate that everybody gets asks for that one, and checks
+it against its `ca.pem`: on its stream, and when it renews its identity
+([`agentdoor.go`](../../internal/crypto/agentdoor.go)). It logs that it does so.
+An agent that trusts neither does not connect. Behind an ingress that ends TLS
+itself, that name leads nowhere, so there update `ca_file` to the new authority.
 
 With central test distribution on, the enrollment response also carries the
 deployment's test-bundle public key, and the agent saves it as `testsync.pub`.

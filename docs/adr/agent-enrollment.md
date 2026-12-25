@@ -153,6 +153,27 @@ the CLI can read the serving certificate) authenticates the SERVER on first
 contact in self-signed / quickstart deployments — trust-on-first-use is
 refused when a pin is provided and mismatched.
 
+## Decision 4: an agent also knows its server by its own authority (26 December 2026)
+
+An agent verifies the control plane by the certificate that browsers get, and
+keeps the authority of that certificate from the day it joined. That authority
+changes: a server starts with a certificate that it made itself and gets the
+company's later, or a company moves to another authority. Every agent was locked
+out then, for good, because the join token is used up.
+
+The agent already holds one certificate that has nothing to do with the web: that
+of the CA which issued its own identity. So the control plane issues itself a
+server certificate from the intermediate, in memory, for the name
+`agents.probectl.internal`, and both listeners show it when a client asks for that
+name ([`agentdoor.go`](../../internal/crypto/agentdoor.go)). The agent asks for it
+only after the web certificate failed its check, so the usual way stays the first,
+and an operator's own trust file still decides there.
+
+What it does not open: no other holder of an identity can play the server, because
+identities carry no DNS name and only client use; somebody who could sign for that
+name holds the intermediate key, and with it every identity already; and a server
+from before does not know the name, so the agent refuses it as before.
+
 ## Threat-model delta (what changes, honestly)
 
 Each row is a concrete attack; before/after is the honest delta — several
