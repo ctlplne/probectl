@@ -64,10 +64,10 @@ func (s evalService) dependsOn() map[string]any {
 // loadEvalStack merges eval.yml and the eval-synthetic.yml overlay the way
 // `docker compose -f eval.yml -f eval-synthetic.yml` does for the keys these
 // contracts read: scalars and lists replace, environment and depends_on merge.
-func loadEvalStack(t *testing.T) map[string]*evalService {
+func loadEvalStack(t *testing.T, overlays ...string) map[string]*evalService {
 	t.Helper()
 	merged := map[string]*evalService{}
-	for _, name := range []string{"eval.yml", "eval-synthetic.yml"} {
+	for _, name := range append([]string{"eval.yml", "eval-synthetic.yml"}, overlays...) {
 		raw, err := os.ReadFile(filepath.Join("..", "..", "deploy", "compose", name))
 		if err != nil {
 			t.Fatal(err)
@@ -294,6 +294,27 @@ func TestFirstDataTestPassesTheAgentTargetGuard(t *testing.T) {
 	}
 	if p := paramsFor("https://example.com/"); len(p) != 0 {
 		t.Errorf("first_data.sh grants the private-target exception to a public target: %v", p)
+	}
+}
+
+// The trial signs people in for real, and it runs finished release images, which refuse the developer
+// sign-in of the evaluation stack below it. One helper that still asks for it stops the whole start.
+func TestTheTrialNeverAsksForTheDeveloperSignIn(t *testing.T) {
+	helpers := 0
+	for name, svc := range loadEvalStack(t, "eval-sso.yml", "trial.yml") {
+		if svc.Image != evalControlImage || svc.Environment["PROBECTL_DATABASE_URL"] == nil {
+			continue
+		}
+		helpers++
+		if mode, ack := svc.Environment["PROBECTL_AUTH_MODE"], svc.Environment["PROBECTL_DEV_AUTH_ACK"]; mode != "session" || ack != "" {
+			t.Errorf("%s runs with sign-in mode %v and developer consent %q; a release image refuses that", name, mode, ack)
+		}
+		if key := fmt.Sprint(svc.Environment["PROBECTL_SESSION_HMAC_KEY"]); !strings.HasPrefix(key, "${PROBECTL_SESSION_HMAC_KEY:?") {
+			t.Errorf("%s takes its session key from %q, not from the trial's own secret", name, key)
+		}
+	}
+	if helpers < 4 {
+		t.Fatalf("found %d services that open the database with the control plane's image, want its helpers too", helpers)
 	}
 }
 

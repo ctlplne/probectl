@@ -3,7 +3,7 @@
 # Try probectl on this computer: one command brings up a console you can sign
 # in to, two test agents at two made-up sites, and sample service traffic.
 #
-#   ./scripts/trial.sh          start it; run it again to pick up new code (keeps your data)
+#   ./scripts/trial.sh          start it; run it again after an update (keeps your data)
 #   ./scripts/trial.sh token    print an API token for the CLI, the API or an MCP client
 #   ./scripts/trial.sh cli ...  run the command line on it, such as: cli test list
 #   ./scripts/trial.sh mcp      connect an AI app to it: the command that the app starts
@@ -18,6 +18,7 @@
 # deploy/compose/.env.eval, readable by you only and ignored by git.
 set -euo pipefail
 PATH="$PATH:/usr/local/bin:/opt/homebrew/bin" # an AI app starts this without the PATH of a shell
+me="${PROBECTL_TRIAL_COMMAND:-./scripts/trial.sh}" # what to type: the download of a release has a shorter way in
 cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 
 env_file=deploy/compose/.env.eval
@@ -58,6 +59,26 @@ rejoin() {
 
 say() { printf '\n\033[1m==> %s\033[0m\n' "$*"; }
 die() { printf 'trial: %s\n' "$*" >&2; exit 1; }
+# The release whose finished images belong to these files, or nothing. A download of a release names it
+# in a file, and a clean checkout at a release's tag is that release. Every other checkout builds its own
+# code. PROBECTL_TRIAL_RELEASE=0.7.11 asks for that release, and with nothing after the = for a build.
+release_here() {
+  cat deploy/compose/release 2>/dev/null && return 0
+  git diff --quiet HEAD 2>/dev/null && git describe --exact-match --tags --match 'v[0-9]*' 2>/dev/null || true
+}
+release="${PROBECTL_TRIAL_RELEASE-$(release_here)}"
+release="${release#v}"
+# download COMPONENT...: its image of that release, under the name that the compose files use.
+download() {
+  local part image
+  for part in "$@"; do
+    image="ghcr.io/ctlplne/$part:$release"
+    docker image inspect "$image" >/dev/null 2>&1 || docker pull -q "$image" >&2 ||
+      die "could not download $image. Check the connection and run it again."
+    [ "$part" != probectl ] || part=probectl-cli
+    docker tag "$image" "$part-eval:dev"
+  done
+}
 # not_started: ends with what the control plane said last. A setting that it refuses is named there.
 not_started() {
   echo >&2
@@ -153,29 +174,33 @@ docker compose version >/dev/null 2>&1 || die "Docker Compose v2 is needed (the 
 command="${1:-up}"
 case "$command" in
   up) ;;
-  stop) "${project[@]}" stop; echo "Stopped. Your data is kept: ./scripts/trial.sh starts it again."; exit 0 ;;
+  stop) "${project[@]}" stop; echo "Stopped. Your data is kept: $me starts it again."; exit 0 ;;
   down) "${project[@]}" down -v --remove-orphans; forget_samples; echo "Removed the trial and everything it stored."; exit 0 ;;
   token)
-    running control || die "the trial is not running. Start it with ./scripts/trial.sh"
+    running control || die "the trial is not running. Start it with $me"
     user="$(admin)"
     mint trial 7
     exit 0 ;;
   mcp)
-    running control || die "the trial is not running. Start it with ./scripts/trial.sh"
+    running control || die "the trial is not running. Start it with $me"
     own_token PROBECTL_TRIAL_MCP_TOKEN trial-mcp
     PROBECTL_MCP_TOKEN="$(saved PROBECTL_TRIAL_MCP_TOKEN)" exec "${stack[@]}" exec -T -e PROBECTL_MCP_TOKEN control /usr/local/bin/app mcp-stdio ;;
   cli)
-    running control || die "the trial is not running. Start it with ./scripts/trial.sh"
+    running control || die "the trial is not running. Start it with $me"
     shift
-    docker image inspect probectl-cli-eval:dev >/dev/null 2>&1 || say "Compiling the command line. This happens once" >&2
-    docker build -q -t probectl-cli-eval:dev --build-arg COMPONENT=probectl -f deploy/docker/Dockerfile . >/dev/null ||
-      die "the command line could not be built. See: docker build --build-arg COMPONENT=probectl -f deploy/docker/Dockerfile ."
+    if [ -n "$release" ]; then
+      download probectl
+    else
+      docker image inspect probectl-cli-eval:dev >/dev/null 2>&1 || say "Compiling the command line. This happens once" >&2
+      docker build -q -t probectl-cli-eval:dev --build-arg COMPONENT=probectl -f deploy/docker/Dockerfile . >/dev/null ||
+        die "the command line could not be built. See: docker build --build-arg COMPONENT=probectl -f deploy/docker/Dockerfile ."
+    fi
     own_token PROBECTL_TRIAL_CLI_TOKEN trial-cli
     PROBECTL_API_TOKEN="$(saved PROBECTL_TRIAL_CLI_TOKEN)" exec docker run --rm -i \
       --network "container:$("${project[@]}" ps -q control)" -v probectl-eval_certs:/certs:ro \
       -e PROBECTL_API_TOKEN -e PROBECTL_CA_FILE=/certs/ca.crt probectl-cli-eval:dev "$@" ;;
-  browser | samples) running control || die "the trial is not running. Start it with ./scripts/trial.sh" ;;
-  *) sed -n '3,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  browser | samples) running control || die "the trial is not running. Start it with $me" ;;
+  *) sed -n '3,13p' "$0" | sed "s/^# \{0,1\}//; s#\./scripts/trial\.sh#$me#"; exit 2 ;;
 esac
 command -v openssl >/dev/null || die "openssl is needed to make this trial's secrets."
 # The samples are started by a file of their own. Without this, every other start warns of them as orphans.
@@ -194,7 +219,7 @@ otlp_port="$(port PROBECTL_EVAL_OTLP_PORT 4318)"
 if [ -z "$("${project[@]}" ps --status running --status restarting -q control 2>/dev/null)" ]; then
   for pair in "$ui_port:PROBECTL_EVAL_UI_PORT=8444" "$dex_port:PROBECTL_EVAL_DEX_PORT=5557" "$otlp_port:PROBECTL_EVAL_OTLP_PORT=4319"; do
     if (exec 3<>"/dev/tcp/127.0.0.1/${pair%%:*}") 2>/dev/null; then
-      die "port ${pair%%:*} is already in use. Pick another, for example: ${pair#*:} ./scripts/trial.sh"
+      die "port ${pair%%:*} is already in use. Pick another, for example: ${pair#*:} $me"
     fi
   done
 fi
@@ -230,12 +255,18 @@ agents=(agent-hq agent-branch)
 running postgres || "${base[@]}" up -d --wait postgres
 if [ "$command" = browser ] || [ -n "$(agent_id browser 2>/dev/null)" ]; then agents+=(agent-browser); fi
 
-if docker image inspect probectl-control-eval:dev >/dev/null 2>&1; then
-  say "Building what changed in this checkout"
+if [ -n "$release" ]; then
+  say "Downloading probectl $release"
+  download probectl-control probectl-ebpf-agent probectl-agent
+  [[ " ${agents[*]} " != *" agent-browser "* ]] || download probectl-browser-agent
 else
-  say "Building probectl from this checkout. The first time, this can take 10 minutes or more"
+  if docker image inspect probectl-control-eval:dev >/dev/null 2>&1; then
+    say "Building what changed in this checkout"
+  else
+    say "Building probectl from this checkout. The first time, this can take 10 minutes or more"
+  fi
+  "${stack[@]}" --profile trial-agents --profile trial-browser build control ebpf-agent "${agents[@]}"
 fi
-"${stack[@]}" --profile trial-agents --profile trial-browser build control ebpf-agent "${agents[@]}"
 say "Starting it"
 # Sign-in, the measurements and the first agent join the network of the control plane, so it goes first.
 "${stack[@]}" up -d control || not_started
@@ -283,7 +314,13 @@ if [ "$command" = samples ] || [ -n "$(saved PROBECTL_TRIAL_OTLP_TOKEN)" ]; then
   fi
   [[ "$(api GET /v1/cost/maps)" != *'"revision":0'* ]] ||
     api PUT /v1/cost/maps '{"zones":"198.18.1.0/24=hq/sample,198.18.2.0/24=branch/sample","services":"198.18.1.0/24=reports:hq,198.18.2.0/24=files:branch","budgets":"","revision":0}' >/dev/null
-  "${stack[@]}" --profile trial-samples up -d --build --no-deps "${samples[@]}"
+  building=--build
+  if [ -n "$release" ]; then
+    building=--no-build
+    download probectl-flow-agent probectl-device-agent probectl-endpoint
+    "${stack[@]}" --profile trial-samples build -q sample-router-hq # a few small tools, from Alpine
+  fi
+  "${stack[@]}" --profile trial-samples up -d "$building" --no-deps "${samples[@]}"
   [ "$command" != samples ] || sample_change "Sample: release 42 to production"
 fi
 
@@ -305,10 +342,10 @@ The samples are on: two routers, their traffic, a laptop and a shop that does no
 exist. Within two minutes they fill Flow and Device under Planes, Endpoints, Cost,
 Dashboards and Changes. Everything of theirs is named sample.")
 
-  ./scripts/trial.sh samples  add routers, a laptop and a shop that send sample data
-  ./scripts/trial.sh token    an API token for the CLI, the API or an MCP client
-  ./scripts/trial.sh cli ...  the command line, with nothing to install: cli test list
-  ./scripts/trial.sh mcp      the command with which an AI app connects to it
-  ./scripts/trial.sh stop     stop it and keep the data
-  ./scripts/trial.sh down     remove it with everything it stored
+  $me samples  add routers, a laptop and a shop that send sample data
+  $me token    an API token for the CLI, the API or an MCP client
+  $me cli ...  the command line, with nothing to install: cli test list
+  $me mcp      the command with which an AI app connects to it
+  $me stop     stop it and keep the data
+  $me down     remove it with everything it stored
 TEXT

@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -70,6 +71,92 @@ esac
 	}
 	if strings.Contains(out, "ERROR") || strings.Contains(out, "agent-browser") {
 		t.Fatalf("a first start shows an error, or adds an agent that nobody asked for:\n%s", out)
+	}
+}
+
+// releaseDocker stands in for docker: it writes down what it is asked for. has says whether the
+// release's images are on this computer already.
+func releaseDocker(has bool) string {
+	inspect := "exit 1"
+	if has {
+		inspect = "exit 0"
+	}
+	return `#!/bin/sh
+case "$*" in
+"image inspect ghcr.io/"*) ` + inspect + ` ;;
+"pull "* | "tag "*) echo "docker $*" ;;
+*" build "*) echo "building $*"; exit 9 ;;
+*" up -d control") echo "starting $*"; exit 9 ;;
+esac
+`
+}
+
+// TestATrialOfAReleaseDownloadsItsImages: a newcomer used to wait ten minutes and more while the trial
+// compiled everything. A download of a release names it, and its finished images are fetched.
+func TestATrialOfAReleaseDownloadsItsImages(t *testing.T) {
+	const known = "DEX_DEMO_PASSWORD_HASH='made before'\n"
+	for name, tc := range map[string]struct {
+		has   bool
+		pulls int
+	}{"the first time": {false, 3}, "again, perhaps without a connection": {true, 0}} {
+		run, env := trialCopy(t, releaseDocker(tc.has), known)
+		if err := os.WriteFile(filepath.Join(filepath.Dir(env), "release"), []byte("0.7.12\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		out, _ := run()
+		if strings.Contains(out, "building") || !strings.Contains(out, "starting") {
+			t.Fatalf("%s: the trial of a release must start without a build:\n%s", name, out)
+		}
+		if got := strings.Count(out, "docker pull -q ghcr.io/ctlplne/"); got != tc.pulls {
+			t.Errorf("%s: %d downloads, want %d:\n%s", name, got, tc.pulls, out)
+		}
+		for _, part := range []string{"probectl-control", "probectl-ebpf-agent", "probectl-agent"} {
+			if want := "docker tag ghcr.io/ctlplne/" + part + ":0.7.12 " + part + "-eval:dev"; !strings.Contains(out, want) {
+				t.Errorf("%s: missing %q in\n%s", name, want, out)
+			}
+		}
+	}
+}
+
+// TestTheTrialBundleHoldsAllThatItMounts: Docker makes an empty folder of a file that is missing, and
+// the program that wanted the file fails with words that name neither.
+func TestTheTrialBundleHoldsAllThatItMounts(t *testing.T) {
+	dir := t.TempDir()
+	cmd := exec.Command("bash", filepath.Join("..", "..", "scripts", "trial_bundle.sh"), "v0.7.12", filepath.Join(dir, "trial.tar.gz"))
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("trial_bundle.sh: %v\n%s", err, out)
+	}
+	if out, err := exec.Command("tar", "-xzf", filepath.Join(dir, "trial.tar.gz"), "-C", dir).CombinedOutput(); err != nil {
+		t.Fatalf("the bundle does not open: %v\n%s", err, out)
+	}
+	compose := filepath.Join(dir, "probectl-trial", "deploy", "compose")
+	if release, err := os.ReadFile(filepath.Join(compose, "release")); err != nil || string(release) != "0.7.12\n" {
+		t.Fatalf("the bundle must name its release: %q, %v", release, err)
+	}
+	script, err := os.ReadFile(filepath.Join(dir, "probectl-trial", "scripts", "trial.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mount := regexp.MustCompile(`(?m)^[^#\n]*?["\s-](\.\.?/[A-Za-z0-9_./-]+):/`)
+	mounts := 0
+	for _, name := range regexp.MustCompile(`deploy/compose/([a-z-]+\.yml)`).FindAllStringSubmatch(string(script), -1) {
+		raw, err := os.ReadFile(filepath.Join(compose, name[1]))
+		if err != nil {
+			t.Errorf("the script uses %s, which is not in the bundle", name[1])
+			continue
+		}
+		for _, source := range mount.FindAllStringSubmatch(string(raw), -1) {
+			if strings.Contains(source[1], "bgp") { // the analyzer of eval.yml, which the trial never starts
+				continue
+			}
+			mounts++
+			if _, err := os.Stat(filepath.Join(compose, source[1])); err != nil {
+				t.Errorf("%s mounts %s, which is not in the bundle", name[1], source[1])
+			}
+		}
+	}
+	if mounts < 8 {
+		t.Fatalf("found only %d mounted files; this test no longer reads the compose files", mounts)
 	}
 }
 

@@ -1012,11 +1012,15 @@ jobs:
             bash scripts/airgap-bundle.sh
           test -s "probectl-airgap-${version}-arm64.tar.gz"
           rm -rf "probectl-airgap-${version}-arm64"
+          # The trial for a visitor's own computer: compose files that name this
+          # version's images. Its file name has no version, so that
+          # releases/latest/download/probectl-trial.tar.gz always leads to it.
+          bash scripts/trial_bundle.sh "$version"
       - name: Sign and self-verify the outer archives
         run: |
           set -euo pipefail
           version="${GITHUB_REF_NAME#v}"
-          for archive in "probectl-airgap-${version}.tar.gz" "probectl-airgap-${version}-arm64.tar.gz" "probectl-deploy-${version}.tar.gz"; do
+          for archive in "probectl-airgap-${version}.tar.gz" "probectl-airgap-${version}-arm64.tar.gz" "probectl-deploy-${version}.tar.gz" probectl-trial.tar.gz; do
             cosign sign-blob --yes \
               --output-signature "${archive}.sig" \
               --output-certificate "${archive}.pem" \
@@ -1043,7 +1047,8 @@ jobs:
           set -euo pipefail
           gh release upload "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --clobber \
             probectl-airgap-*.tar.gz probectl-airgap-*.tar.gz.sig probectl-airgap-*.tar.gz.pem \
-            probectl-deploy-*.tar.gz probectl-deploy-*.tar.gz.sig probectl-deploy-*.tar.gz.pem
+            probectl-deploy-*.tar.gz probectl-deploy-*.tar.gz.sig probectl-deploy-*.tar.gz.pem \
+            probectl-trial.tar.gz probectl-trial.tar.gz.sig probectl-trial.tar.gz.pem
 
   publish-release:
     name: publish the release

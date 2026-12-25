@@ -46,6 +46,11 @@ x-trial-agent: &trial-agent
   command: ["-config", "/etc/probectl/agent.yml"]
   restart: unless-stopped
 
+x-session: &session
+  PROBECTL_AUTH_MODE: session
+  PROBECTL_DEV_AUTH_ACK: ""
+  PROBECTL_SESSION_HMAC_KEY: ${PROBECTL_SESSION_HMAC_KEY:?run ./scripts/trial.sh, which makes this secret}
+
 services:
   control:
     # Any other setting is yours to make in trial.env, one NAME=value a line, and wins over
@@ -69,6 +74,12 @@ services:
       # The sample shop of trial-samples.yml reports its changes here.
       PROBECTL_CHANGE_WEBHOOKS: "sample-shop:00000000-0000-0000-0000-000000000001:generic:${PROBECTL_TRIAL_CHANGE_SECRET:?run ./scripts/trial.sh, which makes this secret}"
     ports: ["127.0.0.1:${PROBECTL_EVAL_OTLP_PORT:-4318}:4318"]
+
+  # The one-shots before it run as eval.yml's developer mode, which a finished release image does not
+  # have. Here they use the trial's own way to sign in, like the control plane.
+  migrate: { environment: *session }
+  agent-ca-init: { environment: *session }
+  ca-export: { environment: *session }
 
   # Keeps the measurements for 30 days, so that charts and trends survive a restart.
   # It shares the control plane's network and listens on its loopback address alone,

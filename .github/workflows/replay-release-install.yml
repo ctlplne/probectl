@@ -5,7 +5,8 @@ name: replay-release-install
 # the replay oracle comes from main; the installer, role and ledger are the
 # release's. The airgap-lab job does the same with the amd64 air-gap bundle on
 # this x86 runner: control plane loaded from the bundle's image archive, a
-# rollout with injected failures, all on a network with no route out.
+# rollout with injected failures, all on a network with no route out. The trial
+# job does what the homepage tells a visitor to do, on a machine that has nothing.
 on:
   workflow_dispatch:
     inputs:
@@ -52,6 +53,28 @@ jobs:
           tar -xzf "$archive"
           cd "$GITHUB_WORKSPACE"
           bash scripts/replay_release_install.sh "$RUNNER_TEMP/release/probectl-deploy-${version}" "$version"
+
+  trial:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Start the published trial, with its samples, and read its tests
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          cd "$RUNNER_TEMP"
+          curl -fsSL "https://github.com/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}/probectl-trial.tar.gz" | tar xz
+          test "$(cat probectl-trial/deploy/compose/release)" = "${RELEASE_TAG#v}"
+          time ./probectl-trial/trial.sh | tee started.txt
+          grep -q "Downloading probectl ${RELEASE_TAG#v}" started.txt
+          time ./probectl-trial/trial.sh samples
+          tests="$(./probectl-trial/trial.sh cli test list)"
+          echo "$tests"
+          grep -q 'Branch to HQ .*passing' <<<"$tests"
+          ./probectl-trial/trial.sh down
 
   airgap-lab:
     runs-on: ubuntu-latest

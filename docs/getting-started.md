@@ -121,9 +121,23 @@ nothing to edit:
 The trial is evaluation-only: the console listens on `127.0.0.1` and is never
 published to your network.
 
-The first run builds probectl from this checkout, which can take 10 minutes or
-more. Later runs reuse the build. The script waits until each part is ready, then
-prints where to go:
+From a checkout, the first run builds probectl, which can take 10 minutes or more.
+Later runs reuse the build.
+
+**From v0.7.12 on, nothing has to be built.** Each release has the trial as a small
+download that fetches finished images, so it starts in a minute or two:
+
+```sh
+curl -fsSL https://github.com/ctlplne/probectl/releases/latest/download/probectl-trial.tar.gz | tar xz
+./probectl-trial/trial.sh
+```
+
+It takes the same commands as `./scripts/trial.sh` below, and a checkout at the tag of
+such a release fetches the same images. To move to a newer release, unpack its download
+over the old one and start it again; your data stays. The download is signed like every
+other file of a release ([Verify what you install](ops/verify-artifacts.md)).
+
+The script waits until each part is ready, then prints where to go:
 
 ```text
 probectl is running.
@@ -197,9 +211,9 @@ The other commands:
 
 | Command | What it does |
 | --- | --- |
-| `./scripts/trial.sh` | Starts it. Run it again after a `git pull` to move to the new code; your data stays |
+| `./scripts/trial.sh` | Starts it. Run it again after a `git pull` to move to the new code; your data stays. With `PROBECTL_TRIAL_RELEASE=0.7.11` before it, it fetches the finished images of that release instead of building |
 | `./scripts/trial.sh token` | Prints an API token, valid for 7 days, for the CLI, the API or an MCP client |
-| `./scripts/trial.sh cli test list` | Runs the CLI on the trial, with nothing to install. `cli help` lists its commands. The first time it is compiled in a container, which takes a minute or two |
+| `./scripts/trial.sh cli test list` | Runs the CLI on the trial, with nothing to install. `cli help` lists its commands. In a checkout it is compiled the first time, which takes a minute or two |
 | `./scripts/trial.sh mcp` | Connects an AI app over MCP. You do not run it yourself: the app does |
 | `./scripts/trial.sh samples` | Adds the sample routers, laptop and shop. They come back with every later start |
 | `./scripts/trial.sh browser` | Adds an agent that renders pages in Chromium, for page and login tests (a 4 GB image) |
