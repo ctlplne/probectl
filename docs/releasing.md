@@ -154,7 +154,7 @@ probectl uses Semantic Versioning with a `v` prefix on the tag:
 While the project is below 1.0, MAJOR stays `0` and MINOR carries the feature
 weight, so a breaking change before 1.0 bumps MINOR. A pre-release adds a
 suffix, for example `v0.2.0-rc.1`. The current source version is the one line
-in the repository-root [`VERSION`](../VERSION) file, `0.7.13`.
+in the repository-root [`VERSION`](../VERSION) file, `0.7.14`.
 
 Four things must agree with that version, and gates check each:
 
