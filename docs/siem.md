@@ -96,7 +96,7 @@ message and a set of attributes
 | [Audit log](audit.md): config changes, logins, data access | the audit action name | `audit` | `info`, or `warning` when the outcome is `failure`, `failed`, `denied` or `error` | [`siem.go`](../internal/control/siem.go) lines 146 to 154 |
 | [BGP](glossary.md#bgp) (Border Gateway Protocol) routing signals | `bgp.origin_change`, `bgp.possible_hijack`, `bgp.possible_leak`, `bgp.rpki_invalid` | `threat` | from the event's own severity | [`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) line 919, [`incidents.go`](../internal/control/incidents.go) lines 537 to 541 and 586 to 591 |
 | Threat-intelligence matches (IOC, indicator of compromise) | `ioc.<category>` | `threat` | from the signal | `serve_runtime.go` line 1000, [`threatintel.go`](../internal/control/threatintel.go) lines 111 to 113 |
-| [NDR](glossary.md#ndr) (network detection and response)-lite detections | `ndr.<detector kind>` | `threat` | from the rule | `serve_runtime.go` line 1024, [`ndr.go`](../internal/control/ndr.go) lines 409 to 413 |
+| [NDR](glossary.md#ndr) (network detection and response)-lite detections | `ndr.<detector kind>` | `threat` | from the rule | `serve_runtime.go` line 1024, [`ndr.go`](../internal/control/ndr.go) lines 411 to 415 |
 | [TLS](glossary.md#tls) (Transport Layer Security) posture findings | `tls.<finding kind>` | `threat` | from the finding | `serve_runtime.go` line 1127, [`tls.go`](../internal/control/tls.go) lines 113 to 121 |
 | Compliance segmentation violations | `compliance.segmentation_violation` | `threat` | always `critical` | `serve_runtime.go` line 846, [`complianceapi.go`](../internal/control/complianceapi.go) lines 377 to 381 |
 

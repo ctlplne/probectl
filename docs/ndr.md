@@ -24,11 +24,11 @@ The engine reads two kinds of record and nothing else:
 
 Two optional sources add context. The threat-intel store scores a destination address, and the
 [topology](topology.md) service map lists the neighbours a host is expected to talk to. If either is absent, the
-detectors that use it run without it and do not error ([`ndr.go`](../internal/threat/ndr.go) lines 493 and 735).
+detectors that use it run without it and do not error ([`ndr.go`](../internal/threat/ndr.go) lines 494 and 740).
 
 The engine reads records that the bus already delivers and does not itself dial. Its detector code takes
 observations through `ObserveDNS` and `ObserveFlow`, and reads reputation and neighbours through two small interfaces
-([`ndr.go`](../internal/threat/ndr.go) lines 45 to 57 and 334 to 345).
+([`ndr.go`](../internal/threat/ndr.go) lines 45 to 57 and 335 to 346).
 
 ### The one rule that shapes everything: signals, never blocks
 
@@ -40,10 +40,10 @@ management system). Here is where the code establishes each property.
 
 | Property | Where the code establishes it |
 | --- | --- |
-| Confidence-scored | `signal` writes `detector.confidence`, clamped to 0 to 100, on every signal ([`ndr.go`](../internal/threat/ndr.go) lines 297 to 329). |
+| Confidence-scored | `signal` writes `detector.confidence`, clamped to 0 to 100, on every signal ([`ndr.go`](../internal/threat/ndr.go) lines 298 to 330). |
 | Tunable | A rule carries its thresholds, base confidence, severity and suppression window as fields ([`rules.go`](../internal/threat/rules.go) lines 56 to 79). |
-| Suppressible | Per-tenant [mutes](threat-intel.md#mute-what-you-already-know), and a re-fire window per rule, [tenant](glossary.md#tenant) and entity ([`ndr.go`](../internal/threat/ndr.go) lines 278 to 293). A rule you switch off with `enabled: false` never runs (lines 129 to 133). |
-| Exported to a SIEM | `NDRConsumer.export` hands every signal to the SIEM forwarder when one is configured ([`control/ndr.go`](../internal/control/ndr.go) lines 409 to 413). [SIEM export](siem.md) owns the format and the transports. |
+| Suppressible | Per-tenant [mutes](threat-intel.md#mute-what-you-already-know), and a re-fire window per rule, [tenant](glossary.md#tenant) and entity ([`ndr.go`](../internal/threat/ndr.go) lines 279 to 294). A rule you switch off with `enabled: false` never runs (lines 130 to 134). |
+| Exported to a SIEM | `NDRConsumer.export` hands every signal to the SIEM forwarder when one is configured ([`control/ndr.go`](../internal/control/ndr.go) lines 411 to 415). [SIEM export](siem.md) owns the format and the transports. |
 | Cannot block or act | See the next list. |
 
 Nothing in a detector can act on the network:
@@ -51,10 +51,10 @@ Nothing in a detector can act on the network:
 - The output type, `incident.Signal`, has no action field ([`incident.go`](../internal/incident/incident.go) lines 95 to 120). The rule type has no
   action or block field either, so a rule file cannot ask for one.
 - A signal goes to three places: the [incident](glossary.md#incident) correlator, the SIEM forwarder and a log line
-  ([`control/ndr.go`](../internal/control/ndr.go) lines 393 to 419).
+  ([`control/ndr.go`](../internal/control/ndr.go) lines 395 to 421).
 - The package `internal/threat` imports `os/exec` nowhere. Its only `net/http` import is in `ct.go`, the
   certificate-transparency checker, which is not part of this engine.
-- Production wires exactly three sinks for a signal (`control/ndr.go` lines 393 to 419), and none of them calls remediation. An incident that a detection opens can notify the on-call and ticket
+- Production wires exactly three sinks for a signal (`control/ndr.go` lines 395 to 421), and none of them calls remediation. An incident that a detection opens can notify the on-call and ticket
   connectors you configured ([`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) lines 260 to 262). That is a message to a person.
 
 ## How the engine works
@@ -82,8 +82,8 @@ For each record, the engine does the following, in order:
    tenant lanes also refuses agent batches on the shared lane.
 2. **Shed over-rate tenants.** A [fairness](fairness.md) gate drops flow and eBPF records from a tenant that exceeds its own
    rate, before they reach the engine (lines 119 to 138). A flooded tenant can lose detections. No other tenant does.
-3. **Partition by tenant.** The engine drops any record whose tenant is empty ([`ndr.go`](../internal/threat/ndr.go) lines 335 and 473). It keeps each tenant's
-   state under that tenant's own lock (lines 203 to 217). One tenant's records can never change another tenant's
+3. **Partition by tenant.** The engine drops any record whose tenant is empty ([`ndr.go`](../internal/threat/ndr.go) lines 336 and 474). It keeps each tenant's
+   state under that tenant's own lock (lines 204 to 218). One tenant's records can never change another tenant's
    detections, and one tenant's slow work does not stall another's
    ([`TestNDRCrossTenantNonInterference`](../internal/threat/ndr_scale_test.go)). See
    [tenant isolation](security/tenant-isolation.md).
@@ -92,8 +92,8 @@ For each record, the engine does the following, in order:
    `detector.rule_version`, `detector.kind`, `detector.confidence` and the evidence that fired it (lines 296 to 318).
    Its severity is the rule's severity.
 
-State is bounded. Each detector keeps at most 4,096 tracked entities per tenant and evicts the stalest ([`ndr.go`](../internal/threat/ndr.go) lines 118 to 120 and 250 to 264). A
-window holds at most 512 entries, and a beaconing history holds 32 arrivals (lines 225 and 226). A flood of new addresses cannot grow memory
+State is bounded. Each detector keeps at most 4,096 tracked entities per tenant and evicts the stalest ([`ndr.go`](../internal/threat/ndr.go) lines 119 to 121 and 251 to 265). A
+window holds at most 512 entries, and a beaconing history holds 32 arrivals (lines 226 and 227). A flood of new addresses cannot grow memory
 without limit. State lives in memory only. After a restart, every baseline starts empty, and the cold-start guards below apply again.
 
 ## The detectors
@@ -116,12 +116,12 @@ The code clamps the result to 0 to 100. The formulas are in [`ndr.go`](../intern
 
 | Kind | Severity | Base | Suppress | Confidence formula |
 | --- | --- | --- | --- | --- |
-| `dns_dga` | warning | 50 | 1h | base + 40 × (share of generated names), truncated (line 393) |
-| `dns_exfil` | critical | 55 | 1h | base + 30 × unique ratio + 10 (line 453) |
-| `beaconing` | warning, info for a private destination | 40 | 1h | base + 25 × (1 − jitter ÷ `max_jitter`); minus `internal_penalty` for a private destination, never below 1; plus 20 when threat-intel lists the destination (lines 519 to 540) |
-| `egress_volume` | warning | 35 | 30m | base + the smaller of 30 and 3 × (bytes ÷ baseline) (line 631) |
-| `egress_intel` | critical | 60 | 30m | base + the indicator's confidence ÷ 3; or base + 20 for a bad autonomous system (lines 660 and 668) |
-| `lateral` | critical | 50 | 30m | base + the smaller of 30 and (fan-out − `fanout` + 10) (line 755) |
+| `dns_dga` | warning | 50 | 1h | base + 40 × (share of generated names), truncated (line 394) |
+| `dns_exfil` | critical | 55 | 1h | base + 30 × unique ratio + 10 (line 454) |
+| `beaconing` | warning, info for a private destination | 40 | 1h | base + 25 × (1 − jitter ÷ `max_jitter`); minus `internal_penalty` for a private destination, never below 1; plus 20 when threat-intel lists the destination (lines 520 to 541) |
+| `egress_volume` | warning | 35 | 30m | base + the smaller of 30 and 3 × (bytes ÷ baseline) (line 636) |
+| `egress_intel` | critical | 60 | 30m | base + the indicator's confidence ÷ 3; or base + 20 for a bad autonomous system (lines 665 and 673) |
+| `lateral` | critical | 50 | 30m | base + the smaller of 30 and (fan-out − `fanout` + 10) (line 760) |
 
 Rule ids, severities, base confidences and suppression windows come from the same file
 ([`ndr-default.yaml`](../internal/threat/rules/ndr-default.yaml)). Two limits cap what a threshold can be: a window keeps 512 entries, so
@@ -132,29 +132,29 @@ Rule ids, severities, base confidences and suppression windows come from the sam
 - **`dns_dga`** measures how random a name looks. *Entropy* counts how many bits of surprise each
   character of a string carries, so random text scores higher than a dictionary word. A DGA (domain generation algorithm) is
   malware that invents thousands of throwaway rendezvous names, so defenders cannot block one. The engine scores the first
-  label only, and counts a distinct name once ([`ndr.go`](../internal/threat/ndr.go) lines 359 to 388). A label shorter than 10
+  label only, and counts a distinct name once ([`ndr.go`](../internal/threat/ndr.go) lines 360 to 389). A label shorter than 10
   characters never counts as generated, however random it is.
 - **`dns_exfil`** looks for data hidden in query names. It groups names by registered domain: the public-suffix-list
   domain one label left of the suffix, called the eTLD+1 (effective top-level domain plus one). `x.evil.co.uk`
   counts under `evil.co.uk`, not under `co.uk`. The list is compiled in and nothing is fetched
-  ([`ndr.go`](../internal/threat/ndr.go) lines 898 to 905;
+  ([`ndr.go`](../internal/threat/ndr.go) lines 903 to 910;
   [`TestDNSExfilGroupsByTheICANNRegisteredDomain`](../internal/threat/ndr_test.go)). A lookup of the bare domain carries no payload and is ignored.
 - **`beaconing`** looks for a metronome. Jitter here means the coefficient of variation of the gaps between
-  callbacks: the standard deviation divided by the mean ([`intervalStats`](../internal/threat/ndr.go) line 846). Malware that phones home to a command-and-control (C2)
+  callbacks: the standard deviation divided by the mean ([`intervalStats`](../internal/threat/ndr.go) line 851). Malware that phones home to a command-and-control (C2)
   server tends to be regular, and a person browsing is not. A flow from a host to itself, or to a loopback address, never counts
-  ([`selfTraffic`](../internal/threat/ndr.go) line 909). Much honest traffic is a metronome too, so three kinds of it are left alone or played down, unless threat-intel lists the destination:
-  - Protocols whose job is to repeat: time, monitoring, routing, tunnels, telephony and pings. `lists.periodic_ports` names their ports, and you can change the list.
+  ([`selfTraffic`](../internal/threat/ndr.go) line 961). Much honest traffic is a metronome too, so three kinds of it are left alone or played down, unless threat-intel lists the destination:
+  - Protocols whose job is to repeat: time, monitoring, routing, tunnels, telephony and pings. `lists.periodic_ports` names their ports, for the calls and for the answers that come back from them, and you can change the list.
   - probectl's own tests. Every result says which address and port the test went to, and calls to it are quiet for two hours after the last run ([`ObserveProbe`](../internal/threat/ndr.go)). A test of one tenant never quiets another tenant. The memory is that of one replica, so with several a test may still be reported.
   - A private destination still fires, but as information, with `beacon.scope=internal` and a lower score, because keepalives and health checks look identical ([`TestInternalBeaconIsScoredDown`](../internal/threat/ndr_test.go)).
 - **`egress_volume`** compares each flow with the source's own EWMA (exponentially weighted moving average, a running average that
   weights recent flows more). The weight is fixed at 0.2. The engine updates the baseline after it judges the flow, so a spike cannot raise its own bar
-  (lines 589 to 598).
+  (lines 618 to 627).
 - **`egress_intel`** has no cold-start guard and fires on the first matching flow. It needs threat-intel enrichment for the indicator path; see
   [Threat-intel enrichment](threat-intel.md). Without that enrichment, only `lists.bad_asns` can match. An autonomous system number
   arrives only on device flow records, so eBPF flows never match `bad_asns` (lines 344 to 350 of [`control/ndr.go`](../internal/control/ndr.go)).
 - **`lateral`** watches east-west traffic, host to host inside the network, as opposed to north-south traffic that enters or leaves it. Both ends must be internal and different. A non-IP name, such as a
-  [Kubernetes](glossary.md#kubernetes) service name, counts as internal, and so do the shared address space `100.64.0.0/10` and the lab range `198.18.0.0/15` ([`isInternal`](../internal/threat/ndr.go) line 875).
-  An empty `lists.ports` watches every port (line 798).
+  [Kubernetes](glossary.md#kubernetes) service name, counts as internal, and so do the shared address space `100.64.0.0/10` and the lab range `198.18.0.0/15` ([`isInternal`](../internal/threat/ndr.go) line 880).
+  An empty `lists.ports` watches every port (line 803).
 
 ## False-positive management is the product
 
@@ -177,7 +177,7 @@ Raising a detection is not the hard part. Raising it without burying the analyst
 3. **Suppression.** After an entity trips a rule, it stays quiet until the rule's `suppress` window passes. This is a snooze, not a dismissal: the
    detector keeps watching and fires again if the behaviour continues. The entity is a source for `dns_dga`, `egress_volume` and `lateral`, a source
    and registered domain for `dns_exfil`, a source, destination and port for `beaconing`, and a source and destination for `egress_intel`
-   (lines 390, 450, 522, 627, 677 and 751). A `suppress` of zero turns suppression off, because the window ends the instant it opens.
+   (lines 391, 451, 523, 632, 682 and 756). A `suppress` of zero turns suppression off, because the window ends the instant it opens.
 4. **Mutes.** A tenant can silence a kind, a target, or a kind on a target, for a while or until someone ends it
    ([Mute what you already know](threat-intel.md#mute-what-you-already-know)). Rules are the same for every tenant; mutes belong to one.
 5. **Detection as code.** Rules are versioned YAML (a plain-text data format), in the Sigma style. You override any rule by id, switch one off, or add a new one. The next section shows how.
@@ -218,7 +218,7 @@ This example tunes one rule on tenant `t1`, the tenant that the engine's own tes
 and checks the three behaviours that matter for false positives: the overlay replaces the default, suppression holds the repeat, and a switched-off rule stays silent.
 
 **Step 1: write the overlay.** The file replaces `ndr-egress-intel-default` with version 2 and puts AS64496 (a reserved example number) on the bad list.
-The text is the fixture in [`TestBadASNEgressViaRuleOverride`](../internal/threat/ndr_test.go) line 380:
+The text is the fixture in [`TestBadASNEgressViaRuleOverride`](../internal/threat/ndr_test.go) line 409:
 
 ```yaml
 rules:
@@ -273,7 +273,7 @@ Nothing in this run touched a network. The engine produced signals and the tests
 
 ## Where detections show up
 
-A detection reaches the places below, all tenant-scoped ([`control/ndr.go`](../internal/control/ndr.go) lines 393 to 419):
+A detection reaches the places below, all tenant-scoped ([`control/ndr.go`](../internal/control/ndr.go) lines 395 to 421):
 
 | Where | What you get |
 | --- | --- |

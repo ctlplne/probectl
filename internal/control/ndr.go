@@ -301,6 +301,7 @@ func (cs *NDRConsumer) handleFlowBatchLane(ctx context.Context, msg bus.Message,
 		}
 		sigs := cs.engine.ObserveFlow(tenant, threat.FlowObservation{
 			Src:     f.GetSourceAddress(),
+			SrcPort: uint16(f.GetSourcePort()),
 			Dst:     f.GetDestinationAddress(),
 			DstPort: uint16(f.GetDestinationPort()),
 			DstASN:  f.GetDestinationAsn(),
@@ -355,6 +356,7 @@ func (cs *NDRConsumer) handleEBPFBatchLane(ctx context.Context, msg bus.Message,
 		}
 		sigs := cs.engine.ObserveFlow(tenant, threat.FlowObservation{
 			Src:     f.GetSourceAddress(),
+			SrcPort: uint16(f.GetSourcePort()),
 			Dst:     f.GetDestinationAddress(),
 			DstPort: uint16(f.GetDestinationPort()),
 			Bytes:   f.GetBytes(), // eBPF observes every packet (unsampled): raw bytes are already true volume

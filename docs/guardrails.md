@@ -456,7 +456,7 @@ surface ([`ndr.go`](../internal/threat/ndr.go), lines 17-18).
 | Check | What it does | Where |
 | --- | --- | --- |
 | Signals only | The detection engine emits `incident.Signal` values. The package has no enforcement surface. | [`ndr.go`](../internal/threat/ndr.go), lines 15-26 |
-| Confidence and suppression | Each detector scores a confidence from a base value and its evidence, and keeps a per-rule, per-entity suppression window. | [`ndr.go`](../internal/threat/ndr.go), lines 283, 297, 393 |
+| Confidence and suppression | Each detector scores a confidence from a base value and its evidence, and keeps a per-rule, per-entity suppression window. | [`ndr.go`](../internal/threat/ndr.go), lines 284, 298, 394 |
 | Mutes | A tenant can mute a kind, a target or both, for indicator, behavioral and certificate detections alike. | [`detection_mutes.go`](../internal/control/detection_mutes.go), `TestDetectionMuteSilencesOneTenantUntilItEnds` |
 | Claims gate | `DOCS-S07` fails unless the docs keep the confidence-scored signals wording and the code keeps the `detector.confidence` attribute and a `Confidence` field. | [check_docs_claims.sh](../scripts/check_docs_claims.sh), lines 98-103 |
 | Non-goal stays visible | `DOCS-S08` fails unless the limitations page keeps the inline IPS and firewall non-goal. | [check_docs_claims.sh](../scripts/check_docs_claims.sh), lines 105-112 |

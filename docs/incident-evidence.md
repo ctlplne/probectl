@@ -34,10 +34,10 @@ Each producer maps its own event onto a signal and calls the correlator. These a
 | Border Gateway Protocol ([BGP](glossary.md#bgp)) event from the analyzer, read off the bus | `bgp` | `bgp.<event type>` | [`incidents.go`](../internal/control/incidents.go) lines 424-444 and 578-593 |
 | BGP visibility monitor | `bgp` | `bgp.visibility_*` | [`bgp_visibility_publish.go`](../internal/control/bgp_visibility_publish.go) lines 151-157 |
 | BGP Monitoring Protocol ([BMP](glossary.md#bmp)) session loss | `bgp` | `bgp.session_loss` | [`bmp_session_detection.go`](../internal/store/bmp_session_detection.go) lines 105-110 |
-| The route or path to a target changed | `network` | `path.change` | [`path_changes.go`](../internal/control/path_changes.go) lines 233-238 |
+| The route or path to a target changed | `network` | `path.change` | [`path_changes.go`](../internal/control/path_changes.go) lines 413-415 |
 | Threat-intelligence indicator match | `threat` | `ioc.<category>` | [`threatintel.go`](../internal/control/threatintel.go) lines 159-162 |
 | Transport Layer Security ([TLS](glossary.md#tls)) findings | `threat` | `tls.<kind>` | [`signals.go`](../internal/threat/signals.go) lines 62-65 |
-| Network detection rules | `threat` | `ndr.<kind>` | [`ndr.go`](../internal/threat/ndr.go) lines 318-321 |
+| Network detection rules | `threat` | `ndr.<kind>` | [`ndr.go`](../internal/threat/ndr.go) lines 319-322 |
 | Device syslog fault | `device` | `device.syslog.<kind>` | [`device_syslog_faults.go`](../internal/control/device_syslog_faults.go) line 150 |
 | Device configuration policy violation | `device` | `device.config_policy_violation` | [`device_config_policy_archive.go`](../internal/control/device_config_policy_archive.go) lines 75-83 |
 | Resolver Domain Name System ([DNS](glossary.md#dns)) finding from an agent | `device` | `dns.resolver.<kind>` | [`resolver_dns.go`](../internal/agenttransport/resolver_dns.go) lines 203-204 |

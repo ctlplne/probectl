@@ -330,7 +330,7 @@ profiles. An identifier-shaped label that is itself the ICANN registered label i
 `patient48213.net`) and templated under the regulated profile (`{id}.com`, `{id}.net`). Under the audited `headers` opt-in
 (never available under regulated) DNS question names are kept raw, as they always were. Every example above is a row in
 [`dns_test.go:19-45`](../internal/l7redact/dns_test.go). Both the agent and the ingest strip apply the rule. The
-network detection and response ([NDR](glossary.md#ndr)) detectors quote only the stored form of a name ([`ndr.go:63,165`](../internal/threat/ndr.go)).
+network detection and response ([NDR](glossary.md#ndr)) detectors quote only the stored form of a name ([`ndr.go:63,166`](../internal/threat/ndr.go)).
 
 The DGA (domain generation algorithm) and tunnelling detectors keep their signal from features the agent computes from the raw name while it
 is only in agent memory: the first label's entropy and length, the name's length, and two 8-byte keyed tokens. The key is random per agent
@@ -356,7 +356,7 @@ Its ingest strip applies the tenant's floor to every L7 record whatever the agen
 - **DGA and tunnelling are blind for a producer that sends no features.** A producer that sends no `dns_features` publishes raw DNS names without
   the in-agent features. The ingest strip templates those names, so the detectors score them on the stored form, whose random first label is
   now `{id}`. Their DGA bursts and tunnelling go undetected until that producer sends features. The detectors quote only the stored name
-  ([`l7ingeststrip.go:282-293`](../internal/control/l7ingeststrip.go), [`ndr.go:63-65,165`](../internal/threat/ndr.go)).
+  ([`l7ingeststrip.go:282-293`](../internal/control/l7ingeststrip.go), [`ndr.go:63-65,166`](../internal/threat/ndr.go)).
 
 ## Worked example: one workload on a Kubernetes node
 

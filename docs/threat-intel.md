@@ -254,11 +254,11 @@ control plane attaches the store to the analyzer only when threat-intel is on
 
 **Behavioral rules.** The NDR engine looks up a destination in the same store
 for two rules. The beaconing rule adds 20 to its confidence on a hit
-([`ndr.go:493`](../internal/threat/ndr.go)). For the egress-intel rule a hit is
+([`ndr.go:494`](../internal/threat/ndr.go)). For the egress-intel rule a hit is
 a trigger: it fires when the match's confidence reaches the rule's
 `min_confidence` threshold, and the signal's confidence is the rule's base plus
 a third of the match's. A destination in the rule's bad-ASN list is the other
-trigger ([`ndr.go:657-672`](../internal/threat/ndr.go)). [NDR-lite](ndr.md)
+trigger ([`ndr.go:662-677`](../internal/threat/ndr.go)). [NDR-lite](ndr.md)
 owns the rules and the threshold's default.
 
 <a id="urlhaus-needs-a-mirror"></a>

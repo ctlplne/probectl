@@ -69,7 +69,7 @@ Detection quality depends on tuning, because a behavioral detector on a public
 network will sometimes be wrong. That is the reason probectl flags instead of
 blocking. Weigh the confidence score and the evidence, tune or suppress a noisy
 rule, and remember that suppression is a snooze, not a dismissal: the behavior is
-still watched ([`ndr.go:278-283`](../../internal/threat/ndr.go)).
+still watched ([`ndr.go:279-284`](../../internal/threat/ndr.go)).
 
 ## How the pieces fit
 

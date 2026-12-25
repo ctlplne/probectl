@@ -154,6 +154,35 @@ func TestDNSExfilGroupsByTheICANNRegisteredDomain(t *testing.T) {
 
 // --- beaconing ---
 
+// Two routers keep their BGP session alive once a minute. The calls to port 179 were known as such, and the
+// answers, from port 179 to any port, were reported as a callback.
+func TestAnswersOfAPeriodicServiceAreNoBeacon(t *testing.T) {
+	listed := opendata.NewIOCStore()
+	listed.Load([]opendata.IOC{{Type: opendata.IOCTypeIP, Value: "203.0.113.66",
+		Source: "feodo_tracker", Category: opendata.CategoryBotnetC2, Confidence: 90, License: "abuse.ch CC0"}})
+	for _, c := range []struct {
+		name    string
+		dst     string
+		srcPort uint16
+		fires   bool
+	}{
+		{"a BGP neighbor's answers", "203.0.113.2", 179, false},
+		{"the same from another port", "203.0.113.2", 8443, true},
+		{"the source port is not known", "203.0.113.2", 0, true},
+		{"BGP's port, but the destination is on a threat list", "203.0.113.66", 179, true},
+	} {
+		engine := testEngine(t, listed, nil)
+		fired := false
+		for i := range 12 {
+			fired = len(engine.ObserveFlow("t1", FlowObservation{Src: "203.0.113.1", SrcPort: c.srcPort, Dst: c.dst, DstPort: 55490,
+				Bytes: 71, At: t0.Add(time.Duration(i) * time.Minute)})) > 0 || fired
+		}
+		if fired != c.fires {
+			t.Errorf("%s: reported %v, want %v", c.name, fired, c.fires)
+		}
+	}
+}
+
 func TestBeaconingDetectionAndIntelBoost(t *testing.T) {
 	intel := opendata.NewIOCStore()
 	intel.Load([]opendata.IOC{{Type: opendata.IOCTypeIP, Value: "203.0.113.66",

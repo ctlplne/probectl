@@ -86,6 +86,7 @@ type DNSFeatures struct {
 // (S38) or an eBPF flow (S20). DstASN may be zero (unenriched).
 type FlowObservation struct {
 	Src     string
+	SrcPort uint16 // 0 when it is not known
 	Dst     string
 	DstPort uint16
 	DstASN  uint32
@@ -580,8 +581,12 @@ func probeKey(peer string, port uint16) string {
 
 // periodicByDesign reports traffic whose job is to repeat: what the tenant's own tests
 // send, and the protocols in the rule's periodic_ports list (time, monitoring, routing).
+// Their answers repeat as well, and go back from the listed port to any port.
 func (ts *tenantState) periodicByDesign(rule DetectionRule, obs FlowObservation) bool {
-	if slices.Contains(rule.Lists["periodic_ports"], strconv.Itoa(int(obs.DstPort))) {
+	listed := func(port uint16) bool {
+		return slices.Contains(rule.Lists["periodic_ports"], strconv.Itoa(int(port)))
+	}
+	if listed(obs.DstPort) || obs.SrcPort != 0 && listed(obs.SrcPort) {
 		return true
 	}
 	last, ok := ts.probed[probeKey(obs.Dst, obs.DstPort)]
