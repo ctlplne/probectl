@@ -4,7 +4,7 @@
 > - **What it is:** The procedure for checking, by hand with [cosign](../glossary.md#sigstore) (the command-line tool of [Sigstore](../glossary.md#sigstore)), that a probectl binary, checksum list, [Helm](../glossary.md#helm) chart, container image or software bill of materials ([SBOM](../glossary.md#sbom)) was signed by this repository's release workflow.
 > - **Why it exists:** A download's file name proves nothing. A signature pinned to the release workflow's identity shows who produced the bytes, and a missing signature tells you not to trust them. Older releases carry no signatures, so this page also records what each published release holds.
 > - **Use it when:** You are about to run a probectl binary, install a chart or an image, or approve a download for your estate, and you want proof of where it came from.
-> - **Read before:** [Install probectl: start here](install-front-door.md) — the installer checks these signatures for you; read it first if you install through the deployment bundle.
+> - **Read before:** [Install across many sites](install-front-door.md) — the installer checks these signatures for you; read it first if you install through the deployment bundle.
 > - **Read after:** [Admit only signed, digest-pinned images on Kubernetes](image-admission.md) — make a cluster enforce the image check you ran by hand, and [Air-gapped install](air-gap.md) — carry a verified bundle into an isolated network.
 
 ## What the release signs
@@ -445,7 +445,7 @@ or a failed check stops the install before anything lands on the host.
 | `probectl install bundle verify` | `cosign verify-blob --offline` on `bundle.json`, then the SHA-256 of every file ([`install_bundle.go`](../../internal/cli/install_bundle.go) lines 177-196 and 243-290) | The exact tag identity, `release.yml@refs/tags/v<version>` (lines 63-67) | `bundle signature did not verify for signer <identity>` (line 268); a missing proof file is refused by name (line 251) | None. The `--signer-identity` flag replaces the official identity with the exact identity of a private build pipeline ([`install.go`](../../internal/cli/install.go) line 176) |
 
 The bundle flow, step by step, is in
-[Install probectl: start here](install-front-door.md#step-1-download-and-verify-the-bundle)
+[Install across many sites](install-front-door.md#step-1-download-and-verify-the-bundle)
 and [Air-gapped install](air-gap.md#how-it-works).
 
 ## When a check fails

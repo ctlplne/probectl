@@ -1,9 +1,9 @@
-# Install probectl: start here
+# Install across many sites
 
 > - **Kind:** How-to
-> - **What it is:** The one supported way to install probectl: download one signed bundle, describe your sites in a file, and let `probectl install` deploy the [control plane](../glossary.md#control-plane) and the [sensors](../glossary.md#sensor) in waves that a person approves.
+> - **What it is:** The way to install probectl across many sites: download one signed bundle, describe your sites in a file, and let `probectl install` deploy the [control plane](../glossary.md#control-plane) and the [sensors](../glossary.md#sensor) in waves that a person approves.
 > - **Why it exists:** A network monitoring install touches many machines. One command that checks every file, refuses what it cannot do, waits for a named person before each wave, and calls a site installed only when that site has sent a real measurement makes the install repeatable and safe to hand over.
-> - **Use it when:** You are installing probectl for the first time, adding sites, retrying failed hosts, or upgrading sensors.
+> - **Use it when:** You bring sensors to many computers, use Kubernetes, or install without internet; and later to add sites, retry failed hosts, or upgrade sensors. For the control plane on one server, [one command](../server-install.md) is enough.
 > - **Read before:** [Glossary](../glossary.md), for any term below you do not know, and [Architecture](../architecture.md), for what the control plane and sensors are.
 > - **Read after:** [Getting started](../getting-started.md), to set up your first tests once sensors are reporting, and [Advanced operations](../advanced-operations.md), for the manual procedures this page does not cover.
 

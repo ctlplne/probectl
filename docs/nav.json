@@ -1,6 +1,6 @@
 {
   "schema": "probectl.io/docs-nav/v1",
-  "start": { "route": "ops/install-front-door", "label": "install probectl: start here" },
+  "start": { "route": "getting-started", "label": "your first data in minutes" },
   "sections": [
     {
       "title": "Start here",
@@ -8,7 +8,7 @@
         { "route": "readme", "label": "What probectl is" },
         { "route": "architecture", "label": "How probectl is built" },
         { "route": "server-install", "label": "Install on one server" },
-        { "route": "ops/install-front-door", "label": "Install probectl: start here" },
+        { "route": "ops/install-front-door", "label": "Install across many sites" },
         { "route": "getting-started", "label": "Evaluate: first data in minutes" },
         { "route": "getting-started-from-source", "label": "Build from source" },
         { "route": "glossary", "label": "Glossary" },

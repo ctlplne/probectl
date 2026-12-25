@@ -4,7 +4,7 @@
 > - **What it is:** The manual procedure for choosing, placing and running each probectl [sensor](glossary.md#sensor): `probectl-agent`, `probectl-flow-agent`, `probectl-device-agent`, `probectl-ebpf-agent`, `probectl-endpoint`, `probectl-bmp-listener` and `probectl-cloud-metrics`. It covers the shipped packages, the [systemd](glossary.md#systemd) units, the container images, the [Helm](glossary.md#helm) [DaemonSet](glossary.md#daemonset) and the [Ansible](glossary.md#ansible) role.
 > - **Why it exists:** The [installer](ops/install-front-door.md) covers Linux hosts and the [Kubernetes](glossary.md#kubernetes) [eBPF](glossary.md#ebpf) (extended Berkeley Packet Filter) sensor. You still need to know what each sensor needs, where it must sit and what it publishes, to repair a sensor, to install on a platform the installer refuses, or to understand what the installer did.
 > - **Use it when:** You place one sensor by hand, repair a sensor the installer deployed, run a sensor in a container or on a host without systemd, or choose which sensors a site needs.
-> - **Read before:** [Install probectl: start here](ops/install-front-door.md), the supported path that does most of this for you, and [Agent enrollment and rotation](agent/enrollment.md), which owns tokens and sensor identity.
+> - **Read before:** [Install across many sites](ops/install-front-door.md), the supported path that does most of this for you, and [Agent enrollment and rotation](agent/enrollment.md), which owns tokens and sensor identity.
 > - **Read after:** The page for each plane you deploy: [Flow](flow.md), [Device telemetry](device-telemetry.md), [eBPF host agent](ebpf-agent.md), [Endpoint DEM](endpoint-dem.md) and [BGP](bgp.md). [Configuration](configuration.md) lists every key.
 
 ## How a sensor reaches the control plane
@@ -283,7 +283,7 @@ To let a rollout check which image these Pods run, turn on `rolloutEvidence.kube
 
 ### The Ansible role
 
-The role `probectl_agents` ([`deploy/ansible/roles/probectl_agents`](../deploy/ansible/roles/probectl_agents/defaults/main.yml)) installs a package, renders the sensor's config, enrols or checks its identity, starts the service and reads back the sensor's heartbeat from the control plane. `probectl install` calls it through [`deploy/ansible/playbooks/install.yml`](../deploy/ansible/playbooks/install.yml); [Install probectl: start here](ops/install-front-door.md) owns that path and the variables it sets for you. Run the role yourself only when you manage hosts with your own Ansible.
+The role `probectl_agents` ([`deploy/ansible/roles/probectl_agents`](../deploy/ansible/roles/probectl_agents/defaults/main.yml)) installs a package, renders the sensor's config, enrols or checks its identity, starts the service and reads back the sensor's heartbeat from the control plane. `probectl install` calls it through [`deploy/ansible/playbooks/install.yml`](../deploy/ansible/playbooks/install.yml); [Install across many sites](ops/install-front-door.md) owns that path and the variables it sets for you. Run the role yourself only when you manage hosts with your own Ansible.
 
 A second run is safe. The `airgap` method skips the package when the installed version equals `probectl_version`, and the role skips enrollment when the identity file `cert.pem` already exists.
 

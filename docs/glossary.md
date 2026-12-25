@@ -219,7 +219,7 @@ one ([`daemonset.yaml`](../deploy/helm/probectl-agent/templates/daemonset.yaml))
 <!-- terms: Ansible -->
 Ansible is an open-source tool that configures remote machines over SSH by
 running a list of tasks, called a playbook, against them. `probectl install`
-uses it to put sensors on Linux hosts ([Install probectl: start here](ops/install-front-door.md)).
+uses it to put sensors on Linux hosts ([Install across many sites](ops/install-front-door.md)).
 
 ### Terraform
 <!-- terms: Terraform, OpenTofu -->

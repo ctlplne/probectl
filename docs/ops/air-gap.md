@@ -4,7 +4,7 @@
 > - **What it is:** The procedure to install and run probectl on a network with no internet access, from one signed offline bundle: verify it, load its container images into your own registry, install the [control plane](../glossary.md#control-plane) with [Helm](../glossary.md#helm), install the agents, and know what the running system does and does not fetch.
 > - **Why it exists:** Inside an [air gap](../glossary.md#air-gap) you cannot download a chart, an image or a package, and you cannot look up a missing value. The bundle carries everything, and this page lists the values the chart refuses to start without, so nothing has to be fetched or guessed after the bundle crosses the gap.
 > - **Use it when:** You install the control plane by hand on an isolated [Kubernetes](../glossary.md#kubernetes) cluster, you load images into an internal registry, you need to verify a bundle after transport, or you want to know what probectl contacts when it has no route out.
-> - **Read before:** [Install probectl: start here](install-front-door.md#air-gap-install) — the supported path, where `probectl install` does most of this for you, and [Verify release artifacts](verify-artifacts.md), for which releases carry a bundle.
+> - **Read before:** [Install across many sites](install-front-door.md#air-gap-install) — the supported path, where `probectl install` does most of this for you, and [Verify release artifacts](verify-artifacts.md), for which releases carry a bundle.
 > - **Read after:** [Advanced operations](../advanced-operations.md) — the other manual procedures, and [Configuration](../configuration.md) — every key named below.
 
 ## How it works
@@ -107,7 +107,7 @@ Connected side: `gh` (GitHub command-line tool) and `cosign`. Isolated side:
 - `ansible-playbook` and `ssh`, if you install Linux agents with the role
   (Step 6).
 
-[Install probectl: start here](install-front-door.md#what-you-need) lists the
+[Install across many sites](install-front-door.md#what-you-need) lists the
 same tools for the installer and what its preflight reports. This page does
 not restate it.
 

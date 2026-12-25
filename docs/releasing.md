@@ -54,6 +54,7 @@ jobs it needs have passed.
 | 3. Publish | `packages` | Builds and signs `.deb` and `.rpm` packages for five sensor programs on two architectures. | A package input whose signature does not verify, or an eBPF binary built without the `ebpf` tag. |
 | 3. Publish | `airgap-bundle` | Assembles the deployment bundle and the two offline image bundles from the signed inputs, signs the archives, opens the deployment bundle with its own installer. | Any input that does not verify. |
 | 3. Publish | `anonymous-pull-smoke` | With an empty credential store, pulls every image and both charts and verifies each signature. | A package that GHCR holds as private. |
+| 3. Publish | `first-start` | On an empty machine, takes the trial and the server download of this release through what their pages say, with the images that were just pushed ([`trial_drill.sh`](../scripts/trial_drill.sh), [`one_server_drill.sh`](../scripts/one_server_drill.sh)). | A trial or a server that does not start, measure, survive a restart, restore a backup or go away again. |
 | 4. Make public | `publish-release` | Runs [`scripts/release_publish.sh`](../scripts/release_publish.sh): makes the draft release public, then moves the `latest` image tag to it. | To start while any other job has not passed. |
 
 **A release is public only when all of it exists.** Until the last job, the

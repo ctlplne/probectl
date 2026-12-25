@@ -4,7 +4,7 @@
 > - **What it is:** The manual procedure for running a production-shaped probectl [control plane](glossary.md#control-plane): the [HTTPS](glossary.md#tls) Docker Compose stack in `deploy/compose`, a real certificate, and the [Kubernetes](glossary.md#kubernetes) [Helm](glossary.md#helm) chart in `deploy/helm`.
 > - **Why it exists:** [Install on one server](server-install.md) does all of the Compose part with one command for one organization, and the [installer](ops/install-front-door.md) deploys to Kubernetes. This page is for what neither does: a Compose stack that you put together and run with tools of your own, and what the chart needs, so you can inspect, repair or script an install.
 > - **Use it when:** You host customers as an [MSP](glossary.md#msp) on a Docker host, you want to know what `server.sh` does for you, you hand-install on Kubernetes, or you need to know what the installer's values file must supply.
-> - **Read before:** [Install probectl: start here](ops/install-front-door.md), the supported way to install, and [Architecture](architecture.md), for what the control plane is.
+> - **Read before:** [Install across many sites](ops/install-front-door.md), the supported way to install, and [Architecture](architecture.md), for what the control plane is.
 > - **Read after:** [Getting started](getting-started.md), to grant the first admin and see first data, and [Deploying agents](deploying-agents.md), to attach [sensors](glossary.md#sensor).
 
 ## How it works

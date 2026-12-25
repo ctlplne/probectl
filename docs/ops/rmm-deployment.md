@@ -37,7 +37,7 @@ Two parts of this page relate to the MSP licence tier, in different ways:
   only ([`license.go`](../../internal/license/license.go),
   [`ee_attach.go`](../../cmd/probectl-control/ee_attach.go)).
 
-[Install probectl: start here](install-front-door.md) plans an `rmm` site in
+[Install across many sites](install-front-door.md) plans an `rmm` site in
 its waves, writes a job kit for it and waits for proof that the sensor
 measured; [its RMM section](install-front-door.md#cloud-and-rmm-sites) says
 what the kit holds. [Deploying agents](../deploying-agents.md) covers sensor

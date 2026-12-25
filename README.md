@@ -133,7 +133,7 @@ certificate, takes flow records from your routers and backs itself up into one f
 [Install on one server](docs/server-install.md).
 
 **Run it in your own company, across many sites.** Start at
-[Install probectl: start here](docs/ops/install-front-door.md). One signed
+[Install across many sites](docs/ops/install-front-door.md). One signed
 deployment bundle and the command `probectl install` deploy the control plane
 and the sensors, wave by wave, with a person approving each wave. Download the
 bundle from the [latest release](https://github.com/ctlplne/probectl/releases/latest).

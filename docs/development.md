@@ -8,7 +8,7 @@
 > - **Read after:** [CI pipeline](ci-pipeline.md), for every job that checks a pull request and what a green run proves.
 
 To _deploy_ probectl instead of changing it, start at
-[Install probectl: start here](ops/install-front-door.md).
+[Install across many sites](ops/install-front-door.md).
 
 ## The shape of the checks
 

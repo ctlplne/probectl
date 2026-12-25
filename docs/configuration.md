@@ -4,7 +4,7 @@
 > - **What it is:** Every setting the [control plane](glossary.md#control-plane) and the agents read at startup, with its environment variable, default, range and one-line meaning.
 > - **Why it exists:** The control plane keeps no state of its own, so these values are the only place its behavior comes from. A reader needs one place to look up any value without reading code.
 > - **Use it when:** You deploy or tune probectl, a startup error names a variable, or you review what a deployment can be told to do.
-> - **Read before:** [Install probectl: start here](ops/install-front-door.md) — it gets a control plane running with the defaults below.
+> - **Read before:** [Install across many sites](ops/install-front-door.md) — it gets a control plane running with the defaults below.
 > - **Read after:** [Hardening](hardening.md) — it lists which values to change for production; [Deploying agents](deploying-agents.md) — it covers the agent side.
 
 ## How this page works

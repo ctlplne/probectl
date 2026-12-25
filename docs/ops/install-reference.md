@@ -4,7 +4,7 @@
 > - **What it is:** Every `probectl install` command, flag, exit code, intent field, per-site setting and limit, in tables.
 > - **Why it exists:** The [install guide](install-front-door.md) teaches the install as one worked example. This page holds the complete lists, so you can look one up without reading the example.
 > - **Use it when:** You need the exact name, default or range of something the installer accepts.
-> - **Read before:** [Install probectl: start here](install-front-door.md), which explains what each command does and in what order.
+> - **Read before:** [Install across many sites](install-front-door.md), which explains what each command does and in what order.
 > - **Read after:** [Configuration](../configuration.md), for the settings of the [control plane](../glossary.md#control-plane) itself.
 
 Every row on this page comes from the installer's code in

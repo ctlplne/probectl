@@ -4,7 +4,7 @@
 > - **What it is:** The operator's guide to running probectl in a hardened or regulated posture: the signed audit export, the at-rest encryption duties, the [FIPS](glossary.md#fips) (Federal Information Processing Standards) 140-3 build, a STIG/CIS-style checklist and a secure-defaults table.
 > - **Why it exists:** A hardened deployment is only as strong as the settings the operator actually applies. This page says which protections probectl ships on, which ones the operator must add, and how to check each one.
 > - **Use it when:** You prepare a regulated, air-gapped or [MSP](glossary.md#msp) (managed service provider) deployment, answer an auditor, or rotate the deployment envelope key.
-> - **Read before:** [Install probectl: start here](ops/install-front-door.md), to get a working deployment first.
+> - **Read before:** [Install across many sites](ops/install-front-door.md), to get a working deployment first.
 > - **Read after:** [Per-tenant keys and BYOK](byok.md), for keys a [tenant](glossary.md#tenant) owns, and [Secrets integration](secrets.md), for secret references.
 
 **Hardening** means removing slack from a deployment: fewer defaults trusted,

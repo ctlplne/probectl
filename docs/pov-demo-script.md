@@ -5,7 +5,7 @@
 > - **Why it exists:** A demo on a call must show only what the product does. Every screen, label and number in this script comes from the shipped code, so a presenter never has to explain away a claim the product cannot back.
 > - **Use it when:** You present probectl to a buyer, rehearse a demo, or plan a proof of value on the buyer's own network.
 > - **Read before:** [Demo mode](ux/demo-mode.md), which defines what `?demo=1` does, how `Shift+D` exits, and why the provider console refuses to show sample data.
-> - **Read after:** [Install probectl: start here](ops/install-front-door.md), to put real [sensors](glossary.md#sensor) on the buyer's network after the tour.
+> - **Read after:** [Install across many sites](ops/install-front-door.md), to put real [sensors](glossary.md#sensor) on the buyer's network after the tour.
 
 ## What you are showing
 
@@ -28,7 +28,7 @@ below. The fixture loop tells a different one, described in
 ## Set up
 
 1. Install probectl with [Install](install.md) or
-   [Install probectl: start here](ops/install-front-door.md). The tour needs a
+   [Install across many sites](ops/install-front-door.md). The tour needs a
    running deployment, because the web shell signs you in before it shows any
    page
    ([`AppRoutes.tsx`](../web/src/routes/AppRoutes.tsx)).
@@ -207,7 +207,7 @@ Say only what the repository proves:
   years after it is published ([`LICENSE`](../LICENSE), the `Change Date`
   and `Change License` lines).
 - A proof of value on the buyer's network starts with the install in
-  [Install probectl: start here](ops/install-front-door.md). Define the
+  [Install across many sites](ops/install-front-door.md). Define the
   success measure with the buyer, because this repository measures none.
 
 ## The fixture loop

@@ -4,7 +4,7 @@
 > - **What it is:** Journey J1: the route from a running [control plane](../glossary.md#control-plane) to a first [tenant](../glossary.md#tenant) with a first [sensor](../glossary.md#sensor), a first test and a first real result, with the page, route or command that owns each step.
 > - **Why it exists:** A control plane that answers `/readyz` has no data behind it. Five different pages each own one link in the chain from there to a first measurement. This page puts the links in order, says what you should see after each one, and tells you which page holds the flags.
 > - **Use it when:** You are an operator or managed service provider ([MSP](../glossary.md#msp)) who has finished installing probectl and wants to prove the whole loop for one tenant.
-> - **Read before:** [Install probectl: start here](../ops/install-front-door.md), which deploys the control plane, and [Glossary](../glossary.md), for any term below you do not know.
+> - **Read before:** [Install across many sites](../ops/install-front-door.md), which deploys the control plane, and [Glossary](../glossary.md), for any term below you do not know.
 > - **Read after:** [From alert to root cause](alert-to-root-cause.md), which turns this data into objectives, [alerts](../glossary.md#alert) and a cited cause.
 
 ## Who this is for

@@ -1029,14 +1029,59 @@ jobs:
             probectl-deploy-*.tar.gz probectl-deploy-*.tar.gz.sig probectl-deploy-*.tar.gz.pem \
             probectl-trial.tar.gz probectl-trial.tar.gz.sig probectl-trial.tar.gz.pem \
             probectl-server.tar.gz probectl-server.tar.gz.sig probectl-server.tar.gz.pem
+      # For first-start, which may not read a draft: that takes the right to write.
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: first-start
+          path: |
+            probectl-trial.tar.gz
+            probectl-server.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+  first-start:
+    name: first start of the ${{ matrix.what }}
+    # v0.7.13 was public before anybody had started its trial, and it did not start on a
+    # computer that never had one. These are the files of the draft and the images that were
+    # pushed under its version, on an empty computer, before anything points people at them.
+    needs: [images, airgap-bundle]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { what: trial, folder: probectl-trial, drill: scripts/trial_drill.sh }
+          - { what: server, folder: probectl-server, drill: scripts/one_server_drill.sh }
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: first-start
+          path: ${{ runner.temp }}
+      - name: Unpack it and do what its page says
+        env:
+          FOLDER: ${{ matrix.folder }}
+          DRILL: ${{ matrix.drill }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          tar xzf "$FOLDER.tar.gz"
+          test "$(cat "$FOLDER/deploy/compose/release")" = "${GITHUB_REF_NAME#v}"
+          bash "$GITHUB_WORKSPACE/$DRILL" "$RUNNER_TEMP/$FOLDER"
 
   publish-release:
     name: publish the release
     # Everything above leaves a draft page and version tags nobody is pointed
     # at. This job needs all of it, so a release is public only when every part
-    # exists and the anonymous smoke has pulled it. When a job fails, fix the
+    # exists, the anonymous smoke has pulled it, and its trial and server have
+    # started. When a job fails, fix the
     # cause and re-run the failed jobs; this one follows.
-    needs: [completeness-release-gate, images, binaries, publish-chart, packages, airgap-bundle, anonymous-pull-smoke]
+    needs: [completeness-release-gate, images, binaries, publish-chart, packages, airgap-bundle, anonymous-pull-smoke, first-start]
     environment: release # SUP-03: environment-gated publish (see images job)
     runs-on: ubuntu-latest
     timeout-minutes: 15

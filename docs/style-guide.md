@@ -5,7 +5,7 @@
 > - **Why it exists:** The docs teach readers who start from zero and also serve experts. They can only do both if every page opens the same way, defines its words, explains how things work, and says only what the repository proves.
 > - **Use it when:** You write a new page, rewrite a page, or review a docs change.
 > - **Read before:** [Contributing](../CONTRIBUTING.md), for how changes land.
-> - **Read after:** [Install probectl: start here](ops/install-front-door.md), the worked example that applies every rule below.
+> - **Read after:** [Install across many sites](ops/install-front-door.md), the worked example that applies every rule below.
 
 ## The reader
 

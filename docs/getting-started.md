@@ -4,12 +4,13 @@
 > - **What it is:** The shortest path from a running [control plane](glossary.md#control-plane) to your first real measurement: a first admin, a first [API](glossary.md#api) (application programming interface) token, a first [sensor](glossary.md#sensor), a first test and a first result.
 > - **Why it exists:** A control plane that answers `/readyz` has no data behind it. The data comes from sensors, and each sensor needs an identity, a [tenant](glossary.md#tenant) and a test before it measures anything. This page walks that chain once, in order, and says what you should see at each step.
 > - **Use it when:** You want the quickest local stack to learn on, or you have a control plane and need to reach a first measurement by hand and understand each link in the chain.
-> - **Read before:** [Install probectl: start here](ops/install-front-door.md), the supported way to install the control plane and sensors at scale, and the [Glossary](glossary.md) for any term below you do not know.
+> - **Read before:** [Install across many sites](ops/install-front-door.md), the supported way to install the control plane and sensors at scale, and the [Glossary](glossary.md) for any term below you do not know.
 > - **Read after:** [Deploying agents](deploying-agents.md), the catalog of every kind of sensor, and [Admin](admin.md), for tenants, roles and sign-in.
 
-> **Installing for real? Start with the [install front door](ops/install-front-door.md).**
-> One signed bundle and `probectl install` deploy the control plane and the
-> sensors and prove every site measured. The trial and the hand-run
+> **Installing for real?** For your own company on one server, take [two commands and four
+> questions](server-install.md). For many sites, Kubernetes or a network without internet, start with
+> the [install front door](ops/install-front-door.md): one signed bundle and `probectl install` deploy the
+> control plane and the sensors and prove every site measured. The trial and the hand-run
 > enrollment below are for learning and troubleshooting the data path; they
 > are not needed to install a release. To build the binaries
 > yourself, read [Getting started from source](getting-started-from-source.md).
@@ -69,7 +70,7 @@ Two things shape every step.
 | Docker, and want to see it working | [Path A: try it on your computer](#path-a-try-it-on-your-computer) |
 | A server with Docker, and want to use it for good | [Install on one server](server-install.md) |
 | A control plane running in session auth (the production-shaped stack, [Helm](glossary.md#helm) or a bundle install) | [Path B: against a running control plane](#path-b-against-a-running-control-plane) |
-| Many sites to install | [Install probectl: start here](ops/install-front-door.md) |
+| Many sites to install | [Install across many sites](ops/install-front-door.md) |
 | The release binaries and an existing [PostgreSQL](glossary.md#postgres), but no Docker, [Kubernetes](glossary.md#kubernetes) or Go toolchain | [The native quickstart](#the-native-quickstart-one-binary-and-an-existing-postgresql) |
 | A Go toolchain and no containers | [Getting started from source](getting-started-from-source.md) |
 

@@ -4,7 +4,7 @@
 > - **What it is:** The procedure for moving agents that are already enrolled to a new version, one wave at a time. The [control plane](../glossary.md#control-plane) plans the waves from the agent registry and proves each wave from the same registry. Your own tool ([Helm](../glossary.md#helm), [Ansible](../glossary.md#ansible) or a device manager) applies each wave.
 > - **Why it exists:** A bad release should reach a few agents first and stop there. The control plane releases one wave, checks what the agents report, and halts the whole rollout when a wave fails.
 > - **Use it when:** You upgrade or roll back a fleet of enrolled agents and want the control plane to plan the waves and verify each one. For a first install, or an upgrade driven by an install plan, use the install front door instead.
-> - **Read before:** [Install probectl: start here](install-front-door.md) — it owns the installer's own site waves, approvals and exit codes, which are a different mechanism.
+> - **Read before:** [Install across many sites](install-front-door.md) — it owns the installer's own site waves, approvals and exit codes, which are a different mechanism.
 > - **Read after:** [Verifying release artifacts](verify-artifacts.md) — how to check the signature of what you deploy.
 
 ## How this page relates to the install front door

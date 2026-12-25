@@ -52,7 +52,7 @@ neither the agent's key nor its config.
 
 With the published v0.7.10 and v0.7.11 arm64 deployment bundles, on 25 December
 2026: two sites installed at 0.7.10 by the steps of
-[Install probectl: start here](install-front-door.md), then the control plane
+[Install across many sites](install-front-door.md), then the control plane
 moved to the 0.7.11 image and `install upgrade` ran from the 0.7.11 bundle, in
 two approved waves. Both sites were verified at 0.7.11 under the same agent ids,
 with no new enrollment token. Two fresh sites then installed from the 0.7.11

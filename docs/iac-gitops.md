@@ -4,7 +4,7 @@
 > - **What it is:** The steps to keep a probectl deployment, and the resources inside it, in version-controlled files: a [Terraform](glossary.md#terraform) module, Argo CD and Flux manifests (two tools that reconcile a cluster from Git), and a Terraform provider for the [control plane](glossary.md#control-plane)'s [API](glossary.md#api) (application programming interface).
 > - **Why it exists:** A deployment that lives in reviewed files can be rebuilt, audited and rolled back. This page shows which file owns which layer, so two tools never fight over one object.
 > - **Use it when:** You run probectl on [Kubernetes](glossary.md#kubernetes) and want installs, upgrades and tests described in Git rather than typed by hand.
-> - **Read before:** [Install probectl: start here](ops/install-front-door.md) — the installer that deploys the control plane for you, if you prefer a guided path.
+> - **Read before:** [Install across many sites](ops/install-front-door.md) — the installer that deploys the control plane for you, if you prefer a guided path.
 > - **Read after:** [Deploying agents](deploying-agents.md) — a running control plane shows no data until [sensors](glossary.md#sensor) report to it.
 
 ## How it works
@@ -440,7 +440,7 @@ a secret-bearing field, so every manifest names a Secret instead.
 
 ## Related pages
 
-- [Install probectl: start here](ops/install-front-door.md) deploys the control plane through a signed bundle and a staged plan.
+- [Install across many sites](ops/install-front-door.md) deploys the control plane through a signed bundle and a staged plan.
 - [Install](install.md) covers Compose and Helm by hand.
 - [Deploying agents](deploying-agents.md) says which sensor produces which data.
 - [Multi-region](multi-region.md), [Disaster recovery](ops/dr.md) and [Region failover](runbooks/region-failover.md) cover the two-region topology.

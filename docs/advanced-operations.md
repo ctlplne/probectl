@@ -4,7 +4,7 @@
 > - **What it is:** A list of the manual procedures that stand in for `probectl install`, each with the page that owns it.
 > - **Why it exists:** `probectl install` covers a fixed set of platforms and telemetry types, and it refuses the rest. A reader who hits a refusal, or who wants to do a step by hand, needs one place that says which page to open.
 > - **Use it when:** The installer refused your environment, or you want to verify, install, repair or upgrade one piece yourself.
-> - **Read before:** [Install probectl: start here](ops/install-front-door.md), the supported path. Start there unless you have a reason not to.
+> - **Read before:** [Install across many sites](ops/install-front-door.md), the supported path. Start there unless you have a reason not to.
 > - **Read after:** [Deploying agents](deploying-agents.md), the manual procedure for placing each [sensor](glossary.md#sensor).
 
 ## What the installer covers

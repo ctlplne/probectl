@@ -125,7 +125,7 @@ func TestReleasePublishingGraphRequiresCompletenessGate(t *testing.T) {
 	}
 	for _, job := range []string{
 		"images", "anonymous-pull-smoke", "binaries",
-		"publish-chart", "packages", "airgap-bundle", "publish-release",
+		"publish-chart", "packages", "airgap-bundle", "first-start", "publish-release",
 	} {
 		if _, ok := needsByJob[job]; !ok {
 			t.Errorf("release.yml has no guarded release-graph job %q (renamed or removed?) — update this policy test", job)

@@ -5,7 +5,7 @@
 > - **Why it exists:** The evaluation stack in [Getting started](getting-started.md) hides every moving part behind one command. This page shows each part, so a developer or evaluator can see how the pieces connect and can change them.
 > - **Use it when:** You want to build the binaries yourself, run the control plane against real [Postgres](glossary.md#postgres), [Kafka](glossary.md#kafka) and [ClickHouse](glossary.md#clickhouse) on your own machine, or learn what the evaluation stack does for you.
 > - **Read before:** [Getting started](getting-started.md) — it explains the consumer and producer idea this page relies on, and the one-command evaluation stack.
-> - **Read after:** [Install probectl: start here](ops/install-front-door.md) — the supported way to deploy a real control plane and its sites.
+> - **Read after:** [Install across many sites](ops/install-front-door.md) — the supported way to deploy a real control plane and its sites.
 
 ## Building it yourself from source (the ground truth under the eval stack)
 
@@ -656,4 +656,4 @@ UI shows it in the **Incidents** view.
 - [Getting started](getting-started.md) for the evaluation stack and what to do with data.
 - [Development](development.md) for the contributor workflow: tests, linting and the conventions this repository enforces.
 - [Configuration](configuration.md) for every key used above.
-- [Install probectl: start here](ops/install-front-door.md) for a production deployment.
+- [Install across many sites](ops/install-front-door.md) for a production deployment.
