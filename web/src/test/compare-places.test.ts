@@ -11,7 +11,7 @@ import { comparePlaces } from '../viz/comparePlaces'
 const place = (label: string, times: [string, number][], reached = true): PathOverlayItem =>
   ({
     vantage: `agent:${label}`,
-    label,
+    label: `Agent ${label}`,
     round_id: 'r',
     observed_at: '2026-12-25T14:00:00Z',
     path: {

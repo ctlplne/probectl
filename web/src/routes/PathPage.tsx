@@ -121,7 +121,9 @@ function overlapsTimeWindow(start: string, end: string, from?: string, to?: stri
 
 const placesInWords = ({ slow, fast, slowMs, moreMs, link }: PlacesCompared) =>
   `From ${slow} it takes ${Math.round(slowMs)} ms, ${Math.round(moreMs)} ms more than from ${fast}.` +
-  (link ? ` ${Math.round(link.ms)} ms of it pass between ${link.from} and ${link.to}.` : '')
+  (link
+    ? ` The longest link on its way takes ${Math.round(link.ms)} ms: ${link.from} to ${link.to}.`
+    : '')
 
 export function PathPage() {
   const { t } = useI18n()
@@ -734,7 +736,9 @@ export function PathPage() {
             <section className={styles.worst} aria-label="Path triage summary">
               {calm ? (
                 <>
-                  <strong>Nothing stands out</strong>
+                  <strong>
+                    {places ? 'No fault, but one way is longer' : 'Nothing stands out'}
+                  </strong>
                   <span>
                     {`No hop loses packets, and none adds ${SLOW_LINK_MS} ms or more to the way.`}
                   </span>

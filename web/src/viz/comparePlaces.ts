@@ -39,7 +39,7 @@ export function comparePlaces(items: readonly PathOverlayItem[]): PlacesCompared
   const target = items[0]?.path.target
   const ways = items
     .filter((item) => item.path.destination_reached && item.path.target === target)
-    .map((item) => ({ label: item.label, way: stations(item.path) }))
+    .map((item) => ({ label: item.label.replace(/^Agent /, ''), way: stations(item.path) }))
     .filter((place) => place.way.length > 0)
     .map((place) => ({ ...place, ms: place.way[place.way.length - 1].ms }))
     .sort((a, b) => a.ms - b.ms)
