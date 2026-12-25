@@ -120,9 +120,9 @@ consumes data and never observes the network itself.
 ## Try it
 
 **Try it on your computer.** The two commands [at the top of this page](#probectl)
-start a console you can sign in to. They need Docker with Compose v2, `openssl` and
-about 3 GB of free disk, and work on macOS, on Linux and on Windows inside WSL 2.
-`./probectl-trial/trial.sh down` removes everything again.
+start a console you can sign in to. They need Docker with Compose v2, `openssl`,
+1 GB of memory and about 3 GB of free disk, and work on macOS, on Linux and on Windows inside WSL 2.
+`./probectl-trial/trial.sh down --images` removes everything again.
 [Getting started](docs/getting-started.md#path-a-try-it-on-your-computer) says
 what you are looking at and what to try first. In a checkout, `./scripts/trial.sh`
 builds the same from the code, which can take 10 minutes or more the first time.

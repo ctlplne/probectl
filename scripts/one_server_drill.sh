@@ -112,9 +112,13 @@ flowing() { netflow; cli flow top --query by=src | grep -F 10.9.8.7 >/dev/null; 
 wait_for 180 "its traffic is in the console" flowing
 
 part "The computer restarts"
-# shellcheck disable=SC2046 # one name a word
-docker restart $(docker ps -q) >/dev/null
-wait_for 120 "the control plane is ready again" docker exec probectl-control-1 /usr/local/bin/app ready
+if [ "${CI:-}" = true ]; then
+  sudo systemctl restart docker # as after a boot, Docker starts everything at once
+else
+  # shellcheck disable=SC2046 # one name a word
+  docker restart $(docker ps -q) >/dev/null
+fi
+wait_for 180 "the control plane is ready again" docker exec probectl-control-1 /usr/local/bin/app ready
 wait_for 120 "the agent is online again" agent_online
 wait_for 60 "nobody was signed out" still_signed_in probectl-ca.crt
 

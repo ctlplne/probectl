@@ -2270,7 +2270,7 @@ export const ar: Partial<Catalog> = {
   'addAgent.host.installed': 'جهاز مثبتة عليه حزمة probectl-agent مسبقاً',
   'addAgent.server': 'عنوان هذا الخادم',
   'addAgent.serverHint':
-    'كما يصل إليه ذلك الجهاز. يحتاج الوكلاء أيضاً إلى المنفذ 9443 على العنوان نفسه.',
+    'كما يصل إليه ذلك الجهاز. يحتاج الوكلاء أيضاً إلى المنفذ {port} على العنوان نفسه.',
   'addAgent.serverLocal':
     'يعمل هذا العنوان على هذا الجهاز فقط. لجهاز آخر، اكتب هنا اسماً أو عنوان IP يمكنه الوصول إليه.',
   'addAgent.private':
@@ -2292,6 +2292,8 @@ export const ar: Partial<Catalog> = {
   'addAgent.waiting': 'في الانتظار',
   'addAgent.waitingDetail': 'يتغير هذا تلقائياً فور انضمام الوكيل.',
   'addAgent.joined': 'انضم',
+  'addAgent.joinedDetail':
+    'لديه هويته، ويتصل الآن بـ {address}. ما زال هنا بعد دقيقة؟ إذن شيء ما في الطريق يغلق ذلك المنفذ.',
   'addAgent.online': 'متصل',
   'addAgent.unknown': 'غير معروف',
   'addAgent.unknownDetail':
@@ -2372,6 +2374,7 @@ export const ar: Partial<Catalog> = {
   'incidents.when.open': 'مفتوح منذ {lasted}',
   'incidents.when.recovered': 'تعافى بعد {lasted}',
   'incidents.when.over': 'انتهى، دام {lasted}',
+  'incidents.signal.ended': 'انتهى',
   'incidents.filter.notable': 'تحذير وحرج',
   'incidents.hidden': 'غير معروض: {list}.',
   'incidents.hidden.over': '{count} منتهية',

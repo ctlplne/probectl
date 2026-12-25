@@ -8,7 +8,7 @@
 > - **Read after:** [Deploying agents](deploying-agents.md), the catalog of every kind of sensor, and [Admin](admin.md), for tenants, roles and sign-in.
 
 > **Installing for real?** For your own company on one server, take [two commands and four
-> questions](server-install.md). For many sites, Kubernetes or a network without internet, start with
+> questions](server-install.md). For many sites, [Kubernetes](glossary.md#kubernetes) or a network without internet, start with
 > the [install front door](ops/install-front-door.md): one signed bundle and `probectl install` deploy the
 > control plane and the sensors and prove every site measured. The trial and the hand-run
 > enrollment below are for learning and troubleshooting the data path; they
@@ -112,7 +112,7 @@ default **Test failing** [alert](glossary.md#alert) takes about a minute.
 
 ## Path A: try it on your computer
 
-You need Docker with Compose v2, `openssl` and about 3 GB of free disk. It works
+You need Docker with Compose v2, `openssl`, 1 GB of memory and about 3 GB of free disk. It works
 on macOS and Linux, and on Windows inside WSL 2. No Go toolchain, no accounts and
 nothing to edit:
 
@@ -215,7 +215,7 @@ The other commands:
 | `./probectl-trial/trial.sh samples` | Adds the sample routers, laptop and shop. They come back with every later start |
 | `./probectl-trial/trial.sh browser` | Adds an agent that renders pages in Chromium, for page and login tests (a 4 GB image) |
 | `./probectl-trial/trial.sh stop` | Stops it and keeps the data |
-| `./probectl-trial/trial.sh down` | Removes it with everything it stored |
+| `./probectl-trial/trial.sh down` | Removes it with everything it stored. `down --images` also removes what it downloaded |
 | `docker compose -p probectl-eval logs control` | Shows the control plane's log. `ps` in place of `logs control` lists every part |
 
 **Change a setting of the server.** Some features, such as a security event collector
@@ -227,13 +227,17 @@ authority, goes into `deploy/compose/trial-files/`; the server sees it under `/t
 a checkout Git ignores both, so a token never ends up in a commit. If the server refuses a
 setting, the script ends with what it said.
 
-When your computer or Docker restarts, the trial comes back by itself, unless you had
-stopped it. If you then cannot sign in, or charts stay empty, run `./probectl-trial/trial.sh`
-again: it reconnects the parts that some versions of Docker leave out, and your data stays.
+When your computer or Docker restarts, the trial comes back by itself within a minute or two,
+unless you had stopped it. `./probectl-trial/trial.sh` starts a stopped one again, and your data stays.
 
 If port 8443, 5556 or 4318 is taken, the script says so. Choose others with
 `PROBECTL_EVAL_UI_PORT=8444 PROBECTL_EVAL_DEX_PORT=5557 PROBECTL_EVAL_OTLP_PORT=4319 ./probectl-trial/trial.sh`.
 The trial keeps them, so later commands need only the script's name.
+
+**Add an agent of your own.** In **Admin → Agents & collectors**, **Add a test agent** writes the command for it.
+Beside the trial, on the same computer, it works as it stands: the trial also listens for agents there, on port
+9443 of `localhost`, or on the next free one if something else has that port. Nothing outside your computer reaches
+the trial. To watch from other computers, [install probectl on one server](server-install.md).
 
 **Send your own app's [OpenTelemetry](glossary.md#opentelemetry) data.** The trial listens on
 `https://localhost:4318`. In **Admin → Fleet**, the OpenTelemetry card makes a

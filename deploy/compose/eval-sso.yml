@@ -52,11 +52,10 @@
 # not the production-shaped stack (docs/install.md), and it does not pretend to
 # be. What it is, is the shortest honest path to the interface.
 #
-# Dex shares the control container's network namespace, so both the browser and
-# probectl resolve the same localhost HTTPS issuer, and BOTH must be
-# recreated together — always bring the stack up as a whole, never `up -d
-# control` alone, or Dex is left attached to a deleted namespace and every login
-# fails with "tenant SSO provider is unavailable" (DPR-025).
+# A browser finds Dex at localhost, and probectl finds it at the name of its container
+# (PROBECTL_OIDC_CONNECT_ADDR), under the same certificate. It used to share probectl's
+# network instead, and stayed away for good when a computer was switched off and on
+# (DPR-025, DPR-1360).
 # ============================================================================
 
 services:
@@ -77,8 +76,9 @@ services:
       PROBECTL_OIDC_CLIENT_ID: probectl-demo
       PROBECTL_OIDC_CLIENT_SECRET: ${DEX_CLIENT_SECRET:?DEX_CLIENT_SECRET is required for the local Dex demo — openssl rand -hex 32}
       PROBECTL_OIDC_REDIRECT_URL: https://localhost:${PROBECTL_EVAL_UI_PORT:-8443}/auth/callback
-      # The self-signed quickstart CA, so probectl trusts the issuer it is
-      # sharing a namespace with. Nothing here disables certificate validation.
+      PROBECTL_OIDC_CONNECT_ADDR: dex:${PROBECTL_EVAL_DEX_PORT:-5556}
+      # The self-signed quickstart CA, so probectl trusts that issuer. Nothing here
+      # disables certificate validation.
       SSL_CERT_FILE: /certs/ca.crt
     ports:
       # The one line that makes the UI reachable. It is safe BECAUSE dev auth is
@@ -89,9 +89,6 @@ services:
       # because another probectl stack may already hold 8443. The same value
       # sets the callback on both control and Dex below.
       - "127.0.0.1:${PROBECTL_EVAL_UI_PORT:-8443}:8443"
-      # Dex shares this network namespace. Publish its TLS listener here so
-      # the browser can reach the issuer that control uses internally.
-      - "127.0.0.1:${PROBECTL_EVAL_DEX_PORT:-5556}:${PROBECTL_EVAL_DEX_PORT:-5556}"
 
   # The same demo IdP the production-shaped stack uses, on the same config.
   dex:
@@ -100,10 +97,10 @@ services:
     # supports an arbitrary non-root UID, so sharing it keeps tls.key at 0600
     # without either process running as root.
     user: "65532:65532"
-    network_mode: "service:control"
+    networks: [probectl]
+    ports: ["127.0.0.1:${PROBECTL_EVAL_DEX_PORT:-5556}:${PROBECTL_EVAL_DEX_PORT:-5556}"]
     depends_on:
-      control:
-        condition: service_started
+      certgen: { condition: service_completed_successfully }
     command: ["dex", "serve", "/etc/dex/config.demo.yaml"]
     environment:
       DEX_DEMO_PORT: "${PROBECTL_EVAL_DEX_PORT:-5556}"

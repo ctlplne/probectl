@@ -2348,7 +2348,7 @@ const en = {
   'addAgent.host.installed': 'A computer that has the probectl-agent package already',
   'addAgent.server': 'Address of this server',
   'addAgent.serverHint':
-    'As that computer reaches it. Agents also need port 9443 of the same address.',
+    'As that computer reaches it. Agents also need port {port} of the same address.',
   'addAgent.serverLocal':
     'This address works only on this computer. For another one, put a name or an IP address here that it can reach.',
   'addAgent.private':
@@ -2371,6 +2371,8 @@ const en = {
   'addAgent.waiting': 'Waiting',
   'addAgent.waitingDetail': 'This changes by itself as soon as the agent joins.',
   'addAgent.joined': 'Joined',
+  'addAgent.joinedDetail':
+    'It has its identity, and connects to {address} now. Still here after a minute? Then something on the way closes that port.',
   'addAgent.online': 'Online',
   'addAgent.unknown': 'Unknown',
   'addAgent.unknownDetail':
@@ -2456,6 +2458,7 @@ const en = {
   'incidents.when.open': 'open for {lasted}',
   'incidents.when.recovered': 'well again after {lasted}',
   'incidents.when.over': 'ended after {lasted}',
+  'incidents.signal.ended': 'ended',
   'incidents.filter.notable': 'Warning and critical',
   'incidents.hidden': 'Not shown: {list}.',
   'incidents.hidden.over': '{count} that ended',

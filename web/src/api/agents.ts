@@ -91,6 +91,7 @@ export interface AgentsPage {
   next_cursor?: string
   control_version?: string
   agent_transport_running?: boolean
+  agent_port?: number
   rollouts_available?: boolean
 }
 
@@ -239,8 +240,8 @@ export function useAgentNames(): ReadonlyMap<string, string> {
   return names.data ?? (names.isPending ? namesToCome : noNames)
 }
 
-/** What an agent has to know of the control plane: its version, and that it listens. */
-export function useAgentGateway(): { version?: string; listening: boolean } {
+/** What an agent has to know of the control plane: its version, that it listens, and on which port. */
+export function useAgentGateway(): { version?: string; listening: boolean; port?: number } {
   const { tenant } = useAuth()
   const page = useQuery({
     queryKey: ['agents', tenant.id, 'gateway'],
@@ -257,6 +258,7 @@ export function useAgentGateway(): { version?: string; listening: boolean } {
   return {
     version: answer?.control_version,
     listening: answer?.agent_transport_running !== false,
+    port: answer?.agent_port,
   }
 }
 

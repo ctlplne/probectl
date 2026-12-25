@@ -17,6 +17,8 @@ import { CommandBlock } from '../components/CommandBlock'
 import { useI18n } from '../i18n/useI18n'
 import { DateTime } from '../time/DateTime'
 import {
+  AGENT_PORT,
+  agentsReach,
   defaultControlPlaneURL,
   isThisComputer,
   laptopInstallCommand,
@@ -105,7 +107,9 @@ export function AddLaptop({ onDone }: { onDone: () => void }) {
           pattern="https://.+"
           value={server}
           onChange={(event) => setServer(event.target.value)}
-          hint={t(isThisComputer(server) ? 'addAgent.serverLocal' : 'addAgent.serverHint')}
+          hint={t(isThisComputer(server) ? 'addAgent.serverLocal' : 'addAgent.serverHint', {
+            port: gateway.port ?? AGENT_PORT,
+          })}
         />
         {gateway.listening ? null : (
           <p role="alert" className="text-data text-status-warning">
@@ -130,6 +134,7 @@ export function AddLaptop({ onDone }: { onDone: () => void }) {
       </form>
     )
   const agent = arrival.data
+  const online = agent?.status === 'online'
   return (
     <div className="flex flex-col gap-4">
       <p>{t(`laptop.add.run.${system}`)}</p>
@@ -141,20 +146,24 @@ export function AddLaptop({ onDone }: { onDone: () => void }) {
           name: name.trim(),
           sites: sitesOf(sites),
           controlVersion: gateway.version,
+          agentPort: gateway.port,
         })}
       />
       <p className="text-caption text-muted-foreground">
         {t('addAgent.once')} <DateTime value={made.token.expires_at} />
       </p>
       <p role="status" className="flex flex-wrap items-center gap-2">
-        <Badge tone={agent ? 'success' : 'neutral'}>
-          {t(agent ? 'laptop.add.joined' : 'addAgent.waiting')}
+        <Badge tone={online ? 'success' : 'neutral'}>
+          {t(online ? 'laptop.add.joined' : agent ? 'addAgent.joined' : 'addAgent.waiting')}
         </Badge>
         {agent ? <strong>{agent.name || agent.hostname}</strong> : t('laptop.add.waiting')}
+        {agent && !online
+          ? t('addAgent.joinedDetail', { address: agentsReach(server, gateway.port) })
+          : null}
       </p>
       <p className="text-caption text-muted-foreground">{t('laptop.add.privacy')}</p>
       <div>
-        <Button variant={agent ? 'primary' : 'secondary'} onClick={onDone}>
+        <Button variant={online ? 'primary' : 'secondary'} onClick={onDone}>
           {t('admin.agentDialog.done')}
         </Button>
       </div>

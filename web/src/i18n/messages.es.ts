@@ -2380,7 +2380,7 @@ export const es: Catalog = {
   'addAgent.host.installed': 'Un equipo que ya tiene el paquete probectl-agent',
   'addAgent.server': 'Dirección de este servidor',
   'addAgent.serverHint':
-    'Tal como lo alcanza ese equipo. Los agentes también necesitan el puerto 9443 de la misma dirección.',
+    'Tal como lo alcanza ese equipo. Los agentes también necesitan el puerto {port} de la misma dirección.',
   'addAgent.serverLocal':
     'Esta dirección solo funciona en este equipo. Para otro, escriba aquí un nombre o una dirección IP que pueda alcanzar.',
   'addAgent.private':
@@ -2403,6 +2403,8 @@ export const es: Catalog = {
   'addAgent.waiting': 'En espera',
   'addAgent.waitingDetail': 'Esto cambia por sí solo en cuanto el agente se une.',
   'addAgent.joined': 'Unido',
+  'addAgent.joinedDetail':
+    'Ya tiene su identidad y ahora se conecta a {address}. ¿Sigue así tras un minuto? Entonces algo en el camino cierra ese puerto.',
   'addAgent.online': 'En línea',
   'addAgent.unknown': 'Desconocido',
   'addAgent.unknownDetail':
@@ -2489,6 +2491,7 @@ export const es: Catalog = {
   'incidents.when.open': 'abierto desde hace {lasted}',
   'incidents.when.recovered': 'recuperado tras {lasted}',
   'incidents.when.over': 'terminado, duró {lasted}',
+  'incidents.signal.ended': 'terminó',
   'incidents.filter.notable': 'Aviso y crítica',
   'incidents.hidden': 'No se muestran: {list}.',
   'incidents.hidden.over': '{count} terminados',

@@ -243,7 +243,7 @@ func (f *oidcFactory) resolveConfig(ctx context.Context, tenantID string) (auth.
 	// The deployment IdP is the operator's own configuration, so it may live on
 	// the operator's network and behind its CA (a tenant issuer above keeps the
 	// SSRF-guarded client: it is tenant input).
-	client, err := auth.DeploymentIDPClient(f.cfg.OIDCCAFile)
+	client, err := auth.DeploymentIDPClient(f.cfg.OIDCCAFile, f.cfg.OIDCIssuer, f.cfg.OIDCConnectAddr)
 	if err != nil {
 		return auth.OIDCConfig{}, "", apierror.Unavailable("deployment SSO configuration is invalid").Wrap(err)
 	}

@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -99,7 +100,7 @@ esac
 // TestATrialOfAReleaseDownloadsItsImages: a newcomer used to wait ten minutes and more while the trial
 // compiled everything. A download of a release names it, and its finished images are fetched.
 func TestATrialOfAReleaseDownloadsItsImages(t *testing.T) {
-	const known = "DEX_DEMO_PASSWORD_HASH='made before'\n"
+	const known = "DEX_DEMO_PASSWORD_HASH='made before'\nPROBECTL_TRIAL_METRICS_HASH='made before'\n"
 	for name, tc := range map[string]struct {
 		has   bool
 		pulls int
@@ -174,7 +175,7 @@ case "$*" in
 *"-d probectl"*) cat >/dev/null; if [ -f "$0.started" ]; then echo 0f3a; else exit 1; fi ;;
 *" build "*) echo "building $*"; exit 9 ;;
 esac
-`, "DEX_DEMO_PASSWORD_HASH='made before'\n")
+`, "DEX_DEMO_PASSWORD_HASH='made before'\nPROBECTL_TRIAL_METRICS_HASH='made before'\n")
 	out, _ := run()
 	if !strings.Contains(out, "agent-hq agent-branch agent-browser") {
 		t.Fatalf("a stopped trial with a browser agent starts without it:\n%s", out)
@@ -245,7 +246,7 @@ case "$*" in
 *"--status restarting -q control"*) echo `+tc.restarting+` ;;
 *" build "*) exit 9 ;;
 esac
-`, "DEX_DEMO_PASSWORD_HASH='made before'\n")
+`, "DEX_DEMO_PASSWORD_HASH='made before'\nPROBECTL_TRIAL_METRICS_HASH='made before'\n")
 		out, _ := run("ui-port=" + port)
 		if got := strings.Contains(out, "port "+port+" is already in use"); got != tc.taken {
 			t.Errorf("%s port, called taken: %t, want %t\n%s", name, got, tc.taken, out)
@@ -339,7 +340,7 @@ case "$*" in
 *" bootstrap-admin "*) echo "bound (user 0f3a0000-0000-4000-8000-000000000001)" ;;
 *curl*) [ -t 0 ] || cat >/dev/null; echo '"result_id" "revision":1' ;;
 esac
-`, "DEX_DEMO_PASSWORD_HASH='made before'\nPROBECTL_TRIAL_PASSWORD='shown-to-a-person'\n")
+`, "DEX_DEMO_PASSWORD_HASH='made before'\nPROBECTL_TRIAL_METRICS_HASH='made before'\nPROBECTL_TRIAL_PASSWORD='shown-to-a-person'\n")
 	if err := os.WriteFile(filepath.Join(filepath.Dir(env), "release"), []byte("0.7.13\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -374,7 +375,7 @@ case "$*" in
 "rm "* | "network rm "*) echo "docker $*" >> "$0.gone" ;;
 *" up -d control") cat "$0.gone" 2>/dev/null; echo "starting"; exit 9 ;;
 esac
-`, "DEX_DEMO_PASSWORD_HASH='made before'\n")
+`, "DEX_DEMO_PASSWORD_HASH='made before'\nPROBECTL_TRIAL_METRICS_HASH='made before'\n")
 		out, _ := run()
 		if !strings.Contains(out, "starting") {
 			t.Fatalf("mode %q: the trial does not start:\n%s", mode, out)
@@ -492,5 +493,52 @@ func TestTheTrialIsRenderedFromTheFilesItStarts(t *testing.T) {
 	}
 	if got, want := rendered[1]+" trial.yml", strings.Join(started, " "); got != want {
 		t.Errorf("the check renders %q, and the trial starts %q", got, want)
+	}
+}
+
+// TestTheTrialFindsAPortForAgents: the console's own command for one more agent ended in "connection refused",
+// because the trial opened no port for agents. Many computers have something on 9443 already, and nobody types
+// this port, so the script takes the next free one instead of stopping.
+func TestTheTrialFindsAPortForAgents(t *testing.T) {
+	taken, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = taken.Close() }()
+	port := taken.Addr().(*net.TCPAddr).Port
+	const stopped = `#!/bin/sh
+case "$*" in *" build "*) exit 9 ;; esac
+`
+	saved := func(env string) int {
+		t.Helper()
+		found := regexp.MustCompile(`(?m)^PROBECTL_EVAL_AGENT_PORT='(\d+)'$`).FindAllStringSubmatch(env, -1)
+		if len(found) == 0 {
+			t.Fatalf("no port for agents is kept:\n%s", env)
+		}
+		number, err := strconv.Atoi(found[len(found)-1][1])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return number
+	}
+	t.Setenv("PROBECTL_EVAL_AGENT_PORT", strconv.Itoa(port))
+	run, envFile := trialCopy(t, stopped, "")
+	_, _ = run()
+	env, err := os.ReadFile(envFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := saved(string(env)); got <= port || got > port+50 {
+		t.Errorf("port %d is taken, and the trial keeps %d", port, got)
+	}
+
+	compose, err := os.ReadFile(filepath.Join("..", "..", "deploy", "compose", "trial.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range []string{`- "127.0.0.1:${PROBECTL_EVAL_AGENT_PORT:-9443}:9443"`, `PROBECTL_AGENT_PUBLIC_PORT: "${PROBECTL_EVAL_AGENT_PORT:-9443}"`} {
+		if !strings.Contains(string(compose), line) {
+			t.Errorf("trial.yml has no line %s", line)
+		}
 	}
 }

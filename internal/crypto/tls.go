@@ -154,6 +154,27 @@ func HardenedHTTPClientWithCAFile(timeout time.Duration, caFile string) (*http.C
 	return hardenedHTTPClient(timeout, tlsCfg), nil
 }
 
+// HardenedHTTPClientThrough connects to the address through where asked is asked for, both as host:port. The
+// certificate still has to name the host that was asked for, so whoever answers there has to be that one.
+func HardenedHTTPClientThrough(timeout time.Duration, caFile, asked, through string) (*http.Client, error) {
+	client, err := HardenedHTTPClientWithCAFile(timeout, caFile)
+	if err != nil {
+		return nil, err
+	}
+	transport, ok := client.Transport.(*http.Transport)
+	if !ok {
+		return nil, errors.New("crypto: this client cannot be led to another address")
+	}
+	dialer := &net.Dialer{Timeout: 10 * time.Second, KeepAlive: 30 * time.Second}
+	transport.DialContext = func(ctx context.Context, network, address string) (net.Conn, error) {
+		if address == asked {
+			address = through
+		}
+		return dialer.DialContext(ctx, network, address)
+	}
+	return client, nil
+}
+
 // HardenedLoopbackHTTPClientWithCAFile restricts every connection to an actual
 // loopback address. Co-located model calls cannot use an egress proxy or leave
 // the host after name resolution.

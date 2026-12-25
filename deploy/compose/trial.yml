@@ -52,7 +52,12 @@ x-session: &session
   PROBECTL_SESSION_HMAC_KEY: ${PROBECTL_SESSION_HMAC_KEY:?run ./scripts/trial.sh, which makes this secret}
 
 services:
+  certgen:
+    environment: { PROBECTL_CERT_HOSTS: "localhost,127.0.0.1,control,metrics" }
+
   control:
+    depends_on:
+      metrics-init: { condition: service_completed_successfully }
     # Any other setting is yours to make in trial.env, one NAME=value a line, and wins over
     # trial-defaults.env. A setting that a compose file makes keeps its value.
     env_file:
@@ -62,18 +67,24 @@ services:
     # A file that a setting names, such as your own authority's certificate, goes into trial-files.
     volumes:
       - ./trial-files:/trial:ro
+      - serverkeys:/keys:ro
     environment:
       PROBECTL_AGENT_GRPC_ADDR: "0.0.0.0:9443"
+      # An agent of your own joins on this computer. Admin, Agents & collectors writes the command for it.
+      PROBECTL_AGENT_PUBLIC_PORT: "${PROBECTL_EVAL_AGENT_PORT:-9443}"
       # OpenTelemetry: your own app can send here with a token from Admin.
       PROBECTL_OTLP_HTTP_ADDR: "0.0.0.0:4318"
       PROBECTL_OTLP_TLS_CERT_FILE: /certs/tls.crt
       PROBECTL_OTLP_TLS_KEY_FILE: /certs/tls.key
       # Measurements outlive a restart: see metrics below.
       PROBECTL_TSDB_MODE: prometheus
-      PROBECTL_TSDB_URL: http://127.0.0.1:9090
+      PROBECTL_TSDB_URL: https://metrics:9090
+      PROBECTL_TSDB_BASIC_AUTH_FILE: /keys/metrics-login.json
       # The sample shop of trial-samples.yml reports its changes here.
       PROBECTL_CHANGE_WEBHOOKS: "sample-shop:00000000-0000-0000-0000-000000000001:generic:${PROBECTL_TRIAL_CHANGE_SECRET:?run ./scripts/trial.sh, which makes this secret}"
-    ports: ["127.0.0.1:${PROBECTL_EVAL_OTLP_PORT:-4318}:4318"]
+    ports:
+      - "127.0.0.1:${PROBECTL_EVAL_OTLP_PORT:-4318}:4318"
+      - "127.0.0.1:${PROBECTL_EVAL_AGENT_PORT:-9443}:9443"
 
   # The one-shots before it run as eval.yml's developer mode, which a finished release image does not
   # have. Here they use the trial's own way to sign in, like the control plane.
@@ -81,21 +92,45 @@ services:
   agent-ca-init: { environment: *session }
   ca-export: { environment: *session }
 
-  # Keeps the measurements for 30 days, so that charts and trends survive a restart.
-  # It shares the control plane's network and listens on its loopback address alone,
-  # so nothing else can reach it.
+  # Gives the metrics store its certificate and the hash of a password, and the control plane the password.
+  metrics-init:
+    image: curlimages/curl:8.11.1
+    user: "0:0"
+    network_mode: none
+    depends_on:
+      certgen: { condition: service_completed_successfully }
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE]
+    environment:
+      HASH: "${PROBECTL_TRIAL_METRICS_HASH:?run ./scripts/trial.sh, which makes this secret}"
+      PASSWORD: "${PROBECTL_TRIAL_METRICS_PASSWORD:?run ./scripts/trial.sh, which makes this secret}"
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        umask 077
+        cp /certs/tls.crt /certs/tls.key /metrics/
+        printf 'tls_server_config: { cert_file: tls.crt, key_file: tls.key }\nbasic_auth_users: { server: "%s" }\n' "$$HASH" > /metrics/web.yml
+        printf '{"username":"server","password":"%s"}\n' "$$PASSWORD" > /server/metrics-login.json
+        chown -R 65534:65534 /metrics
+        chown -R 65532:65532 /server
+    volumes: ["certs:/certs:ro", "metricskeys:/metrics", "serverkeys:/server"]
+    restart: "no"
+
+  # Keeps the measurements for 30 days, so that charts and trends survive a restart. It answers over TLS,
+  # and only to the control plane, which has its password.
   metrics:
     image: prom/prometheus:v3.1.0@sha256:6559acbd5d770b15bb3c954629ce190ac3cbbdb2b7f1c30f0385c4e05104e218
-    network_mode: "service:control"
-    depends_on: [control]
+    networks: [probectl]
+    depends_on:
+      metrics-init: { condition: service_completed_successfully }
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
       - --storage.tsdb.retention.time=30d
-      - --web.listen-address=127.0.0.1:9090
+      - --web.config.file=/keys/web.yml
       - --web.enable-remote-write-receiver
       - --web.enable-admin-api # a tenant's erasure deletes its series
-    volumes: ["metrics:/prometheus"]
+    volumes: ["metrics:/prometheus", "metricskeys:/keys:ro", "./prod/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
@@ -185,6 +220,8 @@ networks:
 
 volumes:
   metrics: {}
+  metricskeys: {}
+  serverkeys: {}
   agent-hq: {}
   agent-branch: {}
   agent-browser: {}

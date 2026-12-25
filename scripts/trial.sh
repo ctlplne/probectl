@@ -10,7 +10,7 @@
 #   ./scripts/trial.sh samples  add routers, a laptop and a shop that send sample data
 #   ./scripts/trial.sh browser  add an agent that renders pages in Chromium (a 4 GB image)
 #   ./scripts/trial.sh stop     stop it and keep the data
-#   ./scripts/trial.sh down     remove it with everything it stored
+#   ./scripts/trial.sh down     remove it with everything it stored; down --images removes its images too
 #
 # LOCAL TRIAL ONLY. It is reachable from this computer alone; its message bus
 # and certificate are evaluation ones (deploy/compose/eval.yml lists what is
@@ -45,16 +45,25 @@ wait_ready() {
   return 1
 }
 
-# rejoin: sign-in, the measurements and the sample shop share the control plane's network. When
-# that container restarts on its own they are cut off, and some versions of Docker do not start
-# them again after a restart of the computer.
-rejoin() {
-  local parts=(metrics dex)
-  "${stack[@]}" --progress quiet --profile tools run --rm -T --no-deps --entrypoint curl viewer -fsS --fail-early \
-    --retry 10 --retry-delay 2 --retry-connrefused --cacert /certs/ca.crt -o /dev/null http://127.0.0.1:9090/-/ready \
-    -o /dev/null "https://localhost:$dex_port/dex/.well-known/openid-configuration" 2>/dev/null && return 0
-  ! running sample-shop || parts+=(sample-shop)
-  "${project[@]}" --progress quiet restart "${parts[@]}"
+# parts_answer: waits until the metrics store and the sign-in service answer, each under its own name.
+parts_answer() {
+  printf 'user = "server:%s"\n' "$(saved PROBECTL_TRIAL_METRICS_PASSWORD)" |
+    "${stack[@]}" --progress quiet --profile tools run --rm -T --no-deps --entrypoint curl viewer -fsS --fail-early \
+      --retry 20 --retry-delay 2 --retry-connrefused --cacert /certs/ca.crt -K - -o /dev/null https://metrics:9090/-/ready \
+      --next -fsS --retry 20 --retry-delay 2 --retry-connrefused --cacert /certs/ca.crt -o /dev/null \
+      --connect-to "localhost:$dex_port:dex:$dex_port" "https://localhost:$dex_port/dex/.well-known/openid-configuration" 2>/dev/null
+}
+
+# renew_certificate: a trial from before v0.7.15 has a certificate that does not name its metrics store, and
+# nothing changes one. Its parts go first, once, and are made again from what is kept.
+renew_certificate() {
+  local control parts
+  control="$("${project[@]}" ps -aq control 2>/dev/null)" || return 0
+  [ -n "$control" ] || return 0
+  ! docker cp "$control:/certs/tls.crt" - 2>/dev/null | tar -xO 2>/dev/null | openssl x509 -noout -text 2>/dev/null | grep 'DNS:metrics' >/dev/null || return 0
+  parts="$(docker ps -aq --filter volume=probectl-eval_certs)"
+  [ -z "$parts" ] || xargs docker rm -f <<< "$parts" >/dev/null
+  docker volume rm probectl-eval_certs >/dev/null
 }
 
 # remake_sites: Docker cannot change a network. Compose would make a new one under the running sites, and give them
@@ -129,6 +138,12 @@ go_on() {
     die "this computer has the data of an earlier trial, but its keys are not here. They were in ${first:-the folder that started it}.
 Start it from there, or remove that data and start again: $me down"
   fi
+}
+# images: what the trial runs on, as far as it is on this computer.
+images() {
+  { sed -nE 's/^ *image: *([^ ]+).*/\1/p' deploy/compose/eval.yml deploy/compose/eval-synthetic.yml deploy/compose/eval-sso.yml deploy/compose/trial.yml deploy/compose/trial-samples.yml
+    docker images --format '{{.Repository}}:{{.Tag}}' | sed -nE "s#^(ghcr\.io/ctlplne/probectl[a-z-]*:${release:-none})\$#\1#p"; } | sort -u |
+    while IFS= read -r image; do ! docker image inspect "$image" >/dev/null 2>&1 || echo "$image"; done
 }
 # folders [FILTER]: where the parts of the trial were started from.
 folders() { docker ps -a --filter label=com.docker.compose.project=probectl-eval "$@" --format '{{.Label "com.docker.compose.project.working_dir"}}' | sort -u; }
@@ -220,7 +235,20 @@ case "$command" in stop | down) ;; *) go_on ;; esac
 case "$command" in
   up) ;;
   stop) "${project[@]}" stop; echo "Stopped. Your data is kept: $me starts it again."; exit 0 ;;
-  down) "${project[@]}" down -v --remove-orphans; forget_samples; echo "Removed the trial and everything it stored."; exit 0 ;;
+  down)
+    "${project[@]}" down -v --remove-orphans
+    forget_samples
+    echo "Removed the trial and everything it stored."
+    own="$(docker ps -a --format '{{.Names}} {{.Image}}' | sed -nE 's#^([^ ]+) .*/probectl-(browser-)?agent(:.*)?$#\1#p' | tr '\n' ' ')"
+    [ -z "$own" ] || echo "An agent that you added runs on. To remove it: docker rm -f ${own% }"
+    kept="$(images)"
+    if [ "${2:-}" = --images ]; then
+      [ -z "$kept" ] || xargs docker image rm <<< "$kept" >/dev/null || true # one that something else uses stays
+      echo "Removed its images too. What is left is this folder: $PWD"
+    elif [ -n "$kept" ]; then
+      echo "Its images stay on this computer for the next time. To remove them too: $me down --images"
+    fi
+    exit 0 ;;
   token)
     running control || die "the trial is not running. Start it with $me"
     user="$(admin)"
@@ -262,15 +290,22 @@ port() { local was; was="$(saved "$1")"; printf '%s' "${!1:-${was:-$2}}"; }
 ui_port="$(port PROBECTL_EVAL_UI_PORT 8443)"
 dex_port="$(port PROBECTL_EVAL_DEX_PORT 5556)"
 otlp_port="$(port PROBECTL_EVAL_OTLP_PORT 4318)"
-if [ -z "$("${project[@]}" ps --status running --status restarting -q control 2>/dev/null)" ]; then
+agent_port="$(port PROBECTL_EVAL_AGENT_PORT 9443)"
+taken() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
+running="$("${project[@]}" ps --status running --status restarting -q control 2>/dev/null)" || true
+if [ -z "$running" ]; then
   for pair in "$ui_port:PROBECTL_EVAL_UI_PORT=8444" "$dex_port:PROBECTL_EVAL_DEX_PORT=5557" "$otlp_port:PROBECTL_EVAL_OTLP_PORT=4319"; do
-    if (exec 3<>"/dev/tcp/127.0.0.1/${pair%%:*}") 2>/dev/null; then
+    if taken "${pair%%:*}"; then
       die "port ${pair%%:*} is already in use. Pick another, for example: ${pair#*:} $me"
     fi
   done
 fi
-export PROBECTL_EVAL_UI_PORT="$ui_port" PROBECTL_EVAL_DEX_PORT="$dex_port" PROBECTL_EVAL_OTLP_PORT="$otlp_port"
-for key in PROBECTL_EVAL_UI_PORT PROBECTL_EVAL_DEX_PORT PROBECTL_EVAL_OTLP_PORT; do
+# Nobody types the port for agents: the console puts it into its commands. So another one does as well.
+if [ -z "$running" ] || [ -z "$(saved PROBECTL_EVAL_AGENT_PORT)" ]; then
+  for _ in {1..50}; do taken "$agent_port" || break; agent_port=$((agent_port + 1)); done
+fi
+export PROBECTL_EVAL_UI_PORT="$ui_port" PROBECTL_EVAL_DEX_PORT="$dex_port" PROBECTL_EVAL_OTLP_PORT="$otlp_port" PROBECTL_EVAL_AGENT_PORT="$agent_port"
+for key in PROBECTL_EVAL_UI_PORT PROBECTL_EVAL_DEX_PORT PROBECTL_EVAL_OTLP_PORT PROBECTL_EVAL_AGENT_PORT; do
   [ "$(saved "$key")" = "${!key}" ] || printf "%s='%s'\n" "$key" "${!key}" >> "$env_file"
 done
 
@@ -284,16 +319,21 @@ keep PROBECTL_TRIAL_PASSWORD "$(openssl rand -hex 6)"
 keep PROBECTL_TRIAL_CHANGE_SECRET "$(openssl rand -hex 32)"
 keep PROBECTL_TRIAL_SNMP_COMMUNITY "$(openssl rand -hex 12)"
 
-if [ -z "$(saved DEX_DEMO_PASSWORD_HASH)" ]; then
-  # The sign-in service wants a bcrypt hash. The trial's own Postgres makes it,
-  # so there is nothing extra to install.
-  say "Preparing sign-in"
+keep PROBECTL_TRIAL_METRICS_PASSWORD "$(openssl rand -hex 24)"
+
+# The sign-in service and the metrics store want a bcrypt hash of their password. The trial's own
+# Postgres makes it, so there is nothing extra to install.
+hashed() {
+  local hash
+  [ -z "$(saved "$2")" ] || return 0
   "${base[@]}" up -d --wait postgres
-  hash="$(printf "CREATE EXTENSION IF NOT EXISTS pgcrypto;\nSELECT crypt('%s', gen_salt('bf', 10));\n" \
-    "$(saved PROBECTL_TRIAL_PASSWORD)" | sql postgres 2>/dev/null | tail -1)"
-  [[ "$hash" == \$2a\$10\$* ]] || die "could not prepare the sign-in password"
-  keep DEX_DEMO_PASSWORD_HASH "$hash"
-fi
+  hash="$(printf "CREATE EXTENSION IF NOT EXISTS pgcrypto;\nSELECT crypt('%s', gen_salt('bf', 10));\n" "$(saved "$1")" | sql postgres 2>/dev/null | tail -1)"
+  [[ "$hash" == \$2a\$10\$* ]] || die "could not prepare a password"
+  keep "$2" "$hash"
+}
+[ -n "$(saved DEX_DEMO_PASSWORD_HASH)" ] || say "Preparing sign-in"
+hashed PROBECTL_TRIAL_PASSWORD DEX_DEMO_PASSWORD_HASH
+hashed PROBECTL_TRIAL_METRICS_PASSWORD PROBECTL_TRIAL_METRICS_HASH
 
 agents=(agent-hq agent-branch)
 # Only the database knows whether this trial has the browser agent, and after a stop it is not running
@@ -315,11 +355,12 @@ else
 fi
 say "Starting it"
 remake_sites
-# Sign-in, the measurements and the first agent join the network of the control plane, so it goes first.
+renew_certificate
+# The first agent joins the network of the control plane, so that one goes first.
 "${stack[@]}" up -d control || not_started
 wait_ready || not_started
 "${stack[@]}" up -d || not_started
-rejoin
+parts_answer || die "the sign-in service or the metrics store does not answer. What they said: docker compose -p probectl-eval logs dex metrics"
 user="$(control bootstrap-admin -email "$email" -display-name "Trial admin" | sed -n 's/.*(user \([0-9a-f-]*\).*/\1/p')"
 [ -n "$user" ] || die "could not make $email an administrator"
 
@@ -398,5 +439,5 @@ Dashboards and Changes. Everything of theirs is named sample.")
   $me cli ...  the command line, with nothing to install: cli test list
   $me mcp      the command with which an AI app connects to it
   $me stop     stop it and keep the data
-  $me down     remove it with everything it stored
+  $me down     remove it with everything it stored, and with --images what it downloaded
 TEXT

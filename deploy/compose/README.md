@@ -246,7 +246,7 @@ The console and Dex each need a free port on this computer. To move them, set
 `PROBECTL_EVAL_UI_PORT=18443` and `PROBECTL_EVAL_DEX_PORT=19556` before starting,
 then open `https://localhost:18443/ui/`. Compose keeps the issuer, the Dex
 listener and the allowed callback in agreement. Recreate the whole stack when you
-change them, because Dex shares the control container's network namespace.
+change them, because each of the two has to know both ports.
 
 Whichever files started it, this removes all of it and its data:
 

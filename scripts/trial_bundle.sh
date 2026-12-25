@@ -21,7 +21,7 @@ root="$work/probectl-trial"
 mkdir "$root"
 # Only what git knows: a checkout can hold somebody's own settings and certificates beside these files.
 git ls-files LICENSE scripts/trial.sh 'deploy/compose/eval*.yml' 'deploy/compose/trial*' deploy/compose/dex-demo.yaml \
-  deploy/compose/provision-app-login.sql internal/ebpf/testdata/flows.json > "$work/files"
+  deploy/compose/provision-app-login.sql deploy/compose/prod/prometheus.yml internal/ebpf/testdata/flows.json > "$work/files"
 tar -cf - -T "$work/files" | tar -xf - -C "$root"
 printf '%s\n' "${version#v}" > "$root/deploy/compose/release"
 cat > "$root/trial.sh" <<'EOF'

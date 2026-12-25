@@ -7,8 +7,10 @@
 package auth
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -60,8 +62,19 @@ type OIDCConfig struct {
 // the operator's own configuration, and a self-hosted, air-gapped IdP lives on
 // the operator's own network — loopback, RFC1918 or in-cluster DNS. Tenant
 // issuers never get this client.
-func DeploymentIDPClient(caFile string) (*http.Client, error) {
-	return crypto.HardenedHTTPClientWithCAFile(oidcDiscoveryTimeout, caFile)
+//
+// connectAddr, if set, is where this server itself finds that IdP (PROBECTL_OIDC_CONNECT_ADDR): behind another
+// address than browsers do, as in one Docker network. Its certificate has to name the issuer all the same.
+func DeploymentIDPClient(caFile, issuer, connectAddr string) (*http.Client, error) {
+	if connectAddr == "" {
+		return crypto.HardenedHTTPClientWithCAFile(oidcDiscoveryTimeout, caFile)
+	}
+	at, err := url.Parse(issuer)
+	if err != nil {
+		return nil, fmt.Errorf("oidc: the address of the issuer: %w", err)
+	}
+	return crypto.HardenedHTTPClientThrough(oidcDiscoveryTimeout, caFile,
+		net.JoinHostPort(at.Hostname(), cmp.Or(at.Port(), "443")), connectAddr)
 }
 
 // oidcProvider runs the OIDC authorization-code flow and verifies the ID token.

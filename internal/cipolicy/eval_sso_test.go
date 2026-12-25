@@ -7,6 +7,9 @@
 package cipolicy
 
 import (
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -49,14 +52,12 @@ func TestEvalSSOPublishesMatchingIssuerAndCallback(t *testing.T) {
 	if got := control.Environment["PROBECTL_OIDC_ISSUER"]; got != "https://localhost:"+port+"/dex" {
 		t.Errorf("issuer is not configurable with the Dex listener: %q", got)
 	}
-	found := false
-	for _, p := range control.Ports {
-		if p == "127.0.0.1:"+port+":"+port {
-			found = true
-		}
-	}
-	if !found {
+	if !slices.Contains(dex.Ports, "127.0.0.1:"+port+":"+port) {
 		t.Error("browser cannot reach the HTTPS issuer through a loopback-only published port")
+	}
+	// A browser finds it at localhost, and the control plane at the name of its container.
+	if got := control.Environment["PROBECTL_OIDC_CONNECT_ADDR"]; got != "dex:"+port {
+		t.Errorf("the control plane looks for the issuer at %q", got)
 	}
 	if dex.Environment["DEX_DEMO_PORT"] != port {
 		t.Error("Dex listener and issuer port are not synchronized")
@@ -75,7 +76,38 @@ func TestEvalSSOPublishesMatchingIssuerAndCallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	dex = overlay.Services["dex"]
-	if dex.Environment["DEX_DEMO_PORT"] != "5556" || dex.Environment["DEX_DEMO_REDIRECT_URL"] != "https://localhost:8443/auth/callback" {
+	if dex.Environment["DEX_DEMO_PORT"] != "5556" || dex.Environment["DEX_DEMO_REDIRECT_URL"] != "https://localhost:8443/auth/callback" ||
+		!slices.Contains(dex.Ports, "127.0.0.1:5556:5556") || overlay.Services["control"].Environment["PROBECTL_OIDC_CONNECT_ADDR"] != "dex:5556" {
 		t.Error("shared-template change broke production-demo defaults")
+	}
+}
+
+// When a computer starts, Docker starts everything at once. The control plane ends and starts again until its
+// database is there, and a part that joins its network meanwhile fails for good: after a reboot nobody could sign
+// in to the trial, and no chart had data (DPR-1360). What has to run has a network of its own.
+func TestNothingThatRunsDependsOnTheNetworkOfTheControlPlane(t *testing.T) {
+	files, err := filepath.Glob(filepath.Join("..", "..", "deploy", "compose", "*.yml"))
+	if err != nil || len(files) < 10 {
+		t.Fatalf("%d compose files: %v", len(files), err)
+	}
+	byHand := map[string]bool{"eval.yml/viewer": true, "eval-synthetic.yml/canary": true, "eval-synthetic.yml/browser-canary": true}
+	for _, file := range files {
+		var stack struct {
+			Services map[string]struct {
+				NetworkMode string `yaml:"network_mode"`
+			} `yaml:"services"`
+		}
+		raw, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := yaml.Unmarshal(raw, &stack); err != nil {
+			t.Fatalf("%s: %v", file, err)
+		}
+		for name, service := range stack.Services {
+			if part := filepath.Base(file) + "/" + name; service.NetworkMode == "service:control" && !byHand[part] {
+				t.Errorf("%s joins the network of the control plane, and does not come back after a reboot", part)
+			}
+		}
 	}
 }

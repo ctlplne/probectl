@@ -168,7 +168,7 @@ services:
 
   sample-shop:
     <<: *sample-tools
-    network_mode: "service:control"
+    networks: [probectl]
     depends_on: [control]
     environment:
       OTLP_TOKEN: "${PROBECTL_TRIAL_OTLP_TOKEN:-}"

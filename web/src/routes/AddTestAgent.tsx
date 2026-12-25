@@ -19,7 +19,9 @@ import { CommandBlock } from '../components/CommandBlock'
 import { useI18n } from '../i18n/useI18n'
 import { DateTime } from '../time/DateTime'
 import {
+  AGENT_PORT,
   agentInstallCommand,
+  agentsReach,
   defaultControlPlaneURL,
   isThisComputer,
   type AgentHost,
@@ -96,7 +98,9 @@ export function AddTestAgent({
           pattern="https://.+"
           value={server}
           onChange={(event) => setServer(event.target.value)}
-          hint={t(isThisComputer(server) ? 'addAgent.serverLocal' : 'addAgent.serverHint')}
+          hint={t(isThisComputer(server) ? 'addAgent.serverLocal' : 'addAgent.serverHint', {
+            port: gateway.port ?? AGENT_PORT,
+          })}
         />
         {ownsBothEnds ? (
           <label className="flex items-start gap-2 text-data">
@@ -135,8 +139,10 @@ export function AddTestAgent({
     name: name.trim(),
     allowPrivateTargets: ownsBothEnds && privateTargets,
     controlVersion: gateway.version,
+    agentPort: gateway.port,
   })
   const agent = arrival.data
+  const online = agent?.status === 'online'
   return (
     <div className="flex flex-col gap-4">
       <Step n={1} title={t(`addAgent.run.${host}`)}>
@@ -155,10 +161,13 @@ export function AddTestAgent({
             </>
           ) : agent ? (
             <>
-              <Badge tone="success">
-                {t(agent.status === 'online' ? 'addAgent.online' : 'addAgent.joined')}
+              <Badge tone={online ? 'success' : 'neutral'}>
+                {t(online ? 'addAgent.online' : 'addAgent.joined')}
               </Badge>
               <strong>{agent.name || agent.hostname}</strong>
+              {online
+                ? null
+                : t('addAgent.joinedDetail', { address: agentsReach(server, gateway.port) })}
             </>
           ) : (
             <>
@@ -167,7 +176,7 @@ export function AddTestAgent({
             </>
           )}
         </p>
-        {agent ? null : (
+        {online ? null : (
           <p className="text-caption text-muted-foreground">
             {t(
               host === 'docker'
@@ -180,7 +189,7 @@ export function AddTestAgent({
         )}
       </Step>
       <div className="flex flex-wrap items-center gap-2">
-        {agent ? (
+        {online ? (
           <Button variant="primary" onClick={() => void navigate('/targets?create=test')}>
             <Icon name="targets" /> {t('addAgent.createTest')}
           </Button>
@@ -195,7 +204,7 @@ export function AddTestAgent({
           {t('addAgent.another')}
         </Button>
         {onDone ? (
-          <Button variant={agent ? 'secondary' : 'primary'} onClick={onDone}>
+          <Button variant={online ? 'secondary' : 'primary'} onClick={onDone}>
             {t('admin.agentDialog.done')}
           </Button>
         ) : null}

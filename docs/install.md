@@ -573,10 +573,7 @@ token-only agent transport. With the durable profile, run
 `PROBECTL_COMPOSE_OVERLAYS` instead.
 
 > **Restarting or upgrading later:** re-run `make compose-prod-up` with the same
-> overlays. Bring the stack up as a whole rather than one service at a time:
-> the demo Dex shares the control container's network namespace, so
-> `docker compose ... up -d control` alone strands Dex and every login answers
-> "tenant SSO provider is unavailable" until Dex is recreated too.
+> overlays.
 
 Then add an agent: **Admin & Settings → Agents → Add a test agent** gives one command
 to paste on its host. The host must reach `https://probectl.example.com:8443` and

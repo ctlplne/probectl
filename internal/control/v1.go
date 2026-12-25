@@ -912,6 +912,9 @@ func (s *Server) handleListAgents(w http.ResponseWriter, r *http.Request) error 
 		"agent_transport_running": s.cfg != nil && s.cfg.AgentTransportEnabled(),
 		"rollouts_available":      rolloutsAvailable,
 	}
+	if s.cfg != nil && s.cfg.AgentPort() != 0 {
+		resp["agent_port"] = s.cfg.AgentPort()
+	}
 	// next_cursor is the last id; absent when the page wasn't full (end of set).
 	if len(ids) == 0 && len(agents) == limit && limit > 0 {
 		resp["next_cursor"] = agents[len(agents)-1].ID

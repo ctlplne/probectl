@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"net"
 	"net/netip"
 	"net/url"
 	"os"
@@ -221,6 +222,7 @@ type Config struct {
 	// Agent transport (gRPC). Enabled when the address and all three TLS files
 	// are set; the transport is mTLS-only (never plaintext).
 	AgentGRPCAddr                  string
+	AgentPublicPort                int
 	AgentTLSCertFile               string
 	AgentTLSKeyFile                string
 	AgentTLSCAFile                 string
@@ -508,6 +510,9 @@ type Config struct {
 	// CA. Certificate validation is never disabled; empty means the system
 	// trust store. Tenant-configured IdPs do not use it.
 	OIDCCAFile string
+	// OIDCConnectAddr is where this server itself reaches that IdP, as host:port, when browsers
+	// find it at another address. Its certificate has to name the issuer all the same.
+	OIDCConnectAddr string
 
 	// Path store (S10/S11): where discovered network paths are persisted and
 	// served. memory (default) or clickhouse (a ClickHouse HTTP URL).
@@ -1342,6 +1347,7 @@ func loadCoreRuntimeConfig(l *loader, cfg *Config) {
 	cfg.AllowKeylessDev = l.boolean("PROBECTL_ALLOW_KEYLESS_DEV", false)
 	cfg.RequireAtRestEncryption = l.boolean("PROBECTL_REQUIRE_AT_REST_ENCRYPTION", true)
 	cfg.AgentGRPCAddr = l.str("PROBECTL_AGENT_GRPC_ADDR", "")
+	cfg.AgentPublicPort = l.intRange("PROBECTL_AGENT_PUBLIC_PORT", 0, 0, 65535)
 	cfg.AgentSkewWindow = l.intRange("PROBECTL_AGENT_SKEW_WINDOW", 1, 0, 100)
 	cfg.AgentMinVersion = l.str("PROBECTL_AGENT_MIN_VERSION", "")
 	cfg.AgentTLSCertFile = l.str("PROBECTL_AGENT_TLS_CERT_FILE", "")
@@ -1546,6 +1552,7 @@ func loadAuthIngressConfig(l *loader, cfg *Config) {
 	cfg.OIDCClientSecret = l.str("PROBECTL_OIDC_CLIENT_SECRET", "")
 	cfg.OIDCRedirectURL = l.str("PROBECTL_OIDC_REDIRECT_URL", "")
 	cfg.OIDCCAFile = l.str("PROBECTL_OIDC_CA_FILE", "")
+	cfg.OIDCConnectAddr = l.str("PROBECTL_OIDC_CONNECT_ADDR", "")
 	// An incomplete deployment IdP cannot complete login. Keep the tenant
 	// identity provider path available when all deployment OIDC inputs are unset.
 	if cfg.OIDCIssuer != "" || cfg.OIDCClientID != "" || cfg.OIDCClientSecret != "" ||
@@ -2268,6 +2275,11 @@ func validateExternalEndpoints(l *loader, cfg *Config) {
 			l.errf("PROBECTL_OIDC_CA_FILE must be a readable PEM bundle with at least one certificate: %v", err)
 		}
 	}
+	if cfg.OIDCConnectAddr != "" {
+		if host, port, err := net.SplitHostPort(cfg.OIDCConnectAddr); err != nil || host == "" || port == "" || cfg.OIDCIssuer == "" {
+			l.errf("PROBECTL_OIDC_CONNECT_ADDR must be the host:port at which this server reaches PROBECTL_OIDC_ISSUER")
+		}
+	}
 	if cfg.MCPHTTPAddr != "" && !cfg.MCPEnabled() {
 		l.errf("the MCP HTTP transport is TLS-only and authenticated: set PROBECTL_MCP_TLS_CERT_FILE and PROBECTL_MCP_TLS_KEY_FILE alongside PROBECTL_MCP_HTTP_ADDR")
 	}
@@ -2584,6 +2596,26 @@ func (c *Config) TenantScopingComplete() bool {
 // address and the full mTLS material (cert, key, CA) are configured.
 func (c *Config) AgentTransportEnabled() bool {
 	return c.AgentGRPCAddr != "" && c.AgentTLSCertFile != "" && c.AgentTLSKeyFile != "" && c.AgentTLSCAFile != ""
+}
+
+// AgentPort is the port on which agents reach this control plane: the listener's own, unless
+// something in front of it maps another one there. 0 = the listener is off.
+func (c *Config) AgentPort() int {
+	if !c.AgentTransportEnabled() {
+		return 0
+	}
+	if c.AgentPublicPort != 0 {
+		return c.AgentPublicPort
+	}
+	_, port, err := net.SplitHostPort(c.AgentGRPCAddr)
+	if err != nil {
+		return 0
+	}
+	number, err := strconv.Atoi(port)
+	if err != nil {
+		return 0
+	}
+	return number
 }
 
 // OTLPEnabled reports whether the OTLP receiver should run — an address and

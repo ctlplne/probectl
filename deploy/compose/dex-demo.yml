@@ -1,14 +1,9 @@
 # Local, demo-only OIDC overlay for the HTTPS production-shaped Compose stack.
 #
-# Dex shares the control container's network namespace, so BOTH the browser and
-# probectl resolve the issuer as https://localhost:5556/dex. It reuses the
-# quickstart TLS certificate and never opens a plaintext listener.
-#
-# Because of that shared namespace, Dex must be recreated WITH control: always
-# bring the stack up as a whole (`make compose-prod-up`, or `docker compose ...
-# up -d` with no service name). `docker compose ... up -d control` alone leaves
-# Dex attached to the old, deleted namespace and every login fails with
-# "tenant SSO provider is unavailable" until Dex is recreated (DPR-025).
+# The issuer is https://localhost:5556/dex for a browser. probectl finds it at the name of
+# its container (PROBECTL_OIDC_CONNECT_ADDR), under the same certificate. It reuses the
+# quickstart TLS certificate and never opens a plaintext listener. Either of the two can be
+# recreated on its own, and both come back when the computer starts (DPR-025, DPR-1360).
 #
 # Required runtime secrets (generate them; never commit them):
 #   DEX_CLIENT_SECRET       openssl rand -hex 32
@@ -20,12 +15,11 @@ services:
       PROBECTL_OIDC_CLIENT_ID: probectl-demo
       PROBECTL_OIDC_CLIENT_SECRET: ${DEX_CLIENT_SECRET:?DEX_CLIENT_SECRET is required for the local Dex demo}
       PROBECTL_OIDC_REDIRECT_URL: https://localhost:8443/auth/callback
+      PROBECTL_OIDC_CONNECT_ADDR: dex:5556
       # The quickstart CA signs Dex's localhost certificate too. Go continues
       # to load system certificate directories in addition to this explicit
       # file, so normal verified outbound TLS remains available.
       SSL_CERT_FILE: /certs/ca.crt
-    ports:
-      - "127.0.0.1:5556:5556"
 
   dex:
     image: ghcr.io/dexidp/dex@sha256:8499afd690c437f52301efd2b05b2455da5bd2dfc20332cd697dc9937f808462 # v2.45.1
@@ -34,10 +28,10 @@ services:
     # sharing it preserves tls.key mode 0600 without running either process as
     # root.
     user: "65532:65532"
-    network_mode: "service:control"
+    networks: [probectl]
+    ports: ["127.0.0.1:5556:5556"]
     depends_on:
-      control:
-        condition: service_started
+      certgen: { condition: service_completed_successfully }
     command: ["dex", "serve", "/etc/dex/config.demo.yaml"]
     environment:
       DEX_DEMO_PORT: "5556"

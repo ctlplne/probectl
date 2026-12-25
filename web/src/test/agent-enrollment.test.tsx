@@ -9,7 +9,7 @@ import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { renderApp } from './renderApp'
 import { assertNoDoublePrefix, defaultFetch, jsonResponse, pathOf } from './fetchStub'
-import { agentInstallCommand, type AgentInstall } from '../routes/enrollment'
+import { agentInstallCommand, laptopInstallCommand, type AgentInstall } from '../routes/enrollment'
 
 const token = {
   token: 'pjt_testtoken',
@@ -117,6 +117,15 @@ describe('adding a test agent (JOURNEY-002)', () => {
     })
 
     expect(within(dialog).getByRole('status')).toHaveTextContent(/^Waiting/)
+    // It has its identity, and nothing opens the port for agents: that is not done yet.
+    backend.agent = { name: 'branch office', hostname: 'branch office', status: 'registered' }
+    await waitFor(() =>
+      expect(within(dialog).getByRole('status')).toHaveTextContent(
+        /^Joinedbranch office.*connects to control\.example:9443 now/,
+      ),
+    )
+    expect(within(dialog).queryByRole('button', { name: 'Create its first test' })).toBeNull()
+    expect(within(dialog).getByText(/docker logs probectl-agent/)).toBeVisible()
     backend.agent = { name: 'branch office', hostname: 'branch office', status: 'online' }
     await waitFor(() =>
       expect(within(dialog).getByRole('status')).toHaveTextContent('Onlinebranch office'),
@@ -209,6 +218,25 @@ describe('the install command', () => {
       expect(command).toContain("'it'\\''s; rm -rf /'")
       expect(command).toContain("'https://x'\\''; echo unsafe'")
     }
+  })
+
+  test('names the port for agents when it is not the usual one', () => {
+    const moved = { ...install, agentPort: 9444 }
+    expect(agentInstallCommand('docker', moved)).toContain(
+      "-e PROBECTL_AGENT_GRPC_ADDR='control.example:9444'",
+    )
+    expect(agentInstallCommand('installed', moved)).toContain(
+      "--ca-pin '012345abcdef' --grpc-addr 'control.example:9444' \\\n",
+    )
+    const laptop = { token, server: install.server, name: '', sites: [], agentPort: 9444 }
+    expect(laptopInstallCommand('macos', laptop)).toContain("--grpc-addr 'control.example:9444'")
+    expect(agentInstallCommand('docker', { ...install, agentPort: 9443 })).not.toContain('GRPC')
+  })
+
+  test('a browser agent beside the trial finds it in the network of the computer', () => {
+    const here = { ...install, server: 'https://localhost:8443' }
+    expect(agentInstallCommand('browser', here)).toContain('--network host')
+    expect(agentInstallCommand('browser', install)).not.toContain('--network host')
   })
 
   test('without a pin the computer has to trust the certificate already', () => {
