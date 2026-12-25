@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/proto"
 
@@ -69,7 +68,7 @@ func dialEntityEvidenceConn(addr, certFile, keyFile, caFile, serverName, spiffeI
 	if serverName != "" {
 		cfg.ServerName = serverName
 	}
-	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(credentials.NewTLS(cfg)), grpc.WithDisableServiceConfig())
+	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(newEitherDoor(cfg, issuerBeside(certFile))), grpc.WithDisableServiceConfig())
 	if err != nil {
 		return nil, err
 	}

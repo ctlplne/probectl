@@ -45,7 +45,7 @@ func loadEndpointIdentity(cfg *endpoint.Config) (*endpointIdentity, error) {
 	return &endpointIdentity{
 		id: identity, serverCA: device.ServerCA,
 		dial: func(addr string) (*agent.Client, error) {
-			return store.Dial(addr, identity, device.ServerCA)
+			return store.Dial(addr, identity, device.ServerCA, device.IssuerCA)
 		},
 		rotate: func(ctx context.Context, log *slog.Logger) {
 			rotateWindowsEndpoint(ctx, log, cfg.Control.EnrollmentURL, store, identity)

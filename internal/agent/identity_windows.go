@@ -77,7 +77,7 @@ func (s *WindowsEnrollmentStore) Save(device EnrollmentMaterial) error {
 }
 
 // Dial connects using the current account's stored identity on every handshake.
-func (s *WindowsEnrollmentStore) Dial(addr string, expected crypto.SPIFFEID, serverCA []byte) (*Client, error) {
+func (s *WindowsEnrollmentStore) Dial(addr string, expected crypto.SPIFFEID, serverCA, agentCA []byte) (*Client, error) {
 	cfg, err := crypto.WindowsAgentTLSConfig(serverCA, expected, func() ([]byte, []byte, error) {
 		device, err := s.Load()
 		return device.Certificate, device.PrivateKey, err
@@ -85,5 +85,5 @@ func (s *WindowsEnrollmentStore) Dial(addr string, expected crypto.SPIFFEID, ser
 	if err != nil {
 		return nil, err
 	}
-	return dialWithTLS(addr, cfg)
+	return dialWithTLS(addr, cfg, agentCA)
 }

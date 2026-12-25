@@ -85,6 +85,11 @@ agent_online() { cli agent list | grep -E 'drill-agent.* online' >/dev/null; }
 wait_for 90 "the agent is online" agent_online
 cli test create --name "Agents' door" --type tcp --target "$name:9443" --interval 10 --param allow_private_targets=true >/dev/null
 measured() { cli result latest | grep -E "^tcp .* true " >/dev/null; }
+# An agent that lost its trust in the server keeps the connection that it has, and its last result stays. So it starts
+# anew, and what counts is a result from after that.
+newest() { cli result latest --json | grep -oE '"observed_at": *"[^"]+"' | sort | tail -1; }
+measures_anew() { local now; now="$(newest)"; [ -n "$now" ] && [ "$now" != "$last" ]; }
+agent_goes_on() { docker restart drill-agent >/dev/null; sleep 3; last="$(newest)"; wait_for 120 "the agent knows its server $1, and measures" measures_anew; }
 wait_for 120 "its first measurement arrived" measured
 test_id="$(cli test list | awk '/9443/ { print $1 }')"
 
@@ -113,20 +118,30 @@ wait_for 120 "the control plane is ready again" docker exec probectl-control-1 /
 wait_for 120 "the agent is online again" agent_online
 wait_for 60 "nobody was signed out" still_signed_in probectl-ca.crt
 
+part "The server renews its own certificate"
+before="$(served 443)"
+# Its name with another one below it, so that the renewal is due today and not in nine months.
+docker run --rm --network none -v probectl_front:/certs -v probectl_frontca:/var/lib/probectl -e "PROBECTL_CERT_HOSTS=$name,extra.$name" "$(sed -n "s/^PROBECTL_IMAGE='\(.*\)'$/\1/p" deploy/compose/.env)" \
+  gen-cert --renew --ca-key /var/lib/probectl/ca.key /certs
+another() { [ "$(served 443)" != "$before" ]; }
+wait_for 60 "browsers get the renewed certificate" another
+still_signed_in probectl-ca.crt >/dev/null || fail "whoever trusts the authority of the server has to trust it anew"
+agent_goes_on "under the renewed certificate"
+
 part "A backup, while it runs"
 ./server.sh backup "$work/backups" --keep 1
 sleep 1; ./server.sh backup "$work/backups" --keep 1 >/dev/null
 [ "$(find "$work/backups" -name '*.backup' | wc -l)" = 1 ] || fail "--keep 1 keeps $(find "$work/backups" -name '*.backup' | wc -l)"
 backup="$(find "$work/backups" -name '*.backup')"; key="$(sed -n "s/^PROBECTL_ENVELOPE_KEY='\(.*\)'$/\1/p" deploy/compose/.env)"
-if tar -xOf "$backup" answers settings folders | grep -a -F -e "$key" -e PROBECTL_ENVELOPE_KEY -e "$admin" >/dev/null; then fail "the backup can be read without the key"; fi
+if tar -xOf "$backup" answers settings folders manifest | grep -a -F -e "$key" -e PROBECTL_ENVELOPE_KEY -e "$admin" >/dev/null; then fail "the backup can be read without the key"; fi
 refuses "a restore over a server with data" "has a probectl server with data of its own" ./server.sh restore "$backup"
 
 part "Everything is lost, and comes back"
 ./server.sh down --yes >/dev/null 2>&1
 [ -z "$(docker volume ls -q --filter name='^probectl_')" ] || fail "down left data behind: $(docker volume ls -q --filter name='^probectl_' | tr '\n' ' ')"
 refuses "a wrong key" "that key does not open this backup" env PROBECTL_ENVELOPE_KEY="$(head -c 32 /dev/zero | base64)" ./server.sh restore "$backup"
-tar -C "$work" -xf "$backup" settings about events measurements folders answers
-head -c 200000 "$work/settings" > "$work/short"; mv "$work/short" "$work/settings"; tar -C "$work" -cf "$work/damaged.backup" about settings events measurements folders answers
+tar -C "$work" -xf "$backup"
+head -c 200000 "$work/settings" > "$work/short"; mv "$work/short" "$work/settings"; tar -C "$work" -cf "$work/damaged.backup" about manifest settings events measurements folders answers
 refuses "a damaged backup" "the backup is damaged" env PROBECTL_ENVELOPE_KEY="$key" ./server.sh restore "$work/damaged.backup"
 [ -z "$(docker volume ls -q --filter name='^probectl_')" ] && [ ! -e deploy/compose/.env ] || fail "a failed restore left something behind"
 PROBECTL_ENVELOPE_KEY="$key" ./server.sh restore "$backup" >/dev/null
@@ -156,8 +171,8 @@ wait_for 60 "browsers get the renewed one" serves 443 second
 wait_for 60 "the sign-in page shows it too" serves 5556 second
 [ "$(docker inspect -f '{{.State.StartedAt}}' probectl-control-1)" = "$since" ] || fail "the renewal restarted the control plane"
 [ "$(sign_in "$work/ca.crt" "$password")" = "$admin" ] || fail "nobody can sign in under the company's certificate"
-measured || fail "the parts inside no longer reach each other"
 echo "ok: signed in under the company's certificate"
+agent_goes_on "under the company's certificate, although it joined under another one"
 
 part "Nothing of it is left"
 ./server.sh down --yes >/dev/null 2>&1

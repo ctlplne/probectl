@@ -103,6 +103,7 @@ type Server struct {
 	cancel      context.CancelFunc
 	svc         *service
 	revocations *crypto.RevocationList
+	door        *agentDoor
 }
 
 // New builds the agent-transport server with mTLS from the given cert/key/CA
@@ -132,6 +133,8 @@ func New(certFile, keyFile, caFile string, pool *pgxpool.Pool, b bus.Bus, broker
 	if err != nil {
 		return nil, fmt.Errorf("agent transport tls: %w", err)
 	}
+	door := &agentDoor{}
+	crypto.AddAgentDoor(tlsConfig, door.certificate)
 	// srvCtx is canceled on shutdown so long-lived streaming handlers wind down
 	// and GracefulStop can complete.
 	srvCtx, cancel := context.WithCancel(context.Background())
@@ -173,7 +176,7 @@ func New(certFile, keyFile, caFile string, pool *pgxpool.Pool, b bus.Bus, broker
 	opts = append(opts, defaultGRPCKeepalive().serverOptions()...)
 	gs := grpc.NewServer(opts...)
 	agentv1.RegisterAgentServiceServer(gs, svc)
-	return &Server{grpc: gs, log: log, cancel: cancel, svc: svc, revocations: revocations}, nil
+	return &Server{grpc: gs, log: log, cancel: cancel, svc: svc, revocations: revocations, door: door}, nil
 }
 
 // RevocationList is the registry-driven mTLS deny-list (U-038). The control

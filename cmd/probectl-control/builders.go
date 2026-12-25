@@ -1154,6 +1154,9 @@ func startAgentTransport(
 	if err != nil {
 		return fmt.Errorf("agent transport: %w", err)
 	}
+	if enrollSvc != nil {
+		grpcSrv.WithAgentDoor(enrollSvc.DoorCertificate)
+	}
 	grpcSrv.WithWriterFence(writerFence)
 	grpcSrv.WithFairness(fairGate)
 	grpcSrv.WithFaultCorrelator(correlator)

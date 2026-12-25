@@ -423,7 +423,7 @@ func Rotate(ctx context.Context, server, certFile, keyFile, caFile string) (time
 	}
 	chain := &presentedChain{}
 	hc.Transport.(*http.Transport).TLSClientConfig.VerifyPeerCertificate = chain.keep
-	id, newKeyPEM, err := requestRotation(ctx, hc, endpoint, curCert, curKey)
+	id, newKeyPEM, err := rotateThroughEitherDoor(ctx, hc, endpoint, curCert, curKey, issuerBeside(certFile))
 	if err != nil {
 		return time.Time{}, err
 	}
@@ -503,7 +503,7 @@ func RotateStoredIdentity(ctx context.Context, server string, store EnrollmentSt
 	if err != nil {
 		return time.Time{}, err
 	}
-	id, newKeyPEM, err := requestRotation(ctx, hc, endpoint, material.Certificate, material.PrivateKey)
+	id, newKeyPEM, err := rotateThroughEitherDoor(ctx, hc, endpoint, material.Certificate, material.PrivateKey, material.IssuerCA)
 	if err != nil {
 		return time.Time{}, err
 	}

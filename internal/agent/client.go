@@ -12,7 +12,6 @@ import (
 	"fmt"
 
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/proto"
 
@@ -41,13 +40,13 @@ func Dial(addr, certFile, keyFile, caFile, serverName string) (*Client, error) {
 	if serverName != "" {
 		cfg.ServerName = serverName
 	}
-	return dialWithTLS(addr, cfg)
+	return dialWithTLS(addr, cfg, issuerBeside(certFile))
 }
 
-func dialWithTLS(addr string, cfg *tls.Config) (*Client, error) {
+func dialWithTLS(addr string, cfg *tls.Config, agentCA []byte) (*Client, error) {
 	// A service config from DNS would be unauthenticated, and asking for one is a
 	// lookup nobody configured.
-	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(credentials.NewTLS(cfg)), grpc.WithDisableServiceConfig())
+	conn, err := grpc.NewClient(addr, grpc.WithTransportCredentials(newEitherDoor(cfg, agentCA)), grpc.WithDisableServiceConfig())
 	if err != nil {
 		return nil, err
 	}

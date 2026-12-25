@@ -23,6 +23,7 @@ package enroll
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/pem"
@@ -140,6 +141,11 @@ type Service struct {
 	leafTTL time.Duration
 	log     *slog.Logger
 	now     func() time.Time
+
+	doorMu sync.Mutex
+	door   *tls.Certificate // see DoorCertificate
+	doorOf *crypto.CA       // who issued it
+	doorAt time.Time
 }
 
 // issuing returns a consistent snapshot of the three CA fields. Every read path
@@ -434,6 +440,25 @@ func (s *Service) IssuingWindow() (notBefore, notAfter time.Time) {
 		return time.Time{}, time.Time{}
 	}
 	return cert.NotBefore, cert.NotAfter
+}
+
+// DoorCertificate is what the control plane shows to an agent that does not trust the certificate that
+// everybody gets (crypto.AgentDoorName). It is made in memory, by the intermediate that issues identities
+// now, and made anew each day.
+func (s *Service) DoorCertificate() (*tls.Certificate, error) {
+	ca, _, _ := s.issuing()
+	s.doorMu.Lock()
+	defer s.doorMu.Unlock()
+	now := s.now()
+	if s.door != nil && s.doorOf == ca && now.Sub(s.doorAt).Abs() < 24*time.Hour {
+		return s.door, nil
+	}
+	door, err := ca.AgentDoorCertificate()
+	if err != nil {
+		return nil, err
+	}
+	s.door, s.doorOf, s.doorAt = door, ca, now
+	return door, nil
 }
 
 // Bundle is the trust bundle transports verify against (root + intermediate,

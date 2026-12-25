@@ -883,6 +883,9 @@ func (s *Server) Run(ctx context.Context) error {
 				return fmt.Errorf("configure the internal certificate: %w", err)
 			}
 		}
+		if door, ok := s.enrollSvc.(crypto.AgentDoorSource); ok { // agents renew their identity here, each day
+			crypto.AddAgentDoor(s.http.TLSConfig, door.DoorCertificate)
+		}
 	}
 
 	// AI-01: a background janitor releases A2A broker/mesh state whose agents
