@@ -22,7 +22,7 @@ curl -fsSL https://github.com/ctlplne/probectl/releases/latest/download/probectl
 
 The first start downloads about 600 MB. Then it shows an address, a user and a password, and
 two test agents are already measuring. Only your own computer can reach it
-([Getting started](docs/getting-started.md)). To deploy for a customer, follow
+([Getting started](docs/getting-started.md)). To install it in your own company, follow
 [Install probectl: start here](docs/ops/install-front-door.md).
 
 | What broke, and what changed before it | The way between two sites, in both directions |
@@ -52,11 +52,11 @@ described in [Telemetry planes](docs/features/telemetry-planes.md):
 
 On top of the planes, probectl adds an AI (artificial intelligence) assistant that explains root cause across them with **cited evidence**. The assistant is scoped to exactly what the caller is allowed to see ([AI quickstart](docs/ai-quickstart.md)). Its default engine is a deterministic program inside the control plane that contacts no language model unless you connect one, so an air-gapped deployment works ([AI egress](docs/ai-egress.md)). probectl also adds change-aware topology ([Topology](docs/topology.md)) and cost and service-level reporting ([Feature index](docs/features.md)).
 
-A [tenant](docs/glossary.md#tenant) is one customer or organization whose data
+A [tenant](docs/glossary.md#tenant) is one part of your company whose data
 probectl keeps separate from every other tenant's. One codebase serves two
-modes. In **single-tenant** mode, one organization self-hosts and the
-deployment is the tenant. In **multi-tenant** mode, a managed service provider
-([MSP](docs/glossary.md#msp)) self-hosts once and serves many isolated tenants.
+modes. In **single-tenant** mode, the whole deployment is one tenant. In
+**multi-tenant** mode, one installation serves many isolated tenants, such as
+business units or countries.
 Single-tenant is the one-tenant case of the same code
 ([Tenant isolation](docs/isolation.md)). The provider side spans tenants for
 operations only: any access to tenant data is explicit, time-bounded and
@@ -83,8 +83,8 @@ turn it on, such as a remote AI model, which needs per-tenant consent
 
 - **Regulated and sovereignty-conscious organizations** that need deep network
   visibility without sending telemetry to a third-party cloud.
-- **MSPs and platform teams** that serve many customers or business units from
-  one control plane ([Provider plane](docs/provider-plane.md)).
+- **Platform teams** that serve many business units from one control plane
+  ([Provider plane](docs/provider-plane.md)).
 - **Network and platform engineers** who correlate several dashboards by hand
   today and want one source of truth they own.
 
@@ -127,7 +127,7 @@ about 3 GB of free disk, and work on macOS, on Linux and on Windows inside WSL 2
 what you are looking at and what to try first. In a checkout, `./scripts/trial.sh`
 builds the same from the code, which can take 10 minutes or more the first time.
 
-**Install for a customer.** Start at
+**Install it in your own company.** Start at
 [Install probectl: start here](docs/ops/install-front-door.md). One signed
 deployment bundle and the command `probectl install` deploy the control plane
 and the sensors, wave by wave, with a person approving each wave. Download the
@@ -161,7 +161,7 @@ The full five-plane platform, the AI assistant, single-tenant self-hosting and
 tenant isolation are core, and free to run in production under the license
 below. Commercial capabilities live in the `ee/` tree, which stays publicly
 readable, and a signed license file that is verified offline turns them on.
-**Enterprise** and **MSP** are the commercial tiers. Commercial terms are set
+**Enterprise** and **[MSP](docs/glossary.md#msp)** are the commercial tiers. Commercial terms are set
 per agreement, and no price list is published. [Editions](docs/editions.md)
 and [Plans and metering](docs/pricing.md#plan-boundary) state the boundary.
 

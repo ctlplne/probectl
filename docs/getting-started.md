@@ -11,7 +11,7 @@
 > One signed bundle and `probectl install` deploy the control plane and the
 > sensors and prove every site measured. The trial and the hand-run
 > enrollment below are for learning and troubleshooting the data path; they
-> are not prerequisites for a customer install. To build the binaries
+> are not needed to install a release. To build the binaries
 > yourself, read [Getting started from source](getting-started-from-source.md).
 
 ## How it works
