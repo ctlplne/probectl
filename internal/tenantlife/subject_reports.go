@@ -20,8 +20,12 @@ func (e *Engine) exportClassifiedSubjectRows(ctx context.Context, tenant, table 
 	aliases subjectAliasSet, w io.Writer) (int64, error) {
 	var count int64
 	err := tenancy.InTenant(ctx, e.pool, func(ctx context.Context, sc tenancy.Scope) error {
+		predicate := subjectTableMatchPredicate(policy)
+		if policy.clears != "" {
+			predicate = `(` + predicate + ` OR ` + subjectTableMatchPredicate(policy.clearPolicy()) + `)`
+		}
 		rows, err := sc.Q.Query(ctx, `SELECT row_to_json(subject_row) FROM `+pgIdent(table)+` subject_row
-		 WHERE subject_row.tenant_id=$1 AND `+subjectTableMatchPredicate(policy), subjectTableMatchArgs(tenant, aliases, policy)...)
+		 WHERE subject_row.tenant_id=$1 AND `+predicate, subjectTableMatchArgs(tenant, aliases, policy)...)
 		if err != nil {
 			return err
 		}

@@ -147,6 +147,14 @@ type subjectTablePolicy struct {
 	agentAddressMembers      bool // exact typed members, never an array text substring
 	physicalInventoryMembers bool // original component text leaves may carry personal data
 	configuredTestReferences bool // structural test UUIDs are not personal text
+	// clears is a column that only says which person did something with the row. The row is about something else: it is
+	// exported with that person, and stays without them after clearing, a SET list.
+	clears, clearing string
+}
+
+// clearPolicy matches the rows that clears is about.
+func (p subjectTablePolicy) clearPolicy() subjectTablePolicy {
+	return subjectTablePolicy{plane: p.plane, disposition: subjectTableDeleteMatches, exact: []string{p.clears}}
 }
 
 // subjectPostgresTablePolicies is the fail-closed privacy inventory for the
@@ -514,6 +522,7 @@ var subjectPostgresTablePolicies = map[string]subjectTablePolicy{
 	"notification_channels": {
 		plane: "postgres:notification_channels", disposition: subjectTableDeleteMatches,
 		contains: []string{"name", "spec"},
+		clears:   "summary_by", clearing: "summary='none', summary_by='', summary_next_at=NULL",
 	},
 	"incident_messages": {plane: "postgres:incident_messages", disposition: subjectTableNoSubject},
 	"otlp_exports":      {plane: "postgres:otlp_exports", disposition: subjectTableNoSubject},
@@ -571,6 +580,7 @@ var subjectPostgresTablePolicies = map[string]subjectTablePolicy{
 		plane: "postgres:incidents", disposition: subjectTableDeleteMatches,
 		exact:    []string{"target", "prefix"},
 		contains: []string{"title"},
+		clears:   "taken_by", clearing: "taken_by='', taken_at=NULL",
 	},
 	// WEB-26 (migration 0105): a saved inventory view is operator UI state, but
 	// owner_id ties it to one operator identity — the same shape as
@@ -1425,6 +1435,10 @@ func (e *Engine) eraseSubjectPostgres(
 				continue
 			}
 			ident := pgIdent(table.name)
+			cleared, err := clearSubjectColumn(ctx, sc, ident, tenantID, aliases, table.policy)
+			if err != nil {
+				return fmt.Errorf("take the erased subject out of %s: %w", table.name, err)
+			}
 			predicate := subjectTableErasurePredicate(table.policy)
 			matchArgs := subjectTableMatchArgs(tenantID, aliases, table.policy)
 			tag, err := sc.Q.Exec(ctx,
@@ -1444,6 +1458,9 @@ func (e *Engine) eraseSubjectPostgres(
 				return fmt.Errorf("verify classified subject rows in %s: %w", table.name, err)
 			}
 			notes := "explicit subject columns count-verified after deletion"
+			if cleared > 0 {
+				notes += fmt.Sprintf("; %d rows about something else stay, without the subject", cleared)
+			}
 			if table.policy.derivedReports {
 				notes = "subject-owned legacy reports and all source-aware derived reports invalidated; opaque binary copies cannot prove absence of the erased subject"
 			}
@@ -1509,6 +1526,27 @@ func eraseSubjectProtocolStaging(ctx context.Context, sc tenancy.Scope, table cl
 	}
 	return SubjectPlaneResult{Plane: table.policy.plane, Status: SubjectStatusDeleted, Deleted: deleted.RowsAffected(),
 		Notes: "working copies purged under the source erasure fence"}, nil
+}
+
+// clearSubjectColumn takes a person out of rows that are about something else, and says how many there were.
+func clearSubjectColumn(ctx context.Context, sc tenancy.Scope, ident, tenantID string, aliases subjectAliasSet, policy subjectTablePolicy) (int64, error) {
+	if policy.clears == "" {
+		return 0, nil
+	}
+	theirs := policy.clearPolicy()
+	predicate, args := subjectTableMatchPredicate(theirs), subjectTableMatchArgs(tenantID, aliases, theirs)
+	tag, err := sc.Q.Exec(ctx, `UPDATE `+ident+` AS subject_row SET `+policy.clearing+` WHERE subject_row.tenant_id = $1 AND `+predicate, args...)
+	if err != nil {
+		return 0, err
+	}
+	var remaining int64
+	if err := sc.Q.QueryRow(ctx, `SELECT count(*) FROM `+ident+` AS subject_row WHERE subject_row.tenant_id = $1 AND `+predicate, args...).Scan(&remaining); err != nil {
+		return 0, err
+	}
+	if remaining != 0 {
+		return 0, fmt.Errorf("%d rows still name the subject", remaining)
+	}
+	return tag.RowsAffected(), nil
 }
 
 func classifySubjectPostgresTables(tables []string) ([]classifiedSubjectTable, error) {
