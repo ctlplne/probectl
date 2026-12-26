@@ -140,12 +140,17 @@ func (s *Server) auditRoute(rt apiRoute, p auditRoutePolicy, next apiHandler) ap
 			key, run, repeats := s.readRunOf(r, p, data, time.Now())
 			since, counted := 0, false
 			if repeats {
-				if since, counted = s.repeatedReads.count(key, run.began); counted {
+				// While events wait for a database that takes writes, each read waits there by itself (auditdefer.go).
+				if s.deferredAudit.pending() == 0 {
+					since, counted = s.repeatedReads.count(key, run.began)
+				}
+				if counted {
 					return next(w, r)
 				}
 				if since > 0 {
 					data["reads_since_last_record"] = since
 				}
+				data["repeats_counted_until"] = run.began.Add(run.window).UTC().Format(time.RFC3339)
 			}
 			if err := s.appendRouteAudit(r, p.Action, p.Target, data); err != nil {
 				if !writesRefused(err) {
@@ -155,6 +160,8 @@ func (s *Server) auditRoute(rt apiRoute, p auditRoutePolicy, next apiHandler) ap
 				// DPR-101: the database is read-only (failover). A sensitive
 				// read can proceed after its audit event has been queued for
 				// replay. Other actions require a writable audit store.
+				repeats = false // a count would go with the process, and what waits in the queue would not
+				delete(data, "repeats_counted_until")
 				if p.Facet != auditFacetSensitiveRead || !s.deferRouteAudit(r, p.Action, p.Target, data) {
 					s.repeatedReads.notRecorded(key, since)
 					return auditWritesRefused(w)

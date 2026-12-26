@@ -24,7 +24,8 @@ import (
 // alone wrote some 20,000 records a day, which nobody can read and which no server removes that exports nothing. The
 // first read is recorded before it is answered, like every other. When the same person or token asks on the same route
 // from the same place again within the window, the read is counted, and the count is recorded with the next record, or
-// as soon as the window is over. So the trail misses no read, and says one thing once.
+// as soon as the window is over. So the trail misses no read, and says one thing once. The first record says until when
+// repeats are counted: should the process die before it could write a count, the trail still says that there may be more.
 const (
 	readWindow       = 10 * time.Minute
 	screenReadWindow = time.Hour
@@ -131,6 +132,7 @@ func (s *Server) closeReadRuns(ctx context.Context, all bool) {
 	for key, run := range s.repeatedReads.over(time.Now(), all) {
 		data := maps.Clone(run.data)
 		delete(data, "request_id") // that of the first read, which has its own record
+		delete(data, "repeats_counted_until")
 		data["reads_since_last_record"], data["last_read_at"] = run.more, run.last.UTC().Format(time.RFC3339)
 		var err error
 		if s.routeAuditReplay != nil {

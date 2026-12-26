@@ -24,6 +24,7 @@ import (
 type writtenRead struct {
 	actor, action string
 	since         any
+	until         any // when repeats are not counted any more
 	closing       bool
 }
 
@@ -35,14 +36,14 @@ func auditedReads(t *testing.T) (*Server, *[]writtenRead, *error, func(method, p
 	var refuses error
 	s.routeAudit = func(r *http.Request, action, _ string, data map[string]any) error {
 		if refuses == nil {
-			trail = append(trail, writtenRead{actor: auditActor(r), action: action, since: data["reads_since_last_record"]})
+			trail = append(trail, writtenRead{actor: auditActor(r), action: action, since: data["reads_since_last_record"], until: data["repeats_counted_until"]})
 		}
 		return refuses
 	}
 	s.routeAuditReplay = func(_ context.Context, _, actor, action, _ string, data map[string]any) error {
 		if refuses == nil {
 			trail = append(trail, writtenRead{actor: actor, action: action, since: data["reads_since_last_record"], closing: true})
-			if data["last_read_at"] == nil || data["request_id"] != nil || data["ip"] == nil {
+			if data["last_read_at"] == nil || data["request_id"] != nil || data["repeats_counted_until"] != nil || data["ip"] == nil {
 				t.Errorf("the record of the count says %v", data)
 			}
 		}
@@ -104,6 +105,33 @@ func TestTheTrailCountsWhatAPageRepeats(t *testing.T) {
 	read(anna, "192.0.2.1")
 	if len(*trail) != 3 {
 		t.Fatalf("reads after the end: %+v", *trail)
+	}
+}
+
+// While the database takes no writes, each read waits in the queue by itself, where it outlives the process. A count would
+// not. And a record that repeats may follow says so.
+func TestReadsAreNotCountedWhileTheyHaveToWait(t *testing.T) {
+	s, trail, refuses, ask := auditedReads(t)
+	anna := auth.Principal{TenantID: "t", UserID: "u-anna", Email: "anna@example.com"}
+	read := func() int { return ask(http.MethodGet, "/v1/incidents", auditFacetSensitiveRead, anna, "192.0.2.1") }
+	*refuses = readOnlyRefusal()
+	for i := range 3 {
+		if read() != 1 || s.deferredAudit.pending() != i+1 {
+			t.Fatalf("read %d: %d wait", i+1, s.deferredAudit.pending())
+		}
+	}
+	for ev, ok := s.deferredAudit.first(); ok; ev, ok = s.deferredAudit.first() {
+		if ev.data["repeats_counted_until"] != nil {
+			t.Errorf("a record that waits says that repeats are counted: %+v", ev.data)
+		}
+		s.deferredAudit.removeFirst()
+	}
+	*refuses = nil
+	for range 3 {
+		read()
+	}
+	if len(*trail) != 1 || (*trail)[0].until == nil {
+		t.Fatalf("after the database is back: %+v", *trail)
 	}
 }
 
