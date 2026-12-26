@@ -19,11 +19,13 @@ import (
 	"os/signal"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
 	"github.com/ctlplne/probectl/internal/agent"
 	agentmetrics "github.com/ctlplne/probectl/internal/agent/metrics"
+	"github.com/ctlplne/probectl/internal/apierror"
 	"github.com/ctlplne/probectl/internal/bgp"
 	"github.com/ctlplne/probectl/internal/bus"
 	probectlc "github.com/ctlplne/probectl/internal/crypto"
@@ -252,13 +254,16 @@ func run() error {
 		go func() {
 			_ = feed.Run(ctx)
 		}()
+		var serving atomic.Pointer[bgp.BMPListener]
 		if *agentID != "" {
 			go heartbeatLoop(ctx, bmpHeartbeatInterval, func(ctx context.Context) error {
 				return tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(*tenantID)), registryDB.Pool(), func(ctx context.Context, sc tenancy.Scope) error {
 					// DPR-093: the listener knows its own build version; the fleet view
 					// and staged rollouts read it from this heartbeat.
-					_, err := (store.Agents{}).HeartbeatVersion(ctx, sc, *agentID, version.Get().Version)
-					return err
+					if _, err := (store.Agents{}).HeartbeatVersion(ctx, sc, *agentID, version.Get().Version); err != nil {
+						return err
+					}
+					return noteConnectedRouters(ctx, sc, serving.Load(), *tenantID)
 				})
 			}, log)
 		}
@@ -286,6 +291,7 @@ func run() error {
 			options = append(options, evidenceOption)
 		}
 		listener := bgp.NewBMPListener(ln, b, *collector, log, options...)
+		serving.Store(listener)
 		if evidenceClient != nil {
 			go agent.RotationLoopOnSuccess(ctx, log, evidenceConfig.rotateURL,
 				evidenceConfig.cert, evidenceConfig.key, evidenceConfig.ca, 0,
@@ -476,6 +482,23 @@ func splitCSV(s string) []string {
 // (DPR-084). The fleet view calls an agent online while its last heartbeat is
 // inside a five-minute window, so once a minute leaves room for a missed beat.
 const bmpHeartbeatInterval = time.Minute
+
+// noteConnectedRouters marks the routers whose sessions are up as seen. A router has no heartbeat of its own, and was
+// shown as "Never connected" while it reported.
+func noteConnectedRouters(ctx context.Context, sc tenancy.Scope, listener *bgp.BMPListener, tenant string) error {
+	if listener == nil { // it does not serve yet
+		return nil
+	}
+	for _, router := range listener.ConnectedRouters(tenant) {
+		if _, err := (store.Agents{}).Heartbeat(ctx, sc, router); err != nil {
+			if known, ok := apierror.As(err); ok && known.Kind == apierror.KindNotFound {
+				continue // it was removed from the fleet, and its session ends by itself
+			}
+			return err
+		}
+	}
+	return nil
+}
 
 // heartbeatLoop runs beat immediately and then every interval until ctx ends.
 // A failed beat is logged and retried on the next tick — liveness reporting

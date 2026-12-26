@@ -153,6 +153,7 @@ type BMPListener struct {
 	sessionEvidence   chan *agentv1.BmpSessionEvidence
 	evidenceReset     chan struct{}
 	routingLossWake   chan struct{}
+	begunAnew         map[string]time.Time // routers that were asked to begin anew, by their identity
 	routingStateBytes int64
 	evidenceDrops     atomic.Uint64
 

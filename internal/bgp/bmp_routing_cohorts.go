@@ -9,6 +9,8 @@ package bgp
 import (
 	"context"
 	"math"
+	"slices"
+	"time"
 
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -173,14 +175,57 @@ func (l *BMPListener) sendRoutingCohortMessage(ctx context.Context, writer bmpRo
 	message := proto.Clone(peer.routingMessage).(*agentv1.BmpRoutingMessage)
 	state.sequence++
 	message.ConfiguredRef, message.OriginSerial, message.Generation, message.Sequence = peer.routerAgentID, peer.routerSerial, state.generation, state.sequence
-	_, err := writer.SubmitRoutingMessage(ctx, message)
+	receipt, err := writer.SubmitRoutingMessage(ctx, message)
 	if err != nil {
 		l.retireRoutingStream(ctx, writer, peer, &state)
-		l.log.Warn("bmp ordered routing evidence unavailable", "tenant_id", l.laneTenant, "agent_id", l.evidenceAgent, "rpc_code", status.Code(err).String())
+		closed := receipt.GetStatus() == "invalidated"
+		l.log.Warn("bmp ordered routing evidence unavailable", "tenant_id", l.laneTenant, "agent_id", l.evidenceAgent, "router_id", peer.routerAgentID,
+			"rpc_code", status.Code(err).String(), "record_closed", closed)
+		if closed {
+			l.beginAnew(peer)
+		}
 	}
 	if message.SourceReset && err == nil {
 		states.remove(peer)
 	} else {
 		states.put(peer, state)
 	}
+}
+
+// bmpBeginAnewEvery bounds how often a router is asked to begin anew.
+const bmpBeginAnewEvery = 10 * time.Minute
+
+// beginAnew ends the session of a router, so that it comes back and tells its whole table into a new record. The control
+// plane closes a record when somebody changes the routing context of its router, and only a whole table can begin the
+// next one: without this, no change of a path was recorded any more until somebody restarted the router's session. The raw
+// collection must not suffer from a record that cannot be, so this happens once in ten minutes at most. Only the one
+// evidence worker calls it.
+func (l *BMPListener) beginAnew(peer bmpPeerEvidence) {
+	now := l.now()
+	for router, at := range l.begunAnew {
+		if now.Sub(at) >= bmpBeginAnewEvery {
+			delete(l.begunAnew, router)
+		}
+	}
+	if _, recently := l.begunAnew[peer.routerAgentID]; recently {
+		return
+	}
+	if l.begunAnew == nil {
+		l.begunAnew = map[string]time.Time{}
+	}
+	l.begunAnew[peer.routerAgentID] = now
+	l.cancelRoutingSession(peer.sessionHandle)
+}
+
+// ConnectedRouters are the routers of a tenant whose sessions are up.
+func (l *BMPListener) ConnectedRouters(tenant string) []string {
+	l.liveMu.Lock()
+	defer l.liveMu.Unlock()
+	var out []string
+	for _, s := range l.live {
+		if s.id.TenantID == tenant && s.killReason == "" && !slices.Contains(out, s.id.AgentID) {
+			out = append(out, s.id.AgentID)
+		}
+	}
+	return out
 }

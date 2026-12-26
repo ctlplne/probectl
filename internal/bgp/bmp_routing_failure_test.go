@@ -108,6 +108,60 @@ func TestBMPRoutingEvidenceFailureKeepsRawSessionAndRetiresOnlyOwnedGenerations(
 	}
 }
 
+// closedRecordCapture is a control plane that closed a router's record, as it does when somebody binds the router to
+// another routing context.
+type closedRecordCapture struct{ routingFailureCapture }
+
+func (c *closedRecordCapture) SubmitRoutingMessage(_ context.Context, message *agentv1.BmpRoutingMessage) (*agentv1.BmpRoutingMessageReceipt, error) {
+	receipt := &agentv1.BmpRoutingMessageReceipt{Status: "invalidated", Generation: message.Generation, Sequence: message.Sequence}
+	if message.SourceReset {
+		return receipt, nil
+	}
+	return receipt, errors.New("the record is closed")
+}
+
+// No change of a path was recorded after somebody had saved a routing binding, until the listener was restarted
+// (DPR-1389). Only the router's whole table begins a new record, so the router has to come back and tell it.
+func TestARouterBeginsAnewAfterItsRecordWasClosed(t *testing.T) {
+	now := time.Now()
+	l := NewBMPListener(nil, nil, "", nil, WithBMPTenantLane("tenant-a", "lane-a"), WithBMPEntityEvidence("listener-a", &closedRecordCapture{}))
+	l.now = func() time.Time { return now }
+	say := func(router string) (ended bool) {
+		t.Helper()
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		handle := l.registerLive(&bmpLiveSession{id: bmpIdentity{TenantID: "tenant-a", AgentID: router}, cancel: cancel})
+		defer l.deregisterLive(handle)
+		if got := l.ConnectedRouters("tenant-a"); len(got) != 1 || got[0] != router || len(l.ConnectedRouters("tenant-b")) != 0 {
+			t.Errorf("connected are %q", got)
+		}
+		peer := bmpPeerEvidence{tenantID: "tenant-a", routerAgentID: router, routerSerial: "serial-a", sessionHandle: handle, observedAt: now}
+		states := routingBookForTest()
+		if !states.put(peer, bmpRoutingStreamState{generation: "generation", sequence: 7}) {
+			t.Fatal("test stream admission refused")
+		}
+		peer.routingMessage = &agentv1.BmpRoutingMessage{Message: []byte{1, 2, 3}}
+		l.routingStreamEvidence(context.Background(), peer, states)
+		if ended := ctx.Err() != nil; ended != (len(l.ConnectedRouters("tenant-a")) == 0) {
+			t.Error("a session that ends is still said to be connected")
+		}
+		return ctx.Err() != nil
+	}
+	if !say("router-a") {
+		t.Error("the router is not asked to begin anew")
+	}
+	if say("router-a") {
+		t.Error("it is asked again at once: a record that cannot be must not end the collection")
+	}
+	if !say("router-b") {
+		t.Error("another router has to wait for the first one")
+	}
+	now = now.Add(bmpBeginAnewEvery)
+	if !say("router-a") {
+		t.Error("it is never asked again")
+	}
+}
+
 func TestBMPRoutingQueueLossKeepsRawSessionAndInvalidatesBeforePendingData(t *testing.T) {
 	sink := &routingFailureCapture{}
 	l := NewBMPListener(nil, nil, "", nil, WithBMPTenantLane("tenant-a", "lane-a"), WithBMPEntityEvidence("listener-a", sink))
