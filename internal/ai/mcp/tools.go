@@ -11,7 +11,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
+	"reflect"
+	"regexp"
 	"strings"
 
 	"github.com/ctlplne/probectl/internal/auth"
@@ -117,11 +118,12 @@ func buildTools(b Backend) []Tool {
 		{
 			Name:        "get_path",
 			Permission:  permTestRead,
-			Description: "Get the most recently discovered network path to a target (hops, per-hop loss/latency, MPLS).",
-			InputSchema: json.RawMessage(`{"type":"object","properties":{"target":{"type":"string","description":"host, IP, or URL the path was measured to"}},"required":["target"],"additionalProperties":false}`),
+			Description: "Get the newest network path to a target (hops, per-hop loss/latency, MPLS), and from which other places there is one.",
+			InputSchema: json.RawMessage(`{"type":"object","properties":{"target":{"type":"string","description":"host, IP, or URL the path was measured to, or the name or id of a test"},"from":{"type":"string","description":"the name of the agent that traced it, or control plane; without it the newest path of any place"}},"required":["target"],"additionalProperties":false}`),
 			Invoke: func(ctx context.Context, p *auth.Principal, args json.RawMessage) (any, error) {
 				var a struct {
 					Target string `json:"target"`
+					From   string `json:"from"`
 				}
 				if err := decodeArgs(args, &a); err != nil {
 					return nil, err
@@ -129,7 +131,7 @@ func buildTools(b Backend) []Tool {
 				if strings.TrimSpace(a.Target) == "" {
 					return nil, argErr("target is required")
 				}
-				return b.GetPath(ctx, p, a.Target)
+				return b.GetPath(ctx, p, a.Target, a.From)
 			},
 		},
 		{
@@ -249,9 +251,31 @@ func decodeArgs(raw json.RawMessage, dst any) error {
 	decoder := json.NewDecoder(bytes.NewReader(raw))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(dst); err != nil {
-		return argErr(err.Error())
+		return argErr(whatIsWrong(err))
 	}
 	return nil
+}
+
+var unknownArgument = regexp.MustCompile(`^json: unknown field "([A-Za-z0-9_]{1,64})"$`)
+
+// whatIsWrong names the argument that cannot be read, and never repeats its value.
+func whatIsWrong(err error) string {
+	if wrongType, ok := errors.AsType[*json.UnmarshalTypeError](err); ok && wrongType.Field != "" {
+		switch wrongType.Type.Kind() {
+		case reflect.String:
+			return wrongType.Field + " must be a string"
+		case reflect.Int, reflect.Int64:
+			return wrongType.Field + " must be a whole number"
+		case reflect.Bool:
+			return wrongType.Field + " must be true or false"
+		default:
+			return wrongType.Field + " must be as the tool's schema says"
+		}
+	}
+	if found := unknownArgument.FindStringSubmatch(err.Error()); found != nil {
+		return "the tool has no argument " + found[1]
+	}
+	return "the arguments must be one JSON object that fits the tool's schema"
 }
 
 func idArg(raw json.RawMessage) (string, error) {
@@ -267,8 +291,15 @@ func idArg(raw json.RawMessage) (string, error) {
 	return a.ID, nil
 }
 
-// errArguments marks a call whose arguments the tool cannot use, so the caller
-// is told that much. The detail stays here: it can repeat a value.
+// argumentError says what is wrong with the arguments of a call, so that the caller can correct them. It names an
+// argument and never repeats a value, and it never holds what a source said.
+type argumentError string
+
+func (e argumentError) Error() string { return "invalid arguments: " + string(e) }
+
+// Is lets errors.Is find each of them.
+func (argumentError) Is(target error) bool { return target == errArguments }
+
 var errArguments = errors.New("invalid arguments")
 
-func argErr(msg string) error { return fmt.Errorf("%w: %s", errArguments, msg) }
+func argErr(msg string) error { return argumentError(msg) }

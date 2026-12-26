@@ -27,7 +27,7 @@ import (
 // with a fake backend.
 type Backend interface {
 	ListTests(ctx context.Context, p *auth.Principal) (TestsResult, error)
-	GetPath(ctx context.Context, p *auth.Principal, target string) (PathResult, error)
+	GetPath(ctx context.Context, p *auth.Principal, target, from string) (PathResult, error)
 	GetBGPEvents(ctx context.Context, p *auth.Principal, prefix string, limit int) (EventsResult, error)
 	QueryFlows(ctx context.Context, p *auth.Principal, src, dst string, limit int) (EventsResult, error)
 	GetIncident(ctx context.Context, p *auth.Principal, id string) (IncidentResult, error)

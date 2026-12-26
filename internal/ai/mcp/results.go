@@ -81,6 +81,18 @@ type PathResult struct {
 	Mode               string    `json:"mode,omitempty"`
 	DestinationReached bool      `json:"destination_reached,omitempty"`
 	Hops               []PathHop `json:"hops,omitempty"`
+	// From is the place that traced it, an agent's name or "control plane". Others are the places that have a path of
+	// their own to the target.
+	From       string     `json:"from,omitempty"`
+	ObservedAt time.Time  `json:"observed_at,omitzero"`
+	Others     []PathFrom `json:"also_from,omitempty"`
+}
+
+// PathFrom says that another place has a path to the same target.
+type PathFrom struct {
+	From               string    `json:"from"`
+	ObservedAt         time.Time `json:"observed_at"`
+	DestinationReached bool      `json:"destination_reached"`
 }
 
 // IncidentSignal is the published projection of one correlated signal.

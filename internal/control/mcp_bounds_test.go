@@ -89,7 +89,7 @@ func TestMCPReadToolsUsePerTenantFairness(t *testing.T) {
 		{
 			name: "get_path",
 			call: func() error {
-				_, err := backend.GetPath(t.Context(), tenantA, "router.example")
+				_, err := backend.GetPath(t.Context(), tenantA, "router.example", "")
 				return err
 			},
 		},
@@ -125,7 +125,7 @@ func TestMCPReadToolsUsePerTenantFairness(t *testing.T) {
 
 	// Tenant A holding its one slot must not consume tenant B's budget. This
 	// calls the real shipping GetPath backend, not the gate helper alone.
-	if _, err := backend.GetPath(t.Context(), &auth.Principal{TenantID: "tenant-b"}, "router.example"); err != nil {
+	if _, err := backend.GetPath(t.Context(), &auth.Principal{TenantID: "tenant-b"}, "router.example", ""); err != nil {
 		t.Fatalf("independent tenant B GetPath: %v", err)
 	}
 	if got := gate.SnapshotTenant(t.Context(), "tenant-a").Queries.RejectedConcurrency; got != int64(len(calls)) {

@@ -15,8 +15,8 @@ import (
 // Native refusals contain only whitelisted public codes and constant guidance.
 // Never copy dependency messages, causes, field values, SQL or private IDs.
 func nativeFailureMessage(err error) string {
-	if errors.Is(err, errArguments) {
-		return argumentsMessage
+	if said, refused := errors.AsType[argumentError](err); refused {
+		return "validation: " + string(said)
 	}
 	var domain *apierror.Error
 	if !errors.As(err, &domain) {

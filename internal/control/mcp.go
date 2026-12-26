@@ -430,45 +430,6 @@ func (b mcpBackend) ListTests(ctx context.Context, p *auth.Principal) (mcp.Tests
 	return out, nil
 }
 
-func (b mcpBackend) GetPath(ctx context.Context, p *auth.Principal, target string) (mcp.PathResult, error) {
-	release, err := b.beginQuery(ctx, p)
-	if err != nil {
-		return mcp.PathResult{}, err
-	}
-	defer release()
-
-	pth, ok, err := b.pathStore.Latest(ctx, p.TenantID, target)
-	if err != nil {
-		return mcp.PathResult{}, err
-	}
-	if !ok {
-		return mcp.PathResult{Found: false, Target: target}, nil
-	}
-	out := mcp.PathResult{
-		Found:              true,
-		Target:             pth.Target,
-		Mode:               pth.Mode,
-		DestinationReached: pth.DestinationReached,
-		Hops:               make([]mcp.PathHop, 0, len(pth.Hops)),
-	}
-	for _, h := range pth.Hops {
-		hop := mcp.PathHop{TTL: h.TTL, Nodes: make([]mcp.PathNode, 0, len(h.Nodes))}
-		for _, n := range h.Nodes {
-			hop.Nodes = append(hop.Nodes, mcp.PathNode{
-				IP:        n.IP,
-				Sent:      n.Sent,
-				Received:  n.Received,
-				LossRatio: n.LossRatio,
-				RTTAvgMs:  n.RTTAvgMs,
-				RTTMaxMs:  n.RTTMaxMs,
-				MPLS:      len(n.MPLS) > 0,
-			})
-		}
-		out.Hops = append(out.Hops, hop)
-	}
-	return out, nil
-}
-
 func (b mcpBackend) GetIncident(ctx context.Context, p *auth.Principal, id string) (mcp.IncidentResult, error) {
 	release, err := b.beginQuery(ctx, p)
 	if err != nil {
@@ -561,10 +522,6 @@ func (b mcpBackend) incident(ctx context.Context, p *auth.Principal, id string) 
 		return inTime(ctx, sc, inc)
 	})
 	return inc, err
-}
-
-func (b mcpBackend) GetBGPEvents(ctx context.Context, p *auth.Principal, prefix string, limit int) (mcp.EventsResult, error) {
-	return b.queryEvents(ctx, p, map[string]string{"type": "bgp", "prefix": prefix}, limit)
 }
 
 func (b mcpBackend) QueryFlows(ctx context.Context, p *auth.Principal, src, dst string, limit int) (mcp.EventsResult, error) {

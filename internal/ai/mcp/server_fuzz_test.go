@@ -145,7 +145,7 @@ func (b *mcpFuzzBackend) ListTests(context.Context, *auth.Principal) (TestsResul
 	return TestsResult{Tests: []TestSummary{}}, nil
 }
 
-func (b *mcpFuzzBackend) GetPath(_ context.Context, _ *auth.Principal, target string) (PathResult, error) {
+func (b *mcpFuzzBackend) GetPath(_ context.Context, _ *auth.Principal, target, _ string) (PathResult, error) {
 	b.rec()
 	return PathResult{Target: target, Hops: []PathHop{}}, nil
 }

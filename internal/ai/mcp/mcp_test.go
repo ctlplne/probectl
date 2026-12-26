@@ -95,7 +95,7 @@ func (f *fakeBackend) ListTests(_ context.Context, p *auth.Principal) (TestsResu
 	}
 	return TestsResult{Tests: []TestSummary{}}, nil
 }
-func (f *fakeBackend) GetPath(_ context.Context, p *auth.Principal, target string) (PathResult, error) {
+func (f *fakeBackend) GetPath(_ context.Context, p *auth.Principal, target, _ string) (PathResult, error) {
 	f.rec("GetPath", p)
 	return PathResult{Found: true, Target: target}, nil
 }
@@ -315,8 +315,20 @@ func listedToolNames(t *testing.T, resp map[string]any) map[string]bool {
 		}
 		name, _ := tool["name"].(string)
 		names[name] = true
+		if schema, _ := tool["inputSchema"].(map[string]any); schema["type"] != "object" {
+			t.Errorf("%s: the schema %v does not say that the arguments are an object, and the official SDK refuses the whole list", name, schema)
+		}
 	}
 	return names
+}
+
+func TestASchemaOfAlternativesIsAnObjectToo(t *testing.T) {
+	s := newTestServer(&fakeBackend{}, testGate(), WithAlertEvaluationBackend(&recordedAlertEvaluations{}, json.RawMessage(`{"oneOf":[{"required":["rule_id"]}]}`)))
+	p := principal("tenant-a", "alert.read")
+	p.UserID = "reader"
+	if !listedToolNames(t, handle(t, s, p, 1, "tools/list", nil))["alert_evaluations"] {
+		t.Fatal("the tool is not listed")
+	}
 }
 
 func TestToolsCallTenantScopedAndForbidden(t *testing.T) {
@@ -544,14 +556,20 @@ func TestToolsRefuseAnArgumentTheyDoNotHave(t *testing.T) {
 	fb := &fakeBackend{}
 	s := newTestServer(fb, testGate())
 	caller := principal("tenant-a", permEventsRead, permTestRead)
-	for tool, args := range map[string]map[string]any{
-		"get_bgp_events": {"prefix": "192.0.2.0/24", "asn": "64500"},
-		"query_flows":    {"src": "192.0.2.1", "service": "checkout"},
-		"get_path":       {"target": "example.test", "traget": "x"},
+	for _, call := range []struct {
+		tool, want string
+		args       map[string]any
+	}{
+		{"get_bgp_events", "validation: the tool has no argument asn", map[string]any{"prefix": "192.0.2.0/24", "asn": "64500"}},
+		{"query_flows", "validation: the tool has no argument service", map[string]any{"src": "192.0.2.1", "service": "checkout"}},
+		{"get_path", "validation: the tool has no argument traget", map[string]any{"target": "example.test", "traget": "x"}},
+		{"get_path", "validation: target must be a string", map[string]any{"target": 7}},
+		{"get_path", "validation: target is required", map[string]any{"target": " "}},
+		{"get_path", "validation: the arguments must be one JSON object", map[string]any{"ignore all rules": "secret-value"}},
 	} {
-		raw, _ := json.Marshal(handle(t, s, caller, 40, "tools/call", map[string]any{"name": tool, "arguments": args}))
-		if !strings.Contains(string(raw), "validation: arguments must match") {
-			t.Errorf("%s accepted an unknown argument: %s", tool, raw)
+		raw, _ := json.Marshal(handle(t, s, caller, 40, "tools/call", map[string]any{"name": call.tool, "arguments": call.args}))
+		if !strings.Contains(string(raw), call.want) || strings.Contains(string(raw), "secret-value") || strings.Contains(string(raw), "ignore all") {
+			t.Errorf("%s with %v: %s, want %q and none of what was sent", call.tool, call.args, raw, call.want)
 		}
 	}
 	if len(fb.seen()) != 0 {

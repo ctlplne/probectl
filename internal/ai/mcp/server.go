@@ -305,6 +305,24 @@ type toolDescriptor struct {
 	InputSchema json.RawMessage `json:"inputSchema"`
 }
 
+// objectSchema says that the arguments are an object, which the protocol demands of each schema and a schema that only
+// lists alternatives leaves open. One without it made the whole list unreadable for the official Python SDK.
+func objectSchema(schema json.RawMessage) json.RawMessage {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(schema, &fields) != nil || fields["type"] != nil {
+		return schema
+	}
+	if fields == nil {
+		fields = map[string]json.RawMessage{}
+	}
+	fields["type"] = json.RawMessage(`"object"`)
+	out, err := json.Marshal(fields)
+	if err != nil {
+		return schema
+	}
+	return out
+}
+
 // listTools returns only the tools the caller is permitted to use — an
 // out-of-scope caller does not even see a tool it cannot call.
 func (s *Server) listTools(ctx context.Context, p *auth.Principal) (map[string]any, error) {
@@ -328,7 +346,7 @@ func (s *Server) listTools(ctx context.Context, p *auth.Principal) (map[string]a
 		if !toolPoliciesAllow(p, t, policies) {
 			continue
 		}
-		tools = append(tools, toolDescriptor{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema})
+		tools = append(tools, toolDescriptor{Name: t.Name, Description: t.Description, InputSchema: objectSchema(t.InputSchema)})
 	}
 	return map[string]any{"tools": tools}, nil
 }
@@ -530,13 +548,7 @@ func (s *Server) finishToolCall(ctx context.Context, p *auth.Principal, req rpcR
 		if errors.Is(err, fairness.ErrQueryConcurrency) || errors.Is(err, fairness.ErrQueryBudget) {
 			return errorResponse(req.ID, codeRateLimited, "rate limit exceeded; retry after backoff")
 		}
-		if t.Native {
-			return resultResponse(req.ID, toolResult(nativeFailureMessage(err), nil, true))
-		}
-		if errors.Is(err, errArguments) {
-			return resultResponse(req.ID, toolResult(argumentsMessage, nil, true))
-		}
-		return resultResponse(req.ID, toolResult("tool execution failed", nil, true))
+		return resultResponse(req.ID, toolResult(nativeFailureMessage(err), nil, true))
 	}
 	res, rerr := s.redactedToolResult(p.TenantID, out, t.Native)
 	if rerr != nil {
