@@ -395,12 +395,14 @@ func decodeConfigYAML(raw []byte, cfg *Config) error {
 // JoinToken returns the one-time enrollment token for optional first-boot
 // enrollment, from PROBECTL_AGENT_JOIN_TOKEN (preferred) or enroll.token_file.
 // An empty string means none is configured (the agent expects a
-// pre-provisioned identity). The token is never logged.
+// pre-provisioned identity), or that the agent has joined: it needs no token
+// any more, and "probectl-agent join" has removed the file by then. The token
+// is never logged.
 func (c *Config) JoinToken() (string, error) {
 	if t := strings.TrimSpace(os.Getenv("PROBECTL_AGENT_JOIN_TOKEN")); t != "" {
 		return t, nil
 	}
-	if c.Enroll.TokenFile != "" {
+	if c.Enroll.TokenFile != "" && !identityPresent(filepath.Dir(c.TLS.CertFile)) {
 		b, err := readJoinTokenFile(c.Enroll.TokenFile)
 		if err != nil {
 			return "", fmt.Errorf("read enroll.token_file: %w", err)

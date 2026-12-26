@@ -19,6 +19,7 @@ v0.6.6 was never published ([Verifying release artifacts](ops/verify-artifacts.m
 
 | First published in | Entry | Applies when | Required by |
 | --- | --- | --- | --- |
+| v0.7.15 | [An agent that has joined starts again](#0715-an-agent-that-has-joined-starts-again) | You installed agents with the console's one command, `probectl-agent join`, since v0.7.11 | [`config.go`](../internal/agent/config.go) |
 | v0.7.15 | [One cause is one incident, and three more rules watch every tenant](#0715-one-cause-is-one-incident-and-three-more-rules-watch-every-tenant) | You have notification channels, tickets or scripts that follow [incidents](glossary.md#incident), or rules of your own for lost packets and slow answers | [`common_cause.go`](../internal/incident/common_cause.go), [`0325`](../migrations/0325_connection_alert_rules.sql) |
 | v0.7.15 | [A channel that asks for incidents hears of all of them](#0715-a-channel-that-asks-for-incidents-hears-of-all-of-them) | A notification channel of yours hears about [incidents](glossary.md#incident) | [`incident_messages.go`](../internal/store/incident_messages.go) |
 | v0.7.15 | [A rule counts measurements, not looks](#0715-a-rule-counts-measurements-not-looks) | You rely on when an [alert](glossary.md#alert) rule with `for_n` fires, also a default one | [`engine.go`](../internal/alert/engine.go) |
@@ -47,6 +48,20 @@ v0.6.6 was never published ([Verifying release artifacts](ops/verify-artifacts.m
 | v0.5.0 | [Path-discovery history](#path-discovery-history) | You cross the path-store v1 to v2 boundary | [`clickhouse.go`](../internal/store/pathstore/clickhouse.go) |
 
 Four terms recur below. A **siloed** or **hybrid** tenant keeps its data in its own database rather than in the shared pooled one ([Isolation](isolation.md#how-you-choose-a-model)). A **residency plane** is a ClickHouse server that holds data in one region ([Isolation](isolation.md#residency)). The **control login** is the ClickHouse account the [control plane](glossary.md#control-plane) uses to write and to manage schema. The **reader login** is a second, SELECT-only account. A **row policy** is a ClickHouse rule that filters every query by the tenant named in the session setting, so the reader sees only that tenant's rows.
+
+### 0.7.15: an agent that has joined starts again
+
+**Release:** v0.7.15. Evidence: [`config.go`](../internal/agent/config.go) (`JoinToken`) and [`join_test.go`](../cmd/probectl-agent/join_test.go).
+
+**Who this affects:** you installed agents with the console's one command, `probectl-agent join`, with v0.7.11 to v0.7.14.
+
+**What changed:** such an agent did not start a second time. After a restart of the computer or of the service it stopped with `read enroll.token_file: open /var/lib/probectl-agent/join-token: no such file or directory`, as it asked for the one-time token that it had used already. Now an agent that has its identity needs no token.
+
+**What to do:** update the agents before their computers restart. An agent that is off comes back with the new package, or with this on its computer:
+
+```sh
+sudo sed -i '/token_file:/d' /etc/probectl/agent.yaml && sudo systemctl restart probectl-agent
+```
 
 ### 0.7.15: one cause is one incident, and three more rules watch every tenant
 

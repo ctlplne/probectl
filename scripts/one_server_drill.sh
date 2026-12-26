@@ -86,12 +86,14 @@ token="$(docker exec probectl-control-1 /usr/local/bin/app enroll-token -tenant 
 pin="$(openssl s_client -connect "$name:443" -servername "$name" </dev/null 2>/dev/null | openssl x509 -outform der | openssl dgst -sha256 | sed 's/.*= *//')"
 docker network create probectl-drill >/dev/null
 # Another computer, as far as the server can tell: a plain Linux with the agent's program, in a network of its own.
-PROBECTL_AGENT_JOIN_TOKEN="$token" docker run -d --name drill-agent --restart unless-stopped --network probectl-drill --add-host "$name:$ip" --user 0:0 --cap-drop ALL --cap-add NET_RAW -v drill-agent:/state \
-  -v "$agent:/usr/local/bin/probectl-agent:ro" -e PROBECTL_AGENT_JOIN_TOKEN -e PROBECTL_AGENT_STATE_DIR=/state -e "PROBECTL_AGENT_ENROLL_SERVER=https://$name" -e "PROBECTL_AGENT_ENROLL_CA_PIN=$pin" \
+printf '%s\n' "$token" | docker run --rm -i -v drill-agent:/state alpine:3.22.6@sha256:5291449c3df73caf6ed85e649dec1b9e818b39a5d8c871e97afc13e9cd5e8fa8 sh -c 'umask 077; cat > /state/join-token'
+docker run -d --name drill-agent --restart unless-stopped --network probectl-drill --add-host "$name:$ip" --user 0:0 --cap-drop ALL --cap-add NET_RAW -v drill-agent:/state \
+  -v "$agent:/usr/local/bin/probectl-agent:ro" -e PROBECTL_AGENT_ENROLL_TOKEN_FILE=/state/join-token -e PROBECTL_AGENT_STATE_DIR=/state -e "PROBECTL_AGENT_ENROLL_SERVER=https://$name" -e "PROBECTL_AGENT_ENROLL_CA_PIN=$pin" \
   -e PROBECTL_AGENT_HOSTNAME=drill-agent -e PROBECTL_AGENT_ALLOW_PRIVATE_TARGETS=true \
   alpine:3.22.6@sha256:5291449c3df73caf6ed85e649dec1b9e818b39a5d8c871e97afc13e9cd5e8fa8 /usr/local/bin/probectl-agent >/dev/null
 agent_online() { cli agent list | grep -E 'drill-agent.* online' >/dev/null; }
 wait_for 90 "the agent is online" agent_online
+docker exec drill-agent rm /state/join-token # "probectl-agent join" removes it, too. From here on, each restart of the agent goes without it
 cli test create --name "Agents' door" --type tcp --target "$name:9443" --interval 10 --param allow_private_targets=true >/dev/null
 measured() { cli result latest | grep -E "^tcp .* true " >/dev/null; }
 # An agent that lost its trust in the server keeps the connection that it has, and its last result stays. So it starts

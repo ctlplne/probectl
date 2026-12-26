@@ -47,7 +47,8 @@ func joinTestHost(t *testing.T, enrolls bool) (joinHost, *[]string) {
 			return errors.New("the service cannot read the join token")
 		}
 		dir := filepath.Join(host.stateDir, "identity")
-		return errors.Join(os.MkdirAll(dir, 0o700), os.WriteFile(filepath.Join(dir, agent.IdentityCertFile), []byte("cert"), 0o600))
+		return errors.Join(os.MkdirAll(dir, 0o700), os.WriteFile(filepath.Join(dir, agent.IdentityKeyFile), []byte("key"), 0o600),
+			os.WriteFile(filepath.Join(dir, agent.IdentityCertFile), []byte("cert"), 0o600))
 	}
 	return host, &ran
 }
@@ -89,6 +90,10 @@ func TestJoinSetsUpAndStartsTheAgent(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(host.stateDir, "join-token")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("the join token is still on the disk")
+	}
+	// Then the computer restarts. Every agent that had joined this way stayed dead: it wanted the token once more.
+	if token, err := cfg.JoinToken(); token != "" || err != nil {
+		t.Fatalf("the agent does not start a second time: %q, %v", token, err)
 	}
 
 	if err := runJoin(args, strings.NewReader(joinTestToken), &out, host); err == nil || !strings.Contains(err.Error(), "joined already") {
