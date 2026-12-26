@@ -38,7 +38,7 @@ func aiAsk(cfg Config, args []string, stdout, stderr io.Writer) int {
 	query := queryFlag{}
 	fs.Var(&query, "query", i18n.T(cfg.Locale, "cli.ai.handoff.query_help", nil))
 	fs.Usage = func() {
-		fmt.Fprintln(stderr, `Usage: probectl ai ask [options] "What is wrong right now?"`)
+		fmt.Fprintln(stderr, "Usage: probectl ai ask [options] \"What is wrong right now?\"")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {

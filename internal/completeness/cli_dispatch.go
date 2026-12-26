@@ -604,18 +604,46 @@ var customCLIHandlerSpines = map[string]string{
 	handoff := fs.Bool("handoff", false, i18n.T(cfg.Locale, "cli.ai.handoff.flag_help", nil))
 	query := queryFlag{}
 	fs.Var(&query, "query", i18n.T(cfg.Locale, "cli.ai.handoff.query_help", nil))
+	fs.Usage = func() {
+		fmt.Fprintln(stderr, "Usage: probectl ai ask [options] \"What is wrong right now?\"")
+		fs.PrintDefaults()
+	}
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
+	inWords := *bodyRaw == "" && len(fs.Args()) > 0
+	if inWords {
+		if i := slices.IndexFunc(fs.Args(), func(arg string) bool {
+			return strings.HasPrefix(arg, "--")
+		}); i >= 0 {
+			fmt.Fprintf(stderr, "put %s before the question\n", fs.Args()[i])
+			return 2
+		}
+		raw, err := json.Marshal(map[string]string{"question": strings.Join(fs.Args(), " ")})
+		if err != nil {
+			return fail(stderr, err)
+		}
+		*bodyRaw, args = string(raw), nil
+	} else {
+		args = fs.Args()
+	}
 	if !*handoff {
-		if len(fs.Args()) > 0 {
-			fmt.Fprintf(stderr, "unexpected args: %s\n", strings.Join(fs.Args(), " "))
+		if len(args) > 0 {
+			fmt.Fprintf(stderr, "unexpected args: %s\n", strings.Join(args, " "))
 			return 2
 		}
 		body, err := parseBody(*bodyRaw)
 		if err != nil {
 			fmt.Fprintln(stderr, "invalid --body: "+err.Error())
 			return 2
+		}
+		if inWords && !cfg.JSON {
+			var answer ai.Answer
+			if err := newClient(cfg).do(http.MethodPost, withQueryValues("/v1/ai/ask", query), body, &answer); err != nil {
+				return fail(stderr, err)
+			}
+			printAnswer(stdout, answer)
+			return 0
 		}
 		var out any
 		if err := newClient(cfg).do(http.MethodPost, withQueryValues("/v1/ai/ask", query), body, &out); err != nil {
@@ -631,8 +659,8 @@ var customCLIHandlerSpines = map[string]string{
 		fmt.Fprintln(stderr, i18n.T(cfg.Locale, "cli.ai.handoff.query_conflict", nil))
 		return 2
 	}
-	if len(fs.Args()) > 0 {
-		fmt.Fprintln(stderr, i18n.T(cfg.Locale, "cli.ai.handoff.unexpected", map[string]string{"args": strings.Join(fs.Args(), " ")}))
+	if len(args) > 0 {
+		fmt.Fprintln(stderr, i18n.T(cfg.Locale, "cli.ai.handoff.unexpected", map[string]string{"args": strings.Join(args, " ")}))
 		return 2
 	}
 	if strings.TrimSpace(*bodyRaw) == "" {
