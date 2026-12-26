@@ -367,7 +367,8 @@ export type AlertRuleInput = Omit<
   | 'has_tag_filter'
   | 'has_dependency_policy'
   | 'has_seasonal_source'
->
+  | 'comparison'
+> & { comparison?: AlertRule['comparison'] | '' }
 
 export interface ActiveAlert {
   /** The open incident that holds it, for somebody who may read incidents. */

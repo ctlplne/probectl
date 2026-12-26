@@ -243,7 +243,8 @@ func listEnabledAlertRules(ctx context.Context, s tenancy.Scope, selection strin
 	return out, resolveSavedChannels(ctx, s, out)
 }
 
-// Update replaces an alert rule's mutable fields.
+// Update replaces an alert rule's mutable fields. The threshold says its type where it is compared: next to a whole number
+// Postgres took it for one, and an edit made 0 of a threshold of 0.05 (DPR-1429).
 func (AlertRules) Update(ctx context.Context, s tenancy.Scope, id string, in alert.Rule) (*alert.Rule, error) {
 	if err := requireSavedChannels(ctx, s, in); err != nil {
 		return nil, err
@@ -261,9 +262,9 @@ func (AlertRules) Update(ctx context.Context, s tenancy.Scope, id string, in ale
 		   updated_at=now()
 		 WHERE id = $1 AND tenant_id=$16
 		 AND (query_source IS NULL OR
-		      ($4=$17 AND $6='threshold' AND $7='gte' AND $8=1 AND $15::jsonb IS NULL))
+		      ($4=$17 AND $6='threshold' AND $7='gte' AND $8::float8=1 AND $15::jsonb IS NULL))
 		 AND (path_health_source IS NULL OR
-		      ($4=$18 AND $6='threshold' AND $7='gte' AND $8=1 AND $15::jsonb IS NULL))
+		      ($4=$18 AND $6='threshold' AND $7='gte' AND $8::float8=1 AND $15::jsonb IS NULL))
 		 AND (seasonal_source IS NULL OR ($6='baseline' AND $4=metric AND $5::jsonb=match_labels))
 		 AND ($4<>$19 OR (metric=$19 AND (NOT $3 OR seasonal_source->'config'->'flow' IS NOT NULL)))
 		 RETURNING `+alertRuleCols,

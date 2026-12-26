@@ -12,6 +12,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -28,15 +29,86 @@ func nameTargets(c *client, tests []Test) {
 	if !slices.ContainsFunc(tests, func(t Test) bool { return t.Type == testspec.AgentType }) {
 		return
 	}
-	var agents list[Agent]
-	if c.do(http.MethodGet, "/v1/agents?limit=1000", nil, &agents) != nil {
+	raw, err := c.all("/v1/agents")
+	if err != nil {
+		return
+	}
+	agents, err := decodeEach[Agent](raw)
+	if err != nil {
 		return
 	}
 	for i, t := range tests {
-		if at := slices.IndexFunc(agents.Items, func(a Agent) bool { return a.ID == t.Target }); t.Type == testspec.AgentType && at >= 0 {
-			tests[i].Target = agents.Items[at].Name
+		if at := slices.IndexFunc(agents, func(a Agent) bool { return a.ID == t.Target }); t.Type == testspec.AgentType && at >= 0 {
+			tests[i].Target = agents[at].Name
 		}
 	}
+}
+
+// all reads a list to its end, page by page.
+func (c *client) all(path string) ([]json.RawMessage, error) {
+	items := []json.RawMessage{}
+	for after := ""; ; {
+		var page struct {
+			Items []json.RawMessage `json:"items"`
+			Next  string            `json:"next_cursor"`
+		}
+		query := ""
+		if after != "" {
+			query = "?after=" + url.QueryEscape(after)
+		}
+		if err := c.do(http.MethodGet, path+query, nil, &page); err != nil {
+			return nil, err
+		}
+		items = append(items, page.Items...)
+		if page.Next == "" || page.Next == after {
+			return items, nil
+		}
+		after = page.Next
+	}
+}
+
+func decodeEach[T any](raw []json.RawMessage) ([]T, error) {
+	out := make([]T, len(raw))
+	for i := range raw {
+		if err := json.Unmarshal(raw[i], &out[i]); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// answer asks the server and prints what it says: with --json all of it, also what this version does not know.
+func answer[T any](cfg Config, c *client, method, path string, body any, stdout, stderr io.Writer, show func(io.Writer, T)) int {
+	var raw json.RawMessage
+	if err := c.do(method, path, body, &raw); err != nil {
+		return fail(stderr, err)
+	}
+	if cfg.JSON {
+		return printJSON(stdout, raw)
+	}
+	var out T
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return fail(stderr, err)
+	}
+	show(stdout, out)
+	return 0
+}
+
+// answerList is answer for a whole list.
+func answerList[T any](cfg Config, c *client, path string, stdout, stderr io.Writer, show func(io.Writer, []T)) int {
+	raw, err := c.all(path)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	if cfg.JSON {
+		return printJSON(stdout, raw)
+	}
+	out, err := decodeEach[T](raw)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	show(stdout, out)
+	return 0
 }
 
 func cmdTest(cfg Config, args []string, stdout, stderr io.Writer) int {
@@ -51,16 +123,10 @@ func cmdTest(cfg Config, args []string, stdout, stderr io.Writer) int {
 			usage(stdout, cfg.Locale)
 			return 0
 		}
-		var l list[Test]
-		if err := c.do(http.MethodGet, "/v1/tests", nil, &l); err != nil {
-			return fail(stderr, err)
-		}
-		if cfg.JSON {
-			return printJSON(stdout, l.Items)
-		}
-		nameTargets(c, l.Items)
-		printTests(stdout, l.Items)
-		return 0
+		return answerList(cfg, c, "/v1/tests", stdout, stderr, func(w io.Writer, tests []Test) {
+			nameTargets(c, tests)
+			printTests(w, tests)
+		})
 	case "get":
 		if wantsHelp(args) {
 			usage(stdout, cfg.Locale)
@@ -70,15 +136,7 @@ func cmdTest(cfg Config, args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "test get: missing <id>")
 			return 2
 		}
-		var t Test
-		if err := c.do(http.MethodGet, "/v1/tests/"+args[1], nil, &t); err != nil {
-			return fail(stderr, err)
-		}
-		if cfg.JSON {
-			return printJSON(stdout, t)
-		}
-		printTest(stdout, t)
-		return 0
+		return answer(cfg, c, http.MethodGet, "/v1/tests/"+args[1], nil, stdout, stderr, printTest)
 	case "create":
 		return testCreate(cfg, c, args[1:], stdout, stderr)
 	case "delete":
@@ -100,7 +158,7 @@ func cmdTest(cfg Config, args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "test update: missing <id>")
 			return 2
 		}
-		return runRawOperation(cfg, apiOp{Method: http.MethodPut, Path: "/v1/tests/{id}", ArgName: "id"}, args[1:], stdout, stderr)
+		return testUpdate(cfg, c, args[1:], stdout, stderr)
 	case "bundle":
 		return runRawOperation(cfg, apiOp{Method: http.MethodGet, Path: "/v1/tests/bundle"}, args[1:], stdout, stderr)
 	case "path":
@@ -169,15 +227,58 @@ func testCreate(cfg Config, c *client, args []string, stdout, stderr io.Writer) 
 		IntervalSeconds: *interval, TimeoutSeconds: *timeout,
 		Params: map[string]string(params), Enabled: !*disabled,
 	}
-	var t Test
-	if err := c.do(http.MethodPost, "/v1/tests", body, &t); err != nil {
-		return fail(stderr, err)
+	return answer(cfg, c, http.MethodPost, "/v1/tests", body, stdout, stderr, func(w io.Writer, t Test) {
+		fmt.Fprintf(w, "created test %s (%s)\n", t.ID, t.Name)
+	})
+}
+
+// testUpdate changes what the flags name, and nothing else of the test.
+func testUpdate(cfg Config, c *client, args []string, stdout, stderr io.Writer) int {
+	id := args[0]
+	if len(args) == 1 || slices.ContainsFunc(args[1:], func(a string) bool { return strings.HasPrefix(a, "--body") }) || wantsHelp(args) {
+		return runRawOperation(cfg, apiOp{Method: http.MethodPut, Path: "/v1/tests/{id}", ArgName: "id",
+			Description: "change --name, --target, --interval, --timeout, --enabled=false or --param k=v (k= takes it out), or send --body JSON; what you do not name stays as it is"}, args, stdout, stderr)
 	}
-	if cfg.JSON {
-		return printJSON(stdout, t)
+	fs := flag.NewFlagSet("test update", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	name, target := fs.String("name", "", "test name"), fs.String("target", "", "target (host:port or address)")
+	interval, timeout := fs.Int("interval", 0, "interval seconds"), fs.Int("timeout", 0, "timeout seconds")
+	enabled, params := fs.Bool("enabled", true, "whether it runs"), kvFlag{}
+	fs.Var(&params, "param", "a k=v parameter (repeatable); k= takes it out")
+	if err := fs.Parse(args[1:]); err != nil {
+		return 2
 	}
-	fmt.Fprintf(stdout, "created test %s (%s)\n", t.ID, t.Name)
-	return 0
+	if fs.NArg() > 0 {
+		fmt.Fprintf(stderr, "test update: %q is not a flag\n", fs.Arg(0))
+		return 2
+	}
+	body := map[string]any{}
+	fs.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "name":
+			body["name"] = *name
+		case "target":
+			body["target"] = *target
+		case "interval":
+			body["interval_seconds"] = *interval
+		case "timeout":
+			body["timeout_seconds"] = *timeout
+		case "enabled":
+			body["enabled"] = *enabled
+		}
+	})
+	if len(params) > 0 {
+		var t Test
+		if err := c.do(http.MethodGet, "/v1/tests/"+url.PathEscape(id), nil, &t); err != nil {
+			return fail(stderr, err)
+		}
+		all := map[string]string{}
+		maps.Copy(all, t.Params)
+		maps.Copy(all, params)
+		maps.DeleteFunc(all, func(_, value string) bool { return value == "" })
+		body["params"] = all
+	}
+	return answer(cfg, c, http.MethodPut, "/v1/tests/"+url.PathEscape(id), body, stdout, stderr, printTest)
 }
 
 func cmdAgent(cfg Config, args []string, stdout, stderr io.Writer) int {
@@ -192,15 +293,7 @@ func cmdAgent(cfg Config, args []string, stdout, stderr io.Writer) int {
 			usage(stdout, cfg.Locale)
 			return 0
 		}
-		var l list[Agent]
-		if err := c.do(http.MethodGet, "/v1/agents", nil, &l); err != nil {
-			return fail(stderr, err)
-		}
-		if cfg.JSON {
-			return printJSON(stdout, l.Items)
-		}
-		printAgents(stdout, l.Items)
-		return 0
+		return answerList(cfg, c, "/v1/agents", stdout, stderr, printAgents)
 	case "get":
 		if wantsHelp(args) {
 			usage(stdout, cfg.Locale)
@@ -210,15 +303,7 @@ func cmdAgent(cfg Config, args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintln(stderr, "agent get: missing <id>")
 			return 2
 		}
-		var a Agent
-		if err := c.do(http.MethodGet, "/v1/agents/"+args[1], nil, &a); err != nil {
-			return fail(stderr, err)
-		}
-		if cfg.JSON {
-			return printJSON(stdout, a)
-		}
-		printAgent(stdout, a)
-		return 0
+		return answer(cfg, c, http.MethodGet, "/v1/agents/"+args[1], nil, stdout, stderr, printAgent)
 	case "delete":
 		if wantsHelp(args) {
 			usage(stdout, cfg.Locale)

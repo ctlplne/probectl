@@ -225,6 +225,26 @@ export interface AlertDependencyPolicyState {
   rule_updated_at: string
 }
 
+export interface AlertEdit {
+  channels?: ChannelSpec[]
+  comparison?: "gt" | "lt" | "gte" | "lte" | "eq" | "neq" | ""
+  enabled?: boolean
+  for_n?: number
+  match?: { [key: string]: string }
+  metric?: string
+  name?: string
+  path_health_source?: AlertPathHealthSourceInput | null
+  query_source?: AlertQuerySourceInput | null
+  renotify_seconds?: number
+  seasonal_source?: AlertSeasonalSourceInput | null
+  sensitivity?: number
+  severity?: "info" | "warning" | "critical"
+  threshold?: number
+  trap?: AlertTrapMatch | null
+  type?: "threshold" | "baseline" | "trap"
+  window?: number
+}
+
 export interface AlertEvaluationExpectation {
   comparison?: "gt" | "lt" | "gte" | "lte" | "eq" | "neq"
   kind: "threshold" | "baseline"
@@ -6134,6 +6154,16 @@ export interface Test {
   updated_at: string
 }
 
+export interface TestEdit {
+  enabled?: boolean
+  interval_seconds?: number
+  name?: string
+  params?: { [key: string]: string }
+  target?: string
+  timeout_seconds?: number
+  type?: "icmp" | "tcp" | "udp" | "dns" | "http" | "browser" | "noop" | "voice" | "sip" | "agent"
+}
+
 export interface TestHealth {
   agents_degraded?: number
   agents_failing: number
@@ -6693,7 +6723,7 @@ export type GetAlertResponse = AlertRule
 
 export interface UpdateAlertRequest {
   id: string
-  body: AlertRequest
+  body: AlertEdit
 }
 
 export type UpdateAlertResponse = AlertRule
@@ -8914,7 +8944,7 @@ export type GetTestResponse = Test
 
 export interface UpdateTestRequest {
   id: string
-  body: TestRequest
+  body: TestEdit
 }
 
 export type UpdateTestResponse = Test

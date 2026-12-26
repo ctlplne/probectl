@@ -68,6 +68,31 @@ func TestAlertsCRUDAPI(t *testing.T) {
 		t.Error("secret leaked on get")
 	}
 
+	// One field changes, and the rest stays: the channel too, with its secret (DPR-1428).
+	for _, edit := range []struct {
+		body map[string]any
+		want string
+	}{
+		{map[string]any{"severity": "warning"}, `threshold probectl_probe_loss_ratio gt 0.5 warning 2 true map[] 1`},
+		{map[string]any{"threshold": 0.7, "Enabled": false}, `threshold probectl_probe_loss_ratio gt 0.7 warning 2 false map[] 1`},
+		{map[string]any{"match": map[string]string{"agent_id": "a"}, "enabled": true}, `threshold probectl_probe_loss_ratio gt 0.7 warning 2 true map[agent_id:a] 1`},
+		{map[string]any{"channels": []any{}, "match": map[string]string{}}, `threshold probectl_probe_loss_ratio gt 0.7 warning 2 true map[] 0`},
+	} {
+		rec = apiReq(t, h, http.MethodPut, "/v1/alerts/"+created.ID, "", edit.body)
+		var r alert.Rule
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%v = %d: %s", edit.body, rec.Code, rec.Body)
+		}
+		mustJSON(t, rec, &r)
+		if got := fmt.Sprintf("%s %s %s %v %s %d %t %v %d", r.Type, r.Metric, r.Comparison, r.Threshold, r.Severity, r.ForN, r.Enabled, r.Match, len(r.Channels)); got != edit.want {
+			t.Errorf("%v made it %q, want %q", edit.body, got, edit.want)
+		}
+	}
+	// Another kind of rule says all that it watches.
+	if rec = apiReq(t, h, http.MethodPut, "/v1/alerts/"+created.ID, "", map[string]any{"type": "baseline"}); rec.Code != http.StatusUnprocessableEntity {
+		t.Errorf("a baseline without its window = %d, want 422", rec.Code)
+	}
+
 	// Update to a baseline rule, disabled.
 	rec = apiReq(t, h, http.MethodPut, "/v1/alerts/"+created.ID, "", map[string]any{
 		"name": name, "metric": "probectl_probe_rtt_avg_ms", "type": "baseline",

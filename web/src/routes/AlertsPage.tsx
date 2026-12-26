@@ -281,8 +281,7 @@ function RuleForm({
   )
   const [inline, setInline] = useState((rule?.channels ?? []).filter((c) => c.type !== 'saved'))
 
-  // The form has no field for label matchers. An update replaces the whole rule, so what the
-  // form does not show is carried through unchanged.
+  // The form has no field for label matchers. It carries them through unchanged.
   const keptMatch =
     rule?.match && Object.keys(rule.match).length > 0 ? rule.match : (preset?.match ?? undefined)
   const matchWords = useMatchWords([keptMatch])
@@ -318,7 +317,8 @@ function RuleForm({
           ? {
               window: Number(windowN) || 20,
               sensitivity: Number(sensitivity) || 3,
-              ...(baselineSide ? { comparison: baselineSide } : {}),
+              // An edit keeps what it leaves out, so it says "both sides" with an empty one.
+              ...(baselineSide || rule ? { comparison: baselineSide } : {}),
             }
           : { metric: '', match: undefined, trap: trapMatch() }),
     }

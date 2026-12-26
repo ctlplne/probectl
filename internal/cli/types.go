@@ -92,11 +92,6 @@ type AgentTestSet struct {
 	InSync         bool   `json:"in_sync"`
 }
 
-// list is the standard list envelope.
-type list[T any] struct {
-	Items []T `json:"items"`
-}
-
 func buildInfo() version.Info { return version.Get() }
 
 func buildVersion() string { return buildInfo().Version }

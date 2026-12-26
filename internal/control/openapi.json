@@ -1838,7 +1838,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/TestRequest"
+                "$ref": "#/components/schemas/TestEdit"
               }
             }
           }
@@ -4115,7 +4115,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/AlertRequest"
+                "$ref": "#/components/schemas/AlertEdit"
               }
             }
           }
@@ -32074,6 +32074,59 @@
           "type"
         ]
       },
+      "TestEdit": {
+        "type": "object",
+        "description": "An edit of a synthetic test. A field that the body leaves out stays as it is. One that it names is replaced as a whole, params too.",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "icmp",
+              "tcp",
+              "udp",
+              "dns",
+              "http",
+              "browser",
+              "noop",
+              "voice",
+              "sip",
+              "agent"
+            ]
+          },
+          "target": {
+            "type": "string",
+            "description": "Required for all types except noop. An agent target is the ID of one of the tenant's own agents, which the others measure to. An http target is a full http or https URL. A tcp, udp or voice target is host:port, or a host with params.port. A sip target is a host, with a port when it is not the usual one (5060, or 5061 with params.transport tls). An icmp or dns target is one host name or IP address. For browser tests this is the start URL unless params.script supplies start_url. A target no agent could probe is refused with 422; an edit may leave one saved earlier as it is."
+          },
+          "interval_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 86400,
+            "default": 60
+          },
+          "timeout_seconds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 300,
+            "description": "How long the test waits for its answer. Left out: 10 for a web test (http), 60 for a browser test, 3 for every other."
+          },
+          "params": {
+            "type": "object",
+            "description": "Per-type string parameters. For browser tests, params.script may carry browser.Script JSON. API transaction steps use browser_driver=http and support request, capture, assert_json, assert_latency and assert_status. Configure credential aliases on the agent. When the script is omitted, the agent opens the target and expects HTTP 200.",
+            "additionalProperties": {
+              "type": "string"
+            }
+          },
+          "enabled": {
+            "type": "boolean",
+            "default": true
+          }
+        }
+      },
       "Test": {
         "type": "object",
         "description": "A stored test. Older a2a definitions may still be listed, but new a2a tests are refused; use brokered sessions instead. An agent test (type agent) names one of the tenant's agents as its target and lists the agents that probe it in params.source_agents (agent ids separated by commas, at most 20). Each source pings the target agent's advertised address and traces the route to it; with params.direction both (one source only) the target also probes the source, so the path view shows the route each way. With params.measure voice each source places a voice call instead of the pings, and the target agent answers it on the UDP port params.port (5004 by default) for as long as the test is enabled. An agent test may name only the tenant's own agents.",
@@ -34752,6 +34805,133 @@
           }
         ],
         "description": "For a saved-query rule, supply query_source instead of metric, type, comparison, threshold, match, baseline or trap fields. The server derives the Boolean predicate rule and verifies complete source cost and current authority before persistence. path_health_source selects the fixed Boolean path-error condition instead of metric/type/threshold fields and is mutually exclusive with query_source."
+      },
+      "AlertEdit": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "metric": {
+            "type": "string",
+            "description": "TSDB metric, e.g. probectl_probe_loss_ratio. Required for threshold and baseline rules; a trap rule's metric is always probectl_device_trap (set by the server)."
+          },
+          "match": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Label matchers."
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "threshold",
+              "baseline",
+              "trap"
+            ]
+          },
+          "comparison": {
+            "type": "string",
+            "enum": [
+              "gt",
+              "lt",
+              "gte",
+              "lte",
+              "eq",
+              "neq",
+              ""
+            ],
+            "description": "Empty for a baseline rule that watches both sides."
+          },
+          "threshold": {
+            "type": "number"
+          },
+          "window": {
+            "type": "integer",
+            "description": "Baseline history samples."
+          },
+          "sensitivity": {
+            "type": "number",
+            "description": "Baseline deviation in std-devs."
+          },
+          "for_n": {
+            "type": "integer",
+            "description": "Consecutive breaches before firing (debounce)."
+          },
+          "renotify_seconds": {
+            "type": "integer",
+            "description": "Re-notify cadence while firing (0 = once)."
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "info",
+              "warning",
+              "critical"
+            ]
+          },
+          "channels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChannelSpec"
+            }
+          },
+          "trap": {
+            "$ref": "#/components/schemas/AlertTrapMatch",
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Trap rules only (type trap): the trap match. Absent or null for threshold and baseline rules."
+          },
+          "query_source": {
+            "$ref": "#/components/schemas/AlertQuerySourceInput",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "path_health_source": {
+            "$ref": "#/components/schemas/AlertPathHealthSourceInput",
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "seasonal_source": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AlertSeasonalSourceInput"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Optional atomic source at creation. Use the dedicated seasonal-source operation for source changes. A saved flow source selects its baseline type and metric."
+          }
+        },
+        "anyOf": [
+          {
+            "required": [
+              "type"
+            ]
+          },
+          {
+            "required": [
+              "query_source"
+            ]
+          },
+          {
+            "required": [
+              "path_health_source"
+            ]
+          }
+        ],
+        "description": "An edit of an alert rule. A field that the body leaves out stays as it is. One that it names is replaced as a whole, match and channels too. A rule that becomes another kind of rule, or gets a source, has to say all that it watches."
       },
       "AlertTagFilterInput": {
         "type": "object",

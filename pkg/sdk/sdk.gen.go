@@ -305,6 +305,27 @@ type AlertDependencyPolicyState struct {
 	RuleUpdatedAt string                     `json:"rule_updated_at"`
 }
 
+// An edit of an alert rule. A field that the body leaves out stays as it is. One that it names is replaced as a whole, match and channels too. A rule that becomes another kind of rule, or gets a source, has to say all that it watches.
+type AlertEdit struct {
+	Channels         []ChannelSpec               `json:"channels,omitempty"`
+	Comparison       string                      `json:"comparison,omitempty"`
+	Enabled          *bool                       `json:"enabled,omitempty"`
+	ForN             int                         `json:"for_n,omitempty"`
+	Match            map[string]string           `json:"match,omitempty"`
+	Metric           string                      `json:"metric,omitempty"`
+	Name             string                      `json:"name,omitempty"`
+	PathHealthSource *AlertPathHealthSourceInput `json:"path_health_source,omitempty"`
+	QuerySource      *AlertQuerySourceInput      `json:"query_source,omitempty"`
+	RenotifySeconds  int                         `json:"renotify_seconds,omitempty"`
+	SeasonalSource   *AlertSeasonalSourceInput   `json:"seasonal_source,omitempty"`
+	Sensitivity      float64                     `json:"sensitivity,omitempty"`
+	Severity         string                      `json:"severity,omitempty"`
+	Threshold        float64                     `json:"threshold,omitempty"`
+	Trap             *AlertTrapMatch             `json:"trap,omitempty"`
+	Type             string                      `json:"type,omitempty"`
+	Window           int                         `json:"window,omitempty"`
+}
+
 type AlertEvaluationExpectation struct {
 	Comparison string                   `json:"comparison,omitempty"`
 	Kind       string                   `json:"kind"`
@@ -6348,6 +6369,17 @@ type Test struct {
 	UpdatedAt       string            `json:"updated_at"`
 }
 
+// An edit of a synthetic test. A field that the body leaves out stays as it is. One that it names is replaced as a whole, params too.
+type TestEdit struct {
+	Enabled         *bool             `json:"enabled,omitempty"`
+	IntervalSeconds int               `json:"interval_seconds,omitempty"`
+	Name            string            `json:"name,omitempty"`
+	Params          map[string]string `json:"params,omitempty"`
+	Target          string            `json:"target,omitempty"`
+	TimeoutSeconds  int               `json:"timeout_seconds,omitempty"`
+	Type            string            `json:"type,omitempty"`
+}
+
 // The test's latest result on each agent and its recent runs, from the control plane's in-memory result view (empty after a restart until results arrive). An agent counts while its newest result is no older than three rounds of the test, and than five minutes at least.
 type TestHealth struct {
 	AgentsDegraded  int              `json:"agents_degraded,omitempty"`
@@ -7600,8 +7632,8 @@ func (c *Client) GetAlert(ctx context.Context, req GetAlertRequest) (*AlertRule,
 
 // Update an alert rule
 type UpdateAlertRequest struct {
-	Id   string        `json:"-"`
-	Body *AlertRequest `json:"-"`
+	Id   string     `json:"-"`
+	Body *AlertEdit `json:"-"`
 }
 
 func (c *Client) UpdateAlert(ctx context.Context, req UpdateAlertRequest) (*AlertRule, error) {
@@ -14007,8 +14039,8 @@ func (c *Client) GetTest(ctx context.Context, req GetTestRequest) (*Test, error)
 
 // Update a test
 type UpdateTestRequest struct {
-	Id   string       `json:"-"`
-	Body *TestRequest `json:"-"`
+	Id   string    `json:"-"`
+	Body *TestEdit `json:"-"`
 }
 
 func (c *Client) UpdateTest(ctx context.Context, req UpdateTestRequest) (*Test, error) {

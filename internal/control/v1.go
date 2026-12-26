@@ -737,9 +737,19 @@ func (s *Server) testListItems(tenant string, tests []store.Test, refusals []sto
 func (s *Server) handleUpdateTest(w http.ResponseWriter, r *http.Request) error {
 	id := r.PathValue("id")
 	var req testRequest
-	if err := decodeJSON(r, &req); err != nil {
+	fields, err := decodeEdit(r, &req)
+	if err != nil {
 		return err
 	}
+	var saved *store.Test
+	if err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) (err error) {
+		saved, err = store.Tests{}.Get(ctx, sc, id)
+		return err
+	}); err != nil {
+		return err
+	}
+	partial := keepLeftOut(&req, testRequest{Name: saved.Name, Type: saved.Type, Target: saved.Target, IntervalSeconds: saved.IntervalSeconds,
+		TimeoutSeconds: saved.TimeoutSeconds, Params: saved.Params, Enabled: &saved.Enabled}, fields)
 	in, keep, err := req.toUpdate()
 	if err != nil {
 		return err
@@ -749,14 +759,14 @@ func (s *Server) handleUpdateTest(w http.ResponseWriter, r *http.Request) error 
 	}
 	var t *store.Test
 	if err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
-		if keep != nil {
-			saved, e := store.Tests{}.Get(ctx, sc, id)
-			if e != nil {
-				return e
-			}
-			if saved.Type != in.Type || saved.Target != in.Target {
-				return keep
-			}
+		now, e := store.Tests{}.Get(ctx, sc, id)
+		switch {
+		case e != nil:
+			return e
+		case partial && !now.UpdatedAt.Equal(saved.UpdatedAt):
+			return apierror.Conflict("somebody else changed this test a moment ago; look at it and send your edit again")
+		case keep != nil && (now.Type != in.Type || now.Target != in.Target):
+			return keep
 		}
 		x, e := store.Tests{}.Update(ctx, sc, id, in)
 		if e != nil {

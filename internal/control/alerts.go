@@ -74,6 +74,27 @@ type alertRequest struct {
 	approved crypto.InternalDestinations
 }
 
+// keep fills in what an edit leaves out from the saved rule. One that becomes another kind of rule, or gets another
+// source, says all about what it watches.
+func (req *alertRequest) keep(saved *alert.Rule, fields editFields) {
+	watches := []string{"comparison", "threshold", "window", "sensitivity", "trap"}
+	switch trap := string(alert.Trap); {
+	case req.QuerySource != nil || req.PathHealthSource != nil:
+		watches = append(watches, "metric", "match", "type")
+	case !fields["type"] || req.Type == string(saved.Type):
+		watches = nil
+	case req.Type == trap || string(saved.Type) == trap: // a trap has no metric, and a metric no trap
+		watches = append(watches, "metric", "match")
+	}
+	for _, field := range watches {
+		fields[field] = true
+	}
+	fields["query_source"], fields["path_health_source"], fields["seasonal_source"] = true, true, true
+	keepLeftOut(req, alertRequest{Name: saved.Name, Enabled: &saved.Enabled, Metric: saved.Metric, Match: saved.Match, Type: string(saved.Type),
+		Comparison: string(saved.Comparison), Threshold: saved.Threshold, Window: saved.Window, Sensitivity: saved.Sensitivity, ForN: saved.ForN,
+		RenotifySeconds: saved.RenotifySeconds, Severity: string(saved.Severity), Channels: saved.Channels, Trap: saved.Trap}, fields)
+}
+
 func (req alertRequest) toRule() (alert.Rule, error) {
 	if req.QuerySource != nil && req.PathHealthSource != nil ||
 		req.SeasonalSource != nil && (req.QuerySource != nil || req.PathHealthSource != nil) {
@@ -268,7 +289,8 @@ func (s *Server) handleGetAlert(w http.ResponseWriter, r *http.Request) error {
 func (s *Server) handleUpdateAlert(w http.ResponseWriter, r *http.Request) error {
 	id := r.PathValue("id")
 	var req alertRequest
-	if err := decodeJSON(r, &req); err != nil {
+	fields, err := decodeEdit(r, &req)
+	if err != nil {
 		return err
 	}
 	if req.SeasonalSource != nil {
@@ -278,17 +300,18 @@ func (s *Server) handleUpdateAlert(w http.ResponseWriter, r *http.Request) error
 	if err != nil {
 		return err
 	}
-	req.approved = approved
-	rule, err := req.toRule()
-	if err != nil {
-		return err
-	}
 	var observed *alert.Rule
 	if err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
 		var err error
 		observed, err = (store.AlertRules{}).Get(ctx, sc, id)
 		return err
 	}); err != nil {
+		return err
+	}
+	req.keep(observed, fields)
+	req.approved = approved
+	rule, err := req.toRule()
+	if err != nil {
 		return err
 	}
 	actor := auth.PrincipalFrom(r.Context())

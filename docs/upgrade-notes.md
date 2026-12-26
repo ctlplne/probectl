@@ -19,6 +19,8 @@ v0.6.6 was never published ([Verifying release artifacts](ops/verify-artifacts.m
 
 | First published in | Entry | Applies when | Required by |
 | --- | --- | --- | --- |
+| v0.7.16 | [Alert rules keep a threshold with a fraction](#0716-alert-rules-keep-a-threshold-with-a-fraction) | Somebody edited an [alert](glossary.md#alert) rule since v0.7.0 whose threshold is no whole number, such as 0.05 | [`alertrules.go`](../internal/store/alertrules.go), [`0330`](../migrations/0330_lost_packets_threshold.sql) |
+| v0.7.16 | [An edit of a test or a rule keeps what it leaves out](#0716-an-edit-of-a-test-or-a-rule-keeps-what-it-leaves-out) | A script of yours changes tests or alert rules through the [API](glossary.md#api) or the CLI, and relies on a missing field being reset | [`edit.go`](../internal/control/edit.go) |
 | v0.7.16 | [A routing alarm says when it is over](#0716-a-routing-alarm-says-when-it-is-over) | You watch prefixes, or a script of yours reads routing signals or AS-path history | [`router_watch.go`](../internal/control/router_watch.go), [`0328`](../migrations/0328_router_routes.sql) |
 | v0.7.16 | [The all-clear comes after two minutes](#0716-the-all-clear-comes-after-two-minutes) | A notification channel of yours hears about [incidents](glossary.md#incident), and a script or a pager waits for its last message | [`incident_messages.go`](../internal/store/incident_messages.go), [`0329`](../migrations/0329_incident_all_clear.sql) |
 | v0.7.16 | [A test is judged by what it measures now](#0716-a-test-is-judged-by-what-it-measures-now) | A script or a release gate reads `health.state` of a test, or `GET /v1/results/latest` | [`test_health.go`](../internal/control/test_health.go), [`resultview.go`](../internal/control/resultview.go) |
@@ -53,6 +55,26 @@ v0.6.6 was never published ([Verifying release artifacts](ops/verify-artifacts.m
 | v0.5.0 | [Path-discovery history](#path-discovery-history) | You cross the path-store v1 to v2 boundary | [`clickhouse.go`](../internal/store/pathstore/clickhouse.go) |
 
 Four terms recur below. A **siloed** or **hybrid** tenant keeps its data in its own database rather than in the shared pooled one ([Isolation](isolation.md#how-you-choose-a-model)). A **residency plane** is a ClickHouse server that holds data in one region ([Isolation](isolation.md#residency)). The **control login** is the ClickHouse account the [control plane](glossary.md#control-plane) uses to write and to manage schema. The **reader login** is a second, SELECT-only account. A **row policy** is a ClickHouse rule that filters every query by the tenant named in the session setting, so the reader sees only that tenant's rows.
+
+### 0.7.16: alert rules keep a threshold with a fraction
+
+**Release:** v0.7.16. Evidence: [`alertrules.go`](../internal/store/alertrules.go) (`Update`) and [`0330`](../migrations/0330_lost_packets_threshold.sql).
+
+**Who this affects:** somebody edited an alert rule in the console, through the API or with [Terraform](glossary.md#terraform), and its threshold is no whole number.
+
+**What changed:** each edit cut the threshold down to a whole number, without a word: 0.05 became 0, and 3.6 became 3. It did not matter what was edited. A rule that got a channel lost its fraction too. Now it stays. The upgrade gives the default rule **Packets lost** its 0.05 back where it had become 0, because nothing else makes such a rule.
+
+**After the upgrade:** open **Alerts**, look at the thresholds of the rules that you edited, and correct those that lost a part. With Terraform, `terraform plan` shows them. The default of **Poor calls** is 3.6.
+
+### 0.7.16: an edit of a test or a rule keeps what it leaves out
+
+**Release:** v0.7.16. Evidence: [`edit.go`](../internal/control/edit.go) and [`test_edit_integration_test.go`](../internal/control/test_edit_integration_test.go).
+
+**Who this affects:** a script of yours calls `PUT /v1/tests/{id}` or `PUT /v1/alerts/{id}`, or `probectl test update` and `probectl alert update`, and relies on a missing field being reset.
+
+**What changed:** a body that named only some fields reset all others. A test lost its interval and the leave to ask addresses inside a network, one that was switched off ran again, and a rule lost its channels. Now a field that the body leaves out stays as it is. One that it names is replaced as a whole, `params`, `match` and `channels` too. `probectl test update` also takes flags, such as `--interval 30`.
+
+**Before the upgrade:** if a script empties a field by leaving it out, let it send the field empty: `"params": {}`.
 
 ### 0.7.16: a routing alarm says when it is over
 

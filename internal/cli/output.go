@@ -7,6 +7,7 @@
 package cli
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -96,7 +97,7 @@ func testStatus(t Test) string {
 	status := strings.ReplaceAll(t.Health.State, "_", " ")
 	switch {
 	case t.Health.State == "failing" && t.Health.LastError != "":
-		status = "failing: " + t.Health.LastError
+		status = "failing: " + cmp.Or(t.Health.Problem, t.Health.LastError)
 	case t.Health.State == "degraded":
 		status = "poor: " + t.Health.Problem
 	}
