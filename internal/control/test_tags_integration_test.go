@@ -13,7 +13,9 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/ctlplne/probectl/internal/auth"
@@ -144,14 +146,15 @@ func TestSetTestTags(t *testing.T) {
 }
 
 // The right to tag is enough for a test that is in a network. Putting one into it, or making the
-// first, takes the right that this takes on its own.
+// first, takes the right to change tests as well, and none over agents: a pipeline has a token for
+// what it does and no more (DPR-1434).
 func TestSetTestTagsNeedsTheRightsOfEachStep(t *testing.T) {
 	srv, db := setupSessionAPI(t, auth.Identity{})
 	h := srv.Handler()
 	tenant := freshTenant(t, db, "test-tags-rights")
 	may := map[string]string{}
 	for name, perms := range map[string][]string{
-		"admin": {permTagsWrite, permAgentWrite, permTestWrite, permTestRead}, "reader": {permTagsRead, permTestRead}, "tagger": {permTagsWrite}} {
+		"admin": {permTagsWrite, permAgentWrite, permTestWrite, permTestRead}, "reader": {permTagsRead, permTestRead}, "tagger": {permTagsWrite}, "pipeline": {permTagsWrite, permTestWrite, permTestRead}} {
 		_, may[name] = directoryPrincipal(t, db, tenant, name+"@example.com", perms...)
 	}
 	newTest := func(name string) string {
@@ -171,14 +174,104 @@ func TestSetTestTagsNeedsTheRightsOfEachStep(t *testing.T) {
 	}{
 		{"reader", first, "may only look", http.StatusForbidden},
 		{"tagger", first, "may not make the tenant's first network", http.StatusForbidden},
+		{"pipeline", first, "may change tests and tags, and so make the first network", http.StatusOK},
 		{"admin", first, "may do both", http.StatusOK},
 		{"tagger", first, "may tag what is in a network", http.StatusOK},
 		{"reader", first, "may still only look", http.StatusForbidden},
 		{"tagger", second, "may not put a test into a network", http.StatusForbidden},
+		{"pipeline", second, "may change tests, and so put one into a network", http.StatusOK},
 	} {
 		rec := bearerReq(t, h, http.MethodPut, "/v1/tests/"+c.id+"/tags", tenant, may[c.who], map[string]any{"tags": map[string]string{"service": c.who}})
 		if rec.Code != c.want {
 			t.Errorf("the %s, who %s = %d, want %d: %s", c.who, c.why, rec.Code, c.want, rec.Body)
 		}
+	}
+}
+
+// Terraform tagged twenty shops at once. The first tags of a tenant make its first network, so nineteen of them were
+// refused: "entity context already exists". And a script had to ask for the tags of every test to find those of a region.
+func TestTwentyTestsAreTaggedAtOnceAndFoundByTheirTags(t *testing.T) {
+	srv, db := setupSessionAPI(t, auth.Identity{})
+	h := srv.Handler()
+	tenant, other := freshTenant(t, db, "tag-many"), freshTenant(t, db, "tag-many-b")
+	_, pipeline := directoryPrincipal(t, db, tenant, "pipeline@example.com", permTagsWrite, permTagsRead, permTestWrite, permTestRead)
+	_, reader := directoryPrincipal(t, db, tenant, "reader@example.com", permTestRead)
+	_, theirs := directoryPrincipal(t, db, other, "theirs@example.com", permTagsWrite, permTagsRead, permTestWrite, permTestRead)
+	newTest := func(tenant, token, name string) string {
+		t.Helper()
+		rec := bearerReq(t, h, http.MethodPost, "/v1/tests", tenant, token, map[string]any{"name": name, "type": "http", "target": "https://shop.example/", "interval_seconds": 60, "timeout_seconds": 5, "enabled": true})
+		var made store.Test
+		if mustJSON(t, rec, &made); rec.Code != http.StatusCreated {
+			t.Fatalf("create %s = %d: %s", name, rec.Code, rec.Body)
+		}
+		return made.ID
+	}
+	regions, ids := []string{"north", "south", "east", "west"}, make([]string, 20)
+	for i := range ids {
+		ids[i] = newTest(tenant, pipeline, fmt.Sprintf("shop-%02d", i+1))
+	}
+	answers := make([]string, len(ids))
+	var all sync.WaitGroup
+	for i, id := range ids {
+		all.Go(func() {
+			rec := bearerReq(t, h, http.MethodPut, "/v1/tests/"+id+"/tags", tenant, pipeline, map[string]any{"tags": map[string]string{"region": regions[i%4], "kind": "shop"}})
+			if rec.Code != http.StatusOK {
+				answers[i] = fmt.Sprintf("%d %s", rec.Code, rec.Body)
+			}
+		})
+	}
+	all.Wait()
+	if wrong := slices.DeleteFunc(answers, func(a string) bool { return a == "" }); len(wrong) > 0 {
+		t.Fatalf("%d of 20 were refused, the first with %s", len(wrong), wrong[0])
+	}
+	foreign := newTest(other, theirs, "their shop")
+	if rec := bearerReq(t, h, http.MethodPut, "/v1/tests/"+foreign+"/tags", other, theirs, map[string]any{"tags": map[string]string{"region": "north"}}); rec.Code != http.StatusOK {
+		t.Fatal(rec.Body)
+	}
+	list := func(token, query string, want int) (names []string, tags []string, next string) {
+		t.Helper()
+		rec := bearerReq(t, h, http.MethodGet, "/v1/tests"+query, tenant, token, nil)
+		if rec.Code != want {
+			t.Fatalf("list %s = %d, want %d: %s", query, rec.Code, want, rec.Body)
+		}
+		var page struct {
+			Items []struct {
+				Name string            `json:"name"`
+				Tags map[string]string `json:"tags"`
+			} `json:"items"`
+			Next string `json:"next_cursor"`
+		}
+		mustJSON(t, rec, &page)
+		for _, item := range page.Items {
+			names, tags = append(names, item.Name), append(tags, item.Tags["region"])
+		}
+		slices.Sort(names)
+		return names, tags, page.Next
+	}
+	north := []string{"shop-01", "shop-05", "shop-09", "shop-13", "shop-17"}
+	if names, tags, next := list(pipeline, "?tag=region:north&tag=kind:shop", http.StatusOK); !slices.Equal(names, north) || next != "" || slices.ContainsFunc(tags, func(r string) bool { return r != "north" }) {
+		t.Errorf("region north: %q with %q, next %q, want %q", names, tags, next, north)
+	}
+	var paged []string
+	for next, pages := "", 0; pages < 4; pages++ {
+		names, _, after := list(pipeline, "?limit=2&tag=region:north&after="+next, http.StatusOK)
+		if paged = append(paged, names...); after == "" {
+			break
+		}
+		next = after
+	}
+	if slices.Sort(paged); !slices.Equal(paged, north) {
+		t.Errorf("two at a time: %q, want %q", paged, north)
+	}
+	if names, _, _ := list(pipeline, "?tag=region:nowhere", http.StatusOK); len(names) != 0 {
+		t.Errorf("no region: %q", names)
+	}
+	if names, tags, _ := list(reader, "", http.StatusOK); len(names) != 20 || slices.ContainsFunc(tags, func(r string) bool { return r != "" }) {
+		t.Errorf("somebody without the right to read tags sees %d tests with %q", len(names), tags)
+	}
+	list(reader, "?tag=region:north", http.StatusForbidden)
+	list(pipeline, "?tag=north", http.StatusUnprocessableEntity)
+	if _, _, next := list(pipeline, "?limit=5000", http.StatusOK); next != "" {
+		t.Errorf("20 tests are one page of at most 1,000, next is %q", next)
 	}
 }

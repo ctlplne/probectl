@@ -48,6 +48,14 @@ func (TestTags) Place(ctx context.Context, sc tenancy.Scope, testID string) (p T
 	return TestPlace{ContextID: networks[0], Several: len(networks) > 1}, nil
 }
 
+// PlaceForFirst waits for whoever makes the tenant's first network, and then looks again.
+func (TestTags) PlaceForFirst(ctx context.Context, sc tenancy.Scope, testID string) (TestPlace, error) {
+	if _, err := sc.Q.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('first_network:' || $1, 0))`, sc.Tenant.String()); err != nil {
+		return TestPlace{}, err
+	}
+	return TestTags{}.Place(ctx, sc, testID)
+}
+
 // Bind puts the test into a network for its tags. It gives the test no say over which network the
 // hops of a path are in: that needs AssignPathTestContext, where one test speaks for a destination.
 func (TestTags) Bind(ctx context.Context, sc tenancy.Scope, testID, contextID string) error {

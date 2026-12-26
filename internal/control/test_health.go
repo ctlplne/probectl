@@ -265,4 +265,6 @@ type testListItem struct {
 	store.Test
 	RunCheck testRunCheck `json:"run_check"`
 	Health   *testHealth  `json:"health,omitempty"`
+	// Tags are there for somebody who may read tags.
+	Tags map[string]string `json:"tags,omitzero"`
 }

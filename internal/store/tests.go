@@ -123,8 +123,8 @@ func (Tests) Exists(ctx context.Context, s tenancy.Scope) (bool, error) {
 // Agents.DefaultAgentPageSize — the tests table had no LIMIT while agents did.
 const DefaultTestPageSize = 200
 
-// maxTestPageSize is the hard cap on a single tests page (SCALE-002).
-const maxTestPageSize = 1000
+// MaxTestPageSize is the hard cap on a single tests page (SCALE-002).
+const MaxTestPageSize = 1000
 
 // List returns the tenant's tests, newest first. DEPRECATED for unbounded use:
 // callers that materialize the whole set must page via ListPage/ListAll
@@ -180,7 +180,7 @@ func (Tests) Switches(ctx context.Context, s tenancy.Scope) (map[string]bool, er
 // last returned id. This is what /v1/tests and the bounded internal full-set
 // scans use so an unbounded SELECT * never lands on the hot path.
 func (Tests) ListPage(ctx context.Context, s tenancy.Scope, afterID string, limit int) ([]Test, error) {
-	if limit <= 0 || limit > maxTestPageSize {
+	if limit <= 0 || limit > MaxTestPageSize {
 		limit = DefaultTestPageSize
 	}
 	// SCALE-002: empty cursor = first page. id is a uuid PK, so we must NOT bind
@@ -218,12 +218,12 @@ func (t Tests) ListAll(ctx context.Context, s tenancy.Scope, maxRows int) ([]Tes
 	var out []Test
 	cursor := ""
 	for {
-		page, err := t.ListPage(ctx, s, cursor, maxTestPageSize)
+		page, err := t.ListPage(ctx, s, cursor, MaxTestPageSize)
 		if err != nil {
 			return nil, err
 		}
 		out = append(out, page...)
-		if len(page) < maxTestPageSize {
+		if len(page) < MaxTestPageSize {
 			break // last (partial) page
 		}
 		cursor = page[len(page)-1].ID

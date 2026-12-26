@@ -10,6 +10,7 @@ package terraformprovider
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -60,10 +61,12 @@ func New() *schema.Provider {
 			},
 		},
 		ResourcesMap: map[string]*schema.Resource{
-			"probectl_test":            resourceTest(),
-			"probectl_alert_route":     resourceAlertRoute(),
-			"probectl_provider_tenant": resourceProviderTenant(),
-			"probectl_api_resource":    resourceAPIResource(),
+			"probectl_test":                 resourceTest(),
+			"probectl_alert_route":          resourceAlertRoute(),
+			"probectl_notification_channel": resourceNotificationChannel(),
+			"probectl_maintenance_window":   resourceMaintenanceWindow(),
+			"probectl_provider_tenant":      resourceProviderTenant(),
+			"probectl_api_resource":         resourceAPIResource(),
 		},
 		DataSourcesMap: map[string]*schema.Resource{
 			"probectl_tenant":  dataSourceTenant(),
@@ -189,9 +192,12 @@ func resourceTest() *schema.Resource {
 			"type":             {Type: schema.TypeString, Required: true},
 			"target":           {Type: schema.TypeString, Optional: true},
 			"interval_seconds": {Type: schema.TypeInt, Optional: true, Default: 60},
-			"timeout_seconds":  {Type: schema.TypeInt, Optional: true, Default: 3},
-			"enabled":          {Type: schema.TypeBool, Optional: true, Default: true},
-			"params":           {Type: schema.TypeMap, Optional: true, Elem: &schema.Schema{Type: schema.TypeString}},
+			// Without one the server gives what fits the type: 10 seconds to a web page, 60 to one in a browser.
+			"timeout_seconds": {Type: schema.TypeInt, Optional: true, Computed: true},
+			"enabled":         {Type: schema.TypeBool, Optional: true, Default: true},
+			"params":          {Type: schema.TypeMap, Optional: true, Elem: &schema.Schema{Type: schema.TypeString}},
+			"tags": words("Tags such as region = \"north\", by which people, rules and scripts find the test.",
+				&schema.Schema{Type: schema.TypeMap, Optional: true, Elem: &schema.Schema{Type: schema.TypeString}}),
 		},
 	}
 }
@@ -213,7 +219,13 @@ func createTest(ctx context.Context, d *schema.ResourceData, meta any) diag.Diag
 	if _, err := meta.(*client).do(ctx, http.MethodPost, "/v1/tests", testBody(d), &out); err != nil {
 		return diag.FromErr(err)
 	}
-	return setIDFromResponse(d, out)
+	if said := setIDFromResponse(d, out); said.HasError() {
+		return said
+	}
+	if said := setTestTags(ctx, d, meta); said.HasError() {
+		return said
+	}
+	return readTest(ctx, d, meta)
 }
 
 func readTest(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -235,13 +247,16 @@ func readTest(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagno
 	if err := d.Set("params", out["params"]); err != nil {
 		return diag.FromErr(err)
 	}
-	return nil
+	return readTestTags(ctx, d, meta)
 }
 
 func updateTest(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
 	var out map[string]any
 	if _, err := meta.(*client).do(ctx, http.MethodPut, "/v1/tests/"+url.PathEscape(d.Id()), testBody(d), &out); err != nil {
 		return diag.FromErr(err)
+	}
+	if said := setTestTags(ctx, d, meta); said.HasError() {
+		return said
 	}
 	return setIDFromResponse(d, out)
 }
@@ -537,22 +552,52 @@ func providerTenantAction(action string) schema.DeleteContextFunc {
 
 func resourceAPIResource() *schema.Resource {
 	return &schema.Resource{
+		Description:   "Anything that the API can do and no other resource here covers. It cannot see what somebody changes elsewhere.",
 		CreateContext: createAPIResource,
 		ReadContext:   readAPIResource,
-		UpdateContext: createAPIResource,
+		UpdateContext: updateAPIResource,
 		DeleteContext: deleteAPIResource,
 		Schema: map[string]*schema.Schema{
-			"method":        {Type: schema.TypeString, Required: true},
-			"path":          {Type: schema.TypeString, Required: true},
-			"body":          {Type: schema.TypeString, Optional: true, Sensitive: true},
-			"id_attribute":  {Type: schema.TypeString, Optional: true, Default: "id"},
+			"method":        words("How it is made: POST, or PUT for something whose address is known.", &schema.Schema{Type: schema.TypeString, Required: true}),
+			"path":          words("The address under the server's own, such as /v1/slos/definitions.", &schema.Schema{Type: schema.TypeString, Required: true}),
+			"body":          words("The request as JSON.", &schema.Schema{Type: schema.TypeString, Optional: true, Sensitive: true}),
+			"id_attribute":  words("The field of the answer that holds the id.", &schema.Schema{Type: schema.TypeString, Optional: true, Default: "id"}),
 			"read_method":   {Type: schema.TypeString, Optional: true, Default: "GET"},
-			"read_path":     {Type: schema.TypeString, Optional: true},
+			"read_path":     words("Where it can be read, with {id}. Without it nobody looks whether it still exists.", &schema.Schema{Type: schema.TypeString, Optional: true}),
+			"update_method": words("How a changed body is sent. PUT for something that a POST made.", &schema.Schema{Type: schema.TypeString, Optional: true}),
+			"update_path":   words("Where to, with {id}. For something that a POST made it is the path with /{id}.", &schema.Schema{Type: schema.TypeString, Optional: true}),
 			"delete_method": {Type: schema.TypeString, Optional: true, Default: "DELETE"},
-			"delete_path":   {Type: schema.TypeString, Optional: true},
+			"delete_path":   words("What destroy calls, with {id}. For something that a POST made it is the path with /{id}. For anything else destroy deletes nothing on the server without it, and says so.", &schema.Schema{Type: schema.TypeString, Optional: true}),
 			"response_json": {Type: schema.TypeString, Computed: true, Sensitive: true},
 		},
 	}
+}
+
+// its is the address of the object that a POST made, or "" for anything else.
+func its(d *schema.ResourceData) string {
+	if !strings.EqualFold(d.Get("method").(string), http.MethodPost) || d.Get("id_attribute").(string) == "" {
+		return ""
+	}
+	path, _, _ := strings.Cut(d.Get("path").(string), "?")
+	return strings.TrimRight(path, "/") + "/{id}"
+}
+
+// updateAPIResource changes the object. A changed body used to be sent as a second POST, which made a second one.
+func updateAPIResource(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
+	method, path := cmp.Or(d.Get("update_method").(string), http.MethodPut), cmp.Or(d.Get("update_path").(string), its(d))
+	if path == "" {
+		return createAPIResource(ctx, d, meta) // a PUT that made it changes it too
+	}
+	body, err := parseOptionalJSON(d.Get("body").(string))
+	if err != nil {
+		return diag.FromErr(err)
+	}
+	var out map[string]any
+	if _, err := meta.(*client).do(ctx, strings.ToUpper(method), strings.ReplaceAll(path, "{id}", url.PathEscape(d.Id())), body, &out); err != nil {
+		return diag.FromErr(err)
+	}
+	raw, _ := json.Marshal(out)
+	return diag.FromErr(d.Set("response_json", string(raw)))
 }
 
 func createAPIResource(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
@@ -597,12 +642,14 @@ func readAPIResource(ctx context.Context, d *schema.ResourceData, meta any) diag
 }
 
 func deleteAPIResource(ctx context.Context, d *schema.ResourceData, meta any) diag.Diagnostics {
-	deletePath := d.Get("delete_path").(string)
+	deletePath := cmp.Or(d.Get("delete_path").(string), its(d))
 	if deletePath == "" {
 		d.SetId("")
-		return nil
+		return diag.Diagnostics{{Severity: diag.Warning, Summary: "Nothing was deleted on the server",
+			Detail: "What " + d.Get("method").(string) + " " + d.Get("path").(string) + " made is still there. Set delete_path if destroy should take it away."}}
 	}
-	if _, err := meta.(*client).do(ctx, strings.ToUpper(d.Get("delete_method").(string)), strings.ReplaceAll(deletePath, "{id}", url.PathEscape(d.Id())), nil, nil); err != nil {
+	status, err := meta.(*client).do(ctx, strings.ToUpper(d.Get("delete_method").(string)), strings.ReplaceAll(deletePath, "{id}", url.PathEscape(d.Id())), nil, nil)
+	if err != nil && status != http.StatusNotFound {
 		return diag.FromErr(err)
 	}
 	d.SetId("")

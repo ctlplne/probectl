@@ -582,26 +582,22 @@ func testInput(spec testspec.Spec) store.TestInput {
 func (s *Server) handleListTests(w http.ResponseWriter, r *http.Request) error {
 	// SCALE-002: cursor pagination (?after=<id>&limit=<n>) keeps the response
 	// bounded instead of loading the entire tests table (mirrors /v1/agents).
-	after := r.URL.Query().Get("after")
-	limit := intQuery(r, "limit", store.DefaultTestPageSize)
-	var tests []store.Test
-	var refusals []store.AgentTestRefusal
-	var tenant string
-	if err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
-		t, e := store.Tests{}.ListPage(ctx, sc, after, limit)
-		if e != nil {
-			return e
-		}
-		tests, tenant = t, sc.Tenant.String()
-		refusals, e = store.Agents{}.TestRefusals(ctx, sc)
-		return e
-	}); err != nil {
+	page := testPage{after: r.URL.Query().Get("after"), limit: min(max(intQuery(r, "limit", store.DefaultTestPageSize), 1), store.MaxTestPageSize)}
+	wanted, err := tagsWanted(r.URL.Query()["tag"])
+	if err != nil {
 		return err
 	}
-	resp := map[string]any{"items": s.testListItems(tenant, tests, refusals)}
-	// next_cursor is the last id; absent when the page wasn't full (end of set).
-	if len(tests) == limit && limit > 0 {
-		resp["next_cursor"] = tests[len(tests)-1].ID
+	if err := s.readTestPage(r, &page, wanted); err != nil {
+		return err
+	}
+	items := s.testListItems(page.tenant, page.tests, page.refusals)
+	for i := range items {
+		items[i].Tags = page.tags[items[i].ID]
+	}
+	resp := map[string]any{"items": items}
+	// next_cursor is where the next page begins; absent at the end of the set.
+	if page.more {
+		resp["next_cursor"] = page.after
 	}
 	writeJSON(w, http.StatusOK, resp)
 	return nil
@@ -621,6 +617,8 @@ type testReceipt struct {
 	// agent will run is flagged when it is saved, not discovered later.
 	RunCheck *testRunCheck `json:"run_check,omitempty"`
 	Health   *testHealth   `json:"health,omitempty"`
+	// Tags are there for somebody who may read tags.
+	Tags map[string]string `json:"tags,omitzero"`
 }
 
 type testConfigHint struct {
@@ -711,6 +709,13 @@ func (s *Server) handleGetTest(w http.ResponseWriter, r *http.Request) error {
 	receipt := newTestReceipt(t)
 	item := s.testListItems(tenant, []store.Test{*t}, refusals)[0]
 	receipt.RunCheck, receipt.Health = &item.RunCheck, item.Health
+	if p := auth.PrincipalFrom(r.Context()); p != nil && s.permitted(r.Context(), p, permTagsRead) {
+		if given, err := s.tagsOfTests(r.Context(), p, []store.Test{*t}); err != nil {
+			s.log.Warn("the tags of a test could not be read", "tenant_id", tenant, "test_id", t.ID, "error", err)
+		} else {
+			receipt.Tags = given[t.ID]
+		}
+	}
 	writeJSON(w, http.StatusOK, receipt)
 	return nil
 }

@@ -7,6 +7,7 @@
 package control
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
@@ -89,7 +90,12 @@ func (s *Server) handleSetTestTags(w http.ResponseWriter, r *http.Request) error
 			return apierror.Conflict("the test was put into another network meanwhile; try again")
 		}
 		if !now.Bound {
-			if out.ContextID, err = s.putTestIntoNetwork(ctx, sc, r, testID, place.ContextID); err != nil {
+			if place.ContextID == "" { // twenty calls at once, and each wants to make the first network
+				if now, err = (store.TestTags{}).PlaceForFirst(ctx, sc, testID); err != nil {
+					return err
+				}
+			}
+			if out.ContextID, err = s.putTestIntoNetwork(ctx, sc, r, testID, cmp.Or(place.ContextID, now.ContextID)); err != nil {
 				return err
 			}
 		}
@@ -106,8 +112,9 @@ func (s *Server) handleSetTestTags(w http.ResponseWriter, r *http.Request) error
 	return nil
 }
 
-// authorizeTestPlace settles which network the test is or goes into, and checks what each separate
-// call would: tags.write there, and agent.write to put a test into a network or to make the first.
+// authorizeTestPlace settles which network the test is or goes into, and checks the rights there: tags.write, and
+// test.write to put a test into it. Where the tenant has no network, the first is made for the test, which needs no more
+// than that: a pipeline that tags its tests need not be able to manage agents (D-646).
 func (s *Server) authorizeTestPlace(r *http.Request, tenantID string, req testTagsRequest, place store.TestPlace) (store.TestPlace, error) {
 	switch {
 	case place.Bound && req.ContextID != "" && req.ContextID != place.ContextID:
@@ -126,13 +133,14 @@ func (s *Server) authorizeTestPlace(r *http.Request, tenantID string, req testTa
 		if err != nil {
 			return place, entityAdminError(err)
 		}
-		return place, s.authorize(r.Context(), auth.PrincipalFrom(r.Context()), permAgentWrite, auth.RBACGlobal, entityContextResource(attributes))
+		return place, s.authorize(r.Context(), auth.PrincipalFrom(r.Context()), permTestWrite, auth.RBACGlobal, entityContextResource(attributes))
 	}
 	if _, err := s.authorizeTagContext(r, place.ContextID, permTagsWrite); err != nil {
 		return place, err
 	}
 	if !place.Bound {
-		return place, s.authorizeEntityWriteContext(r, place.ContextID)
+		_, err := s.authorizeTagContext(r, place.ContextID, permTestWrite)
+		return place, err
 	}
 	return place, nil
 }
