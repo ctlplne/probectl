@@ -196,7 +196,7 @@ export function DDoSAssessmentFields({
       />
       <Field
         label="Required exporter IPs"
-        hint="Optional. List up to eight comma-separated IPs. Each needs an original observation in every compared window."
+        hint="The routers at the edge of your network, up to eight, with commas between them. Without them, traffic that passes two of your routers counts twice against the minimums below. Each one needs an original observation in every compared window."
         value={exporterDraft.normalized === exporterValue ? exporterDraft.text : exporterValue}
         maxLength={350}
         onChange={(event) => {
