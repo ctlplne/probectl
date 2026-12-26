@@ -335,7 +335,7 @@ func TestWhatTheOwnRouterHearsRaisesAnAlarm(t *testing.T) {
 }
 
 // The same story from the versions that Linux distributions ship. They write their own number into each path, and the
-// older one does not say which route it uses, so nothing may be claimed about that.
+// older one does not say which route it uses, so that is claimed only where it has no choice.
 func TestOlderRoutersRaiseTheSameAlarms(t *testing.T) {
 	f := newRoleExplanationAPIFixture(t)
 	for lane, c := range []struct {
@@ -344,7 +344,7 @@ func TestOlderRoutersRaiseTheSameAlarms(t *testing.T) {
 		heard, detoured                            string
 		after                                      []string // the session with the first provider goes, and comes back
 	}{
-		{"8.4.4", 1204, 1396, 1515, 1591, 1731, 2201, "01d8a29a65b1 hears it from AS64501 (10.0.1.2), by way of AS64501 AS64900 AS64666.",
+		{"8.4.4", 1204, 1396, 1515, 1591, 1731, 2201, "01d8a29a65b1 hears it from AS64501 (10.0.1.2), by way of AS64501 AS64900 AS64666. It accepts it and has no other route to exactly this network, so its own traffic goes there.",
 			"It was AS64501 AS64900 AS64810, and is AS64501 AS64777 AS64900 AS64810 now. The other way, AS64502 AS64900 AS64810, is still there.",
 			[]string{"AS64501 AS64777 AS64900 AS64810 is gone, and AS64502 AS64900 AS64810 is left.",
 				"AS64501 AS64777 AS64900 AS64810 is new, beside AS64502 AS64900 AS64810."}},
@@ -530,8 +530,9 @@ func TestTheOwnRoutersAnswerOverTheAPI(t *testing.T) {
 			t.Errorf("%s: the other tenant is told %q", query, got)
 		}
 	}
-	if answer, _ := routes(owner, "rpki=invalid"); answer.Invalid == nil || *answer.Invalid != 1 || answer.Compared == nil || *answer.Compared < 4 {
-		t.Errorf("compared %v, invalid %v", answer.Compared, answer.Invalid)
+	if answer, _ := routes(owner, "rpki=invalid"); answer.Invalid == nil || *answer.Invalid != 1 || answer.Compared == nil || *answer.Compared < 4 || len(answer.Items) != 1 ||
+		!slices.Equal(answer.Items[0].Signed, []opendata.RPKIVRP{{Prefix: netip.MustParsePrefix("198.51.100.0/24"), MaxLength: 24, ASN: 64510}}) {
+		t.Errorf("compared %v, invalid %v: %+v", answer.Compared, answer.Invalid, answer.Items)
 	}
 	for _, query := range []string{"", "network=198.51.100.0/24&rpki=invalid", "rpki=valid", "network=our%20network", "network=fe80::1%25eth0"} {
 		call(owner, http.MethodGet, "/v1/bgp/routes?"+query, nil, http.StatusUnprocessableEntity, nil)

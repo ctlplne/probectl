@@ -63,14 +63,14 @@ On the same page, look up your own address block, such as `198.51.100.0/24`, and
 | A router has no route to it any more | At once |
 | A router reaches it another way than before | At once. This is off until you choose it. It is meant for networks of others, such as a cloud that you depend on |
 | A router lost its session with a neighbor | After a minute, for every router that is connected. It is critical when no other session is left |
-| A router does not tell its routes any more | After five minutes, if the agent beside it is still there |
+| A router does not tell its routes any more | After five minutes. It is critical when no other router and no public table watches your networks. The list says **Nobody watches it now** at once |
 | The list of signed origins is too old, so nothing is compared with it | Within ten minutes, if you asked to hear of invalid announcements |
 
 The watch also reads the public tables, if you turned them on. They come every 15 minutes. Who gets a message is a choice of its own: see [Channels](alerting.md#channels).
 
 ## 3. When the alarm comes
 
-The message names who announces which network, which router heard it from whom, and whether that router sends its own traffic there. The incident has a button, **See who announces it now**. It leads to the prefix on this page, where **As your own routers have it now** is read anew every ten seconds. So you see whether it is still so. When the announcement is gone, the incident says since when, and the last message begins with "Over:".
+The message names who announces which network, which router heard it from whom, and whether that router sends its own traffic there. An older router, such as FRRouting 8.4 of Debian 12, does not tell what it chose. If the route in question is its only one to exactly that network, its traffic goes there, and the message says that. Otherwise it says that the router does not tell. With a current list of signed origins the message also names whom they allow, and up to which length. The incident has a button, **See who announces it now**. It leads to the prefix on this page, where **As your own routers have it now** is read anew every ten seconds. So you see whether it is still so. When the announcement is gone, the incident says since when, and the last message begins with "Over:".
 
 **What to do first** is on the same page:
 
@@ -90,7 +90,19 @@ probectl does none of this for you. It never changes a route.
 - **Your own validator**, such as Routinator, rpki-client or a cache with an export in JSON. Nothing goes to the internet. Fetch the export in a timer on the server, and hand it over. A list counts for two hours after it was made, so do it every ten minutes:
 
 ```sh
-*/10 * * * * curl -fsS -o /tmp/origins.json http://validator.example.com:8080/rpki.json && /home/you/probectl-server/server.sh signed-origins /tmp/origins.json
+sudo tee /etc/systemd/system/signed-origins.service >/dev/null <<'EOF'
+[Service]
+Type=oneshot
+User=you
+ExecStart=/bin/sh -c 'curl -fsS -o /tmp/origins.json http://validator.example.com:8080/rpki.json && /home/you/probectl-server/server.sh signed-origins /tmp/origins.json'
+EOF
+sudo tee /etc/systemd/system/signed-origins.timer >/dev/null <<'EOF'
+[Timer]
+OnCalendar=*:0/10
+[Install]
+WantedBy=timers.target
+EOF
+sudo systemctl enable --now signed-origins.timer
 ```
 
 The first list restarts the server, and every other one counts within a minute. `./server.sh signed-origins off` goes back. Without `server.sh`, `PROBECTL_FLOW_ENRICH_RPKI_FILE` names the file ([Configuration](configuration.md)).

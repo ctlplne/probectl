@@ -32,6 +32,32 @@ func originVerdict(ctx context.Context, list opendata.RPKISnapshot, prefix netip
 	return verdict
 }
 
+// signedFor returns the signed route origins that an announcement breaks: whom they allow to announce the network, and up
+// to which length. It is empty for one that breaks none.
+func signedFor(ctx context.Context, list opendata.RPKISnapshot, prefix netip.Prefix, asn uint32) []opendata.RPKIVRP {
+	const budget = 1 << 20
+	verdict, covering, err := list.Validate(ctx, prefix, &asn, budget, budget)
+	if err != nil || verdict != "invalid" {
+		return nil
+	}
+	return covering
+}
+
+// signedText writes them for a person: "AS64510 up to /24, or nobody".
+func signedText(allowed []opendata.RPKIVRP) string {
+	var words []string
+	for _, a := range allowed {
+		word := fmt.Sprintf("AS%d up to /%d", a.ASN, a.MaxLength)
+		if a.ASN == 0 { // RFC 6483: a network that nobody may announce
+			word = "nobody"
+		}
+		if !slices.Contains(words, word) {
+			words = append(words, word)
+		}
+	}
+	return listed(words, maxNamed)
+}
+
 // originFindings says what is wrong with who announces a watched prefix at this point: a
 // network that is not among the expected ones, for the prefix or a part of it, and an
 // announcement that breaks the signed route origins. What was known before keeps the time it

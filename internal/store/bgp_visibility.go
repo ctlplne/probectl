@@ -51,6 +51,17 @@ type BGPVisibilityMonitor struct {
 	CreatedAt   time.Time          `json:"created_at"`
 }
 
+// Tells says whether somebody asked to hear of anything about it.
+func (m BGPVisibilityMonitor) Tells() bool {
+	return m.AlertOnPartial || m.AlertOnLoss || m.AlertOnOrigin || m.AlertOnRPKIInvalid || m.AlertOnPath
+}
+
+// SeenSince says whether a public table has been compared with the tenant's prefixes since a time.
+func (BGPVisibility) SeenSince(ctx context.Context, sc tenancy.Scope, since time.Time) (seen bool, err error) {
+	err = sc.Q.QueryRow(ctx, `SELECT EXISTS (SELECT FROM bgp_visibility_points WHERE tenant_id = $1 AND observed_at >= $2 AND availability = 'available')`, sc.Tenant.String(), since).Scan(&seen)
+	return seen, err
+}
+
 // BGPNearbyRoutes are the routes around a watched prefix and inside it, as of the last look.
 type BGPNearbyRoutes struct {
 	Larger *bgp.PublicNearbyRoute `json:"larger,omitempty"` // the smallest one around the prefix

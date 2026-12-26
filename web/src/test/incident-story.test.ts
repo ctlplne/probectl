@@ -108,6 +108,7 @@ describe('the story of an incident', () => {
       finding: 'unexpected_origin|198.51.100.0/25|64666|router/1',
       new_origin_asn: '64666',
       new_as_path: '64501,64900,64666',
+      'probectl.bgp.signed_origins': 'AS64510 up to /24',
       'probectl.bgp.visibility.monitor_id': 'm1',
     }
     const stolen = {
@@ -131,6 +132,7 @@ describe('the story of an incident', () => {
       watched: '198.51.100.0/24',
       origin: 'AS64666',
       carriers: ['AS64501', 'AS64900'],
+      signed: 'AS64510 up to /24',
     })
     expect(announcementIn(incident([alert('firing', 0)]))).toBeUndefined()
     expect(routeHref(incident([alert('firing', 0)]))).toBeUndefined()

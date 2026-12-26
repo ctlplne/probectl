@@ -504,6 +504,8 @@ export const ar: Partial<Catalog> = {
   'route.rpki.valid': 'صالح',
   'route.rpki.invalid': 'غير صالح',
   'route.rpki.not_found': 'لا توقيع',
+  'route.rpki.signed': 'موقّعة لـ {network} حتى {length}',
+  'route.rpki.nobody': 'موقّعة: لا يجوز لأحد إعلانها',
   'route.rpki.unknown': 'لم يُتحقق منه',
   'route.asOf': 'حتى {when}، كما يراها {collector}.',
   'route.finding.hijack': '{network} تعلن {prefix} على غير ما توقعت.',
@@ -594,6 +596,7 @@ export const ar: Partial<Catalog> = {
     'استُبعد {count} طريقًا. يحتفظ probectl بمليون طريق لكل جهاز، وبجميع الطرق إلى البادئات التي تراقبها.',
   'routers.unreadable': 'تعذّرت قراءة {count} رسالة.',
   'routers.neighbor.up': '{count} شبكة',
+  'routers.neighbor.then': '{count} شبكة عند آخر سماع',
   'routers.neighbor.down': 'منقطع منذ {when}',
   'routers.neighbor.unknown': 'غير معروف الآن',
   'routers.actions': 'إجراءات {router}',
@@ -624,7 +627,9 @@ export const ar: Partial<Catalog> = {
   'routers.routes.no': 'لا',
   'routers.seen.yes': 'لدى {router} طريق',
   'routers.seen.no': 'ليس لدى {router} طريق',
+  'routers.seen.silent': '{router} صامت',
   'routers.seen.unheard': 'لا يعلنها أي جار لـ {router}',
+  'route.state.blind': 'لا يراقبها أحد الآن',
   'route.state.unheard': 'لا يعلنها أحد غيرك',
   'routers.connect.frr.first': 'أولًا: الطرق التي يستخدمها جهاز التوجيه',
   'routers.connect.frr.second': 'ثم: ما يعلنه جيرانه، وأين يخبر به',
@@ -666,7 +671,11 @@ export const ar: Partial<Catalog> = {
   'route.steps.contact':
     'راسل {network} نفسها. تجد جهات الاتصال في PeeringDB وفي السجل العام لأرقام الشبكات (whois).',
   'route.steps.smaller':
-    'تفضّل أجهزة التوجيه الشبكة الأصغر، لذا تغلب {prefix} شبكتك {watched}. تستعيدها بأن تعلن الجزء نفسه بنفسك. تحقق أولًا من مصدرك الموقّع (ROA): إن لم يسمح بـ {length} أسقط الآخرون إعلانك أيضًا.',
+    'تفضّل أجهزة التوجيه الشبكة الأصغر، لذا تتغلب {prefix} على {watched} لديك. تستعيدها بإعلان الجزء نفسه بنفسك.',
+  'route.steps.signed':
+    'انظر أولًا إلى مصدرك الموقّع (ROA). فهو يسمح بـ {signed}: إن كان {length} أطول من ذلك فسيُسقط الآخرون إعلانك أيضًا.',
+  'route.steps.unsigned':
+    'انظر أولًا إلى مصدرك الموقّع (ROA): إن لم يسمح بـ {length} فسيُسقط الآخرون إعلانك أيضًا.',
   'route.steps.refuse':
     'اجعل أجهزتك ترفض شبكاتك أنت حين تأتي من الخارج، وإلا أرسلت هي أيضًا حركتك إلى هناك.',
   'planes.bgp.events.kind.lost': 'ضاعت الطريق',
@@ -956,7 +965,6 @@ export const ar: Partial<Catalog> = {
   'planes.bgp.events.rpki.unknown': 'غير معروف',
   'planes.bgp.events.asn': 'AS{asn}',
   'planes.bgp.events.originChanged': '{before} ← {now}',
-  'planes.bgp.events.notSet': 'غير محدد',
   'planes.flow.column.contributor': 'المساهم',
   'planes.flow.column.bytes': 'البايتات',
   'planes.flow.column.packets': 'الحزم',

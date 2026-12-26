@@ -40264,7 +40264,18 @@
           "next_hop": {"type": "string"},
           "since": {"type": "string", "format": "date-time", "description": "Since when it leads this way."},
           "used": {"type": "boolean", "description": "Whether the router sends its own traffic this way. Absent if it does not tell what it chose for this network."},
-          "rpki": {"type": "string", "enum": ["valid", "invalid", "not_found", "unknown"], "description": "Whether the signed route origins allow it. unknown: there is no current list to compare with."}
+          "rpki": {"type": "string", "enum": ["valid", "invalid", "not_found", "unknown"], "description": "Whether the signed route origins allow it. unknown: there is no current list to compare with."},
+          "signed": {"type": "array", "items": {"$ref": "#/components/schemas/BGPSignedOrigin"}, "description": "Only with rpki invalid: whom the signed route origins allow instead."}
+        }
+      },
+      "BGPSignedOrigin": {
+        "type": "object",
+        "description": "One signed route origin (ROA).",
+        "required": ["prefix", "max_length", "asn"],
+        "properties": {
+          "prefix": {"type": "string"},
+          "max_length": {"type": "integer", "minimum": 0, "maximum": 128, "description": "The longest part of the prefix that may be announced."},
+          "asn": {"type": "integer", "minimum": 0, "maximum": 4294967295, "description": "Who may announce it. 0: nobody."}
         }
       },
       "BGPSignedOrigins": {

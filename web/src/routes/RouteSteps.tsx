@@ -12,6 +12,7 @@ export function RouteSteps({
   watched,
   network,
   carriers,
+  signed,
 }: {
   /** What is announced: the watched prefix or a part of it. */
   prefix: string
@@ -20,6 +21,8 @@ export function RouteSteps({
   network: string
   /** The networks that passed it on, the nearest first. */
   carriers: string[]
+  /** Whom the signed route origins allow, such as "AS64510 up to /24". */
+  signed?: string
 }) {
   const { t } = useI18n()
   return (
@@ -35,7 +38,11 @@ export function RouteSteps({
         <li>{t('route.steps.contact', { network })}</li>
         {prefix !== watched ? (
           <li>
-            {t('route.steps.smaller', { prefix, watched, length: `/${prefix.split('/')[1]}` })}
+            {t('route.steps.smaller', { prefix, watched })}{' '}
+            {t(signed ? 'route.steps.signed' : 'route.steps.unsigned', {
+              signed: signed ?? '',
+              length: `/${prefix.split('/')[1]}`,
+            })}
           </li>
         ) : null}
         <li>{t('route.steps.refuse')}</li>

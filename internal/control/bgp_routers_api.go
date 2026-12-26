@@ -89,6 +89,8 @@ type bgpRoute struct {
 	// chose for this network. Some versions leave that out until the next change.
 	Used *bool  `json:"used,omitempty"`
 	RPKI string `json:"rpki"`
+	// Signed are the signed route origins that the route breaks.
+	Signed []opendata.RPKIVRP `json:"signed,omitempty"`
 }
 
 // signedOrigins says what routes are compared with.
@@ -248,7 +250,7 @@ func routesToShow(ctx context.Context, list opendata.RPKISnapshot, routes []stor
 			shown.NeighborASN = r.NeighborASN
 		}
 		if r.Origin != 0 {
-			shown.RPKI = originVerdict(ctx, list, r.Prefix, r.Origin)
+			shown.RPKI, shown.Signed = originVerdict(ctx, list, r.Prefix, r.Origin), signedFor(ctx, list, r.Prefix, r.Origin)
 		}
 		out = append(out, shown)
 	}
@@ -332,8 +334,20 @@ func (o ownRoutes) to(ctx context.Context, prefix netip.Prefix, list opendata.RP
 	return out
 }
 
-// Forget removes a router that is no more. What it found is over, because nobody can see it any more.
+// Forget removes a router that is no more.
 func (w *RouterWatch) Forget(ctx context.Context, tenant tenancy.ID, router string) error {
+	return w.forget(ctx, tenant, func(ctx context.Context, sc tenancy.Scope) ([]string, error) {
+		return []string{router}, (store.BGPRouters{}).Remove(ctx, sc, router)
+	})
+}
+
+// ForgetUnheard removes the routers beside agents that were deleted. Nobody can hear them any more.
+func (w *RouterWatch) ForgetUnheard(ctx context.Context, tenant tenancy.ID) error {
+	return w.forget(ctx, tenant, (store.BGPRouters{}).RemoveUnheard)
+}
+
+// forget ends what the routers that remove takes away have found, because nobody can see it any more.
+func (w *RouterWatch) forget(ctx context.Context, tenant tenancy.ID, remove func(context.Context, tenancy.Scope) ([]string, error)) error {
 	var told []toldIncident
 	err := w.inTenant(ctx, tenant, func(ctx context.Context, sc tenancy.Scope) error {
 		told = nil
@@ -343,7 +357,8 @@ func (w *RouterWatch) Forget(ctx context.Context, tenant tenancy.ID, router stri
 		if _, err := sc.Q.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('bgp-visibility:'||$1::text,0))`, sc.Tenant.String()); err != nil {
 			return err
 		}
-		if err := (store.BGPRouters{}).Remove(ctx, sc, router); err != nil {
+		gone, err := remove(ctx, sc)
+		if err != nil || len(gone) == 0 {
 			return err
 		}
 		monitors, err := (store.BGPVisibility{}).ListMonitors(ctx, sc)
@@ -351,7 +366,9 @@ func (w *RouterWatch) Forget(ctx context.Context, tenant tenancy.ID, router stri
 			return err
 		}
 		for _, m := range monitors {
-			left := slices.DeleteFunc(slices.Clone(m.Findings), func(f store.BGPOriginFinding) bool { return f.Collector == routerCollector(router) })
+			left := slices.DeleteFunc(slices.Clone(m.Findings), func(f store.BGPOriginFinding) bool {
+				return slices.ContainsFunc(gone, func(router string) bool { return f.Collector == routerCollector(router) })
+			})
 			if len(left) == len(m.Findings) {
 				continue
 			}
@@ -359,16 +376,17 @@ func (w *RouterWatch) Forget(ctx context.Context, tenant tenancy.ID, router stri
 				return err
 			}
 		}
-		ends, err := (store.Incidents{}).UnendedFindings(ctx, sc, routerIDAttr, router)
-		if err != nil {
-			return err
-		}
-		now := w.now().UTC()
 		var signals []incident.Signal
-		for _, end := range ends {
-			signals = append(signals, incident.Signal{TenantID: sc.Tenant.String(), Plane: "bgp", Kind: "bgp.over", Severity: incident.SeverityInfo, Ends: true,
-				Title: "The router was removed from probectl", Summary: "Nobody sees this any more.", Target: end.Target, Prefix: end.Prefix, OccurredAt: now,
-				Attributes: map[string]string{incident.FindingAttribute: end.Finding, routerIDAttr: router}})
+		for _, router := range gone {
+			ends, err := (store.Incidents{}).UnendedFindings(ctx, sc, routerIDAttr, router)
+			if err != nil {
+				return err
+			}
+			for _, end := range ends {
+				signals = append(signals, incident.Signal{TenantID: sc.Tenant.String(), Plane: "bgp", Kind: "bgp.over", Severity: incident.SeverityInfo, Ends: true,
+					Title: "The router was removed from probectl", Summary: "Nobody sees this any more.", Target: end.Target, Prefix: end.Prefix, OccurredAt: w.now().UTC(),
+					Attributes: map[string]string{incident.FindingAttribute: end.Finding, routerIDAttr: router}})
+			}
 		}
 		told, err = w.raise(ctx, sc, signals)
 		return err

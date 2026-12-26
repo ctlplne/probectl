@@ -257,7 +257,24 @@ describe('the own routers', () => {
     expect(gone).toHaveTextContent(/r-dc has none.*Nobody sees it/)
   })
 
+  // The agent beside the router was off, and the watched network still read "Fine". Nobody would have heard of a hijack.
+  test('that are silent leave nothing looking fine', async () => {
+    routers = [{ ...router, connected_at: undefined, lost_at: since, agent_online: false }]
+    watches = [{ ...watch, findings: [], routers: [{ ...watch.routers[0], connected: false }] }]
+    open()
+    const watched = await screen.findByRole('table', { name: 'Watched prefixes' })
+    expect(within(watched).getAllByRole('row')[1]).toHaveTextContent(
+      /r-dc is silent.*Nobody watches it now/,
+    )
+    expect(watched).not.toHaveTextContent('Fine')
+    const table = screen.getByRole('table', { name: 'Your routers' })
+    expect(table).toHaveTextContent(/AS64501 10\.20\.2\.1.*14 networks when last heard/)
+  })
+
   test('list what breaks the signed origins', async () => {
+    invalid = {
+      items: [{ ...stolen, signed: [{ prefix: '198.51.100.0/24', max_length: 24, asn: 64510 }] }],
+    }
     open()
     const list = await screen.findByRole('region', { name: /Routes against their signed origin/ })
     expect(
@@ -267,7 +284,7 @@ describe('the own routers', () => {
     ).toBeInTheDocument()
     const [, row] = within(list).getAllByRole('row')
     expect(row).toHaveTextContent(
-      /198\.51\.100\.0\/25.*AS64666.*Invalid.*r-dc.*AS64501 → AS64900 → AS64666.*Yes/,
+      /198\.51\.100\.0\/25.*AS64666.*Invalid.*signed for AS64510, up to \/24.*r-dc.*AS64501 → AS64900 → AS64666.*Yes/,
     )
   })
 
@@ -368,6 +385,17 @@ describe('the own routers', () => {
         lasting: true,
         over_at: '2026-12-26T04:00:00Z',
       },
+      {
+        id: 'i3',
+        incident_id: 'i3',
+        kind: 'bgp.path_change',
+        severity: 'warning',
+        title: 'The way from r-dc to 203.0.113.0/24 changed',
+        summary: 'It was AS64501, and is AS64502 now.',
+        prefix: '203.0.113.0/24',
+        occurred_at: since,
+        attributes: { collector: 'r-dc', old_way: 'AS64501', new_way: 'AS64502' },
+      },
     ]
     open('/planes/bgp?prefix=198.51.100.0%2F24')
     const answer = await screen.findByRole('region', { name: '198.51.100.0/24' })
@@ -405,9 +433,11 @@ describe('the own routers', () => {
     expect(Date.now() - until).toBeLessThan(60_000)
 
     const found = screen.getByRole('table', { name: 'BGP routing anomalies' })
-    const [, going, over] = within(found).getAllByRole('row')
+    const [, going, over, way] = within(found).getAllByRole('row')
     expect(going).toHaveTextContent(/Possible hijack.*Still so/)
     expect(over).toHaveTextContent(/Session down.*Over/)
+    expect(way).toHaveTextContent(/Another way.*It was AS64501, and is AS64502 now\./)
+    expect(way).not.toHaveTextContent('Unknown')
 
     await user.click(within(answer).getByRole('button', { name: 'Change what you are told' }))
     const dialog = await screen.findByRole('dialog', { name: 'Watch 198.51.100.0/24' })

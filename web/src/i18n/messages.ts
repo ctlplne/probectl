@@ -537,6 +537,8 @@ const en = {
   'route.rpki.valid': 'Valid',
   'route.rpki.invalid': 'Invalid',
   'route.rpki.not_found': 'Nothing signed',
+  'route.rpki.signed': 'signed for {network}, up to {length}',
+  'route.rpki.nobody': 'signed: nobody may announce it',
   'route.rpki.unknown': 'Not checked',
   'route.asOf': 'As of {when}, as {collector} sees it.',
   'route.finding.hijack': '{network} announces {prefix}, and you did not expect it.',
@@ -629,6 +631,7 @@ const en = {
     '{count} routes are left out. probectl keeps a million of each router, and all to the prefixes you watch.',
   'routers.unreadable': '{count} messages could not be read.',
   'routers.neighbor.up': '{count} networks',
+  'routers.neighbor.then': '{count} networks when last heard',
   'routers.neighbor.down': 'down since {when}',
   'routers.neighbor.unknown': 'not known now',
   'routers.actions': 'Actions for {router}',
@@ -662,7 +665,9 @@ const en = {
   'routers.routes.no': 'No',
   'routers.seen.yes': '{router} has a route',
   'routers.seen.no': '{router} has none',
+  'routers.seen.silent': '{router} is silent',
   'routers.seen.unheard': 'no neighbor of {router} announces it',
+  'route.state.blind': 'Nobody watches it now',
   'route.state.unheard': 'Nobody else announces it',
   'routers.connect.frr.first': 'First: which routes the router uses',
   'routers.connect.frr.second': 'Then: what its neighbors announce, and where to say so',
@@ -704,7 +709,11 @@ const en = {
   'route.steps.contact':
     'Write to {network} itself. Its contacts are in PeeringDB and in the public register of network numbers (whois).',
   'route.steps.smaller':
-    'Routers prefer the smaller network, so {prefix} wins over your {watched}. You win it back by announcing the same part yourself. Check your signed origin (ROA) first: if it does not allow {length}, others drop your announcement, too.',
+    'Routers prefer the smaller network, so {prefix} wins over your {watched}. You win it back by announcing the same part yourself.',
+  'route.steps.signed':
+    'Look at your signed origin (ROA) first. It allows {signed}: if {length} is longer than that, others drop your announcement, too.',
+  'route.steps.unsigned':
+    'Look at your signed origin (ROA) first: if it does not allow {length}, others drop your announcement, too.',
   'route.steps.refuse':
     'Let your own routers refuse your own networks from outside. Otherwise they send your traffic there, too.',
   'planes.bgp.events.kind.lost': 'Route lost',
@@ -999,7 +1008,6 @@ const en = {
   'planes.bgp.events.rpki.unknown': 'Unknown',
   'planes.bgp.events.asn': 'AS{asn}',
   'planes.bgp.events.originChanged': '{before} → {now}',
-  'planes.bgp.events.notSet': 'Not stated',
   'planes.flow.column.contributor': 'Contributor',
   'planes.flow.column.bytes': 'Bytes',
   'planes.flow.column.packets': 'Packets',

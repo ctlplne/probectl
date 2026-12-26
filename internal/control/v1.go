@@ -1018,6 +1018,11 @@ func (s *Server) handleDeleteAgent(w http.ResponseWriter, r *http.Request) error
 	}); err != nil {
 		return err
 	}
+	if tenant, err := s.principalTenant(r); err == nil && s.routerWatch != nil {
+		if err := s.routerWatch.ForgetUnheard(r.Context(), tenancy.ID(tenant)); err != nil { // the watch tries again
+			s.log.Warn("the routers beside a deleted agent are still listed", "tenant_id", tenant, "agent_id", id, "error", err)
+		}
+	}
 	w.WriteHeader(http.StatusNoContent)
 	return nil
 }

@@ -315,6 +315,16 @@ func (BGPRouters) List(ctx context.Context, s tenancy.Scope) ([]BGPRouter, error
 	return routers, err
 }
 
+// RemoveUnheard forgets the routers whose agent was deleted, connected or not: its feed ends with it. It returns which.
+func (BGPRouters) RemoveUnheard(ctx context.Context, s tenancy.Scope) ([]string, error) {
+	rows, err := s.Q.Query(ctx, `DELETE FROM bgp_routers r WHERE r.tenant_id = $1
+		AND NOT EXISTS (SELECT FROM agents a WHERE a.tenant_id = r.tenant_id AND a.id = r.agent_id) RETURNING r.id::text`, s.Tenant.String())
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
+}
+
 // ErrBGPRouterConnected means that a router cannot be forgotten: it would be back at its next word.
 var ErrBGPRouterConnected = errors.New("bgp router: it is connected")
 

@@ -543,6 +543,8 @@ export const es: Catalog = {
   'route.rpki.valid': 'Válido',
   'route.rpki.invalid': 'No válido',
   'route.rpki.not_found': 'Nada firmado',
+  'route.rpki.signed': 'firmado para {network}, hasta {length}',
+  'route.rpki.nobody': 'firmado: nadie puede anunciarlo',
   'route.rpki.unknown': 'Sin comprobar',
   'route.asOf': 'A fecha de {when}, según {collector}.',
   'route.finding.hijack': '{network} anuncia {prefix} y usted no lo esperaba.',
@@ -637,6 +639,7 @@ export const es: Catalog = {
     'Se dejan fuera {count} rutas. probectl guarda un millón de cada router, y todas las de los prefijos que usted vigila.',
   'routers.unreadable': 'No se pudieron leer {count} mensajes.',
   'routers.neighbor.up': '{count} redes',
+  'routers.neighbor.then': '{count} redes la última vez que se oyó',
   'routers.neighbor.down': 'caída desde {when}',
   'routers.neighbor.unknown': 'no se sabe ahora',
   'routers.actions': 'Acciones para {router}',
@@ -671,7 +674,9 @@ export const es: Catalog = {
   'routers.routes.no': 'No',
   'routers.seen.yes': '{router} tiene una ruta',
   'routers.seen.no': '{router} no tiene ninguna',
+  'routers.seen.silent': '{router} está en silencio',
   'routers.seen.unheard': 'ningún vecino de {router} lo anuncia',
+  'route.state.blind': 'Nadie lo vigila ahora',
   'route.state.unheard': 'Nadie más lo anuncia',
   'routers.connect.frr.first': 'Primero: qué rutas usa el router',
   'routers.connect.frr.second': 'Después: qué anuncian sus vecinos, y dónde decirlo',
@@ -714,7 +719,11 @@ export const es: Catalog = {
   'route.steps.contact':
     'Escriba a la propia {network}. Sus contactos están en PeeringDB y en el registro público de números de red (whois).',
   'route.steps.smaller':
-    'Los routers prefieren la red más pequeña, así que {prefix} gana a su {watched}. La recupera si usted mismo anuncia esa parte. Compruebe antes su origen firmado (ROA): si no permite {length}, los demás también descartan su anuncio.',
+    'Los routers prefieren la red más pequeña, así que {prefix} gana a su {watched}. La recupera anunciando usted mismo esa misma parte.',
+  'route.steps.signed':
+    'Mire antes su origen firmado (ROA). Permite {signed}: si {length} es más largo, otros también descartan su anuncio.',
+  'route.steps.unsigned':
+    'Mire antes su origen firmado (ROA): si no permite {length}, otros también descartan su anuncio.',
   'route.steps.refuse':
     'Haga que sus propios routers rechacen desde fuera sus propias redes. Si no, también ellos envían su tráfico allí.',
   'planes.bgp.events.kind.lost': 'Ruta perdida',
@@ -1012,7 +1021,6 @@ export const es: Catalog = {
   'planes.bgp.events.rpki.unknown': 'Desconocido',
   'planes.bgp.events.asn': 'AS{asn}',
   'planes.bgp.events.originChanged': '{before} → {now}',
-  'planes.bgp.events.notSet': 'No indicado',
   'planes.flow.column.contributor': 'Contribuidor',
   'planes.flow.column.bytes': 'Bytes',
   'planes.flow.column.packets': 'Paquetes',

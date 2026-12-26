@@ -872,20 +872,21 @@ type BGPRPKIVerdict struct {
 
 // A route that one of the tenant's own routers has.
 type BGPRoute struct {
-	Neighbor        string `json:"neighbor,omitempty"`
-	NeighborAsn     int    `json:"neighbor_asn,omitempty"`
-	NextHop         string `json:"next_hop,omitempty"`
-	Origin          int    `json:"origin"`
-	Path            []int  `json:"path"`
-	Prefix          string `json:"prefix"`
-	Router          string `json:"router"`
-	RouterConnected bool   `json:"router_connected"`
-	RouterHeardAt   string `json:"router_heard_at"`
-	RouterId        string `json:"router_id"`
-	Rpki            string `json:"rpki"`
-	Since           string `json:"since"`
-	Table           string `json:"table,omitempty"`
-	Used            *bool  `json:"used,omitempty"`
+	Neighbor        string            `json:"neighbor,omitempty"`
+	NeighborAsn     int               `json:"neighbor_asn,omitempty"`
+	NextHop         string            `json:"next_hop,omitempty"`
+	Origin          int               `json:"origin"`
+	Path            []int             `json:"path"`
+	Prefix          string            `json:"prefix"`
+	Router          string            `json:"router"`
+	RouterConnected bool              `json:"router_connected"`
+	RouterHeardAt   string            `json:"router_heard_at"`
+	RouterId        string            `json:"router_id"`
+	Rpki            string            `json:"rpki"`
+	Signed          []BGPSignedOrigin `json:"signed,omitempty"`
+	Since           string            `json:"since"`
+	Table           string            `json:"table,omitempty"`
+	Used            *bool             `json:"used,omitempty"`
 }
 
 type BGPRouteList struct {
@@ -960,6 +961,13 @@ type BGPRoutingBindingReplacement struct {
 	CollectorAgentId string              `json:"collector_agent_id"`
 	ExpectedEpoch    string              `json:"expected_epoch"`
 	SourceRef        string              `json:"source_ref"`
+}
+
+// One signed route origin (ROA).
+type BGPSignedOrigin struct {
+	Asn       int    `json:"asn"`
+	MaxLength int    `json:"max_length"`
+	Prefix    string `json:"prefix"`
 }
 
 // The list of signed route origins that routes are compared with.

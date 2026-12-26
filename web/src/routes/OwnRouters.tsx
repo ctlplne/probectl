@@ -146,7 +146,7 @@ function RouterTable({ routers }: { routers: BGPRouter[] }) {
                   .filter((neighbor) => neighbor.address)
                   .map((neighbor) => (
                     <li key={neighbor.id}>
-                      <Neighbor neighbor={neighbor} called={called} />
+                      <Neighbor neighbor={neighbor} called={called} silent={!router.connected_at} />
                     </li>
                   ))}
               </ul>
@@ -195,9 +195,12 @@ function RouterTable({ routers }: { routers: BGPRouter[] }) {
 function Neighbor({
   neighbor,
   called,
+  silent,
 }: {
   neighbor: BGPRouterNeighbor
   called: (asn: number) => string
+  /** The router does not speak now, so this is what it said last. */
+  silent: boolean
 }) {
   const { t } = useI18n()
   const who = [
@@ -210,7 +213,9 @@ function Neighbor({
       <span>{who}</span>
       {neighbor.up_since ? (
         <span className="text-caption text-muted-foreground">
-          {t('routers.neighbor.up', { count: neighbor.prefixes })}
+          {t(silent ? 'routers.neighbor.then' : 'routers.neighbor.up', {
+            count: neighbor.prefixes,
+          })}
         </span>
       ) : (
         <span className="text-caption text-destructive">
@@ -320,7 +325,13 @@ const RPKI_TONE: Record<BGPRoute['rpki'], BadgeTone> = {
 
 function RouteTable({ caption, routes }: { caption: string; routes: BGPRoute[] }) {
   const { t } = useI18n()
-  const called = useCalled(routes.flatMap((route) => [route.neighbor_asn ?? 0, ...route.path]))
+  const called = useCalled(
+    routes.flatMap((route) => [
+      route.neighbor_asn ?? 0,
+      ...route.path,
+      ...(route.signed ?? []).map((signed) => signed.asn),
+    ]),
+  )
   return (
     <Table
       caption={caption}
@@ -343,6 +354,19 @@ function RouteTable({ caption, routes }: { caption: string; routes: BGPRoute[] }
               <span className="block">
                 <Badge tone={RPKI_TONE[route.rpki]}>{t(`route.rpki.${route.rpki}`)}</Badge>
               </span>
+              {route.signed?.map((signed) => (
+                <span
+                  key={`${signed.asn}|${signed.prefix}|${signed.max_length}`}
+                  className="block text-caption text-muted-foreground"
+                >
+                  {signed.asn === 0
+                    ? t('route.rpki.nobody')
+                    : t('route.rpki.signed', {
+                        network: called(signed.asn),
+                        length: `/${signed.max_length}`,
+                      })}
+                </span>
+              ))}
             </span>
           ),
         },

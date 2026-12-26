@@ -104,6 +104,7 @@ export interface Announcement {
   watched: string
   origin: string
   carriers: string[]
+  signed?: string
 }
 
 export function announcementIn(incident: Incident): Announcement | undefined {
@@ -116,6 +117,7 @@ export function announcementIn(incident: Incident): Announcement | undefined {
     watched: signal.target || signal.prefix,
     origin: `AS${origin}`,
     carriers: [...new Set(path.filter((asn) => asn !== origin))].map((asn) => `AS${asn}`),
+    signed: signal.attributes?.['probectl.bgp.signed_origins'],
   }
 }
 

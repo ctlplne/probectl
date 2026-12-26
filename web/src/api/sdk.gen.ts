@@ -787,6 +787,7 @@ export interface BGPRoute {
   router_heard_at: string
   router_id: string
   rpki: "valid" | "invalid" | "not_found" | "unknown"
+  signed?: BGPSignedOrigin[]
   since: string
   table?: string
   used?: boolean
@@ -862,6 +863,12 @@ export interface BGPRoutingBindingReplacement {
   collector_agent_id: string
   expected_epoch: string
   source_ref: string
+}
+
+export interface BGPSignedOrigin {
+  asn: number
+  max_length: number
+  prefix: string
 }
 
 export interface BGPSignedOrigins {

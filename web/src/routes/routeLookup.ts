@@ -122,6 +122,7 @@ export type PrefixState =
   | 'few'
   | 'unmeasured'
   | 'unheard'
+  | 'blind'
   | 'fine'
 
 /** The worst thing that is true about a prefix right now, at the own routers or at a public table. */
@@ -133,6 +134,7 @@ export function prefixState(item: BGPWatchedPrefix): PrefixState {
   if (item.findings.some((finding) => finding.kind === 'no_route')) return 'gone'
   if (!item.latest) {
     if (item.routers.length === 0) return 'reading'
+    if (item.routers.every((router) => !router.connected)) return 'blind'
     if (item.routers.some((router) => router.origins.length > 0)) return 'fine'
     // A router that does not tell of its own networks may well announce it.
     return item.routers.every((router) => router.tells_own) ? 'gone' : 'unheard'

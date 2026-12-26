@@ -46,6 +46,7 @@ const TONE: Record<PrefixState, BadgeTone> = {
   few: 'warning',
   unmeasured: 'neutral',
   unheard: 'neutral',
+  blind: 'danger',
   fine: 'success',
 }
 
@@ -160,11 +161,13 @@ function PrefixTable({
                   {item.routers.map((router) => (
                     <span key={router.router_id} className="block">
                       {t(
-                        router.origins.length > 0
-                          ? 'routers.seen.yes'
-                          : router.tells_own
-                            ? 'routers.seen.no'
-                            : 'routers.seen.unheard',
+                        !router.connected
+                          ? 'routers.seen.silent'
+                          : router.origins.length > 0
+                            ? 'routers.seen.yes'
+                            : router.tells_own
+                              ? 'routers.seen.no'
+                              : 'routers.seen.unheard',
                         { router: router.router },
                       )}
                     </span>
@@ -181,7 +184,13 @@ function PrefixTable({
               const state = prefixState(item)
               return (
                 <span className="flex flex-wrap items-center gap-2">
-                  <Badge tone={state === 'gone' && !isWatched(item) ? 'neutral' : TONE[state]}>
+                  <Badge
+                    tone={
+                      (state === 'gone' || state === 'blind') && !isWatched(item)
+                        ? 'neutral'
+                        : TONE[state]
+                    }
+                  >
                     {t(`route.state.${state}`)}
                   </Badge>
                   {isWatched(item) ? null : (

@@ -305,6 +305,22 @@ func uses(routes []store.BGPRouterRoute, prefix netip.Prefix, origin uint32) (ch
 	return chosen, tells
 }
 
+// onlyWay says whether a router that does not tell its choice has nothing to choose from: it accepted the route, and
+// knows no other one for exactly this network. A route to a larger network never wins over it.
+func onlyWay(routes []store.BGPRouterRoute, prefix netip.Prefix, origin uint32) bool {
+	accepted := false
+	for _, r := range routes {
+		if r.Prefix != prefix {
+			continue
+		}
+		if r.Origin != origin {
+			return false
+		}
+		accepted = accepted || r.View == store.RouteAccepted
+	}
+	return accepted
+}
+
 // hears says from whom a router has a route, and whether it uses it.
 func (l routerLook) hears(prefix netip.Prefix, origin uint32) string {
 	var from []string
@@ -324,6 +340,10 @@ func (l routerLook) hears(prefix netip.Prefix, origin uint32) string {
 			said += ", and sends its own traffic there"
 		case tells:
 			said += ", and does not use it"
+		case onlyWay(l.after, prefix, origin):
+			said += ". It accepts it and has no other route to exactly this network, so its own traffic goes there"
+		default:
+			said += ". It does not say whether it uses it"
 		}
 	}
 	return said + "."
@@ -369,6 +389,10 @@ func (l routerLook) signal(ctx context.Context, f store.BGPOriginFinding) incide
 		out.Title += " against its signed route origins (RPKI invalid)"
 	case verdict == "invalid":
 		out.Summary += " It also breaks the signed route origins (RPKI invalid)."
+	}
+	if allowed := signedFor(ctx, l.list, f.Prefix, f.ASN); len(allowed) > 0 {
+		out.Summary += " They allow " + signedText(allowed) + "."
+		out.Attributes["probectl.bgp.signed_origins"] = signedText(allowed)
 	}
 	return out
 }

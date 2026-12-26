@@ -61,7 +61,7 @@ func (w *RouterWatch) round(ctx context.Context, again bool) error {
 		}
 		err := w.lookAfter(ctx, tenancy.ID(tenant.ID), again)
 		if again {
-			err = errors.Join(err, w.lookAtList(ctx, tenancy.ID(tenant.ID)))
+			err = errors.Join(err, w.ForgetUnheard(ctx, tenancy.ID(tenant.ID)), w.lookAtList(ctx, tenancy.ID(tenant.ID)))
 		}
 		if err != nil {
 			failed = errors.Join(failed, fmt.Errorf("tenant %s: %w", tenant.ID, err))
@@ -84,8 +84,12 @@ func (w *RouterWatch) lookAfter(ctx context.Context, tenant tenancy.ID, again bo
 		}
 		var signals []incident.Signal
 		tell := store.BGPRouterTold{Routers: map[string]bool{}, Neighbors: map[string]map[int32]bool{}}
+		blind, err := w.blind(ctx, sc, routers, now)
+		if err != nil {
+			return err
+		}
 		for _, r := range routers {
-			signals = append(signals, silence(sc.Tenant, r, now, tell)...)
+			signals = append(signals, silence(sc.Tenant, r, now, blind, tell)...)
 		}
 		if told, err = w.raise(ctx, sc, signals); err != nil {
 			return err
@@ -100,6 +104,19 @@ func (w *RouterWatch) lookAfter(ctx context.Context, tenant tenancy.ID, again bo
 		return w.Look(ctx, tenant, "")
 	}
 	return nil
+}
+
+// blind says whether somebody asked to hear about a network, and no router and no public table is left to watch it.
+func (w *RouterWatch) blind(ctx context.Context, sc tenancy.Scope, routers []store.BGPWatchedRouter, now time.Time) (bool, error) {
+	if slices.ContainsFunc(routers, func(r store.BGPWatchedRouter) bool { return r.ConnectedAt != nil }) {
+		return false, nil
+	}
+	monitors, err := (store.BGPVisibility{}).ListMonitors(ctx, sc)
+	if err != nil || !slices.ContainsFunc(monitors, store.BGPVisibilityMonitor.Tells) {
+		return false, err
+	}
+	seen, err := (store.BGPVisibility{}).SeenSince(ctx, sc, now.Add(-time.Hour))
+	return !seen, err
 }
 
 const (
@@ -213,8 +230,8 @@ func (w *watching) only(ctx context.Context, sc tenancy.Scope, router store.BGPR
 }
 
 // silence says which routers and neighbors have been gone for long enough to tell, and which are back. It notes in told
-// what it says.
-func silence(tenant tenancy.ID, r store.BGPWatchedRouter, now time.Time, told store.BGPRouterTold) []incident.Signal {
+// what it says. blind says that no router is left to watch the networks that somebody asked about.
+func silence(tenant tenancy.ID, r store.BGPWatchedRouter, now time.Time, blind bool, told store.BGPRouterTold) []incident.Signal {
 	var out []incident.Signal
 	told.Neighbors[r.ID] = map[int32]bool{}
 	signal := func(kind, finding, target, title, summary string, severity incident.Severity, ends bool) {
@@ -229,10 +246,17 @@ func silence(tenant tenancy.ID, r store.BGPWatchedRouter, now time.Time, told st
 	case r.LossTold && r.ConnectedAt != nil:
 		told.Routers[r.ID] = false
 		signal("", lost, r.Name, r.Name+" tells its routes again", "The watch over your networks sees them again.", "", true)
-	case !r.LossTold && r.ConnectedAt == nil && r.LostAt != nil && now.Sub(*r.LostAt) >= routerLostFor && r.AgentOnline:
+	case !r.LossTold && r.ConnectedAt == nil && r.LostAt != nil && now.Sub(*r.LostAt) >= routerLostFor:
 		told.Routers[r.ID] = true
-		signal("bgp.feed_lost", lost, r.Name, r.Name+" does not tell its routes any more", fmt.Sprintf("Since %s nobody knows which routes it has, so the watch over your networks is blind there. "+
-			"The agent %s beside it is online: look at the router first.", r.LostAt.UTC().Format("2 January, 15:04 MST"), r.Agent), incident.SeverityWarning, false)
+		severity, what, first := incident.SeverityWarning, "the watch over your networks is blind there", "The agent "+r.Agent+" beside it is online: look at the router first."
+		if blind {
+			severity, what = incident.SeverityCritical, "nobody watches your networks now, and somebody else's announcement would raise no alarm"
+		}
+		if !r.AgentOnline {
+			first = "The agent " + r.Agent + " beside it is offline: look at that first."
+		}
+		signal("bgp.feed_lost", lost, r.Name, r.Name+" does not tell its routes any more", fmt.Sprintf("Since %s nobody knows which routes it has, so %s. %s",
+			r.LostAt.UTC().Format("2 January, 15:04 MST"), what, first), severity, false)
 	}
 	up := 0
 	for _, n := range r.Neighbors {

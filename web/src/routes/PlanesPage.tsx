@@ -592,7 +592,10 @@ function BGPEventsCard({
 }) {
   const { t } = useI18n()
   const asn = (a: string) => t('planes.bgp.events.asn', { asn: a })
-  const none = t('planes.bgp.events.notSet')
+  const none = '—'
+  // A session that ended, or another way to a network, has no announcement to describe.
+  const announced = (e: BgpEvent) =>
+    Boolean(e.attributes?.new_origin_asn || e.attributes?.rpki_status)
   const rows = events.map((e, index) => ({ ...e, rowID: `${e.id}-${index}` }))
   const columns: Column<(typeof rows)[number]>[] = [
     {
@@ -626,7 +629,7 @@ function BGPEventsCard({
     {
       key: 'path',
       header: t('planes.bgp.events.column.path'),
-      render: (e) => e.attributes?.new_as_path?.split(',').join(' ') || none,
+      render: (e) => e.attributes?.new_as_path?.split(',').join(' ') || e.summary || none,
     },
     {
       key: 'source',
@@ -638,7 +641,8 @@ function BGPEventsCard({
       header: t('planes.bgp.events.column.rpki'),
       render: (e) => {
         const key = BGP_RPKI_STATUS[e.attributes?.rpki_status ?? '']
-        return key ? t(key) : t('planes.bgp.events.rpki.unknown')
+        if (key) return t(key)
+        return announced(e) ? t('planes.bgp.events.rpki.unknown') : none
       },
     },
     {
