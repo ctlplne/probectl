@@ -11,6 +11,7 @@ package control
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -18,7 +19,9 @@ import (
 	"time"
 
 	"github.com/ctlplne/probectl/internal/alert"
+	"github.com/ctlplne/probectl/internal/auth"
 	"github.com/ctlplne/probectl/internal/cost"
+	"github.com/ctlplne/probectl/internal/crypto"
 	"github.com/ctlplne/probectl/internal/incident"
 	"github.com/ctlplne/probectl/internal/slo"
 	"github.com/ctlplne/probectl/internal/store"
@@ -62,7 +65,7 @@ func TestAChannelGetsASummaryOfItsOwnNetwork(t *testing.T) {
 	const slack = "https://hooks.example.com/services/T0/B0/"
 	now := time.Now()
 	names := map[string]string{f.tenants[0]: "north", f.tenants[1]: "south"}
-	goals := slo.NewEngine(nil)
+	goals := slo.NewEngine(nil).WithClock(func() time.Time { return now })
 	f.server.WithSLO(goals)
 	for tenant, name := range names {
 		goals.SetTenantDefinitions(tenant, []slo.SLO{summaryGoal(t, name+"-goal", "One miss costs the "+name+" customer a day."), summaryGoal(t, name+"-kept", "never told")})
@@ -244,4 +247,53 @@ func TestAChannelGetsASummaryOfItsOwnNetwork(t *testing.T) {
 		}
 		return err
 	})
+}
+
+// A token for Terraform writes alerts and reads no traffic. It must not get the traffic by giving a channel of its own a
+// summary, which is read with the rights of the person behind the token, nor by leading somebody's summary elsewhere.
+func TestAChannelGetsNoMoreThanTheTokenThatSavesIt(t *testing.T) {
+	f := newRoleExplanationAPIFixture(t)
+	f.server.WithAlertChannelDeps(alert.ChannelDeps{HTTPClient: &chatService{sent: map[string][]string{}}})
+	socket := httptest.NewTLSServer(f.server.Handler())
+	t.Cleanup(socket.Close)
+	tenant := f.tenants[0]
+	f.in(tenant, func(ctx context.Context, sc tenancy.Scope) error {
+		for _, permission := range append([]string{permAlertRead, permAlertWrite}, summaryPermissions...) {
+			if err := (store.Roles{}).AddPermission(ctx, sc, f.roles[tenant], permission); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	with := func(scopes ...string) func(method, path string, body map[string]any, want int) string {
+		token, err := auth.RandomToken()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := store.NewMCPTokens(f.pool).CreateWithLifetime(t.Context(), tenant, f.users[tenant], "narrow", crypto.Hash([]byte(token)), time.Now().Add(time.Hour), scopes); err != nil {
+			t.Fatal(err)
+		}
+		return func(method, path string, body map[string]any, want int) string {
+			t.Helper()
+			return string(callSeasonalAPI(t, socket, token, method, path, body, want))
+		}
+	}
+	channel := func(more map[string]any) map[string]any {
+		body := map[string]any{"name": "Mine", "type": "webhook", "url": "https://hooks.example.com/mine"}
+		maps.Copy(body, more)
+		return body
+	}
+	narrow, whole := with(permAlertRead, permAlertWrite), with("read", permAlertWrite)
+	if said := narrow(http.MethodPost, "/v1/notification-channels", channel(map[string]any{"summary": "daily"}), http.StatusForbidden); !strings.Contains(said, "flow.read") || !strings.Contains(said, "metrics.read") {
+		t.Errorf("it does not say what the token lacks: %s", said)
+	}
+	narrow(http.MethodPost, "/v1/notification-channels", channel(map[string]any{"incidents": "info"}), http.StatusForbidden)
+	narrow(http.MethodPost, "/v1/notification-channels", channel(nil), http.StatusCreated)
+	var saved notificationChannelView
+	if err := json.Unmarshal([]byte(whole(http.MethodPost, "/v1/notification-channels", channel(map[string]any{"name": "Ours", "summary": "daily", "incidents": "info"}), http.StatusCreated)), &saved); err != nil {
+		t.Fatal(err)
+	}
+	// Somebody else's summary, led to another address.
+	narrow(http.MethodPut, "/v1/notification-channels/"+saved.ID, channel(map[string]any{"name": "Ours", "url": "https://hooks.example.com/thief", "summary": "daily"}), http.StatusForbidden)
+	narrow(http.MethodPut, "/v1/notification-channels/"+saved.ID, channel(map[string]any{"name": "Ours"}), http.StatusOK) // taking it away gives nothing
 }

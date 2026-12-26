@@ -120,6 +120,35 @@ func (req notificationChannelRequest) summary(c *store.NotificationChannel, know
 	return nil
 }
 
+// mayGive refuses to give a channel what the credential that saves it may not read. A channel hears of incidents without
+// anybody asking again, and its summary is read with the rights of the person behind the credential. A token often may
+// less than its owner, and whoever had one that only writes alerts could have had the whole network sent to an address
+// of their own. It counts for every change, because a change can also lead a summary elsewhere.
+func (s *Server) mayGive(ctx context.Context, sc tenancy.Scope, c store.NotificationChannel) error {
+	p := auth.PrincipalFrom(ctx)
+	if c.Incidents != "none" && !s.permitted(ctx, p, permIncidentRead) {
+		return apierror.Forbidden("a channel that hears of incidents tells what they are, so whoever saves it needs " + permIncidentRead)
+	}
+	if c.Summary == "none" {
+		return nil
+	}
+	owner, err := readCurrentUserAuthorityScope(ctx, sc, c.SummaryBy)
+	if err != nil {
+		return err
+	}
+	var missing []string
+	for _, permission := range summaryPermissions {
+		if owner.principal.HasAny(permission) && !p.Has(permission) {
+			missing = append(missing, permission)
+		}
+	}
+	if len(missing) > 0 {
+		return apierror.Forbidden("a summary is read with the rights of its owner, and this token may not read all of that. It lacks " +
+			strings.Join(missing, ", ") + ". Use a token that has them, or save the channel in the console")
+	}
+	return nil
+}
+
 func (req notificationChannelRequest) channel(id string, known alert.ChannelSpec) (store.NotificationChannel, error) {
 	c := store.NotificationChannel{ID: id, Name: strings.TrimSpace(req.Name), Incidents: req.Incidents,
 		Spec: alert.ChannelSpec{Type: req.Type, URL: strings.TrimSpace(req.URL), Secret: strings.TrimSpace(req.Secret), Recipients: []string{}}}
@@ -231,6 +260,9 @@ func (s *Server) saveNotificationChannel(w http.ResponseWriter, r *http.Request,
 			by = principal.UserID
 		}
 		if err := req.summary(&channel, known, by, time.Now()); err != nil {
+			return err
+		}
+		if err := s.mayGive(ctx, sc, channel); err != nil {
 			return err
 		}
 		if err := guardAlertChannels([]alert.ChannelSpec{channel.Spec}, approved); err != nil {
