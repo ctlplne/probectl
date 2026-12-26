@@ -50,7 +50,7 @@ enforces it.
 The example follows tenant `example` and one site. It creates the context
 `West DC` / `Customer A`, a prefix `192.0.2.0/24`, and then reads it back.
 The commands call the REST (representational state transfer) routes in the table above through the CLI (command-line interface)
-([`surfaces.go:231-265`](../internal/cli/surfaces.go)). Replace the upper-case
+([`surfaces.go:234-268`](../internal/cli/surfaces.go)). Replace the upper-case
 IDs with the IDs the previous command returns.
 
 ```sh

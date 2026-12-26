@@ -302,7 +302,7 @@ What happens inside, for the tenant export
 2. If that read fails, apply the default policy and mask the export anyway.
    The export fails closed: it never ships unmasked during a store fault. A
    subject export returns an error in the same case
-   ([`subject.go:609-612`](../internal/tenantlife/subject.go)).
+   ([`subject.go:612-615`](../internal/tenantlife/subject.go)).
 3. Mask if the request asked for it or if the tenant's `redact_export` is true.
 4. If masking is on and the tenant left `redact_from` empty, set its floor to
    `pii` while keeping tenant classification overrides and strategies.
@@ -332,8 +332,8 @@ person. A matching row stays whole in a subject export, which is masked when
 masking is on. Erasure of the Postgres rows runs in one tenant transaction
 that first locks the tenant's audit stream
 ([`subject.go:236-246`](../internal/tenantlife/subject.go),
-[`subject.go:467-483`](../internal/tenantlife/subject.go),
-[`subject.go:1256-1286`](../internal/tenantlife/subject.go)). The scope of
+[`subject.go:470-486`](../internal/tenantlife/subject.go),
+[`subject.go:1259-1289`](../internal/tenantlife/subject.go)). The scope of
 those rules beyond this paragraph is in the lifecycle code. [Data retention](data-retention.md) and the
 [tenant offboarding runbook](runbooks/tenant-offboarding.md) describe them.
 
@@ -390,7 +390,7 @@ A tenant administrator manages its own policy from the core tenant
   `ai_remote_egress`, `redact_export`, `redact_from` (the effective value, `pii`
   when unset) and `classifications` (the effective class of every category)
   ([`governanceapi.go:66-106`](../internal/control/governanceapi.go),
-  [`v1.go:197`](../internal/control/v1.go)).
+  [`v1.go:200`](../internal/control/v1.go)).
 - `PUT /v1/governance/policy` needs `governance.write`. It sets
   `classifications`, `strategies`, `redact_from`, `redact_export` and
   `ai_remote_egress`, and returns the same view. An invalid `redact_from`, class
@@ -399,7 +399,7 @@ A tenant administrator manages its own policy from the core tenant
 
 The command line has matching subcommands: `probectl governance policy` and
 `probectl governance set-policy --body '<json>'`
-([`surfaces.go:418-423`](../internal/cli/surfaces.go)).
+([`surfaces.go:421-426`](../internal/cli/surfaces.go)).
 
 Send only what you want to change. On this route and on the provider's, a field
 you leave out stays as it is, a field you send replaces that field, and an empty
@@ -421,7 +421,7 @@ Audit: a `GET` is recorded as a sensitive read, and a `PUT` appends
 `governance.policy_set` to the tenant chain, with the old and new
 `ai_remote_egress`, `redact_export`, effective `redact_from` and `strategies`,
 and whether a policy existed before (`prior_policy_existed`)
-([`audit_policy.go:527-533`](../internal/control/audit_policy.go),
+([`audit_policy.go:530-536`](../internal/control/audit_policy.go),
 [`governanceapi.go`](../internal/control/governanceapi.go) `handleGovernancePolicyPut`).
 
 **Read-only license.** The `PUT` goes through `GatePolicyWrites`. Past the
@@ -504,7 +504,7 @@ one home.
 | Situation | What happens | Evidence |
 | --- | --- | --- |
 | Masking is not anonymization | `partial` keeps a network prefix and `hash` is unsalted, so a masked value can still link records. Use erasure when a value must go. | [`redact.go:91-105`](../internal/govern/redact.go), [`redact.go:70-73`](../internal/govern/redact.go) |
-| Policy store unreadable during an export | A tenant export masks at the default floor; a subject export returns an error | [`export.go:107-115`](../internal/tenantlife/export.go), [`subject.go:609-612`](../internal/tenantlife/subject.go) |
+| Policy store unreadable during an export | A tenant export masks at the default floor; a subject export returns an error | [`export.go:107-115`](../internal/tenantlife/export.go), [`subject.go:612-615`](../internal/tenantlife/subject.go) |
 | Policy store unreadable during telemetry ingest or provider viewing | Telemetry uses a restrictive redaction fallback; the provider governance view returns an error | [`redact.go:141-153`](../internal/govern/redact.go), [`governance.go:62-65`](../ee/provider/governance.go) |
 | A `PUT` leaves a field out | The field stays as it is; send `false`, an empty object or a new value to change it | [`edit.go`](../internal/govern/edit.go) |
 | Operator sets `ai_remote_egress` | `403 forbidden_tenant_consent` | [`handler.go:908-911`](../ee/provider/handler.go) |

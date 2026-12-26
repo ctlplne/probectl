@@ -57,13 +57,13 @@ Each diagnostic file is limited to 4 MiB (`maxFileBytes`, [`bundle.go`](../inter
 
 Three layers work independently, so one mistake in one layer does not leak a secret.
 
-**1. An allowlist builds the configuration file.** An allowlist names what may enter. A blocklist names what may not, and it fails the first time someone adds a secret field and forgets to list it. `Config.Redacted()` ([`config.go`](../internal/config/config.go) line 2520) returns a map literal of known-safe settings, so a field added to `Config` later stays out until someone lists it. Three rules shape the values:
+**1. An allowlist builds the configuration file.** An allowlist names what may enter. A blocklist names what may not, and it fails the first time someone adds a secret field and forgets to list it. `Config.Redacted()` ([`config.go`](../internal/config/config.go) line 2525) returns a map literal of known-safe settings, so a field added to `Config` later stays out until someone lists it. Three rules shape the values:
 
-- A database URL keeps its host, database and `sslmode`. The password in the URL, and the values of the `password` and `sslpassword` query keys, become `xxxxx` (`redactURL`, line 2689). A URL that cannot be parsed becomes `invalid-database-url`.
+- A database URL keeps its host, database and `sslmode`. The password in the URL, and the values of the `password` and `sslpassword` query keys, become `xxxxx` (`redactURL`, line 2694). A URL that cannot be parsed becomes `invalid-database-url`.
 - The envelope key appears only as `envelope_key_configured` (true or false) and `envelope_key_source` (`env`, `file` or `none`). Neither the key nor the key file's path is written.
 - Where the setting is a path or an address that could identify infrastructure, the file carries a boolean, such as `flow_enrich_geoip_db`.
 
-The tenant view, `RedactedForTenant()` (line 2658), also removes the 11 keys that describe the whole deployment rather than the caller: `http_addr`, `database_url`, `database_read_url`, `database_max_conns`, `database_min_conns`, `oidc_issuer`, `backup_retention_note`, `region`, `regions`, `residency` and `replication_mode` (`deploymentInfraRedactedKeys`, line 2636). In an MSP deployment these would show every customer the provider's database host and identity provider.
+The tenant view, `RedactedForTenant()` (line 2663), also removes the 11 keys that describe the whole deployment rather than the caller: `http_addr`, `database_url`, `database_read_url`, `database_max_conns`, `database_min_conns`, `oidc_issuer`, `backup_retention_note`, `region`, `regions`, `residency` and `replication_mode` (`deploymentInfraRedactedKeys`, line 2641). In an MSP deployment these would show every customer the provider's database host and identity provider.
 
 The tenant bundle omits deployment region from both `config-redacted.json` and `topology-summary.json`. `topologySummary` includes it only when the provider privilege domain requests the deployment view ([`diagnostics.go`](../internal/control/diagnostics.go)).
 
@@ -94,13 +94,13 @@ The CLI prints a download exactly as the server sent it ([`generic.go`](../inter
 
 The offline `probectl-control support-bundle -o file` creates a private `0600` file and refuses an existing path or symlink. Choose a new filename for each capture; the archive still contains operational details after secret redaction.
 
-**Who holds `diagnostics.read`.** The permission is registered by migration [`0034_diagnostics.sql`](../migrations/0034_diagnostics.sql). The system `admin` role holds every permission ([`0094`](../migrations/0094_system_roles_every_tenant.sql)). Migration [`0103`](../migrations/0103_system_role_operator_key_exclusions.sql) removed it from the `viewer` and `editor` roles, and `EnsureSystemRoles` ([`rbac.go`](../internal/store/rbac.go) lines 501-502) keeps it out of new tenants. The routes are declared with this permission in [`v1.go`](../internal/control/v1.go) lines 199-200.
+**Who holds `diagnostics.read`.** The permission is registered by migration [`0034_diagnostics.sql`](../migrations/0034_diagnostics.sql). The system `admin` role holds every permission ([`0094`](../migrations/0094_system_roles_every_tenant.sql)). Migration [`0103`](../migrations/0103_system_role_operator_key_exclusions.sql) removed it from the `viewer` and `editor` roles, and `EnsureSystemRoles` ([`rbac.go`](../internal/store/rbac.go) lines 501-502) keeps it out of new tenants. The routes are declared with this permission in [`v1.go`](../internal/control/v1.go) lines 202-203.
 
 The report and the bundle routes are in the generated Go client ([`pkg/sdk/sdk.gen.go`](../pkg/sdk/sdk.gen.go), `GetV1Diagnostics`) and the generated TypeScript client ([`web/src/api/sdk.gen.ts`](../web/src/api/sdk.gen.ts)).
 
 A provider-plane bundle, with the deployment-wide configuration view, is not available today. The only bundles are the tenant bundle ([`diagnostics.go`](../internal/control/diagnostics.go) lines 318-322) and the offline one.
 
-Each call is audited: the report is a sensitive read and the bundle an export ([`audit_policy.go`](../internal/control/audit_policy.go) lines 536-537). [Audit log](audit.md) shows how to read those entries.
+Each call is audited: the report is a sensitive read and the bundle an export ([`audit_policy.go`](../internal/control/audit_policy.go) lines 539-540). [Audit log](audit.md) shows how to read those entries.
 
 #### Worked example: a degraded deployment
 
@@ -248,7 +248,7 @@ The control plane publishes process metrics in two places.
 
 **On `GET /metrics`** (Prometheus text format, [`metrics.go`](../internal/metrics/metrics.go) lines 160-190): `probectl_build_info{version,commit}`, `probectl_uptime_seconds`, `process_start_time_seconds`, `go_goroutines`, `go_memstats_heap_alloc_bytes`, `go_memstats_sys_bytes`, `go_threads`, `probectl_self_goroutines`, `probectl_self_mem_sys_bytes`, and every counter and gauge registered elsewhere in the process. No tenant data appears. The endpoint refuses a caller without the bearer token in `PROBECTL_METRICS_SCRAPE_TOKEN`, except in the local development mode ([`handlers.go`](../internal/control/handlers.go) lines 107-139). Configure it in [Configuration](configuration.md).
 
-**In the time-series store**, every 30 seconds, when a metrics store is wired: `probectl_self_goroutines`, `probectl_self_mem_alloc_bytes`, `probectl_self_mem_sys_bytes`, `probectl_self_num_gc`, `probectl_self_uptime_seconds`, `probectl_self_max_procs`, and `probectl_build_info{version,commit,go}` with the value 1 ([`metrics.go`](../internal/support/metrics.go) lines 65-107, started at [`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) line 466). The `go` label is on this series only.
+**In the time-series store**, every 30 seconds, when a metrics store is wired: `probectl_self_goroutines`, `probectl_self_mem_alloc_bytes`, `probectl_self_mem_sys_bytes`, `probectl_self_num_gc`, `probectl_self_uptime_seconds`, `probectl_self_max_procs`, and `probectl_build_info{version,commit,go}` with the value 1 ([`metrics.go`](../internal/support/metrics.go) lines 65-107, started at [`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) line 469). The `go` label is on this series only.
 
 `TestRegistryExposesPrometheusText` ([`metrics_test.go`](../internal/metrics/metrics_test.go) line 18) proves the `/metrics` text format and the series names in the first list, nothing more. `TestWriteSelfSeries` ([`metrics_test.go`](../internal/support/metrics_test.go) line 73) proves the series written to the store. The values in `GET /v1/diagnostics` have their own collector, `CollectSelfMetrics`, and the Admin page reads that response.
 
@@ -285,7 +285,7 @@ The agent also exports `probectl_agent_bmp_unsupported_updates_total` and six `p
 
 ### Alerts that ship
 
-Alert rules ship in two [Helm](glossary.md#helm) charts as `PrometheusRule` objects, a resource of the Prometheus Operator (a [Kubernetes](glossary.md#kubernetes) add-on that manages Prometheus). Both are off in each chart's `values.yaml` and need the Operator's custom resource definitions. The control-plane chart's strict profile turns its rule on ([`values-strict.yaml`](../deploy/helm/probectl/values-strict.yaml) lines 121-122), and `scripts/check_helm_hardening.sh` line 765 requires it there.
+Alert rules ship in two [Helm](glossary.md#helm) charts as `PrometheusRule` objects, a resource of the Prometheus Operator (a [Kubernetes](glossary.md#kubernetes) add-on that manages Prometheus). Both are off in each chart's `values.yaml` and need the Operator's custom resource definitions. The control-plane chart's strict profile turns its rule on ([`values-strict.yaml`](../deploy/helm/probectl/values-strict.yaml) lines 121-122), and `scripts/check_helm_hardening.sh` line 779 requires it there.
 
 | Chart | Switch | Rules |
 | --- | --- | --- |

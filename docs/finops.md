@@ -253,7 +253,7 @@ This page shows no sample response, because the repository holds no recorded res
 
 ## Outputs
 
-- `GET /v1/cost/summary` needs the permission `metrics.read` ([`v1.go`](../internal/control/v1.go) line 161). The audit log records the read as a sensitive read ([`audit_policy.go`](../internal/control/audit_policy.go) line 494). The tenant comes from the caller's credential ([`costapi.go`](../internal/control/costapi.go), `handleCostSummary`). The body is `cost_running` plus a `summary` object with:
+- `GET /v1/cost/summary` needs the permission `metrics.read` ([`v1.go`](../internal/control/v1.go) line 164). The audit log records the read as a sensitive read ([`audit_policy.go`](../internal/control/audit_policy.go) line 497). The tenant comes from the caller's credential ([`costapi.go`](../internal/control/costapi.go), `handleCostSummary`). The body is `cost_running` plus a `summary` object with:
   - the totals (`total_bytes`, `total_usd`) and the breakdowns `by_class`, `by_service` and `by_team`;
   - `chatty_pairs`, the 50 zone-pair conversations with the most bytes;
   - `trend`, hourly buckets for the last 168 hours;
@@ -263,7 +263,7 @@ This page shows no sample response, because the repository holds no recorded res
 - **Chatty pairs.** A pair of zones for one service is flagged `chatty` once it has moved at least 1 GiB of paid traffic. Only `inter_az` and `inter_region` flows count. Same-zone and internet traffic never do, because the point is to find money leaking across internal boundaries ([`engine.go`](../internal/cost/engine.go), `DefaultChattyThresholdBytes` and `Observe`, and [`TestChattyCrossAZDetection`](../internal/cost/cost_test.go)).
 - **Budget [alerts](glossary.md#alert).** Crossing a budget raises a `cost.budget_exceeded` signal on plane `cost`, severity warning, into the [incident](glossary.md#incident) pipeline for a person to review. probectl never throttles traffic ([`engine.go`](../internal/cost/engine.go) lines 29 to 31; [`costapi.go`](../internal/control/costapi.go) lines 12 to 13). A budget covers the current UTC calendar month and starts at zero when the month changes. A flow whose timestamp falls outside the current month still counts toward volume and the trend, but not toward the budget ([`TestBudgetUsesCurrentUTCMonthDespiteLateObservations`](../internal/cost/cost_test.go)). Each budget raises at most one signal per tenant per month. The next section explains how that holds across replicas.
 - **Bill check.** `POST /v1/cost/bill-check` also needs `metrics.read`. It takes the text of a cost export and returns the billed and the measured traffic of its month ([Check against a cloud bill](#check-against-a-cloud-bill)).
-- **CLI.** `probectl cost summary` calls the same route ([`internal/cli/surfaces.go`](../internal/cli/surfaces.go) line 345). Running `probectl cost` with no subcommand lists it.
+- **CLI.** `probectl cost summary` calls the same route ([`internal/cli/surfaces.go`](../internal/cli/surfaces.go) line 348). Running `probectl cost` with no subcommand lists it.
 - **Cost page** (`/cost`). It shows totals with the price list they come from, what each team's traffic costs (with the cost per GiB), a window selector over the retained trend, chatty conversations, budget status, and notices for volume-only mode and unmapped zones ([`CostPage.tsx`](../web/src/routes/CostPage.tsx); route in [`AppRoutes.tsx`](../web/src/routes/AppRoutes.tsx) line 177). It also holds a carbon card, which [Carbon](carbon.md) describes ([`CostPage.tsx`](../web/src/routes/CostPage.tsx) imports `useCarbon`). **Dashboards** (`/dashboards`) and **Explorer** (`/explore`) give the wider cross-plane views ([`AppRoutes.tsx`](../web/src/routes/AppRoutes.tsx) lines 174 and 175).
 
 ## Mechanics
@@ -291,7 +291,7 @@ flowchart LR
 The gate has two limits.
 
 - If the database is unreachable when a replica claims, that replica exports the breach itself. A duplicate incident is accepted over a lost one ([`costapi.go`](../internal/control/costapi.go), `handleLane`; the test's third case).
-- Without a database (the single-process and lightweight shapes), no gate is installed and the replica exports every breach locally ([`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) lines 926 to 928).
+- Without a database (the single-process and lightweight shapes), no gate is installed and the replica exports every breach locally ([`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) lines 931 to 933).
 
 ## Failure modes and limits
 
@@ -321,4 +321,4 @@ Six keys control the engine. This page does not repeat their defaults. [Configur
 | `PROBECTL_COST_PRICES_FILE` | a JSON price table that replaces the built-in rates |
 | `PROBECTL_COST_PRICED` | `false` switches to volume-only mode |
 
-The settings are read in [`internal/config/config.go`](../internal/config/config.go) lines 1550 to 1556.
+The settings are read in [`internal/config/config.go`](../internal/config/config.go) lines 1555 to 1561.

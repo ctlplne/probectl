@@ -80,7 +80,7 @@ checks, and every call repeats the last two
 A sensor's messages are untrusted input. The transport therefore stamps the
 tenant and agent onto every result from the verified certificate, and it
 overwrites whatever the payload said
-([`service.go`](../../internal/agenttransport/service.go) lines 549-551). The certificate can be trusted because of three facts:
+([`service.go`](../../internal/agenttransport/service.go) lines 553-555). The certificate can be trusted because of three facts:
 
 - The token, not the agent, names the tenant. The agent cannot ask for one.
 - The control plane sets the name. `SignCSR` copies the CSR's subject common
@@ -378,7 +378,7 @@ identity:
 ```
 
 Automatic renewal runs only when `identity.server` is set and `identity.auto_rotate` is not `false`
-([`config.go`](../../internal/agent/config.go) line 132; [Configuration](../configuration.md) does not document `auto_rotate` yet).
+([`config.go`](../../internal/agent/config.go) line 133; [Configuration](../configuration.md) does not document `auto_rotate` yet).
 
 Two trust checks use two different CAs:
 
@@ -441,7 +441,7 @@ PROBECTL_AGENT_JOIN_TOKEN=pjt_...  probectl-agent -config agent.yml
 ```
 
 On start, the agent looks at the directory of `tls.cert_file`
-([`main.go`](../../cmd/probectl-agent/main.go) lines 118-143, `EnsureIdentity`).
+([`main.go`](../../cmd/probectl-agent/main.go) lines 124-149, `EnsureIdentity`).
 
 | Situation | What happens |
 | --- | --- |

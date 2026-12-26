@@ -58,7 +58,7 @@ their original evidence
 
 The route is `GET /v1/bgp/visibility/{id}/paths`, in the `preview` lifecycle
 stage. It needs `events.read` ([`v1.go:130`](../internal/control/v1.go),
-[`openapi.json:13294`](../internal/control/openapi.json)). Replace `MONITOR_ID`
+[`openapi.json:13360`](../internal/control/openapi.json)). Replace `MONITOR_ID`
 with the monitor's UUID (universally unique identifier):
 
 ```sh
@@ -76,20 +76,20 @@ probectl --json bgp path-history MONITOR_ID --query cursor=NEXT_CURSOR
 | `cursor` | none | The previous `next_cursor`, up to 2048 characters. Do not send `from`, `to`, `source` or `vantage` with it; `limit` is allowed |
 
 ([`bgp_as_path_history.go:40-71`](../internal/control/bgp_as_path_history.go),
-[`bgp_as_path_history_read.go:54-68`](../internal/store/bgp_as_path_history_read.go).)
+[`bgp_as_path_history_read.go:55-69`](../internal/store/bgp_as_path_history_read.go).)
 
 The cursor carries the original time range and filters, so a continuation
 cannot widen them: a cursor sent together with `from`, `to`, `source` or
 `vantage` returns 422, while `limit` may accompany it (`bgp_as_path_history.go:43`, `:51`). Results are newest first. Within one observation clock
 the order is vantage, source sequence, source operation and record ID, so two
 sources that share a clock page without skipping a record (the SQL (Structured Query Language) at
-`bgp_as_path_history_read.go:95-111`). For a public record the sequence comes
+`bgp_as_path_history_read.go:96-113`). For a public record the sequence comes
 from the archive clock and the record number
-(`bgp_as_path_history.go:126-134`).
+(`bgp_as_path_history.go:130-138`).
 
 The response holds `monitor`, `items`, `coverage` (`retained_points` or
 `no_retained_points`), `effective_limit`, `withheld` and `next_cursor`
-([`bgp_as_path_history.go:84-101`, `:202-213`](../internal/control/bgp_as_path_history.go)).
+([`bgp_as_path_history.go:84-101`, `:212-223`](../internal/control/bgp_as_path_history.go)).
 
 ### Permissions
 
@@ -109,8 +109,8 @@ read, and no permission is cached across requests
 An [incident](glossary.md#incident) link joins a public record to a visibility incident for the same
 monitor, collector and archive. It joins an owned record to an incident on the
 same router and prefix that started within `PROBECTL_CHANGE_CORRELATION_WINDOW` before or after the observation (a baseline record gets no incident link)
-([`bgp_as_path_incidents.go:53-61`](../internal/store/bgp_as_path_incidents.go),
-[`bgp_as_path_history.go:183-184`](../internal/control/bgp_as_path_history.go)).
+([`bgp_as_path_incidents.go:54-62`](../internal/store/bgp_as_path_incidents.go),
+[`bgp_as_path_history.go:185-186`](../internal/control/bgp_as_path_history.go)).
 
 ### From an assistant
 
@@ -293,7 +293,7 @@ export under its publisher's terms.
   ([`tenancy.go:222`](../internal/tenancy/tenancy.go)).
 - The read query names the tenant and monitor
   (`WHERE tenant_id=$1 AND monitor_id=$2`,
-  [`bgp_as_path_history_read.go:104`](../internal/store/bgp_as_path_history_read.go)).
+  [`bgp_as_path_history_read.go:105`](../internal/store/bgp_as_path_history_read.go)).
   The handler first resolves the monitor in the same scope
   (`bgp_as_path_history.go:168`), so a monitor from another tenant returns 404.
 - The read runs in a repeatable-read, read-only tenant snapshot, and the

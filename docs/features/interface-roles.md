@@ -178,7 +178,7 @@ on the routing context
 
 Sources: routes and permissions
 ([`interface_role_api.go:42-51`](../../internal/control/interface_role_api.go),
-registered at [`v1.go:277`](../../internal/control/v1.go), pinned by
+registered at [`v1.go:280`](../../internal/control/v1.go), pinned by
 `TestInterfaceRoleConfigurationRoutesRequireSeparateReadAndWriteGrants` in
 [`interface_role_api_test.go`](../../internal/control/interface_role_api_test.go));
 the extra explain permissions
@@ -194,7 +194,7 @@ Tenant scope has four layers:
 1. **The caller picks no tenant.** The handler takes the tenant from the
    authenticated principal and puts it on the request before any query
    ([`interface_role_api.go:57-96`](../../internal/control/interface_role_api.go),
-   [`v1.go:452-459`](../../internal/control/v1.go)). No body or path field
+   [`v1.go:455-462`](../../internal/control/v1.go)). No body or path field
    names a tenant.
 2. **The routing context is authorised first.** The handler resolves the
    context under the tenant and checks the permission against that context's
@@ -239,13 +239,13 @@ patterns or ASNs. The override entry records the interface, revision and role.
 | 404 | The context or interface does not exist in this tenant. |
 | 409 | Stale `expected_id` or `expected_revision`. |
 | 413 | The request body is larger than the allowed size ([Limits](#limits)). |
-| 415 | The `Content-Type` is `text/plain`, `application/x-www-form-urlencoded` or `multipart/form-data`. A missing or any other type is read as JSON. The guard stops a web page from driving a cookie-authenticated JSON write across sites, because an HTML form can send those three types without a browser preflight check ([`body.go:22-43`](../../internal/httpbody/body.go), [`v1.go:942-944`](../../internal/control/v1.go)). |
+| 415 | The `Content-Type` is `text/plain`, `application/x-www-form-urlencoded` or `multipart/form-data`. A missing or any other type is read as JSON. The guard stops a web page from driving a cookie-authenticated JSON write across sites, because an HTML form can send those three types without a browser preflight check ([`body.go:22-43`](../../internal/httpbody/body.go), [`v1.go:945-947`](../../internal/control/v1.go)). |
 | 429 | The complete policy or response does not fit the operation budget, or the tenant's query concurrency or budget is used up. |
 | 503 | The store is unavailable, the operation exceeded its time budget, or the explain inputs changed or expired while computing (retry). |
 
 Mapping: [`interface_role_api.go:246-262`](../../internal/control/interface_role_api.go),
 [`errors.go:33-59`](../../internal/control/errors.go),
-[`v1.go:939-951`](../../internal/control/v1.go),
+[`v1.go:942-954`](../../internal/control/v1.go),
 [`entityapi_admin.go:216-217`](../../internal/control/entityapi_admin.go). The
 OpenAPI documents 413 and 415 only for the JSON body methods (`PUT` and
 `DELETE`); a `GET` has no request body admission.
@@ -549,7 +549,7 @@ IDs. The key `PROBECTL_FLOW_ENRICH_IX_PREFIX_MAX_AGE` sets the maximum age,
 counted from `observed_at`, and must be positive; its default is in
 [Configuration](../configuration.md). Reading the file, its modification time
 and a restart never renew `observed_at`
-([`config.go:1367-1371`](../../internal/config/config.go),
+([`config.go:1372-1376`](../../internal/config/config.go),
 [`peeringdb_prefixes.go:176-179`](../../internal/opendata/peeringdb_prefixes.go)).
 An expired or invalid file contributes no IX evidence and shows as unavailable
 in `GET /v1/threat/intel/status`. Other evidence and manual overrides keep

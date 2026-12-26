@@ -67,7 +67,7 @@ Every source follows the same rules ([G7-10](guardrails.md#g7-10--open-data-and-
 | --- | --- | --- |
 | Off until you configure it | The [control plane](glossary.md#control-plane) builds the enricher only when at least one enrichment key is set. With none set, it builds nothing. | [`enrichment.go:31-33`](../internal/control/enrichment.go) |
 | Only two enrichment sources reach out | Team Cymru sends [DNS](glossary.md#dns) TXT queries, which are not encrypted and carry the looked-up address. PeeringDB sends [HTTPS](glossary.md#tls) requests. The MaxMind file, the local ASN file, the RIR files, the IX prefix and membership files and the [RPKI](glossary.md#rpki) file are read from local disk. Other network paths exist outside enrichment: the `probectl opendata fetch-ranges` command ([`service_range_fetch.go:191`](../internal/opendata/service_range_fetch.go), see [Open-data sources](opendata-sources.md#published-service-range-input)), the [threat-intel feeds](threat-intel.md) and the [outage feeds](outage.md#the-public-feeds). The rule for all of them is guardrail G7-2, in [Guardrails](guardrails.md). | [`cymru.go:56`](../internal/opendata/cymru.go), [`peeringdb.go:91-99`](../internal/opendata/peeringdb.go) |
-| Both outbound sources are opt-in | Each has its own key, off by default. See the [open-data section of Configuration](configuration.md#open-data-enrichment) for the keys and defaults. A local ASN file replaces the Team Cymru source, so no DNS query is sent. | [`config.go:1359`](../internal/config/config.go), [`config.go:1377`](../internal/config/config.go), [`enrichment.go:69-87`](../internal/control/enrichment.go) |
+| Both outbound sources are opt-in | Each has its own key, off by default. See the [open-data section of Configuration](configuration.md#open-data-enrichment) for the keys and defaults. A local ASN file replaces the Team Cymru source, so no DNS query is sent. | [`config.go:1364`](../internal/config/config.go), [`config.go:1382`](../internal/config/config.go), [`enrichment.go:69-87`](../internal/control/enrichment.go) |
 | HTTPS is validated | PeeringDB uses the hardened client: TLS 1.2 minimum, certificate validation always on, and redirects checked, including a refusal to downgrade from HTTPS. | [`peeringdb.go:42-47`](../internal/opendata/peeringdb.go), [`tls.go:36-42`](../internal/crypto/tls.go), [`tls.go:238-258`](../internal/crypto/tls.go) |
 | Fetched content is untrusted | The PeeringDB body is capped at 1 MiB before it is decoded. The RIR parser skips malformed rows and guards against address overflow. | [`peeringdb.go:108`](../internal/opendata/peeringdb.go), [`rir.go:113-115`, `rir.go:147`](../internal/opendata/rir.go) |
 | A bad source degrades, it does not break | The enricher runs each source under a 5-second timeout and turns a panic into an error. A failing source is marked `degraded`, logged and skipped, and the rest still contribute. | [`enricher.go:21`](../internal/opendata/enricher.go), [`enricher.go:259-284`](../internal/opendata/enricher.go) |
@@ -159,7 +159,7 @@ source's terms, plus `enabled`, `status`, `last_success` and
 `last_error`
 ([`opendata_status.go:17-34`](../internal/control/opendata_status.go)). The
 route needs the `threat.read` permission
-([`v1.go:157`](../internal/control/v1.go)). A source's `status` is one of `ok`,
+([`v1.go:160`](../internal/control/v1.go)). A source's `status` is one of `ok`,
 `degraded`, `failed`, `disabled` or `unavailable`
 ([`source.go:75-80`](../internal/opendata/source.go)). Only the threat-intel
 feeds set `failed` ([`intelrefresher.go:83`](../internal/opendata/intelrefresher.go)).
@@ -180,7 +180,7 @@ probectl threat intel-status
 ```
 
 This page records no output for the command. The CLI maps to the same route
-([`surfaces.go:666`](../internal/cli/surfaces.go)).
+([`surfaces.go:669`](../internal/cli/surfaces.go)).
 
 ## Failure modes
 

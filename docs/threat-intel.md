@@ -132,7 +132,7 @@ When the fetches happen:
   `PROBECTL_THREATINTEL_REFRESH` sets the interval.
 - Each control-plane process runs its own refresher. Nothing elects one
   process to fetch for the others
-  ([`serve_runtime.go:1003`](../cmd/probectl-control/serve_runtime.go)).
+  ([`serve_runtime.go:1008`](../cmd/probectl-control/serve_runtime.go)).
 - Each request is an [HTTP](glossary.md#http) (Hypertext Transfer Protocol) GET with a 15-second client timeout
   ([`intelsource.go:81`](../internal/opendata/intelsource.go)). The client
   honors `HTTPS_PROXY` and `NO_PROXY`
@@ -181,7 +181,7 @@ where a match lands. Each signal carries the tenant of the result that
 produced it ([`threatintel.go:159-160`](../internal/control/threatintel.go)),
 and the control plane reads detections back inside a tenant-scoped
 transaction ([`tlsposture.go:117-125`](../internal/control/tlsposture.go),
-[`store/incidents.go:499-534`](../internal/store/incidents.go)).
+[`store/incidents.go:532-567`](../internal/store/incidents.go)).
 The test `TestSharedFeedsIngestOnceAndBGPIngestsPerTenantRealStack` shows it:
 one refresh fills one store, two tenants see the same feed status, and each
 tenant sees only its own matches
@@ -239,7 +239,7 @@ from `crypto.CertSHA1`, so no hash primitive leaves `internal/crypto`
 handshake the HTTPS [canary](glossary.md#canary) recorded. It never opens a new connection to the
 target ([`observation.go:17-20`](../internal/threat/observation.go)). The
 control plane attaches the store to the analyzer only when threat-intel is on
-([`serve_runtime.go:1123-1127`](../cmd/probectl-control/serve_runtime.go)).
+([`serve_runtime.go:1128-1132`](../cmd/probectl-control/serve_runtime.go)).
 [TLS observability](tls-observability.md) covers the posture data itself.
 
 > **JA3 client matching is scoring-only today, not served on live traffic.**
@@ -254,11 +254,11 @@ control plane attaches the store to the analyzer only when threat-intel is on
 
 **Behavioral rules.** The NDR engine looks up a destination in the same store
 for two rules. The beaconing rule adds 20 to its confidence on a hit
-([`ndr.go:494`](../internal/threat/ndr.go)). For the egress-intel rule a hit is
+([`ndr.go:512`](../internal/threat/ndr.go)). For the egress-intel rule a hit is
 a trigger: it fires when the match's confidence reaches the rule's
 `min_confidence` threshold, and the signal's confidence is the rule's base plus
 a third of the match's. A destination in the rule's bad-ASN list is the other
-trigger ([`ndr.go:662-677`](../internal/threat/ndr.go)). [NDR-lite](ndr.md)
+trigger ([`ndr.go:683-698`](../internal/threat/ndr.go)). [NDR-lite](ndr.md)
 owns the rules and the threshold's default.
 
 <a id="urlhaus-needs-a-mirror"></a>
@@ -350,7 +350,7 @@ ok  	github.com/ctlplne/probectl/internal/control	0.666s
 
 On a running control plane, read the same facts through the [API](glossary.md#api) (application programming interface) or the CLI (command-line interface).
 Both need the `threat.read` permission
-([`v1.go:157-157`](../internal/control/v1.go)). The commands print JSON, and
+([`v1.go:160-160`](../internal/control/v1.go)). The commands print JSON, and
 this page has no recorded output for them.
 
 ```sh
@@ -462,10 +462,10 @@ threat-intel off, the route still lists the built-in descriptors with status
 
 Matches reach analysts as tenant-scoped **detections**, newest first.
 `GET /v1/threat/detections` serves them to callers with the `threat.read`
-permission ([`v1.go:157`](../internal/control/v1.go)). The control plane reads
+permission ([`v1.go:160`](../internal/control/v1.go)). The control plane reads
 them back from the durable incident signal timeline, at most 1,000 per tenant
 ([`detections.go:98-99`](../internal/threat/detections.go),
-[`store/incidents.go:499-534`](../internal/store/incidents.go)). One
+[`store/incidents.go:532-567`](../internal/store/incidents.go)). One
 recognizer, `DetectionFromSignal`, accepts any threat-plane signal that
 carries `intel.*` provenance or an NDR rule, so [NDR-lite](ndr.md) detections
 share the same list ([`detections.go:45-96`](../internal/threat/detections.go)).

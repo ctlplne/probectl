@@ -221,14 +221,14 @@ data; their acceptable-use terms and per-source provenance are tracked for
 Nothing here is fetched. The tenant is never read from the BMP payload.
 
 1. **TLS 1.3 with a client certificate.** The listener is a
-   `tls.Listen` socket ([`main.go:203`](../cmd/probectl-bmp-listener/main.go))
+   `tls.Listen` socket ([`main.go:205`](../cmd/probectl-bmp-listener/main.go))
    with the probectl server policy: TLS 1.3 floor, a client certificate
    required and verified against `--tls-ca`, and session resumption off so the
    checks below run on every handshake
    ([`tls.go:59-70`](../internal/crypto/tls.go),
    [`mtls.go:115-130`](../internal/crypto/mtls.go)). A connection that is not
    TLS is refused (`errPlaintextBMP`, [`bmp.go:109`](../internal/bgp/bmp.go),
-   `bmp.go:1011-1014`; test `TestBMPPeerIdentityRefusesPlaintext`).
+   `bmp.go:1012-1015`; test `TestBMPPeerIdentityRefusesPlaintext`).
 2. **A BMP-shaped SPIFFE identity.** The certificate must carry a
    [SPIFFE](glossary.md#spiffe) URI of the dedicated BMP shape. An agent
    certificate fails at the handshake
@@ -237,28 +237,28 @@ Nothing here is fetched. The tenant is never read from the BMP payload.
 3. **A registered certificate.** During the handshake the listener looks up the
    exact tenant, identity, SPIFFE ID and serial in the enrollment registry. A
    certificate signed by your [CA](glossary.md#ca) (certificate authority) but never issued is refused
-   (`mtls.go:57-83`, `bmp.go:755-767`; test
+   (`mtls.go:57-83`, `bmp.go:756-768`; test
    `TestBMPListenerRefusesUnregisteredSelfIssuedRouter`).
 4. **Not revoked.** The listener loads a revocation snapshot before it listens
-   and refuses to start without one ([`main.go:188-190`](../cmd/probectl-bmp-listener/main.go)).
+   and refuses to start without one ([`main.go:190-192`](../cmd/probectl-bmp-listener/main.go)).
    It checks the snapshot at the handshake, on every frame, and on a liveness
    sweep, so a router revoked mid-session loses its session
-   (`bmp.go:746`, `bmp.go:851`, `bmp.go:589-637`).
+   (`bmp.go:747`, `bmp.go:852`, `bmp.go:590-638`).
 5. **The tenant comes from the certificate.** `bmpPeerIdentity` reads the
-   tenant and router ID from the verified SPIFFE ID (`bmp.go:1011-1038`), and
-   every event is stamped with that tenant (`bmp.go:900`, `bmp.go:922`).
+   tenant and router ID from the verified SPIFFE ID (`bmp.go:1012-1039`), and
+   every event is stamped with that tenant (`bmp.go:901`, `bmp.go:923`).
 6. **A lane-bound listener serves one tenant.** With `--bus-namespace` and
    `--tenant-id` set, a router that belongs to another tenant is refused after
-   authentication (`bmp.go:768-772`, [`main.go:331-337`](../cmd/probectl-bmp-listener/main.go);
+   authentication (`bmp.go:769-773`, [`main.go:337-343`](../cmd/probectl-bmp-listener/main.go);
    test `TestBMPLaneBoundListenerServesOnlyItsTenant`). Every event is then
-   published on `probectl.<ns>.bgp.events` (`bmp.go:425-430`). A listener with
+   published on `probectl.<ns>.bgp.events` (`bmp.go:426-431`). A listener with
    no namespace routes through the isolation router and serves every tenant's
    routers, which suits only a single-tenant deployment.
 
 The listener turns a route announcement into a `route_observation` event with
 confidence 0. It becomes `origin_change` (confidence 0.7, severity warning)
 only when the same router peer previously announced that prefix from a
-different origin (`bmp.go:937-946`). The listener does not run the hijack,
+different origin (`bmp.go:938-947`). The listener does not run the hijack,
 leak or RPKI rules. The incident consumer drops `route_observation` events, so
 a router re-sending its whole table cannot open incidents
 ([`incidents.go:625-632`](../internal/control/incidents.go)).

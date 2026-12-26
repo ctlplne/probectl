@@ -46,7 +46,7 @@ maps a budget miss to `429` and a lifecycle race to `409`).
 The `/dashboards` screen has two presets, **Operator** and **Executive**
 ([`DashboardsPage.tsx`](../web/src/routes/DashboardsPage.tsx)). Operator shows
 detailed plane evidence. Executive shows summary and risk panels
-([`messages.ts`](../web/src/i18n/messages.ts) lines 645-646) and hides five
+([`messages.ts`](../web/src/i18n/messages.ts) lines 758-759) and hides five
 operator cards: Active tests, the [BGP](glossary.md#bgp) card, Flow contributors, Device
 inventory and [eBPF](glossary.md#ebpf) / [L7](glossary.md#l4-and-l7) (`DashboardsPage.tsx` lines 624-679).
 
@@ -182,7 +182,7 @@ complete, and numeric cells keep exact decimal strings.
 
 This example uses one tenant, `Example MSP`, and one saved query, and follows
 it from recipe to verified download. The commands are the CLI forms
-([`surfaces.go`](../internal/cli/surfaces.go) lines 352-372). The CLI prints
+([`surfaces.go`](../internal/cli/surfaces.go) lines 355-375). The CLI prints
 this help at this commit:
 
 ```text
@@ -257,9 +257,9 @@ cause.
 ## API
 
 Every route sits behind authentication. The handler takes the tenant from the
-authenticated principal ([`v1.go`](../internal/control/v1.go) lines 452-459),
+authenticated principal ([`v1.go`](../internal/control/v1.go) lines 455-462),
 and the route table sets the permission
-([`v1.go`](../internal/control/v1.go) lines 255-269).
+([`v1.go`](../internal/control/v1.go) lines 258-272).
 
 | Route | Permission | Purpose |
 | --- | --- | --- |
@@ -302,7 +302,7 @@ grants nothing.
 
 | Code | When | Evidence |
 | --- | --- | --- |
-| `400` | Malformed JSON, an unknown field or trailing data | [`v1.go`](../internal/control/v1.go) lines 939-951 |
+| `400` | Malformed JSON, an unknown field or trailing data | [`v1.go`](../internal/control/v1.go) lines 942-954 |
 | `413` | A body above its cap; a manifest above 64 KiB | [`dashboardreporting.go`](../internal/control/dashboardreporting.go) lines 36 and 541 |
 | `422` | A validation failure: bounds, duplicate names, kinds, versions, missing destination | [`errors.go`](../internal/control/errors.go) line 46 |
 | `404` | The object is missing, private or in another tenant. All three look the same | [`dashboard_report_download.go`](../internal/control/dashboard_report_download.go) lines 222 and 236 |
@@ -352,8 +352,8 @@ Isolation is enforced in the database, not only in handlers.
   lines 7-20, tested in `dashboardreports_test.go` lines 41-65).
 
 Each route carries a permission
-([`v1.go`](../internal/control/v1.go) lines 255-269), and the handler takes the
-tenant from the authenticated principal when it opens its tenant transaction ([`v1.go`](../internal/control/v1.go) lines 450-459).
+([`v1.go`](../internal/control/v1.go) lines 258-272), and the handler takes the
+tenant from the authenticated principal when it opens its tenant transaction ([`v1.go`](../internal/control/v1.go) lines 453-462).
 The permission and source checks above
 run against that principal. See
 [Tenant isolation](security/tenant-isolation.md) for the general model.
@@ -490,7 +490,7 @@ Subject portability includes reports a subject generated and reports owned
 through that subject's same-tenant schedule. Subject erasure deletes every
 report chunk except those of static documents with no source capture, then
 counts what remains and fails if any remain
-([`subject.go`](../internal/tenantlife/subject.go) lines 1321-1342). Opaque
+([`subject.go`](../internal/tenantlife/subject.go) lines 1324-1345). Opaque
 documents cannot prove the erased subject is absent, so all source-aware
 reports in that tenant are invalidated. Unrelated static documents keep their
 bytes. [What a subject erase reports](data-retention.md#what-a-subject-erase-reports) covers erasure in general.
@@ -502,7 +502,7 @@ A schedule has a format (`pdf` or `csv`), a cadence (`daily`, `weekly` or
 ([`dashboardreporting.go`](../internal/control/dashboardreporting.go) lines
 615-633). The report supervisor in the control plane scans active tenants
 once a minute ([`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go)
-line 674; [`dashboardreportsupervisor.go`](../internal/control/dashboardreportsupervisor.go)
+line 678; [`dashboardreportsupervisor.go`](../internal/control/dashboardreportsupervisor.go)
 lines 49-53 and 100). For a due schedule it:
 
 1. reloads the owner's current read-only authority;
@@ -798,7 +798,7 @@ and 186; the card sits on the Capacity planning page,
 lines 65 and 460). The saved view opens in Dashboards (the component links to
 `/dashboards`, `CapacitySLAClaim.tsx` line 156) for PDF or CSV generation and
 monthly scheduling through the normal inbox and delivery. Saving is `POST /v1/dashboards`, which needs `metrics.write`
-([`v1.go`](../internal/control/v1.go) line 257), and the save path
+([`v1.go`](../internal/control/v1.go) line 260), and the save path
 checks `flow.agreements.read` for the selected agreements
 ([`capacity_agreements.go`](../internal/control/capacity_agreements.go) lines
 27-48; [`carrier_sla_report_definition.go`](../internal/control/carrier_sla_report_definition.go)

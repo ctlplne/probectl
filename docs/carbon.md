@@ -126,7 +126,7 @@ code today reads device power, so the flag is `false` and stays `false`
 1. **Read flows.** The control plane starts one consumer on the
    [message bus](glossary.md#message-bus) flow topic when the engine is
    enabled ([`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go)
-   lines 884 to 892). Each replica uses its own consumer group, so every
+   lines 889 to 897). Each replica uses its own consumer group, so every
    replica holds the full totals
    ([`carbonapi.go`](../internal/control/carbonapi.go) lines 137 to 138;
    [`TestCostAndCarbonLanesArePerReplicaViewGroups`](../internal/control/costapi_test.go)).
@@ -226,11 +226,11 @@ ok  	github.com/ctlplne/probectl/internal/control	0.765s
 ### API
 
 `GET /v1/carbon` returns the calling tenant's estimate. It needs the
-`metrics.read` permission ([`v1.go`](../internal/control/v1.go) line 174). The
+`metrics.read` permission ([`v1.go`](../internal/control/v1.go) line 177). The
 tenant comes from the caller's identity, never from the request
 ([`carbonapi.go`](../internal/control/carbonapi.go) lines 65 to 69). The audit
 policy records the read as a sensitive read
-([`audit_policy.go`](../internal/control/audit_policy.go) line 502). The route is
+([`audit_policy.go`](../internal/control/audit_policy.go) line 505). The route is
 described in the [OpenAPI document](../internal/control/openapi.json) as
 `getCarbon`.
 
@@ -256,7 +256,7 @@ The `summary` fields are these
 ### CLI
 
 The command-line tool has one carbon operation, `summary`, which calls the
-same route ([`surfaces.go`](../internal/cli/surfaces.go) lines 200 to 202).
+same route ([`surfaces.go`](../internal/cli/surfaces.go) lines 203 to 205).
 Real output at this commit:
 
 ```sh
@@ -316,12 +316,12 @@ private CIDRs cannot carry one tenant's labels into another tenant's summary.
 
 | Situation | What happens | Evidence |
 | --- | --- | --- |
-| The zone or owner setting is malformed | The control plane refuses to start; the code comment gives the reason: silently mis-attributed numbers are worse than none. | [`carbonapi.go`](../internal/control/carbonapi.go); [`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) lines 281 to 284; `TestBuildCarbonGatingAndFailClosed` |
+| The zone or owner setting is malformed | The control plane refuses to start; the code comment gives the reason: silently mis-attributed numbers are worse than none. | [`carbonapi.go`](../internal/control/carbonapi.go); [`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) lines 282 to 285; `TestBuildCarbonGatingAndFailClosed` |
 | A multi-tenant or regulated profile sets a deployment-wide zone or service map | The control plane refuses to start. The [CIDR](glossary.md#prefix) map has no tenant binding, so overlapping addresses could disclose a service/team label or skew a carbon class. | `TestBuildCarbonRejectsSharedAttributionMapsInMultiTenant`; [`carbonapi.go`](../internal/control/carbonapi.go) |
 | No zone rules are set | Every flow is class `unknown` at 0.01 kWh per GB, so the numbers are a single mid-band guess, not a locality split. | [`cost.go`](../internal/cost/cost.go) line 178; [`carbon.go`](../internal/carbon/carbon.go) line 54 |
 | A flow batch fails tenant verification | The batch is dropped and counted; no tenant's totals change. | [`carbonapi.go`](../internal/control/carbonapi.go) lines 147 to 164 |
 | The control plane restarts | The totals live in memory, so the engine starts empty. With a unique per-process consumer group, a restarted process is a new group, and on [Kafka](glossary.md#kafka) a new group reads the topic from its start, so it rebuilds from whatever the broker still retains. Whether a deployment sets that unique group, and what [NATS](glossary.md#nats) does, is *(unverified: not traced)*. | [`carbon.go`](../internal/carbon/carbon.go) lines 104 to 117; [`viewgroup.go`](../internal/control/viewgroup.go) lines 20 to 60; [`kafka.go`](../internal/bus/kafka.go) lines 438 to 453 |
-| The grid setting is out of range | The loader reports an error; see Configuration for the range. | [`config.go`](../internal/config/config.go) lines 1577 and 2850 to 2866 |
+| The grid setting is out of range | The loader reports an error; see Configuration for the range. | [`config.go`](../internal/config/config.go) lines 1582 and 2855 to 2871 |
 
 Not built, by design of the current code:
 

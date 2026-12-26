@@ -199,7 +199,7 @@ reaches a store, and Kafka and [NATS](glossary.md#nats) JetStream retain message
 - **The floor.** Each tenant has an L7 capture redaction floor: the loosest mode its agents may capture under. With no statement it is
   `metadata` ([`l7redact.go:42-44`](../internal/l7redact/l7redact.go)). A tenant admin (`governance.write`) can opt the tenant into `headers`
   or `full` through the core tenant setting `PUT /v1/ebpf/l7-capture-policy` (`{"redaction":"headers"}`; command-line interface (CLI) `probectl ebpf set-l7-policy`).
-  `GET` needs `governance.read` ([`v1.go:136-137`](../internal/control/v1.go), [`surfaces.go:229-230`](../internal/cli/surfaces.go)). The change is
+  `GET` needs `governance.read` ([`v1.go:139-140`](../internal/control/v1.go), [`surfaces.go:232-233`](../internal/cli/surfaces.go)). The change is
   audited, old and new value, on the tenant's chain as `ebpf.l7_capture_policy_set`, in the same transaction as the write
   ([`l7captureapi.go:28-29,123-141`](../internal/control/l7captureapi.go)). It is a core feature on every edition and needs no licence;
   the `ee/` governance policy and the [provider plane](glossary.md#provider-plane) never write it ([`l7captureapi.go:20-26`](../internal/control/l7captureapi.go)).
@@ -336,7 +336,7 @@ profiles. An identifier-shaped label that is itself the ICANN registered label i
 `patient48213.net`) and templated under the regulated profile (`{id}.com`, `{id}.net`). Under the audited `headers` opt-in
 (never available under regulated) DNS question names are kept raw, as they always were. Every example above is a row in
 [`dns_test.go:19-45`](../internal/l7redact/dns_test.go). Both the agent and the ingest strip apply the rule. The
-network detection and response ([NDR](glossary.md#ndr)) detectors quote only the stored form of a name ([`ndr.go:63,166`](../internal/threat/ndr.go)).
+network detection and response ([NDR](glossary.md#ndr)) detectors quote only the stored form of a name ([`ndr.go:63,167`](../internal/threat/ndr.go)).
 
 The DGA (domain generation algorithm) and tunnelling detectors keep their signal from features the agent computes from the raw name while it
 is only in agent memory: the first label's entropy and length, the name's length, and two 8-byte keyed tokens. The key is random per agent
@@ -362,7 +362,7 @@ Its ingest strip applies the tenant's floor to every L7 record whatever the agen
 - **DGA and tunnelling are blind for a producer that sends no features.** A producer that sends no `dns_features` publishes raw DNS names without
   the in-agent features. The ingest strip templates those names, so the detectors score them on the stored form, whose random first label is
   now `{id}`. Their DGA bursts and tunnelling go undetected until that producer sends features. The detectors quote only the stored name
-  ([`l7ingeststrip.go:282-293`](../internal/control/l7ingeststrip.go), [`ndr.go:63-65,166`](../internal/threat/ndr.go)).
+  ([`l7ingeststrip.go:282-293`](../internal/control/l7ingeststrip.go), [`ndr.go:63-65,167`](../internal/threat/ndr.go)).
 
 ## Worked example: one workload on a Kubernetes node
 

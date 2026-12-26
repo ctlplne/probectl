@@ -105,6 +105,12 @@ lines 120-122 and 144-190).
 
 ### What counts as pressure
 
+Name the routers at the edge of your network in the rule (`required_exporters`).
+A rule without them adds up what every router reports. Traffic that passes two
+of your routers then counts twice against the floors below, unlike in the other
+totals of probectl ([Flow analytics](flow.md)). The growth is not affected, as
+the reference window counts the same way.
+
 The detector first tests volume. Bytes or packets qualify when the current
 window reaches the floor and grows past the reference window by the configured
 growth ([`ddos.go`](../internal/anomaly/ddos.go) lines 198-200 and 440-455). It
@@ -411,7 +417,7 @@ The steps for the responder are:
    [Remediation](remediation.md#approval-checks). Rejecting needs
    `remediation.approve` but not an interactive session: only approval refuses a
    bearer token ([`remediationapi.go`](../internal/control/remediationapi.go)
-   lines 143-149; [`v1.go`](../internal/control/v1.go) lines 423-424). The RTBH approval request
+   lines 143-149; [`v1.go`](../internal/control/v1.go) lines 426-427). The RTBH approval request
    carries the reviewed `review_fingerprint`, and the service rechecks the
    current evidence before it records the decision
    ([`remediationapi.go`](../internal/control/remediationapi.go) lines 162-171;
@@ -473,8 +479,8 @@ template can propagate to peers and other upstreams (same file, lines 31-53).
 
 Run `probectl remediation rtbh-templates` to read the catalog from the
 authorized control plane. The route needs `remediation.propose`
-([`v1.go`](../internal/control/v1.go) line 396; [`surfaces.go`](../internal/cli/surfaces.go)
-line 602). Use the exact community and `upstream_template_id` from its response
+([`v1.go`](../internal/control/v1.go) line 399; [`surfaces.go`](../internal/cli/surfaces.go)
+line 605). Use the exact community and `upstream_template_id` from its response
 in the preview call. When no published template matches your agreement, use the
 community from your verified routing policy. The community must be two numbers
 from 0 to 65535 with no leading zeros, joined by a colon
@@ -599,9 +605,9 @@ replay corpus, alert outcomes and measurement limits.
 
 | Action | Permission or role | Evidence |
 | --- | --- | --- |
-| Read the original traffic receipt (API) | `alert.read` | [`v1.go`](../internal/control/v1.go) line 369 |
+| Read the original traffic receipt (API) | `alert.read` | [`v1.go`](../internal/control/v1.go) line 372 |
 | Read the DDoS incident report | `incident.read` | [`v1.go`](../internal/control/v1.go) line 71 |
-| Run an ad-hoc assessment | `ai.query` | [`v1.go`](../internal/control/v1.go) line 217 |
+| Run an ad-hoc assessment | `ai.query` | [`v1.go`](../internal/control/v1.go) line 220 |
 | Read application evidence | `metrics.read` | [`flow_ddos_application.go`](../internal/control/flow_ddos_application.go) line 84 |
 | Queue provider DDoS reports | provider operator role | [`handler.go`](../ee/provider/handler.go) lines 191-192 |
 

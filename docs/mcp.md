@@ -242,8 +242,8 @@ forwards that text to the client (`server.go:539`; [`cmd/probectl-control/mcp.go
 The HTTP transport runs inside the `serve` process. It starts only when the address and both TLS files are set:
 `PROBECTL_MCP_HTTP_ADDR`, `PROBECTL_MCP_TLS_CERT_FILE` and `PROBECTL_MCP_TLS_KEY_FILE`. An address without
 the TLS files fails config validation, so the endpoint never comes up as plaintext
-([`config.go:2117-2119`](../internal/config/config.go),
-[`serve_runtime.go:1083-1098`](../cmd/probectl-control/serve_runtime.go)). Defaults and ranges are in
+([`config.go:2122-2124`](../internal/config/config.go),
+[`serve_runtime.go:1088-1103`](../cmd/probectl-control/serve_runtime.go)). Defaults and ranges are in
 [Configuration](configuration.md#mcp-server).
 
 Keep the token in an environment variable and let the shell expand it, so it never sits in the command text:
@@ -277,9 +277,9 @@ client rule covers both signals (`http.go:22-36`, `205-212`; `server.go:414-422`
 ([`origin.go:20-56`](../internal/ai/mcp/origin.go)). The list is `PROBECTL_MCP_ALLOWED_ORIGINS`; its default and
 format are in [Configuration](configuration.md#mcp-server). A request with more than one `Origin` header is refused
 (`origin.go:46-48`). Request `Host` and forwarded headers never grant trust. Diagnostics report only the number of
-configured origins (`config.go:2541`). An invalid entry makes the transport answer `503`
+configured origins (`config.go:2546`). An invalid entry makes the transport answer `503`
 for every request, and the config loader rejects it at start
-([`config.go:1515-1521`](../internal/config/config.go)).
+([`config.go:1520-1526`](../internal/config/config.go)).
 
 ### Protocol revisions and methods
 
@@ -431,7 +431,7 @@ without `remediation.propose` never reaches the backend, and that no initial too
 The tool is live only on the HTTP transport of a licensed server. `serve` hands the MCP server the
 remediation service only when the remediation feature is licensed
 ([`ee_attach.go:252-266`](../cmd/probectl-control/ee_attach.go),
-[`serve_runtime.go:1093-1095`](../cmd/probectl-control/serve_runtime.go)). Unlicensed, or on stdio, the backend has no
+[`serve_runtime.go:1098-1100`](../cmd/probectl-control/serve_runtime.go)). Unlicensed, or on stdio, the backend has no
 remediation service and refuses the call. The service wraps the proposal in the license write gate, so
 a deployment whose license write capability is off refuses it with a read-only error before the proposal is created
 ([`internal/remediation/writegate.go:31-35`](../internal/remediation/writegate.go)). In every one of these cases the

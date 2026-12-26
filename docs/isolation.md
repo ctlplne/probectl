@@ -87,9 +87,9 @@ defaults live in [Configuration](configuration.md):
 - `PROBECTL_DEPLOYMENT_PROFILE` picks the posture. The production-like
   profiles (`multi-tenant`, `regulated`) turn on database-level ClickHouse
   scoping and strict tenant lanes by default
-  ([`config.go:1175-1176`](../internal/config/config.go)).
+  ([`config.go:1176-1177`](../internal/config/config.go)).
 - `PROBECTL_DATAPLANES` names the residency planes a siloed or hybrid tenant
-  can be pinned to ([`config.go:1584`](../internal/config/config.go)).
+  can be pinned to ([`config.go:1589`](../internal/config/config.go)).
 
 The CLI lists the isolation commands:
 
@@ -218,7 +218,7 @@ and runs as a SELECT-only reader login, so a read that loses its `WHERE`
 returns only the caller's rows
 ([`rowpolicy.go:31-37`](../internal/store/chclient/rowpolicy.go)). The scoping
 keys default on under `multi-tenant` and `regulated` and off under `single`
-([`config.go:1176, 1382-1392`](../internal/config/config.go)). With them off,
+([`config.go:1177, 1387-1397`](../internal/config/config.go)). With them off,
 the application `WHERE tenant_id = ...` is the only filter.
 `chclient.RouteRead` picks the lane and refuses a scoped read with no tenant,
 no reader, or a routed (siloed) target on a pooled call
@@ -270,8 +270,8 @@ Agents write the artifacts, and an agent takes no configuration from the
 control plane ([config push decision](adr/config-push.md)). A siloed or hybrid
 tenant's agent therefore declares its model locally with
 `artifact_store.isolation` (`pooled`, `hybrid` or `siloed`;
-[`config.go:288`](../internal/agent/config.go)), and the agent installs
-`tenancy.DeclaredRouter` ([`main.go:175`](../cmd/probectl-agent/main.go)). An
+[`config.go:289`](../internal/agent/config.go)), and the agent installs
+`tenancy.DeclaredRouter` ([`main.go:181`](../cmd/probectl-agent/main.go)). An
 agent that declares nothing writes `tenant/<id>/`
 ([`isolation_test.go:62-77`](../internal/tenancy/isolation_test.go)).
 
@@ -289,26 +289,26 @@ The control plane resolves the lane per result. If the router cannot answer,
 or the namespace is invalid, it drops that result with an error instead of
 publishing it on the shared lane. The agent's store-and-forward buffer
 retries, so a routing blip delays data
-([`service.go:586-603`](../internal/agenttransport/service.go)).
+([`service.go:590-607`](../internal/agenttransport/service.go)).
 
 **Strict tenant lanes.** `PROBECTL_INGEST_STRICT_TENANT_LANES` refuses
 agent-published collector planes on the shared lane: flow, eBPF, device and
-endpoint ([`config.go:672-675`](../internal/config/config.go)), and
+endpoint ([`config.go:673-676`](../internal/config/config.go)), and
 [BGP](glossary.md#bgp) (Border Gateway Protocol) from the analyzer bridge
 ([`bridge.go:104`](../internal/bgp/bridge.go)) and the
 [BMP](glossary.md#bmp) (BGP Monitoring Protocol) listener
-([`bmp.go:246`](../internal/bgp/bmp.go)). A batch from such a plane on the
+([`bmp.go:247`](../internal/bgp/bmp.go)). A batch from such a plane on the
 shared lane is rejected before the agent registry is consulted
 ([`tenantverify.go:413-418`](../internal/pipeline/tenantverify.go)). The key
 is on by default in the `multi-tenant` and `regulated` profiles, and startup
 fails if you turn it off there; in `single` it is off by default
-([`config.go:1176, 1392, 1742-1743`](../internal/config/config.go)). Its
+([`config.go:1177, 1397, 1747-1748`](../internal/config/config.go)). Its
 description is in [Configuration](configuration.md). To make strict mode
 possible, every active tenant owns a lane `probectl.t-<slug>.<plane>`, even a
 pooled one ([`isolation.go:116-124`](../internal/tenancy/isolation.go)). A
 pooled tenant still publishes its network results on the shared lane, but its
 endpoint results use its own lane
-([`service.go:619-627`](../internal/agenttransport/service.go)).
+([`service.go:623-631`](../internal/agenttransport/service.go)).
 
 **Shared-lane refusal.** A consumer drops a record whose payload tenant
 disagrees with its key. Every consumer also refuses a record on the shared
@@ -460,7 +460,7 @@ At startup the control plane proves every siloed and hybrid tenant's targets:
 its residency plane exists, its schema is current, and its reader scope is
 installed. `PROBECTL_SILO_FAILURE_MODE` chooses `stop` (refuse to start) or
 `quarantine` (isolate only the failing tenant)
-([`config.go:1587, 3424-3435`](../internal/config/config.go)); the default,
+([`config.go:1592, 3429-3440`](../internal/config/config.go)); the default,
 the timers and the reasons are in [Configuration](configuration.md) and the
 [ProbectlTenantQuarantined runbook](runbooks/probectl-self-alerts.md#probectltenantquarantined).
 
@@ -491,7 +491,7 @@ detail. API and `/v1` calls keep the JSON `503`
 lane is acknowledged unprocessed and counted in
 `probectl_pipeline_quarantine_dropped_total`
 ([`misrouted.go:35-47`](../internal/pipeline/misrouted.go);
-[`builders.go:1598`](../cmd/probectl-control/builders.go)). On the tenant's own
+[`builders.go:1600`](../cmd/probectl-control/builders.go)). On the tenant's own
 lane, a record in flight after a runtime quarantine is left unacknowledged
 (`ErrLaneQuarantined`), so it is read again after release
 ([`misrouted.go:64-100`](../internal/pipeline/misrouted.go)). The metrics store
@@ -519,7 +519,7 @@ in the [runbook](runbooks/probectl-self-alerts.md#probectltenantquarantined).
   stream only, as `tenant.quarantine_notice_provider_only`. It gives up after
   20 attempts and counts in `probectl_tenant_quarantine_notices_dropped_total`
   ([`quarantine.go:74-77, 733-738`](../ee/silo/quarantine.go);
-  [`builders.go:1798`](../cmd/probectl-control/builders.go)).
+  [`builders.go:1800`](../cmd/probectl-control/builders.go)).
 - A change of cause is written to the provider stream as
   `tenant.quarantine_cause_changed`.
 
@@ -665,7 +665,7 @@ the separate integration lane.
 | A tenant table lacks `FORCE` | startup refuses, naming the table | [`posture.go:262-264`](../internal/tenancy/posture.go) |
 | Router cannot resolve a tenant | the call fails; no pooled fallback | [`tenancy.go:187`](../internal/tenancy/tenancy.go) |
 | Silo schema or a table is missing | the transaction is refused | [`tenancy.go:208-220`](../internal/tenancy/tenancy.go) |
-| Lane or namespace unresolved on publish | the result is dropped with an error; the agent retries | [`service.go:586-603`](../internal/agenttransport/service.go) |
+| Lane or namespace unresolved on publish | the result is dropped with an error; the agent retries | [`service.go:590-607`](../internal/agenttransport/service.go) |
 | Shared-lane batch in strict mode | rejected and counted | [`tenantverify.go:416-418`](../internal/pipeline/tenantverify.go) |
 | Scoped ClickHouse read with no reader credential | the read fails; no fallback to the control login | [`reader.go:119-138`](../internal/store/chclient/reader.go) |
 | Siloed request without the license | refused with a license error | [`service.go:613-616`](../ee/provider/service.go) |

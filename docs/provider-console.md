@@ -237,7 +237,7 @@ probectl provider monthly-report-progress <tenant-id> <request-id>
 ```
 
 `<request.json>` holds `{"request_id": "<uuid>"}`. The command table is
-[`surfaces.go`](../internal/cli/surfaces.go), lines 611-612. Both commands need
+[`surfaces.go`](../internal/cli/surfaces.go), lines 614-615. Both commands need
 a live control plane, so this page shows no output for them.
 The real-stack test
 [`monthly_reports_integration_test.go`](../ee/provider/monthly_reports_integration_test.go)
@@ -340,7 +340,7 @@ Scheduled-erasure consent has stricter rules. It needs:
 - an interactive session (a bearer token is refused);
 - the `lifecycle.export` permission, as the API states, on top of
   `lifecycle.erase`, which every prospect route requires
-  ([`v1.go`](../internal/control/v1.go), lines 182-187);
+  ([`v1.go`](../internal/control/v1.go), lines 185-190);
 - a configured durable delivery destination for that tenant. The tenant report
   inbox is not accepted, because erasure deletes it.
 
@@ -374,7 +374,7 @@ chain ([`openapi.json`](../internal/control/openapi.json)).
    Conversion clears the collection deadline.
 4. The mutual-TLS ([mTLS](glossary.md#mtls)) agent listener stops handing that
    tenant new signed test sets and coordination assignments
-   ([`service.go`](../internal/agenttransport/service.go), lines 655-700;
+   ([`service.go`](../internal/agenttransport/service.go), lines 659-704;
    signed test sets come through
    [`testbundle.go`](../internal/agenttransport/testbundle.go), line 67). The
    tenant comes from the agent certificate, so sibling tenants keep normal
@@ -417,7 +417,7 @@ in **Admin → Prospect engagement**. The store accepts a grant only from the
 owner; a withdrawal needs no owner check
 ([`prospect_provider.go`](../internal/store/prospect_provider.go), line 66).
 Both need an interactive session and the `lifecycle.erase` permission
-([`v1.go`](../internal/control/v1.go), lines 186-187). The grant binds the exact
+([`v1.go`](../internal/control/v1.go), lines 189-190). The grant binds the exact
 engagement revision. It lets the provider see the phase and request a retry of
 the due assessment. A conversion or a new engagement revision expires the grant.
 The report, evidence, owner and destination still need tenant authorization. The

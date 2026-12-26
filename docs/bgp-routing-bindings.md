@@ -15,7 +15,7 @@ entry is proposed; the repository's own wording is "selected-RIB")*.
 BMP can stream that selected view to probectl. This page calls it the
 **selected RIB**. It describes what the router chose. It does not prove that
 traffic took that path. The API schema says the same: a read grants no route or forwarding state
-([`openapi.json:8933`](../internal/control/openapi.json)).
+([`openapi.json:8999`](../internal/control/openapi.json)).
 
 Terms used on this page, defined once (glossary entries are proposed):
 **FRR** (FRRouting) is an open-source router. A **Peer Up** is the BMP message that
@@ -49,7 +49,7 @@ its base context. Packet fields (the distinguisher or the BGP identifier) can
 only be matched against the stored selectors. They cannot choose a tenant, a
 canonical router, a context or a serializer
 ([`bgp_routing_stream_selector.go:17-19`](../internal/store/bgp_routing_stream_selector.go),
-[`agent.proto:444-446`](../proto/probectl/agent/v1/agent.proto)).
+[`agent.proto:468-470`](../proto/probectl/agent/v1/agent.proto)).
 [Deploying BGP monitoring](bgp-deploy.md) shows how the router's certificate
 reaches the listener.
 
@@ -196,7 +196,7 @@ To withdraw every selector, send `"bindings": []` with the current epoch.
 | `PUT /v1/entity-contexts/{context_id}/bgp-routing-bindings` | `agent.write` | [`v1.go:123`](../internal/control/v1.go) |
 
 The OpenAPI document describes both
-([`openapi.json:8929-9051`](../internal/control/openapi.json)).
+([`openapi.json:8995-9117`](../internal/control/openapi.json)).
 
 A request needs the permission three ways. The user needs it globally. The
 user needs it on the base context. The user needs it on every context in the
@@ -236,7 +236,7 @@ A missing `expected_epoch` or `bindings`, or `null`, returns `400`
 `collector_agent_id` and `source_ref` must be in canonical form for a BMP
 source key ([`bgp_routing_bindings.go:58-62`](../internal/store/bgp_routing_bindings.go)).
 The OpenAPI schema marks `additionalProperties: false`
-([`openapi.json:38353-38386`](../internal/control/openapi.json)).
+([`openapi.json:38420-38453`](../internal/control/openapi.json)).
 
 ### Binding fields
 
@@ -251,7 +251,7 @@ The OpenAPI schema marks `additionalProperties: false`
 | `source_format` | string | `""` (strict negotiated capabilities) or `frr_loc_rib_v1`. See [Source formats](#source-formats). |
 
 Sources: [`bgp_routing_bindings.go:188-222`](../internal/store/bgp_routing_bindings.go)
-and [`openapi.json:38234-38292`](../internal/control/openapi.json).
+and [`openapi.json:38301-38359`](../internal/control/openapi.json).
 
 ### Validation rules
 
@@ -280,7 +280,7 @@ stored. The store sorts the stored array by distinguisher, then by identifier
 
 `GET` and `PUT` return the same object
 ([`bgp_routing_configuration.go:31-37`](../internal/store/bgp_routing_configuration.go),
-[`openapi.json:38317-38352`](../internal/control/openapi.json)):
+[`openapi.json:38384-38419`](../internal/control/openapi.json)):
 
 | Field | Meaning |
 | --- | --- |
@@ -293,12 +293,12 @@ stored. The store sorts the stored array by distinguisher, then by identifier
 | Code | Cause | Source |
 | --- | --- | --- |
 | `200` | Read, or replacement stored. | [`bgp_routing_api.go:38`](../internal/control/bgp_routing_api.go) |
-| `400` | A body that is not valid JSON, has unknown fields, or misses required fields. A binding that breaks a validation rule. | [`v1.go:939-952`](../internal/control/v1.go), [`entityapi_admin.go:208-211`](../internal/control/entityapi_admin.go) |
+| `400` | A body that is not valid JSON, has unknown fields, or misses required fields. A binding that breaks a validation rule. | [`v1.go:942-955`](../internal/control/v1.go), [`entityapi_admin.go:208-211`](../internal/control/entityapi_admin.go) |
 | `403` | Missing permission, a context policy denial, or no multi-factor session where required. | [`bgp_routing_api.go:76-84`](../internal/control/bgp_routing_api.go) |
 | `404` | The collector and `source_ref` have no current, anchored `bmp_peer` assignment: it expired or its collector identity is revoked. A `PUT` naming a target context that does not exist. On `GET`, also: the manifest still points at a deleted context. | [`bgp_routing_bindings.go`](../internal/store/bgp_routing_bindings.go), [`bgp_routing_binding_lookup.go`](../internal/store/bgp_routing_binding_lookup.go) |
 | `409` | A stale epoch, or an empty epoch when a manifest exists, or a non-empty epoch when none exists. Also: the path context is not the source's base context, or a target router is not a device in its context. | [`bgp_routing_bindings.go:95-97`](../internal/store/bgp_routing_bindings.go), [`bgp_routing_configuration.go:77-79`](../internal/store/bgp_routing_configuration.go), [`entityapi_admin.go:212-213`](../internal/control/entityapi_admin.go) |
-| `413` | The request body exceeds the size cap. | [`v1.go:944-948`](../internal/control/v1.go) |
-| `415` | The `Content-Type` is a form type instead of JSON. | [`v1.go:940-943`](../internal/control/v1.go) |
+| `413` | The request body exceeds the size cap. | [`v1.go:947-951`](../internal/control/v1.go) |
+| `415` | The `Content-Type` is a form type instead of JSON. | [`v1.go:943-946`](../internal/control/v1.go) |
 | `429` | Tenant query concurrency or budget reached, or the complete configuration exceeds the operation budget. No partial replacement is written. | [`tag_query_errors.go:17-22`](../internal/control/tag_query_errors.go), [`bgp_routing_api.go:151-152`](../internal/control/bgp_routing_api.go) |
 | `503` | The stored configuration cannot be read back, or the store or admission budget is unavailable. | [`bgp_routing_api.go:155-156`](../internal/control/bgp_routing_api.go), [`interface_role_api.go:60-80`](../internal/control/interface_role_api.go) |
 
@@ -364,7 +364,7 @@ If you copy the OPEN value, the stored view's identifier (read from the
 header) differs from the selector, and the store refuses the view
 ([`bgp_routing_bound_authority.go:184`](../internal/store/bgp_routing_bound_authority.go),
 [`bgp_routing_stage.go:96`](../internal/agenttransport/bgp_routing_stage.go)). A zero identifier is valid when the source really reports it
-([`openapi.json:38263-38268`](../internal/control/openapi.json)). For FRR, take the
+([`openapi.json:38330-38335`](../internal/control/openapi.json)). For FRR, take the
 value from the BMP header. The lab sets `bgp router-id` to each router's lab
 address ([`realstack_integration_test.go:1087-1093`](../internal/bgp/realstack_integration_test.go)),
 and its bindings pass that same address. The rule that the header carries the
@@ -525,8 +525,8 @@ Staging is the step where a router's BMP Peer Up message creates private,
 not-yet-published route views. The control plane runs it when the listener
 calls the existing mTLS `AgentService.SubmitEntityEvidence` call with a
 `routing_peer_up` observation
-([`agent.proto:447-453`](../proto/probectl/agent/v1/agent.proto),
-[`agent.proto:619-622`](../proto/probectl/agent/v1/agent.proto)).
+([`agent.proto:471-477`](../proto/probectl/agent/v1/agent.proto),
+[`agent.proto:643-646`](../proto/probectl/agent/v1/agent.proto)).
 
 A Peer Up or routing message for a non-global view that has no complete operator-bound source key is refused with `InvalidArgument` ([`bgp_routing_stage.go:36-39`](../internal/agenttransport/bgp_routing_stage.go), [`bgp_routing_message.go:41-44`](../internal/agenttransport/bgp_routing_message.go)). The listener sends no Peer Up evidence for such a view ([`bmp_peer_up_evidence.go:36-39`](../internal/bgp/bmp_peer_up_evidence.go)).
 
@@ -565,7 +565,7 @@ What the control plane does, in order
    [`routing_options.go:75-80`](../internal/agenttransport/routing_options.go)).
 5. It replies `staged` (new), `replayed` (the same observation again) or
    `invalidated`. The receipt lists one view reference per family: ID,
-   generation, address family and sub-family ([`agent.proto:476-486`](../proto/probectl/agent/v1/agent.proto)).
+   generation, address family and sub-family ([`agent.proto:500-510`](../proto/probectl/agent/v1/agent.proto)).
 
 A `staged` or `replayed` receipt does **not** publish routes, complete a dump
 or make flow attribution available. A view stays private until its ordered
@@ -604,11 +604,11 @@ Which Peer Up messages stage:
   valid ([`routing_source_profile.go:8-12`](../internal/bgp/routing_source_profile.go)).
 - Ordered route messages follow on the `routing_message` field of the same
   call, including the heartbeat and the reset
-  ([`agent.proto:458-474`](../proto/probectl/agent/v1/agent.proto),
+  ([`agent.proto:482-498`](../proto/probectl/agent/v1/agent.proto),
   [`bgp_routing_message.go:25-30`](../internal/agenttransport/bgp_routing_message.go)).
   The BMP listener sends both calls
   ([`bmp_routing_staging.go:60-69`](../internal/bgp/bmp_routing_staging.go),
-  [`main.go:376-377`](../cmd/probectl-bmp-listener/main.go)).
+  [`main.go:382-383`](../cmd/probectl-bmp-listener/main.go)).
 
 The captured-source proof reads a pinned FRR 10.7.1 daemon's own BMP feed and
 states what it does not claim: an authenticated control-plane call, a stored
@@ -622,7 +622,7 @@ A flow collector can tell the control plane which original flow records it
 saw, so the control plane can pin the routing view that was current at first
 sight. The call is `SubmitEntityEvidence` with a `flow_routing` batch whose
 `contract_version` is `flow_capture_v1`
-([`agent.proto:535-538`](../proto/probectl/agent/v1/agent.proto)).
+([`agent.proto:559-562`](../proto/probectl/agent/v1/agent.proto)).
 
 Each witness holds a 32-byte digest of the complete original protobuf record,
 the exporter address, the observation domain, the flow protocol, and the
@@ -638,7 +638,7 @@ unknown contract version, mixed content or an oversized batch is refused
 
 The response is one capture entry per witness, in request order: a key and the
 first processing clock. It carries no routes and grants no read permission
-([`agent.proto:542-549`](../proto/probectl/agent/v1/agent.proto),
+([`agent.proto:566-573`](../proto/probectl/agent/v1/agent.proto),
 [`flow_routing_capture.go:84-99`](../internal/agenttransport/flow_routing_capture.go)).
 The sender must own the unique current exporter before the service reads its
 router's selected RIB ([`bgp_routing_flow.go:72-80`](../internal/store/bgp_routing_flow.go)).

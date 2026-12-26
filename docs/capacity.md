@@ -100,7 +100,7 @@ These are control-plane pod requests only. The data stores are sized on the
 [data-plane page](ops/data-plane.md). The large profile sets a 65% target for
 the horizontal pod autoscaler (HPA), which adds or removes replicas by CPU use.
 The base chart's default HPA target is 70%, and the HPA is off by default
-([`values.yaml`](../deploy/helm/probectl/values.yaml) lines 487-491).
+([`values.yaml`](../deploy/helm/probectl/values.yaml) lines 512-516).
 The control-plane row in [Scale-Out Triggers](#scale-out-triggers) uses the
 chart's 70% default as its CPU figure.
 
@@ -243,7 +243,7 @@ The table marks which thresholds the repository does define.
 | ClickHouse flow/eBPF | Part pressure or query tail | `active_parts` grows wave over wave, insert p95 or flow query p95 exceeds 2s, or disk is above 70% *(unverified)*. Add shards before raising retention. The 2s ceilings are set in [`fullstack_flow.go`](../internal/perf/fullstack_flow.go) lines 35-36. |
 | TSDB | Remote-write or query tail | Remote-write rejects rise, query p95 exceeds the hot-path target, or cardinality-index memory exceeds 10% of control-plane RSS *(unverified)*. Add storage and select shards, and check the cardinality worksheet before adding replicas. |
 | Postgres | Row-filter ([RLS](glossary.md#rls)) query tail | Pooled tenant query p95 exceeds 250ms in `perf-smoke` (ceiling set in [`baseline.go`](../internal/perf/baseline.go) line 37), lock waits rise, or CPU stays above 70% *(unverified)*. Check query plans and writer capacity first. |
-| Control plane | CPU, RSS, goroutines | CPU stays above 70% (the chart's default HPA target, [`values.yaml`](../deploy/helm/probectl/values.yaml) line 491), RSS climbs like a staircase during a soak, or goroutines and open file descriptors do not return to baseline. Add stateless replicas and check backpressure first. |
+| Control plane | CPU, RSS, goroutines | CPU stays above 70% (the chart's default HPA target, [`values.yaml`](../deploy/helm/probectl/values.yaml) line 516), RSS climbs like a staircase during a soak, or goroutines and open file descriptors do not return to baseline. Add stateless replicas and check backpressure first. |
 
 Postgres here is the pooled mode, where every tenant shares tables and the
 database's per-tenant row filter ([RLS](glossary.md#rls)) scopes each query.

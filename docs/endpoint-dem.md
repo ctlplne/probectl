@@ -577,16 +577,16 @@ records the decision ([threat model, B9](security/threat-model.md)).
    frame flows. The call has a 15-second deadline
    ([`enrolled.go`](../cmd/probectl-endpoint/enrolled.go), lines 85-98;
    [`client.go`](../internal/agent/client.go), lines 115-156;
-   [`service.go`](../internal/agenttransport/service.go), lines 466-478). The
+   [`service.go`](../internal/agenttransport/service.go), lines 470-482). The
    agent leaves the tenant and agent fields empty
    ([`emit.go`](../internal/endpoint/emit.go), lines 75-87).
 6. **The server overwrites identity.** The control plane refuses a frame whose
    type is not one of the five endpoint types, whose start time is not
    positive, or that carries a screenshot key. It then stamps the tenant and
    agent from the certificate over whatever the payload said
-   ([`service.go`](../internal/agenttransport/service.go), lines 544-551).
+   ([`service.go`](../internal/agenttransport/service.go), lines 548-555).
    It resolves the tenant's own endpoint lane from the database and publishes
-   there (lines 564-566 and 609-637).
+   there (lines 568-570 and 613-641).
 7. **Re-check on every call.** TLS checks a certificate once, at the
    handshake. The server also re-reads the certificate's expiry and the
    revocation list on every call, so a stream that outlives its certificate, or
@@ -619,7 +619,7 @@ and the durable event writer
   ([`endpointview.go`](../internal/control/endpointview.go), lines 162-182).
   The shipped control plane wires the binding into both endpoint consumers
   ([`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go), lines
-  816-830).
+  821-835).
 - **A tenant lane names the tenant.** A message on a tenant's own namespaced
   lane is stamped with that lane's tenant, and its agent must be registered in
   that tenant ([`tenantverify.go`](../internal/pipeline/tenantverify.go), lines
@@ -629,10 +629,10 @@ and the durable event writer
   lane is refused ([`tenantverify.go`](../internal/pipeline/tenantverify.go),
   lines 416-418). The deployment profile sets that key's default, and startup
   refuses a value of false under any profile other than `single`
-  ([`config.go`](../internal/config/config.go), lines 1176-1177 and 1742-1743).
+  ([`config.go`](../internal/config/config.go), lines 1177-1178 and 1747-1748).
   Second, when it is off, the claimed `(tenant, agent)` pair must exist in the
   agent registry, as UUIDs, and the tenant must not be offboarding or deleted
-  (lines 424-429; `Verify`, lines 194-274, and `gateTenantLifecycle`, line 276).
+  (lines 425-430; `Verify`, lines 195-275, and `gateTenantLifecycle`, line 277).
   Third, even with strict mode off, a shared-lane record whose tenant the router
   sends to its own lane is refused and counted, and a quarantined tenant's
   record is refused too
@@ -723,12 +723,12 @@ per endpoint, and it evicts the stalest first
 ([`snapshot.go`](../internal/endpoint/snapshot.go), lines 63-66 and 92-128).
 `PROBECTL_ENDPOINTSTORE_MODE` selects the durable store and defaults to
 `memory`; `clickhouse` is the other value
-([`config.go`](../internal/config/config.go), line 1351). The control plane
+([`config.go`](../internal/config/config.go), line 1356). The control plane
 always builds the store and always starts both endpoint consumers, so in
 memory mode the durable consumer writes to an in-process store
 ([`store.go`](../internal/store/endpointstore/store.go), lines 72-75;
-[`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go), lines 320 and
-823-831). That store lives in process memory, so a restart empties it. The ClickHouse table
+[`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go), lines 321 and
+828-836). That store lives in process memory, so a restart empties it. The ClickHouse table
 `probectl_endpoint_events` is partitioned by `(tenant_id, day)` and ordered by
 `tenant_id` first
 ([`clickhouse.go`](../internal/store/endpointstore/clickhouse.go), lines 30
@@ -748,9 +748,9 @@ never loads another tenant's rows to do so.
 | `/endpoints` in the console | a fleet list and a per-endpoint detail view | `agent.read` |
 | `GET` and `POST /v1/inventory/views` | saved filter sets for the list | `agent.read`, and `agent.write` to create |
 
-Sources: [`v1.go`](../internal/control/v1.go), lines 151-154;
+Sources: [`v1.go`](../internal/control/v1.go), lines 154-157;
 [`endpointview.go`](../internal/control/endpointview.go), lines 257-313;
-[`surfaces.go`](../internal/cli/surfaces.go), line 406. A saved view stores
+[`surfaces.go`](../internal/cli/surfaces.go), line 409. A saved view stores
 filters, not endpoint rows, so opening one always re-queries the caller's own
 tenant ([`inventoryviews.go`](../internal/control/inventoryviews.go), lines
 14-18 and 44-70).

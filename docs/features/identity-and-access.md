@@ -78,7 +78,7 @@ audit stream (`auth.login`, `auth.logout`, `auth.login_failed`:
 [`auth.go:1048-1077`](../../internal/control/auth.go),
 [`audit.go:113`](../../internal/control/audit.go)). So do token, policy,
 directory and identity-settings changes
-([`audit_policy.go:523-589`](../../internal/control/audit_policy.go)).
+([`audit_policy.go:526-592`](../../internal/control/audit_policy.go)).
 No edition gates any of these parts: [`internal/license`](../../internal/license/)
 has no feature entry for SSO, SCIM, RBAC or ABAC, so [Editions](../editions.md)
 does not list them.
@@ -130,7 +130,7 @@ token. Roles arrive in one of three ways:
    revocation succeeds, the user's next request fails.
 2. **A tenant administrator** grants a role in the product: **Admin → Identity
    & access → People and roles**, `/v1/directory/users`, or `probectl directory`
-   ([`v1.go:239-243`](../../internal/control/v1.go)). The last active administrator of a
+   ([`v1.go:242-246`](../../internal/control/v1.go)). The last active administrator of a
    tenant cannot be removed through the directory or SCIM user/group routes
    ([`directoryapi.go`](../../internal/control/directoryapi.go),
    [`scim.go`](../../internal/control/scim.go)).
@@ -146,7 +146,7 @@ In the console, tokens are under **Admin → Identity & access → API tokens** 
 
 `POST`, `GET` and `DELETE /v1/api-tokens` mint, list and revoke bearer tokens.
 They need the `security.keys` permission
-([`v1.go:189-191`](../../internal/control/v1.go)). The command-line form is
+([`v1.go:192-194`](../../internal/control/v1.go)). The command-line form is
 `probectl api-tokens create`:
 
 ```sh
@@ -179,7 +179,7 @@ mint an API token (returned once): name, expires_in_hours (<=8760), optional sco
   session ([`remediationapi.go:147`](../../internal/control/remediationapi.go)).
 - Create, revoke and the first use of a token are audited
   ([`auth.go:541`](../../internal/control/auth.go),
-  [`audit_policy.go:524-525`](../../internal/control/audit_policy.go)).
+  [`audit_policy.go:527-528`](../../internal/control/audit_policy.go)).
 - Create and revoke commit the token, its authentication locator and the audit
   event in one tenant transaction. If the audit append fails, the API returns
   an error; creation does not disclose a usable token, and revocation leaves
@@ -196,7 +196,7 @@ holding **projects**. This page is the home of that structure.
 | Surface | How |
 | --- | --- |
 | UI | **Admin → Organizations, teams and projects** ([`HierarchyCard.tsx:146`](../../web/src/routes/admin/HierarchyCard.tsx)) |
-| CLI | `probectl hierarchy show`, `create-org`, `create-team`, `create-project` ([`surfaces.go:424-429`](../../internal/cli/surfaces.go)) |
+| CLI | `probectl hierarchy show`, `create-org`, `create-team`, `create-project` ([`surfaces.go:427-432`](../../internal/cli/surfaces.go)) |
 | API | `GET /v1/hierarchy`, `POST /v1/hierarchy/orgs`, `POST /v1/hierarchy/orgs/{id}/teams`, `POST /v1/hierarchy/teams/{id}/projects` ([`v1.go:85-88`](../../internal/control/v1.go)) |
 
 - **Reading** needs `org.read`. **Creating** an organization needs `org.write`
@@ -214,7 +214,7 @@ holding **projects**. This page is the home of that structure.
   `POST /v1/hierarchy/teams/{id}/projects` accept a scoped grant
   ([`hierarchyapi.go:45-49`](../../internal/control/hierarchyapi.go)).
   `POST /v1/hierarchy/orgs` and every other route need the permission tenant-wide
-  ([`server.go:784-787`](../../internal/control/server.go)). The scope must
+  ([`server.go:786-789`](../../internal/control/server.go)). The scope must
   exist in the caller's tenant ([`directoryapi.go:347`](../../internal/control/directoryapi.go)).
 - Creations are audited as `directory.hierarchy_org_create`,
   `directory.hierarchy_team_create` and `directory.hierarchy_project_create`
@@ -230,7 +230,7 @@ routes and commands; no output below was captured from a live server.
    `permissions` list, and every scoped route answers 403.
 2. **An administrator grants `viewer`.** The administrator lists people with
    `probectl directory users`, then runs `probectl directory grant <user-id>
-   --body '{"role":"viewer"}'` ([`surfaces.go:644-650`](../../internal/cli/surfaces.go)).
+   --body '{"role":"viewer"}'` ([`surfaces.go:647-653`](../../internal/cli/surfaces.go)).
    The grant changes Ana's permission fingerprint, so her session is replaced on
    her next request, and `permissions` now lists the `.read` keys
    ([`ResolveAndRotateForTenant`](../../internal/auth/middleware.go)).

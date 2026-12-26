@@ -69,7 +69,7 @@ tenant isolation outermost, and guardrail
 
 | Check | What the code does | Evidence |
 | --- | --- | --- |
-| Route is not session-authenticated | The route is mounted outside `/v1`. Cookie sessions and application programming interface ([API](glossary.md#api)) bearer tokens do not authorize it. Each delivery authenticates itself. | [`openapi.json`](../internal/control/openapi.json) line 1314; [`server.go`](../internal/control/server.go) lines 737-742; OpenAPI description of `/ingest/changes/{provider}/{id}` |
+| Route is not session-authenticated | The route is mounted outside `/v1`. Cookie sessions and application programming interface ([API](glossary.md#api)) bearer tokens do not authorize it. Each delivery authenticates itself. | [`openapi.json`](../internal/control/openapi.json) line 1314; [`server.go`](../internal/control/server.go) lines 739-744; OpenAPI description of `/ingest/changes/{provider}/{id}` |
 | Rate limit | A per-client-IP key and a per-credential-ID key throttle the route. A rejected authentication counts against both keys. A throttled request gets `429` with `Retry-After`. | [`authlimit.go`](../internal/control/authlimit.go) lines 112-150 |
 | Credential lookup | `{id}` must be a configured credential and `{provider}` must match its provider. | [`change.go`](../internal/control/change.go) |
 | One identical `401` | An unknown ID, a provider mismatch, an unknown provider, a bad or missing signature and a missing delivery ID all return the same `401` with the same message, `webhook authentication failed`. The response cannot tell a valid ID from an invalid one, including when its tenant is suspended. | [`change.go`](../internal/control/change.go), [`webhook_lifecycle_oracle_test.go`](../internal/control/webhook_lifecycle_oracle_test.go) |
@@ -77,7 +77,7 @@ tenant isolation outermost, and guardrail
 | Body cap | The handler reads at most `changeWebhookMaxBody` bytes, 1 MiB, for known and unknown IDs alike. A larger body gets `413` in both cases. | [`change.go`](../internal/control/change.go) |
 | Signature before parsing | `Verify` runs on the raw bytes before `Normalize` parses them. A forged delivery is never parsed, stored or shown to the RCA. | [`change.go`](../internal/control/change.go) |
 | Constant-time compare | The comparison time does not depend on content. For equal-length values it is independent of the bytes; for the GitLab token, Go's `subtle.ConstantTimeCompare` returns at once when the lengths differ, so a caller can learn the token's length, not its content. [HMAC](glossary.md#hmac): `crypto.Verify` ends in `hmac.Equal`. GitLab token: `crypto.ConstantTimeEqual` ends in `hmac.Equal`. Handlers never call `crypto/hmac` directly (guardrail G7-3). | [`provider.go`](../internal/change/provider.go) lines 88-97; [`gitlab.go`](../internal/change/gitlab.go) lines 34-40; [`crypto.go`](../internal/crypto/crypto.go) lines 101-103, 159, 161-166; Go standard library `crypto/subtle/constant_time.go` (`ConstantTimeCompare` doc comment) |
-| Minimum secret length | A configured secret shorter than 32 bytes is a configuration error, because a short secret on an open route can be guessed online. | [`config.go`](../internal/config/config.go) lines 1092-1097, 3102-3106 |
+| Minimum secret length | A configured secret shorter than 32 bytes is a configuration error, because a short secret on an open route can be guessed online. | [`config.go`](../internal/config/config.go) lines 1093-1098, 3107-3111 |
 | Tenant from the credential | The tenant comes from the credential that matched. The generic wire schema has no `tenant_id` field. The store binds each event to the credential's tenant. | [`provider.go`](../internal/change/provider.go) lines 157-170; [`change.go`](../internal/control/change.go) |
 | Storage-layer isolation | `change_events` and `webhook_deliveries` carry a per-tenant [RLS](glossary.md#rls) policy that the database applies even when handler code is wrong. | [`0017_change_events.sql`](../migrations/0017_change_events.sql) lines 36-39; [`0051_webhook_deliveries.sql`](../migrations/0051_webhook_deliveries.sql) lines 25-26 |
 | Replay | Two keys mark a delivery as seen. See [Replay handling](#replay-handling). | [`changes.go`](../internal/store/changes.go) lines 41-48 |
@@ -359,7 +359,7 @@ tenant ([`change.go`](../internal/control/change.go) lines 155-173). If it is
 
 The command-line interface (CLI) reads the same route:
 `probectl oncall changes --json --query cursor=<next_cursor>`
-([`surfaces.go`](../internal/cli/surfaces.go) line 547). A configuration
+([`surfaces.go`](../internal/cli/surfaces.go) line 550). A configuration
 change carries the identifiers of its exact, already-redacted predecessor pair.
 The configuration content itself needs the separate device archive read.
 
@@ -500,9 +500,9 @@ change landed?" and get an answer built only from original measurements.
 | `from`, `to` | Required RFC 3339 timestamps (for example `2026-06-22T14:00:00Z`). Missing or malformed values get `400`. The window must contain the change's own time strictly between them, or the call fails validation ([`change_effects_api.go`](../internal/control/change_effects_api.go) lines 20-26; [`change_effects_service.go`](../internal/control/change_effects_service.go) lines 105-107). |
 | `dataseries` | Optional: `auto` (default), `raw` or `rollup` ([`query_plan.go`](../internal/flow/query_plan.go) lines 108-112). |
 | Permissions | `change.read`, `flow.read`, `entities.read`, `metrics.read`, `events.read` and `test.read`, all required ([`change_effects_service.go`](../internal/control/change_effects_service.go) lines 56-63). |
-| CLI | `probectl oncall change-effects <id> --query from=<time> --query to=<time>`; both bounds are required ([`surfaces.go`](../internal/cli/surfaces.go) line 548). |
+| CLI | `probectl oncall change-effects <id> --query from=<time> --query to=<time>`; both bounds are required ([`surfaces.go`](../internal/cli/surfaces.go) line 551). |
 | Model Context Protocol ([MCP](glossary.md#mcp)) | The native MCP tool `change_effects` ([`change_effects.go`](../internal/ai/mcp/change_effects.go) line 34). The timeline tool is `changes_list` ([`change_timeline.go`](../internal/ai/mcp/change_timeline.go) line 32). |
-| SDK | The generated Go client has `ListChanges` ([`sdk.gen.go`](../pkg/sdk/sdk.gen.go) line 7594) and `GetChangeEffects` ([`sdk.gen.go`](../pkg/sdk/sdk.gen.go) line 7636). |
+| SDK | The generated Go client has `ListChanges` ([`sdk.gen.go`](../pkg/sdk/sdk.gen.go) line 7695) and `GetChangeEffects` ([`sdk.gen.go`](../pkg/sdk/sdk.gen.go) line 7737). |
 
 ### How the comparison is built
 
@@ -527,7 +527,7 @@ change landed?" and get an answer built only from original measurements.
 The agent records one ICMP measurement per execution. Version 3 of that evidence
 added the original round-trip times: one monotonic nanosecond value for each
 validated reply, plus the execution's duration on the same clock
-([`agent.proto`](../proto/probectl/agent/v1/agent.proto) lines 378-388).
+([`agent.proto`](../proto/probectl/agent/v1/agent.proto) lines 402-412).
 The control plane enforces it:
 
 - Version 3 and later must carry `round_trips`, and the count of samples must
@@ -653,7 +653,7 @@ is their home and lists their format and default.
 
 Every secret must be at least 32 bytes. A shorter secret is reported as a
 configuration error ([`config.go`](../internal/config/config.go) lines
-1092-1097, 3102-3106). [Configuration](configuration.md#change-intelligence)
+1093-1098, 3107-3111). [Configuration](configuration.md#change-intelligence)
 owns the entry format and the advice to use URL-safe (hex or base64) secrets.
 Inject secrets from a secret manager and never commit them ([Secrets](secrets.md)).
 

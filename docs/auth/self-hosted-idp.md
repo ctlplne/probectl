@@ -171,7 +171,7 @@ Two kinds of IdP exist, and they are reached differently on purpose.
 | Used when | No enabled tenant row exists | An enabled tenant row exists; it wins for that tenant |
 | Address it may have | In-cluster [DNS](../glossary.md#dns), RFC1918 (private), or loopback | A public address only |
 | Outbound client | `DeploymentIDPClient`: verified TLS, optional [CA](../glossary.md#ca) bundle ([`oidc.go:68-78`](../../internal/auth/oidc.go)) | `GuardedHTTPClient`: verified TLS plus a dialer that refuses reserved addresses ([`oidc.go:41`](../../internal/auth/oidc.go)) |
-| Permission | Not applicable | `directory.read` to read, `directory.write` to write ([`v1.go:233-234`](../../internal/control/v1.go)) |
+| Permission | Not applicable | `directory.read` to read, `directory.write` to write ([`v1.go:236-237`](../../internal/control/v1.go)) |
 
 The tenant IdP is tenant input, so every call to it (discovery, keys, code
 exchange) goes through the guarded client. The guard blocks server-side request
@@ -237,7 +237,7 @@ The control plane verifies the IdP's TLS certificate. No code path sets
 For a private [CA](../glossary.md#ca), set `PROBECTL_OIDC_CA_FILE` to a PEM bundle
 ([Configuration](../configuration.md)). The bundle replaces the system roots for
 the deployment IdP connection only. A missing or certificate-less bundle refuses
-startup ([`config.go:2112-2115`](../../internal/config/config.go),
+startup ([`config.go:2117-2120`](../../internal/config/config.go),
 [`tls.go:110-126`](../../internal/crypto/tls.go)). A tenant IdP never uses this
 key ([`oidc.go:57-78`](../../internal/auth/oidc.go)).
 
@@ -350,7 +350,7 @@ their defaults.
 | `PROBECTL_AUTH_MODE` | Must be `session` for OIDC login. |
 | `PROBECTL_OIDC_ISSUER`, `PROBECTL_OIDC_CLIENT_ID`, `PROBECTL_OIDC_CLIENT_SECRET`, `PROBECTL_OIDC_REDIRECT_URL` | The deployment IdP. |
 | `PROBECTL_OIDC_CA_FILE` | Private CA for the deployment IdP. |
-| `PROBECTL_SESSION_HMAC_KEY` | Required whenever `PROBECTL_AUTH_MODE` is `session`, with or without OIDC ([`config.go:1688`](../../internal/config/config.go), [`config.go:2314-2325`](../../internal/config/config.go)). `session` is the default mode ([`config.go:1450`](../../internal/config/config.go)). |
+| `PROBECTL_SESSION_HMAC_KEY` | Required whenever `PROBECTL_AUTH_MODE` is `session`, with or without OIDC ([`config.go:1693`](../../internal/config/config.go), [`config.go:2319-2330`](../../internal/config/config.go)). `session` is the default mode ([`config.go:1455`](../../internal/config/config.go)). |
 | `PROBECTL_DEPLOYMENT_PROFILE` | Decides whether the deployment IdP may create accounts. |
 | `PROBECTL_REQUIRE_MFA` | Refuses every authenticated request from a session without the `mfa` flag, including routes that need no permission ([`auth.go:654-659`](../../internal/control/auth.go)). |
 | `PROBECTL_ENVELOPE_KEY` | Seals a tenant IdP's client secret. |

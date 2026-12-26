@@ -48,8 +48,8 @@ The running example uses the control plane at `https://control.example`, with it
 **What happens inside.**
 
 1. Migrations run first. They are additive, so the still-running release keeps working. The migration gate rejects a destructive change (`make migration-gate`, [Zero-downtime lifecycle](../lifecycle.md#migrations-expandcontract-the-rollback-contract)). `probectl-control migrate` applies them and exits ([`main.go`](../../cmd/probectl-control/main.go)).
-2. On `SIGTERM` or `SIGINT` (the signals that ask a process to shut down cleanly) the replica sets a draining flag. `/readyz` then answers `503 draining` while `/healthz` stays `200`, so the load balancer stops routing new requests before the replica exits ([`handlers.go`](../../internal/control/handlers.go) lines 28 to 45, [`server.go`](../../internal/control/server.go) lines 423 to 424). The unit test `TestReadyzDrains` checks both answers ([`drain_test.go`](../../internal/control/drain_test.go)).
-3. The shipped [Helm](../glossary.md#helm) chart points the readiness probe at `/readyz` and the liveness probe at `/healthz` ([`deployment.yaml`](../../deploy/helm/probectl/templates/deployment.yaml) lines 195 to 207). Its pod disruption budget is off by default ([`values.yaml`](../../deploy/helm/probectl/values.yaml) lines 477 to 482).
+2. On `SIGTERM` or `SIGINT` (the signals that ask a process to shut down cleanly) the replica sets a draining flag. `/readyz` then answers `503 draining` while `/healthz` stays `200`, so the load balancer stops routing new requests before the replica exits ([`handlers.go`](../../internal/control/handlers.go) lines 28 to 45, [`server.go`](../../internal/control/server.go) lines 425 to 426). The unit test `TestReadyzDrains` checks both answers ([`drain_test.go`](../../internal/control/drain_test.go)).
+3. The shipped [Helm](../glossary.md#helm) chart points the readiness probe at `/readyz` and the liveness probe at `/healthz` ([`deployment.yaml`](../../deploy/helm/probectl/templates/deployment.yaml) lines 195 to 207). Its pod disruption budget is off by default ([`values.yaml`](../../deploy/helm/probectl/values.yaml) lines 502 to 507).
 4. The drain window is `PROBECTL_SHUTDOWN_TIMEOUT`, and `PROBECTL_DRAIN_GRACE` keeps the listener open while readiness reports `503` ([Configuration](../configuration.md)).
 
 Probe the two endpoints on the replica you are draining:
@@ -105,7 +105,7 @@ curl --fail --cacert ca.crt -H "Authorization: Bearer $PROBECTL_API_TOKEN" \
 
 **What it does.** It writes one archive of JSON files that a diagnostician can read without any secret in it.
 
-**What happens inside.** `GET /v1/diagnostics/bundle` needs `diagnostics.read` and resolves the caller's tenant first ([`diagnostics.go`](../../internal/control/diagnostics.go) lines 291 to 314). The bundle uses an allowlist of known-non-secret configuration keys, counts-only topology for that tenant, and a final scrub of this deployment's own secret values ([Supportability](../supportability.md#how-it-stays-secret-free-defense-in-depth)). The tenant endpoint drops the deployment-wide infrastructure keys, for example `database_url` and `region` ([`config.go`](../../internal/config/config.go) lines 2635 to 2664).
+**What happens inside.** `GET /v1/diagnostics/bundle` needs `diagnostics.read` and resolves the caller's tenant first ([`diagnostics.go`](../../internal/control/diagnostics.go) lines 291 to 314). The bundle uses an allowlist of known-non-secret configuration keys, counts-only topology for that tenant, and a final scrub of this deployment's own secret values ([Supportability](../supportability.md#how-it-stays-secret-free-defense-in-depth)). The tenant endpoint drops the deployment-wide infrastructure keys, for example `database_url` and `region` ([`config.go`](../../internal/config/config.go) lines 2640 to 2669).
 
 ```sh
 curl --fail --cacert ca.crt -H "Authorization: Bearer $PROBECTL_API_TOKEN" \

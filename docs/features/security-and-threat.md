@@ -69,7 +69,7 @@ Detection quality depends on tuning, because a behavioral detector on a public
 network will sometimes be wrong. That is the reason probectl flags instead of
 blocking. Weigh the confidence score and the evidence, tune or suppress a noisy
 rule, and remember that suppression is a snooze, not a dismissal: the behavior is
-still watched ([`ndr.go:279-284`](../../internal/threat/ndr.go)).
+still watched ([`ndr.go:297-302`](../../internal/threat/ndr.go)).
 
 ## How the pieces fit
 
@@ -78,7 +78,7 @@ evidence and the source, and raise a tenant-scoped signal. Nothing re-probes a
 target. The consumer for each capability hands every signal to the incident
 correlator and, when a SIEM is configured, to the SIEM forwarder
 ([`tls.go:111-123`](../../internal/control/tls.go),
-[`serve_runtime.go:1005-1132`](../../cmd/probectl-control/serve_runtime.go)).
+[`serve_runtime.go:1010-1137`](../../cmd/probectl-control/serve_runtime.go)).
 
 | Input probectl already has | Capability that reads it | Where the signal goes |
 | --- | --- | --- |
@@ -90,7 +90,7 @@ correlator and, when a SIEM is configured, to the SIEM forwarder
 
 NDR-lite detection runs over local data and makes no outbound call. Threat-intel
 matching and CT correlation fetch from third parties, so each has its own switch
-([`config.go:1528-1538`](../../internal/config/config.go)). Each switch and its
+([`config.go:1533-1543`](../../internal/config/config.go)). Each switch and its
 default are in Configuration: [TLS and CT](../configuration.md#tls--certificate-observability),
 [threat intelligence](../configuration.md#threat-intel-enrichment) and
 [NDR](../configuration.md#ndr-lite-detection).
@@ -182,12 +182,12 @@ The rules that make this structural, not a promise:
 - Approval is off until an operator turns it on. Until then the assistant still
   proposes and people still review, but Approve is unavailable
   ([`remediation.go:173-176`](../../ee/remediation/remediation.go),
-  [`config.go:1594`](../../internal/config/config.go)).
+  [`config.go:1599`](../../internal/config/config.go)).
 - Every proposal carries a read-only dry-run that sizes its blast radius. A
   proposal over the configured ceiling, or with an unknown blast radius, cannot be
   approved, so the guard fails closed, and each blocked attempt is audited
   ([`remediation.go:209-224`](../../ee/remediation/remediation.go),
-  [`config.go:1595`](../../internal/config/config.go)).
+  [`config.go:1600`](../../internal/config/config.go)).
 
 [Guarded agentic remediation](../remediation.md) covers the full policy, the audit
 events and the edition gate.
@@ -204,14 +204,14 @@ prefix reaches your SIEM, not only the incident timeline
 [`incidents.go:634-639`](../../internal/control/incidents.go)). A plain route
 announcement with an unchanged origin is an observation and is not forwarded
 ([`incidents.go:625-631`](../../internal/control/incidents.go)).
-The forwarder is off until you enable it ([`config.go:1606`](../../internal/config/config.go)). [SIEM export](../siem.md) lists the
+The forwarder is off until you enable it ([`config.go:1611`](../../internal/config/config.go)). [SIEM export](../siem.md) lists the
 formats, presets and delivery behavior.
 
 ## Where to read the signals
 
 All routes are tenant-scoped and versioned under `/v1`
-([`v1.go:155-170`](../../internal/control/v1.go),
-[`v1.go:394-423`](../../internal/control/v1.go)).
+([`v1.go:158-173`](../../internal/control/v1.go),
+[`v1.go:397-426`](../../internal/control/v1.go)).
 
 | What you read | Route | Permission |
 | --- | --- | --- |
@@ -226,8 +226,8 @@ All routes are tenant-scoped and versioned under `/v1`
 | Approve a proposal | `POST /v1/remediation/proposals/{id}/approve` | `remediation.approve` |
 
 The `probectl threat` and `probectl compliance` commands wrap the same routes
-([`surfaces.go:327-328`](../../internal/cli/surfaces.go),
-[`surfaces.go:665-673`](../../internal/cli/surfaces.go)). In the web interface the
+([`surfaces.go:330-331`](../../internal/cli/surfaces.go),
+[`surfaces.go:668-676`](../../internal/cli/surfaces.go)). In the web interface the
 **Security** page at `/security` shows what was found first, then what finds it:
 the detections, the certificates that expire soon, the certificate inventory, the
 state of the threat-intel lists and the detection rules

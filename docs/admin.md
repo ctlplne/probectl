@@ -57,7 +57,7 @@ takes effect on the person's next request
 **The exception.** `POST /v1/audit/ir/{event_ref}/reveal` runs the tenant check,
 then requires a second factor whatever `PROBECTL_REQUIRE_MFA` says, then the
 `ir.investigate` permission
-([`server.go`](../internal/control/server.go) lines 783-785,
+([`server.go`](../internal/control/server.go) lines 785-787,
 [`irattribution.go`](../internal/control/irattribution.go) lines 93-140).
 Without a license that opens the [provider plane](glossary.md#provider-plane), the route answers `404`,
 because no investigator is attached
@@ -130,7 +130,7 @@ What that means in practice:
   ([`0094`](../migrations/0094_system_roles_every_tenant.sql) lines 26-38). They
   can list every person and role, the SCIM token metadata, the ABAC policies and
   the tenant's identity-provider settings
-  ([`v1.go`](../internal/control/v1.go) lines 204-205 and 230-243), and the
+  ([`v1.go`](../internal/control/v1.go) lines 207-208 and 233-246), and the
   audit trail shows every actor's email and client address. Weigh that when you
   assign these roles.
 - **Only `admin` holds the administrative writes:** `directory.write`,
@@ -274,7 +274,7 @@ The API and the CLI do the same:
 `POST`, `GET` and `DELETE /v1/api-tokens`, or `probectl api-tokens create`,
 `list` and `revoke <id>`, mint, list and revoke bearer tokens for scripts. They
 need `security.keys`, which only `admin` holds
-([`v1.go`](../internal/control/v1.go) lines 189-191). The secret is returned
+([`v1.go`](../internal/control/v1.go) lines 192-194). The secret is returned
 once. The lifetime is 90 days unless the request sets `expires_in_hours`, and
 365 days at most ([`apitokensapi.go`](../internal/control/apitokensapi.go) lines
 28-33 and 131-141). Creating and revoking a token append `apitoken.create` and
@@ -342,7 +342,7 @@ and `PROBECTL_OIDC_REDIRECT_URL` (`https://HOST/auth/callback`), and add
 `PROBECTL_OIDC_CA_FILE` for a private certificate authority. Register the
 callback with the provider. Login begins at `GET /auth/login`, the callback is
 `GET /auth/callback` and logout is `POST /auth/logout`
-([`server.go`](../internal/control/server.go) lines 726-728). Every key and
+([`server.go`](../internal/control/server.go) lines 728-730). Every key and
 default, including `PROBECTL_SESSION_TTL` and `PROBECTL_SESSION_IDLE_TIMEOUT`,
 is in [Configuration](configuration.md#sso--rbac).
 
@@ -382,7 +382,7 @@ is in [Configuration](configuration.md#sso--rbac).
 **Sessions.** The session cookie is `probectl_session`, `HttpOnly`,
 `SameSite=Lax`, and `Secure` when the process or its edge serves Transport Layer Security ([TLS](glossary.md#tls))
 ([`manager.go`](../internal/auth/manager.go) lines 226-236,
-[`config.go`](../internal/config/config.go) line 2400). The browser holds an
+[`config.go`](../internal/config/config.go) line 2405). The browser holds an
 opaque token and the database holds a keyed hash. A session rotates when the
 person's permissions change.
 
@@ -406,7 +406,7 @@ without the flag. Failed logins count against `PROBECTL_AUTH_RATE_*`.
 | Create, suspend, offboard a tenant | Provider plane: `/provider/v1/tenants`; `probectl tenant` | [Provider plane](provider-plane.md#tenant-lifecycle), [Provider console](provider-console.md) |
 
 The routes and keys are in [`v1.go`](../internal/control/v1.go) lines 85-89 and
-176-201.
+179-204.
 
 ## Operating the agent fleet (day-2)
 
@@ -430,7 +430,7 @@ tenant-verified batch, is inside a five-minute window. A longer gap reads
 default. A collector's verified batch counts as its heartbeat, recorded at most
 once a minute ([`agents.go`](../internal/store/agents.go) lines 213-235,
 [`tenantverify.go`](../internal/pipeline/tenantverify.go) lines 225-232,
-[`config.go`](../internal/agent/config.go) line 471).
+[`config.go`](../internal/agent/config.go) line 473).
 
 The **Agents** card on **Admin & Settings** shows per agent its status, version
 and test-set sync, and a button that opens its details: the certificate and until

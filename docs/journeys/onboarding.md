@@ -103,7 +103,7 @@ probectl me show
 ```
 
 You should see your tenant ID, user ID and permission keys. `me show` calls
-`GET /v1/me` ([`v1.go`](../../internal/control/v1.go) line 270).
+`GET /v1/me` ([`v1.go`](../../internal/control/v1.go) line 273).
 
 ## Step 4: enroll the first sensor
 
@@ -190,7 +190,7 @@ probectl --json result latest
 ```
 
 `GET /v1/results/latest` (permission `test.read`) returns it
-([`v1.go`](../../internal/control/v1.go) line 149) from an in-memory view of the
+([`v1.go`](../../internal/control/v1.go) line 152) from an in-memory view of the
 latest result per series ([`resultview.go`](../../internal/control/resultview.go) lines 198 to 226). A successful HTTP check
 shows `"success": true`. A failed probe is also a result, with `"success":
 false`. The fields are listed in
@@ -227,7 +227,7 @@ lines 168 to 216). Making an install command is not one of the four.
 ## Optional: see the map and add a second plane
 
 The same result feeds the service map. Read it with `probectl topology show`
-(`GET /v1/topology`, [`v1.go`](../../internal/control/v1.go) line 160), and read
+(`GET /v1/topology`, [`v1.go`](../../internal/control/v1.go) line 163), and read
 [Topology and change](../features/topology-and-change.md) for how the graph is
 built. To add real host connections next to synthetic results, deploy the
 [eBPF](../glossary.md#ebpf) (extended Berkeley Packet Filter) sensor from

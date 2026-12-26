@@ -97,8 +97,8 @@ supervisor reads any tenant's prefixes
 | --- | --- | --- | --- |
 | 1. Fetch | The supervisor when the source is on, else `probectl-control public-mrt-fetch`, run by you | Downloads one archive over [HTTPS](glossary.md#tls) ([HTTP](glossary.md#http) over [TLS](glossary.md#tls)) from `archive.routeviews.org`, hashes the compressed bytes while writing them, and seals the file and a `receipt.json` in the cache directory. A file already in the cache is verified and reused. | [`public_mrt.go:20-45`](../cmd/probectl-control/public_mrt.go), [`public_mrt_cache.go:53-111`](../internal/opendata/public_mrt_cache.go) |
 | 2. Read | The visibility supervisor inside `probectl-control serve` | Wakes every minute, collects the exact prefixes that every active tenant monitors, and reads each sealed archive once for that whole set. | [`bgp_visibility_supervisor.go:151-180`](../internal/control/bgp_visibility_supervisor.go), `:255-288` |
-| 3. Publish | The same supervisor | Writes each result to each monitoring tenant in that tenant's own database transaction, under a [Postgres](glossary.md#postgres) row policy ([RLS](glossary.md#rls)) keyed on `tenant_id`. An exact retry changes nothing. | `bgp_visibility_supervisor.go:438-452`, [`bgp_visibility_publish.go:26-130`](../internal/control/bgp_visibility_publish.go) |
-| 4. Alert | The same transaction | Compares the new point with the previous one and opens or joins an [incident](glossary.md#incident) when visibility fell. | `bgp_visibility_publish.go:65-114` |
+| 3. Publish | The same supervisor | Writes each result to each monitoring tenant in that tenant's own database transaction, under a [Postgres](glossary.md#postgres) row policy ([RLS](glossary.md#rls)) keyed on `tenant_id`. An exact retry changes nothing. | `bgp_visibility_supervisor.go:438-452`, [`bgp_visibility_publish.go:26-132`](../internal/control/bgp_visibility_publish.go) |
+| 4. Alert | The same transaction | Compares the new point with the previous one and opens or joins an [incident](glossary.md#incident) when visibility fell. | `bgp_visibility_publish.go:65-116` |
 
 The request URL carries only the collector name and the archive clock. It has
 no query string, credential, tenant or prefix
@@ -109,7 +109,7 @@ The fetch client refuses redirects and partial responses
 
 The supervisor is registered as the singleton lease job
 `bgp-public-prefix-visibility`
-([`serve_runtime.go:976-978`](../cmd/probectl-control/serve_runtime.go);
+([`serve_runtime.go:981-983`](../cmd/probectl-control/serve_runtime.go);
 [`singleton.go:120`](../internal/cluster/singleton.go)). The code comment says
 one replica owns the job (`bgp_visibility_supervisor.go:47`).
 
@@ -191,7 +191,7 @@ both keys, their defaults and their syntax.
 The control plane starts the supervisor when either key is set. It then returns
 a startup error if the directory is not absolute or the collector list does not hold
 one to three distinct, listed names
-([`serve_runtime.go:967-972`](../cmd/probectl-control/serve_runtime.go),
+([`serve_runtime.go:972-977`](../cmd/probectl-control/serve_runtime.go),
 [`bgp_visibility_supervisor.go:82-102`](../internal/control/bgp_visibility_supervisor.go),
 [`public_mrt_cache.go:46-48`](../internal/opendata/public_mrt_cache.go)).
 Leave both empty to run without the feature. The analyzer, the
@@ -255,7 +255,7 @@ watches gets points without waiting for the next baseline
 
 The operations are `preview` in the OpenAPI lifecycle
 ([`openapi.json`](../internal/control/openapi.json), line 7498 onward). The
-routes are registered in [`v1.go:127-133`](../internal/control/v1.go).
+routes are registered in [`v1.go:127-136`](../internal/control/v1.go).
 
 | Route | CLI | Permission | Notes |
 | --- | --- | --- | --- |
@@ -275,14 +275,14 @@ The Go and TypeScript SDKs (software development kits) are generated from the sa
 | `limit` | 100 | 1 to 200. A non-integer or a value of 0 or less returns 400; a value over 200 returns 422 |
 | `cursor` | none | The `next_cursor` of the previous page, up to 512 characters. Do not send `before` with it: the control plane returns 422 |
 
-([`bgp_visibility.go:85-106`](../internal/control/bgp_visibility.go),
+([`bgp_visibility.go:98-119`](../internal/control/bgp_visibility.go),
 [`bgp_visibility_history.go:22`](../internal/store/bgp_visibility_history.go),
 `:95-138`.) The order is newest first, then by source and collector, so two
 collectors that share one clock page without skipping a point (the SQL (Structured Query Language) on
 `bgp_visibility_history.go:114-118`). A response carries `monitor`, `items`,
 `coverage` (`retained_points` or `no_retained_points`), `effective_limit` and,
 when more points remain, `next_cursor`
-([`bgp_visibility.go:34-40`, `:233-260`](../internal/control/bgp_visibility.go)).
+([`bgp_visibility.go:34-40`, `:276-303`](../internal/control/bgp_visibility.go)).
 
 ### One observation
 
@@ -303,7 +303,7 @@ when more points remain, `next_cursor`
 | `archive_gap` | A needed archive was missing or invalid |
 | `session_change` | A peer's session changed inside the series |
 
-([`bgp_visibility.go:92-109`](../internal/store/bgp_visibility.go),
+([`bgp_visibility.go:98-115`](../internal/store/bgp_visibility.go),
 [`public_prefix_visibility.go:106-116`](../internal/bgp/public_prefix_visibility.go),
 `migrations/0243_bgp_prefix_visibility.sql:36-46`.) The database refuses a row
 that has counts when the point is unavailable, or lacks them when it is
@@ -312,7 +312,7 @@ available. A point with no count is never read as zero.
 ### Alert rules
 
 A point opens or joins an incident only when all of these hold
-([`bgp_visibility_publish.go:65-147`](../internal/control/bgp_visibility_publish.go),
+([`bgp_visibility_publish.go:65-149`](../internal/control/bgp_visibility_publish.go),
 [`bgp_visibility_supervisor.go:443`](../internal/control/bgp_visibility_supervisor.go)):
 
 - the point is new, so a replay of an accepted clock changes nothing;
@@ -347,7 +347,7 @@ prefix again.
 The signal carries the prefix, monitor ID, collector, both digests, both
 counts and the policy. A matching audit record `bgp.visibility.alert` is
 written in the same transaction
-([`bgp_visibility_publish.go:150-168`](../internal/control/bgp_visibility_publish.go)).
+([`bgp_visibility_publish.go:158-180`](../internal/control/bgp_visibility_publish.go)).
 The incident joins the tenant's normal correlation and notification paths. The
 code takes no action on the network.
 
@@ -371,10 +371,10 @@ Each read and write is scoped by tenant in the database, not in the handler.
   The session sets `probectl.tenant_id` for each transaction
   ([`tenancy.go:222`](../internal/tenancy/tenancy.go)).
 - Every query also names the tenant: `WHERE tenant_id=$1 AND ...`
-  ([`bgp_visibility.go:70`, `:104`, `:128`, `:260`](../internal/store/bgp_visibility.go),
+  ([`bgp_visibility.go:70`, `:104`, `:128`, `:266`](../internal/store/bgp_visibility.go),
   [`bgp_visibility_history.go:35`](../internal/store/bgp_visibility_history.go)).
   Every store call first checks that the tenant in the context matches the
-  scope (`bgp_visibility.go:298-304`).
+  scope (`bgp_visibility.go:304-310`).
 - The shared archive holds no tenant data. Only the set of monitored prefixes
   and the derived history are private to a tenant, including unavailable
   points (comment at `migrations/0243_bgp_prefix_visibility.sql:18-19`).

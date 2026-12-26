@@ -35,7 +35,7 @@ license file never changes which source license applies.
 The runtime path has five steps. Each step names the file that does it.
 
 1. **Load.** At startup the control plane reads the path in
-   `PROBECTL_LICENSE_FILE` ([`config.go:1581`](../internal/config/config.go);
+   `PROBECTL_LICENSE_FILE` ([`config.go:1586`](../internal/config/config.go);
    the key and default are in [Configuration](configuration.md)). An empty path
    means the free core ([`license.go:322-325`](../internal/license/license.go)).
 2. **Verify.** [`license.Verify`](../internal/license/license.go) decodes the
@@ -310,7 +310,7 @@ Two hardenings apply:
 The loaded license and every state change land on the **provider audit
 stream** as `license.loaded` and `license.state_changed`
 ([`licenseaudit.go:26-27`](../internal/control/licenseaudit.go),
-[`serve_runtime.go:437-445`](../cmd/probectl-control/serve_runtime.go)).
+[`serve_runtime.go:440-448`](../cmd/probectl-control/serve_runtime.go)).
 
 ## Where tier checks live
 
@@ -320,7 +320,7 @@ seams in `cmd/probectl-control`. They are never in handlers, engines or stores
 
 | File | Build tag | Role |
 | --- | --- | --- |
-| [`main.go`](../cmd/probectl-control/main.go) and [`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) | none | Load the license with `control.BuildLicense` ([`serve_runtime.go:293`](../cmd/probectl-control/serve_runtime.go)), then call `attachEE` ([`serve_runtime.go:633`](../cmd/probectl-control/serve_runtime.go)) |
+| [`main.go`](../cmd/probectl-control/main.go) and [`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go) | none | Load the license with `control.BuildLicense` ([`serve_runtime.go:294`](../cmd/probectl-control/serve_runtime.go)), then call `attachEE` ([`serve_runtime.go:637`](../cmd/probectl-control/serve_runtime.go)) |
 | [`ee_attach.go`](../cmd/probectl-control/ee_attach.go) | `!probectl_core` ([line 7](../cmd/probectl-control/ee_attach.go)) | The one place core meets `ee/`: one `lic.Has(...)` block per commercial feature ([lines 71, 144, 201, 232, 254, 267](../cmd/probectl-control/ee_attach.go)) |
 | [`ee_attach_core.go`](../cmd/probectl-control/ee_attach_core.go) | `probectl_core` ([line 7](../cmd/probectl-control/ee_attach_core.go)) | A no-op `attachEE` with the same signature |
 
@@ -333,7 +333,7 @@ behavior, not gating.
 
 Commercial features are **hidden** when unlicensed. There is no locked
 feature and no upgrade prompt. The one exception is **Admin → Editions**,
-served by `GET /v1/editions` ([`v1.go:175`](../internal/control/v1.go),
+served by `GET /v1/editions` ([`v1.go:178`](../internal/control/v1.go),
 [`editionsapi.go:71-87`](../internal/control/editionsapi.go)). The
 `EditionsCard` renders the license state and the whole feature table, with
 "Not licensed" for what the file does not grant
@@ -647,7 +647,7 @@ across `expires_at + GracePeriod` and watches the same write capability flip
 | A siloed tenant request fails with `siloed/hybrid isolation requires the siloed_isolation license feature` | The file does not grant `siloed_isolation` | See the siloed-isolation gap above |
 
 The control plane loads the license once, in `control.BuildLicense` at startup
-([`serve_runtime.go:293`](../cmd/probectl-control/serve_runtime.go)), so a renewed
+([`serve_runtime.go:294`](../cmd/probectl-control/serve_runtime.go)), so a renewed
 file takes effect on the next start.
 
 ## What this is not

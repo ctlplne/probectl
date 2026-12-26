@@ -51,7 +51,7 @@ Work through this checklist. Each item names what goes wrong if you skip it.
    irreversible, and nothing in the engine checks who the requester is beyond
    the permission and the typed slug.
 2. **Hold the right permission.** Export needs `lifecycle.export` and erase needs
-   `lifecycle.erase` ([`v1.go`](../../internal/control/v1.go), lines 176 and 181). The
+   `lifecycle.erase` ([`v1.go`](../../internal/control/v1.go), lines 179 and 184). The
    system role `admin` holds every catalog permission except the separation-of-duty
    keys ([`rbac.go`](../../internal/store/rbac.go), `EnsureSystemRoles`). The provider
    erase route needs a provider operator with the `admin` role
@@ -79,7 +79,7 @@ Work through this checklist. Each item names what goes wrong if you skip it.
 6. **State your backup window.** Set `PROBECTL_BACKUP_RETENTION_DAYS` so the
    attestation records `backup_erasure_deadline`, and `PROBECTL_BACKUP_RETENTION_NOTE`
    for your own policy sentence
-   ([`config.go`](../../internal/config/config.go), lines 1592-1593; both keys are in
+   ([`config.go`](../../internal/config/config.go), lines 1597-1598; both keys are in
    [Configuration](../configuration.md)). [Backups and tenant erasure](../ops/backup-restore.md#backups-and-tenant-erasure)
    explains the window.
 7. **Stop the tenant's [sensors](../glossary.md#sensor).** The [control plane](../glossary.md#control-plane) blocks writes that pass through it,
@@ -97,7 +97,7 @@ Work through this checklist. Each item names what goes wrong if you skip it.
    ([`tenantlife.go`](../../internal/tenantlife/tenantlife.go), lines 744-782). The
    directory settings are `PROBECTL_IR_PRIVATE_KEY_DIR` and the three that it requires
    (public key directory, unlock key ID and unlock key;
-   [`config.go`](../../internal/config/config.go), lines 1916-1921). The set is in
+   [`config.go`](../../internal/config/config.go), lines 1921-1926). The set is in
    [Configuration](../configuration.md).
 
 ## 1. Export (portability)
@@ -122,7 +122,7 @@ redaction on, and an unreadable policy forces it on too
 
 1. The handler extends the write deadline to 15 minutes, resolves the caller's tenant,
    and starts streaming ([`lifecycleapi.go`](../../internal/control/lifecycleapi.go),
-   lines 75-91; [`server.go`](../../internal/control/server.go), line 678).
+   lines 75-91; [`server.go`](../../internal/control/server.go), line 680).
 2. The engine reads each tenant-owned [Postgres](../glossary.md#postgres) table inside the tenant's own scope, so it
    cannot see another tenant's rows. Each table is buffered in memory, then written to the
    archive ([`export.go`](../../internal/tenantlife/export.go), lines 142-194). For the
@@ -210,7 +210,7 @@ when each plane finishes ([`export.go`](../../internal/tenantlife/export.go), li
 | The engine produced no bytes | `500`, `export produced no bundle` | [`lifecycle_export_http.go`](../../internal/control/lifecycle_export_http.go), line 45 |
 
 **Limit:** an export has a 15-minute write budget, and the CLI download timeout defaults to the same 15 minutes
-([`server.go`](../../internal/control/server.go), line 678; [`cli.go`](../../internal/cli/cli.go), line 186).
+([`server.go`](../../internal/control/server.go), line 680; [`cli.go`](../../internal/cli/cli.go), line 186).
 Size the transfer for that.
 
 [Data retention: export and download failures](../data-retention.md#export-and-download-failures)
@@ -246,25 +246,25 @@ The subject bundle holds `manifest.json`, which carries only a tenant-scoped sub
 hash, plus matching JSONL members when those planes hold rows: `postgres/users.jsonl`
 and other tables, `flows.jsonl`, `otel_spans.jsonl`, `otel_logs.jsonl`,
 `tsdb_metrics.jsonl`, `topology_subject.jsonl`, `ebpf_edges.jsonl` and
-`endpoint_subject.jsonl` ([`subject.go`](../../internal/tenantlife/subject.go), lines 853,
-885-888, 918, 949, 974, 996). The raw subject appears in the exported rows, because this
+`endpoint_subject.jsonl` ([`subject.go`](../../internal/tenantlife/subject.go), lines 856,
+888-891, 921, 952, 977, 999). The raw subject appears in the exported rows, because this
 is the tenant's own portability bundle. It is not in the manifest, which stores the hash
-(lines 617-621).
+(lines 620-624).
 
 What a subject can be depends on the deployment. With a directory deployed, the
 engine resolves the subject through it. With no directory deployed, it accepts
 only an unambiguous email address, UUID, [IP](../glossary.md#ip) address or URI. Anything else leaves
 the request unmutated, and the report shows a failed `subject_validation` plane
-([`subject.go`](../../internal/tenantlife/subject.go), lines 1053-1060).
+([`subject.go`](../../internal/tenantlife/subject.go), lines 1056-1063).
 
 Audit rows are append-only, so the engine does not rewrite them. It records a
 `privacy.subject_erase` event with the subject's hash, and later audit reads and exports
 show the matching values as `[erased-subject]`
-([`subject.go`](../../internal/tenantlife/subject.go), lines 1218-1228;
+([`subject.go`](../../internal/tenantlife/subject.go), lines 1221-1231;
 [`privacy.go`](../../internal/audit/privacy.go), line 25). The reply is a report with
 `planes`, `complete` and `report_sha256` (`SubjectErasureReport`, lines 72-83). It is
 `complete: true` only when every plane has no remaining rows and an allowed status
-([`subject.go`](../../internal/tenantlife/subject.go), lines 1232-1254). The statuses and
+([`subject.go`](../../internal/tenantlife/subject.go), lines 1235-1257). The statuses and
 the full rule are in
 [Data retention: what a subject erase reports](../data-retention.md#what-a-subject-erase-reports).
 The planes the erase reaches, and the `audit_subject_erasures` hash that backs the
@@ -283,7 +283,7 @@ licensed slot freed while you wait.
 - `probectl tenant offboard <id>`: `active` or `suspended` to `offboarding`; the licensed slot frees.
 
 Source: [`service.go`](../../ee/provider/service.go), lines 873-892;
-[`surfaces.go`](../../internal/cli/surfaces.go), lines 678-686. The provider console has
+[`surfaces.go`](../../internal/cli/surfaces.go), lines 681-689. The provider console has
 **Suspend**, **Resume** and **Offboard…** buttons, and no erase button
 ([`TenantsCard.tsx`](../../ee/web/provider/TenantsCard.tsx), line 44). A disallowed move
 answers `409 conflict`. The state machine, the 15-second status cache and what users see in
@@ -366,7 +366,7 @@ later backfills cover tables created afterwards
 `*_write_fence` migrations). The API turns the refusal into `403 tenant_offboarded`
 ([`errors.go`](../../internal/control/errors.go), lines 98-108). The same lease guards the
 flow, endpoint, eBPF, OTLP, path and metric writers and the topology store
-([`serve_runtime.go`](../../cmd/probectl-control/serve_runtime.go), lines 187-272). The
+([`serve_runtime.go`](../../cmd/probectl-control/serve_runtime.go), lines 187-273). The
 blob of a browser artifact is written by the agent straight to the object store, which the
 control plane cannot fence; that is why checklist step 7 says to stop the agents first.
 The fence is enforced at the storage layer, not in the handler. [Tenant isolation
@@ -436,7 +436,7 @@ probectl provider audit --query action=lifecycle.erase --query target=22222222-2
 
 The filters are `actor`, `action` and `target`
 ([`handler.go`](../../ee/provider/handler.go), `handleListAudit`; the `audit` operation is
-in [`surfaces.go`](../../internal/cli/surfaces.go), line 591).
+in [`surfaces.go`](../../internal/cli/surfaces.go), line 594).
 
 ### When an erase fails
 

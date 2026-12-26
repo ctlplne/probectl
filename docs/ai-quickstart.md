@@ -51,7 +51,7 @@ explains the tenant-then-RBAC check.
 
 An **adapter** is the code that talks to one kind of model. You choose it with
 `PROBECTL_AI_MODEL_PROVIDER`, which accepts `builtin`, `ollama`, `openai` or
-`anthropic` ([`config.go`](../internal/config/config.go) line 1489). The other
+`anthropic` ([`config.go`](../internal/config/config.go) line 1494). The other
 `PROBECTL_AI_*` keys, and every default, are in
 [Configuration](configuration.md#ai-assistant).
 
@@ -80,15 +80,15 @@ The weights and the confidence rules are in
 
 Probectl treats an endpoint as **loopback**, meaning this same machine, when
 its host is `localhost` or a loopback address such as `127.0.0.1` or `::1`
-([`config.go`](../internal/config/config.go) lines 2251 to 2259). Every other
+([`config.go`](../internal/config/config.go) lines 2256 to 2264). Every other
 host is **remote**. A remote endpoint has two extra requirements, and probectl
 checks both when it starts:
 
 - The endpoint must use `https`. Plain `http` is allowed only for loopback
-  (`config.go` lines 2099 to 2100).
+  (`config.go` lines 2104 to 2105).
 - You must set `PROBECTL_AI_EGRESS_ACK` to the exact phrase
   `yes-send-tenant-data-to-the-remote-model`
-  (`config.go` lines 2103 to 2106 and 2236). Each tenant must then consent
+  (`config.go` lines 2108 to 2111 and 2241). Each tenant must then consent
   (step 4).
 
 ## Worked example: ask why checkout is slow
@@ -101,7 +101,7 @@ request an all-permissions principal on the default tenant unless the request se
 ([`devauth.go`](../internal/control/devauth.go) lines 33 to 40), so the examples
 send no token ([`devauth.go`](../internal/control/devauth.go)). A production
 control plane authenticates the same call with a bearer token whose user holds
-the `ai.query` permission ([`v1.go`](../internal/control/v1.go) line 207).
+the `ai.query` permission ([`v1.go`](../internal/control/v1.go) line 210).
 
 ### Step 1: ask the first question
 
@@ -238,7 +238,7 @@ probectl asks for two separate decisions and then records every call:
 
 1. **The operator acknowledges at boot.** Set `PROBECTL_AI_EGRESS_ACK` to the
    phrase above. Without it the control plane refuses to start with a message
-   that names the phrase (`config.go` lines 2103 to 2106).
+   that names the phrase (`config.go` lines 2108 to 2111).
 2. **Each tenant consents.** The `tenant_governance.ai_remote_egress` setting
    defaults to `false`
    ([`0037_governance_ai_egress.sql`](../migrations/0037_governance_ai_egress.sql)
@@ -325,7 +325,7 @@ the app and the tools appear.
   a `subject` may not name one (`ai.go` lines 402 to 406).
 - **It does not send data without both decisions.** Step 4 describes them.
 - **It does not store answers unless you opt in.** `PROBECTL_AI_PERSIST_ANSWERS`
-  turns persistence on ([Configuration](configuration.md#ai-assistant)) (`config.go` line 1497, `ai.go` lines 505 to 507).
+  turns persistence on ([Configuration](configuration.md#ai-assistant)) (`config.go` line 1502, `ai.go` lines 505 to 507).
 - **It does not show an ungrounded claim.** Step 2 describes the replacement.
 
 ## See also

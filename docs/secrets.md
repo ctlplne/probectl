@@ -216,15 +216,15 @@ The resolver, the configuration loader and the [HTTP](glossary.md#http) (Hyperte
   goes in a form body.
 - **Database URLs are redacted before they are shown.** `redactURL` replaces a
   URL password and the password query parameters with `xxxxx`
-  ([`config.go:2689`](../internal/config/config.go)). Support bundles scrub the
+  ([`config.go:2694`](../internal/config/config.go)). Support bundles scrub the
   envelope key, integration secrets and database credentials from their output
   ([`support.go:97`](../cmd/probectl-control/support.go)).
 - **No credentials inside URLs.** The [Prometheus](glossary.md#prometheus) and [ClickHouse](glossary.md#clickhouse) credential
   files exist so a password never sits in URL user information
-  ([`config.go:382-385`](../internal/config/config.go)). The AI model endpoint
-  must have no embedded credentials ([`config.go:2098`](../internal/config/config.go)),
+  ([`config.go:383-386`](../internal/config/config.go)). The AI model endpoint
+  must have no embedded credentials ([`config.go:2103`](../internal/config/config.go)),
   and the production profiles refuse URL credentials on the data-plane endpoints
-  ([`config.go:2026`](../internal/config/config.go), [`:2034`](../internal/config/config.go)).
+  ([`config.go:2031`](../internal/config/config.go), [`:2039`](../internal/config/config.go)).
 - **The CLI keeps credentials off the command line.** A request that carries
   credentials refuses `--body` and requires `--body-file`
   ([`generic.go:267`](../internal/cli/generic.go)).
@@ -343,7 +343,7 @@ ok  	github.com/ctlplne/probectl/internal/secrets	<time>
 `resolves`, `failures`, `last_ok`, `last_error`, `last_error_at` and
 `cached_leases` ([`secretshealth.go:38-57`](../internal/control/secretshealth.go)).
 The route needs the `diagnostics.read` permission
-([`v1.go:159`](../internal/control/v1.go)). The Admin page shows it as the
+([`v1.go:162`](../internal/control/v1.go)). The Admin page shows it as the
 **Secret backends** card. `resolver_running: false` means no resolver was wired. That is
 different from a resolver that is configured and idle. The counters are
 per process, and they cover deployment lookups only.

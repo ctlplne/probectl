@@ -20,7 +20,7 @@ lists `provider_plane` and `metering` under the MSP tier only
 `if lic.Has(license.FeatureProviderPlane)`
 ([`ee_attach.go`](../cmd/probectl-control/ee_attach.go), line 271). Without it,
 every `/provider/` path answers a plain `404`, the same as any unknown path
-([`server.go`](../internal/control/server.go), lines 801-812). The feature is
+([`server.go`](../internal/control/server.go), lines 803-814). The feature is
 hidden, not locked. [Editions](editions.md) is the home for tiers and license
 states.
 
@@ -192,7 +192,7 @@ deployment and how every later operator enrolls.
 1. **Bootstrap the first admin.** Set `PROBECTL_PROVIDER_BOOTSTRAP_TOKEN` on
    the control plane, then `POST /provider/v1/auth/bootstrap` with that token.
    The control plane refuses to start if the token is set but weak
-   ([`config.go`](../internal/config/config.go), lines 1803-1832).
+   ([`config.go`](../internal/config/config.go), lines 1808-1837).
    [Configuration](configuration.md#provider--management-plane-ee) owns the
    exact rule.
    - The route is throttled per source address before the token is checked, and
@@ -258,7 +258,7 @@ the answer is `409 conflict`
 The command-line interface (CLI) has a named command for each step: `probectl provider bootstrap`,
 `enroll-start`, `enroll-complete` and `login`, plus `logout`, `provisioning`,
 `abandon-provision` and `quarantine`
-([`surfaces.go`](../internal/cli/surfaces.go), lines 552-588). The first four
+([`surfaces.go`](../internal/cli/surfaces.go), lines 555-591). The first four
 carry credentials, so the CLI refuses inline `--body`. Pass the one JSON (JavaScript Object Notation) object
 on standard input (`--body-file -`) or from a real, non-symlinked file with mode
 `0600` ([`generic.go`](../internal/cli/generic.go), lines 265-273;
@@ -324,7 +324,7 @@ Every action below is recorded on the provider audit stream with the acting
 operator's identity. The deployment's license lifecycle lands on the same stream
 as `license.loaded` and `license.state_changed`, with actor `system`
 ([`licenseaudit.go`](../internal/control/licenseaudit.go);
-[`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go), line 441).
+[`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go), line 444).
 
 | Action | What happens |
 | --- | --- |

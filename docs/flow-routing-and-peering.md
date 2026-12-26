@@ -267,7 +267,7 @@ and
 Filter values, including complete path values, share the whole-plan byte budget
 instead of a smaller text ceiling
 ([`query_predicates.go:30-32`](../internal/flow/query_predicates.go),
-[`query_plan.go:32`](../internal/flow/query_plan.go), `openapi.json:42836`). How to
+[`query_plan.go:32`](../internal/flow/query_plan.go), `openapi.json:43034`). How to
 build a query lives in [Explorer](explorer.md).
 
 ### Who may read a capture
@@ -456,7 +456,7 @@ a live session.
 
 Four surfaces share one service: the REST route, `probectl peering estimate`,
 the generated clients and the native MCP tool `flow_peering_estimate`
-([`v1.go:443`](../internal/control/v1.go),
+([`v1.go:446`](../internal/control/v1.go),
 [`surfaces.go:108`](../internal/cli/surfaces.go),
 [`mcp/peering.go:50-54`](../internal/ai/mcp/peering.go)). Each call is an
 audited sensitive read
@@ -471,7 +471,7 @@ The caller must be a current tenant user with `flow.read`, `ai.query`,
 [`explorer_flow_roles.go:274`](../internal/control/explorer_flow_roles.go)),
 including any credential, context or source restriction. The route's declared
 permission is `flow.read`
-([`v1.go:443`](../internal/control/v1.go)). The tenant comes from the
+([`v1.go:446`](../internal/control/v1.go)). The tenant comes from the
 authenticated principal and is never accepted from the body
 ([`peering_estimate_service.go:38`](../internal/control/peering_estimate_service.go),
 [`flow/peering_api.go:10-12`](../internal/flow/peering_api.go)). A tenant that
@@ -653,7 +653,7 @@ traffic charges and to the peak load on the new link? The endpoint is
 read-only. It changes no router.
 
 `POST /v1/flows/routing-transfer-estimate` needs `flow.agreements.read`
-([`v1.go:444`](../internal/control/v1.go)) and, for both handoffs and their
+([`v1.go:447`](../internal/control/v1.go)) and, for both handoffs and their
 shared router, current scoped topology, flow, entity, metric and event reads;
 a probe comparison also needs current test and agent read access
 ([`openapi.json:370`](../internal/control/openapi.json)). The CLI command is

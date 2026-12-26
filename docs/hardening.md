@@ -37,7 +37,7 @@ Both layers live in probectl, so the restriction follows: only the [control plan
 may reach the upstream TSDB. Use a network policy, a private listener or mutual
 [TLS](glossary.md#tls) to enforce that. Anyone who can reach the upstream
 directly can read every tenant's series. [Grafana](glossary.md#grafana) and [federation](glossary.md#federation) must query
-probectl's own routes (`/v1/prometheus/federate`, `/v1/prometheus/write` and `/v1/grafana/api/v1/*`, [`v1.go:142-154`](../internal/control/v1.go)), never the upstream.
+probectl's own routes (`/v1/prometheus/federate`, `/v1/prometheus/write` and `/v1/grafana/api/v1/*`, [`v1.go:145-157`](../internal/control/v1.go)), never the upstream.
 
 ## 0b. Audit WORM export
 
@@ -65,10 +65,10 @@ A signed copy outside Postgres is what makes that prune safe to audit.
 1. **Enable it.** In [Helm](glossary.md#helm), set `audit.worm.enabled=true` and point
    `audit.worm.existingClaim` at a volume that is backed by object-lock or
    compliance-mode storage. The chart turns `audit.worm.mountPath` into
-   `PROBECTL_AUDIT_WORM_DIR` ([`configmap.yaml:218`](../deploy/helm/probectl/templates/configmap.yaml))
+   `PROBECTL_AUDIT_WORM_DIR` ([`configmap.yaml:221`](../deploy/helm/probectl/templates/configmap.yaml))
    and rejects an `emptyDir`, a non-absolute or non-canonical mount path, and any
    attempt to set `PROBECTL_AUDIT_WORM_DIR` by hand through `control.extraEnv`
-   ([`configmap.yaml:100-110`](../deploy/helm/probectl/templates/configmap.yaml)).
+   ([`configmap.yaml:103-113`](../deploy/helm/probectl/templates/configmap.yaml)).
    Compose sets the directory and a key file in
    [`probectl.prod.yml:320-321`](../deploy/compose/probectl.prod.yml).
 2. **Export.** On every `PROBECTL_AUDIT_WORM_INTERVAL` tick (default in [Configuration](configuration.md)) the exporter writes up to
@@ -129,10 +129,10 @@ cross-restart verification of every segment signed before the loss.
 `replicaCount > 1` or the autoscaler can exceed one replica, unless
 `secrets.existingSecret` carries one shared `PROBECTL_WORM_SIGNING_KEY`, and it
 rejects `PROBECTL_WORM_SIGNING_KEY_FILE` in that case
-([`configmap.yaml:111-122`](../deploy/helm/probectl/templates/configmap.yaml)). The
+([`configmap.yaml:114-125`](../deploy/helm/probectl/templates/configmap.yaml)). The
 `multi-tenant` and `regulated` deployment profiles require WORM export and a key
-source ([`configmap.yaml:194-200`](../deploy/helm/probectl/templates/configmap.yaml),
-[`config.go:1900`](../internal/config/config.go)). The segments have their own volume
+source ([`configmap.yaml:197-203`](../deploy/helm/probectl/templates/configmap.yaml),
+[`config.go:1905`](../internal/config/config.go)). The segments have their own volume
 and are not the tenant artifact store, so artifacts can live on S3 or MinIO while
 segments stay on an object-lock claim
 ([`values.yaml:292-300`](../deploy/helm/probectl/values.yaml)).
@@ -189,7 +189,7 @@ Rotation has two phases: overlap, then proof of retirement.
    `PROBECTL_ENVELOPE_KEY_ID`, and put the old key in
    `PROBECTL_ENVELOPE_OPENER_KEYS` as `old-id=<old base64 KEK>`. The format is
    `keyID=base64`, comma-separated, and a malformed or duplicate entry is an error
-   ([`config.go:3296-3322`](../internal/config/config.go)). New writes use the new
+   ([`config.go:3301-3327`](../internal/config/config.go)). New writes use the new
    key. Old rows still open.
 2. Count what the old key still protects, then rewrap it:
 
@@ -450,11 +450,11 @@ map to the [guardrails](guardrails.md).
 
 - [x] Every listener serves **TLS 1.3** as its minimum, with AEAD-only suites, wherever probectl terminates TLS itself ([`tls.go:59-70`](../internal/crypto/tls.go); the API, [OTLP](glossary.md#otlp) ([OpenTelemetry](glossary.md#opentelemetry) Protocol) and [MCP](glossary.md#mcp) servers, agent mutual TLS and the enrollment client use it). [G7-12](guardrails.md#g7-12--tls-everywhere-fail-closed)
 - [x] Outbound TLS has three policies. `crypto.HardenedClientTLSConfig` gives TLS 1.2 or later with certificate verification, AEAD cipher suites and no `InsecureSkipVerify`; remote model endpoints and other outbound fetches use it, and [gNMI](glossary.md#gnmi) devices use the same policy with an operator [CA](glossary.md#ca) (certificate authority) file ([`tls.go:99-125`](../internal/crypto/tls.go)). The [canary](glossary.md#canary) [HTTP](glossary.md#http) probe sets TLS 1.2 as its minimum but sets `InsecureSkipVerify` and verifies by hand in `VerifyConnection`, so it can capture an invalid chain; an invalid certificate still fails the probe ([`http.go:381-400`](../internal/canary/http.go)). A separate TLS-posture observation handshake uses a TLS 1.0 floor and makes no trust decision: it only records what the server offers ([`http.go:427-439`](../internal/canary/http.go)).
-- [x] A control-plane listener without TLS starts only when you bind to loopback or opt in with `PROBECTL_ALLOW_PLAINTEXT_HTTP` ([`server.go:935-942`](../internal/control/server.go); default in [Configuration](configuration.md)). Leave the opt-in off in a hardened deployment. [G7-12](guardrails.md#g7-12--tls-everywhere-fail-closed)
+- [x] A control-plane listener without TLS starts only when you bind to loopback or opt in with `PROBECTL_ALLOW_PLAINTEXT_HTTP` ([`server.go:937-944`](../internal/control/server.go); default in [Configuration](configuration.md)). Leave the opt-in off in a hardened deployment. [G7-12](guardrails.md#g7-12--tls-everywhere-fail-closed)
 - [x] The agent-to-control-plane channel is mutual TLS ([mTLS](glossary.md#mtls)) with a tenant-bound identity, and has no plaintext transport. [G7-4](guardrails.md#g7-4--mtls-between-agents-and-the-control-plane)
 - [x] The Helm chart serves HTTPS directly from `control.tls.existingSecret`; `control.tls.enabled` defaults to true and the chart schema requires the secret ([`values.yaml:111-116`](../deploy/helm/probectl/values.yaml)). The chart's `allowPlaintextHTTP` is `false` ([`values.yaml:334`](../deploy/helm/probectl/values.yaml)). The production Compose file serves HTTPS on the application listener.
 - [x] The control plane sets `Strict-Transport-Security` (HSTS, HTTP Strict Transport Security), a Content Security Policy (CSP, the page's allowlist of what may load or run), `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and `Cache-Control: no-store` on authenticated paths ([`middleware.go:39-86`](../internal/control/middleware.go)). The HSTS keys and defaults are in [Configuration](configuration.md). [G7-12](guardrails.md#g7-12--tls-everywhere-fail-closed)
-- [x] The session cookie is `HttpOnly` and `SameSite=Lax`, and it is `Secure` only when the process serves TLS itself or `PROBECTL_PUBLIC_TLS` says the edge does ([`manager.go:225-235`](../internal/auth/manager.go), [`config.go:2400`](../internal/config/config.go); keys in [Configuration](configuration.md)). The chart sets `publicTLS: true` ([`values.yaml:330`](../deploy/helm/probectl/values.yaml)).
+- [x] The session cookie is `HttpOnly` and `SameSite=Lax`, and it is `Secure` only when the process serves TLS itself or `PROBECTL_PUBLIC_TLS` says the edge does ([`manager.go:225-235`](../internal/auth/manager.go), [`config.go:2405`](../internal/config/config.go); keys in [Configuration](configuration.md)). The chart sets `publicTLS: true` ([`values.yaml:330`](../deploy/helm/probectl/values.yaml)).
 - [x] A syslog ingest source in [SIEM ingest](siem.md) must name an `hmac_secret` or a `tls_client_subject`, or the constructor rejects the source ([`ingest.go:153`](../internal/siem/ingest.go)).
 - [x] Every networked bus mode (`kafka` and `nats`) requires TLS unless the dev-only `PROBECTL_BUS_ALLOW_PLAINTEXT` is set ([`security.go:65-80`](../internal/bus/security.go)).
 - [ ] **Operator action:** terminate TLS at a hardened ingress, keep any proxy in front of probectl at TLS 1.3, and restrict the management and provider planes to an admin network.
@@ -465,7 +465,7 @@ map to the [guardrails](guardrails.md).
 - [x] The control plane refuses to serve as a Postgres superuser or `BYPASSRLS` login ([`posture.go:63-89`](../internal/tenancy/posture.go), called at [`builders.go:184`](../cmd/probectl-control/builders.go)). **Exception:** `PROBECTL_DANGEROUS_ALLOW_SUPERUSER_DB=true` makes that check return no error, so never set it outside a throwaway sandbox.
 - [x] Provider and MSP operators get no implicit read of tenant telemetry. See [Provider plane](provider-plane.md) for the grants and the [break-glass](glossary.md#break-glass) rules.
 - [x] Passwords use PBKDF2-HMAC-SHA-256 with 600,000 iterations ([`password.go:36`](../internal/crypto/password.go)). TOTP multi-factor authentication is available.
-- [x] When `PROBECTL_AUTH_MODE=session`, `PROBECTL_SESSION_HMAC_KEY` (32 bytes, 64 hex characters) is required, and the config loader rejects startup without it ([`config.go:1688-1690`](../internal/config/config.go), [`config.go:2314-2326`](../internal/config/config.go)). The chart requires it too ([`secret.yaml:7-14`](../deploy/helm/probectl/templates/secret.yaml)).
+- [x] When `PROBECTL_AUTH_MODE=session`, `PROBECTL_SESSION_HMAC_KEY` (32 bytes, 64 hex characters) is required, and the config loader rejects startup without it ([`config.go:1693-1695`](../internal/config/config.go), [`config.go:2319-2331`](../internal/config/config.go)). The chart requires it too ([`secret.yaml:7-14`](../deploy/helm/probectl/templates/secret.yaml)).
 - [x] Dev auth is absent from release builds. A release binary refuses `PROBECTL_AUTH_MODE=dev` at boot ([`builders.go:131-137`](../cmd/probectl-control/builders.go)). The `devauth` build additionally needs `PROBECTL_DEV_AUTH_ACK=i-understand` and a loopback-only bind ([`builders.go:145-168`](../cmd/probectl-control/builders.go)). The `no-devauth-in-release` CI job checks the symbol absence and the boot refusal ([`ci.yml:111-122`](../.github/workflows/ci.yml)).
 - [ ] **Operator action:** configure per-tenant SSO and [SCIM](glossary.md#scim) (System for Cross-domain Identity Management, automated user provisioning from your identity provider), require [MFA](glossary.md#mfa) for admins and every provider operator, and assign least-privilege [RBAC](glossary.md#rbac-and-abac) roles.
 
@@ -493,12 +493,12 @@ map to the [guardrails](guardrails.md).
 
 ### Containers and hosts (CIS Docker and Kubernetes)
 
-- [x] The Helm chart runs the control plane as a non-root user (65532) with a read-only root filesystem, `allowPrivilegeEscalation: false`, all capabilities dropped, the `RuntimeDefault` seccomp profile and no mounted service-account token ([`values.yaml:455-475`](../deploy/helm/probectl/values.yaml)).
+- [x] The Helm chart runs the control plane as a non-root user (65532) with a read-only root filesystem, `allowPrivilegeEscalation: false`, all capabilities dropped, the `RuntimeDefault` seccomp profile and no mounted service-account token ([`values.yaml:480-500`](../deploy/helm/probectl/values.yaml)).
 - [x] The production Compose control service sets `read_only`, `cap_drop: ["ALL"]` and `no-new-privileges` ([`probectl.yml:288-293`](../deploy/compose/probectl.yml); `scripts/check_compose_image_contract.sh` enforces it).
 - [x] The [eBPF](glossary.md#ebpf) agent [DaemonSet](glossary.md#daemonset) drops all capabilities and adds only `BPF` and `PERFMON`. It adds `SYS_PTRACE` on the consented [L7](glossary.md#l4-and-l7) capture path and `SYS_ADMIN` only in the explicit legacy mode. It runs as uid 0 inside the container, because [Kubernetes](glossary.md#kubernetes) grants added capabilities to uid 0 only ([`daemonset.yaml:199-245`](../deploy/helm/probectl-agent/templates/daemonset.yaml)). Its probes are `exec` probes by default, so no plaintext pod listener opens ([`values.yaml:323-328`](../deploy/helm/probectl-agent/values.yaml)).
 - [x] The chart renders a NetworkPolicy by default (see section 3a).
 - [x] The production Compose file and the Helm chart require an immutable image digest. Compose refuses a tag-only `PROBECTL_IMAGE` unless `PROBECTL_ALLOW_TAG_IMAGE=i-understand-this-is-mutable` ([`compose_image_preflight.sh:94-104`](../scripts/compose_image_preflight.sh)). The Helm schema requires `image.digest` to match `sha256:<64 hex>`.
-- [x] The `multi-tenant` and `regulated` profiles refuse to start unless Postgres URLs use `sslmode=verify-full` with `sslrootcert` (`verify-ca` and `require` are refused), ClickHouse URLs are `https://`, and a Prometheus TSDB URL is `https://` ([`config.go:1956-1984`](../internal/config/config.go), [`config.go:2002-2034`](../internal/config/config.go)).
+- [x] The `multi-tenant` and `regulated` profiles refuse to start unless Postgres URLs use `sslmode=verify-full` with `sslrootcert` (`verify-ca` and `require` are refused), ClickHouse URLs are `https://`, and a Prometheus TSDB URL is `https://` ([`config.go:1961-1989`](../internal/config/config.go), [`config.go:2007-2039`](../internal/config/config.go)).
 - [ ] **Operator action:** verify the release signature or your approved mirror's provenance, and scan the pinned digest with your supply-chain tooling.
 
 #### OpenShift (restricted-v2 SCC)
@@ -617,7 +617,7 @@ the Gateway route is enabled. Behind either, every client arrives from the contr
 the authentication throttle must key on the forwarded client address. Set it to the
 controller's pod [CIDR](glossary.md#prefix) (Classless Inter-Domain Routing) range and any L4 load balancer in front of it. The chart refuses to
 render without it, so every client cannot collapse into one throttle bucket
-([`configmap.yaml:13`](../deploy/helm/probectl/templates/configmap.yaml)). If you
+([`configmap.yaml:16`](../deploy/helm/probectl/templates/configmap.yaml)). If you
 front probectl with your own ingress, set `ingress.enabled=false` and point
 `control.trustedProxies` at that proxy.
 
@@ -637,7 +637,7 @@ front probectl with your own ingress, set `ingress.enabled=false` and point
 - **AI** masks hostnames before any prompt egresses to a remote model
   (`PROBECTL_AI_REDACT_HOSTNAMES`, [`values-strict.yaml:163`](../deploy/helm/probectl/values-strict.yaml)).
 - **TLS** cannot be turned off: a strict render with `control.tls.enabled=false` fails, and the Helm hardening gate asserts it
-  ([`check_helm_hardening.sh:762`](../scripts/check_helm_hardening.sh)).
+  ([`check_helm_hardening.sh:776`](../scripts/check_helm_hardening.sh)).
 
 ### Other chart-managed day-2 surfaces
 
@@ -654,7 +654,7 @@ front probectl with your own ingress, set `ingress.enabled=false` and point
   [Runbook: probectl self-alerts](runbooks/probectl-self-alerts.md) lists each
   alert and what to do when it fires.
 - **Backups.** Postgres and ClickHouse backup CronJobs sit behind `backup.enabled`,
-  which is `false` by default ([`values.yaml:626-627`](../deploy/helm/probectl/values.yaml)).
+  which is `false` by default ([`values.yaml:651-652`](../deploy/helm/probectl/values.yaml)).
 
 ---
 

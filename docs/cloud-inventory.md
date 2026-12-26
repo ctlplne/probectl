@@ -275,7 +275,7 @@ this commit (`go test ./internal/topology -run 'AWS|Azure|GCP|Cloud'`).
 
 The retention window defaults to 90 days from
 `PROBECTL_DERIVED_IDENTITY_RETENTION_DAYS`
-([`config.go:1358`](../internal/config/config.go)). A tenant's
+([`config.go:1363`](../internal/config/config.go)). A tenant's
 `derived_identity` policy overrides the deployment value, and a tighter
 `flow_retention_days` shortens it. A value of 0 or below disables pruning, so
 rows stay until the tenant is deleted
@@ -305,8 +305,8 @@ to stay visible.
 Sources: [`TopologyPage.tsx:348-362`](../web/src/routes/TopologyPage.tsx),
 [`messages.ts:238`](../web/src/i18n/messages.ts),
 [`topologyapi.go:121-129`](../internal/control/topologyapi.go),
-[`v1.go:160`](../internal/control/v1.go),
-[`surfaces.go:676`](../internal/cli/surfaces.go),
+[`v1.go:163`](../internal/control/v1.go),
+[`surfaces.go:679`](../internal/cli/surfaces.go),
 [`mcp/cloud_topology.go:26-32`](../internal/ai/mcp/cloud_topology.go),
 [`mcp_cloud_topology.go:22-48`](../internal/control/mcp_cloud_topology.go).
 The `History & filters` label is asserted by

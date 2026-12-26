@@ -165,7 +165,7 @@ NMS in this feature. Nothing calls one by default
   verification always on ([`tls.go`](../internal/crypto/tls.go) lines 40-42 and
   149-176). `PROBECTL_NMS_IMPORT_CA_FILE` adds a private certificate authority
   bundle and never disables verification. An unreadable bundle stops startup
-  ([`config.go`](../internal/config/config.go) lines 1797-1799).
+  ([`config.go`](../internal/config/config.go) lines 1802-1804).
 - **Redirects are not followed**, because a redirect would change the fixed
   endpoint and could forward the credential
   ([`pinned_http.go`](../internal/crypto/pinned_http.go) lines 64-66).

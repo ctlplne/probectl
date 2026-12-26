@@ -47,7 +47,7 @@ flowchart LR
 
 Go's TLS client normally aborts a handshake before you can read a bad certificate. The canary avoids that. It sets `InsecureSkipVerify` on its TLS configuration, which switches off Go's built-in check, and then runs the standard check itself in a `VerifyConnection` callback ([`http.go:380-400`](../internal/canary/http.go)). `verifyPeer` verifies the leaf against the host name, the system trust pool plus any `ca_file` anchor, and the intermediates the server sent ([`http.go:528-542`](../internal/canary/http.go), [`http.go:498-523`](../internal/canary/http.go)). The callback stores the connection state and the pass or fail result, then returns the error. So an expired or untrusted certificate still fails the probe, and its details are still attached to the result ([`http.go:237-262`](../internal/canary/http.go)). The same pass or fail result becomes `probectl.tls.server.verified`, which drives the `untrusted_chain` finding.
 
-The check is never switched off by a test setting. A test that sets `insecure_skip_verify=true` is refused in two places. The [API](glossary.md#api) returns a validation error, which the error mapper turns into HTTP 422, on test create and update ([`v1.go:689-692`](../internal/control/v1.go), [`v1.go:597`](../internal/control/v1.go), [`v1.go:653`](../internal/control/v1.go), [`errors.go:46-47`](../internal/control/errors.go)). The canary itself also refuses the parameter ([`http.go:133-135`](../internal/canary/http.go)). For a private certificate authority, set `ca_file` instead. The path must sit inside the operator-allowed directory ([`http.go:498-505`](../internal/canary/http.go)).
+The check is never switched off by a test setting. A test that sets `insecure_skip_verify=true` is refused in two places. The [API](glossary.md#api) returns a validation error, which the error mapper turns into HTTP 422, on test create and update ([`v1.go:692-695`](../internal/control/v1.go), [`v1.go:600`](../internal/control/v1.go), [`v1.go:656`](../internal/control/v1.go), [`errors.go:46-47`](../internal/control/errors.go)). The canary itself also refuses the parameter ([`http.go:133-135`](../internal/canary/http.go)). For a private certificate authority, set `ca_file` instead. The path must sit inside the operator-allowed directory ([`http.go:498-505`](../internal/canary/http.go)).
 
 **Leaf only, or the whole chain.** The canary attaches the leaf's DER and a text summary of the whole chain, `probectl.tls.server.chain` ([`http.go:639-642`](../internal/canary/http.go)). The posture code reads only the leaf. `FromCanaryAttributes` never reads the chain summary, and the stored `Certificate` is a summary of the leaf alone ([`observation.go:48-54`](../internal/threat/observation.go), [`model.go:32-44`](../internal/threat/model.go)). Chain problems reach the posture only as the single `verified` flag.
 
@@ -82,7 +82,7 @@ An [IPS](glossary.md#ips) (intrusion prevention system) blocks traffic it judges
 
 When a posture has a parsed leaf and at least one of `cert_expired`, `cert_expiring_soon`, `cert_not_yet_valid`, `cert_self_signed`, `weak_key` or `untrusted_chain`, the analyzer builds a handoff with the target, subject, issuer, subject alternative names (SANs, the hostnames the certificate is valid for), serial, expiry and a `reason` ([`analyze.go:122-124`](../internal/threat/analyze.go), [`analyze.go:202-247`](../internal/threat/analyze.go)). The `reason` is the kind of the highest-severity certificate finding. When two findings have equal severity, the later one in the list wins ([`analyze.go:242`](../internal/threat/analyze.go), `>=`).
 
-When `PROBECTL_TRUSTCTL_URL` is set, the handoff also carries a link, `<base>/renew?domain=…&serial=…&reason=…`. The `domain` is the first SAN, or the subject's common name when there is no SAN ([`analyze.go:212-253`](../internal/threat/analyze.go)). Configuration accepts only an HTTPS base, or plain HTTP on loopback ([`config.go:2071-2077`](../internal/config/config.go)).
+When `PROBECTL_TRUSTCTL_URL` is set, the handoff also carries a link, `<base>/renew?domain=…&serial=…&reason=…`. The `domain` is the first SAN, or the subject's common name when there is no SAN ([`analyze.go:212-253`](../internal/threat/analyze.go)). Configuration accepts only an HTTPS base, or plain HTTP on loopback ([`config.go:2076-2082`](../internal/config/config.go)).
 
 Where the handoff goes:
 
@@ -96,7 +96,7 @@ Where the handoff goes:
 
 What the lookup sends: one HTTP GET to `<endpoint>/?serial=<hex serial>&output=json` per uncached leaf ([`ct.go:162-165`](../internal/threat/ct.go)). The serial number is the only certificate detail in the request.
 
-CT is off by default because it is an outbound fetch to a third party, and probectl sends no default outbound telemetry or phone-home. When on, it behaves like the other external feeds ([`ct.go`](../internal/threat/ct.go), [`config.go:2058-2062`](../internal/config/config.go)):
+CT is off by default because it is an outbound fetch to a third party, and probectl sends no default outbound telemetry or phone-home. When on, it behaves like the other external feeds ([`ct.go`](../internal/threat/ct.go), [`config.go:2063-2067`](../internal/config/config.go)):
 
 - Configuration rejects a non-HTTPS endpoint unless it is loopback.
 - A CT service that is down, throttled or returns bad JSON produces no finding and no error. Posture analysis carries on.
@@ -131,7 +131,7 @@ Every row is keyed on a target: the server name (or destination address) plus th
 
 ## Out of scope
 
-- **Threat-intel matching.** When a threat-intel scorer is wired, the analyzer matches the leaf's SHA-1 fingerprint and the client [JA3](glossary.md#ja3) hash against indicator feeds and raises critical `malicious_cert` or `malicious_ja3` findings ([`analyze.go:127-138`](../internal/threat/analyze.go), [`analyze.go:142-162`](../internal/threat/analyze.go)). The control plane wires it when the IOC store exists ([`serve_runtime.go:1123-1127`](../cmd/probectl-control/serve_runtime.go)). The feeds, their licences and their settings belong to [Threat intelligence](threat-intel.md).
+- **Threat-intel matching.** When a threat-intel scorer is wired, the analyzer matches the leaf's SHA-1 fingerprint and the client [JA3](glossary.md#ja3) hash against indicator feeds and raises critical `malicious_cert` or `malicious_ja3` findings ([`analyze.go:127-138`](../internal/threat/analyze.go), [`analyze.go:142-162`](../internal/threat/analyze.go)). The control plane wires it when the IOC store exists ([`serve_runtime.go:1128-1132`](../cmd/probectl-control/serve_runtime.go)). The feeds, their licences and their settings belong to [Threat intelligence](threat-intel.md).
 - **JA3 values.** The observation carries `tls.ja3` and `tls.ja3s` when a source supplies them ([`observation.go:35-36`](../internal/threat/observation.go)). Nothing in this repository fills them: the canary, the eBPF proto and the eBPF consumer never set them. JA3 scoring therefore has no producer today, and JA3S is carried but never scored.
 - **Full network detection and response.** Detections beyond certificate posture belong to network detection and response ([NDR](glossary.md#ndr)). See [the NDR page](ndr.md).
 
@@ -155,7 +155,7 @@ Each stored posture holds these fields ([`model.go:117-131`](../internal/threat/
 
 The eBPF lane copies only the handshake and certificate fields. It does not copy the call's method, resource, status or payload ([`ebpftls.go:41-43`](../internal/control/ebpftls.go), [`ebpftls.go:343-347`](../internal/control/ebpftls.go)). The reasoning is in [the raw-history decision](adr/ebpf-raw-history.md).
 
-Because the store is memory only, a restarted control-plane replica starts empty and fills from the result and eBPF streams as they arrive. Each replica uses its own consumer group, so every replica builds the full view ([`viewgroup.go:21-35`](../internal/control/viewgroup.go), [`serve_runtime.go:1123-1135`](../cmd/probectl-control/serve_runtime.go)). How much history a restarted replica replays depends on the bus, and this page does not prove it *(unverified: the bus offset policy was not traced)*.
+Because the store is memory only, a restarted control-plane replica starts empty and fills from the result and eBPF streams as they arrive. Each replica uses its own consumer group, so every replica builds the full view ([`viewgroup.go:21-35`](../internal/control/viewgroup.go), [`serve_runtime.go:1128-1140`](../cmd/probectl-control/serve_runtime.go)). How much history a restarted replica replays depends on the bus, and this page does not prove it *(unverified: the bus offset policy was not traced)*.
 
 ### How tenants are kept apart
 
@@ -168,11 +168,11 @@ Because the store is memory only, a restarted control-plane replica starts empty
 
 | Surface | What it needs | Evidence |
 | --- | --- | --- |
-| `GET /v1/tls/posture` | The role-based access control ([RBAC](glossary.md#rbac-and-abac)) permission `threat.read`. | [`v1.go:155`](../internal/control/v1.go), [`openapi.json:15434-15437`](../internal/control/openapi.json) |
-| `probectl tls posture` | The same route, so the same permission. | [`surfaces.go:672-674`](../internal/cli/surfaces.go) |
+| `GET /v1/tls/posture` | The role-based access control ([RBAC](glossary.md#rbac-and-abac)) permission `threat.read`. | [`v1.go:158`](../internal/control/v1.go), [`openapi.json:15500-15503`](../internal/control/openapi.json) |
+| `probectl tls posture` | The same route, so the same permission. | [`surfaces.go:675-677`](../internal/cli/surfaces.go) |
 | `/security` page | The same route. | [`AppRoutes.tsx:171`](../web/src/routes/AppRoutes.tsx), [`tls.ts`](../web/src/api/tls.ts) |
 
-The migration that created `threat.read` grants it to the `admin`, `editor` and `viewer` roles of the default tenant ([`0023_threat_permissions.sql`](../migrations/0023_threat_permissions.sql)). Migration `0094_system_roles_every_tenant.sql` backfills every existing tenant: `admin` gets every permission, and `viewer` and `editor` get every `%.read` key ([`0094`](../migrations/0094_system_roles_every_tenant.sql)). New tenants are seeded by `Roles.EnsureSystemRoles`, where `admin` gets everything except `ir.investigate`, and `viewer` and `editor` get every `*.read` key except `ir.investigate`, `diagnostics.read`, `fairness.read` and `flow.agreements.read` ([`rbac.go:451-503`](../internal/store/rbac.go)). `threat.read` is not excluded. This page makes no claim about custom roles. The route is also recorded as a sensitive read in the audit policy ([`audit_policy.go:484`](../internal/control/audit_policy.go)).
+The migration that created `threat.read` grants it to the `admin`, `editor` and `viewer` roles of the default tenant ([`0023_threat_permissions.sql`](../migrations/0023_threat_permissions.sql)). Migration `0094_system_roles_every_tenant.sql` backfills every existing tenant: `admin` gets every permission, and `viewer` and `editor` get every `%.read` key ([`0094`](../migrations/0094_system_roles_every_tenant.sql)). New tenants are seeded by `Roles.EnsureSystemRoles`, where `admin` gets everything except `ir.investigate`, and `viewer` and `editor` get every `*.read` key except `ir.investigate`, `diagnostics.read`, `fairness.read` and `flow.agreements.read` ([`rbac.go:451-503`](../internal/store/rbac.go)). `threat.read` is not excluded. This page makes no claim about custom roles. The route is also recorded as a sensitive read in the audit policy ([`audit_policy.go:487`](../internal/control/audit_policy.go)).
 
 The response is `{"items": [...], "collector_running": true|false}`. Items are sorted by severity, then soonest leaf expiry, then target. `collector_running` is `false` when the store is not wired, so an empty list is never ambiguous ([`tlsposture.go:48-67`](../internal/control/tlsposture.go), [`store.go:75-98`](../internal/threat/store.go)).
 

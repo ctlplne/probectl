@@ -440,7 +440,7 @@ The wire path and authentication header of each adapter are in
 [AI quickstart: choose an adapter](ai-quickstart.md#choose-an-adapter).
 
 A non-loopback endpoint that is not `https` is refused when the control plane
-starts ([`config.go`](../internal/config/config.go) lines 2095-2102). The
+starts ([`config.go`](../internal/config/config.go) lines 2100-2107). The
 adapter does not follow redirects
 ([`model_http.go`](../internal/ai/model_http.go) lines 101-112). Both rules, and
 the loopback exception, are in [AI egress](ai-egress.md#the-endpoint-you-configure).
@@ -557,7 +557,7 @@ is refused ([What you see when it fails](#what-you-see-when-it-fails)).
 `anthropic-version` headers for you ([`model_http.go`](../internal/ai/model_http.go)
 lines 411-414). It adds `x-api-key` only when `PROBECTL_AI_MODEL_TOKEN` is set;
 nothing at startup checks that the token is present
-([`config.go`](../internal/config/config.go) lines 2091-2114).
+([`config.go`](../internal/config/config.go) lines 2096-2119).
 
 ```sh
 PROBECTL_AI_MODEL_PROVIDER=anthropic \
@@ -621,7 +621,7 @@ Topology and each tab of the Planes page
 [`ExplorerPage.tsx`](../web/src/routes/ExplorerPage.tsx) line 1154,
 [`PathPage.tsx`](../web/src/routes/PathPage.tsx) line 1344,
 [`TopologyPage.tsx`](../web/src/routes/TopologyPage.tsx) line 486,
-[`PlanesPage.tsx`](../web/src/routes/PlanesPage.tsx) line 348). It needs the
+[`PlanesPage.tsx`](../web/src/routes/PlanesPage.tsx) line 364). It needs the
 `ai.query` permission. Clicking it sends the view's pivot context (the time
 range, the filters and the selected entity) as the request's `subject` and
 `range`, and draws the answer in an inline inspector without leaving the page
@@ -643,7 +643,7 @@ or an evidence checkpoint in the incident room, is documented in
 ## API
 
 Two routes carry the feature. Both require the `ai.query` permission
-([`v1.go`](../internal/control/v1.go) lines 207 and 227). The caller's read
+([`v1.go`](../internal/control/v1.go) lines 210 and 230). The caller's read
 permissions then scope the evidence further, per plane, so two users with
 different roles can ask the same question and correctly get differently grounded
 answers.
@@ -692,7 +692,7 @@ persistence off there is no ledger of issued IDs, so that check does not run.
 
 - **Audit.** The two routes write the audit events `ai.ask` and `ai.feedback` to
   the tenant's tamper-evident audit log ([`audit_policy.go`](../internal/control/audit_policy.go)
-  lines 573-574; [Audit](audit.md)). The `ai.ask` record is written before the
+  lines 576-577; [Audit](audit.md)). The `ai.ask` record is written before the
   answer leaves: if it cannot be saved, the request gets `503` and no answer. The
   row stores the question after redaction and the flag
   `question_redacted` ([`ai.go`](../internal/control/ai.go) `aiAskAuditData`). The `ai.feedback` write happens in the
@@ -739,8 +739,8 @@ persistence off there is no ledger of issued IDs, so that check does not run.
 | You see | Cause | Evidence |
 | --- | --- | --- |
 | `422` validation error | Empty or over-long question, a forbidden `subject` key, or a bad `range` | [`ai.go`](../internal/control/ai.go) lines 399-416; [`errors.go`](../internal/control/errors.go) line 47 |
-| `400` | The body is not valid JSON, has an unknown field, or has trailing JSON after the object (the decode is strict) | [`v1.go`](../internal/control/v1.go) lines 944-949; [`body.go`](../internal/httpbody/body.go) lines 111-137 |
-| `413` | The request body is over the size cap | [`v1.go`](../internal/control/v1.go) lines 946-948; [`body.go`](../internal/httpbody/body.go) lines 111-137 |
+| `400` | The body is not valid JSON, has an unknown field, or has trailing JSON after the object (the decode is strict) | [`v1.go`](../internal/control/v1.go) lines 947-952; [`body.go`](../internal/httpbody/body.go) lines 111-137 |
+| `413` | The request body is over the size cap | [`v1.go`](../internal/control/v1.go) lines 949-951; [`body.go`](../internal/httpbody/body.go) lines 111-137 |
 | `401` | No authenticated principal or no tenant | [`ai.go`](../internal/control/ai.go) lines 392-396 |
 | `403`, "remote AI model egress is disabled for this tenant" | A remote model is configured and the tenant has not consented | [`ai.go`](../internal/control/ai.go) lines 447-450 |
 | `429` with `Retry-After: 1` | The process-wide concurrency cap, or the tenant fairness gate | [`ai.go`](../internal/control/ai.go) lines 451-456 |

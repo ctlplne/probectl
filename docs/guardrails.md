@@ -250,7 +250,7 @@ a [CSR](glossary.md#csr) (certificate signing request)
 | Tenant from the certificate | The `authenticate` wrappers read the identity from the verified certificate, and the A2A mesh handler sets the tenant with `tenancy.WithTenant` from `id.TenantID`. | [`peer.go`](../internal/agenttransport/peer.go), lines 87-102; [`a2a_mesh.go`](../internal/agenttransport/a2a_mesh.go), line 40; [`spiffe.go`](../internal/crypto/spiffe.go), line 138 |
 | No session resumption | The server turns session tickets off, so the identity checks run on every handshake and a revoked agent cannot resume. | [`tls.go`](../internal/crypto/tls.go), lines 59-70 |
 | Revocation | A revoked certificate is refused by serial number or SPIFFE identity; an already-open results stream rechecks before each frame reaches the bus. | [`peer.go`](../internal/agenttransport/peer.go), lines 104-131; [`service.go`](../internal/agenttransport/service.go) |
-| No plaintext client | The agent dials with TLS credentials only, and its setting that skips certificate checks is rejected at load. | [`client.go`](../internal/agent/client.go), line 49; [`config.go`](../internal/agent/config.go), lines 588-590 |
+| No plaintext client | The agent dials with TLS credentials only, and its setting that skips certificate checks is rejected at load. | [`client.go`](../internal/agent/client.go), line 49; [`config.go`](../internal/agent/config.go), lines 590-592 |
 
 Enrollment is in [Agent enrollment](agent/enrollment.md).
 
@@ -456,7 +456,7 @@ surface ([`ndr.go`](../internal/threat/ndr.go), lines 17-18).
 | Check | What it does | Where |
 | --- | --- | --- |
 | Signals only | The detection engine emits `incident.Signal` values. The package has no enforcement surface. | [`ndr.go`](../internal/threat/ndr.go), lines 15-26 |
-| Confidence and suppression | Each detector scores a confidence from a base value and its evidence, and keeps a per-rule, per-entity suppression window. | [`ndr.go`](../internal/threat/ndr.go), lines 284, 298, 394 |
+| Confidence and suppression | Each detector scores a confidence from a base value and its evidence, and keeps a per-rule, per-entity suppression window. | [`ndr.go`](../internal/threat/ndr.go), lines 302, 316, 412 |
 | Mutes | A tenant can mute a kind, a target or both, for indicator, behavioral and certificate detections alike. | [`detection_mutes.go`](../internal/control/detection_mutes.go), `TestDetectionMuteSilencesOneTenantUntilItEnds` |
 | Claims gate | `DOCS-S07` fails unless the docs keep the confidence-scored signals wording and the code keeps the `detector.confidence` attribute and a `Confidence` field. | [check_docs_claims.sh](../scripts/check_docs_claims.sh), lines 98-103 |
 | Non-goal stays visible | `DOCS-S08` fails unless the limitations page keeps the inline IPS and firewall non-goal. | [check_docs_claims.sh](../scripts/check_docs_claims.sh), lines 105-112 |
@@ -602,14 +602,14 @@ otherwise. [Hardening](hardening.md) is the home of the full TLS posture.
 
 | Check | What it does | Where |
 | --- | --- | --- |
-| HTTPS by default | A control-plane listener with no TLS configuration starts only when it binds to loopback or the operator sets `PROBECTL_ALLOW_PLAINTEXT_HTTP`, and it logs a warning when it does. | [`server.go`](../internal/control/server.go), lines 829-841, 935-942 |
-| Security headers | The control plane sets HSTS when enabled, a Content Security Policy, `X-Frame-Options: DENY` and `Referrer-Policy: no-referrer`. Cookies are secure when TLS is on or `PROBECTL_PUBLIC_TLS` says a TLS ingress fronts it. | [`middleware.go`](../internal/control/middleware.go), lines 39-86; [`config.go`](../internal/config/config.go), line 2400 |
+| HTTPS by default | A control-plane listener with no TLS configuration starts only when it binds to loopback or the operator sets `PROBECTL_ALLOW_PLAINTEXT_HTTP`, and it logs a warning when it does. | [`server.go`](../internal/control/server.go), lines 831-843, 937-944 |
+| Security headers | The control plane sets HSTS when enabled, a Content Security Policy, `X-Frame-Options: DENY` and `Referrer-Policy: no-referrer`. Cookies are secure when TLS is on or `PROBECTL_PUBLIC_TLS` says a TLS ingress fronts it. | [`middleware.go`](../internal/control/middleware.go), lines 39-86; [`config.go`](../internal/config/config.go), line 2405 |
 | OTLP receiver | The receiver refuses to build without a TLS configuration. | [`server.go`](../internal/otel/otlp/server.go), lines 53-68 |
 | Agent channel | The agent listener requires mTLS (G7-4 above). | [`server.go`](../internal/agenttransport/server.go), lines 132, 171 |
-| Datastores | Under the `multi-tenant` and `regulated` deployment profiles, the control plane refuses a Postgres URL that does not verify the server certificate, and a ClickHouse or [Prometheus](glossary.md#prometheus) endpoint that is not `https://`. | [`config.go`](../internal/config/config.go), lines 1959-1984, 1987-2034 |
+| Datastores | Under the `multi-tenant` and `regulated` deployment profiles, the control plane refuses a Postgres URL that does not verify the server certificate, and a ClickHouse or [Prometheus](glossary.md#prometheus) endpoint that is not `https://`. | [`config.go`](../internal/config/config.go), lines 1964-1989, 1992-2039 |
 | Bus | A networked bus ([Kafka](glossary.md#kafka) or [NATS](glossary.md#nats)) without TLS fails validation unless the operator sets the development-only plaintext flag. | [`security.go`](../internal/bus/security.go), lines 65-83 |
 | Signed senders | A GitHub change webhook is accepted only with a valid `X-Hub-Signature-256`. The OTLP receiver can require a signed, timestamped, single-use request. | [`github.go`](../internal/change/github.go), lines 20-32; [OTLP](otlp.md) |
-| Outbound validation | The shared outbound client config never sets `InsecureSkipVerify`. The agent rejects a config setting that would disable verification. | [`tls.go`](../internal/crypto/tls.go), lines 99-103; [`config.go`](../internal/agent/config.go), lines 588-590 |
+| Outbound validation | The shared outbound client config never sets `InsecureSkipVerify`. The agent rejects a config setting that would disable verification. | [`tls.go`](../internal/crypto/tls.go), lines 99-103; [`config.go`](../internal/agent/config.go), lines 590-592 |
 | Missing tenant | A call with no tenant in context returns `ErrNoTenant` instead of reading unscoped. | [`tenancy.go`](../internal/tenancy/tenancy.go), lines 173-178 |
 
 **Exceptions the code makes**
@@ -619,7 +619,7 @@ narrow, and the rule text above is unchanged.
 
 | Exception | What the code does | Where |
 | --- | --- | --- |
-| Control plane on loopback, or behind a TLS ingress | Serves plain HTTP when it binds loopback, or when `PROBECTL_ALLOW_PLAINTEXT_HTTP` is set. The opt-in is for a TLS-terminating ingress in front of the process. | [`server.go`](../internal/control/server.go), lines 829-841, 935-956 |
+| Control plane on loopback, or behind a TLS ingress | Serves plain HTTP when it binds loopback, or when `PROBECTL_ALLOW_PLAINTEXT_HTTP` is set. The opt-in is for a TLS-terminating ingress in front of the process. | [`server.go`](../internal/control/server.go), lines 831-843, 937-958 |
 | OTLP export to a local collector | The export client may be plaintext only for a loopback endpoint. A remote endpoint with the insecure flag is refused. | [`otlpexport.go`](../cmd/probectl-control/otlpexport.go), lines 26-29, 55-58 |
 | TLS posture probe | The probe that observes a server's TLS settings offers old versions and does not trust the chain, because it records what the server offers. It is an observation, not a request that carries data. | [`http.go`](../internal/canary/http.go), lines 431-439 |
 | HTTP canary certificate capture | The HTTP canary sets the standard check aside and verifies the chain itself, so it can record an invalid chain. An invalid chain still fails the probe. | [`http.go`](../internal/canary/http.go), lines 385-401 |
@@ -632,7 +632,7 @@ narrow, and the rule text above is unchanged.
 - The eBPF health and agent metrics listeners are open items in the [threat
   model](security/threat-model.md#open-items).
 - The [Helm](glossary.md#helm) chart accepts `sslmode=require` for the Postgres URL under
-  `multi-tenant` and `regulated` ([configmap.yaml](../deploy/helm/probectl/templates/configmap.yaml), line 169), and the control plane then refuses to start
+  `multi-tenant` and `regulated` ([configmap.yaml](../deploy/helm/probectl/templates/configmap.yaml), line 172), and the control plane then refuses to start
   ([Threat model: open items](security/threat-model.md#open-items)).
 - Every TLS setting, the HSTS keys and their defaults are in
   [Hardening](hardening.md) and [Configuration](configuration.md).
