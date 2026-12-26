@@ -3552,6 +3552,7 @@ export function fixtureFetch(
             if_index: '1',
             price_per_mbps: 0.4,
             commit_mbps: 1000,
+            speed_mbps: 2000,
             monthly_fee: 100,
             currency: 'EUR',
             created_at: '2026-06-01T08:00:00Z',
