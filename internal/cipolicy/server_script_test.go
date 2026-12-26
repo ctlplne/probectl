@@ -7,6 +7,7 @@
 package cipolicy
 
 import (
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -75,9 +76,11 @@ func savedSettings(t *testing.T, folder string) map[string]string {
 	return out
 }
 
-// serverDocker answers what a start asks before the stack comes up, and ends there.
+// serverDocker answers what a start asks before the stack comes up, and ends there. It says that this
+// server's own containers are there, so that nothing depends on which ports are free on this computer.
 const serverDocker = `
 case "$*" in
+"compose -p probectl ps -q") echo 0123456789ab ;;
 "info -f"*) echo 8000000000 ;;
 "image inspect -f"*) name="${@: -1}"; echo "${name%:*}@sha256:$(printf '%064d' 7)" ;;
 "image inspect"* | "info"* | "compose version"* | "volume inspect"*) ;;
@@ -140,6 +143,29 @@ func TestAServersFirstStartMakesItsSecretsOnce(t *testing.T) {
 		if second[key] != value {
 			t.Errorf("a second start changed %s", key)
 		}
+	}
+}
+
+// TestAServerNamesThePortThatIsTaken: Docker would say so too, halfway through and in its own words.
+func TestAServerNamesThePortThatIsTaken(t *testing.T) {
+	other, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = other.Close() }()
+	_, port, err := net.SplitHostPort(other.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	nothingRuns := strings.Replace(serverDocker, "echo 0123456789ab", ":", 1)
+	run, _ := serverCopy(t, nothingRuns, map[string]string{"PROBECTL_ACCOUNTS_PORT": port, "PROBECTL_HTTPS_PORT": port})
+	out, err := run("setup", "--name", "probectl.example.com", "--admin", "you@example.com")
+	if err == nil || strings.Contains(out, "starting: ") {
+		t.Fatalf("it starts on a port that is taken:\n%s", out)
+	}
+	if !strings.Contains(out, "port "+port+" is already in use on this computer. Free it, or take another one") &&
+		!strings.Contains(out, "port 9443, on which agents report, is already in use") { // by a probectl on this computer
+		t.Fatalf("it does not say which port is taken:\n%s", out)
 	}
 }
 

@@ -164,7 +164,7 @@ wait_for 180 "the agent came back by itself" agent_online
 wait_for 120 "and measures" measured
 
 part "A company's certificate, and its renewal while the server runs"
-openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=Drill company CA" -keyout "$work/ca.key" -out "$work/ca.crt" 2>/dev/null
+openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=Drill company CA" -addext 'keyUsage=critical,keyCertSign,cRLSign' -keyout "$work/ca.key" -out "$work/ca.crt" 2>/dev/null
 issue() { # issue FILE NAME
   openssl req -newkey rsa:2048 -nodes -subj "/CN=$2" -keyout "$work/$1.key" -out "$work/$1.csr" 2>/dev/null
   openssl x509 -req -in "$work/$1.csr" -CA "$work/ca.crt" -CAkey "$work/ca.key" -CAcreateserial -days 20 -extfile <(printf 'subjectAltName=DNS:%s' "$2") -out "$work/$1.crt" 2>/dev/null

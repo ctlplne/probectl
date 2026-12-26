@@ -342,8 +342,9 @@ func (l *rolloutLane) registerFlowCollector(t *testing.T, stack *shipped.Stack) 
 	var row struct {
 		Status string `json:"status"`
 	}
-	if code != http.StatusOK || json.Unmarshal(body, &row) != nil || row.Status != "online" {
-		t.Fatalf("%s: the registered collector is not an online registry row: %d %s", l.slug, code, body)
+	// Nothing has been heard from it yet, so nobody may call it online.
+	if code != http.StatusOK || json.Unmarshal(body, &row) != nil || row.Status != "registered" {
+		t.Fatalf("%s: the new collector is not registered: %d %s", l.slug, code, body)
 	}
 	return id
 }
