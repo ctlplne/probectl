@@ -175,7 +175,11 @@ describe('plane workspaces', () => {
       name: /per-exporter flow ingest quality receipts/i,
     })
     expect(within(receipts).getByText('Refused')).toBeInTheDocument()
-    expect(within(receipts).getByText(/add 192\.0\.2\.77 to allowed_sources/i)).toBeInTheDocument()
+    expect(
+      within(receipts).getByText(
+        /press Allow at “Routers” on this page.*needs 192\.0\.2\.77 in its allowed_sources/i,
+      ),
+    ).toBeInTheDocument()
   })
 
   test('renders native BGP, flow, device, and eBPF tabs', async () => {

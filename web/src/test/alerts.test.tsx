@@ -1193,6 +1193,29 @@ describe('alerting surface (S-FE1)', () => {
     expect(state.rules[1].channels).toEqual([{ type: 'saved', channel_id: 'c2' }])
   })
 
+  // Every shipped rule was said to tell nobody, while the person on call heard of each through its incident (DPR-1386).
+  test('says who hears of a rule that has no channel of its own', async () => {
+    const { state, fetcher } = alertsBackend()
+    vi.stubGlobal('fetch', fetcher)
+    state.rules = [
+      { ...state.rules[0], id: 'r1', name: 'site down', severity: 'critical', channels: [] },
+      { ...state.rules[0], id: 'r2', name: 'a bit slow', severity: 'info', channels: [] },
+    ]
+    state.channels.push(
+      { ...channelNamed('Night duty', 'slack'), incidents: 'warning' },
+      { ...channelNamed('Weekly mail', 'email'), incidents: 'none' },
+    )
+    renderApp('/alerts', { me: { permissions: ['alert.read', 'alert.write'] } })
+    const table = await screen.findByRole('table', { name: 'Alert rules' })
+    await waitFor(() =>
+      expect(within(table).getByText('site down').closest('tr')).toHaveTextContent(
+        /Night duty\s*through its incident/,
+      ),
+    )
+    expect(within(table).getByText('site down').closest('tr')).not.toHaveTextContent('Weekly mail')
+    expect(within(table).getByText('a bit slow').closest('tr')).toHaveTextContent('nobody')
+  })
+
   test('names what each channel hears and why the last message did not arrive', async () => {
     const { state, fetcher } = alertsBackend()
     state.channels = [

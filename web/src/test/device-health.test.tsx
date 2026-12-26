@@ -127,6 +127,19 @@ test('says which devices are up and how loaded they are', async () => {
   expect(screen.getByText('1 down')).toBeVisible()
 })
 
+// An evaluator read "4 of 13" on a Linux router with four ports: the other nine were tunnels that the kernel had made and
+// nobody had ever used (DPR-1385).
+test('counts the ports that somebody uses', async () => {
+  const never = ['gre0', 'sit0', 'tunl0'].flatMap((port) => [
+    reading('10.0.0.1', 'edge-1', 'if_oper_status', 0, port),
+    reading('10.0.0.1', 'edge-1', 'if_in_octets', 0, port),
+    reading('10.0.0.1', 'edge-1', 'if_out_octets', 0, port),
+  ])
+  openDevicePage([...items, ...never])
+  const devices = await screen.findByRole('table', { name: 'Device health samples' })
+  expect(rowOf(devices, 'edge-1')).toHaveTextContent(/3 of 4\s*3 never used/)
+})
+
 test('puts the busiest interface first and keeps idle ones out of the way', async () => {
   openDevicePage()
   const table = await screen.findByRole('table', { name: 'Interface traffic' })

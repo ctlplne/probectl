@@ -243,6 +243,9 @@ function SendAndWatch({
               </p>
             )}
             <CommandBlock label={t('router.commands')} code={commands.lines} />
+            {address && isName(address) ? (
+              <p className="text-data">{t('router.nameHint', { name: address })}</p>
+            ) : null}
             <p className="text-caption text-muted-foreground">{t('router.commandsHint')}</p>
           </>
         ) : (
@@ -287,6 +290,9 @@ function SendAndWatch({
     </div>
   )
 }
+
+/** Whether an address has to be looked up. Many routers cannot do that, or refuse a name in this place. */
+const isName = (address: string): boolean => /[g-z]/i.test(address) && !address.includes(':')
 
 function Step({ n, title, children }: { n: number; title: string; children: ReactNode }) {
   return (

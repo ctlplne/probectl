@@ -192,15 +192,29 @@ export function DevicesCard() {
           (i) => i.key.startsWith(`${r.key}|`) && i.values.if_oper_status !== undefined,
         )
         const up = own.filter((i) => i.values.if_oper_status === 1).length
+        // A Linux router has tunnels that nobody ever set up. They are down, and that is no news.
+        const unused = own.filter(
+          (i) =>
+            i.values.if_oper_status !== 1 &&
+            i.values.if_in_octets === 0 &&
+            i.values.if_out_octets === 0,
+        ).length
         return own.length === 0 ? (
           none
         ) : (
-          <OneLine>
-            {t('device.health.interfacesUp', {
-              up: formatInteger(up, locale),
-              total: formatInteger(own.length, locale),
-            })}
-          </OneLine>
+          <>
+            <OneLine>
+              {t('device.health.interfacesUp', {
+                up: formatInteger(up, locale),
+                total: formatInteger(own.length - unused, locale),
+              })}
+            </OneLine>
+            {unused > 0 ? (
+              <span className="block text-caption text-muted-foreground">
+                {t('device.health.interfacesUnused', { count: formatInteger(unused, locale) })}
+              </span>
+            ) : null}
+          </>
         )
       },
     },

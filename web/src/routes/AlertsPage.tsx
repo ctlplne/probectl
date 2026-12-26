@@ -975,6 +975,16 @@ export function AlertsPage() {
           ? '…'
           : channelLabel(c),
     )
+  // A rule without a channel of its own still opens an incident, and these channels hear of it.
+  const hearOfItsIncident = (r: AlertRule) =>
+    (channels.data?.items ?? [])
+      .filter(
+        (c) =>
+          c.incidents === 'info' ||
+          c.incidents === r.severity ||
+          (c.incidents === 'warning' && r.severity === 'critical'),
+      )
+      .map((c) => c.name)
 
   const ruleActions = (r: AlertRule): RowAction[] => {
     const query = r.metric === savedQueryAlertMetric
@@ -1074,8 +1084,14 @@ export function AlertsPage() {
       header: 'Tells',
       render: (r) => {
         const names = tellsWhom(r)
+        const others = hearOfItsIncident(r)
         return names.length > 0 ? (
           names.join(', ')
+        ) : others.length > 0 ? (
+          <span>
+            {others.join(', ')}{' '}
+            <span className="block text-caption text-muted-foreground">through its incident</span>
+          </span>
         ) : (
           <span className="text-muted-foreground">nobody</span>
         )
