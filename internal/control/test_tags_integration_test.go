@@ -19,6 +19,7 @@ import (
 	"testing"
 
 	"github.com/ctlplne/probectl/internal/auth"
+	"github.com/ctlplne/probectl/internal/fairness"
 	"github.com/ctlplne/probectl/internal/store"
 	"github.com/ctlplne/probectl/internal/tags"
 	"github.com/ctlplne/probectl/internal/tenancy"
@@ -282,5 +283,20 @@ func TestTwentyTestsAreTaggedAtOnceAndFoundByTheirTags(t *testing.T) {
 	list(pipeline, "?tag=north", http.StatusUnprocessableEntity)
 	if _, _, next := list(pipeline, "?limit=5000", http.StatusOK); next != "" {
 		t.Errorf("20 tests are one page of at most 1,000, next is %q", next)
+	}
+	// To look for a tag means to read the tags of up to 20,000 tests, so it counts as a query of the tenant. The list does not.
+	gate := fairness.NewGate(fairness.Policy{QueryConcurrency: 1}, nil)
+	srv.WithFairness(gate)
+	release, err := gate.BeginQuery(t.Context(), tenant)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list(pipeline, "?tag=region:north", http.StatusTooManyRequests)
+	if names, tags, _ := list(pipeline, "", http.StatusOK); len(names) != 20 || slices.Contains(tags, "") {
+		t.Errorf("the list has %d tests with %q", len(names), tags)
+	}
+	release()
+	for range 2 { // and it gives its place back
+		list(pipeline, "?tag=region:north", http.StatusOK)
 	}
 }

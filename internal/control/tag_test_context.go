@@ -49,8 +49,8 @@ func (s *Server) authorizeTestTagResource(ctx context.Context, principal *auth.P
 	return decision == auth.DecisionAllowed, err
 }
 
-// Every caller holds one existing query admission before entering this common
-// read. Resource attributes come from the same RLS snapshot as the annotations.
+// A caller that resolves more than the one page of tests it shows holds one
+// existing query admission before entering this common read. Resource attributes come from the same RLS snapshot as the annotations.
 func resolveTestTagContext(ctx context.Context, principal *auth.Principal, pool *pgxpool.Pool, flowStore flowstore.Store, input tags.TestContextInput, authorize testTagAuthorize) (tags.TestContextResolution, error) {
 	if principal == nil || principal.TenantID == "" {
 		return tags.TestContextResolution{}, apierror.Unauthorized("tenant identity required for test tags")

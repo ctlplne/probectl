@@ -588,6 +588,13 @@ func (s *Server) handleListTests(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	if len(wanted) > 0 { // it looks through many pages, with the tags of every test in them
+		release, err := s.beginQuery(w, r)
+		if err != nil {
+			return err
+		}
+		defer release()
+	}
 	if err := s.readTestPage(r, &page, wanted); err != nil {
 		return err
 	}
