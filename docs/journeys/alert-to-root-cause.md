@@ -39,7 +39,7 @@ An alert and its incident carry separate state:
 Acknowledging an alert does not resolve its incident, and resolving an incident
 does not clear an alert. Each is a separate action with a separate audit record
 ([`alertsactive.go`](../../internal/control/alertsactive.go) lines 284 to 337,
-[`incidents.go`](../../internal/control/incidents.go) lines 687 to 714).
+[`incidents.go`](../../internal/control/incidents.go) lines 687 to 725).
 
 The [AI assistant](../ai-rca.md) then answers *why*. It plans typed queries in
 probectl code, reads evidence through the tenant-first, then
@@ -91,7 +91,7 @@ probectl alert active
 ```
 
 The CLI calls `GET /v1/alerts/active` ([`surfaces.go`](../../internal/cli/surfaces.go)
-line 177). The control plane selects your tenant's own evaluator from the
+line 179). The control plane selects your tenant's own evaluator from the
 credential, never from the request, and returns every series that evaluator
 holds as firing
 ([`alertsactive.go`](../../internal/control/alertsactive.go)).
@@ -218,7 +218,7 @@ reference), `deliveries` (connector and ticket receipts, see
 
 In the incident room, choose **Explain this view**. The room sends the
 incident's ID, target and prefix as the subject, and renders the cited answer
-inline ([`IncidentRoom.tsx`](../../web/src/routes/IncidentRoom.tsx) line 581,
+inline ([`IncidentRoom.tsx`](../../web/src/routes/IncidentRoom.tsx) line 619,
 [`ExplainView.tsx`](../../web/src/routes/ExplainView.tsx)). It is disabled
 without `ai.query`.
 
@@ -252,12 +252,12 @@ it with these rules, each enforced in [`rca.go`](../../internal/ai/rca.go):
 - A citation is an `evidence_id`. Match it to an entry in `evidence`. The
   citation is real only if it appears there.
 - The code drops any finding whose citations do not resolve to evidence it
-  gathered (`groundFindings`, line 559).
+  gathered (`groundFindings`, line 567).
 - It also drops a root-cause headline that is uncited, cites unknown evidence,
   or shares no content with the evidence it cites. The answer then falls back to
-  a grounded statement and `confidence` becomes `low` (lines 306 to 332).
+  a grounded statement and `confidence` becomes `low` (lines 314 to 340).
 - `insufficient_evidence: true` means nothing grounded survived, or evidence
-  exists but none of it is a fault candidate (lines 298 to 303). Treat that as
+  exists but none of it is a fault candidate (lines 306 to 311). Treat that as
   "the data does not say", not as a failure.
 - Check `investigation_plan`. Each step has a `status` of `queried`, `skipped`
   or `blocked`, with a `reason`. A `blocked` step means your role cannot read
@@ -335,18 +335,18 @@ This is `PATCH /v1/incidents/{id}`. The body takes only `status`, either
 incident and appends an `incident.resolve` or `incident.reopen` audit event in
 one tenant transaction, then passes the change to linked on-call and ticket
 connectors ([`incidents.go`](../../internal/control/incidents.go) lines 687 to
-726). Resolving the incident does not clear the alert: the alert leaves the
+740). Resolving the incident does not clear the alert: the alert leaves the
 firing list when its condition clears, and the recovery notification goes out
 then ([Alerting](../alerting.md#semantics-the-operator-contract)).
 
 **Propose a remediation.** When your edition includes it, the card also shows
 **Propose remediation**. The routing-review shortcut under the evidence panel
 additionally needs `remediation.propose`
-([`IncidentRoom.tsx`](../../web/src/routes/IncidentRoom.tsx) line 774); the button itself shows once the remediation list loads for you. The proposal is a stored record for a person to review.
+([`IncidentRoom.tsx`](../../web/src/routes/IncidentRoom.tsx) line 829); the button itself shows once the remediation list loads for you. The proposal is a stored record for a person to review.
 It never changes a device. [Guarded agentic remediation](../remediation.md)
 owns the lifecycle, the approvals and the edition requirement. Without the
 feature, the button does not appear
-([`IncidentRoom.tsx`](../../web/src/routes/IncidentRoom.tsx) lines 323 and 815).
+([`IncidentRoom.tsx`](../../web/src/routes/IncidentRoom.tsx) lines 328 and 870).
 
 **Hand the case on.** `probectl incident export <incident-id>` writes a signed
 evidence package, and `probectl incident share <incident-id>` makes an expiring

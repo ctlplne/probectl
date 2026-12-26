@@ -34,8 +34,8 @@ what may it read" before any store is touched.
 
 Two production code paths call `Engine.Query`: the analyzer, once for each
 query its planner produces, until the evidence cap is reached
-([`rca.go:228-229`](../internal/ai/rca.go)), and the MCP events tool
-([`mcp.go:599`](../internal/control/mcp.go)).
+([`rca.go:236-237`](../internal/ai/rca.go)), and the MCP events tool
+([`mcp.go:556`](../internal/control/mcp.go)).
 
 ## The core idea: the query has no tenant field
 
@@ -88,7 +88,7 @@ The control plane adds the ABAC authorizer only when it has a policy loader
 policies and calls `auth.Authorize`. The [API](glossary.md#api) server's loader is nil when the
 server has no ABAC store ([`ai.go:117-122`](../internal/control/ai.go)), and
 that store exists only when there is a database pool
-([`server.go:618`](../internal/control/server.go)). Without a database there
+([`server.go:620`](../internal/control/server.go)). Without a database there
 is no ABAC policy to apply, so the API path enforces RBAC only. The MCP server
 always sets a loader. Without a pool its loader refuses every read with "MCP
 ABAC policy store is unavailable" ([`mcp.go:89-97`](../internal/control/mcp.go)).
@@ -124,10 +124,10 @@ equal the engine's tenant and otherwise return `ErrForbidden`
 [`path_health_rca.go:117-121`](../internal/control/path_health_rca.go)).
 
 The [HTTP](glossary.md#http) layer maps `ErrNoTenant` to a 401 "authentication required" response
-([`ai.go:445`](../internal/control/ai.go)). The analyzer treats `ErrForbidden`
+([`ai.go:452`](../internal/control/ai.go)). The analyzer treats `ErrForbidden`
 as a blocked read and `ErrNoSource` or `ErrUnknownDomain` as a skipped read, so
 the answer uses only what the caller may see
-([`rca.go:230-247`](../internal/ai/rca.go)). The
+([`rca.go:238-255`](../internal/ai/rca.go)). The
 [AI assistant overview](features/ai-assistant.md#silent-planes) explains how a
 skipped plane shows up in a verdict.
 
@@ -169,7 +169,7 @@ the cap.
 The analyzer adds its own limit on top: it stops gathering after a set number of
 evidence items, and the control plane takes that number from the same key
 ([`ai.go:163`](../internal/control/ai.go),
-[`rca.go:224`](../internal/ai/rca.go)). The
+[`rca.go:232`](../internal/ai/rca.go)). The
 [AI assistant overview](features/ai-assistant.md#limits-on-one-answer) owns that
 story and the concurrency cap. The per-tenant query budget is in
 [Fairness](fairness.md).
@@ -199,7 +199,7 @@ possibly clipped.
 
 `Query` returns the source's rows as they are. The control plane's MCP events
 tool therefore applies its own allow-list of row keys before the rows leave the
-process ([`mcp.go:615-617`](../internal/control/mcp.go)).
+process ([`mcp.go:572-574`](../internal/control/mcp.go)).
 
 ## Sources: the four seams to the stores
 
@@ -277,11 +277,11 @@ What each test shows:
 
 | Error | Raised when | Caller behavior |
 | --- | --- | --- |
-| `ErrNoTenant` | The principal is nil or has no tenant. | The AI endpoint returns 401 ([`ai.go:445`](../internal/control/ai.go)). |
+| `ErrNoTenant` | The principal is nil or has no tenant. | The AI endpoint returns 401 ([`ai.go:452`](../internal/control/ai.go)). |
 | `ErrUnknownDomain` | The domain is not one of the four. | The analyzer skips the read. |
 | `ErrForbidden` | RBAC or an ABAC deny refused the permission. | The analyzer marks the read blocked. |
-| `ErrBusy` | The analyzer's process-wide concurrency cap is full. `Engine.Query` never returns it. | The AI endpoint returns HTTP 429 with `Retry-After: 1` ([`ai.go:452-454`](../internal/control/ai.go)); the cap is in the [AI assistant overview](features/ai-assistant.md#limits-on-one-answer). |
-| `ErrNoSource` | No source is registered for the domain. | The analyzer skips the read; the MCP events tool answers that the events store is not configured ([`mcp.go:601-603`](../internal/control/mcp.go)). |
+| `ErrBusy` | The analyzer's process-wide concurrency cap is full. `Engine.Query` never returns it. | The AI endpoint returns HTTP 429 with `Retry-After: 1` ([`ai.go:459-461`](../internal/control/ai.go)); the cap is in the [AI assistant overview](features/ai-assistant.md#limits-on-one-answer). |
+| `ErrNoSource` | No source is registered for the domain. | The analyzer skips the read; the MCP events tool answers that the events store is not configured ([`mcp.go:558-560`](../internal/control/mcp.go)). |
 | Wrapped `ai: authorize <permission>` | The ABAC policies could not be loaded. | The read is refused. |
 
 The errors are declared in [`engine.go:18-27`](../internal/ai/engine.go); `ErrBusy` is at line 23.
@@ -292,7 +292,7 @@ The errors are declared in [`engine.go:18-27`](../internal/ai/engine.go); `ErrBu
   In the analyzer, a **query planner** written as probectl code, not the
   model, decides which typed queries a question needs. The model writes prose
   over rows the engine already scoped, and has no tool to issue its own query
-  ([`rca.go:208`](../internal/ai/rca.go),
+  ([`rca.go:216`](../internal/ai/rca.go),
   [`model.go:38`](../internal/ai/model.go),
   [`model.go:88`](../internal/ai/model.go)).
 - **Not a replacement for store-level isolation.** The stores keep their own

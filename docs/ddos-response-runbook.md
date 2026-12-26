@@ -47,7 +47,7 @@ the 2-second lane for 5 and 10 second rules and its due-rule index are in
 in [Explorer](explorer.md#passive-ddos-assessment). A new rule defaults to a
 5-second window and a read interval equal to the window
 ([`AlertQuerySourceDialog.tsx`](../web/src/routes/AlertQuerySourceDialog.tsx)
-lines 39, 320 and 422). An episode needs two adjacent completed windows to
+lines 40, 321 and 423). An episode needs two adjacent completed windows to
 qualify, so configure flow export and collection often enough to fill both
 ([`ddos_episodes.go`](../internal/alert/ddos_episodes.go) lines 33-48 and
 69-71).
@@ -380,7 +380,7 @@ vendors' devices, so try them on one address first.
 Routing proposals are available only on an ingress receipt, to a user who holds
 `remediation.propose`
 ([`IncidentDDoSReceipt.tsx`](../web/src/routes/IncidentDDoSReceipt.tsx) line
-163; [`IncidentRoom.tsx`](../web/src/routes/IncidentRoom.tsx) lines 323 and 774). The
+163; [`IncidentRoom.tsx`](../web/src/routes/IncidentRoom.tsx) lines 328 and 829). The
 facts about previews, review expiry and FlowSpec profiles live in
 [DDoS mitigation evidence](ddos-mitigation.md#file-and-approve-a-routing-review).
 A routing proposal needs a receipt from a rule with a 1, 2 or 5 minute window.
@@ -417,7 +417,7 @@ The steps for the responder are:
    [Remediation](remediation.md#approval-checks). Rejecting needs
    `remediation.approve` but not an interactive session: only approval refuses a
    bearer token ([`remediationapi.go`](../internal/control/remediationapi.go)
-   lines 143-149; [`v1.go`](../internal/control/v1.go) lines 426-427). The RTBH approval request
+   lines 143-149; [`v1.go`](../internal/control/v1.go) lines 427-428). The RTBH approval request
    carries the reviewed `review_fingerprint`, and the service rechecks the
    current evidence before it records the decision
    ([`remediationapi.go`](../internal/control/remediationapi.go) lines 162-171;
@@ -479,8 +479,8 @@ template can propagate to peers and other upstreams (same file, lines 31-53).
 
 Run `probectl remediation rtbh-templates` to read the catalog from the
 authorized control plane. The route needs `remediation.propose`
-([`v1.go`](../internal/control/v1.go) line 399; [`surfaces.go`](../internal/cli/surfaces.go)
-line 605). Use the exact community and `upstream_template_id` from its response
+([`v1.go`](../internal/control/v1.go) line 400; [`surfaces.go`](../internal/cli/surfaces.go)
+line 612). Use the exact community and `upstream_template_id` from its response
 in the preview call. When no published template matches your agreement, use the
 community from your verified routing policy. The community must be two numbers
 from 0 to 65535 with no leading zeros, joined by a colon
@@ -605,7 +605,7 @@ replay corpus, alert outcomes and measurement limits.
 
 | Action | Permission or role | Evidence |
 | --- | --- | --- |
-| Read the original traffic receipt (API) | `alert.read` | [`v1.go`](../internal/control/v1.go) line 372 |
+| Read the original traffic receipt (API) | `alert.read` | [`v1.go`](../internal/control/v1.go) line 373 |
 | Read the DDoS incident report | `incident.read` | [`v1.go`](../internal/control/v1.go) line 71 |
 | Run an ad-hoc assessment | `ai.query` | [`v1.go`](../internal/control/v1.go) line 220 |
 | Read application evidence | `metrics.read` | [`flow_ddos_application.go`](../internal/control/flow_ddos_application.go) line 84 |

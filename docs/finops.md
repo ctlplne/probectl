@@ -242,7 +242,7 @@ PASS
 ok  	github.com/ctlplne/probectl/internal/cost	0.098s
 ```
 
-`TestBudgetAlertFiresOncePerMonth` shows the budget path. It sets `team:payments=0.15`. The first 10 GiB inter-zone flow costs 0.10 USD and raises nothing. The next 10 GiB brings the month to 0.20 USD and raises one `cost.budget_exceeded` signal. A third flow in the same month raises nothing. A new month starts the spend at zero ([`engine.go`](../internal/cost/engine.go) lines 269 to 273 and 289 to 291), so the signal fires again only if spend in the new month reaches the cap. The test's July flow is 30 GiB, which costs 0.30 USD and is over the 0.15 cap, so it fires ([`cost_test.go`](../internal/cost/cost_test.go) lines 133 to 179).
+`TestBudgetAlertFiresOncePerMonth` shows the budget path. It sets `team:payments=0.15`. The first 10 GiB inter-zone flow costs 0.10 USD and raises nothing. The next 10 GiB brings the month to 0.20 USD and raises one `cost.budget_exceeded` signal. A third flow in the same month raises nothing. A new month starts the spend at zero ([`engine.go`](../internal/cost/engine.go) lines 284 to 288 and 304 to 306), so the signal fires again only if spend in the new month reaches the cap. The test's July flow is 30 GiB, which costs 0.30 USD and is over the 0.15 cap, so it fires ([`cost_test.go`](../internal/cost/cost_test.go) lines 136 to 182).
 
 To read the result from a running control plane, use the CLI. Its help is:
 
@@ -255,7 +255,7 @@ This page shows no sample response, because the repository holds no recorded res
 
 ## Outputs
 
-- `GET /v1/cost/summary` needs the permission `metrics.read` ([`v1.go`](../internal/control/v1.go) line 164). The audit log records the read as a sensitive read ([`audit_policy.go`](../internal/control/audit_policy.go) line 497). The tenant comes from the caller's credential ([`costapi.go`](../internal/control/costapi.go), `handleCostSummary`). The body is `cost_running` plus a `summary` object with:
+- `GET /v1/cost/summary` needs the permission `metrics.read` ([`v1.go`](../internal/control/v1.go) line 164). The audit log records the read as a sensitive read ([`audit_policy.go`](../internal/control/audit_policy.go) line 516). The tenant comes from the caller's credential ([`costapi.go`](../internal/control/costapi.go), `handleCostSummary`). The body is `cost_running` plus a `summary` object with:
   - the totals (`total_bytes`, `total_usd`) and the breakdowns `by_class`, `by_service` and `by_team`, each with `unpriced_bytes`, the part that `total_usd` is not about;
   - `chatty_pairs`, the 50 zone-pair conversations with the most bytes;
   - `trend`, hourly buckets for the last 168 hours;
@@ -265,7 +265,7 @@ This page shows no sample response, because the repository holds no recorded res
 - **Chatty pairs.** A pair of zones for one service is flagged `chatty` once it has moved at least 1 GiB of paid traffic. Only `inter_az` and `inter_region` flows count. Same-zone and internet traffic never do, because the point is to find money leaking across internal boundaries ([`engine.go`](../internal/cost/engine.go), `DefaultChattyThresholdBytes` and `Observe`, and [`TestChattyCrossAZDetection`](../internal/cost/cost_test.go)).
 - **Budget [alerts](glossary.md#alert).** Crossing a budget raises a `cost.budget_exceeded` signal on plane `cost`, severity warning, into the [incident](glossary.md#incident) pipeline for a person to review. probectl never throttles traffic ([`engine.go`](../internal/cost/engine.go) lines 29 to 31; [`costapi.go`](../internal/control/costapi.go) lines 12 to 13). A budget covers the current UTC calendar month and starts at zero when the month changes. A flow whose timestamp falls outside the current month still counts toward volume and the trend, but not toward the budget ([`TestBudgetUsesCurrentUTCMonthDespiteLateObservations`](../internal/cost/cost_test.go)). Each budget raises at most one signal per tenant per month. The next section explains how that holds across replicas.
 - **Bill check.** `POST /v1/cost/bill-check` also needs `metrics.read`. It takes the text of a cost export and returns the billed and the measured traffic of its month ([Check against a cloud bill](#check-against-a-cloud-bill)).
-- **CLI.** `probectl cost summary` calls the same route ([`internal/cli/surfaces.go`](../internal/cli/surfaces.go) line 348). Running `probectl cost` with no subcommand lists it.
+- **CLI.** `probectl cost summary` calls the same route ([`internal/cli/surfaces.go`](../internal/cli/surfaces.go) line 350). Running `probectl cost` with no subcommand lists it.
 - **Cost page** (`/cost`). It shows totals with the price list they come from, what each team's traffic costs (with the cost per GiB), a window selector over the retained trend, chatty conversations, budget status, how much of the traffic has no price, and notices for volume-only mode and unmapped zones ([`CostPage.tsx`](../web/src/routes/CostPage.tsx); route in [`AppRoutes.tsx`](../web/src/routes/AppRoutes.tsx) line 177). It also holds a carbon card, which [Carbon](carbon.md) describes ([`CostPage.tsx`](../web/src/routes/CostPage.tsx) imports `useCarbon`). **Dashboards** (`/dashboards`) and **Explorer** (`/explore`) give the wider cross-plane views ([`AppRoutes.tsx`](../web/src/routes/AppRoutes.tsx) lines 174 and 175).
 
 ## Mechanics
@@ -308,7 +308,7 @@ The gate has two limits.
 | The flow store cannot be read during a restore | Nothing is replaced. Live flows keep counting, and the restore is tried again at the next refresh, 30 seconds later. | [`TestCostRefresherRestoresEachTenantOnceThenOnceMore`](../internal/control/cost_restore_test.go) |
 | `PROBECTL_COST_ENABLED` is false | The route answers `cost_running: false` and the **Cost** page says the control plane started without the cost engine. | [`TestCostSummaryHonestyWhenUnwired`](../internal/control/costapi_test.go); [`CostPage.tsx`](../web/src/routes/CostPage.tsx) |
 
-The trend keeps 168 hourly buckets and drops the oldest one beyond that ([`engine.go`](../internal/cost/engine.go) lines 74 and 319). The chatty-pair table has the same 1024-key bound as the other attribution maps.
+The trend keeps 168 hourly buckets and drops the oldest one beyond that ([`engine.go`](../internal/cost/engine.go) lines 74 and 334). The chatty-pair table has the same 1024-key bound as the other attribution maps.
 
 ## Configuration
 

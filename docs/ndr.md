@@ -279,7 +279,7 @@ A detection reaches the places below, all tenant-scoped ([`control/ndr.go`](../i
 | Where | What you get |
 | --- | --- |
 | Incidents | The correlator adds the signal to an open incident or opens one, and stores it. |
-| Triage | `GET /v1/threat/detections` (permission `threat.read`, [`v1.go`](../internal/control/v1.go) line 160), `probectl threat detections`, and the Security page at `/security`. The list is read back from the stored incident signals that carry a detector rule or an intel source ([`incidents.go`](../internal/store/incidents.go) lines 536 to 575), so NDR detections and threat-intel matches share it. Each item carries the rule, the confidence and the evidence. |
+| Triage | `GET /v1/threat/detections` (permission `threat.read`, [`v1.go`](../internal/control/v1.go) line 160), `probectl threat detections`, and the Security page at `/security`. The list is read back from the stored incident signals that carry a detector rule or an intel source ([`incidents.go`](../internal/store/incidents.go) lines 551 to 590), so NDR detections and threat-intel matches share it. Each item carries the rule, the confidence and the evidence. |
 | SIEM | A `threat` event whose action is `ndr.<kind>` and whose attributes carry the `detector.*` and evidence keys ([`siem.go`](../internal/control/siem.go) lines 158 to 182). Export is off until you enable it; see [SIEM export](siem.md). |
 | Log | One `ndr detection raised` line with tenant, kind, entity, rule, confidence and incident id. |
 

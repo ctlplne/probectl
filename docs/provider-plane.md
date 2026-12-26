@@ -20,7 +20,7 @@ lists `provider_plane` and `metering` under the MSP tier only
 `if lic.Has(license.FeatureProviderPlane)`
 ([`ee_attach.go`](../cmd/probectl-control/ee_attach.go), line 271). Without it,
 every `/provider/` path answers a plain `404`, the same as any unknown path
-([`server.go`](../internal/control/server.go), lines 803-814). The feature is
+([`server.go`](../internal/control/server.go), lines 806-817). The feature is
 hidden, not locked. [Editions](editions.md) is the home for tiers and license
 states.
 
@@ -258,7 +258,7 @@ the answer is `409 conflict`
 The command-line interface (CLI) has a named command for each step: `probectl provider bootstrap`,
 `enroll-start`, `enroll-complete` and `login`, plus `logout`, `provisioning`,
 `abandon-provision` and `quarantine`
-([`surfaces.go`](../internal/cli/surfaces.go), lines 555-591). The first four
+([`surfaces.go`](../internal/cli/surfaces.go), lines 562-598). The first four
 carry credentials, so the CLI refuses inline `--body`. Pass the one JSON (JavaScript Object Notation) object
 on standard input (`--body-file -`) or from a real, non-symlinked file with mode
 `0600` ([`generic.go`](../internal/cli/generic.go), lines 265-273;
@@ -353,7 +353,7 @@ values, and this refusal also protects future status-source implementations.
 When offboarding
 races a cached `active` status, a database fence still refuses the write and
 the API answers `403 tenant_offboarded`
-([`errors.go`](../internal/control/errors.go), lines 98-106;
+([`errors.go`](../internal/control/errors.go), lines 129-137;
 [`0083`](../migrations/0083_tenant_audit_write_fence.sql)).
 
 ### The tenant band and the deployment profile
@@ -511,7 +511,7 @@ service always creates `read` ([`service.go`](../ee/provider/service.go), line
    requested it (`GET /provider/v1/breakglass/{id}/results`). The surface is the
    control plane's in-memory latest-results model for that tenant
    ([`service.go`](../ee/provider/service.go), `BreakGlassResults`;
-   [`resultview.go`](../internal/control/resultview.go), line 61).
+   [`resultview.go`](../internal/control/resultview.go), line 60).
 4. **Every access is recorded before the data returns.** The grant check, the
    `use_count` increment and the audit event share one transaction, so an
    access that cannot be recorded does not happen, and a revoke racing a read

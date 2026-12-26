@@ -10,7 +10,7 @@
 Three of the four features are **preview**: the capture fields, the peering
 estimate and the routing transfer estimate. The OpenAPI document marks both
 estimate routes `x-probectl-lifecycle: preview`
-([`openapi.json:314-316`](../internal/control/openapi.json) for peering,
+([`openapi.json:322-324`](../internal/control/openapi.json) for peering,
 `:347-349` for routing transfer), the peering response carries
 `"preview": true` ([`peering_api.go:61`](../internal/control/peering_api.go)),
 and [BGP monitoring](bgp.md#pitfalls-and-limits) labels public routing fallback
@@ -267,7 +267,7 @@ and
 Filter values, including complete path values, share the whole-plan byte budget
 instead of a smaller text ceiling
 ([`query_predicates.go:30-32`](../internal/flow/query_predicates.go),
-[`query_plan.go:32`](../internal/flow/query_plan.go), `openapi.json:43034`). How to
+[`query_plan.go:32`](../internal/flow/query_plan.go), `openapi.json:44608`). How to
 build a query lives in [Explorer](explorer.md).
 
 ### Who may read a capture
@@ -456,11 +456,11 @@ a live session.
 
 Four surfaces share one service: the REST route, `probectl peering estimate`,
 the generated clients and the native MCP tool `flow_peering_estimate`
-([`v1.go:446`](../internal/control/v1.go),
-[`surfaces.go:108`](../internal/cli/surfaces.go),
+([`v1.go:447`](../internal/control/v1.go),
+[`surfaces.go:110`](../internal/cli/surfaces.go),
 [`mcp/peering.go:50-54`](../internal/ai/mcp/peering.go)). Each call is an
 audited sensitive read
-([`audit_policy.go:197`](../internal/control/audit_policy.go),
+([`audit_policy.go:215`](../internal/control/audit_policy.go),
 `:410`).
 
 ### Who may call it
@@ -471,7 +471,7 @@ The caller must be a current tenant user with `flow.read`, `ai.query`,
 [`explorer_flow_roles.go:274`](../internal/control/explorer_flow_roles.go)),
 including any credential, context or source restriction. The route's declared
 permission is `flow.read`
-([`v1.go:446`](../internal/control/v1.go)). The tenant comes from the
+([`v1.go:447`](../internal/control/v1.go)). The tenant comes from the
 authenticated principal and is never accepted from the body
 ([`peering_estimate_service.go:38`](../internal/control/peering_estimate_service.go),
 [`flow/peering_api.go:10-12`](../internal/flow/peering_api.go)). A tenant that
@@ -639,8 +639,8 @@ numbers through text redaction only for an eligible target
 ([`mcp_peering.go:63-69`](../internal/control/mcp_peering.go)). Every MCP tool
 call also passes the per-tenant egress consent gate and has its output
 redacted ([`mcp/server.go:141-147`](../internal/ai/mcp/server.go), gate at
-[`:431-436`](../internal/ai/mcp/server.go), redaction at
-[`:653`](../internal/ai/mcp/server.go)). A tenant without consent is refused:
+[`:449-454`](../internal/ai/mcp/server.go), redaction at
+[`:665`](../internal/ai/mcp/server.go)). A tenant without consent is refused:
 the default is deny, and a missing or failing policy also denies
 ([`egressgate.go:44-59`](../internal/ai/egressgate.go)).
 
@@ -653,17 +653,17 @@ traffic charges and to the peak load on the new link? The endpoint is
 read-only. It changes no router.
 
 `POST /v1/flows/routing-transfer-estimate` needs `flow.agreements.read`
-([`v1.go:447`](../internal/control/v1.go)) and, for both handoffs and their
+([`v1.go:448`](../internal/control/v1.go)) and, for both handoffs and their
 shared router, current scoped topology, flow, entity, metric and event reads;
 a probe comparison also needs current test and agent read access
-([`openapi.json:370`](../internal/control/openapi.json)). The CLI command is
+([`openapi.json:380`](../internal/control/openapi.json)). The CLI command is
 `probectl --json routing-transfer estimate --body-file transfer.json`
-([`surfaces.go:99`](../internal/cli/surfaces.go)), and the native MCP tool is
+([`surfaces.go:101`](../internal/cli/surfaces.go)), and the native MCP tool is
 `flow_routing_transfer_estimate`, which also needs `topology.read`, `flow.read`,
 `entities.read`, `metrics.read` and `events.read` and an interactive user
 ([`mcp/routing_transfer.go:15-37`](../internal/ai/mcp/routing_transfer.go)).
 The calls are audited sensitive reads
-([`audit_policy.go:199`](../internal/control/audit_policy.go)). When the
+([`audit_policy.go:217`](../internal/control/audit_policy.go)). When the
 deployment requires multi-factor authentication, a credential without it gets
 403 ([`capacity_agreements.go:90-92`](../internal/control/capacity_agreements.go)).
 A response that exceeds the resource budget gets 413
@@ -671,7 +671,7 @@ A response that exceeds the resource budget gets 413
 
 Operator-entered prices and names go through full redaction on MCP
 ([`mcp_capacity_agreements.go:145-147`](../internal/control/mcp_capacity_agreements.go),
-[`server.go:653`](../internal/ai/mcp/server.go)).
+[`server.go:665`](../internal/ai/mcp/server.go)).
 
 The CLI takes the same JSON from a file with mode `0600`. Running it with a
 `0644` file prints `invalid --body-file: file permissions are 0644, want 0600`,
@@ -758,7 +758,7 @@ exact prefix, the current and candidate peers and your local preference
 ([`routing_transfer_api.go:171-175`](../internal/control/routing_transfer_api.go)).
 It is a preview for human review. The separate CLI commands `routing-transfer
 dry-run`, `propose`, `approve`, `review`, `rollback` and `withdraw` start from
-it ([`surfaces.go:100-106`](../internal/cli/surfaces.go)); this page does not
+it ([`surfaces.go:102-108`](../internal/cli/surfaces.go)); this page does not
 cover them.
 
 `source_valid_until` is the earliest expiry across the routing, flow-exporter
@@ -843,7 +843,7 @@ circuit it asks for the selected egress and a physical upper bound for every
 member. It shows the before and after 95th-percentile rates and the net charge
 change from the response, and it clears the result when `source_valid_until`
 passes or either selected agreement changes revision
-([`CapacityRoutingTransfer.tsx:101-122`](../web/src/routes/CapacityRoutingTransfer.tsx),
+([`CapacityRoutingTransfer.tsx:110-131`](../web/src/routes/CapacityRoutingTransfer.tsx),
 `:566-634`, `:701-723`).
 
 ### Limits

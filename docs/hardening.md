@@ -70,7 +70,7 @@ A signed copy outside Postgres is what makes that prune safe to audit.
    attempt to set `PROBECTL_AUDIT_WORM_DIR` by hand through `control.extraEnv`
    ([`configmap.yaml:103-113`](../deploy/helm/probectl/templates/configmap.yaml)).
    Compose sets the directory and a key file in
-   [`probectl.prod.yml:320-321`](../deploy/compose/probectl.prod.yml).
+   [`probectl.prod.yml:322-323`](../deploy/compose/probectl.prod.yml).
 2. **Export.** On every `PROBECTL_AUDIT_WORM_INTERVAL` tick (default in [Configuration](configuration.md)) the exporter writes up to
    eight pages of 1,000 events as Ed25519-signed segments, then runs a read-only
    one-event probe to see whether lag remains
@@ -167,7 +167,7 @@ own key, and the master key opens only the cabinet.
   The key-file path is in [Configuration](configuration.md).
 - The production Compose file's control service sets `PROBECTL_ENVELOPE_KEY_FILE` and
   `PROBECTL_REQUIRE_AT_REST_ENCRYPTION`
-  ([`probectl.yml:229`](../deploy/compose/probectl.yml), [`probectl.yml:251`](../deploy/compose/probectl.yml)). Back up that volume as
+  ([`probectl.yml:232`](../deploy/compose/probectl.yml), [`probectl.yml:254`](../deploy/compose/probectl.yml)). Back up that volume as
   key material: without the key, sealed values cannot be read.
 - The Helm chart refuses to render without `secrets.envelopeKey` and
   `secrets.sessionHMACKey`, unless `secrets.existingSecret` supplies them
@@ -178,7 +178,7 @@ own key, and the master key opens only the cabinet.
   ([BYOK](glossary.md#byok); see [byok.md](byok.md)).
 - `PROBECTL_ALLOW_KEYLESS_DEV=true` is the only plaintext mode. It exists for
   throwaway local runs. The eval Compose files set it
-  ([`eval.yml:148-149`](../deploy/compose/eval.yml)). Never use it for production,
+  ([`eval.yml:152-153`](../deploy/compose/eval.yml)). Never use it for production,
   provider or regulated deployments.
 
 ### Rotate the deployment envelope key
@@ -450,7 +450,7 @@ map to the [guardrails](guardrails.md).
 
 - [x] Every listener serves **TLS 1.3** as its minimum, with AEAD-only suites, wherever probectl terminates TLS itself ([`tls.go:59-70`](../internal/crypto/tls.go); the API, [OTLP](glossary.md#otlp) ([OpenTelemetry](glossary.md#opentelemetry) Protocol) and [MCP](glossary.md#mcp) servers, agent mutual TLS and the enrollment client use it). [G7-12](guardrails.md#g7-12--tls-everywhere-fail-closed)
 - [x] Outbound TLS has three policies. `crypto.HardenedClientTLSConfig` gives TLS 1.2 or later with certificate verification, AEAD cipher suites and no `InsecureSkipVerify`; remote model endpoints and other outbound fetches use it, and [gNMI](glossary.md#gnmi) devices use the same policy with an operator [CA](glossary.md#ca) (certificate authority) file ([`tls.go:99-125`](../internal/crypto/tls.go)). The [canary](glossary.md#canary) [HTTP](glossary.md#http) probe sets TLS 1.2 as its minimum but sets `InsecureSkipVerify` and verifies by hand in `VerifyConnection`, so it can capture an invalid chain; an invalid certificate still fails the probe ([`http.go:381-400`](../internal/canary/http.go)). A separate TLS-posture observation handshake uses a TLS 1.0 floor and makes no trust decision: it only records what the server offers ([`http.go:427-439`](../internal/canary/http.go)).
-- [x] A control-plane listener without TLS starts only when you bind to loopback or opt in with `PROBECTL_ALLOW_PLAINTEXT_HTTP` ([`server.go:937-944`](../internal/control/server.go); default in [Configuration](configuration.md)). Leave the opt-in off in a hardened deployment. [G7-12](guardrails.md#g7-12--tls-everywhere-fail-closed)
+- [x] A control-plane listener without TLS starts only when you bind to loopback or opt in with `PROBECTL_ALLOW_PLAINTEXT_HTTP` ([`server.go:940-947`](../internal/control/server.go); default in [Configuration](configuration.md)). Leave the opt-in off in a hardened deployment. [G7-12](guardrails.md#g7-12--tls-everywhere-fail-closed)
 - [x] The agent-to-control-plane channel is mutual TLS ([mTLS](glossary.md#mtls)) with a tenant-bound identity, and has no plaintext transport. [G7-4](guardrails.md#g7-4--mtls-between-agents-and-the-control-plane)
 - [x] The Helm chart serves HTTPS directly from `control.tls.existingSecret`; `control.tls.enabled` defaults to true and the chart schema requires the secret ([`values.yaml:111-116`](../deploy/helm/probectl/values.yaml)). The chart's `allowPlaintextHTTP` is `false` ([`values.yaml:334`](../deploy/helm/probectl/values.yaml)). The production Compose file serves HTTPS on the application listener.
 - [x] The control plane sets `Strict-Transport-Security` (HSTS, HTTP Strict Transport Security), a Content Security Policy (CSP, the page's allowlist of what may load or run), `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and `Cache-Control: no-store` on authenticated paths ([`middleware.go:39-86`](../internal/control/middleware.go)). The HSTS keys and defaults are in [Configuration](configuration.md). [G7-12](guardrails.md#g7-12--tls-everywhere-fail-closed)
@@ -494,7 +494,7 @@ map to the [guardrails](guardrails.md).
 ### Containers and hosts (CIS Docker and Kubernetes)
 
 - [x] The Helm chart runs the control plane as a non-root user (65532) with a read-only root filesystem, `allowPrivilegeEscalation: false`, all capabilities dropped, the `RuntimeDefault` seccomp profile and no mounted service-account token ([`values.yaml:480-500`](../deploy/helm/probectl/values.yaml)).
-- [x] The production Compose control service sets `read_only`, `cap_drop: ["ALL"]` and `no-new-privileges` ([`probectl.yml:288-293`](../deploy/compose/probectl.yml); `scripts/check_compose_image_contract.sh` enforces it).
+- [x] The production Compose control service sets `read_only`, `cap_drop: ["ALL"]` and `no-new-privileges` ([`probectl.yml:291-296`](../deploy/compose/probectl.yml); `scripts/check_compose_image_contract.sh` enforces it).
 - [x] The [eBPF](glossary.md#ebpf) agent [DaemonSet](glossary.md#daemonset) drops all capabilities and adds only `BPF` and `PERFMON`. It adds `SYS_PTRACE` on the consented [L7](glossary.md#l4-and-l7) capture path and `SYS_ADMIN` only in the explicit legacy mode. It runs as uid 0 inside the container, because [Kubernetes](glossary.md#kubernetes) grants added capabilities to uid 0 only ([`daemonset.yaml:199-245`](../deploy/helm/probectl-agent/templates/daemonset.yaml)). Its probes are `exec` probes by default, so no plaintext pod listener opens ([`values.yaml:323-328`](../deploy/helm/probectl-agent/values.yaml)).
 - [x] The chart renders a NetworkPolicy by default (see section 3a).
 - [x] The production Compose file and the Helm chart require an immutable image digest. Compose refuses a tag-only `PROBECTL_IMAGE` unless `PROBECTL_ALLOW_TAG_IMAGE=i-understand-this-is-mutable` ([`compose_image_preflight.sh:94-104`](../scripts/compose_image_preflight.sh)). The Helm schema requires `image.digest` to match `sha256:<64 hex>`.

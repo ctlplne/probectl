@@ -286,7 +286,7 @@ For this feature:
   request ([`outageapi.go:125-128`](../internal/control/outageapi.go)).
 - The route needs the `metrics.read` permission, and the handler is audited as
   a sensitive read ([`v1.go:175`](../internal/control/v1.go),
-  [`audit_policy.go:503`](../internal/control/audit_policy.go)). probectl checks the tenant before
+  [`audit_policy.go:522`](../internal/control/audit_policy.go)). probectl checks the tenant before
   permissions ([Glossary](glossary.md#tenant)), then applies
   [RBAC](glossary.md#rbac-and-abac) (role-based access control).
 
@@ -321,8 +321,8 @@ It returns this object ([`outageapi.go:131-143`](../internal/control/outageapi.g
 | `feeds` | Present only when feeds are enabled: name, `status` (`ok`, `failed`, `pending`), `last_success`, `last_error`, `events`, license, attribution, `commercial_use`, `url` ([`refresher.go:20-30`](../internal/outage/refresher.go)) |
 
 The command-line interface (CLI) equivalent is `probectl outage list`
-([`surfaces.go:541-543`](../internal/cli/surfaces.go)). The page in the console is
-**Internet outages** at `/outages` ([`messages.ts:1486`](../web/src/i18n/messages.ts),
+([`surfaces.go:548-550`](../internal/cli/surfaces.go)). The page in the console is
+**Internet outages** at `/outages` ([`messages.ts:1579`](../web/src/i18n/messages.ts),
 [`surfaces.ts:809-814`](../web/src/surfaces.ts)).
 
 ### Degraded modes

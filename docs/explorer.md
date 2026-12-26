@@ -67,7 +67,7 @@ The rest of this page follows one running example. The tenant is `example`, and 
 
 A **flow question** is one sentence that the planner turns into a plan you can review. The planner never reads telemetry and never saves a conversation ([`ai_flow_question.go`](../internal/control/ai_flow_question.go), `planFlowQuestion`).
 
-In the native flow workspace, choose **Ask a flow question**, then **Preview query plan**. Review the bounds, filters, metrics, comparison and assumptions in the builder. Then choose **Run flow query** to read telemetry ([`NativeFlowPage.tsx`](../web/src/routes/NativeFlowPage.tsx), lines 561-584 and 775). A clarification or a refusal does not execute and does not change the builder.
+In the native flow workspace, choose **Ask a flow question**, then **Preview query plan**. Review the bounds, filters, metrics, comparison and assumptions in the builder. Then choose **Run flow query** to read telemetry ([`NativeFlowPage.tsx`](../web/src/routes/NativeFlowPage.tsx), lines 562-585 and 775). A clarification or a refusal does not execute and does not change the builder.
 
 The same request works over REST and the CLI:
 
@@ -79,7 +79,7 @@ Send it to `POST /v1/explorer/query`, or save it to `question.json` and run `pro
 
 What happens inside:
 
-1. The handler sees `plan_only` and refuses any other field except `source` (which must be `flow`) and `question` ([`explorer.go`](../internal/control/explorer.go), lines 185-188). A tenant selector, a stored parent, an execution override or user SQL all fail this check.
+1. The handler sees `plan_only` and refuses any other field except `source` (which must be `flow`) and `question` ([`explorer.go`](../internal/control/explorer.go), lines 186-189). A tenant selector, a stored parent, an execution override or user SQL all fail this check.
 2. `planFlowQuestion` checks `ai.query` and `flow.read`, then checks that the planner exists ([`ai_flow_question.go`](../internal/control/ai_flow_question.go), lines 30-37).
 3. It supplies the authenticated user's time zone and locale, or the tenant's, and one server clock. A question never supplies authority.
 4. The planner builds a proposal. The default planner is built in and works offline. A configured model planner uses the shared AI egress gate: the gate checks tenant consent and writes the egress audit row before the call, then masks the prompt as it sends it ([`egressgate.go`](../internal/ai/egressgate.go), lines 196-219), and a denial returns `403` ([`ai_flow_question.go`](../internal/control/ai_flow_question.go), lines 36-90 and 123-134).
@@ -89,7 +89,7 @@ The response holds a `proposal` with a `status` of `ready`, `clarify` or `refuse
 
 MCP exposes `flow_explorer_plan` with `{"question":"show bps all rows"}` and returns the same proposal. Call `flow_explorer_query` or `flow_explorer_compare` to execute ([`native_tools.go`](../internal/ai/mcp/native_tools.go), lines 107-114). See [MCP](mcp.md#native-flow-preview) for the tool list. Execution rechecks the source, saved-filter, retention, cost and tenant restrictions.
 
-The `PROBECTL_FLOW_QUESTION_*` keys bound the planner: question bytes, lexer tokens, nesting depth and the model response and output size. Their defaults live in [Configuration](configuration.md#flow-collector-probectl-flow-agent). The shared 2 MiB request limit also applies ([`surfaces.go`](../internal/cli/surfaces.go), line 385). These limits cap resources. They do not cap which fields or how many days a query may reach.
+The `PROBECTL_FLOW_QUESTION_*` keys bound the planner: question bytes, lexer tokens, nesting depth and the model response and output size. Their defaults live in [Configuration](configuration.md#flow-collector-probectl-flow-agent). The shared 2 MiB request limit also applies ([`surfaces.go`](../internal/cli/surfaces.go), line 388). These limits cap resources. They do not cap which fields or how many days a query may reach.
 
 A failed plan maps to a domain error ([`ai_flow_question.go`](../internal/control/ai_flow_question.go), lines 88-100):
 
@@ -115,7 +115,7 @@ The recipe language has fixed limits ([`ai/explorer.go`](../internal/ai/explorer
 | Dimensions, groupings, measures | at most 8, 4 and 6 |
 | Visualization | `table`, `bar`, `line`, `timeline` or `topology` |
 
-Each source has its own read permission and its own allowed fields ([`explorer.go`](../internal/control/explorer.go), lines 605-624; [`ai/explorer.go`](../internal/ai/explorer.go), `explorerFields`):
+Each source has its own read permission and its own allowed fields ([`explorer.go`](../internal/control/explorer.go), lines 606-625; [`ai/explorer.go`](../internal/ai/explorer.go), `explorerFields`):
 
 | Source | Permission | Dimensions | Measures |
 | --- | --- | --- | --- |
@@ -130,7 +130,7 @@ Each source has its own read permission and its own allowed fields ([`explorer.g
 
 `GET /v1/explorer/schema` returns this table as `source_fields`. The form shows a source's fields beneath each entry, and choosing another source starts it with that source's own fields.
 
-When the store behind `endpoints` or `tls` is not configured, the source returns an empty result, and each source reads only its own store, so Explorer never substitutes another source ([`explorer.go`](../internal/control/explorer.go), lines 626-655 and 793-820). The `cost` and `slo` sources ignore the time range and return current state ([`explorer.go`](../internal/control/explorer.go), lines 652-654). So does `path`, which the schema also leaves out of `comparison_sources`.
+When the store behind `endpoints` or `tls` is not configured, the source returns an empty result, and each source reads only its own store, so Explorer never substitutes another source ([`explorer.go`](../internal/control/explorer.go), lines 627-656 and 794-821). The `cost` and `slo` sources ignore the time range and return current state ([`explorer.go`](../internal/control/explorer.go), lines 653-655). So does `path`, which the schema also leaves out of `comparison_sources`.
 
 Dimensions, groupings and measures accept comma-separated input in the UI. The preview shows trimmed, distinct names.
 
@@ -138,7 +138,7 @@ Dimensions, groupings and measures accept comma-separated input in the UI. The p
 
 ### Period comparison
 
-`POST /v1/explorer/compare` takes the normal query as the current window, plus `previous_from` and `previous_to`. The server normalizes both windows, applies the same tenant and source permission to both reads, and aligns numeric measures by the selected groupings ([`explorer.go`](../internal/control/explorer.go), lines 240-347). It returns current, previous, absolute delta and percent change for each row, with a `delta_state`:
+`POST /v1/explorer/compare` takes the normal query as the current window, plus `previous_from` and `previous_to`. The server normalizes both windows, applies the same tenant and source permission to both reads, and aligns numeric measures by the selected groupings ([`explorer.go`](../internal/control/explorer.go), lines 241-348). It returns current, previous, absolute delta and percent change for each row, with a `delta_state`:
 
 | `delta_state` | Meaning |
 | --- | --- |
@@ -147,9 +147,9 @@ Dimensions, groupings and measures accept comma-separated input in the UI. The p
 | `missing_current` | the group has no current value |
 | `missing_previous` | the group has no previous value |
 
-Missing evidence never becomes zero ([`explorer.go`](../internal/control/explorer.go), lines 490-500). The measures `events`, `edges`, `affected_endpoints`, `bytes` and `usd` aggregate by `sum`. Every other measure aggregates by `mean`. Each row reports its aggregation. Only `flow`, `changes`, `topology`, `endpoints` and `tls` support a historical comparison ([`explorer.go`](../internal/control/explorer.go), line 161). The endpoint refuses `path`, `cost` and `slo` rather than present a current snapshot as history. A legacy comparison returns at most 500 aligned rows and flags a partial result with `current_truncated`, `previous_truncated` or `rows_truncated`.
+Missing evidence never becomes zero ([`explorer.go`](../internal/control/explorer.go), lines 491-501). The measures `events`, `edges`, `affected_endpoints`, `bytes` and `usd` aggregate by `sum`. Every other measure aggregates by `mean`. Each row reports its aggregation. Only `flow`, `changes`, `topology`, `endpoints` and `tls` support a historical comparison ([`explorer.go`](../internal/control/explorer.go), line 162). The endpoint refuses `path`, `cost` and `slo` rather than present a current snapshot as history. A legacy comparison returns at most 500 aligned rows and flags a partial result with `current_truncated`, `previous_truncated` or `rows_truncated`.
 
-The response contract is `explorer-comparison/v1` for recipes and `flow-explorer-comparison/v2` for native flow ([`explorer.go`](../internal/control/explorer.go), line 321; [`explorer_flow_compare.go`](../internal/control/explorer_flow_compare.go), line 201). Example (a recipe comparison of service dependencies for tenant `example`):
+The response contract is `explorer-comparison/v1` for recipes and `flow-explorer-comparison/v2` for native flow ([`explorer.go`](../internal/control/explorer.go), line 322; [`explorer_flow_compare.go`](../internal/control/explorer_flow_compare.go), line 201). Example (a recipe comparison of service dependencies for tenant `example`):
 
 ```sh
 probectl explorer compare --body '{
@@ -190,7 +190,7 @@ The receipt carries no tenant identity, literal filter value, SQL, physical plan
 
 ## Tenant and authorization boundary
 
-`ExplorerQuery` has no `tenant_id` field. The server takes the tenant from the authenticated principal, checks `ai.query`, then checks the source's read permission, and passes that tenant to the store ([`explorer.go`](../internal/control/explorer.go), lines 170-237). A filter key is refused when, after removing `_`, `-` and `.`, it starts with `tenant`. That covers `tenant`, `tenant_id`, `tenant-id` and `tenant.name`, and also any other key that starts with those letters ([`ai/explorer.go`](../internal/ai/explorer.go), lines 186-188 for the refusal "tenant scope comes from authentication and cannot be filtered", and 256-259 for `isTenantSelector`). The reason for the design is in [The unified semantic query layer](ai-query.md#the-core-idea-the-query-has-no-tenant-field).
+`ExplorerQuery` has no `tenant_id` field. The server takes the tenant from the authenticated principal, checks `ai.query`, then checks the source's read permission, and passes that tenant to the store ([`explorer.go`](../internal/control/explorer.go), lines 171-238). A filter key is refused when, after removing `_`, `-` and `.`, it starts with `tenant`. That covers `tenant`, `tenant_id`, `tenant-id` and `tenant.name`, and also any other key that starts with those letters ([`ai/explorer.go`](../internal/ai/explorer.go), lines 186-188 for the refusal "tenant scope comes from authentication and cannot be filtered", and 256-259 for `isTenantSelector`). The reason for the design is in [The unified semantic query layer](ai-query.md#the-core-idea-the-query-has-no-tenant-field).
 
 The stores enforce the boundary below the handler. For flow, the ClickHouse tables lead their partition key and sort key with `tenant_id` ([`clickhouse.go`](../internal/store/flowstore/clickhouse.go), lines 47-48, 72-73 and 177-178), and every native query statement filters `tenant_id={tenant:String}` before it applies the time range and the user's filter, in the raw lane ([`explorer_plan_sql.go`](../internal/store/flowstore/explorer_plan_sql.go), lines 47, 79 and 459) and in the rollup lane ([`explorer_rollup.go`](../internal/store/flowstore/explorer_rollup.go), lines 65, 122, 170 and 295). Saved filter and view tables in [Postgres](glossary.md#postgres) use FORCE-RLS (forced [RLS](glossary.md#rls): Postgres applies the tenant test to every query, even for the table owner) ([`0132_flow_query_filters.sql`](../migrations/0132_flow_query_filters.sql), line 24; [`0134_flow_query_views.sql`](../migrations/0134_flow_query_views.sql), lines 36-38). See [Tenant isolation at the storage layer](security/tenant-isolation.md) for the full model.
 
@@ -200,7 +200,7 @@ A legacy saved view lives at `/v1/inventory/views` and needs `agent.read` to rea
 
 ## Native flow Explorer (preview)
 
-`POST /v1/explorer/query` accepts the structured `flow` plan that `GET /v1/explorer/schema` describes (contract `flow-explorer/v2`). Open it in the UI with **Open native flow explorer** in the all-plane Explorer, or at `/ui/explore?native_flow=1` for an unsaved query ([`ExplorerPage.tsx`](../web/src/routes/ExplorerPage.tsx), lines 601 and 804).
+`POST /v1/explorer/query` accepts the structured `flow` plan that `GET /v1/explorer/schema` describes (contract `flow-explorer/v2`). Open it in the UI with **Open native flow explorer** in the all-plane Explorer, or at `/ui/explore?native_flow=1` for an unsaved query ([`ExplorerPage.tsx`](../web/src/routes/ExplorerPage.tsx), lines 624 and 843).
 
 A native query needs `ai.query` and `flow.read`. A field that joins other data needs its own read permission on top (see [Field reference](#field-reference)). Reusable filters belong to the tenant, and changing them needs `flow.filters.write` ([`explorer_flow.go`](../internal/control/explorer_flow.go), lines 276-286; [`auth.go`](../internal/control/auth.go), lines 58-60).
 
@@ -306,7 +306,7 @@ A table result is stored as a **snapshot**: shared, encrypted and private to the
 {"source":"flow","flow":{"cursor":"<next_cursor>"}}
 ```
 
-`POST /v1/explorer/compare` uses the same query plus explicit `previous_from` and `previous_to`. Both periods share their selected groups and matrix axes, and Other is recomputed per period. A comparison page counts groups, not metric columns. Continue with `{"query":{"source":"flow","flow":{"cursor":"<next_cursor>"}}}` and no previous bounds ([`explorer.go`](../internal/control/explorer.go), lines 255-260). A query cursor does not work on the comparison endpoint, and the reverse.
+`POST /v1/explorer/compare` uses the same query plus explicit `previous_from` and `previous_to`. Both periods share their selected groups and matrix axes, and Other is recomputed per period. A comparison page counts groups, not metric columns. Continue with `{"query":{"source":"flow","flow":{"cursor":"<next_cursor>"}}}` and no previous bounds ([`explorer.go`](../internal/control/explorer.go), lines 256-261). A query cursor does not work on the comparison endpoint, and the reverse.
 
 Copy a cursor unchanged. A current cursor starts with `fc2~` and is written with the 16 letters `a` to `p` only, for the signed payload and its MAC. The letter-only form keeps random MAC bytes from looking like a credential, phone number or host name when the result passes the mandatory redactor ([`cursor_encoding.go`](../internal/store/flowsnapshot/cursor_encoding.go), lines 11-35). Readers still accept intact older cursors of the form `payload.mac` in base64 (line 63). An older binary has no decoder for the `fc2~` form *(unverified: the older decoder is not in this tree)*, so upgrade every control-plane replica before you rely on new cursors. Every continuation passes the creator, tenant, expiry and current source and permission checks again. A missing, expired or invalidated snapshot needs a fresh query. A snapshot grants nothing to another owner or tenant, and it is not a share link.
 
@@ -359,7 +359,7 @@ A saved query that uses `tag.<key>` fields needs `tags.read`. The server writes 
 
 List with `search`, `label`, `visibility`, `owner`, `sort` (`name`, `created_at`, `updated_at`) and `tab` (`all`, `favorites`, `recents`). Page with `after` and `limit` from 1 to 1,000 and follow `next` ([`explorer_flow_views.go`](../internal/control/explorer_flow_views.go), lines 161-168). A page stops at 8 MiB ([`query_views_store.go`](../internal/flow/query_views_store.go), line 22). A request body is limited to 2 MiB (`MaxPlanGrammarBytes`, [`query_plan.go`](../internal/flow/query_plan.go), line 32).
 
-The CLI commands are `view-list`, `view-get`, `view-create`, `view-update`, `view-delete`, `view-favorite` and `view-run`. Mutations take JSON through `--body-file`. Delete takes `--query version=<text>`. Reusable filters have `filter-list`, `filter-get`, `filter-create`, `filter-update` and `filter-delete` ([`surfaces.go`](../internal/cli/surfaces.go), lines 384-407). Portability exports include saved configuration. Subject and full erasure delete the matching views and preferences and leave sibling tenants alone *(unverified here: read from the old page, not re-checked in the erasure code)*.
+The CLI commands are `view-list`, `view-get`, `view-create`, `view-update`, `view-delete`, `view-favorite` and `view-run`. Mutations take JSON through `--body-file`. Delete takes `--query version=<text>`. Reusable filters have `filter-list`, `filter-get`, `filter-create`, `filter-update` and `filter-delete` ([`surfaces.go`](../internal/cli/surfaces.go), lines 386-410). Portability exports include saved configuration. Subject and full erasure delete the matching views and preferences and leave sibling tenants alone *(unverified here: read from the old page, not re-checked in the erasure code)*.
 
 ### Saved library capacity
 
@@ -461,7 +461,7 @@ The control plane counts and times every native flow operation under `/metrics`.
 | `probectl_flow_explorer_<op>_duration_seconds` | histogram | none |
 | `probectl_flow_explorer_<op>_active` | gauge | none |
 
-The labels carry no tenant and no query text ([`explorer_flow_metrics.go`](../internal/control/explorer_flow_metrics.go), lines 30-48). These metrics are registered at server start and are not a no-op ([`server.go`](../internal/control/server.go), line 605). `TestNativeFlowMetricsSharedServicesStayTenantFreeAndCountOnce` passes at this commit and checks the counter and histogram values after real calls ([`explorer_flow_metrics_test.go`](../internal/control/explorer_flow_metrics_test.go), lines 149-158). An operation name outside the fixed list returns a no-op closer, which only protects against a typo in code ([`explorer_flow_metrics.go`](../internal/control/explorer_flow_metrics.go), lines 50-54).
+The labels carry no tenant and no query text ([`explorer_flow_metrics.go`](../internal/control/explorer_flow_metrics.go), lines 30-48). These metrics are registered at server start and are not a no-op ([`server.go`](../internal/control/server.go), line 607). `TestNativeFlowMetricsSharedServicesStayTenantFreeAndCountOnce` passes at this commit and checks the counter and histogram values after real calls ([`explorer_flow_metrics_test.go`](../internal/control/explorer_flow_metrics_test.go), lines 149-158). An operation name outside the fixed list returns a no-op closer, which only protects against a typo in code ([`explorer_flow_metrics.go`](../internal/control/explorer_flow_metrics.go), lines 50-54).
 
 ## Failure modes
 

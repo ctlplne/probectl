@@ -16,7 +16,7 @@ outages: "what changed?"
 A change is **context, not an alarm**. A deploy is a candidate cause. probectl
 shows it, scores it and cites it when an incident opens nearby. The [API](glossary.md#api)
 contract states that change events are context and never automatic remediation
-([`openapi.json`](../internal/control/openapi.json) line 1314). Alerts are a
+([`openapi.json`](../internal/control/openapi.json) line 1338). Alerts are a
 separate path: see [Alerting](alerting.md) for what raises an
 [alert](glossary.md#alert).
 
@@ -69,8 +69,8 @@ tenant isolation outermost, and guardrail
 
 | Check | What the code does | Evidence |
 | --- | --- | --- |
-| Route is not session-authenticated | The route is mounted outside `/v1`. Cookie sessions and application programming interface ([API](glossary.md#api)) bearer tokens do not authorize it. Each delivery authenticates itself. | [`openapi.json`](../internal/control/openapi.json) line 1314; [`server.go`](../internal/control/server.go) lines 739-744; OpenAPI description of `/ingest/changes/{provider}/{id}` |
-| Rate limit | A per-client-IP key and a per-credential-ID key throttle the route. A rejected authentication counts against both keys. A throttled request gets `429` with `Retry-After`. | [`authlimit.go`](../internal/control/authlimit.go) lines 112-150 |
+| Route is not session-authenticated | The route is mounted outside `/v1`. Cookie sessions and application programming interface ([API](glossary.md#api)) bearer tokens do not authorize it. Each delivery authenticates itself. | [`openapi.json`](../internal/control/openapi.json) line 1338; [`server.go`](../internal/control/server.go) lines 741-746; OpenAPI description of `/ingest/changes/{provider}/{id}` |
+| Rate limit | A per-client-IP key and a per-credential-ID key throttle the route. A rejected authentication counts against both keys. A throttled request gets `429` with `Retry-After`. | [`authlimit.go`](../internal/control/authlimit.go) lines 118-156 |
 | Credential lookup | `{id}` must be a configured credential and `{provider}` must match its provider. | [`change.go`](../internal/control/change.go) |
 | One identical `401` | An unknown ID, a provider mismatch, an unknown provider, a bad or missing signature and a missing delivery ID all return the same `401` with the same message, `webhook authentication failed`. The response cannot tell a valid ID from an invalid one, including when its tenant is suspended. | [`change.go`](../internal/control/change.go), [`webhook_lifecycle_oracle_test.go`](../internal/control/webhook_lifecycle_oracle_test.go) |
 | Tenant state | An authenticated delivery for a suspended or offboarded tenant gets `403` before normalization or storage. The check uses the credential's tenant, never the payload's. | [`change.go`](../internal/control/change.go); [`tenantstatus.go`](../internal/control/tenantstatus.go) |
@@ -238,7 +238,7 @@ If a request fails, use this table.
 | `401` `webhook authentication failed` | Unknown ID, wrong provider in the URL, wrong secret or token, stale timestamp (generic), or a missing or malformed delivery ID. The reply never says which. |
 | `400` `cannot parse change payload` | The signature was valid but the body did not parse. |
 | `403` | The credential's tenant is suspended or offboarded. |
-| `503` | The tenant's lifecycle state could not be read, or the tenant is quarantined ([`tenantstatus.go`](../internal/control/tenantstatus.go) lines 154-167; [`errors.go`](../internal/control/errors.go) lines 145-151). |
+| `503` | The tenant's lifecycle state could not be read, or the tenant is quarantined ([`tenantstatus.go`](../internal/control/tenantstatus.go) lines 154-167; [`errors.go`](../internal/control/errors.go) lines 176-182). |
 | `413` | The body is over 1 MiB. |
 | `429` with `Retry-After` | The throttle tripped. Wait, then resend. A resend of the same body is a duplicate and writes nothing new (see [Replay handling](#replay-handling)). |
 | `500` `change ingestion requires a database` | The [control plane](glossary.md#control-plane) runs without its database ([`change.go`](../internal/control/change.go) lines 109-111). |
@@ -359,7 +359,7 @@ tenant ([`change.go`](../internal/control/change.go) lines 155-173). If it is
 
 The command-line interface (CLI) reads the same route:
 `probectl oncall changes --json --query cursor=<next_cursor>`
-([`surfaces.go`](../internal/cli/surfaces.go) line 550). A configuration
+([`surfaces.go`](../internal/cli/surfaces.go) line 557). A configuration
 change carries the identifiers of its exact, already-redacted predecessor pair.
 The configuration content itself needs the separate device archive read.
 
@@ -500,9 +500,9 @@ change landed?" and get an answer built only from original measurements.
 | `from`, `to` | Required RFC 3339 timestamps (for example `2026-06-22T14:00:00Z`). Missing or malformed values get `400`. The window must contain the change's own time strictly between them, or the call fails validation ([`change_effects_api.go`](../internal/control/change_effects_api.go) lines 20-26; [`change_effects_service.go`](../internal/control/change_effects_service.go) lines 105-107). |
 | `dataseries` | Optional: `auto` (default), `raw` or `rollup` ([`query_plan.go`](../internal/flow/query_plan.go) lines 108-112). |
 | Permissions | `change.read`, `flow.read`, `entities.read`, `metrics.read`, `events.read` and `test.read`, all required ([`change_effects_service.go`](../internal/control/change_effects_service.go) lines 56-63). |
-| CLI | `probectl oncall change-effects <id> --query from=<time> --query to=<time>`; both bounds are required ([`surfaces.go`](../internal/cli/surfaces.go) line 551). |
+| CLI | `probectl oncall change-effects <id> --query from=<time> --query to=<time>`; both bounds are required ([`surfaces.go`](../internal/cli/surfaces.go) line 558). |
 | Model Context Protocol ([MCP](glossary.md#mcp)) | The native MCP tool `change_effects` ([`change_effects.go`](../internal/ai/mcp/change_effects.go) line 34). The timeline tool is `changes_list` ([`change_timeline.go`](../internal/ai/mcp/change_timeline.go) line 32). |
-| SDK | The generated Go client has `ListChanges` ([`sdk.gen.go`](../pkg/sdk/sdk.gen.go) line 7695) and `GetChangeEffects` ([`sdk.gen.go`](../pkg/sdk/sdk.gen.go) line 7737). |
+| SDK | The generated Go client has `ListChanges` ([`sdk.gen.go`](../pkg/sdk/sdk.gen.go) line 7783) and `GetChangeEffects` ([`sdk.gen.go`](../pkg/sdk/sdk.gen.go) line 7825). |
 
 ### How the comparison is built
 

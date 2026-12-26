@@ -46,9 +46,9 @@ maps a budget miss to `429` and a lifecycle race to `409`).
 The `/dashboards` screen has two presets, **Operator** and **Executive**
 ([`DashboardsPage.tsx`](../web/src/routes/DashboardsPage.tsx)). Operator shows
 detailed plane evidence. Executive shows summary and risk panels
-([`messages.ts`](../web/src/i18n/messages.ts) lines 758-759) and hides five
+([`messages.ts`](../web/src/i18n/messages.ts) lines 791-792) and hides five
 operator cards: Active tests, the [BGP](glossary.md#bgp) card, Flow contributors, Device
-inventory and [eBPF](glossary.md#ebpf) / [L7](glossary.md#l4-and-l7) (`DashboardsPage.tsx` lines 624-679).
+inventory and [eBPF](glossary.md#ebpf) / [L7](glossary.md#l4-and-l7) (`DashboardsPage.tsx` lines 626-681).
 
 The time controller offers `15m`, `1h`, `6h` and `24h`, held in one `range`
 query parameter ([`dashboardTimeScope.ts`](../web/src/routes/dashboardTimeScope.ts)).
@@ -63,12 +63,12 @@ query parameter ([`dashboardTimeScope.ts`](../web/src/routes/dashboardTimeScope.
   `dashboardTimeScope.ts` lines 66-76).
 - Flow top talkers, flow capacity, flow anomalies and synthetic result
   history use the selected duration. Other panels keep their own clocks
-  ([`DashboardsPage.tsx`](../web/src/routes/DashboardsPage.tsx) lines 133-135 and 194).
+  ([`DashboardsPage.tsx`](../web/src/routes/DashboardsPage.tsx) lines 134-136 and 195).
 
 The screen shows the tenant name and ID, the selected interval, and a
 "Coverage, provenance, and redaction details" panel. **Save** stores exactly
 what the screen shows: the absolute interval, the exact metric strings and the
-disclosure notes (lines 270-294 of the same file).
+disclosure notes (lines 271-295 of the same file).
 
 ## Is all well?
 
@@ -223,7 +223,7 @@ complete, and numeric cells keep exact decimal strings.
 
 This example uses one tenant, `Example MSP`, and one saved query, and follows
 it from recipe to verified download. The commands are the CLI forms
-([`surfaces.go`](../internal/cli/surfaces.go) lines 355-375). The CLI prints
+([`surfaces.go`](../internal/cli/surfaces.go) lines 357-377). The CLI prints
 this help at this commit:
 
 ```text
@@ -298,7 +298,7 @@ cause.
 ## API
 
 Every route sits behind authentication. The handler takes the tenant from the
-authenticated principal ([`v1.go`](../internal/control/v1.go) lines 455-462),
+authenticated principal ([`v1.go`](../internal/control/v1.go) lines 456-463),
 and the route table sets the permission
 ([`v1.go`](../internal/control/v1.go) lines 258-272).
 
@@ -343,9 +343,9 @@ grants nothing.
 
 | Code | When | Evidence |
 | --- | --- | --- |
-| `400` | Malformed JSON, an unknown field or trailing data | [`v1.go`](../internal/control/v1.go) lines 942-954 |
+| `400` | Malformed JSON, an unknown field or trailing data | [`v1.go`](../internal/control/v1.go) lines 968-980 |
 | `413` | A body above its cap; a manifest above 64 KiB | [`dashboardreporting.go`](../internal/control/dashboardreporting.go) lines 36 and 541 |
-| `422` | A validation failure: bounds, duplicate names, kinds, versions, missing destination | [`errors.go`](../internal/control/errors.go) line 46 |
+| `422` | A validation failure: bounds, duplicate names, kinds, versions, missing destination | [`errors.go`](../internal/control/errors.go) line 49 |
 | `404` | The object is missing, private or in another tenant. All three look the same | [`dashboard_report_download.go`](../internal/control/dashboard_report_download.go) lines 222 and 236 |
 | `409` | The recipe changed during generation, a lifecycle change is in progress, or the artifact changed during verification | [`dashboardreporting.go`](../internal/control/dashboardreporting.go) line 979 |
 | `429` | The report exceeds an output, memory or time budget, or tenant fairness refuses it | [`dashboard_report_generate.go`](../internal/control/dashboard_report_generate.go) lines 321-333 |
@@ -394,7 +394,7 @@ Isolation is enforced in the database, not only in handlers.
 
 Each route carries a permission
 ([`v1.go`](../internal/control/v1.go) lines 258-272), and the handler takes the
-tenant from the authenticated principal when it opens its tenant transaction ([`v1.go`](../internal/control/v1.go) lines 453-462).
+tenant from the authenticated principal when it opens its tenant transaction ([`v1.go`](../internal/control/v1.go) lines 454-463).
 The permission and source checks above
 run against that principal. See
 [Tenant isolation](security/tenant-isolation.md) for the general model.
@@ -645,7 +645,7 @@ The tenant audit stream records these events: `dashboard.save`,
 ([`provider_report_queue.go`](../internal/control/provider_report_queue.go)
 line 175)
 (the request-driven ones are in [`audit_policy.go`](../internal/control/audit_policy.go)
-lines 308-320; `dashboard.report_delivery` is written by the scheduler at
+lines 326-338; `dashboard.report_delivery` is written by the scheduler at
 [`dashboardreportsupervisor.go`](../internal/control/dashboardreportsupervisor.go)
 line 288 and
 [`dashboard_report_source_scheduler.go`](../internal/control/dashboard_report_source_scheduler.go)
@@ -695,7 +695,7 @@ probectl dashboard-report download ARTIFACT_ID > report.csv
 ```
 
 `--file` defaults to standard input, and binding files must be real files
-([`commands.go`](../internal/cli/commands.go) lines 383-417). Besides
+([`commands.go`](../internal/cli/commands.go) lines 505-539). Besides
 `--source-bindings-file`, `dashboard import` accepts
 `--agreement-bindings-file` and `--compliance-bindings-file`. A recipe with no
 source slots needs no bindings file. The UI offers the same library binding,
@@ -836,7 +836,7 @@ circuit revisions and choose **Save signed claim report**
 ([`CapacitySLAClaim.tsx`](../web/src/routes/CapacitySLAClaim.tsx) lines 70
 and 186; the card sits on the Capacity planning page,
 [`CapacityAgreementsPage.tsx`](../web/src/routes/CapacityAgreementsPage.tsx)
-lines 65 and 460). The saved view opens in Dashboards (the component links to
+lines 66 and 461). The saved view opens in Dashboards (the component links to
 `/dashboards`, `CapacitySLAClaim.tsx` line 156) for PDF or CSV generation and
 monthly scheduling through the normal inbox and delivery. Saving is `POST /v1/dashboards`, which needs `metrics.write`
 ([`v1.go`](../internal/control/v1.go) line 260), and the save path

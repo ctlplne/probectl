@@ -40,7 +40,7 @@ Isolation between tenants is enforced at the storage layer, not in handler code
 [Tenant isolation at the storage layer](security/tenant-isolation.md)). On top
 of that, every `/v1` route except one runs these checks in order, and the first
 refusal ends the request
-([`requirePermissionMode`](../internal/control/auth.go) lines 642-675):
+([`requirePermissionMode`](../internal/control/auth.go) lines 657-690):
 
 | Order | Check | A refusal |
 | --- | --- | --- |
@@ -57,7 +57,7 @@ takes effect on the person's next request
 **The exception.** `POST /v1/audit/ir/{event_ref}/reveal` runs the tenant check,
 then requires a second factor whatever `PROBECTL_REQUIRE_MFA` says, then the
 `ir.investigate` permission
-([`server.go`](../internal/control/server.go) lines 785-787,
+([`server.go`](../internal/control/server.go) lines 788-790,
 [`irattribution.go`](../internal/control/irattribution.go) lines 93-140).
 Without a license that opens the [provider plane](glossary.md#provider-plane), the route answers `404`,
 because no investigator is attached
@@ -87,16 +87,16 @@ administrator grants one. First-login provisioning is allowed under the
 `single` deployment profile, when no profile is set, or when the login used the
 tenant's own identity provider. Otherwise the login returns `403`, "identity is not provisioned in
 this tenant", and the person must exist first
-([`auth.go`](../internal/control/auth.go) lines 888-898 and 950-954). How a login
+([`auth.go`](../internal/control/auth.go) lines 903-913 and 965-969). How a login
 is matched to an account is in [Self-hosted identity
 provider](auth/self-hosted-idp.md#how-a-login-is-matched-to-an-account). Two
 more refusals are `401`: linking a pre-existing account needs the provider to
 report `email_verified` as true ("sso identity binding refused"), and an account
-that is not active gets "account is not active" (lines 783-806, 932-936 and 973).
+that is not active gets "account is not active" (lines 798-821, 947-951 and 988).
 `GET /v1/me`, or `probectl me show`, returns the caller's tenant and effective
 permissions. The name is shown only to a user with a tenant-wide permission. A user with no
 permission, or with only scoped grants, sees the tenant ID but not its name
-([`auth.go`](../internal/control/auth.go) lines 1086-1101).
+([`auth.go`](../internal/control/auth.go) lines 1101-1116).
 `licensed_surfaces` lists the licensed features this server answers for, so the
 console never asks for one that is not there. It is empty in the free edition.
 
@@ -277,14 +277,14 @@ need `security.keys`, which only `admin` holds
 ([`v1.go`](../internal/control/v1.go) lines 192-194). The secret is returned
 once. The lifetime is 90 days unless the request sets `expires_in_hours`, and
 365 days at most ([`apitokensapi.go`](../internal/control/apitokensapi.go) lines
-28-33 and 131-141). Creating and revoking a token append `apitoken.create` and
+29-34 and 132-142). Creating and revoking a token append `apitoken.create` and
 `apitoken.revoke` after the change commits. If that append fails, the control
-plane logs a warning and the change stands (lines 154-157 and 205-208). Scopes
+plane logs a warning and the change stands (lines 155-158 and 206-209). Scopes
 are in [Identity & access](features/identity-and-access.md#api-tokens). With
 `PROBECTL_REQUIRE_MFA` on, a bearer token carries no second factor, so every
 `/v1` call that uses one returns `403`
-([`mcp.go`](../internal/control/mcp.go) lines 821-824,
-[`auth.go`](../internal/control/auth.go) lines 658-660).
+([`mcp.go`](../internal/control/mcp.go) lines 778-781,
+[`auth.go`](../internal/control/auth.go) lines 673-675).
 
 ## Break-glass requests (MSP-hosted tenants)
 
@@ -342,7 +342,7 @@ and `PROBECTL_OIDC_REDIRECT_URL` (`https://HOST/auth/callback`), and add
 `PROBECTL_OIDC_CA_FILE` for a private certificate authority. Register the
 callback with the provider. Login begins at `GET /auth/login`, the callback is
 `GET /auth/callback` and logout is `POST /auth/logout`
-([`server.go`](../internal/control/server.go) lines 728-730). Every key and
+([`server.go`](../internal/control/server.go) lines 730-732). Every key and
 default, including `PROBECTL_SESSION_TTL` and `PROBECTL_SESSION_IDLE_TIMEOUT`,
 is in [Configuration](configuration.md#sso--rbac).
 
@@ -395,7 +395,7 @@ out there too ([`auth.go`](../internal/control/auth.go), `companySignOut`).
 **Multi-factor authentication** comes from the provider. The control plane reads
 the ID token (the signed proof of login that the provider returns) and its `amr`
 and `acr` claims (the authentication-method and authentication-context claims, which say how the person proved who they are), and sets one flag
-([`oidc.go`](../internal/auth/oidc.go) lines 186 and 205-245). It runs no second
+([`oidc.go`](../internal/auth/oidc.go) lines 210 and 229-269). It runs no second
 factor of its own for tenant users. `PROBECTL_REQUIRE_MFA` refuses sessions
 without the flag. Failed logins count against `PROBECTL_AUTH_RATE_*`.
 

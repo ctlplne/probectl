@@ -211,7 +211,7 @@ formats, presets and delivery behavior.
 
 All routes are tenant-scoped and versioned under `/v1`
 ([`v1.go:158-173`](../../internal/control/v1.go),
-[`v1.go:397-426`](../../internal/control/v1.go)).
+[`v1.go:398-427`](../../internal/control/v1.go)).
 
 | What you read | Route | Permission |
 | --- | --- | --- |
@@ -226,8 +226,8 @@ All routes are tenant-scoped and versioned under `/v1`
 | Approve a proposal | `POST /v1/remediation/proposals/{id}/approve` | `remediation.approve` |
 
 The `probectl threat` and `probectl compliance` commands wrap the same routes
-([`surfaces.go:330-331`](../../internal/cli/surfaces.go),
-[`surfaces.go:668-676`](../../internal/cli/surfaces.go)). In the web interface the
+([`surfaces.go:332-333`](../../internal/cli/surfaces.go),
+[`surfaces.go:675-683`](../../internal/cli/surfaces.go)). In the web interface the
 **Security** page at `/security` shows what was found first, then what finds it:
 the detections, the certificates that expire soon, the certificate inventory, the
 state of the threat-intel lists and the detection rules
@@ -235,7 +235,7 @@ state of the threat-intel lists and the detection rules
 detection can open a remediation proposal from there
 ([`SecurityPage.tsx:465-470`](../../web/src/routes/SecurityPage.tsx)). The
 segmentation verdicts and evidence are on the separate **Compliance** page at
-`/compliance` ([`AppRoutes.tsx:180`](../../web/src/routes/AppRoutes.tsx)).
+`/compliance` ([`AppRoutes.tsx:192`](../../web/src/routes/AppRoutes.tsx)).
 
 ## Limits to know
 

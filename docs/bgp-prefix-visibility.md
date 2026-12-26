@@ -254,7 +254,7 @@ watches gets points without waiting for the next baseline
 ### Routes and permissions
 
 The operations are `preview` in the OpenAPI lifecycle
-([`openapi.json`](../internal/control/openapi.json), line 7498 onward). The
+([`openapi.json`](../internal/control/openapi.json), line 7841 onward). The
 routes are registered in [`v1.go:127-136`](../internal/control/v1.go).
 
 | Route | CLI | Permission | Notes |
@@ -303,7 +303,7 @@ when more points remain, `next_cursor`
 | `archive_gap` | A needed archive was missing or invalid |
 | `session_change` | A peer's session changed inside the series |
 
-([`bgp_visibility.go:98-115`](../internal/store/bgp_visibility.go),
+([`bgp_visibility.go:109-126`](../internal/store/bgp_visibility.go),
 [`public_prefix_visibility.go:106-116`](../internal/bgp/public_prefix_visibility.go),
 `migrations/0243_bgp_prefix_visibility.sql:36-46`.) The database refuses a row
 that has counts when the point is unavailable, or lacks them when it is
@@ -360,7 +360,7 @@ user and credential on each call and again before the result is published
 [`bgp_visibility.go:27-49`](../internal/ai/mcp/bgp_visibility.go)). Its
 arguments are the `id`, `before`, `cursor` and `limit` above. The MCP server
 redacts the result with the tenant's egress redaction policy before it leaves
-the process ([`server.go:522`, `:636-653`](../internal/ai/mcp/server.go)).
+the process ([`server.go:522`, `:648-665`](../internal/ai/mcp/server.go)).
 
 ## Tenant isolation
 
@@ -371,10 +371,10 @@ Each read and write is scoped by tenant in the database, not in the handler.
   The session sets `probectl.tenant_id` for each transaction
   ([`tenancy.go:222`](../internal/tenancy/tenancy.go)).
 - Every query also names the tenant: `WHERE tenant_id=$1 AND ...`
-  ([`bgp_visibility.go:70`, `:104`, `:128`, `:266`](../internal/store/bgp_visibility.go),
+  ([`bgp_visibility.go:70`, `:104`, `:128`, `:277`](../internal/store/bgp_visibility.go),
   [`bgp_visibility_history.go:35`](../internal/store/bgp_visibility_history.go)).
   Every store call first checks that the tenant in the context matches the
-  scope (`bgp_visibility.go:304-310`).
+  scope (`bgp_visibility.go:315-321`).
 - The shared archive holds no tenant data. Only the set of monitored prefixes
   and the derived history are private to a tenant, including unavailable
   points (comment at `migrations/0243_bgp_prefix_visibility.sql:18-19`).

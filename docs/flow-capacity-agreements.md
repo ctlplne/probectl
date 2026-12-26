@@ -62,7 +62,7 @@ A record is a header plus an append-only list of revisions.
 3. Old revisions are never rewritten. The application database role has `SELECT`, `INSERT` and `DELETE` on the revisions table and no `UPDATE` ([`0191_capacity_agreements.sql`](../migrations/0191_capacity_agreements.sql) lines 106 and 109), and the integration test confirms an `UPDATE` of a revision fails (lines 243-247 of the test).
 4. `version` is a canonical positive decimal string such as `2`. A value like `02` or `0` is a conflict ([`capacity_agreements_pg.go`](../internal/flow/capacity_agreements_pg.go) lines 103-109).
 
-`DELETE /{id}?version=N` removes the whole agreement, with every revision, and only when `N` is the exact current head. There is no route that deletes one revision. The revisions are removed by a cascading foreign key. The web screen warns "Delete this agreement and all recorded terms" and asks for confirmation ([`CapacityAgreementsPage.tsx`](../web/src/routes/CapacityAgreementsPage.tsx) lines 391-397). The integration test deletes at version 2 and then proves revision 1 is gone (lines 275-280 of the test). A stale `N` returns a conflict ([`capacity_agreements_pg.go`](../internal/flow/capacity_agreements_pg.go) lines 338-342).
+`DELETE /{id}?version=N` removes the whole agreement, with every revision, and only when `N` is the exact current head. There is no route that deletes one revision. The revisions are removed by a cascading foreign key. The web screen warns "Delete this agreement and all recorded terms" and asks for confirmation ([`CapacityAgreementsPage.tsx`](../web/src/routes/CapacityAgreementsPage.tsx) lines 392-398). The integration test deletes at version 2 and then proves revision 1 is gone (lines 276-281 of the test). A stale `N` returns a conflict ([`capacity_agreements_pg.go`](../internal/flow/capacity_agreements_pg.go) lines 338-342).
 
 To read a record:
 
@@ -81,7 +81,7 @@ Sending both `version` and `at` is a validation error ([`capacity_agreements.go`
 | `flow.agreements.read` | List, get, list revisions, bill check, SLA calculation, SLA claim draft. | Administrator system role |
 | `flow.agreements.write` | Create, update and delete. A write also needs `flow.agreements.read`. | Administrator system role |
 
-Evidence: the route table ([`v1.go`](../internal/control/v1.go) lines 437-445), the permission keys ([`auth.go`](../internal/control/auth.go) lines 61-62), and the check that adds the read permission to every write ([`capacity_agreements.go`](../internal/control/capacity_agreements.go) lines 39-44). Migration [`0192`](../migrations/0192_capacity_agreement_permissions.sql) creates the two keys, grants them to the administrator system role and removes them from the system `viewer` and `editor` roles.
+Evidence: the route table ([`v1.go`](../internal/control/v1.go) lines 438-446), the permission keys ([`auth.go`](../internal/control/auth.go) lines 61-62), and the check that adds the read permission to every write ([`capacity_agreements.go`](../internal/control/capacity_agreements.go) lines 39-44). Migration [`0192`](../migrations/0192_capacity_agreement_permissions.sql) creates the two keys, grants them to the administrator system role and removes them from the system `viewer` and `editor` roles.
 
 These permissions are independent of `flow.read`. The code comment reads: a terms reader cannot query counters, and a telemetry reader cannot see prices ([`capacity_agreements.go`](../internal/control/capacity_agreements.go) lines 25-26). Custom roles can be given either permission. See [SCIM and ABAC](scim-abac.md) for delegation.
 
@@ -112,11 +112,11 @@ A save body is `{"version": "...", "definition": {...}}`. A create body has no `
 
 **Paging.** The collection and the revisions route take `after` and `limit` and return `items`, `next`, `has_more` and `as_of`. The collection lists each agreement's head, ordered by agreement ID, and `after` is an agreement ID. The revisions route lists newest first, and `after` is a version number. `next` is set only when `has_more` is true. The default `limit` is 100. Total stored history is capped: a save past the byte total set by `PROBECTL_FLOW_QUERY_LIBRARY_BYTES` is refused (`capacity_agreements_pg.go` line 282; `control/capacity_agreements.go` line 114). There is no fixed page-size ceiling: the largest page comes from the memory and work budgets (`pg_list.go` line 43; the integration test asks for `limit=1001` and gets a complete page, lines 137-138). A `limit` that is not a positive canonical integer is a validation error. A limit the memory and work budgets cannot admit is refused whole, with no partial page ([`capacity_agreements_pg_list.go`](../internal/flow/capacity_agreements_pg_list.go) lines 40-47 and 63-138; the integration test, lines 270-277).
 
-**Errors.** The [control plane](glossary.md#control-plane) maps the domain errors like this ([`capacity_agreements.go`](../internal/control/capacity_agreements.go) lines 124-146; [`errors.go`](../internal/control/errors.go) lines 33-59):
+**Errors.** The [control plane](glossary.md#control-plane) maps the domain errors like this ([`capacity_agreements.go`](../internal/control/capacity_agreements.go) lines 124-146; [`errors.go`](../internal/control/errors.go) lines 36-62):
 
 | Status | Cause |
 | --- | --- |
-| 400 | The body fails the strict JSON decode (`decodeJSONLimit`, `v1.go` lines 942-955). |
+| 400 | The body fails the strict JSON decode (`decodeJSONLimit`, `v1.go` lines 968-981). |
 | 415 | The `Content-Type` is a form type. OpenAPI does not list 415 for these routes. |
 | 401 | No valid credential. OpenAPI declares 401 on all six routes. |
 | 403 | No current tenant user, inactive tenant, MFA unmet, or a missing permission. |
@@ -151,7 +151,7 @@ Subcommands:
 Flags: --query k=v (repeatable), --body JSON, global --json
 ```
 
-`create` and `update` also take `--body-file`, a file with mode 0600, or `-` for standard input ([`generic.go`](../internal/cli/generic.go) lines 53-55 and 228). The command table is in [`surfaces.go`](../internal/cli/surfaces.go) lines 88-96.
+`create` and `update` also take `--body-file`, a file with mode 0600, or `-` for standard input ([`generic.go`](../internal/cli/generic.go) lines 53-55 and 228). The command table is in [`surfaces.go`](../internal/cli/surfaces.go) lines 90-98.
 
 ### Running example
 
@@ -218,7 +218,7 @@ The tools call the same operation boundary as REST, not an [HTTP](glossary.md#ht
 
 ### Web screen
 
-The **Capacity planning** page at `/capacity` ([`AppRoutes.tsx`](../web/src/routes/AppRoutes.tsx) line 178) shows the **Recorded terms** card only to a user with `flow.agreements.read`. Without it the page says financial read permission is required. Delete shows only with `flow.agreements.write` ([`CapacityAgreementsPage.tsx`](../web/src/routes/CapacityAgreementsPage.tsx) lines 75-94 and 386-388). The card lists terms by page, opens a revision by number or by effective instant, lists revisions, and appends revised terms. The component is keyed by tenant, user and permission set, and clears every loaded term when that identity changes (lines 57-62 and 139-147). Loaded terms also clear on a 401 or 403 response (line 162). A code comment states that no shared query cache or browser storage retains prices (lines 102-104).
+The **Capacity planning** page at `/capacity` ([`AppRoutes.tsx`](../web/src/routes/AppRoutes.tsx) line 190) shows the **Recorded terms** card only to a user with `flow.agreements.read`. Without it the page says financial read permission is required. Delete shows only with `flow.agreements.write` ([`CapacityAgreementsPage.tsx`](../web/src/routes/CapacityAgreementsPage.tsx) lines 76-95 and 387-389). The card lists terms by page, opens a revision by number or by effective instant, lists revisions, and appends revised terms. The component is keyed by tenant, user and permission set, and clears every loaded term when that identity changes (lines 58-63 and 140-148). Loaded terms also clear on a 401 or 403 response (line 163). A code comment states that no shared query cache or browser storage retains prices (lines 103-105).
 
 ### Status and limits
 
@@ -228,7 +228,7 @@ This feature is **preview**:
 - The product contract lists it under feature F17 (Flow analytics, status `delivered`) and says capacity measurement and carrier SLA terms are preview ([`product-contract.json`](contract/product-contract.json), feature F17 `evidence`).
 - The web surface record says the screens are "implemented in preview" and that complete current-source service, browser and accessibility proofs plus original [SNMP](glossary.md#snmp), lifecycle and exact-main acceptance remain required ([`surfaces.ts`](../web/src/surfaces.ts) lines 486-511). Its own note reads: "implementation is not completed qualification." A test with modeled counter history is not proof against a real [SNMP](glossary.md#snmp) device. See [Limitations](limitations.md#built-not-yet-served-edges) for the standing list of built-but-not-yet-served edges.
 
-No edition gate exists for these operations: none is a feature in `tierFeatures` ([`license.go`](../internal/license/license.go) lines 108-123), and the route table names only permissions ([`v1.go`](../internal/control/v1.go) lines 437-445).
+No edition gate exists for these operations: none is a feature in `tierFeatures` ([`license.go`](../internal/license/license.go) lines 108-123), and the route table names only permissions ([`v1.go`](../internal/control/v1.go) lines 438-446).
 
 What a recorded agreement does not do:
 
@@ -250,7 +250,7 @@ All of these are `POST` operations that change nothing in the agreement table.
 | Monthly SLA | `/v1/flows/capacity/agreements/{id}/sla` | `flow.agreements.read`, plus `metrics.read`, `entities.read` and `test.read`; a circuit also needs `tags.read` | `capacity-agreements sla` | `capacity_agreement_sla` |
 | SLA claim draft | `/v1/flows/capacity/sla-claims` | `flow.agreements.read`, plus the same source permissions per selection; a circuit also needs `tags.read` | `capacity sla-claim` | `capacity_sla_claim` |
 
-Evidence: routes ([`v1.go`](../internal/control/v1.go) lines 436-445); source permissions ([`capacity_bill_plan.go`](../internal/control/capacity_bill_plan.go) lines 163 and 214, [`client_report_capture.go`](../internal/control/client_report_capture.go) line 291, [`carrier_sla_service.go`](../internal/control/carrier_sla_service.go) lines 113-135, [`carrier_sla_claim_authority.go`](../internal/control/carrier_sla_claim_authority.go) line 49); CLI names ([`surfaces.go`](../internal/cli/surfaces.go) lines 86-98); MCP names ([`mcp.md`](mcp.md#capacity-peering-and-routing-transfer)). A caller holding `flow.agreements.read` alone cannot run a bill check: the source permissions are checked separately and a missing one fails the request.
+Evidence: routes ([`v1.go`](../internal/control/v1.go) lines 437-446); source permissions ([`capacity_bill_plan.go`](../internal/control/capacity_bill_plan.go) lines 163 and 214, [`client_report_capture.go`](../internal/control/client_report_capture.go) line 291, [`carrier_sla_service.go`](../internal/control/carrier_sla_service.go) lines 113-135, [`carrier_sla_claim_authority.go`](../internal/control/carrier_sla_claim_authority.go) line 49); CLI names ([`surfaces.go`](../internal/cli/surfaces.go) lines 88-100); MCP names ([`mcp.md`](mcp.md#capacity-peering-and-routing-transfer)). A caller holding `flow.agreements.read` alone cannot run a bill check: the source permissions are checked separately and a missing one fails the request.
 
 ### Bill check (preview)
 

@@ -60,7 +60,7 @@ Work through this checklist. Each item names what goes wrong if you skip it.
    `offboarding`, every permission-gated tenant route answers `403` with `tenant_suspended` or
    `tenant_offboarded`, including the export
    ([`tenantstatus.go`](../../internal/control/tenantstatus.go);
-   [`auth.go`](../../internal/control/auth.go), lines 642-652). The [provider plane](../glossary.md#provider-plane)
+   [`auth.go`](../../internal/control/auth.go), lines 657-667). The [provider plane](../glossary.md#provider-plane)
    offers no export, so the export has to come first.
 4. **Export the audit stream before you erase.** The erase deletes the tenant's whole
    audit stream, including rows that were never exported to a
@@ -113,7 +113,7 @@ probectl lifecycle export --redact > example-co-export.tar.gz
 
 `--redact` adds `?redact=true`, which masks personal-data values according to the
 tenant's governance policy ([`commands.go`](../../internal/cli/commands.go), lines
-460-480). The page's **Redacted export** link does the same. A policy can also force
+582-602). The page's **Redacted export** link does the same. A policy can also force
 redaction on, and an unreadable policy forces it on too
 ([`export.go`](../../internal/tenantlife/export.go), lines 107-117). The rules are in
 [Governance: redacted export](../governance.md#redacted-export).
@@ -122,7 +122,7 @@ redaction on, and an unreadable policy forces it on too
 
 1. The handler extends the write deadline to 15 minutes, resolves the caller's tenant,
    and starts streaming ([`lifecycleapi.go`](../../internal/control/lifecycleapi.go),
-   lines 75-91; [`server.go`](../../internal/control/server.go), line 680).
+   lines 75-91; [`server.go`](../../internal/control/server.go), line 682).
 2. The engine reads each tenant-owned [Postgres](../glossary.md#postgres) table inside the tenant's own scope, so it
    cannot see another tenant's rows. Each table is buffered in memory, then written to the
    archive ([`export.go`](../../internal/tenantlife/export.go), lines 142-194). For the
@@ -203,14 +203,14 @@ when each plane finishes ([`export.go`](../../internal/tenantlife/export.go), li
 | --- | --- | --- |
 | The tenant is suspended or offboarding | `403`, code `tenant_suspended` or `tenant_offboarded`; nothing streams | [`tenantstatus.go`](../../internal/control/tenantstatus.go) |
 | The deployment has no lifecycle engine (a test server without a database) | `503`, code `unavailable` (tenant routes); `503`, code `not_configured` on the provider erase route ([`erase.go`](../../ee/provider/erase.go), lines 56-58) | [`lifecycleapi.go`](../../internal/control/lifecycleapi.go), lines 48-53 |
-| A store or table read fails before any byte is sent | `500`, code `internal`, message `internal error`; the cause is in the server log as `tenant export failed`. If it fails after output starts, the stream aborts (next rows) | [`errors.go`](../../internal/control/errors.go), lines 109-111; [`lifecycleapi.go`](../../internal/control/lifecycleapi.go), lines 88-92 |
+| A store or table read fails before any byte is sent | `500`, code `internal`, message `internal error`; the cause is in the server log as `tenant export failed`. If it fails after output starts, the stream aborts (next rows) | [`errors.go`](../../internal/control/errors.go), lines 140-142; [`lifecycleapi.go`](../../internal/control/lifecycleapi.go), lines 88-92 |
 | The audit chain does not verify | The export stops with `verify audit stream for portability export`, and no `postgres/audit_events.jsonl` member is written. The caller sees a `500` before any byte is sent, or an aborted stream after output has started | [`export.go`](../../internal/tenantlife/export.go), lines 409-413; [`lifecycle_export_http.go`](../../internal/control/lifecycle_export_http.go), lines 37-47 |
-| A read fails after the first archive byte | The server aborts the connection. You get a truncated gzip stream with no `manifest.json`; the CLI exits `1` and the redirect leaves a partial file, which you delete | [`lifecycle_export_http.go`](../../internal/control/lifecycle_export_http.go), lines 19-45; [`commands.go`](../../internal/cli/commands.go), lines 473-480 |
+| A read fails after the first archive byte | The server aborts the connection. You get a truncated gzip stream with no `manifest.json`; the CLI exits `1` and the redirect leaves a partial file, which you delete | [`lifecycle_export_http.go`](../../internal/control/lifecycle_export_http.go), lines 19-45; [`commands.go`](../../internal/cli/commands.go), lines 595-602 |
 | The final `lifecycle.export` audit append fails | The archive is already complete, but the server still aborts the transfer, so a download whose gzip decodes can still end in an error. Discard it and retry | [`export.go`](../../internal/tenantlife/export.go), lines 290-297 |
 | The engine produced no bytes | `500`, `export produced no bundle` | [`lifecycle_export_http.go`](../../internal/control/lifecycle_export_http.go), line 45 |
 
 **Limit:** an export has a 15-minute write budget, and the CLI download timeout defaults to the same 15 minutes
-([`server.go`](../../internal/control/server.go), line 680; [`cli.go`](../../internal/cli/cli.go), line 186).
+([`server.go`](../../internal/control/server.go), line 682; [`cli.go`](../../internal/cli/cli.go), line 186).
 Size the transfer for that.
 
 [Data retention: export and download failures](../data-retention.md#export-and-download-failures)
@@ -283,7 +283,7 @@ licensed slot freed while you wait.
 - `probectl tenant offboard <id>`: `active` or `suspended` to `offboarding`; the licensed slot frees.
 
 Source: [`service.go`](../../ee/provider/service.go), lines 873-892;
-[`surfaces.go`](../../internal/cli/surfaces.go), lines 681-689. The provider console has
+[`surfaces.go`](../../internal/cli/surfaces.go), lines 688-696. The provider console has
 **Suspend**, **Resume** and **Offboard…** buttons, and no erase button
 ([`TenantsCard.tsx`](../../ee/web/provider/TenantsCard.tsx), line 44). A disallowed move
 answers `409 conflict`. The state machine, the 15-second status cache and what users see in
@@ -364,7 +364,7 @@ later backfills cover tables created afterwards
 [`0117`](../../migrations/0117_alert_notifications_write_fence.sql),
 [`0170`](../../migrations/0170_report_artifact_chunks_write_fence.sql) and later
 `*_write_fence` migrations). The API turns the refusal into `403 tenant_offboarded`
-([`errors.go`](../../internal/control/errors.go), lines 98-108). The same lease guards the
+([`errors.go`](../../internal/control/errors.go), lines 129-139). The same lease guards the
 flow, endpoint, eBPF, OTLP, path and metric writers and the topology store
 ([`serve_runtime.go`](../../cmd/probectl-control/serve_runtime.go), lines 187-273). The
 blob of a browser artifact is written by the agent straight to the object store, which the
@@ -436,7 +436,7 @@ probectl provider audit --query action=lifecycle.erase --query target=22222222-2
 
 The filters are `actor`, `action` and `target`
 ([`handler.go`](../../ee/provider/handler.go), `handleListAudit`; the `audit` operation is
-in [`surfaces.go`](../../internal/cli/surfaces.go), line 594).
+in [`surfaces.go`](../../internal/cli/surfaces.go), line 601).
 
 ### When an erase fails
 

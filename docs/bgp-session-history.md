@@ -78,7 +78,7 @@ peer and still shows the connection's lifecycle
 The route is `GET /v1/bgp/sessions/{router_id}`, in the `preview` lifecycle
 stage, with the `events.read` permission
 ([`v1.go:131`](../internal/control/v1.go),
-[`openapi.json:13420`](../internal/control/openapi.json)):
+[`openapi.json:14157`](../internal/control/openapi.json)):
 
 ```sh
 probectl bgp session-history "$ROUTER_ID" \
@@ -148,7 +148,7 @@ second time before it returns, and refuses with 409 if the page changed
 The native result drops the peer address from each record and sends counters
 as exact decimal strings (`mcp_bmp_session_history.go:112-191`). It also omits the source strings (`mcp_bmp_session_history.go:169-171`). The MCP
 server also redacts the result with the tenant's egress redaction policy
-([`server.go:541`](../internal/ai/mcp/server.go)). Repeat your original scope
+([`server.go:553`](../internal/ai/mcp/server.go)). Repeat your original scope
 and filters when you continue with its cursor. The native cursor holds the
 window and position, is capped at 1024 characters (`mcp_bmp_session_history.go:54`), and the tool returns an error if you also send `from` or
 `to` (`mcp_bmp_session_history.go:42-64`).

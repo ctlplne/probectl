@@ -656,7 +656,7 @@ it is non-empty ([`config.go:419-456`](../internal/agent/config.go)).
 | `PROBECTL_AGENT_LOG_LEVEL` | — | `debug`, `info` (default), `warn` or `error` |
 | `PROBECTL_AGENT_LOG_FORMAT` | — | `json` (default) or `text` |
 
-([`config.go:26-34`, `:270-289`, `:457-511`, `:651-675`](../internal/agent/config.go),
+([`config.go:26-34`, `:270-289`, `:457-511`, `:722-653`](../internal/agent/config.go),
 [`main.go:90-103`](../cmd/probectl-agent/main.go),
 [`s3.go:63-64`](../internal/objectstore/s3.go),
 [`api_transaction_run.go:19`](../internal/browser/api_transaction_run.go).)
@@ -723,7 +723,7 @@ Every entry under `canaries:` accepts these common fields:
 | `params` | no | Probe-specific string parameters |
 | `test_id` | no | Stable server definition ID copied from `probectl test list`; 1–128 characters from letters, digits, `.`, `_`, `:`, and `-`, unique inside this agent file |
 
-([`config.go:316-324`, `:499-503`, `:683-717`](../internal/agent/config.go).)
+([`config.go:316-324`, `:499-503`, `:661-695`](../internal/agent/config.go).)
 
 `test_id` is evidence attribution, not remote control. When it is present, the
 agent stamps `probectl.test.id` and its effective
@@ -758,7 +758,7 @@ the registered test's UUID. The entry takes six keys, and the registered test's
 
 The loader refuses an entry on a non-Linux host, a key that is not a registered
 test UUID, or an entry without central tests and the `evidence` block
-([`config.go:551-554`, `:680-682`](../internal/agent/config.go),
+([`config.go:551-554`, `:658-660`](../internal/agent/config.go),
 [`probe_egress_config.go:33-47`](../internal/agent/probe_egress_config.go)).
 The agent runs the test only when the signed definition's full binding and its
 literal target equal the local entry; otherwise it refuses the test

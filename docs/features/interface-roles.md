@@ -187,14 +187,14 @@ the extra explain permissions
 the 204 on reset
 ([`interface_role_api.go:179-190`](../../internal/control/interface_role_api.go));
 the commands
-([`surfaces.go:114-121`](../../internal/cli/surfaces.go)).
+([`surfaces.go:116-123`](../../internal/cli/surfaces.go)).
 
 Tenant scope has four layers:
 
 1. **The caller picks no tenant.** The handler takes the tenant from the
    authenticated principal and puts it on the request before any query
    ([`interface_role_api.go:57-96`](../../internal/control/interface_role_api.go),
-   [`v1.go:455-462`](../../internal/control/v1.go)). No body or path field
+   [`v1.go:456-463`](../../internal/control/v1.go)). No body or path field
    names a tenant.
 2. **The routing context is authorised first.** The handler resolves the
    context under the tenant and checks the permission against that context's
@@ -218,14 +218,14 @@ lock in the same transaction
 When the deployment requires multi-factor authentication ([MFA](../glossary.md#mfa))
 (`PROBECTL_REQUIRE_MFA`, see [Configuration](../configuration.md)), a
 single-factor session gets 403 on **every** one of these routes, reads
-included ([`auth.go:658-660`](../../internal/control/auth.go),
+included ([`auth.go:673-675`](../../internal/control/auth.go),
 [`interface_role_api.go:64-66`](../../internal/control/interface_role_api.go)).
 
 A mutation and its tenant audit entry commit in one transaction
 ([`interface_role_api.go:165-174`, `:239-241`](../../internal/control/interface_role_api.go)).
 The audit actions are `interface.role.policy.updated`,
 `interface.role.override.updated` and `interface.role.override.reset`
-([`audit_policy.go:228-231`](../../internal/control/audit_policy.go)). The
+([`audit_policy.go:246-249`](../../internal/control/audit_policy.go)). The
 policy entry records the context, revision and the three counts, not the
 patterns or ASNs. The override entry records the interface, revision and role.
 
@@ -239,13 +239,13 @@ patterns or ASNs. The override entry records the interface, revision and role.
 | 404 | The context or interface does not exist in this tenant. |
 | 409 | Stale `expected_id` or `expected_revision`. |
 | 413 | The request body is larger than the allowed size ([Limits](#limits)). |
-| 415 | The `Content-Type` is `text/plain`, `application/x-www-form-urlencoded` or `multipart/form-data`. A missing or any other type is read as JSON. The guard stops a web page from driving a cookie-authenticated JSON write across sites, because an HTML form can send those three types without a browser preflight check ([`body.go:22-43`](../../internal/httpbody/body.go), [`v1.go:945-947`](../../internal/control/v1.go)). |
+| 415 | The `Content-Type` is `text/plain`, `application/x-www-form-urlencoded` or `multipart/form-data`. A missing or any other type is read as JSON. The guard stops a web page from driving a cookie-authenticated JSON write across sites, because an HTML form can send those three types without a browser preflight check ([`body.go:22-43`](../../internal/httpbody/body.go), [`v1.go:971-973`](../../internal/control/v1.go)). |
 | 429 | The complete policy or response does not fit the operation budget, or the tenant's query concurrency or budget is used up. |
 | 503 | The store is unavailable, the operation exceeded its time budget, or the explain inputs changed or expired while computing (retry). |
 
 Mapping: [`interface_role_api.go:246-262`](../../internal/control/interface_role_api.go),
-[`errors.go:33-59`](../../internal/control/errors.go),
-[`v1.go:942-954`](../../internal/control/v1.go),
+[`errors.go:36-62`](../../internal/control/errors.go),
+[`v1.go:968-980`](../../internal/control/v1.go),
 [`entityapi_admin.go:216-217`](../../internal/control/entityapi_admin.go). The
 OpenAPI documents 413 and 415 only for the JSON body methods (`PUT` and
 `DELETE`); a `GET` has no request body admission.
@@ -359,7 +359,7 @@ server intact
 | Time | `PROBECTL_FLOW_QUERY_TIMEOUT` bounds the operation ([`interface_role_api.go:80-84`](../../internal/control/interface_role_api.go)). |
 | Tenant fairness | The same per-tenant query concurrency and budget as flow queries ([`interface_role_api.go:86-93`](../../internal/control/interface_role_api.go)). |
 | Zero | Every budget must be positive. The control plane refuses a zero budget ([`explorer_budget.go:145-155`](../../internal/store/flowstore/explorer_budget.go)). |
-| CLI body file | `set-policy` and a raw `api PUT` of the policy path accept up to 64 MiB. The other role commands use the general 1 MiB limit ([`surfaces.go:117`](../../internal/cli/surfaces.go), [`generic.go:29`](../../internal/cli/generic.go), [`generic.go:87-90`](../../internal/cli/generic.go)). The server applies its own limit independently. |
+| CLI body file | `set-policy` and a raw `api PUT` of the policy path accept up to 64 MiB. The other role commands use the general 1 MiB limit ([`surfaces.go:119`](../../internal/cli/surfaces.go), [`generic.go:29`](../../internal/cli/generic.go), [`generic.go:87-90`](../../internal/cli/generic.go)). The server applies its own limit independently. |
 
 Defaults and the exact keys are in [Configuration](../configuration.md): see
 `PROBECTL_FLOW_QUERY_MAX_MEMORY_BYTES`, `PROBECTL_FLOW_QUERY_MAX_RESPONSE_BYTES`
@@ -480,7 +480,7 @@ matter for correctness:
   asks for a fresh query. A failed query or page read discards the previous role
   result ([`FlowRoleSources.tsx`](../../web/src/routes/FlowRoleSources.tsx),
   [`flowRoleSourcePolicy.ts:26-67`](../../web/src/routes/flowRoleSourcePolicy.ts),
-  [`NativeFlowPage.tsx:178-184`, `:364-381`](../../web/src/routes/NativeFlowPage.tsx)).
+  [`NativeFlowPage.tsx:178-184`, `:365-382`](../../web/src/routes/NativeFlowPage.tsx)).
 
 See [Flow](../flow.md) for the flow store and query model.
 

@@ -52,37 +52,37 @@ Every `tools/call` runs the same steps, in this order, in
 1. **Tenant.** A principal with no tenant gets error `-32001` and learns nothing else
    ([`server.go:174-194`](../internal/ai/mcp/server.go)).
 2. **Tool exists, and a user is named.** Many tools are user-only: a principal with no user ID
-   gets `-32001` (`server.go:381-386`).
+   gets `-32001` (`server.go:399-404`).
 3. **RBAC.** The caller must hold the tool's permission and every extra
    permission the catalog lists. A missing one gives `-32002` and the name of the missing permission
-   (`server.go:387-392`, `664-671`). `tools/list` applies the same RBAC test and then the ABAC deny overrides,
-   so a caller never sees a tool it cannot call (`server.go:310-334`).
+   (`server.go:405-410`, `676-683`). `tools/list` applies the same RBAC test and then the ABAC deny overrides,
+   so a caller never sees a tool it cannot call (`server.go:328-352`).
 4. **ABAC.** The server loads the tenant's attribute policies and applies their
-   deny overrides to each required permission (`server.go:393-413`, `672-679`). A denial gives
+   deny overrides to each required permission (`server.go:411-431`, `684-691`). A denial gives
    `-32002`. If the policies cannot be loaded, the call fails closed with `-32004`
    ("authorization policy is temporarily unavailable"); the server never falls back to RBAC alone.
    The loader rules are in [the query-layer page](ai-query.md).
-5. **Rate limit.** One token bucket per tenant. An empty bucket gives `-32003` (`server.go:414-422`).
+5. **Rate limit.** One token bucket per tenant. An empty bucket gives `-32003` (`server.go:432-440`).
 6. **Egress consent.** The tenant must have consented to external AI egress. Without consent the
    call returns an `isError` tool result with the denial text, and the tool never runs
-   (`server.go:431-450`). See [Remote-AI egress](ai-egress.md#the-three-gates).
+   (`server.go:449-468`). See [Remote-AI egress](ai-egress.md#the-three-gates).
 7. **Admission receipt.** The server writes a call-audit row with phase `admission` before the tool runs
-   (`server.go:451-453`). If that write fails, the call ends with `-32004`.
+   (`server.go:469-471`). If that write fails, the call ends with `-32004`.
 8. **Native budget check.** A native tool whose result budgets are invalid ends with the audited denial
    `configuration` and `-32004` ("native result budgets are unavailable"), before any lease is taken
-   (`server.go:454-459`).
+   (`server.go:472-477`).
 9. **Fairness admission.** Query tools take a lease from the per-tenant query gate. A fairness refusal gives
-   `-32003`; any other admission failure gives `-32004` (`server.go:460-482`).
+   `-32003`; any other admission failure gives `-32004` (`server.go:478-500`).
 10. **The tool runs** against tenant-scoped stores and the query engine, which enforce tenant and RBAC again
-    (`server.go:484`; [`control/mcp.go`](../internal/control/mcp.go)). A tool marked W first confirms the token, its
+    (`server.go:502`; [`control/mcp.go`](../internal/control/mcp.go)). A tool marked W first confirms the token, its
     user and their grants inside each transaction it writes in, and holds the token until that transaction ends. So a
     token that is revoked, or whose user loses access, while the tool runs saves nothing more, and a revocation that
     has returned has no write of that token still to come (`mcpWriteFence`).
-11. **The result is bounded and redacted in the server process** (`server.go:541-556`), then the credential and
+11. **The result is bounded and redacted in the server process** (`server.go:553-568`), then the credential and
     policies are checked again. A change gives `-32002` "request authorization is no longer valid" (`539-546`). For a
     tool marked W the message adds "the change may already be saved", because it can be.
 12. **Framing-size check.** The server measures the whole response envelope, including the caller's ID. An envelope
-    over the budget ends with the audited denial `result_encoding` (`server.go:583-599`).
+    over the budget ends with the audited denial `result_encoding` (`server.go:595-611`).
 13. **Egress receipt and terminal audit.** The server writes the egress receipt and the terminal call-audit row
     before it returns the response (`577-592`). If either write fails the client gets `-32004` and no result.
 
@@ -95,7 +95,7 @@ masking rules and the audit order on the remote-model path are in
 `control.NewMCPServer` and `NewMCPServerWithPolicyLoader` panic when the gate is nil
 ([`control/mcp.go:86-88`](../internal/control/mcp.go)). `mcp.New` takes the gate as an argument
 ([`server.go:141-148`](../internal/ai/mcp/server.go)); the transports are built only through the control
-constructors. The gate is used on every call at `server.go:431` and `577`. With a nil gate every call fails with `-32004`,
+constructors. The gate is used on every call at `server.go:449` and `577`. With a nil gate every call fails with `-32004`,
 because the consent check reports the policy as unavailable and the egress receipt cannot be written
 ([`egressgate.go:44-50`](../internal/ai/egressgate.go), `128-131`).
 
@@ -163,12 +163,12 @@ command logs to standard output, copy the last line, which is the token.
 The flags are `--user` (required), `--tenant`, `--name`, `--expires-days` and `--scope`
 (`mcp.go:156-161`). Their defaults are in [Getting started, step 2](getting-started.md#step-2-mint-the-first-api-token).
 A scope only narrows: the token never holds more than its user. `--scope read` keeps only permission keys whose
-last segment is `read`, `list` or `view` (`apitokensapi.go:44-97`). That drops `ai.query` and `remediation.propose`,
+last segment is `read`, `list` or `view` (`apitokensapi.go:45-98`). That drops `ai.query` and `remediation.propose`,
 so a `read` token cannot call `explain_degradation`, most flow, report, path and drafting tools that
 need `ai.query`, or `propose_remediation`. It can still call tools whose every permission is a read key, such as
 `list_tests`, `get_path`, `get_incident` and the entity and tag reads. For a token that must call a specific
 tool, pass that tool's permission keys as a comma-separated `--scope` list. The same table is managed over REST at `POST`, `GET` and `DELETE /v1/api-tokens`, which need
-the `security.keys` permission (`internal/control/apitokensapi.go:22-23`, `117`, `169`, `187`).
+the `security.keys` permission (`internal/control/apitokensapi.go:23-24`, `117`, `169`, `187`).
 
 ### How a token authenticates
 
@@ -177,15 +177,15 @@ the `security.keys` permission (`internal/control/apitokensapi.go:22-23`, `117`,
    ([`credentiallocators.go:29-41`](../internal/store/credentiallocators.go),
    [`0073:186-202`](../migrations/0073_silo_pretenant_credential_locators.sql)).
 2. Inside that tenant it selects the row if it is not revoked and has not expired, and stamps
-   `last_used_at` ([`store/mcptokens.go:200-270`](../internal/store/mcptokens.go)).
+   `last_used_at` ([`store/mcptokens.go:200-276`](../internal/store/mcptokens.go)).
 3. A quarantined tenant, a suspended or offboarded tenant, or a deployment that requires
    multi-factor sign-in refuses the token. A token carries no multi-factor proof, so
    `PROBECTL_REQUIRE_MFA` makes every MCP token fail with a forbidden error
-   ([`control/mcp.go:690-793`](../internal/control/mcp.go)).
+   ([`control/mcp.go:647-750`](../internal/control/mcp.go)).
 4. The server loads the owning user's current permissions. A user whose status is not `active` is
-   refused ([`control/mcp.go:729`](../internal/control/mcp.go)).
+   refused ([`control/mcp.go:686`](../internal/control/mcp.go)).
 5. The token's scopes narrow those permissions. The reserved `mfa` attribute is computed by the
-   control plane, so a directory attribute `mfa=true` cannot set it (`control/mcp.go:735`, `internal/control/auth.go:600-607`).
+   control plane, so a directory attribute `mfa=true` cannot set it (`control/mcp.go:692`, `internal/control/auth.go:615-622`).
 
 The result is a principal with the tenant, the user and the narrowed permissions. Permissions and attributes
 come from the database on each authentication, so a role change takes effect on the next request.
@@ -223,7 +223,7 @@ the token with `mcp-token` first and paste its printed value in place of `MCP_TO
 ```
 
 A request line larger than the native request ceiling, `max(4 MiB, source-byte budget)`, ends the stream with a
-scanner error (`stdio.go:55-58`, `server.go:901-906`).
+scanner error (`stdio.go:55-58`, `server.go:913-918`).
 
 stdio trusts the local process that starts the binary: whoever can set that environment variable is the
 principal the token names. After startup the server authenticates the token again before every non-blank
@@ -234,8 +234,8 @@ use a bounded worker pool and queue (`stdio_modern.go`; the pool sizes are
 `PROBECTL_MCP_STDIO_WORKERS` and `PROBECTL_MCP_STDIO_QUEUED` in [Configuration](configuration.md#mcp-server)).
 
 stdio has no remediation backend: `runMCPStdio` passes `nil`, so `propose_remediation` returns its
-generic "tool execution failed" result here: the backend returns "remediation is not enabled" (`control/mcp.go:795-797`), but the server never
-forwards that text to the client (`server.go:539`; [`cmd/probectl-control/mcp.go:52-56`, `101-104`](../cmd/probectl-control/mcp.go)).
+generic "tool execution failed" result here: the backend returns "remediation is not enabled" (`control/mcp.go:752-754`), but the server never
+forwards that text to the client (`server.go:551`; [`cmd/probectl-control/mcp.go:52-56`, `101-104`](../cmd/probectl-control/mcp.go)).
 
 ### HTTP
 
@@ -273,7 +273,7 @@ The handler checks, in order ([`http.go:55-140`](../internal/ai/mcp/http.go)):
 | Body over the limit (1 MiB for non-native tools) | `413` |
 
 A tool-level rate limit returns `429` with a `Retry-After` header and the JSON-RPC code `-32003`, so one
-client rule covers both signals (`http.go:22-36`, `205-212`; `server.go:414-422`). A notification gets `202` and no body.
+client rule covers both signals (`http.go:22-36`, `205-212`; `server.go:432-440`). A notification gets `202` and no body.
 
 **Origin policy.** A native client sends no `Origin` header and passes. A browser client must send an
 `Origin` listed in `PROBECTL_MCP_ALLOWED_ORIGINS`. The server compares the canonical scheme, host and port
@@ -316,12 +316,12 @@ an `isError` result so the model can recover. A protocol or authentication failu
 | `-32700` | the body is not valid JSON | `protocol.go:51`, `stdio.go:78` |
 | `-32600` | invalid request: bad envelope, bad or oversize request ID, request over the admission size, a missing or wrong legacy header, `Accept` or `Content-Type` on HTTP, an already-active request ID, or `initialize` out of order on `2025-11-25` stdio | `protocol.go:48-100`, `http_protocol.go:116-132`, `server.go:212`, `stdio_modern.go:183`, `278` |
 | `-32601` | unknown method; also an unknown tool, on `2024-11-05` only | `server.go:266`, `278`, `343` |
-| `-32602` | invalid `params`, an invalid or unknown native argument, missing request metadata on `2026-07-28`; also an unknown tool, on `2025-11-25` and `2026-07-28` | `server.go:216-224`, `344-353`, `protocol.go:103-124` |
-| `-32603` | the tool result could not be encoded, or exceeds the response size limit | `server.go:549`, `jsonrpc.go:88-93` |
+| `-32602` | invalid `params`, an invalid or unknown native argument, missing request metadata on `2026-07-28`; also an unknown tool, on `2025-11-25` and `2026-07-28` | `server.go:216-224`, `362-371`, `protocol.go:103-124` |
+| `-32603` | the tool result could not be encoded, or exceeds the response size limit | `server.go:561`, `jsonrpc.go:88-93` |
 | `-32020` | the `2026-07-28` metadata headers do not match the body | `http_protocol.go:76` |
 | `-32022` | unsupported protocol version | `protocol.go:118` |
 | `-32001` | no tenant, or user identity required | `jsonrpc.go:47` |
-| `-32002` | missing permission or denied by an attribute policy; also a result refused at publication with "request authorization is no longer valid", audited as `authorization_changed` | `jsonrpc.go:48`, `server.go:558-562` |
+| `-32002` | missing permission or denied by an attribute policy; also a result refused at publication with "request authorization is no longer valid", audited as `authorization_changed` | `jsonrpc.go:48`, `server.go:570-574` |
 | `-32003` | rate limit or fairness refusal | `jsonrpc.go:49` |
 | `-32004` | a dependency is unavailable. The cases are: the request was canceled; request progress is unavailable; native result budgets are unavailable; "query admission unavailable"; the authorization policy cannot load (a `tools/list` and a `tools/call` case); the call audit or egress audit cannot be written | `jsonrpc.go:50`, `server.go:244-248`, `269`, `364`, `387`, `400`, `446`, `457`, `471`, `493` |
 | `-33001` to `-33004` | the four auth and limit conditions above (`-32001` to `-32004`) under `2026-07-28` | `protocol.go:25-28`, `226` |
@@ -333,13 +333,13 @@ the minute. A zero or negative rate disables the limiter
 ([`ratelimit.go:13-61`](../internal/ai/mcp/ratelimit.go); the default and range are in
 [Configuration](configuration.md#mcp-server)). The limiter runs after RBAC and ABAC, so an unauthorized caller
 cannot spend a tenant's budget. A refused call is audited with denial `rate`
-(`server.go:414-420`). The bucket lives in the server process, so each control-plane replica counts
+(`server.go:432-438`). The bucket lives in the server process, so each control-plane replica counts
 separately.
 
-A tool's admission call that fails for any other reason than a fairness limit gets `-32004` with "query admission unavailable" (`server.go:460-473`).
+A tool's admission call that fails for any other reason than a fairness limit gets `-32004` with "query admission unavailable" (`server.go:478-491`).
 
 The query tools also take a lease from the shared per-tenant fairness gate, so one tenant cannot hold all
-the query capacity ([`server.go:460-482`](../internal/ai/mcp/server.go)). The test
+the query capacity ([`server.go:478-500`](../internal/ai/mcp/server.go)). The test
 `TestRateLimit` pins the limiter, and `TestHTTPHandlerRateLimitReturns429` pins the HTTP mapping.
 
 ## The call audit
@@ -356,11 +356,11 @@ there is none.
 
 Denial values: `identity`, `permission`, `policy`, `rate`, `consent`, `egress_audit`, `configuration`,
 `fairness_concurrency`, `fairness_budget`, `execution`, `canceled`, `result_encoding`,
-`authorization_changed` and `progress_unavailable` (`server.go:381-613`, `623-629`).
+`authorization_changed` and `progress_unavailable` (`server.go:399-625`, `635-641`).
 
 The audit is required, not best effort. The hook returns an error when the database pool is missing or the
 append fails, and the server then returns `-32004` ("durable audit is temporarily unavailable") with no
-tool result (`server.go:358-375`, `control/mcp.go:335-339`). The same hook also logs one `mcp tool call` line.
+tool result (`server.go:376-393`, `control/mcp.go:335-339`). The same hook also logs one `mcp tool call` line.
 On a refused consent the egress denial is also recorded in the egress stream; that stream and its actions are
 described in [Remote-AI egress](ai-egress.md#the-three-gates). The audit chain itself is described in the audit
 page, [`audit.md`](audit.md).
@@ -370,57 +370,57 @@ page, [`audit.md`](audit.md).
 An MCP caller is an external AI client, so a tool result is tenant data leaving the platform. Every
 `tools/call` passes the shared egress gate: consent is checked before the tool runs (step 6 above), the result
 is redacted in the server process, and the egress receipt is written before the response is returned
-(`server.go:600-611`). The gate, its per-tenant consent, its redaction policy and its audit are specified in
+(`server.go:612-623`). The gate, its per-tenant consent, its redaction policy and its audit are specified in
 [Remote-AI egress](ai-egress.md#the-three-gates), and turned on as described in
 [Remote-AI egress, turning it on](ai-egress.md#turning-it-on). Remote model resilience is in
 [Remote-AI egress](ai-egress.md#remote-provider-resilience).
 
 A call that the consent check refuses comes back as a JSON-RPC result, not a JSON-RPC error: the
 result has `isError: true` and one text item that carries the gate's denial message, which says where a
-tenant admin can allow it (`server.go:436-450`, `server.go:855-871`, `ErrEgressDenied` in `ai/egress.go`).
+tenant admin can allow it (`server.go:454-468`, `server.go:867-883`, `ErrEgressDenied` in `ai/egress.go`).
 Nothing is sent to the model.
 
 Four facts belong to the MCP surface:
 
 - The egress gate is **consent-gated** per tenant by `tenant_governance.ai_remote_egress`; discovery
   (`initialize`, `tools/list`) is not egress and still works without consent
-  (`server.go:431-450`, `453-457`).
+  (`server.go:449-468`, `471-475`).
 - Redaction applies to the text and to `structuredContent`. Native tools keep validated server-created
   identifiers, counter words and receipt IDs exact; arbitrary source text still goes through the tenant's
-  full redaction policy (`server.go:641-662`; the per-tool exceptions are named in the catalog notes).
+  full redaction policy (`server.go:653-674`; the per-tool exceptions are named in the catalog notes).
   A measured or model number (a latency, loss ratio, gauge, baseline or score) is written in exponent
   form, the same JSON number. A plain decimal such as `0.4111111111111111` holds a digit run that the
   always-on payment-card rule masks in place, outside any string, which used to fail the whole result
   ([`native_statistic.go`](../internal/ai/mcp/native_statistic.go)).
 - A failed audit write fails closed: the client gets `-32004` and no result. This holds for the call audit
-  and the egress receipt (`server.go:600-615`).
+  and the egress receipt (`server.go:612-627`).
 - MCP dependency failures log a bounded `error_class` with the tenant, tool and phase. Raw backend, policy,
   authentication and audit error text stays out of logs and client errors, because it can hold credentials
-  or SQL ([`error_class.go`](../internal/ai/mcp/error_class.go), `server.go:513-539`).
+  or SQL ([`error_class.go`](../internal/ai/mcp/error_class.go), `server.go:531-551`).
 
 ## Tools (initial catalog)
 
 A tool has a name, a description the model reads, a schema (JSON Schema) for its input, and the permission a caller
 needs. The first eight tools read data and, for one of them, file a proposal. Their definitions are in
-[`tools.go:107-218`](../internal/ai/mcp/tools.go). A malformed argument returns an `isError` result that says the
+[`tools.go:108-220`](../internal/ai/mcp/tools.go). A malformed argument returns an `isError` result that says the
 arguments must match the schema, without repeating them. So does an argument the tool does not have, such as a
-misspelled filter (`tools.go:243-251`).
+misspelled filter (`tools.go:245-253`).
 
 | Tool | Permission | Inputs | Returns and limits |
 | --- | --- | --- | --- |
-| `list_tests` | `test.read` | none | Up to 200 tenant tests with `limit` and `truncated`. It reads one extra row so `truncated` is exact (`control/mcp.go:395-431`, `store/tests.go:118`). |
+| `list_tests` | `test.read` | none | Up to 200 tenant tests with `limit` and `truncated`. It reads one extra row so `truncated` is exact (`control/mcp.go:395-431`, `store/tests.go:119`). |
 | `get_path` | `test.read` | `target` (required; a host, an address, a URL, or the name or ID of a test), `from` (an agent's name, or `control plane`) | The newest path that `from` traced, or that anybody did: hops, per-hop loss and latency, and from which other places there is one. |
-| `get_bgp_events` | `events.read` | `prefix`, `limit` 1 to 500 | Recent routing events for a prefix. A `limit` outside 1 to 500 is not clamped: it resets to 100 (`control/mcp.go:574-577`). |
+| `get_bgp_events` | `events.read` | `prefix`, `limit` 1 to 500 | Recent routing events for a prefix. A `limit` outside 1 to 500 is not clamped: it resets to 100 (`control/mcp.go:531-534`). |
 | `query_flows` | `events.read` | `src`, `dst`, `limit` 1 to 500 | Flow and service-map records from the events store. |
 | `get_incident` | `incident.read` | `id` (required) | One [incident](glossary.md#incident) with its cross-plane timeline. |
 | `correlate_incident` | `incident.read` | `id` (required) | Which planes contributed, plus the signal timeline. |
 | `explain_degradation` | `ai.query` | `question` (required), `subject` (strings such as `target`, `prefix`, `node`) | A cited root cause ([RCA](glossary.md#rca)). Every claim is scoped by the same RBAC and ABAC as the query layer ([analysis page](ai-rca.md)). |
-| `propose_remediation` | `remediation.propose` | `kind` (required; `reroute_suggestion`, `traffic_shift_suggestion`, `open_ticket`, `trustctl_renewal`), `title` (required), `rationale`, `target`, `incident_id` | A proposal in state `proposed` (`control/mcp.go:795-818`). |
+| `propose_remediation` | `remediation.propose` | `kind` (required; `reroute_suggestion`, `traffic_shift_suggestion`, `open_ticket`, `trustctl_renewal`), `title` (required), `rationale`, `target`, `incident_id` | A proposal in state `proposed` (`control/mcp.go:752-775`). |
 
 If the events store is not configured, `get_bgp_events` and `query_flows` return an empty list with a `note`
-instead of an error (`control/mcp.go:602`). The 8 initial tools, the tag, entity and NMS import tools (everything with `Native` unset) cap a result at 1 MiB after redaction, counting the
+instead of an error (`control/mcp.go:559`). The 8 initial tools, the tag, entity and NMS import tools (everything with `Native` unset) cap a result at 1 MiB after redaction, counting the
 text and `structuredContent` together; a larger result is refused rather than cut
-(`server.go:32-36`, `641-662`).
+(`server.go:32-36`, `653-674`).
 
 ### propose_remediation
 
@@ -429,7 +429,7 @@ text and `structuredContent` together; a larger result is refused rather than cu
 never executes a remediation autonomously. See [Remediation](remediation.md) for the review workflow. The test
 `TestProposeRemediationToolIsProposalOnly` pins that guarantee for the initial catalog: it checks that a caller
 without `remediation.propose` never reaches the backend, and that no initial tool name contains `approve`,
-`execute`, `apply`, `remediate_now` or `enact` ([`mcp_test.go:414-560`](../internal/ai/mcp/mcp_test.go)).
+`execute`, `apply`, `remediate_now` or `enact` ([`mcp_test.go:426-578`](../internal/ai/mcp/mcp_test.go)).
 
 The tool is live only on the HTTP transport of a licensed server. `serve` hands the MCP server the
 remediation service only when the remediation feature is licensed
@@ -438,8 +438,8 @@ remediation service only when the remediation feature is licensed
 remediation service and refuses the call. The service wraps the proposal in the license write gate, so
 a deployment whose license write capability is off refuses it with a read-only error before the proposal is created
 ([`internal/remediation/writegate.go:31-35`](../internal/remediation/writegate.go)). In every one of these cases the
-client sees only the generic "tool execution failed" result, never the backend's text (`server.go:539`,
-pinned by [`mcp_test.go:684`](../internal/ai/mcp/mcp_test.go)).
+client sees only the generic "tool execution failed" result, never the backend's text (`server.go:551`,
+pinned by [`mcp_test.go:702`](../internal/ai/mcp/mcp_test.go)).
 
 It is the only tool that files a remediation proposal. It is not the only tool that writes: the native
 catalog below includes tools that save configuration, and each is marked in the catalog tables. None of them
@@ -448,7 +448,7 @@ changes a network device or runs a remediation.
 ## Native tools
 
 Native tools (101 of the 140; `Tool.Native` is set) carry full definitions rather than the initial catalog's small summaries. The 39 non-native tools (8 initial, 9 tag, 12 entity, 10 NMS import) keep the initial tools' rules: a 1 MiB result cap, the generic failure text and a 1 MiB HTTP body. The native tools share these rules
-([`native_args.go:23-51`](../internal/ai/mcp/native_args.go), `server.go:209-227`, `898-906`):
+([`native_args.go:23-51`](../internal/ai/mcp/native_args.go), `server.go:209-227`, `910-918`):
 
 - **Arguments** are strict. Unknown fields, duplicate fields, case aliases and trailing JSON are refused. No
   input carries a tenant, SQL, source permissions or a resource budget.
@@ -464,7 +464,7 @@ Native tools (101 of the 140; `Tool.Native` is set) carry full definitions rathe
   A non-native request over 1 MiB gets `413` over HTTP (`http.go:124-127`).
 - **Publication check.** Before output leaves, the server checks the live credential and the policy snapshot
   again. A changed or unavailable authority refuses the whole result with an audited reason
-  (`server.go:558-569`).
+  (`server.go:570-581`).
 - **Errors** carry a fixed public code and guidance, not dependency text or source values
   (`native_errors.go`).
 - **Confirmation.** The tag, alert-clear, interface-role-reset, prospect and `tag_netbox_apply` tools take

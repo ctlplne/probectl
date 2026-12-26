@@ -42,7 +42,7 @@ The **dispatcher** is the part of the control plane that fans one incident chang
 | --- | --- | --- |
 | A signal opens a **new** incident | Skips any connector that already has a link. Otherwise pages, posts or creates the ticket, then stores the link ([`dispatch.go:233-278`](../internal/notify/dispatch.go)). | A page, a chat post or a ticket, and a `notify.delivery` audit record. |
 | A later signal joins an open incident | Updates the ticket on connectors that support updates, once per new signal count. Pagers and chat do nothing, so a follow-up signal does not page again ([`dispatch.go:127-131`](../internal/notify/dispatch.go), [`dispatch.go:362-391`](../internal/notify/dispatch.go)). | The ticket text changes. No new page. |
-| Someone resolves the incident with `PATCH /v1/incidents/{id}` | Resolves every linked connector except the origin, then marks each link `resolved` ([`dispatch.go:326-360`](../internal/notify/dispatch.go), [`incidents.go:718-725`](../internal/control/incidents.go)). | The page closes, a chat post says resolved, the ticket moves to its resolved state. |
+| Someone resolves the incident with `PATCH /v1/incidents/{id}` | Resolves every linked connector except the origin, then marks each link `resolved` ([`dispatch.go:326-360`](../internal/notify/dispatch.go), [`incidents.go:729-739`](../internal/control/incidents.go)). | The page closes, a chat post says resolved, the ticket moves to its resolved state. |
 | Someone sets the incident back to `open` | Reopens the connectors that support it: `psa`, `autotask` and `halopsa`. ServiceNow, Jira, the pagers and chat are not reopened ([`dispatch.go:393-423`](../internal/notify/dispatch.go)). | The PSA ticket returns to its open status. |
 | A ticket system posts a resolved status | Verifies the delivery, resolves the incident, and syncs the other connectors ([Inbound status sync](#inbound-status-sync)). | `202` with `"resolved": true`. |
 | Every minute | The reconciler repairs missed work ([Idempotency and recovery](#idempotency-and-recovery)). | Late pages and tickets after a restart. |
@@ -109,7 +109,7 @@ The Jira entry above carries `project` and `resolve_transition` in the query str
 
 ### Inspect and test
 
-- `GET /v1/oncall/status`, or `probectl oncall status`, returns the posture of the caller's tenant only. It needs the `incident.read` permission ([`v1.go:83`](../internal/control/v1.go), [`surfaces.go:545`](../internal/cli/surfaces.go)). The response lists provider counts, the host of each endpoint, and each inbound webhook path. It returns no secret and no endpoint path or query ([`oncallapi.go:149-160`](../internal/control/oncallapi.go), [`oncallapi.go:289-367`](../internal/control/oncallapi.go)). The test `TestOncallStatusIsTenantScopedAndRedacted` plants secrets in both tenants and checks that none appears ([`oncallapi_test.go:23`](../internal/control/oncallapi_test.go)).
+- `GET /v1/oncall/status`, or `probectl oncall status`, returns the posture of the caller's tenant only. It needs the `incident.read` permission ([`v1.go:83`](../internal/control/v1.go), [`surfaces.go:552`](../internal/cli/surfaces.go)). The response lists provider counts, the host of each endpoint, and each inbound webhook path. It returns no secret and no endpoint path or query ([`oncallapi.go:149-160`](../internal/control/oncallapi.go), [`oncallapi.go:289-367`](../internal/control/oncallapi.go)). The test `TestOncallStatusIsTenantScopedAndRedacted` plants secrets in both tenants and checks that none appears ([`oncallapi_test.go:23`](../internal/control/oncallapi_test.go)).
 - Each connector has an ID of the form `<provider>-<n>`, counted per provider in configuration order for that tenant ([`oncallapi.go:378-396`](../internal/control/oncallapi.go)).
 - `POST /v1/oncall/test` with `{"connector_id":"jira-1"}`, or `probectl oncall test`, sends a **real** open request to that connector. It needs `incident.write` ([`v1.go:84`](../internal/control/v1.go)). It writes the `notify.test_delivery` audit record first, then sends an incident titled `probectl test delivery` ([`oncallapi.go:162-217`](../internal/control/oncallapi.go)). It stores no link and never resolves, so the page or ticket it creates stays open until you close it in the provider.
 - The status list reports `supported_providers` without `psa` ([`oncallapi.go:82`](../internal/control/oncallapi.go)), although `psa` is a supported connector.
@@ -129,13 +129,13 @@ The Jira entry above carries `project` and `resolve_transition` in the query str
 
 ## Inbound status sync
 
-An on-call engineer closes the ServiceNow ticket. probectl resolves the incident and syncs that resolution to the other connectors, but **never echoes it back to the origin**. The ticket is already closed, and re-closing it could ping-pong between two systems. The webhook handler passes the provider name as the `source`. The dispatcher skips the connector with that name, and still marks the origin's link `resolved` so the mirror stays accurate ([`dispatch.go:116-125`](../internal/notify/dispatch.go), [`dispatch.go:340-358`](../internal/notify/dispatch.go), [`control/notify.go:318-322`](../internal/control/notify.go)). A resolution that starts in probectl uses source `api`, which matches no connector, so every linked system is resolved ([`incidents.go:718-725`](../internal/control/incidents.go)).
+An on-call engineer closes the ServiceNow ticket. probectl resolves the incident and syncs that resolution to the other connectors, but **never echoes it back to the origin**. The ticket is already closed, and re-closing it could ping-pong between two systems. The webhook handler passes the provider name as the `source`. The dispatcher skips the connector with that name, and still marks the origin's link `resolved` so the mirror stays accurate ([`dispatch.go:116-125`](../internal/notify/dispatch.go), [`dispatch.go:340-358`](../internal/notify/dispatch.go), [`control/notify.go:318-322`](../internal/control/notify.go)). A resolution that starts in probectl uses source `api`, which matches no connector, so every linked system is resolved ([`incidents.go:729-739`](../internal/control/incidents.go)).
 
 ### The webhook
 
 A **webhook** is an HTTP POST another system makes to you when something happens. Anyone who can reach the URL can attempt one, so probectl authenticates each delivery and does not use a session.
 
-`POST /ingest/itsm/{provider}/{id}` is mounted off `/v1`, like the change webhook ([`server.go:746-749`](../internal/control/server.go)). The served OpenAPI document declares two security schemes for it: a signature header or a token header. Session cookies and API bearer tokens do not authenticate it ([`openapi.json`](../internal/control/openapi.json), checked by [`openapi_itsm_test.go:11-62`](../internal/control/openapi_itsm_test.go)). The generated SDK (software development kit) method `IngestItsmStatus` takes only the provider, the ID and a body ([`sdk.gen.go:6318-6322`](../pkg/sdk/sdk.gen.go)), so a caller must add the webhook header itself. Its normal bearer token does not replace it.
+`POST /ingest/itsm/{provider}/{id}` is mounted off `/v1`, like the change webhook ([`server.go:748-751`](../internal/control/server.go)). The served OpenAPI document declares two security schemes for it: a signature header or a token header. Session cookies and API bearer tokens do not authenticate it ([`openapi.json`](../internal/control/openapi.json), checked by [`openapi_itsm_test.go:11-62`](../internal/control/openapi_itsm_test.go)). The generated SDK (software development kit) method `IngestItsmStatus` takes only the provider, the ID and a body ([`sdk.gen.go:6379-6383`](../pkg/sdk/sdk.gen.go)), so a caller must add the webhook header itself. Its normal bearer token does not replace it.
 
 Send one of:
 
@@ -151,11 +151,11 @@ The handler runs these steps in order ([`control/notify.go`](../internal/control
 | 1 | The body is at most 1 MiB for any credential ID. | `413`; `400` when unreadable |
 | 2 | The `id` is configured and its provider matches the URL (case-insensitive). | `401`, the same body for every authentication failure ([`change.go`](../internal/control/change.go)) |
 | 3 | The signature or token verifies. | `401`, before any lifecycle lookup or state change |
-| 4 | The authenticated credential's tenant is not suspended or offboarded. | `403`; `503` with code `tenant_quarantined` for a quarantined tenant ([`errors.go:145-151`](../internal/control/errors.go)); `503` when the lifecycle state cannot be read ([`tenantstatus.go:148-173`](../internal/control/tenantstatus.go)) |
+| 4 | The authenticated credential's tenant is not suspended or offboarded. | `403`; `503` with code `tenant_quarantined` for a quarantined tenant ([`errors.go:176-182`](../internal/control/errors.go)); `503` when the lifecycle state cannot be read ([`tenantstatus.go:148-173`](../internal/control/tenantstatus.go)) |
 | 5 | The body parses. | `400` |
 | 6 | The link lookup, the incident update and the audit record run in one tenant transaction. | `500` |
 
-A rejected delivery (`400`, `401` or `403`) counts against a per-client-IP and a per-credential-ID rate limit. A limited caller gets `429` with a `Retry-After` header ([`authlimit.go:112-148`](../internal/control/authlimit.go)).
+A rejected delivery (`400`, `401` or `403`) counts against a per-client-IP and a per-credential-ID rate limit. A limited caller gets `429` with a `Retry-After` header ([`authlimit.go:118-154`](../internal/control/authlimit.go)).
 
 The delivery is **bound to the credential's tenant**. The `id` selects the tenant, never a value in the payload. The link lookup runs inside that tenant's transaction, so one tenant cannot resolve another's incident even when two tenants hold the same external reference ([`control/notify.go`](../internal/control/notify.go)). The body is untrusted and is read with a size limit by the same handler.
 
@@ -205,7 +205,7 @@ The body has these fields ([`psa.go:29-47`](../internal/notify/psa.go)):
 
 The body holds **no** raw tenant ID, target, incident title, signal payload or credential ([`psa.go:49-51`](../internal/notify/psa.go), checked by `TestPSALifecycleContractIsSignedRedactedAndStable` at [`notify_test.go:476`](../internal/notify/notify_test.go)). The empty-secret case is refused before any request ([`psa.go:85-87`](../internal/notify/psa.go)).
 
-New correlated signals emit idempotent `update` transitions. An explicit `incident.write` resolve emits `resolve`. Setting the incident back to `open` emits `reopen` and is audited as `incident.reopen` ([`incidents.go:697-700`](../internal/control/incidents.go), [`audit_policy.go:371`](../internal/control/audit_policy.go)).
+New correlated signals emit idempotent `update` transitions. An explicit `incident.write` resolve emits `resolve`. Setting the incident back to `open` emits `reopen` and is audited as `incident.reopen` ([`incidents.go:705-711`](../internal/control/incidents.go), [`audit_policy.go:390`](../internal/control/audit_policy.go)).
 
 [Provider-plane](glossary.md#provider-plane) operators have no implicit write path into a tenant. Before they act as an authorized tenant principal they need the tenant-consented, time-bounded [break-glass](glossary.md#break-glass) flow ([`guardrails.md`](guardrails.md) G7-1, [Provider plane](provider-plane.md)).
 
@@ -376,7 +376,7 @@ Autotask and HaloPSA use the reservation described above, so a lost create is re
 
 A provider call has a 10-second deadline per attempt, and the dispatcher makes three attempts with a short pause between them (50 ms, then 100 ms) ([`dispatch.go:20-25`](../internal/notify/dispatch.go), [`dispatch.go:509-523`](../internal/notify/dispatch.go)). A ticket create through the reservation path is attempted once per pass and is recovered by the next pass ([`dispatch.go:280-324`](../internal/notify/dispatch.go)). A failure is logged with the connector and incident, and never stops the other connectors ([`dispatch.go:259-262`](../internal/notify/dispatch.go)).
 
-The queue lives in the process. To cover a crash, `RunReconciler` runs at startup and then every minute ([`serve_runtime.go:689-695`](../cmd/probectl-control/serve_runtime.go)). For each tenant that has connectors it lists the tenant's incidents and compares each with its durable link. It then repairs a missed create, update, resolve or reopen, and polls ticket status ([`dispatch.go:425-479`](../internal/notify/dispatch.go)). The list holds the 500 most recently seen incidents of the tenant ([`control/notify.go:167-176`](../internal/control/notify.go), [`incidents.go:163-185`](../internal/store/incidents.go)), so an older incident that missed a transition is not repaired.
+The queue lives in the process. To cover a crash, `RunReconciler` runs at startup and then every minute ([`serve_runtime.go:689-695`](../cmd/probectl-control/serve_runtime.go)). For each tenant that has connectors it lists the tenant's incidents and compares each with its durable link. It then repairs a missed create, update, resolve or reopen, and polls ticket status ([`dispatch.go:425-479`](../internal/notify/dispatch.go)). The list holds the 500 most recently seen incidents of the tenant ([`control/notify.go:167-176`](../internal/control/notify.go), [`incidents.go:170-192`](../internal/store/incidents.go)), so an older incident that missed a transition is not repaired.
 
 If a crash happens after the receiver accepted a request but before probectl stored the link and revision, the receiver **must** honor the supplied idempotency key so the replay coalesces. The result is durable final-state convergence. It is not a transactional, exactly-once event outbox, and it does not deliver every brief intermediate state.
 
@@ -388,7 +388,7 @@ Each page or ticket that the dispatcher opens, resolves or reopens adds a `notif
 | --- | --- | --- |
 | `notify.delivery` | a link is created or changes status | `connector:<provider>` |
 | `notify.test_delivery` | an operator sends a test, recorded before the request ([`oncallapi.go:187-194`](../internal/control/oncallapi.go)) | the calling principal |
-| `incident.resolve`, `incident.reopen` | `PATCH /v1/incidents/{id}` ([`incidents.go:697-713`](../internal/control/incidents.go)) | the calling principal |
+| `incident.resolve`, `incident.reopen` | `PATCH /v1/incidents/{id}` ([`incidents.go:705-724`](../internal/control/incidents.go)) | the calling principal |
 | `incident.take`, `incident.release` | `PATCH /v1/incidents/{id}` with `taken`, or acknowledging an alert ([`incident_taken.go`](../internal/control/incident_taken.go)) | the calling principal |
 | `incident.resolve` | an inbound webhook resolves the incident ([`control/notify.go:311-312`](../internal/control/notify.go)) | `webhook:<provider>` |
 | `incident.resolve` | status readback resolves the incident ([`control/notify.go:157-158`](../internal/control/notify.go)) | `connector:<provider>` |

@@ -53,7 +53,7 @@ both sides of the join carry an explicit `tenant_id` predicate beside the
 database's own tenant isolation ([`store/coverage.go`](../internal/store/coverage.go)
 lines 111-115, [Isolation](isolation.md)). The read is local. It does no
 geolocation and no network lookup
-([`openapi.json`](../internal/control/openapi.json) line 13220).
+([`openapi.json`](../internal/control/openapi.json) line 13954).
 
 The coverage projection survives a control-plane restart and is shared across
 replicas. The consumer acknowledges a result only after its tenant-scoped
@@ -118,7 +118,7 @@ A sensor refuses loopback, private, link-local, multicast, unspecified,
 test carries the param `allow_private_targets` with the string value `true`
 ([`ssrf.go`](../internal/canary/ssrf.go) lines 40, 51-53, 59-93). Setting it needs the
 `test.allow_private` permission and is audited
-([`v1.go`](../internal/control/v1.go) line 686, [`auth.go`](../internal/control/auth.go) line 42). A
+([`v1.go`](../internal/control/v1.go) line 685, [`auth.go`](../internal/control/auth.go) line 42). A
 branch probe of an internal service needs that override.
 
 ## Native coverage cockpit
@@ -134,7 +134,7 @@ probectl coverage vantages --json
 ```
 
 The command is a read-only wrapper over the route
-([`surfaces.go`](../internal/cli/surfaces.go) line 352). I did not run it
+([`surfaces.go`](../internal/cli/surfaces.go) line 354). I did not run it
 against a live control plane for this page, so no output is shown.
 
 Each row is one enabled test at one `region` and `site`
@@ -226,7 +226,7 @@ installed now, and nothing here assigns or rebalances work.
 ### Cross-plane coverage debt
 
 Targets → **What nothing watches yet** ([`CoveragePanel.tsx`](../web/src/routes/CoveragePanel.tsx)
-line 663) is served by `GET /v1/coverage/debt` and `probectl coverage debt --json`. It needs
+line 668) is served by `GET /v1/coverage/debt` and `probectl coverage debt --json`. It needs
 `test.read`, `agent.read` and `topology.read`
 ([`coverage_debt.go`](../internal/control/coverage_debt.go) lines 441-446). It
 returns one row per site or topology entity and per plane: `synthetic`, `path`,

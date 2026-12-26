@@ -78,7 +78,7 @@ The proof is [`TestShippedModelAuthoringThroughAStandInModel`](../internal/ai/mo
 
 | Source | Permission needed besides `test.write` | What is read |
 | --- | --- | --- |
-| [Incident](glossary.md#incident) targets | `incident.read` | The 500 most recent incidents, minus outage-scope incidents ([`authoring.go:115-119`](../internal/control/authoring.go), [`incidents.go:163`](../internal/store/incidents.go), [`incidents.go:224-241`](../internal/store/incidents.go)) |
+| [Incident](glossary.md#incident) targets | `incident.read` | The 500 most recent incidents, minus outage-scope incidents ([`authoring.go:115-119`](../internal/control/authoring.go), [`incidents.go:170`](../internal/store/incidents.go), [`incidents.go:239-256`](../internal/store/incidents.go)) |
 | Flow destinations | `flow.read` | The top 20 destination addresses of the last hour ([`authoring.go:85-89`](../internal/control/authoring.go), [`authoring.go:160-171`](../internal/control/authoring.go)) |
 | Service map | `topology.read` | The busiest [eBPF](glossary.md#ebpf) service-map destinations of the last hour (`discoverServiceObservations` in [`authoring.go`](../internal/control/authoring.go)) |
 | Resolver names | `threat.read` | The 20 registered domains your bound resolvers answered most over the kept days, each with at least 2 lookups (`discoverDNSObservations` in [`resolver_dns_names.go`](../internal/control/resolver_dns_names.go)); see [Resolver names](#resolver-names) |
@@ -101,7 +101,7 @@ A flow destination carries the service its traffic used. For the destinations th
 
 The thresholds, the one-hour window and the caps of 20 are constants in the code. They have no configuration key, so this page is their only home. How long resolver names are kept is the one exception: `PROBECTL_DNSTAP_NAME_DAYS`.
 
-Two failures behave on purpose. If the flow store fails, the route returns HTTP 503 "flow-derived discovery is temporarily unavailable" rather than an empty list that looks like "nothing to suggest"; a failed resolver-name read returns 503 "resolver-name discovery is temporarily unavailable" the same way ([`authoring.go:170-172`](../internal/control/authoring.go), [`authoring_test.go:285-297`](../internal/control/authoring_test.go)). Incident targets that are aggregate outage scopes (an [ASN](glossary.md#asn), a country or a region code) are filtered out, but an outage that names a real test endpoint stays eligible ([`incidents.go:224-241`](../internal/store/incidents.go)).
+Two failures behave on purpose. If the flow store fails, the route returns HTTP 503 "flow-derived discovery is temporarily unavailable" rather than an empty list that looks like "nothing to suggest"; a failed resolver-name read returns 503 "resolver-name discovery is temporarily unavailable" the same way ([`authoring.go:170-172`](../internal/control/authoring.go), [`authoring_test.go:285-297`](../internal/control/authoring_test.go)). Incident targets that are aggregate outage scopes (an [ASN](glossary.md#asn), a country or a region code) are filtered out, but an outage that names a real test endpoint stays eligible ([`incidents.go:239-256`](../internal/store/incidents.go)).
 
 The [eBPF](glossary.md#ebpf) service map feeds discovery too, for a caller with
 `topology.read` (`discoverServiceObservations` in [`authoring.go`](../internal/control/authoring.go)).
@@ -160,14 +160,14 @@ The route table is [`v1.go:231-232`](../internal/control/v1.go), and the contrac
 
 ### Audit
 
-Each successful authoring call writes an `ai.author` audit event holding the proposed type and target, not the prompt ([`authoring.go:74-80`](../internal/control/authoring.go)). The event goes into the tenant's tamper-evident audit stream, and the route audit policy marks it a sensitive read ([`audit_policy.go:208`](../internal/control/audit_policy.go), [`audit_policy.go:578`](../internal/control/audit_policy.go)). Discovery is recorded as an operational route ([`audit_policy.go:220`](../internal/control/audit_policy.go), [`audit_policy.go:579`](../internal/control/audit_policy.go)). The write happens only when the control plane has a database pool ([`authoring.go:74`](../internal/control/authoring.go)). If the write fails, the control plane logs a warning and still returns the proposal ([`authoring.go:77-79`](../internal/control/authoring.go)).
+Each successful authoring call writes an `ai.author` audit event holding the proposed type and target, not the prompt ([`authoring.go:74-80`](../internal/control/authoring.go)). The event goes into the tenant's tamper-evident audit stream, and the route audit policy marks it a sensitive read ([`audit_policy.go:226`](../internal/control/audit_policy.go), [`audit_policy.go:597`](../internal/control/audit_policy.go)). Discovery is recorded as an operational route ([`audit_policy.go:238`](../internal/control/audit_policy.go), [`audit_policy.go:598`](../internal/control/audit_policy.go)). The write happens only when the control plane has a database pool ([`authoring.go:74`](../internal/control/authoring.go)). If the write fails, the control plane logs a warning and still returns the proposal ([`authoring.go:77-79`](../internal/control/authoring.go)).
 
 ### Surfaces
 
 | Surface | How it works |
 | --- | --- |
 | Targets page | An "Author with AI" box (describe, then "Propose a test", then "Create test") and a "Suggested to monitor" list (each with an "Add" button named after its target, such as "Add example.com"). An authored proposal also offers "View as YAML" (YAML Ain't Markup Language) to review the exact configuration before you create it ([`AuthoringPanel.tsx:138`](../web/src/routes/AuthoringPanel.tsx)). Creation sends the proposal's name, type, target, interval, timeout, enabled state and parameters unchanged, apart from the private-target opt-in below ([`authoring.ts:60-70`](../web/src/api/authoring.ts)). Without `test.write` the panel shows a read-only message ([`AuthoringPanel.tsx:158-258`](../web/src/routes/AuthoringPanel.tsx)). |
-| CLI | `probectl ai author` and `probectl ai discover` call the two routes ([`surfaces.go:138-141`](../internal/cli/surfaces.go)). Neither creates a test. |
+| CLI | `probectl ai author` and `probectl ai discover` call the two routes ([`surfaces.go:140-143`](../internal/cli/surfaces.go)). Neither creates a test. |
 
 ### Private and loopback targets
 
@@ -177,7 +177,7 @@ A proposal can name a private or loopback address. Creating a test against one n
 2. The operator ticks the checkbox for that one proposal, which the page shows when the target looks like an address inside a network. It starts unticked, the button stays off until then, and the page deletes any `allow_private_targets` the proposal carried ([`AuthoringPanel.tsx:76-80`](../web/src/routes/AuthoringPanel.tsx)).
 3. The receiving agent sets `test_sync.allow_private_targets: true` ([`config.go:99-102`](../internal/agent/config.go)).
 
-The control plane enforces the permission again when the test is created (`guardAllowPrivate`, [`v1.go:692`](../internal/control/v1.go), called at [`v1.go:600`](../internal/control/v1.go) and [`v1.go:656`](../internal/control/v1.go)).
+The control plane enforces the permission again when the test is created (`guardAllowPrivate`, [`v1.go:691`](../internal/control/v1.go), called at [`v1.go:590`](../internal/control/v1.go) and [`v1.go:655`](../internal/control/v1.go)).
 
 ## Worked example
 

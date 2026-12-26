@@ -123,7 +123,7 @@ The tenant is never read from a request body. It comes from a credential the
 | Caller | Where the tenant comes from | Code |
 | --- | --- | --- |
 | Agent ([gRPC](glossary.md#grpc), a remote procedure call protocol) | The [SPIFFE](glossary.md#spiffe) (Secure Production Identity Framework for Everyone) URI in the client certificate, `spiffe://<domain>/tenant/<id>/<plane>/<agent>`. The channel is [mTLS](glossary.md#mtls) (mutual Transport Layer Security), the trust domain is pinned, and every call re-checks expiry and the revocation list. | [`spiffe.go:61-134`](../internal/crypto/spiffe.go), [`peer.go:44-117`](../internal/agenttransport/peer.go) |
-| Human or token on the [API](glossary.md#api) (application programming interface) | The authenticated `Principal.TenantID`; a handler asks `principalTenant`, and the tenant boundary is enforced before permissions. | [`auth.go:103-104`](../internal/auth/auth.go), [`control/auth.go:619-631`](../internal/control/auth.go) |
+| Human or token on the [API](glossary.md#api) (application programming interface) | The authenticated `Principal.TenantID`; a handler asks `principalTenant`, and the tenant boundary is enforced before permissions. | [`auth.go:103-104`](../internal/auth/auth.go), [`control/auth.go:634-646`](../internal/control/auth.go) |
 | Bus record | The record key, set by the control plane from the certificate. On a tenant lane the lane itself names the tenant and overwrites a payload that disagrees. | [`tenantverify.go:385-429`](../internal/pipeline/tenantverify.go) |
 
 An agent's own payload fields are untrusted: the agent service comments say
@@ -471,7 +471,7 @@ A quarantined tenant is refused by the router, not by handlers: `InTenant`
 checks the registry first ([`tenancy.go:181`](../internal/tenancy/tenancy.go),
 [`quarantine.go:187`](../internal/tenancy/quarantine.go)), so every path fails
 closed for that tenant alone. The API answers `503` with code
-`tenant_quarantined` ([`errors.go:150`](../internal/control/errors.go)). The
+`tenant_quarantined` ([`errors.go:181`](../internal/control/errors.go)). The
 [alert](glossary.md#alert) `ProbectlTenantQuarantined` fires on the gauge
 `probectl_tenant_quarantined{reason}`
 ([`prometheusrule.yaml:186`](../deploy/helm/probectl/templates/prometheusrule.yaml)),

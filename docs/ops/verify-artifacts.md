@@ -67,7 +67,7 @@ license tool `probectl-license` is on that list and in the air-gap bundle. Its
 presence supplies local `verify` and `inspect`; no private signing key ships.
 
 `checksums.txt` is written at build time from `probectl*` and
-`terraform-provider-probectl_*` in `dist/` (line 175). The SBOM, packages,
+`terraform-provider-probectl_*` in `dist/` (line 190). The SBOM, packages,
 charts and bundles are produced later, so `checksums.txt` does not list them;
 their `.sig` and `.pem` files are their only proof.
 

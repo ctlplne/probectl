@@ -17,22 +17,22 @@ language model
 ([`buildModel`](../internal/control/ai.go) returns the built-in engine when the
 provider is `builtin`, lines 248 to 250). The assistant never acts: it
 explains, and through MCP it can at most file a human-gated proposal that a
-person approves ([`tools.go`](../internal/ai/mcp/tools.go) lines 218 to 220).
+person approves ([`tools.go`](../internal/ai/mcp/tools.go) lines 220 to 222).
 
 One question takes this path ([`rca.go`](../internal/ai/rca.go) `Analyze`,
-lines 195 to 366):
+lines 203 to 374):
 
 1. **Tenant first.** `Analyze` refuses a caller with no tenant. The tenant
    comes from the authenticated principal, never from the question.
 2. **Plan.** Probectl code, not a model, turns the question into typed
-   read queries (lines 208 to 210).
+   read queries (lines 216 to 218).
 3. **Gather, then check permission.** Each read goes through the shared query
    engine, which checks the tenant, then [RBAC](glossary.md#rbac-and-abac)
    (role-based access control), then the tenant's
    [ABAC](glossary.md#rbac-and-abac) (attribute-based access control) deny
    rules ([`engine.go`](../internal/ai/engine.go) lines 93 to 112). A plane the
    caller may not read is skipped and recorded as blocked. A plane with no
-   configured source is recorded as skipped (`rca.go` lines 230 to 237).
+   configured source is recorded as skipped (`rca.go` lines 238 to 245).
 4. **Check egress.** A loopback or built-in model needs no check. A remote model
    needs the tenant's consent first
    ([`egress.go`](../internal/ai/egress.go) lines 122 to 165).
@@ -42,7 +42,7 @@ lines 195 to 366):
 6. **Ground.** Probectl drops any finding whose citation does not resolve.
    It replaces a root cause that cites nothing real, or cites evidence that
    does not mention the claim, with a fallback and sets confidence to `low`
-   (`rca.go` lines 296 to 332).
+   (`rca.go` lines 304 to 340).
 
 [AI root cause](ai-rca.md) explains each step. [AI query](ai-query.md#two-level-scoping-tenant-first-then-rbac)
 explains the tenant-then-RBAC check.
@@ -63,12 +63,12 @@ An **adapter** is the code that talks to one kind of model. You choose it with
 | `anthropic` | The Anthropic Messages API. | `/v1/messages` | `x-api-key` when `PROBECTL_AI_MODEL_TOKEN` is set |
 
 The wire paths and headers are in
-[`model_http.go`](../internal/ai/model_http.go) lines 325, 352 to 355, 368, 411 to 415
-and 423, and the adapter kinds in lines 30 to 36. There is no `vllm`
+[`model_http.go`](../internal/ai/model_http.go) lines 340, 367 to 370, 383, 426 to 430
+and 438, and the adapter kinds in lines 30 to 36. There is no `vllm`
 provider: you point the `openai` adapter at your vLLM server.
 The adapter builds each request URL by joining the endpoint and the wire path,
 so the endpoint is the base URL, for example `http://127.0.0.1:11434`
-(`model_http.go` lines 325, 368 and 423).
+(`model_http.go` lines 340, 383 and 438).
 
 The built-in engine ranks the evidence, names the top-ranked signal as the
 probable cause and cites the rest. With no evidence it returns insufficient
@@ -116,7 +116,7 @@ curl -sS --cacert ./certs/ca.crt -H 'Content-Type: application/json' \
 ```
 
 What happens inside ([`ai.go`](../internal/control/ai.go) `handleAIAsk`, lines
-395 to 522):
+402 to 529):
 
 1. The handler decodes the body. The body has `question` (required) and two
    optional fields: `subject`, an object of string pairs that focuses the
@@ -125,11 +125,11 @@ What happens inside ([`ai.go`](../internal/control/ai.go) `handleAIAsk`, lines
 2. It refuses a request with no authenticated tenant (`401`), a question that is
    empty or longer than 2,000 characters, a `subject` key named `tenant`,
    `tenant_id` or `evidence_id`, and a `range` whose start is after its end
-   (each `422`, lines 396 to 419; the status mapping is in
-   [`errors.go`](../internal/control/errors.go) lines 46 to 47).
+   (each `422`, lines 403 to 426; the status mapping is in
+   [`errors.go`](../internal/control/errors.go) lines 49 to 50).
 3. It runs the pipeline above, then writes an `ai.ask` audit record. When that
    record cannot be saved, no answer is given (`503`,
-   [`ai.go`](../internal/control/ai.go) lines 486 to 491).
+   [`ai.go`](../internal/control/ai.go) lines 493 to 498).
 
 You also have a command-line path. `probectl ai ask "What is wrong right now?"` prints
 the answer as text: what it says, what that rests on and how sure it is. With `--body` you send the
@@ -155,7 +155,7 @@ What you should see for a request body: a JSON document, the `Answer` type
 ([`rca.go`](../internal/ai/rca.go) lines 33 to 61). On a fresh install with
 no producers there is no evidence to cite. The root cause is then
 `Insufficient evidence: no signals were found for this question within your scope.`
-and `insufficient_evidence` is `true` (`rca.go` lines 442 to 445). Attach a
+and `insufficient_evidence` is `true` (`rca.go` lines 450 to 453). Attach a
 [sensor](glossary.md#sensor) first ([Getting started](getting-started.md)).
 
 Every status the endpoint can return, with its cause, is in
@@ -168,9 +168,9 @@ Read `root_cause` first, then `confidence`, then the `findings` and the
 [AI root cause: API](ai-rca.md#api).
 
 When `insufficient_evidence` is `true`, the answer lowers confidence to `low`,
-discards the model's headline and writes its own (`rca.go` lines 321 to 327). A
+discards the model's headline and writes its own (`rca.go` lines 329 to 335). A
 rejected headline gets a fallback sentence, and the grounded findings stand
-on their own (lines 328 to 332 and 432 to 438).
+on their own (lines 336 to 340 and 440 to 446).
 
 When `degraded` is `true`, the root cause starts with a partial-result banner
 ([`model_resilient.go`](../internal/ai/model_resilient.go) lines 139 to 161).
@@ -212,7 +212,7 @@ and Azure OpenAI.
 
 What happens inside: the adapter posts the system prompt and the question with
 the gathered evidence to the model's chat endpoint
-([`model_http.go`](../internal/ai/model_http.go) lines 302 to 325). The model
+([`model_http.go`](../internal/ai/model_http.go) lines 315 to 340). The model
 returns a structured answer. The pipeline's
 [citation check](ai-rca.md#step-4-citation-integrity) then checks every
 citation, so the model proposes prose and probectl enforces the grounding.
@@ -251,7 +251,7 @@ Until both are in place, a remote call is refused and nothing is sent. The
 answer is a `403` that says where to allow it. When a call is allowed, the control plane first appends
 `ai.remote_egress` to the tenant's [tamper-evident](ai-egress.md#the-three-gates)
 audit stream, before it dispatches ([`rca.go`](../internal/ai/rca.go) lines
-276 to 282). The row records the endpoint, the model, the evidence count and
+284 to 290). The row records the endpoint, the model, the evidence count and
 the data categories, never the content
 ([`ai.go`](../internal/control/ai.go) lines 234 to 241). A refused call appends
 `ai.remote_egress_denied` (lines 208 to 212). The call then carries the
@@ -276,7 +276,7 @@ Your app then sees up to 140 tools. Most of them read. Some change probectl's ow
 settings, such as a tag, and need the same permission as in the web console. None
 changes your network: `propose_remediation` only files a suggestion that a person
 approves in the web console
-([`tools.go`](../internal/ai/mcp/tools.go) lines 109 to 218). [MCP server](mcp.md#tools-initial-catalog)
+([`tools.go`](../internal/ai/mcp/tools.go) lines 110 to 220). [MCP server](mcp.md#tools-initial-catalog)
 lists every tool with what it needs.
 
 **On the [trial](getting-started.md)** there is nothing to mint. Add this to your AI app's
@@ -324,12 +324,12 @@ the app and the tools appear.
 ## What the assistant does not do
 
 - **It does not act.** It explains. The only write path is a proposal that a
-  person approves (`tools.go` lines 218 to 220).
+  person approves (`tools.go` lines 220 to 222).
 - **It does not read across tenants.** The tenant comes from the principal, and
-  a `subject` may not name one (`ai.go` lines 402 to 406).
+  a `subject` may not name one (`ai.go` lines 409 to 413).
 - **It does not send data without both decisions.** Step 4 describes them.
 - **It does not store answers unless you opt in.** `PROBECTL_AI_PERSIST_ANSWERS`
-  turns persistence on ([Configuration](configuration.md#ai-assistant)) (`config.go` line 1502, `ai.go` lines 505 to 507).
+  turns persistence on ([Configuration](configuration.md#ai-assistant)) (`config.go` line 1502, `ai.go` lines 512 to 514).
 - **It does not show an ungrounded claim.** Step 2 describes the replacement.
 
 ## See also

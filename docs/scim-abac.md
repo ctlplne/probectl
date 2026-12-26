@@ -51,7 +51,7 @@ fills the rate-limit map ([`scim.go`](../internal/control/scim.go) lines 126-135
 test `TestSCIMRateLimitNotResetByUnknownTokensAUTHZ08`). The bucket is per
 tenant, not per token: two tokens in one tenant share it. It lives in the memory
 of one [control plane](glossary.md#control-plane) replica ([`rumapi.go`](../internal/control/rumapi.go) lines
-399-424; [`server.go`](../internal/control/server.go) line 596), so each replica
+399-424; [`server.go`](../internal/control/server.go) line 598), so each replica
 keeps its own count and the effective limit is the configured rate per tenant
 per replica.
 
@@ -151,7 +151,7 @@ token once:
 | Console | **Admin & Settings → Identity & access → Directory sync (SCIM)** | Needs `directory.write`; the optional expiry field uses your browser's local time zone. The roles field starts at Viewer and Editor. |
 | API | `POST /v1/directory/scim-tokens` with `{"name":"okta","roles":["viewer","editor"],"expires_at":"2027-01-01T00:00:00Z"}` | `roles` and `expires_at` are optional. `expires_at` must be a future RFC3339 timestamp, and `roles` must name roles that exist. Returns `id`, `name`, `token`, and the expiry when set. Writes audit event `directory.scim_token_create`. |
 | Control-plane command | `probectl-control scim-token --tenant <tenant-uuid> --name okta --roles viewer,editor --expires-at 2027-01-01T00:00:00Z` | `--roles` and `--expires-at` are optional. Prints only the token to standard output; structured logs go to standard error. Default tenant is the default tenant id. The token and its tenant/provider audit receipts commit in one database transaction; any audit error rolls back the mint ([`scim.go`](../cmd/probectl-control/scim.go)). |
-| CLI | `probectl scim create-token`, `probectl scim tokens`, `probectl scim revoke-token <id>` | Calls the same `/v1` routes ([`surfaces.go`](../internal/cli/surfaces.go) lines 654-658). |
+| CLI | `probectl scim create-token`, `probectl scim tokens`, `probectl scim revoke-token <id>` | Calls the same `/v1` routes ([`surfaces.go`](../internal/cli/surfaces.go) lines 661-665). |
 
 `GET /v1/directory/scim-tokens` lists metadata only: `id`, `tenant_id`,
 `name`, `created_at`, `last_used_at`, `revoked_at`, and optional `expires_at` and `roles`. It never returns the
@@ -184,7 +184,7 @@ token="$(probectl-control scim-token --tenant "$PROBECTL_TENANT" --name okta)" |
 
 The API token is 64 hex characters (32 bytes). The command-line token is 32 hex
 characters (16 bytes) ([`manager.go`](../internal/auth/manager.go) lines
-291-297). Both are random, and the server stores an unkeyed SHA-256 of them.
+296-302). Both are random, and the server stores an unkeyed SHA-256 of them.
 
 The API and control-plane command accept an optional future `expires_at` that
 the server enforces ([`0120_scim_token_expiry.sql`](../migrations/0120_scim_token_expiry.sql)).
@@ -196,7 +196,7 @@ A token created without an expiry lives until you revoke it.
 The SCIM routes share the control plane listener with `/v1`, so the [TLS](glossary.md#tls) rule for
 that listener ([G7-12](guardrails.md#g7-12--tls-everywhere-fail-closed)) covers
 them. Twelve routes are mounted in
-[`server.go`](../internal/control/server.go) lines 763-774. They are not in
+[`server.go`](../internal/control/server.go) lines 766-777. They are not in
 the OpenAPI document, which covers `/v1` only. Responses use the media type
 `application/scim+json`.
 
@@ -403,11 +403,11 @@ Other doors close too, independent of step 2:
 
 - A bearer token (API or MCP) of a user whose status is not `active` is
   rejected as unauthenticated, even if the token row is still live
-  ([`auth.go`](../internal/control/auth.go) lines 521-528;
-  [`mcp.go`](../internal/control/mcp.go) lines 725-731).
+  ([`auth.go`](../internal/control/auth.go) lines 536-543;
+  [`mcp.go`](../internal/control/mcp.go) lines 682-688).
 - An OIDC login by a user whose status is not `active` returns `401` "account
   is not active" and mints no session
-  ([`auth.go`](../internal/control/auth.go) lines 969-976).
+  ([`auth.go`](../internal/control/auth.go) lines 984-991).
 - A `DELETE` also removes the user's sessions and MCP tokens through foreign
   keys with `ON DELETE CASCADE` ([`0060`](../migrations/0060_session_idle_rotation.sql)
   lines 23-37; [`0016`](../migrations/0016_mcp_tokens.sql) line 12).
@@ -419,7 +419,7 @@ the user stays inactive. Deleted sessions stay deleted and revoked MCP tokens
 stay revoked. The user logs in again through the IdP. Starting that login drops a
 dead session cookie from the browser. A live predecessor cookie is kept, so two
 concurrent callbacks still create exactly one successor
-([`auth.go`](../internal/control/auth.go) lines 724-736).
+([`auth.go`](../internal/control/auth.go) lines 739-751).
 
 **What deprovision does not touch.** SCIM tokens belong to the tenant, not to a
 user, so they stay valid. User-owned credentials are sessions and MCP tokens.
@@ -452,7 +452,7 @@ door. A stronger inner grant never overrides the outer boundary. A nil caller
 is never authorized.
 
 The route-edge check passes no resource
-([`auth.go`](../internal/control/auth.go) lines 631-669). A policy that names a
+([`auth.go`](../internal/control/auth.go) lines 646-684). A policy that names a
 resource attribute with a non-empty value cannot match there. It applies only
 on paths where the handler supplies that attribute (see
 [Resource attributes](#resource-attributes)).
@@ -497,7 +497,7 @@ Two consequences you should know:
 
 The caller's attributes are the user's `attributes` map (today only
 `department`, set over SCIM) plus a derived `mfa`. The server reloads them on
-every request ([`auth.go`](../internal/control/auth.go) lines 569-607), so a
+every request ([`auth.go`](../internal/control/auth.go) lines 584-622), so a
 `department` change takes effect on the user's next request. The server
 assigns `mfa` last, from the principal's `MFASatisfied` flag (the live
 authentication state): `"true"` or `"false"`. A SCIM
@@ -551,8 +551,8 @@ tenant-derived site and virtual routing and forwarding ([VRF](glossary.md#vrf)) 
 **Scoped grants.** `GET /v1/me` keeps `permissions` tenant-wide. A separate
 `has_scoped_grants` flag says the caller holds a valid org, team or project
 grant. It exposes no branch ids and widens nothing
-([`auth.go`](../internal/control/auth.go) line 1129;
-[`auth.go`](../internal/auth/auth.go) lines 136-146). The console shows
+([`auth.go`](../internal/control/auth.go) line 1169;
+[`auth.go`](../internal/auth/auth.go) lines 138-148). The console shows
 **Scoped access** when those grants come with only read permissions
 ([`authority.ts`](../web/src/shell/authority.ts) lines 53-61).
 
@@ -642,8 +642,8 @@ lines 100-141).
 
 Both permissions are honored tenant-wide only. The directory routes use the
 tenant-wide check, so a role delegated to one org, team or project never
-satisfies them ([`server.go`](../internal/control/server.go) lines 785-792;
-`Principal.Has` in [`auth.go`](../internal/auth/auth.go) lines 148-161).
+satisfies them ([`server.go`](../internal/control/server.go) lines 788-795;
+`Principal.Has` in [`auth.go`](../internal/auth/auth.go) lines 150-163).
 
 The console's cards for people, sign-in, directory sync and access rules are
 readable with `directory.read`. Their write controls need `directory.write`:
@@ -708,7 +708,7 @@ A user created on demand at first login (JIT, an account created at first sign-i
 roles. That path runs only under the `single` auth profile or with the tenant's
 own identity provider (IdP). Otherwise login returns `403` "identity is not
 provisioned in this tenant" ([`auth.go`](../internal/control/auth.go) lines
-886-898 and 948-954). See [Self-hosted identity provider](auth/self-hosted-idp.md).
+901-913 and 963-969). See [Self-hosted identity provider](auth/self-hosted-idp.md).
 
 ## One running example
 
@@ -783,7 +783,7 @@ probectl abac create --body '{"name":"no-contractor-write","effect":"deny","perm
 ```
 
 The route and JSON are in the OpenAPI document and
-[`surfaces.go`](../internal/cli/surfaces.go) lines 128-132. The exact `--body`
+[`surfaces.go`](../internal/cli/surfaces.go) lines 130-134. The exact `--body`
 flag spelling was not run. The decision order is asserted by
 `TestEvaluatePriorityAndTies` and `TestAuthorizeMatrix` (cases include
 `contractor_blocked_by_ABAC`, `admin_denied_cross-tenant_resource` and

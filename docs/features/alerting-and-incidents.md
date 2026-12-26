@@ -40,7 +40,7 @@ other planes ──────────────────────�
                                                                              └─► connectors, SIEM
 ```
 
-An [alert](../glossary.md#alert) is one firing series of a rule. Each change to firing or resolved goes to the correlator as a signal ([`engine.go`](../../internal/alert/engine.go) lines 237-240 and 355-356; [`incidents.go`](../../internal/control/incidents.go) line 407). A signal is a generic envelope with a plane, a kind and a target or prefix ([`incident.go`](../../internal/incident/incident.go) line 91). Alerts and other plane detectors (threat, device syslog, path change, DDoS source and more) feed the correlator, for example [`threatintel.go`](../../internal/control/threatintel.go) line 161 and [`path_changes.go`](../../internal/control/path_changes.go) line 390. [Incident evidence](../incident-evidence.md#incident-timeline-and-correlation) describes the timeline.
+An [alert](../glossary.md#alert) is one firing series of a rule. Each change to firing or resolved goes to the correlator as a signal ([`engine.go`](../../internal/alert/engine.go) lines 239-242 and 367-368; [`incidents.go`](../../internal/control/incidents.go) line 407). A signal is a generic envelope with a plane, a kind and a target or prefix ([`incident.go`](../../internal/incident/incident.go) line 91). Alerts and other plane detectors (threat, device syslog, path change, DDoS source and more) feed the correlator, for example [`threatintel.go`](../../internal/control/threatintel.go) line 161 and [`path_changes.go`](../../internal/control/path_changes.go) line 390. [Incident evidence](../incident-evidence.md#incident-timeline-and-correlation) describes the timeline.
 
 ## Alerting
 
@@ -56,18 +56,18 @@ Rules are stored in [Postgres](../glossary.md#postgres). What is firing is recom
 
 Two operator actions differ on purpose:
 
-- **Silence** stops both notifications and the incident signal for a series until a deadline, while the series stays listed as firing ([`active.go`](../../internal/alert/active.go) lines 20-22; [`engine.go`](../../internal/alert/engine.go) lines 942-949). [Alerting](../alerting.md#semantics-the-operator-contract) holds the limits and renotify behaviour.
+- **Silence** stops both notifications and the incident signal for a series until a deadline, while the series stays listed as firing ([`active.go`](../../internal/alert/active.go) lines 20-22; [`engine.go`](../../internal/alert/engine.go) lines 982-989). [Alerting](../alerting.md#semantics-the-operator-contract) holds the limits and renotify behaviour.
 - **Acknowledge** records who owns the alert. It changes nothing about evaluation or delivery ([`active.go`](../../internal/alert/active.go) line 23).
 
 Operator state persists across a control-plane restart. [Alerting](../alerting.md#semantics-the-operator-contract) explains how.
 
-Rules have two delivery channels: a signed webhook ([HTTPS](../glossary.md#tls), [HTTP](../glossary.md#http) over [TLS](../glossary.md#tls)) and email over a Simple Mail Transfer Protocol (SMTP) session secured with Transport Layer Security ([TLS](../glossary.md#tls)). With no SMTP address configured, a rule's email notification is skipped with a logged warning ([`alerteval.go`](../../internal/control/alerteval.go) line 279; [`notifier.go`](../../internal/alert/notifier.go) lines 56-60). [Alerting](../alerting.md) holds the signature and TLS details. Other built-in but unserved edges stay in the [limitations table](../limitations.md#built-not-yet-served-edges). Paging, chat and ticketing connectors (PagerDuty, Opsgenie, Slack, Teams, ServiceNow, Jira) belong to the incident, not to a rule ([On-call and ITSM](../oncall-itsm.md#connectors)).
+Rules have two delivery channels: a signed webhook ([HTTPS](../glossary.md#tls), [HTTP](../glossary.md#http) over [TLS](../glossary.md#tls)) and email over a Simple Mail Transfer Protocol (SMTP) session secured with Transport Layer Security ([TLS](../glossary.md#tls)). With no SMTP address configured, a rule's email notification is skipped with a logged warning ([`alerteval.go`](../../internal/control/alerteval.go) line 279; [`notifier.go`](../../internal/alert/notifier.go) lines 65-69). [Alerting](../alerting.md) holds the signature and TLS details. Other built-in but unserved edges stay in the [limitations table](../limitations.md#built-not-yet-served-edges). Paging, chat and ticketing connectors (PagerDuty, Opsgenie, Slack, Teams, ServiceNow, Jira) belong to the incident, not to a rule ([On-call and ITSM](../oncall-itsm.md#connectors)).
 
 The preview extensions of alerting have their own sections in [Alerting](../alerting.md): [trap rules](../alerting.md#trap-rules), [seasonal baselines](../alerting.md#seasonal-baselines-preview), [saved Explorer query alerts](../alerting.md#saved-explorer-query-alerts-preview) and [notification dependency configuration](../alerting.md#notification-dependency-configuration-preview).
 
 ### Path-error alerts (preview)
 
-A path-error alert fires when an original interface error or discard counter climbs on a current owned path. You bind a rule to one owned test, one canonical interface and one counter category. An untrained, missing, stale, reset or unauthorized source holds the episode and never counts as a healthy zero. The routes are `POST /v1/alerts` with a `path_health_source` field, and `GET|PUT|DELETE /v1/alerts/rules/{id}/path-health-source` ([`v1.go`](../../internal/control/v1.go) lines 377-379; [`alerts.go`](../../internal/control/alerts.go) line 69). The command-line interface (CLI) verbs are `probectl alert path-health-source`, `path-health-source-set` and `path-health-source-clear` ([`surfaces.go`](../../internal/cli/surfaces.go) lines 159-161). The native tools are `alert_path_health_create`, `_get`, `_set` and `_clear` ([`alert_path_health.go`](../../internal/ai/mcp/alert_path_health.go) line 82). Physical-sender, native, lifecycle and exact-main qualification remain open.
+A path-error alert fires when an original interface error or discard counter climbs on a current owned path. You bind a rule to one owned test, one canonical interface and one counter category. An untrained, missing, stale, reset or unauthorized source holds the episode and never counts as a healthy zero. The routes are `POST /v1/alerts` with a `path_health_source` field, and `GET|PUT|DELETE /v1/alerts/rules/{id}/path-health-source` ([`v1.go`](../../internal/control/v1.go) lines 378-380; [`alerts.go`](../../internal/control/alerts.go) line 69). The command-line interface (CLI) verbs are `probectl alert path-health-source`, `path-health-source-set` and `path-health-source-clear` ([`surfaces.go`](../../internal/cli/surfaces.go) lines 161-163). The native tools are `alert_path_health_create`, `_get`, `_set` and `_clear` ([`alert_path_health.go`](../../internal/ai/mcp/alert_path_health.go) line 82). Physical-sender, native, lifecycle and exact-main qualification remain open.
 
 ## Incidents
 
@@ -86,11 +86,11 @@ The bus delivers events at least once, and the [BGP](../glossary.md#bgp) analyze
 
 ### The incident room
 
-The web **Incidents** view lists what is open and matters. Choosing one opens it on a page of its own, which starts with what happened, for how long, and a link to the traffic behind it. Below that is one workbench for the incident. It groups what was seen by where it was measured: tests and paths, routing ([BGP](../glossary.md#bgp)), traffic, devices, and servers and laptops (which includes [eBPF](../glossary.md#ebpf) host and Layer 7 ([L7](../glossary.md#l4-and-l7)) data), plus "everything else" and a changes lane ([`IncidentRoom.tsx`](../../web/src/routes/IncidentRoom.tsx) lines 78 and 245-247; [`messages.ts`](../../web/src/i18n/messages.ts) lines 1603-1608). Each finding names the agent that measured it. One line names the groups that recorded nothing: that can be a gap in what you measure, and is never shown as "zero" or "healthy" ([`incidents.test.tsx`](../../web/src/test/incidents.test.tsx) line 100). BGP is Border Gateway Protocol routing, and eBPF is the extended Berkeley Packet Filter.
+The web **Incidents** view lists what is open and matters. Choosing one opens it on a page of its own, which starts with what happened, for how long, and a link to the traffic behind it. Below that is one workbench for the incident. It groups what was seen by where it was measured: tests and paths, routing ([BGP](../glossary.md#bgp)), traffic, devices, and servers and laptops (which includes [eBPF](../glossary.md#ebpf) host and Layer 7 ([L7](../glossary.md#l4-and-l7)) data), plus "everything else" and a changes lane ([`IncidentRoom.tsx`](../../web/src/routes/IncidentRoom.tsx) lines 81 and 250-252; [`messages.ts`](../../web/src/i18n/messages.ts) lines 1696-1701). Each finding names the agent that measured it. One line names the groups that recorded nothing: that can be a gap in what you measure, and is never shown as "zero" or "healthy" ([`incidents.test.tsx`](../../web/src/test/incidents.test.tsx) line 100). BGP is Border Gateway Protocol routing, and eBPF is the extended Berkeley Packet Filter.
 
 One incident read is bounded, and `signal_count`, `signals_truncated` and `signals_limit` say when the evidence list was cut ([Incident evidence](../incident-evidence.md)). Compare them before you conclude that coverage is whole.
 
-The room's **Explain this incident** action asks the AI for a cited explanation of what you are looking at ([`ExplainView.tsx`](../../web/src/routes/ExplainView.tsx) lines 82-115; [`IncidentRoom.tsx`](../../web/src/routes/IncidentRoom.tsx) line 560). It calls the AI ask route and needs the `ai.query` permission ([`v1.go`](../../internal/control/v1.go) line 215). The server-built question from the incident's target or prefix belongs to the evidence export and share creation ([`incidentevidence.go`](../../internal/control/incidentevidence.go) lines 71-71; [`incidentshare.go`](../../internal/control/incidentshare.go) line 112). [AI root-cause analysis](../ai-rca.md) describes the pipeline and its citations.
+The room's **Explain this incident** action asks the AI for a cited explanation of what you are looking at ([`ExplainView.tsx`](../../web/src/routes/ExplainView.tsx) lines 82-115; [`IncidentRoom.tsx`](../../web/src/routes/IncidentRoom.tsx) line 598). It calls the AI ask route and needs the `ai.query` permission ([`v1.go`](../../internal/control/v1.go) line 215). The server-built question from the incident's target or prefix belongs to the evidence export and share creation ([`incidentevidence.go`](../../internal/control/incidentevidence.go) lines 71-71; [`incidentshare.go`](../../internal/control/incidentshare.go) line 112). [AI root-cause analysis](../ai-rca.md) describes the pipeline and its citations.
 
 ### What the RCA reads
 
@@ -100,7 +100,7 @@ The incident RCA and the incident's change list are two different readers of two
 - **Changes, in the RCA.** The RCA's changes source keeps a change only when it matches the incident subject, a yes/no test (`change.Relevant`, [`change.go`](../../internal/control/change.go) line 457). With no subject at all, every recent change is context.
 - **Changes, in the API.** `GET /v1/incidents/{id}/changes` returns a scored ranking, not a yes/no filter (`CandidatesForIdentity`, [`change.go`](../../internal/control/change.go) line 206). [Change intelligence](../change-intel.md) explains the scoring.
 
-Change events are evidence for correlation and RCA. The change ingest route never starts automatic remediation ([`openapi.json`](../../internal/control/openapi.json) line 1314). Path-change detection is separate: it does raise incident signals ([`path_changes.go`](../../internal/control/path_changes.go) line 390).
+Change events are evidence for correlation and RCA. The change ingest route never starts automatic remediation ([`openapi.json`](../../internal/control/openapi.json) line 1338). Path-change detection is separate: it does raise incident signals ([`path_changes.go`](../../internal/control/path_changes.go) line 390).
 
 ### Journal and shared snapshots
 
@@ -131,7 +131,7 @@ Detection is a signal, never an [IPS](../glossary.md#ips) (intrusion prevention 
 | Read or append the journal | `GET`, `POST /v1/incidents/{id}/journal` | `incident.read`, `incident.write` | [Incident evidence](../incident-evidence.md) (planned home; kept here for now) |
 | Create, replay or revoke a cited share | `POST /v1/incidents/{id}/shares`, `GET` or `DELETE /v1/incident-shares/{id}` | `incident.read` (and `ai.query` to create); `incident.write` to revoke | [Incident evidence](../incident-evidence.md) |
 
-Routes and permissions come from [`v1.go`](../../internal/control/v1.go) lines 68-82 and 352-388. The CLI mirrors them as `probectl alert ...` and `probectl incident ...` ([Configuration](../configuration.md)).
+Routes and permissions come from [`v1.go`](../../internal/control/v1.go) lines 68-82 and 352-389. The CLI mirrors them as `probectl alert ...` and `probectl incident ...` ([Configuration](../configuration.md)).
 
 ## A first incident drill
 
@@ -150,7 +150,7 @@ probectl --json incident journal <id>
 - `incident changes` returns the scored ranking from the changes route above.
 - `journal-append` writes the note and records the audit event. `journal` reads it back oldest first.
 
-The verbs come from [`incident.go`](../../internal/cli/incident.go) line 59 and [`surfaces.go`](../../internal/cli/surfaces.go) lines 462-463.
+The verbs come from [`incident.go`](../../internal/cli/incident.go) line 59 and [`surfaces.go`](../../internal/cli/surfaces.go) lines 465-466.
 
 ## Limits
 

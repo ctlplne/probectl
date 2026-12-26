@@ -18,12 +18,12 @@ authenticates whoever presents it. The
 and the user's attributes ([`Principal`](../../internal/auth/auth.go), line 103).
 The tenant comes from the credential. A bearer token whose tenant differs from
 an `X-Probectl-Tenant` header is refused
-([`auth.go:507`](../../internal/control/auth.go)). If the control plane cannot
+([`auth.go:525`](../../internal/control/auth.go)). If the control plane cannot
 load the user's attributes, it returns no principal and the request fails as
-unauthenticated ([`auth.go:550-567`](../../internal/control/auth.go)).
+unauthenticated ([`auth.go:565-582`](../../internal/control/auth.go)).
 
 A protected route then runs these checks in order
-([`requirePermissionMode`](../../internal/control/auth.go), line 642, and
+([`requirePermissionMode`](../../internal/control/auth.go), line 657, and
 [`Decide`](../../internal/auth/abac.go), line 144). The first refusal ends the
 request.
 
@@ -37,7 +37,7 @@ credential → principal (one tenant, permissions, attributes)       no principa
   → the handler runs
 ```
 
-Steps 1 and 2 are at [`auth.go:651-660`](../../internal/control/auth.go), and
+Steps 1 and 2 are at [`auth.go:666-675`](../../internal/control/auth.go), and
 [`tenantstatus.go:169-173`](../../internal/control/tenantstatus.go) lists the refused states.
 Steps 3 to 5 are in [`Decide`](../../internal/auth/abac.go) (lines 144-165), and
 [`authorize`](../../internal/control/abac.go) (line 271) maps each refusal to
@@ -74,11 +74,11 @@ scoped by tenant isolation enforced at the storage layer ([RLS](../glossary.md#r
 
 Every login, logout and failed login writes to the tenant's tamper-evident
 audit stream (`auth.login`, `auth.logout`, `auth.login_failed`:
-[`auth.go:979`](../../internal/control/auth.go),
-[`auth.go:1048-1077`](../../internal/control/auth.go),
+[`auth.go:994`](../../internal/control/auth.go),
+[`auth.go:1063-1092`](../../internal/control/auth.go),
 [`audit.go:113`](../../internal/control/audit.go)). So do token, policy,
 directory and identity-settings changes
-([`audit_policy.go:526-592`](../../internal/control/audit_policy.go)).
+([`audit_policy.go:545-611`](../../internal/control/audit_policy.go)).
 No edition gates any of these parts: [`internal/license`](../../internal/license/)
 has no feature entry for SSO, SCIM, RBAC or ABAC, so [Editions](../editions.md)
 does not list them.
@@ -104,22 +104,22 @@ does not list them.
   provider's claim.** The control plane reads the ID token's `amr` and `acr`
   claims and sets one flag ([`oidc.go:173`, `186-230`](../../internal/auth/oidc.go)).
   The flag becomes the `mfa` attribute that ABAC policies can test. A directory
-  value cannot forge it ([`auth.go:600-607`](../../internal/control/auth.go)).
+  value cannot forge it ([`auth.go:615-622`](../../internal/control/auth.go)).
 - **`PROBECTL_REQUIRE_MFA` refuses single-factor callers.** The key is in
   [Configuration](../configuration.md). A bearer token never carries the flag
-  ([`mcp.go:822`](../../internal/control/mcp.go)), so with the key on, every
+  ([`mcp.go:779`](../../internal/control/mcp.go)), so with the key on, every
   `/v1` request that uses a bearer token gets 403, and the MCP listener refuses
-  every token ([`mcp.go:784-786`](../../internal/control/mcp.go)).
+  every token ([`mcp.go:741-743`](../../internal/control/mcp.go)).
 
 ## Where roles come from
 
 A login grants no role. A first-time SSO user is created with no roles where
 first-login provisioning (JIT) is allowed, and is denied every scoped
-resource until someone grants access ([`auth.go:950-959`](../../internal/control/auth.go)).
+resource until someone grants access ([`auth.go:965-974`](../../internal/control/auth.go)).
 JIT is allowed under the `single` deployment profile, or when the login used the
-tenant's own IdP ([`auth.go:888-894`](../../internal/control/auth.go)). The full rule is in [Self-hosted / air-gapped OIDC IdP](../auth/self-hosted-idp.md).
+tenant's own IdP ([`auth.go:903-909`](../../internal/control/auth.go)). The full rule is in [Self-hosted / air-gapped OIDC IdP](../auth/self-hosted-idp.md).
 probectl reads no `groups` claim from the ID token
-([`oidc.go:158-169`](../../internal/auth/oidc.go) is the whole claim set), so a
+([`oidc.go:182-193`](../../internal/auth/oidc.go) is the whole claim set), so a
 group revoked at the identity provider cannot keep working through a stale
 token. Roles arrive in one of three ways:
 
@@ -159,27 +159,27 @@ mint an API token (returned once): name, expires_in_hours (<=8760), optional sco
 ```
 
 - The token is returned once. The database keeps its hash
-  ([`apitokensapi.go:148-168`](../../internal/control/apitokensapi.go)).
+  ([`apitokensapi.go:149-169`](../../internal/control/apitokensapi.go)).
 - The lifetime is 90 days when `expires_in_hours` is omitted, and 365 days at
-  most ([`apitokensapi.go:30-32`](../../internal/control/apitokensapi.go)).
+  most ([`apitokensapi.go:31-33`](../../internal/control/apitokensapi.go)).
 - **A token never holds more than its owner.** The scope `read` keeps the
   permissions whose last segment is `read`, `list` or `view`. Any other scope
   entry is an explicit permission key, kept when the owner holds it
-  ([`apitokensapi.go:44-97`](../../internal/control/apitokensapi.go)). Creation
+  ([`apitokensapi.go:45-98`](../../internal/control/apitokensapi.go)). Creation
   rejects unknown or unheld permission keys.
 - **A scoped bearer cannot mint broader authority.** `handleCreateAPIToken`
   checks the originating credential and the caller's current grants
-  ([`apitokensapi.go:143-145,171-212`](../../internal/control/apitokensapi.go)).
+  ([`apitokensapi.go:144-146,172-213`](../../internal/control/apitokensapi.go)).
   A scoped token cannot request an unscoped successor; it can pass `read` only
   if its own scope includes a read alias. A scope outside its effective grants
   receives `403`.
 - A token whose owner is no longer `active` is refused
-  ([`auth.go:525-527`](../../internal/control/auth.go)).
+  ([`auth.go:540-542`](../../internal/control/auth.go)).
 - A bearer token cannot approve a remediation: approval needs an interactive
   session ([`remediationapi.go:147`](../../internal/control/remediationapi.go)).
 - Create, revoke and the first use of a token are audited
-  ([`auth.go:541`](../../internal/control/auth.go),
-  [`audit_policy.go:527-528`](../../internal/control/audit_policy.go)).
+  ([`auth.go:556`](../../internal/control/auth.go),
+  [`audit_policy.go:546-547`](../../internal/control/audit_policy.go)).
 - Create and revoke commit the token, its authentication locator and the audit
   event in one tenant transaction. If the audit append fails, the API returns
   an error; creation does not disclose a usable token, and revocation leaves
@@ -196,7 +196,7 @@ holding **projects**. This page is the home of that structure.
 | Surface | How |
 | --- | --- |
 | UI | **Admin → Organizations, teams and projects** ([`HierarchyCard.tsx:146`](../../web/src/routes/admin/HierarchyCard.tsx)) |
-| CLI | `probectl hierarchy show`, `create-org`, `create-team`, `create-project` ([`surfaces.go:427-432`](../../internal/cli/surfaces.go)) |
+| CLI | `probectl hierarchy show`, `create-org`, `create-team`, `create-project` ([`surfaces.go:430-435`](../../internal/cli/surfaces.go)) |
 | API | `GET /v1/hierarchy`, `POST /v1/hierarchy/orgs`, `POST /v1/hierarchy/orgs/{id}/teams`, `POST /v1/hierarchy/teams/{id}/projects` ([`v1.go:85-88`](../../internal/control/v1.go)) |
 
 - **Reading** needs `org.read`. **Creating** an organization needs `org.write`
@@ -214,11 +214,11 @@ holding **projects**. This page is the home of that structure.
   `POST /v1/hierarchy/teams/{id}/projects` accept a scoped grant
   ([`hierarchyapi.go:45-49`](../../internal/control/hierarchyapi.go)).
   `POST /v1/hierarchy/orgs` and every other route need the permission tenant-wide
-  ([`server.go:786-789`](../../internal/control/server.go)). The scope must
+  ([`server.go:789-792`](../../internal/control/server.go)). The scope must
   exist in the caller's tenant ([`directoryapi.go:347`](../../internal/control/directoryapi.go)).
 - Creations are audited as `directory.hierarchy_org_create`,
   `directory.hierarchy_team_create` and `directory.hierarchy_project_create`
-  ([`audit_policy.go:375-377`](../../internal/control/audit_policy.go)).
+  ([`audit_policy.go:394-396`](../../internal/control/audit_policy.go)).
 
 ## One user, start to finish
 
@@ -230,7 +230,7 @@ routes and commands; no output below was captured from a live server.
    `permissions` list, and every scoped route answers 403.
 2. **An administrator grants `viewer`.** The administrator lists people with
    `probectl directory users`, then runs `probectl directory grant <user-id>
-   --body '{"role":"viewer"}'` ([`surfaces.go:647-653`](../../internal/cli/surfaces.go)).
+   --body '{"role":"viewer"}'` ([`surfaces.go:654-660`](../../internal/cli/surfaces.go)).
    The grant changes Ana's permission fingerprint, so her session is replaced on
    her next request, and `permissions` now lists the `.read` keys
    ([`ResolveAndRotateForTenant`](../../internal/auth/middleware.go)).
@@ -247,9 +247,9 @@ routes and commands; no output below was captured from a live server.
 `probectl me show` calls `GET /v1/me`. It needs authentication and no
 permission. The response carries `tenant_id`, `user_id`, `email`,
 `mfa_satisfied`, the sorted `permissions` and `has_scoped_grants`
-([`auth.go:1115-1129`](../../internal/control/auth.go)). A user with no tenant-wide permission
+([`auth.go:1155-1169`](../../internal/control/auth.go)). A user with no tenant-wide permission
 gets an empty permission list and no tenant name or slug
-([`auth.go:1087-1109`](../../internal/control/auth.go)). `permissions` lists
+([`auth.go:1102-1130`](../../internal/control/auth.go)). `permissions` lists
 tenant-wide grants only. Scoped grants show up as `has_scoped_grants: true`.
 
 Without a reachable control plane, the real output is:

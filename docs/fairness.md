@@ -112,7 +112,7 @@ Where the charge happens matters, because it decides what a flood can cost:
 `flow_events` and `ndr_flow_events` use the same configured rate but separate buckets. The
 second consumer's read of a bus record does not spend the storage consumer's tokens again
 ([`fairness.go:76`](../internal/fairness/fairness.go),
-[`internal/control/openapi.json:17546`](../internal/control/openapi.json)).
+[`internal/control/openapi.json:18468`](../internal/control/openapi.json)).
 `ndr_flow_events` is processing accounting, not a usage meter that is billed.
 
 A bucket that is short of tokens still admits one batch larger than its capacity, as long
@@ -135,9 +135,9 @@ The guards add a per-tenant dimension on top of the deployment-wide row and time
 ([`fairnessapi.go:51`](../internal/control/fairnessapi.go)); the
 `PROBECTL_AI_MAX_CONCURRENT` cap is described as a backstop beneath this gate
 ([configuration](configuration.md)). The guards sit in front of the expensive tenant query surfaces. These include `/v1/ai/ask`
-([`internal/control/ai.go:437`](../internal/control/ai.go)), the Grafana-compatible
+([`internal/control/ai.go:444`](../internal/control/ai.go)), the Grafana-compatible
 [Prometheus](glossary.md#prometheus) Query Language (PromQL) proxy ([`prometheus.go:130`](../internal/control/prometheus.go)),
-the flow explorer ([`explorer.go:171`](../internal/control/explorer.go)) and the
+the flow explorer ([`explorer.go:172`](../internal/control/explorer.go)) and the
 Model Context Protocol ([MCP](glossary.md#mcp)) tools ([`mcp.go:384`](../internal/control/mcp.go)). The list in the
 code is longer than this page can keep current: search for `beginQuery(` and
 `fairnessGate.BeginQuery(` under `internal/control` for the full set.
@@ -165,7 +165,7 @@ next message builds fresh state with the deployment defaults
 `GET /v1/fairness` exists so a tenant can check its own accounting without relying on the
 provider's word ([`fairnessapi.go:18`](../internal/control/fairnessapi.go)). The provider
 console has a Fairness section
-([`web/src/i18n/messages.ts:2936`](../web/src/i18n/messages.ts),
+([`web/src/i18n/messages.ts:3061`](../web/src/i18n/messages.ts),
 [`web/src/test/provider-console.test.tsx:474`](../web/src/test/provider-console.test.tsx)).
 
 The same counters surface three ways: `GET /v1/fairness`, the provider console's fairness
@@ -273,7 +273,7 @@ visibility: a provider operator sees every tenant through `SnapshotAll` and
   [`fairness.go:369`](../internal/fairness/fairness.go),
   [`fairness.go:385`](../internal/fairness/fairness.go)).
 - **Where the tenant ID comes from.** On HTTP it comes from the authenticated principal, not
-  the request body ([`internal/control/auth.go:619`](../internal/control/auth.go)). On the bus
+  the request body ([`internal/control/auth.go:634`](../internal/control/auth.go)). On the bus
   the byte charge uses the lane tenant or the bus key, and the record charge uses the tenant
   the pipeline verified. On a pooled lane the pipeline rejects a record whose payload tenant
   disagrees with the bus key
@@ -370,8 +370,8 @@ usage: GET /v1/fairness [--query k=v] [--body JSON | --body-file <0600-file|->]
 | `PUT /provider/v1/tenants/{id}/fairness`, CLI `probectl provider set-fairness` | Provider plane | Provider operator, admin role | Replaces one tenant's override row. Applies once the tenant's next policy fetch lands (see [How the gate reads an override](#how-the-gate-reads-an-override-without-slowing-ingest)). |
 
 Sources: [`internal/control/v1.go:195`](../internal/control/v1.go),
-[`internal/cli/surfaces.go:413`](../internal/cli/surfaces.go),
-[`internal/cli/surfaces.go:598`](../internal/cli/surfaces.go),
+[`internal/cli/surfaces.go:416`](../internal/cli/surfaces.go),
+[`internal/cli/surfaces.go:605`](../internal/cli/surfaces.go),
 [`ee/provider/fairness.go:31`](../ee/provider/fairness.go), the
 [core API spec](../internal/control/openapi.json) and the
 [provider API spec](../ee/provider/openapi.json). The `provider` subcommand names are in

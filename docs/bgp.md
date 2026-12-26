@@ -221,7 +221,7 @@ data; their acceptable-use terms and per-source provenance are tracked for
 Nothing here is fetched. The tenant is never read from the BMP payload.
 
 1. **TLS 1.3 with a client certificate.** The listener is a
-   `tls.Listen` socket ([`main.go:205`](../cmd/probectl-bmp-listener/main.go))
+   `tls.Listen` socket ([`main.go:207`](../cmd/probectl-bmp-listener/main.go))
    with the probectl server policy: TLS 1.3 floor, a client certificate
    required and verified against `--tls-ca`, and session resumption off so the
    checks below run on every handshake
@@ -240,7 +240,7 @@ Nothing here is fetched. The tenant is never read from the BMP payload.
    (`mtls.go:57-83`, `bmp.go:756-768`; test
    `TestBMPListenerRefusesUnregisteredSelfIssuedRouter`).
 4. **Not revoked.** The listener loads a revocation snapshot before it listens
-   and refuses to start without one ([`main.go:190-192`](../cmd/probectl-bmp-listener/main.go)).
+   and refuses to start without one ([`main.go:192-194`](../cmd/probectl-bmp-listener/main.go)).
    It checks the snapshot at the handshake, on every frame, and on a liveness
    sweep, so a router revoked mid-session loses its session
    (`bmp.go:747`, `bmp.go:852`, `bmp.go:590-638`).
@@ -249,7 +249,7 @@ Nothing here is fetched. The tenant is never read from the BMP payload.
    every event is stamped with that tenant (`bmp.go:901`, `bmp.go:923`).
 6. **A lane-bound listener serves one tenant.** With `--bus-namespace` and
    `--tenant-id` set, a router that belongs to another tenant is refused after
-   authentication (`bmp.go:769-773`, [`main.go:337-343`](../cmd/probectl-bmp-listener/main.go);
+   authentication (`bmp.go:769-773`, [`main.go:342-348`](../cmd/probectl-bmp-listener/main.go);
    test `TestBMPLaneBoundListenerServesOnlyItsTenant`). Every event is then
    published on `probectl.<ns>.bgp.events` (`bmp.go:426-431`). A listener with
    no namespace routes through the isolation router and serves every tenant's

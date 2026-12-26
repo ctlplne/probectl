@@ -180,7 +180,7 @@ probectl threat intel-status
 ```
 
 This page records no output for the command. The CLI maps to the same route
-([`surfaces.go:669`](../internal/cli/surfaces.go)).
+([`surfaces.go:676`](../internal/cli/surfaces.go)).
 
 ## Failure modes
 

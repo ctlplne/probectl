@@ -85,7 +85,7 @@ refuses to start without it and has no embedded default.
 | Step | What the script does | Source |
 | --- | --- | --- |
 | 1. Boot | Starts the development Postgres as the "writer region". | `failover_drill.sh:54` |
-| 2. Replica | Allows replication in `pg_hba.conf`, starts a second Postgres that takes a base backup with `pg_basebackup -R -X stream`, and checks that it reports `pg_is_in_recovery() = t`. | `failover_drill.sh:57-64`, `dr-drill.yml:19` |
+| 2. Replica | Allows replication in `pg_hba.conf`, starts a second Postgres that takes a base backup with `pg_basebackup -R -X stream`, and checks that it reports `pg_is_in_recovery() = t`. | `failover_drill.sh:57-64`, `dr-drill.yml:22` |
 | 3. Replication mode | In the default `sync` mode, sets `synchronous_standby_names = '*'` and `synchronous_commit = 'remote_apply'`, then waits up to 10 s for the replica to report `sync`. With `remote_apply` the primary acknowledges a write only after the replica has replayed it. | `failover_drill.sh:65-83` |
 | 4. Baseline | A background loop inserts one numbered row at a time and records the last row Postgres acknowledged. After 5 s the script prints the acknowledged count and the rate. | `failover_drill.sh:85-100` |
 | 5. Region loss | Starts the RTO clock, then sends `SIGKILL` to the primary. There is no clean shutdown, so the old writer cannot accept a write afterwards. | `failover_drill.sh:102-108` |
@@ -160,7 +160,7 @@ are not in [Configuration](../configuration.md).
 | `drill: replica is not in recovery — not a standby?` | The second Postgres did not start as a replica (`failover_drill.sh:62-64`). |
 | `drill: standby did not enter synchronous state` | The replica did not reach `sync` within the wait (`failover_drill.sh:77-79`). |
 | `failover drill: synchronous RPO contract failed — <n> client-acked rows were lost` | Exit code 1. In `sync` mode the drill treats any loss as a failure. |
-| Compose error `POSTGRES_PASSWORD must be set in .env` | You ran `make failover-drill` without the variable (`dr-drill.yml:13`). |
+| Compose error `POSTGRES_PASSWORD must be set in .env` | You ran `make failover-drill` without the variable (`dr-drill.yml:16`). |
 
 ## What the CI drills prove, and what they do not
 

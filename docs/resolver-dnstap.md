@@ -123,7 +123,7 @@ command does not delete or protect it.
    `probectl entities sources-assign`, with a body that holds `agent_id`,
    `source_kind` set to `dns_resolver`, your `source_ref`, `context_id` and
    `anchor_entity_id` set to the device UUID
-   ([`surfaces.go:256-257`](../internal/cli/surfaces.go)). The source
+   ([`surfaces.go:258-259`](../internal/cli/surfaces.go)). The source
    reference is 1 to 128 characters of letters, digits, `.`, `-` and `_`,
    and cannot start with a punctuation mark
    ([`closed_file.go:143-155`](../internal/threat/dnstap/closed_file.go)).

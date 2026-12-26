@@ -58,7 +58,7 @@ their original evidence
 
 The route is `GET /v1/bgp/visibility/{id}/paths`, in the `preview` lifecycle
 stage. It needs `events.read` ([`v1.go:130`](../internal/control/v1.go),
-[`openapi.json:13360`](../internal/control/openapi.json)). Replace `MONITOR_ID`
+[`openapi.json:14097`](../internal/control/openapi.json)). Replace `MONITOR_ID`
 with the monitor's UUID (universally unique identifier):
 
 ```sh
@@ -121,7 +121,7 @@ page a second time and refuses with 409 if the page changed, and the MCP
 server redacts the result with the tenant's egress redaction policy
 ([`mcp_bgp_as_path_history.go:31-81`](../internal/control/mcp_bgp_as_path_history.go),
 [`bgp_as_path_history.go:27-49`](../internal/ai/mcp/bgp_as_path_history.go),
-[`server.go:541`](../internal/ai/mcp/server.go)).
+[`server.go:553`](../internal/ai/mcp/server.go)).
 
 ## Interpret a path
 

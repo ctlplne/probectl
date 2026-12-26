@@ -83,7 +83,7 @@ later in this journey: see [Step 5](#step-5-create-the-first-test).
 
 ## Step 3: grant the first admin and mint an API token
 
-A person created by first sign-in through single sign-on ([SSO](../glossary.md#sso)) gets no roles ([`auth.go`](../../internal/control/auth.go) lines 954 to 956), so a new deployment has nobody who can grant the
+A person created by first sign-in through single sign-on ([SSO](../glossary.md#sso)) gets no roles ([`auth.go`](../../internal/control/auth.go) lines 969 to 971), so a new deployment has nobody who can grant the
 first one. Two commands run on the control host, with database access, and fix
 that:
 
@@ -191,7 +191,7 @@ probectl --json result latest
 
 `GET /v1/results/latest` (permission `test.read`) returns it
 ([`v1.go`](../../internal/control/v1.go) line 152) from an in-memory view of the
-latest result per series ([`resultview.go`](../../internal/control/resultview.go) lines 198 to 226). A successful HTTP check
+latest result per series ([`resultview.go`](../../internal/control/resultview.go) lines 206 to 234). A successful HTTP check
 shows `"success": true`. A failed probe is also a result, with `"success":
 false`. The fields are listed in
 [Getting started, step 5](../getting-started.md#step-5-read-the-first-result).

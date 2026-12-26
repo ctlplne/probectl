@@ -230,7 +230,7 @@ ok  	github.com/ctlplne/probectl/internal/control	0.765s
 tenant comes from the caller's identity, never from the request
 ([`carbonapi.go`](../internal/control/carbonapi.go) lines 65 to 69). The audit
 policy records the read as a sensitive read
-([`audit_policy.go`](../internal/control/audit_policy.go) line 505). The route is
+([`audit_policy.go`](../internal/control/audit_policy.go) line 524). The route is
 described in the [OpenAPI document](../internal/control/openapi.json) as
 `getCarbon`.
 
@@ -256,7 +256,7 @@ The `summary` fields are these
 ### CLI
 
 The command-line tool has one carbon operation, `summary`, which calls the
-same route ([`surfaces.go`](../internal/cli/surfaces.go) lines 203 to 205).
+same route ([`surfaces.go`](../internal/cli/surfaces.go) lines 205 to 207).
 Real output at this commit:
 
 ```sh
@@ -285,7 +285,7 @@ usage: GET /v1/carbon [--query k=v] [--body JSON | --body-file <0600-file|->]
 ### Web interface
 
 The **Carbon / energy (estimate)** card sits at the bottom of the **Cost**
-page ([`CostPage.tsx`](../web/src/routes/CostPage.tsx) lines 338 and 344 to 434).
+page ([`CostPage.tsx`](../web/src/routes/CostPage.tsx) lines 357 and 363 to 453).
 It shows a badge labelled `estimate`, the total gCO2e and kWh, the volume
 in GiB, the grid figure and the coefficient source, and the sentence
 "coefficient-based estimate, not measured power". Below that, a table

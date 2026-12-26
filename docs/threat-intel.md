@@ -181,7 +181,7 @@ where a match lands. Each signal carries the tenant of the result that
 produced it ([`threatintel.go:159-160`](../internal/control/threatintel.go)),
 and the control plane reads detections back inside a tenant-scoped
 transaction ([`tlsposture.go:117-125`](../internal/control/tlsposture.go),
-[`store/incidents.go:532-567`](../internal/store/incidents.go)).
+[`store/incidents.go:547-582`](../internal/store/incidents.go)).
 The test `TestSharedFeedsIngestOnceAndBGPIngestsPerTenantRealStack` shows it:
 one refresh fills one store, two tenants see the same feed status, and each
 tenant sees only its own matches
@@ -465,7 +465,7 @@ Matches reach analysts as tenant-scoped **detections**, newest first.
 permission ([`v1.go:160`](../internal/control/v1.go)). The control plane reads
 them back from the durable incident signal timeline, at most 1,000 per tenant
 ([`detections.go:98-99`](../internal/threat/detections.go),
-[`store/incidents.go:532-567`](../internal/store/incidents.go)). One
+[`store/incidents.go:547-582`](../internal/store/incidents.go)). One
 recognizer, `DetectionFromSignal`, accepts any threat-plane signal that
 carries `intel.*` provenance or an NDR rule, so [NDR-lite](ndr.md) detections
 share the same list ([`detections.go:45-96`](../internal/threat/detections.go)).
@@ -489,7 +489,7 @@ Its "Open incident timeline" link opens `/incidents` with the incident ID in a
 `ctx_incident` query field
 ([`pivotContext.ts:233-234`](../web/src/routes/pivotContext.ts)). The older
 `?incident=<id>` form still works
-([`IncidentsPage.tsx:92`](../web/src/routes/IncidentsPage.tsx)).
+([`IncidentsPage.tsx:94`](../web/src/routes/IncidentsPage.tsx)).
 
 Matches also flow to your SIEM. The consumer enqueues each signal when a SIEM
 forwarder is configured ([`threatintel.go:111-113`](../internal/control/threatintel.go)).

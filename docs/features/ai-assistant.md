@@ -53,7 +53,7 @@ feature: [query layer](../ai-query.md), [MCP security model](../mcp.md).
 **A model that only writes prose.** The model receives the question and the
 evidence already gathered. It has no tools and cannot query or act
 ([`model.go:38`](../../internal/ai/model.go)). The pipeline keeps a finding only
-if it cites real gathered evidence ([`rca.go:303`](../../internal/ai/rca.go)).
+if it cites real gathered evidence ([`rca.go:311`](../../internal/ai/rca.go)).
 [AI root-cause analysis](../ai-rca.md) walks through the steps.
 
 **Proposals, never actions.** Authoring and discovery produce a proposal that
@@ -61,7 +61,7 @@ waits for human confirmation and is never applied automatically
 ([`author.go:22`](../../internal/ai/author/author.go)). In the MCP
 tool catalog, `propose_remediation` is the only tool that proposes a network
 change, and it only files a suggestion that a human must approve in the
-authenticated UI ([`tools.go:218`](../../internal/ai/mcp/tools.go)). Other MCP
+authenticated UI ([`tools.go:220`](../../internal/ai/mcp/tools.go)). Other MCP
 tools that write change probectl's own records, such as tags or a disabled
 [alert](../glossary.md#alert), and none touches a device or approves a proposal ([MCP server](../mcp.md)).
 Remediation stays a separate, human-gated path.
@@ -98,7 +98,7 @@ A remote model sends tenant evidence out of your network, so probectl gates it:
    ([`redact.go:29`](../../internal/ai/redact.go),
    [`redact.go:65`](../../internal/ai/redact.go)).
 4. **Audit.** The MCP server calls the same gate for every tool call
-   ([`server.go:431`](../../internal/ai/mcp/server.go)). The control plane
+   ([`server.go:449`](../../internal/ai/mcp/server.go)). The control plane
    appends each egress decision to the tenant's
    [tamper-evident audit log](../audit.md)
    ([`ai.go:221`](../../internal/control/ai.go)).

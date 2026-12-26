@@ -241,7 +241,7 @@ curl --cacert .probectl-dev/certs/ca.crt \
 
 `Authorization` proves the user. `X-Probectl-Tenant` is an assertion that must
 match the token's tenant, or the request fails closed with an invalid-token
-error ([`auth.go`](../internal/control/auth.go) line 507).
+error ([`auth.go`](../internal/control/auth.go) line 525).
 
 The [API](glossary.md#api) is also reachable through the `probectl` CLI, which
 reads `PROBECTL_API_URL`, `PROBECTL_API_TOKEN` and `PROBECTL_TENANT`

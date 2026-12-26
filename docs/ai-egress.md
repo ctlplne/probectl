@@ -32,7 +32,7 @@ what happens when the provider is slow or down.
 
 One [HTTPS](glossary.md#tls) POST to the endpoint you configured. For [RCA](glossary.md#rca)
 (root-cause analysis) the body holds
-([`model_http.go`](../internal/ai/model_http.go) lines 259 to 281 and 340 to 350):
+([`model_http.go`](../internal/ai/model_http.go) lines 259 to 281 and 355 to 365):
 
 - the user's **question text**;
 - for each **evidence item**, one of the signals the query engine already
@@ -154,7 +154,7 @@ could drift. Two checks keep a new door from routing around the gate:
 
 - The MCP server takes the gate as a required constructor argument
   ([`server.go`](../internal/ai/mcp/server.go) lines 143 to 148), and a call
-  to the gate happens for every tool call (line 431). A nil gate denies every
+  to the gate happens for every tool call (line 449). A nil gate denies every
   call.
 - `TestNoAIClientOutsideGate`
   ([`egressgate_test.go`](../internal/ai/egressgate_test.go) lines 335 to 380)
@@ -190,10 +190,10 @@ permissions and error mapping. These facts decide what leaves the network:
   calling service enforces permissions, tenant scope, retention and cost
   before it executes a plan ([Explorer](explorer.md#stateless-flow-questions)).
 - Native Ollama requests disable input truncation and context shifting
-  ([`model_http.go`](../internal/ai/model_http.go) line 314).
+  ([`model_http.go`](../internal/ai/model_http.go) line 328).
 - Only complete assistant text becomes a plan. A reply cut off by length
-  (lines 329, 378 and 430), a refusal, a tool call or an unknown completion
-  state is refused, and thinking blocks never enter the plan text (line 444).
+  (lines 344, 393 and 445), a refusal, a tool call or an unknown completion
+  state is refused, and thinking blocks never enter the plan text (line 459).
 - The server sets `needs_confirmation`. A model cannot supply or clear it
   ([`flow_question.go`](../internal/ai/flow_question.go) lines 80 to 82 and 105;
   [`flow_question_model.go`](../internal/ai/flow_question_model.go) line 149).
@@ -220,7 +220,7 @@ when the adapter is built, and the error does not echo the URL
 belongs in `PROBECTL_AI_MODEL_TOKEN`. Plain `http` is accepted only for a
 loopback host. The adapter does not follow HTTP redirects: a redirect arrives as
 a non-2xx status and counts as a provider failure
-([`model_http.go`](../internal/ai/model_http.go) lines 109 to 113 and 509 to 520).
+([`model_http.go`](../internal/ai/model_http.go) lines 109 to 113 and 524 to 535).
 So configure the provider's final URL. The endpoint written to logs and to the
 audit record has its user information, query string and fragment removed
 ([`egress.go`](../internal/ai/egress.go) lines 88 to 105).
@@ -304,7 +304,7 @@ writes two: an `admission` row before the tool runs and a `terminal` row after
 the result is ready. A call refused for lack of consent writes one `terminal`
 row with denial `consent`. Earlier refusals (identity, permission, policy, rate)
 also write a single `terminal` row
-([`server.go`](../internal/ai/mcp/server.go) lines 382 to 448 and 451 to 612).
+([`server.go`](../internal/ai/mcp/server.go) lines 400 to 466 and 469 to 624).
 
 ### The order of events
 
@@ -316,7 +316,7 @@ audit row do not occur in the same order everywhere.
 1. `checkEgress` reads consent. A refusal writes `ai.remote_egress_denied` and
    stops ([`egress.go`](../internal/ai/egress.go) lines 122 to 164).
 2. The analyzer writes `ai.remote_egress` before dispatch
-   ([`rca.go`](../internal/ai/rca.go) lines 276 to 282).
+   ([`rca.go`](../internal/ai/rca.go) lines 284 to 290).
 3. `Synthesize` runs. Inside the model adapter, a remote endpoint masks the
    input; a loopback endpoint does not
    ([`model_http.go`](../internal/ai/model_http.go) lines 180 to 188).
@@ -340,14 +340,14 @@ authoring
 **MCP.** The sequence is:
 
 1. `AuthorizeAttempt` checks consent
-   ([`server.go`](../internal/ai/mcp/server.go) line 431). It writes a row only
+   ([`server.go`](../internal/ai/mcp/server.go) line 449). It writes a row only
    on a denial.
-2. The `admission` `mcp.tool_call` row is written (line 451).
+2. The `admission` `mcp.tool_call` row is written (line 469).
 3. The tool runs.
-4. `redactedToolResult` masks the result (lines 541 and 641 to 654).
-5. A size check runs on the whole response (lines 575 to 591).
-6. `Emit` writes `ai.remote_egress` (line 600).
-7. The `terminal` `mcp.tool_call` row is written (line 612), and the result
+4. `redactedToolResult` masks the result (lines 553 and 653 to 666).
+5. A size check runs on the whole response (lines 587 to 603).
+6. `Emit` writes `ai.remote_egress` (line 612).
+7. The `terminal` `mcp.tool_call` row is written (line 624), and the result
    returns.
 
 Masking is stable, so applying it twice cannot churn the tokens. On RCA the
@@ -447,7 +447,7 @@ A refusal is a normal outcome, and each door reports it in its own way:
 | Door | What the caller sees | Evidence |
 | --- | --- | --- |
 | RCA (`POST /v1/ai/ask`), test authoring (`POST /v1/ai/author`), a native flow question, an incident evidence package or share | `403`: "remote AI model egress is disabled for this tenant", then where a tenant admin can allow it | `remoteEgressRefused` in [`aiconsentapi.go`](../internal/control/aiconsentapi.go) |
-| MCP | the tool result is an error whose text is the message quoted below, and the tool never runs | [`server.go`](../internal/ai/mcp/server.go) lines 431 to 448 |
+| MCP | the tool result is an error whose text is the message quoted below, and the tool never runs | [`server.go`](../internal/ai/mcp/server.go) lines 449 to 466 |
 
 The MCP message is the text of `ErrEgressDenied`
 ([`egress.go`](../internal/ai/egress.go)):
@@ -458,7 +458,7 @@ The MCP message is the text of `ErrEgressDenied`
 > consent
 
 If the audit store is down, RCA answers `503` "the AI assistant is temporarily
-unavailable" ([`ai.go`](../internal/control/ai.go) lines 457 to 458), and an MCP
+unavailable" ([`ai.go`](../internal/control/ai.go) lines 464 to 465), and an MCP
 call returns an audit-unavailable error.
 
 ### Watching the redaction
@@ -541,12 +541,12 @@ lines 64 to 66).
   within **10 minutes** is answered without a provider call, up to **256**
   entries. Evidence IDs are random per session, so the key is the content, and
   cached citations are remapped onto the current run's IDs, so citation
-  checking still applies (lines 256 to 330).
+  checking still applies (lines 255 to 329).
 - **Bounded provider errors.** A non-2xx response body is untrusted: it may echo
   prompts or credentials. The adapter reads at most 1 MiB of it and discards it.
   The error keeps only the provider category (`openai`, `anthropic` or
   `ollama`) and the numeric HTTP status
-  ([`model_http.go`](../internal/ai/model_http.go) lines 476 and 509 to 520).
+  ([`model_http.go`](../internal/ai/model_http.go) lines 491 and 524 to 535).
   API callers get the generic unavailable response.
 - **A builtin fallback.** On an open circuit, a timeout or a provider error, the
   builtin answers instead, marked `degraded: true`, with the root cause prefixed
@@ -557,7 +557,7 @@ The fallback has limits, and you should plan for them:
 
 - If the fallback also fails, the wrapper returns the original provider error,
   and the API answers `503` "the AI assistant is temporarily unavailable"
-  (lines 140 to 143; [`ai.go`](../internal/control/ai.go) lines 457 to 458).
+  (lines 140 to 143; [`ai.go`](../internal/control/ai.go) lines 464 to 465).
   The wrapper makes a failed provider much less likely to take RCA down; it does
   not make that impossible.
 - A caller that cancels, or whose own deadline passes, gets that error back with
