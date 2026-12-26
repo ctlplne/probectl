@@ -291,7 +291,8 @@ Certificate and hostname verification remain enabled, including on localhost.
 ### Install and pin the provider
 
 The provider is not in a registry, so Terraform reads it from a filesystem
-mirror. Download the binary for your machine from the release and verify its
+mirror. There is one for Linux, and from v0.7.16 on for a Mac and for Windows.
+Download the binary for your machine from the release and verify its
 signature first ([Verify artifacts](../../docs/ops/verify-artifacts.md)). Then put
 it in the mirror and write the lock from it:
 
@@ -322,9 +323,13 @@ Resources:
   [`docs/alerting.md`](../../docs/alerting.md#trap-rules)); `terraform import` takes
   the rule's id, and a `channel` with `type = "saved"` and a `channel_id` tells a
   notification channel that the console holds
+- `probectl_notification_channel` -> `/v1/notification-channels`: chat, pager, mail
+  or webhook, which incidents it hears about, and its summary
+- `probectl_maintenance_window` -> `/v1/alerts/maintenance`: a time in which nobody
+  is told
 - `probectl_provider_tenant` -> `/provider/v1/tenants`
-- `probectl_api_resource` -> advanced arbitrary served API operations, such as
-  early SLO or integration endpoints before a typed Terraform resource exists
+- `probectl_api_resource` -> anything else that the API can do, such as an SLO. What
+  a `POST` made is changed with `PUT` and destroyed with `DELETE` at its own path
 
 Read-only data sources use singular/by-ID and plural/bounded-page pairs:
 

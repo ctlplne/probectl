@@ -30,6 +30,18 @@ type Test struct {
 	Health   *TestHealth   `json:"health,omitempty"`
 }
 
+// testTagSources are the tags of tests, with who gave each: a person (manual), a rule or an import.
+type testTagSources struct {
+	Items []struct {
+		Items []struct{ Key, Value, Source string } `json:"items"`
+	} `json:"items"`
+}
+
+// testTagsNow are the tags of one test after a change.
+type testTagsNow struct {
+	Tags map[string]string `json:"tags"`
+}
+
 // TestRunCheck says whether agents will run a test.
 type TestRunCheck struct {
 	State          string              `json:"state"`

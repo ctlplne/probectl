@@ -87,7 +87,7 @@ type A2AMeshEdge struct {
 	CreatedAt      string             `json:"created_at"`
 	FromSite       string             `json:"from_site"`
 	InitiatorAgent string             `json:"initiator_agent"`
-	Metrics        map[string]float64 `json:"metrics,omitempty"`
+	Metrics        map[string]float64 `json:"metrics,omitzero"`
 	ObservedAt     string             `json:"observed_at,omitempty"`
 	ResponderAgent string             `json:"responder_agent"`
 	SessionId      string             `json:"session_id"`
@@ -108,12 +108,12 @@ type ABACPolicy struct {
 	Name       string            `json:"name,omitempty"`
 	Permission string            `json:"permission"`
 	Priority   int               `json:"priority,omitempty"`
-	Resource   map[string]string `json:"resource,omitempty"`
-	Subject    map[string]string `json:"subject,omitempty"`
+	Resource   map[string]string `json:"resource,omitzero"`
+	Subject    map[string]string `json:"subject,omitzero"`
 }
 
 type ABACPolicyList struct {
-	Items []ABACPolicy `json:"items,omitempty"`
+	Items []ABACPolicy `json:"items,omitzero"`
 }
 
 type AIAnswer struct {
@@ -123,21 +123,21 @@ type AIAnswer struct {
 	Findings             []AIFinding           `json:"findings"`
 	Id                   string                `json:"id"`
 	InsufficientEvidence bool                  `json:"insufficient_evidence"`
-	InvestigationPlan    []AIInvestigationStep `json:"investigation_plan,omitempty"`
+	InvestigationPlan    []AIInvestigationStep `json:"investigation_plan,omitzero"`
 	Model                string                `json:"model"`
 	Question             string                `json:"question"`
 	Reasoning            AIReasoningProvenance `json:"reasoning"`
 	RootCause            string                `json:"root_cause"`
-	RootCauseCitations   []AICitation          `json:"root_cause_citations,omitempty"`
+	RootCauseCitations   []AICitation          `json:"root_cause_citations,omitzero"`
 	RootCauseGrounded    bool                  `json:"root_cause_grounded"`
-	SilentPlanes         []string              `json:"silent_planes,omitempty"`
+	SilentPlanes         []string              `json:"silent_planes,omitzero"`
 	Tenant               string                `json:"tenant"`
 }
 
 type AIAskRequest struct {
 	Question string            `json:"question"`
 	Range    AIQueryRange      `json:"range,omitzero"`
-	Subject  map[string]string `json:"subject,omitempty"`
+	Subject  map[string]string `json:"subject,omitzero"`
 }
 
 type AICitation struct {
@@ -151,7 +151,7 @@ type AIConsent struct {
 
 type AIEvidence struct {
 	Domain     string         `json:"domain,omitempty"`
-	Fields     map[string]any `json:"fields,omitempty"`
+	Fields     map[string]any `json:"fields,omitzero"`
 	Id         string         `json:"id,omitempty"`
 	OccurredAt string         `json:"occurred_at,omitempty"`
 	Plane      string         `json:"plane,omitempty"`
@@ -169,7 +169,7 @@ type AIFeedbackRequest struct {
 }
 
 type AIFinding struct {
-	Citations []AICitation `json:"citations,omitempty"`
+	Citations []AICitation `json:"citations,omitzero"`
 	Statement string       `json:"statement,omitempty"`
 }
 
@@ -181,7 +181,7 @@ type AIInvestigationStep struct {
 	NodeId        string            `json:"node_id,omitempty"`
 	ReadOnly      *bool             `json:"read_only,omitempty"`
 	Reason        string            `json:"reason,omitempty"`
-	Selector      map[string]string `json:"selector,omitempty"`
+	Selector      map[string]string `json:"selector,omitzero"`
 	Status        string            `json:"status,omitempty"`
 	Step          int               `json:"step,omitempty"`
 	Truncated     *bool             `json:"truncated,omitempty"`
@@ -211,12 +211,12 @@ type APIToken struct {
 	LastUsedAt string   `json:"last_used_at,omitempty"`
 	Name       string   `json:"name,omitempty"`
 	RevokedAt  string   `json:"revoked_at,omitempty"`
-	Scopes     []string `json:"scopes,omitempty"`
+	Scopes     []string `json:"scopes,omitzero"`
 	UserId     string   `json:"user_id,omitempty"`
 }
 
 type APITokenList struct {
-	Items []APIToken `json:"items,omitempty"`
+	Items []APIToken `json:"items,omitzero"`
 }
 
 type Agent struct {
@@ -307,11 +307,11 @@ type AlertDependencyPolicyState struct {
 
 // An edit of an alert rule. A field that the body leaves out stays as it is. One that it names is replaced as a whole, match and channels too. A rule that becomes another kind of rule, or gets a source, has to say all that it watches.
 type AlertEdit struct {
-	Channels         []ChannelSpec               `json:"channels,omitempty"`
+	Channels         []ChannelSpec               `json:"channels,omitzero"`
 	Comparison       string                      `json:"comparison,omitempty"`
 	Enabled          *bool                       `json:"enabled,omitempty"`
 	ForN             int                         `json:"for_n,omitempty"`
-	Match            map[string]string           `json:"match,omitempty"`
+	Match            map[string]string           `json:"match,omitzero"`
 	Metric           string                      `json:"metric,omitempty"`
 	Name             string                      `json:"name,omitempty"`
 	PathHealthSource *AlertPathHealthSourceInput `json:"path_health_source,omitempty"`
@@ -342,7 +342,7 @@ type AlertEvaluationReceipt struct {
 	ContractVersion  string                     `json:"contract_version"`
 	Expectation      AlertEvaluationExpectation `json:"expectation"`
 	Fingerprint      string                     `json:"fingerprint"`
-	Labels           map[string]string          `json:"labels,omitempty"`
+	Labels           map[string]string          `json:"labels,omitzero"`
 	ObservedAt       string                     `json:"observed_at"`
 	ObservedValue    float64                    `json:"observed_value,omitempty"`
 	Reason           string                     `json:"reason"`
@@ -386,7 +386,7 @@ type AlertFieldSignalLink struct {
 }
 
 type AlertList struct {
-	Items []AlertRule `json:"items,omitempty"`
+	Items []AlertRule `json:"items,omitzero"`
 }
 
 // Preview current-source minimum error-rate condition using the existing local baseline model. Original counter words and continuity assumptions remain in path health. Configuration captures only a read ceiling; current configuring-user/context/source grants are checked for every evaluation.
@@ -421,7 +421,7 @@ type AlertQueryGroupInspection struct {
 	BaselineInitialized bool                `json:"baseline_initialized"`
 	Condition           AlertQueryCondition `json:"condition"`
 	ConditionMet        bool                `json:"condition_met"`
-	Dimensions          map[string]string   `json:"dimensions,omitempty"`
+	Dimensions          map[string]string   `json:"dimensions,omitzero"`
 	ExactValue          string              `json:"exact_value,omitempty"`
 	From                string              `json:"from"`
 	GroupKey            string              `json:"group_key"`
@@ -454,11 +454,11 @@ type AlertQuerySourceState struct {
 
 // For a saved-query rule, supply query_source instead of metric, type, comparison, threshold, match, baseline or trap fields. The server derives the Boolean predicate rule and verifies complete source cost and current authority before persistence. path_health_source selects the fixed Boolean path-error condition instead of metric/type/threshold fields and is mutually exclusive with query_source.
 type AlertRequest struct {
-	Channels         []ChannelSpec               `json:"channels,omitempty"`
+	Channels         []ChannelSpec               `json:"channels,omitzero"`
 	Comparison       string                      `json:"comparison,omitempty"`
 	Enabled          *bool                       `json:"enabled,omitempty"`
 	ForN             int                         `json:"for_n,omitempty"`
-	Match            map[string]string           `json:"match,omitempty"`
+	Match            map[string]string           `json:"match,omitzero"`
 	Metric           string                      `json:"metric,omitempty"`
 	Name             string                      `json:"name"`
 	PathHealthSource *AlertPathHealthSourceInput `json:"path_health_source,omitempty"`
@@ -474,7 +474,7 @@ type AlertRequest struct {
 }
 
 type AlertRule struct {
-	Channels            []ChannelSpec     `json:"channels,omitempty"`
+	Channels            []ChannelSpec     `json:"channels,omitzero"`
 	Comparison          string            `json:"comparison,omitempty"`
 	CreatedAt           string            `json:"created_at,omitempty"`
 	Enabled             *bool             `json:"enabled,omitempty"`
@@ -483,7 +483,7 @@ type AlertRule struct {
 	HasSeasonalSource   *bool             `json:"has_seasonal_source,omitempty"`
 	HasTagFilter        *bool             `json:"has_tag_filter,omitempty"`
 	Id                  string            `json:"id,omitempty"`
-	Match               map[string]string `json:"match,omitempty"`
+	Match               map[string]string `json:"match,omitzero"`
 	Metric              string            `json:"metric,omitempty"`
 	Name                string            `json:"name,omitempty"`
 	RenotifySeconds     int               `json:"renotify_seconds,omitempty"`
@@ -553,7 +553,7 @@ type AlertSeasonalSourceInput struct {
 	Cadence       AlertSeasonalCadence    `json:"cadence,omitempty"`
 	Direction     AlertSeasonalDirection  `json:"direction,omitempty"`
 	Flow          *AlertSeasonalFlowInput `json:"flow,omitempty"`
-	Holidays      []string                `json:"holidays,omitempty"`
+	Holidays      []string                `json:"holidays,omitzero"`
 	MinimumChange float64                 `json:"minimum_change"`
 	TestId        string                  `json:"test_id,omitempty"`
 	Timezone      string                  `json:"timezone"`
@@ -660,7 +660,7 @@ type AuditEvent struct {
 	Action    string         `json:"action"`
 	Actor     string         `json:"actor"`
 	CreatedAt string         `json:"created_at,omitempty"`
-	Data      map[string]any `json:"data,omitempty"`
+	Data      map[string]any `json:"data,omitzero"`
 	Hash      string         `json:"hash"`
 	PrevHash  string         `json:"prev_hash,omitempty"`
 	Seq       int            `json:"seq"`
@@ -696,7 +696,7 @@ type BGPASPathEvent struct {
 	Current       BGPASPathStage        `json:"current,omitzero"`
 	HasPathId     bool                  `json:"has_path_id"`
 	Id            string                `json:"id"`
-	Incidents     []BGPASPathIncident   `json:"incidents,omitempty"`
+	Incidents     []BGPASPathIncident   `json:"incidents,omitzero"`
 	Kind          string                `json:"kind"`
 	ObservedAt    string                `json:"observed_at"`
 	Operation     int                   `json:"operation"`
@@ -773,7 +773,7 @@ type BGPASPathSegment struct {
 type BGPASPathStage struct {
 	As4Action   string                `json:"as4_action,omitempty"`
 	Facts       BGPASPathFacts        `json:"facts"`
-	NextHops    []string              `json:"next_hops,omitempty"`
+	NextHops    []string              `json:"next_hops,omitzero"`
 	ObservedAt  string                `json:"observed_at,omitempty"`
 	Original    BGPASPathPublicSource `json:"original,omitzero"`
 	Segments    []BGPASPathSegment    `json:"segments"`
@@ -783,7 +783,7 @@ type BGPASPathStage struct {
 
 // A tenant-scoped BGP/routing signal projected from the incident timeline.
 type BGPEvent struct {
-	Attributes map[string]string `json:"attributes,omitempty"`
+	Attributes map[string]string `json:"attributes,omitzero"`
 	Id         string            `json:"id,omitempty"`
 	IncidentId string            `json:"incident_id,omitempty"`
 	Kind       string            `json:"kind,omitempty"`
@@ -800,7 +800,7 @@ type BGPEvent struct {
 type BGPEventList struct {
 	BgpRunning     *bool      `json:"bgp_running,omitempty"`
 	EffectiveLimit int        `json:"effective_limit,omitempty"`
-	Items          []BGPEvent `json:"items,omitempty"`
+	Items          []BGPEvent `json:"items,omitzero"`
 	Truncated      *bool      `json:"truncated,omitempty"`
 }
 
@@ -864,10 +864,10 @@ type BGPRPKIHijack struct {
 type BGPRPKIPathPosture struct {
 	Generation     string                `json:"generation"`
 	HasPathId      bool                  `json:"has_path_id"`
-	Irr            []BGPIRRSourcePosture `json:"irr,omitempty"`
+	Irr            []BGPIRRSourcePosture `json:"irr,omitzero"`
 	OriginAsn      int                   `json:"origin_asn,omitempty"`
 	PathId         int                   `json:"path_id"`
-	RelatedHijacks []BGPRPKIHijack       `json:"related_hijacks,omitempty"`
+	RelatedHijacks []BGPRPKIHijack       `json:"related_hijacks,omitzero"`
 	RouterId       string                `json:"router_id"`
 	Rpki           BGPRPKIVerdict        `json:"rpki"`
 	Vantage        string                `json:"vantage"`
@@ -904,7 +904,7 @@ type BGPRoute struct {
 	RouterHeardAt   string            `json:"router_heard_at"`
 	RouterId        string            `json:"router_id"`
 	Rpki            string            `json:"rpki"`
-	Signed          []BGPSignedOrigin `json:"signed,omitempty"`
+	Signed          []BGPSignedOrigin `json:"signed,omitzero"`
 	Since           string            `json:"since"`
 	Table           string            `json:"table,omitempty"`
 	Used            *bool             `json:"used,omitempty"`
@@ -1034,7 +1034,7 @@ type BGPVisibilityMonitorInput struct {
 	AlertOnPartial            *bool  `json:"alert_on_partial,omitempty"`
 	AlertOnPath               *bool  `json:"alert_on_path,omitempty"`
 	AlertOnRpkiInvalid        *bool  `json:"alert_on_rpki_invalid,omitempty"`
-	ExpectedOrigins           []int  `json:"expected_origins,omitempty"`
+	ExpectedOrigins           []int  `json:"expected_origins,omitzero"`
 	MinimumVisibleBasisPoints int    `json:"minimum_visible_basis_points"`
 	Prefix                    string `json:"prefix"`
 }
@@ -1196,10 +1196,10 @@ type BMPUpdateChurn struct {
 }
 
 type Branding struct {
-	Customer       map[string]any    `json:"customer,omitempty"`
+	Customer       map[string]any    `json:"customer,omitzero"`
 	CustomerDomain *bool             `json:"customer_domain,omitempty"`
 	ProductName    string            `json:"product_name"`
-	TokenOverrides map[string]string `json:"token_overrides,omitempty"`
+	TokenOverrides map[string]string `json:"token_overrides,omitzero"`
 }
 
 type CapacityAgreement struct {
@@ -1558,7 +1558,7 @@ type CarrierSLATerms struct {
 	MonthlyCharge  string             `json:"monthly_charge"`
 	Rules          []CarrierSLARule   `json:"rules"`
 	Site           string             `json:"site,omitempty"`
-	Sources        []CarrierSLASource `json:"sources,omitempty"`
+	Sources        []CarrierSLASource `json:"sources,omitzero"`
 }
 
 // A change scored as a candidate cause of an incident.
@@ -1571,7 +1571,7 @@ type ChangeCandidate struct {
 type ChangeCandidateList struct {
 	CorrelationRunning *bool             `json:"correlation_running,omitempty"`
 	EffectiveLimit     int               `json:"effective_limit,omitempty"`
-	Items              []ChangeCandidate `json:"items,omitempty"`
+	Items              []ChangeCandidate `json:"items,omitzero"`
 	Truncated          *bool             `json:"truncated,omitempty"`
 }
 
@@ -1648,7 +1648,7 @@ type ChangeEffectsResponse struct {
 // A normalized tenant-scoped change event from a signed webhook, an authenticated owned-router update or a content-free archive projection.
 type ChangeEvent struct {
 	Actor      string                 `json:"actor,omitempty"`
-	Attributes map[string]string      `json:"attributes,omitempty"`
+	Attributes map[string]string      `json:"attributes,omitzero"`
 	Config     ConfigChangeReference  `json:"config,omitzero"`
 	Id         string                 `json:"id,omitempty"`
 	Kind       string                 `json:"kind,omitempty"`
@@ -1668,14 +1668,14 @@ type ChangeEventList struct {
 	ChangeIngestConfigured *bool         `json:"change_ingest_configured,omitempty"`
 	ConfigArchiveRunning   *bool         `json:"config_archive_running,omitempty"`
 	EffectiveLimit         int           `json:"effective_limit,omitempty"`
-	Items                  []ChangeEvent `json:"items,omitempty"`
+	Items                  []ChangeEvent `json:"items,omitzero"`
 	NextCursor             string        `json:"next_cursor,omitempty"`
 	Truncated              *bool         `json:"truncated,omitempty"`
 }
 
 type ChangeGenericEvent struct {
 	Actor      string            `json:"actor,omitempty"`
-	Attributes map[string]string `json:"attributes,omitempty"`
+	Attributes map[string]string `json:"attributes,omitzero"`
 	Kind       string            `json:"kind,omitempty"`
 	OccurredAt string            `json:"occurred_at,omitempty"`
 	Prefix     string            `json:"prefix,omitempty"`
@@ -1690,14 +1690,14 @@ type ChangeGenericPayload any
 
 type ChangeGitHubDeployment struct {
 	Deployment map[string]any `json:"deployment"`
-	Repository map[string]any `json:"repository,omitempty"`
+	Repository map[string]any `json:"repository,omitzero"`
 }
 
 type ChangeGitHubPush struct {
-	Commits    []map[string]any `json:"commits,omitempty"`
+	Commits    []map[string]any `json:"commits,omitzero"`
 	Compare    string           `json:"compare,omitempty"`
-	HeadCommit map[string]any   `json:"head_commit,omitempty"`
-	Pusher     map[string]any   `json:"pusher,omitempty"`
+	HeadCommit map[string]any   `json:"head_commit,omitzero"`
+	Pusher     map[string]any   `json:"pusher,omitzero"`
 	Ref        string           `json:"ref,omitempty"`
 	Repository map[string]any   `json:"repository"`
 }
@@ -1705,15 +1705,15 @@ type ChangeGitHubPush struct {
 type ChangeGitLabDeployment struct {
 	DeployableUrl string         `json:"deployable_url,omitempty"`
 	Environment   string         `json:"environment"`
-	Project       map[string]any `json:"project,omitempty"`
+	Project       map[string]any `json:"project,omitzero"`
 	ShortSha      string         `json:"short_sha,omitempty"`
 	Status        string         `json:"status,omitempty"`
-	User          map[string]any `json:"user,omitempty"`
+	User          map[string]any `json:"user,omitzero"`
 }
 
 type ChangeGitLabPush struct {
 	CheckoutSha string           `json:"checkout_sha,omitempty"`
-	Commits     []map[string]any `json:"commits,omitempty"`
+	Commits     []map[string]any `json:"commits,omitzero"`
 	Project     map[string]any   `json:"project"`
 	Ref         string           `json:"ref,omitempty"`
 	UserName    string           `json:"user_name,omitempty"`
@@ -1721,7 +1721,7 @@ type ChangeGitLabPush struct {
 
 type ChannelSpec struct {
 	ChannelId  string   `json:"channel_id,omitempty"`
-	Recipients []string `json:"recipients,omitempty"`
+	Recipients []string `json:"recipients,omitzero"`
 	Secret     string   `json:"secret,omitempty"`
 	Type       string   `json:"type"`
 	Url        string   `json:"url,omitempty"`
@@ -1807,14 +1807,14 @@ type ComplianceFlowSource struct {
 type ComplianceRuleResult struct {
 	Description   string            `json:"description,omitempty"`
 	FirstViolated string            `json:"first_violated,omitempty"`
-	Frameworks    map[string]string `json:"frameworks,omitempty"`
+	Frameworks    map[string]string `json:"frameworks,omitzero"`
 	From          string            `json:"from"`
 	LastViolated  string            `json:"last_violated,omitempty"`
 	ObservedPairs int               `json:"observed_pairs"`
 	Policy        string            `json:"policy"`
 	Ports         string            `json:"ports"`
 	RuleId        string            `json:"rule_id"`
-	Samples       []map[string]any  `json:"samples,omitempty"`
+	Samples       []map[string]any  `json:"samples,omitzero"`
 	To            string            `json:"to"`
 	Verdict       string            `json:"verdict"`
 	Violations    int               `json:"violations"`
@@ -1972,7 +1972,7 @@ type CoverageNextAction struct {
 type CreateAPITokenRequest struct {
 	ExpiresInHours int      `json:"expires_in_hours,omitempty"`
 	Name           string   `json:"name"`
-	Scopes         []string `json:"scopes,omitempty"`
+	Scopes         []string `json:"scopes,omitzero"`
 }
 
 type CreateCanonicalEntityInput struct {
@@ -1991,7 +1991,7 @@ type CreatedAPIToken struct {
 	ExpiresAt string   `json:"expires_at,omitempty"`
 	Id        string   `json:"id,omitempty"`
 	Name      string   `json:"name,omitempty"`
-	Scopes    []string `json:"scopes,omitempty"`
+	Scopes    []string `json:"scopes,omitzero"`
 	Token     string   `json:"token,omitempty"`
 }
 
@@ -2020,7 +2020,7 @@ type CustomDashboardPanel struct {
 	Id      string   `json:"id,omitempty"`
 	Kind    string   `json:"kind"`
 	Metric  string   `json:"metric,omitempty"`
-	TestIds []string `json:"test_ids,omitempty"`
+	TestIds []string `json:"test_ids,omitzero"`
 	Title   string   `json:"title"`
 	Width   string   `json:"width,omitempty"`
 }
@@ -2054,8 +2054,8 @@ type DashboardDefinition struct {
 	ComplianceFlow      *ComplianceFlowDefinition   `json:"compliance_flow,omitempty"`
 	CoverageLimitations []string                    `json:"coverage_limitations"`
 	DdosReport          DDoSReportDefinition        `json:"ddos_report,omitzero"`
-	FlowSources         []map[string]any            `json:"flow_sources,omitempty"`
-	Metrics             map[string]string           `json:"metrics,omitempty"`
+	FlowSources         []map[string]any            `json:"flow_sources,omitzero"`
+	Metrics             map[string]string           `json:"metrics,omitzero"`
 	Provenance          []string                    `json:"provenance"`
 	RedactionState      string                      `json:"redaction_state"`
 }
@@ -2076,18 +2076,18 @@ type DashboardManifestDefinition struct {
 	ComplianceControl   string                              `json:"compliance_control,omitempty"`
 	ComplianceFlow      *ComplianceFlowManifestDefinition   `json:"compliance_flow,omitempty"`
 	CoverageLimitations []string                            `json:"coverage_limitations"`
-	FlowSources         []map[string]any                    `json:"flow_sources,omitempty"`
+	FlowSources         []map[string]any                    `json:"flow_sources,omitzero"`
 	Metrics             []DashboardManifestMetric           `json:"metrics"`
 	Provenance          []string                            `json:"provenance"`
 	RedactionState      string                              `json:"redaction_state"`
 }
 
 type DashboardManifestImportRequest struct {
-	AgreementBindings  map[string]CarrierSLAReportAgreementBinding `json:"agreement_bindings,omitempty"`
+	AgreementBindings  map[string]CarrierSLAReportAgreementBinding `json:"agreement_bindings,omitzero"`
 	ComplianceBindings *ComplianceFlowManifestBindings             `json:"compliance_bindings,omitempty"`
 	Confirm            bool                                        `json:"confirm"`
 	Manifest           DashboardManifest                           `json:"manifest"`
-	SourceBindings     map[string]map[string]any                   `json:"source_bindings,omitempty"`
+	SourceBindings     map[string]map[string]any                   `json:"source_bindings,omitzero"`
 }
 
 type DashboardManifestImportResponse struct {
@@ -2246,7 +2246,7 @@ type DeviceCollectionOutcomeResponse struct {
 type DeviceCollectionOutcomeState string
 
 type DeviceCollector struct {
-	Credentials []NamedCredential `json:"credentials,omitempty"`
+	Credentials []NamedCredential `json:"credentials,omitzero"`
 	Hostname    string            `json:"hostname"`
 	Id          string            `json:"id"`
 	LastSeenAt  string            `json:"last_seen_at,omitempty"`
@@ -2304,7 +2304,7 @@ type DeviceConfigBindingInput struct {
 type DeviceConfigList struct {
 	ArchiveRunning  *bool                 `json:"archive_running,omitempty"`
 	EffectiveLimit  int                   `json:"effective_limit,omitempty"`
-	Items           []DeviceConfigVersion `json:"items,omitempty"`
+	Items           []DeviceConfigVersion `json:"items,omitzero"`
 	RedactionPolicy string                `json:"redaction_policy,omitempty"`
 	Truncated       *bool                 `json:"truncated,omitempty"`
 }
@@ -2363,7 +2363,7 @@ type DeviceConfigPolicyRuleInput struct {
 type DeviceConfigPolicyVerdict struct {
 	ArchiveId      string                   `json:"archive_id"`
 	ArchiveSha256  string                   `json:"archive_sha256"`
-	OffendingLines []DeviceConfigPolicyLine `json:"offending_lines,omitempty"`
+	OffendingLines []DeviceConfigPolicyLine `json:"offending_lines,omitzero"`
 	RuleId         string                   `json:"rule_id"`
 	RuleRevision   string                   `json:"rule_revision"`
 	State          string                   `json:"state"`
@@ -2448,8 +2448,8 @@ type DeviceDiscoveryResult struct {
 }
 
 type DeviceDiscoveryReview struct {
-	Approve []string `json:"approve,omitempty"`
-	Ignore  []string `json:"ignore,omitempty"`
+	Approve []string `json:"approve,omitzero"`
+	Ignore  []string `json:"ignore,omitzero"`
 }
 
 type DeviceDiscoveryReviewResult struct {
@@ -2518,7 +2518,7 @@ type DeviceInventory struct {
 	Address   string            `json:"address,omitempty"`
 	FirstSeen string            `json:"first_seen,omitempty"`
 	Id        string            `json:"id,omitempty"`
-	Labels    map[string]string `json:"labels,omitempty"`
+	Labels    map[string]string `json:"labels,omitzero"`
 	LastSeen  string            `json:"last_seen,omitempty"`
 	Name      string            `json:"name,omitempty"`
 }
@@ -2541,7 +2541,7 @@ type DeviceInventoryLifecycleNotice struct {
 type DeviceInventoryList struct {
 	At              string            `json:"at,omitempty"`
 	EffectiveLimit  int               `json:"effective_limit,omitempty"`
-	Items           []DeviceInventory `json:"items,omitempty"`
+	Items           []DeviceInventory `json:"items,omitzero"`
 	TopologyRunning *bool             `json:"topology_running,omitempty"`
 	Truncated       *bool             `json:"truncated,omitempty"`
 }
@@ -2550,7 +2550,7 @@ type DeviceInventoryReferenceFlags struct {
 	Lifecycle                *DeviceInventoryLifecycleEvidence      `json:"lifecycle,omitempty"`
 	NvdArchiveModifiedAt     string                                 `json:"nvd_archive_modified_at,omitempty"`
 	NvdSourceDate            string                                 `json:"nvd_source_date,omitempty"`
-	Vulnerabilities          []DeviceInventoryVulnerabilityEvidence `json:"vulnerabilities,omitempty"`
+	Vulnerabilities          []DeviceInventoryVulnerabilityEvidence `json:"vulnerabilities,omitzero"`
 	VulnerabilitiesTruncated *bool                                  `json:"vulnerabilities_truncated,omitempty"`
 	VulnerabilityCoverage    string                                 `json:"vulnerability_coverage"`
 }
@@ -2594,7 +2594,7 @@ type DeviceMetricSummary struct {
 
 type DeviceMetricSummaryList struct {
 	EffectiveLimit int                   `json:"effective_limit,omitempty"`
-	Items          []DeviceMetricSummary `json:"items,omitempty"`
+	Items          []DeviceMetricSummary `json:"items,omitzero"`
 	MetricsRunning *bool                 `json:"metrics_running,omitempty"`
 	Source         string                `json:"source,omitempty"`
 	Truncated      *bool                 `json:"truncated,omitempty"`
@@ -2603,7 +2603,7 @@ type DeviceMetricSummaryList struct {
 type DeviceNeighborEvidence struct {
 	AgeSeconds              int      `json:"age_seconds"`
 	AgentId                 string   `json:"agent_id"`
-	Capabilities            []string `json:"capabilities,omitempty"`
+	Capabilities            []string `json:"capabilities,omitzero"`
 	Confidence              float64  `json:"confidence"`
 	FreshUntil              string   `json:"fresh_until"`
 	Freshness               string   `json:"freshness"`
@@ -2675,7 +2675,7 @@ type DeviceSyslogEvent struct {
 	Facility       int               `json:"facility,omitempty"`
 	Hostname       string            `json:"hostname,omitempty"`
 	Id             string            `json:"id,omitempty"`
-	Labels         map[string]string `json:"labels,omitempty"`
+	Labels         map[string]string `json:"labels,omitzero"`
 	Message        string            `json:"message,omitempty"`
 	ObservedAt     string            `json:"observed_at,omitempty"`
 	PatternId      string            `json:"pattern_id,omitempty"`
@@ -2691,7 +2691,7 @@ type DeviceSyslogEvent struct {
 
 type DeviceSyslogList struct {
 	EffectiveLimit int                 `json:"effective_limit,omitempty"`
-	Items          []DeviceSyslogEvent `json:"items,omitempty"`
+	Items          []DeviceSyslogEvent `json:"items,omitzero"`
 	SyslogRunning  *bool               `json:"syslog_running,omitempty"`
 	Truncated      *bool               `json:"truncated,omitempty"`
 }
@@ -2707,7 +2707,7 @@ type DeviceSyslogPattern struct {
 
 type DeviceSyslogPatternFrequency struct {
 	Band            AlertSeasonalDecimalBand `json:"band,omitzero"`
-	Citations       []AnomalyCitation        `json:"citations,omitempty"`
+	Citations       []AnomalyCitation        `json:"citations,omitzero"`
 	ComparableWeeks int                      `json:"comparable_weeks"`
 	RequiredWeeks   int                      `json:"required_weeks"`
 	State           string                   `json:"state"`
@@ -2725,7 +2725,7 @@ type DeviceSyslogPatternPage struct {
 
 type DeviceSyslogRequest struct {
 	Device        string            `json:"device"`
-	Labels        map[string]string `json:"labels,omitempty"`
+	Labels        map[string]string `json:"labels,omitzero"`
 	Message       string            `json:"message,omitempty"`
 	ObservedAt    string            `json:"observed_at,omitempty"`
 	Raw           string            `json:"raw,omitempty"`
@@ -2812,7 +2812,7 @@ type DirectoryUser struct {
 	ExternalId  string                `json:"external_id,omitempty"`
 	Id          string                `json:"id"`
 	Roles       []string              `json:"roles"`
-	ScopedRoles []DirectoryScopedRole `json:"scoped_roles,omitempty"`
+	ScopedRoles []DirectoryScopedRole `json:"scoped_roles,omitzero"`
 	Status      string                `json:"status"`
 	TenantId    string                `json:"tenant_id"`
 	UpdatedAt   string                `json:"updated_at"`
@@ -2840,7 +2840,7 @@ type DiscoverProposal struct {
 }
 
 type DiscoverProposalList struct {
-	Proposals []DiscoverProposal `json:"proposals,omitempty"`
+	Proposals []DiscoverProposal `json:"proposals,omitzero"`
 }
 
 // One tenant-scoped eBPF host/L7 service edge aggregate.
@@ -2862,7 +2862,7 @@ type EBPFServiceEdge struct {
 type EBPFServiceMap struct {
 	EbpfRunning    *bool             `json:"ebpf_running,omitempty"`
 	EffectiveLimit int               `json:"effective_limit,omitempty"`
-	Items          []EBPFServiceEdge `json:"items,omitempty"`
+	Items          []EBPFServiceEdge `json:"items,omitzero"`
 	Source         string            `json:"source,omitempty"`
 	Truncated      *bool             `json:"truncated,omitempty"`
 }
@@ -3004,7 +3004,7 @@ type EntityRecord struct {
 
 type EntityResolution struct {
 	Alias          map[string]any `json:"alias"`
-	Candidates     []EntityClaim  `json:"candidates,omitempty"`
+	Candidates     []EntityClaim  `json:"candidates,omitzero"`
 	EntityId       string         `json:"entity_id,omitempty"`
 	MoreCandidates bool           `json:"more_candidates"`
 	Scope          EntityScope    `json:"scope"`
@@ -3105,8 +3105,8 @@ type ExplorerComparisonResult struct {
 	CurrentTruncated  bool                               `json:"current_truncated"`
 	EvidencePath      string                             `json:"evidence_path"`
 	Execution         ExplorerComparisonExecutionReceipt `json:"execution"`
-	Flow              map[string]any                     `json:"flow,omitempty"`
-	FlowPaging        map[string]any                     `json:"flow_paging,omitempty"`
+	Flow              map[string]any                     `json:"flow,omitzero"`
+	FlowPaging        map[string]any                     `json:"flow_paging,omitzero"`
 	Groupings         []string                           `json:"groupings"`
 	Previous          ExplorerQuery                      `json:"previous"`
 	PreviousPreview   string                             `json:"previous_preview"`
@@ -3170,13 +3170,13 @@ type ExplorerExecutionTimings struct {
 }
 
 type ExplorerQuery struct {
-	Dimensions    []string          `json:"dimensions,omitempty"`
-	Filters       map[string]string `json:"filters,omitempty"`
+	Dimensions    []string          `json:"dimensions,omitzero"`
+	Filters       map[string]string `json:"filters,omitzero"`
 	Flow          FlowQueryOptions  `json:"flow,omitzero"`
 	From          string            `json:"from,omitempty"`
-	Groupings     []string          `json:"groupings,omitempty"`
+	Groupings     []string          `json:"groupings,omitzero"`
 	Limit         int               `json:"limit,omitempty"`
-	Measures      []string          `json:"measures,omitempty"`
+	Measures      []string          `json:"measures,omitzero"`
 	PlanOnly      *bool             `json:"plan_only,omitempty"`
 	Question      string            `json:"question,omitempty"`
 	Source        string            `json:"source"`
@@ -3190,7 +3190,7 @@ type ExplorerResult struct {
 	EvidencePath string                   `json:"evidence_path"`
 	Execution    ExplorerExecutionReceipt `json:"execution"`
 	Flow         FlowExplorerResult       `json:"flow,omitzero"`
-	FlowPaging   map[string]any           `json:"flow_paging,omitempty"`
+	FlowPaging   map[string]any           `json:"flow_paging,omitzero"`
 	Preview      string                   `json:"preview"`
 	Query        ExplorerQuery            `json:"query"`
 	Rows         []map[string]any         `json:"rows"`
@@ -3272,8 +3272,8 @@ type FlowAnomaly struct {
 	BaselineBps      float64               `json:"baseline_bps,omitempty"`
 	CurrentBps       float64               `json:"current_bps,omitempty"`
 	Exporter         string                `json:"exporter,omitempty"`
-	FeatureCitations []AnomalyCitation     `json:"feature_citations,omitempty"`
-	Features         map[string]float64    `json:"features,omitempty"`
+	FeatureCitations []AnomalyCitation     `json:"feature_citations,omitzero"`
+	Features         map[string]float64    `json:"features,omitzero"`
 	Iface            int                   `json:"iface,omitempty"`
 	Model            string                `json:"model,omitempty"`
 	Sigma            float64               `json:"sigma,omitempty"`
@@ -3284,12 +3284,12 @@ type FlowAnomaly struct {
 
 type FlowAnomalyList struct {
 	IngestRunning *bool         `json:"ingest_running,omitempty"`
-	Items         []FlowAnomaly `json:"items,omitempty"`
+	Items         []FlowAnomaly `json:"items,omitzero"`
 }
 
 type FlowCapacityList struct {
 	IngestRunning *bool               `json:"ingest_running,omitempty"`
-	Items         []FlowCapacityPoint `json:"items,omitempty"`
+	Items         []FlowCapacityPoint `json:"items,omitzero"`
 }
 
 type FlowCapacityPoint struct {
@@ -3357,7 +3357,7 @@ type FlowDDoSAssessmentInput struct {
 	PeriodSeconds          int                        `json:"period_seconds"`
 	Prefix                 string                     `json:"prefix"`
 	ReferenceMode          string                     `json:"reference_mode,omitempty"`
-	RequiredExporters      []string                   `json:"required_exporters,omitempty"`
+	RequiredExporters      []string                   `json:"required_exporters,omitzero"`
 	VectorShareBasisPoints int                        `json:"vector_share_basis_points"`
 	Version                string                     `json:"version"`
 }
@@ -3414,29 +3414,29 @@ type FlowExplorerQuerySpec FlowQueryOptions
 
 // Independent detail and chart selections. Other/totals summarize the remainder without summing distinct-group counts. series has up to40 requested group identities; other_series is separate and consumes no requested group slot. Sparse bucket data includes an explicit bucket width and actual final duration; absent buckets are zero observations. Matrix columns are ranked inside selected top rows. Execution/read/memory/response budgets refuse without partial data.
 type FlowExplorerResult struct {
-	ChartOther          map[string]any            `json:"chart_other,omitempty"`
-	ChartRows           []FlowExplorerRow         `json:"chart_rows,omitempty"`
-	Coverage            map[string]any            `json:"coverage,omitempty"`
+	ChartOther          map[string]any            `json:"chart_other,omitzero"`
+	ChartRows           []FlowExplorerRow         `json:"chart_rows,omitzero"`
+	Coverage            map[string]any            `json:"coverage,omitzero"`
 	DetailLimited       bool                      `json:"detail_limited"`
 	Matrix              []FlowExplorerMatrixCell  `json:"matrix"`
-	MatrixColumns       []FlowExplorerRow         `json:"matrix_columns,omitempty"`
-	MatrixRows          []FlowExplorerRow         `json:"matrix_rows,omitempty"`
+	MatrixColumns       []FlowExplorerRow         `json:"matrix_columns,omitzero"`
+	MatrixRows          []FlowExplorerRow         `json:"matrix_rows,omitzero"`
 	Other               FlowExplorerRow           `json:"other,omitzero"`
 	OtherSeries         []FlowExplorerPoint       `json:"other_series"`
 	Query               FlowQueryOptions          `json:"query"`
 	ResolutionSeconds   int                       `json:"resolution_seconds"`
 	RoleDigest          string                    `json:"role_digest,omitempty"`
-	RoleSources         []FlowInterfaceRoleSource `json:"role_sources,omitempty"`
+	RoleSources         []FlowInterfaceRoleSource `json:"role_sources,omitzero"`
 	RoleTenantId        string                    `json:"role_tenant_id,omitempty"`
 	Rows                []FlowExplorerRow         `json:"rows"`
-	SavedFilterVersions map[string]int            `json:"saved_filter_versions,omitempty"`
+	SavedFilterVersions map[string]int            `json:"saved_filter_versions,omitzero"`
 	Series              []FlowExplorerPoint       `json:"series"`
 	Source              string                    `json:"source"`
-	TagIds              map[string]string         `json:"tag_ids,omitempty"`
+	TagIds              map[string]string         `json:"tag_ids,omitzero"`
 	TagRevision         int                       `json:"tag_revision,omitempty"`
 	TagTenantId         string                    `json:"tag_tenant_id,omitempty"`
 	TotalGroups         int                       `json:"total_groups"`
-	TotalSeries         []FlowExplorerPoint       `json:"total_series,omitempty"`
+	TotalSeries         []FlowExplorerPoint       `json:"total_series,omitzero"`
 	Totals              map[string]string         `json:"totals"`
 }
 
@@ -3496,7 +3496,7 @@ type FlowFieldComparisonInput struct {
 	MinimumRankChange   int                           `json:"minimum_rank_change,omitempty"`
 	Mode                string                        `json:"mode"`
 	PeriodSeconds       int                           `json:"period_seconds,omitempty"`
-	SecondaryThresholds []FlowFieldSecondaryThreshold `json:"secondary_thresholds,omitempty"`
+	SecondaryThresholds []FlowFieldSecondaryThreshold `json:"secondary_thresholds,omitzero"`
 	ShareBasisPoints    int                           `json:"share_basis_points,omitempty"`
 	TopKeys             int                           `json:"top_keys,omitempty"`
 	Version             string                        `json:"version"`
@@ -3517,7 +3517,7 @@ type FlowFieldComparisonSlice struct {
 type FlowFieldObservation struct {
 	Citation  string            `json:"citation"`
 	Rank      int               `json:"rank"`
-	Secondary map[string]string `json:"secondary,omitempty"`
+	Secondary map[string]string `json:"secondary,omitzero"`
 	Share     string            `json:"share,omitempty"`
 	Value     string            `json:"value"`
 }
@@ -3595,7 +3595,7 @@ type FlowQueryDisplay struct {
 	ChartHeight       string   `json:"chart_height,omitempty"`
 	ChartsPerRow      int      `json:"charts_per_row,omitempty"`
 	HorizonScale      string   `json:"horizon_scale,omitempty"`
-	LogMetrics        []string `json:"log_metrics,omitempty"`
+	LogMetrics        []string `json:"log_metrics,omitzero"`
 	OneChartPerSeries *bool    `json:"one_chart_per_series,omitempty"`
 	PercentBasis      string   `json:"percent_basis,omitempty"`
 	SyncAxes          *bool    `json:"sync_axes,omitempty"`
@@ -3616,11 +3616,11 @@ type FlowQueryField struct {
 
 // Include/exclude Boolean group; at most250 total conditions, saved refs and children per group. At most1000 expanded conditions and depth5 for the whole query, revalidated during and after tenant-first saved-filter resolution. An omitted root means no filter; empty groups are refused.
 type FlowQueryFilterGroup struct {
-	Conditions []FlowQueryPredicate `json:"conditions,omitempty"`
-	Groups     []map[string]any     `json:"groups,omitempty"`
+	Conditions []FlowQueryPredicate `json:"conditions,omitzero"`
+	Groups     []map[string]any     `json:"groups,omitzero"`
 	Match      string               `json:"match,omitempty"`
 	Mode       string               `json:"mode,omitempty"`
-	Saved      []map[string]any     `json:"saved,omitempty"`
+	Saved      []map[string]any     `json:"saved,omitzero"`
 }
 
 // Exactly one primary and at most three secondary chart metrics. Additional table metrics may use every registered measure/calculation combination. bucket_total applies only to distinct metrics; it sums time-slice cardinalities while total counts whole-window identities.
@@ -3637,12 +3637,12 @@ type FlowQueryOptions struct {
 	Dataseries       string               `json:"dataseries,omitempty"`
 	Filter           FlowQueryFilterGroup `json:"filter,omitzero"`
 	From             string               `json:"from,omitempty"`
-	GroupBy          []string             `json:"group_by,omitempty"`
+	GroupBy          []string             `json:"group_by,omitzero"`
 	Ipv4PrefixLength int                  `json:"ipv4_prefix_length,omitempty"`
 	Ipv6PrefixLength int                  `json:"ipv6_prefix_length,omitempty"`
 	MatrixDepth      int                  `json:"matrix_depth,omitempty"`
-	MatrixWith       []string             `json:"matrix_with,omitempty"`
-	Metrics          []FlowQueryMetric    `json:"metrics,omitempty"`
+	MatrixWith       []string             `json:"matrix_with,omitzero"`
+	Metrics          []FlowQueryMetric    `json:"metrics,omitzero"`
 	PageSize         int                  `json:"page_size,omitempty"`
 	RowLimit         int                  `json:"row_limit,omitempty"`
 	SeriesDepth      int                  `json:"series_depth,omitempty"`
@@ -3660,14 +3660,14 @@ type FlowQueryPredicate struct {
 // Complete reusable native flow query, not cached telemetry or authorization. At most2MiB canonical definition; current field/reference permissions rechecked. No transient cursor.
 type FlowQueryViewDefinition struct {
 	AutoRefreshSeconds int               `json:"auto_refresh_seconds,omitempty"`
-	Comparison         map[string]any    `json:"comparison,omitempty"`
+	Comparison         map[string]any    `json:"comparison,omitzero"`
 	Description        string            `json:"description,omitempty"`
 	Display            FlowQueryDisplay  `json:"display,omitzero"`
-	Labels             []string          `json:"labels,omitempty"`
+	Labels             []string          `json:"labels,omitzero"`
 	Name               string            `json:"name"`
-	Plan               map[string]any    `json:"plan,omitempty"`
-	TagIds             map[string]string `json:"tag_ids,omitempty"`
-	Time               map[string]any    `json:"time,omitempty"`
+	Plan               map[string]any    `json:"plan,omitzero"`
+	TagIds             map[string]string `json:"tag_ids,omitzero"`
+	Time               map[string]any    `json:"time,omitzero"`
 	Visibility         string            `json:"visibility,omitempty"`
 }
 
@@ -3683,13 +3683,13 @@ type FlowQuestionInput struct {
 
 // Validated configuration only, with server-derived time bounds and previous period. Clarify/refused have guidance and no executable plan. No telemetry is read or conversation saved.
 type FlowQuestionProposal struct {
-	Assumptions       []string         `json:"assumptions,omitempty"`
-	Comparison        map[string]any   `json:"comparison,omitempty"`
+	Assumptions       []string         `json:"assumptions,omitzero"`
+	Comparison        map[string]any   `json:"comparison,omitzero"`
 	Display           FlowQueryDisplay `json:"display,omitzero"`
 	Guidance          string           `json:"guidance,omitempty"`
 	NeedsConfirmation *bool            `json:"needs_confirmation,omitempty"`
 	Plan              FlowQueryOptions `json:"plan,omitzero"`
-	Previous          map[string]any   `json:"previous,omitempty"`
+	Previous          map[string]any   `json:"previous,omitzero"`
 	Status            string           `json:"status"`
 }
 
@@ -3743,9 +3743,9 @@ type FlowSenderRequest struct {
 }
 
 type FlowSendersQuestion struct {
-	Addresses   []string         `json:"addresses,omitempty"`
+	Addresses   []string         `json:"addresses,omitzero"`
 	CollectorId string           `json:"collector_id"`
-	Listeners   []map[string]any `json:"listeners,omitempty"`
+	Listeners   []map[string]any `json:"listeners,omitzero"`
 }
 
 type FlowSeriesPoint struct {
@@ -3768,11 +3768,11 @@ type FlowSnapshotMCPExportInput struct {
 type FlowTopList struct {
 	Bucket          string            `json:"bucket,omitempty"`
 	EffectiveLimit  int               `json:"effective_limit,omitempty"`
-	Filters         []FlowFilter      `json:"filters,omitempty"`
+	Filters         []FlowFilter      `json:"filters,omitzero"`
 	IngestRunning   *bool             `json:"ingest_running,omitempty"`
-	Items           []FlowTopRow      `json:"items,omitempty"`
+	Items           []FlowTopRow      `json:"items,omitzero"`
 	MeasuredSeconds int               `json:"measured_seconds,omitempty"`
-	Series          []FlowSeriesPoint `json:"series,omitempty"`
+	Series          []FlowSeriesPoint `json:"series,omitzero"`
 	SeriesLimit     int               `json:"series_limit,omitempty"`
 	Truncated       *bool             `json:"truncated,omitempty"`
 	Window          string            `json:"window,omitempty"`
@@ -3791,7 +3791,7 @@ type FlowTopRow struct {
 }
 
 type Health struct {
-	AuditRetention map[string]any `json:"audit_retention,omitempty"`
+	AuditRetention map[string]any `json:"audit_retention,omitzero"`
 	Status         string         `json:"status"`
 }
 
@@ -3887,7 +3887,7 @@ type HopNetwork struct {
 	Ixp     string   `json:"ixp,omitempty"`
 	Name    string   `json:"name,omitempty"`
 	Prefix  string   `json:"prefix,omitempty"`
-	Sources []string `json:"sources,omitempty"`
+	Sources []string `json:"sources,omitzero"`
 }
 
 // One responder at a TTL; multiple nodes at a TTL are ECMP branches.
@@ -3897,7 +3897,7 @@ type HopNode struct {
 	Hostname            string      `json:"hostname,omitempty"`
 	Ip                  string      `json:"ip"`
 	LossRatio           float64     `json:"loss_ratio,omitempty"`
-	Mpls                []MPLSLabel `json:"mpls,omitempty"`
+	Mpls                []MPLSLabel `json:"mpls,omitzero"`
 	Network             HopNetwork  `json:"network,omitzero"`
 	QuotedSource        string      `json:"quoted_source,omitempty"`
 	QuotedTos           int         `json:"quoted_tos,omitempty"`
@@ -3942,7 +3942,7 @@ type ITSMServiceNowStatus struct {
 
 type Incident struct {
 	Cause                IncidentCause                 `json:"cause,omitzero"`
-	CorrelationOverrides []IncidentCorrelationOverride `json:"correlation_overrides,omitempty"`
+	CorrelationOverrides []IncidentCorrelationOverride `json:"correlation_overrides,omitzero"`
 	Id                   string                        `json:"id,omitempty"`
 	LastSeenAt           string                        `json:"last_seen_at,omitempty"`
 	Prefix               string                        `json:"prefix,omitempty"`
@@ -3951,7 +3951,7 @@ type Incident struct {
 	ResolvedAt           string                        `json:"resolved_at,omitempty"`
 	Severity             string                        `json:"severity,omitempty"`
 	SignalCount          int                           `json:"signal_count,omitempty"`
-	Signals              []Signal                      `json:"signals,omitempty"`
+	Signals              []Signal                      `json:"signals,omitzero"`
 	SignalsLimit         int                           `json:"signals_limit,omitempty"`
 	SignalsTruncated     *bool                         `json:"signals_truncated,omitempty"`
 	StartedAt            string                        `json:"started_at,omitempty"`
@@ -3976,7 +3976,7 @@ type IncidentCarrierInput struct {
 // What the signals of an incident have in common although they are about different targets. Absent for an incident about one target.
 type IncidentCause struct {
 	Kind    string   `json:"kind"`
-	Of      []string `json:"of,omitempty"`
+	Of      []string `json:"of,omitzero"`
 	Summary string   `json:"summary"`
 }
 
@@ -4014,7 +4014,7 @@ type IncidentCorrelationOverrideReverse struct {
 }
 
 type IncidentDDoSReport struct {
-	Actions         []IncidentDDoSReportDecision `json:"actions,omitempty"`
+	Actions         []IncidentDDoSReportDecision `json:"actions,omitzero"`
 	ActionsVisible  bool                         `json:"actions_visible"`
 	Direction       string                       `json:"direction"`
 	EpisodeId       string                       `json:"episode_id"`
@@ -4147,11 +4147,11 @@ type IncidentImpactCustomer struct {
 	CaptureKeys            []string               `json:"capture_keys"`
 	ContextId              string                 `json:"context_id"`
 	CurrentObservedTotals  IncidentImpactCounters `json:"current_observed_totals,omitzero"`
-	EvidenceIds            []string               `json:"evidence_ids,omitempty"`
+	EvidenceIds            []string               `json:"evidence_ids,omitzero"`
 	PrefixIds              []string               `json:"prefix_ids"`
 	PreviousObservedTotals IncidentImpactCounters `json:"previous_observed_totals,omitzero"`
 	SloIds                 []string               `json:"slo_ids"`
-	TagIds                 []string               `json:"tag_ids,omitempty"`
+	TagIds                 []string               `json:"tag_ids,omitzero"`
 	TagKey                 string                 `json:"tag_key"`
 	TestIds                []string               `json:"test_ids"`
 	Value                  string                 `json:"value"`
@@ -4200,9 +4200,9 @@ type IncidentImpactResponse struct {
 	Preview                  bool                     `json:"preview"`
 	Previous                 IncidentImpactPeriod     `json:"previous"`
 	SloCoverage              string                   `json:"slo_coverage,omitempty"`
-	Slos                     []IncidentImpactSLO      `json:"slos,omitempty"`
+	Slos                     []IncidentImpactSLO      `json:"slos,omitzero"`
 	TestCoverage             string                   `json:"test_coverage"`
-	Tests                    []IncidentImpactTest     `json:"tests,omitempty"`
+	Tests                    []IncidentImpactTest     `json:"tests,omitzero"`
 	UnclassifiedRecords      int                      `json:"unclassified_records"`
 	UnresolvedRoot           bool                     `json:"unresolved_root"`
 	UnresolvedSignalIds      []string                 `json:"unresolved_signal_ids"`
@@ -4318,7 +4318,7 @@ type IncidentJournalList struct {
 type IncidentList struct {
 	CorrelationRunning *bool      `json:"correlation_running,omitempty"`
 	EffectiveLimit     int        `json:"effective_limit,omitempty"`
-	Items              []Incident `json:"items,omitempty"`
+	Items              []Incident `json:"items,omitzero"`
 	Truncated          *bool      `json:"truncated,omitempty"`
 }
 
@@ -4441,7 +4441,7 @@ type InstantTestAgentTag struct {
 
 type InstantTestResult struct {
 	DurationNanos int                `json:"duration_nanos"`
-	Metrics       map[string]float64 `json:"metrics,omitempty"`
+	Metrics       map[string]float64 `json:"metrics,omitzero"`
 	Outcome       string             `json:"outcome"`
 	StartedAt     string             `json:"started_at"`
 	Success       bool               `json:"success"`
@@ -4469,7 +4469,7 @@ type InstantTestRunSummary struct {
 
 // Select exactly one of agent_ids, site, or tag.
 type InstantTestSelection struct {
-	AgentIds []string            `json:"agent_ids,omitempty"`
+	AgentIds []string            `json:"agent_ids,omitzero"`
 	Site     string              `json:"site,omitempty"`
 	Tag      InstantTestAgentTag `json:"tag,omitzero"`
 }
@@ -4571,7 +4571,7 @@ type InventorySavedView struct {
 }
 
 type InventorySavedViewInput struct {
-	Filters map[string]string `json:"filters,omitempty"`
+	Filters map[string]string `json:"filters,omitzero"`
 	Name    string            `json:"name"`
 	Surface string            `json:"surface"`
 }
@@ -4604,7 +4604,7 @@ type IsolationRoutingStatus struct {
 	ObjectPrefix                       string            `json:"object_prefix,omitempty"`
 	PgSchema                           string            `json:"pg_schema,omitempty"`
 	Resolved                           bool              `json:"resolved"`
-	StorePlacement                     map[string]string `json:"store_placement,omitempty"`
+	StorePlacement                     map[string]string `json:"store_placement,omitzero"`
 }
 
 type IsolationStatus struct {
@@ -4724,7 +4724,7 @@ type Me struct {
 	DisplayName      string   `json:"display_name,omitempty"`
 	Email            string   `json:"email,omitempty"`
 	HasScopedGrants  *bool    `json:"has_scoped_grants,omitempty"`
-	LicensedSurfaces []string `json:"licensed_surfaces,omitempty"`
+	LicensedSurfaces []string `json:"licensed_surfaces,omitzero"`
 	Locale           string   `json:"locale,omitempty"`
 	MfaSatisfied     *bool    `json:"mfa_satisfied,omitempty"`
 	Permissions      []string `json:"permissions"`
@@ -4974,7 +4974,7 @@ type NotificationChannel struct {
 type NotificationChannelInput struct {
 	Incidents       string   `json:"incidents,omitempty"`
 	Name            string   `json:"name"`
-	Recipients      []string `json:"recipients,omitempty"`
+	Recipients      []string `json:"recipients,omitzero"`
 	Secret          string   `json:"secret,omitempty"`
 	Summary         string   `json:"summary,omitempty"`
 	SummaryTimeZone string   `json:"summary_time_zone,omitempty"`
@@ -5099,7 +5099,7 @@ type OwnDeviceStreamRequest struct {
 type Path struct {
 	DestinationReached  *bool                    `json:"destination_reached,omitempty"`
 	Hops                []Hop                    `json:"hops"`
-	InferredMpls        []MPLSInference          `json:"inferred_mpls,omitempty"`
+	InferredMpls        []MPLSInference          `json:"inferred_mpls,omitzero"`
 	Links               []Link                   `json:"links"`
 	MaxHops             int                      `json:"max_hops,omitempty"`
 	MeasurementFidelity *PathMeasurementFidelity `json:"measurement_fidelity,omitempty"`
@@ -5114,7 +5114,7 @@ type Path struct {
 
 // Create an owned path/interface error-climb rule. Current source admission and configuring-user/credential grants precede atomic tenant-RLS persistence. Renotify zero means one firing notification per episode.
 type PathHealthAlertCreateInput struct {
-	Channels         []ChannelSpec              `json:"channels,omitempty"`
+	Channels         []ChannelSpec              `json:"channels,omitzero"`
 	Enabled          *bool                      `json:"enabled,omitempty"`
 	ForN             int                        `json:"for_n,omitempty"`
 	Name             string                     `json:"name"`
@@ -5173,12 +5173,12 @@ type PathHistory struct {
 // Current canonical interface/source and exact original counter observations. It identifies the responding interface, never an inferred forwarding/egress interface. Config coverage is explicit; no global device-name/IP archive join is performed. All decimal measurements retain their full width.
 type PathInterfaceHealth struct {
 	AgentId          string                         `json:"agent_id,omitempty"`
-	ConfigChanges    []DeviceConfigArchiveReference `json:"config_changes,omitempty"`
+	ConfigChanges    []DeviceConfigArchiveReference `json:"config_changes,omitzero"`
 	ConfigCoverage   string                         `json:"config_coverage"`
 	ContextId        string                         `json:"context_id,omitempty"`
 	Counters         []PathHealthCounter            `json:"counters"`
 	DeviceId         string                         `json:"device_id,omitempty"`
-	ErrorTrends      []PathHealthErrorTrend         `json:"error_trends,omitempty"`
+	ErrorTrends      []PathHealthErrorTrend         `json:"error_trends,omitzero"`
 	From             string                         `json:"from"`
 	InterfaceId      string                         `json:"interface_id,omitempty"`
 	Method           string                         `json:"method"`
@@ -5192,7 +5192,7 @@ type PathInterfaceHealth struct {
 // What one path-MTU probe learned: echo requests with Don't Fragment set, from 1500 bytes down to each next-hop MTU a router reported with fragmentation needed. Present where the tracer could send them (a raw socket on Linux).
 type PathMTU struct {
 	Bytes   int       `json:"bytes"`
-	Drops   []MTUDrop `json:"drops,omitempty"`
+	Drops   []MTUDrop `json:"drops,omitzero"`
 	LinkMtu int       `json:"link_mtu,omitempty"`
 	Reached bool      `json:"reached"`
 }
@@ -5509,9 +5509,9 @@ type RemediationDiversionReview struct {
 
 type RemediationDryRun struct {
 	BlastRadius      int      `json:"blast_radius,omitempty"`
-	Disconnected     []string `json:"disconnected,omitempty"`
-	ImpactedPrefixes []string `json:"impacted_prefixes,omitempty"`
-	ImpactedServices []string `json:"impacted_services,omitempty"`
+	Disconnected     []string `json:"disconnected,omitzero"`
+	ImpactedPrefixes []string `json:"impacted_prefixes,omitzero"`
+	ImpactedServices []string `json:"impacted_services,omitzero"`
 	Note             string   `json:"note,omitempty"`
 }
 
@@ -5658,7 +5658,7 @@ type RemediationProposal struct {
 
 type RemediationProposalList struct {
 	ApprovalsEnabled *bool                 `json:"approvals_enabled,omitempty"`
-	Items            []RemediationProposal `json:"items,omitempty"`
+	Items            []RemediationProposal `json:"items,omitzero"`
 }
 
 type RemediationProposalRequest struct {
@@ -5958,14 +5958,14 @@ type SCIMToken struct {
 	LastUsedAt string   `json:"last_used_at,omitempty"`
 	Name       string   `json:"name"`
 	RevokedAt  string   `json:"revoked_at,omitempty"`
-	Roles      []string `json:"roles,omitempty"`
+	Roles      []string `json:"roles,omitzero"`
 	TenantId   string   `json:"tenant_id"`
 }
 
 type SCIMTokenCreate struct {
 	ExpiresAt string   `json:"expires_at,omitempty"`
 	Name      string   `json:"name,omitempty"`
-	Roles     []string `json:"roles,omitempty"`
+	Roles     []string `json:"roles,omitzero"`
 }
 
 // The one-time SCIM bearer token response. The token value is never retrievable again.
@@ -5973,12 +5973,12 @@ type SCIMTokenCreated struct {
 	ExpiresAt string   `json:"expires_at,omitempty"`
 	Id        string   `json:"id"`
 	Name      string   `json:"name"`
-	Roles     []string `json:"roles,omitempty"`
+	Roles     []string `json:"roles,omitzero"`
 	Token     string   `json:"token"`
 }
 
 type SCIMTokenList struct {
-	Items []SCIMToken `json:"items,omitempty"`
+	Items []SCIMToken `json:"items,omitzero"`
 }
 
 // Read-only SIEM export posture. Endpoint path/query and ingest token are intentionally omitted.
@@ -6046,7 +6046,7 @@ type SavedFlowQueryView struct {
 
 // Creates a saved-query condition rule; complete source cost and current configuring-user grants are checked before atomic persistence.
 type SavedQueryAlertCreateInput struct {
-	Channels        []ChannelSpec         `json:"channels,omitempty"`
+	Channels        []ChannelSpec         `json:"channels,omitzero"`
 	Enabled         *bool                 `json:"enabled,omitempty"`
 	ForN            int                   `json:"for_n,omitempty"`
 	Name            string                `json:"name"`
@@ -6090,7 +6090,7 @@ type SelfMetricsSnapshot struct {
 
 // One plane's observation on an incident timeline (extensible: plane/kind are free-form, attributes is arbitrary).
 type Signal struct {
-	Attributes map[string]string `json:"attributes,omitempty"`
+	Attributes map[string]string `json:"attributes,omitzero"`
 	Id         string            `json:"id,omitempty"`
 	Kind       string            `json:"kind,omitempty"`
 	OccurredAt string            `json:"occurred_at,omitempty"`
@@ -6114,7 +6114,7 @@ type SubscriberExchangeRequest struct {
 }
 
 type SubscriberIncidentEvidence struct {
-	Actions        []IncidentDDoSReportDecision `json:"actions,omitempty"`
+	Actions        []IncidentDDoSReportDecision `json:"actions,omitzero"`
 	ActionsVisible bool                         `json:"actions_visible"`
 	ContextId      string                       `json:"context_id"`
 	Direction      string                       `json:"direction"`
@@ -6166,7 +6166,7 @@ type SubscriberUsageReport struct {
 	From              string                     `json:"from"`
 	Incident          SubscriberIncidentEvidence `json:"incident,omitzero"`
 	Internal          SubscriberTraffic          `json:"internal"`
-	Latency           []SubscriberLatency        `json:"latency,omitempty"`
+	Latency           []SubscriberLatency        `json:"latency,omitzero"`
 	LatencyIncluded   bool                       `json:"latency_included"`
 	OtherServices     SubscriberTraffic          `json:"other_services"`
 	ResolutionSeconds int                        `json:"resolution_seconds"`
@@ -6306,10 +6306,10 @@ type TenantIdPSettingsInput struct {
 	ClientId     string          `json:"client_id"`
 	ClientSecret string          `json:"client_secret,omitempty"`
 	Enabled      *bool           `json:"enabled,omitempty"`
-	Flags        map[string]bool `json:"flags,omitempty"`
+	Flags        map[string]bool `json:"flags,omitzero"`
 	Issuer       string          `json:"issuer"`
 	RedirectUrl  string          `json:"redirect_url"`
-	Scopes       []string        `json:"scopes,omitempty"`
+	Scopes       []string        `json:"scopes,omitzero"`
 }
 
 type TenantKeyInfo struct {
@@ -6353,15 +6353,16 @@ type TenantSAMLSettingsRequest struct {
 
 // A stored test. Older a2a definitions may still be listed, but new a2a tests are refused; use brokered sessions instead. An agent test (type agent) names one of the tenant's agents as its target and lists the agents that probe it in params.source_agents (agent ids separated by commas, at most 20). Each source pings the target agent's advertised address and traces the route to it; with params.direction both (one source only) the target also probes the source, so the path view shows the route each way. With params.measure voice each source places a voice call instead of the pings, and the target agent answers it on the UDP port params.port (5004 by default) for as long as the test is enabled. An agent test may name only the tenant's own agents.
 type Test struct {
-	Config          map[string]any    `json:"config,omitempty"`
+	Config          map[string]any    `json:"config,omitzero"`
 	CreatedAt       string            `json:"created_at"`
 	Enabled         *bool             `json:"enabled,omitempty"`
 	Health          TestHealth        `json:"health,omitzero"`
 	Id              string            `json:"id"`
 	IntervalSeconds int               `json:"interval_seconds,omitempty"`
 	Name            string            `json:"name"`
-	Params          map[string]string `json:"params,omitempty"`
+	Params          map[string]string `json:"params,omitzero"`
 	RunCheck        TestRunCheck      `json:"run_check,omitzero"`
+	Tags            map[string]string `json:"tags,omitzero"`
 	Target          string            `json:"target,omitempty"`
 	TenantId        string            `json:"tenant_id"`
 	TimeoutSeconds  int               `json:"timeout_seconds,omitempty"`
@@ -6374,7 +6375,7 @@ type TestEdit struct {
 	Enabled         *bool             `json:"enabled,omitempty"`
 	IntervalSeconds int               `json:"interval_seconds,omitempty"`
 	Name            string            `json:"name,omitempty"`
-	Params          map[string]string `json:"params,omitempty"`
+	Params          map[string]string `json:"params,omitzero"`
 	Target          string            `json:"target,omitempty"`
 	TimeoutSeconds  int               `json:"timeout_seconds,omitempty"`
 	Type            string            `json:"type,omitempty"`
@@ -6414,7 +6415,7 @@ type TestRequest struct {
 	Enabled         *bool             `json:"enabled,omitempty"`
 	IntervalSeconds int               `json:"interval_seconds,omitempty"`
 	Name            string            `json:"name"`
-	Params          map[string]string `json:"params,omitempty"`
+	Params          map[string]string `json:"params,omitzero"`
 	Target          string            `json:"target,omitempty"`
 	TimeoutSeconds  int               `json:"timeout_seconds,omitempty"`
 	Type            string            `json:"type"`
@@ -6424,7 +6425,7 @@ type TestRequest struct {
 type TestRunCheck struct {
 	Detail         string           `json:"detail,omitempty"`
 	Reason         string           `json:"reason,omitempty"`
-	RefusingAgents []map[string]any `json:"refusing_agents,omitempty"`
+	RefusingAgents []map[string]any `json:"refusing_agents,omitzero"`
 	State          string           `json:"state"`
 }
 
@@ -6432,7 +6433,7 @@ type TestSpec struct {
 	Enabled         *bool             `json:"enabled,omitempty"`
 	IntervalSeconds int               `json:"interval_seconds,omitempty"`
 	Name            string            `json:"name,omitempty"`
-	Params          map[string]string `json:"params,omitempty"`
+	Params          map[string]string `json:"params,omitzero"`
 	Target          string            `json:"target,omitempty"`
 	TimeoutSeconds  int               `json:"timeout_seconds,omitempty"`
 	Type            string            `json:"type,omitempty"`
@@ -6465,17 +6466,17 @@ type ThreatRule struct {
 	Enabled        *bool               `json:"enabled,omitempty"`
 	Id             string              `json:"id,omitempty"`
 	Kind           string              `json:"kind,omitempty"`
-	Lists          map[string][]string `json:"lists,omitempty"`
+	Lists          map[string][]string `json:"lists,omitzero"`
 	Name           string              `json:"name,omitempty"`
 	Severity       string              `json:"severity,omitempty"`
 	Suppress       string              `json:"suppress,omitempty"`
-	Thresholds     map[string]float64  `json:"thresholds,omitempty"`
+	Thresholds     map[string]float64  `json:"thresholds,omitzero"`
 	Version        int                 `json:"version,omitempty"`
 }
 
 type ThreatRuleList struct {
 	OverlayDir   string       `json:"overlay_dir,omitempty"`
-	Rules        []ThreatRule `json:"rules,omitempty"`
+	Rules        []ThreatRule `json:"rules,omitzero"`
 	RulesRunning *bool        `json:"rules_running,omitempty"`
 }
 
@@ -13969,8 +13970,9 @@ func (c *Client) StreamInstantTestRun(ctx context.Context, req StreamInstantTest
 
 // List synthetic tests
 type ListTestsRequest struct {
-	After *string `json:"-"`
-	Limit *int    `json:"-"`
+	After *string   `json:"-"`
+	Limit *int      `json:"-"`
+	Tag   *[]string `json:"-"`
 }
 
 func (c *Client) ListTests(ctx context.Context, req ListTestsRequest) (*TestList, error) {
@@ -13981,6 +13983,11 @@ func (c *Client) ListTests(ctx context.Context, req ListTestsRequest) (*TestList
 	}
 	if req.Limit != nil {
 		query.Set("limit", formatQueryValue(*req.Limit))
+	}
+	if req.Tag != nil {
+		for _, value := range *req.Tag {
+			query.Add("tag", formatQueryValue(value))
+		}
 	}
 	var out TestList
 	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {

@@ -44,6 +44,31 @@ func TestTheConsoleNamesFilesAsTheReleaseDoes(t *testing.T) {
 	}
 }
 
+// The console tells how to get the Terraform provider, which is in no registry. The release has it for the computers that
+// people work at, and the command asks for the name that it has there.
+func TestTheConsoleAsksForTheProviderThatTheReleaseBuilds(t *testing.T) {
+	read := func(name string) string {
+		t.Helper()
+		raw, err := os.ReadFile(filepath.Join("..", "..", filepath.FromSlash(name)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	console, build := read("web/src/routes/admin/tokenUses.ts"), read("scripts/build-release-binaries.sh")
+	for asked, built := range map[string]string{
+		"/terraform-provider-probectl_v${version}_$platform": "/${component}_${VERSION}_${platform}${suffix}",
+		"$(uname -s | tr A-Z a-z)_":                          "for platform in darwin_arm64 darwin_amd64 windows_amd64 windows_arm64; do",
+	} {
+		if !strings.Contains(console, asked) || !strings.Contains(build, built) {
+			t.Errorf("the console asks for %s and the release builds %s: one of them has changed", asked, built)
+		}
+	}
+	if !strings.Contains(build, "for component in probectl terraform-provider-probectl; do") {
+		t.Error("the command line and the provider are not built for a Mac and Windows any more")
+	}
+}
+
 // TestThePackageSpeaksOfTheConsoleAsItIs: the package told a newcomer to look for "Enroll agent", which
 // the console had not called it for a while.
 func TestThePackageSpeaksOfTheConsoleAsItIs(t *testing.T) {

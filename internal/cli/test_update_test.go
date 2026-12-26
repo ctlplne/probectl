@@ -71,3 +71,24 @@ func TestAListIsReadToItsEndWithAllItsFields(t *testing.T) {
 		t.Errorf("--json gives %s, want both with all that the server says", whole)
 	}
 }
+
+func TestTestTagKeepsTheTagsThatItDoesNotName(t *testing.T) {
+	var sent string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut {
+			body, _ := io.ReadAll(r.Body)
+			sent = r.URL.Path + " " + strings.TrimSpace(string(body))
+			fmt.Fprint(w, `{"tags":{"tier":"1","region":"north"}}`)
+			return
+		}
+		fmt.Fprint(w, `{"items":[{"target_id":"t1","items":[{"key":"tier","value":"1","source":"manual"},{"key":"kind","value":"shop","source":"manual"},{"key":"owner","value":"x","source":"netbox"}]}]}`)
+	}))
+	t.Cleanup(server.Close)
+	out, problems, code := run(t, server, "test", "tag", "t1", "region=north", "kind=")
+	if code != 0 || sent != `/v1/tests/t1/tags {"tags":{"region":"north","tier":"1"}}` || out != "region=north\ntier=1\n" {
+		t.Errorf("code %d, sent %s, said %q %s", code, sent, out, problems)
+	}
+	if _, _, code := run(t, server, "test", "tag", "t1", "north"); code != 2 {
+		t.Errorf("a tag without a value ends with %d, want 2", code)
+	}
+}

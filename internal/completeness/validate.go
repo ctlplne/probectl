@@ -360,7 +360,7 @@ func (v *Validator) loadSpecialCLIDispatchCases() (map[string]map[string]bool, e
 var specialCLIPreludeSpines = map[string]string{
 	"test": `{
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "test: expected a subcommand (list|get|create|delete|path|path-history|run|run-status|run-events)")
+		fmt.Fprintln(stderr, "test: expected a subcommand (list|get|create|update|tag|delete|path|path-history|run|run-status|run-events)")
 		return 2
 	}
 	c := newClient(cfg)
@@ -375,6 +375,121 @@ var specialCLIPreludeSpines = map[string]string{
 }
 
 var specialCLICalleeSpines = map[string]string{
+	"answer": `{
+	var raw json.RawMessage
+	if err := c.do(method, path, body, &raw); err != nil {
+		return fail(stderr, err)
+	}
+	if cfg.JSON {
+		return printJSON(stdout, raw)
+	}
+	var out T
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return fail(stderr, err)
+	}
+	show(stdout, out)
+	return 0
+}`,
+	"answerList": `{
+	raw, err := c.all(path)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	if cfg.JSON {
+		return printJSON(stdout, raw)
+	}
+	out, err := decodeEach[T](raw)
+	if err != nil {
+		return fail(stderr, err)
+	}
+	show(stdout, out)
+	return 0
+}`,
+	"testUpdate": `{
+	id := args[0]
+	if len(args) == 1 || slices.ContainsFunc(args[1:], func(a string) bool {
+		return strings.HasPrefix(a, "--body")
+	}) || wantsHelp(args) {
+		return runRawOperation(cfg, apiOp{Method: http.MethodPut, Path: "/v1/tests/{id}", ArgName: "id", Description: "change --name, --target, --interval, --timeout, --enabled=false or --param k=v (k= takes it out), or send --body JSON; what you do not name stays as it is"}, args, stdout, stderr)
+	}
+	fs := flag.NewFlagSet("test update", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	name, target := fs.String("name", "", "test name"), fs.String("target", "", "target (host:port or address)")
+	interval, timeout := fs.Int("interval", 0, "interval seconds"), fs.Int("timeout", 0, "timeout seconds")
+	enabled, params := fs.Bool("enabled", true, "whether it runs"), kvFlag{}
+	fs.Var(&params, "param", "a k=v parameter (repeatable); k= takes it out")
+	if err := fs.Parse(args[1:]); err != nil {
+		return 2
+	}
+	if fs.NArg() > 0 {
+		fmt.Fprintf(stderr, "test update: %q is not a flag\n", fs.Arg(0))
+		return 2
+	}
+	body := map[string]any{}
+	fs.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "name":
+			body["name"] = *name
+		case "target":
+			body["target"] = *target
+		case "interval":
+			body["interval_seconds"] = *interval
+		case "timeout":
+			body["timeout_seconds"] = *timeout
+		case "enabled":
+			body["enabled"] = *enabled
+		}
+	})
+	if len(params) > 0 {
+		var t Test
+		if err := c.do(http.MethodGet, "/v1/tests/"+url.PathEscape(id), nil, &t); err != nil {
+			return fail(stderr, err)
+		}
+		all := map[string]string{}
+		maps.Copy(all, t.Params)
+		maps.Copy(all, params)
+		maps.DeleteFunc(all, func(_, value string) bool {
+			return value == ""
+		})
+		body["params"] = all
+	}
+	return answer(cfg, c, http.MethodPut, "/v1/tests/"+url.PathEscape(id), body, stdout, stderr, printTest)
+}`,
+	"testTag": `{
+	if len(args) < 2 || wantsHelp(args) {
+		fmt.Fprintln(stderr, "test tag <id> region=north kind=   gives it the tag region, and takes the tag kind off")
+		return 2
+	}
+	path := "/v1/tests/" + url.PathEscape(args[0])
+	changes := kvFlag{}
+	for _, one := range args[1:] {
+		if err := changes.Set(one); err != nil {
+			fmt.Fprintln(stderr, "test tag: "+err.Error())
+			return 2
+		}
+	}
+	var given testTagSources
+	if err := c.do(http.MethodPost, "/v1/tags/tests/resolve", map[string]any{"test_ids": []string{args[0]}}, &given); err != nil {
+		return fail(stderr, err)
+	}
+	all := map[string]string{}
+	for _, test := range given.Items {
+		for _, tag := range test.Items {
+			if tag.Source == "manual" {
+				all[tag.Key] = tag.Value
+			}
+		}
+	}
+	maps.Copy(all, changes)
+	maps.DeleteFunc(all, func(_, value string) bool {
+		return value == ""
+	})
+	return answer(cfg, c, http.MethodPut, path+"/tags", map[string]any{"tags": all}, stdout, stderr, func(w io.Writer, now testTagsNow) {
+		for _, key := range slices.Sorted(maps.Keys(now.Tags)) {
+			fmt.Fprintln(w, clean(key)+"="+clean(now.Tags[key]))
+		}
+	})
+}`,
 	"testCreate": `{
 	fs := flag.NewFlagSet("test create", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -394,15 +509,9 @@ var specialCLICalleeSpines = map[string]string{
 		return 2
 	}
 	body := testRequest{Name: *name, Type: *typ, Target: *target, IntervalSeconds: *interval, TimeoutSeconds: *timeout, Params: map[string]string(params), Enabled: !*disabled}
-	var t Test
-	if err := c.do(http.MethodPost, "/v1/tests", body, &t); err != nil {
-		return fail(stderr, err)
-	}
-	if cfg.JSON {
-		return printJSON(stdout, t)
-	}
-	fmt.Fprintf(stdout, "created test %s (%s)\n", t.ID, t.Name)
-	return 0
+	return answer(cfg, c, http.MethodPost, "/v1/tests", body, stdout, stderr, func(w io.Writer, t Test) {
+		fmt.Fprintf(w, "created test %s (%s)\n", t.ID, t.Name)
+	})
 }`,
 }
 

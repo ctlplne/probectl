@@ -34,9 +34,9 @@ Three things to know ([`test_tags.go`](../internal/control/test_tags.go)):
   When the tenant has several, the console asks once which one the test is in, and the API
   wants `context_id`.
 - **Rights.** Tagging needs `tags.write`. Putting a test into a network for the first time
-  also needs `agent.write`, as it does on its own.
-- **A new target takes a test out of its network, and its tags with it.** The console puts
-  them back when you change a test there. After a change through the API, set them again.
+  also needs `test.write`, because it changes the test. A pipeline that makes tests and tags them needs no right over agents.
+- **A test keeps its tags when its target changes**, whoever changes it: the console, the
+  API, the command line or [Terraform](glossary.md#terraform). Until v0.7.16 a change through the API lost them.
 
 ## How it works
 
@@ -337,7 +337,7 @@ Rules and assignments sit under a routing context in the path:
 | `POST /v1/entity-contexts/{context_id}/tag-assignments` | `tags.write` |
 | `PUT`, `DELETE /v1/entity-contexts/{context_id}/tag-assignments/{id}` | `tags.write` |
 | `GET /v1/entity-contexts/{context_id}/resolved-tags` | `tags.read` plus the subject's read grant |
-| `PUT /v1/tests/{id}/tags` | `tags.write`, and `agent.write` for a test that is in no network yet |
+| `PUT /v1/tests/{id}/tags` | `tags.write`, and `test.write` for a test that is in no network yet |
 
 ([`tag_definitions.go`](../internal/control/tag_definitions.go) `tagRoutes`.)
 After the route check, each call authorizes again against the routing context's

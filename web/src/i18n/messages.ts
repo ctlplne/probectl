@@ -1860,12 +1860,22 @@ const en = {
     'It can read measurements, traffic, and the names of tests and agents.',
   'tokens.use.grafana.may': 'read measurements and traffic',
   'tokens.use.terraform': 'Terraform, or a script that changes tests and alerts',
-  'tokens.use.terraform.hint': 'It can read and change tests and alert rules, and read the agents.',
+  'tokens.use.terraform.hint':
+    'It can read and change tests, their tags and alert rules, and read agents and incidents.',
   'tokens.use.terraform.may': 'change tests and alert rules',
   'tokens.use.all': 'Everything I may do',
   'tokens.use.all.hint':
     'Whoever has this token can do all that you can. Choose something smaller if you can.',
   'tokens.use.all.may': 'everything its owner may',
+  'tokens.use.custom': 'Something else: I choose its rights',
+  'tokens.use.custom.hint': 'It can do what you tick here, and nothing else.',
+  'tokens.use.custom.may': 'what was chosen for it',
+  'tokens.inside': 'Its tests may ask addresses inside your network (test.allow_private)',
+  'tokens.rights.read': 'It can see',
+  'tokens.rights.change': 'It can do',
+  'tokens.rights.missing': 'Choose at least one right.',
+  'tokens.snippet.terraformGet':
+    'The provider is in no registry. This fetches it from the release into a folder that Terraform reads. The guide says how to check its signature.',
   'tokens.name': 'Name',
   'tokens.name.hint': 'What you will recognize it by, such as nightly export.',
   'tokens.name.missing': 'Give it a name.',

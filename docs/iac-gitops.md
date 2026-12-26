@@ -347,10 +347,12 @@ Resources and the routes they call:
 
 | Resource | Route | Notes |
 | --- | --- | --- |
-| `probectl_test` | `/v1/tests` | `name` and `type` required; `interval_seconds` defaults to 60, `timeout_seconds` to 3, `enabled` to true. `terraform import` takes the test's id |
+| `probectl_test` | `/v1/tests` | `name` and `type` required; `interval_seconds` defaults to 60 and `enabled` to true. Without `timeout_seconds` the server gives what fits the type, such as 10 for a web page. `tags = { region = "north" }` gives it [tags](tenant-tags.md); those of a rule or an import are no difference. `terraform import` takes the test's id |
 | `probectl_alert_route` | `/v1/alerts` | `type` defaults to `threshold`; a `type = "trap"` rule takes one `trap` block. A `channel` with `type = "saved"` and a `channel_id` tells a [notification channel](alerting.md#channels) that the console holds. `terraform import` takes the rule's id. See [Alerting](alerting.md#trap-rules) |
+| `probectl_notification_channel` | `/v1/notification-channels` | A place where people read messages: `name`, `type` (`email`, `slack`, `teams`, `pagerduty`, `opsgenie`, `webhook`), then `recipients` or `url` and `secret`. `incidents` says which [incidents](glossary.md#incident) it hears about, and `summary` how often it gets a summary. The server never gives `url` and `secret` back, so a change of those in the console does not show |
+| `probectl_maintenance_window` | `/v1/alerts/maintenance` | A time in which nobody is told: `name`, `starts_at`, `ends_at`, and `rule_ids` or `match`. Without both it silences every rule |
 | `probectl_provider_tenant` | `/provider/v1/tenants` | `slug` and `name` required; changing `slug` forces a new tenant; destroy runs the offboard action. The route is in `ee/provider`, which the control plane attaches only when the license has `license.FeatureProviderPlane` ([`ee_attach.go`](../cmd/probectl-control/ee_attach.go)), so it needs the [MSP](glossary.md#msp) edition ([Editions](editions.md)) |
-| `probectl_api_resource` | any path | `method` and `path` required; `body` is a JSON string, `id_attribute` defaults to `id` |
+| `probectl_api_resource` | any path | For what has no resource of its own. `method` and `path` required; `body` is a JSON string, `id_attribute` defaults to `id`. What a `POST` made is changed with `PUT` and destroyed with `DELETE` at its path with `/{id}`; `update_path` and `delete_path` say otherwise. What a `PUT` made is only destroyed if you set `delete_path`, and destroy warns without it. It does not see what somebody changes elsewhere |
 
 Read-only data sources come in pairs: `probectl_test` and `probectl_tests`,
 `probectl_agent` and `probectl_agents`, `probectl_tenant` and

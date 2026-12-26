@@ -1885,12 +1885,21 @@ export const es: Catalog = {
   'tokens.use.grafana.may': 'leer mediciones y tráfico',
   'tokens.use.terraform': 'Terraform, o un script que cambia pruebas y alertas',
   'tokens.use.terraform.hint':
-    'Puede leer y cambiar pruebas y reglas de alerta, y leer los agentes.',
+    'Puede leer y cambiar pruebas, sus etiquetas y reglas de alerta, y leer agentes e incidentes.',
   'tokens.use.terraform.may': 'cambiar pruebas y reglas de alerta',
   'tokens.use.all': 'Todo lo que yo puedo hacer',
   'tokens.use.all.hint':
     'Quien tenga este token puede hacer todo lo que usted puede. Elija algo menor si es posible.',
   'tokens.use.all.may': 'todo lo que puede su dueño',
+  'tokens.use.custom': 'Otra cosa: yo elijo sus derechos',
+  'tokens.use.custom.hint': 'Puede hacer lo que marque aquí y nada más.',
+  'tokens.use.custom.may': 'lo que se eligió para él',
+  'tokens.inside': 'Sus pruebas pueden consultar direcciones dentro de su red (test.allow_private)',
+  'tokens.rights.read': 'Puede ver',
+  'tokens.rights.change': 'Puede hacer',
+  'tokens.rights.missing': 'Elija al menos un derecho.',
+  'tokens.snippet.terraformGet':
+    'El proveedor no está en ningún registro. Esto lo descarga de la versión publicada a una carpeta que Terraform lee. La guía dice cómo comprobar su firma.',
   'tokens.name': 'Nombre',
   'tokens.name.hint': 'Por lo que lo reconocerá, como exportación nocturna.',
   'tokens.name.missing': 'Póngale un nombre.',

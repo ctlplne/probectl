@@ -21,6 +21,7 @@ v0.6.6 was never published ([Verifying release artifacts](ops/verify-artifacts.m
 | --- | --- | --- | --- |
 | v0.7.16 | [Alert rules keep a threshold with a fraction](#0716-alert-rules-keep-a-threshold-with-a-fraction) | Somebody edited an [alert](glossary.md#alert) rule since v0.7.0 whose threshold is no whole number, such as 0.05 | [`alertrules.go`](../internal/store/alertrules.go), [`0330`](../migrations/0330_lost_packets_threshold.sql) |
 | v0.7.16 | [An edit of a test or a rule keeps what it leaves out](#0716-an-edit-of-a-test-or-a-rule-keeps-what-it-leaves-out) | A script of yours changes tests or alert rules through the [API](glossary.md#api) or the CLI, and relies on a missing field being reset | [`edit.go`](../internal/control/edit.go) |
+| v0.7.16 | [Terraform changes and destroys what it made](#0716-terraform-changes-and-destroys-what-it-made) | You use `probectl_api_resource` of the [Terraform](glossary.md#terraform) provider, or the Go client for tests and [alert](glossary.md#alert) rules | [`provider.go`](../internal/terraformprovider/provider.go) |
 | v0.7.16 | [A routing alarm says when it is over](#0716-a-routing-alarm-says-when-it-is-over) | You watch prefixes, or a script of yours reads routing signals or AS-path history | [`router_watch.go`](../internal/control/router_watch.go), [`0328`](../migrations/0328_router_routes.sql) |
 | v0.7.16 | [The all-clear comes after two minutes](#0716-the-all-clear-comes-after-two-minutes) | A notification channel of yours hears about [incidents](glossary.md#incident), and a script or a pager waits for its last message | [`incident_messages.go`](../internal/store/incident_messages.go), [`0329`](../migrations/0329_incident_all_clear.sql) |
 | v0.7.16 | [A test is judged by what it measures now](#0716-a-test-is-judged-by-what-it-measures-now) | A script or a release gate reads `health.state` of a test, or `GET /v1/results/latest` | [`test_health.go`](../internal/control/test_health.go), [`resultview.go`](../internal/control/resultview.go) |
@@ -75,6 +76,16 @@ Four terms recur below. A **siloed** or **hybrid** tenant keeps its data in its 
 **What changed:** a body that named only some fields reset all others. A test lost its interval and the leave to ask addresses inside a network, one that was switched off ran again, and a rule lost its channels. Now a field that the body leaves out stays as it is. One that it names is replaced as a whole, `params`, `match` and `channels` too. `probectl test update` also takes flags, such as `--interval 30`.
 
 **Before the upgrade:** if a script empties a field by leaving it out, let it send the field empty: `"params": {}`.
+
+### 0.7.16: Terraform changes and destroys what it made
+
+**Release:** v0.7.16. Evidence: [`provider.go`](../internal/terraformprovider/provider.go), [`channels.go`](../internal/terraformprovider/channels.go) and [`openapi.json`](../internal/control/openapi.json) (`TestEdit`, `AlertEdit`).
+
+**Who this affects:** a configuration of yours has a `probectl_api_resource`, or a Go program of yours changes tests or alert rules through [`pkg/sdk`](../pkg/sdk).
+
+**What changed:** a changed `body` was sent as a second `POST` and made a second object, and `terraform destroy` left on the server whatever had no `delete_path`, without a word. Now what a `POST` made is changed with `PUT` and destroyed with `DELETE` at its own path. Where nothing can be destroyed, a warning says so. Channels, silences and the [tags](tenant-tags.md) of a test have resources and attributes of their own. A test keeps its tags when its target changes. Tagging a test needs `test.write` and no longer `agent.write`. In the Go client, `UpdateTestRequest` takes a `TestEdit` and `UpdateAlertRequest` an `AlertEdit`, in which nothing is required.
+
+**Before the upgrade:** if an object should outlive its resource, take the resource out of the state with `terraform state rm`, and not with destroy. Look for objects that an earlier change made twice.
 
 ### 0.7.16: a routing alarm says when it is over
 

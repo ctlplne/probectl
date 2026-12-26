@@ -263,6 +263,15 @@ func TestTwentyTestsAreTaggedAtOnceAndFoundByTheirTags(t *testing.T) {
 	if slices.Sort(paged); !slices.Equal(paged, north) {
 		t.Errorf("two at a time: %q, want %q", paged, north)
 	}
+	// Another target used to take a test out of its network, and out of everything that finds it by its tags.
+	for _, edit := range []map[string]any{{"target": "https://elsewhere.example/"}, {"interval_seconds": 30}} {
+		if rec := bearerReq(t, h, http.MethodPut, "/v1/tests/"+ids[0], tenant, pipeline, edit); rec.Code != http.StatusOK {
+			t.Fatalf("%v = %d: %s", edit, rec.Code, rec.Body)
+		}
+		if names, _, _ := list(pipeline, "?tag=region:north&tag=kind:shop", http.StatusOK); !slices.Equal(names, north) {
+			t.Errorf("after %v the region is %q, want %q", edit, names, north)
+		}
+	}
 	if names, _, _ := list(pipeline, "?tag=region:nowhere", http.StatusOK); len(names) != 0 {
 		t.Errorf("no region: %q", names)
 	}

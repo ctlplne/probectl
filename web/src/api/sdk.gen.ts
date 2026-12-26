@@ -6147,6 +6147,7 @@ export interface Test {
   name: string
   params?: { [key: string]: string }
   run_check?: TestRunCheck
+  tags?: { [key: string]: string }
   target?: string
   tenant_id: string
   timeout_seconds?: number
@@ -8921,6 +8922,7 @@ export type StreamInstantTestRunResponse = Response
 export interface ListTestsRequest {
   after?: string
   limit?: number
+  tag?: string[]
 }
 
 export type ListTestsResponse = TestList
@@ -11939,6 +11941,7 @@ export class ProbectlSDKClient {
     const query = new URLSearchParams()
     if (request.after !== undefined) query.set("after", String(request.after))
     if (request.limit !== undefined) query.set("limit", String(request.limit))
+    if (request.tag !== undefined) for (const value of request.tag) query.append("tag", String(value))
     return this.requestJSON<ListTestsResponse>("GET", path, query, undefined)
   }
 

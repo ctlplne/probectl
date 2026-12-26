@@ -4,8 +4,9 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
-import { useEffect, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
 import { useLocation } from 'react-router-dom'
+import { useAgentGateway } from '../../api/agents'
 import {
   useAPITokens,
   useCreateAPIToken,
@@ -37,7 +38,14 @@ import { DateTime } from '../../time/DateTime'
 import { downloadFile } from '../../viz/pathCsv'
 import { defaultControlPlaneURL, isThisComputer } from '../enrollment'
 import grafanaDashboard from './grafanaDashboard.json'
-import { TOKEN_USES, tokenSnippets, tokenUseOf, type TokenUse } from './tokenUses'
+import {
+  PRIVATE_TARGETS,
+  TOKEN_USES,
+  tokenScopes,
+  tokenSnippets,
+  tokenUseOf,
+  type TokenUse,
+} from './tokenUses'
 
 /** Tokens for scripts and other tools: what each may do, when it was used, and how to use a new one. */
 export function APITokensCard() {
@@ -213,8 +221,12 @@ function GrafanaSteps({
 
 function CreateTokenDialog({ onClose }: { onClose: () => void }) {
   const { t } = useI18n()
-  const { tenant } = useAuth()
+  const { tenant, permissions } = useAuth()
   const create = useCreateAPIToken()
+  const formID = useId()
+  const { version } = useAgentGateway()
+  const [inside, setInside] = useState(false)
+  const [chosen, setChosen] = useState<string[]>([])
   const [name, setName] = useState('')
   const [use, setUse] = useState<TokenUse>('read')
   const [days, setDays] = useState('90')
@@ -222,25 +234,40 @@ function CreateTokenDialog({ onClose }: { onClose: () => void }) {
   const [made, setMade] = useState<CreatedAPIToken>()
   const [server, setServer] = useState(defaultControlPlaneURL)
 
+  const nothingChosen = use === 'custom' && chosen.length === 0
+
   function submit(event: FormEvent) {
     event.preventDefault()
     setTried(true)
-    if (!name.trim()) return
+    if (!name.trim() || nothingChosen) return
     create.mutate(
-      { name: name.trim(), scopes: TOKEN_USES[use], expires_in_hours: Number(days) * 24 },
+      {
+        name: name.trim(),
+        scopes: tokenScopes(use, permissions, inside, chosen),
+        expires_in_hours: Number(days) * 24,
+      },
       { onSuccess: setMade },
     )
   }
 
   if (made) {
-    const snippets = tokenSnippets(use, server, tenant.id, made.token).map((each) => (
+    const snippets = tokenSnippets(use, server, tenant.id, made.token, version).map((each) => (
       <div key={each.key} className="flex flex-col gap-2">
         <p>{t(`tokens.snippet.${each.key}`)}</p>
         <CommandBlock label={t(`tokens.snippet.${each.key}`)} code={each.code} />
       </div>
     ))
     return (
-      <Modal open title={t('tokens.made.title')} onClose={onClose}>
+      <Modal
+        open
+        title={t('tokens.made.title')}
+        onClose={onClose}
+        footer={
+          <Button variant="primary" onClick={onClose}>
+            {t('tokens.made.done')}
+          </Button>
+        }
+      >
         <div className="flex flex-col gap-4">
           <p>{t('tokens.made.once')}</p>
           <CommandBlock label={t('tokens.made.token')} code={made.token} />
@@ -259,18 +286,22 @@ function CreateTokenDialog({ onClose }: { onClose: () => void }) {
             snippets
           )}
           <p className="text-caption text-muted-foreground">{t('tokens.made.ownCA')}</p>
-          <div>
-            <Button variant="primary" onClick={onClose}>
-              {t('tokens.made.done')}
-            </Button>
-          </div>
         </div>
       </Modal>
     )
   }
   return (
-    <Modal open title={t('tokens.create')} onClose={onClose}>
-      <form className="flex flex-col gap-4" onSubmit={submit}>
+    <Modal
+      open
+      title={t('tokens.create')}
+      onClose={onClose}
+      footer={
+        <Button type="submit" form={formID} variant="primary" disabled={create.isPending}>
+          {t('tokens.create')}
+        </Button>
+      }
+    >
+      <form id={formID} className="flex flex-col gap-4" onSubmit={submit}>
         <Select
           label={t('tokens.use')}
           hint={t(`tokens.use.${use}.hint`)}
@@ -281,6 +312,24 @@ function CreateTokenDialog({ onClose }: { onClose: () => void }) {
           }))}
           onChange={(event) => setUse(event.target.value as TokenUse)}
         />
+        {use === 'terraform' && permissions.includes(PRIVATE_TARGETS) ? (
+          <label className="flex items-start gap-2">
+            <input
+              type="checkbox"
+              checked={inside}
+              onChange={(event) => setInside(event.target.checked)}
+            />
+            <span>{t('tokens.inside')}</span>
+          </label>
+        ) : null}
+        {use === 'custom' ? (
+          <TokenRights
+            mine={permissions}
+            chosen={chosen}
+            onChange={setChosen}
+            error={tried && nothingChosen ? t('tokens.rights.missing') : undefined}
+          />
+        ) : null}
         <Field
           label={t('tokens.name')}
           hint={t('tokens.name.hint')}
@@ -299,12 +348,59 @@ function CreateTokenDialog({ onClose }: { onClose: () => void }) {
           onChange={(event) => setDays(event.target.value)}
         />
         {create.isError ? <ErrorState description={create.error.message} /> : null}
-        <div>
-          <Button type="submit" variant="primary" disabled={create.isPending}>
-            {t('tokens.create')}
-          </Button>
-        </div>
       </form>
     </Modal>
+  )
+}
+
+/** Each right by the name that a refusal gives it: "missing permission: tags.write". */
+function TokenRights({
+  mine,
+  chosen,
+  onChange,
+  error,
+}: {
+  mine: string[]
+  chosen: string[]
+  onChange: (rights: string[]) => void
+  error?: string
+}) {
+  const { t } = useI18n()
+  const reads = (right: string) => right.endsWith('.read')
+  const lists = [
+    { legend: t('tokens.rights.read'), rights: mine.filter(reads) },
+    { legend: t('tokens.rights.change'), rights: mine.filter((right) => !reads(right)) },
+  ]
+  return (
+    <div className="flex flex-col gap-3">
+      {lists.map((list) => (
+        <fieldset key={list.legend}>
+          <legend className="pb-1 text-caption font-semibold">{list.legend}</legend>
+          <div className="grid grid-cols-2 gap-x-4 gap-y-1 max-sm:grid-cols-1">
+            {[...list.rights].sort().map((right) => (
+              <label key={right} className="flex items-center gap-2">
+                <input
+                  type="checkbox"
+                  checked={chosen.includes(right)}
+                  onChange={(event) =>
+                    onChange(
+                      event.target.checked
+                        ? [...chosen, right]
+                        : chosen.filter((each) => each !== right),
+                    )
+                  }
+                />
+                <code className="text-caption">{right}</code>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+      ))}
+      {error ? (
+        <p role="alert" className="text-caption text-destructive">
+          {error}
+        </p>
+      ) : null}
+    </div>
   )
 }

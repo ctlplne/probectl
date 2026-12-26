@@ -68,8 +68,8 @@ func TestTestsPagination(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		if len(over) > maxTestPageSize {
-			t.Fatalf("limit 1,000,000 returned %d rows, want <= cap %d", len(over), maxTestPageSize)
+		if len(over) > MaxTestPageSize {
+			t.Fatalf("limit 1,000,000 returned %d rows, want <= cap %d", len(over), MaxTestPageSize)
 		}
 		// ListAll pages through and returns the complete tenant set.
 		all, err := (Tests{}).ListAll(ctx, sc, 0)

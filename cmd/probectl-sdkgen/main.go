@@ -612,7 +612,8 @@ func (g generator) writeGoModels(b *bytes.Buffer) {
 			tag := jsonTag(prop, requiredProp)
 			// A value struct is never empty to encoding/json. Keep the public
 			// Go type while omitting an absent optional object on re-encoding.
-			if !requiredProp && g.isGoModelStruct(fieldType) {
+			// An empty map or list is something else than none: in an edit, {} takes every parameter off a test.
+			if !requiredProp && (g.isGoModelStruct(fieldType) || strings.HasPrefix(fieldType, "map[") || strings.HasPrefix(fieldType, "[]")) {
 				tag = fmt.Sprintf("`json:%q`", prop+",omitzero")
 			}
 			fmt.Fprintf(b, "\t%s %s %s\n", exportedName(prop), fieldType, tag)

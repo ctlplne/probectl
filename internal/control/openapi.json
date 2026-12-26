@@ -1703,6 +1703,21 @@
               "maximum": 1000,
               "default": 200
             }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "required": false,
+            "description": "Only tests with this tag, as key:value. Several have to hold together. Needs tags.read.",
+            "style": "form",
+            "explode": true,
+            "schema": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "example": ["region:north"]
           }
         ],
         "responses": {
@@ -9338,7 +9353,7 @@
         "x-required-permission": "tags.write",
         "operationId": "setTestTags",
         "summary": "Give a test its tags",
-        "description": "Replaces the tags that people gave the test by hand. Tags from rules and imports stay. A key that is new to the tenant is defined. A tag is kept for a test within a network (a routing context): the one that the test is in, the one named by context_id, or the only one there is. A tenant without any gets a first one, Main / default. Putting a test into a network, or making the first, also needs agent.write. This gives the test no say over which network the hops of its path are in. Everything is saved with its audit records in one transaction, or nothing.",
+        "description": "Replaces the tags that people gave the test by hand. Tags from rules and imports stay. A key that is new to the tenant is defined. A tag is kept for a test within a network (a routing context): the one that the test is in, the one named by context_id, or the only one there is. A tenant without any gets a first one, Main / default. Putting a test into a network, or making the first, also needs test.write. This gives the test no say over which network the hops of its path are in. Everything is saved with its audit records in one transaction, or nothing.",
         "tags": [
           "tags"
         ],
@@ -32156,7 +32171,12 @@
           "created_at": {"type": "string", "format": "date-time"},
           "updated_at": {"type": "string", "format": "date-time"},
           "run_check": {"$ref": "#/components/schemas/TestRunCheck"},
-          "health": {"$ref": "#/components/schemas/TestHealth"}
+          "health": {"$ref": "#/components/schemas/TestHealth"},
+          "tags": {
+            "type": "object",
+            "additionalProperties": {"type": "string"},
+            "description": "The tags that hold for the test, from people, rules and imports. Absent for a caller without tags.read."
+          }
         },
         "required": ["name", "type", "id", "tenant_id", "created_at", "updated_at"]
       },

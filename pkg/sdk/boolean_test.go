@@ -37,8 +37,17 @@ func TestTestMutationsPreserveBooleanPresence(t *testing.T) {
 		if _, err := client.CreateTest(context.Background(), CreateTestRequest{Body: body}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := client.UpdateTest(context.Background(), UpdateTestRequest{Id: "test-a", Body: body}); err != nil {
+		if _, err := client.UpdateTest(context.Background(), UpdateTestRequest{Id: "test-a", Body: &TestEdit{Name: "disabled test", Enabled: enabled}}); err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+// In an edit, no parameters is something else than parameters that are left as they are.
+func TestAnEditSaysWhichFieldsItEmpties(t *testing.T) {
+	for want, edit := range map[string]TestEdit{`{"name":"a"}`: {Name: "a"}, `{"name":"a","params":{}}`: {Name: "a", Params: map[string]string{}}} {
+		if got, err := json.Marshal(edit); err != nil || string(got) != want {
+			t.Errorf("%+v is sent as %s, want %s", edit, got, want)
 		}
 	}
 }

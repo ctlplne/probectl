@@ -170,6 +170,21 @@ case " $BINARIES " in
 	;;
 esac
 
+# Whoever runs the command line or Terraform sits at a Mac or at Windows as often as at Linux.
+for component in probectl terraform-provider-probectl; do
+	case " $BINARIES " in
+	*" $component "*)
+		for platform in darwin_arm64 darwin_amd64 windows_amd64 windows_arm64; do
+			echo ">> ${component} ${platform}"
+			suffix=""
+			[ "${platform%_*}" != windows ] || suffix=.exe
+			GOOS="${platform%_*}" GOARCH="${platform#*_}" CGO_ENABLED=0 "$GO" build -trimpath -ldflags "$ldflags" \
+				-o "${DIST_DIR}/${component}_${VERSION}_${platform}${suffix}" "./cmd/${component}"
+		done
+		;;
+	esac
+done
+
 # Every shipped binary is in checksums.txt, not only the probectl* ones: the
 # terraform-provider-probectl binaries fell outside the old `probectl*` glob (G1).
 (cd "$DIST_DIR" && sha256sum probectl* terraform-provider-probectl_* > checksums.txt)

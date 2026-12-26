@@ -8,6 +8,7 @@ package store
 
 import (
 	"context"
+	"errors"
 
 	"github.com/jackc/pgx/v5"
 
@@ -46,6 +47,26 @@ func (TestTags) Place(ctx context.Context, sc tenancy.Scope, testID string) (p T
 		return p, err
 	}
 	return TestPlace{ContextID: networks[0], Several: len(networks) > 1}, nil
+}
+
+// Tagged is the network that a test is in, or "", and the tags that people gave it there.
+func (TestTags) Tagged(ctx context.Context, sc tenancy.Scope, testID string) (t TaggedTest, err error) {
+	place, err := TestTags{}.Place(ctx, sc, testID)
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && !place.Bound {
+		return t, nil
+	}
+	if err != nil {
+		return t, err
+	}
+	t.ContextID = place.ContextID
+	t.Tags, err = TestTags{}.Manual(ctx, sc, place.ContextID, testID)
+	return t, err
+}
+
+// TaggedTest is where a test is, and what people call it there.
+type TaggedTest struct {
+	ContextID string
+	Tags      []TestTag
 }
 
 // PlaceForFirst waits for whoever makes the tenant's first network, and then looks again.

@@ -776,11 +776,18 @@ func (s *Server) handleUpdateTest(w http.ResponseWriter, r *http.Request) error 
 		case keep != nil && (now.Type != in.Type || now.Target != in.Target):
 			return keep
 		}
+		tagged, e := (store.TestTags{}).Tagged(ctx, sc, id)
+		if e != nil {
+			return e
+		}
 		x, e := store.Tests{}.Update(ctx, sc, id, in)
 		if e != nil {
 			return e
 		}
 		t = x
+		if e := s.keepTestTags(ctx, sc, r, id, tagged); e != nil {
+			return e
+		}
 		data := map[string]any{"name": t.Name}
 		for param := range privilegedTestParams {
 			if in.Params[param] == "true" {

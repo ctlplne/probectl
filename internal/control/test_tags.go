@@ -199,6 +199,27 @@ func (s *Server) replaceTestTags(ctx context.Context, sc tenancy.Scope, r *http.
 		"context_id": contextID, "keys": slices.Sorted(maps.Keys(wanted)), "removed": removed})
 }
 
+// keepTestTags puts a test that got another target back where it was, with its tags. The database takes it out of its
+// network then, because the path to the new target may be somebody else's. Without its tags the test left the rules, the
+// boards and the release gate that find it by them, and nobody was told (DPR-1436).
+func (s *Server) keepTestTags(ctx context.Context, sc tenancy.Scope, r *http.Request, testID string, before store.TaggedTest) error {
+	if len(before.Tags) == 0 {
+		return nil
+	}
+	now, err := (store.TestTags{}).Place(ctx, sc, testID)
+	if err != nil || now.Bound {
+		return err
+	}
+	if err := (store.TestTags{}).Bind(ctx, sc, testID, before.ContextID); err != nil {
+		return tagAssignmentAPIError(err)
+	}
+	wanted := make(map[string]string, len(before.Tags))
+	for _, tag := range before.Tags {
+		wanted[tag.Key] = tag.Value
+	}
+	return s.replaceTestTags(ctx, sc, r, before.ContextID, testID, wanted)
+}
+
 func testTagInput(sc tenancy.Scope, contextID, tagID, testID, value string) store.ManualTagAssignmentInput {
 	return store.ManualTagAssignmentInput{Scope: tags.Scope{TenantID: sc.Tenant.String(), ContextID: contextID},
 		TagID: tagID, TargetKind: "test", TargetID: testID, Value: value}

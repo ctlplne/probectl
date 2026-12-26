@@ -33,6 +33,7 @@
       "items": [
         { "route": "install", "label": "Manual control-plane install" },
         { "route": "ops/air-gap", "label": "Air-gapped install" },
+        { "route": "command-line", "label": "The command line" },
         { "route": "iac-gitops", "label": "IaC & GitOps" },
         { "route": "deploying-agents", "label": "Deploying agents" },
         { "route": "agent/enrollment", "label": "Agent enrollment" },

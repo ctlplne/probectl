@@ -113,7 +113,7 @@ func answerList[T any](cfg Config, c *client, path string, stdout, stderr io.Wri
 
 func cmdTest(cfg Config, args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		fmt.Fprintln(stderr, "test: expected a subcommand (list|get|create|delete|path|path-history|run|run-status|run-events)")
+		fmt.Fprintln(stderr, "test: expected a subcommand (list|get|create|update|tag|delete|path|path-history|run|run-status|run-events)")
 		return 2
 	}
 	c := newClient(cfg)
@@ -186,6 +186,8 @@ func cmdTest(cfg Config, args []string, stdout, stderr io.Writer) int {
 			return 2
 		}
 		return runRawOperation(cfg, apiOp{Method: http.MethodGet, Path: "/v1/tests/{id}/path/history", ArgName: "id"}, args[1:], stdout, stderr)
+	case "tag":
+		return testTag(cfg, c, args[1:], stdout, stderr)
 	case "path-vantages":
 		if len(args) < 2 {
 			fmt.Fprintln(stderr, "test path-vantages: missing <id>")
@@ -229,6 +231,41 @@ func testCreate(cfg Config, c *client, args []string, stdout, stderr io.Writer) 
 	}
 	return answer(cfg, c, http.MethodPost, "/v1/tests", body, stdout, stderr, func(w io.Writer, t Test) {
 		fmt.Fprintf(w, "created test %s (%s)\n", t.ID, t.Name)
+	})
+}
+
+// testTag gives a test the tags that are named, as region=north, and takes off those with no value. The others stay.
+func testTag(cfg Config, c *client, args []string, stdout, stderr io.Writer) int {
+	if len(args) < 2 || wantsHelp(args) {
+		fmt.Fprintln(stderr, "test tag <id> region=north kind=   gives it the tag region, and takes the tag kind off")
+		return 2
+	}
+	path := "/v1/tests/" + url.PathEscape(args[0])
+	changes := kvFlag{}
+	for _, one := range args[1:] {
+		if err := changes.Set(one); err != nil {
+			fmt.Fprintln(stderr, "test tag: "+err.Error())
+			return 2
+		}
+	}
+	var given testTagSources
+	if err := c.do(http.MethodPost, "/v1/tags/tests/resolve", map[string]any{"test_ids": []string{args[0]}}, &given); err != nil {
+		return fail(stderr, err)
+	}
+	all := map[string]string{}
+	for _, test := range given.Items {
+		for _, tag := range test.Items {
+			if tag.Source == "manual" { // a rule or an import keeps its own
+				all[tag.Key] = tag.Value
+			}
+		}
+	}
+	maps.Copy(all, changes)
+	maps.DeleteFunc(all, func(_, value string) bool { return value == "" })
+	return answer(cfg, c, http.MethodPut, path+"/tags", map[string]any{"tags": all}, stdout, stderr, func(w io.Writer, now testTagsNow) {
+		for _, key := range slices.Sorted(maps.Keys(now.Tags)) {
+			fmt.Fprintln(w, clean(key)+"="+clean(now.Tags[key]))
+		}
 	})
 }
 

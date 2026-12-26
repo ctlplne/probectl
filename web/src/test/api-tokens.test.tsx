@@ -197,6 +197,65 @@ describe('Admin > Identity & access > API tokens', () => {
     expect(screen.queryByText(token)).toBeNull()
   })
 
+  const maker = [
+    'security.keys',
+    'directory.read',
+    'test.read',
+    'test.write',
+    'alert.read',
+    'agent.read',
+    'tags.write',
+    'test.allow_private',
+  ]
+
+  // A pipeline could not be given what it needs: no use had the right to tag, and none to ask private addresses.
+  test('gives a token for Terraform the rights that its maker has, and says where the provider is', async () => {
+    const user = userEvent.setup()
+    open(maker)
+    await user.click(await screen.findByRole('button', { name: 'Create a token' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Create a token' })
+    await user.type(within(dialog).getByLabelText('Name'), 'pipeline')
+    await user.selectOptions(within(dialog).getByLabelText('What is it for?'), 'terraform')
+    await user.click(
+      within(dialog).getByRole('checkbox', { name: /addresses inside your network/ }),
+    )
+    await user.click(within(dialog).getByRole('button', { name: 'Create a token' }))
+    const made = await screen.findByRole('dialog', { name: 'Your new token' })
+    expect(created?.scopes).toEqual([
+      'test.read',
+      'test.write',
+      'alert.read',
+      'agent.read',
+      'tags.write',
+      'test.allow_private',
+    ])
+    expect(within(made).getByLabelText(/in no registry/)).toHaveTextContent(
+      'terraform init -plugin-dir="$mirror"',
+    )
+  })
+
+  test('gives a token exactly the rights that were chosen', async () => {
+    const user = userEvent.setup()
+    open(maker)
+    await user.click(await screen.findByRole('button', { name: 'Create a token' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Create a token' })
+    await user.type(within(dialog).getByLabelText('Name'), 'gate')
+    await user.selectOptions(within(dialog).getByLabelText('What is it for?'), 'custom')
+    await user.click(within(dialog).getByRole('button', { name: 'Create a token' }))
+    expect(within(dialog).getByRole('alert')).toHaveTextContent('Choose at least one right.')
+    expect(created).toBeUndefined()
+    const sees = within(within(dialog).getByRole('group', { name: 'It can see' }))
+    const does = within(within(dialog).getByRole('group', { name: 'It can do' }))
+    expect(sees.queryByRole('checkbox', { name: 'incident.read' })).toBeNull() // its maker may not either
+    await user.click(sees.getByRole('checkbox', { name: 'test.read' }))
+    await user.click(does.getByRole('checkbox', { name: 'tags.write' }))
+    await user.click(does.getByRole('checkbox', { name: 'test.write' }))
+    await user.click(does.getByRole('checkbox', { name: 'test.write' }))
+    await user.click(within(dialog).getByRole('button', { name: 'Create a token' }))
+    await screen.findByRole('dialog', { name: 'Your new token' })
+    expect(created?.scopes).toEqual(['test.read', 'tags.write'])
+  })
+
   test('says who can make one to those who cannot', async () => {
     open(['directory.read'])
     expect(await screen.findByRole('heading', { name: 'API tokens' })).toBeInTheDocument()
