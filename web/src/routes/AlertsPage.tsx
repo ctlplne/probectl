@@ -59,6 +59,7 @@ import { RowActionsMenu, type RowAction } from '../components/RowActionsMenu'
 import { DateTime } from '../time/DateTime'
 import { useI18n } from '../i18n/useI18n'
 import { FilterBar, SavedViews } from './listControls'
+import { useTask } from '../lib/useTask'
 import { filterValue, filtersForSave, setURLFilters } from './urlFilters'
 import { CodeExportPanel } from './CodeExportPanel'
 import { alertRuleAsCode, maintenanceWindowAsCode } from './codeExport'
@@ -846,13 +847,8 @@ export function AlertsPage() {
     setParams(next, { replace: true })
   }
 
-  useEffect(() => {
-    if (params.get('task') !== 'schedule-maintenance') return
-    setCreatingWindow(true)
-    const next = new URLSearchParams(params)
-    next.delete('task')
-    setParams(next, { replace: true })
-  }, [params, setParams])
+  useTask('create-rule', () => setChoosing(true))
+  useTask('schedule-maintenance', () => setCreatingWindow(true))
 
   useEffect(() => {
     if (params.get('task') !== 'silence-alert' || items.length === 0) return
@@ -1238,7 +1234,16 @@ export function AlertsPage() {
   ]
 
   return (
-    <Page title="Alerts" subtitle="What is wrong now, what to watch for, and who hears about it.">
+    <Page
+      title="Alerts"
+      subtitle="What is wrong now, what to watch for, and who hears about it."
+      actions={
+        // Up here, because a long list of alerts pushes the rules far down.
+        <Button variant="primary" disabled={!canWrite} onClick={() => setChoosing(true)}>
+          Create rule
+        </Button>
+      }
+    >
       <div className={styles.stack}>
         {!canWrite ? (
           <p>
@@ -1336,16 +1341,7 @@ export function AlertsPage() {
         </Card>
 
         <Card>
-          <CardHeader
-            title="Alert rules"
-            actions={
-              <>
-                <Button disabled={!canWrite} onClick={() => setChoosing(true)}>
-                  Create rule
-                </Button>
-              </>
-            }
-          />
+          <CardHeader title="Alert rules" />
           <CardBody>
             {rules.isLoading ? (
               <LoadingState label="Loading rules…" />

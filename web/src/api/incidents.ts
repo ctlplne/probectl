@@ -260,6 +260,19 @@ export function useIncidents(enabled = true, identity?: string) {
   })
 }
 
+/** The incidents in which a test raised an alarm, whatever they are called. */
+export function useIncidentsOfTest(testID: string | undefined) {
+  return useQuery({
+    queryKey: ['incidents', 'of-test', testID],
+    enabled: Boolean(testID),
+    queryFn: () =>
+      apiFetch<{ items: Incident[] }>(
+        `/incidents?test_id=${encodeURIComponent(testID ?? '')}`,
+      ).then((r) => r.items),
+    refetchInterval: 60_000,
+  })
+}
+
 /** Tenant-scoped change timeline used by path/incident evidence overlays. */
 export function useChanges(enabled = true) {
   return useQuery({

@@ -1224,6 +1224,9 @@ func (s *Server) licensedSurfaces() []string {
 	if s.keyManager != nil {
 		on = append(on, "security_keys")
 	}
+	if s.providerPlane != nil {
+		on = append(on, "provider")
+	}
 	return on
 }
 

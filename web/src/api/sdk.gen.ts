@@ -4550,7 +4550,7 @@ export interface Me {
   display_name?: string
   email?: string
   has_scoped_grants?: boolean
-  licensed_surfaces?: ("remediation" | "security_keys")[]
+  licensed_surfaces?: ("remediation" | "security_keys" | "provider")[]
   locale?: string
   mfa_satisfied?: boolean
   permissions: string[]
@@ -8147,6 +8147,7 @@ export interface RevokeIncidentShareRequest {
 export type RevokeIncidentShareResponse = void
 
 export interface ListIncidentsRequest {
+  testId?: string
 }
 
 export type ListIncidentsResponse = IncidentList
@@ -11113,9 +11114,10 @@ export class ProbectlSDKClient {
     await this.request("DELETE", path, query, undefined)
   }
 
-  async listIncidents(): Promise<ListIncidentsResponse> {
+  async listIncidents(request: ListIncidentsRequest = {}): Promise<ListIncidentsResponse> {
     let path = "/v1/incidents"
     const query = new URLSearchParams()
+    if (request.testId !== undefined) query.set("test_id", String(request.testId))
     return this.requestJSON<ListIncidentsResponse>("GET", path, query, undefined)
   }
 

@@ -192,6 +192,14 @@ func (Incidents) List(ctx context.Context, s tenancy.Scope, limit int) ([]incide
 	return rows, false, nil
 }
 
+// OfTest returns the incidents in which a test raised an alarm, the most recently active first. An incident has the name of
+// a cause or of a target, and the test of two agents is neither.
+func (Incidents) OfTest(ctx context.Context, s tenancy.Scope, testID string, limit int) ([]incident.Incident, error) {
+	return queryIncidents(ctx, s, `SELECT `+incidentCols+` FROM incidents
+	  WHERE tenant_id = $1 AND id IN (SELECT incident_id FROM incident_signals WHERE tenant_id = $1 AND attributes->>'test_id' = $2)
+	  ORDER BY last_seen_at DESC LIMIT $3`, s.Tenant.String(), testID, limit)
+}
+
 // ForTicketSync returns the incidents whose tickets may need a change: the limit
 // most recently active ones, and up to limit older ones whose ticket is still
 // open though the incident is resolved, or the other way round.

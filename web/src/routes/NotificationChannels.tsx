@@ -31,6 +31,7 @@ import {
 } from '../components'
 import { RowActionsMenu } from '../components/RowActionsMenu'
 import { useI18n } from '../i18n/useI18n'
+import { useTask } from '../lib/useTask'
 import { DateTime } from '../time/DateTime'
 import { detectedTimeZone } from '../time/zone'
 
@@ -56,6 +57,7 @@ export function NotificationChannelsCard() {
   const channels = useNotificationChannels()
   const [editing, setEditing] = useState<NotificationChannel | 'new'>()
   const may = permissions.includes('alert.write')
+  useTask('add-channel', () => may && setEditing('new'))
   const items = channels.data?.items ?? []
   return (
     <Card id="notification-channels">

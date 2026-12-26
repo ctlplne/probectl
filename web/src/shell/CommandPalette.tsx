@@ -29,6 +29,8 @@ interface Command {
   changesRoute?: boolean
   disabledReason?: string
   tag?: string
+  /** What else people call it, for the search. */
+  words?: string
   run: () => void
 }
 
@@ -73,7 +75,14 @@ export function CommandPalette({
   const navigate = useNavigate()
   const location = useLocation()
   const { setTheme, themes } = useTheme()
-  const { permissions, tenant: activeTenant, tenants, switchTenant } = useAuth()
+  const {
+    permissions,
+    licensedSurfaces,
+    signOut,
+    tenant: activeTenant,
+    tenants,
+    switchTenant,
+  } = useAuth()
   const { t } = useI18n()
   const { active: demoMode, exit: exitDemoMode } = useDemoMode()
   const inputRef = useRef<HTMLInputElement>(null)
@@ -106,7 +115,16 @@ export function CommandPalette({
         return t('command.unavailable.topologySelection')
       return undefined
     }
-    const journey = JOURNEY_PALETTE_COMMANDS.map<Command>((spec) => {
+    // The console of the provider is another door. It exists where the server serves one.
+    const provider = !licensedSurfaces || licensedSurfaces.includes('provider')
+    const journeys = JOURNEY_PALETTE_COMMANDS.filter(
+      (spec) => provider || !spec.route.startsWith('/provider'),
+    )
+    const may = (permission: string) =>
+      permissions.length === 0 || permissions.includes(permission)
+        ? undefined
+        : t('command.unavailable.readOnly')
+    const journey = journeys.map<Command>((spec) => {
       const disabledReason =
         spec.requiresWrite && readOnly
           ? t('command.unavailable.readOnly')
@@ -144,6 +162,46 @@ export function CommandPalette({
         changesRoute: true,
         disabledReason: readOnly ? t('command.unavailable.readOnly') : undefined,
         run: () => void navigate('/targets?create=test'),
+      },
+      {
+        id: 'task:create-rule',
+        label: t('command.task.createRule'),
+        hint: t('command.task.createRuleHint'),
+        words: t('command.task.createRuleWords'),
+        icon: 'alert',
+        changesRoute: true,
+        disabledReason: may('alert.write'),
+        run: () => void navigate('/alerts?task=create-rule'),
+      },
+      {
+        id: 'task:add-channel',
+        label: t('command.task.addChannel'),
+        hint: t('command.task.addChannelHint'),
+        words: t('command.task.addChannelWords'),
+        icon: 'alert',
+        changesRoute: true,
+        disabledReason: may('alert.write'),
+        run: () => void navigate('/alerts?task=add-channel'),
+      },
+      {
+        id: 'task:add-person',
+        label: t('command.task.addPerson'),
+        hint: t('command.task.addPersonHint'),
+        words: t('command.task.addPersonWords'),
+        icon: 'admin',
+        changesRoute: true,
+        disabledReason: may('directory.write'),
+        run: () => void navigate('/admin?section=identity&task=add-person'),
+      },
+      {
+        id: 'task:build-board',
+        label: t('command.task.buildBoard'),
+        hint: t('command.task.buildBoardHint'),
+        words: t('command.task.buildBoardWords'),
+        icon: 'dashboards',
+        changesRoute: true,
+        disabledReason: may('metrics.write'),
+        run: () => void navigate('/dashboards/custom/new'),
       },
       {
         id: 'task:discover-path',
@@ -200,6 +258,24 @@ export function CommandPalette({
         icon: 'admin',
         changesRoute: true,
         run: () => void navigate('/admin?register_collector=flow'),
+      },
+      {
+        id: 'task:api-token',
+        label: t('command.task.apiToken'),
+        hint: t('command.task.apiTokenHint'),
+        words: t('command.task.apiTokenWords'),
+        icon: 'admin',
+        changesRoute: true,
+        disabledReason: may('security.keys'),
+        run: () => void navigate('/admin?section=identity#api-tokens'),
+      },
+      {
+        id: 'task:sign-out',
+        label: t('command.task.signOut'),
+        hint: t('command.task.signOutHint'),
+        words: t('command.task.signOutWords'),
+        icon: 'admin',
+        run: signOut,
       },
     ]
     const go = NAV.map<Command>((n) => ({
@@ -262,11 +338,20 @@ export function CommandPalette({
     themes,
     tenants,
     switchTenant,
+    licensedSurfaces,
+    signOut,
   ])
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    return q ? commands.filter((c) => c.label.toLowerCase().includes(q)) : commands
+    // Every word that somebody types has to be somewhere: in the name of a command, in what is said about it,
+    // or among what else people call it. What has them all in its name comes first.
+    const wanted = query.toLowerCase().split(/\s+/).filter(Boolean)
+    const has = (text: string) => wanted.every((word) => text.toLowerCase().includes(word))
+    const named = commands.filter((c) => has(c.label))
+    return [
+      ...named,
+      ...commands.filter((c) => !named.includes(c) && has(`${c.label} ${c.hint} ${c.words ?? ''}`)),
+    ]
   }, [commands, query])
 
   useEffect(() => {

@@ -11785,11 +11785,15 @@ func (c *Client) RevokeIncidentShare(ctx context.Context, req RevokeIncidentShar
 
 // List incidents
 type ListIncidentsRequest struct {
+	TestId *string `json:"-"`
 }
 
 func (c *Client) ListIncidents(ctx context.Context, req ListIncidentsRequest) (*IncidentList, error) {
 	path := "/v1/incidents"
 	query := url.Values{}
+	if req.TestId != nil {
+		query.Set("test_id", formatQueryValue(*req.TestId))
+	}
 	var out IncidentList
 	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {
 		return nil, err

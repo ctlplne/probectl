@@ -4383,6 +4383,12 @@
         "parameters": [
           {
             "$ref": "#/components/parameters/TenantHeader"
+          },
+          {
+            "name": "test_id",
+            "in": "query",
+            "description": "Only the incidents in which this test raised an alarm.",
+            "schema": {"type": "string", "format": "uuid"}
           }
         ],
         "responses": {
@@ -38499,7 +38505,8 @@
               "type": "string",
               "enum": [
                 "remediation",
-                "security_keys"
+                "security_keys",
+                "provider"
               ]
             }
           },

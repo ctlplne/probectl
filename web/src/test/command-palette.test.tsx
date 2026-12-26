@@ -238,6 +238,39 @@ describe('command palette (keyboard-first)', () => {
     expect(href.toLowerCase()).not.toContain('tenant')
   })
 
+  test('finds a command by what people call it, and leads to the form', async () => {
+    const user = userEvent.setup()
+    const permissions = ['alert.read', 'alert.write', 'directory.read', 'directory.write']
+    renderApp('/targets', { me: { permissions, licensed_surfaces: [] } })
+    await screen.findByRole('heading', { name: /targets & tests/i })
+    const find = async (words: string) => {
+      await user.keyboard('{Meta>}k{/Meta}')
+      await user.type(await screen.findByRole('combobox', { name: /search commands/i }), words)
+      return within(screen.getByRole('listbox')).getAllByRole('option')[0]
+    }
+    for (const [words, command] of [
+      ['rule', 'Create alert rule'],
+      ['role', 'Invite a person'],
+      ['people', 'Invite a person'],
+      ['slack mail', 'Add notification channel'],
+      ['log out', 'Sign out'],
+    ]) {
+      expect(await find(words)).toHaveTextContent(command)
+      await user.keyboard('{Escape}')
+    }
+    await find('rule')
+    await user.keyboard('{Enter}')
+    expect(await screen.findByRole('dialog')).toHaveTextContent(/what should it watch|alert/i)
+    await user.keyboard('{Escape}')
+    await find('invite')
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(screen.getByLabelText('Teammate email')).toHaveFocus())
+    // Nothing leads to a console that this server does not have.
+    await user.keyboard('{Meta>}k{/Meta}')
+    await user.type(await screen.findByRole('combobox', { name: /search commands/i }), 'provider')
+    expect(screen.queryByRole('option', { name: /provider/i })).toBeNull()
+  })
+
   test('generated reference covers every J1-J6 action and is current', () => {
     const generated = renderJourneyCommandReference()
     const committed = readFileSync(

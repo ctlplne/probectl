@@ -4,7 +4,7 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, useRef } from 'react'
 import styles from '../pages.module.css'
 import {
   Badge,
@@ -35,6 +35,7 @@ import {
 import { useHierarchy, type Hierarchy } from '../../api/hierarchy'
 import { useAuth } from '../../auth/useAuth'
 import { useI18n } from '../../i18n/useI18n'
+import { useTask } from '../../lib/useTask'
 import { SignInMessage } from './SignInMessage'
 
 /** The branches a role can be delegated to: every org, team and project the
@@ -82,6 +83,8 @@ export function PeopleCard() {
   const people = useDirectoryUsers()
   const roles = useDirectoryRoles()
   const createPerson = useCreateDirectoryUser()
+  const form = useRef<HTMLFormElement>(null)
+  useTask('add-person', () => form.current?.querySelector('input')?.focus())
   const bindRole = useBindDirectoryRole()
   const unbindRole = useUnbindDirectoryRole()
   // Delegation targets: a role can be granted tenant-wide or to one branch.
@@ -205,6 +208,7 @@ export function PeopleCard() {
       <CardBody className="flex flex-col gap-4">
         {canWrite ? null : <p className="text-muted-foreground">{t('people.readonly')}</p>}
         <form
+          ref={form}
           className="grid items-end gap-3 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_2fr_auto]"
           aria-label="Grant a role"
           onSubmit={(e) => {

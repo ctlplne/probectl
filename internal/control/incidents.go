@@ -691,9 +691,17 @@ func (cs *BGPIncidentConsumer) handleLane(ctx context.Context, msg bus.Message, 
 func (s *Server) handleListIncidents(w http.ResponseWriter, r *http.Request) error {
 	var incs []incident.Incident
 	truncated := false
-	if err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
-		x, more, e := store.Incidents{}.List(ctx, sc, store.DefaultIncidentListLimit)
-		incs, truncated = x, more
+	test := r.URL.Query().Get("test_id")
+	if test != "" && !uuidShaped(test) {
+		return apierror.Validation("test_id must be the ID of a test")
+	}
+	if err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) (e error) {
+		if test != "" {
+			incs, e = (store.Incidents{}).OfTest(ctx, sc, test, store.DefaultIncidentListLimit)
+			truncated = len(incs) == store.DefaultIncidentListLimit
+		} else {
+			incs, truncated, e = store.Incidents{}.List(ctx, sc, store.DefaultIncidentListLimit)
+		}
 		if e != nil {
 			return e
 		}

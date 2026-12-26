@@ -119,6 +119,19 @@ func TestSomebodyTakesAnIncident(t *testing.T) {
 		t.Fatalf("list %+v, room %+v, want Sam in both", list.Items, room.Taken)
 	}
 
+	// One finds it from the test as well, whatever the incident is called.
+	mustJSON(t, bearerReq(t, h, http.MethodGet, "/v1/incidents?test_id=11111111-1111-4111-8111-111111111111", tenant, asBo, nil), &list)
+	if len(list.Items) != 1 || list.Items[0].ID != inc.ID || list.Items[0].Taken == nil {
+		t.Fatalf("the incidents of the test = %+v", list.Items)
+	}
+	mustJSON(t, bearerReq(t, h, http.MethodGet, "/v1/incidents?test_id="+uuid(t), tenant, asBo, nil), &list)
+	if len(list.Items) != 0 {
+		t.Fatalf("the incidents of another test = %+v", list.Items)
+	}
+	if rec := bearerReq(t, h, http.MethodGet, "/v1/incidents?test_id=shop", tenant, asBo, nil); rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("test_id=shop = %d, want 422", rec.Code)
+	}
+
 	// Dana presses the same button on a page that is a minute old.
 	if code, _, said := patch(asDana, map[string]any{"taken": true}); code != http.StatusConflict || !strings.Contains(said, "sam@example.com has this incident since") {
 		t.Fatalf("Dana, who did not see Sam on it = %d %s, want 409 and a name", code, said)

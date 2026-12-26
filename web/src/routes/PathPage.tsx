@@ -54,7 +54,13 @@ import {
   usePathOverlay,
   usePathVantages,
 } from '../api/paths'
-import { severityTone, useChanges, useIncidents } from '../api/incidents'
+import {
+  severityTone,
+  useChanges,
+  useIncidents,
+  type Incident,
+  useIncidentsOfTest,
+} from '../api/incidents'
 import { RoutingChangeMetadata } from './RoutingChangeMetadata'
 import type { MessageKey } from '../i18n/messages'
 import { useI18n } from '../i18n/useI18n'
@@ -342,6 +348,8 @@ export function PathPage() {
     : null
   const [nodeDetailOpen, setNodeDetailOpen] = useState(Boolean(requestedNodeID))
   const incidents = useIncidents(Boolean(testId))
+  // api-error-covered: ofTest — those that name the target are shown without it
+  const ofTest = useIncidentsOfTest(testId)
   const changes = useChanges(Boolean(testId))
   const contextIncident = pivotContext.incidentId
     ? incidents.data?.find((incident) => incident.id === pivotContext.incidentId)
@@ -386,22 +394,26 @@ export function PathPage() {
   const evidenceTarget = displayedPath?.target ?? test?.target
   const clockFrom = sharedPathContext.from
   const clockTo = sharedPathContext.to
-  const relatedIncidents = useMemo(
-    () =>
-      (incidents.data ?? [])
-        .filter(
-          (incident) =>
-            Boolean(evidenceTarget) &&
-            (incident.target === evidenceTarget ||
-              incident.prefix === evidenceTarget ||
-              incident.signals?.some(
-                (signal) => signal.target === evidenceTarget || signal.prefix === evidenceTarget,
-              )) &&
-            overlapsTimeWindow(incident.started_at, incident.last_seen_at, clockFrom, clockTo),
-        )
-        .slice(0, 5),
-    [clockFrom, clockTo, evidenceTarget, incidents.data],
-  )
+  const relatedIncidents = useMemo(() => {
+    const about = (incident: Incident) =>
+      Boolean(evidenceTarget) &&
+      (incident.target === evidenceTarget ||
+        incident.prefix === evidenceTarget ||
+        incident.signals?.some(
+          (signal) => signal.target === evidenceTarget || signal.prefix === evidenceTarget,
+        ))
+    // An incident may have the name of a cause. What counts is whether this test raised an alarm in it,
+    // or whether somebody came here from it.
+    const own = new Set((ofTest.data ?? []).map((incident) => incident.id))
+    return (incidents.data ?? [])
+      .filter(
+        (incident) =>
+          incident.id === pivotContext.incidentId ||
+          ((own.has(incident.id) || about(incident)) &&
+            overlapsTimeWindow(incident.started_at, incident.last_seen_at, clockFrom, clockTo)),
+      )
+      .slice(0, 5)
+  }, [clockFrom, clockTo, evidenceTarget, incidents.data, ofTest.data, pivotContext.incidentId])
   const relatedChanges = useMemo(
     () =>
       (changes.data ?? [])
@@ -995,7 +1007,7 @@ export function PathPage() {
                 </span>
                 {contextIncident ? (
                   <span>
-                    Incident context:{' '}
+                    From the incident:{' '}
                     <Link to={`/incidents?incident=${encodeURIComponent(contextIncident.id)}`}>
                       {contextIncident.title}
                     </Link>
@@ -1255,7 +1267,7 @@ export function PathPage() {
             <Card>
               <CardHeader
                 title="Incident & change overlays"
-                description="Evidence is matched to this target inside the selected X3 clock window."
+                description="What went wrong or was changed while these rounds were traced."
               />
               <CardBody className={styles.evidenceGrid}>
                 {incidents.isPending || changes.isPending ? (

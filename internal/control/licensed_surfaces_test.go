@@ -28,4 +28,8 @@ func TestMeNamesTheLicensedSurfacesItServes(t *testing.T) {
 	if _, body := l7PolicyReqPath(t, srv, "/v1/me"); !strings.Contains(body, `"licensed_surfaces":["remediation"]`) {
 		t.Fatalf("/v1/me with remediation = %s", body)
 	}
+	srv.providerPlane = http.NotFoundHandler()
+	if _, body := l7PolicyReqPath(t, srv, "/v1/me"); !strings.Contains(body, `"licensed_surfaces":["remediation","provider"]`) {
+		t.Fatalf("/v1/me with a provider console = %s", body)
+	}
 }
