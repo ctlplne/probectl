@@ -371,7 +371,7 @@ func TestRevokeAgentProviderAuditFailureRollsBackBothTenants(t *testing.T) {
 		t.Fatal(err)
 	}
 	tenantcrypto.SetPrimary(sealer)
-	if _, err := enroll.InitCA(ctx, db.Pool()); err != nil {
+	if _, err := enroll.InitCAFor(ctx, db.Pool(), 1); err != nil {
 		t.Fatal(err)
 	}
 	owner, err := store.NewTenants(db.Pool()).Create(ctx, fmt.Sprintf("revoke-agent-owner-%d", time.Now().UnixNano()), "Revoke agent owner")

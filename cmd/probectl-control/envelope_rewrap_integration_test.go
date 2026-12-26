@@ -91,7 +91,7 @@ func TestEnvelopeRewrapWorkflowRetiresOldDeploymentKey(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("create old alert secret: %v", err)
 	}
-	if _, err := enroll.InitCA(ctx, db.Pool()); err != nil {
+	if _, err := enroll.InitCAFor(ctx, db.Pool(), 1); err != nil {
 		t.Fatalf("init agent ca under old key: %v", err)
 	}
 

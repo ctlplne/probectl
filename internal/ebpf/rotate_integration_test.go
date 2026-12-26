@@ -67,7 +67,7 @@ func TestEBPFCollectorRotatesAgainstTheRealEnrollmentService(t *testing.T) {
 		t.Fatal(err)
 	}
 	tenantcrypto.SetPrimary(sealer)
-	if _, err := enroll.InitCA(ctx, db.Pool()); err != nil && !strings.Contains(err.Error(), "already initialized") {
+	if _, err := enroll.InitCAFor(ctx, db.Pool(), 1); err != nil && !strings.Contains(err.Error(), "already initialized") {
 		t.Fatalf("init CA: %v", err)
 	}
 	svc, err := enroll.Load(ctx, db.Pool(), nil)

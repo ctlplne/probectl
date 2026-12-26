@@ -48,9 +48,9 @@ symbol github.com/ctlplne/probectl/internal/store.ScimTokens.Create — integrat
 symbol github.com/ctlplne/probectl/internal/fairness.PGStore.Upsert — integration fixture: seeds provider fairness overrides; production provider handlers use UpsertAudited to commit the policy with its receipt
 symbol github.com/ctlplne/probectl/internal/store.ReadKubernetesInventoryInScope — cross-package mTLS ingestion proof inspects original Pod observations over their full interval and checks revocation under the same tenant snapshot; serving uses the topology and flow readers
 symbol github.com/ctlplne/probectl/internal/store.DeviceCounterCaptures.LookupWitnessInScope — application-role original-receipt integration assertion: tests the existing snapshot's contradictory-tenant, rotation and revocation boundaries; serving uses the complete-set LookupWitnessesInScope path
+symbol github.com/ctlplne/probectl/internal/store.Agents.Register — integration fixture: suites register agents through the RLS path; the transport registers with their labels and report
 symbol github.com/ctlplne/probectl/internal/store.Tenants.Create — integration fixture: suites provision real tenants through the RLS path
 symbol github.com/ctlplne/probectl/internal/store.Tenants.UpdateStatus — integration fixture: lifecycle suites drive tenant status through the RLS path
-symbol github.com/ctlplne/probectl/internal/store.Tests.List — integration fixture: suites read back seeded synthetic tests through RLS
 symbol github.com/ctlplne/probectl/internal/store.Users.CreateSCIM — integration fixture: SCIM suites seed directory users through the RLS path
 symbol github.com/ctlplne/probectl/internal/store.Roles.Create — integration fixture: RBAC suites seed roles through the RLS path
 symbol github.com/ctlplne/probectl/internal/store.RoleBindings.Create — integration fixture: RBAC suites bind subjects through the RLS path

@@ -39,7 +39,7 @@ func TestEnrollTokenProviderAuditFailureDoesNotMintToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _, _ = db.Pool().Exec(context.Background(), `DELETE FROM agent_ca`) })
-	if _, err := enroll.InitCA(ctx, db.Pool()); err != nil {
+	if _, err := enroll.InitCAFor(ctx, db.Pool(), 1); err != nil {
 		t.Fatal(err)
 	}
 	tn, err := store.NewTenants(db.Pool()).Create(ctx, fmt.Sprintf("enroll-audit-failure-%d", time.Now().UnixNano()), "Enrollment audit failure")

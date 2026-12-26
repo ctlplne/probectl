@@ -254,7 +254,7 @@ func sealCAKey(ctx context.Context, interKey []byte) (string, error) {
 
 // CAInitialized reports whether the agent CA hierarchy already exists, so a
 // repeatable bootstrap can tell "already done" from "failed" without asking
-// InitCA to overwrite anything (DPR-136).
+// InitCAFor to overwrite anything (DPR-136).
 func CAInitialized(ctx context.Context, pool *pgxpool.Pool) (bool, error) {
 	_, _, err := store.NewAgentCA(pool).Load(ctx, "root")
 	if err == nil {
@@ -266,11 +266,7 @@ func CAInitialized(ctx context.Context, pool *pgxpool.Pool) (bool, error) {
 	return false, err
 }
 
-func InitCA(ctx context.Context, pool *pgxpool.Pool) (rootKeyPEM []byte, err error) {
-	return InitCAFor(ctx, pool, 1)
-}
-
-// InitCAFor is InitCA with an issuing intermediate that lives for years. One year
+// InitCAFor creates the hierarchy, with an issuing intermediate that lives for years. One year
 // is right where somebody holds the root key offline and renews with it. An
 // installation that nobody looks after has nobody to do that: its agents would
 // all stop on one day (DPR-177).

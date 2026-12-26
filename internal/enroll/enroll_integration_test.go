@@ -80,7 +80,7 @@ func setup(ctx context.Context, t *testing.T) (*pgxpool.Pool, *enroll.Service, s
 	tenantcrypto.SetPrimary(sealer)
 
 	// Init the hierarchy once per database (idempotent across test runs).
-	if _, err := enroll.InitCA(ctx, pool); err != nil && !strings.Contains(err.Error(), "already initialized") {
+	if _, err := enroll.InitCAFor(ctx, pool, 1); err != nil && !strings.Contains(err.Error(), "already initialized") {
 		t.Fatalf("init CA: %v", err)
 	}
 	svc, err := enroll.Load(ctx, pool, nil)
@@ -1036,7 +1036,7 @@ func TestRefreshAdoptsARenewedIntermediateWithoutAReload(t *testing.T) {
 	if _, err := pool.Exec(ctx, `DELETE FROM agent_ca`); err != nil {
 		t.Fatalf("clear agent CA again: %v", err)
 	}
-	rootKey, err := enroll.InitCA(ctx, pool)
+	rootKey, err := enroll.InitCAFor(ctx, pool, 1)
 	if err != nil {
 		t.Fatalf("init a fresh agent CA: %v", err)
 	}
