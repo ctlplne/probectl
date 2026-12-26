@@ -163,7 +163,9 @@ services:
       PROBECTL_ENDPOINT_BUS_ALLOW_PLAINTEXT: "true"   # eval-only, as for control
       PROBECTL_ENDPOINT_TARGETS: "https://example.com/"
       PROBECTL_ENDPOINT_INTERVAL: "30s"
-    networks: [probectl, trial-branch]
+    networks:
+      probectl: {}
+      trial-branch: { ipv4_address: 198.18.2.30 }
     restart: unless-stopped
 
   sample-shop:
