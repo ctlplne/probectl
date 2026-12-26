@@ -446,6 +446,9 @@ func (s *Server) commitPathChange(ctx context.Context, run pathChangeRun, test *
 			return err
 		}
 		signal.TenantID, signal.Attributes[pathChangeIDAttr] = tenant, entry.ID
+		if err := oneTurnOfRoutes(ctx, sc, &signal); err != nil {
+			return err
+		}
 		correlator := incident.NewCorrelator(pgIncidentTxStore{scope: sc}, s.cfg.IncidentWindow, s.log,
 			incident.WithObserver(func(_ context.Context, _ *incident.Incident, wasOpened bool) { opened = wasOpened }))
 		result, err = correlator.Ingest(ctx, signal)

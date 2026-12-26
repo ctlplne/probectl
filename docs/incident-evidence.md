@@ -89,6 +89,7 @@ One bad line makes many tests fail: every page, ping and call of an office. Grou
 | The name service | Tests that got no address for a name, at one agent or everywhere | Names cannot be looked up |
 | A network | Machines in one `/24` (IPv6: `/64`) that do not answer | Nothing answers in 10.20.0.0/24 |
 | The server itself | Agents that go silent together | Several agents went silent at once |
+| The routes of one place | Destinations that an agent reaches another way than before, all within ten minutes, while nothing fails | Several routes from probe-a changed |
 
 What works at the same time speaks against a cause. It holds only if more speaks for it than against it, and only if it brings at least two things together. So one page that is down for everybody stays an incident about that page, and an agent with hundreds of tests does not get one because a few of them fail. A page that answers with an error speaks against a bad line, because the answer came.
 

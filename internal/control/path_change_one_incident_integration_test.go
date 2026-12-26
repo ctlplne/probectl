@@ -10,6 +10,8 @@ package control
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -18,11 +20,126 @@ import (
 	"github.com/ctlplne/probectl/internal/alert"
 	"github.com/ctlplne/probectl/internal/change"
 	"github.com/ctlplne/probectl/internal/crypto"
+	"github.com/ctlplne/probectl/internal/incident"
 	"github.com/ctlplne/probectl/internal/path"
 	"github.com/ctlplne/probectl/internal/store"
 	"github.com/ctlplne/probectl/internal/store/pathstore"
 	"github.com/ctlplne/probectl/internal/tenancy"
 )
+
+// traceFrom is an agent of the first tenant that traces the way to a host for one of its tests. A way that moved goes
+// through another provider, and is slower.
+func (f *roleExplanationAPIFixture) traceFrom(agent, test, host string, moved bool) {
+	f.t.Helper()
+	ctx, vantage := f.t.Context(), path.AgentVantage(agent)
+	round := signalRound("203.0.113.10", "steady")
+	round.TargetIP = "203.0.113.10"
+	if moved {
+		for i, ip := range []string{"198.51.100.1", "198.51.100.2"} {
+			round.Hops[i].Nodes[0].IP, round.Links[i].From = ip, ip
+		}
+		round.Links[0].To = "198.51.100.2"
+		round.Hops[2].Nodes[0].RTTMinMs, round.Hops[2].Nodes[0].RTTMaxMs = 44.6, 46
+	}
+	round.Target, round.Vantage = path.VantageKey(host, vantage), vantage
+	at := time.Now().UTC().Truncate(time.Millisecond)
+	saving := pathstore.WithReceivedAt(pathstore.WithDiscoveryTest(tenancy.WithTenant(ctx, tenancy.ID(f.tenants[0])), test), at)
+	saving, id, err := pathstore.NewDiscoveryRound(saving)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	if err := f.server.pathStore.Save(saving, f.tenants[0], round); err != nil {
+		f.t.Fatal(err)
+	}
+	f.server.ObserveAgentPathRound(ctx, agenttransport.AgentPathRound{TenantID: f.tenants[0], AgentID: agent, TestID: test, RoundID: id, ReceivedAt: at})
+	time.Sleep(3 * time.Millisecond) // the next receipt is a later clock reading
+}
+
+// An office lost one of its two lines, and nothing failed. The routes to its four destinations changed within a minute,
+// and whoever was on call got four messages about it (DPR-1406). It is one trouble, told once. When the routes turn
+// again hours later, that is news.
+func TestTheRoutesOfOnePlaceTurnOnce(t *testing.T) {
+	f := newPathChangeStorageFixture(t)
+	var told []string
+	f.server.WithPathChangeObserver(func(_ context.Context, inc *incident.Incident, opened bool) {
+		if opened {
+			told = append(told, inc.Title)
+		}
+	})
+	agents, hosts, tests := map[string]string{}, []string{"crm.example", "mail.example", "shop.example", "wiki.example"}, map[string]string{}
+	f.in(f.tenants[0], func(ctx context.Context, sc tenancy.Scope) error {
+		for _, name := range []string{"office-a", "office-b"} {
+			id, err := crypto.UUIDv4()
+			if err != nil {
+				return err
+			}
+			agents[name] = id
+			if _, err := sc.Q.Exec(ctx, `INSERT INTO agents(tenant_id,id,name,hostname) VALUES($1,$2,$3,$3)`, sc.Tenant.String(), id, name); err != nil {
+				return err
+			}
+			for _, host := range hosts {
+				test, err := (store.Tests{}).Create(ctx, sc, store.TestInput{Name: name + " " + host, Type: "http", Target: "https://" + host + "/", IntervalSeconds: 60, TimeoutSeconds: 3, Enabled: true})
+				if err != nil {
+					return err
+				}
+				tests[name+host] = test.ID
+			}
+		}
+		return nil
+	})
+	turn := func(name string, moved bool, hosts ...string) {
+		for range 2 { // a route has to be seen twice
+			for _, host := range hosts {
+				f.traceFrom(agents[name], tests[name+host], host, moved)
+			}
+		}
+	}
+	incidents := func() (out []string) {
+		f.in(f.tenants[0], func(ctx context.Context, sc tenancy.Scope) error {
+			list, _, err := (store.Incidents{}).List(ctx, sc, 100)
+			for _, inc := range list {
+				said := fmt.Sprintf("%s (%d)", inc.Title, inc.SignalCount)
+				if inc.Cause != nil {
+					said += ": " + inc.Cause.Summary[strings.Index(inc.Cause.Summary, ",")+2:]
+				}
+				out = append(out, said)
+			}
+			return err
+		})
+		slices.Sort(out)
+		return out
+	}
+	for name := range agents {
+		turn(name, false, hosts...)
+	}
+	turn("office-a", true, hosts...)
+	turn("office-b", true, "shop.example") // one route alone is told by its destination
+	const all = "Several routes from office-a changed (4): crm.example, mail.example, shop.example and wiki.example are reached another way. " +
+		"Look at the lines of office-a first: one of them may be lost, and another one carries its traffic."
+	if got, want := incidents(), []string{all, "The route to shop.example changed (1)"}; !slices.Equal(got, want) {
+		t.Fatalf("the incidents are\n%q\nwant\n%q", got, want)
+	}
+	if len(told) != 2 {
+		t.Errorf("whoever is on call heard of %q, want one message for each office", told)
+	}
+
+	f.in(f.tenants[0], func(ctx context.Context, sc tenancy.Scope) error { // three hours pass
+		if _, err := sc.Q.Exec(ctx, `UPDATE incidents SET started_at = started_at - interval '3 hours', last_seen_at = last_seen_at - interval '3 hours'`); err != nil {
+			return err
+		}
+		_, err := sc.Q.Exec(ctx, `UPDATE incident_signals SET occurred_at = occurred_at - interval '3 hours'`)
+		return err
+	})
+	turn("office-a", false, hosts...)
+	turn("office-a", true, hosts...)
+	// The way back is a change, too, and part of the same turn.
+	if got := incidents(); len(got) != 3 || got[0] != all || !strings.HasPrefix(got[1], "Several routes from office-a changed (8)") {
+		t.Errorf("after the routes turned again: %q", got)
+	}
+	if len(told) != 3 {
+		t.Errorf("whoever is on call heard of %q, want one message more", told)
+	}
+}
 
 // TestARouteChangeAndTheSlownessItCausesAreOneIncident: traffic to a shop moves to a slower
 // provider, and its checkout gets slow. A lab showed four incidents for that: the slow checkout,
@@ -58,31 +175,7 @@ func proveOneIncident(t *testing.T, alertFirst bool) {
 		}
 		return nil
 	})
-	trace := func(test string, moved bool) {
-		t.Helper()
-		vantage := path.AgentVantage(agent)
-		round := signalRound("203.0.113.10", "steady")
-		round.TargetIP = "203.0.113.10"
-		if moved {
-			for i, ip := range []string{"198.51.100.1", "198.51.100.2"} {
-				round.Hops[i].Nodes[0].IP, round.Links[i].From = ip, ip
-			}
-			round.Links[0].To = "198.51.100.2"
-			round.Hops[2].Nodes[0].RTTMinMs, round.Hops[2].Nodes[0].RTTMaxMs = 44.6, 46
-		}
-		round.Target, round.Vantage = path.VantageKey("shop.example", vantage), vantage
-		at := time.Now().UTC().Truncate(time.Millisecond)
-		saving := pathstore.WithReceivedAt(pathstore.WithDiscoveryTest(tenancy.WithTenant(ctx, tenancy.ID(f.tenants[0])), test), at)
-		saving, id, err := pathstore.NewDiscoveryRound(saving)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := f.server.pathStore.Save(saving, f.tenants[0], round); err != nil {
-			t.Fatal(err)
-		}
-		f.server.ObserveAgentPathRound(ctx, agenttransport.AgentPathRound{TenantID: f.tenants[0], AgentID: agent, TestID: test, RoundID: id, ReceivedAt: at})
-		time.Sleep(3 * time.Millisecond) // the next receipt is a later clock reading
-	}
+	trace := func(test string, moved bool) { f.traceFrom(agent, test, "shop.example", moved) }
 	sink := AlertSink(BuildCorrelator(f.pool, 10*time.Minute, f.server.log), f.server.log, nil)
 	slow := func() {
 		for _, tenant := range f.tenants {

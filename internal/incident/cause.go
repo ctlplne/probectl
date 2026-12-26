@@ -55,10 +55,12 @@ const (
 	CauseNetwork CauseKind = "network"
 	// CausePlace is where an agent stands: its line, its router, its provider.
 	CausePlace CauseKind = "place"
+	// CauseRoutes is that an agent reaches several destinations another way than before, although nothing fails.
+	CauseRoutes CauseKind = "routes"
 )
 
 // narrowest orders the kinds for causes that explain equally much: what claims less goes first.
-var narrowest = []CauseKind{CauseBetween, CauseHost, CauseNames, CauseNetwork, CausePlace}
+var narrowest = []CauseKind{CauseRoutes, CauseBetween, CauseHost, CauseNames, CauseNetwork, CausePlace}
 
 // CauseID names one cause inside a tenant: its kind, and the agent, the pair of agents, the
 // machine or the network that it is about.

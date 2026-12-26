@@ -90,7 +90,7 @@ export interface Incident {
   signal_count: number
   /** What the signals have in common although they are about different targets. */
   cause?: {
-    kind: 'place' | 'between' | 'names' | 'network' | 'host'
+    kind: 'place' | 'between' | 'names' | 'network' | 'host' | 'routes'
     of?: string[]
     summary: string
   }
