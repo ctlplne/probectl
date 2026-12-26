@@ -538,7 +538,51 @@ func (p *Provisioner) readCatalog(ctx context.Context, schema string) (Catalog, 
 	for t := range schemaTables {
 		cat.SchemaTables = append(cat.SchemaTables, t)
 	}
-	return cat, colRows.Err()
+	if err := colRows.Err(); err != nil {
+		return cat, err
+	}
+	return cat, p.readConstraints(ctx, schema, &cat)
+}
+
+// readConstraints reads the checks and foreign keys of the public tables, and of the silo's copies.
+func (p *Provisioner) readConstraints(ctx context.Context, schema string, cat *Catalog) error {
+	rows, err := p.ddlPool().Query(ctx, `
+		SELECT n.nspname='public', r.relname, c.conname, c.contype='c', regexp_replace(pg_get_constraintdef(c.oid),' NOT VALID$',''), c.convalidated,
+		       ARRAY(SELECT a.attname::text FROM pg_catalog.pg_attribute a WHERE a.attrelid=c.conrelid AND a.attnum=ANY(c.conkey)),
+		       COALESCE((SELECT parent.relname FROM pg_catalog.pg_class parent WHERE parent.oid=c.confrelid AND parent.relnamespace=r.relnamespace),'')
+		  FROM pg_catalog.pg_constraint c
+		  JOIN pg_catalog.pg_class r ON r.oid=c.conrelid
+		  JOIN pg_catalog.pg_namespace n ON n.oid=r.relnamespace
+		 WHERE n.nspname IN ('public',$1) AND c.contype IN ('c','f') AND c.conparentid=0`, schema)
+	if err != nil {
+		return fmt.Errorf("silo: read constraints: %w", err)
+	}
+	defer rows.Close()
+	cat.Checks, cat.SchemaChecks = map[string]map[string]Constraint{}, map[string]map[string]Constraint{}
+	cat.Keys, cat.SchemaKeys = map[string]map[string]Constraint{}, map[string]map[string]Constraint{}
+	for rows.Next() {
+		var public, check bool
+		var table, name string
+		var c Constraint
+		if err := rows.Scan(&public, &table, &name, &check, &c.Definition, &c.Validated, &c.Columns, &c.Parent); err != nil {
+			return err
+		}
+		into := map[[2]bool]map[string]map[string]Constraint{{true, true}: cat.Checks, {false, true}: cat.SchemaChecks, {true, false}: cat.Keys, {false, false}: cat.SchemaKeys}[[2]bool{public, check}]
+		if into[table] == nil {
+			into[table] = map[string]Constraint{}
+		}
+		into[table][name] = c
+	}
+	return rows.Err()
+}
+
+// linkTables adds the foreign keys that the plans before it did not. It reads the schema anew, to see theirs.
+func (p *Provisioner) linkTables(ctx context.Context, schema string) error {
+	cat, err := p.readCatalog(ctx, schema)
+	if err != nil {
+		return err
+	}
+	return p.execPlan(ctx, linkPlan(schema, cat))
 }
 
 // execPlan runs an ordered DDL plan in one transaction.
@@ -578,6 +622,9 @@ func (p *Provisioner) Provision(ctx context.Context, tenantID, residency string,
 			return err
 		}
 		if err := p.execPlan(ctx, ProvisionPlan(SchemaName(tenantID), cat.TenantTables)); err != nil {
+			return err
+		}
+		if err := p.linkTables(ctx, SchemaName(tenantID)); err != nil {
 			return err
 		}
 		if err := p.ensureIncidentOverrideIdentityIndex(ctx, SchemaName(tenantID)); err != nil {
@@ -621,6 +668,9 @@ func (p *Provisioner) CatchUpSchema(ctx context.Context, tenantID string) error 
 		if err := p.execPlan(ctx, plan); err != nil {
 			return err
 		}
+	}
+	if err := p.linkTables(ctx, schema); err != nil {
+		return err
 	}
 	if err := p.ensureIncidentOverrideIdentityIndex(ctx, schema); err != nil {
 		return err

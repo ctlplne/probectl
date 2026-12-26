@@ -40,6 +40,10 @@ type Catalog struct {
 	SchemaColumns map[string][]Column
 	// SchemaTables: tables already present in the silo schema.
 	SchemaTables []string
+	// Checks and Keys are the checks and foreign keys of the public tables, by
+	// table and name; SchemaChecks and SchemaKeys those of the silo's copies.
+	Checks, SchemaChecks map[string]map[string]Constraint
+	Keys, SchemaKeys     map[string]map[string]Constraint
 }
 
 // Column is one column's catalog identity.
@@ -655,7 +659,8 @@ END $cloud_topology_tenant$`, quoteLiteral(quotedTable), quotedTable))
 // recipe), and missing columns on existing tables are added. Because the S34
 // migration gate enforces expand/contract (no destructive in-place changes),
 // CREATE-missing + ADD-missing-columns covers every migration the gate
-// admits; contract phases are operator-run per docs/isolation.md.
+// admits, and checkPlan the checks that a migration changed; contract phases
+// are operator-run per docs/isolation.md.
 func CatchUpPlan(schema string, cat Catalog) []string {
 	q := quoteIdent(schema)
 	have := map[string]bool{}
@@ -714,6 +719,7 @@ func CatchUpPlan(schema string, cat Catalog) []string {
 			repairTenantBoundaryPlan(schema, q+"."+quoteIdent(t), t)...,
 		)
 	}
+	plan = append(plan, checkPlan(schema, cat)...)
 	plan = append(plan, entityRegistryForeignKeyPlan(schema, cat.TenantTables)...)
 	plan = append(plan, rbacRoleReferencePlan(schema, cat.TenantTables)...)
 	plan = append(plan, entityMetadataCheckPlan(schema, cat.TenantTables)...)
@@ -744,14 +750,18 @@ func TeardownPlan(schema string) []string {
 type Drift struct {
 	MissingTables  []string `json:"missing_tables"`
 	MissingColumns []string `json:"missing_columns"` // "table.column"
+	// Constraints are the statements that give it the checks and the links between tables that it lacks.
+	Constraints []string `json:"constraints"`
 }
 
 // empty reports whether the silo is fully caught up.
-func (d Drift) empty() bool { return len(d.MissingTables) == 0 && len(d.MissingColumns) == 0 }
+func (d Drift) empty() bool {
+	return len(d.MissingTables) == 0 && len(d.MissingColumns) == 0 && len(d.Constraints) == 0
+}
 
 // DiffDrift computes the catch-up debt from catalog facts.
 func DiffDrift(cat Catalog) Drift {
-	var d Drift
+	d := Drift{Constraints: append(checkPlan("silo", cat), linkPlan("silo", cat)...)}
 	have := map[string]bool{}
 	for _, t := range cat.SchemaTables {
 		have[t] = true

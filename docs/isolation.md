@@ -533,7 +533,12 @@ Offboarding is status-only for every model.
 
 **Catch-up.** Migrations are written against `public`, so each silo must catch
 up. `CatchUpPlan` creates missing tables and columns
-([`planner.go:650`](../ee/silo/planner.go)), and `DiffDrift` reports how far a
+([`planner.go:650`](../ee/silo/planner.go)). It also takes over every check that a
+migration changed, and adds the links between a tenant's tables, so that what belongs
+to a deleted [incident](glossary.md#incident), user or router goes with it
+([`constraint_plan.go`](../ee/silo/constraint_plan.go)).
+`TestAnOlderSiloBecomesLikeANewOne` takes silos of older releases through the upgrade and
+compares them with a new one in every part. `DiffDrift` reports how far a
 silo lags ([`planner.go:727-739`](../ee/silo/planner.go)). Catch-up runs at
 startup before the router is published, and it also covers offboarding
 silos, schema only, with no row changed
