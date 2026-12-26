@@ -28,7 +28,7 @@ func ClonePrincipal(p *Principal) *Principal {
 // map iteration order or credential-reference pointers. Revalidate the exact
 // originating credential independently before using either snapshot.
 func SamePrincipalAuthority(a, b *Principal) bool {
-	if a == nil || b == nil || a.TenantID != b.TenantID || a.UserID != b.UserID || a.MFASatisfied != b.MFASatisfied || a.ViaBearerToken != b.ViaBearerToken || !maps.Equal(a.Permissions, b.Permissions) || !maps.Equal(a.Attributes, b.Attributes) {
+	if a == nil || b == nil || a.TenantID != b.TenantID || a.UserID != b.UserID || a.MFASatisfied != b.MFASatisfied || a.ViaBearerToken != b.ViaBearerToken || a.Screen != b.Screen || !maps.Equal(a.Permissions, b.Permissions) || !maps.Equal(a.Attributes, b.Attributes) {
 		return false
 	}
 	left, right := map[PermissionGrant]bool{}, map[PermissionGrant]bool{}

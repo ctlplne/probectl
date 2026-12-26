@@ -21,10 +21,11 @@ export function onApiError(err: unknown) {
   if (isApiStatus(err, 401)) redirectToLogin()
 }
 
-export function makeQueryClient() {
+/** refused is what happens when the server does not know the caller: people go to the sign-in. */
+export function makeQueryClient(refused: (err: unknown) => unknown = onApiError) {
   return new QueryClient({
-    queryCache: new QueryCache({ onError: onApiError }),
-    mutationCache: new MutationCache({ onError: onApiError }),
+    queryCache: new QueryCache({ onError: refused }),
+    mutationCache: new MutationCache({ onError: refused }),
     defaultOptions: {
       queries: {
         staleTime: 30_000,

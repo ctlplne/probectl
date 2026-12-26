@@ -9,6 +9,9 @@ package control
 import (
 	"net/http"
 	"strings"
+	"time"
+
+	"github.com/ctlplne/probectl/internal/auth"
 )
 
 type auditFacet string
@@ -117,6 +120,15 @@ func auditRequiredFacet(method, pattern string) (auditFacet, bool) {
 func (s *Server) auditRoute(rt apiRoute, p auditRoutePolicy, next apiHandler) apiHandler {
 	p = p.withDefaults(rt.Pattern)
 	return func(w http.ResponseWriter, r *http.Request) error {
+		screen, key, now, since := false, "", time.Now(), 0
+		if who := auth.PrincipalFrom(r.Context()); who != nil && who.Screen != "" {
+			var due bool
+			key = who.CredentialID + " " + rt.Pattern
+			if since, due = s.screenReads.due(key, now); !due {
+				return next(w, r)
+			}
+			screen = true
+		}
 		if s.pool != nil || s.routeAudit != nil {
 			data := map[string]any{
 				"facet":  string(p.Facet),
@@ -131,6 +143,9 @@ func (s *Server) auditRoute(rt apiRoute, p auditRoutePolicy, next apiHandler) ap
 			// pass/fail of the credential decision is recorded by the explicit
 			// auth.login / auth.login_failed events.
 			data = s.withRequestContext(r, data, "authorized")
+			if screen {
+				data["screen"], data["reads_since_last_record"] = true, since
+			}
 			if err := s.appendRouteAudit(r, p.Action, p.Target, data); err != nil {
 				if !writesRefused(err) {
 					return err
@@ -141,6 +156,9 @@ func (s *Server) auditRoute(rt apiRoute, p auditRoutePolicy, next apiHandler) ap
 				if p.Facet != auditFacetSensitiveRead || !s.deferRouteAudit(r, p.Action, p.Target, data) {
 					return auditWritesRefused(w)
 				}
+			}
+			if screen {
+				s.screenReads.recorded(key, now)
 			}
 		}
 		return next(w, r)
@@ -329,6 +347,7 @@ var auditPolicyMatrix = map[string]auditRoutePolicy{
 	"GET /v1/custom-dashboards/{id}":                                      auditWrapped(auditFacetSensitiveRead),
 	"PUT /v1/custom-dashboards/{id}":                                      auditExplicit(auditFacetMutation, "dashboard.custom_update"),
 	"DELETE /v1/custom-dashboards/{id}":                                   auditExplicit(auditFacetMutation, "dashboard.custom_delete"),
+	"POST /v1/custom-dashboards/{id}/screens":                             auditExplicit(auditFacetMutation, "screen.code"),
 	"GET /v1/dashboards/{id}/manifest":                                    auditExplicit(auditFacetExport, "dashboard.manifest_export"),
 	"POST /v1/dashboard-manifests/import":                                 auditExplicit(auditFacetMutation, "dashboard.manifest_import"),
 	"GET /v1/dashboard-report-schedules":                                  auditWrapped(auditFacetSensitiveRead),

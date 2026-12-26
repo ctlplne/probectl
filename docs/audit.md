@@ -259,6 +259,8 @@ refuses a route that has no audit path
 | Export | `GET /v1/lifecycle/export`, `GET /v1/compliance/evidence` | `access.export.<route>` |
 | Operational action | remediation and rollout routes | `access.operate.<route>` |
 
+A [screen on a wall](dashboard-reporting.md#custom-dashboards) asks for the same few things twice a minute, all year long. Its reads are recorded once an hour for each route, with `screen: true` and with `reads_since_last_record`, which says how many there were. Everything else is recorded each time.
+
 Many handlers write their own named event instead, such as `test.create` or
 `rbac.bind`, in the same transaction as the change. Three routes are exempt:
 `GET /v1/audit`, `GET /v1/audit/verify` and `GET /v1/me`, so reading the log

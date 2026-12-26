@@ -125,6 +125,30 @@ that loses packets is available all the same, so the grid says beneath a test's 
 it fails or works poorly now. Traffic comes from the flow records and needs `flow.read`
 ([Traffic in Grafana](ecosystem-integrations.md#traffic-in-grafana) describes the series).
 
+**Put it on a wall.** Open the board and press **Show on a screen**. Give the
+screen a name, such as where it hangs, and you get a code. On the computer behind the
+screen, open `https://<your server>/ui/screen` and type the code. The screen then shows
+that board and nothing else, as large as it fits, and stays signed in for up to a year.
+
+- Nobody signs in there as themselves. The screen has a credential of its own, in a
+  cookie that no page can read. It opens the board and what its panels ask for, by
+  reading only, and refuses everything else, whatever you yourself may do
+  ([`screens.go`](../internal/control/screens.go)). It is no API token for anybody who
+  takes it out of the cookie, and never in an address.
+- The code works once, for ten minutes. Wrong codes lock out the address they come from
+  for a while, and nobody else.
+- To switch a screen off, revoke it under **Admin & Settings > API tokens**, where it is
+  called "Screen:" and its name. It also ends with your account, because it belongs to
+  you. Making one needs `security.keys`, as every API token does. The audit trail has
+  `screen.code` and `screen.sign_in`.
+- When the server cannot be reached, the screen says so and since when, because an old
+  green board is worse than none.
+
+The letters grow until the board fills the screen, so a few panels are easier to read
+from afar than many: **Is all well?** and **How tests are doing now** fit well together.
+For a meeting, **Full screen** does the same in your own session. From the command line,
+`probectl custom-dashboard screen <id> --body '{"name":"2nd floor"}'` prints a code.
+
 **Show it to somebody without an account.** Open the board and choose **Save a
 snapshot**. You get one HTML file with what the panels show at that moment. It runs no
 script and fetches nothing, so it opens on any computer, offline too, and prints to PDF.

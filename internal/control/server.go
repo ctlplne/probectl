@@ -110,6 +110,8 @@ type Server struct {
 	providers auth.ProviderFactory
 	// authLimiter throttles the auth endpoints per IP + per account (U-024).
 	authLimiter *auth.Limiter
+	// screenReads folds the repeated reads of the screens in the audit trail.
+	screenReads screenReads
 	// enrollSvc issues agent SVIDs (Sprint 11); nil = enrollment unconfigured.
 	enrollSvc enrollmentService
 	// auditWORMStatus reports the tamper-evident audit export's own view of
@@ -757,6 +759,7 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("GET /auth/login", s.throttleAuth(s.handleLogin))
 	mux.Handle("GET /auth/callback", s.throttleAuth(s.handleCallback))
 	mux.Handle("POST /auth/logout", apiHandler(s.handleLogout))
+	mux.Handle("POST /auth/screen", s.throttleScreen(s.handleScreenSignIn))
 	mux.Handle("GET /auth/saml/{tenant}/login", s.throttleAuth(s.handleSAMLLogin))
 	mux.Handle("POST /auth/saml/{tenant}/acs", s.throttleAuth(s.handleSAMLACS))
 	mux.Handle("GET /auth/saml/{tenant}/metadata", apiHandler(s.handleSAMLMetadata))

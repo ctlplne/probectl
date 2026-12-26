@@ -5848,6 +5848,42 @@
         }
       }
     },
+    "/auth/screen": {
+      "post": {
+        "security": [],
+        "operationId": "screenSignIn",
+        "summary": "Sign in a screen with its code",
+        "description": "Turns the code of a screen into the credential of the screen that sends it, once. The answer sets the HttpOnly cookie probectl_screen. With it, the screen may read its board and what the panels of that board ask for, and nothing else. Wrong codes are counted per source address and lock it out for a while.",
+        "tags": [
+          "auth"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["code"],
+                "properties": {
+                  "code": {"type": "string", "description": "As it was shown. Hyphens, spaces and lower case do not matter."}
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "The screen is signed in."
+          },
+          "401": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "429": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
     "/auth/saml/{tenant}/login": {
       "get": {
         "security": [],
@@ -22117,6 +22153,59 @@
         }
       }
     },
+    "/v1/custom-dashboards/{id}/screens": {
+      "post": {
+        "x-required-permission": "security.keys",
+        "operationId": "createScreen",
+        "summary": "Get the code for a screen that shows this board",
+        "description": "The code works once and for ten minutes, at /ui/screen of this server. From then on the screen stays signed in with a credential of its own. It is in the list of API tokens under the name of the screen, and is revoked there. It reads this board and what its panels ask for, never more than the caller may read, and ends with the caller's account.",
+        "tags": [
+          "dashboards"
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ScreenRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The code. It is shown this once.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScreenCode"
+                }
+              }
+            }
+          },
+          "403": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "404": {
+            "$ref": "#/components/responses/ErrorResponse"
+          },
+          "422": {
+            "$ref": "#/components/responses/ErrorResponse"
+          }
+        }
+      }
+    },
     "/v1/custom-dashboards/{id}": {
       "get": {
         "x-required-permission": "metrics.read",
@@ -35340,6 +35429,22 @@
           }
         }
       },
+      "ScreenRequest": {
+        "type": "object",
+        "required": ["name"],
+        "properties": {
+          "name": {"type": "string", "minLength": 1, "maxLength": 100, "description": "Such as where the screen hangs."},
+          "expires_in_days": {"type": "integer", "minimum": 1, "maximum": 365, "default": 365, "description": "How long the screen stays signed in."}
+        }
+      },
+      "ScreenCode": {
+        "type": "object",
+        "required": ["code", "code_expires_at"],
+        "properties": {
+          "code": {"type": "string", "description": "Eight letters and digits, to be typed at the screen."},
+          "code_expires_at": {"type": "string", "format": "date-time"}
+        }
+      },
       "CustomDashboardPanel": {
         "type": "object",
         "additionalProperties": false,
@@ -37225,6 +37330,14 @@
           "permissions"
         ],
         "properties": {
+          "screen": {
+            "type": "object",
+            "description": "Set for a screen in a hallway, which may read this board and nothing else.",
+            "required": ["dashboard_id"],
+            "properties": {
+              "dashboard_id": {"type": "string", "format": "uuid"}
+            }
+          },
           "has_scoped_grants": {
             "type": "boolean",
             "description": "Informational only: the authenticated principal has resource-scoped RBAC grants. Does not confer tenant-wide permission; actions still require scoped RBAC and ABAC."

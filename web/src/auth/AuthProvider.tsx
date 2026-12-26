@@ -13,12 +13,14 @@ import {
   useState,
   type ReactNode,
 } from 'react'
+import { Navigate } from 'react-router-dom'
 import { apiFetch, isApiStatus, publicFetch, redirectToLogin } from '../api/client'
 import { Button, ErrorState, LoadingState } from '../components'
 import { useI18n } from '../i18n/useI18n'
 import { usePageTitle } from '../lib/pageTitle'
 import { ProductIdentity } from '../brand/ProductIdentity'
 import { useBrandState } from '../brand/BrandProvider'
+import { identityOf, type Me } from './identity'
 import styles from './AuthProvider.module.css'
 
 /**
@@ -60,24 +62,6 @@ export interface AuthContextValue {
 
 // eslint-disable-next-line react-refresh/only-export-components
 export const AuthContext = createContext<AuthContextValue | null>(null)
-
-/** The `/v1/me` response (the server's authenticated view of the caller). */
-interface Me {
-  tenant_id: string
-  tenant_name?: string
-  tenant_slug?: string
-  user_id: string
-  email: string
-  display_name: string
-  permissions?: string[]
-  has_scoped_grants?: boolean
-  rmm_inventory_sync?: boolean
-  licensed_surfaces?: string[]
-  tenant_time_zone?: string | null
-  tenant_locale?: string | null
-  time_zone?: string | null
-  locale?: string | null
-}
 
 const LOGOUT_PATH = '/auth/logout'
 
@@ -169,35 +153,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo<AuthContextValue | null>(() => {
     if (!me) return null
-    // A tenant user belongs to exactly ONE tenant; the server resolves it from
-    // the session. Cross-tenant switching is a provider-plane operator feature,
-    // not exposed in the tenant UI — so the list holds the single tenant and
-    // switchTenant is a no-op (the always-visible indicator stays correct).
-    const tenant: Tenant = {
-      id: me.tenant_id,
-      name: me.tenant_name || me.tenant_id,
-      slug: me.tenant_slug || me.tenant_id,
-      time_zone: me.tenant_time_zone,
-      locale: me.tenant_locale,
-    }
-    const user: User = {
-      id: me.user_id,
-      name: me.display_name || me.email,
-      email: me.email,
-      time_zone: me.time_zone,
-      locale: me.locale,
-    }
-    return {
-      user,
-      tenant,
-      tenants: [tenant],
-      permissions: me.permissions ?? [],
-      hasScopedGrants: me.has_scoped_grants === true,
-      rmmInventorySync: me.rmm_inventory_sync === true,
-      licensedSurfaces: me.licensed_surfaces,
-      switchTenant: () => {},
-      signOut,
-    }
+    return { ...identityOf(me), signOut }
   }, [me, signOut])
 
   // The SSO redirect is a navigation side effect — it belongs in an effect,
@@ -239,6 +195,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   if (status === 'unauthenticated' || !value) {
     return <AuthBoot messageKey="auth.boot.redirecting" />
   }
+  // The credential of a screen in a hallway opens its board, wherever somebody goes from there.
+  if (me?.screen) return <Navigate to="/screen" replace />
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }
 

@@ -1,0 +1,100 @@
+/* SPDX-License-Identifier: BUSL-1.1 */
+
+.screen {
+  display: grid;
+  gap: var(--space-3);
+  padding: var(--space-3);
+}
+
+/* Nobody clicks on a wall, and a line under each name only gets in the way. */
+.screen a {
+  color: inherit;
+  text-decoration: none;
+  pointer-events: none;
+}
+
+/* What only a hand can open is of no use there, and the room around things is better spent on their size. */
+.screen details {
+  display: none;
+}
+
+.screen [data-custom-panel] > :is(header, div) {
+  padding: var(--space-2) var(--space-3);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0 var(--space-4);
+}
+
+.head h1 {
+  margin: 0;
+  font-size: var(--font-size-heading);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-heading);
+}
+
+.tenant {
+  margin-inline-end: auto;
+  color: hsl(var(--muted-foreground));
+}
+
+.head time {
+  color: hsl(var(--muted-foreground));
+  font-variant-numeric: tabular-nums;
+}
+
+.lost {
+  margin: 0;
+  padding: var(--space-1) var(--space-3);
+  border-radius: var(--radius-control);
+  background: hsl(var(--destructive));
+  color: hsl(var(--destructive-foreground));
+  font-weight: var(--font-weight-semibold);
+}
+
+.door {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: var(--space-4);
+  min-block-size: 100vh;
+  padding: var(--space-4);
+  text-align: center;
+}
+
+.door h1 {
+  margin: 0;
+  font-size: var(--font-size-heading);
+  line-height: var(--line-height-heading);
+}
+
+.door p {
+  max-inline-size: 36rem;
+  margin: 0;
+}
+
+.door form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  text-align: start;
+}
+
+.code {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-3xl);
+  letter-spacing: var(--tracking-wide);
+}
+
+.steps {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+  padding-inline-start: var(--space-5);
+  list-style: decimal;
+}

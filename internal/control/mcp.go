@@ -780,7 +780,14 @@ func (b mcpBackend) ProposeRemediation(ctx context.Context, p *auth.Principal, k
 // Credential verification precedes this projection. Preserve only the current
 // tenant/user and grants; stateless requests create no worker/history origin.
 func principalFromMCPAuthentication(result store.AuthResult, grants []auth.PermissionGrant) (*auth.Principal, error) {
+	if ofScreen(result.Scopes) { // it only works in the cookie of a screen
+		return nil, store.ErrInvalidToken
+	}
+	return principalWithGrants(result, grants), nil
+}
+
+func principalWithGrants(result store.AuthResult, grants []auth.PermissionGrant) *auth.Principal {
 	return auth.PrincipalWithPermissionGrants(&auth.Principal{
 		TenantID: result.TenantID, UserID: result.UserID, ViaBearerToken: true, CredentialID: result.TokenID,
-	}, grants), nil
+	}, grants)
 }

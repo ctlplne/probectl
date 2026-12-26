@@ -392,6 +392,11 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 		}
 		r = r.WithContext(withPrincipalFailure(r.Context()))
 		if p := s.resolvePrincipalAndRotate(w, r); p != nil {
+			// One door for a screen, before any route: whatever a route allows, a screen opens its board only.
+			if p.Screen != "" && !screenMayAsk(p.Screen, r) {
+				writeError(w, r, apierror.Forbidden("this is a screen: it shows its board and nothing else"))
+				return
+			}
 			r = r.WithContext(auth.WithPrincipal(r.Context(), p))
 		}
 		next.ServeHTTP(w, r)
@@ -452,6 +457,11 @@ func (s *Server) resolvePrincipalSessionWith(
 	} else {
 		p, replacement, err = s.authn.ResolveAndRotateForTenant(r, customerHostTenant(r.Context()))
 	}
+	if err == nil && p == nil {
+		if p, err = s.resolveScreen(r); p != nil && customerHostTenant(r.Context()) != "" && customerHostTenant(r.Context()) != p.TenantID {
+			return nil
+		}
+	}
 	if err != nil {
 		notePrincipalFailure(r.Context(), err)
 		s.logResolveFailure(r.Context(), "session resolve failed", err)
@@ -504,7 +514,15 @@ func (s *Server) resolveBearerPrincipal(r *http.Request, token string) (*auth.Pr
 	if err != nil {
 		return nil, err
 	}
-	tenantID, userID := res.TenantID, res.UserID
+	if ofScreen(res.Scopes) { // it only works in the cookie of a screen
+		return nil, store.ErrInvalidToken
+	}
+	return s.principalOfToken(r, res)
+}
+
+// principalOfToken returns the active person that a token belongs to, narrowed to the scopes of the token.
+func (s *Server) principalOfToken(r *http.Request, res store.AuthResult) (*auth.Principal, error) {
+	ctx, tenantID, userID := r.Context(), res.TenantID, res.UserID
 	if asserted := strings.TrimSpace(r.Header.Get("X-Probectl-Tenant")); asserted != "" && asserted != tenantID {
 		return nil, store.ErrInvalidToken
 	}
@@ -512,10 +530,7 @@ func (s *Server) resolveBearerPrincipal(r *http.Request, token string) (*auth.Pr
 	if err != nil {
 		return nil, err
 	}
-	p, err := principalFromMCPAuthentication(res, grants)
-	if err != nil {
-		return nil, err
-	}
+	p := principalWithGrants(res, grants)
 	// A token for a deprovisioned user is rejected as unauthenticated, not
 	// merely stripped of permissions (AUTHZ-02).
 	if err := s.inTenantID(ctx, tenantID, func(ctx context.Context, sc tenancy.Scope) error {
@@ -1186,6 +1201,9 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) error {
 		"permissions":       perms,
 		"has_scoped_grants": p.HasScopedGrants(),
 		"licensed_surfaces": s.licensedSurfaces(),
+	}
+	if p.Screen != "" {
+		response["screen"] = map[string]string{"dashboard_id": p.Screen}
 	}
 	if s.discoveryInventoryAvailable != nil && p.HasAny(permNMSImportWrite) && s.discoveryInventoryAvailable(p.TenantID) {
 		response["rmm_inventory_sync"] = true

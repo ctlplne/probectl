@@ -256,7 +256,7 @@ export function useIncidents(enabled = true, identity?: string) {
     queryKey: identity ? ['incidents', identity] : ['incidents'],
     enabled,
     queryFn: () => apiFetch<{ items: Incident[] }>('/incidents').then((r) => r.items),
-    refetchInterval: 15_000, // a new one, one that is over, or a colleague who took one
+    refetchInterval: 30_000, // a new one, one that is over, or a colleague who took one
   })
 }
 
@@ -276,7 +276,7 @@ export function useIncident(id: string | undefined, identity?: string) {
     queryKey: identity ? ['incident', id, identity] : ['incident', id],
     enabled: !!id,
     queryFn: () => apiFetch<Incident>(`/incidents/${encodeURIComponent(id ?? '')}`),
-    refetchInterval: (query) => (query.state.data?.status === 'open' ? 15_000 : false),
+    refetchInterval: (query) => (query.state.data?.status === 'open' ? 30_000 : false),
     // A tenant-scoped miss is authoritative. Retrying an unavailable ID only
     // delays fail-closed URL-context invalidation.
     retry: (failureCount, error) => !isApiStatus(error, 404) && failureCount < 1,

@@ -67,13 +67,32 @@ export function useCustomDashboards() {
   })
 }
 
-export function useCustomDashboard(id: string | undefined) {
+export function useCustomDashboard(
+  id: string | undefined,
+  refetchInterval: number | false = false,
+) {
   const boardID = id ?? ''
   return useQuery({
     queryKey: [...key, boardID],
     enabled: boardID !== '',
+    refetchInterval,
     queryFn: () => apiFetch<CustomDashboard>(`/custom-dashboards/${encodeURIComponent(boardID)}`),
     retry: (failureCount, error) => failureCount < 1 && !isApiStatus(error, 404),
+  })
+}
+
+/** The code for a screen that shows a board and stays signed in. */
+export function useCreateScreen(boardID: string) {
+  return useMutation({
+    mutationFn: (request: { name: string; expires_in_days: number }) =>
+      apiFetch<{ code: string; code_expires_at: string }>(
+        `/custom-dashboards/${encodeURIComponent(boardID)}/screens`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(request),
+        },
+      ),
   })
 }
 

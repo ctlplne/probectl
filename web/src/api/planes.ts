@@ -302,9 +302,11 @@ export function useFlowTop(
   filters: FlowFilter[] = [],
   bucket = '3m',
   enabled = true,
+  refetchInterval: number | false = false,
 ) {
   const encodedFilters = filters.map((filter) => `${filter.field}:${filter.value}`)
   return useQuery({
+    refetchInterval,
     queryKey: ['flows', 'top', by, window, bucket, limit, encodedFilters],
     queryFn: () => {
       const params = new URLSearchParams({ by, window, bucket, limit: String(limit) })

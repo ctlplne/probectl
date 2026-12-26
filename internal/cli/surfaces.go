@@ -384,6 +384,7 @@ var surfaceCommands = map[string]surfaceCommand{
 		"create": {Method: http.MethodPost, Path: "/v1/custom-dashboards", Description: "save a board (--body '{\"name\":\"NOC\",\"layout\":{\"window\":\"1h\",\"panels\":[{\"kind\":\"stat\",\"title\":\"Firing alerts\",\"metric\":\"firing_alerts\"}]}}')"},
 		"update": {Method: http.MethodPut, Path: "/v1/custom-dashboards/{id}", ArgName: "id", Description: "replace a board you own (same body as create)"},
 		"delete": {Method: http.MethodDelete, Path: "/v1/custom-dashboards/{id}", ArgName: "id", Description: "delete a board you own"},
+		"screen": {Method: http.MethodPost, Path: "/v1/custom-dashboards/{id}/screens", ArgName: "id", Description: "get the code for a screen that shows this board (--body '{\"name\":\"Hallway\"}'); type it there at /ui/screen within ten minutes"},
 	}},
 	"device-discovery": {Name: "device-discovery", Summary: "scan private ranges with a device collector, review and add devices", Ops: map[string]apiOp{
 		"collectors": {Method: http.MethodGet, Path: "/v1/device-discovery/collectors", Columns: []string{"id", "name", "hostname", "last_seen_at"}},

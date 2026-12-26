@@ -20,6 +20,7 @@ import {
 import { TimeSeries } from '../../components/TimeSeries'
 import { DateTime } from '../../time/DateTime'
 import { useI18n } from '../../i18n/useI18n'
+import { useTime } from '../../time/useTime'
 import { formatDecimal, formatInteger, formatScaledBitRate } from '../../i18n/number'
 import { isApiStatus } from '../../api/client'
 import { useActiveAlerts, type ActiveAlert } from '../../api/alerts'
@@ -115,6 +116,24 @@ export function CustomPanel({
   )
 }
 
+type Answer = { isError: boolean; data: unknown; dataUpdatedAt: number }
+
+/** Nothing was ever read. What was read before stays, with a word on how old it is. */
+const nothingRead = (answers: readonly Answer[]) =>
+  answers.some((one) => one.isError && one.data === undefined)
+
+function Old({ answers }: { answers: readonly Answer[] }) {
+  const { t } = useI18n()
+  const { format } = useTime()
+  const since = answers.filter((one) => one.isError).map((one) => one.dataUpdatedAt)
+  if (since.length === 0) return null
+  return (
+    <p className={styles.error} role="status">
+      {t('customDashboards.panel.old', { time: format(Math.min(...since)).text })}
+    </p>
+  )
+}
+
 /** The latency of a test that sends packets is its round trip: its run also waits between them. */
 const measureOf = (metric: CustomTestMetric, test: Test | undefined): TestMeasure =>
   (metric === 'latency' && test && roundTripOf(test)) || metric
@@ -146,7 +165,7 @@ function TestMetricPanel({
   })
   const loading = results.some((r) => r.isLoading)
   const unavailable = results.some((r) => isApiStatus(r.error, 503))
-  const failed = results.some((r) => r.isError)
+  const failed = nothingRead(results)
   const series = useMemo(
     () => results.flatMap((r) => r.data ?? []),
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -167,6 +186,7 @@ function TestMetricPanel({
   const metricLabel = t(`customDashboards.metric.${metric}`)
   return (
     <>
+      <Old answers={results} />
       <TimeSeries
         label={t('customDashboards.panel.chart', {
           title: panel.title,
@@ -208,7 +228,8 @@ function TestStatePanel({ testIDs }: { testIDs: string[] }) {
   const { t } = useI18n()
   const tests = useAllTests(true, LIVE)
   if (tests.isLoading) return <LoadingState />
-  if (tests.isError) return <p className={styles.error}>{t('customDashboards.panel.error')}</p>
+  if (nothingRead([tests]))
+    return <p className={styles.error}>{t('customDashboards.panel.error')}</p>
   const all = tests.data ?? []
   const chosen = testIDs.length
     ? testIDs.flatMap((id) => all.find((test) => test.id === id) ?? [])
@@ -218,22 +239,25 @@ function TestStatePanel({ testIDs }: { testIDs: string[] }) {
   if (chosen.length === 0)
     return <p className={styles.note}>{t('customDashboards.panel.noData')}</p>
   return (
-    <ul className={styles.tiles}>
-      {chosen.slice(0, MOST_TILES).map((test) => {
-        const state = stateOf(test)
-        return (
-          <li key={test.id} data-state={state}>
-            <strong className={styles.tileName}>{test.name}</strong>
-            <span className={styles.tileState}>{t(`customDashboards.state.${state}`)}</span>
-            {state === 'failing' || state === 'degraded' ? (
-              <span className={styles.tileWhy}>
-                {test.health?.problem || test.health?.last_error}
-              </span>
-            ) : null}
-          </li>
-        )
-      })}
-    </ul>
+    <>
+      <Old answers={[tests]} />
+      <ul className={styles.tiles}>
+        {chosen.slice(0, MOST_TILES).map((test) => {
+          const state = stateOf(test)
+          return (
+            <li key={test.id} data-state={state}>
+              <strong className={styles.tileName}>{test.name}</strong>
+              <span className={styles.tileState}>{t(`customDashboards.state.${state}`)}</span>
+              {state === 'failing' || state === 'degraded' ? (
+                <span className={styles.tileWhy}>
+                  {test.health?.problem || test.health?.last_error}
+                </span>
+              ) : null}
+            </li>
+          )
+        })}
+      </ul>
+    </>
   )
 }
 
@@ -276,7 +300,7 @@ function TestGridPanel({
   if (results.some((r) => r.isLoading)) return <LoadingState />
   if (results.some((r) => isApiStatus(r.error, 503)))
     return <p className={styles.note}>{t('customDashboards.panel.unavailable')}</p>
-  if (results.some((r) => r.isError))
+  if (nothingRead(results))
     return <p className={styles.error}>{t('customDashboards.panel.error')}</p>
   const rows = testIDs.map((testID, i) => {
     const cells = new Map<string, number>()
@@ -294,6 +318,7 @@ function TestGridPanel({
   const unit = metric === 'availability' || metric === 'loss' ? '%' : ' ms'
   return (
     <>
+      <Old answers={results} />
       <Table
         caption={`${title}: ${t(`customDashboards.metric.${metric}`)}`}
         rows={rows}
@@ -361,36 +386,37 @@ function StatPanel({ metric }: { metric: CustomStatMetric }) {
   const source = {
     open_incidents: {
       loading: incidents.isLoading,
-      failed: incidents.isError,
+      answer: incidents,
       value: incidents.data?.filter((i) => i.status === 'open').length,
     },
     firing_alerts: {
       loading: alerts.isLoading,
-      failed: alerts.isError,
+      answer: alerts,
       value: alerts.data?.items.length,
     },
     failing_tests: {
       loading: tests.isLoading,
-      failed: tests.isError,
+      answer: tests,
       value: tests.data?.filter(
         (test) => test.enabled !== false && test.health?.state === 'failing',
       ).length,
     },
     agents_online: {
       loading: agents.isLoading,
-      failed: agents.isError,
+      answer: agents,
       value: agents.data
         ? flattenAgents(agents.data.pages).filter((a) => a.status === 'online').length
         : undefined,
     },
   }[metric]
   if (source.loading) return <LoadingState />
-  if (source.failed || source.value === undefined)
+  if (source.value === undefined)
     return <p className={styles.error}>{t('customDashboards.panel.error')}</p>
   const value = source.value
   const tone = metric === 'agents_online' ? 'success' : value > 0 ? 'danger' : 'success'
   return (
     <div className={styles.stat}>
+      <Old answers={[source.answer]} />
       <span className={styles.statValue} data-custom-stat={metric}>
         {formatInteger(value, locale)}
       </span>
@@ -403,35 +429,45 @@ function AlertsPanel({ testIDs }: { testIDs: string[] }) {
   const { t } = useI18n()
   const alerts = useActiveAlerts()
   if (alerts.isLoading) return <LoadingState />
-  if (alerts.isError) return <p className={styles.error}>{t('customDashboards.panel.error')}</p>
+  if (nothingRead([alerts]))
+    return <p className={styles.error}>{t('customDashboards.panel.error')}</p>
+  const old = <Old answers={[alerts]} />
   const wanted = new Set(testIDs)
   const rows = (alerts.data?.items ?? []).filter(
     (a) => wanted.size === 0 || wanted.has(a.labels?.test_id ?? ''),
   )
   if (rows.length === 0) {
-    return <EmptyState headingLevel={3} icon="check" title={t('customDashboards.panel.noAlerts')} />
+    // "No alerts" is only good news while somebody looks.
+    return alerts.isError ? (
+      old
+    ) : (
+      <EmptyState headingLevel={3} icon="check" title={t('customDashboards.panel.noAlerts')} />
+    )
   }
   return (
-    <Table<ActiveAlert>
-      caption={t('customDashboards.kind.alerts')}
-      rows={rows}
-      rowKey={(a) => a.fingerprint}
-      columns={[
-        { key: 'rule', header: t('customDashboards.col.rule'), render: (a) => a.rule_name },
-        {
-          key: 'severity',
-          header: t('customDashboards.col.severity'),
-          render: (a) => (
-            <Badge tone={a.severity === 'critical' ? 'danger' : 'warning'}>{a.severity}</Badge>
-          ),
-        },
-        {
-          key: 'since',
-          header: t('customDashboards.col.since'),
-          render: (a) => <DateTime value={a.since} />,
-        },
-      ]}
-    />
+    <>
+      {old}
+      <Table<ActiveAlert>
+        caption={t('customDashboards.kind.alerts')}
+        rows={rows}
+        rowKey={(a) => a.fingerprint}
+        columns={[
+          { key: 'rule', header: t('customDashboards.col.rule'), render: (a) => a.rule_name },
+          {
+            key: 'severity',
+            header: t('customDashboards.col.severity'),
+            render: (a) => (
+              <Badge tone={a.severity === 'critical' ? 'danger' : 'warning'}>{a.severity}</Badge>
+            ),
+          },
+          {
+            key: 'since',
+            header: t('customDashboards.col.since'),
+            render: (a) => <DateTime value={a.since} />,
+          },
+        ]}
+      />
+    </>
   )
 }
 
@@ -455,57 +491,65 @@ function FlowChartPanel({
   if (traffic.isLoading) return <LoadingState />
   if (isApiStatus(traffic.error, 503))
     return <p className={styles.note}>{t('customDashboards.panel.unavailable')}</p>
-  if (traffic.isError) return <p className={styles.error}>{t('customDashboards.panel.error')}</p>
+  if (nothingRead([traffic]))
+    return <p className={styles.error}>{t('customDashboards.panel.error')}</p>
   const lines = traffic.data ?? []
   if (lines.length === 0)
     return <p className={styles.note}>{t('customDashboards.panel.noFlows')}</p>
   const aligned = alignSeries(lines, window)
   return (
-    <TimeSeries
-      label={title}
-      timestamps={aligned.timestamps}
-      plotHeight={PLOT_HEIGHT}
-      series={lines.map((line, i) => ({
-        label: line.labels.name ?? line.labels.key ?? '',
-        values: aligned.values[i],
-        colorIndex: i,
-      }))}
-      formatValue={(value) => formatScaledBitRate(value, locale)}
-    />
+    <>
+      <Old answers={[traffic]} />
+      <TimeSeries
+        label={title}
+        timestamps={aligned.timestamps}
+        plotHeight={PLOT_HEIGHT}
+        series={lines.map((line, i) => ({
+          label: line.labels.name ?? line.labels.key ?? '',
+          values: aligned.values[i],
+          colorIndex: i,
+        }))}
+        formatValue={(value) => formatScaledBitRate(value, locale)}
+      />
+    </>
   )
 }
 
 function FlowTopPanel({ by, window }: { by: CustomTrafficBy; window: CustomDashboardWindow }) {
   const { t, locale } = useI18n()
-  const flows = useFlowTop(by, window, 10)
+  const flows = useFlowTop(by, window, 10, [], '3m', true, LIVE)
   if (flows.isLoading) return <LoadingState />
-  if (flows.isError) return <p className={styles.error}>{t('customDashboards.panel.error')}</p>
+  if (nothingRead([flows]))
+    return <p className={styles.error}>{t('customDashboards.panel.error')}</p>
   const rows = flows.data?.items ?? []
   if (rows.length === 0) return <p className={styles.note}>{t('customDashboards.panel.noFlows')}</p>
   return (
-    <Table<FlowTopRow>
-      caption={t('customDashboards.kind.flow_top')}
-      rows={rows}
-      rowKey={(r) => `${r.key}/${r.detail ?? ''}`}
-      columns={[
-        {
-          key: 'who',
-          header: t(`customDashboards.by.${by}`),
-          render: (r) => trafficName(by, r),
-        },
-        {
-          key: 'rate',
-          header: t('customDashboards.col.rate'),
-          numeric: true,
-          render: (r) => formatScaledBitRate((r.bytes * 8_000) / WINDOW_MS[window], locale),
-        },
-        {
-          key: 'bytes',
-          header: t('customDashboards.col.bytes'),
-          numeric: true,
-          render: (r) => bytesLabel(r.bytes, locale),
-        },
-      ]}
-    />
+    <>
+      <Old answers={[flows]} />
+      <Table<FlowTopRow>
+        caption={t('customDashboards.kind.flow_top')}
+        rows={rows}
+        rowKey={(r) => `${r.key}/${r.detail ?? ''}`}
+        columns={[
+          {
+            key: 'who',
+            header: t(`customDashboards.by.${by}`),
+            render: (r) => trafficName(by, r),
+          },
+          {
+            key: 'rate',
+            header: t('customDashboards.col.rate'),
+            numeric: true,
+            render: (r) => formatScaledBitRate((r.bytes * 8_000) / WINDOW_MS[window], locale),
+          },
+          {
+            key: 'bytes',
+            header: t('customDashboards.col.bytes'),
+            numeric: true,
+            render: (r) => bytesLabel(r.bytes, locale),
+          },
+        ]}
+      />
+    </>
   )
 }

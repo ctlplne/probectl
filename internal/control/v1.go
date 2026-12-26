@@ -364,6 +364,7 @@ func (s *Server) dashboardRoutes() []apiRoute {
 		{http.MethodGet, "/v1/custom-dashboards/{id}", s.handleGetCustomDashboard, permMetricsRead},
 		{http.MethodPut, "/v1/custom-dashboards/{id}", s.handleUpdateCustomDashboard, permMetricsWrite},
 		{http.MethodDelete, "/v1/custom-dashboards/{id}", s.handleDeleteCustomDashboard, permMetricsWrite},
+		{http.MethodPost, "/v1/custom-dashboards/{id}/screens", s.handleCreateScreen, permSecurityKeys},
 	}
 }
 

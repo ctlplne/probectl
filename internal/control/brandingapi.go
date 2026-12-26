@@ -145,7 +145,7 @@ func (s *Server) bindCustomerHost(r *http.Request) (*http.Request, error) {
 	if s.customerBranding == nil || !strings.HasPrefix(r.URL.Path, "/v1/") {
 		return r, nil
 	}
-	if r.Header.Get("Authorization") == "" && auth.TokenFromRequest(r) == "" &&
+	if r.Header.Get("Authorization") == "" && auth.TokenFromRequest(r) == "" && screenToken(r) == "" &&
 		auth.PrincipalFrom(r.Context()) == nil && (s.cfg.AuthMode != "dev" || devModeHook == nil) {
 		return r, nil
 	}

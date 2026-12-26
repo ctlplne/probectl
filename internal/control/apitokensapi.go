@@ -9,6 +9,7 @@ package control
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -224,6 +225,8 @@ func (s *Server) handleListAPITokens(w http.ResponseWriter, r *http.Request) err
 	if err != nil {
 		return err
 	}
+	// The code for a screen is a token for ten minutes, and nothing that anybody has to look after.
+	tokens = slices.DeleteFunc(tokens, func(t store.TokenInfo) bool { return markOf(t.Scopes, screenCodeMark) != "" })
 	if tokens == nil {
 		tokens = []store.TokenInfo{}
 	}

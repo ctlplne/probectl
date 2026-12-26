@@ -4733,21 +4733,22 @@ type ManualTagAssignmentInput struct {
 
 // The authenticated caller: the resolved tenant (always present), identity, and the effective RBAC permission keys within that tenant.
 type Me struct {
-	DisplayName      string   `json:"display_name,omitempty"`
-	Email            string   `json:"email,omitempty"`
-	HasScopedGrants  *bool    `json:"has_scoped_grants,omitempty"`
-	LicensedSurfaces []string `json:"licensed_surfaces,omitzero"`
-	Locale           string   `json:"locale,omitempty"`
-	MfaSatisfied     *bool    `json:"mfa_satisfied,omitempty"`
-	Permissions      []string `json:"permissions"`
-	RmmInventorySync *bool    `json:"rmm_inventory_sync,omitempty"`
-	TenantId         string   `json:"tenant_id"`
-	TenantLocale     string   `json:"tenant_locale,omitempty"`
-	TenantName       string   `json:"tenant_name"`
-	TenantSlug       string   `json:"tenant_slug"`
-	TenantTimeZone   string   `json:"tenant_time_zone,omitempty"`
-	TimeZone         string   `json:"time_zone,omitempty"`
-	UserId           string   `json:"user_id"`
+	DisplayName      string         `json:"display_name,omitempty"`
+	Email            string         `json:"email,omitempty"`
+	HasScopedGrants  *bool          `json:"has_scoped_grants,omitempty"`
+	LicensedSurfaces []string       `json:"licensed_surfaces,omitzero"`
+	Locale           string         `json:"locale,omitempty"`
+	MfaSatisfied     *bool          `json:"mfa_satisfied,omitempty"`
+	Permissions      []string       `json:"permissions"`
+	RmmInventorySync *bool          `json:"rmm_inventory_sync,omitempty"`
+	Screen           map[string]any `json:"screen,omitzero"`
+	TenantId         string         `json:"tenant_id"`
+	TenantLocale     string         `json:"tenant_locale,omitempty"`
+	TenantName       string         `json:"tenant_name"`
+	TenantSlug       string         `json:"tenant_slug"`
+	TenantTimeZone   string         `json:"tenant_time_zone,omitempty"`
+	TimeZone         string         `json:"time_zone,omitempty"`
+	UserId           string         `json:"user_id"`
 }
 
 type MonitoredDevice struct {
@@ -6067,6 +6068,16 @@ type SavedQueryAlertCreateInput struct {
 	Severity        string                `json:"severity,omitempty"`
 }
 
+type ScreenCode struct {
+	Code          string `json:"code"`
+	CodeExpiresAt string `json:"code_expires_at"`
+}
+
+type ScreenRequest struct {
+	ExpiresInDays int    `json:"expires_in_days,omitempty"`
+	Name          string `json:"name"`
+}
+
 type SegmentationPolicy struct {
 	Name  string           `json:"name"`
 	Rules []map[string]any `json:"rules"`
@@ -6651,6 +6662,17 @@ func (c *Client) SamlServiceProviderMetadata(ctx context.Context, req SamlServic
 	path = strings.ReplaceAll(path, "{tenant}", url.PathEscape(req.Tenant))
 	query := url.Values{}
 	return c.doRaw(ctx, http.MethodGet, path, query, nil)
+}
+
+// Sign in a screen with its code
+type ScreenSignInRequest struct {
+	Body *map[string]any `json:"-"`
+}
+
+func (c *Client) ScreenSignIn(ctx context.Context, req ScreenSignInRequest) error {
+	path := "/auth/screen"
+	query := url.Values{}
+	return c.doJSON(ctx, http.MethodPost, path, query, req.Body, nil)
 }
 
 // Deployment and customer presentation
@@ -8602,6 +8624,26 @@ func (c *Client) DeleteCustomDashboard(ctx context.Context, req DeleteCustomDash
 	path = strings.ReplaceAll(path, "{id}", url.PathEscape(req.Id))
 	query := url.Values{}
 	return c.doJSON(ctx, http.MethodDelete, path, query, nil, nil)
+}
+
+// Get the code for a screen that shows this board
+type CreateScreenRequest struct {
+	Id   string         `json:"-"`
+	Body *ScreenRequest `json:"-"`
+}
+
+func (c *Client) CreateScreen(ctx context.Context, req CreateScreenRequest) (*ScreenCode, error) {
+	path := "/v1/custom-dashboards/{id}/screens"
+	if req.Id == "" {
+		return nil, fmt.Errorf("id is required")
+	}
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(req.Id))
+	query := url.Values{}
+	var out ScreenCode
+	if err := c.doJSON(ctx, http.MethodPost, path, query, req.Body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
 }
 
 // Preview or explicitly confirm a native dashboard manifest import

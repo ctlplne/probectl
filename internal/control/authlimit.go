@@ -83,9 +83,15 @@ func (s *Server) clientIP(r *http.Request) string {
 // successful request — a completed login, or any of the 50 successful
 // enrollments from one shared ingress IP — never counts, so legitimate
 // traffic cannot lock a source out.
-func (s *Server) throttleAuth(h apiHandler) apiHandler {
+func (s *Server) throttleAuth(h apiHandler) apiHandler { return s.throttleAs("ip:", h) }
+
+// throttleScreen counts wrong codes of screens on their own: whoever mistypes one in the hallway does not lock out the
+// office that shares the address.
+func (s *Server) throttleScreen(h apiHandler) apiHandler { return s.throttleAs("screen-ip:", h) }
+
+func (s *Server) throttleAs(prefix string, h apiHandler) apiHandler {
 	return func(w http.ResponseWriter, r *http.Request) error {
-		ipKey := "ip:" + s.clientIP(r)
+		ipKey := prefix + s.clientIP(r)
 		ok, retry := s.authLimiter.Allow(ipKey)
 		if !ok {
 			w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds()+0.5)))

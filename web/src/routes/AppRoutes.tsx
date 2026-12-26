@@ -47,15 +47,13 @@ function AuthPreferenceBridge({ children }: { children: ReactNode }) {
  *  authentication gate (AuthProvider), the locale bridge, time and demo-mode
  *  context, then the AppShell. The provider console is a SIBLING route outside
  *  this element, so it never passes through the tenant auth gate (WEB-10). */
-function TenantApp() {
+function TenantApp({ children = <AppShell /> }: { children?: ReactNode }) {
   return (
     <AuthProvider>
       <TenantLoginHint />
       <AuthPreferenceBridge>
         <TimeProvider>
-          <DemoModeProvider>
-            <AppShell />
-          </DemoModeProvider>
+          <DemoModeProvider>{children}</DemoModeProvider>
         </TimeProvider>
       </AuthPreferenceBridge>
     </AuthProvider>
@@ -64,6 +62,12 @@ function TenantApp() {
 
 const ProviderConsole = lazy(() =>
   import('@ee/provider/ProviderConsole').then((module) => ({ default: module.ProviderConsole })),
+)
+const FullBoard = lazy(() =>
+  import('../screen/FullBoard').then((module) => ({ default: module.FullBoard })),
+)
+const ScreenApp = lazy(() =>
+  import('../screen/ScreenApp').then((module) => ({ default: module.ScreenApp })),
 )
 const TargetsPage = lazy(() =>
   import('./pages').then((module) => ({ default: module.TargetsPage })),
@@ -169,6 +173,14 @@ export function AppRoutes() {
           domain. Not in the tenant nav; the API behind it is hidden
           (404) unless the deployment holds a provider license. */}
       <Route path="/provider/*" element={<ProviderRoute />} />
+      {/* A screen in a hallway signs in with a code and not with the company, so it is outside the gate
+          for people as well. */}
+      <Route path="/screen" element={deferred(ScreenApp)} />
+      {/* The same for somebody who is signed in: the board without the shell around it. */}
+      <Route
+        path="/dashboards/custom/:id/full"
+        element={<TenantApp>{deferred(FullBoard)}</TenantApp>}
+      />
       <Route element={<TenantApp />}>
         <Route index element={<Navigate to="/onboarding" replace />} />
         <Route path="/onboarding" element={deferred(OnboardingPage)} />

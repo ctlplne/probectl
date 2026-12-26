@@ -4555,6 +4555,7 @@ export interface Me {
   mfa_satisfied?: boolean
   permissions: string[]
   rmm_inventory_sync?: boolean
+  screen?: JsonObject
   tenant_id: string
   tenant_locale?: string
   tenant_name: string
@@ -5855,6 +5856,16 @@ export interface SavedQueryAlertCreateInput {
   severity?: "info" | "warning" | "critical"
 }
 
+export interface ScreenCode {
+  code: string
+  code_expires_at: string
+}
+
+export interface ScreenRequest {
+  expires_in_days?: number
+  name: string
+}
+
 export interface SegmentationPolicy {
   name: string
   rules: JsonObject[]
@@ -6376,6 +6387,12 @@ export interface SamlServiceProviderMetadataRequest {
 }
 
 export type SamlServiceProviderMetadataResponse = Response
+
+export interface ScreenSignInRequest {
+  body: JsonObject
+}
+
+export type ScreenSignInResponse = void
 
 export interface GetBrandingRequest {
 }
@@ -7054,6 +7071,13 @@ export interface DeleteCustomDashboardRequest {
 }
 
 export type DeleteCustomDashboardResponse = void
+
+export interface CreateScreenRequest {
+  id: string
+  body: ScreenRequest
+}
+
+export type CreateScreenResponse = ScreenCode
 
 export interface ImportDashboardManifestRequest {
   body: DashboardManifestImportRequest
@@ -9166,6 +9190,12 @@ export class ProbectlSDKClient {
     return this.request("GET", path, query, undefined)
   }
 
+  async screenSignIn(request: ScreenSignInRequest): Promise<ScreenSignInResponse> {
+    let path = "/auth/screen"
+    const query = new URLSearchParams()
+    await this.request("POST", path, query, request.body)
+  }
+
   async getBranding(): Promise<GetBrandingResponse> {
     let path = "/branding"
     const query = new URLSearchParams()
@@ -9910,6 +9940,13 @@ export class ProbectlSDKClient {
     path = path.replace("{id}", encodeURIComponent(String(request.id)))
     const query = new URLSearchParams()
     await this.request("DELETE", path, query, undefined)
+  }
+
+  async createScreen(request: CreateScreenRequest): Promise<CreateScreenResponse> {
+    let path = "/v1/custom-dashboards/{id}/screens"
+    path = path.replace("{id}", encodeURIComponent(String(request.id)))
+    const query = new URLSearchParams()
+    return this.requestJSON<CreateScreenResponse>("POST", path, query, request.body)
   }
 
   async importDashboardManifest(request: ImportDashboardManifestRequest): Promise<ImportDashboardManifestResponse> {

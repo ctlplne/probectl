@@ -5,7 +5,7 @@
 // each version converts to the Mozilla Public License 2.0.
 
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
-import { useLocation } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { useAgentGateway } from '../../api/agents'
 import {
   useAPITokens,
@@ -71,6 +71,9 @@ export function APITokensCard() {
       key: 'may',
       header: t('tokens.column.may'),
       render: (row) => {
+        const board = row.scopes?.find((scope) => scope.startsWith('screen:'))?.slice(7)
+        if (board)
+          return <Link to={`/dashboards/custom/${board}`}>{t('tokens.use.screen.may')}</Link>
         const use = tokenUseOf(row.scopes)
         return use ? (
           t(`tokens.use.${use}.may`)

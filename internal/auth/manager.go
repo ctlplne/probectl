@@ -235,6 +235,11 @@ func (m *Manager) SetCookie(w http.ResponseWriter, token string) {
 	})
 }
 
+// StrictCookie is a cookie like that of the session, which no other site can make a browser send, not even with a link.
+func (m *Manager) StrictCookie(name, value string, ends time.Time) *http.Cookie {
+	return &http.Cookie{Name: name, Value: value, Path: "/", HttpOnly: true, Secure: m.secure, SameSite: http.SameSiteStrictMode, Expires: ends}
+}
+
 // ClearCookie expires the session cookie.
 func (m *Manager) ClearCookie(w http.ResponseWriter) {
 	http.SetCookie(w, &http.Cookie{

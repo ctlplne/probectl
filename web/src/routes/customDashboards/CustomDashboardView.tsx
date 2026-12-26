@@ -16,6 +16,7 @@ import { useCustomDashboard, useDeleteCustomDashboard } from '../../api/customDa
 import { downloadFile, safeFileName } from '../../viz/pathCsv'
 import { utcTime } from '../../viz/pathSnapshotFile'
 import { boardSnapshot } from './boardSnapshot'
+import { ShowOnScreen } from '../../screen/ShowOnScreen'
 import { CustomPanel } from './panels'
 import { useAllTests } from './useAllTests'
 import { WINDOW_LABEL_KEYS } from './windows'
@@ -32,6 +33,7 @@ export function CustomDashboardView() {
   const remove = useDeleteCustomDashboard()
   const [confirming, setConfirming] = useState(false)
   const [deleteError, setDeleteError] = useState('')
+  const [showing, setShowing] = useState(false)
   const { push } = useToast()
   const panels = useRef<HTMLDivElement>(null)
   const testsByID = useMemo(
@@ -94,6 +96,21 @@ export function CustomDashboardView() {
           <Button size="sm" onClick={saveSnapshot}>
             {t('customDashboards.snapshot')}
           </Button>
+          <Button
+            size="sm"
+            onClick={() => {
+              // Only a click may ask the browser for this. Where it does not want to, the page is large enough.
+              document.documentElement.requestFullscreen?.().catch(() => undefined)
+              void navigate(`/dashboards/custom/${d.id}/full`)
+            }}
+          >
+            {t('screen.full')}
+          </Button>
+          {permissions.includes('security.keys') ? (
+            <Button size="sm" onClick={() => setShowing(true)}>
+              {t('screen.show.title')}
+            </Button>
+          ) : null}
           {canWrite ? (
             <>
               <Button size="sm" onClick={() => void navigate(`/dashboards/custom/${d.id}/edit`)}>
@@ -117,6 +134,7 @@ export function CustomDashboardView() {
           />
         ))}
       </div>
+      {showing ? <ShowOnScreen boardID={d.id} onClose={() => setShowing(false)} /> : null}
       <ConfirmDialog
         open={confirming}
         title={t('customDashboards.deleteTitle')}

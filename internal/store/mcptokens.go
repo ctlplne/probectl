@@ -211,6 +211,12 @@ func (m MCPTokens) RevokeForUser(ctx context.Context, tenantID, userID string) e
 	})
 }
 
+// NameScoped returns what a token is called.
+func (m MCPTokens) NameScoped(ctx context.Context, sc tenancy.Scope, id string) (name string, err error) {
+	err = sc.Q.QueryRow(ctx, `SELECT name FROM mcp_tokens WHERE id = $1 AND tenant_id = $2`, id, sc.Tenant.String()).Scan(&name)
+	return name, err
+}
+
 // HoldScoped reads a live token and its active user again inside the caller's
 // transaction and locks both until it ends. A token that was revoked or has
 // expired, or a deactivated user, is ErrInvalidToken; a revocation that arrives
