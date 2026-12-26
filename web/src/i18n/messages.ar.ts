@@ -388,6 +388,12 @@ export const ar: Partial<Catalog> = {
   'page.notFound.title': 'غير موجود',
   'page.notFound.errorTitle': '404 - الصفحة غير موجودة',
   'page.notFound.description': 'هذا المسار غير موجود.',
+  'auth.boot.signingOut': 'جارٍ تسجيل الخروج…',
+  'auth.signedOut.title': 'سجّلت خروجك من probectl',
+  'auth.signedOut.company':
+    'قد يبقى تسجيل دخولك لدى شركتك مفتوحًا في هذا المتصفح، فلا تُطلب كلمة مرور من أحد في المرة القادمة. إن كان آخرون يستخدمون هذا الجهاز فسجّل خروجك هناك أيضًا.',
+  'auth.signedOut.again': 'سجّل الدخول من جديد',
+  'auth.signedOut.everywhere': 'سجّل الخروج من الشركة أيضًا',
   'auth.unavailable.title': 'مستوى التحكم غير متاح مؤقتاً',
   'auth.unavailable.description':
     'تعذر على probectl التحقق من جلستك، لذلك لا تظهر بيانات أي مستأجر. افحص مستوى التحكم المحلي ثم أعد المحاولة.',

@@ -399,6 +399,12 @@ const en = {
   'auth.boot.signingIn': 'Signing you in…',
   'auth.boot.redirecting': 'Redirecting to sign-in…',
   'auth.signIn': 'Sign in',
+  'auth.boot.signingOut': 'Signing out…',
+  'auth.signedOut.title': 'You are signed out of probectl',
+  'auth.signedOut.company':
+    'Your sign-in with your company may still be open in this browser. Then nobody is asked for a password at the next sign-in. If others use this computer, sign out there too.',
+  'auth.signedOut.again': 'Sign in again',
+  'auth.signedOut.everywhere': 'Sign out of the company too',
   'auth.unavailable.title': 'Control plane temporarily unavailable',
   'auth.unavailable.description':
     'probectl could not verify your session, so no tenant data is shown. Check the local control plane and retry.',

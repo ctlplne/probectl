@@ -4,10 +4,19 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
-import { createContext, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
+import {
+  createContext,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react'
 import { apiFetch, isApiStatus, publicFetch, redirectToLogin } from '../api/client'
 import { Button, ErrorState, LoadingState } from '../components'
 import { useI18n } from '../i18n/useI18n'
+import { usePageTitle } from '../lib/pageTitle'
 import { ProductIdentity } from '../brand/ProductIdentity'
 import { useBrandState } from '../brand/BrandProvider'
 import styles from './AuthProvider.module.css'
@@ -81,9 +90,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const { customerDomain: customerSignIn, loaded: brandLoaded, bindTenant } = useBrandState()
   const [me, setMe] = useState<Me | null>(null)
   const [status, setStatus] = useState<
-    'loading' | 'ready' | 'unauthenticated' | 'unavailable' | 'signing-out'
+    'loading' | 'ready' | 'unauthenticated' | 'unavailable' | 'signing-out' | 'signed-out'
   >('loading')
   const [identityAttempt, setIdentityAttempt] = useState(0)
+  const [companySignOut, setCompanySignOut] = useState<string>()
 
   useEffect(() => {
     let alive = true
@@ -136,20 +146,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const signOut = useCallback(() => {
-    // POST the real logout (revokes the session + clears the cookie), then send
-    // the browser to the SSO login regardless of the result. Clear the client
-    // identity FIRST so the page captured for browser Back contains only the
-    // redirecting status, never the protected shell or tenant data. Replace the
-    // current history entry for the same reason. /auth/logout is outside the
-    // /v1 API base, so it remains a direct same-origin fetch.
+    // POST the real logout (revokes the session + clears the cookie), then say
+    // so. It used to go on to the SSO login: while the company's sign-in lasts,
+    // that signs in again at once, and nobody was ever signed out. Clear the
+    // client identity FIRST so that nothing of the tenant stays on the page.
+    // /auth/logout is outside the /v1 API base, so it remains a direct
+    // same-origin fetch.
     setMe(null)
     bindTenant?.(null)
     setStatus('signing-out')
-    void publicFetch(LOGOUT_PATH, { method: 'POST' }).finally(() => {
-      if (customerSignIn) setStatus('unauthenticated')
-      else toLogin({ replace: true })
-    })
-  }, [bindTenant, customerSignIn])
+    publicFetch(LOGOUT_PATH, { method: 'POST' })
+      .then(async (answer) => {
+        if (!answer.ok) throw new Error(`sign-out answered ${answer.status}`)
+        if (answer.status === 200) {
+          const { company_sign_out: page } = (await answer.json()) as { company_sign_out?: string }
+          if (page?.startsWith('https://')) setCompanySignOut(page)
+        }
+        setStatus('signed-out')
+      })
+      .catch(() => setStatus('unavailable'))
+  }, [bindTenant])
 
   const value = useMemo<AuthContextValue | null>(() => {
     if (!me) return null
@@ -201,6 +217,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       />
     )
   }
+  if (status === 'signed-out') {
+    return (
+      <SignedOut
+        company={companySignOut}
+        onSignIn={() => toLogin({ replace: true, useHostTenant: customerSignIn })}
+      />
+    )
+  }
   if (status === 'unauthenticated' && customerSignIn) {
     return (
       <main className={styles.boot}>
@@ -211,10 +235,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       </main>
     )
   }
-  if (status === 'unauthenticated' || status === 'signing-out' || !value) {
+  if (status === 'signing-out') return <AuthBoot messageKey="auth.boot.signingOut" />
+  if (status === 'unauthenticated' || !value) {
     return <AuthBoot messageKey="auth.boot.redirecting" />
   }
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
+}
+
+/** Signed out here. With the company the person may still be signed in, and this says so. */
+function SignedOut({ company, onSignIn }: { company?: string; onSignIn: () => void }) {
+  const { t } = useI18n()
+  const heading = useRef<HTMLHeadingElement>(null)
+  usePageTitle(t('auth.signedOut.title'))
+  useEffect(() => heading.current?.focus(), [])
+  return (
+    <main className={styles.boot}>
+      <ProductIdentity />
+      <h1 ref={heading} tabIndex={-1} className="text-title font-semibold">
+        {t('auth.signedOut.title')}
+      </h1>
+      <p className="max-w-prose text-center">{t('auth.signedOut.company')}</p>
+      <div className={styles.actions}>
+        <Button variant="primary" onClick={onSignIn}>
+          {t('auth.signedOut.again')}
+        </Button>
+        {company ? (
+          <Button onClick={() => window.location.assign(company)}>
+            {t('auth.signedOut.everywhere')}
+          </Button>
+        ) : null}
+      </div>
+    </main>
+  )
 }
 
 function AuthUnavailable({ onRetry, onSignIn }: { onRetry: () => void; onSignIn: () => void }) {
@@ -241,7 +293,11 @@ function AuthUnavailable({ onRetry, onSignIn }: { onRetry: () => void; onSignIn:
 
 /** The only thing on screen between the SSO redirect and the first
  * authenticated paint — a visible, announced status instead of a blank page. */
-function AuthBoot({ messageKey }: { messageKey: 'auth.boot.signingIn' | 'auth.boot.redirecting' }) {
+function AuthBoot({
+  messageKey,
+}: {
+  messageKey: 'auth.boot.signingIn' | 'auth.boot.redirecting' | 'auth.boot.signingOut'
+}) {
   const { t } = useI18n()
   return (
     <div className={styles.boot} role="status" aria-live="polite" aria-busy="true">

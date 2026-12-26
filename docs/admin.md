@@ -386,6 +386,12 @@ is in [Configuration](configuration.md#sso--rbac).
 opaque token and the database holds a keyed hash. A session rotates when the
 person's permissions change.
 
+**Signing out** ends the session here. The sign-in with your identity provider goes
+on in that browser, so the next sign-in may ask for no password. The console says so,
+and offers the provider's own page for signing out, if the provider names one
+(`end_session_endpoint` in its metadata). On a computer that several people use, sign
+out there too ([`auth.go`](../internal/control/auth.go), `companySignOut`).
+
 **Multi-factor authentication** comes from the provider. The control plane reads
 the ID token (the signed proof of login that the provider returns) and its `amr`
 and `acr` claims (the authentication-method and authentication-context claims, which say how the person proved who they are), and sets one flag

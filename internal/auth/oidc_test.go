@@ -297,3 +297,23 @@ func TestOIDCProviderRejectsMissingPKCEVerifier(t *testing.T) {
 		t.Fatalf("missing verifier must fail closed, got %v", err)
 	}
 }
+
+type claimed string
+
+func (c claimed) Claims(v any) error { return json.Unmarshal([]byte(c), v) }
+
+// Whoever signed out here was signed in again at once, because the sign-in with the company went on (DPR-1437).
+func TestTheProviderSaysWhereItsSignInEnds(t *testing.T) {
+	for metadata, want := range map[string]string{
+		`{"end_session_endpoint":"https://login.corp.example/logout"}`:           "https://login.corp.example/logout?client_id=probectl",
+		`{"end_session_endpoint":"https://login.corp.example/logout?p=b2c#top"}`: "https://login.corp.example/logout?client_id=probectl&p=b2c",
+		`{"end_session_endpoint":"http://login.corp.example/logout"}`:            "",
+		`{"end_session_endpoint":"https://user:secret@login.corp.example/"}`:     "",
+		`{"end_session_endpoint":"javascript:alert(1)"}`:                         "",
+		`{}`: "",
+	} {
+		if got := signOutPage(claimed(metadata), "probectl"); got != want {
+			t.Errorf("%s leads to %q, want %q", metadata, got, want)
+		}
+	}
+}

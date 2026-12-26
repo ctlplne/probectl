@@ -6347,7 +6347,7 @@ export type SsoLoginResponse = void
 export interface SsoLogoutRequest {
 }
 
-export type SsoLogoutResponse = void
+export type SsoLogoutResponse = JsonObject
 
 export interface SamlAssertionConsumerRequest {
   tenant: string
@@ -9132,7 +9132,7 @@ export class ProbectlSDKClient {
   async ssoLogout(): Promise<SsoLogoutResponse> {
     let path = "/auth/logout"
     const query = new URLSearchParams()
-    await this.request("POST", path, query, undefined)
+    return this.requestJSON<SsoLogoutResponse>("POST", path, query, undefined)
   }
 
   async samlAssertionConsumer(request: SamlAssertionConsumerRequest): Promise<SamlAssertionConsumerResponse> {

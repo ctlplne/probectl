@@ -405,6 +405,12 @@ export const es: Catalog = {
   'auth.boot.signingIn': 'Iniciando sesion…',
   'auth.boot.redirecting': 'Redirigiendo al inicio de sesion…',
   'auth.signIn': 'Iniciar sesión',
+  'auth.boot.signingOut': 'Cerrando la sesión…',
+  'auth.signedOut.title': 'Ha cerrado la sesión de probectl',
+  'auth.signedOut.company':
+    'Su sesión con la empresa puede seguir abierta en este navegador. Entonces nadie tendrá que dar una contraseña la próxima vez. Si otras personas usan este ordenador, ciérrela también.',
+  'auth.signedOut.again': 'Iniciar sesión de nuevo',
+  'auth.signedOut.everywhere': 'Cerrar también la sesión de la empresa',
   'auth.unavailable.title': 'Plano de control temporalmente no disponible',
   'auth.unavailable.description':
     'probectl no pudo verificar tu sesion, por lo que no se muestran datos del tenant. Revisa el plano de control local y vuelve a intentarlo.',

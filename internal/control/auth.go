@@ -1106,8 +1106,33 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) error {
 			s.log.Warn("could not record logout audit", "error", err.Error())
 		}
 	}
+	// The session here is over. That with the company's sign-in goes on, and signs the next person at this computer in
+	// again without a password, so the answer says where it ends (DPR-1437).
+	if page := s.companySignOut(r, p); page != "" {
+		writeJSON(w, http.StatusOK, map[string]string{"company_sign_out": page})
+		return nil
+	}
 	w.WriteHeader(http.StatusNoContent)
 	return nil
+}
+
+const companySignOutPatience = 3 * time.Second
+
+// companySignOut is where somebody ends the sign-in with the company, or "" if nobody knows.
+func (s *Server) companySignOut(r *http.Request, p *auth.Principal) string {
+	if p == nil || p.TenantID == "" || s.providers == nil {
+		return ""
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), companySignOutPatience)
+	defer cancel()
+	provider, err := s.providers.For(ctx, p.TenantID)
+	if err != nil {
+		return ""
+	}
+	if signs, can := provider.(auth.SignOutProvider); can {
+		return signs.SignOutURL()
+	}
+	return ""
 }
 
 // handleMe returns the authenticated caller's tenant, identity, and effective

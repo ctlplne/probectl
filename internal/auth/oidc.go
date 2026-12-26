@@ -84,6 +84,7 @@ type oidcProvider struct {
 	oauth    *oauth2.Config
 	verifier *oidc.IDTokenVerifier
 	client   *http.Client
+	signOut  string
 }
 
 // NewOIDCProvider discovers the IdP metadata and builds a provider. It touches the
@@ -117,8 +118,31 @@ func NewOIDCProvider(ctx context.Context, c OIDCConfig) (Provider, error) {
 		},
 		verifier: idp.Verifier(&oidc.Config{ClientID: c.ClientID}),
 		client:   client,
+		signOut:  signOutPage(idp, c.ClientID),
 	}, nil
 }
+
+// signOutPage is the provider's own page for signing out (OpenID Connect RP-Initiated Logout), with our name so that it
+// need not ask whose sign-in is meant. The address comes from the provider's metadata, and only one with TLS is offered.
+func signOutPage(idp interface{ Claims(v any) error }, clientID string) string {
+	var metadata struct {
+		SignOut string `json:"end_session_endpoint"`
+	}
+	if idp.Claims(&metadata) != nil {
+		return ""
+	}
+	page, err := url.Parse(metadata.SignOut)
+	if err != nil || page.Scheme != "https" || page.Host == "" || page.User != nil {
+		return ""
+	}
+	query := page.Query()
+	query.Set("client_id", clientID)
+	page.RawQuery, page.Fragment = query.Encode(), ""
+	return page.String()
+}
+
+// SignOutURL is where people end their sign-in with the provider.
+func (p *oidcProvider) SignOutURL() string { return p.signOut }
 
 // AuthCodeURL returns the IdP authorization URL carrying CSRF state, nonce, and
 // an RFC 7636 S256 PKCE challenge. Challenge derivation stays behind

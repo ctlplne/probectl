@@ -44,6 +44,8 @@ type fakeProvider struct {
 	wrongNonce bool
 }
 
+func (*fakeProvider) SignOutURL() string { return "https://idp.example/logout?client_id=probectl" }
+
 func (f *fakeProvider) AuthCodeURL(state, nonce, codeVerifier string) string {
 	f.lastNonce = nonce
 	f.lastPKCE = codeVerifier
@@ -282,9 +284,13 @@ func TestSSOLoginAndRBAC(t *testing.T) {
 	}
 
 	// 6. Logout revokes the session; the cookie no longer authenticates.
+	// The answer says where the sign-in with the company ends, which goes on.
 	logout := withCookie(t, h, http.MethodPost, "/auth/logout", sess)
-	if logout.Code != http.StatusNoContent {
-		t.Fatalf("logout: want 204, got %d", logout.Code)
+	if logout.Code != http.StatusOK || !strings.Contains(logout.Body.String(), `"company_sign_out":"https://idp.example/logout?client_id=probectl"`) {
+		t.Fatalf("logout = %d %s, want 200 and the page of the provider", logout.Code, logout.Body)
+	}
+	if again := withCookie(t, h, http.MethodPost, "/auth/logout", sess); again.Code != http.StatusNoContent {
+		t.Fatalf("a second logout, of nobody: want 204, got %d %s", again.Code, again.Body)
 	}
 	if rec := withCookie(t, h, http.MethodGet, "/v1/me", sess); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("after logout: want 401, got %d", rec.Code)

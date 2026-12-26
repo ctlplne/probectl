@@ -5825,8 +5825,22 @@
           "auth"
         ],
         "responses": {
+          "200": {
+            "description": "Logged out. The sign-in with the company's identity provider goes on, and this says where it ends.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "company_sign_out": {"type": "string", "format": "uri", "description": "The provider's own page for signing out (end_session_endpoint)."}
+                  },
+                  "required": ["company_sign_out"]
+                }
+              }
+            }
+          },
           "204": {
-            "description": "Logged out."
+            "description": "Logged out. The provider names no page for signing out."
           }
         }
       }

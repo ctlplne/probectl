@@ -487,7 +487,7 @@ func proveShippedProspectCutoffAndErasure(t *testing.T, st *shipped.Stack, erase
 	if len(relay.Messages()) != 0 {
 		t.Fatal("SMTP acknowledged while its independent archive was unavailable")
 	}
-	if code, _ := st.Do(t, erased.cookie, http.MethodPost, "/auth/logout", nil); code != http.StatusNoContent {
+	if code, _ := st.Do(t, erased.cookie, http.MethodPost, "/auth/logout", nil); code != http.StatusNoContent && code != http.StatusOK {
 		t.Fatal("the original interactive session could not be closed", code)
 	}
 	if code, _ := st.Do(t, erased.cookie, http.MethodGet, "/v1/lifecycle/prospect", nil); code != http.StatusUnauthorized {

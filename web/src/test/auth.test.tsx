@@ -150,10 +150,16 @@ describe('AuthProvider — real session identity (SEC-001)', () => {
     expect(attempts).toBe(2)
   })
 
-  test('signOut posts /auth/logout then redirects to login', async () => {
+  // It went on to the sign-in of the company, which was still open there: "Sign out" landed on the first page, signed in.
+  test.each([
+    ['with a page of the company', 200, true],
+    ['without one', 204, true],
+    ['when the server does not answer', 503, false],
+  ])('signOut ends the session and stays out, %s', async (_name, answer, ended) => {
     const assign = vi.fn()
     const replace = vi.fn()
     vi.stubGlobal('location', { assign, replace, reload: vi.fn(), href: '', pathname: '/' })
+    const company = 'https://login.corp.example/logout?client_id=probectl'
     const calls: string[] = []
     vi.stubGlobal(
       'fetch',
@@ -162,7 +168,10 @@ describe('AuthProvider — real session identity (SEC-001)', () => {
         calls.push(`${init?.method ?? 'GET'} ${url}`)
         if (url.endsWith('/v1/me'))
           return jsonResponse({ tenant_id: 't', user_id: 'u', email: 'e@x', display_name: 'E' })
-        if (url.endsWith('/auth/logout')) return new Response(null, { status: 204 })
+        if (url.endsWith('/auth/logout'))
+          return answer === 204
+            ? new Response(null, { status: 204 })
+            : jsonResponse({ company_sign_out: company }, answer)
         return jsonResponse({}, 404)
       }),
     )
@@ -176,11 +185,25 @@ describe('AuthProvider — real session identity (SEC-001)', () => {
     ;(await screen.findByRole('button', { name: 'sign out' })).click()
     // Protected children disappear synchronously while the real logout is in
     // flight, so a BFCache snapshot cannot retain tenant/user content.
-    expect(await screen.findByRole('status')).toHaveTextContent(/redirecting to sign-in/i)
+    expect((await screen.findByRole('status')).textContent).toMatch(/signing out/i)
     expect(screen.queryByRole('button', { name: 'sign out' })).toBeNull()
-    await waitFor(() => expect(replace).toHaveBeenCalledWith('/auth/login'))
-    expect(assign).not.toHaveBeenCalled()
     expect(calls.some((c) => c === 'POST /auth/logout')).toBe(true)
+    if (!ended) {
+      expect(await screen.findByRole('button', { name: /retry|try again/i })).toBeInTheDocument()
+      expect(screen.queryByText('You are signed out of probectl')).toBeNull()
+      return
+    }
+    const heading = await screen.findByRole('heading', { name: 'You are signed out of probectl' })
+    expect(heading).toHaveFocus()
+    expect(document.title).toBe('You are signed out of probectl · probectl')
+    expect(replace).not.toHaveBeenCalled()
+    const everywhere = screen.queryByRole('button', { name: 'Sign out of the company too' })
+    if (answer === 200) {
+      everywhere?.click()
+      expect(assign).toHaveBeenCalledWith(company)
+    } else expect(everywhere).toBeNull()
+    screen.getByRole('button', { name: 'Sign in again' }).click()
+    expect(replace).toHaveBeenCalledWith('/auth/login')
   })
 
   test('a BFCache restore reloads before trusting an in-memory identity', async () => {

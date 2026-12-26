@@ -170,8 +170,8 @@ func TestAuditCoverageAUD10(t *testing.T) {
 	hasContext(t, "audit.export", exp[0], "success")
 
 	// 4. LOGOUT — must be audited.
-	if logoutRec := send(t, http.MethodPost, "/auth/logout"); logoutRec.Code != http.StatusNoContent {
-		t.Fatalf("logout: want 204, got %d: %s", logoutRec.Code, logoutRec.Body)
+	if logoutRec := send(t, http.MethodPost, "/auth/logout"); logoutRec.Code != http.StatusOK {
+		t.Fatalf("logout: want 200, got %d: %s", logoutRec.Code, logoutRec.Body)
 	}
 	lo := events(t, "auth.logout")
 	if len(lo) != 1 {

@@ -259,6 +259,13 @@ type Provider interface {
 	Exchange(ctx context.Context, code, codeVerifier string) (*Identity, error)
 }
 
+// SignOutProvider is a provider that says where people end their sign-in with it. That is another thing than their
+// session here: while it lasts, the next sign-in asks for no password.
+type SignOutProvider interface {
+	// SignOutURL is that page, or "" where the provider names none.
+	SignOutURL() string
+}
+
 // ProviderFactory resolves the SSO provider configured for a tenant — the
 // per-tenant-IdP seam (a tenant brings its own SSO; a login resolves to exactly
 // that tenant).

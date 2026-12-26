@@ -6586,10 +6586,14 @@ func (c *Client) SsoLogin(ctx context.Context, req SsoLoginRequest) error {
 type SsoLogoutRequest struct {
 }
 
-func (c *Client) SsoLogout(ctx context.Context, req SsoLogoutRequest) error {
+func (c *Client) SsoLogout(ctx context.Context, req SsoLogoutRequest) (map[string]any, error) {
 	path := "/auth/logout"
 	query := url.Values{}
-	return c.doJSON(ctx, http.MethodPost, path, query, nil, nil)
+	var out map[string]any
+	if err := c.doJSON(ctx, http.MethodPost, path, query, nil, &out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // SAML: assertion consumer service (HTTP-POST)
