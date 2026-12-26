@@ -89,9 +89,6 @@ const (
 	DownNotMonitored = "not_monitored" // the router no longer reports this neighbor
 )
 
-// MaxBMPMessageBytes bounds one BMP message.
-const MaxBMPMessageBytes = bmpMaxMessageBytes
-
 const maxRouterNameBytes = 255
 
 // ErrRouterFeed says that the connection does not carry BMP, or lost its place in it.
