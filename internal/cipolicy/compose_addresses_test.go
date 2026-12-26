@@ -38,9 +38,10 @@ func TestNobodyInANetworkTakesAFixedAddress(t *testing.T) {
 			var named map[string]struct {
 				Address string `yaml:"ipv4_address"`
 			}
-			if service.Networks.Kind == yaml.SequenceNode {
+			switch service.Networks.Kind {
+			case yaml.SequenceNode:
 				err = service.Networks.Decode(&plain)
-			} else if service.Networks.Kind == yaml.MappingNode {
+			case yaml.MappingNode:
 				err = service.Networks.Decode(&named)
 			}
 			if err != nil {

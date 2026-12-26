@@ -111,13 +111,19 @@ func TestTheTrailCountsWhatAPageRepeats(t *testing.T) {
 func TestARepeatedReadIsNotLostWhenTheTrailCannotBeWritten(t *testing.T) {
 	s, trail, refuses, ask := auditedReads(t)
 	anna := auth.Principal{TenantID: "t", UserID: "u-anna", Email: "anna@example.com"}
-	read := func() int { return ask(http.MethodGet, "/v1/incidents", auditFacetSensitiveRead, anna, "192.0.2.1") }
+	// answered says how many of n reads got an answer.
+	answered := func(n int) (got int) {
+		for range n {
+			got += ask(http.MethodGet, "/v1/incidents", auditFacetSensitiveRead, anna, "192.0.2.1")
+		}
+		return got
+	}
 	*refuses = errors.New("the database is away")
-	if read() != 0 || read() != 0 || len(*trail) != 0 {
+	if answered(2) != 0 || len(*trail) != 0 {
 		t.Fatal("a read was answered without a record")
 	}
 	*refuses = nil
-	if read() != 1 || read() != 1 || read() != 1 || len(*trail) != 1 {
+	if answered(3) != 3 || len(*trail) != 1 {
 		t.Fatalf("after it is back: %+v", *trail)
 	}
 	*refuses = errors.New("the database is away")
