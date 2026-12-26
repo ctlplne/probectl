@@ -409,7 +409,7 @@ misspelled filter (`tools.go:243-251`).
 | Tool | Permission | Inputs | Returns and limits |
 | --- | --- | --- | --- |
 | `list_tests` | `test.read` | none | Up to 200 tenant tests with `limit` and `truncated`. It reads one extra row so `truncated` is exact (`control/mcp.go:395-431`, `store/tests.go:118`). |
-| `get_path` | `test.read` | `target` (required) | The latest discovered path: hops, per-hop loss and latency. |
+| `get_path` | `test.read` | `target` (required; a host, an address, a URL, or the name or ID of a test), `from` (an agent's name, or `control plane`) | The newest path that `from` traced, or that anybody did: hops, per-hop loss and latency, and from which other places there is one. |
 | `get_bgp_events` | `events.read` | `prefix`, `limit` 1 to 500 | Recent routing events for a prefix. A `limit` outside 1 to 500 is not clamped: it resets to 100 (`control/mcp.go:574-577`). |
 | `query_flows` | `events.read` | `src`, `dst`, `limit` 1 to 500 | Flow and service-map records from the events store. |
 | `get_incident` | `incident.read` | `id` (required) | One [incident](glossary.md#incident) with its cross-plane timeline. |

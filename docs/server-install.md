@@ -147,7 +147,8 @@ sign-in service: run `./server.sh setup` again and choose it.
 | Stop it, and start it again | `./server.sh stop`, `./server.sh` |
 | Remove it with everything it stored | `./server.sh down` |
 
-After a restart of the computer everything comes back by itself.
+After a restart of the computer everything comes back by itself, except a program of yours that shares the
+network of the [control plane](glossary.md#control-plane), as a model does ([below](#ai-applications-and-a-model-of-your-own)).
 
 ## AI applications, and a model of your own
 
@@ -197,7 +198,14 @@ Then start it and fetch the model, here one of 4.7 GB:
 docker exec probectl-model-1 ollama pull qwen2.5:7b
 ```
 
-Under each answer stands who wrote it. The model shares the network of the [control plane](glossary.md#control-plane), so take an image that you trust. Without a graphics
+After a restart of the computer the model has to wait for the control plane, and Docker does not wait. A line in the timetable of
+the server (`crontab -e`) starts it then:
+
+```text
+@reboot sleep 90 && /opt/probectl-server/server.sh
+```
+
+Under each answer stands who wrote it. The model shares the network of the control plane, so take an image that you trust. Without a graphics
 card a model writes a few words a second and needs 8 GB of memory of its own, so an answer takes minutes. If it takes longer than the
 time you gave it, or is not there, the rules answer, and the answer says so.
 

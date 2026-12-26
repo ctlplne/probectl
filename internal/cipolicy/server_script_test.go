@@ -333,6 +333,25 @@ esac
 	if call := started(); strings.Contains(call, "mcp.yml") || !strings.Contains(call, "-f deploy/compose/server.yml -f deploy/compose/own.yml") || strings.Contains(call, "--no-deps") {
 		t.Errorf("without AI applications, and with a file of one's own, it started with %s", call)
 	}
+	// The program of one's own began before the control plane was started again. It holds on to a network that is gone.
+	beside := `case "$*" in
+"compose version"*|"info"*) ;;
+*"ps -q --status running control"*|*"ps -q control"*|*"ps -aq control"*) echo c1 ;;
+*"ps -aq"*) echo c1; echo mine; echo other ;;
+"inspect -f {{.State.Health"*) echo "healthy 0" ;;
+"inspect -f {{.HostConfig.NetworkMode}} mine") echo container:c1 ;;
+"inspect -f {{.HostConfig.NetworkMode}}"*) echo probectl_probectl ;;
+"inspect -f {{.State.StartedAt}} mine") echo 2026-12-27T01:00:00Z ;;
+"inspect -f {{.State.StartedAt}} c1") echo 2026-12-27T01:00:05Z ;;
+"restart "*) echo "$*" >> "$0.calls" ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(folder, "bin", "docker"), []byte("#!/bin/bash\n"+beside), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if out, err = run("mcp", "off"); err != nil || started() != "restart mine" {
+		t.Errorf("what shares the network of the control plane was not started after it: %v, last %q\n%s", err, started(), out)
+	}
 	if out, err = run("mcp"); err == nil || !strings.Contains(out, "mcp on lets AI applications") {
 		t.Errorf("mcp without a word: %v\n%s", err, out)
 	}

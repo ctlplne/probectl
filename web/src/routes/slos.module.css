@@ -5,6 +5,11 @@
   font-size: var(--font-size-sm);
 }
 
+/* What a miss costs is a sentence, and not a column of single words. */
+.goal {
+  min-width: min(100%, 15rem);
+}
+
 .budgetCell {
   min-width: 160px;
 }

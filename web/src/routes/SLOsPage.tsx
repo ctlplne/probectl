@@ -71,7 +71,7 @@ export function SLOsPage() {
       key: 'name',
       header: t('slo.column.slo'),
       render: (s) => (
-        <div>
+        <div className={styles.goal}>
           <strong>{s.display_name || s.name}</strong>
           <div className={styles.meta}>
             {s.service}

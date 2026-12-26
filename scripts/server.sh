@@ -435,6 +435,19 @@ control_anew() {
   [ ! -e "$own" ] || only=()
   stack --progress quiet up -d ${only[@]+"${only[@]}"} || not_started
   wait_ready || not_started
+  join_again
+}
+# join_again: a program of the owner's that shares the control plane's network holds on to the old one when the control
+# plane was started again, and reaches nothing there. So it is started after it.
+join_again() {
+  local id c
+  [ -e "$own" ] || return 0
+  id="$("${project[@]}" ps -q control)"
+  began() { docker inspect -f '{{.State.StartedAt}}' "$1"; }
+  for c in $("${project[@]}" ps -aq); do
+    [ "$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$c")" = "container:$id" ] || continue
+    [[ "$(began "$c")" > "$(began "$id")" ]] || docker restart "$c" >/dev/null
+  done
 }
 
 # not_from_here: a computer has one probectl server, and the folder that set it up holds its keys and answers. Another
@@ -494,6 +507,7 @@ start() {
   quiet=(); [ -t 1 ] || quiet=(--progress quiet)
   stack ${quiet[@]+"${quiet[@]}"} up -d || not_started
   wait_ready || not_started
+  join_again
   [ -n "$(saved PROBECTL_SERVER_ISSUER)" ] || stack restart accounts >/dev/null 2>&1
   user="$(admin_id)"
   [ -n "$user" ] || die "could not make $(saved PROBECTL_SERVER_ADMIN) an administrator"
