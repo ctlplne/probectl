@@ -1252,9 +1252,7 @@ describe('alerting surface (S-FE1)', () => {
     vi.stubGlobal('fetch', fetcher)
     renderApp('/alerts', { me: { permissions: ['alert.read', 'alert.write'] } })
     const table = await screen.findByRole('table', { name: 'Notification channels' })
-    expect(within(table).getByRole('row', { name: /NOC/ })).toHaveTextContent(
-      'a summary every day',
-    )
+    expect(within(table).getByRole('row', { name: /NOC/ })).toHaveTextContent('a summary every day')
     await userEvent.click(within(table).getByRole('button', { name: 'Actions for NOC' }))
     await userEvent.click(within(table).getByRole('menuitem', { name: 'Send the summary now' }))
     expect(await screen.findByText('The summary arrived.')).toBeInTheDocument()
