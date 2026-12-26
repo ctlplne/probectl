@@ -11,7 +11,6 @@ package control
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -79,8 +78,8 @@ func startVerdictRoutedHTTPSLab(t *testing.T, code int) verdictHTTPSLab {
 		_, duplicate := seen.LoadOrStore(host, struct{}{})
 		return !duplicate
 	})
-	target := &httptest.Server{Listener: listener, Config: &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}, TLS: config}
-	target.StartTLS()
+	target := &httptest.Server{Listener: listener, Config: &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second}}
+	testsupport.StartTLS(t, target, config)
 	t.Cleanup(target.Close)
 	names := [2]string{network.source, network.other}
 	outputs := [2]string{filepath.Join(dir, "source.json"), filepath.Join(dir, "other.json")}
@@ -170,7 +169,7 @@ func collectRoutedVerdictHTTP(ctx context.Context, namespace, output string, def
 		return canary.Result{}, err
 	}
 	if received.Response == nil || received.Response.PeerAddress != netip.MustParseAddr(verdictRoutedHTTPSAddress) {
-		return canary.Result{}, errors.New("the routed probe did not attest the configured socket peer")
+		return canary.Result{}, fmt.Errorf("the routed probe did not attest the configured socket peer: %s", received.Result.Error)
 	}
 	received.Result.HTTP = received.Response
 	return received.Result, nil

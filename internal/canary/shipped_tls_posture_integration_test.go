@@ -168,8 +168,7 @@ func startPostureTarget(t *testing.T, dir, name string, ttl time.Duration) (*htt
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 	}))
-	server.TLS = tls
-	server.StartTLS()
+	testsupport.StartTLS(t, server, tls)
 	t.Cleanup(server.Close)
 	return server, caFile
 }

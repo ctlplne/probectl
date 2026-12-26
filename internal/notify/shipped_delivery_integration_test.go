@@ -402,8 +402,7 @@ func startExpiringTarget(t *testing.T, stack *shipped.Stack, lane *deliveryLane,
 		t.Fatal(err)
 	}
 	server := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
-	server.TLS = tlsConfig
-	server.StartTLS()
+	testsupport.StartTLS(t, server, tlsConfig)
 	t.Cleanup(server.Close)
 	target := server.URL + "/health"
 	code, raw := stack.Do(t, lane.cookie, http.MethodPost, "/v1/tests", map[string]any{
