@@ -338,6 +338,20 @@ fi
 #    (a ConfigMap data entry the control plane reads at startup).
 authz04_render="$(render --set 'control.trustedProxies={10.244.0.0/16}')"
 need_fixed 'PROBECTL_TRUSTED_PROXIES: "10.244.0.0/16"' "$authz04_render" "trustedProxies render must bind PROBECTL_TRUSTED_PROXIES to the declared proxy CIDR (AUTHZ-04)"
+# DPR-1350: the way in through a Gateway keeps the same promises as the ingress: HTTPS only, a backend whose
+#    certificate is checked, and the real address of the client.
+behind_gateway() { render --set ingress.enabled=false --set gateway.enabled=true --set gateway.name=public --set gateway.namespace=gateways \
+  --set gateway.listener=https --set gateway.httpListener=http --set gateway.host=h.example.com --set gateway.backendTLS.caConfigMap=control-ca \
+  --set gateway.backendTLS.serverName=control.example.com "$@"; }
+gateway_render="$(behind_gateway)"
+need_fixed 'kind: BackendTLSPolicy' "$gateway_render" "a Gateway in front must check the certificate of the control plane (DPR-1350)"
+need_fixed 'hostname: "control.example.com"' "$gateway_render" "the policy of the Gateway must name whom it expects (DPR-1350)"
+need_fixed 'requestRedirect: { scheme: https, statusCode: 301 }' "$gateway_render" "plain HTTP at a Gateway must be sent on to HTTPS (DPR-1350)"
+need_fixed 'sectionName: "https"' "$gateway_render" "the route must be bound to the HTTPS listener (DPR-1350)"
+! grep -q '^kind: Ingress$' <<<"$gateway_render" || fail "a Gateway and an Ingress were rendered together (DPR-1350)"
+for refused in "gateway.listener=" "gateway.listener=http" "gateway.backendTLS.serverName=" "gateway.backendTLS.caConfigMap=" "gateway.name=" "ingress.enabled=true" "control.trustedProxies=null"; do
+  if behind_gateway --set "$refused" >/dev/null 2>&1; then fail "the chart rendered behind a Gateway with $refused (DPR-1350)"; fi
+done
 # ...and disabling the ingress lifts the requirement (operator fronts it themselves).
 if ! helm template probectl "$CHART" --set ingress.enabled=false \
   -f test/fixtures/helm-control-egress.yaml \

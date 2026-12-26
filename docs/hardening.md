@@ -612,8 +612,8 @@ page does not repeat. The runtime Secret must contain `PROBECTL_DATABASE_URL`
 
 ### Trusted proxies
 
-`control.trustedProxies` is mandatory while the bundled ingress is enabled (the
-default). Behind the ingress, every client arrives from the controller's pod [IP](glossary.md#ip), so
+`control.trustedProxies` is mandatory while the bundled ingress (the default) or
+the Gateway route is enabled. Behind either, every client arrives from the controller's pod [IP](glossary.md#ip), so
 the authentication throttle must key on the forwarded client address. Set it to the
 controller's pod [CIDR](glossary.md#prefix) (Classless Inter-Domain Routing) range and any L4 load balancer in front of it. The chart refuses to
 render without it, so every client cannot collapse into one throttle bucket

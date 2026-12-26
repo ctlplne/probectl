@@ -1,0 +1,91 @@
+{{- /* RTO-14: for the regulated profile, surface the complete required-value list before this template's own checks. */ -}}
+{{- include "probectl.regulatedPreflight" . -}}
+{{- if .Values.gateway.enabled }}
+{{- $gateway := .Values.gateway -}}
+{{- if .Values.ingress.enabled }}
+{{- fail "choose one way in: set ingress.enabled=false together with gateway.enabled=true" }}
+{{- end }}
+{{- $name := required "gateway.name is required: the Gateway of your cluster that takes HTTPS for gateway.host" $gateway.name -}}
+{{- $listener := required "gateway.listener is required: the HTTPS listener of that Gateway. Without it the route would answer on every listener, also on the one without encryption" $gateway.listener -}}
+{{- if eq $listener ($gateway.httpListener | default "") }}
+{{- fail "gateway.listener and gateway.httpListener name the same listener: the first has to be the one for HTTPS" }}
+{{- end }}
+{{- $hosts := prepend ($gateway.additionalHosts | default list) (required "gateway.host is required" $gateway.host) -}}
+{{- if ne (len (uniq $hosts)) (len $hosts) }}
+{{- fail "a gateway hostname is configured more than once" }}
+{{- end }}
+{{- $ca := "" -}}
+{{- $serverName := "" -}}
+{{- if .Values.control.tls.enabled }}
+{{- $ca = required "gateway.backendTLS.caConfigMap is required when control TLS is enabled: a ConfigMap of this namespace whose ca.crt issued the certificate of the control listener" $gateway.backendTLS.caConfigMap -}}
+{{- $serverName = required "gateway.backendTLS.serverName is required when control TLS is enabled: a name that the certificate of the control listener carries" $gateway.backendTLS.serverName -}}
+{{- end }}
+# The Gateway ends the browser's HTTPS with a certificate of its own. This route hands the request on.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ include "probectl.fullname" . }}
+  labels:
+    {{- include "probectl.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - name: {{ $name | quote }}
+      namespace: {{ $gateway.namespace | default .Release.Namespace | quote }}
+      sectionName: {{ $listener | quote }}
+  hostnames:
+    {{- toYaml $hosts | nindent 4 }}
+  rules:
+    - matches:
+        - path: { type: PathPrefix, value: / }
+      {{- with $gateway.requestTimeout }}
+      # A question to Ask (AI) takes up to 90 seconds. Many gateways give up after 15.
+      timeouts:
+        request: {{ . | quote }}
+      {{- end }}
+      backendRefs:
+        - name: {{ include "probectl.fullname" . }}
+          port: {{ .Values.service.port }}
+{{- if .Values.control.tls.enabled }}
+---
+# To the control plane the Gateway speaks TLS as well, and checks who answers there.
+apiVersion: gateway.networking.k8s.io/v1
+kind: BackendTLSPolicy
+metadata:
+  name: {{ include "probectl.fullname" . }}
+  labels:
+    {{- include "probectl.labels" . | nindent 4 }}
+spec:
+  targetRefs:
+    - group: ""
+      kind: Service
+      name: {{ include "probectl.fullname" . }}
+      sectionName: {{ include "probectl.servicePortName" . }}
+  validation:
+    caCertificateRefs:
+      - group: ""
+        kind: ConfigMap
+        name: {{ $ca | quote }}
+    hostname: {{ $serverName | quote }}
+{{- end }}
+{{- with $gateway.httpListener }}
+---
+# Whoever comes without encryption is sent to HTTPS.
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ printf "%s-to-https" (include "probectl.fullname" $ | trunc 54 | trimSuffix "-") }}
+  labels:
+    {{- include "probectl.labels" $ | nindent 4 }}
+spec:
+  parentRefs:
+    - name: {{ $name | quote }}
+      namespace: {{ $gateway.namespace | default $.Release.Namespace | quote }}
+      sectionName: {{ . | quote }}
+  hostnames:
+    {{- toYaml $hosts | nindent 4 }}
+  rules:
+    - filters:
+        - type: RequestRedirect
+          requestRedirect: { scheme: https, statusCode: 301 }
+{{- end }}
+{{- end }}

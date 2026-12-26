@@ -84,6 +84,18 @@ variable "ingress_backend_tls_server_name" {
   default     = ""
 }
 
+variable "gateway" {
+  description = "The Gateway (Gateway API 1.4 or later) that takes HTTPS for ingress_host, in place of the chart's ingress-nginx Ingress: its name, namespace, HTTPS listener and plain HTTP listener (optional), and the ConfigMap in the release namespace whose ca.crt issued the certificate of the control listener. Null keeps the Ingress."
+  type = object({
+    name          = string
+    namespace     = string
+    listener      = string
+    http_listener = optional(string, "")
+    ca_config_map = string
+  })
+  default = null
+}
+
 variable "trusted_proxies" {
   description = "CIDRs of the ingress controller (and any L4 load balancer) whose forwarded client address the per-IP auth throttle may trust (control.trustedProxies). REQUIRED when the ingress is enabled: behind an ingress every user arrives as the controller's pod IP, so without this one client's failed logins would lock out everyone. Example: the ingress-nginx pod CIDR, e.g. [\"10.244.0.0/16\"]."
   type        = list(string)

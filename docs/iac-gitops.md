@@ -320,6 +320,7 @@ Requires Terraform at least 1.5, `hashicorp/helm` `~> 2.12` and
 | `ingress_tls_secret` | `probectl-tls` | TLS Secret for the ingress and the control listener |
 | `ingress_backend_tls_trust_secret` | `probectl-backend-ca` | Pre-created Secret with `tls.crt`, `tls.key` and `ca.crt` |
 | `ingress_backend_tls_server_name` | `""` | Expected certificate name; empty uses `ingress_host` |
+| `gateway` | `null` | A Gateway of the Gateway API in place of ingress-nginx ([Behind a Gateway](../deploy/helm/README.md#behind-a-gateway-gateway-api)) |
 | `trusted_proxies` | `[]` | CIDRs for `control.trustedProxies`; the chart needs it when the ingress is on |
 | `oidc_issuer`, `oidc_client_id`, `oidc_client_secret`, `oidc_redirect_url` | `""` | Single sign-on settings. The secret goes to the Secret, the rest to chart values |
 | `values_files` | `[]` | Extra values files applied after the size file; supply an operator-owned control egress allow-list when NetworkPolicy is enabled |

@@ -25,7 +25,8 @@ process terminates TLS directly; the Service, probes, ingress backend, and
 optional ServiceMonitor all target that HTTPS listener. The public ingress also
 terminates TLS, emits HSTS, and force-redirects HTTP → HTTPS. Supply an
 operator-managed Secret through `control.tls.existingSecret`; Helm refuses to
-render without it. The built-in Ingress supports only ingress-nginx:
+render without it. Browsers come in through a Gateway or through an Ingress. The
+built-in Ingress supports only ingress-nginx:
 `ingress.className` must be `nginx`, and blank or unsupported classes fail
 rendering. This restriction keeps the controller and its security controls on
 one contract—the ingress controller authenticates the backend certificate with
@@ -45,11 +46,61 @@ uid/gid and lets the SCC assign them from the namespace range while keeping the
 pods non-root and hardened. See [docs/hardening.md](../../docs/hardening.md)
 (OpenShift restricted-v2 SCC).
 
+ingress-nginx is no longer maintained: its project ended it in March 2026. On a new
+cluster, use the Gateway API instead (next section).
+
 For another ingress controller, set `ingress.enabled=false` and provide an
 operator-owned Ingress that independently enforces HTTPS redirect plus complete
 backend certificate chain and hostname verification. The chart does not guess
 controller-specific annotations because a guessed control can silently do
 nothing.
+
+## Behind a Gateway (Gateway API)
+
+The [Gateway API](https://gateway-api.sigs.k8s.io/) followed Ingress. Somebody runs a
+Gateway for the whole cluster, with the certificate that browsers see. The chart adds
+three things to it:
+
+- a route for your hostname (`HTTPRoute`), with room for the 90 seconds that a question
+  to the AI may take;
+- a policy (`BackendTLSPolicy`) with which the Gateway checks the certificate of the
+  control plane. The way from the Gateway to the pod is encrypted too, and a wrong
+  server there gets no request;
+- if the Gateway has a plain HTTP listener and you name it, a route that sends those
+  requests on to HTTPS.
+
+It needs the Gateway API 1.4 or later in the cluster, and a Gateway that knows
+`BackendTLSPolicy` v1. Every change to probectl is tried behind Envoy Gateway 1.10 on
+a real cluster ([`gateway_test.go`](../../test/e2e/gateway_test.go)).
+
+```sh
+kubectl -n probectl create configmap probectl-control-ca --from-file=ca.crt=./issuer-of-the-control-certificate.pem
+```
+
+```yaml
+ingress:
+  enabled: false
+gateway:
+  enabled: true
+  name: public              # the Gateway, and its namespace
+  namespace: gateways
+  listener: https           # its listener for HTTPS
+  httpListener: http        # its plain HTTP listener, if it has one
+  host: probectl.example.com
+  backendTLS:
+    caConfigMap: probectl-control-ca
+    serverName: probectl.example.com   # a name on the certificate in control.tls.existingSecret
+control:
+  trustedProxies: ["10.244.0.0/16"]    # the pods of the Gateway
+networkPolicy:
+  ingressFrom:
+    - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: envoy-gateway-system } }
+```
+
+The Gateway has to allow routes from the namespace of this release
+(`allowedRoutes`). `kubectl -n probectl describe httproute` says whether it took the
+route, and why not. More hostnames go into `gateway.additionalHosts`; the listener's
+certificate has to name them.
 
 ## Additional HTTPS console hosts
 

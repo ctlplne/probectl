@@ -66,9 +66,9 @@ needs no name but your own.
   `git clone --depth 1 --branch v0.7.12 https://github.com/ctlplne/probectl.git`.
   Every command below starts in that folder. The `make` targets are short forms of the
   `docker compose` commands beside them, for hosts that have `make`.
-- **Helm path:** a Kubernetes cluster with an ingress controller (the
-  cluster's HTTP front door, which routes outside traffic to in-cluster
-  services; the built-in Ingress supports ingress-nginx only), a way to
+- **Helm path:** a Kubernetes cluster with a front door for HTTP, which leads
+  outside traffic to the services inside: a Gateway (Gateway API 1.4 or later),
+  or ingress-nginx, whose project ended in March 2026. Also a way to
   supply a TLS certificate (cert-manager, the in-cluster operator that
   obtains and renews certificates, or a Secret you create first), and a
   Postgres you manage.
@@ -466,6 +466,19 @@ helm install probectl deploy/helm/probectl \
 `<release-digest>` is the digest of the control-plane image; [What you need](#what-you-need)
 shows the command that prints it.
 
+**With a Gateway instead of ingress-nginx,** put these values in place of the four
+`ingress` ones, and `ca.crt`, which issued the certificate of the control listener, into the
+ConfigMap `probectl-control-ca`. [Behind a Gateway](../deploy/helm/README.md#behind-a-gateway-gateway-api)
+explains each:
+
+```sh
+  --set ingress.enabled=false --set gateway.enabled=true \
+  --set gateway.name=public --set gateway.namespace=gateways --set gateway.listener=https \
+  --set gateway.host=probectl.example.com \
+  --set gateway.backendTLS.caConfigMap=probectl-control-ca \
+  --set gateway.backendTLS.serverName=probectl.example.com \
+```
+
 Use a runtime login that is not a superuser and cannot bypass row policies (for
 example `probectl_runtime`), not the schema owner. The [Helm README](../deploy/helm/README.md#install-single-tenant--sovereign)
 shows how to create it.
@@ -484,12 +497,15 @@ which renders and installs nothing):
 | `ingress.backendTLS.serverName` | A [DNS](glossary.md#dns) name on the control listener's certificate. | `at '/ingress/backendTLS/serverName': minLength: got 0, want 1` |
 | `database.url` | The runtime DSN. No default credential ships. The schema requires it only when `secrets.existingSecret` is unset (its `$comment` on `database` explains why). | `at '/database/url': minLength: got 0, want 1` |
 | `control.trustedProxies` | The ingress controller's pod range, as a list. Required when the ingress is enabled. | `control.trustedProxies must be set when ingress.enabled=true (the ingress controller's pod CIDR, e.g. --set 'control.trustedProxies={10.244.0.0/16}'); otherwise the per-IP auth throttle keys every user on the ingress IP and one client can lock out all logins (AUTHZ-04)` |
+| `gateway.name` | The Gateway of your cluster that takes HTTPS for `gateway.host`, when `gateway.enabled` is true. | `gateway.name is required: the Gateway of your cluster that takes HTTPS for gateway.host` |
+| `gateway.backendTLS.caConfigMap`, `gateway.backendTLS.serverName` | With which the Gateway checks the certificate of the control listener. | `gateway.backendTLS.serverName is required when control TLS is enabled: a name that the certificate of the control listener carries` |
 | `networkPolicy.egressTo` | An operator-owned allow-list of destination peers and ports, loaded from `./private/probectl-egress.yaml`. Required when NetworkPolicy is enabled. | `networkPolicy.egressTo must name at least one explicit destination when networkPolicy.enabled=true` |
 | `ingress.tlsSecretName` | The Secret the ingress serves publicly (cert-manager can create it: add the issuer to `ingress.annotations`). It defaults to `probectl-tls`, so it fails only when you set it empty. | `ingress.tlsSecretName is required (HTTPS-by-default): provide a TLS secret or use cert-manager` |
 | `secrets.envelopeKey` | Base64 of 32 bytes: the KEK, supplied by the external runtime Secret in this recipe. | `secrets.envelopeKey is required (base64 32-byte KEK) unless secrets.existingSecret is set` |
 | `secrets.sessionHMACKey` | Hex of 32 bytes, supplied by the external runtime Secret in this recipe. | `secrets.sessionHMACKey is required (hex 32-byte session HMAC key) unless secrets.existingSecret is set` |
 
 (Template messages: [`ingress.yaml`](../deploy/helm/probectl/templates/ingress.yaml),
+[`gateway.yaml`](../deploy/helm/probectl/templates/gateway.yaml),
 [`secret.yaml`](../deploy/helm/probectl/templates/secret.yaml),
 [`configmap.yaml`](../deploy/helm/probectl/templates/configmap.yaml) for `control.trustedProxies`,
 and [`deployment.yaml`](../deploy/helm/probectl/templates/deployment.yaml).)

@@ -235,6 +235,19 @@ untouched. See deploy/helm/probectl/values-strict.yaml and docs/hardening.md.
 {{- $missing = append $missing "--set 'control.trustedProxies={<ingress CIDR>}'  (the forwarded-client trust for the auth throttle)" -}}
 {{- end -}}
 {{- end -}}
+{{- $gateway := .Values.gateway | default dict -}}
+{{- if $gateway.enabled -}}
+{{- $gatewayTLS := $gateway.backendTLS | default dict -}}
+{{- if not (trim (printf "%v" (default "" $gatewayTLS.caConfigMap))) -}}
+{{- $missing = append $missing "--set gateway.backendTLS.caConfigMap=<configmap>  (ca.crt of the control listener's issuer, for the verified backend; CRYPTO-bced5da5)" -}}
+{{- end -}}
+{{- if not (trim (printf "%v" (default "" $gatewayTLS.serverName))) -}}
+{{- $missing = append $missing "--set gateway.backendTLS.serverName=<name>  (a SAN in the control listener certificate; CRYPTO-bced5da5)" -}}
+{{- end -}}
+{{- if not .Values.control.trustedProxies -}}
+{{- $missing = append $missing "--set 'control.trustedProxies={<gateway CIDR>}'  (the forwarded-client trust for the auth throttle)" -}}
+{{- end -}}
+{{- end -}}
 {{- if not (trim (printf "%v" (default "" $secrets.existingSecret))) -}}
 {{- $missing = append $missing "--set secrets.existingSecret=<secret>  (the operator-managed runtime Secret holding PROBECTL_DATABASE_URL with sslmode=verify-full, PROBECTL_ENVELOPE_KEY, PROBECTL_SESSION_HMAC_KEY and PROBECTL_WORM_SIGNING_KEY)" -}}
 {{- end -}}

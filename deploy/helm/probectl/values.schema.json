@@ -610,6 +610,41 @@
         }
       }
     },
+    "gateway": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "name": { "type": "string", "maxLength": 253 },
+        "namespace": { "type": "string", "maxLength": 63 },
+        "listener": { "type": "string", "maxLength": 253 },
+        "httpListener": { "type": "string", "maxLength": 253 },
+        "host": { "type": "string", "maxLength": 253 },
+        "additionalHosts": {
+          "type": "array",
+          "maxItems": 15,
+          "description": "Additional console hostnames. An HTTPRoute holds sixteen in all.",
+          "items": {
+            "type": "string",
+            "maxLength": 253,
+            "pattern": "^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$"
+          }
+        },
+        "requestTimeout": {
+          "type": "string",
+          "description": "A Gateway API duration such as 120s, or empty for the limit of the Gateway itself.",
+          "pattern": "^$|^([0-9]{1,5}(h|m|s|ms)){1,4}$"
+        },
+        "backendTLS": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "caConfigMap": { "type": "string", "maxLength": 253 },
+            "serverName": { "type": "string", "maxLength": 253 }
+          }
+        }
+      }
+    },
     "resources": { "type": "object" },
     "podSecurityContext": { "type": "object" },
     "securityContext": { "type": "object" },

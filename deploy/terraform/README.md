@@ -170,6 +170,7 @@ assigning canaries. [Agent enrollment and rotation](../../docs/agent/enrollment.
 | `ingress_tls_secret` | string | `probectl-tls` | TLS Secret reused by the ingress and HTTPS control listener |
 | `ingress_backend_tls_trust_secret` | string | `probectl-backend-ca` | pre-created ingress-nginx proxy-ssl Secret containing `tls.crt`, `tls.key`, and `ca.crt` for the control listener issuer |
 | `ingress_backend_tls_server_name` | string | `""` (derives `ingress_host`) | DNS SAN expected on the control listener certificate |
+| `gateway` | object | `null` | The Gateway in front, in place of ingress-nginx: `name`, `namespace`, `listener`, `http_listener`, `ca_config_map` |
 | `image_repository` | string | `""` | optional approved-mirror repository override |
 | `image_digest` | string | `""` (fails precondition) | required signed control image digest, `sha256:<64 lowercase hex>` |
 | `image_tag` | string | `""` | deprecated compatibility input; accepts only `<version>@sha256:<digest>` and passes only the digest |

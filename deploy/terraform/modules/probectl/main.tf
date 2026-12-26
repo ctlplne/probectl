@@ -43,6 +43,18 @@ locals {
     # Rendered as a Helm list (control.trustedProxies[i]); the chart refuses to
     # render an ingress-enabled release without it.
     { for idx, cidr in var.trusted_proxies : "control.trustedProxies[${idx}]" => cidr },
+    # DPR-1350: a Gateway in front, in place of the chart's Ingress.
+    var.gateway == null ? {} : {
+      "ingress.enabled"                = "false"
+      "gateway.enabled"                = "true"
+      "gateway.name"                   = var.gateway.name
+      "gateway.namespace"              = var.gateway.namespace
+      "gateway.listener"               = var.gateway.listener
+      "gateway.httpListener"           = var.gateway.http_listener
+      "gateway.host"                   = var.ingress_host
+      "gateway.backendTLS.caConfigMap" = var.gateway.ca_config_map
+      "gateway.backendTLS.serverName"  = local.backend_tls_server_name
+    },
     var.image_repository == "" ? {} : { "image.repository" = var.image_repository },
     var.oidc_issuer == "" ? {} : {
       "oidc.issuer"      = var.oidc_issuer

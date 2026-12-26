@@ -98,6 +98,7 @@ func TestKubernetesRollout(t *testing.T) {
 
 	t.Run("capture-consent", func(t *testing.T) { proveCaptureConsent(t, r, reg, images.approved.index, red, blue) })
 	t.Run("control-plane-rolling-restart", func(t *testing.T) { proveRollingRestart(t, r, reg, red) })
+	t.Run("control-plane-behind-a-gateway", func(t *testing.T) { proveGateway(t, r, red) })
 }
 
 // refuseForeignTokens presents, under red's own agent certificate, tokens that do

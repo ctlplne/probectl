@@ -6,6 +6,9 @@
        the per-IP auth throttle would lock SSO/provider login for everyone on a
        few failures by anyone. Refuse to render unless the operator declares the
        proxy addresses whose forwarded client address the limiter may trust. */ -}}
+{{- if and .Values.gateway.enabled (not .Values.control.trustedProxies) -}}
+{{- fail "control.trustedProxies must be set when gateway.enabled=true (the addresses of the Gateway's pods, e.g. --set 'control.trustedProxies={10.244.0.0/16}'); otherwise the per-IP auth throttle keys every user on the address of the Gateway and one client can lock out all logins" -}}
+{{- end -}}
 {{- if and .Values.ingress.enabled (not .Values.control.trustedProxies) -}}
 {{- fail "control.trustedProxies must be set when ingress.enabled=true (the ingress controller's pod CIDR, e.g. --set 'control.trustedProxies={10.244.0.0/16}'); otherwise the per-IP auth throttle keys every user on the ingress IP and one client can lock out all logins" -}}
 {{- end -}}

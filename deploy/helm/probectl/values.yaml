@@ -398,7 +398,8 @@ ingress:
   enabled: true
   # The built-in Ingress supports ingress-nginx only. Its controller-specific
   # proxy-ssl annotations enforce backend certificate chain + name verification.
-  # Disable this Ingress and supply an equivalently verified one for other controllers.
+  # Its project ended maintenance in March 2026. On a cluster without it, use
+  # `gateway` below.
   className: nginx
   host: probectl.example.com
   # TLS secret holding the cert for `host`. Use cert-manager (annotations below)
@@ -423,6 +424,30 @@ ingress:
   # TLS annotations are rejected here so they cannot be duplicated or weakened.
   annotations: {}
     # cert-manager.io/cluster-issuer: letsencrypt-prod
+
+# The other way in: the Gateway API, which followed Ingress. Your platform team runs the Gateway and its
+# certificate for `host`; this chart adds the route to it, and a policy with which the Gateway checks the
+# certificate of the control plane. It needs Gateway API 1.4 or later (HTTPRoute and BackendTLSPolicy v1).
+# Set ingress.enabled=false with it, networkPolicy.ingressFrom to the pods of the Gateway, and
+# control.trustedProxies to their addresses.
+gateway:
+  enabled: false
+  # The Gateway: its name, its namespace (empty: this one), and its listener for HTTPS.
+  name: ""
+  namespace: ""
+  listener: ""
+  # Its plain HTTP listener, if it has one: requests there are sent on to HTTPS.
+  httpListener: ""
+  host: probectl.example.com
+  # Extra console hostnames. Register each in Provider customer branding to select that tenant.
+  additionalHosts: []
+  # How long a request may take, or empty for the Gateway's own limit. Ask (AI) takes up to 90 seconds.
+  requestTimeout: 120s
+  backendTLS:
+    # A ConfigMap in this namespace whose ca.crt issued the certificate of the control listener
+    # (control.tls), and a name which that certificate carries.
+    caConfigMap: ""
+    serverName: ""
 
 resources:
   requests:
