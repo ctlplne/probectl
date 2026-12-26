@@ -3060,8 +3060,14 @@ export interface ExplorerSchemaResponse {
   comparison_sources: ("flow" | "changes" | "topology" | "endpoints" | "tls")[]
   flow: FlowExplorerSchema
   max_rows: number
+  source_fields: { [key: string]: ExplorerSourceFields }
   templates: ExplorerTemplate[]
   visualizations: string[]
+}
+
+export interface ExplorerSourceFields {
+  dimensions: string[]
+  measures: string[]
 }
 
 export interface ExplorerTemplate {

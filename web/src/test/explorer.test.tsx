@@ -649,6 +649,18 @@ describe('structured and natural-language Explorer', () => {
     expect(screen.getByLabelText('Time')).toHaveValue('6h')
   })
 
+  test('another source brings its own fields, and the form says which there are', async () => {
+    const user = userEvent.setup()
+    renderApp('/explore?template=top-talkers-site')
+    expect(await screen.findByLabelText('Measures')).toHaveValue('bps, pps')
+    await user.selectOptions(screen.getByLabelText('Source / plane'), 'path')
+    expect(screen.getByLabelText('Measures')).toHaveValue('loss_ratio, rtt_avg_ms')
+    expect(screen.getByLabelText('Measures')).toHaveAccessibleDescription('loss_ratio, rtt_avg_ms')
+    expect(screen.getByLabelText('Dimensions')).toHaveValue('target, hop, node')
+    expect(screen.getByLabelText('Group by')).toHaveValue('hop')
+    expect(screen.getByLabelText('Visualization')).toHaveValue('line')
+  })
+
   test('reads and writes times in the zone the page shows', async () => {
     renderApp('/explore?from=2026-07-14T11:00:00Z&to=2026-07-14T12:00:00Z', {
       me: { time_zone: 'Asia/Kolkata' },

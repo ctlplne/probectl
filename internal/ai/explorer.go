@@ -155,13 +155,13 @@ func normalizeExplorerQuery(q ExplorerQuery, now time.Time,
 	}
 
 	var err error
-	if q.Dimensions, err = cleanExplorerFields(q.Dimensions, allowed.dimensions, 8, "dimension"); err != nil {
+	if q.Dimensions, err = cleanExplorerFields(q.Dimensions, allowed.Dimensions, 8, "dimension", q.Source); err != nil {
 		return ExplorerQuery{}, err
 	}
-	if q.Groupings, err = cleanExplorerFields(q.Groupings, allowed.dimensions, 4, "grouping"); err != nil {
+	if q.Groupings, err = cleanExplorerFields(q.Groupings, allowed.Dimensions, 4, "grouping", q.Source); err != nil {
 		return ExplorerQuery{}, err
 	}
-	if q.Measures, err = cleanExplorerFields(q.Measures, allowed.measures, 6, "measure"); err != nil {
+	if q.Measures, err = cleanExplorerFields(q.Measures, allowed.Measures, 6, "measure", q.Source); err != nil {
 		return ExplorerQuery{}, err
 	}
 	if q.Visualization == "" {
@@ -186,7 +186,7 @@ func normalizeExplorerQuery(q ExplorerQuery, now time.Time,
 		if isTenantSelector(key) {
 			return ExplorerQuery{}, errors.New("tenant scope comes from authentication and cannot be filtered")
 		}
-		if !contains(allowed.dimensions, key) {
+		if !contains(allowed.Dimensions, key) {
 			return ExplorerQuery{}, fmt.Errorf("unsupported %s filter %q", q.Source, key)
 		}
 		if len(value) > 200 {
@@ -220,23 +220,36 @@ func ExplorerPreview(q ExplorerQuery) string {
 	return preview + " | VIEW " + q.Visualization
 }
 
-type explorerFieldSet struct {
-	dimensions []string
-	measures   []string
+// ExplorerFieldSet names what one source can be asked for.
+type ExplorerFieldSet struct {
+	Dimensions []string `json:"dimensions"`
+	Measures   []string `json:"measures"`
 }
 
-var explorerFields = map[ExplorerSource]explorerFieldSet{
-	ExplorerFlow:      {dimensions: []string{"site", "interface", "direction"}, measures: []string{"bps", "pps"}},
-	ExplorerChanges:   {dimensions: []string{"id", "source", "actor", "target", "prefix", "kind", "incident_id"}, measures: []string{"events"}},
-	ExplorerPath:      {dimensions: []string{"target", "hop", "node"}, measures: []string{"loss_ratio", "rtt_avg_ms"}},
-	ExplorerTopology:  {dimensions: []string{"from", "to", "kind"}, measures: []string{"edges"}},
-	ExplorerEndpoints: {dimensions: []string{"endpoint", "cause", "summary"}, measures: []string{"affected_endpoints"}},
-	ExplorerTLS:       {dimensions: []string{"target", "subject", "issuer"}, measures: []string{"days_remaining"}},
-	ExplorerCost:      {dimensions: []string{"from_zone", "to_zone", "service"}, measures: []string{"bytes", "usd"}},
-	ExplorerSLO:       {dimensions: []string{"slo", "service", "team"}, measures: []string{"burn_rate", "budget_remaining"}},
+// ExplorerFields returns the fields of every source, so that a form offers only what a query accepts.
+func ExplorerFields() map[ExplorerSource]ExplorerFieldSet {
+	out := make(map[ExplorerSource]ExplorerFieldSet, len(explorerFields))
+	for source, fields := range explorerFields {
+		out[source] = ExplorerFieldSet{
+			Dimensions: append([]string{}, fields.Dimensions...),
+			Measures:   append([]string{}, fields.Measures...),
+		}
+	}
+	return out
 }
 
-func cleanExplorerFields(in, allowed []string, maxFields int, kind string) ([]string, error) {
+var explorerFields = map[ExplorerSource]ExplorerFieldSet{
+	ExplorerFlow:      {Dimensions: []string{"site", "interface", "direction"}, Measures: []string{"bps", "pps"}},
+	ExplorerChanges:   {Dimensions: []string{"id", "source", "actor", "target", "prefix", "kind", "incident_id"}, Measures: []string{"events"}},
+	ExplorerPath:      {Dimensions: []string{"target", "hop", "node"}, Measures: []string{"loss_ratio", "rtt_avg_ms"}},
+	ExplorerTopology:  {Dimensions: []string{"from", "to", "kind"}, Measures: []string{"edges"}},
+	ExplorerEndpoints: {Dimensions: []string{"endpoint", "cause", "summary"}, Measures: []string{"affected_endpoints"}},
+	ExplorerTLS:       {Dimensions: []string{"target", "subject", "issuer"}, Measures: []string{"days_remaining"}},
+	ExplorerCost:      {Dimensions: []string{"from_zone", "to_zone", "service"}, Measures: []string{"bytes", "usd"}},
+	ExplorerSLO:       {Dimensions: []string{"slo", "service", "team"}, Measures: []string{"burn_rate", "budget_remaining"}},
+}
+
+func cleanExplorerFields(in, allowed []string, maxFields int, kind string, source ExplorerSource) ([]string, error) {
 	if len(in) > maxFields {
 		return nil, fmt.Errorf("explorer supports at most %d %ss", maxFields, kind)
 	}
@@ -244,7 +257,7 @@ func cleanExplorerFields(in, allowed []string, maxFields int, kind string) ([]st
 	for _, field := range in {
 		field = strings.ToLower(strings.TrimSpace(field))
 		if !contains(allowed, field) {
-			return nil, fmt.Errorf("unsupported explorer %s %q", kind, field)
+			return nil, fmt.Errorf("the source %q has no %s %q; it has %s", source, kind, field, strings.Join(allowed, ", "))
 		}
 		if !contains(out, field) {
 			out = append(out, field)

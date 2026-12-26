@@ -33,6 +33,37 @@ func TestExplorerCanonicalCatalogAndPreview(t *testing.T) {
 	}
 }
 
+// A form offers what ExplorerFields says, and starts a source with one of its templates: both have to be accepted.
+func TestExplorerFieldsAreWhatAQueryAccepts(t *testing.T) {
+	now := time.Date(2026, 12, 27, 8, 0, 0, 0, time.UTC)
+	started := map[ExplorerSource]bool{}
+	for _, template := range ExplorerTemplates() {
+		started[template.Source] = true
+		if _, err := NormalizeExplorerQuery(ExplorerQuery{
+			Question: template.Question, Source: template.Source, Dimensions: template.Dimensions,
+			Groupings: template.Groupings, Measures: template.Measures, Visualization: template.Visualization,
+		}, now); err != nil {
+			t.Errorf("template %s: %v", template.ID, err)
+		}
+	}
+	for source, fields := range ExplorerFields() {
+		if !started[source] {
+			t.Errorf("no template starts the source %s", source)
+		}
+		for _, measure := range fields.Measures {
+			if _, err := NormalizeExplorerQuery(ExplorerQuery{
+				Question: "q", Source: source, Dimensions: fields.Dimensions[:1], Measures: []string{measure},
+			}, now); err != nil {
+				t.Errorf("%s offers %s: %v", source, measure, err)
+			}
+		}
+	}
+	_, err := NormalizeExplorerQuery(ExplorerQuery{Question: "q", Source: ExplorerPath, Measures: []string{"bps"}}, now)
+	if err == nil || err.Error() != `the source "path" has no measure "bps"; it has loss_ratio, rtt_avg_ms` {
+		t.Errorf("a refusal does not say what there is: %v", err)
+	}
+}
+
 func TestExplorerRejectsSemanticTenantSelectors(t *testing.T) {
 	for _, key := range []string{"tenant", "tenant_id", "tenant-id", "tenant.id"} {
 		_, err := NormalizeExplorerQuery(ExplorerQuery{

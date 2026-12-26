@@ -74,6 +74,8 @@ export interface ExplorerTemplate {
 export interface ExplorerSchema {
   flow?: FlowExplorerSchema
   templates: ExplorerTemplate[]
+  /** What each source can be asked for. A query that names anything else is refused. */
+  source_fields: Partial<Record<ExplorerSource, { dimensions: string[]; measures: string[] }>>
   visualizations: ExplorerVisualization[]
   comparison_sources?: ExplorerSource[]
   max_rows: number

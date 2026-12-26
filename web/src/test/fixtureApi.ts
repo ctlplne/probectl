@@ -1010,6 +1010,21 @@ const sampleLatestResults = [
   },
 ]
 
+/** What the server says each source has: the same as internal/ai/explorer.go. */
+const explorerSourceFields = {
+  flow: { dimensions: ['site', 'interface', 'direction'], measures: ['bps', 'pps'] },
+  changes: {
+    dimensions: ['id', 'source', 'actor', 'target', 'prefix', 'kind', 'incident_id'],
+    measures: ['events'],
+  },
+  path: { dimensions: ['target', 'hop', 'node'], measures: ['loss_ratio', 'rtt_avg_ms'] },
+  topology: { dimensions: ['from', 'to', 'kind'], measures: ['edges'] },
+  endpoints: { dimensions: ['endpoint', 'cause', 'summary'], measures: ['affected_endpoints'] },
+  tls: { dimensions: ['target', 'subject', 'issuer'], measures: ['days_remaining'] },
+  cost: { dimensions: ['from_zone', 'to_zone', 'service'], measures: ['bytes', 'usd'] },
+  slo: { dimensions: ['slo', 'service', 'team'], measures: ['burn_rate', 'budget_remaining'] },
+}
+
 export const sampleExplorerTemplates = [
   [
     'top-talkers-site',
@@ -2374,6 +2389,7 @@ export function fixtureFetch(
       return jsonResponse({
         flow: flowExplorerSchema,
         templates: sampleExplorerTemplates,
+        source_fields: explorerSourceFields,
         visualizations: ['table', 'bar', 'line', 'timeline', 'topology'],
         comparison_sources: ['flow', 'changes', 'topology', 'endpoints', 'tls'],
         max_rows: 500,

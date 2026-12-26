@@ -129,8 +129,11 @@ function GrammarListField({
   value,
   onChange,
   locationKey,
+  allowed = [],
 }: {
   label: string
+  /** What the source has, to be read beside the field. */
+  allowed?: string[]
   value: string[]
   onChange: (value: string[]) => void
   locationKey: string | undefined
@@ -141,6 +144,7 @@ function GrammarListField({
   return (
     <Field
       label={label}
+      hint={allowed.length > 0 ? allowed.join(', ') : undefined}
       value={editing ? draft : value.join(', ')}
       onFocus={() => {
         setDraft(value.join(', '))
@@ -751,6 +755,21 @@ function LegacyExplorerPage() {
       return { ...next, question: grammarQuestion(next) }
     })
   }
+  /** Each source has its own fields, so it starts with the query that is known to make sense for it. */
+  const changeSource = (source: ExplorerSource) => {
+    const start = schema.data.templates.find((item) => item.source === source)
+    updateStructure({
+      source,
+      filters: {},
+      ...(start && {
+        dimensions: start.dimensions,
+        groupings: start.groupings,
+        measures: start.measures,
+        visualization: start.visualization,
+      }),
+    })
+    setFilterKey('')
+  }
   const updateFilter = (key: string, value: string) => {
     setQuery((current) => {
       if (!current) return current
@@ -802,6 +821,7 @@ function LegacyExplorerPage() {
     if (next) setQuery({ ...query, ...rangeNow(next) })
   }
   const comparisonSources = schema.data.comparison_sources ?? []
+  const sourceFields = schema.data.source_fields?.[query.source]
   const comparisonSupported = comparisonSources.includes(query.source)
   const link = stableHref(query, comparison, range)
   const activeEvidencePath = comparisonRun.data?.evidence_path ?? run.data?.evidence_path
@@ -925,13 +945,14 @@ function LegacyExplorerPage() {
               options={SOURCE_OPTIONS}
               onChange={(event) => {
                 const source = event.target.value as ExplorerSource
-                updateStructure({ source })
+                changeSource(source)
                 if (!comparisonSources.includes(source)) setComparison(null)
               }}
             />
             <GrammarListField
               locationKey={location?.href}
               label="Dimensions"
+              allowed={sourceFields?.dimensions}
               value={query.dimensions}
               onChange={(dimensions) => updateStructure({ dimensions })}
             />
@@ -944,6 +965,7 @@ function LegacyExplorerPage() {
             <GrammarListField
               locationKey={location?.href}
               label="Measures"
+              allowed={sourceFields?.measures}
               value={query.measures}
               onChange={(measures) => updateStructure({ measures })}
             />

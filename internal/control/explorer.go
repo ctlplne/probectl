@@ -157,6 +157,7 @@ func (s *Server) handleExplorerSchema(w http.ResponseWriter, r *http.Request) er
 	flowSchema["fields"] = fields
 	writeJSON(w, http.StatusOK, map[string]any{
 		"templates":          ai.ExplorerTemplates(),
+		"source_fields":      ai.ExplorerFields(),
 		"visualizations":     []string{"table", "bar", "line", "timeline", "topology"},
 		"comparison_sources": []ai.ExplorerSource{ai.ExplorerFlow, ai.ExplorerChanges, ai.ExplorerTopology, ai.ExplorerEndpoints, ai.ExplorerTLS},
 		"max_rows":           500,

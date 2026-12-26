@@ -128,6 +128,8 @@ Each source has its own read permission and its own allowed fields ([`explorer.g
 | `cost` | `metrics.read` | `from_zone`, `to_zone`, `service` | `bytes`, `usd` |
 | `slo` | `metrics.read` | `slo`, `service`, `team` | `burn_rate`, `budget_remaining` |
 
+`GET /v1/explorer/schema` returns this table as `source_fields`. The form shows a source's fields beneath each entry, and choosing another source starts it with that source's own fields.
+
 When the store behind `endpoints` or `tls` is not configured, the source returns an empty result, and each source reads only its own store, so Explorer never substitutes another source ([`explorer.go`](../internal/control/explorer.go), lines 626-655 and 793-820). The `cost` and `slo` sources ignore the time range and return current state ([`explorer.go`](../internal/control/explorer.go), lines 652-654). So does `path`, which the schema also leaves out of `comparison_sources`.
 
 Dimensions, groupings and measures accept comma-separated input in the UI. The preview shows trimmed, distinct names.

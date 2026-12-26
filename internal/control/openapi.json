@@ -39511,10 +39511,33 @@
           }
         }
       },
+      "ExplorerSourceFields": {
+        "type": "object",
+        "required": [
+          "dimensions",
+          "measures"
+        ],
+        "properties": {
+          "dimensions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Fields for dimensions, groupings and exact filters."
+          },
+          "measures": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "ExplorerSchemaResponse": {
         "type": "object",
         "required": [
           "templates",
+          "source_fields",
           "visualizations",
           "comparison_sources",
           "max_rows",
@@ -39525,6 +39548,13 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ExplorerTemplate"
+            }
+          },
+          "source_fields": {
+            "type": "object",
+            "description": "What each source can be asked for, by the name of the source. A query that names anything else is refused.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ExplorerSourceFields"
             }
           },
           "visualizations": {

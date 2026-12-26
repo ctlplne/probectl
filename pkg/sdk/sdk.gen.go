@@ -3199,11 +3199,17 @@ type ExplorerResult struct {
 }
 
 type ExplorerSchemaResponse struct {
-	ComparisonSources []string           `json:"comparison_sources"`
-	Flow              FlowExplorerSchema `json:"flow"`
-	MaxRows           int                `json:"max_rows"`
-	Templates         []ExplorerTemplate `json:"templates"`
-	Visualizations    []string           `json:"visualizations"`
+	ComparisonSources []string                        `json:"comparison_sources"`
+	Flow              FlowExplorerSchema              `json:"flow"`
+	MaxRows           int                             `json:"max_rows"`
+	SourceFields      map[string]ExplorerSourceFields `json:"source_fields"`
+	Templates         []ExplorerTemplate              `json:"templates"`
+	Visualizations    []string                        `json:"visualizations"`
+}
+
+type ExplorerSourceFields struct {
+	Dimensions []string `json:"dimensions"`
+	Measures   []string `json:"measures"`
 }
 
 type ExplorerTemplate struct {
