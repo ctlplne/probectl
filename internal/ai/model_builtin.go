@@ -387,7 +387,7 @@ func rankRCAEvidence(evidence []Evidence) []Evidence {
 
 func recoveryEvidence(e Evidence) bool {
 	kind, _ := e.Fields["kind"].(string)
-	return kind == "alert.resolved"
+	return kind == "alert.resolved" || strings.HasSuffix(kind, ".over")
 }
 
 func faultCandidate(e Evidence) bool {

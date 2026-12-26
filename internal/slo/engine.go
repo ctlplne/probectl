@@ -22,8 +22,11 @@ package slo
 // an empty baseline is not an outage.
 
 import (
+	"cmp"
 	"fmt"
+	"math"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
 
@@ -440,34 +443,80 @@ func (e *Engine) evaluateLocked(tenant string, s SLO, st *sloState, at time.Time
 		switch {
 		case firing && !st.firing[w.name]:
 			st.firing[w.name] = true
-			sigs = append(sigs, incident.Signal{
-				TenantID: tenant,
-				Plane:    "slo",
-				Kind:     "slo.burn_rate",
-				Severity: w.severity,
-				Title:    fmt.Sprintf("SLO %s burning %.1fx (%s window)", s.Name, longBurn, w.name),
-				Summary: fmt.Sprintf("%s (service %s) is burning error budget at %.1fx over %s and %.1fx over %s — threshold %.1fx",
-					s.Name, s.Service, longBurn, minDur(w.long, s.Window), shortBurn, w.short, w.burn),
-				Target: s.Service,
-				Attributes: map[string]string{
-					"slo.name":       s.Name,
-					"slo.service":    s.Service,
-					"slo.team":       s.Team,
-					"slo.window":     w.name,
-					"slo.burn_long":  fmt.Sprintf("%.2f", longBurn),
-					"slo.burn_short": fmt.Sprintf("%.2f", shortBurn),
-					"slo.burn_limit": fmt.Sprintf("%.2f", w.burn),
-					"slo.objective":  fmt.Sprintf("%.4f", s.Objective),
-				},
-				OccurredAt: at,
-			})
-		case !firing && st.firing[w.name] && longBurn < w.burn:
-			// Hysteresis: clear on the LONG window so the episode doesn't
-			// flap on short-window noise.
+			sigs = append(sigs, burnSignal(tenant, s, w, longBurn, shortBurn, at))
+		case !firing && st.firing[w.name] && (longBurn < w.burn || shortBurn < w.burn/2):
+			// Hysteresis: it is over when the short window is well below the limit and not a hair under it, so the
+			// episode doesn't flap. It used to wait for the long window, which is three days for the slowest one.
 			st.firing[w.name] = false
+			sigs = append(sigs, overSignal(tenant, s, w, at))
 		}
 	}
 	return sigs
+}
+
+// finding names one alarm of one SLO, so that its end finds it.
+func (s SLO) finding(w burnWindow) string { return "slo:" + s.Name + ":" + w.name }
+
+func (s SLO) attributes(w burnWindow) map[string]string {
+	out := map[string]string{
+		incident.FindingAttribute: s.finding(w),
+		"slo.name":                s.Name,
+		"slo.service":             s.Service,
+		"slo.team":                s.Team,
+		"slo.window":              w.name,
+		"slo.burn_limit":          fmt.Sprintf("%.2f", w.burn),
+		"slo.objective":           fmt.Sprintf("%.4f", s.Objective),
+	}
+	if s.TestID != "" {
+		out["test_id"] = s.TestID
+	}
+	return out
+}
+
+// burnSignal says how much failed, how much may, and how long the rest of the budget lasts at this pace.
+func burnSignal(tenant string, s SLO, w burnWindow, longBurn, shortBurn float64, at time.Time) incident.Signal {
+	failed := func(burn float64) string { return percent(burn * (1 - s.Objective)) }
+	long := minDur(w.long, s.Window)
+	summary := fmt.Sprintf("%s of the checks failed in the last %s, and %s in the last %s. The goal of %s allows %s. At this pace, the error budget for %s lasts %s.",
+		failed(shortBurn), spoken(w.short), failed(longBurn), spoken(long), percent(s.Objective), percent(1-s.Objective), spoken(s.Window), spoken(time.Duration(float64(s.Window)/longBurn)))
+	if s.Target != "" {
+		summary = s.Target + ": " + summary
+	}
+	attributes := s.attributes(w)
+	attributes["slo.burn_long"], attributes["slo.burn_short"] = fmt.Sprintf("%.2f", longBurn), fmt.Sprintf("%.2f", shortBurn)
+	return incident.Signal{
+		TenantID: tenant, Plane: "slo", Kind: "slo.burn_rate", Severity: w.severity, Target: s.Service, Attributes: attributes, OccurredAt: at,
+		Title:   fmt.Sprintf("%s fails more often than its goal allows", cmp.Or(s.DisplayName, s.Name)),
+		Summary: summary,
+	}
+}
+
+func overSignal(tenant string, s SLO, w burnWindow, at time.Time) incident.Signal {
+	return incident.Signal{
+		TenantID: tenant, Plane: "slo", Kind: "slo.over", Severity: incident.SeverityInfo, Target: s.Service, Attributes: s.attributes(w), OccurredAt: at, Ends: true,
+		Title:   fmt.Sprintf("%s is within its goal again", cmp.Or(s.DisplayName, s.Name)),
+		Summary: fmt.Sprintf("In the last %s it failed less often than the goal of %s allows.", spoken(w.short), percent(s.Objective)),
+	}
+}
+
+// percent writes a share with the digits that count: 0.1%, 99.95%, 12%.
+func percent(share float64) string {
+	return strconv.FormatFloat(math.Round(share*1e5)/1e3, 'f', -1, 64) + "%"
+}
+
+// spoken is a duration the way one says it: 5 minutes, 6 hours, 3 days.
+func spoken(d time.Duration) string {
+	count, unit := math.Round(d.Minutes()), "minute"
+	switch {
+	case d >= 48*time.Hour:
+		count, unit = math.Round(d.Hours()/24), "day"
+	case d >= 90*time.Minute:
+		count, unit = math.Round(d.Hours()), "hour"
+	}
+	if count == 1 {
+		return "1 " + unit
+	}
+	return fmt.Sprintf("%.0f %ss", count, unit)
 }
 
 // windowsFor is the burn-rate ladder one SLO is judged by: its own when its

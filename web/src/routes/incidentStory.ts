@@ -47,7 +47,7 @@ const isAlert = (signal: Signal) =>
   signal.kind.startsWith('alert.') || Boolean(signal.attributes?.finding)
 /** An alert that ended carries the severity of the alert, and is good news. */
 export const isEnd = (signal: Pick<Signal, 'kind'>) =>
-  signal.kind === 'alert.resolved' || signal.kind === 'bgp.over'
+  signal.kind === 'alert.resolved' || signal.kind === 'bgp.over' || signal.kind === 'slo.over'
 const subject = (signal: Signal) =>
   signal.attributes?.finding ??
   [signal.attributes?.rule_id, signal.target, signal.attributes?.agent_id].join('|')

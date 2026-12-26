@@ -53,11 +53,11 @@ var (
 	holdsAlerts = `EXISTS (SELECT 1 FROM incident_signals s WHERE s.tenant_id = i.tenant_id AND s.incident_id = i.id
 	      AND (s.kind LIKE 'alert.%' AND s.attributes ? 'rule_id' OR s.attributes ? 'finding'))`
 	holdsUnended = `EXISTS (SELECT 1 FROM incident_signals s WHERE s.tenant_id = i.tenant_id AND s.incident_id = i.id
-	      AND s.kind NOT IN ('alert.resolved', 'bgp.over', 'path.change', 'bgp.path_change') AND NOT EXISTS (SELECT 1 FROM incident_signals e
+	      AND s.kind NOT IN ('alert.resolved', 'bgp.over', 'slo.over', 'path.change', 'bgp.path_change') AND NOT EXISTS (SELECT 1 FROM incident_signals e
 	        WHERE e.tenant_id = s.tenant_id AND e.incident_id = s.incident_id AND e.occurred_at >= s.occurred_at
 	          AND (e.kind = 'alert.resolved' AND s.kind LIKE 'alert.%' AND e.attributes->>'rule_id' = s.attributes->>'rule_id'
 	            AND e.target = s.target AND ` + sameAgent(`e.attributes->>'agent_id'`, `s.attributes->>'agent_id'`) + `
-	            OR e.kind = 'bgp.over' AND e.attributes->>'finding' = s.attributes->>'finding')))`
+	            OR e.kind IN ('bgp.over', 'slo.over') AND e.attributes->>'finding' = s.attributes->>'finding')))`
 )
 
 // Recovered fills in since when everything in the open ones among some incidents is over.
@@ -73,7 +73,7 @@ func (Incidents) Recovered(ctx context.Context, s tenancy.Scope, incidents ...*i
 		return nil
 	}
 	rows, err := s.Q.Query(ctx, `SELECT i.id::text, (SELECT max(s.occurred_at) FROM incident_signals s
-	    WHERE s.tenant_id = i.tenant_id AND s.incident_id = i.id AND s.kind IN ('alert.resolved', 'bgp.over'))
+	    WHERE s.tenant_id = i.tenant_id AND s.incident_id = i.id AND s.kind IN ('alert.resolved', 'bgp.over', 'slo.over'))
 	  FROM incidents i WHERE i.tenant_id = $1 AND i.id = ANY($2::uuid[]) AND `+holdsAlerts+` AND NOT `+holdsUnended, s.Tenant.String(), open)
 	if err != nil {
 		return err

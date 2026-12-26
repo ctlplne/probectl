@@ -82,7 +82,7 @@ func (IncidentMessages) Due(ctx context.Context, s tenancy.Scope, now time.Time,
 	  LEFT JOIN LATERAL (SELECT s.title FROM incident_signals s WHERE s.tenant_id = i.tenant_id AND s.incident_id = i.id
 	        ORDER BY s.occurred_at LIMIT 1) first ON true
 	  LEFT JOIN LATERAL (SELECT max(s.occurred_at) AS since FROM incident_signals s
-	        WHERE s.tenant_id = i.tenant_id AND s.incident_id = i.id AND s.kind IN ('alert.resolved', 'bgp.over')) over
+	        WHERE s.tenant_id = i.tenant_id AND s.incident_id = i.id AND s.kind IN ('alert.resolved', 'bgp.over', 'slo.over')) over
 	    ON i.status = 'open' AND m.state IN ('opening', 'opened', 'cleared') AND `+holdsAlerts+` AND NOT `+holdsUnended+`
 	  CROSS JOIN LATERAL (SELECT COALESCE(m.state IN ('opening', 'opened') AND NOT m.returned AND over.since <= $4, false) AS cleared,
 	        COALESCE(i.status = 'open' AND m.state = 'cleared' AND over.since IS NULL, false) AS again) is_now

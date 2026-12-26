@@ -218,6 +218,64 @@ func TestBurnRateAlertingMultiWindow(t *testing.T) {
 	}
 }
 
+// "checkout is burning error budget at 10.4x over 72h0m0s", and the incident of it stayed open for three days after the
+// checkout worked again.
+func TestAMissedGoalIsToldInWordsAndEnds(t *testing.T) {
+	e := NewEngine([]SLO{parsed(t)})
+	end := sloT.Add(4 * time.Hour)
+	feed(e, "t1", true, 200, end.Add(-time.Minute), time.Minute)
+	raised := map[string]incident.Signal{}
+	for i := range 20 {
+		for _, sig := range e.ObserveResult("t1", "http", "checkout.acme.example", "", false, end.Add(time.Duration(i)*time.Minute)) {
+			if sig.Kind != "slo.burn_rate" || sig.Ends {
+				t.Fatalf("during the outage: %+v", sig)
+			}
+			raised[sig.Attributes["slo.window"]] = sig
+		}
+	}
+	fast := raised["fast"]
+	if !strings.HasSuffix(fast.Title, " fails more often than its goal allows") {
+		t.Errorf("title = %q", fast.Title)
+	}
+	for _, part := range []string{"of the checks failed in the last 5 minutes, and ", "in the last 60 minutes. The goal of 99% allows 1%. At this pace, the error budget for "} {
+		if !strings.Contains(fast.Summary, part) {
+			t.Errorf("summary = %q, want %q in it", fast.Summary, part)
+		}
+	}
+
+	// It works again. The fast alarm is over within minutes, although the hour before still has the outage in it.
+	over := map[string]time.Duration{}
+	for i := range 60 {
+		for _, sig := range e.ObserveResult("t1", "http", "checkout.acme.example", "", true, end.Add(time.Duration(20+i)*time.Minute)) {
+			before := raised[sig.Attributes["slo.window"]]
+			if sig.Kind != "slo.over" || !sig.Ends || sig.Attributes[incident.FindingAttribute] == "" || sig.Attributes[incident.FindingAttribute] != before.Attributes[incident.FindingAttribute] {
+				t.Fatalf("after the outage: %+v, which has to end %+v", sig, before)
+			}
+			over[sig.Attributes["slo.window"]] = time.Duration(i) * time.Minute
+		}
+	}
+	if at, ended := over["fast"]; !ended || at > 6*time.Minute {
+		t.Errorf("ended %v; want the fast alarm over within six minutes", over)
+	}
+	if _, ended := over["medium"]; !ended {
+		t.Errorf("ended %v; want the alarm of the last half hour over within the hour", over)
+	}
+}
+
+func TestDurationsAndSharesAreWrittenAsOneSaysThem(t *testing.T) {
+	parsedObjective := 0.999 // not a constant: 1 - 0.999 is 0.0010000000000000009 at run time
+	for d, want := range map[time.Duration]string{5 * time.Minute: "5 minutes", time.Hour: "60 minutes", 6 * time.Hour: "6 hours", 72 * time.Hour: "3 days", time.Minute: "1 minute"} {
+		if got := spoken(d); got != want {
+			t.Errorf("%s = %q, want %q", d, got, want)
+		}
+	}
+	for share, want := range map[float64]string{0.001: "0.1%", 0.9995: "99.95%", 0.12: "12%", 0: "0%", 1 - parsedObjective: "0.1%"} {
+		if got := percent(share); got != want {
+			t.Errorf("%v = %q, want %q", share, got, want)
+		}
+	}
+}
+
 func TestBurnRateNoNoiseAndColdStart(t *testing.T) {
 	e := NewEngine([]SLO{parsed(t)})
 	end := sloT.Add(4 * time.Hour)

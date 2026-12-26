@@ -204,3 +204,53 @@ func TestAnotherPageIsNoPartOfAnIncidentThatIsOver(t *testing.T) {
 		t.Fatalf("signals of each incident: %v", signals)
 	}
 }
+
+// The incident of a goal that was missed stayed open for a day after everything worked again, because nobody told its end.
+func TestTheIncidentOfAMissedGoalEndsWithIt(t *testing.T) {
+	f := newRoleExplanationAPIFixture(t)
+	tenant := f.tenants[0]
+	correlator := BuildCorrelator(f.pool, 10*time.Minute, f.server.log)
+	now := time.Now()
+	tell := func(kind, window string, ago time.Duration) {
+		t.Helper()
+		sig := incident.Signal{TenantID: tenant, Plane: "slo", Kind: kind, Severity: incident.SeverityCritical, Title: "checkout", Target: "checkout-goal", OccurredAt: now.Add(-ago),
+			Attributes: map[string]string{incident.FindingAttribute: "slo:checkout:" + window}, Ends: kind == "slo.over"}
+		if _, err := correlator.Ingest(t.Context(), sig); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ender := NewIncidentEnder(f.pool, 10*time.Minute, 24*time.Hour, func(context.Context, incident.Incident) {}, f.server.log)
+	ender.now = func() time.Time { return now }
+	state := func() (inc incident.Incident) {
+		t.Helper()
+		if err := ender.look(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		f.in(tenant, func(ctx context.Context, sc tenancy.Scope) error {
+			all, _, err := (store.Incidents{}).List(ctx, sc, 100)
+			if err == nil {
+				err = inTime(ctx, sc, pointersTo(all)...)
+			}
+			for _, one := range all {
+				if one.Target == "checkout-goal" {
+					inc = one
+				}
+			}
+			return err
+		})
+		return inc
+	}
+	f.in(tenant, func(ctx context.Context, sc tenancy.Scope) error {
+		return (store.AlertActiveState{}).Replace(ctx, sc, nil, now, now.Add(-time.Hour), 30*time.Second)
+	})
+	tell("slo.burn_rate", "fast", 3*time.Hour)
+	tell("slo.burn_rate", "medium", 3*time.Hour-time.Minute)
+	tell("slo.over", "fast", 2*time.Hour)
+	if inc := state(); inc.Status != incident.StatusOpen || inc.RecoveredAt != nil || inc.SignalCount != 3 {
+		t.Fatalf("with one of two over = %+v, want one open incident with three signals", inc)
+	}
+	tell("slo.over", "medium", time.Hour)
+	if inc := state(); inc.Status != incident.StatusResolved || inc.Resolution != incident.ResolvedAlertsOver || inc.SignalCount != 4 {
+		t.Fatalf("with both over = %+v, want it to end by itself", inc)
+	}
+}

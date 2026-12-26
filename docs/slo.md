@@ -336,7 +336,13 @@ fields:
 | `Plane`, `Kind` | `slo`, `slo.burn_rate` |
 | `Severity` | critical for fast and medium, warning for slow |
 | `Target` | The SLO's `spec.service` |
-| `Attributes` | `slo.name`, `slo.service`, `slo.team`, `slo.window` (`fast`, `medium` or `slow`), `slo.burn_long`, `slo.burn_short`, `slo.burn_limit`, `slo.objective` |
+| `Title` | "shop-reachable fails more often than its goal allows" |
+| `Summary` | How much failed, how much may, and how long the budget lasts: "4.1% of the checks failed in the last 5 minutes, and 2% in the last 60 minutes. The goal of 99% allows 1%. At this pace, the error budget for 30 days lasts 15 days." |
+| `Attributes` | `slo.name`, `slo.service`, `slo.team`, `slo.window` (`fast`, `medium` or `slow`), `slo.burn_long`, `slo.burn_short`, `slo.burn_limit`, `slo.objective`, `finding`, and `test_id` for a goal of one test |
+
+When the tier is over, a second signal of kind `slo.over` with the same `finding` says
+"shop-reachable is within its goal again". The incident ends once everything in it is
+over ([How an incident ends](incident-evidence.md#how-an-incident-ends)).
 
 The consumer passes each signal to the incident correlator, and logs
 `slo burn-rate signal raised` with the tenant id, SLO name, window and burn
@@ -345,12 +351,14 @@ The consumer passes each signal to the incident correlator, and logs
 ### Latching and re-arming
 
 The engine fires **once per tier per episode**. It records that the tier is
-firing and does not raise it again. It clears the record only when the tier is
-no longer firing **and** the long-window burn is back under the threshold.
-Clearing on the long window, not the short one, is **hysteresis**: the turn-off
-condition differs from the turn-on condition, so short-window noise cannot
-flap one episode into many signals (comment in `evaluateLocked`). A window
-with no events is skipped, so it neither fires nor clears.
+firing and does not raise it again. It clears the record when the burn of the short
+window is below **half** of the threshold, or that of the long window below the
+threshold. That is **hysteresis**: the turn-off condition differs from the turn-on
+condition, so short-window noise cannot flap one episode into many signals (comment in
+`evaluateLocked`). The long window alone would keep the slowest tier firing for three
+days after everything works again. A window with no events is skipped, so it neither
+fires nor clears. After a restart the engine does not know which tiers fired before, so
+the end of such an episode is not told, and its incident ends when nothing new comes.
 `TestBurnRateAlertingMultiWindow` drives a 30-minute outage and fails if any
 window fires twice.
 

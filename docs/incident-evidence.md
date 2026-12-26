@@ -44,7 +44,7 @@ Each producer maps its own event onto a signal and calls the correlator. These a
 | Entity fault from an authenticated agent | per fault | per fault | [`entity_fault.go`](../internal/agenttransport/entity_fault.go) lines 74-79 and 106 |
 | Agent-to-agent mesh degradation | `synthetic` | `a2a.mesh.degraded` | [`mesh.go`](../internal/a2a/mesh.go) lines 420-423 |
 | Outage detection | `outage` | `outage.vantage_detected`, `outage.external_correlated` | [`outage/engine.go`](../internal/outage/engine.go) lines 266-269 and 304-307 |
-| Service level objective ([SLO](glossary.md#slo)) burn | `slo` | `slo.burn_rate` | [`slo/engine.go`](../internal/slo/engine.go) lines 258-261 |
+| Service level objective ([SLO](glossary.md#slo)) burn | `slo` | `slo.burn_rate`, and `slo.over` at its end | [`slo/engine.go`](../internal/slo/engine.go) lines 258-261 |
 | Cost budget exceeded | `cost` | `cost.budget_exceeded` | [`cost/engine.go`](../internal/cost/engine.go) lines 292-295 |
 | Segmentation violation | `compliance` | `compliance.segmentation_violation` | [`validator.go`](../internal/compliance/validator.go) lines 267-270 |
 | Real user monitoring ([RUM](glossary.md#rum)) | `rum` | per signal | [`rum/engine.go`](../internal/rum/engine.go) lines 419-422 |
@@ -123,7 +123,7 @@ Nobody has to clean up what ended by itself. Once a minute, one control-plane re
 
 | `resolution` | When | Example |
 | --- | --- | --- |
-| `alerts_over` | Every alert in it has stopped, and one `PROBECTL_INCIDENT_WINDOW` has passed since. An alert that comes and goes within that time stays one incident. | A test failed from 10:00 to 10:20. The incident ends at 10:30, and shows 10:20 as its end. |
+| `alerts_over` | Every alert in it has stopped, and every SLO in it is within its goal again, and one `PROBECTL_INCIDENT_WINDOW` has passed since. An alert that comes and goes within that time stays one incident. | A test failed from 10:00 to 10:20. The incident ends at 10:30, and shows 10:20 as its end. |
 | `quiet` | It holds something whose end nobody reports (a detection, a route change, or an alert whose rule was deleted), none of its alerts fires, and nothing new came for `PROBECTL_INCIDENT_QUIET_AFTER`. | A host stopped its hourly calls yesterday. |
 | `person` | A person resolved it, or its ticket was closed. | |
 
