@@ -328,6 +328,30 @@ func TestASecretStaysWithItsSignInService(t *testing.T) {
 	}
 }
 
+// TestAFailedDownloadChangesNothing: an update that could not download the new release wiped out what the server ran,
+// and after it "server.sh mail" said "probectl did not start" beside a server that was running.
+func TestAFailedDownloadChangesNothing(t *testing.T) {
+	docker := strings.Replace(serverDocker, `"image inspect -f"*)`, `*"image inspect"*probectl-device-agent* | "pull"*) exit 1 ;;
+"image inspect -f"*)`, 1)
+	run, folder := serverCopy(t, docker, nil)
+	runs := map[string]string{}
+	settings := "PROBECTL_SERVER_NAME='probectl.example.com'\nPROBECTL_SERVER_ADMIN='you@example.com'\n"
+	for _, key := range []string{"PROBECTL_IMAGE", "PROBECTL_FLOW_IMAGE", "PROBECTL_DEVICE_IMAGE"} {
+		runs[key] = "ghcr.io/ctlplne/" + key + ":0.7.13@sha256:" + strings.Repeat("a", 64)
+		settings += key + "='" + runs[key] + "'\n"
+	}
+	writeServerFile(t, folder, ".env", settings)
+	if out, err := run(); err == nil || !strings.Contains(out, "could not download ghcr.io/ctlplne/probectl-device-agent:0.7.14. Check the connection") || strings.Contains(out, "starting: ") {
+		t.Fatalf("a download that fails: %v\n%s", err, out)
+	}
+	now := savedSettings(t, folder)
+	for key, want := range runs {
+		if now[key] != want {
+			t.Errorf("%s is %q after a failed update, and was %q", key, now[key], want)
+		}
+	}
+}
+
 // TestOneAccountIsOneAccount: a dot in an address stood for any character, and the login snmp took snmp-read with it.
 func TestOneAccountIsOneAccount(t *testing.T) {
 	docker := strings.Replace(serverDocker, `*" up -d"*)`, `*" ps -q --status running control"*) echo c1 ;;

@@ -408,7 +408,7 @@ not_from_here() {
 }
 
 start() {
-  local key first=
+  local key first='' control flows devices
   [ -n "$release" ] || [ -n "${PROBECTL_IMAGE:-}$(saved PROBECTL_IMAGE)" ] || die "these files name no release. Take probectl-server.tar.gz from https://github.com/ctlplne/probectl/releases/latest, or set PROBECTL_IMAGE"
   [ -n "$(docker volume ls -q --filter name='^probectl_pgdata$')" ] || first=1
   [ -n "$(saved PROBECTL_SERVER_NAME)" ] || { not_from_here; setup "$@"; }
@@ -430,9 +430,11 @@ start() {
 
   if [ -n "$release" ]; then
     say "Downloading probectl $release"
-    put PROBECTL_IMAGE "$(image probectl-control)"
-    put PROBECTL_FLOW_IMAGE "$(image probectl-flow-agent)"
-    put PROBECTL_DEVICE_IMAGE "$(image probectl-device-agent)"
+    # All of them or none: what the server runs so far stays written down until the new release is here.
+    control="$(image probectl-control)" || exit 1
+    flows="$(image probectl-flow-agent)" || exit 1
+    devices="$(image probectl-device-agent)" || exit 1
+    put PROBECTL_IMAGE "$control"; put PROBECTL_FLOW_IMAGE "$flows"; put PROBECTL_DEVICE_IMAGE "$devices"
   else # images of your own: from a mirror, or built from a checkout
     for key in PROBECTL_IMAGE PROBECTL_FLOW_IMAGE PROBECTL_DEVICE_IMAGE; do [ -z "${!key:-}" ] || put "$key" "${!key}"; done
   fi
@@ -550,7 +552,8 @@ restore() {
   if [ -n "$release" ]; then
     [ "$(printf '%s\n%s\n' "${from[0]#probectl }" "$release" | sort -V | tail -1)" = "$release" ] || die "this backup comes from ${from[0]}, and these files are probectl $release. Take the download of ${from[0]#probectl } or a newer one"
     say "Downloading probectl $release"
-    put PROBECTL_IMAGE "$(image probectl-control)"
+    v="$(image probectl-control)" || exit 1
+    put PROBECTL_IMAGE "$v"
   else
     put PROBECTL_IMAGE "${PROBECTL_IMAGE:?}"
   fi
