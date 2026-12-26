@@ -90,7 +90,7 @@ func (s *Server) claimAIQuestion(r *http.Request, p *auth.Principal, req askRequ
 
 func (q *aiRepeat) claim(request, access []byte) (first *store.AIReplay, err error) {
 	err = q.inTenant(q.r.Context(), func(ctx context.Context, sc tenancy.Scope) (err error) {
-		first, err = (store.AIReplays{}).Claim(ctx, sc, q.key, request, access, aiAnswerWriteBudget)
+		first, err = (store.AIReplays{}).Claim(ctx, sc, q.key, request, access, q.s.aiAnswerBudget())
 		return err
 	})
 	return first, err

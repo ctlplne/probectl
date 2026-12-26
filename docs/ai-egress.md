@@ -550,7 +550,7 @@ lines 64 to 66).
   API callers get the generic unavailable response.
 - **A builtin fallback.** On an open circuit, a timeout or a provider error, the
   builtin answers instead, marked `degraded: true`, with the root cause prefixed
-  `PARTIAL RESULT — remote model unavailable (…)` and the builtin's own cited
+  `PARTIAL RESULT: the model gave no answer (…)` and the builtin's own cited
   evidence (lines 139 to 162).
 
 The fallback has limits, and you should plan for them:

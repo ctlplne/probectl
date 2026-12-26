@@ -8,9 +8,12 @@ package ai
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
-	"time"
 )
+
+// usesLine finds questions about who fills a line, which want both directions of it.
+var usesLine = regexp.MustCompile(`\b(?:who|what|which \w+)(?:'s| is| are)? (?:us(?:es?|ed|ing)|fill(?:s|ed|ing)?|hogg?(?:s|ed|ing)?|eat(?:s|ing)?|load(?:s|ed|ing)?|saturat(?:es?|ed|ing))\b.*\b(?:lines?|links?|bandwidth|connections?|internet|uplinks?|circuits?|wan|traffic|network)\b`)
 
 // IsTrafficQuestion reports a question about who sends or receives the most
 // traffic. Root-cause analysis explains a failure; it has no answer to "which
@@ -18,7 +21,7 @@ import (
 // cause" of a traffic question is confidently off-topic. Such a question is
 // answered from flow records instead.
 func IsTrafficQuestion(text string) bool {
-	t := strings.ToLower(text)
+	t := plainText(text)
 	for _, phrase := range []string{
 		"most traffic", "top talker", "top talkers", "most bandwidth", "most bytes", "heaviest",
 		"biggest talker", "top sources", "top source", "top destinations", "top destination",
@@ -29,69 +32,84 @@ func IsTrafficQuestion(text string) bool {
 			return true
 		}
 	}
-	return false
+	return usesLine.MatchString(t)
 }
 
-// TrafficDirection is "dst" when the question asks who receives the most,
-// otherwise "src".
-func TrafficDirection(text string) string {
-	t := strings.ToLower(text)
-	if strings.Contains(t, "receiv") || strings.Contains(t, "destination") || strings.Contains(t, "inbound") {
-		return "dst"
+// TrafficDirections are "dst" where a question asks who receives the most, "src" where it asks who sends the most, and
+// both where it asks who uses a line.
+func TrafficDirections(text string) []string {
+	t := plainText(text)
+	switch {
+	case strings.Contains(t, "receiv") || strings.Contains(t, "destination") || strings.Contains(t, "inbound") || strings.Contains(t, "download"):
+		return []string{"dst"}
+	case strings.Contains(t, "send") || strings.Contains(t, "source") || strings.Contains(t, "outbound") || strings.Contains(t, "upload"):
+		return []string{"src"}
+	default:
+		return []string{"dst", "src"}
 	}
-	return "src"
 }
 
 // TrafficRow is one top-talker aggregate from the tenant's flow store.
 type TrafficRow struct {
 	Key     string
+	Name    string // what the tenant calls the address, if it has a name for it
 	Detail  string
 	Bytes   uint64
 	Packets uint64
 	Flows   uint64
 }
 
+func (r TrafficRow) called() string {
+	if r.Name != "" {
+		return r.Name + " (" + r.Key + ")"
+	}
+	return r.Key
+}
+
+// TrafficRanking is who sent or received the most.
+type TrafficRanking struct {
+	By   string // src or dst
+	Rows []TrafficRow
+}
+
 // TrafficAnswer is the cited answer to a traffic question. Each row is one
 // piece of evidence, so the headline and every finding cite real flow records;
 // no row means no flow data in the window, said as such rather than guessed.
-func TrafficAnswer(id, tenant, question, by string, window time.Duration, rows []TrafficRow) Answer {
-	ans := Answer{
-		ID: id, Tenant: tenant, Question: question, Model: "builtin",
-		Reasoning: ReasoningProvenance{Adapter: "builtin", Execution: ReasoningBuiltin, EgressConsent: ConsentNotRequired},
-		Findings:  []Finding{}, Evidence: []Evidence{},
+// where and when say which traffic that is, such as "at office a" and "in the last hour".
+func TrafficAnswer(id, tenant, question string, rankings []TrafficRanking, where, when string) Answer {
+	ans := plainAnswer(id, tenant, question, "")
+	if where != "" {
+		where = " " + where
 	}
-	role := "sent"
-	if by == "dst" {
-		role = "received"
+	var said []string
+	for _, ranking := range rankings {
+		role := map[string]string{"src": "sent", "dst": "received"}[ranking.By]
+		var names []string
+		for i, r := range ranking.Rows {
+			ev := Evidence{
+				ID: fmt.Sprintf("flow-%s-%d", ranking.By, i+1), Domain: DomainEvents, Plane: "flow", Title: r.called(),
+				Summary: fmt.Sprintf("%s %s%s %s (%d packets, %d flows)", humanBytes(r.Bytes), role, where, when, r.Packets, r.Flows),
+				Fields:  Row{"bytes": r.Bytes, "packets": r.Packets, "flows": r.Flows, "detail": r.Detail},
+			}
+			ans.Evidence = append(ans.Evidence, ev)
+			ans.Findings = append(ans.Findings, Finding{Statement: fmt.Sprintf("%s %s %s%s %s.", r.called(), role, humanBytes(r.Bytes), where, when), Citations: []Citation{{EvidenceID: ev.ID}}})
+			if i == 0 {
+				ans.RootCauseCitations = append(ans.RootCauseCitations, Citation{EvidenceID: ev.ID})
+			}
+			if i < 3 {
+				names = append(names, fmt.Sprintf("%s, %s", r.called(), humanBytes(r.Bytes)))
+			}
+		}
+		if len(names) > 0 {
+			said = append(said, fmt.Sprintf("The most%s %s was %s by %s.", where, when, role, strings.Join(names, "; then ")))
+		}
 	}
-	if len(rows) == 0 {
-		ans.RootCause = fmt.Sprintf("I don't know: no flow records arrived in the last %s, so there is no traffic to rank. "+
-			"Check Planes > Flow for exporter health.", window)
-		ans.Confidence = ConfidenceLow
-		ans.InsufficientEvidence = true
+	if len(said) == 0 {
+		ans.RootCause = fmt.Sprintf("I don't know: no flow records arrived%s %s, so there is no traffic to rank. Planes > Flow shows which routers send them.", where, when)
 		return ans
 	}
-	names := make([]string, 0, len(rows))
-	for i, r := range rows {
-		ev := Evidence{
-			ID: fmt.Sprintf("flow-top-%d", i+1), Domain: DomainEvents, Plane: "flow",
-			Title:   r.Key,
-			Summary: fmt.Sprintf("%s %s in the last %s (%d packets, %d flows)", humanBytes(r.Bytes), role, window, r.Packets, r.Flows),
-			Fields:  Row{"bytes": r.Bytes, "packets": r.Packets, "flows": r.Flows, "detail": r.Detail},
-		}
-		ans.Evidence = append(ans.Evidence, ev)
-		ans.Findings = append(ans.Findings, Finding{
-			Statement: fmt.Sprintf("%s %s %s in the last %s.", r.Key, role, humanBytes(r.Bytes), window),
-			Citations: []Citation{{EvidenceID: ev.ID}},
-		})
-		if i < 3 {
-			names = append(names, fmt.Sprintf("%s (%s)", r.Key, humanBytes(r.Bytes)))
-		}
-	}
-	ans.RootCause = fmt.Sprintf("The hosts that %s the most traffic in the last %s: %s.", map[string]string{"src": "sent", "dst": "received"}[by], window, strings.Join(names, ", "))
-	ans.RootCauseCitations = []Citation{{EvidenceID: ans.Evidence[0].ID}}
-	ans.RootCauseGrounded = true
-	ans.Confidence = ConfidenceHigh
+	ans.RootCause = strings.Join(said, " ")
+	ans.RootCauseGrounded, ans.InsufficientEvidence, ans.Confidence = true, false, ConfidenceHigh
 	return ans
 }
 

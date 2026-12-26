@@ -111,8 +111,9 @@ func (BuiltinModel) Synthesize(_ context.Context, in SynthesisInput) (Synthesis,
 	// A clear has the same plane/severity as its firing signal and is newer.
 	// It explains recovery, never the cause of the preceding degradation.
 	primaryIndex := -1
+	tooLate := changedTooLate(ranked)
 	for i, e := range ranked {
-		if faultCandidate(e) {
+		if faultCandidate(e) && !tooLate(e) {
 			primaryIndex = i
 			break
 		}
@@ -153,8 +154,12 @@ func (BuiltinModel) Synthesize(_ context.Context, in SynthesisInput) (Synthesis,
 		if key, ok := probeSeriesKey(e); ok && healthy[key] {
 			continue // DPR-310: a passing probe is context, not corroboration
 		}
+		label := "Corroborating signal"
+		if tooLate(e) {
+			label = "Changed after the last sign of trouble"
+		}
 		findings = append(findings, Finding{
-			Statement: fmt.Sprintf("Corroborating signal: %s on the %s plane.", describe(e), planeLabel(e)),
+			Statement: fmt.Sprintf("%s: %s on the %s plane.", label, describe(e), planeLabel(e)),
 			Citations: []Citation{{EvidenceID: e.ID}},
 		})
 		planes[strings.ToLower(e.Plane)] = true
@@ -179,6 +184,20 @@ func (BuiltinModel) Synthesize(_ context.Context, in SynthesisInput) (Synthesis,
 		Silent:             silent,
 		Findings:           findings,
 	}, nil
+}
+
+// changedTooLate says of a change whether everything that went wrong came before it. Such a change caused none of it, and
+// may have ended it: a release that was withdrawn was named as the cause of the errors that it had brought (DPR-1430).
+func changedTooLate(evidence []Evidence) func(Evidence) bool {
+	var last time.Time
+	for _, e := range evidence {
+		if faultCandidate(e) && !strings.EqualFold(e.Plane, "change") && e.OccurredAt.After(last) {
+			last = e.OccurredAt
+		}
+	}
+	return func(e Evidence) bool {
+		return strings.EqualFold(e.Plane, "change") && !last.IsZero() && e.OccurredAt.After(last)
+	}
 }
 
 // incidentSynthesis answers a question about one incident: its likeliest cause, and what happened.

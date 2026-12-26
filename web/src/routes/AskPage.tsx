@@ -5,7 +5,8 @@
 // each version converts to the Mozilla Public License 2.0.
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
-import { useLocation, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useSearchParams } from 'react-router-dom'
+import { evidenceHref } from '../ai/evidenceLink'
 import styles from './ask.module.css'
 import { Page } from './RoutePage'
 import {
@@ -270,6 +271,13 @@ export function AnswerView({
   const investigationPlan = answer.investigation_plan ?? []
   // Without a plan nothing was looked for: it says how things are, and names no cause.
   const lookedForCause = investigationPlan.length > 0
+  // The rules of probectl say that they cannot know or do something. That is the whole answer.
+  const plainly =
+    !lookedForCause &&
+    answer.insufficient_evidence &&
+    answer.evidence.length === 0 &&
+    answer.model === 'builtin' &&
+    Boolean(answer.root_cause)
 
   // Bidirectional grounding: which findings cite each piece of evidence.
   const citedBy = new Map<string, number[]>()
@@ -397,46 +405,54 @@ export function AnswerView({
         <CardHeader
           title={t(lookedForCause ? 'ask.root.title' : 'ask.answer.title')}
           actions={
-            <div className={styles.actionsRow}>
-              {lookedForCause ? (
-                <Badge tone={confidenceTone(answer.confidence)}>
-                  {t('ask.confidence', { value: answer.confidence })}
+            plainly ? undefined : (
+              <div className={styles.actionsRow}>
+                {lookedForCause ? (
+                  <Badge tone={confidenceTone(answer.confidence)}>
+                    {t('ask.confidence', { value: answer.confidence })}
+                  </Badge>
+                ) : null}
+                <Badge tone={rootCauseGrounded ? 'success' : 'warning'}>
+                  {rootCauseGrounded ? t('ask.grounding.grounded') : t('ask.grounding.ungrounded')}
                 </Badge>
-              ) : null}
-              <Badge tone={rootCauseGrounded ? 'success' : 'warning'}>
-                {rootCauseGrounded ? t('ask.grounding.grounded') : t('ask.grounding.ungrounded')}
-              </Badge>
-              {answer.degraded ? <Badge tone="warning">{t('ask.grounding.degraded')}</Badge> : null}
-              <ReasoningBadge answer={answer} />
-              <Button variant="secondary" onClick={() => downloadHandoff(answer, locale)}>
-                {t('ask.handoff.download')}
-              </Button>
-              {canPropose && lookedForCause ? (
-                <Button
-                  variant="secondary"
-                  onClick={proposeFromAnswer}
-                  disabled={proposalDisabled}
-                  title={
-                    answer.insufficient_evidence || answer.evidence.length === 0
-                      ? t('ask.propose.disabledTitle')
-                      : undefined
-                  }
-                >
-                  {createProposal.isPending ? t('ask.propose.pending') : t('ask.propose.action')}
+                {answer.degraded ? (
+                  <Badge tone="warning">{t('ask.grounding.degraded')}</Badge>
+                ) : null}
+                <ReasoningBadge answer={answer} />
+                <Button variant="secondary" onClick={() => downloadHandoff(answer, locale)}>
+                  {t('ask.handoff.download')}
                 </Button>
-              ) : null}
-            </div>
+                {canPropose && lookedForCause ? (
+                  <Button
+                    variant="secondary"
+                    onClick={proposeFromAnswer}
+                    disabled={proposalDisabled}
+                    title={
+                      answer.insufficient_evidence || answer.evidence.length === 0
+                        ? t('ask.propose.disabledTitle')
+                        : undefined
+                    }
+                  >
+                    {createProposal.isPending ? t('ask.propose.pending') : t('ask.propose.action')}
+                  </Button>
+                ) : null}
+              </div>
+            )
           }
         />
         <CardBody>
-          {rootCauseGrounded ? <p className={styles.rootCause}>{answer.root_cause}</p> : null}
-          {answer.insufficient_evidence ? (
+          {rootCauseGrounded || plainly ? (
+            <p className={styles.rootCause} role={plainly ? 'status' : undefined}>
+              {answer.root_cause}
+            </p>
+          ) : null}
+          {answer.insufficient_evidence && !plainly ? (
             // The server itself writes the reason of an abstention, never a model.
             <p className={styles.note}>
               {t('ask.note.insufficient')} {answer.root_cause}
             </p>
           ) : null}
-          {!rootCauseGrounded ? (
+          {!rootCauseGrounded && !plainly ? (
             <p className={styles.note} role="status">
               {t('ask.note.ungrounded')}
             </p>
@@ -514,6 +530,7 @@ export function AnswerView({
                 <ul className={styles.evidence}>
                   {g.items.map((e) => {
                     const cites = citedBy.get(e.id)
+                    const href = evidenceHref(e)
                     return (
                       <li
                         key={e.id}
@@ -539,7 +556,13 @@ export function AnswerView({
                               </span>
                             ) : null}
                           </div>
-                          <p className={styles.evTitle}>{e.title || e.ref || e.id}</p>
+                          <p className={styles.evTitle}>
+                            {href ? (
+                              <Link to={href}>{e.title || e.ref || e.id}</Link>
+                            ) : (
+                              e.title || e.ref || e.id
+                            )}
+                          </p>
                           {e.summary ? <p className={styles.evSummary}>{e.summary}</p> : null}
                           {e.fields && Object.keys(e.fields).length > 0 ? (
                             <details className={styles.raw}>

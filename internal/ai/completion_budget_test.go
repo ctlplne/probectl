@@ -275,7 +275,7 @@ func TestTruncatedSynthesisUsesMarkedFallbackWithoutCacheOrHealthPoison(t *testi
 	input := SynthesisInput{Question: "same owned question"}
 	for range 4 {
 		syn, err := resilient.Synthesize(t.Context(), input)
-		if err != nil || !syn.Degraded || !strings.Contains(syn.RootCause, "model output resource limit") {
+		if err != nil || !syn.Degraded || !strings.Contains(syn.RootCause, "its answer was too long") {
 			t.Fatal("truncation was presented as a complete synthesis", err)
 		}
 	}

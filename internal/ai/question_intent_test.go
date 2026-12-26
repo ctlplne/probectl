@@ -16,26 +16,33 @@ import (
 
 func TestIsTrafficQuestionRoutesOnlyTrafficQuestions(t *testing.T) {
 	for q, want := range map[string]bool{
-		"which hosts send the most traffic?":        true,
-		"who are the top talkers this hour":         true,
-		"which destinations receive the most bytes": true,
-		"why is legacy-tcp failing?":                false,
-		"did a routing change affect 192.0.2.0/24?": false,
+		"which hosts send the most traffic?":                        true,
+		"who are the top talkers this hour":                         true,
+		"which destinations receive the most bytes":                 true,
+		"Who uses the line at office A most, and for what traffic?": true,
+		"what is filling our internet link":                         true,
+		"why is legacy-tcp failing?":                                false,
+		"who uses the coffee machine most?":                         false,
+		"did a routing change affect 192.0.2.0/24?":                 false,
 	} {
 		if got := IsTrafficQuestion(q); got != want {
 			t.Errorf("%q: %v, want %v", q, got, want)
 		}
 	}
-	if TrafficDirection("which destinations receive the most bytes") != "dst" || TrafficDirection("who sends the most") != "src" {
-		t.Fatal("direction")
+	for q, want := range map[string]string{"which destinations receive the most bytes": "dst", "who sends the most": "src", "who uses the line at office A most?": "dst src"} {
+		if got := strings.Join(TrafficDirections(q), " "); got != want {
+			t.Errorf("%q wants %s, not %s", q, want, got)
+		}
 	}
 }
 
 func TestTrafficAnswerCitesEachRowOrSaysThereIsNoData(t *testing.T) {
-	ans := TrafficAnswer("a1", "t1", "who sends the most traffic?", "src", time.Hour, []TrafficRow{
-		{Key: "10.0.0.5", Bytes: 5 << 30, Packets: 9, Flows: 3}, {Key: "10.0.0.6", Bytes: 2 << 20},
-	})
-	if !ans.RootCauseGrounded || ans.InsufficientEvidence || !strings.Contains(ans.RootCause, "10.0.0.5 (5.0 GiB)") {
+	ans := TrafficAnswer("a1", "t1", "who uses the line at office A?", []TrafficRanking{
+		{"dst", []TrafficRow{{Key: "10.21.0.20", Name: "desk", Bytes: 5 << 30, Packets: 9, Flows: 3}, {Key: "10.0.0.6", Bytes: 2 << 20}}},
+		{"src", []TrafficRow{{Key: "203.0.113.5", Bytes: 5 << 30}}},
+	}, "at office a", "in the last hour")
+	if !ans.RootCauseGrounded || ans.InsufficientEvidence ||
+		ans.RootCause != "The most at office a in the last hour was received by desk (10.21.0.20), 5.0 GiB; then 10.0.0.6, 2.0 MiB. The most at office a in the last hour was sent by 203.0.113.5, 5.0 GiB." {
 		t.Fatalf("root cause = %q", ans.RootCause)
 	}
 	ids := map[string]bool{}
@@ -47,7 +54,7 @@ func TestTrafficAnswerCitesEachRowOrSaysThereIsNoData(t *testing.T) {
 			t.Fatalf("finding %q cites nothing real", f.Statement)
 		}
 	}
-	empty := TrafficAnswer("a2", "t1", "who sends the most traffic?", "src", time.Hour, nil)
+	empty := TrafficAnswer("a2", "t1", "who sends the most traffic?", []TrafficRanking{{"src", nil}}, "", "in the last hour")
 	if !empty.InsufficientEvidence || !strings.HasPrefix(empty.RootCause, "I don't know") || empty.Confidence != ConfidenceLow {
 		t.Fatalf("no data must say so: %+v", empty)
 	}

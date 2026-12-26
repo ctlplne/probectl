@@ -7,6 +7,8 @@
 package ai
 
 import (
+	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -98,6 +100,33 @@ func TestTheTimeThatAQuestionMeans(t *testing.T) {
 	for _, question := range []string{"What is wrong right now?", "Is 10.2.3.4 slow?", "Why is the shop slow?"} {
 		if got, ok := SpanOf(question, now, kolkata); ok {
 			t.Errorf("%q means %+v, want no time of its own", question, got)
+		}
+	}
+}
+
+// A release at 16:14 broke the shop, and its withdrawal at 16:27 ended that. The withdrawal was named as the cause.
+func TestWhatEndedATroubleDidNotCauseIt(t *testing.T) {
+	at := func(minute int) time.Time { return time.Date(2026, 12, 26, 16, minute, 0, 0, time.UTC) }
+	evidence := []Evidence{
+		{ID: "E1", Plane: "change", Title: "Shop 5.1: new checkout", OccurredAt: at(14)},
+		{ID: "E2", Plane: "change", Title: "Shop 5.1 withdrawn", OccurredAt: at(27)},
+		{ID: "E3", Plane: "network", Severity: "critical", Title: "Shop checkout failing: it answered with status 500", OccurredAt: at(16)},
+	}
+	got, err := NewBuiltinModel().Synthesize(t.Context(), SynthesisInput{Question: "Why does the shop fail?", Evidence: evidence})
+	if err != nil || !strings.Contains(got.RootCause, "Shop 5.1: new checkout") || strings.Contains(got.RootCause, "withdrawn") {
+		t.Fatalf("%q, %v, want the release", got.RootCause, err)
+	}
+	if !slices.ContainsFunc(got.Findings, func(f Finding) bool {
+		return strings.HasPrefix(f.Statement, "Changed after the last sign of trouble") && strings.Contains(f.Statement, "withdrawn")
+	}) {
+		t.Errorf("the withdrawal is not told: %+v", got.Findings)
+	}
+}
+
+func TestAModelGetsRoomForTheWholeQuestion(t *testing.T) {
+	for bytes, want := range map[int]int{900: 4096, 13500: 8192, 60_000: 24576, 4 << 20: 128 << 10} { // 13,500 bytes were cut to 2,050 tokens
+		if got := contextFor(bytes, ollamaAnswerTokens); got != want {
+			t.Errorf("%d bytes get %d tokens, want %d", bytes, got, want)
 		}
 	}
 }

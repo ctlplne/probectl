@@ -705,7 +705,7 @@ func New(cfg *config.Config, log *slog.Logger, pinger store.Pinger, pool *pgxpoo
 // keeps running server-side.
 const (
 	pathDiscoveryWriteBudget = 150 * time.Second // 120s discovery budget + margin
-	aiAnswerWriteBudget      = 90 * time.Second  // 60s model timeout + margin
+	aiAnswerMargin           = 30 * time.Second  // beyond the time that the model has
 	exportWriteBudget        = 15 * time.Minute  // large tar.gz over slow WAN/VPN
 	// eraseWriteBudget: a verified erasure waits on every store's synchronous
 	// delete; its attestation is the receipt the caller came for.

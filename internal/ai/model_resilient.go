@@ -147,19 +147,18 @@ func (m *ResilientModel) Synthesize(ctx context.Context, in SynthesisInput) (Syn
 	}
 	m.degraded.Add(1)
 	fsyn.Degraded = true
-	reason := "provider error"
+	reason := "it ended with an error, which the server's log names"
 	switch {
 	case errors.Is(err, ErrModelCompletionBudget):
-		reason = "model output resource limit"
+		reason = "its answer was too long"
 	case errors.Is(err, ErrModelCompletionRefused):
-		reason = "model declined this question"
+		reason = "it declined this question"
 	case err == breaker.ErrOpen:
-		reason = "provider circuit open"
+		reason = "it failed several times in a row, and is asked again in a moment"
 	case ctx.Err() != nil || isDeadline(err):
-		reason = "provider timeout"
+		reason = "nothing came within " + m.timeout.String()
 	}
-	fsyn.RootCause = "PARTIAL RESULT — remote model unavailable (" + reason +
-		"); answered by the air-gapped builtin synthesizer: " + fsyn.RootCause
+	fsyn.RootCause = "PARTIAL RESULT: the model gave no answer (" + reason + "), so the rules of probectl answer. " + fsyn.RootCause
 	return fsyn, nil
 }
 

@@ -199,7 +199,7 @@ var longRequests = []struct {
 	{http.MethodPost, "/provider/v1/tenants/{id}/erase", 15 * time.Minute},
 	{http.MethodPost, "/provider/v1/tenants", 5 * time.Minute},
 	{http.MethodPost, "/v1/tests/{id}/path", 150 * time.Second},
-	{http.MethodPost, "/v1/ai/ask", 90 * time.Second},
+	{http.MethodPost, "/v1/ai/ask", 15 * time.Minute}, // the server ends it when its model has had its time
 	// Complete counter history uses the server's one-minute default plus transport margin.
 	{http.MethodPost, "/v1/flows/capacity/agreements/{id}/check", 75 * time.Second},
 	{http.MethodPost, "/v1/flows/capacity/forecast", 75 * time.Second},

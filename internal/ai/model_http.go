@@ -299,6 +299,19 @@ func (m *HTTPModel) chatWithBudget(ctx context.Context, system, user string, bud
 	}
 }
 
+const (
+	ollamaAnswerTokens = 1024
+	minContext         = 4096
+	maxContext         = 128 << 10
+)
+
+// contextFor is how many tokens a model needs for a prompt of so many bytes and its answer. Ollama holds 2,048 or 4,096
+// unless it is told, and cuts the beginning off a longer prompt without a word: the rules, and the first evidence.
+func contextFor(promptBytes, answerTokens int) int {
+	need := promptBytes/3 + answerTokens // a token of English or JSON has three to four bytes
+	return min(max(minContext, (need+minContext-1)/minContext*minContext), maxContext)
+}
+
 func (m *HTTPModel) ollamaChat(ctx context.Context, system, user string, budget *CompletionBudget) (string, error) {
 	body := map[string]any{
 		"model":  m.model,
@@ -309,10 +322,12 @@ func (m *HTTPModel) ollamaChat(ctx context.Context, system, user string, budget 
 			{"role": "user", "content": user},
 		},
 	}
+	options := map[string]int{"num_ctx": contextFor(len(system)+len(user), ollamaAnswerTokens)}
 	if budget != nil {
-		body["options"] = map[string]int{"num_predict": budget.OutputTokens}
+		options = map[string]int{"num_predict": budget.OutputTokens, "num_ctx": contextFor(len(system)+len(user), budget.OutputTokens)}
 		body["truncate"], body["shift"] = false, false
 	}
+	body["options"] = options
 	var out struct {
 		Message struct {
 			Role      string            `json:"role"`

@@ -2553,7 +2553,7 @@ masked, what the keys below control and how masked labels stay stable are in
 | `PROBECTL_AI_MODEL_NAME` | (none) | Model name sent to the provider, for example `llama3.1`. |
 | `PROBECTL_AI_MODEL_TOKEN` | (none) | API key or bearer token. Optional for a local Ollama. Accepts a [secret reference](secrets.md). |
 | `PROBECTL_AI_MODEL_CA_FILE` | (none) | PEM trust bundle that replaces the system roots when validating the model endpoint's certificate, for a gateway behind a private certificate authority (Helm: mount it with `control.trustBundle.existingConfigMap` and point this key at the mounted path). An unreadable bundle, or one with no certificate, refuses start. Certificate validation is never turned off. |
-| `PROBECTL_AI_MODEL_TIMEOUT` | `60s` | Per-request timeout for the model endpoint. |
+| `PROBECTL_AI_MODEL_TIMEOUT` | `60s` | How long a model may take for one answer. After that the rules of probectl answer, and the answer says so. A model without a graphics card writes about 5 to 10 tokens a second, so give it `5m` or more. |
 | `PROBECTL_AI_MAX_EVIDENCE` | `50` | Most signals one answer may gather. Range 1 to 1000. |
 | `PROBECTL_AI_MAX_CONCURRENT` | `8` | Process-wide cap on concurrent analyses; a request over the cap gets HTTP `429`. Range 1 to 1024. It sits beneath the per-tenant [fairness](fairness.md) gate. |
 | `PROBECTL_AI_PERSIST_ANSWERS` | `false` | Store a redacted copy of each answer with its model name and a hash of the AI settings. See [audit, limits and persistence](ai-rca.md#audit-limits-and-persistence). |

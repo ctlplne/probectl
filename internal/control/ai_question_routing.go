@@ -14,20 +14,14 @@ import (
 	"regexp"
 	"sort"
 	"strings"
-	"time"
 
 	"github.com/ctlplne/probectl/internal/ai"
 	"github.com/ctlplne/probectl/internal/auth"
 	"github.com/ctlplne/probectl/internal/store"
-	"github.com/ctlplne/probectl/internal/store/flowstore"
 	"github.com/ctlplne/probectl/internal/tenancy"
 )
 
-const (
-	trafficQuestionWindow = time.Hour
-	trafficQuestionTop    = 10
-	subjectTestScan       = 500
-)
+const subjectTestScan = 500
 
 // answerQuestion routes a question before analysis. A traffic question is
 // answered from the tenant's flow records, and one about how things are now
@@ -43,19 +37,8 @@ func (s *Server) answerQuestion(ctx context.Context, r *http.Request, p *auth.Pr
 			return ans, nil
 		}
 	}
-	if ai.IsTrafficQuestion(q.Text) && s.flowStore != nil && s.permitted(ctx, p, permFlowRead) {
-		by := ai.TrafficDirection(q.Text)
-		rows, err := s.flowStore.TopTalkers(ctx, flowstore.TopQuery{
-			TenantID: p.TenantID, By: by, Window: trafficQuestionWindow, Limit: trafficQuestionTop,
-		})
-		if err == nil {
-			traffic := make([]ai.TrafficRow, 0, len(rows))
-			for _, row := range rows {
-				traffic = append(traffic, ai.TrafficRow{Key: row.Key, Detail: row.Detail, Bytes: row.Bytes, Packets: row.Packets, Flows: row.Flows})
-			}
-			return ai.TrafficAnswer(ai.NewAnswerID(), p.TenantID, q.Text, by, trafficQuestionWindow, traffic), nil
-		}
-		s.log.Warn("traffic question: flow read failed; answering by analysis", "error", err)
+	if ans, ok := s.answerTraffic(ctx, p, q); ok {
+		return ans, nil
 	}
 	if ans, ok := s.answerState(ctx, r, p, q); ok {
 		return ans, nil

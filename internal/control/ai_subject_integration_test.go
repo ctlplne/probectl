@@ -12,6 +12,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -21,6 +22,7 @@ import (
 	"github.com/ctlplne/probectl/internal/incident"
 	"github.com/ctlplne/probectl/internal/otel"
 	"github.com/ctlplne/probectl/internal/store"
+	"github.com/ctlplne/probectl/internal/store/flowstore"
 	"github.com/ctlplne/probectl/internal/tenancy"
 	"github.com/ctlplne/probectl/internal/testspec"
 )
@@ -101,10 +103,29 @@ func TestTheAssistantAnswersWhatItWasAsked(t *testing.T) {
 	signal(owner, "network", "alert.firing", "Calls between the offices: Poor calls", "calls sound poor, 2.9 of 5", probeB, ids["Calls between the offices"], probeA, 20*time.Minute)
 	signal(other, "network", "alert.firing", "the neighbor's checkout", "the neighbor's words", "192.0.2.80:443", ids["Shop checkout"], probeB, 30*time.Minute)
 
+	// The desk at office A takes a big file. Its router and that of the other office tell of what passes them.
+	flows := flowstore.NewMemory()
+	f.server.flowStore = flows
+	for router, name := range map[string]string{"192.0.2.11": "r-a", "192.0.2.12": "r-b"} {
+		f.in(owner, func(ctx context.Context, sc tenancy.Scope) error {
+			_, err := (store.FlowSenders{}).Save(ctx, sc, netip.MustParseAddr(router), name, "Office "+strings.ToUpper(strings.TrimPrefix(name, "r-")))
+			return err
+		})
+	}
+	record := func(tenant, router, from, to string, bytes uint64) {
+		t.Helper()
+		if err := flows.Insert(t.Context(), []flowstore.Row{{TenantID: tenant, Exporter: router, TS: now.Add(-10 * time.Minute), SrcAddr: from, DstAddr: to, SrcPort: 443, DstPort: 50000, BytesScaled: bytes, PacketsScaled: bytes / 1000}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	record(owner, "192.0.2.11", "203.0.113.5", "10.21.0.20", 5<<30)
+	record(owner, "192.0.2.12", "10.22.0.30", "203.0.113.9", 9<<30)
+	record(other, "192.0.2.11", "198.51.100.66", "10.21.0.99", 90<<30)
+
 	ask := func(tenant, question string) ai.Answer {
 		t.Helper()
 		permissions := map[string]bool{}
-		for _, one := range []string{"ai.query", "test.read", "agent.read", "incident.read", "events.read", "change.read", "metrics.read", "topology.read", "entities.read"} {
+		for _, one := range []string{"ai.query", "test.read", "agent.read", "incident.read", "events.read", "change.read", "metrics.read", "topology.read", "entities.read", "flow.read"} {
 			permissions[one] = true
 		}
 		p := &auth.Principal{TenantID: tenant, UserID: f.users[tenant], Permissions: permissions}
@@ -136,6 +157,8 @@ func TestTheAssistantAnswersWhatItWasAsked(t *testing.T) {
 		{"Why was the checkout slow in the last 2 hours?", []string{"Shop checkout", "It had trouble from", "1,552 ms longer than usual"}, []string{"kim-website", "private network"}, true},
 		{"Why is the checkout slow from office B?", []string{"Shop checkout", "1,552 ms longer than usual"}, []string{"kim-website"}, true},
 		{"Were there problems with calls in the last hour?", []string{"Calls between the offices", "It has had trouble since", "2.9 of 5"}, []string{"1,552"}, true},
+		{"Who uses the line at office A most, and for what traffic?", []string{"at Office A in the last hour was received by 10.21.0.20, 5.0 GiB", "sent by 203.0.113.5, 5.0 GiB"}, []string{"10.22.0.30", "198.51.100.66"}, true},
+		{"Which hosts send the most traffic?", []string{"was sent by 10.22.0.30, 9.0 GiB; then 203.0.113.5"}, []string{"received by", "198.51.100.66"}, true},
 		{"What was wrong with the CRM in the last 2 hours?", []string{"CRM", "I know of no trouble with it in the last 2 hours"}, []string{"kim-website", "1,552"}, true},
 		{"What was wrong in the last 2 hours?", []string{"4 incidents are open", "In the last 2 hours 1 more incident was there, and is over", "An earlier trouble"}, []string{"root cause"}, true},
 		{"What happened in the last 2 hours?", []string{"4 incidents are open", "An earlier trouble"}, []string{"root cause"}, true},

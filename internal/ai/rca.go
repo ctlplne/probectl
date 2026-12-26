@@ -329,7 +329,7 @@ func (a *Analyzer) Analyze(ctx context.Context, p *auth.Principal, q Question) (
 	if insufficient {
 		syn.RootCause = insufficientRootCause(evidence)
 		if syn.Degraded && len(syn.Findings) > 0 {
-			syn.RootCause = "PARTIAL RESULT — remote model unavailable. " + syn.RootCause
+			syn.RootCause = "PARTIAL RESULT: the model gave no answer, so the rules of probectl answer. " + syn.RootCause
 		}
 		syn.Confidence = ConfidenceLow
 		rcCitations = nil

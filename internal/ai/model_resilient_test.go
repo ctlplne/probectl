@@ -78,7 +78,7 @@ func TestFallbackToBuiltinOnProviderFailure(t *testing.T) {
 	if !syn.Degraded {
 		t.Fatal("fallback answer must be marked Degraded")
 	}
-	if !strings.Contains(syn.RootCause, "PARTIAL RESULT") || !strings.Contains(syn.RootCause, "air-gapped builtin") {
+	if !strings.Contains(syn.RootCause, "PARTIAL RESULT") || !strings.Contains(syn.RootCause, "the rules of probectl") {
 		t.Fatalf("fallback must carry the partial-result banner: %q", syn.RootCause)
 	}
 	if len(syn.RootCauseCitations) == 0 || syn.RootCauseCitations[0].EvidenceID != "ev-1" {
@@ -107,7 +107,7 @@ func TestBreakerOpensAndShortCircuits(t *testing.T) {
 
 	// The banner names the circuit when it's the breaker short-circuiting.
 	syn, _ := m.Synthesize(context.Background(), in)
-	if !strings.Contains(syn.RootCause, "circuit open") {
+	if !strings.Contains(syn.RootCause, "it failed several times in a row") {
 		t.Fatalf("banner must name the breaker: %q", syn.RootCause)
 	}
 }
@@ -125,7 +125,7 @@ func TestTimeoutDegradesToBuiltin(t *testing.T) {
 	if elapsed := time.Since(start); elapsed > time.Second {
 		t.Fatalf("timeout must bound the call: took %s", elapsed)
 	}
-	if !syn.Degraded || !strings.Contains(syn.RootCause, "timeout") {
+	if !syn.Degraded || !strings.Contains(syn.RootCause, "nothing came within 50ms") {
 		t.Fatalf("timeout fallback must be marked with the reason: %q", syn.RootCause)
 	}
 }

@@ -153,6 +153,80 @@ describe('an answer that looked for no cause', () => {
     expect(screen.queryByRole('heading', { name: 'Root cause' })).toBeNull()
     expect(screen.queryByText(/confidence in the cause/)).toBeNull()
   })
+
+  // Each source was a restatement on the same page, and nobody could look whether it is true.
+  test('leads from each source to its page', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input).includes('/v1/ai/ask')
+          ? jsonResponse({
+              ...answer,
+              root_cause: 'Shop works. It had trouble from 15:05:33 UTC to 15:13:05 UTC.',
+              root_cause_citations: [{ evidence_id: 'E1' }, { evidence_id: 'T1' }],
+              investigation_plan: undefined,
+              findings: [],
+              evidence: [
+                { id: 'E1', domain: 'metrics', plane: 'tests', title: 'Shop', ref: 'test:t-1' },
+                {
+                  id: 'T1',
+                  domain: 'entities',
+                  plane: 'incident',
+                  title: 'Connection trouble at probe-b',
+                  ref: 'incident:inc 1',
+                },
+                { id: 'C1', domain: 'events', plane: 'change', title: 'Shop 5.1', ref: 'change:c' },
+                {
+                  id: 'X1',
+                  domain: 'metrics',
+                  plane: 'metrics',
+                  title: 'no page',
+                  ref: 'metric:m',
+                },
+              ],
+            })
+          : jsonResponse({ items: [] }),
+      ),
+    )
+    renderApp('/ask')
+    await userEvent.click(await screen.findByRole('button', { name: 'What is wrong right now?' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Ask' }))
+    for (const [name, href] of [
+      ['Shop', '/targets?test_id=t-1'],
+      ['Connection trouble at probe-b', '/incidents?incident=inc%201'],
+      ['Shop 5.1', '/incidents?view=changes'],
+    ])
+      expect(await screen.findByRole('link', { name })).toHaveAttribute('href', href)
+    expect(screen.getByText('no page')).toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'no page' })).toBeNull()
+  })
+
+  test('what it cannot know, it says in one sentence', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input).includes('/v1/ai/ask')
+          ? jsonResponse({
+              ...answer,
+              root_cause: "I can't know that. I only know what probectl measures in your network.",
+              root_cause_citations: undefined,
+              root_cause_grounded: false,
+              insufficient_evidence: true,
+              confidence: 'low',
+              investigation_plan: undefined,
+              findings: [],
+              evidence: [],
+            })
+          : jsonResponse({ items: [] }),
+      ),
+    )
+    renderApp('/ask')
+    await userEvent.click(await screen.findByRole('button', { name: 'What is wrong right now?' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Ask' }))
+    expect(await screen.findByText(/^I can't know that\./)).toBeInTheDocument()
+    expect(screen.queryByText(/not find enough evidence/)).toBeNull()
+    expect(screen.queryByText('without sources')).toBeNull()
+  })
 })
 
 describe('AI assistant surface', () => {
@@ -241,9 +315,13 @@ describe('AI assistant surface', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: /^ask$/i }))
 
-    expect(await screen.findByText(/did not find enough evidence/i)).toBeInTheDocument()
-    expect(screen.getAllByText(/^without sources/i).length).toBeGreaterThanOrEqual(1)
-    expect(screen.getByText(/built-in · local\/air-gapped/i)).toBeInTheDocument()
+    expect(
+      await screen.findByText(
+        'Insufficient evidence: no signals were found for this question within your scope.',
+      ),
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/confidence in the cause/)).toBeNull()
+    expect(screen.queryByText('every statement has its source')).toBeNull()
     expect(screen.queryByText(/cannot read properties of null/i)).not.toBeInTheDocument()
   })
 

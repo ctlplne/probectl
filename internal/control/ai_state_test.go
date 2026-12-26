@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ctlplne/probectl/internal/ai"
+	"github.com/ctlplne/probectl/internal/config"
 	"github.com/ctlplne/probectl/internal/otel"
 	"github.com/ctlplne/probectl/internal/store"
 	"github.com/ctlplne/probectl/internal/testspec"
@@ -87,5 +88,15 @@ func TestTheStateOfATestComesFromEachAgentsNewestResult(t *testing.T) {
 	got := agentStates([]store.Agent{{ID: "a", Hostname: "host-a", Status: "offline", LastSeenAt: &seen}, {ID: "b", Name: "b", Status: "revoked", LastSeenAt: &seen}})
 	if got[0] != (ai.AgentState{ID: "a", Name: "host-a", LastSeen: seen}) || !got[1].LastSeen.IsZero() {
 		t.Fatalf("agents: %+v", got)
+	}
+}
+
+// A model with more patience than a fixed budget of the server ended in an error page after 90 seconds, and the rules that
+// should have answered in its place had no time left (DPR-1433).
+func TestAnAnswerMayTakeAsLongAsTheModelIsGiven(t *testing.T) {
+	for model, want := range map[time.Duration]time.Duration{0: 90 * time.Second, 20 * time.Second: 90 * time.Second, 3 * time.Minute: 3*time.Minute + 30*time.Second} {
+		if got := (&Server{cfg: &config.Config{AIModelTimeout: model}}).aiAnswerBudget(); got != want {
+			t.Errorf("a model with %s: the answer may take %s, want %s", model, got, want)
+		}
 	}
 }
