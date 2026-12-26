@@ -329,3 +329,39 @@ func TestATenantWithASlowStoreHoldsUpNobodyElse(t *testing.T) {
 		t.Fatalf("the next alert waited for the same store again: %v after %d reads", err, reads)
 	}
 }
+
+// The name server of the company falls silent. Its pages cannot be looked up, and the test that asks it for a name gets
+// no answer. That was three incidents, and none of them named it (DPR-1402).
+func TestASilentNameServerIsOneCause(t *testing.T) {
+	o := newOffices(func(test, _ string, round *ResultView) {
+		if round.Type == "http" {
+			fails(round, `dial tcp: lookup `+test+`.corp.example: i/o timeout`)
+		}
+	})
+	o.tests = append(o.tests, store.Test{ID: "names", Name: "Company names", Type: "dns", Target: "shop.corp.example", Enabled: true, IntervalSeconds: 240})
+	for _, agent := range []string{probeA, probeB} {
+		for i := 60; i > 0; i -= 4 {
+			round := ResultView{AgentID: agent, Type: "dns", Target: "shop.corp.example", Success: true, Metrics: map[string]float64{"dns.query.ms": 2},
+				Attributes: map[string]string{"probectl.test.id": "names", "probectl.test.interval_seconds": "240"}, ObservedAt: o.now.Add(-time.Duration(i) * time.Minute)}
+			if i <= 12 {
+				fails(&round, "read udp 10.21.0.10:37393->10.20.0.53:53: i/o timeout")
+			}
+			o.rounds = append(o.rounds, round)
+		}
+	}
+	v := o.view()
+	for i, look := range v.looks {
+		if look.Peer != "" || look.Host == serverItself {
+			continue // the offices reach each other, and the server
+		}
+		cause := v.found.Best[i]
+		if cause == nil || cause.ID.Kind != incident.CauseNames || cause.ID.Of != "" {
+			t.Errorf("%s has the cause %+v, want the name service of everybody", v.measurements[i], cause)
+			continue
+		}
+		if said := v.inWords(cause); said.Title != "Names cannot be looked up" || !strings.Contains(said.Summary, "Company names") ||
+			!strings.Contains(said.Summary, "Look at the name server") {
+			t.Errorf("it is called %q: %s", said.Title, said.Summary)
+		}
+	}
+}

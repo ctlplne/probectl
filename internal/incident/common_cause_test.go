@@ -153,3 +153,78 @@ func TestOtherPlanesStillJoinByTarget(t *testing.T) {
 		t.Error("a hijacked route and the page behind it are two incidents")
 	}
 }
+
+// ended is the end of an alert, as the alert engine reports it.
+func ended(sig Signal, at time.Time) Signal {
+	sig.Kind, sig.Ends, sig.OccurredAt, sig.Cause, sig.Fits, sig.Touches = "alert.resolved", true, at, nil, nil, nil
+	return sig
+}
+
+// In the evaluation of v0.7.15 the line of office B was bad from 11:05 to 11:20. At 11:31 the name server fell
+// silent for everybody, and that was hidden in the incident of the line (DPR-1400).
+func TestANewTroubleIsNotHiddenInOneThatIsOver(t *testing.T) {
+	ingest, store := newCompany(t)
+	start := time.Date(2026, 12, 26, 11, 5, 0, 0, time.UTC)
+	looks, names := company(map[string]Trouble{"b>shop": BadWay, "b>login": BadWay, "b>crm": BadWay,
+		"a>b ping": BadWay, "b>a ping": BadWay, "a>b call": BadWay, "b>a call": BadWay})
+	var line *Incident
+	troubles := []string{"b>shop", "b>login", "a>b ping", "b>a ping"}
+	for _, which := range troubles {
+		line = ingest(officeSignal(t, start, looks, names, which, "slow"))
+	}
+	for i, which := range troubles {
+		ingest(ended(officeSignal(t, start, looks, names, which, "slow"), start.Add(15*time.Minute+time.Duration(i)*time.Second)))
+	}
+
+	silent := start.Add(24 * time.Minute)
+	looks, names = company(map[string]Trouble{"a>shop": NoAddress, "b>shop": NoAddress, "a>login": NoAddress, "b>login": NoAddress, "a>crm": NoAddress, "b>crm": NoAddress})
+	name := ingest(officeSignal(t, silent, looks, names, "b>crm", "failing"))
+	if name.ID == line.ID {
+		t.Fatalf("the name server that fell silent is hidden in %q", name.Title)
+	}
+	for _, which := range []string{"a>shop", "b>shop", "a>login"} {
+		if inc := ingest(officeSignal(t, silent.Add(30*time.Second), looks, names, which, "failing")); inc.ID != name.ID {
+			t.Errorf("%s made another incident of the same outage", which)
+		}
+	}
+
+	// The line is bad again: that is the first incident, which waited for it.
+	looks, names = company(map[string]Trouble{"b>shop": BadWay, "b>login": BadWay, "b>crm": BadWay,
+		"a>b ping": BadWay, "b>a ping": BadWay, "a>b call": BadWay, "b>a call": BadWay})
+	if inc := ingest(officeSignal(t, silent.Add(time.Minute), looks, names, "a>b ping", "slow")); inc.ID != line.ID {
+		t.Errorf("the same alert again opened %q", inc.Title)
+	}
+	if store.Len() != 2 {
+		t.Errorf("%d incidents, want 2", store.Len())
+	}
+}
+
+// A page was slow for half a minute, and four minutes later it answered with errors for a quarter of an hour. The
+// incident said "slower than usual" all the time (DPR-1404).
+func TestTheWorstNamesAnIncident(t *testing.T) {
+	ingest, _ := newCompany(t)
+	now := time.Date(2026, 12, 26, 10, 9, 26, 0, time.UTC)
+	page := func(rule, title string, severity Severity, at time.Time) Signal {
+		return Signal{TenantID: "t", Plane: "network", Kind: "alert.firing", Severity: severity, Title: title, Target: "shop:443", OccurredAt: at,
+			Attributes: map[string]string{"rule_id": rule, "agent_id": "a", "measurement": "checkout|a"}}
+	}
+	slow := ingest(page("slow", "Checkout: Slower than usual", SeverityWarning, now))
+	failing := ingest(page("failing", "Checkout failing: it answered with status 500", SeverityCritical, now.Add(time.Minute)))
+	if failing.ID != slow.ID || failing.Title != "Checkout failing: it answered with status 500" || failing.Severity != SeverityCritical {
+		t.Errorf("one trouble that got worse is %s %q (%s)", failing.ID, failing.Title, failing.Severity)
+	}
+	if after := ingest(page("loss", "Checkout: Packets lost", SeverityWarning, now.Add(2*time.Minute))); after.Title != failing.Title {
+		t.Errorf("something milder took the title: %q", after.Title)
+	}
+	for _, rule := range []string{"slow", "failing", "loss"} {
+		ingest(ended(page(rule, "over", SeverityWarning, now), now.Add(3*time.Minute)))
+	}
+	// Well for four minutes. What comes now is news, and what comes at once is the same trouble in another shape.
+	if again := ingest(page("mos", "Checkout: Poor calls", SeverityWarning, now.Add(3*time.Minute+30*time.Second))); again.ID != slow.ID {
+		t.Error("half a minute after the end, the same page opened another incident")
+	}
+	ingest(ended(page("mos", "over", SeverityWarning, now), now.Add(3*time.Minute+45*time.Second)))
+	if fresh := ingest(page("certificate", "Checkout failing: its certificate has expired", SeverityCritical, now.Add(8*time.Minute))); fresh.ID == slow.ID {
+		t.Error("a new trouble was hidden in one that had been over for four minutes")
+	}
+}

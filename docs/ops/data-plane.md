@@ -76,7 +76,7 @@ acknowledged only after its handler returns without an error
 A multi-replica Helm install needs a bus that every replica shares. The chart
 refuses `memory` when `replicaCount` is above 1 or when autoscaling is on with
 `maxReplicas` above 1
-([`configmap.yaml`](../../deploy/helm/probectl/templates/configmap.yaml) lines 131-138).
+([`configmap.yaml`](../../deploy/helm/probectl/templates/configmap.yaml) lines 134-141).
 
 ## Sizing by tier
 

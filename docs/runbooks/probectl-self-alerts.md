@@ -41,7 +41,7 @@ Run these before any alert-specific step. They separate "probectl is unhealthy" 
 
 ## The alerts
 
-The numbers in parentheses are the default values of the named Helm keys, from [`values.yaml`](../../deploy/helm/probectl/values.yaml) lines 568-596 (agent chart: [`values.yaml`](../../deploy/helm/probectl-agent/values.yaml) lines 376-377). Keys ending in `For` set the `for:` duration.
+The numbers in parentheses are the default values of the named Helm keys, from [`values.yaml`](../../deploy/helm/probectl/values.yaml) lines 593-621 (agent chart: [`values.yaml`](../../deploy/helm/probectl-agent/values.yaml) lines 376-377). Keys ending in `For` set the `for:` duration.
 
 | Alert | Severity | Component | Fires when | Thresholds (default) |
 | --- | --- | --- | --- | --- |

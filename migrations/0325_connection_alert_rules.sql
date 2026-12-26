@@ -13,11 +13,11 @@
 -- Keep the values in step with internal/alert/defaults.go
 -- (TestDefaultRuleMigrationMatchesThePack checks that they agree).
 INSERT INTO alert_rules (tenant_id, name, enabled, metric, type, comparison, threshold, for_n, severity)
-    SELECT t.id, v.name, true, v.metric, 'threshold', v.comparison, v.threshold, 2, v.severity
+    SELECT t.id, v.name, true, v.metric, 'threshold', v.comparison, v.threshold, v.for_n, v.severity
     FROM tenants t
     CROSS JOIN (VALUES
-        ('Packets lost',      'probectl_probe_recent_loss_ratio', 'gte', 0.05::double precision, 'warning'),
-        ('Poor calls',        'probectl_probe_recent_mos',        'lt',  3.6::double precision, 'warning'),
-        ('Slower than usual', 'probectl_probe_added_delay_ms',    'gte', 30::double precision, 'warning')
-    ) AS v(name, metric, comparison, threshold, severity)
+        ('Packets lost',      'probectl_probe_recent_loss_ratio', 'gte', 0.05::double precision, 2, 'warning'),
+        ('Poor calls',        'probectl_probe_recent_mos',        'lt',  3.6::double precision, 2, 'warning'),
+        ('Slower than usual', 'probectl_probe_added_delay_ms',    'gte', 30::double precision, 5, 'warning')
+    ) AS v(name, metric, comparison, threshold, for_n, severity)
 ON CONFLICT (tenant_id, name) DO NOTHING;

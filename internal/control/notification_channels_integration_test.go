@@ -208,7 +208,7 @@ func TestChannelsNamedOnceServeRulesAndHearAboutIncidents(t *testing.T) {
 	clock = clock.Add(time.Minute)
 	look()
 	look()
-	if got := chat.heard(slack + "noc"); strings.Count(got, "✅ *AS64666 announces 203.0.113.0/24 is over") != 1 {
+	if got := chat.heard(slack + "noc"); strings.Count(got, "✅ *Over: AS64666 announces 203.0.113.0/24") != 1 {
 		t.Errorf("the end of it was told as %q", got)
 	}
 

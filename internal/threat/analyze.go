@@ -100,7 +100,7 @@ func (a *Analyzer) Analyze(ctx context.Context, obs TLSObservation) Posture {
 		p.Leaf = &cert
 		switch {
 		case now.After(cert.NotAfter):
-			p.add(Finding{Kind: FindingExpired, Severity: SeverityCritical, Message: "certificate expired on " + cert.NotAfter.UTC().Format(time.RFC3339)})
+			p.add(Finding{Kind: FindingExpired, Severity: SeverityCritical, Message: "certificate expired on " + cert.NotAfter.UTC().Format("2 January 2006, 15:04 MST")})
 		case cert.NotAfter.Sub(now) <= a.cfg.ExpiryWarning:
 			days := int(cert.NotAfter.Sub(now).Hours() / 24)
 			p.add(Finding{Kind: FindingExpiringSoon, Severity: SeverityWarning, Message: fmt.Sprintf("certificate expires in %d day(s)", days)})

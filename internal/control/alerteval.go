@@ -273,7 +273,7 @@ func BuildAlertChannelDeps(cfg *config.Config, resolveSecret func(context.Contex
 		if err != nil {
 			return deps, fmt.Errorf("alert webhook: PROBECTL_ALERT_WEBHOOK_CA_FILE: %w", err)
 		}
-		deps.HTTPClient = client
+		deps.HTTPClient = crypto.RememberReceivers(client)
 		log.Info("alert webhook channel trusts the configured CA bundle")
 	}
 	if cfg.AlertSMTPAddr == "" {

@@ -161,8 +161,8 @@ func (n NotificationChannels) Save(ctx context.Context, s tenancy.Scope, c Notif
 		return NotificationChannel{}, mapWriteErr("notification channel", err)
 	}
 	if before == "none" && c.Incidents != "none" {
-		if _, err := s.Q.Exec(ctx, `INSERT INTO incident_messages (tenant_id, channel_id, incident_id, state)
-			 SELECT tenant_id, $2, id, 'known' FROM incidents WHERE tenant_id = $1 AND status = 'open'
+		if _, err := s.Q.Exec(ctx, `INSERT INTO incident_messages (tenant_id, channel_id, incident_id, state, severity)
+			 SELECT tenant_id, $2, id, 'known', severity FROM incidents WHERE tenant_id = $1 AND status = 'open'
 			 ON CONFLICT DO NOTHING`, s.Tenant.String(), id); err != nil {
 			return NotificationChannel{}, err
 		}

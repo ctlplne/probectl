@@ -34,9 +34,11 @@ func TestAKnownFailureSaysWhatToCheckFirst(t *testing.T) {
 func TestAFailureIsSaidInWords(t *testing.T) {
 	for reported, want := range map[string]string{
 		`Get "https://no-such-site.trial.test/": dial tcp: lookup no-such-site.trial.test on 127.0.0.11:53: no such host`: "the name no-such-site.trial.test does not exist",
-		`dial tcp: lookup shop.example: i/o timeout`: "no name server gave an address for shop.example",
-		`dns rcode NXDOMAIN with 0 answers`:          "the name does not exist",
-		`dns rcode NOERROR with 0 answers`:           "the name has no record of this kind",
+		`dial tcp: lookup shop.example: i/o timeout`:            "no name server gave an address for shop.example",
+		`read udp 10.21.0.10:37393->10.20.0.53:53: i/o timeout`: "the name server 10.20.0.53 did not answer",
+		`read udp [fd00::2]:37393->[fd00::53]:53: i/o timeout`:  "the name server [fd00::53] did not answer",
+		`dns rcode NXDOMAIN with 0 answers`:                     "the name does not exist",
+		`dns rcode NOERROR with 0 answers`:                      "the name has no record of this kind",
 		`Get "https://shop.example/": tls: failed to verify certificate: x509: certificate has expired or is not yet valid: current time 2026-12-23T10:00:00Z is after 2026-12-01T00:00:00Z`: "its certificate has expired or is not valid yet",
 		`Get "https://a.example/": tls: failed to verify certificate: x509: certificate is valid for b.example, c.example, not a.example`:                                                    "its certificate is for b.example, c.example and not for a.example",
 		`Get "https://a.example/": tls: failed to verify certificate: x509: certificate signed by unknown authority`:                                                                         "nobody that this agent trusts has signed its certificate",

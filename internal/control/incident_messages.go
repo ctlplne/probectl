@@ -29,8 +29,8 @@ const (
 )
 
 // IncidentMessenger tells each tenant's notification channels about the tenant's incidents:
-// once when one begins and once when it ends. What it still has to say is in the database, so a
-// restart loses nothing and another replica can take over.
+// once when one begins, again when it gets worse, and once when it ends. What it still has to say is in the
+// database, so a restart loses nothing and another replica can take over.
 type IncidentMessenger struct {
 	pool     *pgxpool.Pool
 	notifier *alert.Notifier
@@ -109,7 +109,7 @@ func (m *IncidentMessenger) serve(ctx context.Context, tenant tenancy.ID) error 
 	for _, message := range due {
 		channel, known := channels[message.ChannelID]
 		if !known {
-			continue
+			continue // or it did not answer a moment ago, and the others need not wait for it once more
 		}
 		problem := alert.DeliveryProblem(m.send(ctx, tenant, channel, message))
 		if err := tenancy.InTenant(ctx, m.pool, func(ctx context.Context, sc tenancy.Scope) error {
@@ -121,6 +121,7 @@ func (m *IncidentMessenger) serve(ctx context.Context, tenant tenancy.ID) error 
 			failed = errors.Join(failed, err)
 		}
 		if problem != "" {
+			delete(channels, channel.ID)
 			m.log.Warn("incident message did not arrive", "tenant_id", tenant.String(), "incident_id", message.IncidentID,
 				"channel", channel.Name, "type", channel.Spec.Type, "problem", problem)
 		}
@@ -131,10 +132,12 @@ func (m *IncidentMessenger) serve(ctx context.Context, tenant tenancy.ID) error 
 func (m *IncidentMessenger) send(ctx context.Context, tenant tenancy.ID, channel store.NotificationChannel, message store.IncidentMessage) error {
 	ctx, cancel := context.WithTimeout(ctx, incidentMessageTimeout)
 	defer cancel()
-	state := alert.StateFiring
+	news := &alert.IncidentNews{Began: message.Began, BeganAs: message.BeganAs, Told: alert.Severity(message.Told)}
+	state, at := alert.StateFiring, message.Began
 	if message.Ended {
 		state, message.Summary = alert.StateResolved, inThePast.Replace(message.Summary)
+		at, news.Over = *message.Over, *message.Over
 	}
 	return m.notifier.Send(ctx, tenant.String(), channel.Spec, alert.Alert{RuleID: "incident-" + message.IncidentID, RuleName: message.Title,
-		TenantID: tenant.String(), State: state, Severity: alert.Severity(message.Severity), Reason: message.Summary, At: message.At.UTC()})
+		TenantID: tenant.String(), State: state, Severity: alert.Severity(message.Severity), Reason: message.Summary, At: at.UTC(), Incident: news})
 }

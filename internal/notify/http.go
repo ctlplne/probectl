@@ -36,7 +36,9 @@ func (e httpStatusError) Error() string {
 
 // defaultClient is the hardened (certificate-validating) HTTP client a connector
 // uses when none is injected — outbound TLS is never disabled (guardrail 12).
-func defaultClient() Doer { return crypto.HardenedHTTPClient(15 * time.Second) }
+func defaultClient() Doer {
+	return crypto.RememberReceivers(crypto.HardenedHTTPClient(15 * time.Second))
+}
 
 // doJSON sends a JSON body to url and returns the 2xx response body. headers are
 // applied after the defaults (Content-Type/User-Agent), e.g. for provider auth.

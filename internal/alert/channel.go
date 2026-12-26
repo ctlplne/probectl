@@ -51,7 +51,7 @@ type WebhookChannel struct {
 // is tenant-controlled.
 func NewWebhookChannel(url, secret string, client Doer) *WebhookChannel {
 	if client == nil {
-		client = crypto.GuardedHTTPClient(10 * time.Second)
+		client = crypto.RememberReceivers(crypto.GuardedHTTPClient(10 * time.Second))
 	}
 	return &WebhookChannel{url: url, secret: secret, client: client}
 }
@@ -213,8 +213,7 @@ func (s *SMTPSender) send(ctx context.Context, to []string, write func(io.Writer
 	tlsCfg := s.tlsBase.Clone()
 	tlsCfg.ServerName = host
 
-	var d net.Dialer
-	conn, err := d.DialContext(ctx, "tcp", s.addr)
+	conn, err := crypto.DialReceiver(ctx, &net.Dialer{}, "tcp", s.addr)
 	if err != nil {
 		return fmt.Errorf("smtp: dial: %w", err)
 	}

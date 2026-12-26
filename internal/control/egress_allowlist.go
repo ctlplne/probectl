@@ -143,6 +143,10 @@ func AlertInternalClient(pool *pgxpool.Pool, caFile string) func(ctx context.Con
 		if !ds.Covers(u.Hostname()) {
 			return nil, nil
 		}
-		return crypto.GuardedHTTPClientForInternal(10*time.Second, caFile, ds, u.Hostname())
+		client, err := crypto.GuardedHTTPClientForInternal(10*time.Second, caFile, ds, u.Hostname())
+		if err != nil {
+			return nil, err
+		}
+		return crypto.RememberReceivers(client), nil
 	}
 }

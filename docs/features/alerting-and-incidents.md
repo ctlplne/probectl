@@ -82,7 +82,7 @@ Failures with one cause join as well, although their targets differ: the pages, 
 
 No match opens a new [incident](../glossary.md#incident). An incident's severity is the highest severity among its signals. An incident is `open` or `resolved` ([`incident.go`](../../internal/incident/incident.go) lines 75-78). It ends by itself ten minutes after its last alert stopped, or after a day without anything new ([How an incident ends](../incident-evidence.md#how-an-incident-ends)). A lookup that could not resolve a device identity never falls back to a reused private address ([`correlate.go`](../../internal/incident/correlate.go) lines 26-31).
 
-The bus delivers events at least once, and the [BGP](../glossary.md#bgp) analyzer re-runs. So every signal carries a content fingerprint, and a duplicate in the same incident changes nothing ([`correlator.go`](../../internal/incident/correlator.go) lines 738-744).
+The bus delivers events at least once, and the [BGP](../glossary.md#bgp) analyzer re-runs. So every signal carries a content fingerprint, and a duplicate in the same incident changes nothing ([`correlator.go`](../../internal/incident/correlator.go) lines 744-750).
 
 ### The incident room
 

@@ -293,3 +293,19 @@ func TestToSignals(t *testing.T) {
 		t.Error("a clean posture should emit no signals")
 	}
 }
+
+// The title may name an incident and stand in the subject of a mail. "certificate expired on 2026-12-26T04:17:22Z" did
+// not say whose (DPR-1404).
+func TestATitleNamesTheSite(t *testing.T) {
+	for target, want := range map[string]string{
+		"https://shop.corp.test/checkout": "shop.corp.test: certificate expired on 26 December 2026, 04:17 UTC",
+		"https://[2001:db8::5]:8443/":     "2001:db8::5: certificate expired on 26 December 2026, 04:17 UTC",
+		"mail.corp.test:993":              "mail.corp.test:993: certificate expired on 26 December 2026, 04:17 UTC",
+	} {
+		sigs := ToSignals("tenant-a", Posture{Target: target, Leaf: &Certificate{Subject: "CN=shop.corp.test", Issuer: "CN=Corp CA"},
+			Findings: []Finding{{Kind: FindingExpired, Severity: SeverityCritical, Message: "certificate expired on 26 December 2026, 04:17 UTC"}}})
+		if len(sigs) != 1 || sigs[0].Title != want || sigs[0].Summary != "Seen at "+target+", with the certificate CN=shop.corp.test of CN=Corp CA." {
+			t.Errorf("%s: %+v", target, sigs)
+		}
+	}
+}

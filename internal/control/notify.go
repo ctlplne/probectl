@@ -225,7 +225,7 @@ func NotifyHTTPClient(cfg *config.Config) (notify.Doer, error) {
 	if err != nil {
 		return nil, err
 	}
-	return client, nil
+	return crypto.RememberReceivers(client), nil
 }
 
 // NotifyObserver returns an incident observer that pages on-call + opens tickets

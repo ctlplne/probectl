@@ -35,10 +35,22 @@ type Alert struct {
 	At         time.Time
 	// About names the subject for a reader; a webhook payload does not carry it.
 	About About `json:"-"`
+	// Incident is set in a message about an incident, which is not the word of one rule.
+	Incident *IncidentNews `json:"-"`
 	// Internal incident routing only. A wire payload cannot nominate a parent
 	// or supply suppression authority, and channels expose no source references.
 	Dependency              *DependencyDecision `json:"-"`
 	sourceIncidentPublished bool
+}
+
+// IncidentNews is what a message about an incident says beyond what is wrong.
+type IncidentNews struct {
+	Began time.Time
+	Over  time.Time // when it ended
+	// BeganAs is what it was called in the beginning, if that was something else.
+	BeganAs string
+	// Told is the severity in which this channel heard of it before.
+	Told Severity
 }
 
 // WebhookPayloadVersion identifies the outbound webhook schema.

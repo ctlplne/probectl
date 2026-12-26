@@ -250,6 +250,8 @@ func troubleOf(rv ResultView) incident.Trouble {
 	}
 	said := alert.PlainFailure(rv.Error)
 	switch {
+	case rv.Type == "dns" && strings.Contains(said, "no answer in time"): // of the name server, by TCP or in encrypted form
+		return incident.NoAddress
 	case strings.Contains(said, "no name server gave an address"), strings.Contains(said, "the name server"), strings.HasSuffix(said, "does not exist"):
 		return incident.NoAddress
 	case strings.Contains(said, "no answer in time"), strings.Contains(said, "the agent has no way to it"),

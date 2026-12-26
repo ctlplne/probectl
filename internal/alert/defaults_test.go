@@ -67,6 +67,7 @@ func TestDefaultRuleMigrationMatchesThePack(t *testing.T) {
 		}
 		sql += string(raw)
 	}
+	connection := []string{"Packets lost", "Poor calls", "Slower than usual"} // these bring their own for_n
 	for _, r := range DefaultRules() {
 		row := fmt.Sprintf("'%s',", r.Name)
 		i := strings.Index(sql, row)
@@ -74,13 +75,19 @@ func TestDefaultRuleMigrationMatchesThePack(t *testing.T) {
 			t.Fatalf("no migration has the %q row", r.Name)
 		}
 		line := sql[i : i+strings.Index(sql[i:], "\n")]
-		for _, want := range []string{"'" + r.Metric + "'", "'" + string(r.Comparison) + "'", "'" + string(r.Severity) + "'", fmt.Sprintf("%g::double precision", r.Threshold)} {
-			if !strings.Contains(line, want) {
-				t.Fatalf("the migration row for %q has no %s: %s", r.Name, want, line)
+		want := []string{"'" + r.Metric + "'", "'" + string(r.Comparison) + "'", "'" + string(r.Severity) + "'", fmt.Sprintf("%g::double precision", r.Threshold)}
+		if slices.Contains(connection, r.Name) {
+			want = append(want, fmt.Sprintf("double precision, %d, ", r.ForN))
+		} else if r.ForN != 2 {
+			t.Fatalf("migration 0286 hard-codes for_n 2; %q differs", r.Name)
+		}
+		for _, part := range want {
+			if !strings.Contains(line, part) {
+				t.Fatalf("the migration row for %q has no %s: %s", r.Name, part, line)
 			}
 		}
-		if r.ForN != 2 || r.Type != Threshold {
-			t.Fatalf("the migrations hard-code for_n 2 and threshold type; %q differs", r.Name)
+		if r.Type != Threshold {
+			t.Fatalf("the migrations hard-code the threshold type; %q differs", r.Name)
 		}
 	}
 }

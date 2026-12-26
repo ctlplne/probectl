@@ -214,7 +214,7 @@ func TestANewRouteIsToldOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.HasPrefix(ans.RootCause, `Most likely root cause: "edge: send the shop's traffic through provider B" — for the maintenance, recorded for shop.example 12 seconds before. What happened: "`+moved+`"`) {
+	if !strings.HasPrefix(ans.RootCause, `Most likely root cause: "edge: send the shop's traffic through provider B" — for the maintenance, recorded for shop.example 2 minutes before. What happened: "Shop checkout is slow"`) {
 		t.Errorf("the cause: %q", ans.RootCause)
 	}
 	var said []string
@@ -224,5 +224,35 @@ func TestANewRouteIsToldOnce(t *testing.T) {
 	all := strings.Join(said, "\n")
 	if strings.Count(all, moved) != 1 || !strings.Contains(all, "Shop checkout is slow") {
 		t.Errorf("the findings:\n%s", all)
+	}
+}
+
+// A shop was slow for half a minute, nine minutes after one release. Another release came three minutes later, and 77
+// seconds after that its checkout answered with errors. The answer blamed the first one (DPR-1405).
+func TestTheReleaseBeforeTheFailureIsSuspected(t *testing.T) {
+	const id = "0d000000-0000-4000-8000-000000000003"
+	at := func(minute, second int) time.Time { return time.Date(2026, 12, 26, 10, minute, second, 0, time.UTC) }
+	signal := func(n int, kind, severity, title string, when time.Time) Row {
+		return Row{"id": fmt.Sprintf("%s:s%d", id, n), "incident_id": id, "kind": kind, "plane": "network", "severity": severity, "title": title, "occurred_at": when}
+	}
+	release := func(n int, title string, when time.Time) Row {
+		return Row{"id": fmt.Sprintf("ev%d", n), "kind": "change", "plane": "change", "title": title, "target": "shop.example", "occurred_at": when}
+	}
+	ans, err := NewAnalyzer(engineWith(fixtureSource{
+		entities: []Row{
+			{"id": id, "kind": "incident", "plane": "incident", "severity": "critical", "title": "Shop checkout failing: it answered with status 500", "occurred_at": at(14, 26)},
+			signal(1, "alert.firing", "warning", "Shop checkout: Slower than usual", at(9, 26)),
+			signal(2, "alert.resolved", "warning", "Shop checkout recovered (Slower than usual)", at(9, 57)),
+			signal(3, "alert.firing", "critical", "Shop checkout failing: it answered with status 500", at(14, 26)),
+		},
+		events: []Row{release(1, "Shop 4.11: small fixes", at(0, 34)), release(2, "Shop 4.12: new checkout", at(12, 36)), release(3, "Shop 4.11 again", at(27, 53))},
+	})).Analyze(context.Background(), principal("tenant-a", allReadPerms()...), Question{
+		Text: "What is behind this incident?", Subject: map[string]string{"incident_id": id, "target": "shop.example"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := `Most likely root cause: "Shop 4.12: new checkout", recorded for shop.example 1 minute before. ` +
+		`What happened: "Shop checkout failing: it answered with status 500".`; !strings.HasPrefix(ans.RootCause, want) {
+		t.Errorf("the answer is %q, want it to begin with %q", ans.RootCause, want)
 	}
 }

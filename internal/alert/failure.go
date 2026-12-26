@@ -19,6 +19,7 @@ var failures = []struct {
 }{
 	{regexp.MustCompile(`lookup (\S+?)\.?(?: on \S+)?: no such host`), "the name $1 does not exist"},
 	{regexp.MustCompile(`lookup (\S+?)\.?(?: on \S+)?: `), "no name server gave an address for $1"},
+	{regexp.MustCompile(`read udp \S+->(\S+):53: i/o timeout`), "the name server $1 did not answer"},
 	{regexp.MustCompile(`dns rcode NXDOMAIN with \d+ answers`), "the name does not exist"},
 	{regexp.MustCompile(`dns rcode SERVFAIL with \d+ answers`), "the name server could not find out"},
 	{regexp.MustCompile(`dns rcode REFUSED with \d+ answers`), "the name server does not answer this agent"},
@@ -56,6 +57,7 @@ var checks = []struct{ said, look string }{
 	{"the other side cut the connection", "a firewall or a proxy on the way, and the log of the server"},
 	{"this test may not go there", "whether it should: an administrator can allow it for this test"},
 	{"did not answer the call", "whether a firewall on the way lets its UDP port through"},
+	{"the name server", "whether the name server runs, and whether a firewall on the way lets questions through (UDP port 53)"},
 	{"nothing came back from", "whether something there sends the packets back"},
 	{"no answer in time", "whether the target is up, and whether a firewall on the way drops the packets"},
 }

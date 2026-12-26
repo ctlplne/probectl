@@ -7,7 +7,7 @@
 package threat
 
 import (
-	"fmt"
+	"net/url"
 	"strconv"
 	"time"
 
@@ -64,12 +64,29 @@ func ToSignals(tenantID string, p Posture) []incident.Signal {
 			Plane:      "threat",
 			Kind:       "tls." + string(f.Kind),
 			Severity:   incident.Severity(f.Severity),
-			Title:      f.Message,
-			Summary:    fmt.Sprintf("%s: %s", p.Target, f.Message),
+			Title:      siteOf(p.Target) + ": " + f.Message, // it may name an incident, and stand in the subject of a mail
+			Summary:    seenAt(p),
 			Target:     p.Target,
 			Attributes: attrs,
 			OccurredAt: p.ObservedAt,
 		})
 	}
 	return out
+}
+
+// siteOf is the host of a target, as people call the site.
+func siteOf(target string) string {
+	if u, err := url.Parse(target); err == nil && u.Hostname() != "" {
+		return u.Hostname()
+	}
+	return target
+}
+
+// seenAt says where a posture was seen, and which certificate stood there.
+func seenAt(p Posture) string {
+	where := "Seen at " + p.Target
+	if p.Leaf != nil {
+		where += ", with the certificate " + p.Leaf.Subject + " of " + p.Leaf.Issuer
+	}
+	return where + "."
 }

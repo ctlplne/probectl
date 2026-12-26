@@ -440,14 +440,12 @@ func (c *Correlator) homeOf(ctx context.Context, st Store, sig Signal, overrides
 		if !related(inc, sig, c.window) {
 			continue
 		}
-		if measured && inc.Target != sig.Target {
-			over, err := isOver(ctx, st, inc)
-			if err != nil {
-				return nil, "", err
-			}
-			if over {
-				continue
-			}
+		over, err := isOver(ctx, st, inc, sig)
+		if err != nil {
+			return nil, "", err
+		}
+		if over {
+			continue
 		}
 		return inc, "", nil
 	}
@@ -459,10 +457,14 @@ type OverStore interface {
 	Recovered(ctx context.Context, tenant string, incidents ...*Incident) error
 }
 
-// isOver keeps the failure of another test of the same service out of an incident in which everything is well
-// again, and which only waits whether its own trouble comes back. A page that did not exist was hidden in an
-// incident that had begun, and ended, before anybody tested that page (DPR-1365).
-func isOver(ctx context.Context, st Store, inc *Incident) (bool, error) {
+// overGrace is for one trouble that shows itself in turns: first the answers are late, a moment later they are lost.
+const overGrace = time.Minute
+
+// isOver keeps a new trouble out of an incident in which everything is well again, and which only waits whether its
+// own trouble comes back. A page that did not exist was hidden in an incident that had begun, and ended, before
+// anybody tested that page (DPR-1365), and an outage of the name server in that of a line that had been well for
+// eleven minutes (DPR-1400).
+func isOver(ctx context.Context, st Store, inc *Incident, sig Signal) (bool, error) {
 	store, ok := st.(OverStore)
 	if !ok {
 		return false, nil
@@ -470,7 +472,11 @@ func isOver(ctx context.Context, st Store, inc *Incident) (bool, error) {
 	if err := store.Recovered(ctx, inc.TenantID, inc); err != nil {
 		return false, fmt.Errorf("incident: ask whether an incident is over: %w", err)
 	}
-	return inc.RecoveredAt != nil, nil
+	if inc.RecoveredAt == nil {
+		return false, nil
+	}
+	otherTest := sig.Measurement() != "" && inc.Target != sig.Target
+	return otherTest || sig.OccurredAt.Sub(*inc.RecoveredAt) > overGrace, nil
 }
 
 // endWithStore adds the end of an alert to the incident that holds the alert. Without one
@@ -748,7 +754,12 @@ func (m *MemoryStore) AppendSignal(_ context.Context, tenant, incidentID string,
 	m.seen[incidentID][fp] = struct{}{}
 	inc.Signals = append(inc.Signals, sig)
 	inc.SignalCount++
-	inc.Severity = Max(inc.Severity, sig.Severity)
+	if worst := Max(inc.Severity, sig.Severity); worst != inc.Severity {
+		inc.Severity = worst
+		if inc.Cause == nil {
+			inc.Title = sig.Title
+		}
+	}
 	if sig.OccurredAt.After(inc.LastSeenAt) {
 		inc.LastSeenAt = sig.OccurredAt
 	}

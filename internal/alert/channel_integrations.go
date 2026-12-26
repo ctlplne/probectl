@@ -55,6 +55,14 @@ func alertLines(ctx context.Context, a Alert, mark string) []string {
 	if a.About.Agent != "" {
 		where += ", measured by " + a.About.Agent
 	}
+	if news := a.Incident; news != nil && !news.Over.IsZero() {
+		where += ", over since " + clock(news.Over) + " after " + howLong(news.Over.Sub(news.Began))
+	} else if news != nil && news.Told != "" {
+		where += ", worse than before: it began at " + clock(news.Began)
+		if news.BeganAs != a.RuleName {
+			where += " as \"" + news.BeganAs + "\""
+		}
+	}
 	lines := []string{icon + " " + mark + headline(a) + mark, where}
 	if a.About.Link != "" {
 		lines = append(lines, a.About.Link)
@@ -76,7 +84,7 @@ func alertTarget(a Alert) string {
 }
 
 // alertDedupKey is stable for one rule and one series, so a resolve closes
-// exactly the page or alert its firing opened.
+// exactly the page or alert its firing opened. An incident has one for each severity that a pager heard of.
 func alertDedupKey(a Alert) string {
 	keys := make([]string, 0, len(a.Labels))
 	for k := range a.Labels {
@@ -85,6 +93,15 @@ func alertDedupKey(a Alert) string {
 	sort.Strings(keys)
 	var b strings.Builder
 	b.WriteString(a.RuleID)
+	if a.Incident != nil {
+		told := a.Severity
+		if a.State == StateResolved {
+			told = a.Incident.Told // empty for one that a pager heard of before v0.7.15
+		}
+		if told != "" {
+			b.WriteString("\x00severity=" + string(told))
+		}
+	}
 	for _, k := range keys {
 		b.WriteString("\x00" + k + "=" + a.Labels[k])
 	}
@@ -103,7 +120,7 @@ type integrationChannel struct {
 // A nil client uses the SSRF-guarded HTTPS client.
 func NewIntegrationChannel(kind, url, secret string, client Doer) (Channel, error) {
 	if client == nil {
-		client = crypto.GuardedHTTPClient(10 * time.Second)
+		client = crypto.RememberReceivers(crypto.GuardedHTTPClient(10 * time.Second))
 	}
 	switch kind {
 	case ChannelPagerDuty:
@@ -125,6 +142,19 @@ func NewIntegrationChannel(kind, url, secret string, client Doer) (Channel, erro
 func (c *integrationChannel) Type() string { return c.kind }
 
 func (c *integrationChannel) Notify(ctx context.Context, a Alert) error {
+	pager := c.kind == ChannelPagerDuty || c.kind == ChannelOpsgenie
+	if pager && a.Incident != nil && a.Incident.Told != "" && a.State == StateFiring {
+		// A pager does not ring again for something that it knows. So what it knows ends, and something worse begins.
+		milder := a
+		milder.State = StateResolved
+		if err := c.send(ctx, milder); err != nil {
+			return err
+		}
+	}
+	return c.send(ctx, a)
+}
+
+func (c *integrationChannel) send(ctx context.Context, a Alert) error {
 	switch c.kind {
 	case ChannelSlack:
 		return c.post(ctx, c.url, nil, slackMessage(ctx, a))

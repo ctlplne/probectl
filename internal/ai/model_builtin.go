@@ -182,9 +182,10 @@ func (BuiltinModel) Synthesize(_ context.Context, in SynthesisInput) (Synthesis,
 }
 
 // incidentSynthesis answers a question about one incident: its likeliest cause, and what happened.
-// What happened is the incident's own signal that people notice, on its shallowest plane. A cause
-// lies deeper, as a deployment or a hijacked route lies deeper than the test that fails: it is
-// another signal of the incident, or something recorded before the incident began. Without one the
+// What happened is the incident's own signal that people notice: the worst on its shallowest plane, and
+// the first of those. A page that was slow for a moment is not what happened when it answered with errors
+// five minutes later. A cause lies deeper, as a deployment or a hijacked route lies deeper than the test
+// that fails: it is another signal of the incident, or something recorded before that. Without one the
 // answer says so, instead of calling the incident its own cause. It is not ok when no signal of
 // the incident in the evidence shows a fault.
 func incidentSynthesis(incidentID string, ranked []Evidence, alone bool) (Synthesis, bool) {
@@ -198,8 +199,7 @@ func incidentSynthesis(incidentID string, ranked []Evidence, alone bool) (Synthe
 		if !own(e) || !faultCandidate(e) {
 			continue
 		}
-		if noticed < 0 || planeCauseWeight(e.Plane) < planeCauseWeight(ranked[noticed].Plane) ||
-			e.Plane == ranked[noticed].Plane && e.OccurredAt.Before(ranked[noticed].OccurredAt) {
+		if noticed < 0 || noticedBefore(e, ranked[noticed]) {
 			noticed = i
 		}
 		if began.IsZero() || e.OccurredAt.Before(began) {
@@ -212,7 +212,7 @@ func incidentSynthesis(incidentID string, ranked []Evidence, alone bool) (Synthe
 	seen := ranked[noticed]
 	cause := slices.IndexFunc(ranked, func(e Evidence) bool { // the first is the likeliest
 		return faultCandidate(e) && e.Fields["kind"] != "incident" && planeCauseWeight(e.Plane) > planeCauseWeight(seen.Plane) &&
-			(own(e) || !e.OccurredAt.After(began))
+			(own(e) || !e.OccurredAt.After(seen.OccurredAt))
 	})
 	var out Synthesis
 	planes := map[string]bool{strings.ToLower(seen.Plane): true}
@@ -234,7 +234,7 @@ func incidentSynthesis(incidentID string, ranked []Evidence, alone bool) (Synthe
 		likeliest := ranked[cause]
 		out.RootCause = "Most likely root cause: " + describe(likeliest)
 		if !own(likeliest) {
-			out.RootCause += whySuspected(likeliest, began)
+			out.RootCause += whySuspected(likeliest, seen.OccurredAt)
 		}
 		out.RootCause += ". " + happened
 		out.RootCauseCitations = []Citation{{EvidenceID: likeliest.ID}}
@@ -271,6 +271,17 @@ func incidentSynthesis(incidentID string, ranked []Evidence, alone bool) (Synthe
 		out.RootCause += silenceSentence(out.Silent)
 	}
 	return out, true
+}
+
+// noticedBefore says which of two signals of an incident people notice.
+func noticedBefore(e, other Evidence) bool {
+	if e.Plane != other.Plane {
+		return planeCauseWeight(e.Plane) < planeCauseWeight(other.Plane)
+	}
+	if worse := severityWeight(e.Severity) - severityWeight(other.Severity); worse != 0 {
+		return worse > 0
+	}
+	return e.OccurredAt.Before(other.OccurredAt)
 }
 
 // whenMeasured says how a measurement lies to an incident. "At that time" stood beside a good answer that another
@@ -323,13 +334,13 @@ func commonCauseSynthesis(incidentID string, evidence []Evidence) (Synthesis, bo
 }
 
 // whySuspected says what links a signal from outside an incident to it, so that a reader can judge
-// the suspicion: what the signal is about, and how long before the incident it was recorded.
-func whySuspected(e Evidence, began time.Time) string {
+// the suspicion: what the signal is about, and how long before the trouble it was recorded.
+func whySuspected(e Evidence, trouble time.Time) string {
 	why := ", recorded"
 	if target, _ := e.Fields["target"].(string); onNetwork(target) {
 		why += " for " + target
 	}
-	if long := lasting(began.Sub(e.OccurredAt)); long != "" && !e.OccurredAt.IsZero() {
+	if long := lasting(trouble.Sub(e.OccurredAt)); long != "" && !e.OccurredAt.IsZero() {
 		return why + " " + long + " before"
 	}
 	return why + " right before"

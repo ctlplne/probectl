@@ -80,7 +80,8 @@ func DefaultRules() []Rule {
 		},
 		{
 			Name: "Slower than usual", Enabled: true, Metric: AddedDelayMetric,
-			Type: Threshold, Comparison: GTE, Threshold: SlowerMillis, ForN: 2, Severity: SeverityWarning,
+			// A delay that is gone after a minute is no reason to look (DPR-1401).
+			Type: Threshold, Comparison: GTE, Threshold: SlowerMillis, ForN: 5, Severity: SeverityWarning,
 		},
 	}
 }

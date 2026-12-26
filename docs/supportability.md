@@ -285,7 +285,7 @@ The agent also exports `probectl_agent_bmp_unsupported_updates_total` and six `p
 
 ### Alerts that ship
 
-Alert rules ship in two [Helm](glossary.md#helm) charts as `PrometheusRule` objects, a resource of the Prometheus Operator (a [Kubernetes](glossary.md#kubernetes) add-on that manages Prometheus). Both are off in each chart's `values.yaml` and need the Operator's custom resource definitions. The control-plane chart's strict profile turns its rule on ([`values-strict.yaml`](../deploy/helm/probectl/values-strict.yaml) lines 121-122), and `scripts/check_helm_hardening.sh` line 751 requires it there.
+Alert rules ship in two [Helm](glossary.md#helm) charts as `PrometheusRule` objects, a resource of the Prometheus Operator (a [Kubernetes](glossary.md#kubernetes) add-on that manages Prometheus). Both are off in each chart's `values.yaml` and need the Operator's custom resource definitions. The control-plane chart's strict profile turns its rule on ([`values-strict.yaml`](../deploy/helm/probectl/values-strict.yaml) lines 121-122), and `scripts/check_helm_hardening.sh` line 765 requires it there.
 
 | Chart | Switch | Rules |
 | --- | --- | --- |

@@ -65,7 +65,7 @@ Four terms recur below. A **siloed** or **hybrid** tenant keeps its data in its 
 
 **Who this affects:** you have a notification channel that asks for incidents, or a script that reads incidents.
 
-**What changed:** such a channel stayed silent about an incident that only alert rules had raised, although the default rules have no channel of their own. Now it hears of each one, unless a rule already told this same channel, and it gets the cause in words. An incident waits ten minutes whether its trouble comes back before it ends. During that time the API returns `recovered_at`, the time since when everything in it is well. `probectl ai ask "a question"` now also takes a question in plain words and prints the answer as text.
+**What changed:** such a channel stayed silent about an incident that only alert rules had raised, although the default rules have no channel of their own. Now it hears of each one, unless a rule already told this same channel, and it gets the cause in words. It hears again when an incident gets worse, such as a slow page that begins to fail, and a message that did not arrive is tried for about a day instead of a quarter of an hour. The last message begins with "Over:" and says since when. An incident waits ten minutes whether its trouble comes back before it ends. During that time the API returns `recovered_at`, the time since when everything in it is well. `probectl ai ask "a question"` now also takes a question in plain words and prints the answer as text.
 
 **Before the upgrade:** expect more messages. If a channel should hear of rules only, set its incidents to **none** ([Channels](alerting.md#channels)).
 

@@ -82,41 +82,61 @@ type CauseStore interface {
 // the one that holds the same alert already, the one with a cause that explains this signal too, or
 // the one whose signals are all explained by the cause of this one.
 func (c *Correlator) sameTrouble(ctx context.Context, st Store, open []*Incident, sig Signal, overrides []CorrelationOverride) (*Incident, string, error) {
-	first := func(from []*Incident, also func(*Incident) bool) *Incident {
+	first := func(from []*Incident, also func(*Incident) (bool, error)) (*Incident, error) {
 		for _, inc := range from {
-			if !excludedByOverride(inc.ID, overrides) && also(inc) {
-				return inc
+			if excludedByOverride(inc.ID, overrides) {
+				continue
+			}
+			if fits, err := also(inc); err != nil || fits {
+				return inc, err
 			}
 		}
-		return nil
+		return nil, nil
 	}
-	recent := func(inc *Incident) bool {
-		return withinWindow(sig.OccurredAt, inc.StartedAt, inc.LastSeenAt, c.window)
+	recent := func(inc *Incident) (bool, error) {
+		return withinWindow(sig.OccurredAt, inc.StartedAt, inc.LastSeenAt, c.window), nil
+	}
+	// goingOn is a recent one in which something is still wrong.
+	goingOn := func(inc *Incident) (bool, error) {
+		if fits, _ := recent(inc); !fits {
+			return false, nil
+		}
+		over, err := isOver(ctx, st, inc, sig)
+		return !over, err
 	}
 	if holding, ok := st.(RecoveryStore); ok && sig.Attributes["rule_id"] != "" {
 		held, err := holding.OpenIncidentsHolding(ctx, sig.TenantID, sig)
 		if err != nil {
 			return nil, "", fmt.Errorf("incident: find the incident of an alert that fires again: %w", err)
 		}
-		if inc := first(held, recent); inc != nil {
+		if inc, _ := first(held, recent); inc != nil {
 			return inc, "same_alert_again", nil
 		}
 	}
 	// An incident with a cause is open for as long as its alerts last, so its age does not matter
 	// while the cause still holds. When most of it is over, what is left still belongs to it.
-	if inc := first(open, func(inc *Incident) bool {
-		return inc.Cause != nil && (slices.Contains(sig.Fits, inc.Cause.ID()) ||
-			recent(inc) && slices.Contains(sig.Touches, inc.Cause.ID()))
-	}); inc != nil {
-		return inc, "same_cause", nil
+	inc, err := first(open, func(inc *Incident) (bool, error) {
+		if inc.Cause == nil {
+			return false, nil
+		}
+		if slices.Contains(sig.Fits, inc.Cause.ID()) {
+			return true, nil
+		}
+		if !slices.Contains(sig.Touches, inc.Cause.ID()) {
+			return false, nil
+		}
+		return goingOn(inc)
+	})
+	if err != nil || inc != nil {
+		return inc, "same_cause", err
 	}
 	if causes, ok := st.(CauseStore); ok && sig.Cause != nil {
 		explained, err := causes.OpenIncidentsExplained(ctx, sig.TenantID, sig.Cause.Explains)
 		if err != nil {
 			return nil, "", fmt.Errorf("incident: find what a cause explains: %w", err)
 		}
-		if inc := first(explained, recent); inc != nil {
-			return inc, "within_window_and_same_cause", nil
+		if inc, err := first(explained, goingOn); err != nil || inc != nil {
+			return inc, "within_window_and_same_cause", err
 		}
 	}
 	return nil, "", nil

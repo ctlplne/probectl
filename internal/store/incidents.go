@@ -589,10 +589,11 @@ func (Incidents) AppendSignal(ctx context.Context, s tenancy.Scope, incidentID s
 		   last_seen_at  = GREATEST(last_seen_at, $2),
 		   started_at    = LEAST(started_at, $2),
 		   severity      = CASE WHEN $3 > severity_rank THEN $4 ELSE severity END,
+		   title         = CASE WHEN $3 > severity_rank AND cause_key = '' THEN $5 ELSE title END,
 		   severity_rank = GREATEST(severity_rank, $3)
 		 WHERE id = $1
 		 RETURNING `+incidentCols,
-		incidentID, sig.OccurredAt, incident.SeverityRank(sig.Severity), string(sig.Severity)), &inc)
+		incidentID, sig.OccurredAt, incident.SeverityRank(sig.Severity), string(sig.Severity), sig.Title), &inc)
 	if err != nil {
 		return nil, notFound("incident", err)
 	}

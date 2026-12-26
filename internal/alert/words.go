@@ -12,6 +12,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -166,6 +167,9 @@ func Sentence(a Alert) string {
 
 // headline says in one line what happened to what.
 func headline(a Alert) string {
+	if a.Incident != nil {
+		return incidentHeadline(a)
+	}
 	if line := Sentence(a); line != "" {
 		if a.About.Detail != "" && a.State == StateFiring {
 			line += ": " + a.About.Detail
@@ -186,6 +190,39 @@ func headline(a Alert) string {
 	return line
 }
 
+// incidentHeadline is the title of an incident, and what its cause or its worst signal says beyond that.
+func incidentHeadline(a Alert) string {
+	line := a.RuleName
+	if a.State == StateResolved {
+		line = "Over: " + line
+	}
+	if a.Reason != "" && !strings.Contains(strings.ToLower(line), strings.ToLower(strings.TrimSuffix(a.Reason, "."))) {
+		line += ": " + a.Reason
+	}
+	return line
+}
+
+// clock is a time as a message writes it.
+func clock(at time.Time) string { return at.UTC().Format("2 January 2006, 15:04:05 MST") }
+
+// howLong is a duration in the two units that matter.
+func howLong(d time.Duration) string {
+	d = d.Round(time.Second)
+	hours, minutes, seconds := int(d.Hours()), int(d.Minutes())%60, int(d.Seconds())%60
+	switch {
+	case hours >= 48:
+		return fmt.Sprintf("%d days and %d hours", hours/24, hours%24)
+	case hours > 0:
+		return counted(float64(hours), "hour") + " and " + counted(float64(minutes), "minute")
+	case minutes >= 5:
+		return counted(float64(minutes), "minute")
+	case minutes > 0:
+		return counted(float64(minutes), "minute") + " and " + counted(float64(seconds), "second")
+	default:
+		return counted(float64(seconds), "second")
+	}
+}
+
 // facts are the lines under a headline.
 func facts(a Alert) []MessageLine {
 	var out []MessageLine
@@ -194,6 +231,18 @@ func facts(a Alert) []MessageLine {
 			out = append(out, MessageLine{Text: name, Value: value})
 		}
 	}
+	if news := a.Incident; news != nil {
+		add("Severity", string(a.Severity))
+		add("Began", clock(news.Began))
+		if news.BeganAs != a.RuleName {
+			add("Began as", news.BeganAs)
+		}
+		if !news.Over.IsZero() {
+			add("Over since", clock(news.Over))
+			add("Lasted", howLong(news.Over.Sub(news.Began)))
+		}
+		return out
+	}
 	add("Address", a.About.Target)
 	add("Measured by", a.About.Agent)
 	if Sentence(a) != "" { // otherwise the headline starts with the rule's name
@@ -201,7 +250,7 @@ func facts(a Alert) []MessageLine {
 	}
 	add("Severity", string(a.Severity))
 	if !a.At.IsZero() {
-		add("When", a.At.UTC().Format("2 January 2006, 15:04:05 MST"))
+		add("When", clock(a.At))
 	}
 	return out
 }

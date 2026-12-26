@@ -387,7 +387,7 @@ helm upgrade probectl deploy/helm/probectl --reuse-values \
 ```
 
 When `control.otlp.enabled` is true, the chart does four things
-(`templates/_helpers.tpl:137-147`, `configmap.yaml:217-234`, `service.yaml:58-85`,
+(`templates/_helpers.tpl:137-147`, `configmap.yaml:220-237`, `service.yaml:58-85`,
 `networkpolicy.yaml:76-93`):
 
 - It sets the receiver's addresses and the TLS file paths. The port numbers and

@@ -22,6 +22,7 @@ type phaseTimer struct {
 	dnsStart, connStart, tlsStart time.Time
 	dns, connect, tlsHS, ttfb     time.Duration
 	peerAddr                      string
+	unresolved                    string // the name that is being looked up, or that got no address
 }
 
 // ClientTrace callbacks can finish after a canceled request returns. Protect
@@ -29,16 +30,20 @@ type phaseTimer struct {
 // callbacks (docs/guardrails.md G7-12).
 func (t *phaseTimer) clientTrace(start time.Time) *httptrace.ClientTrace {
 	return &httptrace.ClientTrace{
-		DNSStart: func(httptrace.DNSStartInfo) {
+		DNSStart: func(info httptrace.DNSStartInfo) {
 			t.mu.Lock()
 			defer t.mu.Unlock()
+			t.unresolved = info.Host
 			if t.dnsStart.IsZero() {
 				t.dnsStart = time.Now()
 			}
 		},
-		DNSDone: func(httptrace.DNSDoneInfo) {
+		DNSDone: func(info httptrace.DNSDoneInfo) {
 			t.mu.Lock()
 			defer t.mu.Unlock()
+			if info.Err == nil {
+				t.unresolved = ""
+			}
 			if t.dns == 0 && !t.dnsStart.IsZero() {
 				t.dns = time.Since(t.dnsStart)
 			}
@@ -87,6 +92,14 @@ func (t *phaseTimer) clientTrace(start time.Time) *httptrace.ClientTrace {
 			}
 		},
 	}
+}
+
+// timedOutLookingUp names the host whose lookup had no answer when the time was up. The error of the request says so
+// or not, by which of the two clocks ran out first.
+func (t *phaseTimer) timedOutLookingUp() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.unresolved
 }
 
 func (t *phaseTimer) clearPeer() {

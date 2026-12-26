@@ -262,6 +262,9 @@ func (c *httpCanary) Run(ctx context.Context) (Result, error) {
 		res.Duration = time.Since(start)
 		res.Success = false
 		res.Error = err.Error()
+		if host := tm.timedOutLookingUp(); host != "" && isTimeout(err) {
+			res.Error = "dial tcp: lookup " + host + ": i/o timeout"
+		}
 		if callerErr := ctx.Err(); callerErr != nil {
 			res.CallerCanceled = errors.Is(err, callerErr)
 		}

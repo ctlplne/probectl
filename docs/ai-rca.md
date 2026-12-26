@@ -290,7 +290,7 @@ publication ([`rca.go`](../internal/ai/rca.go) lines 296-332):
    (`alert.resolved`) or passing probe readings is context, not a fault, so it
    gets this answer too, plus cited findings that describe what was seen
    ([`rca.go`](../internal/ai/rca.go) lines 298-332 and 440-451;
-   [`model_builtin.go`](../internal/ai/model_builtin.go) lines 466-500).
+   [`model_builtin.go`](../internal/ai/model_builtin.go) lines 477-511).
 
 The check proves that a claim points at real evidence and shares words with it.
 It does not guarantee that the root cause is true: it "cannot prove semantic
@@ -424,7 +424,7 @@ Four facts are specific to RCA:
   ([`ai_sources.go`](../internal/control/ai_sources.go) lines 45 and 150-157).
 - **Topology is context, never a cause by itself.** When it is the only evidence,
   the answer is "insufficient evidence" with the topology listed as cited findings
-  ([`model_builtin.go`](../internal/ai/model_builtin.go) lines 466-500).
+  ([`model_builtin.go`](../internal/ai/model_builtin.go) lines 477-511).
 
 ## Model adapters
 
@@ -477,10 +477,11 @@ and 169-182):
 
 **A question about one incident** is answered from the incident first
 (`incidentSynthesis` in [`model_builtin.go`](../internal/ai/model_builtin.go)).
-*What happened* is the incident's own signal on its shallowest plane, the one that
-people notice. The *most likely root cause* is a signal on a deeper plane: another
-signal of the same incident, or something recorded before the incident began, such
-as a deployment. When there is none, the answer says that nothing recorded before
+*What happened* is the incident's own signal that people notice: the worst on its
+shallowest plane. The *most likely root cause* is a signal on a deeper plane: another
+signal of the same incident, or something recorded before that, such
+as a deployment. A release that came after a first slow answer and before the
+failure is a suspect for the failure. When there is none, the answer says that nothing recorded before
 it explains it, instead of calling the incident its own cause.
 
 | Plane label | Plane weight |
@@ -501,7 +502,7 @@ is usually a *cause*.
 Confidence follows two facts: whether the top signal is **strong** (plane weight
 of at least 5 and severity weight of at least 2) and how many distinct planes
 corroborate it ([`model_builtin.go`](../internal/ai/model_builtin.go) lines
-542-559):
+553-570):
 
 | Top signal | Distinct planes | Confidence |
 | --- | --- | --- |
