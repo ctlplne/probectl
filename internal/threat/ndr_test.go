@@ -183,6 +183,39 @@ func TestAnswersOfAPeriodicServiceAreNoBeacon(t *testing.T) {
 	}
 }
 
+// A router's session to the product's own listener stays open for weeks, and flow records tell of it once a minute. It was
+// reported as a callback (DPR-1394), as every long connection was: a login, a database, a tunnel.
+func TestAConnectionThatStaysOpenIsNoBeacon(t *testing.T) {
+	listed := opendata.NewIOCStore()
+	listed.Load([]opendata.IOC{{Type: opendata.IOCTypeIP, Value: "203.0.113.66",
+		Source: "feodo_tracker", Category: opendata.CategoryBotnetC2, Confidence: 90, License: "abuse.ch CC0"}})
+	same := func(int) uint16 { return 50123 }
+	for _, c := range []struct {
+		name, dst, transport string
+		srcPort              func(call int) uint16
+		fires                bool
+	}{
+		{"one TCP connection", "203.0.113.9", "tcp", same, false},
+		{"two that stay open side by side", "203.0.113.9", "tcp", func(i int) uint16 { return 50123 + uint16(i%2) }, false},
+		{"a new TCP connection each time", "203.0.113.9", "tcp", func(i int) uint16 { return 50123 + uint16(i) }, true},
+		{"UDP knows no connections, and a callback may keep its port", "203.0.113.9", "udp", same, true},
+		{"the transport is not known", "203.0.113.9", "", same, true},
+		{"the source port is not known", "203.0.113.9", "tcp", func(int) uint16 { return 0 }, true},
+		{"one TCP connection to a destination on a threat list", "203.0.113.66", "tcp", same, true},
+	} {
+		engine, fired := testEngine(t, listed, nil), false
+		for i := range 40 {
+			for _, s := range engine.ObserveFlow("t1", FlowObservation{Src: "10.20.0.1", SrcPort: c.srcPort(i), Dst: c.dst, DstPort: 1179, Transport: c.transport,
+				Bytes: 71, At: t0.Add(time.Duration(i) * time.Minute)}) {
+				fired = fired || s.Kind == "ndr.beaconing"
+			}
+		}
+		if fired != c.fires {
+			t.Errorf("%s: reported %v, want %v", c.name, fired, c.fires)
+		}
+	}
+}
+
 func TestBeaconingDetectionAndIntelBoost(t *testing.T) {
 	intel := opendata.NewIOCStore()
 	intel.Load([]opendata.IOC{{Type: opendata.IOCTypeIP, Value: "203.0.113.66",

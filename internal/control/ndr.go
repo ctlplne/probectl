@@ -300,13 +300,14 @@ func (cs *NDRConsumer) handleFlowBatchLane(ctx context.Context, msg bus.Message,
 			at = time.Unix(0, f.GetObservedAtUnixNano())
 		}
 		sigs := cs.engine.ObserveFlow(tenant, threat.FlowObservation{
-			Src:     f.GetSourceAddress(),
-			SrcPort: uint16(f.GetSourcePort()),
-			Dst:     f.GetDestinationAddress(),
-			DstPort: uint16(f.GetDestinationPort()),
-			DstASN:  f.GetDestinationAsn(),
-			Bytes:   scaledFlowBytes(f),
-			At:      at,
+			Src:       f.GetSourceAddress(),
+			SrcPort:   uint16(f.GetSourcePort()),
+			Dst:       f.GetDestinationAddress(),
+			DstPort:   uint16(f.GetDestinationPort()),
+			Transport: f.GetNetworkTransport(),
+			DstASN:    f.GetDestinationAsn(),
+			Bytes:     scaledFlowBytes(f),
+			At:        at,
 		})
 		cs.export(ctx, sigs)
 	}
@@ -355,12 +356,13 @@ func (cs *NDRConsumer) handleEBPFBatchLane(ctx context.Context, msg bus.Message,
 			continue
 		}
 		sigs := cs.engine.ObserveFlow(tenant, threat.FlowObservation{
-			Src:     f.GetSourceAddress(),
-			SrcPort: uint16(f.GetSourcePort()),
-			Dst:     f.GetDestinationAddress(),
-			DstPort: uint16(f.GetDestinationPort()),
-			Bytes:   f.GetBytes(), // eBPF observes every packet (unsampled): raw bytes are already true volume
-			At:      time.Unix(0, f.GetObservedAtUnixNano()),
+			Src:       f.GetSourceAddress(),
+			SrcPort:   uint16(f.GetSourcePort()),
+			Dst:       f.GetDestinationAddress(),
+			DstPort:   uint16(f.GetDestinationPort()),
+			Transport: f.GetNetworkTransport(),
+			Bytes:     f.GetBytes(), // eBPF observes every packet (unsampled): raw bytes are already true volume
+			At:        time.Unix(0, f.GetObservedAtUnixNano()),
 		})
 		cs.export(ctx, sigs)
 	}

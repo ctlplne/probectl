@@ -85,13 +85,14 @@ type DNSFeatures struct {
 // FlowObservation is one normalized flow/edge sample: from a flow record
 // (S38) or an eBPF flow (S20). DstASN may be zero (unenriched).
 type FlowObservation struct {
-	Src     string
-	SrcPort uint16 // 0 when it is not known
-	Dst     string
-	DstPort uint16
-	DstASN  uint32
-	Bytes   uint64
-	At      time.Time
+	Src       string
+	SrcPort   uint16 // 0 when it is not known
+	Dst       string
+	DstPort   uint16
+	Transport string // "tcp", "udp" or a number; empty when it is not known
+	DstASN    uint32
+	Bytes     uint64
+	At        time.Time
 }
 
 // Engine evaluates the rule set over observations and emits threat-plane
@@ -177,6 +178,23 @@ type exfilEntry struct {
 type beaconState struct {
 	arrivals []time.Time // ring, newest last (cap beaconRing)
 	touched  time.Time
+	from     []uint16 // the source ports of the latest TCP connections, newest last (cap beaconRing)
+}
+
+// goesOn says whether an observation is about a TCP connection that was seen before. A router reports one that stays
+// open by its own clock, once a minute, and keepalives come by the clock, too. Only a new connection says that somebody
+// called again.
+func (st *beaconState) goesOn(obs FlowObservation) bool {
+	if obs.Transport != "tcp" || obs.SrcPort == 0 {
+		return false
+	}
+	if slices.Contains(st.from, obs.SrcPort) {
+		return true
+	}
+	if st.from = append(st.from, obs.SrcPort); len(st.from) > beaconRing {
+		st.from = st.from[len(st.from)-beaconRing:]
+	}
+	return false
 }
 
 type ewmaState struct {
@@ -504,6 +522,9 @@ func (e *Engine) observeBeacon(tenant string, ts *tenantState, obs FlowObservati
 			evictStalest(ts.beacon, e.entityCap(KindBeaconing), func(v *beaconState) time.Time { return v.touched })
 		}
 		st.touched = obs.At
+		if intel == nil && st.goesOn(obs) {
+			continue
+		}
 		st.arrivals = append(st.arrivals, obs.At)
 		if len(st.arrivals) > beaconRing {
 			st.arrivals = st.arrivals[len(st.arrivals)-beaconRing:]
