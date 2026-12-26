@@ -556,6 +556,7 @@ const BGP_EVENT_KINDS: Record<string, MessageKey> = {
   'bgp.path_change': 'planes.bgp.events.kind.pathChange',
   'bgp.neighbor_down': 'planes.bgp.events.kind.neighborDown',
   'bgp.feed_lost': 'planes.bgp.events.kind.feedLost',
+  'bgp.origins_old': 'planes.bgp.events.kind.originsOld',
 }
 
 const BGP_RPKI_STATUS: Record<string, MessageKey> = {

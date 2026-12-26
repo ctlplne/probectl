@@ -673,6 +673,7 @@ export const ar: Partial<Catalog> = {
   'planes.bgp.events.kind.partial': 'تراها شبكات قليلة',
   'planes.bgp.events.kind.pathChange': 'مسار آخر',
   'planes.bgp.events.kind.neighborDown': 'انقطعت الجلسة',
+  'planes.bgp.events.kind.originsOld': 'مصادر موقّعة قديمة جدًا',
   'planes.bgp.events.kind.feedLost': 'جهاز التوجيه صامت',
   'planes.bgp.events.column.now': 'الآن',
   'planes.bgp.events.going': 'ما زال كذلك',

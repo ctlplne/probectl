@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -27,7 +28,7 @@ const (
 )
 
 // Run looks after what no message of a router tells: that it fell silent, that a neighbor stays down, and that the
-// signed route origins have changed. One replica does this at a time.
+// signed route origins have changed or are too old. One replica does this at a time.
 func (w *RouterWatch) Run(ctx context.Context) error {
 	ticker := time.NewTicker(routerWatchEvery)
 	defer ticker.Stop()
@@ -58,7 +59,11 @@ func (w *RouterWatch) round(ctx context.Context, again bool) error {
 		if tenant.Status != "active" {
 			continue
 		}
-		if err := w.lookAfter(ctx, tenancy.ID(tenant.ID), again); err != nil {
+		err := w.lookAfter(ctx, tenancy.ID(tenant.ID), again)
+		if again {
+			err = errors.Join(err, w.lookAtList(ctx, tenancy.ID(tenant.ID)))
+		}
+		if err != nil {
 			failed = errors.Join(failed, fmt.Errorf("tenant %s: %w", tenant.ID, err))
 		}
 	}
@@ -94,6 +99,57 @@ func (w *RouterWatch) lookAfter(ctx context.Context, tenant tenancy.ID, again bo
 	if again {
 		return w.Look(ctx, tenant, "")
 	}
+	return nil
+}
+
+const (
+	listFinding = "signed_origins"
+	listMadeAt  = "probectl.bgp.list_made_at"
+)
+
+// lookAtList tells whoever watches for invalid routes that the list of signed route origins is too old, once for each
+// such list. Nothing is compared meanwhile, and that would look like good news.
+func (w *RouterWatch) lookAtList(ctx context.Context, tenant tenancy.ID) error {
+	list := w.rpki()
+	if !list.Enabled || list.ObservedAt.IsZero() {
+		return nil
+	}
+	made := list.ObservedAt.UTC()
+	var told []toldIncident
+	err := w.inTenant(ctx, tenant, func(ctx context.Context, sc tenancy.Scope) error {
+		told = nil
+		if err := tenancy.AcquireTenantWriteLease(ctx, sc); err != nil {
+			return err
+		}
+		signal := incident.Signal{TenantID: tenant.String(), Plane: "bgp", Target: "signed route origins", OccurredAt: w.now().UTC(),
+			Attributes: map[string]string{incident.FindingAttribute: listFinding, listMadeAt: made.Format(time.RFC3339)}}
+		if list.Current {
+			open, err := (store.Incidents{}).UnendedFindings(ctx, sc, incident.FindingAttribute, listFinding)
+			if err != nil || len(open) == 0 {
+				return err
+			}
+			signal.Kind, signal.Severity, signal.Ends = "bgp.over", incident.SeverityInfo, true
+			signal.Title, signal.Summary = "The list of signed route origins is current again", "Routes are compared with it."
+		} else {
+			monitors, err := (store.BGPVisibility{}).ListMonitors(ctx, sc)
+			if err != nil || !slices.ContainsFunc(monitors, func(m store.BGPVisibilityMonitor) bool { return m.AlertOnRPKIInvalid }) {
+				return err
+			}
+			if known, err := (store.Incidents{}).HasSignal(ctx, sc, listMadeAt, made.Format(time.RFC3339)); err != nil || known {
+				return err
+			}
+			signal.Kind, signal.Severity = "bgp.origins_old", incident.SeverityWarning
+			signal.Title = "The list of signed route origins is too old"
+			signal.Summary = "It was made " + made.Format("2 January, 15:04 MST") + ". Until a newer one is there, nobody hears of a route that breaks its signed origin."
+		}
+		var err error
+		told, err = w.raise(ctx, sc, []incident.Signal{signal})
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	w.observe(ctx, tenant, told)
 	return nil
 }
 

@@ -711,6 +711,7 @@ const en = {
   'planes.bgp.events.kind.partial': 'Seen by few',
   'planes.bgp.events.kind.pathChange': 'Another way',
   'planes.bgp.events.kind.neighborDown': 'Session down',
+  'planes.bgp.events.kind.originsOld': 'Signed origins too old',
   'planes.bgp.events.kind.feedLost': 'Router silent',
   'planes.bgp.events.column.now': 'Now',
   'planes.bgp.events.going': 'Still so',

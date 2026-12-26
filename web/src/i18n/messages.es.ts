@@ -721,6 +721,7 @@ export const es: Catalog = {
   'planes.bgp.events.kind.partial': 'Vista por pocas',
   'planes.bgp.events.kind.pathChange': 'Otro camino',
   'planes.bgp.events.kind.neighborDown': 'Sesión caída',
+  'planes.bgp.events.kind.originsOld': 'Orígenes firmados demasiado antiguos',
   'planes.bgp.events.kind.feedLost': 'Router en silencio',
   'planes.bgp.events.column.now': 'Ahora',
   'planes.bgp.events.going': 'Sigue así',

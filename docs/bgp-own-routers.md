@@ -64,6 +64,7 @@ On the same page, look up your own address block, such as `198.51.100.0/24`, and
 | A router reaches it another way than before | At once. This is off until you choose it. It is meant for networks of others, such as a cloud that you depend on |
 | A router lost its session with a neighbor | After a minute, for every router that is connected. It is critical when no other session is left |
 | A router does not tell its routes any more | After five minutes, if the agent beside it is still there |
+| The list of signed origins is too old, so nothing is compared with it | Within ten minutes, if you asked to hear of invalid announcements |
 
 The watch also reads the public tables, if you turned them on. They come every 15 minutes. Who gets a message is a choice of its own: see [Channels](alerting.md#channels).
 
@@ -143,5 +144,6 @@ The signals have these kinds, and each that lasts also gets an end, `bgp.over`:
 | `bgp.path_change` | warning. It happened once and has no end |
 | `bgp.neighbor_down` | warning, or critical when no session is left |
 | `bgp.feed_lost` | warning |
+| `bgp.origins_old` | warning |
 
 **Covers:** F6

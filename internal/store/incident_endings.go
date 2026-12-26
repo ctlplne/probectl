@@ -143,6 +143,12 @@ func (Incidents) OpenHolding(ctx context.Context, s tenancy.Scope, firing []Firi
 	return out, rows.Err()
 }
 
+// HasSignal says whether an incident of the tenant, open or not, has a signal whose attribute has a value.
+func (Incidents) HasSignal(ctx context.Context, s tenancy.Scope, attribute, value string) (has bool, err error) {
+	err = s.Q.QueryRow(ctx, `SELECT EXISTS (SELECT FROM incident_signals WHERE tenant_id = $1 AND attributes->>$2::text = $3)`, s.Tenant.String(), attribute, value).Scan(&has)
+	return has, err
+}
+
 // UnendedFinding is something that lasts, in an open incident, whose end nobody reported.
 type UnendedFinding struct{ Finding, Target, Prefix string }
 
