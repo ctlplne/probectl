@@ -14,6 +14,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -50,11 +51,24 @@ func TestNativeCloudQueuesKeepAWSAndAzureReadsTenantScoped(t *testing.T) {
 		}
 	}
 	for i, tenant := range []string{red, blue} {
-		rows, err := store.TopTalkers(t.Context(), flowstore.TopQuery{
-			TenantID: tenant, By: flowstore.BySrc, Window: time.Hour, Now: stamp.Add(time.Minute), Limit: 5,
-		})
-		if err != nil || len(rows) != 1 || rows[0].Key != "10.0.0.5" || rows[0].Bytes != uint64(1300*(i+1)) {
-			t.Fatalf("tenant %d read foreign traffic or lost part of its own: %+v, %v", i, rows, err)
+		volume := uint64(i + 1)
+		read := func(by string) []flowstore.TopRow {
+			rows, err := store.TopTalkers(t.Context(), flowstore.TopQuery{TenantID: tenant, By: by, Window: time.Hour, Now: stamp.Add(time.Minute), Limit: 5})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return rows
+		}
+		var parts []uint64
+		for _, row := range read(flowstore.ByExporter) {
+			parts = append(parts, row.Bytes)
+		}
+		if want := []uint64{1000 * volume, 200 * volume, 100 * volume}; !slices.Equal(parts, want) {
+			t.Errorf("tenant %d read foreign traffic or lost part of its own: %v, want %v", i, parts, want)
+		}
+		// All three logs tell of one connection, so the total counts it once.
+		if rows := read(flowstore.BySrc); len(rows) != 1 || rows[0].Key != "10.0.0.5" || rows[0].Bytes != 1000*volume || rows[0].ExporterCount != 3 {
+			t.Errorf("tenant %d counts one connection as %+v", i, rows)
 		}
 	}
 }
