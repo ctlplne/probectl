@@ -629,15 +629,64 @@ func printGenericColumns(w io.Writer, v any, jsonOut bool, method string, column
 	}
 	if m, ok := v.(map[string]any); ok {
 		if items, ok := m["items"].([]any); ok {
-			if len(columns) > 0 {
+			switch why := nobodyLooked(m); {
+			case len(items) == 0 && why != "":
+				fmt.Fprintln(w, "No items: "+why)
+			case len(columns) > 0:
 				printColumnItems(w, items, columns)
-			} else {
+			default:
 				printGenericItems(w, items)
 			}
 			return 0
 		}
 	}
 	return printJSON(w, v)
+}
+
+// nobodyLooked says why an empty list is no good news: what fills it does not run, or has nothing to compare with.
+func nobodyLooked(answer map[string]any) string {
+	for _, key := range slices.Sorted(maps.Keys(answer)) {
+		if strings.HasSuffix(key, "_running") && answer[key] == false {
+			return "nothing looks for them now (" + key + " is false)."
+		}
+	}
+	if origins, ok := answer["signed_origins"].(map[string]any); ok && answer["compared"] != nil && origins["current"] == false {
+		return "the routes were not compared, because there is no current list of signed origins."
+	}
+	return ""
+}
+
+// nestedColumn is a column of objects, with the fields of them that a table shows, such as neighbors(address,asn).
+var nestedColumn = regexp.MustCompile(`^(\w+)\((.+)\)$`)
+
+// column returns the key of a declared column, its header, and the fields that it shows of nested objects.
+func column(declared string) (key, header string, fields []string) {
+	key = declared
+	if nested := nestedColumn.FindStringSubmatch(declared); nested != nil {
+		key, fields = nested[1], strings.Split(nested[2], ",")
+	}
+	header = strings.ToUpper(strings.TrimSuffix(key, "_at"))
+	if len(fields) > 0 {
+		header += " (" + strings.ToUpper(strings.Join(fields, " ")) + ")"
+	}
+	return key, header, fields
+}
+
+// nestedCell prints the chosen fields of each object in a list.
+func nestedCell(v any, fields []string) string {
+	list, _ := v.([]any)
+	parts := make([]string, 0, len(list))
+	for _, item := range list {
+		m, _ := item.(map[string]any)
+		var values []string
+		for _, f := range fields {
+			if text := cellString(m[f]); text != "" {
+				values = append(values, text)
+			}
+		}
+		parts = append(parts, strings.Join(values, " "))
+	}
+	return strings.Join(parts, ", ")
 }
 
 // printColumnItems prints one row per item with exactly the declared keys;
@@ -650,14 +699,18 @@ func printColumnItems(w io.Writer, items []any, columns []string) {
 	tw := tabwriter.NewWriter(w, 0, 2, 2, ' ', 0)
 	headers := make([]string, len(columns))
 	for i, c := range columns {
-		headers[i] = strings.ToUpper(strings.TrimSuffix(c, "_at"))
+		_, headers[i], _ = column(c)
 	}
 	fmt.Fprintln(tw, strings.Join(headers, "\t"))
 	for _, item := range items {
 		m, _ := item.(map[string]any)
 		cells := make([]string, len(columns))
 		for i, c := range columns {
-			cells[i] = clean(cellString(m[c]))
+			if key, _, fields := column(c); len(fields) > 0 {
+				cells[i] = clean(nestedCell(m[key], fields))
+			} else {
+				cells[i] = clean(cellString(m[key]))
+			}
 		}
 		fmt.Fprintln(tw, strings.Join(cells, "\t"))
 	}

@@ -193,7 +193,7 @@ var surfaceCommands = map[string]surfaceCommand{
 	"bgp": {Name: "bgp", Summary: "BGP/routing events", Ops: map[string]apiOp{
 		"events":            {Method: http.MethodGet, Path: "/v1/bgp/events", Description: "list tenant BGP/routing events"},
 		"setup":             {Method: http.MethodPost, Path: "/v1/collectors/register", Description: "register a tenant BGP source/collector"},
-		"routers":           {Method: http.MethodGet, Path: "/v1/bgp/routers", Columns: []string{"id", "name", "connected_at", "lost_at", "agent", "neighbors"}, Description: "your own routers that tell their routes to an agent beside them"},
+		"routers":           {Method: http.MethodGet, Path: "/v1/bgp/routers", Columns: []string{"id", "name", "connected_at", "lost_at", "agent", "neighbors(address,asn,prefixes,down_reason)"}, Description: "your own routers that tell their routes to an agent beside them"},
 		"router-remove":     {Method: http.MethodDelete, Path: "/v1/bgp/routers/{id}", ArgName: "id", Description: "forget a router that is no more"},
 		"routes":            {Method: http.MethodGet, Path: "/v1/bgp/routes", Columns: []string{"prefix", "router", "neighbor", "origin", "path", "since", "used", "rpki"}, Description: "what your own routers know about a network (--query network=192.0.2.0/24), or which of their routes break the signed origins (--query rpki=invalid)"},
 		"visibility-list":   {Method: http.MethodGet, Path: "/v1/bgp/visibility", Columns: []string{"id", "prefix", "origins", "findings", "alert_on_origin", "alert_on_rpki_invalid", "alert_on_partial", "alert_on_loss", "alert_on_path"}, Description: "the watched prefixes, who announces each and what is wrong"},

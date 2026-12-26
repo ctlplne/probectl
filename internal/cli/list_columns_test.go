@@ -92,8 +92,19 @@ func TestListCommandsFillTheirColumns(t *testing.T) {
 			}
 			checked++
 			for _, c := range op.Columns {
-				if _, ok := fields[c]; !ok {
-					t.Errorf("probectl %s %s prints column %q, which %s does not return", family, name, c, op.Path)
+				key, _, shown := column(c)
+				field, ok := fields[key]
+				if !ok {
+					t.Errorf("probectl %s %s prints column %q, which %s does not return", family, name, key, op.Path)
+				}
+				if len(shown) == 0 || field.Items == nil {
+					continue
+				}
+				nested := props(*field.Items)
+				for _, f := range shown {
+					if _, ok := nested[f]; !ok {
+						t.Errorf("probectl %s %s shows %q of its %s, which %s does not return", family, name, f, key, op.Path)
+					}
 				}
 			}
 			if len(op.Columns) > 0 {

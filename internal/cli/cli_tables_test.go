@@ -87,3 +87,31 @@ func TestTestListNamesTheAgentThatATestAimsAt(t *testing.T) {
 		t.Fatalf("without the right to read agents: exit %d\n%s", code, out)
 	}
 }
+
+// "No items." below a question about broken routes reads as good news. It was printed as well when nothing had looked.
+func TestAnEmptyListSaysWhenNobodyLooked(t *testing.T) {
+	for want, answer := range map[string]map[string]any{
+		"No items.\n": {"bgp_running": true, "compared": float64(14), "signed_origins": map[string]any{"current": true}},
+		"No items: nothing looks for them now (bgp_running is false).\n":                                {"bgp_running": false},
+		"No items: the routes were not compared, because there is no current list of signed origins.\n": {"bgp_running": true, "compared": float64(0), "signed_origins": map[string]any{"current": false}},
+	} {
+		answer["items"] = []any{}
+		for _, columns := range [][]string{nil, {"prefix"}} {
+			var out bytes.Buffer
+			if code := printGenericColumns(&out, answer, false, http.MethodGet, columns); code != 0 || out.String() != want {
+				t.Errorf("an empty list with columns %q prints %q (exit %d), want %q", columns, out.String(), code, want)
+			}
+		}
+	}
+}
+
+func TestTheNeighborsOfARouterAreReadable(t *testing.T) {
+	var out bytes.Buffer
+	printColumnItems(&out, []any{map[string]any{"name": "r-dc", "neighbors": []any{
+		map[string]any{"asn": float64(64510), "id": float64(3), "prefixes": float64(2)},
+		map[string]any{"address": "100.64.20.2", "asn": float64(64502), "id": float64(2), "prefixes": float64(0), "down_reason": "shutdown"},
+	}}}, []string{"name", "neighbors(address,asn,prefixes,down_reason)"})
+	if want := "NAME  NEIGHBORS (ADDRESS ASN PREFIXES DOWN_REASON)\nr-dc  64510 2, 100.64.20.2 64502 0 shutdown\n"; out.String() != want {
+		t.Errorf("the table is\n%swant\n%s", out.String(), want)
+	}
+}
