@@ -20,6 +20,7 @@ import (
 	"github.com/ctlplne/probectl/internal/auth"
 	"github.com/ctlplne/probectl/internal/flow"
 	"github.com/ctlplne/probectl/internal/store/flowstore"
+	"github.com/ctlplne/probectl/internal/tenancy"
 )
 
 // Flow analytics (S38, F17): tenant-scoped reads over the flow store. The
@@ -209,7 +210,9 @@ func (s *Server) nameAddresses(ctx context.Context, tenant, by string, rows []fl
 		s.log.Warn("the names of the tenant's own computers could not be read", "tenant_id", tenant, "error", err.Error())
 		return
 	}
-	if s.privateNames != nil {
+	// The name server is that of whoever runs this server. The first organization on it is theirs. The same private address is
+	// another computer to every other one, and what the operator calls theirs is none of its business.
+	if s.privateNames != nil && tenant == tenancy.DefaultTenantID.String() {
 		var unnamed []string
 		for _, row := range rows {
 			for _, text := range []string{row.Key, row.Detail} {

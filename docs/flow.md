@@ -108,7 +108,8 @@ Four things to know:
 An address in the rankings goes by the name that you gave its [agent](glossary.md#sensor), its
 router or its device. For the other computers of the company, let the server ask your own
 name server: set `PROBECTL_OWN_RDNS=true` ([Configuration](configuration.md)). Only private
-addresses are asked for ([`flows.go`](../internal/control/flows.go)).
+addresses are asked for, and only for the first organization on the server, whose name
+server it is ([`flows.go`](../internal/control/flows.go)).
 
 ## How it works
 

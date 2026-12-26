@@ -18,6 +18,7 @@ import (
 	"github.com/ctlplne/probectl/internal/auth"
 	"github.com/ctlplne/probectl/internal/config"
 	"github.com/ctlplne/probectl/internal/store/flowstore"
+	"github.com/ctlplne/probectl/internal/tenancy"
 )
 
 // companyNameServer knows two computers, writes down what it is asked, and never answers for a third.
@@ -47,19 +48,23 @@ func (c *companyNameServer) LookupAddr(ctx context.Context, address string) ([]s
 func TestTrafficNamesTheComputersThatTheCompanyKnows(t *testing.T) {
 	server := &companyNameServer{}
 	s := testServer(fakePinger{})
-	ctx := auth.WithPrincipal(t.Context(), &auth.Principal{TenantID: "t1", UserID: "u1", Permissions: map[string]bool{permFlowRead: true}})
+	first := tenancy.DefaultTenantID.String()
+	as := func(tenant string) context.Context {
+		return auth.WithPrincipal(t.Context(), &auth.Principal{TenantID: tenant, UserID: "u1", Permissions: map[string]bool{permFlowRead: true}})
+	}
+	ctx := as(first)
 	rows := func() []flowstore.TopRow {
 		return []flowstore.TopRow{{Key: "10.22.0.20", Detail: "203.0.113.9"}, {Key: "fd00::7", Detail: "10.22.0.20"}, {Key: "10.1.1.1", Detail: "100.64.0.1"}, {Key: "10.99.0.1", Detail: "127.0.0.1"}}
 	}
 	off := rows()
-	s.nameAddresses(ctx, "t1", flowstore.ByPair, off)
+	s.nameAddresses(ctx, first, flowstore.ByPair, off)
 	if off[0].Name != "" || len(server.asked) != 0 {
 		t.Fatalf("nobody asked for names, and %+v came of %q", off, server.asked)
 	}
 	s.privateNames = newReverseNames(server)
 	for range 2 {
 		began, got := time.Now(), rows()
-		s.nameAddresses(ctx, "t1", flowstore.ByPair, got)
+		s.nameAddresses(ctx, first, flowstore.ByPair, got)
 		if got[0].Name != "nas-b.corp.test" || got[0].DetailName != "" || got[1].Name != "printer.corp.test" || got[1].DetailName != "nas-b.corp.test" || got[2].Name != "" || got[3].Name != "" {
 			t.Errorf("the names are %+v", got)
 		}
@@ -71,8 +76,15 @@ func TestTrafficNamesTheComputersThatTheCompanyKnows(t *testing.T) {
 	if want := []string{"10.1.1.1", "10.22.0.20", "10.99.0.1", "10.99.0.1", "fd00::7"}; !slices.Equal(server.asked, want) {
 		t.Errorf("the name server was asked for %q, want each private address once, and the silent one again", server.asked)
 	}
+	// Another organization on the same server sends records with addresses of its choice, and learns nothing.
+	const guest = "22222222-2222-4222-8222-222222222222"
+	asked, theirs := len(server.asked), rows()
+	s.nameAddresses(as(guest), guest, flowstore.ByPair, theirs)
+	if theirs[0].Name != "" || theirs[1].Name != "" || len(server.asked) != asked {
+		t.Errorf("another organization reads the names of this one's computers: %+v", theirs)
+	}
 	totals := []flowstore.TopRow{{Key: "10.22.0.20"}}
-	s.nameAddresses(ctx, "t1", flowstore.ByExporter, totals)
+	s.nameAddresses(ctx, first, flowstore.ByExporter, totals)
 	if totals[0].Name != "" {
 		t.Error("a list of something else than addresses got names")
 	}
