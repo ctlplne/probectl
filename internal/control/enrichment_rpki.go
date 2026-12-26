@@ -9,6 +9,7 @@ package control
 import (
 	"context"
 	"log/slog"
+	"os"
 	"time"
 
 	"github.com/ctlplne/probectl/internal/config"
@@ -19,7 +20,7 @@ func registerRPKIEnrichment(en *opendata.Enricher, cfg *config.Config, log *slog
 	if cfg.FlowEnrichRPKIFile == "" {
 		return
 	}
-	source, err := opendata.LoadRPKIVRPs(context.Background(), cfg.FlowEnrichRPKIFile, cfg.FlowEnrichRPKIMaxAge, int64(cfg.FlowEnrichRPKIMemoryBytes), int64(cfg.FlowEnrichRPKIWorkUnits), time.Now())
+	source, err := readRPKIFile(context.Background(), cfg)
 	if err != nil {
 		log.Error("RPKI validator export configured but unavailable", "error", err)
 		en.RegisterUnavailable(&opendata.RPKIVRPs{}, err)
@@ -27,4 +28,39 @@ func registerRPKIEnrichment(en *opendata.Enricher, cfg *config.Config, log *slog
 	}
 	en.Register(source)
 	log.Info("complete local RPKI validator source enabled", "source", source.Descriptor().Name)
+}
+
+func readRPKIFile(ctx context.Context, cfg *config.Config) (*opendata.RPKIVRPs, error) {
+	return opendata.LoadRPKIVRPs(ctx, cfg.FlowEnrichRPKIFile, cfg.FlowEnrichRPKIMaxAge, int64(cfg.FlowEnrichRPKIMemoryBytes), int64(cfg.FlowEnrichRPKIWorkUnits), time.Now())
+}
+
+// FollowRPKIFile reads the export of the operator's own validator again whenever it has changed. The validator writes a
+// new one many times a day, and a list is too old after hours. A file that cannot be read leaves the last list in use
+// until then.
+func FollowRPKIFile(ctx context.Context, every time.Duration, en *opendata.Enricher, cfg *config.Config, log *slog.Logger) error {
+	if cfg.FlowEnrichRPKIFile == "" {
+		return nil
+	}
+	var seen os.FileInfo // none at first: the file may have changed since BuildEnrichment read it
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-ticker.C:
+		}
+		file, err := os.Stat(cfg.FlowEnrichRPKIFile)
+		if err != nil || seen != nil && os.SameFile(file, seen) && file.Size() == seen.Size() && file.ModTime().Equal(seen.ModTime()) {
+			continue
+		}
+		seen = file
+		list, err := readRPKIFile(ctx, cfg)
+		if err != nil {
+			log.Warn("the new RPKI validator export could not be read; the last one stays until it is too old", "error", err)
+			continue
+		}
+		en.UseRPKI(list)
+		log.Info("RPKI validator export read again", "origins", list.Records())
+	}
 }

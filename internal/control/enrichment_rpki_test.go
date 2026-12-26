@@ -7,6 +7,7 @@
 package control
 
 import (
+	"context"
 	"fmt"
 	"net/netip"
 	"os"
@@ -42,5 +43,60 @@ func TestBuildRPKIEnrichmentKeepsLocalCompleteSourceAndUnavailableHealth(t *test
 	verdict, proof, err := en.RPKI(time.Now()).Validate(t.Context(), netip.MustParsePrefix("192.0.2.0/25"), &origin, 1<<20, 1<<20)
 	if err != nil || verdict != "valid" || len(proof) != 1 {
 		t.Fatal("configured source lost complete original validator evidence", verdict, proof, err)
+	}
+}
+
+// A validator writes a new export every few minutes, and probectl read the first one only: two hours after its start no
+// route was compared with a signed origin any more.
+func TestTheValidatorFileIsReadAgainWhenItChanges(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "validator.json")
+	write := func(body string) { // as a validator does it, whole
+		t.Helper()
+		if err := os.WriteFile(path+".new", []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Rename(path+".new", path); err != nil {
+			t.Fatal(err)
+		}
+	}
+	export := func(origin int, age time.Duration) string {
+		return fmt.Sprintf(`{"metadata":{"generated":%d},"roas":[{"prefix":"192.0.2.0/24","maxLength":24,"asn":%d}]}`, time.Now().Add(-age).Unix(), origin)
+	}
+	write(export(64500, 2*time.Hour))
+	cfg := &config.Config{FlowEnrichRPKIFile: path, FlowEnrichRPKIMaxAge: time.Hour, FlowEnrichRPKIMemoryBytes: 2 << 30, FlowEnrichRPKIWorkUnits: 8 << 30, FlowEnrichCacheMax: 16}
+	en, _ := BuildEnrichment(cfg, statusQuietLog())
+	followed := make(chan error, 1)
+	ctx, stop := context.WithCancel(t.Context())
+	go func() { followed <- FollowRPKIFile(ctx, 10*time.Millisecond, en, cfg, statusQuietLog()) }()
+	verdict := func(origin uint32) string {
+		out, _, err := en.RPKI(time.Now()).Validate(t.Context(), netip.MustParsePrefix("192.0.2.0/24"), &origin, 1<<20, 1<<20)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	expect := func(when string, origin uint32, want string) {
+		t.Helper()
+		var got string
+		for end := time.Now().Add(10 * time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+			if got = verdict(origin); got == want {
+				return
+			}
+		}
+		t.Fatalf("%s AS%d is %s, want %s", when, origin, got, want)
+	}
+	expect("with a list that is too old", 64500, "unknown")
+	write(export(64500, 0))
+	expect("with a new list", 64500, "valid")
+	write(export(64501, time.Minute))
+	expect("with the next one", 64500, "invalid")
+	write(`{"roas":[`)
+	time.Sleep(100 * time.Millisecond)
+	expect("after a file that nobody can read", 64501, "valid")
+	write(export(64502, 0))
+	expect("with a good one again", 64502, "valid")
+	stop()
+	if err := <-followed; err != nil {
+		t.Fatal(err)
 	}
 }

@@ -125,16 +125,15 @@ func rpkiListAUP(address string) AUP {
 // Records is how many signed origins the list holds.
 func (p *RPKIVRPs) Records() int64 { return p.snapshot.Records }
 
-// UseRPKI puts a freshly downloaded list in the place of the one before it. The operator's
-// own validator file, if there is one, stays the only source: two lists could contradict
-// each other.
+// UseRPKI puts a fresh list in the place of the one before it. The operator's own validator
+// file, if there is one, stays the only source: two lists could contradict each other.
 func (en *Enricher) UseRPKI(list *RPKIVRPs) {
 	en.mu.Lock()
 	defer en.mu.Unlock()
 	fresh := &managedSource{src: list, health: Health{Enabled: true, Status: "ok", LastSuccess: time.Now()}}
 	for i, ms := range en.sources {
 		if _, ok := ms.src.(*RPKIVRPs); ok {
-			if ms.src.Descriptor().Name == RPKIListName {
+			if ms.src.Descriptor().Name == list.Descriptor().Name {
 				en.sources[i] = fresh
 				en.generation++
 			}

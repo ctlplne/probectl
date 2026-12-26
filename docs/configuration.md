@@ -1987,7 +1987,7 @@ Enrichment fills the AS number, AS name and country on a stored flow. Every sour
 | `PROBECTL_FLOW_ENRICH_IX_PREFIX_MAX_AGE` | `24h` | Positive maximum age, counted from the snapshot's `observed_at`. File time and restarts never renew it. |
 | `PROBECTL_FLOW_ENRICH_IX_MEMBERSHIP_FILE` | (unset) | Local PeeringDB `netixlan` membership snapshot. No outbound lookup. See [Local IX membership input](flow-routing-and-peering.md#local-ix-membership-input). It is a peering-estimate input, not proof of an established session. |
 | `PROBECTL_FLOW_ENRICH_IX_MEMBERSHIP_MAX_AGE` | `24h` | Positive maximum age for the membership snapshot, counted separately. |
-| `PROBECTL_FLOW_ENRICH_RPKI_FILE` | (unset) | Local validator JSON export (`metadata` plus `roas`, or a raw array of [ROAs](glossary.md#roa), Route Origin Authorizations). See [Local RPKI validator input](opendata-sources.md#local-rpki-validator-input). |
+| `PROBECTL_FLOW_ENRICH_RPKI_FILE` | (unset) | Local validator JSON export, read again within a minute after it changes (`metadata` plus `roas`, or a raw array of [ROAs](glossary.md#roa), Route Origin Authorizations). See [Local RPKI validator input](opendata-sources.md#local-rpki-validator-input). |
 | `PROBECTL_FLOW_ENRICH_RPKI_MAX_AGE` | `2h` | Positive maximum age, counted from the export's own generation time. |
 | `PROBECTL_FLOW_ENRICH_RPKI_MEMORY_BYTES` | `2147483648` | Memory admission for loading the whole export. 1 or more. |
 | `PROBECTL_FLOW_ENRICH_RPKI_WORK_UNITS` | `8589934592` | Parsing work admission. 1 or more. |
