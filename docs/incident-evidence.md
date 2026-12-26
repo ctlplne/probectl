@@ -406,6 +406,19 @@ When two or more proven domains compete, the verdict is `unknown` with the reaso
 
 To sign a verdict, send `{"verdict":{"from":"2026-11-12T10:00:00Z","to":"2026-11-12T10:15:00Z"}}` to `POST /v1/incidents/{id}/exports` or pass it to `probectl incident export <incident-id> --body-file <file|->`. The export needs `ai.query` as well. The server recomputes the verdict, and rechecks current access and the original documents immediately before publication, so a caller cannot supply a verdict ([`incidentevidence.go`](../internal/control/incidentevidence.go) lines 103-120 and 164-173). An `impact` selection may travel in the same package. The `incident.fault_domain` attachment keeps every hypothesis, citation and missing-coverage entry, and is labelled an inference or unknown ([`package.go`](../internal/evidence/package.go) lines 232-239). Use the generated Go `ExportIncidentEvidenceBytes` or TypeScript `exportIncidentEvidenceBytes` method when you need the signed bytes, because decoding and re-encoding a package changes them.
 
+## Report for the provider
+
+Your line was bad, and your provider wants a proof. On the page of the incident, open **More tools**, press **Write the report**, and download it. You get one page that anybody can open and print, without an account:
+
+- how much was lost and how long it took while the line was bad, compared with before and after, in sentences, in a table and as curves;
+- the route while it was bad, with the hop where the loss begins, and the route before that.
+
+The time is that of the incident, and you can change it. Give it the number of your circuit or ticket. Private addresses and the names of your agents are left out unless you untick that, but read the page before you send it: the title and the target of the test are in it as they are.
+
+There does not have to be an incident. **Targets & Tests > Actions > Results > Report or spreadsheet** does the same for any test, and finds the last time within a day that the test was bad. **Download a spreadsheet** there gives you every single value of the chosen time as CSV, seven days at most, with times in UTC.
+
+Your browser makes both files from the measurements that you may see, and nothing is uploaded. The report is a copy that does not end by itself, and it is not signed: whoever gets it can pass it on or change it. For a package that proves where it comes from, there is the next section.
+
 ## Carrier ticket pack (preview)
 
 A carrier ticket pack is a signed export of original evidence for a carrier's support desk. Choose **Carrier ticket pack** in the incident room or use the export route with a `carrier` selection for the running window:

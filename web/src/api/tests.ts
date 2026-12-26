@@ -36,12 +36,14 @@ export function useTests(enabled = true, refetchInterval: number | false = false
   }
 }
 
+export const testQuery = (id: string) => ({
+  queryKey: [...key, id],
+  queryFn: () => apiFetch<Test>(`/tests/${encodeURIComponent(id)}`),
+  enabled: id.length > 0,
+})
+
 export function useTest(id: string) {
-  return useQuery({
-    queryKey: [...key, id],
-    queryFn: () => apiFetch<Test>(`/tests/${encodeURIComponent(id)}`),
-    enabled: id.length > 0,
-  })
+  return useQuery(testQuery(id))
 }
 
 export function useCreateTest() {

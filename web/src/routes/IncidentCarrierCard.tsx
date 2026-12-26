@@ -36,7 +36,7 @@ export function IncidentCarrierCard({ incident }: { incident: Incident }) {
     <Card>
       <CardHeader
         title="Carrier ticket pack · preview"
-        description="Download selected original measurements as a redacted, signed package that verifies offline."
+        description="For a provider who checks signed files with a tool: original records as a redacted package that verifies offline. To read, there is the report above."
       />
       <CardBody>
         <CarrierForm key={identity} incident={incident} />
@@ -54,6 +54,7 @@ function CarrierForm({ incident }: { incident: Incident }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [downloaded, setDownloaded] = useState(false)
+  const [empty, setEmpty] = useState(false)
   const lifetime = useRef({
     active: true,
     epoch: 0,
@@ -94,6 +95,12 @@ function CarrierForm({ incident }: { incident: Incident }) {
       })
       if (!lifetime.current.active || epoch !== lifetime.current.epoch || request.signal.aborted)
         return
+      // A signed file without a measurement proves nothing, and nobody should find that out from the provider.
+      setEmpty(
+        /"measurements":\s*"no_retained_observations"/.test(
+          new TextDecoder().decode(new Uint8Array(bytes)),
+        ),
+      )
       const href = URL.createObjectURL(
         new Blob([new Uint8Array(bytes)], { type: 'application/vnd.probectl.evidence+json' }),
       )
@@ -144,6 +151,12 @@ function CarrierForm({ incident }: { incident: Incident }) {
         </Button>
       </form>
       {error ? <ErrorState title="Carrier pack unavailable" description={error} /> : null}
+      {downloaded && empty ? (
+        <p role="alert">
+          <strong>This pack holds no measurement.</strong> It covers only tests that belong to a
+          network and were measured in this time. The report above covers every test.
+        </p>
+      ) : null}
       <p role="status">
         {downloaded ? 'Signed carrier pack downloaded. ' : ''}
         Obtain the signer fingerprint from the operator through a separate trusted channel. Verify

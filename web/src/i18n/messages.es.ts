@@ -1074,7 +1074,7 @@ export const es: Catalog = {
   'targets.inside.agents':
     'Estos agentes se configuraron para no entrar en redes privadas. Instálelos de nuevo y permítalo allí, o ponga test_sync.allow_private_targets: true en su archivo.',
   'incidents.room.tools':
-    'Más herramientas: de quién es la culpa, qué hizo a su tráfico, un paquete para su operador, un informe escrito',
+    'Más herramientas: un informe para su proveedor, de quién es la culpa, qué hizo a su tráfico, un paquete firmado para su operador',
   'planes.flow.explorer': 'Combine más campos en el Explorador',
   'command.copy': 'Copiar',
   'command.copied': 'Copiado',

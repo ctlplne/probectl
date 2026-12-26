@@ -46,6 +46,7 @@ import { measureName, measureText } from './explorerValues'
 import { SavedViews } from './listControls'
 import { ExplainView } from './ExplainView'
 import { EntityCurrentPivot } from './EntityCurrentPivot'
+import { csvFileName, downloadCSV, tableCSV } from '../viz/pathCsv'
 import { observedIPs } from './entityObservedIPs'
 import { NativeFlowPage } from './NativeFlowPage'
 import { pivotHref } from './pivotContext'
@@ -381,6 +382,24 @@ function ResultChart({
         />
       )}
     </ChartShell>
+  )
+}
+
+/** Both periods side by side, a row for each group and measure. */
+function downloadComparison({
+  groupings,
+  rows,
+}: {
+  groupings: string[]
+  rows: ExplorerComparisonRow[]
+}) {
+  const columns = ['measure', 'current_value', 'previous_value', 'delta', 'percent_change']
+  downloadCSV(
+    csvFileName('explorer', 'comparison'),
+    tableCSV(
+      [...groupings, ...columns, 'state'],
+      rows.map((row) => ({ ...row, ...row.group, state: row.delta_state })),
+    ),
   )
 }
 
@@ -1062,6 +1081,11 @@ function LegacyExplorerPage() {
                 <Badge tone="neutral">{comparisonRun.data.state.replace('_', ' ')}</Badge>
                 <Badge tone="neutral">{comparisonRun.data.contract_version}</Badge>
                 {evidenceLink ? <Link to={evidenceLink}>Open evidence</Link> : null}
+                {comparisonRun.data.rows.length > 0 ? (
+                  <Button size="sm" onClick={() => downloadComparison(comparisonRun.data)}>
+                    Download a spreadsheet
+                  </Button>
+                ) : null}
               </div>
             }
           />
@@ -1123,7 +1147,27 @@ function LegacyExplorerPage() {
         <Card>
           <CardHeader
             title="Exact results"
-            actions={evidenceLink ? <Link to={evidenceLink}>Open evidence</Link> : null}
+            actions={
+              <div className={styles.actions}>
+                {evidenceLink ? <Link to={evidenceLink}>Open evidence</Link> : null}
+                {run.data.rows.length > 0 ? (
+                  <Button
+                    size="sm"
+                    onClick={() =>
+                      downloadCSV(
+                        csvFileName('explorer', run.data.query.source, run.data.query.from),
+                        tableCSV(
+                          run.data.columns.map((column) => column.key),
+                          run.data.rows,
+                        ),
+                      )
+                    }
+                  >
+                    Download a spreadsheet
+                  </Button>
+                ) : null}
+              </div>
+            }
           />
           <CardBody>
             <p className={styles.receipt}>

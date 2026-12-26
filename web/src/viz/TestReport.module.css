@@ -1,0 +1,94 @@
+/* SPDX-License-Identifier: BUSL-1.1 */
+
+/* The report about a connection: the sheet of the path's snapshot, with
+   sentences and drawings of its own. */
+
+.short {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  margin: 0;
+  padding-inline-start: var(--space-5);
+}
+
+.line {
+  margin: 0 0 var(--space-1);
+}
+
+.drawing {
+  display: block;
+  inline-size: 100%;
+  block-size: auto;
+  border: var(--border-width-thin) solid hsl(var(--border));
+  border-radius: var(--radius-panel);
+  background: hsl(var(--card));
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  padding: 0;
+  font-size: var(--font-size-sm);
+  list-style: none;
+}
+
+.legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.trouble {
+  fill: hsl(var(--status-warning) / 0.14);
+}
+
+.grid {
+  stroke: hsl(var(--border));
+  stroke-width: 1;
+}
+
+.mark {
+  fill: hsl(var(--muted-foreground));
+  font-family: var(--font-sans);
+  font-size: var(--font-size-caption);
+}
+
+.curve {
+  fill: none;
+  stroke: hsl(var(--chart-1));
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+/* The ways are told apart by the kind of line too, on paper as well. */
+.curve[data-line='1'] {
+  stroke: hsl(var(--chart-2));
+  stroke-dasharray: 7 4;
+}
+
+.curve[data-line='2'] {
+  stroke: hsl(var(--chart-3));
+  stroke-dasharray: 2 3;
+}
+
+.curve[data-line='3'] {
+  stroke: hsl(var(--chart-4));
+  stroke-dasharray: 10 3 2 3;
+}
+
+.curve[data-line='4'] {
+  stroke: hsl(var(--chart-5));
+}
+
+.curve[data-line='5'] {
+  stroke: hsl(var(--chart-6));
+  stroke-dasharray: 7 4;
+}
+
+@media print {
+  .chart {
+    break-inside: avoid;
+  }
+}

@@ -10,6 +10,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter, useNavigate } from 'react-router-dom'
 import { Providers } from '../App'
 import { AppRoutes } from '../routes/AppRoutes'
+import { catchDownloads, readBlob } from './downloads'
 import { renderApp } from './renderApp'
 import { defaultFetch, jsonResponse, pathOf, sampleExplorerTemplates } from './fetchStub'
 
@@ -441,6 +442,13 @@ describe('structured and natural-language Explorer', () => {
       }),
     ).toBeInTheDocument()
 
+    const files = catchDownloads()
+    await user.click(screen.getByRole('button', { name: 'Download a spreadsheet' }))
+    expect((await readBlob(files[0].blob)).split('\r\n')[0]).toMatch(
+      /measure,current_value,previous_value,delta,percent_change,state$/,
+    )
+    vi.restoreAllMocks()
+
     expect(requests).toHaveLength(1)
     const request = requests[0] as {
       query: { tenant_id?: string; from: string; to: string }
@@ -615,6 +623,12 @@ describe('structured and natural-language Explorer', () => {
     const table = screen.getByRole('table', { name: 'Explorer exact-value results' })
     expect(within(table).getByRole('columnheader', { name: 'Rate' })).toBeInTheDocument()
     expect(within(table).getByText('6.4 Mbps')).toHaveAttribute('title', '6432000')
+    // What one sees can go into a spreadsheet, with the exact values.
+    const files = catchDownloads()
+    await user.click(screen.getByRole('button', { name: 'Download a spreadsheet' }))
+    expect(files[0].name).toMatch(/^explorer-flow-.*\.csv$/)
+    expect(await readBlob(files[0].blob)).toBe('site,bps\r\nBranch,217000\r\nHQ,6432000\r\n')
+    vi.restoreAllMocks()
     const hours = (at: { from: string; to: string }) =>
       (Date.parse(at.to) - Date.parse(at.from)) / 3_600_000
     expect(hours(asked[0])).toBe(6)

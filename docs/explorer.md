@@ -132,6 +132,8 @@ When the store behind `endpoints` or `tls` is not configured, the source returns
 
 Dimensions, groupings and measures accept comma-separated input in the UI. The preview shows trimmed, distinct names.
 
+**Download a spreadsheet**, beside the results, saves the table as CSV: the same rows, with every value as the server gave it and not rounded. Your browser writes the file. It holds what the page shows, so a capped result is capped there too. For all rows of a flow question, see [CSV export](#csv-export).
+
 ### Period comparison
 
 `POST /v1/explorer/compare` takes the normal query as the current window, plus `previous_from` and `previous_to`. The server normalizes both windows, applies the same tenant and source permission to both reads, and aligns numeric measures by the selected groupings ([`explorer.go`](../internal/control/explorer.go), lines 240-347). It returns current, previous, absolute delta and percent change for each row, with a `delta_state`:

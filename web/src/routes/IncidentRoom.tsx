@@ -69,6 +69,7 @@ import { InstantTestRunDialog } from './InstantTestRunDialog'
 import { InvestigationJournal } from './InvestigationJournal'
 import { IncidentImpactCard } from './IncidentImpactCard'
 import { IncidentCarrierCard } from './IncidentCarrierCard'
+import { IncidentReportCard } from './IncidentReportCard'
 import { IncidentDraftCard } from './IncidentDraftCard'
 import { IncidentStory } from './IncidentStoryCard'
 import { IncidentVerdictCard } from './IncidentVerdictCard'
@@ -923,6 +924,7 @@ export function IncidentRoom({
         <details className={styles.tools}>
           <summary>{t('incidents.room.tools')}</summary>
           <div className={styles.toolsList}>
+            {!incidentSnapshot ? <IncidentReportCard incident={roomIncident} /> : null}
             <IncidentVerdictCard incident={roomIncident} />
             <IncidentImpactCard incident={roomIncident} />
             <IncidentCarrierCard incident={roomIncident} />

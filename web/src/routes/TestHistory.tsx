@@ -14,21 +14,12 @@ import {
   type TestMeasure,
 } from '../api/customDashboards'
 import type { Test } from '../api/tests'
-import { LoadingState, Select } from '../components'
+import { Button, LoadingState, Select } from '../components'
 import { TimeSeries } from '../components/TimeSeries'
 import { formatDecimal } from '../i18n/number'
 import { useI18n } from '../i18n/useI18n'
-import { roundTripOf } from './testForm'
-
-const MEASURES: Record<TestMeasure, { label: string; unit: string; range?: [number, number] }> = {
-  latency: { label: 'How long it took', unit: 'ms' },
-  availability: { label: 'How often it worked', unit: '%', range: [0, 100] },
-  loss: { label: 'Packets lost', unit: '%' },
-  rtt: { label: 'Round trip', unit: 'ms' },
-  connect: { label: 'Time to connect', unit: 'ms' },
-  quality: { label: 'How a call would sound', unit: 'out of 5', range: [1, 5] },
-  jitter: { label: 'How unevenly packets came (jitter)', unit: 'ms' },
-}
+import { MEASURES, measuresOf } from './testMeasures'
+import { TestTakeaway } from './TestTakeaway'
 
 const WINDOWS: { value: CustomDashboardWindow; label: string }[] = [
   { value: '15m', label: 'Last 15 minutes' },
@@ -36,14 +27,6 @@ const WINDOWS: { value: CustomDashboardWindow; label: string }[] = [
   { value: '6h', label: 'Last 6 hours' },
   { value: '24h', label: 'Last 24 hours' },
 ]
-
-/** What there is to see of a test, the most telling first. */
-function measuresOf(test: Test): TestMeasure[] {
-  if (test.type === 'voice' || test.params?.measure === 'voice')
-    return ['quality', 'jitter', 'rtt', 'loss', 'availability']
-  const roundTrip = roundTripOf(test)
-  return roundTrip ? [roundTrip, 'loss', 'availability'] : ['latency', 'availability']
-}
 
 /** One test over time, with a line for each agent that runs it. */
 export function TestHistory({ test }: { test: Test }) {
@@ -60,6 +43,7 @@ export function TestHistory({ test }: { test: Test }) {
   )
   const aligned = useMemo(() => alignSeries(series, window), [series, window])
   const { label, unit, range } = MEASURES[measure]
+  const [taking, setTaking] = useState(false)
 
   return (
     <section aria-label={`${test.name} over time`} className="flex flex-col gap-3">
@@ -76,7 +60,11 @@ export function TestHistory({ test }: { test: Test }) {
           onChange={(event) => setWindow(event.target.value as CustomDashboardWindow)}
           options={WINDOWS}
         />
+        <Button aria-expanded={taking} onClick={() => setTaking((now) => !now)}>
+          Report or spreadsheet
+        </Button>
       </div>
+      {taking ? <TestTakeaway test={test} /> : null}
       {history.isPending ? (
         <LoadingState label="Loading the history…" />
       ) : history.isError ? (

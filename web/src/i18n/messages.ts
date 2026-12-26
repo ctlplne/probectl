@@ -1061,7 +1061,7 @@ const en = {
   'targets.inside.agents':
     'These agents were set up to stay out of private networks. Install them again and allow it there, or set test_sync.allow_private_targets: true in their file.',
   'incidents.room.tools':
-    'More tools: whose fault it is, what it did to your traffic, a pack for your carrier, a written report',
+    'More tools: a report for your provider, whose fault it is, what it did to your traffic, a signed pack for your carrier',
   'planes.flow.explorer': 'Combine more fields in Explorer',
   'command.copy': 'Copy',
   'command.copied': 'Copied',

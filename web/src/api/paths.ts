@@ -254,23 +254,26 @@ export function usePathHistory(
       options.vantage ?? controlPlaneVantage,
     ],
     enabled: !!testId && enabled,
-    queryFn: async (): Promise<PathSnapshot[]> => {
-      const params = new URLSearchParams({ limit: '50' })
-      if (options.from) params.set('from', options.from)
-      if (options.to) params.set('to', options.to)
-      for (const id of roundIds) params.append('round_id', id)
-      if (options.vantage && options.vantage !== controlPlaneVantage)
-        params.set('vantage', options.vantage)
-      return apiFetch<{ items: PathSnapshot[] }>(
-        `/tests/${encodeURIComponent(testId ?? '')}/path/history?${params.toString()}`,
-      ).then((response) =>
-        (response.items ?? []).map((snapshot) => ({
-          ...snapshot,
-          path: normalizePath(snapshot.path),
-        })),
-      )
-    },
+    queryFn: () => fetchPathHistory(testId ?? '', { ...options, roundIds }),
   })
+}
+
+/** The rounds of a test's path between two times, the newest first. */
+export async function fetchPathHistory(
+  testId: string,
+  options: PathHistoryOptions,
+  limit = 50,
+): Promise<PathSnapshot[]> {
+  const params = new URLSearchParams({ limit: String(limit) })
+  if (options.from) params.set('from', options.from)
+  if (options.to) params.set('to', options.to)
+  for (const id of options.roundIds ?? []) params.append('round_id', id)
+  if (options.vantage && options.vantage !== controlPlaneVantage)
+    params.set('vantage', options.vantage)
+  const { items } = await apiFetch<{ items: PathSnapshot[] }>(
+    `/tests/${encodeURIComponent(testId)}/path/history?${params.toString()}`,
+  )
+  return (items ?? []).map((snapshot) => ({ ...snapshot, path: normalizePath(snapshot.path) }))
 }
 
 /** One vantage's newest round in a path overlay. */

@@ -11,6 +11,7 @@ import { Providers } from '../App'
 import { AuthContext } from '../auth/AuthProvider'
 import { IncidentCarrierCard } from '../routes/IncidentCarrierCard'
 import type { Incident } from '../api/incidents'
+import { catchDownloads } from './downloads'
 import { defaultFetch, pathOf } from './fetchStub'
 import { pickCustomWindow } from './pickWindow'
 
@@ -120,4 +121,23 @@ test('carrier download keeps the exact window and bytes and discards late tenant
       else Reflect.deleteProperty(URL, key)
     }
   }
+})
+
+test('a signed pack without a measurement says so at once', async () => {
+  const fallback = defaultFetch()
+  const empty = '{"coverage":{"measurements": "no_retained_observations"},"vantages":[]}'
+  vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+    pathOf(input) === `/v1/incidents/${id}/exports`
+      ? Promise.resolve(new Response(empty))
+      : fallback(input, init),
+  )
+  catchDownloads()
+  render(
+    <Providers>
+      <Harness />
+    </Providers>,
+  )
+  fireEvent.click(screen.getByRole('button', { name: 'Download carrier ticket pack' }))
+  expect(await screen.findByRole('alert')).toHaveTextContent('This pack holds no measurement.')
+  vi.restoreAllMocks()
 })

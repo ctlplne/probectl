@@ -43,6 +43,24 @@ export function csvField(value: string | number | boolean | undefined): string {
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
 }
 
+/** A table of results as CSV: every value as the server gave it, never rounded or localised. A byte order
+ * mark tells Excel that names may have letters of any language. */
+export function tableCSV(
+  columns: readonly string[],
+  rows: readonly Readonly<Record<string, unknown>>[],
+): string {
+  const text = (value: unknown) =>
+    csvField(
+      value === null || value === undefined
+        ? undefined
+        : typeof value === 'object'
+          ? JSON.stringify(value)
+          : (value as string | number | boolean),
+    )
+  const lines = [columns.map(csvField), ...rows.map((row) => columns.map((key) => text(row[key])))]
+  return `\uFEFF${lines.map((line) => line.join(',')).join('\r\n')}\r\n`
+}
+
 /** The given hop table rows as CSV, one line per responder. */
 export function hopTableCSV(rows: readonly VizNode[]): string {
   const lines = [HEADER.join(',')]

@@ -150,11 +150,24 @@ export async function fetchMetricSeries(
   signal: AbortSignal,
 ): Promise<MetricSeries[]> {
   const end = Math.floor(Date.now() / 1000)
+  return fetchMetricRange(
+    selector,
+    { from: end - WINDOW_MS[window] / 1000, to: end, step: WINDOW_STEP_SECONDS[window] },
+    signal,
+  )
+}
+
+/** fetchMetricRange reads a selector's series between two times, all in seconds. */
+export async function fetchMetricRange(
+  selector: string,
+  { from, to, step }: { from: number; to: number; step: number },
+  signal?: AbortSignal,
+): Promise<MetricSeries[]> {
   const params = new URLSearchParams({
     query: selector,
-    start: String(end - WINDOW_MS[window] / 1000),
-    end: String(end),
-    step: String(WINDOW_STEP_SECONDS[window]),
+    start: String(from),
+    end: String(to),
+    step: String(step),
   })
   const body = await apiFetch<PromMatrix>(`/grafana/api/v1/query_range?${params.toString()}`, {
     signal,
@@ -186,6 +199,25 @@ export function onePerAgent(series: PanelSeries[]): PanelSeries[] {
     agentID,
     points: [...at].sort(([a], [b]) => a - b).map(([ts, value]) => ({ ts, value })),
   }))
+}
+
+/** What a test measured between two times, with a line for each agent. The store keeps one value of each
+ * run; whoever asks at the pace of the test gets them all. */
+export async function fetchTestRange(
+  testID: string,
+  metric: TestMeasure,
+  range: { from: number; to: number; step: number },
+  signal?: AbortSignal,
+): Promise<PanelSeries[]> {
+  const { series, scale } = TEST_METRIC_SERIES[metric]
+  const found = await fetchMetricRange(`${series}{test_id="${testID}"}`, range, signal)
+  return onePerAgent(
+    found.map((r) => ({
+      testID,
+      agentID: r.labels.agent_id ?? '',
+      points: r.points.map((p) => ({ ts: p.ts, value: p.value * scale })),
+    })),
+  )
 }
 
 /** testMetricSeriesQuery reads one test's measurement over the window. */

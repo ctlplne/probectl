@@ -55,20 +55,7 @@ export function PathSnapshotDocument({
   hidden,
   madeAt,
 }: PathSnapshotDocumentProps) {
-  const thresholds = { lossRatio: options.lossPct / 100, delayMs: options.delayMs }
   const vantageLabels = vantageLabelsOf(items)
-  const networks = networkSlots(items, options.metric)
-  const { graph, size, colW } = overlayLayout(
-    shown,
-    { ...options, zoom: 0 },
-    new Set(options.open),
-    SNAPSHOT_WIDTH,
-  )
-  const findings = analyzeOverlay(graph, thresholds)
-  const conflicts = geoConflicts(shown)
-  const quotes = quoteFindings(shown)
-  const { edgeNotes, nodeNotes } = quoteNotes(graph, quotes)
-  const mine = ownedOnGraph(graph, owned)
   const times = shown
     .map((i) => i.observed_at)
     .filter(Boolean)
@@ -107,57 +94,7 @@ export function PathSnapshotDocument({
             </p>
           ) : null}
         </header>
-        <section className={styles.section} aria-label="Graph">
-          <h2 className={styles.heading}>Graph</h2>
-          <div className={styles.graph}>
-            <PathOverlayGraph
-              target={target}
-              graph={graph}
-              size={size}
-              slots={new Map(networks.map((n) => [n.key, n.slot]))}
-              thresholds={thresholds}
-              metric={options.metric}
-              showLabels={colW >= LABEL_MIN_COLUMN}
-              colW={colW}
-              selection={null}
-              onSelect={() => undefined}
-              onExpand={() => undefined}
-              matches={null}
-              vantageLabels={vantageLabels}
-              owned={owned}
-              geoDoubts={new Set(conflicts.map((c) => c.far.ip))}
-              edgeNotes={edgeNotes}
-              nodeNotes={nodeNotes}
-            />
-          </div>
-        </section>
-        <div className={styles.columns}>
-          <WhereItBreaks
-            model={{
-              findings,
-              byID: new Map(graph.nodes.map((n) => [n.id, n])),
-              conflicts,
-              quotes,
-              mine,
-              ways: eachWay(items),
-              items,
-              shown,
-              vantageLabels,
-            }}
-            lossPct={options.lossPct}
-            delayMs={options.delayMs}
-            formatTime={utcTime}
-          />
-          <PathLegend
-            networks={networks}
-            findings={findings}
-            quotes={quotes}
-            mine={mine}
-            routeChanges={false}
-            lossPct={options.lossPct}
-            delayMs={options.delayMs}
-          />
-        </div>
+        <PathPicture items={items} shown={shown} options={options} target={target} owned={owned} />
         <section className={styles.section} aria-label="Hops">
           <h2 className={styles.heading}>Hops</h2>
           {shown.map((item) => (
@@ -177,9 +114,88 @@ export function PathSnapshotDocument({
   )
 }
 
+/** The graph of some rounds, where the way breaks, and what the marks mean. */
+export function PathPicture({
+  items,
+  shown,
+  options,
+  target,
+  owned,
+}: Pick<PathSnapshotDocumentProps, 'items' | 'shown' | 'options' | 'target' | 'owned'>) {
+  const thresholds = { lossRatio: options.lossPct / 100, delayMs: options.delayMs }
+  const vantageLabels = vantageLabelsOf(items)
+  const networks = networkSlots(items, options.metric)
+  const { graph, size, colW } = overlayLayout(
+    shown,
+    { ...options, zoom: 0 },
+    new Set(options.open),
+    SNAPSHOT_WIDTH,
+  )
+  const findings = analyzeOverlay(graph, thresholds)
+  const conflicts = geoConflicts(shown)
+  const quotes = quoteFindings(shown)
+  const { edgeNotes, nodeNotes } = quoteNotes(graph, quotes)
+  const mine = ownedOnGraph(graph, owned)
+  return (
+    <>
+      <section className={styles.section} aria-label="Graph">
+        <h2 className={styles.heading}>Graph</h2>
+        <div className={styles.graph}>
+          <PathOverlayGraph
+            target={target}
+            graph={graph}
+            size={size}
+            slots={new Map(networks.map((n) => [n.key, n.slot]))}
+            thresholds={thresholds}
+            metric={options.metric}
+            showLabels={colW >= LABEL_MIN_COLUMN}
+            colW={colW}
+            selection={null}
+            onSelect={() => undefined}
+            onExpand={() => undefined}
+            matches={null}
+            vantageLabels={vantageLabels}
+            owned={owned}
+            geoDoubts={new Set(conflicts.map((c) => c.far.ip))}
+            edgeNotes={edgeNotes}
+            nodeNotes={nodeNotes}
+          />
+        </div>
+      </section>
+      <div className={styles.columns}>
+        <WhereItBreaks
+          model={{
+            findings,
+            byID: new Map(graph.nodes.map((n) => [n.id, n])),
+            conflicts,
+            quotes,
+            mine,
+            ways: eachWay(items),
+            items,
+            shown,
+            vantageLabels,
+          }}
+          lossPct={options.lossPct}
+          delayMs={options.delayMs}
+          formatTime={utcTime}
+        />
+        <PathLegend
+          networks={networks}
+          findings={findings}
+          quotes={quotes}
+          mine={mine}
+          routeChanges={false}
+          lossPct={options.lossPct}
+          delayMs={options.delayMs}
+        />
+      </div>
+    </>
+  )
+}
+
 /** One vantage's hops, every probe count and delay as measured; a silent
  * hop is a row of its own. */
-function HopTable({ item, label }: { item: PathOverlayItem; label: string }) {
+export function HopTable({ item, label }: { item: PathOverlayItem; label: string }) {
   const { locale } = useI18n()
   const { ms, pct } = measureFormat(locale)
   const byTTL = new Map(item.path.hops.map((h) => [h.ttl, h.nodes]))
