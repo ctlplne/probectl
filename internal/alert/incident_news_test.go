@@ -38,6 +38,11 @@ func TestAnIncidentInWords(t *testing.T) {
 			"Shop checkout: Slower than usual: Shop checkout takes 34.5 ms longer than usual, the limit is 30 ms",
 			"Severity: warning | Began: 26 December 2026, 04:39:26 UTC",
 			"probectl (warning)"},
+		// What was so while it lasted is not so any more.
+		{incidentAlert(StateResolved, SeverityWarning, "", "r-dc lost its session with AS64502", "Somebody switched it off. One other session of it is up."),
+			"Over: r-dc lost its session with AS64502",
+			"Severity: warning | Began: 26 December 2026, 04:39:26 UTC | Began as: Shop checkout: Slower than usual | Over since: 26 December 2026, 04:58:19 UTC | Lasted: 18 minutes",
+			"probectl (warning), over since 26 December 2026, 04:58:19 UTC after 18 minutes"},
 		// The title says it already.
 		{incidentAlert(StateFiring, SeverityCritical, SeverityWarning, failing, "It answered with status 500, expected was 200-399."),
 			failing,
