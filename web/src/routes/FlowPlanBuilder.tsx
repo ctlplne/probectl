@@ -5,7 +5,7 @@
 // each version converts to the Mozilla Public License 2.0.
 
 import { useState } from 'react'
-import { Button, Field, Select } from '../components'
+import { Button, Field, NumberField, Select } from '../components'
 import type {
   FlowExplorerSchema,
   FlowQueryFilterGroup,
@@ -563,56 +563,50 @@ export function FlowPlanBuilder({
             onChange({ dataseries: event.target.value as FlowQueryPlan['dataseries'] })
           }
         />
-        <Field
+        <NumberField
           label="Bucket width (seconds)"
-          type="number"
           min={schema.limits.min_bucket_seconds}
           max={schema.limits.max_bucket_seconds}
           value={plan.bucket_seconds ?? 60}
-          onChange={(event) => onChange({ bucket_seconds: Number(event.target.value) })}
+          onValue={(number) => onChange({ bucket_seconds: number })}
         />
-        <Field
+        <NumberField
           label="Selected detail groups"
-          type="number"
           min={1}
           max={plan.view === 'table' ? schema.limits.max_table_rows : schema.limits.max_chart_rows}
           value={plan.row_limit ?? 100}
-          onChange={(event) => {
-            const row_limit = Number(event.target.value)
+          onValue={(number) => {
+            const row_limit = number
             onChange({ row_limit, page_size: Math.min(plan.page_size ?? 100, row_limit) })
           }}
         />
-        <Field
+        <NumberField
           label="Groups per server page"
-          type="number"
           min={1}
           max={Math.min(plan.row_limit ?? 100, schema.limits.max_page_rows)}
           value={plan.page_size ?? 100}
-          onChange={(event) => onChange({ page_size: Number(event.target.value) })}
+          onValue={(number) => onChange({ page_size: number })}
         />
-        <Field
+        <NumberField
           label="Plotted group series"
-          type="number"
           min={1}
           max={schema.limits.max_chart_series}
           value={plan.series_depth ?? 40}
-          onChange={(event) => onChange({ series_depth: Number(event.target.value) })}
+          onValue={(number) => onChange({ series_depth: number })}
         />
-        <Field
+        <NumberField
           label="IPv4 prefix length"
-          type="number"
           min={0}
           max={32}
           value={plan.ipv4_prefix_length ?? 24}
-          onChange={(event) => onChange({ ipv4_prefix_length: Number(event.target.value) })}
+          onValue={(number) => onChange({ ipv4_prefix_length: number })}
         />
-        <Field
+        <NumberField
           label="IPv6 prefix length"
-          type="number"
           min={0}
           max={128}
           value={plan.ipv6_prefix_length ?? 48}
-          onChange={(event) => onChange({ ipv6_prefix_length: Number(event.target.value) })}
+          onValue={(number) => onChange({ ipv6_prefix_length: number })}
         />
       </div>
       <details className={styles.group}>
@@ -653,13 +647,12 @@ export function FlowPlanBuilder({
             schema={schema}
             onChange={(matrix_with) => onChange({ matrix_with })}
           />
-          <Field
+          <NumberField
             label="Matrix values per axis"
-            type="number"
             min={1}
             max={schema.limits.max_matrix_depth}
             value={plan.matrix_depth ?? 15}
-            onChange={(event) => onChange({ matrix_depth: Number(event.target.value) })}
+            onValue={(number) => onChange({ matrix_depth: number })}
           />
         </>
       )}

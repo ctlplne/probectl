@@ -20,7 +20,16 @@ import type {
   RoutingTransferResponse,
   RoutingTransferUpstreamPerformance,
 } from '../api/sdk.gen'
-import { Button, Card, CardBody, CardHeader, Field, Select, Table } from '../components'
+import {
+  Button,
+  Card,
+  CardBody,
+  CardHeader,
+  Field,
+  NumberField,
+  Select,
+  Table,
+} from '../components'
 import { RoutingTransferPolicyEvidence } from '../components/RoutingTransferReviewDialog'
 import { useAuth } from '../auth/useAuth'
 import { DateTime } from '../time/DateTime'
@@ -348,16 +357,15 @@ function ProbeComparisonFields({
           })
         }
       />
-      <Field
+      <NumberField
         label="Maximum candidate loss"
         required
-        type="number"
         min={0}
         max={1000000}
         step={1}
         hint="Parts per million."
         value={probe.maximum_candidate_loss_ppm}
-        onChange={(e) => onChange({ ...probe, maximum_candidate_loss_ppm: Number(e.target.value) })}
+        onValue={(number) => onChange({ ...probe, maximum_candidate_loss_ppm: number })}
       />
       <Field
         label="Maximum candidate p95 RTT"

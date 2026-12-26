@@ -32,6 +32,7 @@ import {
   CardHeader,
   ErrorState,
   Field,
+  NumberField,
   LoadingState,
   Select,
 } from '../components'
@@ -651,15 +652,14 @@ function FlowWorkspace({ identity }: { identity: string }) {
                 }}
               />
               {definition.time?.mode === 'lookback' ? (
-                <Field
+                <NumberField
                   label="Lookback seconds"
-                  type="number"
                   min={1}
                   value={definition.time.lookback_seconds ?? 3600}
-                  onChange={(event) =>
+                  onValue={(number) =>
                     setDefinition({
                       ...definition,
-                      time: { mode: 'lookback', lookback_seconds: Number(event.target.value) },
+                      time: { mode: 'lookback', lookback_seconds: number },
                     })
                   }
                 />

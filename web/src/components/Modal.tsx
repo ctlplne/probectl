@@ -4,7 +4,7 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
-import { useId, type ReactNode, type RefObject } from 'react'
+import { useId, useRef, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { cn } from '../lib/cn'
 import { Button } from './Button'
@@ -22,6 +22,9 @@ export interface ModalProps {
   wide?: boolean
 }
 
+/** Fields in which one types a line. In any other, Enter has a meaning of its own. */
+const LINES = new Set(['text', 'number', 'url', 'email', 'tel', 'password', 'datetime-local'])
+
 /** An accessible modal dialog: focus trap, Escape to close, focus restoration.
  *  Use it for a decision the operator must finish. For inspecting a record while
  *  keeping the list visible, use DetailDrawer instead. */
@@ -36,6 +39,21 @@ export function Modal({
 }: ModalProps) {
   const dialogRef = useDialogFocus(open, onClose, returnFocusRef)
   const titleId = useId()
+  const footerRef = useRef<HTMLDivElement>(null)
+
+  /** Enter in a field presses the main button of the dialog, the way it does in a form. It never presses
+   * one that deletes something. */
+  function pressMain(event: KeyboardEvent) {
+    const field = event.target
+    if (event.key !== 'Enter' || event.defaultPrevented || event.nativeEvent.isComposing) return
+    if (!(field instanceof HTMLInputElement) || !LINES.has(field.type) || field.form) return
+    const main = footerRef.current?.querySelector<HTMLButtonElement>(
+      'button[data-variant="primary"]:not(:disabled)',
+    )
+    if (!main) return
+    event.preventDefault()
+    main.click()
+  }
 
   if (!open) return null
 
@@ -56,6 +74,7 @@ export function Modal({
         aria-labelledby={titleId}
         tabIndex={-1}
         onMouseDown={(e) => e.stopPropagation()}
+        onKeyDown={pressMain}
       >
         {/* A div, not <header>: inside a dialog a header maps to a second
             banner landmark (axe landmark-no-duplicate-banner); the dialog is
@@ -77,7 +96,10 @@ export function Modal({
           {children}
         </div>
         {footer ? (
-          <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border px-panel-padding py-3">
+          <div
+            ref={footerRef}
+            className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-border px-panel-padding py-3"
+          >
             {footer}
           </div>
         ) : null}

@@ -4,7 +4,15 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, type ReactNode } from 'react'
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  type ReactNode,
+  type KeyboardEvent,
+} from 'react'
 import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import styles from './planes.module.css'
 import { cn } from '../lib/cn'
@@ -213,7 +221,7 @@ export function PlanesPage() {
     setParams(next, { replace: true })
   }, [params, setParams])
   const setActive = (next: PlaneID) => {
-    void navigate(planePivotHref(next, pivotContext))
+    void navigate(planePivotHref(next, pivotContext), { state: { keepFocus: true } })
   }
 
   useEffect(() => {
@@ -382,12 +390,28 @@ export function PlanesPage() {
 
 function PlaneTabs({ active, onChange }: { active: PlaneID; onChange: (plane: PlaneID) => void }) {
   const { t } = useI18n()
+  /** Among tabs one goes with the arrow keys, and Tab leads on to what they show. */
+  function go(event: KeyboardEvent<HTMLDivElement>) {
+    const now = PLANES.findIndex((plane) => plane.id === active)
+    const next = {
+      ArrowRight: now + 1,
+      ArrowLeft: now - 1,
+      Home: 0,
+      End: PLANES.length - 1,
+    }[event.key]
+    if (next === undefined) return
+    event.preventDefault()
+    const index = (next + PLANES.length) % PLANES.length
+    onChange(PLANES[index].id)
+    event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]')[index]?.focus()
+  }
   return (
-    <div className={styles.tabs} role="tablist" aria-label={t('planes.tabs.aria')}>
+    <div className={styles.tabs} role="tablist" aria-label={t('planes.tabs.aria')} onKeyDown={go}>
       {PLANES.map((plane) => (
         <Button
           key={plane.id}
           role="tab"
+          tabIndex={active === plane.id ? 0 : -1}
           aria-selected={active === plane.id}
           aria-controls={`plane-panel-${plane.id}`}
           variant={active === plane.id ? 'primary' : 'secondary'}

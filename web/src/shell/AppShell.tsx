@@ -83,12 +83,14 @@ export function AppShell() {
     // Query-string changes are in-page context/filter/history updates. Moving
     // focus to <main> here would steal it from the selected evidence or entity.
     if (!pathnameChanged) return
+    // Some pages have an address for each of their tabs. Whoever goes through those stays there.
+    if ((location.state as { keepFocus?: boolean } | null)?.keepFocus) return
     if (skipNextRouteFocus.current) {
       skipNextRouteFocus.current = false
       return
     }
     mainRef.current?.focus()
-  }, [location.key, location.pathname])
+  }, [location.key, location.pathname, location.state])
 
   return (
     <div className={styles.shell}>

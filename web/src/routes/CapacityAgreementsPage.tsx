@@ -19,6 +19,7 @@ import {
   CardHeader,
   ErrorState,
   Field,
+  NumberField,
   LoadingState,
   Select,
   Table,
@@ -549,14 +550,13 @@ function AgreementWorkspace({
                     />
                   </>
                 )}
-                <Field
+                <NumberField
                   label="Billing day"
-                  type="number"
                   min={1}
                   max={31}
                   required
                   value={draft.billing_day}
-                  onChange={(e) => change('billing_day', Number(e.target.value))}
+                  onValue={(number) => change('billing_day', number)}
                 />
                 <Field
                   label="Billing timezone"

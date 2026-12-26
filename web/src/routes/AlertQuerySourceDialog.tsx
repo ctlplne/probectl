@@ -22,6 +22,7 @@ import {
   ConfirmDialog,
   ErrorState,
   Field,
+  NumberField,
   LoadingState,
   Modal,
   Select,
@@ -509,14 +510,13 @@ function QuerySourceEditor({
         ) : (
           <p>Choose a saved flow view with a moving lookback of at least 60 seconds.</p>
         ))}
-      <Field
+      <NumberField
         label="Minimum seconds between reads"
-        type="number"
         min={minimumInterval}
         max={9223372036}
         step={minimumInterval}
-        value={String(value.every_seconds ?? 60)}
-        onChange={(e) => onChange({ ...value, every_seconds: Number(e.target.value) })}
+        value={value.every_seconds ?? 60}
+        onValue={(number) => onChange({ ...value, every_seconds: number })}
         required
       />
     </fieldset>

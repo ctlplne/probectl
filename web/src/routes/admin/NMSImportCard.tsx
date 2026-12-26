@@ -43,6 +43,7 @@ import {
   CardBody,
   CardHeader,
   Field,
+  NumberField,
   Select,
   Table,
   type Column,
@@ -950,21 +951,19 @@ function ImportContents({
                                     ]
                             }
                           />
-                          <Field
+                          <NumberField
                             label="Page number"
-                            type="number"
                             min={0}
                             required
                             value={exportPageNumber}
-                            onChange={(event) => setExportPageNumber(Number(event.target.value))}
+                            onValue={(number) => setExportPageNumber(number)}
                           />
-                          <Field
+                          <NumberField
                             label="First row offset"
-                            type="number"
                             min={0}
                             required
                             value={exportFirstRow}
-                            onChange={(event) => setExportFirstRow(Number(event.target.value))}
+                            onValue={(number) => setExportFirstRow(number)}
                           />
                         </>
                       )}

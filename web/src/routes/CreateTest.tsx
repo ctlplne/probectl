@@ -9,7 +9,7 @@ import { useNavigate } from 'react-router-dom'
 import { ApiError } from '../api/client'
 import { useCreateTest, type Test } from '../api/tests'
 import { useAuth } from '../auth/useAuth'
-import { Button, Field, Modal, Select, TextArea, useToast } from '../components'
+import { Button, Field, NumberField, Modal, Select, TextArea, useToast } from '../components'
 import { CommandBlock } from '../components/CommandBlock'
 import { useI18n } from '../i18n/useI18n'
 import { AgentTestFields } from './AgentTestFields'
@@ -256,12 +256,11 @@ export function CreateTestModal({
           }
         />
         {toAgent ? null : <RunOnFields draft={draft} onChange={change} />}
-        <Field
+        <NumberField
           label="Interval (seconds)"
-          type="number"
           min={10}
           value={draft.interval}
-          onChange={(event) => change({ interval: Number(event.target.value) })}
+          onValue={(number) => change({ interval: number })}
         />
         <MoreOptions draft={draft} onChange={change} />
       </div>
@@ -549,15 +548,12 @@ function MoreOptions({ draft, onChange }: PartProps) {
                 { value: 'g729', label: 'G.729, compressed' },
               ]}
             />
-            <Field
+            <NumberField
               label="Length of the call (seconds)"
-              type="number"
               min={1}
               max={10}
               value={voice.seconds}
-              onChange={(event) =>
-                onChange({ voice: { ...voice, seconds: Number(event.target.value) } })
-              }
+              onValue={(number) => onChange({ voice: { ...voice, seconds: number } })}
             />
           </>
         ) : (

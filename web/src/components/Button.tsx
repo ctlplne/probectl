@@ -27,7 +27,12 @@ export function Button({
   ...rest
 }: ButtonProps) {
   return (
-    <button type={type} className={cn(button({ variant, size, iconOnly }), className)} {...rest}>
+    <button
+      type={type}
+      data-variant={variant}
+      className={cn(button({ variant, size, iconOnly }), className)}
+      {...rest}
+    >
       {children}
     </button>
   )

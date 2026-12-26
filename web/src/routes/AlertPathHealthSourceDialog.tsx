@@ -21,6 +21,7 @@ import {
   ConfirmDialog,
   ErrorState,
   Field,
+  NumberField,
   LoadingState,
   Modal,
   Select,
@@ -204,24 +205,22 @@ function PathHealthSourceContents({
                 })
               }
             />
-            <Field
+            <NumberField
               label="Lookback seconds"
-              type="number"
               min={1}
               step={1}
               value={input.lookback_seconds ?? 86400}
               disabled={!canWrite}
-              onChange={(e) => setInput({ ...input, lookback_seconds: Number(e.target.value) })}
+              onValue={(number) => setInput({ ...input, lookback_seconds: number })}
               required
             />
-            <Field
+            <NumberField
               label="Maximum contiguous poll gap seconds"
-              type="number"
               min={1}
               step={1}
               value={input.poll_gap_seconds ?? 300}
               disabled={!canWrite}
-              onChange={(e) => setInput({ ...input, poll_gap_seconds: Number(e.target.value) })}
+              onValue={(number) => setInput({ ...input, poll_gap_seconds: number })}
               required
             />
             <Button type="submit" disabled={!canWrite || !input.test_id || !input.interface_id}>

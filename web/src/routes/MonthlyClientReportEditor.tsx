@@ -5,7 +5,7 @@
 // each version converts to the Mozilla Public License 2.0.
 
 import type { ClientReportDefinition, ClientReportCapacityTarget } from '../api/dashboardReporting'
-import { Button, Field, Select } from '../components'
+import { Button, Field, NumberField, Select } from '../components'
 import { TimeField } from '../time/TimeField'
 import styles from './dashboards.module.css'
 
@@ -231,16 +231,13 @@ export function MonthlyClientReportEditor({
                 changeTarget(index, { ...item, maximum_poll_gap: event.target.value })
               }
             />
-            <Field
+            <NumberField
               label={`Monthly target ${index + 1} forecast months`}
               disabled={disabled || !canCapacity}
-              type="number"
               min="1"
               step="1"
               value={item.forecast_months ?? 1}
-              onChange={(event) =>
-                changeTarget(index, { ...item, forecast_months: Number(event.target.value) })
-              }
+              onValue={(number) => changeTarget(index, { ...item, forecast_months: number })}
             />
             <Select
               label={`Monthly target ${index + 1} direction`}
