@@ -667,8 +667,8 @@ func (Incidents) Take(ctx context.Context, s tenancy.Scope, id, userID, from str
 	err = scanIncident(s.Q.QueryRow(ctx, `UPDATE incidents SET taken_by = $2, taken_at = CASE WHEN $2 = '' THEN NULL ELSE now() END
 		 WHERE id = $1 AND status = 'open' AND taken_by = $3 RETURNING `+incidentCols, id, userID, from), &inc)
 	if errors.Is(err, pgx.ErrNoRows) {
-		now, err = Incidents{}.Get(ctx, s, id)
-		return nil, now, err
+		found, unknown := Incidents{}.Get(ctx, s, id)
+		return nil, found, unknown
 	}
 	if err != nil {
 		return nil, nil, err

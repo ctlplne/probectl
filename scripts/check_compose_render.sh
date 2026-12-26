@@ -69,6 +69,7 @@ base_of() {
     trial-samples.yml) echo eval.yml eval-synthetic.yml eval-sso.yml trial.yml ;;
     # The same for one server, which scripts/server.sh starts.
     server.yml) echo probectl.yml probectl.prod.yml agents.yml ;;
+    mcp.yml) echo probectl.yml probectl.prod.yml agents.yml server.yml ;;
     license.yml | dex-demo.yml | provider.yml | agents.yml | probectl.prod.yml) echo probectl.yml ;;
   esac
 }

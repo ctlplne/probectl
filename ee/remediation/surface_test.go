@@ -278,7 +278,7 @@ func (remediationMCPBackend) ListTests(context.Context, *auth.Principal) (mcp.Te
 	return mcp.TestsResult{}, errors.New("unexpected ListTests call")
 }
 
-func (remediationMCPBackend) GetPath(context.Context, *auth.Principal, string) (mcp.PathResult, error) {
+func (remediationMCPBackend) GetPath(context.Context, *auth.Principal, string, string) (mcp.PathResult, error) {
 	return mcp.PathResult{}, errors.New("unexpected GetPath call")
 }
 
