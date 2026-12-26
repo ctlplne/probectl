@@ -140,6 +140,9 @@ func TestJoinSaysWhatIsMissing(t *testing.T) {
 	if _, err := os.Stat(host.dropInFile); !errors.Is(err, os.ErrNotExist) {
 		t.Fatal("the raw-socket permission was given although it was turned down")
 	}
+	if _, err := os.Stat(host.routesFile()); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("the agent takes routes although nobody asked for it")
+	}
 	cfg, err := agent.Load(host.configFile)
 	if err != nil || cfg.TestSync.AllowPrivateTargets || cfg.A2A.AllowPrivateTargets {
 		t.Fatalf("private targets are allowed without having been asked for (%v)", err)

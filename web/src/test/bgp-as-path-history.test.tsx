@@ -26,6 +26,7 @@ const monitor = {
   expected_origins: [],
   alert_on_origin: false,
   alert_on_rpki_invalid: false,
+  alert_on_path: false,
   findings: [],
   created_at: at,
 }
@@ -122,12 +123,13 @@ function mount(respond: (url: URL) => Response) {
   )
 }
 
-function page(items: BGPASPathEvent[], nextCursor?: string) {
+function page(items: BGPASPathEvent[], nextCursor?: string, withheld = 0) {
   return jsonResponse({
     monitor,
     items,
     coverage: items.length ? 'retained_points' : 'no_retained_points',
     effective_limit: 100,
+    withheld,
     next_cursor: nextCursor,
   } satisfies PathHistory)
 }
@@ -204,4 +206,63 @@ test('reports an empty selection and a refused private source without a route gr
     await screen.findByText('Could not load the authorized AS-path history.'),
   ).toBeInTheDocument()
   expect(screen.queryByRole('table')).not.toBeInTheDocument()
+})
+
+// The evaluator of this page read "Previous AS path: Path evidence unavailable" where there had been none before, and
+// lost the whole list when one record's router had been bound to another context (DPR-1390, DPR-1396).
+test('an own router says what its way was before and after, and nothing that is missing spoils the page', async () => {
+  const user = userEvent.setup()
+  const way = (...path: number[]) => ({
+    segments: path.length ? [{ Kind: 2, Values: path }] : [],
+    facts: { origin_ambiguous: false, possible_origins: [], selection_length: path.length },
+  })
+  const told = {
+    ...publicChange,
+    source_kind: 'router' as const,
+    public_source: undefined,
+    incidents: undefined,
+    router: {
+      router: 'r-dc',
+      router_id: '50000000-0000-4000-8000-000000000001',
+      neighbor: '10.20.2.1',
+      neighbor_asn: 64501,
+      view: 'accepted' as const,
+      prefix: monitor.prefix,
+      since: publicChange.observed_at,
+    },
+    previous: way(64501, 64900, 64810),
+    current: way(64501, 64502, 64900, 64810),
+  }
+  mount(() =>
+    page(
+      [
+        told,
+        {
+          ...told,
+          id: '60000000-0000-4000-8000-000000000001',
+          kind: 'baseline',
+          previous: undefined,
+        },
+        {
+          ...told,
+          id: '60000000-0000-4000-8000-000000000002',
+          kind: 'withdrawal',
+          current: undefined,
+        },
+      ],
+      undefined,
+      2,
+    ),
+  )
+  const timeline = await screen.findByRole('table', { name: /AS-path timeline/ })
+  const [, change, , withdrawal] = within(timeline).getAllByRole('row')
+  expect(change).toHaveTextContent(
+    /r-dc · from AS64501 \(10\.20\.2\.1\).*AS64501 → AS64502 → AS64900 → AS64810Before: AS64501 → AS64900 → AS64810/,
+  )
+  expect(withdrawal).toHaveTextContent('None any more')
+  expect(screen.getByRole('status')).toHaveTextContent('2 records are left out')
+  await user.click(within(timeline).getByRole('button', { name: 'Baseline' }))
+  const first = await screen.findByRole('dialog', { name: 'Baseline' })
+  expect(within(first).getByText(/there is none before it/)).toBeInTheDocument()
+  expect(within(first).queryByText(/unavailable/)).toBeNull()
 })

@@ -23,8 +23,9 @@ type BGPASPathIncident struct {
 // BGPASPathIncidentsInScope returns links a caller can present after checking
 // incident.read. Public links share the exact approved archive and monitor.
 // Owned links share current routing identity, prefix and an explicit window.
+// router names the own router that told of the path.
 func BGPASPathIncidentsInScope(ctx context.Context, sc tenancy.Scope, monitor BGPVisibilityMonitor, row BGPASPathHistoryRecord,
-	public *BGPASPathPublicSource, window time.Duration, limit int) ([]BGPASPathIncident, error) {
+	public *BGPASPathPublicSource, router string, window time.Duration, limit int) ([]BGPASPathIncident, error) {
 	if err := verifyBGPVisibilityScope(ctx, sc); err != nil {
 		return nil, err
 	}
@@ -59,6 +60,15 @@ func BGPASPathIncidentsInScope(ctx context.Context, sc tenancy.Scope, monitor BG
  WHERE tenant_id=$1 AND entity_context_id=$2 AND entity_id=$3 AND prefix=$4
  AND started_at>=$5 AND started_at<=$6 ORDER BY started_at DESC,id LIMIT $7`,
 			sc.Tenant.String(), row.ContextID, row.RouterID, monitor.Prefix.String(), row.ObservedAt.Add(-window), row.ObservedAt.Add(window), limit)
+	case row.SourceKind == SourceRouter && row.Kind != "baseline" && window > 0:
+		relation = "nearby_owned_change"
+		rows, err = sc.Q.Query(ctx, `SELECT event.id::text
+ FROM incidents event JOIN incident_signals signal ON signal.tenant_id=event.tenant_id AND signal.incident_id=event.id
+ WHERE event.tenant_id=$1 AND signal.plane='bgp' AND signal.kind<>'bgp.over'
+ AND signal.attributes->>'probectl.bgp.visibility.monitor_id'=$2 AND signal.attributes->>'probectl.bgp.router_id'=$3
+ AND signal.occurred_at>=$4 AND signal.occurred_at<=$5
+ GROUP BY event.id ORDER BY max(signal.occurred_at) DESC,event.id LIMIT $6`,
+			sc.Tenant.String(), monitor.ID, router, row.ObservedAt.Add(-window), row.ObservedAt.Add(window), limit)
 	default:
 		return nil, nil
 	}

@@ -1153,6 +1153,12 @@ export const SURFACES: SurfaceDecl[] = [
     evidence: [
       'openapi:/v1/bgp/events',
       'cli:probectl bgp events',
+      'openapi:/v1/bgp/routers',
+      'cli:probectl bgp routers',
+      'openapi:/v1/bgp/routes',
+      'cli:probectl bgp routes',
+      'file:web/src/routes/OwnRouters.tsx',
+      'file:docs/bgp-own-routers.md',
       'cli:probectl bgp setup',
       'file:docs/bgp.md',
       'openapi:/v1/bgp/visibility/{id}/paths',

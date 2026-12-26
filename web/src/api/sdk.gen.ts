@@ -592,11 +592,12 @@ export interface BGPASPathEvent {
   path_id: number
   previous?: BGPASPathStage
   public_source?: BGPASPathPublicSource
+  router?: BGPASPathRouterSource
   router_id?: string
   router_view?: string
   sequence: string
   source_epoch: string
-  source_kind: "router_bmp" | "public_mrt"
+  source_kind: "router_bmp" | "public_mrt" | "router"
   vantage: string
 }
 
@@ -613,6 +614,7 @@ export interface BGPASPathHistory {
   items: BGPASPathEvent[]
   monitor: BGPVisibilityMonitor
   next_cursor?: string
+  withheld: number
 }
 
 export interface BGPASPathIncident {
@@ -638,6 +640,18 @@ export interface BGPASPathPublicSource {
   source: string
 }
 
+export interface BGPASPathRouterSource {
+  neighbor?: string
+  neighbor_asn: number
+  prefix: string
+  reason?: string
+  router: string
+  router_id: string
+  since: string
+  table?: string
+  view: "heard" | "accepted" | "chosen"
+}
+
 export interface BGPASPathSegment {
   Kind: number
   Values: number[]
@@ -659,7 +673,9 @@ export interface BGPEvent {
   id?: string
   incident_id?: string
   kind?: string
+  lasting?: boolean
   occurred_at?: string
+  over_at?: string
   prefix?: string
   severity?: string
   summary?: string
@@ -694,9 +710,10 @@ export interface BGPIRRSourcePosture {
 export interface BGPOriginFinding {
   asn: number
   collector: string
-  kind: "unexpected_origin" | "rpki_invalid"
+  kind: "unexpected_origin" | "rpki_invalid" | "no_route"
   peers: number
   prefix: string
+  router?: string
   since: string
   told: boolean
 }
@@ -758,6 +775,64 @@ export interface BGPRPKIVerdict {
   validator_version?: string
 }
 
+export interface BGPRoute {
+  neighbor?: string
+  neighbor_asn?: number
+  next_hop?: string
+  origin: number
+  path: number[]
+  prefix: string
+  router: string
+  router_connected: boolean
+  router_heard_at: string
+  router_id: string
+  rpki: "valid" | "invalid" | "not_found" | "unknown"
+  since: string
+  table?: string
+  used?: boolean
+}
+
+export interface BGPRouteList {
+  bgp_running: boolean
+  compared?: number
+  invalid?: number
+  items: BGPRoute[]
+  signed_origins: BGPSignedOrigins
+  truncated: boolean
+}
+
+export interface BGPRouter {
+  address?: string
+  agent?: string
+  agent_id: string
+  agent_online: boolean
+  connected_at?: string
+  description?: string
+  heard_at: string
+  id: string
+  left_out?: number
+  lost_at?: string
+  name: string
+  neighbors: BGPRouterNeighbor[]
+  unreadable?: number
+}
+
+export interface BGPRouterList {
+  bgp_running: boolean
+  items: BGPRouter[]
+}
+
+export interface BGPRouterNeighbor {
+  address?: string
+  asn: number
+  down_reason?: string
+  down_since?: string
+  id: number
+  prefixes: number
+  table?: string
+  up_since?: string
+}
+
 export interface BGPRoutingBinding {
   bgp_identifier: string
   context_id: string
@@ -789,6 +864,13 @@ export interface BGPRoutingBindingReplacement {
   source_ref: string
 }
 
+export interface BGPSignedOrigins {
+  as_of?: string
+  current: boolean
+  on: boolean
+  records: number
+}
+
 export interface BGPVisibilityCounts {
   ambiguous_origin_peers: number
   eligible_peers: number
@@ -808,6 +890,7 @@ export interface BGPVisibilityMonitor {
   alert_on_loss: boolean
   alert_on_origin: boolean
   alert_on_partial: boolean
+  alert_on_path: boolean
   alert_on_rpki_invalid: boolean
   created_at: string
   expected_origins: number[]
@@ -821,6 +904,7 @@ export interface BGPVisibilityMonitorInput {
   alert_on_loss?: boolean
   alert_on_origin?: boolean
   alert_on_partial?: boolean
+  alert_on_path?: boolean
   alert_on_rpki_invalid?: boolean
   expected_origins?: number[]
   minimum_visible_basis_points: number
@@ -850,6 +934,14 @@ export interface BGPVisibilityOrigin {
   peers: number
 }
 
+export interface BGPWatchedAtRouter {
+  connected: boolean
+  origins: BGPWatchedOrigin[]
+  router: string
+  router_id: string
+  tells_own: boolean
+}
+
 export interface BGPWatchedOrigin {
   asn: number
   name?: string
@@ -861,6 +953,7 @@ export interface BGPWatchedPrefix {
   alert_on_loss: boolean
   alert_on_origin: boolean
   alert_on_partial: boolean
+  alert_on_path: boolean
   alert_on_rpki_invalid: boolean
   created_at: string
   expected_origins: number[]
@@ -871,6 +964,7 @@ export interface BGPWatchedPrefix {
   minimum_visible_basis_points: number
   origins: BGPWatchedOrigin[]
   prefix: string
+  routers: BGPWatchedAtRouter[]
   smaller: BGPWatchedRoute[]
   smaller_count: number
   smaller_more: boolean
@@ -6660,6 +6754,24 @@ export interface ListBgpEventsRequest {
 
 export type ListBgpEventsResponse = BGPEventList
 
+export interface ListBgpRoutersRequest {
+}
+
+export type ListBgpRoutersResponse = BGPRouterList
+
+export interface RemoveBgpRouterRequest {
+  id: string
+}
+
+export type RemoveBgpRouterResponse = void
+
+export interface ListBgpRoutesRequest {
+  network?: string
+  rpki?: "invalid"
+}
+
+export type ListBgpRoutesResponse = BGPRouteList
+
 export interface GetBmpSessionHistoryRequest {
   routerId: string
   contextId: string
@@ -6709,7 +6821,7 @@ export interface GetBgpasPathHistoryRequest {
   id: string
   from?: string
   to?: string
-  source?: "router_bmp" | "public_mrt"
+  source?: "router_bmp" | "public_mrt" | "router"
   vantage?: string
   cursor?: string
   limit?: number
@@ -9468,6 +9580,27 @@ export class ProbectlSDKClient {
     if (request.asn !== undefined) query.set("asn", String(request.asn))
     if (request.limit !== undefined) query.set("limit", String(request.limit))
     return this.requestJSON<ListBgpEventsResponse>("GET", path, query, undefined)
+  }
+
+  async listBgpRouters(): Promise<ListBgpRoutersResponse> {
+    let path = "/v1/bgp/routers"
+    const query = new URLSearchParams()
+    return this.requestJSON<ListBgpRoutersResponse>("GET", path, query, undefined)
+  }
+
+  async removeBgpRouter(request: RemoveBgpRouterRequest): Promise<RemoveBgpRouterResponse> {
+    let path = "/v1/bgp/routers/{id}"
+    path = path.replace("{id}", encodeURIComponent(String(request.id)))
+    const query = new URLSearchParams()
+    await this.request("DELETE", path, query, undefined)
+  }
+
+  async listBgpRoutes(request: ListBgpRoutesRequest = {}): Promise<ListBgpRoutesResponse> {
+    let path = "/v1/bgp/routes"
+    const query = new URLSearchParams()
+    if (request.network !== undefined) query.set("network", String(request.network))
+    if (request.rpki !== undefined) query.set("rpki", String(request.rpki))
+    return this.requestJSON<ListBgpRoutesResponse>("GET", path, query, undefined)
   }
 
   async getBmpSessionHistory(request: GetBmpSessionHistoryRequest): Promise<GetBmpSessionHistoryResponse> {

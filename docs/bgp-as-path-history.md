@@ -11,12 +11,13 @@
 
 A **monitor** is one exact prefix that you saved on the
 [BGP prefix visibility](bgp-prefix-visibility.md) page. The monitor owns
-every path record for its prefix. Records come from two sources.
+every path record for its prefix. Records come from three sources.
 
 | Source (`source_kind`) | Where it comes from | Evidence kept with each record |
 | --- | --- | --- |
 | `public_mrt` | A public collector archive in the local cache, read by the visibility supervisor | Collector, peer address and [ASN](glossary.md#asn) (autonomous system number), baseline and archive clocks, both [SHA-256](glossary.md#sha-256) digests, record number and operation index in the archive. A record taken from a baseline RIB (routing information base) also keeps its peer index, sequence and original time |
-| `router_bmp` | Your own routers, over [BMP](glossary.md#bmp) ([BGP](glossary.md#bgp) Monitoring Protocol) | Routing context, router, collector and source reference, the view the router reported, the generation, the original clock, and the change event that the route created |
+| `router` | Your own routers, through the agent beside them ([Your own BGP routers](bgp-own-routers.md)). It also has the paths to parts of the prefix | Router, neighbor, view (`heard`, `accepted` after its rules, or `chosen`), the prefix, since when, and why a session ended |
+| `router_bmp` | Your own routers, by the listener for [BMP](glossary.md#bmp) ([BGP](glossary.md#bgp) Monitoring Protocol) | Routing context, router, collector and source reference, the view the router reported, the generation, the original clock, and the change event that the route created |
 
 ([`bgp_as_path_history.go:24-40`](../internal/store/bgp_as_path_history.go),
 [`migrations/0244_bgp_as_path_history.sql:9-44`](../migrations/0244_bgp_as_path_history.sql).)
@@ -69,7 +70,7 @@ probectl --json bgp path-history MONITOR_ID --query cursor=NEXT_CURSOR
 | Parameter | Default | Meaning |
 | --- | --- | --- |
 | `from`, `to` | the last 30 days, up to now | Bounds as RFC 3339 timestamps (the internet date-time format). `from` must be before `to`. An explicit range can reach any retained record |
-| `source` | both, see below | `router_bmp` or `public_mrt` |
+| `source` | all, see below | `router`, `router_bmp` or `public_mrt` |
 | `vantage` | all | One vantage key, matched exactly, up to 256 characters |
 | `limit` | 100 | At least 1. There is no fixed maximum: a page that is too large for the tenant's query budget returns 429 |
 | `cursor` | none | The previous `next_cursor`, up to 2048 characters. Do not send `from`, `to`, `source` or `vantage` with it; `limit` is allowed |
@@ -87,22 +88,22 @@ from the archive clock and the record number
 (`bgp_as_path_history.go:126-134`).
 
 The response holds `monitor`, `items`, `coverage` (`retained_points` or
-`no_retained_points`), `effective_limit` and `next_cursor`
+`no_retained_points`), `effective_limit`, `withheld` and `next_cursor`
 ([`bgp_as_path_history.go:84-101`, `:202-213`](../internal/control/bgp_as_path_history.go)).
 
 ### Permissions
 
 | What you read | Permission |
 | --- | --- |
-| Public records | `events.read` |
-| Owned router records | `events.read` and `entities.read`, checked for each router and prefix against its context |
+| Public records, and those of `router` | `events.read` |
+| Records of `router_bmp` | `events.read` and `entities.read`, checked for each router and prefix against its context |
 | The change link on an owned record | `change.read` as well. Without it the link is dropped and the record stays |
 | Incident links | `incident.read` |
 
-A caller without `entities.read` who gives no `source` gets only public
-records (`bgp_as_path_history.go:172-174`). An owned record that fails its
-check makes the whole request fail, so the response never mixes a hidden
-router in. The checks run against the current user in the same snapshot as the
+A caller without `entities.read` gets no record of `router_bmp`. One that fails its
+check is left out, and `withheld` counts it: that happens to the records of a router
+whose certificate was revoked, or that is bound to another routing context since. The
+others are still shown. The checks run against the current user in the same snapshot as the
 read, and no permission is cached across requests
 ([`routing_change_authority.go:20-52`](../internal/control/routing_change_authority.go)).
 An [incident](glossary.md#incident) link joins a public record to a visibility incident for the same

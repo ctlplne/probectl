@@ -73,6 +73,7 @@ func runJoin(args []string, stdin io.Reader, stdout io.Writer, host joinHost) er
 	name := fs.String("name", "", "what the console calls this agent (default: this host's name)")
 	private := fs.Bool("allow-private-targets", false, "let tests from the console reach private addresses from here; only where you run both ends")
 	trace := fs.Bool("path-tracing", true, "give the service the raw-socket permission that tracing the way to a target needs")
+	routes := fs.Bool("routes", false, "take the routes of the BGP router on this computer, on "+agent.DefaultRoutesListen)
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -106,8 +107,9 @@ func runJoin(args []string, stdin io.Reader, stdout io.Writer, host joinHost) er
 		{host.configFile, joinConfigYAML(cfg, tokenFile), 0o640, host.admin},
 		{tokenFile, token + "\n", 0o600, uid},
 		{host.dropInFile, pathTracingDropIn, 0o644, host.admin},
+		{host.routesFile(), routesDropIn(agent.DefaultRoutesListen), 0o644, host.admin},
 	} {
-		if file.path == host.dropInFile && !*trace {
+		if file.path == host.dropInFile && !*trace || file.path == host.routesFile() && !*routes {
 			continue
 		}
 		if err := writeOwned(file.path, file.content, file.mode, file.uid, gid); err != nil {
@@ -115,19 +117,30 @@ func runJoin(args []string, stdin io.Reader, stdout io.Writer, host joinHost) er
 		}
 	}
 	defer os.Remove(tokenFile)
-	for _, step := range [][]string{{"daemon-reload"}, {"enable", host.service}, {"restart", host.service}} {
-		if err := host.run("systemctl", step...); err != nil {
-			return err
-		}
+	if err := host.restart(); err != nil {
+		return err
 	}
 	fmt.Fprintln(stdout, "Started", host.service+". Waiting for it to join", *server, "...")
 	for deadline := time.Now().Add(host.wait); time.Now().Before(deadline); time.Sleep(host.wait / 90) {
 		if _, err := os.Stat(cfg.TLS.CertFile); err == nil {
 			fmt.Fprintln(stdout, "Joined. The console shows it as", cfg.Agent.Hostname, "within a minute.")
+			if *routes {
+				tellTheRouter(stdout, agent.DefaultRoutesListen)
+			}
 			return nil
 		}
 	}
 	return fmt.Errorf("join: %s has not joined. Its log says why: journalctl -u %s -n 20", host.service, host.service)
+}
+
+// restart starts the service with what is in its files now, and with the computer from then on.
+func (h joinHost) restart() error {
+	for _, step := range [][]string{{"daemon-reload"}, {"enable", h.service}, {"restart", h.service}} {
+		if err := h.run("systemctl", step...); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // joinConfigYAML writes only what this host needs told; the rest is defaults.
@@ -182,7 +195,7 @@ func keepOldConfig(path string) error {
 func accountIDs(name string) (uid, gid int, err error) {
 	account, err := user.Lookup(name)
 	if err != nil {
-		return 0, 0, fmt.Errorf("join: the %s account is missing; install the probectl-agent package first", name)
+		return 0, 0, fmt.Errorf("the %s account is missing; install the probectl-agent package first", name)
 	}
 	if uid, err = strconv.Atoi(account.Uid); err == nil {
 		gid, err = strconv.Atoi(account.Gid)
@@ -202,7 +215,7 @@ func writeOwned(path, content string, mode os.FileMode, uid, gid int) error {
 	defer os.Remove(next.Name())
 	_, err = next.WriteString(content)
 	if err := errors.Join(err, next.Chmod(mode), next.Chown(uid, gid), next.Close()); err != nil {
-		return fmt.Errorf("join needs root (sudo) to set up %s: %w", path, err)
+		return fmt.Errorf("this needs root (sudo) to set up %s: %w", path, err)
 	}
 	return os.Rename(next.Name(), path)
 }

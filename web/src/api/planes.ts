@@ -174,6 +174,9 @@ export interface BgpEvent {
   prefix?: string
   attributes?: Record<string, string>
   occurred_at: string
+  /** Something that goes on until it is over, such as a route that a stranger announces. */
+  lasting?: boolean
+  over_at?: string
 }
 
 export interface BgpEventsResponse {

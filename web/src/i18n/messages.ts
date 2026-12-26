@@ -498,7 +498,7 @@ const en = {
   'publicData.threats.items': '{count} known addresses',
   'route.lookup.title': 'Look up a route',
   'route.lookup.description':
-    'See who announces an address block, how many networks see it, and what changed.',
+    'See who announces an address block, what your own routers and other networks see of it, and what changed.',
   'route.lookup.field': 'Prefix or address',
   'route.lookup.hint': 'Such as 8.8.8.0/24 or 8.8.8.8',
   'route.lookup.action': 'Look up',
@@ -568,11 +568,11 @@ const en = {
   'route.watch.tell': 'Tell me when',
   'route.watch.origin': 'another network announces it, or a part of it',
   'route.watch.invalid': 'it is announced against its signed origin (RPKI invalid)',
-  'route.watch.gone': 'no network sees it any more',
+  'route.watch.gone': 'no network sees it any more, or one of my routers loses its route',
   'route.watch.few': 'fewer networks than this share see it',
   'route.watch.share': 'Share of networks, in percent',
   'route.watch.speed':
-    'probectl reads the public tables every 15 minutes, so you hear within about 20. Each finding opens an incident.',
+    'Your own routers are compared at once. probectl reads the public tables every 15 minutes, so you hear of those within about 20. Each finding opens an incident.',
   'route.watch.who': 'Choose who gets a message',
   'route.watch.save': 'Save',
   'route.watch.failed': 'The prefix could not be saved: {reason}',
@@ -582,7 +582,7 @@ const en = {
     'Where it says “nobody”, an attack shows only on this page. Choose who is told in the menu of the row.',
   'route.list.title': 'Watched prefixes',
   'route.list.description':
-    'Every prefix that someone looked up or watches, as a public collector sees it.',
+    'Every prefix that someone looked up or watches, as your own routers and a public collector see it.',
   'route.list.empty.title': 'No prefix yet',
   'route.list.empty.body': 'Look one up above. Then you can choose to watch it.',
   'route.list.column.prefix': 'Prefix',
@@ -603,7 +603,114 @@ const en = {
   'route.source': 'Route data: University of Oregon RouteViews Project, CC BY 4.0.',
   'route.records': 'Every recorded path',
   'route.looks': 'How many networks saw it, over time',
-  'route.owned': 'Signed origins, as your own routers see them',
+  'route.owned': 'Signed origins, for routers of the inventory',
+  'routers.title': 'Your routers',
+  'routers.description':
+    'What your own routers hear from their neighbors, compared with the prefixes you watch the moment they hear it.',
+  'routers.connect': 'Connect a BGP router',
+  'routers.loading': 'Loading your routers…',
+  'routers.error': 'Your routers could not be loaded.',
+  'routers.empty.title': 'No router tells its routes yet',
+  'routers.empty.body':
+    'Connect one, and you hear within seconds when somebody else announces your addresses, when a route is lost or leads another way, and when a session ends.',
+  'routers.column.router': 'Router',
+  'routers.column.state': 'State',
+  'routers.column.neighbors': 'Neighbors',
+  'routers.state.connected': 'Connected',
+  'routers.state.lost': 'Not connected',
+  'routers.since': 'since {when}',
+  'routers.beside': 'heard by the agent {agent}',
+  'routers.beside.offline': 'heard by the agent {agent}, which is offline',
+  'routers.leftOut':
+    '{count} routes are left out. probectl keeps a million of each router, and all to the prefixes you watch.',
+  'routers.unreadable': '{count} messages could not be read.',
+  'routers.neighbor.up': '{count} networks',
+  'routers.neighbor.down': 'down since {when}',
+  'routers.neighbor.unknown': 'not known now',
+  'routers.actions': 'Actions for {router}',
+  'routers.remove': 'Remove',
+  'routers.remove.title': 'Remove {router}?',
+  'routers.remove.body':
+    'probectl forgets the routes that it told. If the router connects again, it is back.',
+  'routers.invalid.title': 'Routes against their signed origin (RPKI invalid)',
+  'routers.invalid.loading': 'Comparing the routes with the signed origins…',
+  'routers.invalid.error': 'The routes could not be compared with the signed origins.',
+  'routers.invalid.old':
+    'The list of signed origins is missing or too old, so nothing can be compared.',
+  'routers.invalid.none':
+    'None of the {all} announcements that your routers hear breaks a signed origin.',
+  'routers.invalid.some':
+    '{count} of the {all} announcements that your routers hear break a signed origin.',
+  'routers.routes.title': 'As your own routers have it now',
+  'routers.routes.loading': 'Asking your routers…',
+  'routers.routes.error': 'The routes of your routers could not be loaded.',
+  'routers.routes.none': 'None of your routers has a route to {prefix}.',
+  'routers.routes.around':
+    'Your routers have no route of its own for {prefix}. Its traffic follows {larger}.',
+  'routers.routes.first': 'The first {shown}.',
+  'routers.routes.unclear': 'several networks',
+  'routers.routes.own': 'its own network',
+  'routers.routes.stale': 'as of {when}; it is not connected now',
+  'routers.routes.column.since': 'Since',
+  'routers.routes.column.used': 'Used',
+  'routers.routes.yes': 'Yes',
+  'routers.routes.no': 'No',
+  'routers.seen.yes': '{router} has a route',
+  'routers.seen.no': '{router} has none',
+  'routers.seen.unheard': 'no neighbor of {router} announces it',
+  'route.state.unheard': 'Nobody else announces it',
+  'routers.connect.frr.first': 'First: which routes the router uses',
+  'routers.connect.frr.second': 'Then: what its neighbors announce, and where to say so',
+  'routers.connect.frr.hint':
+    'An older FRRouting, such as 8.4, answers “Unknown command” to the first one. Go on with the second: only which of its routes the router uses stays unknown. If it does not know the word bmp at all, add -M bmp to bgpd_options in /etc/frr/daemons and restart it.',
+  'routers.seen.from': 'from {network}',
+  'routers.seen.choice': 'its own choice',
+  'routers.connect.intro':
+    'An agent on the router’s own computer listens to the router and passes on what it says, over its encrypted connection. probectl never changes a route.',
+  'routers.connect.agent': 'An agent on the router’s computer',
+  'routers.connect.has': 'Is there a probectl agent on that computer?',
+  'routers.connect.has.none': 'No, not yet',
+  'routers.connect.has.package': 'Yes, installed as a package',
+  'routers.connect.has.docker': 'Yes, in Docker',
+  'routers.connect.on': 'Run this there. The agent restarts and waits for the router.',
+  'routers.connect.docker':
+    'Create the container again with this setting added, on the network of the computer (--network host). Its volume keeps its identity.',
+  'routers.connect.tell': 'Tell the router to connect to the agent',
+  'routers.connect.software': 'Router software',
+  'routers.connect.other': 'Something else',
+  'routers.connect.other.hint':
+    'Any router that speaks BMP (RFC 7854) can do it. Let it connect to {address} on its own computer, and tell the routes after its rules and those it uses.',
+  'routers.connect.device':
+    'A router that is a device of its own, and cannot run an agent, needs the BMP listener. The guide to BGP says how.',
+  'routers.connect.wait': 'It shows up here',
+  'routers.connect.waiting': 'This usually takes less than a minute after the router was told.',
+  'routers.connect.arrived': '{neighbors} neighbors.',
+  'routers.connect.next': 'Now look up your own address block on this page, and watch it.',
+  'route.watch.way': 'one of my routers reaches it another way than before',
+  'route.finding.heard': 'Since {when}, heard by {router}.',
+  'route.finding.noRoute': '{router} has no route to {prefix} any more.',
+  'route.finding.lost': 'Since {when}.',
+  'route.steps.title': 'What to do first',
+  'route.steps.yours':
+    'Is it yours after all? A provider, or a service that filters attacks, may announce your addresses for you. Then add {network} to the networks that may announce them.',
+  'route.steps.filter':
+    'Ask the networks that passed it on to filter {prefix} from {network}: {carriers}, the nearest first.',
+  'route.steps.providers': 'Ask your providers to filter {prefix} from {network}.',
+  'route.steps.contact':
+    'Write to {network} itself. Its contacts are in PeeringDB and in the public register of network numbers (whois).',
+  'route.steps.smaller':
+    'Routers prefer the smaller network, so {prefix} wins over your {watched}. You win it back by announcing the same part yourself. Check your signed origin (ROA) first: if it does not allow {length}, others drop your announcement, too.',
+  'route.steps.refuse':
+    'Let your own routers refuse your own networks from outside. Otherwise they send your traffic there, too.',
+  'planes.bgp.events.kind.lost': 'Route lost',
+  'planes.bgp.events.kind.partial': 'Seen by few',
+  'planes.bgp.events.kind.pathChange': 'Another way',
+  'planes.bgp.events.kind.neighborDown': 'Session down',
+  'planes.bgp.events.kind.feedLost': 'Router silent',
+  'planes.bgp.events.column.now': 'Now',
+  'planes.bgp.events.going': 'Still so',
+  'planes.bgp.events.over': 'Over',
+  'incidents.story.route': 'See who announces it now',
   'peers.title': 'Networks worth peering with',
   'peers.description':
     'The networks that most of your traffic goes to and comes from. Meeting one directly can be cheaper and faster than going through a provider.',
@@ -862,13 +969,13 @@ const en = {
   'planes.bgp.summary.systems': 'Autonomous systems',
   'planes.bgp.events.title': 'Routing anomalies',
   'planes.bgp.events.description':
-    'Hijacks, leaks, origin changes and RPKI-invalid announcements seen for your prefixes, newest first. These are signals for you to act on; probectl never changes routing.',
+    'Hijacks, lost and changed routes, sessions that ended and RPKI-invalid announcements for the prefixes you watch, newest first. These are signals for you to act on; probectl never changes routing.',
   'planes.bgp.events.caption': 'BGP routing anomalies',
   'planes.bgp.events.loading': 'Loading routing anomalies...',
   'planes.bgp.events.error': 'Could not load routing anomalies.',
   'planes.bgp.events.empty.title': 'No routing anomalies',
   'planes.bgp.events.empty.description':
-    'No hijack, leak, origin change or RPKI-invalid announcement has been seen for your prefixes.',
+    'Nothing was found for the prefixes you watch, neither at your own routers above nor in the public route tables, as far as you turned them on.',
   'planes.bgp.events.column.detection': 'Detection',
   'planes.bgp.events.column.origin': 'Announced by',
   'planes.bgp.events.column.expected': 'Expected origin',
@@ -996,6 +1103,8 @@ const en = {
   'router.make.linux': 'Linux (softflowd)',
   'router.make.other': 'Another make',
   'router.commands': 'Commands for the router',
+  'router.nameHint':
+    'If the router cannot look up {name}, put the IP address of that computer there.',
   'router.commandsHint':
     'Change the interface names to yours. A busy router may need a lower sampling rate.',
   'router.otherHint':
@@ -1129,7 +1238,7 @@ const en = {
   'flow.quality.action.bus': 'Verify local bus availability and tenant-scoped delivery.',
   'flow.quality.action.delivery': 'Verify that this configured exporter is still sending here.',
   'flow.quality.action.allow':
-    'If it is yours, add {address} to allowed_sources on this collector and restart it.',
+    'If it is yours, press Allow at “Routers” on this page. A collector that does not take that list needs {address} in its allowed_sources, and a restart.',
   'flow.quality.unavailable.title': 'Flow ingest quality unavailable',
   'flow.quality.unavailable.description':
     'The control plane has no receipt store wired. No ingest health is inferred.',
@@ -1203,6 +1312,7 @@ const en = {
   'device.health.column.memory': 'Memory',
   'device.health.column.interfaces': 'Interfaces up',
   'device.health.interfacesUp': '{up} of {total}',
+  'device.health.interfacesUnused': '{count} never used',
   'device.health.empty.description':
     'Scan your network under Discover devices below, and add what answers. Readings show within a minute of that.',
   'device.interfaces.title': 'Interfaces',

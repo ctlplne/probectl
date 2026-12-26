@@ -54,6 +54,8 @@ var verdictSurfaceKinds = map[string]string{
 	"GET /v1/alerts/maintenance":         verdictSurface,
 	"GET /v1/alerts/{id}/evaluations":    verdictSurface,
 	"GET /v1/bgp/events":                 verdictSurface,
+	"GET /v1/bgp/routers":                verdictSurface,
+	"GET /v1/bgp/routes":                 verdictSurface,
 	"GET /v1/bgp/visibility/{id}":        verdictSurface,
 	"GET /v1/bgp/sessions/{router_id}":   verdictSurface,
 	"GET /v1/bgp/visibility/{id}/paths":  verdictSurface,

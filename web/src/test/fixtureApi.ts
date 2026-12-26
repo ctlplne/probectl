@@ -40,6 +40,56 @@ const PUBLIC_DATA = {
   ],
 }
 
+const OWN_ROUTERS = [
+  {
+    id: '7e000000-0000-4000-8000-000000000001',
+    agent_id: '7d000000-0000-4000-8000-000000000001',
+    agent: 'edge-1',
+    agent_online: true,
+    name: 'edge-1',
+    address: '127.0.0.1',
+    description: 'FRRouting 10.7.1',
+    connected_at: '2026-12-22T08:00:00Z',
+    heard_at: '2026-12-23T00:16:00Z',
+    neighbors: [
+      { id: 1, asn: 64500, up_since: '2026-12-22T08:00:00Z', prefixes: 3 },
+      {
+        id: 2,
+        address: '192.0.2.1',
+        asn: 64511,
+        up_since: '2026-12-22T08:00:00Z',
+        prefixes: 1024,
+      },
+      {
+        id: 3,
+        address: '192.0.2.5',
+        asn: 64512,
+        down_since: '2026-12-23T00:05:00Z',
+        down_reason: 'hold_time',
+        prefixes: 0,
+      },
+    ],
+  },
+]
+
+const ROUTES_OF_OWN_ROUTERS = [
+  {
+    router_id: OWN_ROUTERS[0].id,
+    router: 'edge-1',
+    router_connected: true,
+    router_heard_at: '2026-12-23T00:16:00Z',
+    prefix: '203.0.113.128/25',
+    neighbor: '192.0.2.1',
+    neighbor_asn: 64511,
+    origin: 64666,
+    path: [64511, 64666],
+    next_hop: '192.0.2.1',
+    since: '2026-12-22T23:05:00Z',
+    used: true,
+    rpki: 'invalid',
+  },
+]
+
 const WATCHED_PREFIXES = [
   {
     id: '7f000000-0000-4000-8000-000000000001',
@@ -49,7 +99,17 @@ const WATCHED_PREFIXES = [
     alert_on_loss: true,
     alert_on_origin: true,
     alert_on_rpki_invalid: true,
+    alert_on_path: true,
     expected_origins: [64500],
+    routers: [
+      {
+        router_id: '7e000000-0000-4000-8000-000000000001',
+        router: 'edge-1',
+        connected: true,
+        tells_own: true,
+        origins: [{ asn: 64500, name: 'Example Net', peers: 0, rpki: 'valid' }],
+      },
+    ],
     findings: [
       {
         kind: 'unexpected_origin',
@@ -97,7 +157,17 @@ const WATCHED_PREFIXES = [
     alert_on_loss: false,
     alert_on_origin: false,
     alert_on_rpki_invalid: false,
+    alert_on_path: false,
     expected_origins: [],
+    routers: [
+      {
+        router_id: '7e000000-0000-4000-8000-000000000001',
+        router: 'edge-1',
+        connected: true,
+        tells_own: true,
+        origins: [],
+      },
+    ],
     findings: [],
     created_at: '2026-12-23T00:10:00Z',
     origins: [],
@@ -1529,6 +1599,15 @@ function coldFixture(path: string): Response | null {
       })
     case '/v1/bgp/visibility':
       return jsonResponse({ items: [] })
+    case '/v1/bgp/routers':
+      return jsonResponse({ items: [], bgp_running: false })
+    case '/v1/bgp/routes':
+      return jsonResponse({
+        items: [],
+        bgp_running: false,
+        truncated: false,
+        signed_origins: { on: false, current: false, records: 0 },
+      })
     case '/v1/flows/peering-candidates':
       return jsonResponse({
         ...PEERING_CANDIDATES,
@@ -2967,6 +3046,21 @@ export function fixtureFetch(
         as_of: '2026-06-04T12:00:00Z',
         stale_after_seconds: 180,
         retention: { max_per_tenant: 4096, retention_days: 30 },
+      })
+    if (path === '/v1/bgp/routers') return jsonResponse({ items: OWN_ROUTERS, bgp_running: true })
+    if (path === '/v1/bgp/routes')
+      return jsonResponse({
+        items: ROUTES_OF_OWN_ROUTERS,
+        bgp_running: true,
+        truncated: false,
+        signed_origins: {
+          on: true,
+          current: true,
+          as_of: '2026-12-23T00:00:00Z',
+          records: 600_000,
+        },
+        compared: 1027,
+        invalid: 1,
       })
     if (path === '/v1/bgp/events')
       return jsonResponse({

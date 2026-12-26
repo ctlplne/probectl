@@ -396,6 +396,9 @@ var subjectPostgresTablePolicies = map[string]subjectTablePolicy{
 	// Prefixes, numeric AS segments, wire attributes and next-hop addresses
 	// are operator network inventory, without first-class person ownership.
 	"bgp_routing_entries":     {plane: "postgres:bgp_routing_entries", disposition: subjectTableNoSubject},
+	"bgp_routers":             {plane: "postgres:bgp_routers", disposition: subjectTableNoSubject},
+	"bgp_router_neighbors":    {plane: "postgres:bgp_router_neighbors", disposition: subjectTableNoSubject},
+	"bgp_router_routes":       {plane: "postgres:bgp_router_routes", disposition: subjectTableNoSubject},
 	"bgp_visibility_monitors": {plane: "postgres:bgp_visibility_monitors", disposition: subjectTableNoSubject},
 	"bgp_visibility_points":   {plane: "postgres:bgp_visibility_points", disposition: subjectTableNoSubject},
 	"bgp_as_path_history": {

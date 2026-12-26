@@ -393,6 +393,7 @@ func (rt *serveRuntime) buildAPIServer() error {
 		WithHopGeo(rt.hopGeo).
 		WithHopIdentity(rt.ipEnricher, rt.cfg.PathRDNS).
 		WithPathChangeObserver(control.NotifyObserver(rt.dispatcher, rt.log)).
+		WithRouterWatch(control.NotifyObserver(rt.dispatcher, rt.log)).
 		WithSecrets(rt.secretsResolver).
 		WithTopology(rt.topoStore).
 		WithDeviceNeighbors(rt.neighborStore).
@@ -747,6 +748,7 @@ func (rt *serveRuntime) registerIncidentJobs(channels alert.ChannelDeps) error {
 		"incident-messages": control.NewIncidentMessenger(rt.db.Pool(), channels, rt.log).Run,
 		"channel-summaries": control.NewChannelSummaries(rt.srv, channels, rt.log).Run,
 		"otlp-exports":      control.NewOTLPExporter(rt.srv, channels, rt.log).Run,
+		"router-watch":      rt.srv.RouterWatch().Run,
 	}
 	if rt.cfg.IncidentQuietAfter > 0 {
 		ended := func(ctx context.Context, inc incident.Incident) {

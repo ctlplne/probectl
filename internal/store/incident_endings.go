@@ -47,17 +47,17 @@ type IncidentEndings struct {
 	AlertsKnown bool
 }
 
-// What an incident i holds: alerts of rules, and something that did not end, so far as anybody reported.
-// A route that changed happened once and has no end.
+// What an incident i holds: alerts of rules and findings of a watch, whose end is reported, and something that did not
+// end, so far as anybody reported. A route that changed happened once and has no end.
 var (
 	holdsAlerts = `EXISTS (SELECT 1 FROM incident_signals s WHERE s.tenant_id = i.tenant_id AND s.incident_id = i.id
-	      AND s.kind LIKE 'alert.%' AND s.attributes ? 'rule_id')`
+	      AND (s.kind LIKE 'alert.%' AND s.attributes ? 'rule_id' OR s.attributes ? 'finding'))`
 	holdsUnended = `EXISTS (SELECT 1 FROM incident_signals s WHERE s.tenant_id = i.tenant_id AND s.incident_id = i.id
-	      AND s.kind NOT IN ('alert.resolved', 'path.change') AND NOT EXISTS (SELECT 1 FROM incident_signals e
-	        WHERE e.tenant_id = s.tenant_id AND e.incident_id = s.incident_id AND e.kind = 'alert.resolved'
-	          AND s.kind LIKE 'alert.%' AND e.attributes->>'rule_id' = s.attributes->>'rule_id'
-	          AND e.target = s.target AND ` + sameAgent(`e.attributes->>'agent_id'`, `s.attributes->>'agent_id'`) + `
-	          AND e.occurred_at >= s.occurred_at))`
+	      AND s.kind NOT IN ('alert.resolved', 'bgp.over', 'path.change', 'bgp.path_change') AND NOT EXISTS (SELECT 1 FROM incident_signals e
+	        WHERE e.tenant_id = s.tenant_id AND e.incident_id = s.incident_id AND e.occurred_at >= s.occurred_at
+	          AND (e.kind = 'alert.resolved' AND s.kind LIKE 'alert.%' AND e.attributes->>'rule_id' = s.attributes->>'rule_id'
+	            AND e.target = s.target AND ` + sameAgent(`e.attributes->>'agent_id'`, `s.attributes->>'agent_id'`) + `
+	            OR e.kind = 'bgp.over' AND e.attributes->>'finding' = s.attributes->>'finding')))`
 )
 
 // Recovered fills in since when everything in the open ones among some incidents is over.
@@ -73,7 +73,7 @@ func (Incidents) Recovered(ctx context.Context, s tenancy.Scope, incidents ...*i
 		return nil
 	}
 	rows, err := s.Q.Query(ctx, `SELECT i.id::text, (SELECT max(s.occurred_at) FROM incident_signals s
-	    WHERE s.tenant_id = i.tenant_id AND s.incident_id = i.id AND s.kind = 'alert.resolved')
+	    WHERE s.tenant_id = i.tenant_id AND s.incident_id = i.id AND s.kind IN ('alert.resolved', 'bgp.over'))
 	  FROM incidents i WHERE i.tenant_id = $1 AND i.id = ANY($2::uuid[]) AND `+holdsAlerts+` AND NOT `+holdsUnended, s.Tenant.String(), open)
 	if err != nil {
 		return err
@@ -141,4 +141,20 @@ func (Incidents) OpenHolding(ctx context.Context, s tenancy.Scope, firing []Firi
 		out[a] = id
 	}
 	return out, rows.Err()
+}
+
+// UnendedFinding is something that lasts, in an open incident, whose end nobody reported.
+type UnendedFinding struct{ Finding, Target, Prefix string }
+
+// UnendedFindings returns those whose attribute has a value.
+func (Incidents) UnendedFindings(ctx context.Context, s tenancy.Scope, attribute, value string) ([]UnendedFinding, error) {
+	rows, err := s.Q.Query(ctx, `SELECT DISTINCT s.attributes->>'finding', s.target, s.prefix
+	  FROM incident_signals s JOIN incidents i ON i.tenant_id = s.tenant_id AND i.id = s.incident_id AND i.status = 'open'
+	  WHERE s.tenant_id = $1 AND s.attributes->>$2::text = $3 AND s.attributes ? 'finding' AND s.kind <> 'bgp.over'
+	    AND NOT EXISTS (SELECT 1 FROM incident_signals e WHERE e.tenant_id = s.tenant_id AND e.incident_id = s.incident_id AND e.kind = 'bgp.over'
+	      AND e.attributes->>'finding' = s.attributes->>'finding' AND e.occurred_at >= s.occurred_at)`, s.Tenant.String(), attribute, value)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[UnendedFinding])
 }

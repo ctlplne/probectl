@@ -56,6 +56,12 @@ func main() {
 				os.Exit(1)
 			}
 			return
+		case "routes":
+			if err := runRoutes(os.Args[2:], os.Stdout, packagedHost()); err != nil {
+				fmt.Fprintln(os.Stderr, "probectl-agent:", err)
+				os.Exit(1)
+			}
+			return
 		case "rotate":
 			// Manual rotation uses the same proof-of-possession endpoint as the
 			// automatic ~2/3-lifetime loop. It is useful for an operator drill and

@@ -83,7 +83,7 @@ export interface PathNow {
 export function pathsNow(events: BGPASPathEvent[]): PathNow[] {
   const newest = new Map<string, BGPASPathEvent>()
   for (const event of events) {
-    if (event.public_source?.coverage) continue
+    if (!event.public_source || event.public_source.coverage) continue
     const known = newest.get(event.vantage)
     if (!known || momentOf(event) > momentOf(known)) newest.set(event.vantage, event)
   }
@@ -113,13 +113,30 @@ export function routeChanges(events: BGPASPathEvent[]): BGPASPathEvent[] {
 }
 
 export type PrefixState =
-  'reading' | 'hijack' | 'invalid' | 'gone' | 'carried' | 'parts' | 'few' | 'unmeasured' | 'fine'
+  | 'reading'
+  | 'hijack'
+  | 'invalid'
+  | 'gone'
+  | 'carried'
+  | 'parts'
+  | 'few'
+  | 'unmeasured'
+  | 'unheard'
+  | 'fine'
 
-/** The worst thing that is true about a prefix right now. */
+/** The worst thing that is true about a prefix right now, at the own routers or at a public table. */
 export function prefixState(item: BGPWatchedPrefix): PrefixState {
-  if (!item.latest) return 'reading'
   if (item.findings.some((finding) => finding.kind === 'unexpected_origin')) return 'hijack'
-  if (item.origins.some((origin) => origin.rpki === 'invalid')) return 'invalid'
+  const origins = [...item.origins, ...item.routers.flatMap((router) => router.origins)]
+  if (origins.some((origin) => origin.rpki === 'invalid')) return 'invalid'
+  if (item.findings.some((finding) => finding.kind === 'rpki_invalid')) return 'invalid'
+  if (item.findings.some((finding) => finding.kind === 'no_route')) return 'gone'
+  if (!item.latest) {
+    if (item.routers.length === 0) return 'reading'
+    if (item.routers.some((router) => router.origins.length > 0)) return 'fine'
+    // A router that does not tell of its own networks may well announce it.
+    return item.routers.every((router) => router.tells_own) ? 'gone' : 'unheard'
+  }
   const counts = item.latest.counts
   if (!counts) return 'unmeasured'
   if (counts.visible_peers === 0) {
@@ -136,8 +153,15 @@ export function isWatched(item: BGPWatchedPrefix): boolean {
     item.alert_on_origin ||
     item.alert_on_rpki_invalid ||
     item.alert_on_loss ||
-    item.alert_on_partial
+    item.alert_on_partial ||
+    item.alert_on_path
   )
+}
+
+/** Who announces a prefix, at a public table and at the own routers. */
+export function announcers(item: BGPWatchedPrefix): BGPWatchedPrefix['origins'] {
+  const all = [...item.origins, ...item.routers.flatMap((router) => router.origins)]
+  return all.filter((origin, at) => all.findIndex((other) => other.asn === origin.asn) === at)
 }
 
 /** The network numbers in a text such as "AS64500, 64501", or nothing when one is no number. */

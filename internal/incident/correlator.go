@@ -7,6 +7,7 @@
 package incident
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"errors"
@@ -424,6 +425,19 @@ func (c *Correlator) homeOf(ctx context.Context, st Store, sig Signal, overrides
 	if err != nil {
 		return nil, "", fmt.Errorf("incident: load open incidents: %w", err)
 	}
+	if key := sig.Attributes[FindingAttribute]; key != "" {
+		if holding, ok := st.(RecoveryStore); ok {
+			held, err := holding.OpenIncidentsHolding(ctx, sig.TenantID, sig)
+			if err != nil {
+				return nil, "", fmt.Errorf("incident: find the incident of something that is back: %w", err)
+			}
+			for _, inc := range held {
+				if !excludedByOverride(inc.ID, overrides) {
+					return inc, "same_finding_again", nil
+				}
+			}
+		}
+	}
 	measured := sig.Measurement() != ""
 	if measured {
 		if inc, reason, err := c.sameTrouble(ctx, st, open, sig, overrides); err != nil || inc != nil {
@@ -666,6 +680,9 @@ func (m *MemoryStore) OpenIncidentsHolding(ctx context.Context, tenant string, e
 	defer m.mu.Unlock()
 	return slices.DeleteFunc(open, func(inc *Incident) bool {
 		return !slices.ContainsFunc(inc.Signals, func(s Signal) bool {
+			if finding := end.Attributes[FindingAttribute]; finding != "" {
+				return !s.Ends && s.Attributes[FindingAttribute] == finding
+			}
 			return !s.Ends && s.Target == end.Target && s.Attributes["rule_id"] == end.Attributes["rule_id"] &&
 				(s.Attributes["agent_id"] == end.Attributes["agent_id"] || s.Attributes["agent_id"] == "" || end.Attributes["agent_id"] == "")
 		})
@@ -695,7 +712,7 @@ func (m *MemoryStore) Recovered(_ context.Context, tenant string, incidents ...*
 		}
 		going, last := map[string]bool{}, time.Time{}
 		for _, s := range inc.Signals {
-			series := strings.Join([]string{s.Attributes["rule_id"], s.Target, s.Attributes["agent_id"]}, "|")
+			series := cmp.Or(s.Attributes[FindingAttribute], strings.Join([]string{s.Attributes["rule_id"], s.Target, s.Attributes["agent_id"]}, "|"))
 			if going[series] = !s.Ends; s.Ends && s.OccurredAt.After(last) {
 				last = s.OccurredAt
 			}

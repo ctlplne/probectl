@@ -219,7 +219,9 @@ the history of most shells, and no process list shows it.
   the token to the service, starts it and waits until it has joined. It also gives
   the service the raw-socket permission that tracing the way to a target needs;
   `--path-tracing=false` leaves that out ([`join.go`](../../cmd/probectl-agent/join.go)).
-  Leave out `--ca-pin` when the host already trusts the certificate.
+  Leave out `--ca-pin` when the host already trusts the certificate. `--routes` lets the
+  agent take the routes of a BGP router on the same computer
+  ([Your own BGP routers](../bgp-own-routers.md)).
 
 `--allow-private-targets`, or the check box in the dialog, lets tests from the
 console reach private addresses from that agent. It is off unless you ask for it,

@@ -5,6 +5,7 @@
 // each version converts to the Mozilla Public License 2.0.
 
 import type { AgentEnrollToken } from '../api/agents'
+import { ROUTES_LISTEN } from './bgpRouterCommands'
 
 export function defaultControlPlaneURL(): string {
   if (typeof window === 'undefined' || window.location.protocol !== 'https:') {
@@ -53,6 +54,8 @@ export interface AgentInstall {
   controlVersion?: string
   /** The port on which agents reach this control plane. */
   agentPort?: number
+  /** A BGP router runs on that computer, and the agent takes its routes. */
+  router?: boolean
 }
 
 /**
@@ -77,6 +80,7 @@ export function agentInstallCommand(host: AgentHost, install: AgentInstall): str
       ['ENROLL_EXPECTED_TENANT', token.tenant_id],
       ...(name ? ([['HOSTNAME', name]] as [string, string][]) : []),
       ...(allowPrivateTargets ? ([['ALLOW_PRIVATE_TARGETS', 'true']] as [string, string][]) : []),
+      ...(install.router ? ([['ROUTES_LISTEN', ROUTES_LISTEN]] as [string, string][]) : []),
     ]
     return [
       ` export PROBECTL_AGENT_JOIN_TOKEN=${shellQuote(token.token)}`,
@@ -108,6 +112,7 @@ export function agentInstallCommand(host: AgentHost, install: AgentInstall): str
   if (address) join[1] = join[1].replace(/ \\$/, ` --grpc-addr ${shellQuote(address)} \\`)
   if (name) join[2] += ` --name ${shellQuote(name)}`
   if (allowPrivateTargets) join[2] += ' --allow-private-targets'
+  if (install.router) join[2] += ' --routes'
   if (host === 'installed') return join.join('\n')
   const release = `https://github.com/ctlplne/probectl/releases/download/v${version}`
   const install_ =

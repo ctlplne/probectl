@@ -72,6 +72,7 @@ type Config struct {
 	A2A           A2AConfig           `yaml:"a2a"`
 	TestSync      TestSyncConfig      `yaml:"test_sync"`
 	Path          PathConfig          `yaml:"path"`
+	Routes        RoutesConfig        `yaml:"routes,omitempty"`
 	Security      SecurityConfig      `yaml:"security"`
 
 	ProspectCollectionEndsAt configschema.ProspectCollectionEnd `yaml:"prospect_collection_ends_at,omitempty"`
@@ -439,6 +440,7 @@ func (c *Config) applyEnv() {
 	}
 	override("PROBECTL_AGENT_GRPC_ADDR", &c.ControlPlane.GRPCAddr)
 	override("PROBECTL_AGENT_HOSTNAME", &c.Agent.Hostname)
+	override("PROBECTL_AGENT_ROUTES_LISTEN", &c.Routes.Listen)
 	override("PROBECTL_AGENT_TLS_CERT_FILE", &c.TLS.CertFile)
 	override("PROBECTL_AGENT_IDENTITY_SERVER", &c.Identity.Server)
 	override("PROBECTL_AGENT_CANARY_CA_DIR", &c.TLS.CanaryCADir)
@@ -620,6 +622,9 @@ func (c *Config) validate() error {
 		return fmt.Errorf("config: %w", err)
 	}
 	if err := c.A2A.validate(); err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
+	if err := c.Routes.Validate(); err != nil {
 		return fmt.Errorf("config: %w", err)
 	}
 	if c.Buffer.DrainMaxRecords < 0 {

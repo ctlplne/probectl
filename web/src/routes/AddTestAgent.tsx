@@ -37,9 +37,12 @@ const KEY_LIFE_SECONDS = 3600
  */
 export function AddTestAgent({
   initialHost = 'docker',
+  router = false,
   onDone,
 }: {
   initialHost?: AgentHost
+  /** A BGP router runs on that computer, and the agent takes its routes. */
+  router?: boolean
   /** Shown as the last button, where this sits in a dialog. */
   onDone?: () => void
 }) {
@@ -89,7 +92,10 @@ export function AddTestAgent({
           label={t('addAgent.host')}
           value={host}
           onChange={(event) => setHost(event.target.value as AgentHost)}
-          options={HOSTS.map((value) => ({ value, label: t(`addAgent.host.${value}`) }))}
+          options={HOSTS.filter((value) => !router || value !== 'browser').map((value) => ({
+            value,
+            label: t(`addAgent.host.${value}`),
+          }))}
         />
         <Field
           label={t('addAgent.server')}
@@ -140,6 +146,7 @@ export function AddTestAgent({
     allowPrivateTargets: ownsBothEnds && privateTargets,
     controlVersion: gateway.version,
     agentPort: gateway.port,
+    router,
   })
   const agent = arrival.data
   const online = agent?.status === 'online'
@@ -189,7 +196,7 @@ export function AddTestAgent({
         )}
       </Step>
       <div className="flex flex-wrap items-center gap-2">
-        {online ? (
+        {online && !router ? (
           <Button variant="primary" onClick={() => void navigate('/targets?create=test')}>
             <Icon name="targets" /> {t('addAgent.createTest')}
           </Button>

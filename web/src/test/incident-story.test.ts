@@ -6,7 +6,13 @@
 
 import { describe, expect, test } from 'vitest'
 import type { ChangeCandidate, Incident, Signal } from '../api/incidents'
-import { readableTarget, storyOf, trafficHref } from '../routes/incidentStory'
+import {
+  announcementIn,
+  readableTarget,
+  routeHref,
+  storyOf,
+  trafficHref,
+} from '../routes/incidentStory'
 
 const at = (minute: number) => new Date(Date.UTC(2026, 0, 1, 10, minute)).toISOString()
 const alert = (state: string, minute: number, target = '192.0.2.10', title = 'checkout failing') =>
@@ -93,6 +99,41 @@ describe('the story of an incident', () => {
       state: 'seen',
       seconds: 3600,
     })
+  })
+
+  // An evaluator read "open" on an incident about a stolen network, and could not learn whether it was still stolen
+  // (DPR-1397).
+  test('a stolen network is stolen until its end is noted', () => {
+    const attributes = {
+      finding: 'unexpected_origin|198.51.100.0/25|64666|router/1',
+      new_origin_asn: '64666',
+      new_as_path: '64501,64900,64666',
+      'probectl.bgp.visibility.monitor_id': 'm1',
+    }
+    const stolen = {
+      ...alert('x', 0, '198.51.100.0/24', 'AS64666 announces 198.51.100.0/25'),
+      plane: 'bgp',
+      kind: 'bgp.possible_hijack',
+      prefix: '198.51.100.0/25',
+      attributes,
+    }
+    const over = { ...stolen, kind: 'bgp.over', title: 'gone', occurred_at: at(30) }
+    const going = incident([stolen])
+    expect(storyOf(going, [], now)).toMatchObject({ state: 'going', seconds: 90 * 60 })
+    expect(storyOf(incident([stolen, over]), [], now)).toMatchObject({
+      state: 'stopped',
+      seconds: 30 * 60,
+      also: ['AS64666 announces 198.51.100.0/25'],
+    })
+    expect(routeHref(going)).toBe('/planes/bgp?prefix=198.51.100.0%2F24')
+    expect(announcementIn(going)).toEqual({
+      prefix: '198.51.100.0/25',
+      watched: '198.51.100.0/24',
+      origin: 'AS64666',
+      carriers: ['AS64501', 'AS64900'],
+    })
+    expect(announcementIn(incident([alert('firing', 0)]))).toBeUndefined()
+    expect(routeHref(incident([alert('firing', 0)]))).toBeUndefined()
   })
 
   // Pages, pings and calls of one office, and what they have in common. A change of the page that

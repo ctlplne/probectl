@@ -1186,6 +1186,8 @@ func startAgentTransport(
 	grpcSrv.WithPathStore(srv.PathStore())
 	if srv != nil {
 		grpcSrv.WithPathRoundObserver(srv.ObserveAgentPathRound)
+		// The routers beside the agents tell their routes over this same listener.
+		grpcSrv.WithRouteFeeds(control.NewRouterFeeds(db.Pool(), srv.RouterWatch(), resultBus, log))
 	}
 	if source, ok := testBundles.(*testsync.Source); ok && source != nil && srv != nil && cfg.FairnessInstantTestAgentsPerSec > 0 {
 		grpcSrv.WithInstantTestPull(func(ctx context.Context, tenant, agent, serial string) ([]byte, error) {

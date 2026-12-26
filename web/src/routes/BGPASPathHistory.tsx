@@ -19,7 +19,8 @@ import styles from './planes.module.css'
 
 const sourceOptions = [
   { value: '', label: 'All accessible sources' },
-  { value: 'router_bmp', label: 'Owned BMP routers' },
+  { value: 'router', label: 'Your routers, by the agent beside them' },
+  { value: 'router_bmp', label: 'Your routers, by the BMP listener' },
   { value: 'public_mrt', label: 'Public collectors' },
 ]
 const timeOptions = [
@@ -38,6 +39,10 @@ const eventNames = {
 } as const
 
 function vantageLabel(event: BGPASPathEvent) {
+  if (event.router) {
+    const { router, neighbor, neighbor_asn: asn } = event.router
+    return neighbor ? `${router} · from AS${asn} (${neighbor})` : `${router} · its own choice`
+  }
   if (event.public_source) {
     const source = event.public_source
     if (source.coverage) return source.collector
@@ -91,6 +96,7 @@ export function BGPASPathHistory({
     getNextPageParam: (page) => page.next_cursor,
   })
   const rows = history.data?.pages.flatMap((page) => page.items) ?? []
+  const withheld = history.data?.pages.reduce((sum, page) => sum + page.withheld, 0) ?? 0
   const current = rows.find((row) => row.id === selected)
   const vantages = new Map(rows.map((row) => [row.vantage, vantageLabel(row)]))
   if (vantage.value) vantages.set(vantage.value, vantage.label)
@@ -159,8 +165,31 @@ export function BGPASPathHistory({
                 </div>
               ),
             },
+            {
+              key: 'path',
+              header: 'Path',
+              render: (row) => (
+                <span dir="ltr">
+                  {row.router && row.router.prefix !== prefix ? (
+                    <strong className="block">{row.router.prefix}</strong>
+                  ) : null}
+                  {row.current ? pathText(row.current) : 'None any more'}
+                  {row.previous ? (
+                    <span className="block text-caption text-muted-foreground">
+                      Before: {pathText(row.previous)}
+                    </span>
+                  ) : null}
+                </span>
+              ),
+            },
           ]}
         />
+      )}
+      {withheld > 0 && (
+        <p role="status">
+          {withheld} records are left out, because their router belongs to another routing context
+          since. They can no longer be checked.
+        </p>
       )}
       {history.hasNextPage && (
         <Button
@@ -179,8 +208,26 @@ export function BGPASPathHistory({
           onClose={() => setSelected(undefined)}
         >
           <div className={styles.visualStack}>
-            <PathStage title="Previous AS path" stage={current.previous} />
-            <PathStage title="Current AS path" stage={current.current} />
+            {current.kind === 'baseline' ? (
+              <p>This is the first path that probectl recorded here, so there is none before it.</p>
+            ) : (
+              <PathStage
+                title="Previous AS path"
+                stage={current.previous}
+                missing={
+                  current.kind === 'announcement' ? 'There was none.' : 'Path evidence unavailable.'
+                }
+              />
+            )}
+            <PathStage
+              title="Current AS path"
+              stage={current.current}
+              missing={
+                current.kind === 'withdrawal'
+                  ? 'There is none any more.'
+                  : 'Path evidence unavailable.'
+              }
+            />
             <p>
               Source clock <DateTime value={current.original_clock ?? current.observed_at} />
             </p>
@@ -228,7 +275,21 @@ const segmentNames: Record<number, string> = {
   4: 'Confederation set',
 }
 
-function PathStage({ title, stage }: { title: string; stage?: BGPASPathStage }) {
+/** The networks on the way, as one line. */
+function pathText(stage: BGPASPathStage): string {
+  const networks = stage.segments.flatMap((segment) => segment.Values)
+  return networks.length > 0 ? networks.map((asn) => `AS${asn}`).join(' → ') : 'Its own network'
+}
+
+function PathStage({
+  title,
+  stage,
+  missing,
+}: {
+  title: string
+  stage?: BGPASPathStage
+  missing: string
+}) {
   return (
     <section className={styles.visualStack}>
       <h3 className="text-title">{title}</h3>
@@ -257,7 +318,7 @@ function PathStage({ title, stage }: { title: string; stage?: BGPASPathStage }) 
           </p>
         </>
       ) : (
-        <p>Path evidence unavailable.</p>
+        <p>{missing}</p>
       )}
     </section>
   )

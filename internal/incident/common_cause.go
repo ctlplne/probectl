@@ -54,6 +54,10 @@ func (id CauseID) wider(than CauseID) bool {
 // measurementAttribute is where a signal names its measurement.
 const measurementAttribute = "measurement"
 
+// FindingAttribute is where a signal about something that lasts, such as a route that a stranger announces, names it.
+// The signal that it is over names the same.
+const FindingAttribute = "finding"
+
 // Measurement names what was measured and by whom, as MeasurementOf does. It is empty for a signal
 // that no agent measured.
 func (s Signal) Measurement() string { return s.Attributes[measurementAttribute] }

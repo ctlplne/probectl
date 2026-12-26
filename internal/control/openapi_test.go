@@ -573,6 +573,8 @@ var collectionPaginationContracts = map[string]string{
 	"/v1/changes":                                      "cursor",
 	"/v1/bgp/events":                                   "bounded",
 	"/v1/bgp/visibility":                               "bounded",
+	"/v1/bgp/routers":                                  "bounded",
+	"/v1/bgp/routes":                                   "bounded",
 	"/v1/public-data":                                  "bounded",
 	"/v1/opendata/networks":                            "bounded",
 	"/v1/flows/peering-candidates":                     "bounded",

@@ -42,10 +42,14 @@ const seconds = (from: string, to: string | number) =>
 /** A change is named as a likely cause when it came at most two hours before. */
 const LIKELY = 7_200
 
-const isAlert = (signal: Signal) => signal.kind.startsWith('alert.')
+/** An alert of a rule, or a finding of a routing watch: its end is reported, too. */
+const isAlert = (signal: Signal) =>
+  signal.kind.startsWith('alert.') || Boolean(signal.attributes?.finding)
 /** An alert that ended carries the severity of the alert, and is good news. */
-export const isEnd = (signal: Pick<Signal, 'kind'>) => signal.kind === 'alert.resolved'
+export const isEnd = (signal: Pick<Signal, 'kind'>) =>
+  signal.kind === 'alert.resolved' || signal.kind === 'bgp.over'
 const subject = (signal: Signal) =>
+  signal.attributes?.finding ??
   [signal.attributes?.rule_id, signal.target, signal.attributes?.agent_id].join('|')
 
 export function storyOf(
@@ -86,6 +90,35 @@ export function storyOf(
     ].filter((title) => title !== incident.title),
     ...(before ? { change: { title: before.title, seconds: before.seconds } } : {}),
   }
+}
+
+/** Somebody else's announcement that an incident is about, with who passed it on, the nearest first. */
+export interface Announcement {
+  prefix: string
+  watched: string
+  origin: string
+  carriers: string[]
+}
+
+export function announcementIn(incident: Incident): Announcement | undefined {
+  const signal = incident.signals?.find((each) => each.kind === 'bgp.possible_hijack')
+  const origin = signal?.attributes?.new_origin_asn
+  if (!signal?.prefix || !origin) return undefined
+  const path = (signal.attributes?.new_as_path ?? '').split(',').filter((asn) => asn !== '')
+  return {
+    prefix: signal.prefix,
+    watched: signal.target || signal.prefix,
+    origin: `AS${origin}`,
+    carriers: [...new Set(path.filter((asn) => asn !== origin))].map((asn) => `AS${asn}`),
+  }
+}
+
+/** Where to see how a watched network is announced now, for an incident about one. */
+export function routeHref(incident: Incident): string | undefined {
+  const signal = incident.signals?.find(
+    (each) => each.attributes?.['probectl.bgp.visibility.monitor_id'],
+  )
+  return signal?.target ? `/planes/bgp?prefix=${encodeURIComponent(signal.target)}` : undefined
 }
 
 /** The shortest range of the traffic page that still holds what began at a time. */

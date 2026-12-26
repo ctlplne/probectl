@@ -78,6 +78,7 @@
       "title": "Routing and the internet",
       "items": [
         { "route": "bgp", "label": "BGP & routing monitoring" },
+        { "route": "bgp-own-routers", "label": "Your own BGP routers" },
         { "route": "bgp-prefix-visibility", "label": "Prefix visibility" },
         { "route": "bgp-as-path-history", "label": "AS-path history & RPKI" },
         { "route": "bgp-session-history", "label": "BMP session history" },

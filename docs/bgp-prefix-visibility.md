@@ -28,8 +28,10 @@ Open **Planes**, then **[BGP](glossary.md#bgp)**.
    network announces it or a part of it, when an announcement breaks the signed
    route origins, when nobody sees it, and when fewer networks see it than you set.
 
-The tables come every 15 minutes, so you hear within about 20 minutes. Each finding
-opens or joins an incident. It is a signal: probectl does not
+The tables come every 15 minutes, so you hear within about 20 minutes. A router of
+your own tells within seconds, and then you need no public table at all
+([Your own BGP routers](bgp-own-routers.md)). Each finding
+opens or joins an incident, which says "Over" when the finding is gone. It is a signal: probectl does not
 act on routing.
 
 | You see | It means |
@@ -40,6 +42,7 @@ act on routing.
 | Part of a larger block | It has no route of its own. The larger block carries its traffic, which is normal for a block that was only looked up |
 | Few networks see it | Fewer than the share you set |
 | Gap in the table | An archive was missing. The next full table comes within two hours |
+| Nobody else announces it | None of your own routers hears it from a neighbor, and one of them does not say which networks it announces itself |
 
 A server that hosts several organizations does not offer the switch. Its operator
 sets `PROBECTL_BGP_VISIBILITY_FETCH=true` instead. Reading a full table needs about
@@ -256,7 +259,7 @@ routes are registered in [`v1.go:127-133`](../internal/control/v1.go).
 
 | Route | CLI | Permission | Notes |
 | --- | --- | --- | --- |
-| `GET /v1/bgp/visibility` | `bgp visibility-list` | `events.read` | At most 128 monitors, ordered by prefix. Each has its `latest` observation, the `origins` that announce it now with their name and RPKI verdict, and its open `findings`. `larger` is the smallest route around the prefix, as of the last full table, and `smaller` holds the first 20 of the `smaller_count` routes inside it |
+| `GET /v1/bgp/visibility` | `bgp visibility-list` | `events.read` | At most 128 monitors, ordered by prefix. Each has its `latest` observation, the `origins` that announce it now with their name and RPKI verdict, and its open `findings`. `routers` says who announces the prefix to each of your own routers. `larger` is the smallest route around the prefix, as of the last full table, and `smaller` holds the first 20 of the `smaller_count` routes inside it |
 | `PUT /v1/bgp/visibility` | `bgp visibility-set` | `alert.write` | Body limit 4096 bytes |
 | `GET /v1/bgp/visibility/{id}` | `bgp visibility MONITOR_ID` | `events.read` | Observation history, below |
 | `DELETE /v1/bgp/visibility/{id}` | `bgp visibility-remove MONITOR_ID` | `alert.write` | Returns 204 |
@@ -337,7 +340,9 @@ of signed route origins does not allow is the finding `rpki_invalid` and raises
 `bgp.rpki_invalid` (severity `warning`). A finding stays on the monitor, with the
 time it began, for as long as it is true. It is reported once, on the first point
 that is recent and newer than the monitor. Changing what the monitor expects or
-reports starts it afresh.
+reports starts it afresh. When a later point does not show it any more, the signal
+`bgp.over` ends it in the incident, and so does a point at which enough networks see the
+prefix again.
 
 The signal carries the prefix, monitor ID, collector, both digests, both
 counts and the policy. A matching audit record `bgp.visibility.alert` is

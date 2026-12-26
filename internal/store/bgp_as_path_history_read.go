@@ -29,6 +29,7 @@ type BGPASPathHistorySelection struct {
 	SourceKind  string
 	ContextID   string `json:"-"`
 	RPKIPosture bool   `json:"-"`
+	NoEntities  bool   `json:"-"` // leaves out what names routers of the inventory
 	Vantage     string
 	From, To    time.Time
 	After       *BGPASPathHistoryPosition
@@ -56,7 +57,7 @@ func validBGPASPathHistorySelection(query BGPASPathHistorySelection) bool {
 		!query.From.Before(query.To) || query.Limit < 1 {
 		return false
 	}
-	if query.SourceKind != "" && query.SourceKind != "router_bmp" && query.SourceKind != "public_mrt" {
+	if query.SourceKind != "" && query.SourceKind != "router_bmp" && query.SourceKind != "public_mrt" && query.SourceKind != SourceRouter {
 		return false
 	}
 	if query.RPKIPosture && query.ContextID == "" || query.ContextID != "" && (query.SourceKind != "router_bmp" || !bgpVisibilityID(query.ContextID)) {
@@ -105,12 +106,13 @@ func BGPASPathHistoryInScope(ctx context.Context, sc tenancy.Scope, query BGPASP
  AND ($5::text='' OR source_kind=$5) AND ($6::text='' OR vantage_key=$6)
  AND ($14::text='' OR context_id=NULLIF($14::text,'')::uuid)
  AND (NOT $15::boolean OR original->>'view' IN ('loc_rib','operator_loc_rib'))
+ AND (NOT $16::boolean OR source_kind<>'router_bmp')
  AND observed_at<=COALESCE($7::timestamptz,$4::timestamptz)
  AND ($7::timestamptz IS NULL OR (observed_at,vantage_key,source_sequence,source_operation,id) <
      ($7::timestamptz,$8::text,$9::bigint,$10::integer,NULLIF($11::text,'')::uuid))
  ORDER BY observed_at DESC,vantage_key DESC,source_sequence DESC,source_operation DESC,id DESC LIMIT $13`,
 		sc.Tenant.String(), query.Monitor, query.From, query.To, query.SourceKind, query.Vantage, at, after.Vantage,
-		after.Sequence, after.Operation, after.ID, profile.MemoryBytes/8, query.Limit+1, query.ContextID, query.RPKIPosture)
+		after.Sequence, after.Operation, after.ID, profile.MemoryBytes/8, query.Limit+1, query.ContextID, query.RPKIPosture, query.NoEntities)
 	if err != nil {
 		return nil, false, err
 	}

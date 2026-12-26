@@ -34,6 +34,10 @@ type bgpEventItem struct {
 	Prefix     string            `json:"prefix,omitempty"`
 	Attributes map[string]string `json:"attributes,omitempty"`
 	OccurredAt time.Time         `json:"occurred_at"`
+	// Lasting says that this is about something that lasts, such as a route that a stranger announces, and whose end
+	// is noted. OverAt is that end: while it is absent, the trouble goes on.
+	Lasting bool       `json:"lasting"`
+	OverAt  *time.Time `json:"over_at,omitempty"`
 }
 
 // handleListBGPEvents serves GET /v1/bgp/events — the tenant's durable BGP
@@ -95,9 +99,11 @@ func normalizeASNFilter(raw string) string {
 
 func listBGPEventItems(ctx context.Context, sc tenancy.Scope, prefix, asn string, limit int) ([]bgpEventItem, error) {
 	rows, err := sc.Q.Query(ctx,
-		`SELECT incident_id::text, kind, severity, title, summary, target, prefix, attributes, occurred_at
-		   FROM incident_signals
-		  WHERE plane = 'bgp'
+		`SELECT incident_id::text, kind, severity, title, summary, target, prefix, attributes, occurred_at, attributes ? 'finding',
+		        (SELECT min(e.occurred_at) FROM incident_signals e WHERE e.tenant_id = s.tenant_id AND e.incident_id = s.incident_id AND e.kind = 'bgp.over'
+		           AND e.attributes->>'finding' = s.attributes->>'finding' AND e.occurred_at >= s.occurred_at)
+		   FROM incident_signals s
+		  WHERE plane = 'bgp' AND kind <> 'bgp.over'
 		    AND ($1 = '' OR prefix = $1 OR target = $1)
 		    AND ($2 = '' OR attributes->>'new_origin_asn' = $2
 		              OR attributes->>'old_origin_asn' = $2
@@ -116,7 +122,7 @@ func listBGPEventItems(ctx context.Context, sc tenancy.Scope, prefix, asn string
 		var severity string
 		var attrs []byte
 		if err := rows.Scan(&item.IncidentID, &item.Kind, &severity, &item.Title,
-			&item.Summary, &item.Target, &item.Prefix, &attrs, &item.OccurredAt); err != nil {
+			&item.Summary, &item.Target, &item.Prefix, &attrs, &item.OccurredAt, &item.Lasting, &item.OverAt); err != nil {
 			return nil, err
 		}
 		item.ID = item.IncidentID

@@ -10,6 +10,9 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/ctlplne/probectl/internal/apierror"
 	"github.com/ctlplne/probectl/internal/incident"
@@ -96,14 +99,15 @@ func sameAgent(a, b string) string {
 }
 
 // OpenIncidentsHolding returns the tenant's open incidents with a signal of the alert that
-// end ends: the same rule about the same target, seen by the same agent. Most recently active first.
+// end ends: the same rule about the same target, seen by the same agent, or the same finding. Most recently active first.
 func (Incidents) OpenIncidentsHolding(ctx context.Context, s tenancy.Scope, end incident.Signal) ([]incident.Incident, error) {
 	return queryIncidents(ctx, s, `SELECT `+incidentCols+` FROM incidents
 		WHERE tenant_id = $1 AND status = 'open' AND EXISTS (
 		  SELECT 1 FROM incident_signals s WHERE s.tenant_id = $1 AND s.incident_id = incidents.id
-		    AND s.kind LIKE 'alert.%' AND s.kind <> 'alert.resolved'
-		    AND s.attributes->>'rule_id' = $2 AND s.target = $3 AND `+sameAgent(`s.attributes->>'agent_id'`, `$4::text`)+`)
-		ORDER BY last_seen_at DESC LIMIT 20`, s.Tenant.String(), end.Attributes["rule_id"], end.Target, end.Attributes["agent_id"])
+		    AND (s.kind LIKE 'alert.%' AND s.kind <> 'alert.resolved'
+		      AND s.attributes->>'rule_id' = $2 AND s.target = $3 AND `+sameAgent(`s.attributes->>'agent_id'`, `$4::text`)+`
+		     OR $5::text <> '' AND s.kind <> 'bgp.over' AND s.attributes->>'finding' = $5::text))
+		ORDER BY last_seen_at DESC LIMIT 20`, s.Tenant.String(), end.Attributes["rule_id"], end.Target, end.Attributes["agent_id"], end.Attributes[incident.FindingAttribute])
 }
 
 // OpenIncidentsExplained returns the tenant's open incidents in which every signal is one of the
@@ -115,6 +119,35 @@ func (Incidents) OpenIncidentsExplained(ctx context.Context, s tenancy.Scope, me
 		  AND NOT EXISTS (SELECT 1 FROM incident_signals s WHERE s.tenant_id = $1 AND s.incident_id = incidents.id
 		    AND coalesce(s.attributes->>'measurement', '') <> ALL ($2::text[]))
 		ORDER BY last_seen_at DESC LIMIT 20`, s.Tenant.String(), measurements)
+}
+
+// RoutesTurned are the routes of one agent that were reported as changed.
+type RoutesTurned struct {
+	Agent   string // its name
+	Changes []RouteTurned
+}
+
+// RouteTurned is one of them.
+type RouteTurned struct {
+	Measurement, Target string
+	At                  time.Time
+}
+
+// RoutesTurned returns those since a time, each destination once.
+func (Incidents) RoutesTurned(ctx context.Context, s tenancy.Scope, agent string, since time.Time) (RoutesTurned, error) {
+	var out RoutesTurned
+	if err := s.Q.QueryRow(ctx, `SELECT COALESCE((SELECT COALESCE(NULLIF(name, ''), hostname) FROM agents WHERE tenant_id = $1 AND id::text = $2), 'an agent')`,
+		s.Tenant.String(), agent).Scan(&out.Agent); err != nil {
+		return out, err
+	}
+	rows, err := s.Q.Query(ctx, `SELECT attributes->>'measurement', target, min(occurred_at) FROM incident_signals
+		WHERE tenant_id = $1 AND kind = 'path.change' AND attributes->>'agent_id' = $2 AND occurred_at >= $3 AND attributes ? 'measurement'
+		GROUP BY 1, 2 ORDER BY 3`, s.Tenant.String(), agent, since)
+	if err != nil {
+		return out, err
+	}
+	out.Changes, err = pgx.CollectRows(rows, pgx.RowToStructByPos[RouteTurned])
+	return out, err
 }
 
 // SetCause gives an open incident its cause. A cause that is new to it brings its title.

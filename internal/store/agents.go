@@ -617,8 +617,8 @@ func (Agents) ProducerReadiness(ctx context.Context, s tenancy.Scope, freshAfter
 }
 
 // PlaneMeasured reports whether anything watches a plane for this tenant: a
-// registered collector of it or, for routing, a prefix monitor or a signal that
-// already arrived. It is what tells "nothing to report" from "nobody looked".
+// registered collector of it or, for routing, a router, a prefix monitor or a signal
+// that already arrived. It is what tells "nothing to report" from "nobody looked".
 func (Agents) PlaneMeasured(ctx context.Context, s tenancy.Scope, plane string) (bool, error) {
 	var measured bool
 	err := s.Q.QueryRow(ctx, `
@@ -626,6 +626,7 @@ func (Agents) PlaneMeasured(ctx context.Context, s tenancy.Scope, plane string) 
 		                 AND (capabilities ? $2 OR ($2 = 'bgp' AND capabilities ? 'bmp')))
 		    OR ($2 = 'bgp' AND (
 		         EXISTS (SELECT 1 FROM bgp_visibility_monitors WHERE tenant_id = $1::uuid)
+		      OR EXISTS (SELECT 1 FROM bgp_routers WHERE tenant_id = $1::uuid)
 		      OR EXISTS (SELECT 1 FROM incident_signals WHERE tenant_id = $1::uuid AND plane = 'bgp')))`,
 		s.Tenant.String(), plane).Scan(&measured)
 	return measured, err

@@ -145,6 +145,8 @@ func TestSomeoneElsesAnnouncementOfAWatchedPrefixIsReportedOnce(t *testing.T) {
 			Items []struct {
 				Kind, Severity, Title string
 				Attributes            map[string]string
+				Lasting               bool
+				OverAt                *time.Time `json:"over_at"`
 			} `json:"items"`
 		}
 		if err := json.Unmarshal(callSeasonalAPI(t, socket, f.tokens[tenant], http.MethodGet, "/v1/bgp/events", nil, http.StatusOK), &page); err != nil {
@@ -152,7 +154,14 @@ func TestSomeoneElsesAnnouncementOfAWatchedPrefixIsReportedOnce(t *testing.T) {
 		}
 		var out []string
 		for _, item := range page.Items {
-			out = append(out, fmt.Sprintf("%s %s: %s [%s]", item.Severity, item.Kind, item.Title, item.Attributes["rpki_status"]))
+			if !item.Lasting {
+				t.Errorf("nobody will learn when %s is over", item.Title)
+			}
+			over := ""
+			if item.OverAt != nil {
+				over = " until " + item.OverAt.UTC().Format("15:04")
+			}
+			out = append(out, fmt.Sprintf("%s %s: %s [%s]%s", item.Severity, item.Kind, item.Title, item.Attributes["rpki_status"], over))
 		}
 		slices.Reverse(out) // oldest first
 		return strings.Join(out, "; ")
@@ -220,11 +229,11 @@ func TestSomeoneElsesAnnouncementOfAWatchedPrefixIsReportedOnce(t *testing.T) {
 
 	at("00:36")
 	check("after it took all of it", "unexpected_origin 203.0.113.0/24 AS64666 seen by 1 told=true",
-		hijack+"; critical bgp.possible_hijack: AS64666 announces 203.0.113.0/24 [RPKI_STATUS_INVALID]",
+		hijack+" until 00:30; critical bgp.possible_hijack: AS64666 announces 203.0.113.0/24 [RPKI_STATUS_INVALID]",
 		"rpki_invalid 203.0.113.0/24 AS64666 seen by 1 told=true",
-		unsigned+"; warning bgp.rpki_invalid: AS64666 announces 203.0.113.0/24 against its signed route origins (RPKI invalid) [RPKI_STATUS_INVALID]")
-	if told[owner] != 2 || told[partner] != 2 {
-		t.Errorf("the notifiers heard %v, want two for each tenant", told)
+		unsigned+" until 00:30; warning bgp.rpki_invalid: AS64666 announces 203.0.113.0/24 against its signed route origins (RPKI invalid) [RPKI_STATUS_INVALID]")
+	if told[owner] != 3 || told[partner] != 3 {
+		t.Errorf("the notifiers heard %v, want for each tenant two announcements and the end of the first", told)
 	}
 
 	// The publisher learns which hour of which collector someone reads, and nothing else.

@@ -75,6 +75,11 @@ service AgentService {
   // supplies tenant and agent; the control plane checks the test belongs to
   // that tenant and bounds the trace before storing it.
   rpc ReportPath(ReportPathRequest) returns (ReportPathResponse);
+  // StreamRoutes carries what one router says about its routes (BMP, RFC 7854), as
+  // the agent beside it hears it. The verified peer supplies tenant and agent. What
+  // the router says is untrusted: it is bounded, decoded and compared with the
+  // tenant's own watched prefixes, and nothing in it can change a route.
+  rpc StreamRoutes(stream StreamRoutesRequest) returns (StreamRoutesResponse);
   // PresentKubernetesPod lets an agent that runs in Kubernetes prove which Pod it
   // is, so that a rollout can verify the image that Pod was started from. Off
   // unless the operator turned rollout evidence on. It changes nothing on the
@@ -274,6 +279,25 @@ message ReportPathRequest {
 }
 
 message ReportPathResponse {}
+
+message StreamRoutesRequest {
+  // source is the address that the router speaks from. In the first message only.
+  string source = 1;
+  // resume is what the stream before this one ended with. The router went on
+  // speaking meanwhile, and bmp begins with a repetition of who it is and which
+  // neighbors are up. In the first message only.
+  string resume = 2;
+  // bmp is the next piece of what the router says. A piece may end anywhere.
+  bytes bmp = 3;
+  // ended says that the router closed its connection. In the last message only.
+  // Without it the feed goes on in the next stream.
+  bool ended = 4;
+}
+
+message StreamRoutesResponse {
+  // resume names a feed that ended in order, for the stream that goes on with it.
+  string resume = 1;
+}
 
 message FetchL7PolicyRequest {}
 

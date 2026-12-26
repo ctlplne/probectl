@@ -10,7 +10,8 @@ import { ButtonLink } from '../components/ButtonLink'
 import { formatDuration } from '../i18n/number'
 import { useI18n } from '../i18n/useI18n'
 import { useTime } from '../time/useTime'
-import { storyOf, trafficHref } from './incidentStory'
+import { announcementIn, routeHref, storyOf, trafficHref } from './incidentStory'
+import { RouteSteps } from './RouteSteps'
 
 const NAMED = 3
 
@@ -27,6 +28,8 @@ export function IncidentStory({
   const { permissions } = useAuth()
   const story = storyOf(incident, changes)
   const traffic = permissions.includes('flow.read') ? trafficHref(incident) : undefined
+  const route = permissions.includes('events.read') ? routeHref(incident) : undefined
+  const announced = announcementIn(incident)
   const lasted = formatDuration(story.seconds, locale)
   const more = story.also.length - NAMED
   return (
@@ -69,13 +72,21 @@ export function IncidentStory({
           })}
         </p>
       ) : null}
-      {traffic ? (
-        <p>
-          <ButtonLink to={traffic} size="sm">
-            {t('incidents.story.traffic')}
-          </ButtonLink>
+      {route || traffic ? (
+        <p className="flex flex-wrap gap-2">
+          {route ? (
+            <ButtonLink to={route} size="sm">
+              {t('incidents.story.route')}
+            </ButtonLink>
+          ) : null}
+          {traffic ? (
+            <ButtonLink to={traffic} size="sm">
+              {t('incidents.story.traffic')}
+            </ButtonLink>
+          ) : null}
         </p>
       ) : null}
+      {announced ? <RouteSteps {...announced} network={announced.origin} /> : null}
     </div>
   )
 }

@@ -64,25 +64,24 @@ func (s *Server) publishBGPVisibility(ctx context.Context, tenant tenancy.ID, id
 		// no reason to tell anyone.
 		tell := eligibleForAlert && !point.ObservedAt.Before(monitor.CreatedAt)
 		findings := originFindings(ctx, monitor, point, list)
-		var signals []incident.Signal
+		signals := endedFindings(tenant, monitor, point, findings)
 		if tell {
-			signals = tellOriginFindings(ctx, tenant, monitor, point, findings, list)
+			signals = append(signals, tellOriginFindings(ctx, tenant, monitor, point, findings, list)...)
 		}
 		if nearby := nearbyRoutes(point); !slices.Equal(findings, monitor.Findings) || !reflect.DeepEqual(nearby, monitor.Nearby) {
 			if err := storage.SetLook(ctx, sc, id, findings, nearby); err != nil {
 				return err
 			}
 		}
-		if !tell {
-			return nil
-		}
 		prior, err := storage.Previous(ctx, sc, id, point)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
 		if err == nil {
-			if kind := bgpVisibilityAlertKind(monitor, prior, point); kind != "" {
+			if kind := bgpVisibilityAlertKind(monitor, prior, point); kind != "" && tell {
 				signals = append(signals, bgpVisibilityAlertSignal(tenant, monitor, point, kind))
+			} else if !seenTooLittle(monitor, point) && (prior.Counts == nil || seenTooLittle(monitor, prior)) {
+				signals = append(signals, bgpVisibilityAlertSignal(tenant, monitor, point, "bgp.over"))
 			}
 		}
 		if len(signals) == 0 {
@@ -98,6 +97,9 @@ func (s *Server) publishBGPVisibility(ctx context.Context, tenant tenancy.ID, id
 			found, err := correlator.Ingest(ctx, signal)
 			if err != nil {
 				return err
+			}
+			if found == nil && signal.Ends { // nobody was told, or somebody closed the incident already
+				continue
 			}
 			if found == nil || found.ID == "" || found.TenantID != tenant.String() {
 				return store.ErrBGPVisibilityInput
@@ -147,15 +149,25 @@ func bgpVisibilityAlertKind(monitor store.BGPVisibilityMonitor, prior, point sto
 	return ""
 }
 
+// seenTooLittle says whether a point is one that the monitor should report.
+func seenTooLittle(monitor store.BGPVisibilityMonitor, point store.BGPVisibilityObservation) bool {
+	return point.Counts != nil && (monitor.AlertOnLoss && point.Counts.VisiblePeers == 0 ||
+		monitor.AlertOnPartial && point.Counts.VisiblePeers*10000 < monitor.MinimumVisibleBasisPoints*point.Counts.EligiblePeers)
+}
+
 func bgpVisibilityAlertSignal(tenant tenancy.ID, monitor store.BGPVisibilityMonitor, point store.BGPVisibilityObservation, kind string) incident.Signal {
 	title, severity := "BGP prefix visibility fell below its threshold", incident.SeverityWarning
-	if kind == "bgp.visibility_lost" {
+	switch kind {
+	case "bgp.visibility_lost":
 		title, severity = "BGP prefix lost visibility at a public collector", incident.SeverityCritical
+	case "bgp.over":
+		title, severity = "The networks at a public collector see the prefix again", incident.SeverityInfo
 	}
 	prefix := monitor.Prefix.String()
-	return incident.Signal{TenantID: tenant.String(), Plane: "bgp", Kind: kind, Severity: severity,
+	return incident.Signal{TenantID: tenant.String(), Plane: "bgp", Kind: kind, Severity: severity, Ends: kind == "bgp.over",
 		Title: title, Target: prefix, Prefix: prefix, OccurredAt: point.ObservedAt,
 		Attributes: map[string]string{
+			incident.FindingAttribute:                 "visibility|" + monitor.ID + "|" + point.Collector,
 			"network.destination.prefix":              prefix,
 			"probectl.bgp.visibility.monitor_id":      monitor.ID,
 			"probectl.bgp.visibility.source":          point.Source,

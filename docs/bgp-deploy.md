@@ -290,6 +290,12 @@ how to run it next to the synthetic overlay.
 
 ## Part 2: your own routers through the BMP listener
 
+If the router is a Linux computer, do not start here. An agent beside it does the same
+with two commands, and also raises the alarm when somebody else announces your
+addresses: [Your own BGP routers](bgp-own-routers.md). The listener is for routers that
+cannot run an agent and speak BMP over TLS, and for flow records that need the route
+that was in use at that moment.
+
 ### Step 1: register the listener
 
 The listener is itself a registered collector, so the fleet view can show it

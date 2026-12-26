@@ -505,7 +505,7 @@ export const es: Catalog = {
   'publicData.threats.items': '{count} direcciones conocidas',
   'route.lookup.title': 'Consultar una ruta',
   'route.lookup.description':
-    'Vea quién anuncia un bloque de direcciones, cuántas redes lo ven y qué cambió.',
+    'Vea quién anuncia un bloque de direcciones, qué ven de él sus propios routers y otras redes, y qué cambió.',
   'route.lookup.field': 'Prefijo o dirección',
   'route.lookup.hint': 'Por ejemplo, 8.8.8.0/24 u 8.8.8.8',
   'route.lookup.action': 'Consultar',
@@ -576,11 +576,11 @@ export const es: Catalog = {
   'route.watch.tell': 'Avisarme cuando',
   'route.watch.origin': 'otra red lo anuncie, entero o en parte',
   'route.watch.invalid': 'se anuncie en contra de su origen firmado (RPKI no válido)',
-  'route.watch.gone': 'ninguna red lo vea ya',
+  'route.watch.gone': 'ninguna red lo vea ya, o uno de mis routers pierda su ruta',
   'route.watch.few': 'la vea menos de esta proporción de redes',
   'route.watch.share': 'Proporción de redes, en porcentaje',
   'route.watch.speed':
-    'probectl lee las tablas públicas cada 15 minutos, así que lo sabrá en unos 20. Cada hallazgo abre un incidente.',
+    'Sus propios routers se comparan al instante. probectl lee las tablas públicas cada 15 minutos, así que de esas se entera en unos 20. Cada hallazgo abre un incidente.',
   'route.watch.who': 'Elegir quién recibe un mensaje',
   'route.watch.save': 'Guardar',
   'route.watch.failed': 'No se pudo guardar el prefijo: {reason}',
@@ -591,7 +591,7 @@ export const es: Catalog = {
     'Donde dice «a nadie», un ataque solo se ve en esta página. Elija a quién avisar en el menú de la fila.',
   'route.list.title': 'Prefijos vigilados',
   'route.list.description':
-    'Cada prefijo que alguien consultó o vigila, según lo ve un recolector público.',
+    'Cada prefijo que alguien consultó o vigila, tal como lo ven sus propios routers y un colector público.',
   'route.list.empty.title': 'Ningún prefijo todavía',
   'route.list.empty.body': 'Consulte uno arriba. Después podrá vigilarlo.',
   'route.list.column.prefix': 'Prefijo',
@@ -612,7 +612,115 @@ export const es: Catalog = {
   'route.source': 'Datos de rutas: University of Oregon RouteViews Project, CC BY 4.0.',
   'route.records': 'Todos los caminos registrados',
   'route.looks': 'Cuántas redes lo vieron, a lo largo del tiempo',
-  'route.owned': 'Orígenes firmados, según sus propios routers',
+  'route.owned': 'Orígenes firmados, para routers del inventario',
+  'routers.title': 'Sus routers',
+  'routers.description':
+    'Lo que sus propios routers oyen de sus vecinos, comparado al instante con los prefijos que usted vigila.',
+  'routers.connect': 'Conectar un router BGP',
+  'routers.loading': 'Cargando sus routers…',
+  'routers.error': 'No se pudieron cargar sus routers.',
+  'routers.empty.title': 'Ningún router comunica sus rutas todavía',
+  'routers.empty.body':
+    'Conecte uno y sabrá en segundos cuándo otro anuncia sus direcciones, cuándo se pierde una ruta o toma otro camino y cuándo termina una sesión.',
+  'routers.column.router': 'Router',
+  'routers.column.state': 'Estado',
+  'routers.column.neighbors': 'Vecinos',
+  'routers.state.connected': 'Conectado',
+  'routers.state.lost': 'Sin conexión',
+  'routers.since': 'desde {when}',
+  'routers.beside': 'lo escucha el agente {agent}',
+  'routers.beside.offline': 'lo escucha el agente {agent}, que no está en línea',
+  'routers.leftOut':
+    'Se dejan fuera {count} rutas. probectl guarda un millón de cada router, y todas las de los prefijos que usted vigila.',
+  'routers.unreadable': 'No se pudieron leer {count} mensajes.',
+  'routers.neighbor.up': '{count} redes',
+  'routers.neighbor.down': 'caída desde {when}',
+  'routers.neighbor.unknown': 'no se sabe ahora',
+  'routers.actions': 'Acciones para {router}',
+  'routers.remove': 'Quitar',
+  'routers.remove.title': '¿Quitar {router}?',
+  'routers.remove.body':
+    'probectl olvida las rutas que comunicó. Si el router vuelve a conectarse, vuelve a aparecer.',
+  'routers.invalid.title': 'Rutas contra su origen firmado (RPKI no válido)',
+  'routers.invalid.loading': 'Comparando las rutas con los orígenes firmados…',
+  'routers.invalid.error': 'No se pudieron comparar las rutas con los orígenes firmados.',
+  'routers.invalid.old':
+    'Falta la lista de orígenes firmados o es demasiado antigua, así que no se puede comparar nada.',
+  'routers.invalid.none':
+    'Ninguno de los {all} anuncios que oyen sus routers incumple un origen firmado.',
+  'routers.invalid.some':
+    '{count} de los {all} anuncios que oyen sus routers incumplen un origen firmado.',
+  'routers.routes.title': 'Como lo tienen ahora sus propios routers',
+  'routers.routes.loading': 'Preguntando a sus routers…',
+  'routers.routes.error': 'No se pudieron cargar las rutas de sus routers.',
+  'routers.routes.none': 'Ninguno de sus routers tiene una ruta a {prefix}.',
+  'routers.routes.around':
+    'Sus routers no tienen una ruta propia para {prefix}. Su tráfico sigue {larger}.',
+  'routers.routes.first': 'Las primeras {shown}.',
+  'routers.routes.unclear': 'varias redes',
+  'routers.routes.own': 'su propia red',
+  'routers.routes.stale': 'a fecha de {when}; ahora no está conectado',
+  'routers.routes.column.since': 'Desde',
+  'routers.routes.column.used': 'En uso',
+  'routers.routes.yes': 'Sí',
+  'routers.routes.no': 'No',
+  'routers.seen.yes': '{router} tiene una ruta',
+  'routers.seen.no': '{router} no tiene ninguna',
+  'routers.seen.unheard': 'ningún vecino de {router} lo anuncia',
+  'route.state.unheard': 'Nadie más lo anuncia',
+  'routers.connect.frr.first': 'Primero: qué rutas usa el router',
+  'routers.connect.frr.second': 'Después: qué anuncian sus vecinos, y dónde decirlo',
+  'routers.connect.frr.hint':
+    'Un FRRouting antiguo, como 8.4, responde “Unknown command” al primero. Siga con el segundo: solo queda sin saberse cuál de sus rutas usa el router. Si no conoce la palabra bmp, añada -M bmp a bgpd_options en /etc/frr/daemons y reinícielo.',
+  'routers.seen.from': 'de {network}',
+  'routers.seen.choice': 'su propia elección',
+  'routers.connect.intro':
+    'Un agente en el mismo equipo del router lo escucha y transmite lo que dice por su conexión cifrada. probectl nunca cambia una ruta.',
+  'routers.connect.agent': 'Un agente en el equipo del router',
+  'routers.connect.has': '¿Hay un agente de probectl en ese equipo?',
+  'routers.connect.has.none': 'No, todavía no',
+  'routers.connect.has.package': 'Sí, instalado como paquete',
+  'routers.connect.has.docker': 'Sí, en Docker',
+  'routers.connect.on': 'Ejecute esto allí. El agente se reinicia y espera al router.',
+  'routers.connect.docker':
+    'Vuelva a crear el contenedor con este ajuste añadido, en la red del equipo (--network host). Su volumen conserva su identidad.',
+  'routers.connect.tell': 'Indique al router que se conecte al agente',
+  'routers.connect.software': 'Software del router',
+  'routers.connect.other': 'Otro',
+  'routers.connect.other.hint':
+    'Cualquier router que hable BMP (RFC 7854) puede hacerlo. Haga que se conecte a {address} en su propio equipo y que comunique las rutas después de sus reglas y las que usa.',
+  'routers.connect.device':
+    'Un router que es un aparato propio y no puede ejecutar un agente necesita el receptor BMP. La guía de BGP explica cómo.',
+  'routers.connect.wait': 'Aparece aquí',
+  'routers.connect.waiting': 'Suele tardar menos de un minuto desde que se lo indica al router.',
+  'routers.connect.arrived': '{neighbors} vecinos.',
+  'routers.connect.next':
+    'Ahora consulte su propio bloque de direcciones en esta página y vigílelo.',
+  'route.watch.way': 'uno de mis routers llega por otro camino que antes',
+  'route.finding.heard': 'Desde {when}, lo oye {router}.',
+  'route.finding.noRoute': '{router} ya no tiene una ruta a {prefix}.',
+  'route.finding.lost': 'Desde {when}.',
+  'route.steps.title': 'Qué hacer primero',
+  'route.steps.yours':
+    '¿Es suyo después de todo? Un proveedor, o un servicio que filtra ataques, puede anunciar sus direcciones por usted. En ese caso, añada {network} a las redes que pueden anunciarlas.',
+  'route.steps.filter':
+    'Pida a las redes que lo transmitieron que filtren {prefix} de {network}: {carriers}, la más cercana primero.',
+  'route.steps.providers': 'Pida a sus proveedores que filtren {prefix} de {network}.',
+  'route.steps.contact':
+    'Escriba a la propia {network}. Sus contactos están en PeeringDB y en el registro público de números de red (whois).',
+  'route.steps.smaller':
+    'Los routers prefieren la red más pequeña, así que {prefix} gana a su {watched}. La recupera si usted mismo anuncia esa parte. Compruebe antes su origen firmado (ROA): si no permite {length}, los demás también descartan su anuncio.',
+  'route.steps.refuse':
+    'Haga que sus propios routers rechacen desde fuera sus propias redes. Si no, también ellos envían su tráfico allí.',
+  'planes.bgp.events.kind.lost': 'Ruta perdida',
+  'planes.bgp.events.kind.partial': 'Vista por pocas',
+  'planes.bgp.events.kind.pathChange': 'Otro camino',
+  'planes.bgp.events.kind.neighborDown': 'Sesión caída',
+  'planes.bgp.events.kind.feedLost': 'Router en silencio',
+  'planes.bgp.events.column.now': 'Ahora',
+  'planes.bgp.events.going': 'Sigue así',
+  'planes.bgp.events.over': 'Terminó',
+  'incidents.story.route': 'Ver quién lo anuncia ahora',
   'peers.title': 'Redes con las que conviene hacer peering',
   'peers.description':
     'Las redes a las que va y de las que viene la mayor parte de su tráfico. Conectarse directamente puede ser más barato y rápido que pasar por un proveedor.',
@@ -874,13 +982,13 @@ export const es: Catalog = {
   'planes.bgp.summary.systems': 'Sistemas autonomos',
   'planes.bgp.events.title': 'Anomalías de enrutamiento',
   'planes.bgp.events.description':
-    'Secuestros, fugas, cambios de origen y anuncios RPKI inválidos vistos para sus prefijos, los más recientes primero. Son señales para que usted actúe; probectl nunca cambia el enrutamiento.',
+    'Secuestros, rutas perdidas o cambiadas, sesiones terminadas y anuncios RPKI no válidos de los prefijos que vigila, primero los más recientes. Son señales para que usted actúe; probectl nunca cambia el enrutamiento.',
   'planes.bgp.events.caption': 'Anomalías de enrutamiento BGP',
   'planes.bgp.events.loading': 'Cargando anomalías de enrutamiento...',
   'planes.bgp.events.error': 'No se pudieron cargar las anomalías de enrutamiento.',
   'planes.bgp.events.empty.title': 'Sin anomalías de enrutamiento',
   'planes.bgp.events.empty.description':
-    'No se ha visto ningún secuestro, fuga, cambio de origen ni anuncio RPKI inválido para sus prefijos.',
+    'No se encontró nada sobre los prefijos que vigila, ni en sus propios routers de arriba ni en las tablas públicas de rutas, si las activó.',
   'planes.bgp.events.column.detection': 'Detección',
   'planes.bgp.events.column.origin': 'Anunciado por',
   'planes.bgp.events.column.expected': 'Origen esperado',
@@ -1007,6 +1115,8 @@ export const es: Catalog = {
   'router.make.linux': 'Linux (softflowd)',
   'router.make.other': 'Otra marca',
   'router.commands': 'Comandos para el router',
+  'router.nameHint':
+    'Si el router no puede resolver {name}, ponga ahí la dirección IP de ese equipo.',
   'router.commandsHint':
     'Cambie los nombres de interfaz por los suyos. Un router muy cargado puede necesitar un muestreo menor.',
   'router.otherHint':
@@ -1146,7 +1256,7 @@ export const es: Catalog = {
   'flow.quality.action.bus': 'Verifique el bus local y la entrega acotada al tenant.',
   'flow.quality.action.delivery': 'Verifique que este exportador siga enviando a este destino.',
   'flow.quality.action.allow':
-    'Si es suyo, agregue {address} a allowed_sources en este colector y reinícielo.',
+    'Si es suyo, pulse Permitir en “Routers” en esta página. Un colector que no toma esa lista necesita {address} en su allowed_sources y un reinicio.',
   'flow.quality.unavailable.title': 'Calidad de ingesta no disponible',
   'flow.quality.unavailable.description':
     'El plano de control no tiene un almacén de comprobantes conectado. No se infiere el estado de la ingesta.',
@@ -1220,6 +1330,7 @@ export const es: Catalog = {
   'device.health.column.memory': 'Memoria',
   'device.health.column.interfaces': 'Interfaces activas',
   'device.health.interfacesUp': '{up} de {total}',
+  'device.health.interfacesUnused': '{count} nunca usadas',
   'device.health.empty.description':
     'Explore su red en Descubrir dispositivos, más abajo, y añada lo que responda. Las lecturas aparecen en menos de un minuto.',
   'device.interfaces.title': 'Interfaces',

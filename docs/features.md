@@ -58,6 +58,7 @@ Install, journey, evaluation, reference and contributor pages are not capabiliti
 | Page | What it does | Contract status |
 | --- | --- | --- |
 | [BGP & routing monitoring — know the moment the internet starts sending your traffic the wrong way](bgp.md) | [BGP](glossary.md#bgp) (Border Gateway Protocol) and routing monitoring: detecting when the internet starts sending your traffic the wrong way. | F6 delivered |
+| [Watch your addresses with your own BGP routers](bgp-own-routers.md) | An alarm when your own router hears that somebody else announces your addresses, or loses a route. | F6 delivered |
 | [BGP prefix visibility preview](bgp-prefix-visibility.md) | How widely a monitored prefix is visible on the public internet. | F6 delivered |
 | [AS-path history for monitored prefixes](bgp-as-path-history.md) | AS-path history for monitored prefixes, with [RPKI](glossary.md#rpki) (Resource Public Key Infrastructure) state. | F6 delivered |
 | [BMP session history](bgp-session-history.md) | Router session transitions and connection lifecycle seen over [BMP](glossary.md#bmp) (BGP Monitoring Protocol). | F6 delivered |

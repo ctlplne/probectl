@@ -5,7 +5,7 @@
 // each version converts to the Mozilla Public License 2.0.
 
 import { useId, useState, type FormEvent } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useSearchParams } from 'react-router-dom'
 import {
   useRemoveWatchedPrefix,
   useSaveWatchedPrefix,
@@ -34,7 +34,7 @@ import { RowActionsMenu } from '../components/RowActionsMenu'
 import { useI18n } from '../i18n/useI18n'
 import { PublicDataPrompt } from './PublicData'
 import { RouteLookupCard } from './RouteLookupCard'
-import { isWatched, parseNetworks, prefixState, type PrefixState } from './routeLookup'
+import { announcers, isWatched, parseNetworks, prefixState, type PrefixState } from './routeLookup'
 
 const TONE: Record<PrefixState, BadgeTone> = {
   reading: 'info',
@@ -45,6 +45,7 @@ const TONE: Record<PrefixState, BadgeTone> = {
   parts: 'neutral',
   few: 'warning',
   unmeasured: 'neutral',
+  unheard: 'neutral',
   fine: 'success',
 }
 
@@ -53,7 +54,8 @@ export function WatchedPrefixes() {
   const { t } = useI18n()
   const { tenant, permissions } = useAuth()
   const list = useWatchedPrefixes(tenant.id)
-  const [opened, setOpened] = useState('')
+  const [params] = useSearchParams()
+  const [picked, setOpened] = useState('')
   const [watching, setWatching] = useState('')
   if (!permissions.includes('events.read')) return null
   // What somebody watches comes first. The rest was only looked up once.
@@ -61,13 +63,13 @@ export function WatchedPrefixes() {
     (a, b) => Number(isWatched(b)) - Number(isWatched(a)),
   )
   const watched = items.find((item) => item.id === watching)
+  // An incident leads here with the prefix that it is about.
+  const open = items.find((item) =>
+    picked ? item.id === picked : item.prefix === params.get('prefix'),
+  )
   return (
     <>
-      <RouteLookupCard
-        open={items.find((item) => item.id === opened)}
-        onOpen={setOpened}
-        onWatch={(item) => setWatching(item.id)}
-      />
+      <RouteLookupCard open={open} onOpen={setOpened} onWatch={(item) => setWatching(item.id)} />
       <Card>
         <CardHeader title={t('route.list.title')} description={t('route.list.description')} />
         <CardBody>
@@ -133,9 +135,9 @@ function PrefixTable({
             key: 'by',
             header: t('route.announcedBy'),
             render: (item) =>
-              item.origins.length === 0
+              announcers(item).length === 0
                 ? '—'
-                : item.origins.map((origin) => (
+                : announcers(item).map((origin) => (
                     <span key={origin.asn} className="block">
                       {origin.name ? `${origin.name} (AS${origin.asn})` : `AS${origin.asn}`}
                     </span>
@@ -145,12 +147,32 @@ function PrefixTable({
             key: 'seen',
             header: t('route.seenBy'),
             render: (item) =>
-              item.latest?.counts
-                ? t('route.seenBy.value', {
-                    seen: item.latest.counts.visible_peers,
-                    all: item.latest.counts.eligible_peers,
-                  })
-                : '—',
+              item.latest?.counts || item.routers.length > 0 ? (
+                <>
+                  {item.latest?.counts ? (
+                    <span className="block">
+                      {t('route.seenBy.value', {
+                        seen: item.latest.counts.visible_peers,
+                        all: item.latest.counts.eligible_peers,
+                      })}
+                    </span>
+                  ) : null}
+                  {item.routers.map((router) => (
+                    <span key={router.router_id} className="block">
+                      {t(
+                        router.origins.length > 0
+                          ? 'routers.seen.yes'
+                          : router.tells_own
+                            ? 'routers.seen.no'
+                            : 'routers.seen.unheard',
+                        { router: router.router },
+                      )}
+                    </span>
+                  ))}
+                </>
+              ) : (
+                '—'
+              ),
           },
           {
             key: 'state',
@@ -225,12 +247,13 @@ function WatchDialog({ item, onClose }: { item: BGPWatchedPrefix; onClose: () =>
     channels.data?.items.every((channel) => (channel.incidents ?? 'none') === 'none') ?? false
   const already = isWatched(item)
   const expected =
-    item.expected_origins.length > 0 ? item.expected_origins : item.origins.map((o) => o.asn)
+    item.expected_origins.length > 0 ? item.expected_origins : announcers(item).map((o) => o.asn)
   const [networks, setNetworks] = useState(expected.map((asn) => `AS${asn}`).join(', '))
   const [origin, setOrigin] = useState(already ? item.alert_on_origin : true)
   const [invalid, setInvalid] = useState(already ? item.alert_on_rpki_invalid : true)
   const [gone, setGone] = useState(already ? item.alert_on_loss : true)
   const [few, setFew] = useState(already ? item.alert_on_partial : true)
+  const [way, setWay] = useState(item.alert_on_path)
   const [share, setShare] = useState(String(item.minimum_visible_basis_points / 100))
   const [tried, setTried] = useState(false)
   const parsed = parseNetworks(networks)
@@ -253,6 +276,7 @@ function WatchDialog({ item, onClose }: { item: BGPWatchedPrefix; onClose: () =>
         alert_on_rpki_invalid: invalid,
         alert_on_loss: gone,
         alert_on_partial: few,
+        alert_on_path: way,
       },
       {
         onSuccess: () => {
@@ -280,6 +304,7 @@ function WatchDialog({ item, onClose }: { item: BGPWatchedPrefix; onClose: () =>
           <Choice label={t('route.watch.invalid')} on={invalid} set={setInvalid} />
           <Choice label={t('route.watch.gone')} on={gone} set={setGone} />
           <Choice label={t('route.watch.few')} on={few} set={setFew} />
+          <Choice label={t('route.watch.way')} on={way} set={setWay} />
         </fieldset>
         {few ? (
           <Field

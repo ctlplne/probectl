@@ -27,6 +27,7 @@ overview and mechanism level.
 
 | Topic | Page |
 | --- | --- |
+| Connecting your own router, and what you hear when somebody else announces your addresses | [Your own BGP routers](bgp-own-routers.md) |
 | AS paths over time for a monitored prefix, [RPKI](glossary.md#rpki) posture, comparison with IRR (Internet Routing Registry) records | [AS-path history](bgp-as-path-history.md) |
 | Which public collector peers saw your prefix, and which origins, over time | [Prefix visibility](bgp-prefix-visibility.md) |
 | Router session loss and flap findings from BMP | [BMP session history](bgp-session-history.md) |
@@ -64,9 +65,12 @@ it to what *should* be true.
    probectl reads their live RIS Live stream, or archive files you supply in
    [MRT](glossary.md#mrt) format (a standard binary record format, RFC 6396,
    including BGP4MP extended timestamps with microsecond precision). The second
-   is your own routers: if they export [BMP](glossary.md#bmp) (BGP Monitoring
-   Protocol), `probectl-bmp-listener` accepts their direct route-monitoring
-   stream over [mTLS](glossary.md#mtls) (mutual [TLS](glossary.md#tls)) and publishes it into the
+   is your own routers. The short way is an agent on the router's own computer: it
+   passes on what the router says over [BMP](glossary.md#bmp) (BGP Monitoring
+   Protocol), and the control plane compares it with the prefixes you watch the
+   moment it arrives ([Your own BGP routers](bgp-own-routers.md)). For routers that
+   encrypt BMP themselves there is `probectl-bmp-listener`, which accepts their direct
+   route-monitoring stream over [mTLS](glossary.md#mtls) (mutual [TLS](glossary.md#tls)) and publishes it into the
    same tenant-scoped event path.
 2. **Filter to you.** The analyzer keeps only the announcements that touch the
    prefixes you declared as yours, and a more-specific slice of one counts as

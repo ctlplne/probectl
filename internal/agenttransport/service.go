@@ -119,6 +119,7 @@ var serverCapabilities = []string{
 
 var supportedAgentCapabilities = map[string]struct{}{
 	"a2a":      {},
+	"bgp":      {},
 	"browser":  {},
 	"dns":      {},
 	"ebpf":     {},
@@ -184,6 +185,9 @@ type service struct {
 	a2aMesh           *a2a.MeshScheduler
 	a2aMeshSignal     func(context.Context, tenancy.Scope, incident.Signal) (func(), error)
 	a2aMeshReports    map[string]*metrics.Counter
+	// routes takes what routers say (BMP) through the agents beside them. nil = StreamRoutes refuses.
+	routes       RouteFeeds
+	routeStreams routeStreams
 	// executableMeasurements counts gRPC agent registrations by whether they
 	// carried a measured running-executable digest.
 	executableMeasurements map[string]*metrics.Counter

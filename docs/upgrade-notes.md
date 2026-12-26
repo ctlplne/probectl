@@ -19,6 +19,8 @@ v0.6.6 was never published ([Verifying release artifacts](ops/verify-artifacts.m
 
 | First published in | Entry | Applies when | Required by |
 | --- | --- | --- | --- |
+| v0.7.16 | [A routing alarm says when it is over](#0716-a-routing-alarm-says-when-it-is-over) | You watch prefixes, or a script of yours reads routing signals or AS-path history | [`router_watch.go`](../internal/control/router_watch.go), [`0328`](../migrations/0328_router_routes.sql) |
+| v0.7.16 | [Only a new connection counts as a call](#0716-only-a-new-connection-counts-as-a-call) | You rely on the detection of periodic beaconing | [`ndr.go`](../internal/threat/ndr.go) |
 | v0.7.15 | [An agent that has joined starts again](#0715-an-agent-that-has-joined-starts-again) | You installed agents with the console's one command, `probectl-agent join`, since v0.7.11 | [`config.go`](../internal/agent/config.go) |
 | v0.7.15 | [One cause is one incident, and three more rules watch every tenant](#0715-one-cause-is-one-incident-and-three-more-rules-watch-every-tenant) | You have notification channels, tickets or scripts that follow [incidents](glossary.md#incident), or rules of your own for lost packets and slow answers | [`common_cause.go`](../internal/incident/common_cause.go), [`0325`](../migrations/0325_connection_alert_rules.sql) |
 | v0.7.15 | [A channel that asks for incidents hears of all of them](#0715-a-channel-that-asks-for-incidents-hears-of-all-of-them) | A notification channel of yours hears about [incidents](glossary.md#incident) | [`incident_messages.go`](../internal/store/incident_messages.go) |
@@ -48,6 +50,28 @@ v0.6.6 was never published ([Verifying release artifacts](ops/verify-artifacts.m
 | v0.5.0 | [Path-discovery history](#path-discovery-history) | You cross the path-store v1 to v2 boundary | [`clickhouse.go`](../internal/store/pathstore/clickhouse.go) |
 
 Four terms recur below. A **siloed** or **hybrid** tenant keeps its data in its own database rather than in the shared pooled one ([Isolation](isolation.md#how-you-choose-a-model)). A **residency plane** is a ClickHouse server that holds data in one region ([Isolation](isolation.md#residency)). The **control login** is the ClickHouse account the [control plane](glossary.md#control-plane) uses to write and to manage schema. The **reader login** is a second, SELECT-only account. A **row policy** is a ClickHouse rule that filters every query by the tenant named in the session setting, so the reader sees only that tenant's rows.
+
+### 0.7.16: a routing alarm says when it is over
+
+**Release:** v0.7.16. Evidence: [`router_watch.go`](../internal/control/router_watch.go), [`bgp_origin_findings.go`](../internal/control/bgp_origin_findings.go) and [`0328`](../migrations/0328_router_routes.sql).
+
+**Who this affects:** you watch prefixes, or a script of yours reads routing signals, or the history of AS paths.
+
+**What changed:** when nobody else announces your network any more, the [incident](glossary.md#incident) says so, and it closes by itself like every other one. The signal for that has the kind `bgp.over`. `GET /v1/bgp/events` does not list it as an event of its own: each event has `lasting` and `over_at` instead. The history of AS paths leaves out a record that it cannot confirm any more, and counts it in `withheld`. It used to refuse the whole answer with 404. Your own [BGP](glossary.md#bgp) routers can now tell their routes to an agent beside them, and then you hear of a hijack within seconds: see [Your own BGP routers](bgp-own-routers.md). Changed routes of one place are one incident, "Several routes from probe-a changed", and no longer one for each destination.
+
+**Before the upgrade:** if a script counts routing signals, let it leave out `bgp.over`. If it waits for a 404 of the path history, let it read `withheld`.
+
+**After the upgrade:** update the server before the agents. An agent with `--routes` needs a server from v0.7.16 on.
+
+### 0.7.16: only a new connection counts as a call
+
+**Release:** v0.7.16. Evidence: [`ndr.go`](../internal/threat/ndr.go) (`goesOn`).
+
+**Who this affects:** you rely on the detection of periodic beaconing.
+
+**What changed:** a [TCP](glossary.md#tcp-and-udp) connection that stays open was reported as a callback, because routers tell of it once a minute. A login, a tunnel or a session between two routers looked like malware. Now only a new connection counts, unless a threat list names the destination.
+
+**After the upgrade:** expect fewer of these signals. A callback inside one long connection is not seen ([NDR-lite](ndr.md)).
 
 ### 0.7.15: an agent that has joined starts again
 

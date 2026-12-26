@@ -43,10 +43,12 @@ type BGPVisibilityMonitor struct {
 	ExpectedOrigins []uint32 `json:"expected_origins"`
 	AlertOnOrigin   bool     `json:"alert_on_origin"`
 	// AlertOnRPKIInvalid reports an announcement that breaks the signed route origins.
-	AlertOnRPKIInvalid bool               `json:"alert_on_rpki_invalid"`
-	Findings           []BGPOriginFinding `json:"findings"`
-	Nearby             BGPNearbyRoutes    `json:"-"`
-	CreatedAt          time.Time          `json:"created_at"`
+	AlertOnRPKIInvalid bool `json:"alert_on_rpki_invalid"`
+	// AlertOnPath reports that one of the tenant's own routers reaches the prefix another way than before.
+	AlertOnPath bool               `json:"alert_on_path"`
+	Findings    []BGPOriginFinding `json:"findings"`
+	Nearby      BGPNearbyRoutes    `json:"-"`
+	CreatedAt   time.Time          `json:"created_at"`
 }
 
 // BGPNearbyRoutes are the routes around a watched prefix and inside it, as of the last look.
@@ -62,14 +64,16 @@ type BGPNearbyRoutes struct {
 // MaxBGPNearbyRoutes bounds the smaller routes that are kept with a watched prefix.
 const MaxBGPNearbyRoutes = 20
 
-// BGPOriginFinding is something wrong with who announces a watched prefix, as of the last look.
+// BGPOriginFinding is something wrong with the routes to a watched prefix, as of the last look.
 type BGPOriginFinding struct {
-	Kind      string       `json:"kind"` // "unexpected_origin" or "rpki_invalid"
+	Kind      string       `json:"kind"` // "unexpected_origin", "rpki_invalid" or "no_route"
 	Prefix    netip.Prefix `json:"prefix"`
 	ASN       uint32       `json:"asn"`
 	Collector string       `json:"collector"`
-	Peers     int          `json:"peers"`
-	Since     time.Time    `json:"since"`
+	// Router is the tenant's own router that saw it. It is empty for a collector of a public table.
+	Router string    `json:"router,omitempty"`
+	Peers  int       `json:"peers"`
+	Since  time.Time `json:"since"`
 	// Told says that it was reported, so that a lasting problem is reported once.
 	Told bool `json:"told"`
 }
@@ -77,6 +81,8 @@ type BGPOriginFinding struct {
 const (
 	BGPUnexpectedOrigin = "unexpected_origin"
 	BGPRPKIInvalid      = "rpki_invalid"
+	// BGPNoRoute is a prefix that a router had a route to, and has none any more.
+	BGPNoRoute = "no_route"
 )
 
 // MaxBGPExpectedOrigins bounds the networks one watched prefix may name.
@@ -109,7 +115,7 @@ type BGPVisibilityObservation struct {
 }
 
 const bgpVisibilityMonitorColumns = `id::text,prefix::text,minimum_visible_basis_points,alert_on_partial,alert_on_loss,
- expected_origins,alert_on_origin,alert_on_rpki_invalid,findings,nearby,created_at`
+ expected_origins,alert_on_origin,alert_on_rpki_invalid,alert_on_path,findings,nearby,created_at`
 
 func (BGPVisibility) ListMonitors(ctx context.Context, sc tenancy.Scope) ([]BGPVisibilityMonitor, error) {
 	if err := verifyBGPVisibilityScope(ctx, sc); err != nil {
@@ -165,16 +171,16 @@ func (BGPVisibility) SaveMonitor(ctx context.Context, sc tenancy.Scope, monitor 
 		return BGPVisibilityMonitor{}, ErrBGPVisibilityInput
 	}
 	return scanBGPVisibilityMonitor(sc.Q.QueryRow(ctx, `INSERT INTO bgp_visibility_monitors
- (tenant_id,prefix,minimum_visible_basis_points,alert_on_partial,alert_on_loss,expected_origins,alert_on_origin,alert_on_rpki_invalid)
- VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
+ (tenant_id,prefix,minimum_visible_basis_points,alert_on_partial,alert_on_loss,expected_origins,alert_on_origin,alert_on_rpki_invalid,alert_on_path)
+ VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
  ON CONFLICT (tenant_id,prefix) DO UPDATE SET minimum_visible_basis_points=EXCLUDED.minimum_visible_basis_points,
  alert_on_partial=EXCLUDED.alert_on_partial,alert_on_loss=EXCLUDED.alert_on_loss,expected_origins=EXCLUDED.expected_origins,
- alert_on_origin=EXCLUDED.alert_on_origin,alert_on_rpki_invalid=EXCLUDED.alert_on_rpki_invalid,
+ alert_on_origin=EXCLUDED.alert_on_origin,alert_on_rpki_invalid=EXCLUDED.alert_on_rpki_invalid,alert_on_path=EXCLUDED.alert_on_path,
  findings=CASE WHEN (bgp_visibility_monitors.expected_origins,bgp_visibility_monitors.alert_on_origin,bgp_visibility_monitors.alert_on_rpki_invalid)
   IS DISTINCT FROM (EXCLUDED.expected_origins,EXCLUDED.alert_on_origin,EXCLUDED.alert_on_rpki_invalid) THEN NULL ELSE bgp_visibility_monitors.findings END
  RETURNING `+bgpVisibilityMonitorColumns,
 		sc.Tenant.String(), monitor.Prefix, monitor.MinimumVisibleBasisPoints, monitor.AlertOnPartial, monitor.AlertOnLoss,
-		origins, monitor.AlertOnOrigin, monitor.AlertOnRPKIInvalid))
+		origins, monitor.AlertOnOrigin, monitor.AlertOnRPKIInvalid, monitor.AlertOnPath))
 }
 
 // SetLook records what is wrong with who announces the prefix, and which routes are near it,
@@ -266,7 +272,7 @@ func scanBGPVisibilityMonitor(row pgx.Row) (BGPVisibilityMonitor, error) {
 	var origins []int64
 	var findings, nearby []byte
 	err := row.Scan(&out.ID, &prefix, &out.MinimumVisibleBasisPoints, &out.AlertOnPartial, &out.AlertOnLoss,
-		&origins, &out.AlertOnOrigin, &out.AlertOnRPKIInvalid, &findings, &nearby, &out.CreatedAt)
+		&origins, &out.AlertOnOrigin, &out.AlertOnRPKIInvalid, &out.AlertOnPath, &findings, &nearby, &out.CreatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return BGPVisibilityMonitor{}, ErrBGPVisibilityMissing
 	}

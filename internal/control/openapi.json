@@ -7995,6 +7995,72 @@
         }
       }
     },
+    "/v1/bgp/routers": {
+      "get": {
+        "operationId": "listBGPRouters",
+        "x-probectl-lifecycle": {"stage": "preview"},
+        "summary": "List the tenant's own routers that tell their routes, and their neighbors",
+        "description": "A router tells its routes (BMP) to an agent on its own computer. Nothing here changes a router.",
+        "x-required-permission": "events.read",
+        "tags": ["bgp"],
+        "parameters": [{"$ref": "#/components/parameters/TenantHeader"}],
+        "responses": {
+          "200": {"description": "The tenant's routers, by name", "content": {"application/json": {
+            "schema": {"$ref": "#/components/schemas/BGPRouterList"}}}},
+          "503": {"$ref": "#/components/responses/ErrorResponse"}
+        },
+        "x-probectl-pagination": {
+          "mode": "bounded", "max_items": 1024,
+          "reason": "One agent takes at most four routers, and one server at most 64 of a tenant at a time."
+        }
+      }
+    },
+    "/v1/bgp/routers/{id}": {
+      "delete": {
+        "operationId": "removeBGPRouter",
+        "x-probectl-lifecycle": {"stage": "preview"},
+        "summary": "Forget a router that is no more, with everything that it told",
+        "description": "A router that is connected cannot be removed: it would be back at its next word.",
+        "x-required-permission": "agent.write",
+        "tags": ["bgp"],
+        "parameters": [
+          {"$ref": "#/components/parameters/TenantHeader"},
+          {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}}
+        ],
+        "responses": {
+          "204": {"description": "Router removed"},
+          "404": {"$ref": "#/components/responses/ErrorResponse"},
+          "409": {"$ref": "#/components/responses/ErrorResponse"},
+          "503": {"$ref": "#/components/responses/ErrorResponse"}
+        }
+      }
+    },
+    "/v1/bgp/routes": {
+      "get": {
+        "operationId": "listBGPRoutes",
+        "x-probectl-lifecycle": {"stage": "preview"},
+        "summary": "Read what the tenant's own routers know about a network, or which of their routes break the signed route origins",
+        "description": "Ask for one of the two. A network without a route of its own is answered with the smallest one around it.",
+        "x-required-permission": "events.read",
+        "tags": ["bgp"],
+        "parameters": [
+          {"$ref": "#/components/parameters/TenantHeader"},
+          {"name": "network", "in": "query", "description": "An address, or a prefix such as 192.0.2.0/24. Its parts are in the answer, too.", "schema": {"type": "string", "maxLength": 64}},
+          {"name": "rpki", "in": "query", "description": "Every route that breaks the signed route origins (RPKI invalid).", "schema": {"type": "string", "enum": ["invalid"]}}
+        ],
+        "responses": {
+          "200": {"description": "The routes as the routers have them now, or had them when they were heard last", "content": {"application/json": {
+            "schema": {"$ref": "#/components/schemas/BGPRouteList"}}}},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "429": {"$ref": "#/components/responses/ErrorResponse"},
+          "503": {"$ref": "#/components/responses/ErrorResponse"}
+        },
+        "x-probectl-pagination": {
+          "mode": "bounded", "max_items": 1000,
+          "reason": "A person asks for one network, or for the few routes that break their signed origin. truncated says that there are more."
+        }
+      }
+    },
     "/v1/bgp/visibility": {
       "get": {
         "operationId": "listBGPVisibilityMonitors",
@@ -14189,7 +14255,7 @@
           {"name": "id", "in": "path", "required": true, "schema": {"type": "string", "format": "uuid"}},
           {"name": "from", "in": "query", "schema": {"type": "string", "format": "date-time"}},
           {"name": "to", "in": "query", "description": "Exclusive end of the original observation window.", "schema": {"type": "string", "format": "date-time"}},
-          {"name": "source", "in": "query", "schema": {"type": "string", "enum": ["router_bmp", "public_mrt"]}},
+          {"name": "source", "in": "query", "schema": {"type": "string", "enum": ["router_bmp", "public_mrt", "router"]}},
           {"name": "vantage", "in": "query", "description": "Use the vantage identifier from an earlier returned event.", "schema": {"type": "string", "maxLength": 256}},
           {"name": "cursor", "in": "query", "description": "Continue the preceding page's next_cursor with its original filters.", "schema": {"type": "string", "maxLength": 2048}},
           {"name": "limit", "in": "query", "schema": {"type": "integer", "minimum": 1, "default": 100}}
@@ -36336,9 +36402,10 @@
               "between",
               "names",
               "network",
-              "host"
+              "host",
+              "routes"
             ],
-            "description": "place: where one agent stands, with its line. between: the way between two agents. names: the name service. network: several machines of one network. host: the server that agents report to."
+            "description": "place: where one agent stands, with its line. between: the way between two agents. names: the name service. network: several machines of one network. host: the server that agents report to. routes: one agent reaches several destinations another way than before."
           },
           "of": {
             "type": "array",
@@ -40132,19 +40199,120 @@
           "expected_origins": {"type": "array", "maxItems": 32, "description": "The networks that may announce the prefix or a part of it, by number.",
             "items": {"type": "integer", "minimum": 1, "maximum": 4294967295}},
           "alert_on_origin": {"type": "boolean", "description": "Report any other network that announces the prefix or a part of it. Needs expected_origins."},
-          "alert_on_rpki_invalid": {"type": "boolean", "description": "Report an announcement that breaks the signed route origins (RPKI invalid)."}
+          "alert_on_rpki_invalid": {"type": "boolean", "description": "Report an announcement that breaks the signed route origins (RPKI invalid)."},
+          "alert_on_path": {"type": "boolean", "description": "Report that one of the tenant's own routers reaches the prefix another way than before."}
+        }
+      },
+      "BGPRouterNeighbor": {
+        "type": "object",
+        "description": "A neighbor of a router. One without an address is the router itself, as the source of the routes that it chose.",
+        "required": ["id", "asn", "prefixes"],
+        "properties": {
+          "id": {"type": "integer", "minimum": 1},
+          "address": {"type": "string"},
+          "asn": {"type": "integer", "minimum": 0, "maximum": 4294967295},
+          "table": {"type": "string", "description": "The routing table (VRF) by its route distinguisher. Absent for the main one."},
+          "up_since": {"type": "string", "format": "date-time", "description": "Absent while the session is down."},
+          "down_since": {"type": "string", "format": "date-time"},
+          "down_reason": {"type": "string"},
+          "prefixes": {"type": "integer", "format": "int64", "minimum": 0, "description": "How many networks it gives the router."}
+        }
+      },
+      "BGPRouter": {
+        "type": "object",
+        "description": "One of the tenant's own routers, as it tells its routes to the agent beside it.",
+        "required": ["id", "agent_id", "name", "heard_at", "neighbors", "agent_online"],
+        "properties": {
+          "id": {"type": "string", "format": "uuid"},
+          "agent_id": {"type": "string", "format": "uuid"},
+          "name": {"type": "string"},
+          "address": {"type": "string", "description": "Where the agent hears it from."},
+          "description": {"type": "string", "description": "What the router says it is."},
+          "connected_at": {"type": "string", "format": "date-time", "description": "Absent while it is not connected. Its routes are then those it had last."},
+          "lost_at": {"type": "string", "format": "date-time"},
+          "heard_at": {"type": "string", "format": "date-time"},
+          "unreadable": {"type": "integer", "format": "int64", "minimum": 0, "description": "Messages about routes that nobody could read."},
+          "left_out": {"type": "integer", "format": "int64", "minimum": 0, "description": "Routes beyond the million that is kept of one router. Those to watched prefixes are always kept."},
+          "neighbors": {"type": "array", "items": {"$ref": "#/components/schemas/BGPRouterNeighbor"}},
+          "agent": {"type": "string", "description": "The name of the agent beside it."},
+          "agent_online": {"type": "boolean"}
+        }
+      },
+      "BGPRouterList": {
+        "type": "object",
+        "required": ["items", "bgp_running"],
+        "properties": {
+          "items": {"type": "array", "maxItems": 1024, "items": {"$ref": "#/components/schemas/BGPRouter"}},
+          "bgp_running": {"type": "boolean", "description": "Whether some router tells its routes now."}
+        }
+      },
+      "BGPRoute": {
+        "type": "object",
+        "description": "A route that one of the tenant's own routers has.",
+        "required": ["router_id", "router", "router_connected", "router_heard_at", "prefix", "origin", "path", "since", "rpki"],
+        "properties": {
+          "router_id": {"type": "string", "format": "uuid"},
+          "router": {"type": "string"},
+          "router_connected": {"type": "boolean", "description": "false: the router had this route when it was heard last."},
+          "router_heard_at": {"type": "string", "format": "date-time"},
+          "prefix": {"type": "string"},
+          "neighbor": {"type": "string", "description": "The address of the neighbor that gives the route to the router. Absent for a network of the router's own."},
+          "neighbor_asn": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+          "table": {"type": "string"},
+          "origin": {"type": "integer", "minimum": 0, "maximum": 4294967295, "description": "The network that announces it. 0 if the path does not say."},
+          "path": {"type": "array", "items": {"type": "integer", "minimum": 0, "maximum": 4294967295}, "description": "The networks on the way, the nearest first."},
+          "next_hop": {"type": "string"},
+          "since": {"type": "string", "format": "date-time", "description": "Since when it leads this way."},
+          "used": {"type": "boolean", "description": "Whether the router sends its own traffic this way. Absent if it does not tell what it chose for this network."},
+          "rpki": {"type": "string", "enum": ["valid", "invalid", "not_found", "unknown"], "description": "Whether the signed route origins allow it. unknown: there is no current list to compare with."}
+        }
+      },
+      "BGPSignedOrigins": {
+        "type": "object",
+        "description": "The list of signed route origins that routes are compared with.",
+        "required": ["on", "current", "records"],
+        "properties": {
+          "on": {"type": "boolean"},
+          "current": {"type": "boolean", "description": "false: there is none yet, or it is too old to judge by."},
+          "as_of": {"type": "string", "format": "date-time"},
+          "records": {"type": "integer", "format": "int64", "minimum": 0}
+        }
+      },
+      "BGPRouteList": {
+        "type": "object",
+        "required": ["items", "bgp_running", "truncated", "signed_origins"],
+        "properties": {
+          "bgp_running": {"type": "boolean", "description": "Whether some router tells its routes now. False with no items means that nobody looked."},
+          "items": {"type": "array", "maxItems": 1000, "items": {"$ref": "#/components/schemas/BGPRoute"}},
+          "truncated": {"type": "boolean"},
+          "signed_origins": {"$ref": "#/components/schemas/BGPSignedOrigins"},
+          "compared": {"type": "integer", "format": "int64", "minimum": 0, "description": "How many announcements were compared with the signed route origins."},
+          "invalid": {"type": "integer", "format": "int64", "minimum": 0, "description": "How many of them break one."}
+        }
+      },
+      "BGPWatchedAtRouter": {
+        "type": "object",
+        "description": "A watched prefix as one of the tenant's own routers has it. Without origins the router has no route to it, or announces it itself and does not tell.",
+        "required": ["router_id", "router", "connected", "tells_own", "origins"],
+        "properties": {
+          "router_id": {"type": "string", "format": "uuid"},
+          "router": {"type": "string"},
+          "connected": {"type": "boolean"},
+          "tells_own": {"type": "boolean", "description": "Whether the router also tells of the networks that it announces itself."},
+          "origins": {"type": "array", "items": {"$ref": "#/components/schemas/BGPWatchedOrigin"}}
         }
       },
       "BGPOriginFinding": {
         "type": "object",
-        "description": "Something wrong with who announces a watched prefix, as of the latest look.",
+        "description": "Something wrong with the routes to a watched prefix, as of the latest look.",
         "required": ["kind", "prefix", "asn", "collector", "peers", "since", "told"],
         "properties": {
-          "kind": {"type": "string", "enum": ["unexpected_origin", "rpki_invalid"]},
+          "kind": {"type": "string", "enum": ["unexpected_origin", "rpki_invalid", "no_route"], "description": "no_route: an own router had a route to the prefix, and has none any more."},
           "prefix": {"type": "string", "description": "The prefix that is announced: the watched one or a part of it."},
-          "asn": {"type": "integer", "minimum": 1, "maximum": 4294967295},
+          "asn": {"type": "integer", "minimum": 0, "maximum": 4294967295, "description": "Who announces it. 0 for no_route."},
           "collector": {"type": "string"},
-          "peers": {"type": "integer", "minimum": 1, "maximum": 65535, "description": "How many of the collector's networks see it."},
+          "router": {"type": "string", "description": "The tenant's own router that sees it. Absent for a collector of a public table."},
+          "peers": {"type": "integer", "minimum": 0, "maximum": 65535, "description": "How many networks at the collector, or neighbors of the router, say so."},
           "since": {"type": "string", "format": "date-time"},
           "told": {"type": "boolean", "description": "Whether an incident reported it."}
         }
@@ -40152,7 +40320,7 @@
       "BGPVisibilityMonitor": {
         "type": "object",
         "required": ["id", "prefix", "minimum_visible_basis_points", "alert_on_partial", "alert_on_loss",
-          "expected_origins", "alert_on_origin", "alert_on_rpki_invalid", "findings", "created_at"],
+          "expected_origins", "alert_on_origin", "alert_on_rpki_invalid", "alert_on_path", "findings", "created_at"],
         "properties": {
           "id": {"type": "string", "format": "uuid"},
           "prefix": {"type": "string"},
@@ -40162,6 +40330,7 @@
           "expected_origins": {"type": "array", "maxItems": 32, "items": {"type": "integer", "minimum": 1, "maximum": 4294967295}},
           "alert_on_origin": {"type": "boolean"},
           "alert_on_rpki_invalid": {"type": "boolean"},
+          "alert_on_path": {"type": "boolean"},
           "findings": {"type": "array", "items": {"$ref": "#/components/schemas/BGPOriginFinding"}},
           "created_at": {"type": "string", "format": "date-time"}
         }
@@ -40173,7 +40342,7 @@
         "properties": {
           "asn": {"type": "integer", "minimum": 1, "maximum": 4294967295},
           "name": {"type": "string", "description": "What the network is called, when the public names of networks are on."},
-          "peers": {"type": "integer", "minimum": 1, "maximum": 65535},
+          "peers": {"type": "integer", "minimum": 0, "maximum": 65535},
           "rpki": {"type": "string", "enum": ["valid", "invalid", "not_found", "unknown"],
             "description": "Whether the signed route origins allow it. unknown: there is no current list to compare with."}
         }
@@ -40182,13 +40351,14 @@
         "description": "A monitored prefix with how it looks right now.",
         "allOf": [
           {"$ref": "#/components/schemas/BGPVisibilityMonitor"},
-          {"type": "object", "required": ["origins", "smaller", "smaller_count", "smaller_more"], "properties": {
+          {"type": "object", "required": ["origins", "smaller", "smaller_count", "smaller_more", "routers"], "properties": {
             "latest": {"$ref": "#/components/schemas/BGPVisibilityObservation"},
             "origins": {"type": "array", "maxItems": 4096, "items": {"$ref": "#/components/schemas/BGPWatchedOrigin"}},
             "larger": {"$ref": "#/components/schemas/BGPWatchedRoute"},
             "smaller": {"type": "array", "maxItems": 20, "description": "The first of the routes inside the prefix.", "items": {"$ref": "#/components/schemas/BGPWatchedRoute"}},
             "smaller_count": {"type": "integer", "minimum": 0, "description": "How many routes there are inside the prefix."},
-            "smaller_more": {"type": "boolean", "description": "There are more routes inside the prefix than are counted."}}}
+            "smaller_more": {"type": "boolean", "description": "There are more routes inside the prefix than are counted."},
+            "routers": {"type": "array", "description": "The tenant's own routers, with who announces the prefix to each.", "items": {"$ref": "#/components/schemas/BGPWatchedAtRouter"}}}}
         ]
       },
       "BGPWatchedRoute": {
@@ -40406,7 +40576,7 @@
           "vantage": {"type": "string"},
           "sequence": {"type": "string", "pattern": "^[0-9]+$"},
           "operation": {"type": "integer", "minimum": 0},
-          "source_kind": {"type": "string", "enum": ["router_bmp", "public_mrt"]},
+          "source_kind": {"type": "string", "enum": ["router_bmp", "public_mrt", "router"], "description": "router: an own router told the agent beside it."},
           "source_epoch": {"type": "string"},
           "kind": {"type": "string", "enum": ["baseline", "announcement", "withdrawal", "path_change", "coverage_gap"]},
           "has_path_id": {"type": "boolean"},
@@ -40418,9 +40588,26 @@
           "current": {"$ref": "#/components/schemas/BGPASPathStage"},
           "changes": {"$ref": "#/components/schemas/BGPASPathChanges"},
           "public_source": {"$ref": "#/components/schemas/BGPASPathPublicSource"},
+          "router": {"$ref": "#/components/schemas/BGPASPathRouterSource"},
           "router_view": {"type": "string"},
           "original_clock": {"type": "string", "format": "date-time"},
           "incidents": {"type": "array", "items": {"$ref": "#/components/schemas/BGPASPathIncident"}}
+        }
+      },
+      "BGPASPathRouterSource": {
+        "type": "object",
+        "description": "Which of the tenant's own routers told of the path, and who gave it to the router.",
+        "required": ["router", "router_id", "neighbor_asn", "view", "prefix", "since"],
+        "properties": {
+          "router": {"type": "string"},
+          "router_id": {"type": "string", "format": "uuid"},
+          "neighbor": {"type": "string", "description": "Absent for what the router chose."},
+          "neighbor_asn": {"type": "integer", "minimum": 0, "maximum": 4294967295},
+          "table": {"type": "string"},
+          "view": {"type": "string", "enum": ["heard", "accepted", "chosen"], "description": "heard: as the neighbor announced it. accepted: after the router's rules. chosen: what the router uses."},
+          "prefix": {"type": "string", "description": "The monitored prefix or a part of it."},
+          "since": {"type": "string", "format": "date-time"},
+          "reason": {"type": "string", "description": "Why the session with the neighbor ended, if that took the route away."}
         }
       },
       "BGPASPathIncident": {
@@ -40820,8 +41007,9 @@
       },
       "BGPASPathHistory": {
         "type": "object",
-        "required": ["monitor", "items", "coverage", "effective_limit"],
+        "required": ["monitor", "items", "coverage", "effective_limit", "withheld"],
         "properties": {
+          "withheld": {"type": "integer", "minimum": 0, "description": "How many records of this page are left out because their source cannot be confirmed any more, such as those of a router that is bound to another context since."},
           "monitor": {"$ref": "#/components/schemas/BGPVisibilityMonitor"},
           "items": {"type": "array", "items": {"$ref": "#/components/schemas/BGPASPathEvent"}},
           "coverage": {"type": "string", "enum": ["retained_points", "no_retained_points"]},
@@ -40866,6 +41054,15 @@
           "occurred_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "lasting": {
+            "type": "boolean",
+            "description": "Whether this is about something that lasts, such as a route that a stranger announces, and whose end is noted."
+          },
+          "over_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "When something that lasts ended. While it is absent, it goes on."
           }
         }
       },
@@ -40880,7 +41077,7 @@
           },
           "bgp_running": {
             "type": "boolean",
-            "description": "True when something watches routing for this tenant: a registered BGP or BMP collector, a prefix monitor, or routing signals that already arrived. False with no items means nobody looked."
+            "description": "True when something watches routing for this tenant: an own router, a registered BGP or BMP collector, a prefix monitor, or routing signals that already arrived. False with no items means nobody looked."
           },
           "effective_limit": {
             "type": "integer"

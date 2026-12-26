@@ -72,6 +72,7 @@ import { DeviceConfigPolicyAction } from './DeviceConfigPolicyDialog'
 import { DevicePhysicalInventoryCard } from './DevicePhysicalInventoryCard'
 import { ConfigArchiveBinding } from '../components/ConfigArchiveBinding'
 import { findPreviousConfig } from './configDiff'
+import { OwnRouters } from './OwnRouters'
 import { PeersCard } from './PeersCard'
 import { WatchedPrefixes } from './WatchedPrefixes'
 
@@ -473,6 +474,7 @@ function BGPPanel({
   return (
     <section id="plane-panel-bgp" role="tabpanel" className={styles.panelGrid}>
       <div className={`${styles.fullRow} ${styles.planeContent}`}>
+        <OwnRouters />
         <WatchedPrefixes />
         <BGPEventsCard events={events} isLoading={eventsLoading} isError={eventsError} />
         <PeersCard />
@@ -534,6 +536,11 @@ const BGP_EVENT_KINDS: Record<string, MessageKey> = {
   'bgp.possible_leak': 'planes.bgp.events.kind.possibleLeak',
   'bgp.origin_change': 'planes.bgp.events.kind.originChange',
   'bgp.rpki_invalid': 'planes.bgp.events.kind.rpkiInvalid',
+  'bgp.visibility_lost': 'planes.bgp.events.kind.lost',
+  'bgp.visibility_partial': 'planes.bgp.events.kind.partial',
+  'bgp.path_change': 'planes.bgp.events.kind.pathChange',
+  'bgp.neighbor_down': 'planes.bgp.events.kind.neighborDown',
+  'bgp.feed_lost': 'planes.bgp.events.kind.feedLost',
 }
 
 const BGP_RPKI_STATUS: Record<string, MessageKey> = {
@@ -622,6 +629,21 @@ function BGPEventsCard({
       key: 'when',
       header: t('planes.bgp.events.column.when'),
       render: (e) => <DateTime value={e.occurred_at} />,
+    },
+    {
+      key: 'now',
+      header: t('planes.bgp.events.column.now'),
+      render: (e) =>
+        e.over_at ? (
+          <span>
+            <Badge tone="success">{t('planes.bgp.events.over')}</Badge>{' '}
+            <DateTime value={e.over_at} />
+          </span>
+        ) : e.lasting ? (
+          <Badge tone="danger">{t('planes.bgp.events.going')}</Badge>
+        ) : (
+          none
+        ),
     },
   ]
   return (

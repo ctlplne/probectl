@@ -27,6 +27,7 @@ const monitor = {
   expected_origins: [],
   alert_on_origin: false,
   alert_on_rpki_invalid: false,
+  alert_on_path: false,
   findings: [],
   created_at: clock,
 }

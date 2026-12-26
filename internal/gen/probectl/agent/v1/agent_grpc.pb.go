@@ -42,6 +42,7 @@ const (
 	AgentService_ReportL7Posture_FullMethodName         = "/probectl.agent.v1.AgentService/ReportL7Posture"
 	AgentService_SubmitEntityEvidence_FullMethodName    = "/probectl.agent.v1.AgentService/SubmitEntityEvidence"
 	AgentService_ReportPath_FullMethodName              = "/probectl.agent.v1.AgentService/ReportPath"
+	AgentService_StreamRoutes_FullMethodName            = "/probectl.agent.v1.AgentService/StreamRoutes"
 	AgentService_PresentKubernetesPod_FullMethodName    = "/probectl.agent.v1.AgentService/PresentKubernetesPod"
 )
 
@@ -107,6 +108,11 @@ type AgentServiceClient interface {
 	// supplies tenant and agent; the control plane checks the test belongs to
 	// that tenant and bounds the trace before storing it.
 	ReportPath(ctx context.Context, in *ReportPathRequest, opts ...grpc.CallOption) (*ReportPathResponse, error)
+	// StreamRoutes carries what one router says about its routes (BMP, RFC 7854), as
+	// the agent beside it hears it. The verified peer supplies tenant and agent. What
+	// the router says is untrusted: it is bounded, decoded and compared with the
+	// tenant's own watched prefixes, and nothing in it can change a route.
+	StreamRoutes(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[StreamRoutesRequest, StreamRoutesResponse], error)
 	// PresentKubernetesPod lets an agent that runs in Kubernetes prove which Pod it
 	// is, so that a rollout can verify the image that Pod was started from. Off
 	// unless the operator turned rollout evidence on. It changes nothing on the
@@ -264,6 +270,19 @@ func (c *agentServiceClient) ReportPath(ctx context.Context, in *ReportPathReque
 	return out, nil
 }
 
+func (c *agentServiceClient) StreamRoutes(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[StreamRoutesRequest, StreamRoutesResponse], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &AgentService_ServiceDesc.Streams[2], AgentService_StreamRoutes_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[StreamRoutesRequest, StreamRoutesResponse]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type AgentService_StreamRoutesClient = grpc.ClientStreamingClient[StreamRoutesRequest, StreamRoutesResponse]
+
 func (c *agentServiceClient) PresentKubernetesPod(ctx context.Context, in *PresentKubernetesPodRequest, opts ...grpc.CallOption) (*PresentKubernetesPodResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(PresentKubernetesPodResponse)
@@ -336,6 +355,11 @@ type AgentServiceServer interface {
 	// supplies tenant and agent; the control plane checks the test belongs to
 	// that tenant and bounds the trace before storing it.
 	ReportPath(context.Context, *ReportPathRequest) (*ReportPathResponse, error)
+	// StreamRoutes carries what one router says about its routes (BMP, RFC 7854), as
+	// the agent beside it hears it. The verified peer supplies tenant and agent. What
+	// the router says is untrusted: it is bounded, decoded and compared with the
+	// tenant's own watched prefixes, and nothing in it can change a route.
+	StreamRoutes(grpc.ClientStreamingServer[StreamRoutesRequest, StreamRoutesResponse]) error
 	// PresentKubernetesPod lets an agent that runs in Kubernetes prove which Pod it
 	// is, so that a rollout can verify the image that Pod was started from. Off
 	// unless the operator turned rollout evidence on. It changes nothing on the
@@ -389,6 +413,9 @@ func (UnimplementedAgentServiceServer) SubmitEntityEvidence(context.Context, *Su
 }
 func (UnimplementedAgentServiceServer) ReportPath(context.Context, *ReportPathRequest) (*ReportPathResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ReportPath not implemented")
+}
+func (UnimplementedAgentServiceServer) StreamRoutes(grpc.ClientStreamingServer[StreamRoutesRequest, StreamRoutesResponse]) error {
+	return status.Error(codes.Unimplemented, "method StreamRoutes not implemented")
 }
 func (UnimplementedAgentServiceServer) PresentKubernetesPod(context.Context, *PresentKubernetesPodRequest) (*PresentKubernetesPodResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method PresentKubernetesPod not implemented")
@@ -630,6 +657,13 @@ func _AgentService_ReportPath_Handler(srv interface{}, ctx context.Context, dec 
 	return interceptor(ctx, in, info, handler)
 }
 
+func _AgentService_StreamRoutes_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(AgentServiceServer).StreamRoutes(&grpc.GenericServerStream[StreamRoutesRequest, StreamRoutesResponse]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type AgentService_StreamRoutesServer = grpc.ClientStreamingServer[StreamRoutesRequest, StreamRoutesResponse]
+
 func _AgentService_PresentKubernetesPod_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(PresentKubernetesPodRequest)
 	if err := dec(in); err != nil {
@@ -713,6 +747,11 @@ var AgentService_ServiceDesc = grpc.ServiceDesc{
 		{
 			StreamName:    "StreamResults",
 			Handler:       _AgentService_StreamResults_Handler,
+			ClientStreams: true,
+		},
+		{
+			StreamName:    "StreamRoutes",
+			Handler:       _AgentService_StreamRoutes_Handler,
 			ClientStreams: true,
 		},
 	},

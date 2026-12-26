@@ -683,6 +683,7 @@ type BGPASPathEvent struct {
 	PathId        int                   `json:"path_id"`
 	Previous      BGPASPathStage        `json:"previous,omitzero"`
 	PublicSource  BGPASPathPublicSource `json:"public_source,omitzero"`
+	Router        BGPASPathRouterSource `json:"router,omitzero"`
 	RouterId      string                `json:"router_id,omitempty"`
 	RouterView    string                `json:"router_view,omitempty"`
 	Sequence      string                `json:"sequence"`
@@ -704,6 +705,7 @@ type BGPASPathHistory struct {
 	Items          []BGPASPathEvent     `json:"items"`
 	Monitor        BGPVisibilityMonitor `json:"monitor"`
 	NextCursor     string               `json:"next_cursor,omitempty"`
+	Withheld       int                  `json:"withheld"`
 }
 
 type BGPASPathIncident struct {
@@ -729,6 +731,19 @@ type BGPASPathPublicSource struct {
 	Source                 string `json:"source"`
 }
 
+// Which of the tenant's own routers told of the path, and who gave it to the router.
+type BGPASPathRouterSource struct {
+	Neighbor    string `json:"neighbor,omitempty"`
+	NeighborAsn int    `json:"neighbor_asn"`
+	Prefix      string `json:"prefix"`
+	Reason      string `json:"reason,omitempty"`
+	Router      string `json:"router"`
+	RouterId    string `json:"router_id"`
+	Since       string `json:"since"`
+	Table       string `json:"table,omitempty"`
+	View        string `json:"view"`
+}
+
 type BGPASPathSegment struct {
 	Kind   int   `json:"Kind"`
 	Values []int `json:"Values"`
@@ -751,7 +766,9 @@ type BGPEvent struct {
 	Id         string            `json:"id,omitempty"`
 	IncidentId string            `json:"incident_id,omitempty"`
 	Kind       string            `json:"kind,omitempty"`
+	Lasting    *bool             `json:"lasting,omitempty"`
 	OccurredAt string            `json:"occurred_at,omitempty"`
+	OverAt     string            `json:"over_at,omitempty"`
 	Prefix     string            `json:"prefix,omitempty"`
 	Severity   string            `json:"severity,omitempty"`
 	Summary    string            `json:"summary,omitempty"`
@@ -783,13 +800,14 @@ type BGPIRRSourcePosture struct {
 	ValidUntil   string               `json:"valid_until,omitempty"`
 }
 
-// Something wrong with who announces a watched prefix, as of the latest look.
+// Something wrong with the routes to a watched prefix, as of the latest look.
 type BGPOriginFinding struct {
 	Asn       int    `json:"asn"`
 	Collector string `json:"collector"`
 	Kind      string `json:"kind"`
 	Peers     int    `json:"peers"`
 	Prefix    string `json:"prefix"`
+	Router    string `json:"router,omitempty"`
 	Since     string `json:"since"`
 	Told      bool   `json:"told"`
 }
@@ -852,6 +870,67 @@ type BGPRPKIVerdict struct {
 	ValidatorVersion    string                     `json:"validator_version,omitempty"`
 }
 
+// A route that one of the tenant's own routers has.
+type BGPRoute struct {
+	Neighbor        string `json:"neighbor,omitempty"`
+	NeighborAsn     int    `json:"neighbor_asn,omitempty"`
+	NextHop         string `json:"next_hop,omitempty"`
+	Origin          int    `json:"origin"`
+	Path            []int  `json:"path"`
+	Prefix          string `json:"prefix"`
+	Router          string `json:"router"`
+	RouterConnected bool   `json:"router_connected"`
+	RouterHeardAt   string `json:"router_heard_at"`
+	RouterId        string `json:"router_id"`
+	Rpki            string `json:"rpki"`
+	Since           string `json:"since"`
+	Table           string `json:"table,omitempty"`
+	Used            *bool  `json:"used,omitempty"`
+}
+
+type BGPRouteList struct {
+	BgpRunning    bool             `json:"bgp_running"`
+	Compared      int              `json:"compared,omitempty"`
+	Invalid       int              `json:"invalid,omitempty"`
+	Items         []BGPRoute       `json:"items"`
+	SignedOrigins BGPSignedOrigins `json:"signed_origins"`
+	Truncated     bool             `json:"truncated"`
+}
+
+// One of the tenant's own routers, as it tells its routes to the agent beside it.
+type BGPRouter struct {
+	Address     string              `json:"address,omitempty"`
+	Agent       string              `json:"agent,omitempty"`
+	AgentId     string              `json:"agent_id"`
+	AgentOnline bool                `json:"agent_online"`
+	ConnectedAt string              `json:"connected_at,omitempty"`
+	Description string              `json:"description,omitempty"`
+	HeardAt     string              `json:"heard_at"`
+	Id          string              `json:"id"`
+	LeftOut     int                 `json:"left_out,omitempty"`
+	LostAt      string              `json:"lost_at,omitempty"`
+	Name        string              `json:"name"`
+	Neighbors   []BGPRouterNeighbor `json:"neighbors"`
+	Unreadable  int                 `json:"unreadable,omitempty"`
+}
+
+type BGPRouterList struct {
+	BgpRunning bool        `json:"bgp_running"`
+	Items      []BGPRouter `json:"items"`
+}
+
+// A neighbor of a router. One without an address is the router itself, as the source of the routes that it chose.
+type BGPRouterNeighbor struct {
+	Address    string `json:"address,omitempty"`
+	Asn        int    `json:"asn"`
+	DownReason string `json:"down_reason,omitempty"`
+	DownSince  string `json:"down_since,omitempty"`
+	Id         int    `json:"id"`
+	Prefixes   int    `json:"prefixes"`
+	Table      string `json:"table,omitempty"`
+	UpSince    string `json:"up_since,omitempty"`
+}
+
 type BGPRoutingBinding struct {
 	BgpIdentifier string `json:"bgp_identifier"`
 	ContextId     string `json:"context_id"`
@@ -883,6 +962,14 @@ type BGPRoutingBindingReplacement struct {
 	SourceRef        string              `json:"source_ref"`
 }
 
+// The list of signed route origins that routes are compared with.
+type BGPSignedOrigins struct {
+	AsOf    string `json:"as_of,omitempty"`
+	Current bool   `json:"current"`
+	On      bool   `json:"on"`
+	Records int    `json:"records"`
+}
+
 type BGPVisibilityCounts struct {
 	AmbiguousOriginPeers int                   `json:"ambiguous_origin_peers"`
 	EligiblePeers        int                   `json:"eligible_peers"`
@@ -902,6 +989,7 @@ type BGPVisibilityMonitor struct {
 	AlertOnLoss               bool               `json:"alert_on_loss"`
 	AlertOnOrigin             bool               `json:"alert_on_origin"`
 	AlertOnPartial            bool               `json:"alert_on_partial"`
+	AlertOnPath               bool               `json:"alert_on_path"`
 	AlertOnRpkiInvalid        bool               `json:"alert_on_rpki_invalid"`
 	CreatedAt                 string             `json:"created_at"`
 	ExpectedOrigins           []int              `json:"expected_origins"`
@@ -915,6 +1003,7 @@ type BGPVisibilityMonitorInput struct {
 	AlertOnLoss               *bool  `json:"alert_on_loss,omitempty"`
 	AlertOnOrigin             *bool  `json:"alert_on_origin,omitempty"`
 	AlertOnPartial            *bool  `json:"alert_on_partial,omitempty"`
+	AlertOnPath               *bool  `json:"alert_on_path,omitempty"`
 	AlertOnRpkiInvalid        *bool  `json:"alert_on_rpki_invalid,omitempty"`
 	ExpectedOrigins           []int  `json:"expected_origins,omitempty"`
 	MinimumVisibleBasisPoints int    `json:"minimum_visible_basis_points"`
@@ -944,6 +1033,15 @@ type BGPVisibilityOrigin struct {
 	Peers int `json:"peers"`
 }
 
+// A watched prefix as one of the tenant's own routers has it. Without origins the router has no route to it, or announces it itself and does not tell.
+type BGPWatchedAtRouter struct {
+	Connected bool               `json:"connected"`
+	Origins   []BGPWatchedOrigin `json:"origins"`
+	Router    string             `json:"router"`
+	RouterId  string             `json:"router_id"`
+	TellsOwn  bool               `json:"tells_own"`
+}
+
 // A network that announces the watched prefix.
 type BGPWatchedOrigin struct {
 	Asn   int    `json:"asn"`
@@ -957,6 +1055,7 @@ type BGPWatchedPrefix struct {
 	AlertOnLoss               bool                     `json:"alert_on_loss"`
 	AlertOnOrigin             bool                     `json:"alert_on_origin"`
 	AlertOnPartial            bool                     `json:"alert_on_partial"`
+	AlertOnPath               bool                     `json:"alert_on_path"`
 	AlertOnRpkiInvalid        bool                     `json:"alert_on_rpki_invalid"`
 	CreatedAt                 string                   `json:"created_at"`
 	ExpectedOrigins           []int                    `json:"expected_origins"`
@@ -967,6 +1066,7 @@ type BGPWatchedPrefix struct {
 	MinimumVisibleBasisPoints int                      `json:"minimum_visible_basis_points"`
 	Origins                   []BGPWatchedOrigin       `json:"origins"`
 	Prefix                    string                   `json:"prefix"`
+	Routers                   []BGPWatchedAtRouter     `json:"routers"`
 	Smaller                   []BGPWatchedRoute        `json:"smaller"`
 	SmallerCount              int                      `json:"smaller_count"`
 	SmallerMore               bool                     `json:"smaller_more"`
@@ -7695,6 +7795,57 @@ func (c *Client) ListBgpEvents(ctx context.Context, req ListBgpEventsRequest) (*
 		query.Set("limit", formatQueryValue(*req.Limit))
 	}
 	var out BGPEventList
+	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// List the tenant's own routers that tell their routes, and their neighbors
+type ListBgpRoutersRequest struct {
+}
+
+func (c *Client) ListBgpRouters(ctx context.Context, req ListBgpRoutersRequest) (*BGPRouterList, error) {
+	path := "/v1/bgp/routers"
+	query := url.Values{}
+	var out BGPRouterList
+	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Forget a router that is no more, with everything that it told
+type RemoveBgpRouterRequest struct {
+	Id string `json:"-"`
+}
+
+func (c *Client) RemoveBgpRouter(ctx context.Context, req RemoveBgpRouterRequest) error {
+	path := "/v1/bgp/routers/{id}"
+	if req.Id == "" {
+		return fmt.Errorf("id is required")
+	}
+	path = strings.ReplaceAll(path, "{id}", url.PathEscape(req.Id))
+	query := url.Values{}
+	return c.doJSON(ctx, http.MethodDelete, path, query, nil, nil)
+}
+
+// Read what the tenant's own routers know about a network, or which of their routes break the signed route origins
+type ListBgpRoutesRequest struct {
+	Network *string `json:"-"`
+	Rpki    *string `json:"-"`
+}
+
+func (c *Client) ListBgpRoutes(ctx context.Context, req ListBgpRoutesRequest) (*BGPRouteList, error) {
+	path := "/v1/bgp/routes"
+	query := url.Values{}
+	if req.Network != nil {
+		query.Set("network", formatQueryValue(*req.Network))
+	}
+	if req.Rpki != nil {
+		query.Set("rpki", formatQueryValue(*req.Rpki))
+	}
+	var out BGPRouteList
 	if err := c.doJSON(ctx, http.MethodGet, path, query, nil, &out); err != nil {
 		return nil, err
 	}

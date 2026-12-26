@@ -102,6 +102,8 @@ const FIXTURE_REQUESTS: readonly FixtureContractRequest[] = [
   { method: 'GET', path: '/v1/flow-senders' },
   { method: 'GET', path: '/v1/public-data' },
   { method: 'GET', path: '/v1/bgp/visibility' },
+  { method: 'GET', path: '/v1/bgp/routers' },
+  { method: 'GET', path: '/v1/bgp/routes' },
   { method: 'GET', path: '/v1/opendata/networks' },
   { method: 'GET', path: '/v1/flows/peering-candidates' },
   { method: 'GET', path: '/v1/api-tokens' },

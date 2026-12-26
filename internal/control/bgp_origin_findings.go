@@ -94,6 +94,21 @@ func tellOriginFindings(ctx context.Context, tenant tenancy.ID, monitor store.BG
 	return out
 }
 
+// endedFindings returns the end of every finding that was reported and that this point does not show any more.
+func endedFindings(tenant tenancy.ID, monitor store.BGPVisibilityMonitor, point store.BGPVisibilityObservation, findings []store.BGPOriginFinding) []incident.Signal {
+	var out []incident.Signal
+	for _, known := range monitor.Findings {
+		if !known.Told || known.Collector != point.Collector || slices.ContainsFunc(findings, func(f store.BGPOriginFinding) bool { return findingKey(f) == findingKey(known) }) {
+			continue
+		}
+		out = append(out, incident.Signal{TenantID: tenant.String(), Plane: "bgp", Kind: "bgp.over", Severity: incident.SeverityInfo, Ends: true,
+			Title: fmt.Sprintf("AS%d no longer announces %s", known.ASN, known.Prefix), Summary: "No network at " + point.Collector + " sees it any more.",
+			Target: monitor.Prefix.String(), Prefix: known.Prefix.String(), OccurredAt: point.ObservedAt,
+			Attributes: map[string]string{incident.FindingAttribute: findingKey(known), "collector": point.Collector, "probectl.bgp.visibility.monitor_id": monitor.ID}})
+	}
+	return out
+}
+
 func originFindingSignal(tenant tenancy.ID, monitor store.BGPVisibilityMonitor, point store.BGPVisibilityObservation, finding store.BGPOriginFinding, verdict string) incident.Signal {
 	what := finding.Prefix.String()
 	if finding.Prefix != monitor.Prefix {
@@ -106,6 +121,7 @@ func originFindingSignal(tenant tenancy.ID, monitor store.BGPVisibilityMonitor, 
 	return incident.Signal{TenantID: tenant.String(), Plane: "bgp", Kind: kind, Severity: severity, Title: title,
 		Target: monitor.Prefix.String(), Prefix: finding.Prefix.String(), OccurredAt: point.ObservedAt,
 		Attributes: map[string]string{
+			incident.FindingAttribute:                findingKey(finding),
 			"network.destination.prefix":             finding.Prefix.String(),
 			"collector":                              point.Collector,
 			"new_origin_asn":                         strconv.FormatUint(uint64(finding.ASN), 10),

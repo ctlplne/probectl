@@ -173,8 +173,21 @@ func TestBGPASPathHistoryServesScopedPrivateAndPublicSources(t *testing.T) {
 	if _, _, err := store.NewAgentIdentities(f.pool).RevokeAgent(t.Context(), revoked, "role-router", f.users[revoked]); err != nil {
 		t.Fatal(err)
 	}
-	callSeasonalAPI(t, socket, f.tokens[revoked], http.MethodGet, "/v1/bgp/visibility/"+monitors[0].ID+"/paths?source=router_bmp", nil, http.StatusNotFound)
-	callSeasonalAPI(t, socket, f.tokens[f.tenants[1]], http.MethodGet, "/v1/bgp/visibility/"+monitors[1].ID+"/paths?source=router_bmp", nil, http.StatusOK)
+	// Its records are withheld, and said to be. One that cannot be confirmed must not take the others with it (DPR-1390).
+	for _, c := range []struct {
+		lane            int
+		source          string
+		shown, withheld int
+	}{{0, "router_bmp", 0, 1}, {0, "", 2, 1}, {1, "router_bmp", 1, 0}, {1, "", 3, 0}} {
+		raw := callSeasonalAPI(t, socket, f.tokens[f.tenants[c.lane]], http.MethodGet, "/v1/bgp/visibility/"+monitors[c.lane].ID+"/paths?source="+c.source, nil, http.StatusOK)
+		var page bgpASPathHistoryPage
+		if err := json.Unmarshal(raw, &page); err != nil || len(page.Items) != c.shown || page.Withheld != c.withheld || page.Coverage != "retained_points" {
+			t.Errorf("tenant %d, source %q: %d paths and %d withheld (%v), want %d and %d", c.lane, c.source, len(page.Items), page.Withheld, err, c.shown, c.withheld)
+		}
+		if c.withheld > 0 && (bytes.Contains(raw, []byte("loc_rib")) || bytes.Contains(raw, []byte(`"router_bmp"`))) {
+			t.Errorf("the answer still speaks of the revoked router: %s", raw)
+		}
+	}
 }
 
 func TestBGPASPathHistoryBrowserUsesBothScopedSources(t *testing.T) {

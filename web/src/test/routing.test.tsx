@@ -57,6 +57,8 @@ function prefix(over: Partial<BGPWatchedPrefix> = {}): BGPWatchedPrefix {
     alert_on_loss: false,
     alert_on_origin: false,
     alert_on_rpki_invalid: false,
+    alert_on_path: false,
+    routers: [],
     expected_origins: [],
     findings: [],
     created_at: at,
@@ -387,6 +389,7 @@ describe('Planes > BGP', () => {
         alert_on_rpki_invalid: true,
         alert_on_loss: true,
         alert_on_partial: true,
+        alert_on_path: false,
       },
     ])
     expect(screen.queryByText('not watched')).toBeNull()

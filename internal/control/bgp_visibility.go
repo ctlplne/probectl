@@ -29,6 +29,7 @@ type saveBGPVisibilityMonitor struct {
 	ExpectedOrigins           []uint32     `json:"expected_origins"`
 	AlertOnOrigin             bool         `json:"alert_on_origin"`
 	AlertOnRPKIInvalid        bool         `json:"alert_on_rpki_invalid"`
+	AlertOnPath               bool         `json:"alert_on_path"`
 }
 
 // watchedPrefix is a monitor with how its prefix looks right now.
@@ -44,6 +45,18 @@ type watchedPrefix struct {
 	Smaller      []watchedRoute `json:"smaller"`
 	SmallerCount int            `json:"smaller_count"`
 	SmallerMore  bool           `json:"smaller_more"`
+	// Routers are the tenant's own routers, with who announces the prefix to each of them.
+	Routers []watchedAtRouter `json:"routers"`
+}
+
+// watchedAtRouter is a watched prefix as one of the tenant's own routers has it. Without origins it has no route, or it
+// announces the prefix itself and does not tell.
+type watchedAtRouter struct {
+	RouterID  string          `json:"router_id"`
+	Router    string          `json:"router"`
+	Connected bool            `json:"connected"`
+	TellsOwn  bool            `json:"tells_own"` // whether the router also tells of the networks that it announces itself
+	Origins   []watchedOrigin `json:"origins"`
 }
 
 // watchedRoute is a route around a watched prefix or inside it.
@@ -111,24 +124,28 @@ func (s *Server) handleListBGPVisibility(w http.ResponseWriter, r *http.Request)
 	}
 	var monitors []store.BGPVisibilityMonitor
 	var latest map[string]store.BGPVisibilityObservation
+	var own ownRoutes
 	err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
 		var err error
 		if monitors, err = (store.BGPVisibility{}).ListMonitors(ctx, sc); err != nil {
 			return err
 		}
-		latest, err = (store.BGPVisibility{}).Latest(ctx, sc)
+		if latest, err = (store.BGPVisibility{}).Latest(ctx, sc); err != nil {
+			return err
+		}
+		own, err = readOwnRoutes(ctx, sc, monitors)
 		return err
 	})
 	if err != nil {
 		return bgpVisibilityAPIError(err)
 	}
-	writeJSON(w, http.StatusOK, bgpVisibilityMonitors{Items: s.watchedPrefixes(r.Context(), monitors, latest)})
+	writeJSON(w, http.StatusOK, bgpVisibilityMonitors{Items: s.watchedPrefixes(r.Context(), monitors, latest, own)})
 	return nil
 }
 
 // watchedPrefixes puts each monitor beside its latest look: who announces the prefix, what
 // those networks are called and whether they may.
-func (s *Server) watchedPrefixes(ctx context.Context, monitors []store.BGPVisibilityMonitor, latest map[string]store.BGPVisibilityObservation) []watchedPrefix {
+func (s *Server) watchedPrefixes(ctx context.Context, monitors []store.BGPVisibilityMonitor, latest map[string]store.BGPVisibilityObservation, own ownRoutes) []watchedPrefix {
 	list := s.openDataEnricher.RPKI(time.Now())
 	out := make([]watchedPrefix, 0, len(monitors))
 	var announced [][]watchedOrigin
@@ -142,7 +159,10 @@ func (s *Server) watchedPrefixes(ctx context.Context, monitors []store.BGPVisibi
 	}
 	for _, monitor := range monitors {
 		item := watchedPrefix{BGPVisibilityMonitor: monitor, Origins: []watchedOrigin{}, Smaller: []watchedRoute{},
-			SmallerCount: monitor.Nearby.SmallerCount, SmallerMore: monitor.Nearby.SmallerMore}
+			SmallerCount: monitor.Nearby.SmallerCount, SmallerMore: monitor.Nearby.SmallerMore, Routers: own.to(ctx, monitor.Prefix, list)}
+		for _, router := range item.Routers {
+			announced = append(announced, router.Origins)
+		}
 		if point, ok := latest[monitor.ID]; ok {
 			item.Latest = &point
 			if point.Counts != nil {
@@ -193,15 +213,38 @@ func (s *Server) handleSaveBGPVisibility(w http.ResponseWriter, r *http.Request)
 		out, err = (store.BGPVisibility{}).SaveMonitor(ctx, sc, store.BGPVisibilityMonitor{
 			Prefix: input.Prefix, MinimumVisibleBasisPoints: input.MinimumVisibleBasisPoints,
 			AlertOnPartial: input.AlertOnPartial, AlertOnLoss: input.AlertOnLoss, ExpectedOrigins: input.ExpectedOrigins,
-			AlertOnOrigin: input.AlertOnOrigin, AlertOnRPKIInvalid: input.AlertOnRPKIInvalid})
+			AlertOnOrigin: input.AlertOnOrigin, AlertOnRPKIInvalid: input.AlertOnRPKIInvalid, AlertOnPath: input.AlertOnPath})
 		return err
 	})
 	if err != nil {
 		return bgpVisibilityAPIError(err)
 	}
 	s.publicRoutes.Load().Wake() // a new prefix is read now, not at the next minute
+	if out, err = s.lookAtRouters(r, out); err != nil {
+		return bgpVisibilityAPIError(err)
+	}
 	writeJSON(w, http.StatusOK, out)
 	return nil
+}
+
+// lookAtRouters compares a watch that was just saved with what the tenant's own routers have, and returns it with what
+// that found.
+func (s *Server) lookAtRouters(r *http.Request, monitor store.BGPVisibilityMonitor) (store.BGPVisibilityMonitor, error) {
+	if s.routerWatch == nil {
+		return monitor, nil
+	}
+	tenant, err := s.principalTenant(r)
+	if err != nil {
+		return monitor, err
+	}
+	if err := s.routerWatch.Look(r.Context(), tenancy.ID(tenant), monitor.ID); err != nil {
+		return monitor, err
+	}
+	err = s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
+		monitor, err = store.BGPVisibilityMonitorInScope(ctx, sc, monitor.ID)
+		return err
+	})
+	return monitor, err
 }
 
 func (s *Server) handleGetBGPVisibility(w http.ResponseWriter, r *http.Request) error {

@@ -153,6 +153,9 @@ func (a *Agent) Run(ctx context.Context) error {
 	if a.cfg.Path.Enabled {
 		g.Go(func() error { a.runPathVantage(gctx); return nil })
 	}
+	if a.cfg.Routes.Listen != "" {
+		g.Go(func() error { a.runRoutes(gctx); return nil })
+	}
 	return g.Wait()
 }
 
@@ -222,6 +225,9 @@ func (a *Agent) session(ctx context.Context, client *Client) error {
 	syncEnabled := a.cfg.TestSync.Enabled == nil || *a.cfg.TestSync.Enabled
 	if syncEnabled && !slices.Contains(capabilities, testspec.InstantTestCapability) {
 		capabilities = append(slices.Clone(capabilities), testspec.InstantTestCapability)
+	}
+	if a.cfg.Routes.Listen != "" && !slices.Contains(capabilities, RoutesCapability) {
+		capabilities = append(slices.Clone(capabilities), RoutesCapability)
 	}
 	executable := a.runningExecutable()
 	rctx, cancel := context.WithTimeout(ctx, registerTimeout)

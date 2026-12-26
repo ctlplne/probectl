@@ -87,6 +87,7 @@ type bgpASPathHistoryRow struct {
 	Current       *bgpASPathStage              `json:"current,omitempty"`
 	Changes       *bgp.ASPathChanges           `json:"changes,omitempty"`
 	PublicSource  *store.BGPASPathPublicSource `json:"public_source,omitempty"`
+	Router        *store.BGPRouterSource       `json:"router,omitempty"`
 	RouterView    string                       `json:"router_view,omitempty"`
 	OriginalClock *time.Time                   `json:"original_clock,omitempty"`
 	Incidents     []store.BGPASPathIncident    `json:"incidents,omitempty"`
@@ -98,6 +99,9 @@ type bgpASPathHistoryPage struct {
 	Coverage       string                     `json:"coverage"`
 	EffectiveLimit int                        `json:"effective_limit"`
 	NextCursor     string                     `json:"next_cursor,omitempty"`
+	// Withheld counts the records of this page whose source cannot be confirmed any more, such as those of a
+	// router that is bound to another context since.
+	Withheld int `json:"withheld"`
 }
 
 func (s *Server) handleBGPASPathHistory(w http.ResponseWriter, r *http.Request) error {
@@ -169,9 +173,7 @@ func (s *Server) loadBGPASPathHistoryInScope(ctx context.Context, sc tenancy.Sco
 	if err != nil {
 		return none, err
 	}
-	if cursor.Query.SourceKind == "" && !actor.Has(ai.PermEntitiesRead) {
-		cursor.Query.SourceKind = "public_mrt"
-	}
+	cursor.Query.NoEntities = !actor.Has(ai.PermEntitiesRead)
 	records, more, err := store.BGPASPathHistoryInScope(ctx, sc, cursor.Query, profile)
 	if err != nil {
 		return none, err
@@ -184,11 +186,19 @@ func (s *Server) loadBGPASPathHistoryInScope(ctx context.Context, sc tenancy.Sco
 	window := s.changeWindow()
 	for _, record := range records {
 		row, err := loadBGPASPathHistoryRecord(ctx, sc, monitor.Prefix, record, profile, authorize, authorizeChange)
+		if errors.Is(err, store.ErrBGPRoutingSourceUnavailable) || errors.Is(err, pgx.ErrNoRows) || errors.Is(err, change.ErrRouteReference) {
+			out.Withheld++
+			continue
+		}
 		if err != nil {
 			return none, err
 		}
 		if linkIncidents {
-			row.Incidents, err = store.BGPASPathIncidentsInScope(ctx, sc, monitor, record, row.PublicSource, window, incidentCandidateLimit)
+			router := ""
+			if row.Router != nil {
+				router = row.Router.RouterID
+			}
+			row.Incidents, err = store.BGPASPathIncidentsInScope(ctx, sc, monitor, record, row.PublicSource, router, window, incidentCandidateLimit)
 			if err != nil {
 				return none, err
 			}
@@ -199,7 +209,7 @@ func (s *Server) loadBGPASPathHistoryInScope(ctx context.Context, sc tenancy.Sco
 		}
 		out.Items = append(out.Items, row)
 	}
-	if len(out.Items) != 0 {
+	if len(records) != 0 {
 		out.Coverage = "retained_points"
 	}
 	if more {
@@ -241,6 +251,15 @@ func loadBGPASPathHistoryRecord(ctx context.Context, sc tenancy.Scope, prefix ne
 		row.PublicSource = &original
 		observed := time.Unix(0, original.ObservedUnixNanos).UTC()
 		row.OriginalClock = &observed
+	case store.SourceRouter:
+		var source store.BGPRouterSource
+		if err := json.Unmarshal(record.Original, &source); err != nil {
+			return row, err
+		}
+		row.Router, row.RouterView, row.OriginalClock = &source, source.View, &record.ObservedAt
+		if record.Kind == "baseline" {
+			row.OriginalClock = &source.Since
+		}
 	default:
 		return row, change.ErrRouteReference
 	}

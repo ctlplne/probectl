@@ -52,14 +52,14 @@ export function useRemoveWatchedPrefix() {
   })
 }
 
-/** How the paths to a prefix changed over the last hours, as public collectors saw it. */
+/** How the paths to a prefix changed over the last hours, at the own routers and at public collectors. */
 export function useRouteChanges(tenant: string, id: string, hours: number, looked: string) {
   return useQuery({
     queryKey: [...KEY, tenant, id, 'changes', hours, looked],
     enabled: looked !== '',
+    refetchInterval: 30_000, // an own router tells of a change at once
     queryFn: ({ signal }) => {
       const query = new URLSearchParams({
-        source: 'public_mrt',
         limit: '1000',
         from: new Date(Date.now() - hours * 3_600_000).toISOString(),
       })

@@ -26,11 +26,27 @@ import { DateTime } from '../time/DateTime'
 import { BGPASPathHistory } from './BGPASPathHistory'
 import { BGPRPKIPosture } from './BGPRPKIPosture'
 import { BGPVisibilityHistory } from './BGPVisibilityHistory'
+import { RoutesOfOwnRouters } from './OwnRouters'
 import { PublicDataPrompt } from './PublicData'
 import { RouteChangeStrip } from './RouteChangeStrip'
-import { isWatched, momentOf, networksOf, pathsNow, prefixMeant, routeChanges } from './routeLookup'
+import { RouteSteps } from './RouteSteps'
+import {
+  announcers,
+  isWatched,
+  momentOf,
+  networksOf,
+  pathsNow,
+  prefixMeant,
+  routeChanges,
+} from './routeLookup'
 
 const HOURS = 24
+
+const FINDING = {
+  unexpected_origin: 'route.finding.hijack',
+  rpki_invalid: 'route.finding.invalid',
+  no_route: 'route.finding.noRoute',
+} as const
 
 const RPKI_TONE: Record<BGPWatchedPrefix['origins'][number]['rpki'], BadgeTone> = {
   valid: 'success',
@@ -128,15 +144,19 @@ function RouteAnswer({
 }) {
   const { t } = useI18n()
   const { tenant, permissions } = useAuth()
-  const changes = useRouteChanges(tenant.id, item.id, HOURS, item.latest?.observed_at ?? '')
+  const own = item.routers.length > 0
+  const looked = item.latest?.observed_at ?? (own ? 'own' : '')
+  const changes = useRouteChanges(tenant.id, item.id, HOURS, looked)
   const events = changes.data?.items ?? []
   const paths = pathsNow(events)
   const moved = routeChanges(events)
   const names = useNetworkNames([
-    ...item.findings.map((finding) => finding.asn),
+    ...item.findings.map((finding) => finding.asn).filter((asn) => asn > 0),
     ...paths.flatMap((path) => [...path.through, ...path.from]),
-    ...item.origins.map((origin) => origin.asn),
-    ...moved.map((event) => event.public_source?.peer_asn ?? 0).filter((asn) => asn > 0),
+    ...announcers(item).map((origin) => origin.asn),
+    ...moved
+      .map((event) => event.router?.neighbor_asn ?? event.public_source?.peer_asn ?? 0)
+      .filter((asn) => asn > 0),
   ]) // api-error-covered: names — a network without a name shows its number
   const near = [item, ...(item.larger ? [item.larger] : []), ...item.smaller]
   const given = near.flatMap((route) => route.origins)
@@ -145,6 +165,7 @@ function RouteAnswer({
     return known ? `${known} (AS${asn})` : `AS${asn}`
   }
   const counts = item.latest?.counts
+  const strange = item.findings.find((finding) => finding.kind === 'unexpected_origin')
 
   return (
     <section aria-label={item.prefix} className="flex flex-col gap-5 border-t border-border pt-4">
@@ -152,37 +173,51 @@ function RouteAnswer({
         <h3 className="text-title font-semibold" dir="ltr">
           {item.prefix}
         </h3>
-        {onWatch && item.latest ? (
+        {onWatch && looked ? (
           <Button variant={isWatched(item) ? 'secondary' : 'primary'} onClick={() => onWatch(item)}>
             {t(isWatched(item) ? 'route.watch.edit' : 'route.watch.action')}
           </Button>
         ) : null}
       </div>
+      {item.findings.map((finding) => (
+        <div
+          key={`${finding.kind}|${finding.prefix}|${finding.asn}|${finding.collector}`}
+          role="alert"
+          className="flex flex-col gap-1 rounded-panel border border-destructive px-4 py-3"
+        >
+          <strong>
+            {t(FINDING[finding.kind], {
+              network: called(finding.asn),
+              prefix: finding.prefix,
+              router: finding.router ?? '',
+            })}
+          </strong>
+          <Sentence
+            text={
+              finding.kind === 'no_route'
+                ? 'route.finding.lost'
+                : finding.router
+                  ? 'route.finding.heard'
+                  : 'route.finding.since'
+            }
+            when={finding.since}
+            vars={{ seen: finding.peers, router: finding.router ?? '' }}
+          />
+        </div>
+      ))}
+      {strange ? (
+        <RouteSteps
+          prefix={strange.prefix}
+          watched={item.prefix}
+          network={called(strange.asn)}
+          carriers={[]}
+        />
+      ) : null}
+      {own ? <RoutesOfOwnRouters prefix={item.prefix} /> : null}
       {!item.latest ? (
         <Reading />
       ) : (
         <>
-          {item.findings.map((finding) => (
-            <div
-              key={`${finding.kind}|${finding.prefix}|${finding.asn}|${finding.collector}`}
-              role="alert"
-              className="flex flex-col gap-1 rounded-panel border border-destructive px-4 py-3"
-            >
-              <strong>
-                {t(
-                  finding.kind === 'unexpected_origin'
-                    ? 'route.finding.hijack'
-                    : 'route.finding.invalid',
-                  { network: called(finding.asn), prefix: finding.prefix },
-                )}
-              </strong>
-              <Sentence
-                text="route.finding.since"
-                when={finding.since}
-                vars={{ seen: finding.peers }}
-              />
-            </div>
-          ))}
           {!counts ? (
             <p role="status">{t('route.unmeasured')}</p>
           ) : counts.visible_peers === 0 ? (
@@ -214,9 +249,13 @@ function RouteAnswer({
               </Fact>
             </dl>
           )}
-          {item.origins.some((origin) => origin.rpki === 'unknown') ? (
-            <PublicDataPrompt source="route-origins" />
-          ) : null}
+        </>
+      )}
+      {announcers(item).some((origin) => origin.rpki === 'unknown') ? (
+        <PublicDataPrompt source="route-origins" />
+      ) : null}
+      {looked ? (
+        <>
           {changes.isPending ? (
             <LoadingState label={t('route.changes.loading')} />
           ) : changes.isError ? (
@@ -267,16 +306,18 @@ function RouteAnswer({
               <Changes events={moved} called={called} />
             </>
           )}
-          <p className="text-caption text-muted-foreground">
-            <Sentence
-              text="route.asOf"
-              when={item.latest.observed_at}
-              vars={{ collector: item.latest.collector }}
-            />{' '}
-            {t('route.source')}
-          </p>
+          {item.latest ? (
+            <p className="text-caption text-muted-foreground">
+              <Sentence
+                text="route.asOf"
+                when={item.latest.observed_at}
+                vars={{ collector: item.latest.collector }}
+              />{' '}
+              {t('route.source')}
+            </p>
+          ) : null}
         </>
-      )}
+      ) : null}
       <div>
         {item.smaller_count > 0 ? <Parts item={item} called={called} /> : null}
         <Fold title={t('route.looks')}>
@@ -500,7 +541,7 @@ function Changes({
           {
             key: 'from',
             header: t('route.changes.column.from'),
-            render: (event) => called(event.public_source?.peer_asn ?? 0),
+            render: (event) => <SeenFrom event={event} called={called} />,
           },
           {
             key: 'path',
@@ -515,13 +556,30 @@ function Changes({
   )
 }
 
+/** Who saw a change: an own router, which says from whom it has the route, or a public network. */
+function SeenFrom({ event, called }: { event: BGPASPathEvent; called: (asn: number) => string }) {
+  const { t } = useI18n()
+  const router = event.router
+  if (!router) return called(event.public_source?.peer_asn ?? 0)
+  return (
+    <span>
+      <bdi>{router.router}</bdi>
+      <span className="block text-caption text-muted-foreground">
+        {router.neighbor
+          ? t('routers.seen.from', { network: called(router.neighbor_asn) })
+          : t('routers.seen.choice')}
+      </span>
+    </span>
+  )
+}
+
 /** A translated sentence with a point in time inside it. */
 function Sentence({
   text,
   when,
   vars,
 }: {
-  text: 'route.asOf' | 'route.finding.since'
+  text: 'route.asOf' | 'route.finding.since' | 'route.finding.heard' | 'route.finding.lost'
   when: string
   vars: Record<string, string | number>
 }) {

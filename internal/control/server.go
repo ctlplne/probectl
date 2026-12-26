@@ -91,6 +91,7 @@ type Server struct {
 	pool                     *pgxpool.Pool
 	pathStore                pathstore.Store
 	pathChangeObserver       incident.Observer
+	routerWatch              *RouterWatch
 	discover                 Discoverer
 	hopGeo                   *path.GeoTable // nil = no operator geo table; hops stay unlocated
 	hopIdentity              *hopIdentity   // nil = hops served without network or reverse-DNS names
