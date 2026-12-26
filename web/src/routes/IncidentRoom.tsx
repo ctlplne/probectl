@@ -51,6 +51,7 @@ import { RoutingChangeMetadata } from './RoutingChangeMetadata'
 import { IncidentDDoSReceipt } from './IncidentDDoSReceipt'
 import { IncidentFieldReceipt } from './IncidentFieldReceipt'
 import { IncidentClock, type IncidentClockItem, type IncidentClockLane } from '../viz/IncidentClock'
+import { usePageTitle } from '../lib/pageTitle'
 import { useI18n } from '../i18n/useI18n'
 import { formatDuration } from '../i18n/number'
 import type { MessageKey } from '../i18n/messages'
@@ -180,6 +181,7 @@ export function IncidentRoom({
   const [params, setParams] = useSearchParams()
   const location = useLocation()
   const incident = useIncident(incidentSnapshot ? undefined : incidentId)
+  usePageTitle((incidentSnapshot ?? incident.data)?.title, true)
   // A traffic rule keeps its router, site or network in its query.
   const subjects = useTrafficSubject(
     sharedArtifactID

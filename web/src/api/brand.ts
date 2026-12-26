@@ -11,6 +11,7 @@
  * /branding lives OUTSIDE the /v1 API base, so it goes through publicFetch
  * (the single off-/v1 convention, UX-006) rather than a bare fetch().
  */
+import { setSiteTitle } from '../lib/pageTitle'
 import { publicFetch } from './client'
 import { readResponseJSON, responseBodyLimit } from './response'
 
@@ -239,7 +240,7 @@ export function applyBrand(b: Brand) {
     root.style.setProperty(name, value)
     appliedTokens.push(name)
   }
-  document.title = b.customer ? `${b.customer.name} · Powered by probectl` : 'probectl'
+  setSiteTitle(b.customer ? `${b.customer.name} · Powered by probectl` : 'probectl')
   const icon = document.querySelector<HTMLLinkElement>('link[rel="icon"]')
   if (icon) {
     icon.type = b.customer?.logo_data_uri ? 'image/png' : 'image/svg+xml'

@@ -6,6 +6,7 @@
 
 import type { ReactNode } from 'react'
 import { cn } from '../lib/cn'
+import { usePageTitle } from '../lib/pageTitle'
 
 /**
  * The standard page title block, so every screen shares one hierarchy instead of
@@ -45,6 +46,7 @@ export function PageHeader({
   actionsLabel?: string
   className?: string
 }) {
+  usePageTitle(typeof title === 'string' ? title : undefined)
   return (
     <div className={cn('mb-6 border-b border-border pb-5', className)}>
       <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">

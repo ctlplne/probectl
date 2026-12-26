@@ -159,7 +159,7 @@ test('a session change rejects another tenant’s name, logo and palette', async
   expect(screen.queryByText('Northstar')).not.toBeInTheDocument()
   expect(nav.querySelector('img')).toBeNull()
   expect(document.documentElement.style.getPropertyValue('--font-sans')).toBe('')
-  expect(document.title).toBe('probectl')
+  expect(document.title).toMatch(/^(.* · )?probectl$/)
 
   finishCurrentBrand(
     sessionBrand(
@@ -253,7 +253,7 @@ describe('deployment-level probectl theming', () => {
     await waitFor(() => {
       expect(document.documentElement.style.getPropertyValue('--primary')).toBe('28 85% 30%')
     })
-    expect(document.title).toBe('probectl')
+    expect(document.title).toMatch(/^(.* · )?probectl$/)
   })
 
   test('rejects a response that attempts to replace the product identity', async () => {
@@ -274,7 +274,7 @@ describe('deployment-level probectl theming', () => {
       expect(document.documentElement.style.getPropertyValue('--primary')).toBe(''),
     )
     expect(screen.queryByText('OtherProduct')).not.toBeInTheDocument()
-    expect(document.title).toBe('probectl')
+    expect(document.title).toMatch(/^(.* · )?probectl$/)
   })
 
   test('customer names follow the server Unicode validation', async () => {
@@ -378,7 +378,7 @@ describe('deployment-level probectl theming', () => {
     })
     expect(document.documentElement.style.getPropertyValue('--primary')).toBe('24 85% 28%')
     expect(document.documentElement.style.getPropertyValue('--radius-panel')).toBe('')
-    expect(document.title).toBe('probectl')
+    expect(document.title).toMatch(/^(.* · )?probectl$/)
   })
 
   // DPR-1106: the page named no icon, so every visit logged a failed request
