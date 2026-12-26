@@ -280,6 +280,30 @@ func TestApplyOpsReconcilesPersistedOperatorState(t *testing.T) {
 		t.Fatalf("lifted silence must clear and the ack must stick: %+v", a)
 	}
 
+	// Somebody gave it back, on another replica: nobody is on it, and the reminders go on.
+	h.en.ApplyOps(map[string]RestoredOp{fp: {}})
+	if a := h.en.Active()[0]; a.AckedBy != "" || a.AckedAt != nil {
+		t.Fatalf("an alert that was given back still belongs to somebody: %+v", a)
+	}
+	h.en.ApplyOps(map[string]RestoredOp{fp: {AckedBy: "oncall@acme.example", AckedAt: h.now}})
+	h.en.ApplyOps(nil) // the row is gone, as when a silence ends that nobody else was on
+	if a := h.en.Active()[0]; a.AckedBy != "" {
+		t.Fatalf("without a row somebody is still on it: %+v", a)
+	}
+
+	// Somebody acts on it a moment after it was over. That must not quiet the next outage.
+	h.value = 50
+	h.eval(t, rule)
+	late := map[string]RestoredOp{fp: {SilencedUntil: h.now.Add(time.Hour), AckedBy: "oncall@acme.example", AckedAt: h.now}}
+	if left := h.en.ApplyOps(late); len(left) != 1 || left[0] != fp {
+		t.Fatalf("what belongs to nothing any more = %v, want %s", left, fp)
+	}
+	h.value = 250
+	h.eval(t, rule)
+	if a := h.en.Active()[0]; a.AckedBy != "" || a.SilencedUntil != nil {
+		t.Fatalf("the next outage starts with what somebody did about the last one: %+v", a)
+	}
+
 	w := MaintenanceWindow{ID: "w1", Name: "db rollout", StartsAt: h.now, EndsAt: h.now.Add(time.Hour), RuleIDs: []string{rule.ID}}
 	if err := w.Validate(); err != nil {
 		t.Fatal(err)

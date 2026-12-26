@@ -179,29 +179,29 @@ func (en *Engine) RestoreNotifications(ns map[string]NotifyState) {
 	}
 }
 
-// SetResolveHook wires the persisted-op cleanup: called (outside the lock)
-// whenever a firing episode resolves, so the store row is deleted and a
-// FUTURE episode starts clean — restart-restored state never outlives the
-// episode semantics the in-memory engine always had.
 // ApplyOps reconciles the persisted operator state (alert_ops) into the engine
-// on every evaluation pass (DPR-067): an acknowledgment or silence taken on
-// another control replica reaches the evaluator here, a lifted silence is
-// cleared, and the same ops are kept for a series that starts a new episode.
-func (en *Engine) ApplyOps(ops map[string]RestoredOp) {
+// on every evaluation pass (DPR-067): what somebody did on another control
+// replica reaches the evaluator here. While a series fires, what is stored is
+// what holds, also when somebody lifted a silence or gave an alert back. Ops of
+// a series that this engine has not seen yet wait for it, as after a restart.
+//
+// It returns the ops that belong to nothing any more, for the caller to delete:
+// whoever acts on an alert a moment after it was over, on a replica that did
+// not know it yet, leaves a row that would quiet the next outage of the series.
+func (en *Engine) ApplyOps(ops map[string]RestoredOp) (left []string) {
 	en.mu.Lock()
 	defer en.mu.Unlock()
 	if en.restored == nil {
 		en.restored = map[string]RestoredOp{}
 	}
 	for key, st := range en.states {
-		op, ok := ops[key]
-		if !ok {
-			st.silencedUntil = time.Time{}
+		op, stored := ops[key]
+		if st.firing {
+			st.silencedUntil, st.ackedBy, st.ackedAt = op.SilencedUntil, op.AckedBy, op.AckedAt
 			continue
 		}
-		st.silencedUntil = op.SilencedUntil
-		if op.AckedBy != "" && st.ackedBy == "" {
-			st.ackedBy, st.ackedAt = op.AckedBy, op.AckedAt
+		if _, waits := en.restored[key]; stored && !waits {
+			left = append(left, key)
 		}
 	}
 	for fp, op := range ops {
@@ -209,6 +209,7 @@ func (en *Engine) ApplyOps(ops map[string]RestoredOp) {
 			en.restored[fp] = op
 		}
 	}
+	return left
 }
 
 // ReplaceMaintenanceWindows makes the persisted windows the engine's windows
@@ -226,6 +227,10 @@ func (en *Engine) ReplaceMaintenanceWindows(windows []MaintenanceWindow) {
 	en.maintenance = next
 }
 
+// SetResolveHook wires the persisted-op cleanup: called (outside the lock)
+// whenever a firing episode resolves, so the store row is deleted and a
+// FUTURE episode starts clean — restart-restored state never outlives the
+// episode semantics the in-memory engine always had.
 func (en *Engine) SetResolveHook(fn func(fingerprint string)) { en.onResolve = fn }
 
 // SetNotifyHook wires the durable persistence of notification state (RTO-20):
@@ -1009,6 +1014,9 @@ func (en *Engine) transition(key string, rule Rule, st *seriesState, s Sample, d
 
 	// Not breached.
 	st.breachCount = 0
+	if !st.firing {
+		delete(en.restored, key) // of an episode that ended while nobody looked
+	}
 	if st.firing {
 		st.firing = false
 		// The episode is over: operator state does not leak into the next one.

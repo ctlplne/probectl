@@ -831,7 +831,11 @@ func (s *AlertEvaluatorSupervisor) reloadShared(ctx context.Context, te *tenantE
 			}
 			restored[op.Fingerprint] = r
 		}
-		te.ev.Engine().ApplyOps(restored)
+		for _, over := range te.ev.Engine().ApplyOps(restored) {
+			if err := (store.AlertOps{}).Delete(ctx, sc, over); err != nil {
+				return err
+			}
+		}
 		windows, err := (store.AlertMaintenance{}).List(ctx, sc)
 		if err != nil {
 			return err
