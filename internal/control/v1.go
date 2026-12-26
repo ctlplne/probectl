@@ -741,6 +741,9 @@ func (s *Server) handleUpdateTest(w http.ResponseWriter, r *http.Request) error 
 	if err != nil {
 		return err
 	}
+	if err := s.guardAllowPrivate(r, req.Params); err != nil { // what the body asks for, before anything is read
+		return err
+	}
 	var saved *store.Test
 	if err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) (err error) {
 		saved, err = store.Tests{}.Get(ctx, sc, id)
@@ -754,7 +757,7 @@ func (s *Server) handleUpdateTest(w http.ResponseWriter, r *http.Request) error 
 	if err != nil {
 		return err
 	}
-	if err := s.guardAllowPrivate(r, in.Params); err != nil {
+	if err := s.guardAllowPrivate(r, in.Params); err != nil { // and what the edit keeps
 		return err
 	}
 	var t *store.Test
