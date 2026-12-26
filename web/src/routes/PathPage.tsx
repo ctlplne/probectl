@@ -245,6 +245,11 @@ export function PathPage() {
   // that cannot say is no reason to keep the path back.
   const askingWho = vantages.isPending && vantages.failureCount === 0
   const displayedPath = askingWho ? undefined : (selectedRound?.path ?? path.data)
+  // The target of a test between agents is an ID. What reads the path aloud needs its name.
+  const namedPath = displayedPath && {
+    ...displayedPath,
+    target: peerName ?? targetLabel ?? displayedPath.target,
+  }
   // The graph follows a time pinned by a link, else the selected round.
   const overlayAt = view.at ?? (requestedRoundID ? selectedRound?.observed_at : undefined)
   // The same read the graph makes (react-query shares it): a copied link
@@ -885,14 +890,14 @@ export function PathPage() {
                       ) : null
                     ) : pathView === 'profile' ? (
                       <PathProfile
-                        path={displayedPath}
+                        path={namedPath ?? displayedPath}
                         selectedId={selected?.id}
                         onSelect={selectNode}
                       />
                     ) : (
                       <Suspense fallback={<LoadingState label="Loading the geographic view…" />}>
                         <PathGeoView
-                          path={displayedPath}
+                          path={namedPath ?? displayedPath}
                           selectedId={selected?.id}
                           onSelect={selectNode}
                         />
@@ -1330,7 +1335,7 @@ export function PathPage() {
               />
               <CardBody>
                 <PathHopTable
-                  path={displayedPath}
+                  path={namedPath ?? displayedPath}
                   selectedId={selected?.id}
                   onSelect={selectNode}
                   observedAt={selectedRound?.observed_at}

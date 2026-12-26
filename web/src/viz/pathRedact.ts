@@ -96,16 +96,19 @@ export function redactForSharing(items: readonly PathOverlayItem[]): SharedRound
 
   const shared = items.map((item, index): PathOverlayItem => {
     const name = vantages.get(item.vantage)
+    const peer =
+      item.peer_agent_id || item.peer_agent_name
+        ? (agentNames.get(item.peer_agent_id ?? '') ?? '(name hidden)')
+        : undefined
+    const path = sharedPath(item.path, hide, vantageID)
     return {
       vantage: vantageID(item.vantage),
       label: name ?? item.label,
       ...(item.direction ? { direction: item.direction } : {}),
-      ...(item.peer_agent_id || item.peer_agent_name
-        ? { peer_agent_name: agentNames.get(item.peer_agent_id ?? '') ?? '(name hidden)' }
-        : {}),
+      ...(peer ? { peer_agent_name: peer } : {}),
       round_id: `round-${index + 1}`,
       observed_at: item.observed_at,
-      path: sharedPath(item.path, hide, vantageID),
+      path: peer ? { ...path, target: peer } : path, // the target of a test between agents is an agent's ID
     }
   })
   return { items: shared, addresses }
@@ -158,5 +161,5 @@ function sharedPath(
 /** What a shared snapshot's title calls the target: the shared round's own
  * target, never the page's label, which can name agents. */
 export function sharedTarget(shown: readonly PathOverlayItem[]): string {
-  return toSources(shown)[0]?.path.target ?? 'the target'
+  return shown[0]?.peer_agent_name ?? toSources(shown)[0]?.path.target ?? 'the target'
 }

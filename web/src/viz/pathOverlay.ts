@@ -797,11 +797,12 @@ export function analyzeOverlay(
   }
 }
 
-/** Traceroute-style text for one vantage, one line per TTL. */
+/** Traceroute-style text for one vantage, one line per TTL. The target of a test between agents is an ID, and the way back
+ * leads to the other one of the two: both are named. */
 export function tracerouteText(item: PathOverlayItem): string {
   const path = item.path
   const lines = [
-    `${item.agent_name ?? item.label} → ${path.target} (${path.target_ip}), ${item.observed_at}`,
+    `${item.agent_name ?? item.label} → ${item.peer_agent_name ?? path.target} (${path.target_ip}), ${item.observed_at}`,
   ]
   const byTTL = new Map(path.hops.map((h) => [h.ttl, h.nodes]))
   const last = path.hops.reduce((m, h) => Math.max(m, h.ttl), 0)

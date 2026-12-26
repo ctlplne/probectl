@@ -6,6 +6,7 @@
 
 import { describe, expect, test } from 'vitest'
 import type { HopNode, PathOverlayItem } from '../api/paths'
+import { tracerouteText } from '../viz/pathOverlay'
 import { isPrivateAddress, redactForSharing, sharedTarget } from '../viz/pathRedact'
 
 describe('private address space', () => {
@@ -176,6 +177,35 @@ describe('preparing rounds for outside the organisation', () => {
       'real-round',
     ])
       expect(shared).not.toContain(secret)
+  })
+
+  test('a test between two agents is told by names, inside, and by numbers, outside', () => {
+    const B = '9c9eed23-64f5-4f80-94af-1c0565a3490c'
+    const there = item(AGENT, [hop('10.22.0.10')], {
+      agent_id: AGENT_ID,
+      agent_name: 'probe-a',
+      peer_agent_id: B,
+      peer_agent_name: 'probe-b',
+      direction: 'forward',
+    })
+    const back = item(`agent:${B}`, [hop('10.21.0.10')], {
+      agent_id: B,
+      agent_name: 'probe-b',
+      peer_agent_id: AGENT_ID,
+      peer_agent_name: 'probe-a',
+      direction: 'reverse',
+    })
+    // The target of such a test is the ID of the far agent, and on the way back that of the wrong one.
+    there.path.target = B
+    back.path.target = B
+    expect(tracerouteText(there)).toMatch(/^probe-a → probe-b \(/)
+    expect(tracerouteText(back)).toMatch(/^probe-b → probe-a \(/)
+    const outside = redactForSharing([there, back]).items
+    expect(outside.map(tracerouteText).join()).toMatch(
+      /^Vantage 1 → Vantage 2 \([^]*Vantage 2 → Vantage 1 \(/,
+    )
+    expect(sharedTarget(outside)).toBe('Vantage 2')
+    expect(JSON.stringify(outside)).not.toContain(B)
   })
 
   test("a shared title names the shared round's target, never the page's label", () => {
