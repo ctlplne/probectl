@@ -20,6 +20,7 @@
 | [TCP](glossary.md#tcp-and-udp) (Transmission Control Protocol) 443 | People, with a browser. Agents, once, when they join |
 | TCP 9443 | Agents, with their measurements |
 | TCP 5556 | People, to sign in, if they have accounts on this server |
+| TCP 9444 | AI applications, once you let them ask: [below](#ai-applications-and-a-model-of-your-own) |
 | UDP (User Datagram Protocol) 2055, 4739, 6343 | Routers that send [NetFlow](glossary.md#netflow), [IPFIX or sFlow](glossary.md#netflow) |
 
 Two things are useful and not needed: a certificate for that name, and a sign-in
@@ -139,12 +140,66 @@ sign-in service: run `./server.sh setup` again and choose it.
 | Use the command line | `./server.sh cli test list`. It is signed in as you |
 | Read what it says | `./server.sh logs`, or `./server.sh logs control` for one part |
 | Compare your routers' routes with the list of your own [RPKI](glossary.md#rpki) validator | `./server.sh signed-origins export.json`, from a timer for every new export: see [Your own BGP routers](bgp-own-routers.md#find-routes-that-break-their-signed-origin) |
+| Let AI applications ask this server | `./server.sh mcp on`: see [below](#ai-applications-and-a-model-of-your-own) |
+| Run a program of yours beside it | Write it as a Compose service into `deploy/compose/own.yml`, and run `./server.sh`. It starts, stops and is backed up with the rest |
 | Install a license | `./server.sh license license.json` |
 | Change any other setting | Write it into `deploy/compose/control.env`, one `NAME='value'` on each line, and run `./server.sh`. [Configuration](configuration.md) lists them all |
 | Stop it, and start it again | `./server.sh stop`, `./server.sh` |
 | Remove it with everything it stored | `./server.sh down` |
 
 After a restart of the computer everything comes back by itself.
+
+## AI applications, and a model of your own
+
+**An AI application asks this server.** Applications such as Claude or an editor with an assistant read other systems
+over [MCP](glossary.md#mcp). To let them ask probectl ([MCP server](mcp.md)):
+
+```sh
+./server.sh mcp on
+```
+
+They ask at port 9444, under the same certificate as your browser. Each needs a token for the [API](glossary.md#api): **Admin & Settings, API tokens, An AI
+application (MCP)** makes one that reads what you may read and changes no settings, and shows what to paste into the
+application. It still gets no data until an administrator allows that under **Data & retention, AI outside probectl**, because
+what it reads leaves this server. `./server.sh mcp off` closes the port again.
+
+If the server made its certificate itself, the application has to trust `probectl-ca.crt`. Many of them read
+`NODE_EXTRA_CA_CERTS=/path/to/probectl-ca.crt`.
+
+**A language model answers in the console.** The [assistant](ai-quickstart.md) works without one, by its own rules. With a model on
+this server it can put an answer into words, and still nothing leaves the computer.
+[Ollama](https://ollama.com) runs such models. Write this into `deploy/compose/own.yml`:
+
+```yaml
+services:
+  model:
+    image: ollama/ollama
+    network_mode: service:control # it is reached at 127.0.0.1 there, and from nowhere else
+    volumes: ["model:/root/.ollama"]
+    restart: unless-stopped
+volumes:
+  model: {}
+```
+
+and this into `deploy/compose/control.env`:
+
+```sh
+PROBECTL_AI_MODEL_PROVIDER='ollama'
+PROBECTL_AI_MODEL_ENDPOINT='http://127.0.0.1:11434'
+PROBECTL_AI_MODEL_NAME='qwen2.5:7b'
+PROBECTL_AI_MODEL_TIMEOUT='5m'
+```
+
+Then start it and fetch the model, here one of 4.7 GB:
+
+```sh
+./server.sh
+docker exec probectl-model-1 ollama pull qwen2.5:7b
+```
+
+Under each answer stands who wrote it. The model shares the network of the [control plane](glossary.md#control-plane), so take an image that you trust. Without a graphics
+card a model writes a few words a second and needs 8 GB of memory of its own, so an answer takes minutes. If it takes longer than the
+time you gave it, or is not there, the rules answer, and the answer says so.
 
 ## Backup and restore
 
@@ -187,12 +242,12 @@ computer. What was measured between the backup and the failure is not in it.
 ## What runs, and why
 
 `server.sh` starts the production stack of [`deploy/compose`](../deploy/compose/README.md): four compose files on top of each other, the last of
-which, [`server.yml`](../deploy/compose/server.yml), makes the choices for one organization. Nothing is hidden: the answers and
+which, [`server.yml`](../deploy/compose/server.yml), makes the choices for one organization. A license, AI applications and your own `own.yml` add one each. Nothing is hidden: the answers and
 the secrets are in `deploy/compose/.env`, readable by you alone.
 
 | Part | What it does |
 | --- | --- |
-| `control` | The [control plane](glossary.md#control-plane): console, [API](glossary.md#api) (application programming interface), [alerts](glossary.md#alert) and reports |
+| `control` | The control plane: console, API (application programming interface), [alerts](glossary.md#alert) and reports |
 | `postgres` | Users, tests, settings, incidents and the audit trail |
 | `clickhouse` | Paths, flows and events |
 | `prometheus` | Measurements, for 30 days |

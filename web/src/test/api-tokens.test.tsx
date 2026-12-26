@@ -92,9 +92,20 @@ test('a token is recognized by exactly the rights of its use', () => {
   expect(tokenUseOf(null)).toBe('all')
   expect(tokenUseOf(['test.read', 'agent.read', 'flow.read', 'metrics.read'])).toBe('grafana')
   expect(tokenUseOf(['metrics.read'])).toBeUndefined()
+  expect(tokenUseOf(['ai.query', 'read'])).toBe('assistant')
   expect(tokenSnippets('grafana', 'https://p', 't', 'secret')[0].code).toContain(
     'url: https://p/v1/grafana',
   )
+  // An AI application asks on a port of its own, which ./server.sh mcp on opens.
+  expect(JSON.parse(tokenSnippets('assistant', 'https://p:8443', 't', 'secret')[0].code)).toEqual({
+    mcpServers: {
+      probectl: {
+        type: 'http',
+        url: 'https://p:9444/',
+        headers: { Authorization: 'Bearer secret' },
+      },
+    },
+  })
 })
 
 describe('Admin > Identity & access > API tokens', () => {

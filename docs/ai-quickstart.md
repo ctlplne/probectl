@@ -186,7 +186,8 @@ What it does: lets a local model write fluent prose over the same evidence. It
 changes nothing about where data goes, because a loopback endpoint needs no
 acknowledgment and no consent (`egress.go` lines 122 to 126).
 
-Run your own model server, then set three keys on the control plane. For
+On one server, [Server install](server-install.md#ai-applications-and-a-model-of-your-own) has the two files to write.
+Elsewhere, run your own model server, then set three keys on the control plane. For
 Ollama, `PROBECTL_AI_MODEL_NAME` is the model tag you pulled:
 
 ```sh
@@ -292,6 +293,9 @@ below:
   }
 }
 ```
+
+**On one server,** run `./server.sh mcp on`, make a token under **Admin & Settings, API tokens, An AI application (MCP)**, and
+paste what it shows into your application ([Server install](server-install.md#ai-applications-and-a-model-of-your-own)).
 
 **Everywhere else,** mint a token on the control host. On the development rig, run it with the
 same environment you used to start the control plane:

@@ -239,6 +239,9 @@ forwards that text to the client (`server.go:539`; [`cmd/probectl-control/mcp.go
 
 ### HTTP
 
+On one server, `./server.sh mcp on` starts it ([Server install](server-install.md#ai-applications-and-a-model-of-your-own)), and the console
+makes the token under **Admin & Settings**, for *An AI application (MCP)*, which is `--scope read,ai.query`.
+
 The HTTP transport runs inside the `serve` process. It starts only when the address and both TLS files are set:
 `PROBECTL_MCP_HTTP_ADDR`, `PROBECTL_MCP_TLS_CERT_FILE` and `PROBECTL_MCP_TLS_KEY_FILE`. An address without
 the TLS files fails config validation, so the endpoint never comes up as plaintext

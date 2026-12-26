@@ -58,6 +58,7 @@ internal/webui/dist/*.del.*
 !.env.example
 /deploy/compose/control.env
 /deploy/compose/devices.env
+/deploy/compose/own.yml
 /deploy/compose/accounts.tsv
 /deploy/compose/license.json
 /deploy/compose/release

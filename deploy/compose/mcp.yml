@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: BUSL-1.1
+#
+# Lets AI applications ask this server over MCP (docs/mcp.md). ./server.sh mcp on adds this file to the others.
+# It answers on a port of its own, under the certificate that browsers see, and nobody without a token.
+services:
+  control:
+    environment:
+      PROBECTL_MCP_HTTP_ADDR: ":9444"
+      PROBECTL_MCP_TLS_CERT_FILE: /front/tls.crt
+      PROBECTL_MCP_TLS_KEY_FILE: /front/tls.key
+    ports:
+      - "${PROBECTL_BIND_ADDR:-127.0.0.1}:${PROBECTL_MCP_PORT:-9444}:9444"

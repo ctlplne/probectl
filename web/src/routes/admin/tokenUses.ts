@@ -7,6 +7,7 @@
 /** What a token is for, and the least that it needs for that. */
 export const TOKEN_USES = {
   read: ['read'],
+  assistant: ['read', 'ai.query'],
   grafana: ['metrics.read', 'flow.read', 'test.read', 'agent.read'],
   terraform: [
     'test.read',
@@ -45,6 +46,17 @@ export function tokenUseOf(scopes: string[] | null | undefined): TokenUse | unde
   )
 }
 
+/** Where an AI application asks: the same server, on the port that ./server.sh mcp on opens. */
+function mcpAddress(server: string): string {
+  try {
+    const url = new URL(server)
+    url.port = '9444'
+    return `${url.origin}/`
+  } catch {
+    return server
+  }
+}
+
 /** What to paste where, with the new token in it. */
 export function tokenSnippets(
   use: TokenUse,
@@ -56,6 +68,25 @@ export function tokenSnippets(
   const version = /^v?(\d+\.\d+\.\d+)/.exec(controlVersion)?.[1]
   const bearer = `Authorization: Bearer ${token}`
   switch (use) {
+    case 'assistant':
+      return [
+        {
+          key: 'mcp',
+          code: JSON.stringify(
+            {
+              mcpServers: {
+                probectl: {
+                  type: 'http',
+                  url: mcpAddress(server),
+                  headers: { Authorization: `Bearer ${token}` },
+                },
+              },
+            },
+            null,
+            2,
+          ),
+        },
+      ] as const
     case 'grafana':
       return [
         {

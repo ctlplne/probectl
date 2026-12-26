@@ -10,6 +10,7 @@
 #   ./scripts/server.sh mail             the mail server that carries alerts and reports; sends a message to try it
 #   ./scripts/server.sh device-login NAME   what the server signs in to your routers and switches with (SNMP or gNMI)
 #   ./scripts/server.sh signed-origins FILE  the export of your own RPKI validator, to compare routes with; run it for every new one
+#   ./scripts/server.sh mcp on           let AI applications ask this server, with a token each (also: mcp off)
 #   ./scripts/server.sh cli ...          the command line, such as: cli test list
 #   ./scripts/server.sh license FILE     use a license file
 #   ./scripts/server.sh backup [FOLDER] [--keep N]   save everything into one file while it runs; keep the last N
@@ -37,6 +38,7 @@ env_file=deploy/compose/.env
 people=deploy/compose/accounts.tsv # email, ID and password hash of the accounts made here
 logins=deploy/compose/devices.env  # what the device collector signs in to devices with
 others=deploy/compose/control.env  # any other setting of the control plane: docs/configuration.md
+own=deploy/compose/own.yml         # services of yours beside it, if you write one: docs/server-install.md
 tenant=00000000-0000-0000-0000-000000000001
 tools=postgres:16@sha256:4b7183ac05f8ef417db21fd72d71047a4238340c261d3cc3ddb6d579ab5071ae # has bash, coreutils and bcrypt; the stack runs it anyway
 export COMPOSE_IGNORE_ORPHANS=1 # some parts are started by files of their own
@@ -71,6 +73,8 @@ project=(docker compose -p probectl)
 stack() {
   local files=(-f deploy/compose/probectl.yml -f deploy/compose/probectl.prod.yml -f deploy/compose/agents.yml -f deploy/compose/server.yml) parts=()
   [ -z "$(saved PROBECTL_LICENSE_PATH)" ] || files+=(-f deploy/compose/license.yml)
+  [ -z "$(saved PROBECTL_SERVER_MCP)" ] || files+=(-f deploy/compose/mcp.yml)
+  [ ! -e "$own" ] || files+=(-f "$own")
   [ -n "$(saved PROBECTL_SERVER_ISSUER)" ] || parts+=(--profile accounts)
   [ -z "$(saved PROBECTL_SERVER_DEVICES_ID)" ] || parts+=(--profile collectors)
   docker compose --env-file "$env_file" "${files[@]}" ${parts[@]+"${parts[@]}"} "$@"
@@ -354,8 +358,7 @@ mail() {
   put PROBECTL_ALERT_SMTP_USERNAME "$user" "$others"
   put PROBECTL_ALERT_SMTP_PASSWORD "$password" "$others"
   running || { echo "Saved. It takes effect with the next start: $me"; return; }
-  stack --progress quiet up -d --no-deps control || not_started
-  wait_ready || not_started
+  control_anew
   if (bash scripts/server.sh cli alert test-channel --body '{"channel":{"type":"email","recipients":["'"$to"'"]}}') >/dev/null 2>&1; then
     printf '\nA message to try it out is on its way to %s. Now choose who hears of what: Alerts, Notification channels.\n' "$to"
   else
@@ -363,6 +366,32 @@ mail() {
     die "the message to $to did not get through: ${why:-the reason is in $me logs control}
 The settings are saved. Give others with $me mail"
   fi
+}
+
+# ---- AI applications ---------------------------------------------------------
+
+# assistants on|off: whether AI applications may ask this server, on a port of their own.
+assistants() {
+  local port
+  case "${1:-}" in
+  on)
+    port="$(saved PROBECTL_MCP_PORT)"; port="${PROBECTL_MCP_PORT:-${port:-9444}}"
+    [ -n "$(saved PROBECTL_SERVER_MCP)" ] || ! taken "$port" || die "port $port is already in use on this computer. Take another one: PROBECTL_MCP_PORT=9445 $me mcp on"
+    put PROBECTL_MCP_PORT "$port"; put PROBECTL_SERVER_MCP on ;;
+  off) put PROBECTL_SERVER_MCP '' ;;
+  *) die "$me mcp on lets AI applications ask this server, and $me mcp off ends that" ;;
+  esac
+  running || { echo "Saved. It takes effect with the next start: $me"; return; }
+  control_anew
+  [ "$1" = on ] || { echo "AI applications cannot ask this server any more."; return; }
+  cat <<TEXT
+
+AI applications can ask this server now, at https://$(saved PROBECTL_SERVER_NAME):$port/
+
+  1. Make a token for each: Admin & Settings, API tokens, "An AI application (MCP)". It shows what to paste there.
+  2. Allow it: Admin & Settings, Data & retention, AI outside probectl. Until then none gets an answer.
+  3. Let port $port through your firewall, for the computers on which these applications run.
+TEXT
 }
 
 # ---- start ------------------------------------------------------------------
@@ -373,10 +402,10 @@ need_room() {
   memory="$(docker info -f '{{.MemTotal}}')"
   [ "${memory:-0}" -ge 3500000000 ] || printf 'server: this computer has %s GB of memory. probectl needs 4 to run well.\n' "$(awk -v b="${memory:-0}" 'BEGIN { printf "%.1f", b / 1e9 }')" >&2
 }
+taken() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; } # taken PORT: something on this computer listens there
 need_ports() {
   local pair
   [ -z "$("${project[@]}" ps -q 2>/dev/null)" ] || return 0 # they are taken by this server itself
-  taken() { (exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null; }
   ! taken 9443 || die "port 9443, on which agents report, is already in use on this computer"
   for pair in PROBECTL_HTTPS_PORT:8443 PROBECTL_ACCOUNTS_PORT:5557; do
     [ "${pair%%:*}" != PROBECTL_ACCOUNTS_PORT ] || [ -z "$(saved PROBECTL_SERVER_ISSUER)" ] || continue
@@ -398,6 +427,14 @@ wait_ready() {
     sleep 3
   done
   return 1
+}
+
+# control_anew: the control plane with the settings as they are saved now. What shares its network goes with it.
+control_anew() {
+  local only=(--no-deps control)
+  [ ! -e "$own" ] || only=()
+  stack --progress quiet up -d ${only[@]+"${only[@]}"} || not_started
+  wait_ready || not_started
 }
 
 # not_from_here: a computer has one probectl server, and the folder that set it up holds its keys and answers. Another
@@ -504,7 +541,7 @@ parts=(settings events measurements folders answers)
 # manifest FOLDER: what belongs together in an unpacked backup.
 manifest() { (cd "$1" && cat about && for part in "${parts[@]}"; do printf '%s ' "$part"; { sha256sum "$part" 2>/dev/null || shasum -a 256 "$part"; } | cut -d' ' -f1; done); }
 folders_with() { local v args=(); for v in "${folders[@]}"; do args+=(-v "probectl_$v:/v/$v"); done; docker run --rm -i --network none "${args[@]}" -w /v --entrypoint bash "$tools" -euo pipefail -c "$1"; }
-own_files() { local f; for f in .env accounts.tsv devices.env control.env license.json; do [ ! -e "deploy/compose/$f" ] || printf '%s\n' "$f"; done; }
+own_files() { local f; for f in .env accounts.tsv devices.env control.env license.json own.yml; do [ ! -e "deploy/compose/$f" ] || printf '%s\n' "$f"; done; }
 
 backup() {
   local folder="" keep="" key name names stamp work snap file
@@ -591,7 +628,7 @@ restore() {
 
 command="${1:-up}"
 [ $# -eq 0 ] || shift
-case "$command" in help | -h | --help) sed -n '3,24p' "$0" | sed "s/^# \{0,1\}//; s#\./scripts/server\.sh#$me#"; exit 0 ;; esac
+case "$command" in help | -h | --help) awk 'NR < 3 { next } !/^#/ { exit } { sub(/^# ?/, ""); print }' "$0" | sed "s#\./scripts/server\.sh#$me#"; exit 0 ;; esac # all that is written on top
 command -v docker >/dev/null || die "Docker is not installed. See https://docs.docker.com/engine/install/"
 docker info >/dev/null 2>&1 || die "Docker does not answer. Is it running, and may you use it? On Linux: sudo usermod -aG docker \$USER, then sign in again"
 docker compose version >/dev/null 2>&1 || die "Docker Compose v2 is needed (the 'docker compose' command)."
@@ -647,6 +684,9 @@ cli)
 mail)
   [ -n "$(saved PROBECTL_SERVER_NAME)" ] || die "it is not set up here. Start with: $me"
   mail "$@" ;;
+mcp)
+  [ -n "$(saved PROBECTL_SERVER_NAME)" ] || die "it is not set up here. Start with: $me"
+  assistants "${1:-}" ;;
 device-login)
   [ -n "$(saved PROBECTL_SERVER_NAME)" ] || die "it is not set up here. Start with: $me"
   device_login "${1:-}" ;;

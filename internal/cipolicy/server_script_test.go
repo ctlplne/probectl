@@ -24,6 +24,7 @@ import (
 const (
 	composeAgents = "deploy/compose/agents.yml"
 	composeServer = "deploy/compose/server.yml"
+	composeMCP    = "deploy/compose/mcp.yml"
 )
 
 // serverCopy puts the server's script beside a stand-in for docker, a shell script, and runs it there.
@@ -286,6 +287,54 @@ esac
 		if out, err := run(append([]string{"mail"}, wrong...)...); err == nil || !strings.Contains(out, "server: ") {
 			t.Errorf("mail %q was taken: %v\n%s", wrong, err, out)
 		}
+	}
+}
+
+// TestAServerLetsAIApplicationsAsk: nobody edits a file for it, and off is off again. A file of the owner's own is
+// started with the rest, and what shares the control plane's network is renewed together with it.
+func TestAServerLetsAIApplicationsAsk(t *testing.T) {
+	run, folder := serverCopy(t, `case "$*" in
+"compose version"*|"info"*) ;;
+*"ps -q --status running control"*) echo c1 ;;
+*"ps -aq control"*) echo c1 ;;
+"inspect "*) echo "healthy 0" ;;
+*" up "*) echo "$*" >> "$0.calls" ;;
+esac
+`, map[string]string{"PROBECTL_MCP_PORT": "9555"})
+	compose := filepath.Join(folder, "deploy", "compose")
+	if err := os.WriteFile(filepath.Join(compose, ".env"), []byte("PROBECTL_SERVER_NAME='probectl.example.com'\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	started := func() string {
+		t.Helper()
+		raw, err := os.ReadFile(filepath.Join(folder, "bin", "docker.calls"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(strings.TrimSpace(string(raw)), "\n")
+		return lines[len(lines)-1]
+	}
+	out, err := run("mcp", "on")
+	if err != nil || !strings.Contains(out, "https://probectl.example.com:9555/") || !strings.Contains(out, "AI outside probectl") {
+		t.Fatalf("mcp on: %v\n%s", err, out)
+	}
+	if got := savedSettings(t, folder); got["PROBECTL_SERVER_MCP"] != "on" || got["PROBECTL_MCP_PORT"] != "9555" {
+		t.Errorf("saved: %v", got)
+	}
+	if call := started(); !strings.Contains(call, "-f deploy/compose/mcp.yml") || !strings.HasSuffix(call, "--no-deps control") {
+		t.Errorf("started with %s", call)
+	}
+	if err := os.WriteFile(filepath.Join(compose, "own.yml"), []byte("services: {}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err = run("mcp", "off"); err != nil || !strings.Contains(out, "cannot ask") {
+		t.Fatalf("mcp off: %v\n%s", err, out)
+	}
+	if call := started(); strings.Contains(call, "mcp.yml") || !strings.Contains(call, "-f deploy/compose/server.yml -f deploy/compose/own.yml") || strings.Contains(call, "--no-deps") {
+		t.Errorf("without AI applications, and with a file of one's own, it started with %s", call)
+	}
+	if out, err = run("mcp"); err == nil || !strings.Contains(out, "mcp on lets AI applications") {
+		t.Errorf("mcp without a word: %v\n%s", err, out)
 	}
 }
 
@@ -604,12 +653,18 @@ func TestTheServerBundleHoldsAllThatItMounts(t *testing.T) {
 		t.Fatalf("the bundle does not open: %v\n%s", err, out)
 	}
 	// As a person starts it. Git did not know once that the script may be run, and every download would have ended here.
-	if out, err := exec.Command(filepath.Join(dir, "probectl-server", "server.sh"), "help").CombinedOutput(); err != nil || !strings.Contains(string(out), "server.sh backup") {
+	out, err := exec.Command(filepath.Join(dir, "probectl-server", "server.sh"), "help").CombinedOutput()
+	if err != nil {
 		t.Fatalf("./server.sh help: %v\n%s", err, out)
+	}
+	for _, want := range []string{"server.sh backup", "server.sh mcp on", "--cert FILE", "--issuer URL --client-id ID", "PROBECTL_OIDC_CLIENT_SECRET", "docs/server-install.md\n"} {
+		if !strings.Contains(string(out), want) {
+			t.Errorf("./server.sh help does not tell %q:\n%s", want, out)
+		}
 	}
 	compose := filepath.Join(dir, "probectl-server", "deploy", "compose")
 	mounts := 0
-	for _, file := range []string{composeBase, composeDurable, composeAgents, composeServer} {
+	for _, file := range []string{composeBase, composeDurable, composeAgents, composeServer, composeMCP} {
 		raw, err := os.ReadFile(filepath.Join(compose, filepath.Base(file)))
 		if err != nil {
 			t.Fatalf("%s is not in the bundle: %v", file, err)
@@ -628,7 +683,7 @@ func TestTheServerBundleHoldsAllThatItMounts(t *testing.T) {
 	if err != nil || strings.TrimSpace(string(release)) != "0.7.14" {
 		t.Fatalf("the bundle names the release %q, %v", release, err)
 	}
-	for _, own := range []string{".env", "accounts.tsv", "devices.env", "control.env"} {
+	for _, own := range []string{".env", "accounts.tsv", "devices.env", "control.env", "own.yml"} {
 		if _, err := os.Stat(filepath.Join(compose, own)); !os.IsNotExist(err) {
 			t.Errorf("the bundle holds somebody's own %s", own)
 		}
@@ -653,6 +708,14 @@ func TestTheServersSettingsAreValid(t *testing.T) {
 		if ports := m.services[name].ports; len(ports) > 0 {
 			t.Errorf("%s is open to the network: %v", name, ports)
 		}
+	}
+	// AI applications get in on a port of their own, encrypted, and only when that was asked for.
+	if cfg.MCPEnabled() {
+		t.Error("it lets AI applications ask without being told to")
+	}
+	asked, err := config.Load(composeControlGetenv(t, loadComposeModel(t, composeBase, composeDurable, composeAgents, composeServer, composeMCP)))
+	if err != nil || !asked.MCPEnabled() || asked.MCPTLSCertFile != cfg.TLSCertFile || asked.MCPTLSKeyFile != cfg.TLSKeyFile {
+		t.Errorf("with mcp.yml: %v, enabled %v, certificate %q", err, asked != nil && asked.MCPEnabled(), asked.MCPTLSCertFile)
 	}
 	// A company's certificate does not name the parts inside, so their own ones must not depend on it.
 	if mount := m.services["control"].mounts["/front"]; mount.source != "front" {

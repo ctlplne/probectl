@@ -21,7 +21,7 @@ root="$work/probectl-server"
 mkdir "$root"
 # Only what git knows: a checkout can hold somebody's own settings and certificates beside these files.
 git ls-files LICENSE scripts/server.sh deploy/compose/probectl.yml deploy/compose/probectl.prod.yml deploy/compose/agents.yml \
-  deploy/compose/server.yml deploy/compose/server-devices.yml deploy/compose/license.yml deploy/compose/prod deploy/compose/clickhouse-backups.xml \
+  deploy/compose/server.yml deploy/compose/server-devices.yml deploy/compose/license.yml deploy/compose/mcp.yml deploy/compose/prod deploy/compose/clickhouse-backups.xml \
   'deploy/compose/provision-*.sql' > "$work/files"
 tar -cf - -T "$work/files" | tar -xf - -C "$root"
 printf '%s\n' "${version#v}" > "$root/deploy/compose/release"

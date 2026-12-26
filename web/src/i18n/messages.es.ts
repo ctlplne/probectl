@@ -1967,6 +1967,10 @@ export const es: Catalog = {
   'tokens.use.read': 'Un script que solo lee',
   'tokens.use.read.hint': 'Puede leer todo lo que usted puede leer, sin cambiar nada.',
   'tokens.use.read.may': 'leer todo',
+  'tokens.use.assistant': 'Una aplicación de IA (MCP)',
+  'tokens.use.assistant.hint':
+    'Puede leer todo lo que usted puede leer y pedir explicaciones a probectl. No cambia ningún ajuste.',
+  'tokens.use.assistant.may': 'leer todo y pedir explicaciones',
   'tokens.use.grafana': 'Grafana',
   'tokens.use.grafana.hint': 'Puede leer mediciones, tráfico y los nombres de pruebas y agentes.',
   'tokens.use.grafana.may': 'leer mediciones y tráfico',
@@ -2015,6 +2019,8 @@ export const es: Catalog = {
     'Elige Save & test. Grafana dice que alcanzó la fuente de datos. Si no confía en el certificado de este servidor, activa Add self-signed certificate en TLS settings y pega el certificado de la CA que lo firmó.',
   'tokens.grafana.file': 'Configurarlo con un archivo',
   'tokens.snippet.curl': 'Una primera llamada: sus cinco primeras pruebas.',
+  'tokens.snippet.mcp':
+    'Péguelo donde la aplicación guarda sus servidores MCP. El servidor responde allí después de ./server.sh mcp on, y no da datos hasta que un administrador lo permita: Datos y retención, AI outside probectl.',
   'tokens.snippet.grafana':
     'Guarda esto en Grafana como provisioning/datasources/probectl.yaml y reinicia Grafana.',
   'tokens.snippet.terraformEnv':

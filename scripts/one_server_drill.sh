@@ -136,6 +136,26 @@ began="$(docker inspect -f '{{.State.StartedAt}}' probectl-control-1)"
 wait_for 90 "the next list counts" compares_with 3
 [ "$(docker inspect -f '{{.State.StartedAt}}' probectl-control-1)" = "$began" ] || fail "the next list restarted the server"
 
+part "An AI application asks, and a program of the owner's own runs beside the control plane"
+# It shares the control plane's network, as a language model of one's own does: what it serves is at 127.0.0.1 there.
+cat > deploy/compose/own.yml <<'YAML'
+services:
+  neighbour:
+    image: alpine:3.22.6@sha256:5291449c3df73caf6ed85e649dec1b9e818b39a5d8c871e97afc13e9cd5e8fa8
+    network_mode: service:control
+    command: ["sleep", "infinity"]
+    restart: unless-stopped
+YAML
+beside() { docker exec probectl-neighbour-1 nc -z 127.0.0.1 9444; }
+./server.sh mcp on | grep -F "https://$name:9444/" >/dev/null || fail "it does not say where AI applications ask"
+wait_for 60 "the owner's program shares the control plane's network" beside
+asker="$(cli api-tokens create --body '{"name":"drill-ai","expires_in_hours":1,"scopes":["read","ai.query"]}' --json | python3 -c 'import json, sys; print(json.load(sys.stdin)["token"])')"
+# asks CA: what the server answers to a request with this token, or without one.
+asks() { curl -sS --cacert "$1" -H 'Content-Type: application/json' ${2:+-H "Authorization: Bearer $2"} -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' "https://$name:9444/"; }
+asks probectl-ca.crt "$asker" | grep -F '"list_tests"' >/dev/null || fail "the AI application gets no list of what it can ask"
+[ "$(curl -sS -o /dev/null -w '%{http_code}' --cacert probectl-ca.crt -d '{}' "https://$name:9444/")" = 401 ] || fail "it answers without a token"
+echo "ok: an AI application gets an answer with its token, and none without"
+
 part "The computer restarts"
 if [ "${CI:-}" = true ]; then
   sudo systemctl restart docker # as after a boot, Docker starts everything at once
@@ -178,6 +198,8 @@ cli flow top --query by=src | grep -F 10.9.8.7 >/dev/null || fail "the flow reco
 wait_for 60 "nobody was signed out" still_signed_in probectl-ca.crt
 wait_for 180 "the agent came back by itself" agent_online
 wait_for 120 "and measures" measured
+asks probectl-ca.crt "$asker" | grep -F '"list_tests"' >/dev/null || fail "the AI application lost its access"
+wait_for 60 "the owner's program came back too" beside
 
 part "A company's certificate, and its renewal while the server runs"
 openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN=Drill company CA" -addext 'keyUsage=critical,keyCertSign,cRLSign' -keyout "$work/ca.key" -out "$work/ca.crt" 2>/dev/null
@@ -197,6 +219,7 @@ since="$(docker inspect -f '{{.State.StartedAt}}' probectl-control-1)"
 company second second >/dev/null
 wait_for 60 "browsers get the renewed one" serves 443 second
 wait_for 60 "the sign-in page shows it too" serves 5556 second
+wait_for 60 "AI applications get it too" serves 9444 second
 [ "$(docker inspect -f '{{.State.StartedAt}}' probectl-control-1)" = "$since" ] || fail "the renewal restarted the control plane"
 [ "$(sign_in "$work/ca.crt" "$password")" = "$admin" ] || fail "nobody can sign in under the company's certificate"
 echo "ok: signed in under the company's certificate"
@@ -206,4 +229,5 @@ part "Nothing of it is left"
 ./server.sh down --yes >/dev/null 2>&1
 [ -z "$(docker volume ls -q --filter name='^probectl_')$(docker ps -aq --filter label=com.docker.compose.project=probectl)" ] || fail "down left something behind"
 [ -z "$(cd "$folder" && find . -newer "$work/started" -type f -name '.env' -o -name 'accounts.tsv' | head -1)" ] || fail "down left settings behind"
+rm -f deploy/compose/own.yml
 printf '\nONE SERVER DRILL PASSED in %ss\n' "$SECONDS"

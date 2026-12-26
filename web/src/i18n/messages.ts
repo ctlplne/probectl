@@ -1939,6 +1939,10 @@ const en = {
   'tokens.use.read': 'A script that only reads',
   'tokens.use.read.hint': 'It can read everything you can read, and change nothing.',
   'tokens.use.read.may': 'read everything',
+  'tokens.use.assistant': 'An AI application (MCP)',
+  'tokens.use.assistant.hint':
+    'It can read everything you can read and ask probectl for explanations. It changes no settings.',
+  'tokens.use.assistant.may': 'read everything and ask for explanations',
   'tokens.use.grafana': 'Grafana',
   'tokens.use.grafana.hint':
     'It can read measurements, traffic, and the names of tests and agents.',
@@ -1988,6 +1992,8 @@ const en = {
     "Choose Save & test. Grafana says that it reached the data source. If it does not trust this server's certificate, turn on Add self-signed certificate under TLS settings, and paste the CA certificate that signed it.",
   'tokens.grafana.file': 'Set it up with a file instead',
   'tokens.snippet.curl': 'A first call: your first five tests.',
+  'tokens.snippet.mcp':
+    'Paste this where the application keeps its MCP servers. The server answers there after ./server.sh mcp on, and it gives no data before an administrator allows it: Data & retention, AI outside probectl.',
   'tokens.snippet.grafana':
     'Save this in Grafana as provisioning/datasources/probectl.yaml and restart Grafana.',
   'tokens.snippet.terraformEnv':

@@ -1875,6 +1875,10 @@ export const ar: Partial<Catalog> = {
   'tokens.use.read': 'سكربت يقرأ فقط',
   'tokens.use.read.hint': 'يقرأ كل ما يمكنك قراءته ولا يغيّر شيئًا.',
   'tokens.use.read.may': 'قراءة كل شيء',
+  'tokens.use.assistant': 'تطبيق ذكاء اصطناعي (MCP)',
+  'tokens.use.assistant.hint':
+    'يقرأ كل ما يمكنك قراءته ويطلب من probectl الشرح، ولا يغيّر أي إعداد.',
+  'tokens.use.assistant.may': 'قراءة كل شيء وطلب الشرح',
   'tokens.use.grafana': 'Grafana',
   'tokens.use.grafana.hint': 'يمكنه قراءة القياسات وحركة المرور وأسماء الاختبارات والوكلاء.',
   'tokens.use.grafana.may': 'قراءة القياسات والحركة',
@@ -1921,6 +1925,8 @@ export const ar: Partial<Catalog> = {
     'اختر Save & test. سيقول Grafana إنه وصل إلى مصدر البيانات. إذا لم يثق بشهادة هذا الخادم، فعّل Add self-signed certificate ضمن TLS settings والصق شهادة الجهة (CA) التي وقّعتها.',
   'tokens.grafana.file': 'الإعداد بملف بدلًا من ذلك',
   'tokens.snippet.curl': 'أول نداء: أول خمسة اختبارات لديك.',
+  'tokens.snippet.mcp':
+    'ألصق هذا حيث يحفظ التطبيق خوادم MCP. يجيب الخادم هناك بعد ./server.sh mcp on، ولا يعطي بيانات قبل أن يسمح بذلك مسؤول: البيانات والاحتفاظ، AI outside probectl.',
   'tokens.snippet.grafana':
     'احفظ هذا في Grafana باسم provisioning/datasources/probectl.yaml وأعد تشغيل Grafana.',
   'tokens.snippet.terraformEnv': 'اضبطها حيث يعمل Terraform، مثلًا كأسرار في خط الأنابيب.',
