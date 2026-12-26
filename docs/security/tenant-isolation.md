@@ -73,7 +73,7 @@ The table is not exhaustive: [Provider plane](../provider-plane.md#the-database-
 holds the full grant list, including `SELECT` and `INSERT` on
 `ir_attribution_records` ([`0079:150`](../../migrations/0079_ir_attribution_sidecar.sql))
 and, in each silo, the provider grants on `audit_subject_erasures`
-([`planner.go:498-509`](../../ee/silo/planner.go)).
+([`planner.go:502-513`](../../ee/silo/planner.go)).
 
 | Residual reach | Guardrail | Owner |
 | --- | --- | --- |

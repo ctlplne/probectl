@@ -60,7 +60,7 @@ Work through this checklist. Each item names what goes wrong if you skip it.
    `offboarding`, every permission-gated tenant route answers `403` with `tenant_suspended` or
    `tenant_offboarded`, including the export
    ([`tenantstatus.go`](../../internal/control/tenantstatus.go);
-   [`auth.go`](../../internal/control/auth.go), lines 657-667). The [provider plane](../glossary.md#provider-plane)
+   [`auth.go`](../../internal/control/auth.go), lines 662-672). The [provider plane](../glossary.md#provider-plane)
    offers no export, so the export has to come first.
 4. **Export the audit stream before you erase.** The erase deletes the tenant's whole
    audit stream, including rows that were never exported to a
@@ -122,7 +122,7 @@ redaction on, and an unreadable policy forces it on too
 
 1. The handler extends the write deadline to 15 minutes, resolves the caller's tenant,
    and starts streaming ([`lifecycleapi.go`](../../internal/control/lifecycleapi.go),
-   lines 75-91; [`server.go`](../../internal/control/server.go), line 682).
+   lines 75-91; [`server.go`](../../internal/control/server.go), line 684).
 2. The engine reads each tenant-owned [Postgres](../glossary.md#postgres) table inside the tenant's own scope, so it
    cannot see another tenant's rows. Each table is buffered in memory, then written to the
    archive ([`export.go`](../../internal/tenantlife/export.go), lines 142-194). For the
@@ -210,7 +210,7 @@ when each plane finishes ([`export.go`](../../internal/tenantlife/export.go), li
 | The engine produced no bytes | `500`, `export produced no bundle` | [`lifecycle_export_http.go`](../../internal/control/lifecycle_export_http.go), line 45 |
 
 **Limit:** an export has a 15-minute write budget, and the CLI download timeout defaults to the same 15 minutes
-([`server.go`](../../internal/control/server.go), line 682; [`cli.go`](../../internal/cli/cli.go), line 186).
+([`server.go`](../../internal/control/server.go), line 684; [`cli.go`](../../internal/cli/cli.go), line 186).
 Size the transfer for that.
 
 [Data retention: export and download failures](../data-retention.md#export-and-download-failures)
@@ -246,25 +246,25 @@ The subject bundle holds `manifest.json`, which carries only a tenant-scoped sub
 hash, plus matching JSONL members when those planes hold rows: `postgres/users.jsonl`
 and other tables, `flows.jsonl`, `otel_spans.jsonl`, `otel_logs.jsonl`,
 `tsdb_metrics.jsonl`, `topology_subject.jsonl`, `ebpf_edges.jsonl` and
-`endpoint_subject.jsonl` ([`subject.go`](../../internal/tenantlife/subject.go), lines 856,
-888-891, 921, 952, 977, 999). The raw subject appears in the exported rows, because this
+`endpoint_subject.jsonl` ([`subject.go`](../../internal/tenantlife/subject.go), lines 866,
+898-901, 931, 962, 987, 1009). The raw subject appears in the exported rows, because this
 is the tenant's own portability bundle. It is not in the manifest, which stores the hash
-(lines 620-624).
+(lines 630-634).
 
 What a subject can be depends on the deployment. With a directory deployed, the
 engine resolves the subject through it. With no directory deployed, it accepts
 only an unambiguous email address, UUID, [IP](../glossary.md#ip) address or URI. Anything else leaves
 the request unmutated, and the report shows a failed `subject_validation` plane
-([`subject.go`](../../internal/tenantlife/subject.go), lines 1056-1063).
+([`subject.go`](../../internal/tenantlife/subject.go), lines 1066-1073).
 
 Audit rows are append-only, so the engine does not rewrite them. It records a
 `privacy.subject_erase` event with the subject's hash, and later audit reads and exports
 show the matching values as `[erased-subject]`
-([`subject.go`](../../internal/tenantlife/subject.go), lines 1221-1231;
+([`subject.go`](../../internal/tenantlife/subject.go), lines 1231-1241;
 [`privacy.go`](../../internal/audit/privacy.go), line 25). The reply is a report with
 `planes`, `complete` and `report_sha256` (`SubjectErasureReport`, lines 72-83). It is
 `complete: true` only when every plane has no remaining rows and an allowed status
-([`subject.go`](../../internal/tenantlife/subject.go), lines 1235-1257). The statuses and
+([`subject.go`](../../internal/tenantlife/subject.go), lines 1245-1267). The statuses and
 the full rule are in
 [Data retention: what a subject erase reports](../data-retention.md#what-a-subject-erase-reports).
 The planes the erase reaches, and the `audit_subject_erasures` hash that backs the

@@ -271,7 +271,7 @@ this commit (`go test ./internal/topology -run 'AWS|Azure|GCP|Cloud'`).
 | Snapshot size | At most 1 MiB as written, 2 MiB in the table check. | [`cloud_topology.go:21,35`](../internal/store/cloud_topology.go), migration 0267 |
 | Audit | Each refresh appends `cloud_topology.refresh` to the tenant audit stream, from the actor `deployment:cloud-inventory`, with provider, account, location and counts. | [`cloud_topology.go:74-76`](../cmd/probectl-control/cloud_topology.go) |
 | Pruning | The tenant lifecycle engine deletes rows older than the derived-identity retention window, even when live topology collection is off (read from the code, no test covers it), and records a `lifecycle.retention_sweep` receipt under the store name `cloud_topology_inventories`. | [`tenantlife.go:1753-1765,1907-1943,1990-2028`](../internal/tenantlife/tenantlife.go) |
-| Tenant deletion | Tenant deletion cascades to the rows, in the pooled table and in a siloed tenant's own table. | [migration 0267](../migrations/0267_cloud_topology_inventory.sql), [`planner.go:622-632`](../ee/silo/planner.go) |
+| Tenant deletion | Tenant deletion cascades to the rows, in the pooled table and in a siloed tenant's own table. | [migration 0267](../migrations/0267_cloud_topology_inventory.sql), [`planner.go:626-636`](../ee/silo/planner.go) |
 
 The retention window defaults to 90 days from
 `PROBECTL_DERIVED_IDENTITY_RETENTION_DAYS`

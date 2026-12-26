@@ -358,7 +358,7 @@ A deployment without an evidence signing key gets [HTTP](glossary.md#http) 409 a
 ([`complianceapi.go:125-131`](../internal/control/complianceapi.go)). Set
 `PROBECTL_EVIDENCE_SIGNING_KEY` or `PROBECTL_EVIDENCE_SIGNING_KEY_FILE`; see
 [Configuration](#configuration). The route is audited as an export
-([`audit_policy.go:178`](../internal/control/audit_policy.go)).
+([`audit_policy.go:181`](../internal/control/audit_policy.go)).
 
 ### What the signature does not prove
 
@@ -412,7 +412,7 @@ How each section reaches its status:
   (see [What verification checks](audit.md#what-verification-checks)).
   Pruned events lie outside it. The export route writes its own audit event
   before the handler runs, so that event can be inside the checked range
-  ([`audit_policy.go:122-167`](../internal/control/audit_policy.go)).
+  ([`audit_policy.go:122-170`](../internal/control/audit_policy.go)).
 - **Retention.** `verified` means the policy was read, not that pruning ran.
   See [Data retention](data-retention.md) for what each retention clock does.
 - **Deletion.** `unavailable` with the reason that no erasure has been

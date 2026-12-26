@@ -39,7 +39,7 @@ encoded in the schema name **and** the tenant bound for the transaction.
 `tenant_isolation` is recreated with that test, and a second policy,
 `tenant_schema_isolation`, is `RESTRICTIVE` with the same test, so an extra
 permissive policy cannot open the table
-([`planner.go:592-621`](../ee/silo/planner.go);
+([`planner.go:596-625`](../ee/silo/planner.go);
 [`silo_test.go:476-508`](../ee/silo/silo_test.go)). If routing ever sent a
 query to the wrong silo, the query would match no row.
 
@@ -123,7 +123,7 @@ The tenant is never read from a request body. It comes from a credential the
 | Caller | Where the tenant comes from | Code |
 | --- | --- | --- |
 | Agent ([gRPC](glossary.md#grpc), a remote procedure call protocol) | The [SPIFFE](glossary.md#spiffe) (Secure Production Identity Framework for Everyone) URI in the client certificate, `spiffe://<domain>/tenant/<id>/<plane>/<agent>`. The channel is [mTLS](glossary.md#mtls) (mutual Transport Layer Security), the trust domain is pinned, and every call re-checks expiry and the revocation list. | [`spiffe.go:61-134`](../internal/crypto/spiffe.go), [`peer.go:44-117`](../internal/agenttransport/peer.go) |
-| Human or token on the [API](glossary.md#api) (application programming interface) | The authenticated `Principal.TenantID`; a handler asks `principalTenant`, and the tenant boundary is enforced before permissions. | [`auth.go:103-104`](../internal/auth/auth.go), [`control/auth.go:634-646`](../internal/control/auth.go) |
+| Human or token on the [API](glossary.md#api) (application programming interface) | The authenticated `Principal.TenantID`; a handler asks `principalTenant`, and the tenant boundary is enforced before permissions. | [`auth.go:103-104`](../internal/auth/auth.go), [`control/auth.go:639-651`](../internal/control/auth.go) |
 | Bus record | The record key, set by the control plane from the certificate. On a tenant lane the lane itself names the tenant and overwrites a payload that disagrees. | [`tenantverify.go:385-429`](../internal/pipeline/tenantverify.go) |
 
 An agent's own payload fields are untrusted: the agent service comments say
@@ -169,7 +169,7 @@ from the live catalog (public tables with `tenant_id`, minus the
 provider-owned ones), creates each with `CREATE TABLE ... (LIKE
 public.<table> INCLUDING ALL)`, then re-applies the boundary: `ENABLE` and
 `FORCE` the policy mechanism, and recreate both policies described above
-([`planner.go:92-119, 468-477, 606-621`](../ee/silo/planner.go)). `LIKE` does
+([`planner.go:96-123, 472-481, 610-625`](../ee/silo/planner.go)). `LIKE` does
 not copy policies, which is why the plan rebuilds them.
 
 **Startup check.** Before the server accepts traffic, the control plane runs
@@ -539,7 +539,7 @@ to a deleted [incident](glossary.md#incident), user or router goes with it
 ([`constraint_plan.go`](../ee/silo/constraint_plan.go)).
 `TestAnOlderSiloBecomesLikeANewOne` takes silos of older releases through the upgrade and
 compares them with a new one in every part. `DiffDrift` reports how far a
-silo lags ([`planner.go:727-739`](../ee/silo/planner.go)). Catch-up runs at
+silo lags ([`planner.go:733-745`](../ee/silo/planner.go)). Catch-up runs at
 startup before the router is published, and it also covers offboarding
 silos, schema only, with no row changed
 ([`ee_attach.go:492, 656-684`](../cmd/probectl-control/ee_attach.go)). After
@@ -550,7 +550,7 @@ backup, or restart the control plane so its catch-up recreates the table empty
 ([`quarantine.go:476`](../ee/silo/quarantine.go)). Catch-up only covers
 expand-style changes; the contract phases (drops and renames) are run by the
 operator across silos
-([`planner.go:644-649`](../ee/silo/planner.go); [Lifecycle](lifecycle.md)).
+([`planner.go:648-653`](../ee/silo/planner.go); [Lifecycle](lifecycle.md)).
 
 **One-shot commands.** `bootstrap-admin`, the token commands and the other
 database commands install the same tenancy router the serving process uses,

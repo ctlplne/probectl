@@ -461,7 +461,7 @@ The control plane counts and times every native flow operation under `/metrics`.
 | `probectl_flow_explorer_<op>_duration_seconds` | histogram | none |
 | `probectl_flow_explorer_<op>_active` | gauge | none |
 
-The labels carry no tenant and no query text ([`explorer_flow_metrics.go`](../internal/control/explorer_flow_metrics.go), lines 30-48). These metrics are registered at server start and are not a no-op ([`server.go`](../internal/control/server.go), line 607). `TestNativeFlowMetricsSharedServicesStayTenantFreeAndCountOnce` passes at this commit and checks the counter and histogram values after real calls ([`explorer_flow_metrics_test.go`](../internal/control/explorer_flow_metrics_test.go), lines 149-158). An operation name outside the fixed list returns a no-op closer, which only protects against a typo in code ([`explorer_flow_metrics.go`](../internal/control/explorer_flow_metrics.go), lines 50-54).
+The labels carry no tenant and no query text ([`explorer_flow_metrics.go`](../internal/control/explorer_flow_metrics.go), lines 30-48). These metrics are registered at server start and are not a no-op ([`server.go`](../internal/control/server.go), line 609). `TestNativeFlowMetricsSharedServicesStayTenantFreeAndCountOnce` passes at this commit and checks the counter and histogram values after real calls ([`explorer_flow_metrics_test.go`](../internal/control/explorer_flow_metrics_test.go), lines 149-158). An operation name outside the fixed list returns a no-op closer, which only protects against a typo in code ([`explorer_flow_metrics.go`](../internal/control/explorer_flow_metrics.go), lines 50-54).
 
 ## Failure modes
 

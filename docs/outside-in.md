@@ -118,7 +118,7 @@ A sensor refuses loopback, private, link-local, multicast, unspecified,
 test carries the param `allow_private_targets` with the string value `true`
 ([`ssrf.go`](../internal/canary/ssrf.go) lines 40, 51-53, 59-93). Setting it needs the
 `test.allow_private` permission and is audited
-([`v1.go`](../internal/control/v1.go) line 685, [`auth.go`](../internal/control/auth.go) line 42). A
+([`v1.go`](../internal/control/v1.go) line 697, [`auth.go`](../internal/control/auth.go) line 42). A
 branch probe of an internal service needs that override.
 
 ## Native coverage cockpit

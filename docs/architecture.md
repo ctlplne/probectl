@@ -89,7 +89,7 @@ The rest of the page follows one result: an HTTP check of `example.com` that a `
 | 8 | A consumer reads the record, compares the payload's tenant with the bus key's tenant, and fails closed: it drops the record on a mismatch. | [`consumer.go:572`](../internal/pipeline/consumer.go) |
 | 9 | It converts the result to time series and writes them to the time-series store. | [`convert.go:39`](../internal/pipeline/convert.go), [`consumer.go:443`](../internal/pipeline/consumer.go) |
 | 10 | A second consumer keeps the newest result per test, target and agent in a per-tenant read model. | [`resultview.go:330`](../internal/control/resultview.go) |
-| 11 | The web UI calls `GET /v1/results/latest`. The control plane takes the tenant from the signed-in caller, checks the caller's permission, and reads only that tenant's partition. | [`auth.go:657`](../internal/control/auth.go), [`resultview.go:385`](../internal/control/resultview.go) |
+| 11 | The web UI calls `GET /v1/results/latest`. The control plane takes the tenant from the signed-in caller, checks the caller's permission, and reads only that tenant's partition. | [`auth.go:662`](../internal/control/auth.go), [`resultview.go:385`](../internal/control/resultview.go) |
 
 The sections below explain steps 1 to 11 in order.
 
@@ -141,7 +141,7 @@ The writer is `memory` or `prometheus` (`PROBECTL_TSDB_MODE`, [remote-write](glo
 
 Many consumers share one decoded copy of each result through a fan-out ([`serve_runtime.go`](../cmd/probectl-control/serve_runtime.go)). One of them, `result-view`, keeps full result details per tenant in process memory, bounded to 5000 latest series and 2000 recent results ([`resultview.go`](../internal/control/resultview.go)). That read model serves `GET /v1/results/latest` and `GET /v1/results/history`. Long history lives in the time-series store. A separate `coverage-evidence` consumer verifies the broker lane and agent registry, then writes exact-test coverage and cadence evidence into bounded tenant-RLS [PostgreSQL](glossary.md#postgres) tables. It has its own shared consumer group because the fan acknowledges failed cache sinks; a failed coverage write must remain pending for broker redelivery ([`coverage_evidence_consumer.go`](../internal/control/coverage_evidence_consumer.go), [`coverage_evidence.go`](../internal/store/coverage_evidence.go)).
 
-The handler never takes a tenant from the request. It reads the tenant from the signed-in principal ([`auth.go:634`](../internal/control/auth.go)). Before the handler runs, the control plane checks the tenant's lifecycle state, then [RBAC](glossary.md#rbac-and-abac) (role-based access control) and the tenant's ABAC (attribute-based access control) deny policies ([`auth.go:657-688`](../internal/control/auth.go)).
+The handler never takes a tenant from the request. It reads the tenant from the signed-in principal ([`auth.go:639`](../internal/control/auth.go)). Before the handler runs, the control plane checks the tenant's lifecycle state, then [RBAC](glossary.md#rbac-and-abac) (role-based access control) and the tenant's ABAC (attribute-based access control) deny policies ([`auth.go:662-693`](../internal/control/auth.go)).
 
 If the read model has no result source attached, the response says `"collector_running": false` instead of an empty list that looks healthy ([`resultview.go:385`](../internal/control/resultview.go)). To see the loop on your machine, call it with a token for your tenant:
 

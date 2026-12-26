@@ -83,7 +83,7 @@ later in this journey: see [Step 5](#step-5-create-the-first-test).
 
 ## Step 3: grant the first admin and mint an API token
 
-A person created by first sign-in through single sign-on ([SSO](../glossary.md#sso)) gets no roles ([`auth.go`](../../internal/control/auth.go) lines 969 to 971), so a new deployment has nobody who can grant the
+A person created by first sign-in through single sign-on ([SSO](../glossary.md#sso)) gets no roles ([`auth.go`](../../internal/control/auth.go) lines 974 to 976), so a new deployment has nobody who can grant the
 first one. Two commands run on the control host, with database access, and fix
 that:
 

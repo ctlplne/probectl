@@ -40,7 +40,7 @@ other planes ──────────────────────�
                                                                              └─► connectors, SIEM
 ```
 
-An [alert](../glossary.md#alert) is one firing series of a rule. Each change to firing or resolved goes to the correlator as a signal ([`engine.go`](../../internal/alert/engine.go) lines 239-242 and 367-368; [`incidents.go`](../../internal/control/incidents.go) line 407). A signal is a generic envelope with a plane, a kind and a target or prefix ([`incident.go`](../../internal/incident/incident.go) line 91). Alerts and other plane detectors (threat, device syslog, path change, DDoS source and more) feed the correlator, for example [`threatintel.go`](../../internal/control/threatintel.go) line 161 and [`path_changes.go`](../../internal/control/path_changes.go) line 390. [Incident evidence](../incident-evidence.md#incident-timeline-and-correlation) describes the timeline.
+An [alert](../glossary.md#alert) is one firing series of a rule. Each change to firing or resolved goes to the correlator as a signal ([`engine.go`](../../internal/alert/engine.go) lines 244-247 and 372-373; [`incidents.go`](../../internal/control/incidents.go) line 407). A signal is a generic envelope with a plane, a kind and a target or prefix ([`incident.go`](../../internal/incident/incident.go) line 91). Alerts and other plane detectors (threat, device syslog, path change, DDoS source and more) feed the correlator, for example [`threatintel.go`](../../internal/control/threatintel.go) line 161 and [`path_changes.go`](../../internal/control/path_changes.go) line 390. [Incident evidence](../incident-evidence.md#incident-timeline-and-correlation) describes the timeline.
 
 ## Alerting
 
@@ -56,7 +56,7 @@ Rules are stored in [Postgres](../glossary.md#postgres). What is firing is recom
 
 Two operator actions differ on purpose:
 
-- **Silence** stops both notifications and the incident signal for a series until a deadline, while the series stays listed as firing ([`active.go`](../../internal/alert/active.go) lines 20-22; [`engine.go`](../../internal/alert/engine.go) lines 982-989). [Alerting](../alerting.md#semantics-the-operator-contract) holds the limits and renotify behaviour.
+- **Silence** stops both notifications and the incident signal for a series until a deadline, while the series stays listed as firing ([`active.go`](../../internal/alert/active.go) lines 20-22; [`engine.go`](../../internal/alert/engine.go) lines 987-994). [Alerting](../alerting.md#semantics-the-operator-contract) holds the limits and renotify behaviour.
 - **Acknowledge** records who owns the alert. It changes nothing about evaluation or delivery ([`active.go`](../../internal/alert/active.go) line 23).
 
 Operator state persists across a control-plane restart. [Alerting](../alerting.md#semantics-the-operator-contract) explains how.

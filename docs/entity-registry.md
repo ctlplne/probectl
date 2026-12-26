@@ -42,7 +42,7 @@ enforces it.
 | Children reference their parent by `(tenant_id, context_id, ...)`, so a row cannot point into another tenant or context. | [`0136_entity_registry.sql:122-124`](../migrations/0136_entity_registry.sql) and `:188-190`, `:241-245`. |
 | The [BMP](glossary.md#bmp) session table and the fault receipt table force the same policy. | [`0245_bmp_session_evidence.sql:49-54`](../migrations/0245_bmp_session_evidence.sql), [`0140_entity_fault_receipts.sql:27-32`](../migrations/0140_entity_fault_receipts.sql). |
 | A path destination binding keeps one context per tenant and destination. | [`0200_path_target_context_membership.sql:73,93-98,119`](../migrations/0200_path_target_context_membership.sql): the `entity_path_targets` primary key and unique key, the forced policy and the compound per-test foreign key. |
-| The managed-silo repair plan forces [RLS](glossary.md#rls) and recreates the tenant policy on each tenant-owned table. | [`planner.go:610`](../ee/silo/planner.go). |
+| The managed-silo repair plan forces [RLS](glossary.md#rls) and recreates the tenant policy on each tenant-owned table. | [`planner.go:614`](../ee/silo/planner.go). |
 | Only a prefix can hold `network_prefix`. | [`0164_entity_network_prefix.sql:11-17`](../migrations/0164_entity_network_prefix.sql), repeated for managed silos in [`entity_network_plan.go:14-22`](../ee/silo/entity_network_plan.go). |
 
 ## A worked example

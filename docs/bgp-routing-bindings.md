@@ -293,12 +293,12 @@ stored. The store sorts the stored array by distinguisher, then by identifier
 | Code | Cause | Source |
 | --- | --- | --- |
 | `200` | Read, or replacement stored. | [`bgp_routing_api.go:38`](../internal/control/bgp_routing_api.go) |
-| `400` | A body that is not valid JSON, has unknown fields, or misses required fields. A binding that breaks a validation rule. | [`v1.go:968-981`](../internal/control/v1.go), [`entityapi_admin.go:208-211`](../internal/control/entityapi_admin.go) |
+| `400` | A body that is not valid JSON, has unknown fields, or misses required fields. A binding that breaks a validation rule. | [`v1.go:985-998`](../internal/control/v1.go), [`entityapi_admin.go:208-211`](../internal/control/entityapi_admin.go) |
 | `403` | Missing permission, a context policy denial, or no multi-factor session where required. | [`bgp_routing_api.go:76-84`](../internal/control/bgp_routing_api.go) |
 | `404` | The collector and `source_ref` have no current, anchored `bmp_peer` assignment: it expired or its collector identity is revoked. A `PUT` naming a target context that does not exist. On `GET`, also: the manifest still points at a deleted context. | [`bgp_routing_bindings.go`](../internal/store/bgp_routing_bindings.go), [`bgp_routing_binding_lookup.go`](../internal/store/bgp_routing_binding_lookup.go) |
 | `409` | A stale epoch, or an empty epoch when a manifest exists, or a non-empty epoch when none exists. Also: the path context is not the source's base context, or a target router is not a device in its context. | [`bgp_routing_bindings.go:95-97`](../internal/store/bgp_routing_bindings.go), [`bgp_routing_configuration.go:77-79`](../internal/store/bgp_routing_configuration.go), [`entityapi_admin.go:212-213`](../internal/control/entityapi_admin.go) |
-| `413` | The request body exceeds the size cap. | [`v1.go:973-977`](../internal/control/v1.go) |
-| `415` | The `Content-Type` is a form type instead of JSON. | [`v1.go:969-972`](../internal/control/v1.go) |
+| `413` | The request body exceeds the size cap. | [`v1.go:990-994`](../internal/control/v1.go) |
+| `415` | The `Content-Type` is a form type instead of JSON. | [`v1.go:986-989`](../internal/control/v1.go) |
 | `429` | Tenant query concurrency or budget reached, or the complete configuration exceeds the operation budget. No partial replacement is written. | [`tag_query_errors.go:17-22`](../internal/control/tag_query_errors.go), [`bgp_routing_api.go:151-152`](../internal/control/bgp_routing_api.go) |
 | `503` | The stored configuration cannot be read back, or the store or admission budget is unavailable. | [`bgp_routing_api.go:155-156`](../internal/control/bgp_routing_api.go), [`interface_role_api.go:60-80`](../internal/control/interface_role_api.go) |
 
@@ -508,7 +508,7 @@ The tenant boundary holds in storage, not only in the handler.
 - **Audit.** A `PUT` appends `bgp.routing_bindings.replaced`, with the source
   reference as the target and the collector, base context, epoch and binding
   count as details. A `GET` is classed as a sensitive read
-  ([`audit_policy.go:306-307`](../internal/control/audit_policy.go),
+  ([`audit_policy.go:309-310`](../internal/control/audit_policy.go),
   [`bgp_routing_api.go:121-122`](../internal/control/bgp_routing_api.go)).
 
 ## Qualification status

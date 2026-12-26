@@ -348,7 +348,7 @@ grants nothing.
 
 | Code | When | Evidence |
 | --- | --- | --- |
-| `400` | Malformed JSON, an unknown field or trailing data | [`v1.go`](../internal/control/v1.go) lines 968-980 |
+| `400` | Malformed JSON, an unknown field or trailing data | [`v1.go`](../internal/control/v1.go) lines 985-997 |
 | `413` | A body above its cap; a manifest above 64 KiB | [`dashboardreporting.go`](../internal/control/dashboardreporting.go) lines 36 and 541 |
 | `422` | A validation failure: bounds, duplicate names, kinds, versions, missing destination | [`errors.go`](../internal/control/errors.go) line 49 |
 | `404` | The object is missing, private or in another tenant. All three look the same | [`dashboard_report_download.go`](../internal/control/dashboard_report_download.go) lines 222 and 236 |
@@ -536,7 +536,7 @@ Subject portability includes reports a subject generated and reports owned
 through that subject's same-tenant schedule. Subject erasure deletes every
 report chunk except those of static documents with no source capture, then
 counts what remains and fails if any remain
-([`subject.go`](../internal/tenantlife/subject.go) lines 1324-1345). Opaque
+([`subject.go`](../internal/tenantlife/subject.go) lines 1334-1355). Opaque
 documents cannot prove the erased subject is absent, so all source-aware
 reports in that tenant are invalidated. Unrelated static documents keep their
 bytes. [What a subject erase reports](data-retention.md#what-a-subject-erase-reports) covers erasure in general.
@@ -650,7 +650,7 @@ The tenant audit stream records these events: `dashboard.save`,
 ([`provider_report_queue.go`](../internal/control/provider_report_queue.go)
 line 175)
 (the request-driven ones are in [`audit_policy.go`](../internal/control/audit_policy.go)
-lines 326-338; `dashboard.report_delivery` is written by the scheduler at
+lines 329-341; `dashboard.report_delivery` is written by the scheduler at
 [`dashboardreportsupervisor.go`](../internal/control/dashboardreportsupervisor.go)
 line 288 and
 [`dashboard_report_source_scheduler.go`](../internal/control/dashboard_report_source_scheduler.go)

@@ -54,7 +54,7 @@ Two rules shape what a producer may send.
 - **No target and no prefix means no signal.** The correlator refuses a signal that has neither, and the error names the plane and kind ([`incident.go`](../internal/incident/incident.go) lines 198-216; [`correlator.go`](../internal/incident/correlator.go) line 284). Without a key the signal could never join anything and would open one incident of its own.
 - **A plain route announcement is not a signal.** The BGP consumer drops `ROUTE_OBSERVATION` events. Only genuine anomalies such as an origin change, a possible hijack or leak, or an RPKI-invalid route correlate ([`incidents.go`](../internal/control/incidents.go) lines 625-632).
 
-A silenced alert stops both its notifications and its incident signal, while the series stays listed as firing ([`active.go`](../internal/alert/active.go) lines 20-22; [`engine.go`](../internal/alert/engine.go) lines 369-378 and 982-989). [Alerting](alerting.md) owns silences.
+A silenced alert stops both its notifications and its incident signal, while the series stays listed as firing ([`active.go`](../internal/alert/active.go) lines 20-22; [`engine.go`](../internal/alert/engine.go) lines 374-383 and 987-994). [Alerting](alerting.md) owns silences.
 
 ### How the correlator groups signals
 
@@ -192,10 +192,10 @@ Each entry in the response has `format: "plain_text"`, so a client must render t
 - **Reads hide expired rows.** The list query filters on `expires_at > clock_timestamp()`, orders by creation time, and returns at most 200 rows ([`incidentjournals.go`](../internal/store/incidentjournals.go) lines 72-101).
 - **Expired rows are deleted opportunistically.** Each append deletes this tenant's expired rows ([`incidentjournals.go`](../internal/store/incidentjournals.go) lines 103-113). An expired row that nobody appends after can stay in the table, but no read returns it.
 - **Tenant erasure.** The table's `tenant_id` references `tenants(id) ON DELETE CASCADE`, so erasing a tenant removes its entries ([`0064_incident_investigation_journal.sql`](../migrations/0064_incident_investigation_journal.sql) line 13). Deleting an incident removes its entries through the composite foreign key (lines 24-26).
-- **Subject export and erasure.** A data-subject request matches entries by author (`created_by`, exact) and by `body` (contains), for both export and erasure ([`subject.go`](../internal/tenantlife/subject.go) lines 502-506, 707-723 and 1458-1485).
+- **Subject export and erasure.** A data-subject request matches entries by author (`created_by`, exact) and by `body` (contains), for both export and erasure ([`subject.go`](../internal/tenantlife/subject.go) lines 510-514, 717-733 and 1475-1502).
 - **Isolation.** The table has a `tenant_isolation` RLS policy, and each statement also filters on `tenant_id` ([`0064_incident_investigation_journal.sql`](../migrations/0064_incident_investigation_journal.sql) lines 43-48; [`incidentjournals.go`](../internal/store/incidentjournals.go) lines 12-14). The integration test [`TestIncidentJournalTenantIsolationCitationReauthorizationAndRetention`](../internal/control/incidentjournal_integration_test.go) exercises isolation, citation checks and retention.
 
-Journal reads and appends are both audited, by different mechanisms. The route policy wraps `GET /v1/incidents/{id}/journal` as a sensitive read, so a route audit event with the action `access.read.incidents.id.journal` is written before the handler runs ([`audit_policy.go`](../internal/control/audit_policy.go) lines 382 and 67-85, and 115-151). An append writes the explicit event `incident.journal_append` ([`audit_policy.go`](../internal/control/audit_policy.go) line 383; [`incidentjournal.go`](../internal/control/incidentjournal.go) line 173).
+Journal reads and appends are both audited, by different mechanisms. The route policy wraps `GET /v1/incidents/{id}/journal` as a sensitive read, so a route audit event with the action `access.read.incidents.id.journal` is written before the handler runs ([`audit_policy.go`](../internal/control/audit_policy.go) lines 385 and 67-85, and 115-153). An append writes the explicit event `incident.journal_append` ([`audit_policy.go`](../internal/control/audit_policy.go) line 386; [`incidentjournal.go`](../internal/control/incidentjournal.go) line 173).
 
 ## Shared snapshots
 

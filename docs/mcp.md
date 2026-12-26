@@ -177,7 +177,7 @@ the `security.keys` permission (`internal/control/apitokensapi.go:23-24`, `117`,
    ([`credentiallocators.go:29-41`](../internal/store/credentiallocators.go),
    [`0073:186-202`](../migrations/0073_silo_pretenant_credential_locators.sql)).
 2. Inside that tenant it selects the row if it is not revoked and has not expired, and stamps
-   `last_used_at` ([`store/mcptokens.go:200-276`](../internal/store/mcptokens.go)).
+   `last_used_at` ([`store/mcptokens.go:221-297`](../internal/store/mcptokens.go)).
 3. A quarantined tenant, a suspended or offboarded tenant, or a deployment that requires
    multi-factor sign-in refuses the token. A token carries no multi-factor proof, so
    `PROBECTL_REQUIRE_MFA` makes every MCP token fail with a forbidden error
@@ -185,7 +185,7 @@ the `security.keys` permission (`internal/control/apitokensapi.go:23-24`, `117`,
 4. The server loads the owning user's current permissions. A user whose status is not `active` is
    refused ([`control/mcp.go:686`](../internal/control/mcp.go)).
 5. The token's scopes narrow those permissions. The reserved `mfa` attribute is computed by the
-   control plane, so a directory attribute `mfa=true` cannot set it (`control/mcp.go:692`, `internal/control/auth.go:615-622`).
+   control plane, so a directory attribute `mfa=true` cannot set it (`control/mcp.go:692`, `internal/control/auth.go:620-627`).
 
 The result is a principal with the tenant, the user and the narrowed permissions. Permissions and attributes
 come from the database on each authentication, so a role change takes effect on the next request.

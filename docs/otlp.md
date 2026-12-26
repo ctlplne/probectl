@@ -140,7 +140,7 @@ compared in constant time over their hashes, with no early exit (`auth.go:133-16
 The creating and revoking routes need an ordinary API credential with the
 `metrics.write` permission, and the list route `metrics.read`
 (`v1.go:143-179`). Both are recorded in the audit stream
-(`audit_policy.go:446-457`).
+(`audit_policy.go:449-460`).
 
 A failed authentication returns gRPC `Unauthenticated` or HTTP `401`
 (`auth.go:248-268`). One case differs. If the [control plane](glossary.md#control-plane) has quarantined the tenant (`tenancy.ErrTenantQuarantined`), the receiver answers gRPC `Unavailable` or HTTP `503` with
@@ -184,7 +184,7 @@ gRPC `Unauthenticated` or HTTP `401` (`receiver.go:325-328`, `auth.go:223-226`).
 | Receive size per push | 4 MiB. On HTTP the limit applies again after gzip decompression. On gRPC the server sets `grpc.MaxRecvMsgSize` to 4 MiB | `receiver.go:43`, `:258`, `:389-400` | no |
 | Bus record size | `PROBECTL_BUS_MAX_MESSAGE_BYTES`; a larger batch gets a retryable `503` or `Unavailable` before publish | `receiver.go:129-143`, `builders.go:1213` | yes |
 | Request rate | the receiver has no per-request rate limit of its own; per-tenant [fairness](fairness.md) admission applies, as in the next rows | n/a | n/a |
-| Metric payload bytes | `PROBECTL_FAIRNESS_INGEST_BYTES_PER_SEC` meters each metrics push by size before decode; default in [Configuration](configuration.md) | `pipeline/otlp.go:142-153`, `fairness.go:177-178` | yes |
+| Metric payload bytes | `PROBECTL_FAIRNESS_INGEST_BYTES_PER_SEC` meters each metrics push by size before decode; default in [Configuration](configuration.md) | `pipeline/otlp.go:142-153`, `fairness.go:176-181` | yes |
 | Per-tenant admission | `PROBECTL_FAIRNESS_OTLP_SERIES_PER_SEC`; excess spans, log records and series are shed after the receiver has answered | `pipeline/otlp.go:140-150`, `:179`, `otlpsignals.go:130` | yes |
 | Distinct metric series per tenant | `PROBECTL_INGEST_MAX_SERIES_PER_TENANT`; the built-in cap is in [Configuration](configuration.md). A new series over the cap is dropped and counted; known series keep flowing | `pipeline/otlp.go:112-120`, `:189`, `cardinality.go:34` | yes |
 | Stored attributes per span or log row | 12 | `pipeline/otlpsignals.go:40` | no |

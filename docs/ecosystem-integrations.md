@@ -299,7 +299,7 @@ decides the tenant. The importer sends `--tenant` (or `PROBECTL_TENANT`) as the
 `X-Probectl-Tenant` header, but with a bearer token that header is only an
 assertion: if it differs from the token's tenant, the control plane rejects the
 request as an invalid token (`401`)
-([`auth.go`](../internal/control/auth.go) lines 516 to 526). Set the header to
+([`auth.go`](../internal/control/auth.go) lines 521 to 531). Set the header to
 the token's own tenant. A `tenant_id` field inside the file is ignored, and the
 control plane forces the tenant again when it decodes the write
 ([`cmd/probectl-cloud-metrics/main.go`](../cmd/probectl-cloud-metrics/main.go),

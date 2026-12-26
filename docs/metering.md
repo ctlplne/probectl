@@ -48,7 +48,7 @@ A **counter** only rises, so a period's value is the sum. A **gauge** is a level
 | `flow_events` | counter | count | A flow batch lands in the flow store, by the number of flows in it. A dead-lettered batch does not count ([`flow.go:370-382`](../internal/pipeline/flow.go)). |
 | `ai_calls` | counter | count | An AI answer passes validation, analysis, and its required audit append, immediately before the successful response is written ([`ai.go`](../internal/control/ai.go)). Rejected questions and failed analysis do not count, and a repeat with the same [`Idempotency-Key`](ai-rca.md#audit-limits-and-persistence) counts once. |
 
-Fairness uses some of the same names (`results_ingested`, `ingest_bytes`, `flow_events`) for its admission buckets. It also bounds `device_metrics` and `ndr_flow_events`, which are processing meters and not billing meters ([`fairness.go:65-84`](../internal/fairness/fairness.go)). Fairness owns throttling: see [Tenant fairness](fairness.md).
+Fairness uses some of the same names (`results_ingested`, `ingest_bytes`, `flow_events`) for its admission buckets. It also bounds `device_metrics` and `ndr_flow_events`, which are processing meters and not billing meters ([`fairness.go:65-87`](../internal/fairness/fairness.go)). Fairness owns throttling: see [Tenant fairness](fairness.md).
 
 There is no second metering pipeline. The counters ride on the tenant-tagged streams that already flow, and the call sites call `usage.RecordEvent` with a stable source identity.
 
@@ -172,7 +172,7 @@ A quota gates creation of control-plane resources and nothing else. `AllowCreate
 
 | Creation path | Refusal |
 | --- | --- |
-| Create a test, `POST /v1/tests` ([`v1.go:653-671`](../internal/control/v1.go)) | `403` with code `quota_exceeded` |
+| Create a test, `POST /v1/tests` ([`v1.go:665-683`](../internal/control/v1.go)) | `403` with code `quota_exceeded` |
 | Register a new agent over [gRPC](glossary.md#grpc) ([`service.go:253-262`](../internal/agenttransport/service.go)) | gRPC `ResourceExhausted` |
 | Register a bus collector, `POST /v1/collectors/register` ([`enroll.go:702-856`](../internal/enroll/enroll.go), [`enrollapi.go`](../internal/control/enrollapi.go) `handleRegisterCollector`) | `403` with code `quota_exceeded` |
 

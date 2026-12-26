@@ -160,7 +160,7 @@ The route table is [`v1.go:231-232`](../internal/control/v1.go), and the contrac
 
 ### Audit
 
-Each successful authoring call writes an `ai.author` audit event holding the proposed type and target, not the prompt ([`authoring.go:74-80`](../internal/control/authoring.go)). The event goes into the tenant's tamper-evident audit stream, and the route audit policy marks it a sensitive read ([`audit_policy.go:226`](../internal/control/audit_policy.go), [`audit_policy.go:597`](../internal/control/audit_policy.go)). Discovery is recorded as an operational route ([`audit_policy.go:238`](../internal/control/audit_policy.go), [`audit_policy.go:598`](../internal/control/audit_policy.go)). The write happens only when the control plane has a database pool ([`authoring.go:74`](../internal/control/authoring.go)). If the write fails, the control plane logs a warning and still returns the proposal ([`authoring.go:77-79`](../internal/control/authoring.go)).
+Each successful authoring call writes an `ai.author` audit event holding the proposed type and target, not the prompt ([`authoring.go:74-80`](../internal/control/authoring.go)). The event goes into the tenant's tamper-evident audit stream, and the route audit policy marks it a sensitive read ([`audit_policy.go:229`](../internal/control/audit_policy.go), [`audit_policy.go:600`](../internal/control/audit_policy.go)). Discovery is recorded as an operational route ([`audit_policy.go:241`](../internal/control/audit_policy.go), [`audit_policy.go:601`](../internal/control/audit_policy.go)). The write happens only when the control plane has a database pool ([`authoring.go:74`](../internal/control/authoring.go)). If the write fails, the control plane logs a warning and still returns the proposal ([`authoring.go:77-79`](../internal/control/authoring.go)).
 
 ### Surfaces
 
@@ -177,7 +177,7 @@ A proposal can name a private or loopback address. Creating a test against one n
 2. The operator ticks the checkbox for that one proposal, which the page shows when the target looks like an address inside a network. It starts unticked, the button stays off until then, and the page deletes any `allow_private_targets` the proposal carried ([`AuthoringPanel.tsx:76-80`](../web/src/routes/AuthoringPanel.tsx)).
 3. The receiving agent sets `test_sync.allow_private_targets: true` ([`config.go:99-102`](../internal/agent/config.go)).
 
-The control plane enforces the permission again when the test is created (`guardAllowPrivate`, [`v1.go:691`](../internal/control/v1.go), called at [`v1.go:590`](../internal/control/v1.go) and [`v1.go:655`](../internal/control/v1.go)).
+The control plane enforces the permission again when the test is created (`guardAllowPrivate`, [`v1.go:703`](../internal/control/v1.go), called at [`v1.go:590`](../internal/control/v1.go) and [`v1.go:667`](../internal/control/v1.go)).
 
 ## Worked example
 

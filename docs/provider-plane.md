@@ -20,7 +20,7 @@ lists `provider_plane` and `metering` under the MSP tier only
 `if lic.Has(license.FeatureProviderPlane)`
 ([`ee_attach.go`](../cmd/probectl-control/ee_attach.go), line 271). Without it,
 every `/provider/` path answers a plain `404`, the same as any unknown path
-([`server.go`](../internal/control/server.go), lines 806-817). The feature is
+([`server.go`](../internal/control/server.go), lines 808-819). The feature is
 hidden, not locked. [Editions](editions.md) is the home for tiers and license
 states.
 
@@ -158,7 +158,7 @@ export directory are defined in [Audit](audit.md#encrypted-incident-response-att
 A siloed tenant's schema mirrors this: the provider holds no grant on its
 `audit_events`, and `SELECT, INSERT, DELETE` on `audit_subject_erasures` and
 `SELECT, INSERT` on `ir_attribution_records`
-([`planner.go`](../ee/silo/planner.go), lines 486-520).
+([`planner.go`](../ee/silo/planner.go), lines 490-524).
 
 The role may also `EXECUTE` these functions, which run with their owner's
 rights, take the tenant or target as an argument, and enforce their own

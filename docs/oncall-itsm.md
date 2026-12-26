@@ -135,7 +135,7 @@ An on-call engineer closes the ServiceNow ticket. probectl resolves the incident
 
 A **webhook** is an HTTP POST another system makes to you when something happens. Anyone who can reach the URL can attempt one, so probectl authenticates each delivery and does not use a session.
 
-`POST /ingest/itsm/{provider}/{id}` is mounted off `/v1`, like the change webhook ([`server.go:748-751`](../internal/control/server.go)). The served OpenAPI document declares two security schemes for it: a signature header or a token header. Session cookies and API bearer tokens do not authenticate it ([`openapi.json`](../internal/control/openapi.json), checked by [`openapi_itsm_test.go:11-62`](../internal/control/openapi_itsm_test.go)). The generated SDK (software development kit) method `IngestItsmStatus` takes only the provider, the ID and a body ([`sdk.gen.go:6379-6383`](../pkg/sdk/sdk.gen.go)), so a caller must add the webhook header itself. Its normal bearer token does not replace it.
+`POST /ingest/itsm/{provider}/{id}` is mounted off `/v1`, like the change webhook ([`server.go:750-753`](../internal/control/server.go)). The served OpenAPI document declares two security schemes for it: a signature header or a token header. Session cookies and API bearer tokens do not authenticate it ([`openapi.json`](../internal/control/openapi.json), checked by [`openapi_itsm_test.go:11-62`](../internal/control/openapi_itsm_test.go)). The generated SDK (software development kit) method `IngestItsmStatus` takes only the provider, the ID and a body ([`sdk.gen.go:6379-6383`](../pkg/sdk/sdk.gen.go)), so a caller must add the webhook header itself. Its normal bearer token does not replace it.
 
 Send one of:
 
@@ -205,7 +205,7 @@ The body has these fields ([`psa.go:29-47`](../internal/notify/psa.go)):
 
 The body holds **no** raw tenant ID, target, incident title, signal payload or credential ([`psa.go:49-51`](../internal/notify/psa.go), checked by `TestPSALifecycleContractIsSignedRedactedAndStable` at [`notify_test.go:476`](../internal/notify/notify_test.go)). The empty-secret case is refused before any request ([`psa.go:85-87`](../internal/notify/psa.go)).
 
-New correlated signals emit idempotent `update` transitions. An explicit `incident.write` resolve emits `resolve`. Setting the incident back to `open` emits `reopen` and is audited as `incident.reopen` ([`incidents.go:705-711`](../internal/control/incidents.go), [`audit_policy.go:390`](../internal/control/audit_policy.go)).
+New correlated signals emit idempotent `update` transitions. An explicit `incident.write` resolve emits `resolve`. Setting the incident back to `open` emits `reopen` and is audited as `incident.reopen` ([`incidents.go:705-711`](../internal/control/incidents.go), [`audit_policy.go:393`](../internal/control/audit_policy.go)).
 
 [Provider-plane](glossary.md#provider-plane) operators have no implicit write path into a tenant. Before they act as an authorized tenant principal they need the tenant-consented, time-bounded [break-glass](glossary.md#break-glass) flow ([`guardrails.md`](guardrails.md) G7-1, [Provider plane](provider-plane.md)).
 

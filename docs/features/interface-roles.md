@@ -218,14 +218,14 @@ lock in the same transaction
 When the deployment requires multi-factor authentication ([MFA](../glossary.md#mfa))
 (`PROBECTL_REQUIRE_MFA`, see [Configuration](../configuration.md)), a
 single-factor session gets 403 on **every** one of these routes, reads
-included ([`auth.go:673-675`](../../internal/control/auth.go),
+included ([`auth.go:678-680`](../../internal/control/auth.go),
 [`interface_role_api.go:64-66`](../../internal/control/interface_role_api.go)).
 
 A mutation and its tenant audit entry commit in one transaction
 ([`interface_role_api.go:165-174`, `:239-241`](../../internal/control/interface_role_api.go)).
 The audit actions are `interface.role.policy.updated`,
 `interface.role.override.updated` and `interface.role.override.reset`
-([`audit_policy.go:246-249`](../../internal/control/audit_policy.go)). The
+([`audit_policy.go:249-252`](../../internal/control/audit_policy.go)). The
 policy entry records the context, revision and the three counts, not the
 patterns or ASNs. The override entry records the interface, revision and role.
 
@@ -239,13 +239,13 @@ patterns or ASNs. The override entry records the interface, revision and role.
 | 404 | The context or interface does not exist in this tenant. |
 | 409 | Stale `expected_id` or `expected_revision`. |
 | 413 | The request body is larger than the allowed size ([Limits](#limits)). |
-| 415 | The `Content-Type` is `text/plain`, `application/x-www-form-urlencoded` or `multipart/form-data`. A missing or any other type is read as JSON. The guard stops a web page from driving a cookie-authenticated JSON write across sites, because an HTML form can send those three types without a browser preflight check ([`body.go:22-43`](../../internal/httpbody/body.go), [`v1.go:971-973`](../../internal/control/v1.go)). |
+| 415 | The `Content-Type` is `text/plain`, `application/x-www-form-urlencoded` or `multipart/form-data`. A missing or any other type is read as JSON. The guard stops a web page from driving a cookie-authenticated JSON write across sites, because an HTML form can send those three types without a browser preflight check ([`body.go:22-43`](../../internal/httpbody/body.go), [`v1.go:988-990`](../../internal/control/v1.go)). |
 | 429 | The complete policy or response does not fit the operation budget, or the tenant's query concurrency or budget is used up. |
 | 503 | The store is unavailable, the operation exceeded its time budget, or the explain inputs changed or expired while computing (retry). |
 
 Mapping: [`interface_role_api.go:246-262`](../../internal/control/interface_role_api.go),
 [`errors.go:36-62`](../../internal/control/errors.go),
-[`v1.go:968-980`](../../internal/control/v1.go),
+[`v1.go:985-997`](../../internal/control/v1.go),
 [`entityapi_admin.go:216-217`](../../internal/control/entityapi_admin.go). The
 OpenAPI documents 413 and 415 only for the JSON body methods (`PUT` and
 `DELETE`); a `GET` has no request body admission.

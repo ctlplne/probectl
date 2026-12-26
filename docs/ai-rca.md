@@ -697,7 +697,7 @@ persistence off there is no ledger of issued IDs, so that check does not run.
 
 - **Audit.** The two routes write the audit events `ai.ask` and `ai.feedback` to
   the tenant's tamper-evident audit log ([`audit_policy.go`](../internal/control/audit_policy.go)
-  lines 595-596; [Audit](audit.md)). The `ai.ask` record is written before the
+  lines 598-599; [Audit](audit.md)). The `ai.ask` record is written before the
   answer leaves: if it cannot be saved, the request gets `503` and no answer. The
   row stores the question after redaction and the flag
   `question_redacted` ([`ai.go`](../internal/control/ai.go) `aiAskAuditData`). The `ai.feedback` write happens in the
@@ -744,8 +744,8 @@ persistence off there is no ledger of issued IDs, so that check does not run.
 | You see | Cause | Evidence |
 | --- | --- | --- |
 | `422` validation error | Empty or over-long question, a forbidden `subject` key, or a bad `range` | [`ai.go`](../internal/control/ai.go) lines 406-423; [`errors.go`](../internal/control/errors.go) line 50 |
-| `400` | The body is not valid JSON, has an unknown field, or has trailing JSON after the object (the decode is strict) | [`v1.go`](../internal/control/v1.go) lines 973-978; [`body.go`](../internal/httpbody/body.go) lines 111-137 |
-| `413` | The request body is over the size cap | [`v1.go`](../internal/control/v1.go) lines 975-977; [`body.go`](../internal/httpbody/body.go) lines 111-137 |
+| `400` | The body is not valid JSON, has an unknown field, or has trailing JSON after the object (the decode is strict) | [`v1.go`](../internal/control/v1.go) lines 990-995; [`body.go`](../internal/httpbody/body.go) lines 111-137 |
+| `413` | The request body is over the size cap | [`v1.go`](../internal/control/v1.go) lines 992-994; [`body.go`](../internal/httpbody/body.go) lines 111-137 |
 | `401` | No authenticated principal or no tenant | [`ai.go`](../internal/control/ai.go) lines 392-403 |
 | `403`, "remote AI model egress is disabled for this tenant" | A remote model is configured and the tenant has not consented | [`ai.go`](../internal/control/ai.go) lines 454-457 |
 | `429` with `Retry-After: 1` | The process-wide concurrency cap, or the tenant fairness gate | [`ai.go`](../internal/control/ai.go) lines 458-463 |

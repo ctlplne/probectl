@@ -304,7 +304,7 @@ erase does.
   directory resolves the subject to) are appended inside the same tenant
   transaction as the classified Postgres deletions, so a failed marker rolls
   that whole transaction back
-  ([`subject.go`](../internal/tenantlife/subject.go) lines 1417-1432). The
+  ([`subject.go`](../internal/tenantlife/subject.go) lines 1427-1446). The
   [offboarding runbook](runbooks/tenant-offboarding.md#1a-subject-export--erasure-data-subject-request)
   describes the projection.
 - **A tenant erase deletes the tenant's whole audit stream.**
@@ -364,15 +364,15 @@ identifier inside one tenant. The report lists every plane with its status.
 | `projected` | An append-only plane, the audit stream, that keeps its rows and projects the subject as erased |
 | `not_deployed` | The plane does not exist in this deployment |
 | `not_capable` | The plane is deployed but cannot delete one subject locally: a remote metric store, and an eBPF, topology or endpoint backend without the hook. The note names the age-out or delete-series basis |
-| `failed` | The delete returned an error, or the flow or OTLP store is deployed without a subject-delete hook ([`subject.go`](../internal/tenantlife/subject.go) lines 1108-1142) |
+| `failed` | The delete returned an error, or the flow or OTLP store is deployed without a subject-delete hook ([`subject.go`](../internal/tenantlife/subject.go) lines 1118-1152) |
 
 The report is `complete: true` only when every plane is `deleted`,
 `covered_by_parent`, `retained_encrypted_evidence`, `projected` or
 `not_deployed`, with no remaining rows (`subjectErasurePlanesComplete`,
-[`subject.go`](../internal/tenantlife/subject.go) lines 1235-1257). A deployed
+[`subject.go`](../internal/tenantlife/subject.go) lines 1245-1267). A deployed
 `not_capable` plane keeps it `complete: false`. The engine still hashes the
 report and appends it to the provider audit stream as
-`privacy.subject_erase` (lines 1221-1231). The
+`privacy.subject_erase` (lines 1231-1241). The
 [runbook](runbooks/tenant-offboarding.md#1a-subject-export--erasure-data-subject-request)
 has the request and the CLI.
 
@@ -388,14 +388,14 @@ error. An error after output starts aborts the handler with
 `http.ErrAbortHandler`, so the client sees a broken transfer
 ([`lifecycle_export_http.go`](../internal/control/lifecycle_export_http.go)
 lines 19-47). The audit event for an export is appended after the archive is
-complete (`subject.go` lines 664-680, `export.go` lines 290-295), so a failed
+complete (`subject.go` lines 674-690, `export.go` lines 290-295), so a failed
 audit append also breaks a download whose gzip stream decodes. The handler aborts with `http.ErrAbortHandler`; Go's HTTP server then closes the connection on HTTP/1 and resets the stream on HTTP/2 *(upstream Go behaviour, not tested in this repo)*. Discard an
 interrupted download and retry once the cause is fixed. The export has no history-size cap: the audit part reads page after page until the stream is empty (`export.go` lines 405-440), so a large tenant produces a large archive.
 
 An unreadable tenant governance policy has two outcomes. A tenant export
 falls back to the default personal-data redaction and forces it on
 (`export.go` lines 107-117). A subject export refuses and writes nothing
-(`subject.go` lines 612-615; test
+(`subject.go` lines 622-625; test
 `TestSubjectExportGovernanceFailureNeverEmitsData`).
 
 ## Configuration keys

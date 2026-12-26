@@ -189,7 +189,7 @@ rejects a negative value, drops its cached policy so the next admission uses the
 new one, and writes a provider audit event. You see the policy echoed back. In the
 read view, each tenant's `ingest` map carries `admitted_calls`, `admitted_units`,
 `shed_calls` and `shed_units` per meter
-([`fairness.go`](../../internal/fairness/fairness.go) lines 210 to 229). Rising
+([`fairness.go`](../../internal/fairness/fairness.go) lines 213 to 232). Rising
 shed counters mean the tenant exceeded its rate. We recommend alerting on them.
 
 ## Step 4: set the customer's brand
