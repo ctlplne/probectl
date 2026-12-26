@@ -974,7 +974,8 @@ func (en *Engine) transition(key string, rule Rule, st *seriesState, s Sample, d
 		// therefore within a firing episode that already notified, so a
 		// renotify=0 ("notify once") alert is not re-sent and a renotify>0 cadence
 		// resumes from the persisted timestamp.
-		renotify := rule.RenotifySeconds > 0 &&
+		// Whoever acknowledged it is on it, and needs no reminder.
+		renotify := rule.RenotifySeconds > 0 && st.ackedBy == "" &&
 			now.Sub(st.lastNotified) >= time.Duration(rule.RenotifySeconds)*time.Second
 		if st.lastNotified.IsZero() || renotify {
 			st.lastNotified = now

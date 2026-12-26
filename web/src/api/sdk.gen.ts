@@ -3785,6 +3785,7 @@ export interface Incident {
   signals_truncated?: boolean
   started_at?: string
   status?: "open" | "resolved"
+  taken?: IncidentTaken
   target?: string
   tenant_id?: string
   title?: string
@@ -4120,6 +4121,7 @@ export interface IncidentJournalCitationRequest {
 }
 
 export interface IncidentJournalEntry {
+  author?: string
   body: string
   citation?: IncidentJournalCitation | null
   created_at: string
@@ -4145,7 +4147,9 @@ export interface IncidentList {
 }
 
 export interface IncidentPatch {
-  status: "resolved" | "open"
+  status?: "resolved" | "open"
+  taken?: boolean
+  taken_from?: string
 }
 
 export interface IncidentShareArtifact {
@@ -4171,6 +4175,12 @@ export interface IncidentShareRequest {
 export interface IncidentShareSelection {
   id: string
   kind: "evidence" | "entity"
+}
+
+export interface IncidentTaken {
+  at: string
+  by: string
+  user_id: string
 }
 
 export interface IncidentVerdictCitation {

@@ -303,3 +303,9 @@ func (Users) updateStatus(ctx context.Context, s tenancy.Scope, id, status strin
 	}
 	return &u, nil
 }
+
+// Names returns what each of these people is called: their name, or their address. Somebody who is gone, or is not this
+// tenant's, is left out.
+func (Users) Names(ctx context.Context, s tenancy.Scope, ids []string) (map[string]string, error) {
+	return namesByID(ctx, s, `SELECT id::text, COALESCE(NULLIF(display_name, ''), email) FROM users WHERE id::text = ANY($1)`, ids)
+}

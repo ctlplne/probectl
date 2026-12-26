@@ -85,6 +85,8 @@ export interface Incident {
   resolved_at?: string
   /** Since when everything in an open incident is over. */
   recovered_at?: string
+  /** Who is on it, and since when. Absent while nobody is. */
+  taken?: { user_id: string; by: string; at: string }
   /** How it ended: by a person, because every alert is over, or because nothing new came. */
   resolution?: 'person' | 'alerts_over' | 'quiet'
   signal_count: number
@@ -230,6 +232,8 @@ export interface IncidentJournalEntry {
   body: string
   citation?: IncidentJournalCitation
   created_by: string
+  /** The name of who wrote it, or their address if they have none. */
+  author?: string
   created_at: string
   expires_at: string
 }
@@ -252,6 +256,7 @@ export function useIncidents(enabled = true, identity?: string) {
     queryKey: identity ? ['incidents', identity] : ['incidents'],
     enabled,
     queryFn: () => apiFetch<{ items: Incident[] }>('/incidents').then((r) => r.items),
+    refetchInterval: 15_000, // a new one, one that is over, or a colleague who took one
   })
 }
 
@@ -271,6 +276,7 @@ export function useIncident(id: string | undefined, identity?: string) {
     queryKey: identity ? ['incident', id, identity] : ['incident', id],
     enabled: !!id,
     queryFn: () => apiFetch<Incident>(`/incidents/${encodeURIComponent(id ?? '')}`),
+    refetchInterval: (query) => (query.state.data?.status === 'open' ? 15_000 : false),
     // A tenant-scoped miss is authoritative. Retrying an unavailable ID only
     // delays fail-closed URL-context invalidation.
     retry: (failureCount, error) => !isApiStatus(error, 404) && failureCount < 1,
@@ -394,39 +400,51 @@ export function useAppendIncidentJournal(id: string | undefined) {
   })
 }
 
-/** useResolveIncident marks an incident resolved. */
-export function useResolveIncident(id: string | undefined) {
+/** useChangeIncident changes the state of an incident, or who is on it. The answer has no signals: the room keeps those
+ * that it shows. */
+function useChangeIncident<T>(id: string | undefined, change: (vars: T) => object) {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: () =>
+    mutationFn: (vars: T) =>
       apiFetch<Incident>(`/incidents/${encodeURIComponent(id ?? '')}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'resolved' }),
+        body: JSON.stringify(change(vars)),
       }),
-    onSuccess: (inc) => {
-      qc.setQueryData(['incident', id], inc)
+    onSuccess: (inc) =>
+      qc.setQueryData<Incident>(['incident', id], (shown) => ({
+        ...inc,
+        signals: inc.signals ?? shown?.signals,
+        signals_truncated: inc.signals_truncated ?? shown?.signals_truncated,
+        signals_limit: inc.signals_limit ?? shown?.signals_limit,
+        correlation_overrides: inc.correlation_overrides ?? shown?.correlation_overrides,
+      })),
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: ['incident', id] })
       void qc.invalidateQueries({ queryKey: ['incidents'] })
+      void qc.invalidateQueries({ queryKey: ['alerts'] })
     },
   })
+}
+
+/** useResolveIncident marks an incident resolved. */
+export function useResolveIncident(id: string | undefined) {
+  return useChangeIncident<void>(id, () => ({ status: 'resolved' }))
 }
 
 /** useReopenIncident explicitly reverses a resolved state; the server audits
  * the in-tenant incident.write principal and mirrors the PSA reopen event. */
 export function useReopenIncident(id: string | undefined) {
-  const qc = useQueryClient()
-  return useMutation({
-    mutationFn: () =>
-      apiFetch<Incident>(`/incidents/${encodeURIComponent(id ?? '')}`, {
-        method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ status: 'open' }),
-      }),
-    onSuccess: (inc) => {
-      qc.setQueryData(['incident', id], inc)
-      void qc.invalidateQueries({ queryKey: ['incidents'] })
-    },
-  })
+  return useChangeIncident<void>(id, () => ({ status: 'open' }))
+}
+
+/** useTakeIncident says that the caller is on an incident and on its alerts, or gives it back. `from` is who has it on
+ * this page: if a colleague was faster, the server refuses and names them. */
+export function useTakeIncident(id: string | undefined) {
+  return useChangeIncident<{ taken: boolean; from?: string }>(id, ({ taken, from }) => ({
+    taken,
+    ...(from ? { taken_from: from } : {}),
+  }))
 }
 
 export function useCreateIncidentCorrelationOverride(id: string | undefined) {

@@ -215,6 +215,13 @@ func (s Signal) validateCorrelationKey() error {
 		ErrNoCorrelationKey, s.Plane, s.Kind)
 }
 
+// Taken is who has an incident, and since when.
+type Taken struct {
+	UserID string    `json:"user_id"`
+	By     string    `json:"by"` // their name, or their address if they have none
+	At     time.Time `json:"at"`
+}
+
 // Incident groups related signals. Signals is its timeline (populated on read).
 type Incident struct {
 	ID         string     `json:"id"`
@@ -232,6 +239,10 @@ type Incident struct {
 	// because what failed may fail again.
 	RecoveredAt *time.Time `json:"recovered_at,omitempty"`
 	SignalCount int        `json:"signal_count"`
+	// Taken says who is on it. A handler for people of the tenant fills it in from TakenBy, and nothing else does.
+	Taken   *Taken     `json:"taken,omitempty"`
+	TakenBy string     `json:"-"`
+	TakenAt *time.Time `json:"-"`
 	// Cause is what the signals have in common, if that is not their target.
 	Cause                   *CommonCause `json:"cause,omitempty"`
 	IdentityContextID       string       `json:"-"`

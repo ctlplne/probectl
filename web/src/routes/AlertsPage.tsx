@@ -4,7 +4,7 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
-import { useEffect, useId, useMemo, useState, type FormEvent } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import styles from './alerts.module.css'
 import { Page } from './RoutePage'
@@ -26,6 +26,7 @@ import {
   type Column,
 } from '../components'
 import { severityTone } from '../api/incidents'
+import { isApiStatus } from '../api/client'
 import {
   alertStateOf,
   useActiveAlerts,
@@ -867,8 +868,16 @@ export function AlertsPage() {
     ack.mutate(
       { fingerprint: a.fingerprint },
       {
-        onSuccess: () => push({ tone: 'success', title: 'Acknowledged', message: a.rule_name }),
-        onError: (e) => push({ tone: 'danger', title: 'That did not work', message: e.message }),
+        onSuccess: () =>
+          push({
+            tone: 'success',
+            title: 'You are on it',
+            message: `${a.rule_name} sends no more reminders. Its end is told.`,
+          }),
+        onError: (e) =>
+          isApiStatus(e, 404)
+            ? push({ tone: 'success', title: 'It is over already', message: a.rule_name })
+            : push({ tone: 'danger', title: 'That did not work', message: e.message }),
       },
     )
   const mute = (a: ActiveAlert, minutes: number) =>
@@ -886,6 +895,24 @@ export function AlertsPage() {
       },
     )
 
+  // An alert that ends while one looks at it, or reaches for its menu, does not just vanish.
+  const watched = useRef<{ tenant: string; alerts?: ActiveAlert[] }>({ tenant: tenant.id })
+  useEffect(() => {
+    const before = watched.current
+    const now = active.data?.evaluator_running ? activeItems : undefined
+    watched.current = { tenant: tenant.id, alerts: now }
+    if (!now || before.tenant !== tenant.id) return
+    const over = (before.alerts ?? []).filter(
+      (was) => !now.some((a) => a.evaluation_fingerprint === was.evaluation_fingerprint),
+    )
+    if (over.length === 0) return
+    push({
+      tone: 'success',
+      title: over.length === 1 ? 'An alert is over' : `${over.length} alerts are over`,
+      message: [...new Set(over.map((a) => a.rule_name))].slice(0, 3).join(', '),
+    })
+  }, [active.data?.evaluator_running, activeItems, push, tenant.id])
+
   const canAsk = permissions.includes('ai.query')
   const askWhy = (a: ActiveAlert) => void navigate(askAboutAlert(a), { state: { ask: true } })
 
@@ -898,6 +925,9 @@ export function AlertsPage() {
         return (
           <span className={styles.badgeStack}>
             <Badge tone={stateTone(alertStateOf(a))}>{STATE_WORDS[alertStateOf(a)]}</Badge>
+            {a.acked_by ? (
+              <span className="text-caption text-muted-foreground">by {a.acked_by}</span>
+            ) : null}
             {activeWindows.length > 0 ? <Badge tone="info">maintenance</Badge> : null}
           </span>
         )

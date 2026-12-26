@@ -9,6 +9,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
@@ -26,7 +27,7 @@ type Incidents struct{}
 
 const incidentCols = `id::text, tenant_id::text, status, severity, title, target, prefix,
 	started_at, last_seen_at, resolved_at, resolution, signal_count,
-	entity_context_id::text, entity_id::text, identity_lookup_attempted, cause_key, cause_summary`
+	entity_context_id::text, entity_id::text, identity_lookup_attempted, cause_key, cause_summary, taken_by, taken_at`
 
 // incidentColsOf names the same columns of one table in a join.
 func incidentColsOf(table string) string {
@@ -48,7 +49,7 @@ func scanIncident(row interface{ Scan(...any) error }, inc *incident.Incident) e
 	var causeKey, causeSummary string
 	if err := row.Scan(&inc.ID, &inc.TenantID, &status, &severity, &inc.Title, &inc.Target,
 		&inc.Prefix, &inc.StartedAt, &inc.LastSeenAt, &inc.ResolvedAt, &inc.Resolution, &inc.SignalCount,
-		&contextID, &entityID, &inc.IdentityLookupAttempted, &causeKey, &causeSummary); err != nil {
+		&contextID, &entityID, &inc.IdentityLookupAttempted, &causeKey, &causeSummary, &inc.TakenBy, &inc.TakenAt); err != nil {
 		return err
 	}
 	inc.Cause = incident.NewCommonCause(causeKey, causeSummary)
@@ -651,13 +652,29 @@ func (Incidents) Resolve(ctx context.Context, s tenancy.Scope, id string) (*inci
 	return &inc, nil
 }
 
+// Take gives an open incident to somebody, if it still belongs to whom the caller saw on it: two people who press at the
+// same moment are not both on it. It returns nil if somebody else was faster, and the incident as it is.
+func (Incidents) Take(ctx context.Context, s tenancy.Scope, id, userID, from string) (taken, now *incident.Incident, err error) {
+	var inc incident.Incident
+	err = scanIncident(s.Q.QueryRow(ctx, `UPDATE incidents SET taken_by = $2, taken_at = CASE WHEN $2 = '' THEN NULL ELSE now() END
+		 WHERE id = $1 AND status = 'open' AND taken_by = $3 RETURNING `+incidentCols, id, userID, from), &inc)
+	if errors.Is(err, pgx.ErrNoRows) {
+		now, err = Incidents{}.Get(ctx, s, id)
+		return nil, now, err
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	return &inc, &inc, nil
+}
+
 // Reopen marks an incident open again after an explicit human decision. It does
 // not erase history; resolved_at is cleared while the original timeline stays. It
 // then ends by itself only after something new has happened in it.
 func (Incidents) Reopen(ctx context.Context, s tenancy.Scope, id string) (*incident.Incident, error) {
 	var inc incident.Incident
 	err := scanIncident(s.Q.QueryRow(ctx,
-		`UPDATE incidents SET status = 'open', resolved_at = NULL, resolution = '', reopened_at = now()
+		`UPDATE incidents SET status = 'open', resolved_at = NULL, resolution = '', reopened_at = now(), taken_by = '', taken_at = NULL
 		 WHERE id = $1 RETURNING `+incidentCols, id), &inc)
 	if err != nil {
 		return nil, notFound("incident", err)

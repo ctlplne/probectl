@@ -157,11 +157,16 @@ func TestAcknowledgeAndErrors(t *testing.T) {
 	if a.AckedBy != "sre@acme.example" || a.AckedAt == nil {
 		t.Fatalf("ack = %+v", a)
 	}
-	// Ack does not suppress notifications (renotify still fires).
+	// Whoever is on it needs no reminder. If they give it back, the reminders go on.
 	h.now = h.now.Add(2 * time.Minute)
-	h.eval(t, rule)
-	if h.sinked != 2 {
-		t.Fatalf("ack suppressed delivery: sinked = %d", h.sinked)
+	if h.eval(t, rule); h.sinked != 1 {
+		t.Fatalf("told %d times, want once: somebody is on it", h.sinked)
+	}
+	if a, err = h.en.Acknowledge(fp, ""); err != nil || a.AckedBy != "" || a.AckedAt != nil {
+		t.Fatalf("given back = %+v, %v", a, err)
+	}
+	if h.eval(t, rule); h.sinked != 2 {
+		t.Fatalf("told %d times, want twice: nobody is on it any more", h.sinked)
 	}
 
 	// Unknown fingerprint and non-firing series fail closed.

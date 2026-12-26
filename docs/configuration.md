@@ -1443,7 +1443,7 @@ The incident correlator (`internal/incident`) groups related signals across plan
 
 - `GET /v1/incidents` lists the tenant's incidents, most recently active first.
 - `GET /v1/incidents/{id}` returns an incident with its time-ordered signal timeline.
-- `PATCH /v1/incidents/{id}` with `{"status":"resolved"}` resolves an incident.
+- `PATCH /v1/incidents/{id}` with `{"status":"resolved"}` resolves an incident, and with `{"taken":true}` says that you are [on it](incident-evidence.md#who-is-on-it).
 - `POST /v1/incidents/{id}/shares` creates an audited, redacted, cited snapshot. It also requires `ai.query`. The default seven-day expiry is capped by the tenant's `object_retention_days` policy.
 - `GET /v1/incident-shares/{id}` replays a live snapshot through the calling tenant's [RLS](glossary.md#rls) scope. `DELETE /v1/incident-shares/{id}` requires `incident.write` and revokes that tenant's live snapshot with an atomic audit event. A missing, expired, revoked or foreign ID returns the same not-found response.
 

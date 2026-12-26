@@ -26,7 +26,7 @@ func ListAlertWorkflow(ctx context.Context, s tenancy.Scope, fingerprint string,
 		   FROM (
 		     SELECT seq, actor, action, target, data, prev_hash, hash, created_at
 		       FROM audit_events
-		      WHERE action IN ('alert.silence', 'alert.acknowledge')
+		      WHERE action IN ('alert.silence', 'alert.acknowledge', 'alert.unacknowledge')
 		        AND data->>'fingerprint' = $1
 		      ORDER BY seq DESC
 		      LIMIT $2

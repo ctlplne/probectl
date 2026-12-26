@@ -15,7 +15,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/ctlplne/probectl/internal/alert"
 	"github.com/ctlplne/probectl/internal/audit"
 	"github.com/ctlplne/probectl/internal/incident"
 	"github.com/ctlplne/probectl/internal/store"
@@ -117,8 +116,7 @@ func firingAlerts(ctx context.Context, sc tenancy.Scope, now, before time.Time) 
 	}
 	active, err := (store.AlertActiveState{}).List(ctx, sc)
 	for _, a := range active {
-		signal := signalFromAlert(alert.Alert{TenantID: sc.Tenant.String(), RuleID: a.RuleID, Metric: a.Metric, Labels: a.Labels})
-		firing = append(firing, store.FiringAlert{RuleID: a.RuleID, Target: signal.Target, Agent: a.Labels["agent_id"]})
+		firing = append(firing, firingAlertOf(a))
 	}
 	return firing, true, err
 }

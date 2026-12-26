@@ -31,6 +31,7 @@ import {
   useIncident,
   useIncidentChanges,
   useResolveIncident,
+  useTakeIncident,
   useReopenIncident,
   useReverseIncidentCorrelationOverride,
   type ChangeCandidate,
@@ -174,7 +175,7 @@ export function IncidentRoom({
   sharedExpiresAt?: string
 }) {
   const { t } = useI18n()
-  const { permissions, tenant } = useAuth()
+  const { permissions, tenant, user } = useAuth()
   const [showInstant, setShowInstant] = useState(false)
   const canRunInstant = !sharedArtifactID && !incidentSnapshot && canRunInstantTest(permissions)
   const agentNames = useAgentNames(!sharedArtifactID && permissions.includes('agent.read'))
@@ -192,6 +193,7 @@ export function IncidentRoom({
   const changes = useIncidentChanges(incidentSnapshot ? undefined : incidentId)
   const resolve = useResolveIncident(incidentId)
   const reopen = useReopenIncident(incidentId)
+  const take = useTakeIncident(incidentId)
   const remediations = useRemediations(!sharedArtifactID)
   const createProposal = useCreateRemediationProposal()
   const createShare = useCreateIncidentShare(incidentId)
@@ -339,6 +341,7 @@ export function IncidentRoom({
   if ((!incidentSnapshot && incident.isError) || !inc)
     return <ErrorState description={t('incidents.errorOne')} headingLevel={2} />
   const roomIncident = inc
+  const iAmOnIt = inc.taken?.user_id === user.id
 
   const canPropose = Boolean(remediations.data)
   const remediationError = remediations.isError && !isApiStatus(remediations.error, 404)
@@ -464,6 +467,23 @@ export function IncidentRoom({
     })
   }
 
+  function takeIncident(taken: boolean) {
+    take.mutate(
+      { taken, from: roomIncident.taken?.user_id },
+      {
+        onSuccess: () =>
+          push({
+            tone: 'success',
+            title: t(taken ? 'incidents.taken.done' : 'incidents.taken.released'),
+            message: t(taken ? 'incidents.taken.doneMessage' : 'incidents.taken.releasedMessage'),
+          }),
+        // Somebody else was faster: the server says who.
+        onError: (error) =>
+          push({ tone: 'danger', title: t('incidents.taken.failed'), message: error.message }),
+      },
+    )
+  }
+
   function resolveIncident() {
     resolve.mutate(undefined, {
       onError: (error) =>
@@ -531,6 +551,21 @@ export function IncidentRoom({
                   {t('instant.run')}
                 </Button>
               ) : null}
+              {!sharedArtifactID && inc.status === 'open' && canWriteIncident ? (
+                <Button
+                  variant={inc.taken ? 'secondary' : 'primary'}
+                  onClick={() => takeIncident(!iAmOnIt)}
+                  disabled={take.isPending}
+                >
+                  {t(
+                    iAmOnIt
+                      ? 'incidents.action.release'
+                      : inc.taken
+                        ? 'incidents.action.takeOver'
+                        : 'incidents.action.take',
+                  )}
+                </Button>
+              ) : null}
               {sharedArtifactID ? null : inc.status === 'open' ? (
                 <Button
                   variant="secondary"
@@ -587,6 +622,23 @@ export function IncidentRoom({
                 <DateTime value={inc.last_seen_at} />
               </dd>
             </div>
+            {sharedArtifactID || (inc.status !== 'open' && !inc.taken) ? null : (
+              <div>
+                <dt>{t('incidents.taken.label')}</dt>
+                <dd>
+                  {!inc.taken
+                    ? t('incidents.taken.nobody')
+                    : iAmOnIt
+                      ? t('incidents.taken.you', { name: inc.taken.by })
+                      : inc.taken.by}
+                  {inc.taken ? (
+                    <span className="block text-caption text-muted-foreground">
+                      <DateTime value={inc.taken.at} />
+                    </span>
+                  ) : null}
+                </dd>
+              </div>
+            )}
           </dl>
           {inc.signals_truncated ? (
             <p className={styles.coverageWarning} role="status">

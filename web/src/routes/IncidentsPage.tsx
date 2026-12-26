@@ -21,6 +21,7 @@ import {
   type Column,
 } from '../components'
 import { type Incident, severityTone, useIncidents, useIncidentShare } from '../api/incidents'
+import { useAuth } from '../auth/useAuth'
 import { SampleTourLink } from '../demo/SampleTourLink'
 import { DateTime } from '../time/DateTime'
 import { FilterBar, SavedViews } from './listControls'
@@ -44,6 +45,7 @@ function incidentSeverityLabel(severity: string, t: TFn) {
 
 export function IncidentsPage() {
   const { t, locale } = useI18n()
+  const { user } = useAuth()
   // Deep-link support (?incident=<id>): other surfaces (threat triage S-FE3,
   // alerts) pivot straight into a specific incident's timeline.
   const [params, setParams] = useSearchParams()
@@ -240,6 +242,22 @@ export function IncidentsPage() {
           </span>
         )
       },
+    },
+    {
+      key: 'taken',
+      header: t('incidents.taken.label'),
+      render: (r) =>
+        r.taken ? (
+          r.taken.user_id === user.id ? (
+            t('incidents.taken.you', { name: r.taken.by })
+          ) : (
+            r.taken.by
+          )
+        ) : (
+          <span className="text-muted-foreground">
+            {r.status === 'open' ? t('incidents.taken.nobody') : '—'}
+          </span>
+        ),
     },
     {
       key: 'signals',

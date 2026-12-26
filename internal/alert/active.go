@@ -129,19 +129,19 @@ func (en *Engine) Silence(fingerprint string, d time.Duration) (ActiveAlert, err
 	return en.snapshotLocked(fingerprint, st), nil
 }
 
-// Acknowledge records that `by` has seen/owns a firing series. Evaluation and
-// delivery are unchanged; the ack clears when the series resolves.
+// Acknowledge records that `by` is on a firing series, or that nobody is any more
+// if it is empty. Evaluation goes on; the alert is not repeated while somebody is on
+// it, and its end is told. The ack clears when the series resolves.
 func (en *Engine) Acknowledge(fingerprint, by string) (ActiveAlert, error) {
-	if by == "" {
-		by = "unknown"
-	}
 	en.mu.Lock()
 	defer en.mu.Unlock()
 	st, ok := en.states[fingerprint]
 	if !ok || !st.active() {
 		return ActiveAlert{}, ErrNotActive
 	}
-	st.ackedBy = by
-	st.ackedAt = en.clock()
+	st.ackedBy, st.ackedAt = by, time.Time{}
+	if by != "" {
+		st.ackedAt = en.clock()
+	}
 	return en.snapshotLocked(fingerprint, st), nil
 }

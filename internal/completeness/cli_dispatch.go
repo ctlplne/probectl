@@ -244,7 +244,7 @@ const runRawOperationWithStdinSpine = `{
 	}
 	fs := flag.NewFlagSet(op.Method+" "+op.Path, flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	bodyRaw := fs.String("body", "", "JSON request body")
+	bodyRaw := fs.String("body", op.Sends, "JSON request body")
 	bodyFile := fs.String("body-file", "", "JSON request body path; - reads stdin (sensitive bodies require a 0600 file or stdin)")
 	var brandRevisionValue string
 	if op.BrandRevision && op.Method == http.MethodPut {

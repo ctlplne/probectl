@@ -61,8 +61,22 @@ type incidentJournalEntryResponse struct {
 	Body       string                   `json:"body"`
 	Citation   *incidentJournalCitation `json:"citation,omitempty"`
 	CreatedBy  string                   `json:"created_by"`
+	Author     string                   `json:"author,omitempty"` // their name, or their address if they have none
 	CreatedAt  time.Time                `json:"created_at"`
 	ExpiresAt  time.Time                `json:"expires_at"`
+}
+
+// nameAuthors says who wrote the entries. A note was signed with 36 characters that nobody can read.
+func nameAuthors(ctx context.Context, sc tenancy.Scope, entries []incidentJournalEntryResponse) error {
+	ids := make([]string, len(entries))
+	for i, entry := range entries {
+		ids[i] = entry.CreatedBy
+	}
+	names, err := (store.Users{}).Names(ctx, sc, ids)
+	for i := range entries {
+		entries[i].Author = names[entries[i].CreatedBy]
+	}
+	return err
 }
 
 func (s *Server) handleListIncidentJournal(w http.ResponseWriter, r *http.Request) error {
@@ -89,7 +103,7 @@ func (s *Server) handleListIncidentJournal(w http.ResponseWriter, r *http.Reques
 			}
 			items = append(items, response)
 		}
-		return nil
+		return nameAuthors(ctx, sc, items)
 	}); err != nil {
 		return err
 	}
@@ -151,7 +165,11 @@ func (s *Server) handleAppendIncidentJournal(w http.ResponseWriter, r *http.Requ
 		if _, pruneErr := (store.IncidentJournals{}).Prune(ctx, sc); pruneErr != nil {
 			s.log.Warn("incident journal prune failed", "tenant_id", p.TenantID, "error", pruneErr)
 		}
-		response = journalEntryResponse(*created, citation)
+		entries := []incidentJournalEntryResponse{journalEntryResponse(*created, citation)}
+		if err := nameAuthors(ctx, sc, entries); err != nil {
+			return err
+		}
+		response = entries[0]
 		return s.recordAudit(ctx, sc, r, "incident.journal_append", entryID, map[string]any{
 			"incident_id": incidentID,
 			"kind":        req.Kind,

@@ -694,9 +694,11 @@ export function useAckAlert() {
         '/alerts/active/ack',
         jsonInit('POST', { fingerprint, reason }),
       ),
-    onSuccess: () => {
+    // Also after a refusal: the alert may be over, and then it has to go.
+    onSettled: () => {
       void qc.invalidateQueries({ queryKey: ['alerts', 'active'] })
       void qc.invalidateQueries({ queryKey: ['alerts', 'workflow'] })
+      void qc.invalidateQueries({ queryKey: ['incidents'] }) // whoever is on an alert has its incident
     },
   })
 }

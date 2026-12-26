@@ -697,6 +697,9 @@ func (s *Server) handleListIncidents(w http.ResponseWriter, r *http.Request) err
 		if e != nil {
 			return e
 		}
+		if e := whoHasThem(ctx, sc, pointersTo(incs)...); e != nil {
+			return e
+		}
 		return inTime(ctx, sc, pointersTo(incs)...)
 	}); err != nil {
 		return err
@@ -722,6 +725,9 @@ func (s *Server) handleGetIncident(w http.ResponseWriter, r *http.Request) error
 		if e != nil {
 			return e
 		}
+		if e := whoHasThem(ctx, sc, inc); e != nil {
+			return e
+		}
 		return inTime(ctx, sc, inc)
 	}); err != nil {
 		return err
@@ -732,6 +738,9 @@ func (s *Server) handleGetIncident(w http.ResponseWriter, r *http.Request) error
 
 type incidentPatch struct {
 	Status string `json:"status"`
+	// Taken says that the caller is on it, or gives it back. From is who has it as the caller saw it.
+	Taken *bool  `json:"taken"`
+	From  string `json:"taken_from"`
 }
 
 func (s *Server) handlePatchIncident(w http.ResponseWriter, r *http.Request) error {
@@ -739,6 +748,12 @@ func (s *Server) handlePatchIncident(w http.ResponseWriter, r *http.Request) err
 	var req incidentPatch
 	if err := decodeJSON(r, &req); err != nil {
 		return err
+	}
+	if req.Taken != nil {
+		if req.Status != "" {
+			return apierror.Validation("send status and taken one after the other")
+		}
+		return s.takeIncident(w, r, id, req)
 	}
 	if req.Status != string(incident.StatusResolved) && req.Status != string(incident.StatusOpen) {
 		return apierror.Validation("status must be \"resolved\" or \"open\"")

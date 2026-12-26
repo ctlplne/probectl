@@ -3956,6 +3956,7 @@ type Incident struct {
 	SignalsTruncated     *bool                         `json:"signals_truncated,omitempty"`
 	StartedAt            string                        `json:"started_at,omitempty"`
 	Status               string                        `json:"status,omitempty"`
+	Taken                IncidentTaken                 `json:"taken,omitzero"`
 	Target               string                        `json:"target,omitempty"`
 	TenantId             string                        `json:"tenant_id,omitempty"`
 	Title                string                        `json:"title,omitempty"`
@@ -4298,6 +4299,7 @@ type IncidentJournalCitationRequest struct {
 }
 
 type IncidentJournalEntry struct {
+	Author     string                   `json:"author,omitempty"`
 	Body       string                   `json:"body"`
 	Citation   *IncidentJournalCitation `json:"citation,omitempty"`
 	CreatedAt  string                   `json:"created_at"`
@@ -4322,8 +4324,11 @@ type IncidentList struct {
 	Truncated          *bool      `json:"truncated,omitempty"`
 }
 
+// Either status, or taken with taken_from.
 type IncidentPatch struct {
-	Status string `json:"status"`
+	Status    string `json:"status,omitempty"`
+	Taken     *bool  `json:"taken,omitempty"`
+	TakenFrom string `json:"taken_from,omitempty"`
 }
 
 type IncidentShareArtifact struct {
@@ -4349,6 +4354,13 @@ type IncidentShareRequest struct {
 type IncidentShareSelection struct {
 	Id   string `json:"id"`
 	Kind string `json:"kind"`
+}
+
+// Who is on an incident, and since when. Absent while nobody is.
+type IncidentTaken struct {
+	At     string `json:"at"`
+	By     string `json:"by"`
+	UserId string `json:"user_id"`
 }
 
 type IncidentVerdictCitation struct {
@@ -11762,7 +11774,7 @@ func (c *Client) GetIncident(ctx context.Context, req GetIncidentRequest) (*Inci
 	return &out, nil
 }
 
-// Resolve or explicitly reopen an incident
+// Resolve or reopen an incident, take it, or give it back
 type PatchIncidentRequest struct {
 	Id   string         `json:"-"`
 	Body *IncidentPatch `json:"-"`

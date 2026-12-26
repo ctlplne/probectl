@@ -189,7 +189,11 @@ export function InvestigationJournal({
                           ? t('incidents.journal.kind.checkpoint')
                           : t('incidents.journal.kind.note')}
                       </Badge>
-                      <span>{t('incidents.journal.by', { author: entry.created_by || '—' })}</span>
+                      <span>
+                        {t('incidents.journal.by', {
+                          author: entry.author || entry.created_by || '—',
+                        })}
+                      </span>
                       <DateTime value={entry.created_at} />
                     </div>
                     <p className={styles.journalBody}>{entry.body}</p>

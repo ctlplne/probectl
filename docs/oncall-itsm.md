@@ -389,6 +389,7 @@ Each page or ticket that the dispatcher opens, resolves or reopens adds a `notif
 | `notify.delivery` | a link is created or changes status | `connector:<provider>` |
 | `notify.test_delivery` | an operator sends a test, recorded before the request ([`oncallapi.go:187-194`](../internal/control/oncallapi.go)) | the calling principal |
 | `incident.resolve`, `incident.reopen` | `PATCH /v1/incidents/{id}` ([`incidents.go:697-713`](../internal/control/incidents.go)) | the calling principal |
+| `incident.take`, `incident.release` | `PATCH /v1/incidents/{id}` with `taken`, or acknowledging an alert ([`incident_taken.go`](../internal/control/incident_taken.go)) | the calling principal |
 | `incident.resolve` | an inbound webhook resolves the incident ([`control/notify.go:311-312`](../internal/control/notify.go)) | `webhook:<provider>` |
 | `incident.resolve` | status readback resolves the incident ([`control/notify.go:157-158`](../internal/control/notify.go)) | `connector:<provider>` |
 | `billing.psa.sync.requested`, `billing.psa.sync.result`, `billing.autotask.adjustment.requested`, `billing.autotask.adjustment.resolved` | PSA billing sync | `system:psa-billing` |

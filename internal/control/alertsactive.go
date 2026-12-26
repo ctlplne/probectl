@@ -133,7 +133,7 @@ func (s *Server) namedAlerts(r *http.Request, active []alert.ActiveAlert) ([]nam
 	for i, a := range active {
 		out[i].ActiveAlert = a
 		tests, agents = append(tests, a.Labels["test_id"]), append(agents, a.Labels["agent_id"])
-		firing[i] = store.FiringAlert{RuleID: a.RuleID, Target: signalFromAlert(alert.Alert{RuleID: a.RuleID, Metric: a.Metric, Labels: a.Labels}).Target, Agent: a.Labels["agent_id"]}
+		firing[i] = firingAlertOf(a)
 	}
 	var testNames, agentNames map[string]string
 	var incidents map[store.FiringAlert]string
@@ -375,64 +375,30 @@ func (s *Server) handleAckAlert(w http.ResponseWriter, r *http.Request) error {
 	if req.Fingerprint == "" {
 		return apierror.Validation("fingerprint is required")
 	}
-	by := "unknown"
-	if p := auth.PrincipalFrom(r.Context()); p != nil {
-		if p.Email != "" {
-			by = p.Email
-		} else if p.UserID != "" {
-			by = p.UserID
-		}
-	}
-	startedAt := time.Now().UTC()
-	var a alert.ActiveAlert
-	var aerr error
-	if s.pool == nil {
-		a, aerr = src.Acknowledge(req.Fingerprint, by)
-	}
-	if aerr != nil {
-		if errors.Is(aerr, alert.ErrNotActive) {
-			return apierror.NotFound("no firing alert with that fingerprint")
-		}
-		return apierror.Validation(aerr.Error())
-	}
+	by, startedAt, auditRef := auditActor(r), time.Now().UTC(), ""
 	reason := boundedAlertReason(req.Reason, "Investigation accepted")
-	auditRef := ""
-	if s.pool != nil {
-		if auErr := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
-			var err error
-			a, err = activeAlertForAction(ctx, sc, src, req.Fingerprint)
-			if err != nil {
+	var a alert.ActiveAlert
+	if s.pool == nil {
+		a, err = src.Acknowledge(req.Fingerprint, by)
+	} else {
+		p := auth.PrincipalFrom(r.Context())
+		alsoIncident := p != nil && p.UserID != "" && s.permitted(r.Context(), p, permIncidentWrite)
+		err = s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) (err error) {
+			if a, auditRef, err = s.acknowledge(ctx, sc, src, req.Fingerprint, by, by, reason, startedAt); err != nil || !alsoIncident {
 				return err
 			}
-			a.AckedBy, a.AckedAt = by, &startedAt
-			// ARCH-005: persist the ack so it survives a restart.
-			if perr := (store.AlertOps{}).Upsert(ctx, sc, store.AlertOp{
-				Fingerprint: a.Fingerprint, RuleID: a.RuleID,
-				SilencedUntil: a.SilencedUntil, AckedBy: a.AckedBy, AckedAt: a.AckedAt,
-			}); perr != nil {
-				return perr
-			}
-			ev, err := s.appendAlertActionAudit(ctx, sc, auditActor(r), "alert.acknowledge", a.RuleID,
-				map[string]any{
-					"fingerprint": a.Fingerprint, "by": by, "reason": reason,
-					"starts_at": startedAt,
-				})
-			if err == nil {
-				auditRef = alertAuditReference(ev)
-			}
-			return err
-		}); auErr != nil {
-			if errors.Is(auErr, alert.ErrNotActive) {
-				return apierror.NotFound("no firing alert with that fingerprint")
-			}
-			s.log.Warn("alert.acknowledge audit failed", "error", auErr)
-			return apierror.Unavailable("alert acknowledgement could not be audited and persisted")
-		}
-		if _, shared := src.(*persistedAlertState); !shared {
-			if _, applyErr := src.Acknowledge(req.Fingerprint, by); applyErr != nil {
-				s.log.Warn("committed alert acknowledgement awaits evaluator reconciliation", "error", applyErr)
-			}
-		}
+			return s.takeIncidentOf(ctx, sc, r, &a, p.UserID)
+		})
+	}
+	if errors.Is(err, alert.ErrNotActive) {
+		return apierror.NotFound("this alert is over: nothing is firing with that fingerprint")
+	}
+	if err != nil {
+		s.log.Warn("alert.acknowledge audit failed", "error", err)
+		return apierror.Unavailable("alert acknowledgement could not be audited and persisted")
+	}
+	if s.pool != nil {
+		s.tellEvaluator(src, req.Fingerprint, by)
 	}
 	writeJSON(w, http.StatusOK, alertActionResponse{
 		ActiveAlert: a, PersistenceRunning: s.pool != nil, OperationActor: by,
@@ -567,6 +533,9 @@ func alertWorkflowOperationFromAudit(ev audit.Event) alertWorkflowOperation {
 		if numberFromAuditData(ev.Data["duration_minutes"]) == 0 {
 			action = "unsilenced"
 		}
+	}
+	if ev.Action == "alert.unacknowledge" {
+		action = "given back"
 	}
 	return alertWorkflowOperation{
 		Action: action, Actor: ev.Actor, Reason: stringFromAuditData(ev.Data["reason"]),

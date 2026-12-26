@@ -133,8 +133,9 @@ optional `reason` ([Alerting](../alerting.md#active-alert-api) owns the reason l
 You see the updated alert plus the actor, the reason, the start time and an
 audit reference.
 
-An acknowledgement is bookkeeping: it records who owns the alert and does not
-change evaluation or delivery. To hush notifications, silence the series with
+An acknowledgement says that you are on it, on the alert and on its
+[incident](../incident-evidence.md#who-is-on-it). It sends no more reminders, and
+its end is told. To hush it although nobody is on it, silence the series with
 `probectl alert silence` instead. [Alerting](../alerting.md#semantics-the-operator-contract)
 owns the difference, the 7-day limit, and what happens to both marks on
 restart and on resolve.

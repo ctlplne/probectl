@@ -4302,7 +4302,7 @@
       "patch": {
         "x-required-permission": "incident.write",
         "operationId": "patchIncident",
-        "summary": "Resolve or explicitly reopen an incident",
+        "summary": "Resolve or reopen an incident, take it, or give it back",
         "tags": [
           "incidents"
         ],
@@ -4326,6 +4326,9 @@
                 }
               }
             }
+          },
+          "409": {
+            "$ref": "#/components/responses/ErrorResponse"
           },
           "404": {
             "$ref": "#/components/responses/ErrorResponse"
@@ -36556,6 +36559,7 @@
             "type": "string",
             "format": "date-time"
           },
+          "taken": {"$ref": "#/components/schemas/IncidentTaken"},
           "recovered_at": {
             "type": "string",
             "format": "date-time",
@@ -36974,6 +36978,7 @@
               "null"
             ]
           },
+          "author": {"type": "string", "description": "The name of who wrote it, or their address if they have none."},
           "created_by": {
             "type": "string"
           },
@@ -37178,9 +37183,7 @@
       },
       "IncidentPatch": {
         "type": "object",
-        "required": [
-          "status"
-        ],
+        "description": "Either status, or taken with taken_from.",
         "properties": {
           "status": {
             "type": "string",
@@ -37188,7 +37191,25 @@
               "resolved",
               "open"
             ]
+          },
+          "taken": {
+            "type": "boolean",
+            "description": "true: the caller is on this open incident, and everybody sees it. false: nobody is any more."
+          },
+          "taken_from": {
+            "type": "string",
+            "description": "The user_id of who has it, as the caller saw it. It is empty while nobody has it. If somebody else took it meanwhile, the answer is 409 and says who."
           }
+        }
+      },
+      "IncidentTaken": {
+        "type": "object",
+        "description": "Who is on an incident, and since when. Absent while nobody is.",
+        "required": ["user_id", "by", "at"],
+        "properties": {
+          "user_id": {"type": "string"},
+          "by": {"type": "string", "description": "Their name, or their address if they have none."},
+          "at": {"type": "string", "format": "date-time"}
         }
       },
       "Me": {

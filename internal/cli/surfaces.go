@@ -22,6 +22,8 @@ type apiOp struct {
 	ArgName          string
 	Description      string
 	BrandRevision    bool
+	// Sends is the body of a command that always says the same, so that nobody has to write it.
+	Sends string
 	// SensitiveBody marks credential-bearing requests whose JSON must never be
 	// supplied through --body (and therefore exposed in argv / shell history).
 	// These operations accept only --body-file, with "-" meaning stdin.
@@ -486,6 +488,10 @@ var surfaceCommands = map[string]surfaceCommand{
 		"get":         {Method: http.MethodGet, Path: "/v1/incidents/{id}", ArgName: "id"},
 		"ddos-report": {Method: http.MethodGet, Path: "/v1/incidents/{id}/ddos-report", ArgName: "id", ExactJSON: true, Description: "read the tenant incident report for a cited rule and fingerprint"},
 		"update":      {Method: http.MethodPatch, Path: "/v1/incidents/{id}", ArgName: "id"},
+		"take":        {Method: http.MethodPatch, Path: "/v1/incidents/{id}", ArgName: "id", Sends: `{"taken":true}`, Description: "say that you are on it; everybody sees your name. If somebody has it, take it over with --body '{\"taken\":true,\"taken_from\":\"their user_id\"}'"},
+		"release":     {Method: http.MethodPatch, Path: "/v1/incidents/{id}", ArgName: "id", Sends: `{"taken":false}`, Description: "say that you are not on it any more"},
+		"resolve":     {Method: http.MethodPatch, Path: "/v1/incidents/{id}", ArgName: "id", Sends: `{"status":"resolved"}`, Description: "close it"},
+		"reopen":      {Method: http.MethodPatch, Path: "/v1/incidents/{id}", ArgName: "id", Sends: `{"status":"open"}`, Description: "open it again"},
 		"changes": {
 			Method: http.MethodGet, Path: "/v1/incidents/{id}/changes", ArgName: "id", Columns: []string{"score", "reason", "event"},
 		},

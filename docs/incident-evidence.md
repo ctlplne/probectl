@@ -103,6 +103,20 @@ Every HTTPS result re-observes the same certificate, so an unchanged TLS finding
 
 The bus delivers events at least once, and analyzers re-run. So every signal carries a content fingerprint of its tenant, plane, kind, target, prefix, time, text and attributes, and an event already on the timeline changes nothing ([`incident.go`](../internal/incident/incident.go) lines 128-156; [`correlator.go`](../internal/incident/correlator.go) lines 761-767; [`store/incidents.go`](../internal/store/incidents.go) line 596).
 
+### Who is on it
+
+Press **I'm on it** on the page of an incident, and your colleagues see your name in the list and on the page, with the time. **Give it back** takes your name off again, and **Take it over** puts yours in place of a colleague's. If two people press at the same moment, one of them is told who was faster.
+
+You are then on all its firing alerts too, so these send no more reminders while you are at work ([Alerting](alerting.md#semantics-the-operator-contract)). It works the other way round as well: if you acknowledge an alert whose incident nobody has yet, that is yours now.
+
+```sh
+probectl incident take <incident-id>
+probectl incident release <incident-id>
+probectl incident resolve <incident-id>
+```
+
+These send `PATCH /v1/incidents/{id}` with `{"taken":true}`, `{"taken":false}` and `{"status":"resolved"}`. To take one from a colleague, name who has it: `{"taken":true,"taken_from":"<their user_id>"}`. Without that, or if somebody else took it meanwhile, the answer is `409` and says who has it. The audit trail records `incident.take` and `incident.release`, and what happened to the alerts ([`incident_taken.go`](../internal/control/incident_taken.go)). An incident that is opened again belongs to nobody.
+
 ### How an incident ends
 
 Nobody has to clean up what ended by itself. Once a minute, one control-plane replica closes the incidents in which everything is over ([`incident_endings.go`](../internal/control/incident_endings.go)):
@@ -462,7 +476,7 @@ The acceptance test `TestGoldenIntermittentISPExportIsOneTenantScopedVerifiableI
 | Route | Permission | Home section |
 | --- | --- | --- |
 | `GET /v1/incidents`, `GET /v1/incidents/{id}` | `incident.read` | [Caps](#caps) |
-| `PATCH /v1/incidents/{id}` | `incident.write` | [Tenancy](#tenancy) |
+| `PATCH /v1/incidents/{id}` | `incident.write` | [Who is on it](#who-is-on-it), [Tenancy](#tenancy) |
 | `GET`, `POST /v1/incidents/{id}/journal` | `incident.read`, `incident.write` | [The investigation journal](#the-investigation-journal) |
 | `POST /v1/incidents/{id}/shares` | `incident.read` and `ai.query` | [Shared snapshots](#shared-snapshots) |
 | `GET /v1/incident-shares/{id}` | `incident.read` | [Shared snapshots](#shared-snapshots) |

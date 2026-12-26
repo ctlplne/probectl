@@ -1364,6 +1364,20 @@ describe('alerting surface (S-FE1)', () => {
     expect(within(table).getAllByText(/^Only /)).toHaveLength(1)
   })
 
+  test('says that an alert is over when it ends under the hand of who acknowledges it', async () => {
+    const { state, fetcher } = alertsBackend()
+    vi.stubGlobal('fetch', fetcher)
+    renderApp('/alerts', { me: { permissions: ['alert.read', 'alert.write'] } })
+    const table = await screen.findByRole('table', { name: 'Active alerts' })
+    await userEvent.click(within(table).getAllByRole('button', { name: /^Actions for/ })[0])
+    // It recovers between the look and the tap.
+    state.active = []
+    await userEvent.click(within(table).getByRole('menuitem', { name: 'Acknowledge' }))
+    expect(await screen.findByText('It is over already')).toBeInTheDocument()
+    expect(await screen.findByText('2 alerts are over')).toBeInTheDocument()
+    expect(screen.queryByText('That did not work')).toBeNull()
+  })
+
   test('acknowledges one firing alert from its row, and offers it once', async () => {
     const { state, fetcher } = alertsBackend()
     vi.stubGlobal('fetch', fetcher)
