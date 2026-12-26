@@ -641,30 +641,8 @@ func (c *Config) validate() error {
 		return fmt.Errorf("config: agent.labels: %w", err)
 	}
 	c.Agent.Labels = labels
-	if err := c.Evidence.validate(); err != nil {
+	if err := c.validateEvidence(); err != nil {
 		return err
-	}
-	if c.Evidence.Enabled() && c.Agent.Labels["site"] == "" {
-		return fmt.Errorf("config: agent.labels.site is required for evidence")
-	}
-	if c.Evidence.Enabled() {
-		if err := ValidateDistinctIdentityDirs(c.Evidence.CertFile, c.TLS.CertFile); err != nil {
-			return fmt.Errorf("config: %w", err)
-		}
-	}
-	if c.Evidence.Enabled() && (c.Identity.Server == "" ||
-		(c.Identity.AutoRotate != nil && !*c.Identity.AutoRotate)) {
-		return fmt.Errorf("config: evidence requires identity.server and automatic SVID rotation")
-	}
-	if c.Evidence.Enabled() {
-		if err := ValidateEvidenceRotation(c.Identity.Server,
-			c.Evidence.CertFile, c.Evidence.KeyFile, c.Evidence.CAFile); err != nil {
-			return fmt.Errorf("config: %w", err)
-		}
-		if _, err := (entity.AliasKey{Kind: entity.AgentSiteAlias,
-			Value: c.Agent.Labels["site"]}).Normalize(); err != nil {
-			return fmt.Errorf("config: agent.labels.site cannot be canonical evidence: %w", err)
-		}
 	}
 	if c.Identity.Server != "" {
 		if _, err := enrollmentEndpoint(c.Identity.Server, "/enroll/agent/rotate", false); err != nil {
@@ -729,6 +707,29 @@ func (c *Config) validate() error {
 			return fmt.Errorf("config: canaries[%d].test_id duplicates canaries[%d]", i, previous)
 		}
 		testIDs[cc.TestID] = i
+	}
+	return nil
+}
+
+// validateEvidence checks what an agent needs that signs its evidence.
+func (c *Config) validateEvidence() error {
+	if err := c.Evidence.validate(); err != nil || !c.Evidence.Enabled() {
+		return err
+	}
+	if c.Agent.Labels["site"] == "" {
+		return fmt.Errorf("config: agent.labels.site is required for evidence")
+	}
+	if err := ValidateDistinctIdentityDirs(c.Evidence.CertFile, c.TLS.CertFile); err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
+	if c.Identity.Server == "" || c.Identity.AutoRotate != nil && !*c.Identity.AutoRotate {
+		return fmt.Errorf("config: evidence requires identity.server and automatic SVID rotation")
+	}
+	if err := ValidateEvidenceRotation(c.Identity.Server, c.Evidence.CertFile, c.Evidence.KeyFile, c.Evidence.CAFile); err != nil {
+		return fmt.Errorf("config: %w", err)
+	}
+	if _, err := (entity.AliasKey{Kind: entity.AgentSiteAlias, Value: c.Agent.Labels["site"]}).Normalize(); err != nil {
+		return fmt.Errorf("config: agent.labels.site cannot be canonical evidence: %w", err)
 	}
 	return nil
 }

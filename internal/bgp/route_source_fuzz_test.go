@@ -7,11 +7,15 @@
 package bgp
 
 import (
+	"bytes"
 	"context"
 	"encoding/hex"
 	"net/netip"
 	"reflect"
+	"slices"
+	"strings"
 	"testing"
+	"unicode"
 )
 
 // Extend existing nightly targets; do not add another job or time budget.
@@ -43,6 +47,30 @@ func addRouteSourceFuzzSeeds(f *testing.F) {
 	f.Add(mpReachValueForTest(1, []netip.Addr{netip.MustParseAddr("192.0.2.1")}, []byte{0}))
 	f.Add(mpReachValueForTest(2, []netip.Addr{netip.MustParseAddr("2001:db8::1"), netip.MustParseAddr("fe80::1")}, []byte{0}))
 	f.Add([]byte{0, 2, 1, 0})
+	named := append([]byte{3, 0, 0, 0, 0, 4}, 0, 2, 0, 7, 'e', 'd', 'g', 'e', 0x1b, '-', '1', 0, 1, 0, 3, 'F', 'R', 'R')
+	named[4] = byte(len(named))
+	f.Add(slices.Concat(named, up, endOfRIBFrameForTest(nil, nil, nil)))
+}
+
+// fuzzRouterFeed reads what one router says, message by message, as the agent beside it does.
+func fuzzRouterFeed(t *testing.T, raw []byte) {
+	t.Helper()
+	feed, stream := NewRouterFeed(), bytes.NewReader(raw)
+	for {
+		message, err := ReadBMPMessage(stream)
+		if err != nil {
+			return
+		}
+		said, err := feed.Read(t.Context(), message)
+		if err != nil && len(said) != 0 {
+			t.Fatalf("a message that cannot be read still said %+v", said)
+		}
+		for _, one := range said {
+			if strings.ContainsFunc(one.Name+one.Description, func(r rune) bool { return !unicode.IsPrint(r) }) {
+				t.Fatalf("a router got the name %q", one.Name+one.Description)
+			}
+		}
+	}
 }
 
 func fuzzRouteSourceParsers(t *testing.T, raw []byte) {
@@ -52,6 +80,7 @@ func fuzzRouteSourceParsers(t *testing.T, raw []byte) {
 	if len(raw) > bmpMaxMessageBytes {
 		return
 	}
+	fuzzRouterFeed(t, raw)
 	ctx := context.Background()
 	memory, work := int64(len(raw))*128+1024, int64(len(raw))*64+1024
 	if out, err := DecodeBMPNeighborTransition(ctx, raw, PeerMessageBudget{memory, work}); err != nil && !reflect.DeepEqual(out, BMPNeighborTransition{}) {

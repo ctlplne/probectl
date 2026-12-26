@@ -49,6 +49,15 @@
     "bgp.parseBMPRouteNextHopAFI": {
       "target": "FuzzBMPRouteMonitoring"
     },
+    "bgp.RouterFeed.Read": {
+      "target": "FuzzBMPRouteMonitoring"
+    },
+    "bgp.decodeFeedRoutes": {
+      "target": "FuzzBMPRouteMonitoring"
+    },
+    "bgp.readRouterName": {
+      "target": "FuzzBMPRouteMonitoring"
+    },
     "bgp.ParseBMPRouteViewHeader": {
       "target": "FuzzBMPRouteMonitoring"
     },

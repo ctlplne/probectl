@@ -23,6 +23,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
+
 	"github.com/ctlplne/probectl/internal/agent"
 	agentmetrics "github.com/ctlplne/probectl/internal/agent/metrics"
 	"github.com/ctlplne/probectl/internal/apierror"
@@ -256,16 +258,7 @@ func run() error {
 		}()
 		var serving atomic.Pointer[bgp.BMPListener]
 		if *agentID != "" {
-			go heartbeatLoop(ctx, bmpHeartbeatInterval, func(ctx context.Context) error {
-				return tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(*tenantID)), registryDB.Pool(), func(ctx context.Context, sc tenancy.Scope) error {
-					// DPR-093: the listener knows its own build version; the fleet view
-					// and staged rollouts read it from this heartbeat.
-					if _, err := (store.Agents{}).HeartbeatVersion(ctx, sc, *agentID, version.Get().Version); err != nil {
-						return err
-					}
-					return noteConnectedRouters(ctx, sc, serving.Load(), *tenantID)
-				})
-			}, log)
+			go heartbeatLoop(ctx, bmpHeartbeatInterval, fleetHeartbeat(registryDB.Pool(), &serving, *agentID, *tenantID), log)
 		}
 		options := []bgp.BMPOption{
 			bgp.WithBMPHandshakeTimeout(handshakeTimeout),
@@ -304,6 +297,18 @@ func run() error {
 		}
 		return listener.Serve(ctx)
 	})
+}
+
+// fleetHeartbeat tells the fleet that this listener runs, in which version (DPR-093), and which routers are connected.
+func fleetHeartbeat(pool *pgxpool.Pool, serving *atomic.Pointer[bgp.BMPListener], agentID, tenantID string) func(context.Context) error {
+	return func(ctx context.Context) error {
+		return tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(tenantID)), pool, func(ctx context.Context, sc tenancy.Scope) error {
+			if _, err := (store.Agents{}).HeartbeatVersion(ctx, sc, agentID, version.Get().Version); err != nil {
+				return err
+			}
+			return noteConnectedRouters(ctx, sc, serving.Load(), tenantID)
+		})
+	}
 }
 
 func announceBMPHeartbeat(log *slog.Logger, agentID, tenantID string) error {
