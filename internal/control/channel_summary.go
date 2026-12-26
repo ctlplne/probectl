@@ -26,8 +26,8 @@ import (
 )
 
 // A summary tells a notification channel what a day, a week or a month was like: what went
-// wrong, which tests failed, where the traffic went and which agents are missing. It goes
-// out at 8 in the morning. It is read with the rights that the person who asked for it has
+// wrong, which tests failed, how full the lines are and what they cost, whether the routers
+// answered, where the traffic went and which agents are missing. It goes out at 8 in the morning. It is read with the rights that the person who asked for it has
 // at that moment, so it never says more than that person may know.
 
 const (
@@ -41,7 +41,7 @@ const (
 
 // summaryPermissions are what a summary is read with. A section whose own permission is
 // missing is left out.
-var summaryPermissions = []string{permIncidentRead, permTestRead, permMetricsReadKey, permFlowRead, permAgentRead}
+var summaryPermissions = []string{permIncidentRead, permTestRead, permMetricsReadKey, permFlowRead, permAgentRead, permFlowAgreementsRead}
 
 const permMetricsReadKey = "metrics.read"
 
@@ -92,6 +92,13 @@ func (s *Server) networkSummary(ctx context.Context, tenant, cadence string, zon
 		"monthly": "Your network in " + from.In(zone).Format("January 2006"),
 	}[cadence]}
 	var lead []string
+	var network summaryNetwork
+	if s.mayAll(ctx, tenant, []string{permMetricsReadKey}) {
+		var err error
+		if network, err = s.readSummaryNetwork(ctx, tenant, to); err != nil {
+			return m, err
+		}
+	}
 	sections := []struct {
 		permissions []string
 		read        func() (string, *alert.MessageSection, error)
@@ -100,6 +107,16 @@ func (s *Server) networkSummary(ctx context.Context, tenant, cadence string, zon
 			return s.summarizeIncidents(ctx, tenant, zone, from, to)
 		}},
 		{[]string{permTestRead, permMetricsReadKey}, func() (string, *alert.MessageSection, error) { return s.summarizeTests(ctx, tenant, from, to) }},
+		{[]string{permMetricsReadKey}, func() (string, *alert.MessageSection, error) {
+			sentence, section := network.summarizeLines(zone)
+			return sentence, section, nil
+		}},
+		{[]string{permMetricsReadKey}, func() (string, *alert.MessageSection, error) {
+			return s.summarizeRouters(ctx, tenant, &network, from, to)
+		}},
+		{[]string{permMetricsReadKey, permFlowAgreementsRead}, func() (string, *alert.MessageSection, error) {
+			return s.summarizeCosts(ctx, tenant, cadence, &network, to)
+		}},
 		{[]string{permFlowRead}, func() (string, *alert.MessageSection, error) { return s.summarizeTraffic(ctx, tenant, from, to) }},
 		{[]string{permAgentRead}, func() (string, *alert.MessageSection, error) { return s.summarizeAgents(ctx, tenant, zone) }},
 	}

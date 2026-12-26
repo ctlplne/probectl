@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/ctlplne/probectl/internal/alert"
+	"github.com/ctlplne/probectl/internal/cost"
 	"github.com/ctlplne/probectl/internal/incident"
 	"github.com/ctlplne/probectl/internal/store"
 	"github.com/ctlplne/probectl/internal/store/flowstore"
@@ -46,7 +47,7 @@ func TestAChannelGetsASummaryOfItsOwnNetwork(t *testing.T) {
 	}
 	const slack = "https://hooks.example.com/services/T0/B0/"
 	now := time.Now()
-	names := map[string]string{f.tenants[0]: "red", f.tenants[1]: "blue"}
+	names := map[string]string{f.tenants[0]: "north", f.tenants[1]: "south"}
 	channels := map[string]notificationChannelView{}
 	for tenant, name := range names {
 		f.in(tenant, func(ctx context.Context, sc tenancy.Scope) error {
@@ -68,6 +69,28 @@ func TestAChannelGetsASummaryOfItsOwnNetwork(t *testing.T) {
 					labels := map[string]string{"tenant_id": tenant, "test_id": saved.ID, "agent_id": "a"}
 					if err := metrics.Write(ctx, []tsdb.Series{{Metric: "probectl_probe_success", Labels: labels, Value: worked, TimeMillis: at},
 						{Metric: "probectl_probe_duration_seconds", Labels: labels, Value: 0.12, TimeMillis: at}}); err != nil {
+						return err
+					}
+				}
+			}
+			// Its line of 20 Mbps to the offices has filled up for a month, and its second router was out of reach once.
+			if _, err := (store.CostLinks{}).Save(ctx, sc, store.CostLink{Name: name + " office line", Device: "10.0.0.1", IfName: "wan", IfIndex: "3", SpeedMbps: 20,
+				LinkTerms: cost.LinkTerms{PricePerMbps: 2, CommitMbps: 50}, Currency: "EUR"}); err != nil {
+				return err
+			}
+			for day := range 28 {
+				at := now.Add(-time.Duration(day)*24*time.Hour - 2*time.Second).UnixMilli()
+				of := map[string]string{"tenant_id": tenant, "device": "10.0.0.1", "device_name": name + " edge", "if_name": "wan", "if_index": "3"}
+				rate := 15 - 0.2*float64(day)
+				if err := metrics.Write(ctx, []tsdb.Series{{Metric: "probectl_device_if_out_bits_per_second", Labels: of, Value: rate * 1e6, TimeMillis: at},
+					{Metric: "probectl_device_if_utilization", Labels: of, Value: rate / 100, TimeMillis: at}}); err != nil {
+					return err
+				}
+			}
+			for address, answers := range map[string][]float64{"10.0.0.1": {1, 1}, "10.0.0.2": {1, 0, 1, 1}} {
+				for i, answered := range answers {
+					if err := metrics.Write(ctx, []tsdb.Series{{Metric: "probectl_device_reachable", Labels: map[string]string{"tenant_id": tenant, "device": address}, Value: answered,
+						TimeMillis: now.Add(-time.Duration(i+1) * time.Second).UnixMilli()}}); err != nil {
 						return err
 					}
 				}
@@ -111,7 +134,7 @@ func TestAChannelGetsASummaryOfItsOwnNetwork(t *testing.T) {
 		}
 	}
 	look()
-	if got := chat.heard(slack+"red") + chat.heard(slack+"blue"); got != "" {
+	if got := chat.heard(slack+"north") + chat.heard(slack+"south"); got != "" {
 		t.Fatalf("a summary went out before its time: %s", got)
 	}
 	clock = channels[f.tenants[0]].SummaryNextAt.Add(30 * time.Second)
@@ -120,7 +143,9 @@ func TestAChannelGetsASummaryOfItsOwnNetwork(t *testing.T) {
 	for tenant, name := range names {
 		got := chat.heard(slack + name)
 		for _, want := range []string{"Your network this week", "1 incident, still open. 83.3% of all test runs worked. 3.0 MB of traffic.",
-			"Hijack of " + name, name + " shop: 75% worked, 120 ms on average", "1 test never failed.", "Service HTTPS (443): 3.0 MB (100%)", "Network " + name + " net"} {
+			"Hijack of " + name, name + " shop: 75% worked, 120 ms on average", "1 test never failed.", "Service HTTPS (443): 3.0 MB (100%)", "Network " + name + " net",
+			name + " office line (" + name + " edge wan): 75% of its speed, over 80% from ", "10.0.0.2: answered 75% of the time", "1 answered every time.",
+			name + " office line: EUR 100, for "} {
 			if strings.Count(got, want) != 1 {
 				t.Errorf("%s was told %q, want %q in it once", name, got, want)
 			}
@@ -151,7 +176,7 @@ func TestAChannelGetsASummaryOfItsOwnNetwork(t *testing.T) {
 	clock = clock.Add(summaryRetry + time.Second)
 	look()
 	look()
-	if got := strings.Count(chat.heard(slack+"red"), "Your network this week"); got != 2 {
+	if got := strings.Count(chat.heard(slack+"north"), "Your network this week"); got != 2 {
 		t.Errorf("after two weeks and a failure, %d summaries arrived", got)
 	}
 
@@ -161,8 +186,8 @@ func TestAChannelGetsASummaryOfItsOwnNetwork(t *testing.T) {
 		return err
 	})
 	call(red, http.MethodPost, "/v1/notification-channels/"+channels[red].ID+"/test", map[string]any{"message": "summary"}, http.StatusAccepted, nil)
-	heard := chat.sent[slack+"red"]
-	if last := heard[len(heard)-1]; !strings.Contains(last, "Hijack of red") || strings.Contains(last, "traffic") {
+	heard := chat.sent[slack+"north"]
+	if last := heard[len(heard)-1]; !strings.Contains(last, "Hijack of north") || strings.Contains(last, "traffic") {
 		t.Errorf("without flow.read the summary says %q", last)
 	}
 	f.in(red, func(ctx context.Context, sc tenancy.Scope) error {
@@ -171,8 +196,8 @@ func TestAChannelGetsASummaryOfItsOwnNetwork(t *testing.T) {
 	})
 	clock = clock.AddDate(0, 0, 7)
 	look()
-	if len(chat.sent[slack+"red"]) != len(heard) {
-		t.Errorf("a summary went out for someone who may not sign in: %v", chat.sent[slack+"red"])
+	if len(chat.sent[slack+"north"]) != len(heard) {
+		t.Errorf("a summary went out for someone who may not sign in: %v", chat.sent[slack+"north"])
 	}
 	f.in(red, func(ctx context.Context, sc tenancy.Scope) error {
 		one, err := (store.NotificationChannels{}).Get(ctx, sc, channels[red].ID)
