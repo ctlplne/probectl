@@ -25,6 +25,50 @@ call sounded. It tells you, after the fact, who talked to whom and how many
 bytes moved. That is the flow plane: the passive view of real traffic, next to
 the active plane, where probes send test traffic on purpose.
 
+## Connect a router
+
+In the console open **Planes → Flow** and choose **Connect a router**. You give the
+address the router sends from, a name and the site it stands at. The page then shows
+where to send, with the commands for the common makes (Cisco IOS XE, Junos, EOS,
+RouterOS, FortiGate and Linux with softflowd), and says when the first record has
+arrived. The **Routers** card lists every router that sends or should: **Sending**,
+**Sending, with problems**, **Went quiet**, **Waiting for its first record**, or
+**Not allowed** with an **Allow** button. The same list is on the command line:
+
+```sh
+probectl flow-sender list
+probectl flow-sender save 192.0.2.10 --body '{"name":"hq-edge-1","site":"HQ"}'
+probectl flow-sender remove 192.0.2.10
+```
+
+A name and a site also say how traffic is ranked: `by=exporter` carries the name, and
+`by=site` adds up the routers of one site.
+
+On a [single server](server-install.md) that is all: its collector is there and knows the
+list. A collector that you installed yourself must ask the control plane which routers its
+tenant added. Give it the address and a token that can do nothing else, and restart it:
+
+```sh
+probectl api-tokens create --body '{"name":"edge-flow-1 routers","scopes":["flow.senders.collect"],"expires_in_hours":8760}'
+```
+
+```yaml
+senders:
+  api_url: https://probectl.example.com
+  token_file: /etc/probectl/flow-senders-token
+```
+
+It asks twice a minute, tells the console its addresses and ports, and keeps the last
+list while the control plane is away ([`senders.go`](../internal/flow/senders.go),
+[`flow_senders.go`](../internal/control/flow_senders.go)). The console lists one
+address at a time, never a range, for at most 1,000 routers. A range belongs in the
+collector's own `allowed_sources`, which stays in force. Adding, renaming and removing
+a router needs `agent.write` and is audited as `flow.sender_save` and
+`flow.sender_remove`; a collector that gets a changed list is audited as
+`flow.senders_collect`. The router's UDP packets are as unauthenticated as before:
+what [Trust and tenant binding](#trust-and-tenant-binding) says about forged
+addresses holds for this list too.
+
 ## How it works
 
 ```mermaid
@@ -34,7 +78,7 @@ flowchart LR
   CL[cloud flow-log exports<br/>AWS VPC · Azure NSG/VNet · GCP VPC] -- "local file / object export" --> C
   C -- "probectl.flow.events (FlowBatch, tenant-keyed)" --> B[(bus)]
   C -- "probectl.flow.ingest-quality (bounded receipt, tenant-keyed)" --> B
-  B --> P[control-plane FlowConsumer<br/>verify tenant · ASN/geo enrich (opt-in)]
+  B --> P["control-plane FlowConsumer<br/>verify tenant · ASN/geo enrich (opt-in)"]
   B --> Q[FlowQualityConsumer<br/>verify tenant + agent · validate allowlists]
   P --> S[(ClickHouse probectl_flows<br/>tenant-first partition + ORDER BY)]
   Q --> PG[(PostgreSQL current receipts<br/>tenant_id + forced row-level security)]
@@ -197,49 +241,6 @@ carries the full registered walk-through: register the collector, put the bus
 TLS credentials in a [systemd](glossary.md#systemd) drop-in, and point the router at it. On the
 router, set the export destination to the collector's address and the UDP port
 in the table above.
-
-## Connect a router
-
-In the console open **Planes → Flow** and choose **Connect a router**. You give the
-address the router sends from, a name and the site it stands at. The page then shows
-where to send, with the commands for the common makes (Cisco IOS XE, Junos, EOS,
-RouterOS, FortiGate and Linux with softflowd), and says when the first record has
-arrived. The **Routers** card lists every router that sends or should: **Sending**,
-**Sending, with problems**, **Went quiet**, **Waiting for its first record**, or
-**Not allowed** with an **Allow** button. The same list is on the command line:
-
-```sh
-probectl flow-sender list
-probectl flow-sender save 192.0.2.10 --body '{"name":"hq-edge-1","site":"HQ"}'
-probectl flow-sender remove 192.0.2.10
-```
-
-A name and a site also say how traffic is ranked: `by=exporter` carries the name, and
-`by=site` adds up the routers of one site.
-
-For this a collector must ask the control plane which routers its tenant added. Give
-it the address and a token that can do nothing else, and restart it:
-
-```sh
-probectl api-tokens create --body '{"name":"edge-flow-1 routers","scopes":["flow.senders.collect"],"expires_in_hours":8760}'
-```
-
-```yaml
-senders:
-  api_url: https://probectl.example.com
-  token_file: /etc/probectl/flow-senders-token
-```
-
-It asks twice a minute, tells the console its addresses and ports, and keeps the last
-list while the control plane is away ([`senders.go`](../internal/flow/senders.go),
-[`flow_senders.go`](../internal/control/flow_senders.go)). The console lists one
-address at a time, never a range, for at most 1,000 routers. A range belongs in the
-collector's own `allowed_sources`, which stays in force. Adding, renaming and removing
-a router needs `agent.write` and is audited as `flow.sender_save` and
-`flow.sender_remove`; a collector that gets a changed list is audited as
-`flow.senders_collect`. The router's UDP packets are as unauthenticated as before:
-what [Trust and tenant binding](#trust-and-tenant-binding) says about forged
-addresses holds for this list too.
 
 ## Templates and sampling
 
