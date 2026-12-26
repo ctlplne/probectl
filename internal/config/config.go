@@ -88,6 +88,7 @@ type Config struct {
 	DatabaseReadURL  string // optional read-replica endpoint (S-EE2); empty = reads use the writer
 	HopGeoFile       string // optional operator-supplied CIDR→location table for path hop geo; empty = no enrichment
 	PathRDNS         bool   // look up reverse-DNS names for public path responders (outbound DNS); off by default
+	OwnRDNS          bool   // look up the names of private addresses in the company's own name server; off by default
 
 	// Optional read-only local reference files for authenticated device inventory.
 	DeviceInventoryLifecycleFile   string
@@ -1279,6 +1280,10 @@ func loadCoreRuntimeConfig(l *loader, cfg *Config) {
 	cfg.DatabaseReadURL = l.str("PROBECTL_DATABASE_READ_URL", "")
 	cfg.HopGeoFile = l.str("PROBECTL_HOP_GEO_FILE", "")
 	cfg.PathRDNS = l.boolean("PROBECTL_PATH_RDNS", false)
+	if cfg.OwnRDNS = l.boolean("PROBECTL_OWN_RDNS", false); cfg.OwnRDNS && cfg.DeploymentProfile != "single" {
+		// The server has one name server, and the same private address means another computer to each tenant (G7-1).
+		l.errf("PROBECTL_OWN_RDNS is for a server that one organization uses alone; the profile %s hosts several", cfg.DeploymentProfile)
+	}
 	for _, raw := range l.list("PROBECTL_NMS_IMPORT_APPROVED_CIDRS") {
 		prefix, err := netip.ParsePrefix(raw)
 		if err != nil || !prefix.IsValid() || prefix.Addr().Zone() != "" {

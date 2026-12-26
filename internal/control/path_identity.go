@@ -216,6 +216,32 @@ func newReverseNames(resolver interface {
 	return &reverseNames{resolver: resolver, now: time.Now, entries: map[string]reverseEntry{}}
 }
 
+// lookupAll looks several addresses up at once. What its context has no time for stays without a name, and is there the
+// next time.
+func (r *reverseNames) lookupAll(ctx context.Context, ips []string) map[string]string {
+	out := make(map[string]string, len(ips))
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	work := make(chan string)
+	for range min(hopIdentityWorkers, len(ips)) {
+		wg.Go(func() {
+			for ip := range work {
+				if name := r.lookup(ctx, ip); name != "" {
+					mu.Lock()
+					out[ip] = name
+					mu.Unlock()
+				}
+			}
+		})
+	}
+	for _, ip := range ips {
+		work <- ip
+	}
+	close(work)
+	wg.Wait()
+	return out
+}
+
 func (r *reverseNames) lookup(ctx context.Context, ip string) string {
 	now := r.now()
 	r.mu.Lock()

@@ -103,6 +103,13 @@ Four things to know:
   again when it goes out reports it twice itself. Let it report on one side only, as a
   rule where traffic comes in, on all of its interfaces.
 
+## Names instead of addresses
+
+An address in the rankings goes by the name that you gave its [agent](glossary.md#sensor), its
+router or its device. For the other computers of the company, let the server ask your own
+name server: set `PROBECTL_OWN_RDNS=true` ([Configuration](configuration.md)). Only private
+addresses are asked for ([`flows.go`](../internal/control/flows.go)).
+
 ## How it works
 
 ```mermaid

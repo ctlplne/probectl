@@ -92,6 +92,7 @@ type Server struct {
 	pathStore                pathstore.Store
 	pathChangeObserver       incident.Observer
 	routerWatch              *RouterWatch
+	privateNames             *reverseNames // nil: PROBECTL_OWN_RDNS is off
 	discover                 Discoverer
 	hopGeo                   *path.GeoTable // nil = no operator geo table; hops stay unlocated
 	hopIdentity              *hopIdentity   // nil = hops served without network or reverse-DNS names

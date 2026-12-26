@@ -392,6 +392,7 @@ func (rt *serveRuntime) buildAPIServer() error {
 		WithCoverageEvidence().
 		WithHopGeo(rt.hopGeo).
 		WithHopIdentity(rt.ipEnricher, rt.cfg.PathRDNS).
+		WithOwnNames(rt.cfg.OwnRDNS).
 		WithPathChangeObserver(control.NotifyObserver(rt.dispatcher, rt.log)).
 		WithRouterWatch(control.NotifyObserver(rt.dispatcher, rt.log)).
 		WithSecrets(rt.secretsResolver).

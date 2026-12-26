@@ -8,7 +8,10 @@ package control
 
 import (
 	"context"
+	"net"
 	"net/http"
+	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -181,8 +184,21 @@ func (s *Server) handleFlowTop(w http.ResponseWriter, r *http.Request) error {
 	return nil
 }
 
+// ownNamesBudget is how long a ranking waits for the names of the company's name server.
+const ownNamesBudget = 700 * time.Millisecond
+
+// WithOwnNames lets traffic show what the company's own name server calls a computer. Only private addresses are asked
+// for: a public one would tell an outside name server whom somebody talks to.
+func (s *Server) WithOwnNames(on bool) *Server {
+	if on {
+		s.privateNames = newReverseNames(net.DefaultResolver)
+	}
+	return s
+}
+
 // nameAddresses adds to addresses what the tenant itself calls them: its agents, its routers and
-// its devices, as far as the reader may see the pages that these names come from.
+// its devices, as far as the reader may see the pages that these names come from, and the names of the
+// company's name server for the rest.
 func (s *Server) nameAddresses(ctx context.Context, tenant, by string, rows []flowstore.TopRow) {
 	p := auth.PrincipalFrom(ctx)
 	if len(rows) == 0 || p == nil || (by != flowstore.BySrc && by != flowstore.ByDst && by != flowstore.ByPair) {
@@ -192,6 +208,22 @@ func (s *Server) nameAddresses(ctx context.Context, tenant, by string, rows []fl
 	if err != nil {
 		s.log.Warn("the names of the tenant's own computers could not be read", "tenant_id", tenant, "error", err.Error())
 		return
+	}
+	if s.privateNames != nil {
+		var unnamed []string
+		for _, row := range rows {
+			for _, text := range []string{row.Key, row.Detail} {
+				address := plainAddress(text)
+				if addr, err := netip.ParseAddr(address); err == nil && addr.IsPrivate() && names[address] == "" && !slices.Contains(unnamed, address) {
+					unnamed = append(unnamed, address)
+				}
+			}
+		}
+		ctx, cancel := context.WithTimeout(ctx, ownNamesBudget)
+		defer cancel()
+		for address, name := range s.privateNames.lookupAll(ctx, unnamed) {
+			names[address] = name
+		}
 	}
 	for i := range rows {
 		rows[i].Name = names[plainAddress(rows[i].Key)]
