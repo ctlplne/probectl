@@ -63,7 +63,7 @@ needs no name but your own.
 
 - **Compose path:** Docker with Compose v2, and the files under `deploy/` and `scripts/`
   of the release you install:
-  `git clone --depth 1 --branch v0.7.12 https://github.com/ctlplne/probectl.git`.
+  `git clone --depth 1 --branch v0.7.15 https://github.com/ctlplne/probectl.git`.
   Every command below starts in that folder. The `make` targets are short forms of the
   `docker compose` commands beside them, for hosts that have `make`.
 - **Helm path:** a Kubernetes cluster with a front door for HTTP, which leads
@@ -75,11 +75,11 @@ needs no name but your own.
 - **A released image.** Production Compose has no mutable image default. Set
   `PROBECTL_IMAGE` in `deploy/compose/.env` to a
   digest-pinned control-plane image such as
-  `ghcr.io/ctlplne/probectl-control:0.7.12@sha256:<release-digest>` for
+  `ghcr.io/ctlplne/probectl-control:0.7.15@sha256:<release-digest>` for
   both `certgen` and `control`. This prints the whole line for a release:
 
   ```sh
-  IMG=ghcr.io/ctlplne/probectl-control:0.7.12
+  IMG=ghcr.io/ctlplne/probectl-control:0.7.15
   docker pull -q "$IMG"
   echo "PROBECTL_IMAGE=$IMG@$(docker image inspect "$IMG" --format '{{index .RepoDigests 0}}' | cut -d@ -f2)"
   ```
@@ -99,7 +99,7 @@ needs no name but your own.
   failure stops with exact repair commands instead of halfway through first boot:
 
   ```sh
-  PROBECTL_IMAGE='registry.internal/probectl-control:0.7.12@sha256:<release-digest>'
+  PROBECTL_IMAGE='registry.internal/probectl-control:0.7.15@sha256:<release-digest>'
   # or build from this checkout (it trusts the committed license public keys
   # under internal/license/trusted_keys/, so a vendor license file works —
   # docs/editions.md, "Trust anchor"):
@@ -203,10 +203,10 @@ image preflight and exits with status 2:
 
 ```text
 compose preflight: PROBECTL_IMAGE must be digest-pinned for production Compose:
-  registry.internal/probectl-control:0.7.12
+  registry.internal/probectl-control:0.7.15
 
 Use an immutable ref such as:
-  ghcr.io/ctlplne/probectl-control:0.7.12@sha256:<release-digest>
+  ghcr.io/ctlplne/probectl-control:0.7.15@sha256:<release-digest>
 
 For a local or mirrored tag-only image, set:
   PROBECTL_ALLOW_TAG_IMAGE=i-understand-this-is-mutable

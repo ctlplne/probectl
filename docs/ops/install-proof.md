@@ -76,6 +76,13 @@ also did what the homepage tells a visitor, on an x86 machine that had nothing:
 the published [trial](../getting-started.md#path-a-try-it-on-your-computer) was up,
 with its first tests answered, 60 seconds after the command, download included.
 
+v0.7.15 did so on 26 December 2026: two sites from v0.7.14 in 27 seconds, two
+fresh ones in 43 seconds, and the console's commands with Docker, on Debian and on
+Rocky Linux. The two computers then restarted, and their agents came back by
+themselves. The run `replay-release-install` 51978141822 repeated the 20 sites and
+the trial, and set up the published [server](../server-install.md) on an x86
+machine that had nothing.
+
 That harness uses containers as site hosts. It proves the installer, the
 packages, the role and the evidence gates. It is **not** a throughput, latency
 or hardware performance proof; the reference-hardware gate is separate in
