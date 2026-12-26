@@ -36,6 +36,8 @@ import { useAllTests } from './useAllTests'
 import { CUSTOM_WINDOWS, WINDOW_LABEL_KEYS } from './windows'
 
 const KINDS: CustomPanelKind[] = [
+  'verdict',
+  'test_state',
   'test_metric',
   'test_grid',
   'stat',
@@ -46,6 +48,8 @@ const KINDS: CustomPanelKind[] = [
 const TRAFFIC_BY: CustomTrafficBy[] = ['port', 'site', 'as_name', 'src', 'dst', 'pair']
 /** Panels that measure tests, and panels that split traffic. */
 const ofTests = (kind: CustomPanelKind) => kind === 'test_metric' || kind === 'test_grid'
+/** Panels that take tests, and show all of them if none is chosen. */
+const mayHaveTests = (kind: CustomPanelKind) => kind === 'alerts' || kind === 'test_state'
 const ofTraffic = (kind: CustomPanelKind) => kind === 'flow_top' || kind === 'flow_chart'
 const TEST_METRICS: CustomTestMetric[] = ['latency', 'availability', 'loss', 'rtt']
 const STAT_METRICS: CustomStatMetric[] = [
@@ -123,8 +127,10 @@ function BuilderForm({ initial }: { initial?: CustomDashboard }) {
         return t('customDashboards.kind.test_grid')
       case 'stat':
         return t(`customDashboards.stat.${statMetric}`)
+      case 'verdict':
+      case 'test_state':
       case 'alerts':
-        return t('customDashboards.kind.alerts')
+        return t(`customDashboards.kind.${kind}`)
       default:
         return t(`customDashboards.traffic.${trafficBy}`)
     }
@@ -145,7 +151,7 @@ function BuilderForm({ initial }: { initial?: CustomDashboard }) {
     if (ofTests(kind)) panel.metric = testMetric
     if (ofTraffic(kind)) panel.metric = trafficBy
     if (kind === 'stat') panel.metric = statMetric
-    if ((ofTests(kind) || kind === 'alerts') && chosen.length > 0) panel.test_ids = chosen
+    if ((ofTests(kind) || mayHaveTests(kind)) && chosen.length > 0) panel.test_ids = chosen
     setPanels((current) => [...current, panel])
     setChosen([])
     setTitle('')
@@ -368,7 +374,7 @@ function BuilderForm({ initial }: { initial?: CustomDashboard }) {
                   }}
                 />
               </div>
-              {ofTests(kind) || kind === 'alerts' ? (
+              {ofTests(kind) || mayHaveTests(kind) ? (
                 <fieldset className={styles.fieldset}>
                   <legend className={styles.legend}>
                     {ofTests(kind)

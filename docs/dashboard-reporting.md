@@ -70,6 +70,19 @@ The screen shows the tenant name and ID, the selected interval, and a
 what the screen shows: the absolute interval, the exact metric strings and the
 disclosure notes (lines 270-294 of the same file).
 
+## Is all well?
+
+**Get started** and **Dashboards** begin with a verdict as soon as something is measured:
+
+| Verdict | When |
+| --- | --- |
+| **All is well** | Every test that is switched on gives results and none is in trouble, no incident is open and no alert fires. |
+| **Something is not as it should be** | The worst is a warning: a test works poorly or gives no new results, or an incident or alert of severity warning. |
+| **Something is wrong** | A test fails, or an incident or an alert is critical. |
+| **Nobody can tell right now** | Nothing wrong is known, but the tests, the incidents or the alerts cannot be read, or nobody judges the alert rules. |
+
+Each thing is told once, the worst first: an alert about a test or an incident that is on the list adds nothing to it. An incident in which everything works again does not count. The verdict needs `test.read`, `incident.read` and `alert.read`. Whoever lacks one of them sees no verdict, because half of the truth would be a wrong one ([`judge.ts`](../web/src/now/judge.ts)).
+
 ## Custom dashboards
 
 A custom dashboard is a board you build yourself: you choose each panel, its
@@ -84,9 +97,11 @@ tenant may open it, and add panels:
 
 | Panel | What it shows | Choices |
 | --- | --- | --- |
+| Is all well? | One word for everything, and below it what is wrong: open [incidents](glossary.md#incident) with who is on them, tests that fail, work poorly or give no new results, and [alerts](glossary.md#alert) that nothing else explains | none |
+| How tests are doing now | A tile for each test: **Works**, **Poor**, **Fails** or **No results**, with what is wrong, such as "20% of the packets are lost" | 1 to 10 tests, or none for all of them, those in trouble first |
 | A test's measurement over time | A chart of one measurement for 1 to 10 of your tests, one line per test and agent | Latency, availability, packet loss or round-trip time |
 | Tests by agent, in color | A grid with a row for each of 1 to 10 tests and a column for each agent: the average over the window, green, yellow or red | Latency, availability, packet loss or round-trip time |
-| A live count | One number | Open [incidents](glossary.md#incident), firing [alerts](glossary.md#alert), failing tests or agents online |
+| A live count | One number | Open incidents, firing alerts, failing tests or agents online |
 | Firing alerts | The alerts firing now | Optionally only those for up to 10 tests |
 | Traffic over time | A chart of the six largest, in bits a second | Split by service, site, network, sender, receiver, or sender and receiver |
 | Top talkers | The ten largest in the window, with their average rate | The same |
@@ -105,7 +120,9 @@ metric store shows "Metric history is not available on this deployment" in
 that panel and keeps the others working. The colors of the grid have fixed limits for
 availability (green from 99%, yellow from 95%) and for loss (green up to 1%, yellow up to
 5%). Time is compared with the fastest agent of the same test: yellow takes twice as long,
-red four times. Traffic comes from the flow records and needs `flow.read`
+red four times. An average over the window hides what is wrong at this moment, and a line
+that loses packets is available all the same, so the grid says beneath a test's name when
+it fails or works poorly now. Traffic comes from the flow records and needs `flow.read`
 ([Traffic in Grafana](ecosystem-integrations.md#traffic-in-grafana) describes the series).
 
 **Show it to somebody without an account.** Open the board and choose **Save a

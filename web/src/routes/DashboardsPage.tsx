@@ -50,6 +50,7 @@ import { useTopology, type TopoEdge, type TopoNode } from '../api/topology'
 import type { DashboardDefinition, DashboardPreset } from '../api/dashboardReporting'
 import { useAuth } from '../auth/useAuth'
 import { DateTime } from '../time/DateTime'
+import { NowCard } from '../now/Now'
 import { useI18n } from '../i18n/useI18n'
 import {
   formatDecimal,
@@ -352,6 +353,7 @@ export function DashboardsPage() {
       subtitle="Curated operating view across active tests, routing, flow, device, eBPF, cost, threat, and tenant health."
       actions={<SummaryButton />}
     >
+      <NowCard />
       <section className={styles.scopeBar} aria-label="Dashboard scope and preset">
         <div className={styles.presetGroup} aria-label="Dashboard preset">
           <span className={styles.scopeLabel}>{t('dashboard.scope.preset')}</span>

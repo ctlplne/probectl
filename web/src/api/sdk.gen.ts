@@ -1895,7 +1895,7 @@ export interface CustomDashboardList {
 
 export interface CustomDashboardPanel {
   id?: string
-  kind: "test_metric" | "test_grid" | "stat" | "alerts" | "flow_top" | "flow_chart"
+  kind: "verdict" | "test_state" | "test_metric" | "test_grid" | "stat" | "alerts" | "flow_top" | "flow_chart"
   metric?: "latency" | "availability" | "loss" | "rtt" | "open_incidents" | "firing_alerts" | "failing_tests" | "agents_online" | "src" | "dst" | "pair" | "port" | "as_name" | "site"
   test_ids?: string[]
   title: string

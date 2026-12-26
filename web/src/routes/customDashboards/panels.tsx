@@ -24,9 +24,10 @@ import { formatDecimal, formatInteger, formatScaledBitRate } from '../../i18n/nu
 import { isApiStatus } from '../../api/client'
 import { useActiveAlerts, type ActiveAlert } from '../../api/alerts'
 import { useIncidents } from '../../api/incidents'
-import { flattenAgents, useAgentNames, useAgents } from '../../api/agents'
+import { flattenAgents, useAgentNames, useAllAgents } from '../../api/agents'
 import { useFlowTop, type FlowTopRow } from '../../api/planes'
 import type { Test } from '../../api/tests'
+import { NowPanel } from '../../now/Now'
 import { useAllTests } from './useAllTests'
 import { roundTripOf } from '../testForm'
 import {
@@ -53,6 +54,9 @@ function bytesLabel(n: number, locale: string): string {
   return `${unit === 0 ? formatInteger(value, locale) : formatDecimal(value, locale)} ${units[unit]}`
 }
 
+/** How often a panel that says how it is now asks again. */
+const LIVE = 30_000
+
 export function CustomPanel({
   panel,
   window,
@@ -64,6 +68,10 @@ export function CustomPanel({
 }) {
   const body = (() => {
     switch (panel.kind) {
+      case 'verdict':
+        return <NowPanel />
+      case 'test_state':
+        return <TestStatePanel testIDs={panel.test_ids ?? []} />
       case 'test_metric':
         return (
           <TestMetricPanel
@@ -187,6 +195,48 @@ function TestMetricPanel({
   )
 }
 
+type State = 'failing' | 'degraded' | 'no_data' | 'passing' | 'disabled'
+const WORST_FIRST: readonly State[] = ['failing', 'degraded', 'no_data', 'passing', 'disabled']
+const stateOf = (test: Test): State =>
+  test.enabled === false ? 'disabled' : (test.health?.state ?? 'no_data')
+/** More tiles than this nobody can read. */
+const MOST_TILES = 40
+
+/** How tests are doing at this moment, a tile for each. If none are chosen, it is all that are switched on,
+ * with those first that need somebody. */
+function TestStatePanel({ testIDs }: { testIDs: string[] }) {
+  const { t } = useI18n()
+  const tests = useAllTests(true, LIVE)
+  if (tests.isLoading) return <LoadingState />
+  if (tests.isError) return <p className={styles.error}>{t('customDashboards.panel.error')}</p>
+  const all = tests.data ?? []
+  const chosen = testIDs.length
+    ? testIDs.flatMap((id) => all.find((test) => test.id === id) ?? [])
+    : all
+        .filter((test) => test.enabled)
+        .sort((a, b) => WORST_FIRST.indexOf(stateOf(a)) - WORST_FIRST.indexOf(stateOf(b)))
+  if (chosen.length === 0)
+    return <p className={styles.note}>{t('customDashboards.panel.noData')}</p>
+  return (
+    <ul className={styles.tiles}>
+      {chosen.slice(0, MOST_TILES).map((test) => {
+        const state = stateOf(test)
+        return (
+          <li key={test.id} data-state={state}>
+            <strong className={styles.tileName}>{test.name}</strong>
+            <span className={styles.tileState}>{t(`customDashboards.state.${state}`)}</span>
+            {state === 'failing' || state === 'degraded' ? (
+              <span className={styles.tileWhy}>
+                {test.health?.problem || test.health?.last_error}
+              </span>
+            ) : null}
+          </li>
+        )
+      })}
+    </ul>
+  )
+}
+
 /** A cell's color: against fixed limits for what works, against the fastest agent for time. */
 function gridTone(metric: CustomTestMetric, value: number, fastest: number): BadgeTone {
   switch (metric) {
@@ -252,11 +302,23 @@ function TestGridPanel({
           {
             key: 'test',
             header: t('customDashboards.col.test'),
-            render: (row) => (
-              <strong>
-                {testsByID.get(row.testID)?.name ?? t('customDashboards.panel.deletedTest')}
-              </strong>
-            ),
+            // An average over the window hides what is wrong at this moment, and a line that loses
+            // packets is available all the same. So the name says how the test is doing now.
+            render: (row) => {
+              const test = testsByID.get(row.testID)
+              const state = test && stateOf(test)
+              return (
+                <>
+                  <strong>{test?.name ?? t('customDashboards.panel.deletedTest')}</strong>
+                  {state === 'failing' || state === 'degraded' ? (
+                    <span className={styles.nowBad} data-state={state}>
+                      {t(`customDashboards.state.${state}`)}:{' '}
+                      {test?.health?.problem || test?.health?.last_error}
+                    </span>
+                  ) : null}
+                </>
+              )
+            },
           },
           ...agents.map((id) => ({
             key: id,
@@ -293,9 +355,9 @@ function TestGridPanel({
 function StatPanel({ metric }: { metric: CustomStatMetric }) {
   const { t, locale } = useI18n()
   const incidents = useIncidents(metric === 'open_incidents')
-  const alerts = useActiveAlerts()
-  const agents = useAgents()
-  const tests = useAllTests()
+  const alerts = useActiveAlerts(metric === 'firing_alerts')
+  const agents = useAllAgents(metric === 'agents_online', LIVE)
+  const tests = useAllTests(metric === 'failing_tests', LIVE)
   const source = {
     open_incidents: {
       loading: incidents.isLoading,

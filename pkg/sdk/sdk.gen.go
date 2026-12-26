@@ -2015,7 +2015,7 @@ type CustomDashboardList struct {
 	Items []CustomDashboard `json:"items"`
 }
 
-// One panel. test_metric charts one measurement for 1-10 of the tenant's tests (latency, availability, loss or rtt); test_grid shows the average of the same measurements in a colored grid, a row for each test and a column for each agent; stat shows one live count (open_incidents, firing_alerts, failing_tests or agents_online); alerts lists firing alerts, optionally only those for up to 10 tests; flow_top lists the largest traffic in the window and flow_chart draws it over time, both split by src, dst, pair, port, as_name or site (flow_top defaults to pair).
+// One panel. verdict says in a word whether all is well, and what is not; test_state shows how tests are doing at this moment, a tile for each, for 1-10 chosen tests or for all; test_metric charts one measurement for 1-10 of the tenant's tests (latency, availability, loss or rtt); test_grid shows the average of the same measurements in a colored grid, a row for each test and a column for each agent; stat shows one live count (open_incidents, firing_alerts, failing_tests or agents_online); alerts lists firing alerts, optionally only those for up to 10 tests; flow_top lists the largest traffic in the window and flow_chart draws it over time, both split by src, dst, pair, port, as_name or site (flow_top defaults to pair).
 type CustomDashboardPanel struct {
 	Id      string   `json:"id,omitempty"`
 	Kind    string   `json:"kind"`

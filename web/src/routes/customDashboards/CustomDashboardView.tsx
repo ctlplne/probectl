@@ -28,7 +28,7 @@ export function CustomDashboardView() {
   const { t } = useI18n()
   const { user, permissions } = useAuth()
   const board = useCustomDashboard(id)
-  const tests = useAllTests()
+  const tests = useAllTests(true, 30_000)
   const remove = useDeleteCustomDashboard()
   const [confirming, setConfirming] = useState(false)
   const [deleteError, setDeleteError] = useState('')

@@ -4,6 +4,7 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
+import { useEffect } from 'react'
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useAuth } from '../auth/useAuth'
 import { apiFetch } from './client'
@@ -178,11 +179,12 @@ export interface OnboardingReadiness {
 // rows it actually renders.
 export const AGENTS_PAGE_SIZE = 100
 
-export function useAgents(enabled = true) {
+export function useAgents(enabled = true, refetchInterval: number | false = false) {
   const { tenant } = useAuth()
   return useInfiniteQuery({
     queryKey: ['agents', tenant.id],
     enabled,
+    refetchInterval,
     initialPageParam: '',
     queryFn: ({ pageParam, signal }) => {
       const params = new URLSearchParams({ limit: String(AGENTS_PAGE_SIZE) })
@@ -195,6 +197,20 @@ export function useAgents(enabled = true) {
     // next_cursor is present only when the page was full; absent = end of set.
     getNextPageParam: (last) => last.next_cursor ?? undefined,
   })
+}
+
+const MOST_AGENT_PAGES = 50
+
+/** Every agent, page after page: a count of the first page would be a wrong one. */
+export function useAllAgents(enabled = true, refetchInterval: number | false = false) {
+  // api-error-covered: agents — returned whole; every caller renders agents.isError
+  const agents = useAgents(enabled, refetchInterval)
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = agents
+  const pages = agents.data?.pages.length ?? 0
+  useEffect(() => {
+    if (hasNextPage && !isFetchingNextPage && pages < MOST_AGENT_PAGES) void fetchNextPage()
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage, pages])
+  return agents
 }
 
 const NAME_PAGE_SIZE = 1000

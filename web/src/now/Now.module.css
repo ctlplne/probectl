@@ -1,0 +1,68 @@
+/* SPDX-License-Identifier: BUSL-1.1 */
+
+.now {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.verdict {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  font-size: var(--font-size-heading);
+  font-weight: var(--font-weight-semibold);
+  line-height: var(--line-height-heading);
+}
+
+.now[data-now='well'] .verdict svg {
+  color: hsl(var(--status-success));
+}
+
+.now[data-now='poor'] .verdict svg {
+  color: hsl(var(--status-warning));
+}
+
+.now[data-now='trouble'] .verdict svg {
+  color: hsl(var(--destructive));
+}
+
+.lines {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.lines li {
+  display: grid;
+  grid-template-columns: minmax(max-content, calc(var(--space-8) * 1.75)) minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--space-3);
+  padding-inline-start: var(--space-3);
+  border-inline-start: var(--space-1) solid hsl(var(--status-warning));
+}
+
+.lines li[data-tone='danger'] {
+  border-inline-start-color: hsl(var(--destructive));
+}
+
+.kind {
+  color: hsl(var(--muted-foreground));
+}
+
+.what {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--space-3);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.note {
+  margin: 0;
+  color: hsl(var(--muted-foreground));
+  font-size: var(--font-size-sm);
+}

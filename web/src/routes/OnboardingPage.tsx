@@ -28,6 +28,7 @@ import { InsideQuestion } from './InsideQuestion'
 import { looksPrivate } from './privateTarget'
 import { waitOf } from './testForm'
 import styles from './onboarding.module.css'
+import { NowCard } from '../now/Now'
 import { useI18n } from '../i18n/useI18n'
 import type { MessageKey } from '../i18n/messages'
 import type { BadgeTone } from '../components'
@@ -331,6 +332,9 @@ export function OnboardingPage() {
         </Button>
       }
     >
+      {/* Once something is measured, whoever comes in the morning wants to know how it is, and not
+          how the setup went. */}
+      <NowCard />
       <section className={styles.progress} aria-label={t('onboarding.progress.aria')}>
         <div className={styles.progressHeader}>
           <h2>{t('onboarding.progress.title')}</h2>

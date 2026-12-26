@@ -9,7 +9,14 @@ import { apiFetch, isApiStatus } from './client'
 
 /** Custom dashboards (blind test G4): boards a user builds from panels. */
 export type CustomPanelKind =
-  'test_metric' | 'test_grid' | 'stat' | 'alerts' | 'flow_top' | 'flow_chart'
+  | 'verdict'
+  | 'test_state'
+  | 'test_metric'
+  | 'test_grid'
+  | 'stat'
+  | 'alerts'
+  | 'flow_top'
+  | 'flow_chart'
 export type CustomTestMetric = 'latency' | 'availability' | 'loss' | 'rtt'
 /** What the history of one test shows: a call has a quality as well. */
 export type TestMeasure = CustomTestMetric | 'connect' | 'quality' | 'jitter'

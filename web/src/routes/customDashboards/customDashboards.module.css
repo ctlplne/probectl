@@ -74,6 +74,65 @@
   gap: var(--space-1);
 }
 
+/* A tile says its state in a word, in a color and at its edge. */
+.tiles {
+  display: grid;
+  gap: var(--space-3);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, calc(var(--space-8) * 4)), 1fr));
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tiles li {
+  --tile: var(--muted-foreground);
+
+  display: grid;
+  align-content: start;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  padding: var(--space-3);
+  border: var(--border-width-thin) solid hsl(var(--border));
+  border-inline-start: var(--space-1) solid hsl(var(--tile));
+  border-radius: var(--radius-control);
+  background: hsl(var(--tile) / 0.07);
+  overflow-wrap: anywhere;
+}
+
+.tiles li[data-state='passing'] {
+  --tile: var(--status-success);
+}
+
+.tiles li[data-state='degraded'],
+.nowBad[data-state='degraded'] {
+  --tile: var(--status-warning);
+}
+
+.tiles li[data-state='failing'],
+.nowBad[data-state='failing'] {
+  --tile: var(--destructive);
+}
+
+.tileName {
+  font-size: var(--font-size-data);
+}
+
+.tileState {
+  color: hsl(var(--tile));
+  font-size: var(--font-size-title);
+  font-weight: var(--font-weight-semibold);
+}
+
+.tileWhy {
+  font-size: var(--font-size-sm);
+}
+
+.nowBad {
+  display: block;
+  color: hsl(var(--tile));
+  font-size: var(--font-size-sm);
+}
+
 .statValue {
   font-size: var(--font-size-3xl);
   font-weight: var(--font-weight-semibold);

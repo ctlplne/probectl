@@ -43,6 +43,8 @@ var (
 	// customPanelMetrics lists each panel kind's metrics; a kind with no
 	// entry takes no metric.
 	customPanelMetrics = map[string]map[string]bool{
+		"verdict":     nil, // is all well?
+		"test_state":  nil, // how tests are doing now
 		"test_metric": customTestMetrics,
 		"test_grid":   customTestMetrics,
 		"stat":        {"open_incidents": true, "firing_alerts": true, "failing_tests": true, "agents_online": true},
@@ -130,7 +132,7 @@ func (p *customDashboardPanel) clean(i int, seen map[string]bool) error {
 	}
 	metrics, known := customPanelMetrics[p.Kind]
 	if !known {
-		return apierror.Validation(fmt.Sprintf("panel %q: kind must be test_metric, test_grid, stat, alerts, flow_top or flow_chart", p.Title))
+		return apierror.Validation(fmt.Sprintf("panel %q: kind must be verdict, test_state, test_metric, test_grid, stat, alerts, flow_top or flow_chart", p.Title))
 	}
 	if p.Kind == "flow_top" && p.Metric == "" {
 		p.Metric = flowstore.ByPair // what the panel showed before it could be chosen
@@ -150,7 +152,7 @@ func (p *customDashboardPanel) cleanTests() error {
 		if len(p.TestIDs) == 0 {
 			return apierror.Validation(fmt.Sprintf("panel %q: choose at least one test", p.Title))
 		}
-	case "alerts":
+	case "alerts", "test_state":
 	default:
 		if len(p.TestIDs) > 0 {
 			return apierror.Validation(fmt.Sprintf("panel %q: a %s panel takes no tests", p.Title, p.Kind))

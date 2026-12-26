@@ -535,9 +535,10 @@ interface MaintenanceWindowsResponse {
 }
 
 /** useActiveAlerts polls the engine's firing set (engine truth, 15s cadence). */
-export function useActiveAlerts() {
+export function useActiveAlerts(enabled = true) {
   return useQuery({
     queryKey: ['alerts', 'active'],
+    enabled,
     queryFn: () => apiFetch<ActiveAlertsResponse>('/alerts/active'),
     refetchInterval: 15_000,
   })
