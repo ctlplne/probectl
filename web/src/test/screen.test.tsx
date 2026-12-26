@@ -105,7 +105,7 @@ test('a screen takes a code, shows its board, and nothing around it', async () =
   const server = serve()
   const { container } = open('/screen')
   const code = await screen.findByRole('textbox', { name: 'Code' })
-  expect(code).toHaveFocus()
+  await waitFor(() => expect(code).toHaveFocus())
   await user.type(code, 'WRONG{Enter}')
   expect(await screen.findByRole('alert')).toHaveTextContent('This code is wrong')
   expect(await axe(container)).toHaveNoViolations()
