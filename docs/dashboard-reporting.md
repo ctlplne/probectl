@@ -76,7 +76,7 @@ disclosure notes (lines 270-294 of the same file).
 
 | Verdict | When |
 | --- | --- |
-| **All is well** | Every test that is switched on gives results and none is in trouble, no incident is open and no alert fires. |
+| **All is well** | Every test that is switched on gives results and none is in trouble, no [incident](glossary.md#incident) is open and no [alert](glossary.md#alert) fires. |
 | **Something is not as it should be** | The worst is a warning: a test works poorly or gives no new results, or an incident or alert of severity warning. |
 | **Something is wrong** | A test fails, or an incident or an alert is critical. |
 | **Nobody can tell right now** | Nothing wrong is known, but the tests, the incidents or the alerts cannot be read, or nobody judges the alert rules. |
@@ -97,7 +97,7 @@ tenant may open it, and add panels:
 
 | Panel | What it shows | Choices |
 | --- | --- | --- |
-| Is all well? | One word for everything, and below it what is wrong: open [incidents](glossary.md#incident) with who is on them, tests that fail, work poorly or give no new results, and [alerts](glossary.md#alert) that nothing else explains | none |
+| Is all well? | One word for everything, and below it what is wrong: open incidents with who is on them, tests that fail, work poorly or give no new results, and alerts that nothing else explains | none |
 | How tests are doing now | A tile for each test: **Works**, **Poor**, **Fails** or **No results**, with what is wrong, such as "20% of the packets are lost" | 1 to 10 tests, or none for all of them, those in trouble first |
 | A test's measurement over time | A chart of one measurement for 1 to 10 of your tests, one line per test and agent | Latency, availability, packet loss or round-trip time |
 | Tests by agent, in color | A grid with a row for each of 1 to 10 tests and a column for each agent: the average over the window, green, yellow or red | Latency, availability, packet loss or round-trip time |
