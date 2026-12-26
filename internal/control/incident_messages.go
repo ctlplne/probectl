@@ -29,8 +29,8 @@ const (
 )
 
 // IncidentMessenger tells each tenant's notification channels about the tenant's incidents:
-// once when one begins, again when it gets worse, and once when it ends. What it still has to say is in the
-// database, so a restart loses nothing and another replica can take over.
+// once when one begins, again when it gets worse, when all has been well for two minutes, and when it comes back after
+// that. What it still has to say is in the database, so a restart loses nothing and another replica can take over.
 type IncidentMessenger struct {
 	pool     *pgxpool.Pool
 	notifier *alert.Notifier
@@ -132,10 +132,17 @@ func (m *IncidentMessenger) serve(ctx context.Context, tenant tenancy.ID) error 
 func (m *IncidentMessenger) send(ctx context.Context, tenant tenancy.ID, channel store.NotificationChannel, message store.IncidentMessage) error {
 	ctx, cancel := context.WithTimeout(ctx, incidentMessageTimeout)
 	defer cancel()
-	news := &alert.IncidentNews{Began: message.Began, BeganAs: message.BeganAs, Told: alert.Severity(message.Told)}
+	news := &alert.IncidentNews{Began: message.Began, BeganAs: message.BeganAs, Told: alert.Severity(message.Told), Again: message.Again}
 	state, at := alert.StateFiring, message.Began
+	if message.Again {
+		news.Told = "" // a pager has nothing left to end
+	}
 	if message.Ended {
-		state, message.Summary = alert.StateResolved, inThePast.Replace(message.Summary)
+		past := inThePast.Replace(message.Summary)
+		if past == message.Summary { // it says how it was while it lasted, and has no other tense
+			past = ""
+		}
+		state, message.Summary = alert.StateResolved, past
 		at, news.Over = *message.Over, *message.Over
 	}
 	return m.notifier.Send(ctx, tenant.String(), channel.Spec, alert.Alert{RuleID: "incident-" + message.IncidentID, RuleName: message.Title,

@@ -51,6 +51,8 @@ type IncidentNews struct {
 	BeganAs string
 	// Told is the severity in which this channel heard of it before.
 	Told Severity
+	// Again says that the channel was told that it is over, and it is not.
+	Again bool
 }
 
 // WebhookPayloadVersion identifies the outbound webhook schema.

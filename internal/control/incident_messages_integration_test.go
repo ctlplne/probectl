@@ -136,6 +136,33 @@ func TestAChannelHearsOfATurnForTheWorse(t *testing.T) {
 	clock = clock.Add(5 * time.Minute)
 	expect("the way is free again", "all", "✅ *Over: Names cannot be looked up")
 	expect("the way is free again", "critical", "✅ *Over: Names cannot be looked up")
+
+	// The person on call hears that it is over two minutes later and not when the incident closes, also that it is back.
+	// From then on something that comes and goes is told once, at its end.
+	clock = time.Now().Add(-30 * time.Minute) // a signal from the future counts as one of now
+	id = signal(owner, "door", "The door is stuck", incident.SeverityCritical, clock)
+	expect("it begins", "all", "🔴 *The door is stuck: The reason of door*\nprobectl (critical)")
+	pass := func(d time.Duration) time.Time { clock = clock.Add(d); return clock }
+	signal(owner, "end of door", "The door is free", incident.SeverityInfo, pass(3*time.Minute))
+	expect("it is over", "all")
+	pass(time.Minute)
+	expect("it is over for a minute", "all")
+	pass(time.Minute)
+	expect("it is over for two minutes", "all", "✅ *Over: The door is stuck*\nprobectl (critical), over since "+clock.Add(-2*time.Minute).UTC().Format("2 January 2006, 15:04:05 MST")+" after 3 minutes and 0 seconds")
+	expect("the other channel", "late", "✅ *Over: Names cannot be looked up", "🔴 *The door is stuck", "✅ *Over: The door is stuck")
+	if again := signal(owner, "door", "The door is stuck", incident.SeverityCritical, pass(3*time.Minute)); again != id {
+		t.Errorf("it came back as another incident, %s after %s", again, id)
+	}
+	expect("it is back", "all", "🔴 *Again: The door is stuck: The reason of door*\nprobectl (critical), again: it was over for a while")
+	signal(owner, "end of door", "The door is free", incident.SeverityInfo, pass(time.Minute))
+	pass(5 * time.Minute)
+	expect("it comes and goes", "all")
+	f.in(owner, func(ctx context.Context, sc tenancy.Scope) error {
+		_, err := (store.Incidents{}).Resolve(ctx, sc, id)
+		return err
+	})
+	expect("it is closed", "all", "✅ *Over: The door is stuck")
+
 	if got := heard("neighbor"); len(got) != 0 {
 		t.Errorf("the other tenant heard %q", got)
 	}

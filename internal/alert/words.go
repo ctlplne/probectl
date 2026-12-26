@@ -190,12 +190,14 @@ func headline(a Alert) string {
 	return line
 }
 
-// incidentHeadline is the title of an incident, and what its cause or its worst signal says beyond that. Once it is over
-// that is not so any more.
+// incidentHeadline is the title of an incident, and what its cause or its worst signal says beyond that.
 func incidentHeadline(a Alert) string {
 	line := a.RuleName
-	if a.State == StateResolved {
-		return "Over: " + line
+	switch {
+	case a.State == StateResolved:
+		line = "Over: " + line
+	case a.Incident.Again:
+		line = "Again: " + line
 	}
 	if a.Reason != "" && !strings.Contains(strings.ToLower(line), strings.ToLower(strings.TrimSuffix(a.Reason, "."))) {
 		line += ": " + a.Reason

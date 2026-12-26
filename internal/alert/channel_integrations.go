@@ -57,6 +57,8 @@ func alertLines(ctx context.Context, a Alert, mark string) []string {
 	}
 	if news := a.Incident; news != nil && !news.Over.IsZero() {
 		where += ", over since " + clock(news.Over) + " after " + howLong(news.Over.Sub(news.Began))
+	} else if news != nil && news.Again {
+		where += ", again: it was over for a while"
 	} else if news != nil && news.Told != "" {
 		where += ", worse than before: it began at " + clock(news.Began)
 		if news.BeganAs != a.RuleName {
