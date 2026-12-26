@@ -6,14 +6,13 @@
 #
 #   scripts/one_server_drill.sh FOLDER    FOLDER is an unpacked probectl-server download
 #
-# Without settings it runs the release that the download names. CI gives it the images of the commit instead, in
-# PROBECTL_IMAGE, PROBECTL_FLOW_IMAGE, PROBECTL_DEVICE_IMAGE, PROBECTL_CLI_IMAGE and DRILL_AGENT_IMAGE.
+# Without settings it runs the release that the download names. CI gives it what the commit made instead: images in
+# PROBECTL_IMAGE, PROBECTL_FLOW_IMAGE, PROBECTL_DEVICE_IMAGE and PROBECTL_CLI_IMAGE, and the agent's program in DRILL_AGENT.
 # It needs Docker, openssl, python3 and sudo (for one line in /etc/hosts), and removes what it made.
 set -euo pipefail
 cd "${1:?usage: scripts/one_server_drill.sh FOLDER}"
 folder="$PWD"; work="$(mktemp -d)"; name=probectl.test; admin=admin@$name
 ip="$(ip -4 route get 1.1.1.1 2>/dev/null | sed -n 's/.* src \([0-9.]*\).*/\1/p')"; ip="${ip:-127.0.0.1}"
-agent_image="${DRILL_AGENT_IMAGE:-ghcr.io/ctlplne/probectl-agent:$(cat deploy/compose/release)}"
 part() { printf '\n\033[1m### %s\033[0m (%ss)\n' "$*" "$SECONDS"; }
 fail() { printf '\nFAIL: %s\n' "$*" >&2; docker ps -a --format '{{.Names}}\t{{.Status}}' >&2; docker logs --tail 15 probectl-control-1 2>&1 | cut -c1-400 >&2; exit 1; }
 clean() { docker rm -fv drill-agent >/dev/null 2>&1; docker volume rm drill-agent >/dev/null 2>&1; docker network rm probectl-drill >/dev/null 2>&1; [ ! -f deploy/compose/.env ] || ./server.sh down --yes >/dev/null 2>&1; grep -v " $name\$" /etc/hosts > "$work/hosts"; cat "$work/hosts" | sudo tee /etc/hosts >/dev/null; rm -rf "$work"; true; }
@@ -52,6 +51,14 @@ PY
 }
 served() { openssl s_client -connect "$name:$1" -servername "$name" </dev/null 2>/dev/null | openssl x509 -noout -fingerprint -sha256; }
 
+agent="${DRILL_AGENT:-}"
+if [ -z "$agent" ]; then # the program that this release published
+  release="v$(cat deploy/compose/release)"; agent="$work/probectl-agent_${release}_linux_$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')"
+  curl -fsSL --output-dir "$work" -O "https://github.com/ctlplne/probectl/releases/download/$release/${agent##*/}" -O "https://github.com/ctlplne/probectl/releases/download/$release/checksums.txt"
+  (cd "$work" && grep " ${agent##*/}\$" checksums.txt | sha256sum -c -) || fail "the agent of $release is not what its checksum says"
+  chmod 755 "$agent"
+fi
+
 part "What cannot work is refused before anything starts"
 refuses "a name that nobody else can reach" "other computers cannot reach 'localhost'" ./server.sh setup --name localhost --admin "$admin"
 refuses "a start without an administrator" "--admin is missing" ./server.sh setup --name "$name"
@@ -78,9 +85,11 @@ part "An agent on another network joins with the command's own means, and measur
 token="$(docker exec probectl-control-1 /usr/local/bin/app enroll-token -tenant 00000000-0000-0000-0000-000000000001 -name drill-agent | grep -oE 'pjt_[A-Za-z0-9_-]+' | tail -1)"
 pin="$(openssl s_client -connect "$name:443" -servername "$name" </dev/null 2>/dev/null | openssl x509 -outform der | openssl dgst -sha256 | sed 's/.*= *//')"
 docker network create probectl-drill >/dev/null
+# Another computer, as far as the server can tell: a plain Linux with the agent's program, in a network of its own.
 PROBECTL_AGENT_JOIN_TOKEN="$token" docker run -d --name drill-agent --restart unless-stopped --network probectl-drill --add-host "$name:$ip" --user 0:0 --cap-drop ALL --cap-add NET_RAW -v drill-agent:/state \
-  -e PROBECTL_AGENT_JOIN_TOKEN -e PROBECTL_AGENT_STATE_DIR=/state -e "PROBECTL_AGENT_ENROLL_SERVER=https://$name" -e "PROBECTL_AGENT_ENROLL_CA_PIN=$pin" -e PROBECTL_AGENT_HOSTNAME=drill-agent \
-  -e PROBECTL_AGENT_ALLOW_PRIVATE_TARGETS=true "$agent_image" >/dev/null
+  -v "$agent:/usr/local/bin/probectl-agent:ro" -e PROBECTL_AGENT_JOIN_TOKEN -e PROBECTL_AGENT_STATE_DIR=/state -e "PROBECTL_AGENT_ENROLL_SERVER=https://$name" -e "PROBECTL_AGENT_ENROLL_CA_PIN=$pin" \
+  -e PROBECTL_AGENT_HOSTNAME=drill-agent -e PROBECTL_AGENT_ALLOW_PRIVATE_TARGETS=true \
+  alpine:3.22.6@sha256:5291449c3df73caf6ed85e649dec1b9e818b39a5d8c871e97afc13e9cd5e8fa8 /usr/local/bin/probectl-agent >/dev/null
 agent_online() { cli agent list | grep -E 'drill-agent.* online' >/dev/null; }
 wait_for 90 "the agent is online" agent_online
 cli test create --name "Agents' door" --type tcp --target "$name:9443" --interval 10 --param allow_private_targets=true >/dev/null
@@ -125,8 +134,7 @@ wait_for 60 "nobody was signed out" still_signed_in probectl-ca.crt
 part "The server renews its own certificate"
 before="$(served 443)"
 # Its name with another one below it, so that the renewal is due today and not in nine months.
-docker run --rm --network none -v probectl_front:/certs -v probectl_frontca:/var/lib/probectl -e "PROBECTL_CERT_HOSTS=$name,extra.$name" "$(sed -n "s/^PROBECTL_IMAGE='\(.*\)'$/\1/p" deploy/compose/.env)" \
-  gen-cert --renew --ca-key /var/lib/probectl/ca.key /certs
+docker exec -e "PROBECTL_CERT_HOSTS=$name,extra.$name" probectl-front-renewal-1 /usr/local/bin/app gen-cert --renew --ca-key /var/lib/probectl/ca.key /certs
 another() { [ "$(served 443)" != "$before" ]; }
 wait_for 60 "browsers get the renewed certificate" another
 still_signed_in probectl-ca.crt >/dev/null || fail "whoever trusts the authority of the server has to trust it anew"

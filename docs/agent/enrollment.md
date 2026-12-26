@@ -402,7 +402,8 @@ does not trust the certificate that everybody gets asks for that one, and checks
 it against its `ca.pem`: on its stream, and when it renews its identity
 ([`agentdoor.go`](../../internal/crypto/agentdoor.go)). It logs that it does so.
 An agent that trusts neither does not connect. Behind an ingress that ends TLS
-itself, that name leads nowhere, so there update `ca_file` to the new authority.
+itself, that name leads nowhere, so there update `ca_file` to the new authority. Do
+the same where another authority than probectl issues the identities of your agents.
 
 With central test distribution on, the enrollment response also carries the
 deployment's test-bundle public key, and the agent saves it as `testsync.pub`.

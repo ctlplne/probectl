@@ -1036,6 +1036,7 @@ jobs:
           path: |
             probectl-trial.tar.gz
             probectl-server.tar.gz
+            dist/probectl-agent_v*_linux_amd64
           if-no-files-found: error
           retention-days: 7
 
@@ -1067,11 +1068,13 @@ jobs:
         env:
           FOLDER: ${{ matrix.folder }}
           DRILL: ${{ matrix.drill }}
+          DRILL_AGENT: ${{ runner.temp }}/dist/probectl-agent_${{ github.ref_name }}_linux_amd64
         run: |
           set -euo pipefail
           cd "$RUNNER_TEMP"
           tar xzf "$FOLDER.tar.gz"
           test "$(cat "$FOLDER/deploy/compose/release")" = "${GITHUB_REF_NAME#v}"
+          chmod 755 "$DRILL_AGENT"
           bash "$GITHUB_WORKSPACE/$DRILL" "$RUNNER_TEMP/$FOLDER"
 
   publish-release:

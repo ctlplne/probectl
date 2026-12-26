@@ -1492,9 +1492,12 @@ jobs:
           PROBECTL_FLOW_IMAGE: probectl/probectl-flow-agent:e2e
           PROBECTL_DEVICE_IMAGE: probectl/probectl-device-agent:e2e
           PROBECTL_CLI_IMAGE: probectl/probectl:e2e
-          DRILL_AGENT_IMAGE: probectl/probectl-agent:e2e
+          DRILL_AGENT: ${{ runner.temp }}/probectl-agent
         run: |
           set -euo pipefail
+          box="$(docker create --pull never probectl/probectl-agent:e2e)"
+          docker cp "$box:/usr/local/bin/app" "$DRILL_AGENT"
+          docker rm "$box" >/dev/null
           bash scripts/server_bundle.sh "$(cat VERSION)" "$RUNNER_TEMP/probectl-server.tar.gz"
           tar -xzf "$RUNNER_TEMP/probectl-server.tar.gz" -C "$RUNNER_TEMP"
           bash scripts/one_server_drill.sh "$RUNNER_TEMP/probectl-server"

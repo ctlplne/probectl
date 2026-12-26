@@ -49,7 +49,9 @@ tests="$("$trial/trial.sh" cli test list)"
 echo "$tests"
 grep -q 'Branch to HQ .*passing' <<<"$tests"
 
-# An agent of one's own on the same computer, with what the console's command holds.
+# An agent of one's own on the same computer: the program that the agents of the trial run, in a plain Linux, with what
+# the console's command holds.
+docker cp "$(docker ps -q --filter label=com.docker.compose.project=probectl-eval --filter label=com.docker.compose.service=agent-hq):/usr/local/bin/app" "$work/agent"
 cli() { "$trial/trial.sh" cli --json "$@"; }
 field() { python3 -c 'import json, sys; print(json.load(sys.stdin)[sys.argv[1]])' "$1"; }
 key="$(cli agent enroll-token --body '{"name":"trial-drill-agent","ttl_seconds":600}')"
@@ -60,7 +62,7 @@ PROBECTL_AGENT_JOIN_TOKEN="$(field token <<<"$key")" docker run -d --name trial-
   -v trial-drill-agent:/state -e PROBECTL_AGENT_JOIN_TOKEN -e PROBECTL_AGENT_STATE_DIR=/state -e PROBECTL_AGENT_HOSTNAME=trial-drill-agent \
   -e PROBECTL_AGENT_ENROLL_SERVER=https://localhost:8443 -e "PROBECTL_AGENT_GRPC_ADDR=localhost:$port" \
   -e "PROBECTL_AGENT_ENROLL_CA_PIN=$(field server_cert_pin <<<"$key")" -e "PROBECTL_AGENT_ENROLL_EXPECTED_TENANT=$(field tenant_id <<<"$key")" \
-  "ghcr.io/ctlplne/probectl-agent:$version" >/dev/null
+  -v "$work/agent:/usr/local/bin/probectl-agent:ro" alpine:3.22.6@sha256:5291449c3df73caf6ed85e649dec1b9e818b39a5d8c871e97afc13e9cd5e8fa8 /usr/local/bin/probectl-agent >/dev/null
 for _ in $(seq 1 45); do
   "$trial/trial.sh" cli agent list | grep -E 'trial-drill-agent.* online' && break
   sleep 2
