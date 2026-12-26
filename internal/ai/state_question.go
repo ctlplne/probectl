@@ -40,7 +40,8 @@ var (
 	reWhichOf   = regexp.MustCompile(`\b(?:which|what|any|all|both|how many|every|each|list|show)\b.*\b(?:tests?|agents?|incidents?)\b`)
 	reCondition = regexp.MustCompile(`\b(?:fail|fails|failing|failed|broken|down|offline|online|up|work|works|working|pass|passes|passing|healthy|unhealthy|ok|okay|fine|open|active|wrong|reachable|unreachable|responding|alright)\b`)
 	reEvery     = regexp.MustCompile(`\b(?:everything|anything|something|nothing|all well)\b`)
-	reOverview  = regexp.MustCompile(`\bwhat(?:'s| is| are)? (?:currently |now )?(?:failing|down|broken|wrong|offline|going on)\b` +
+	reHappened  = regexp.MustCompile(`^(?:so |and |tell me )?what(?:'s| has| have)?(?: all)? (?:happened|happening|went wrong|broke|failed)\b`)
+	reOverview  = regexp.MustCompile(`\bwhat(?:'s| is| are| was| were| has been)? (?:currently |now )?(?:failing|down|broken|wrong|offline|going on)\b` +
 		`|\b(?:any|what|which|there) (?:other |open |current )?(?:problems?|issues?|trouble|errors?|faults?)\b` +
 		`|\bhow (?:is|are) (?:my|our|the) (?:whole |entire )?(?:network|networks|site|sites|systems?|things|services)\b` +
 		`|\b(?:overview|summary)\b`)
@@ -75,6 +76,9 @@ func AsksForState(text string) (StateQuestion, bool) {
 			speed = Fastest
 		}
 		return StateQuestion{Tests: true, All: true, Speed: speed}, true
+	case reHappened.MatchString(t) && SubjectPhrase(t) == "" && !NamesSomething(t):
+		about.All, about.Why = true, false
+		return about, true
 	case why:
 		return StateQuestion{}, false
 	case reOverview.MatchString(t), reEvery.MatchString(t) && reCondition.MatchString(t):
@@ -100,7 +104,10 @@ type State struct {
 	Incidents []IncidentState
 	Named     []string
 	More      bool // there are more tests than were read
-	Speed     Order
+	// Ended are incidents of the time that a question means which are over, and During is how to say that time.
+	Ended  []IncidentState
+	During string
+	Speed  Order
 }
 
 // TestState is one test with the newest result of each agent that runs it.
@@ -589,6 +596,30 @@ func incidentsSummary(incidents []IncidentState) string {
 	}
 }
 
+// lasted says from when to when an incident went on that is over.
+func (i IncidentState) lasted() string {
+	if i.Recovered == nil {
+		return "from " + i.Started.UTC().Format("15:04:05 UTC")
+	}
+	return "from " + i.Started.UTC().Format("15:04:05") + " to " + i.Recovered.UTC().Format("15:04:05 UTC")
+}
+
+// endedSummary tells what was wrong in a time and is not any more.
+func endedSummary(ended []IncidentState, during string) string {
+	names := make([]string, len(ended))
+	for i, inc := range ended {
+		names[i] = quoted(inc.Title) + " (" + inc.lasted() + ")"
+	}
+	switch len(ended) {
+	case 0:
+		return "No other incident was there " + during + "."
+	case 1:
+		return capital(during) + " 1 more incident was there, and is over: " + names[0] + "."
+	default:
+		return fmt.Sprintf("%s %d more incidents were there, and are over: %s.", capital(during), len(ended), listed(names))
+	}
+}
+
 // StateAnswer words the answer. Every statement cites the test, agent or incident that it is
 // about.
 func StateAnswer(id, tenant, question string, st State, now time.Time) Answer {
@@ -656,6 +687,9 @@ func StateAnswer(id, tenant, question string, st State, now time.Time) Answer {
 		if st.Incidents != nil && len(st.Incidents) == 0 {
 			said = append(said, incidentsSummary(nil))
 		}
+		if st.During != "" {
+			said = append(said, endedSummary(st.Ended, st.During))
+		}
 		if st.Agents != nil {
 			said = append(said, agentsSummary(st.Agents, now))
 		}
@@ -677,6 +711,12 @@ func StateAnswer(id, tenant, question string, st State, now time.Time) Answer {
 			Domain: DomainEntities, Plane: "incident", Severity: inc.Severity, Title: inc.Title, Summary: strings.TrimSpace("It began " + ago(now.Sub(inc.Started)) + ". " + inc.Cause),
 			Ref: "incident:" + inc.ID, OccurredAt: inc.Started, Fields: Row{"id": inc.ID, "kind": "incident"},
 		}, fmt.Sprintf("The incident %s is open. It began %s.", quoted(inc.Title), ago(now.Sub(inc.Started))))
+	}
+	for _, inc := range st.Ended {
+		cite(Evidence{
+			Domain: DomainEntities, Plane: "incident", Severity: inc.Severity, Title: inc.Title, Summary: strings.TrimSpace(capital(inc.lasted()) + ". " + inc.Cause),
+			Ref: "incident:" + inc.ID, OccurredAt: inc.Started, Fields: Row{"id": inc.ID, "kind": "incident"},
+		}, fmt.Sprintf("The incident %s is over. It lasted %s.", quoted(inc.Title), inc.lasted()))
 	}
 	for _, a := range st.Agents {
 		if !a.Online && a.LastSeen.IsZero() && len(st.Named) == 0 {

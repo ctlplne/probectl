@@ -35,6 +35,8 @@ func (s *Server) answerState(ctx context.Context, r *http.Request, p *auth.Princ
 	}
 	mayTests, mayAgents := s.permitted(ctx, p, permTestRead), s.permitted(ctx, p, permAgentRead)
 	mayIncidents := asked.All && asked.Incidents && s.permitted(ctx, p, permIncidentRead)
+	span, timed := ai.SpanOf(q.Text, time.Now(), time.UTC)
+	var ended []incident.Incident
 	var tests []store.Test
 	var refusals []store.AgentTestRefusal
 	var agents []store.Agent
@@ -54,8 +56,11 @@ func (s *Server) answerState(ctx context.Context, r *http.Request, p *auth.Princ
 			}
 		}
 		if mayIncidents {
-			if incidents, err = (store.Incidents{}).OpenIncidents(ctx, sc); err == nil {
-				err = inTime(ctx, sc, pointersTo(incidents)...)
+			if incidents, err = (store.Incidents{}).OpenIncidents(ctx, sc); err == nil && timed {
+				ended, err = (store.Incidents{}).EndedIn(ctx, sc, span.From, span.To)
+			}
+			if err == nil {
+				err = inTime(ctx, sc, append(pointersTo(incidents), pointersTo(ended)...)...)
 			}
 		}
 		return err
@@ -70,8 +75,10 @@ func (s *Server) answerState(ctx context.Context, r *http.Request, p *auth.Princ
 	}
 	now := time.Now()
 	state := ai.State{More: len(tests) == subjectTestScan, Speed: asked.Speed}
-	things := namedThings(q.Text, tests, agents)
+	things := thingsIn(q.Text, tests, agents)
 	switch {
+	case things.named() && timed:
+		return ai.Answer{}, false // how it was in that time tells answerSubject
 	case things.named():
 		state.Named = things.words
 		state.Tests = testStates(things.tests, latest, refusals, agents, things.from, now)
@@ -80,18 +87,15 @@ func (s *Server) answerState(ctx context.Context, r *http.Request, p *auth.Princ
 		return ai.Answer{}, false
 	default:
 		if asked.Tests && mayTests {
-			state.Tests = testStates(tests, latest, refusals, agents, "", now)
+			state.Tests = testStates(tests, latest, refusals, agents, nil, now)
 		}
 		if asked.Agents && mayAgents {
 			state.Agents = agentStates(agents)
 		}
 		if mayIncidents {
-			state.Incidents = make([]ai.IncidentState, len(incidents))
-			for i, inc := range incidents {
-				state.Incidents[i] = ai.IncidentState{ID: inc.ID, Title: inc.Title, Severity: string(inc.Severity), Started: inc.StartedAt, Recovered: inc.RecoveredAt}
-				if inc.Cause != nil {
-					state.Incidents[i].Cause = inc.Cause.Summary
-				}
+			state.Incidents = incidentStates(incidents)
+			if timed {
+				state.Ended, state.During = incidentStates(ended), span.Words
 			}
 		}
 	}
@@ -108,6 +112,17 @@ func (s *Server) answerState(ctx context.Context, r *http.Request, p *auth.Princ
 		}
 	}
 	return ans, true
+}
+
+func incidentStates(incidents []incident.Incident) []ai.IncidentState {
+	out := make([]ai.IncidentState, len(incidents))
+	for i, inc := range incidents {
+		out[i] = ai.IncidentState{ID: inc.ID, Title: inc.Title, Severity: string(inc.Severity), Started: inc.StartedAt, Recovered: cmp.Or(inc.RecoveredAt, inc.ResolvedAt)}
+		if inc.Cause != nil {
+			out[i].Cause = inc.Cause.Summary
+		}
+	}
+	return out
 }
 
 func allAgents(ctx context.Context, sc tenancy.Scope) ([]store.Agent, error) {
@@ -130,7 +145,8 @@ type named struct {
 	agents []store.Agent
 	// agentsNamed are all agents whose names are in the question, also where agents holds none of them.
 	agentsNamed []store.Agent
-	from        string // only this agent's results are asked for
+	from        []string // only the results of these agents are asked for; without one, those of all
+	byPlace     bool     // only the place where agents stand is named
 	words       []string
 }
 
@@ -188,9 +204,9 @@ func namedThings(question string, tests []store.Test, agents []store.Agent) name
 	switch {
 	case len(ends) == 0:
 	case len(out.tests) > 0 && len(ends) == 1: // "is example.com up from branch?"
-		out.from = ends[0].ID
+		out.from = []string{ends[0].ID}
 	case len(ends) == 1:
-		out.agents, out.from = ends, ends[0].ID
+		out.agents, out.from = ends, []string{ends[0].ID}
 		for _, t := range tests {
 			if t.Type != testspec.AgentType || slices.Contains(participants(t), ends[0].ID) {
 				out.tests = append(out.tests, t)
@@ -239,9 +255,9 @@ var refusedWords = map[string]string{
 }
 
 // testStates joins tests with the newest result of each agent, as the list of tests does. A
-// result that three runs should have followed says nothing about now. With from, only that
-// agent's results count, and a test that it does not run is left out.
-func testStates(tests []store.Test, latest []measurement, refusals []store.AgentTestRefusal, agents []store.Agent, from string, now time.Time) []ai.TestState {
+// result that three runs should have followed says nothing about now. With from, only the
+// results of those agents count, and a test that none of them runs is left out.
+func testStates(tests []store.Test, latest []measurement, refusals []store.AgentTestRefusal, agents []store.Agent, from []string, now time.Time) []ai.TestState {
 	names := make(map[string]string, len(agents))
 	for _, a := range agents {
 		names[a.ID] = cmp.Or(a.Name, a.Hostname)
@@ -261,7 +277,7 @@ func testStates(tests []store.Test, latest []measurement, refusals []store.Agent
 		tooOld := now.Add(-silentAfter(time.Duration(t.IntervalSeconds) * time.Second))
 		var newest time.Time
 		for _, rv := range results[t.ID] {
-			if from != "" && rv.AgentID != from && between == nil {
+			if len(from) > 0 && !slices.Contains(from, rv.AgentID) && between == nil {
 				continue
 			}
 			if rv.ObservedAt.Before(tooOld) {
@@ -276,7 +292,7 @@ func testStates(tests []store.Test, latest []measurement, refusals []store.Agent
 				state.Problem, newest = alert.PlainFailure(rv.Error), rv.ObservedAt
 			}
 		}
-		if from != "" && between == nil && len(state.Results) == 0 && state.Last.IsZero() {
+		if len(from) > 0 && between == nil && len(state.Results) == 0 && state.Last.IsZero() {
 			continue
 		}
 		slices.SortFunc(state.Results, func(a, b ai.TestReading) int { return cmp.Compare(a.Agent, b.Agent) })

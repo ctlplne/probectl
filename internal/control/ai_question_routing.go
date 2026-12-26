@@ -35,6 +35,14 @@ const (
 // root-cause analysis, with a test named in the question resolved to that
 // test's host so the evidence is about it rather than the whole tenant.
 func (s *Server) answerQuestion(ctx context.Context, r *http.Request, p *auth.Principal, q ai.Question) (ai.Answer, error) {
+	if !hasSubjectAnchor(q.Subject) {
+		if ai.WantsAction(q.Text) {
+			return ai.CannotDo(ai.NewAnswerID(), p.TenantID, q.Text), nil
+		}
+		if ans, ok := s.answerChanges(ctx, r, p, q); ok {
+			return ans, nil
+		}
+	}
 	if ai.IsTrafficQuestion(q.Text) && s.flowStore != nil && s.permitted(ctx, p, permFlowRead) {
 		by := ai.TrafficDirection(q.Text)
 		rows, err := s.flowStore.TopTalkers(ctx, flowstore.TopQuery{
@@ -53,6 +61,9 @@ func (s *Server) answerQuestion(ctx context.Context, r *http.Request, p *auth.Pr
 		return ans, nil
 	}
 	if ans, ok := s.answerComparison(ctx, r, p, q); ok {
+		return ans, nil
+	}
+	if ans, ok := s.answerSubject(ctx, r, p, q); ok {
 		return ans, nil
 	}
 	if !hasSubjectAnchor(q.Subject) && s.permitted(ctx, p, permTestRead) {

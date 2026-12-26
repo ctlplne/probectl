@@ -92,6 +92,12 @@ func (Incidents) OpenIncidents(ctx context.Context, s tenancy.Scope) ([]incident
 		FROM incidents WHERE status = 'open' ORDER BY last_seen_at DESC LIMIT 200`)
 }
 
+// EndedIn returns the incidents that went on in a time and are over, the newest first.
+func (Incidents) EndedIn(ctx context.Context, s tenancy.Scope, from, to time.Time) ([]incident.Incident, error) {
+	return queryIncidents(ctx, s, `SELECT `+incidentCols+` FROM incidents
+		WHERE tenant_id = $1 AND status = 'resolved' AND last_seen_at >= $2 AND started_at <= $3 ORDER BY last_seen_at DESC LIMIT 20`, s.Tenant.String(), from, to)
+}
+
 // sameAgent holds where two signals come from the same agent. One that names none, such as a signal
 // from before agents were kept, goes with every other.
 func sameAgent(a, b string) string {

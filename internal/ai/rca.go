@@ -135,6 +135,14 @@ func WithMaxEvidence(n int) AnalyzerOption {
 	}
 }
 
+// Read asks the sources of the analysis, with the rights of the caller.
+func (a *Analyzer) Read(ctx context.Context, p *auth.Principal, q Query) (Result, error) {
+	return a.engine.Query(ctx, p, q)
+}
+
+// Builtin says that no model is connected, and the rules of probectl itself write each answer.
+func (a *Analyzer) Builtin() bool { return a.model.Name() == (BuiltinModel{}).Name() }
+
 // NewAnalyzer builds an Analyzer over the S23 engine. The default model is the
 // fully air-gapped built-in synthesizer, so RCA works with zero external calls.
 func NewAnalyzer(engine *Engine, opts ...AnalyzerOption) *Analyzer {
