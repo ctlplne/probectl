@@ -131,15 +131,20 @@ screen, open `https://<your server>/ui/screen` and type the code. The screen the
 that board and nothing else, as large as it fits, and stays signed in for up to a year.
 
 - Nobody signs in there as themselves. The screen has a credential of its own, in a
-  cookie that no page can read. It opens the board and what its panels ask for, by
-  reading only, and refuses everything else, whatever you yourself may do
-  ([`screens.go`](../internal/control/screens.go)). It is no API token for anybody who
-  takes it out of the cookie, and never in an address.
+  cookie that no page can read. It opens the board and what the panels of this board show,
+  by reading only, and refuses everything else, whatever you yourself may do
+  ([`screens.go`](../internal/control/screens.go),
+  [`screen_board.go`](../internal/control/screen_board.go)). A board about two tests gets
+  these two tests, and one without a panel about traffic gets no traffic. It is no API
+  token for anybody who takes it out of the cookie, and never in an address.
+- Whoever can reach the computer behind the screen can see all that the board could show,
+  also what does not fit on the screen, such as the names of all tests under **Is all
+  well?**. Choose the panels of a board for a lobby with that in mind.
 - The code works once, for ten minutes. Wrong codes lock out the address they come from
   for a while, and nobody else.
 - To switch a screen off, revoke it under **Admin & Settings > API tokens**, where it is
-  called "Screen:" and its name. It also ends with your account, because it belongs to
-  you. Making one needs `security.keys`, as every API token does. The audit trail has
+  called "Screen:" and its name. It also ends with its board, and with your account,
+  because it belongs to you. Making one needs `security.keys`, as every API token does. The audit trail has
   `screen.code` and `screen.sign_in`.
 - When the server cannot be reached, the screen says so and since when, because an old
   green board is worse than none.

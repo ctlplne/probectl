@@ -110,7 +110,7 @@ func (s *Server) handleListActiveAlerts(w http.ResponseWriter, r *http.Request) 
 	if err != nil {
 		return err
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items, "evaluator_running": alertStateRunning(src)})
+	writeJSON(w, http.StatusOK, map[string]any{"items": screenOf(r).alertsForScreen(items), "evaluator_running": alertStateRunning(src)})
 	return nil
 }
 

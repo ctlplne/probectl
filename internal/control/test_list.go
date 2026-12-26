@@ -8,7 +8,9 @@ package control
 
 import (
 	"context"
+	"errors"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/ctlplne/probectl/internal/apierror"
@@ -54,6 +56,9 @@ func (s *Server) readTestPage(r *http.Request, page *testPage, wanted map[string
 		return apierror.Forbidden("missing permission: " + permTagsRead)
 	}
 	page.tags = map[string]map[string]string{}
+	if screen := screenOf(r); screen != nil && !screen.allTests {
+		return s.readScreenTests(r, page, screen.tests)
+	}
 	step := page.limit
 	if len(wanted) > 0 {
 		step = store.MaxTestPageSize
@@ -100,6 +105,25 @@ func (s *Server) readTestPage(r *http.Request, page *testPage, wanted map[string
 		}
 	}
 	return nil
+}
+
+// readScreenTests fills the page with the tests that the board of a screen names, and nothing about them that it does
+// not show.
+func (s *Server) readScreenTests(r *http.Request, page *testPage, ids []string) error {
+	return s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
+		page.tenant = sc.Tenant.String()
+		for _, id := range slices.Compact(slices.Sorted(slices.Values(ids))) {
+			t, err := (store.Tests{}).Get(ctx, sc, id)
+			if refusal := (*apierror.Error)(nil); errors.As(err, &refusal) && refusal.Kind == apierror.KindNotFound {
+				continue // it was deleted, and the board still names it
+			}
+			if err != nil {
+				return err
+			}
+			page.tests = append(page.tests, *t)
+		}
+		return nil
+	})
 }
 
 func hasTags(given, wanted map[string]string) bool {

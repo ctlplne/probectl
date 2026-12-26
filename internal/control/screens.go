@@ -13,7 +13,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/ctlplne/probectl/internal/ai"
@@ -46,61 +45,6 @@ const (
 
 // screenRights is what the panels of a board read.
 var screenRights = []string{permTestRead, ai.PermMetricsRead, permAlertRead, permIncidentRead, permAgentRead, permFlowRead}
-
-// screenMayAsk says what a screen may ask for: its board, and what the panels of a board read.
-func screenMayAsk(board string, r *http.Request) bool {
-	if r.Method != http.MethodGet {
-		return false
-	}
-	switch r.URL.Path {
-	case "/v1/custom-dashboards/" + board, "/v1/me", "/v1/tests", "/v1/agents", "/v1/incidents", "/v1/alerts/active", "/v1/flows/top":
-		return true
-	case "/v1/grafana/api/v1/query_range": // of all the metrics, those that a panel draws
-		query := r.URL.Query().Get("query")
-		return strings.HasPrefix(query, "probectl_probe_") || strings.HasPrefix(query, "probectl_flow_bits_per_second{")
-	}
-	return false
-}
-
-// screenReads keeps the audit trail readable: a screen asks for the same few things twice a minute, all year long. What it
-// reads is recorded once an hour, with how often it did so since the last record.
-type screenReads struct {
-	mu   sync.Mutex
-	last map[string]screenRead
-}
-
-type screenRead struct {
-	at    time.Time
-	since int
-}
-
-// due says whether a read has to be recorded now, and how many there were since the last record.
-func (m *screenReads) due(key string, now time.Time) (since int, due bool) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	read, known := m.last[key]
-	if known && now.Sub(read.at) < time.Hour {
-		read.since++
-		m.last[key] = read
-		return 0, false
-	}
-	for other, old := range m.last { // screens that are switched off
-		if now.Sub(old.at) > 24*time.Hour {
-			delete(m.last, other)
-		}
-	}
-	return read.since, true
-}
-
-// recorded starts the next hour. Without a record there is none, so the next read tries again.
-func (m *screenReads) recorded(key string, now time.Time) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.last == nil {
-		m.last = map[string]screenRead{}
-	}
-	m.last[key] = screenRead{at: now}
-}
 
 // markOf returns what follows a mark among the scopes of a token.
 func markOf(scopes []string, mark string) string {
@@ -199,6 +143,11 @@ var errScreenCode = apierror.Unauthorized("this code is wrong, was used already,
 
 // handleScreenSignIn turns a code into the credential of the screen that sends it, once. POST /auth/screen.
 func (s *Server) handleScreenSignIn(w http.ResponseWriter, r *http.Request) error {
+	// A page beside this one, on another name of the same domain, could send a code of its own and turn the browser of a
+	// colleague who is signed out into somebody else's screen. Its cookie would count as one of this site.
+	if origin := r.Header.Get("Origin"); origin != "" && !sameOriginHost(origin, r.Host) {
+		return apierror.Forbidden("a screen is signed in on its own page only").WithCode("cross_origin_denied")
+	}
 	var req struct {
 		Code string `json:"code"`
 	}
@@ -302,6 +251,18 @@ func (s *Server) resolveScreen(r *http.Request) (*auth.Principal, error) {
 	}
 	p, err := s.principalOfToken(r, found)
 	if err != nil {
+		return nil, err
+	}
+	// The board as it is now. When it is gone, or its owner shares it no more with whoever set the screen up, the screen
+	// is nobody.
+	if err := s.inTenantID(r.Context(), p.TenantID, func(ctx context.Context, sc tenancy.Scope) error {
+		now, err := (store.CustomDashboards{}).Get(ctx, sc, board, p.UserID)
+		p.ScreenLayout = now.Layout
+		return err
+	}); err != nil {
+		if refusal := (*apierror.Error)(nil); errors.As(err, &refusal) && refusal.Kind == apierror.KindNotFound {
+			return nil, store.ErrInvalidToken
+		}
 		return nil, err
 	}
 	p.Screen, p.MFASatisfied = board, slices.Contains(found.Scopes, screenMFA)

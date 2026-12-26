@@ -175,6 +175,27 @@ func (m MCPTokens) RevokeByIDScoped(ctx context.Context, sc tenancy.Scope, id st
 	return true, nil
 }
 
+// RevokeScreensScoped ends the screens that show a board, and the codes for them that nobody used yet. It says how many.
+func (m MCPTokens) RevokeScreensScoped(ctx context.Context, sc tenancy.Scope, board string) (int, error) {
+	rows, err := sc.Q.Query(ctx, `UPDATE mcp_tokens SET revoked_at = now()
+		  WHERE tenant_id = $1 AND revoked_at IS NULL
+		    AND EXISTS (SELECT 1 FROM unnest(scopes) scope WHERE scope = 'screen:' || $2 OR scope LIKE 'screen-code:%:' || $2)
+		  RETURNING token_hash`, sc.Tenant.String(), board)
+	if err != nil {
+		return 0, err
+	}
+	hashes, err := pgx.CollectRows(rows, pgx.RowTo[[]byte])
+	if err != nil {
+		return 0, err
+	}
+	for _, hash := range hashes {
+		if err := revokeCredential(ctx, sc, credentialMCP, hash); err != nil {
+			return 0, err
+		}
+	}
+	return len(hashes), nil
+}
+
 // RevokeForUser revokes all of a user's MCP tokens in a tenant — part of the SCIM
 // deprovision (S31), alongside session revocation.
 func (m MCPTokens) RevokeForUser(ctx context.Context, tenantID, userID string) error {

@@ -392,8 +392,13 @@ func (s *Server) authenticate(next http.Handler) http.Handler {
 		}
 		r = r.WithContext(withPrincipalFailure(r.Context()))
 		if p := s.resolvePrincipalAndRotate(w, r); p != nil {
-			// One door for a screen, before any route: whatever a route allows, a screen opens its board only.
-			if p.Screen != "" && !screenMayAsk(p.Screen, r) {
+			// One door for a screen, before any route: whatever a route allows, a screen sees what its board shows. Beside
+			// the API, for the console's own files and the sign-in, it is nobody.
+			if p.Screen != "" && !strings.HasPrefix(r.URL.Path, "/v1/") {
+				next.ServeHTTP(w, r)
+				return
+			}
+			if p.Screen != "" && !screenViewOf(p.ScreenLayout).may(p.Screen, r) {
 				writeError(w, r, apierror.Forbidden("this is a screen: it shows its board and nothing else"))
 				return
 			}
@@ -1105,6 +1110,9 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) error {
 			return err
 		}
 		s.sessions.ClearCookie(w)
+		if screenToken(r) != "" { // who signs out wants nothing of theirs, and nobody's screen, left in this browser
+			http.SetCookie(w, s.sessions.StrictCookie(screenCookie, "", time.Unix(1, 0)))
+		}
 	}
 	// AUD-10: record the logout (best-effort — the session is already revoked, so
 	// a momentary audit-DB blip must not fail the logout).

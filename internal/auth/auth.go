@@ -116,8 +116,10 @@ type Principal struct {
 	// CredentialID names the API token behind a bearer principal (its row id,
 	// never the token). Empty for a session.
 	CredentialID string
-	// Screen is the ID of the board that a screen in a hallway shows. It may ask for that board and nothing else.
+	// Screen is the ID of the board that a screen in a hallway shows, and ScreenLayout that board as it is now. The
+	// screen may ask for what the board shows and nothing else.
 	Screen         string
+	ScreenLayout   []byte
 	TimeZone       string
 	Locale         string
 	TenantTimeZone string

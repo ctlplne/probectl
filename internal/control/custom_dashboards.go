@@ -335,7 +335,11 @@ func (s *Server) handleDeleteCustomDashboard(w http.ResponseWriter, r *http.Requ
 		if err := (store.CustomDashboards{}).Delete(ctx, sc, id, owner); err != nil {
 			return err
 		}
-		return s.recordAudit(ctx, sc, r, "dashboard.custom_delete", id, nil)
+		screens, err := store.NewMCPTokens(s.pool).RevokeScreensScoped(ctx, sc, id)
+		if err != nil {
+			return err
+		}
+		return s.recordAudit(ctx, sc, r, "dashboard.custom_delete", id, map[string]any{"screens_ended": screens})
 	}); err != nil {
 		return err
 	}

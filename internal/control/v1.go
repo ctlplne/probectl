@@ -592,7 +592,12 @@ func (s *Server) handleListTests(w http.ResponseWriter, r *http.Request) error {
 		return err
 	}
 	items := s.testListItems(page.tenant, page.tests, page.refusals)
+	screen := screenOf(r) != nil
 	for i := range items {
+		if screen {
+			items[i].Test = forScreen(items[i].Test)
+			continue
+		}
 		items[i].Tags = page.tags[items[i].ID]
 	}
 	resp := map[string]any{"items": items}
@@ -930,6 +935,11 @@ func (s *Server) handleListAgents(w http.ResponseWriter, r *http.Request) error 
 		views, _ = buildFleetAgentViews(agents, nil, identities, s.fleetRelease(), time.Now())
 	}
 	applyFleetTestSet(views, testSet)
+	if screenOf(r) != nil {
+		for i := range views {
+			views[i] = agentForScreen(views[i])
+		}
+	}
 	resp := map[string]any{
 		"items":           views,
 		"control_version": version.Get().Version,

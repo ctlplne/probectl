@@ -209,3 +209,96 @@ func TestTheCodeOfAScreenEnds(t *testing.T) {
 		t.Fatalf("a code that has ended = %d %s", rec.Code, rec.Body)
 	}
 }
+
+// A board in the lobby shows one test and who sends the most. Whoever asks more of it, with the tools of its browser,
+// gets nothing about anything else, and the screen ends with its board.
+func TestAScreenSeesNoMoreThanItsBoardShows(t *testing.T) {
+	srv, db := setupSessionAPI(t, auth.Identity{})
+	h := srv.Handler()
+	tenant := freshTenant(t, db, "lobby")
+	_, asRobin := directoryPrincipal(t, db, tenant, "robin@example.com", permSecurityKeys, ai.PermMetricsRead, permMetricsWrite, permTestRead, permTestWrite, permAlertRead,
+		permIncidentRead, permAgentRead, permFlowRead)
+	test := func(name string) string {
+		t.Helper()
+		var made store.Test
+		rec := bearerReq(t, h, http.MethodPost, "/v1/tests", tenant, asRobin, map[string]any{"name": name, "type": "http", "target": "https://" + name + ".example.com",
+			"interval_seconds": 60, "timeout_seconds": 5, "enabled": true, "params": map[string]string{"expect_status": "200"}})
+		if mustJSON(t, rec, &made); rec.Code != http.StatusCreated {
+			t.Fatalf("test = %d %s", rec.Code, rec.Body)
+		}
+		return made.ID
+	}
+	shown, secret := test("shop"), test("secret-project")
+	board := func(name string, panels ...map[string]any) string {
+		t.Helper()
+		var made store.CustomDashboard
+		rec := bearerReq(t, h, http.MethodPost, "/v1/custom-dashboards", tenant, asRobin, map[string]any{"name": name, "layout": map[string]any{"window": "1h", "panels": panels}})
+		if mustJSON(t, rec, &made); rec.Code != http.StatusCreated {
+			t.Fatalf("board = %d %s", rec.Code, rec.Body)
+		}
+		return made.ID
+	}
+	lobby := board("Lobby", map[string]any{"kind": "test_metric", "title": "Shop", "metric": "latency", "test_ids": []string{shown}}, map[string]any{"kind": "flow_top", "title": "Senders", "metric": "src"})
+	signIn := func(origin string) *httptest.ResponseRecorder {
+		t.Helper()
+		var code struct{ Code string }
+		mustJSON(t, bearerReq(t, h, http.MethodPost, "/v1/custom-dashboards/"+lobby+"/screens", tenant, asRobin, map[string]any{"name": "Lobby"}), &code)
+		r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "https://probectl.example.com/auth/screen", strings.NewReader(`{"code":"`+code.Code+`"}`))
+		r.Header.Set("Origin", origin)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, r)
+		return rec
+	}
+	// A page on another name of the same domain wants to make somebody's browser a screen.
+	if rec := signIn("https://wiki.example.com"); rec.Code != http.StatusForbidden || len(rec.Result().Cookies()) != 0 {
+		t.Fatalf("a screen planted by another page = %d, cookies %v", rec.Code, rec.Result().Cookies())
+	}
+	rec := signIn("https://probectl.example.com")
+	if rec.Code != http.StatusNoContent || len(rec.Result().Cookies()) != 1 {
+		t.Fatalf("signing in = %d %s", rec.Code, rec.Body)
+	}
+	screen := rec.Result().Cookies()[0]
+	at := func(path string) *httptest.ResponseRecorder {
+		t.Helper()
+		return withCookie(t, h, http.MethodGet, path, screen)
+	}
+	if rec := at("/v1/tests?limit=200"); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), shown) || strings.Contains(rec.Body.String(), "secret-project") || strings.Contains(rec.Body.String(), "expect_status") {
+		t.Errorf("the tests that a board about one test shows = %d %s", rec.Code, rec.Body)
+	}
+	series := "/v1/grafana/api/v1/query_range?start=1&end=61&step=60&query=probectl_probe_duration_seconds%7Btest_id%3D%22"
+	for path, want := range map[string]int{
+		"/v1/agents": http.StatusOK, "/v1/incidents": http.StatusForbidden, "/v1/alerts/active": http.StatusForbidden,
+		series + secret + "%22%7D":                             http.StatusForbidden,
+		"/v1/flows/top?by=pair&window=1h&limit=10":             http.StatusForbidden,
+		"/v1/flows/top?by=src&window=720h&limit=10":            http.StatusForbidden,
+		"/v1/flows/top?by=src&window=1h&limit=10&filter=dst:x": http.StatusForbidden,
+	} {
+		if rec := at(path); rec.Code != want {
+			t.Errorf("%s = %d %s, want %d", path, rec.Code, rec.Body, want)
+		}
+	}
+	for _, path := range []string{series + shown + "%22%7D", "/v1/flows/top?by=src&window=1h&bucket=3m&limit=10"} { // no store of this kind runs here, but the door is open
+		if rec := at(path); rec.Code == http.StatusForbidden || rec.Code == http.StatusUnauthorized {
+			t.Errorf("%s = %d %s, though the board shows it", path, rec.Code, rec.Body)
+		}
+	}
+	// Beside the API it is nobody, and whoever types the address of the server gets the console.
+	if rec := at("/"); rec.Code == http.StatusForbidden {
+		t.Errorf("the address of the server = %d %s", rec.Code, rec.Body)
+	}
+	if rec := withCookie(t, h, http.MethodPost, "/auth/logout", screen); rec.Code >= 400 || !strings.Contains(rec.Header().Get("Set-Cookie")+strings.Join(rec.Header().Values("Set-Cookie"), " "), screenCookie+"=;") {
+		t.Errorf("signing out leaves the screen: %d %v", rec.Code, rec.Header().Values("Set-Cookie"))
+	}
+	if rec := bearerReq(t, h, http.MethodDelete, "/v1/custom-dashboards/"+lobby, tenant, asRobin, nil); rec.Code != http.StatusNoContent {
+		t.Fatalf("delete = %d %s", rec.Code, rec.Body)
+	}
+	if rec := at("/v1/me"); rec.Code != http.StatusUnauthorized {
+		t.Errorf("the screen of a board that is gone = %d, want 401", rec.Code)
+	}
+	var left int
+	if err := tenancy.InTenant(tenancy.WithTenant(context.Background(), tenancy.ID(tenant)), db.Pool(), func(ctx context.Context, sc tenancy.Scope) error {
+		return sc.Q.QueryRow(ctx, `SELECT count(*) FROM mcp_tokens WHERE revoked_at IS NULL AND name LIKE 'Screen:%'`).Scan(&left)
+	}); err != nil || left != 0 {
+		t.Errorf("%d credentials of screens outlive the board, %v", left, err)
+	}
+}
