@@ -25,8 +25,8 @@ const maxPriceTableFileBytes = 1 << 20
 
 // PriceTable prices traffic classes in USD per GiB.
 type PriceTable struct {
-	// PerGiB maps traffic class → USD per GiB. Absent classes price at 0
-	// (same-zone traffic is free on the major clouds).
+	// PerGiB maps traffic class → USD per GiB. A class that is not in it has no
+	// price, except same-zone traffic, which is free on the major clouds.
 	PerGiB map[TrafficClass]float64 `json:"per_gib"`
 
 	// Provenance (surfaced in the API/UI — freshness is the operator's call).
@@ -96,15 +96,13 @@ func readPriceTableFile(path string) ([]byte, error) {
 	return raw, nil
 }
 
-// Price returns the USD cost for byteCount of a class; ok=false when the
-// table is nil (the volume-only degraded mode).
+// Price returns the USD cost for byteCount of a class. ok=false says that nobody knows it: there
+// is no table, or none of its rates is about this class, as when the zones of the traffic are
+// unknown. That is not the same as costing nothing.
 func (t *PriceTable) Price(class TrafficClass, byteCount uint64) (usd float64, ok bool) {
 	if t == nil {
 		return 0, false
 	}
 	rate, present := t.PerGiB[class]
-	if !present {
-		return 0, true // class explicitly unpriced (e.g. same-zone, unknown)
-	}
-	return float64(byteCount) / (1 << 30) * rate, true
+	return float64(byteCount) / (1 << 30) * rate, present || class == ClassSameZone
 }

@@ -33,6 +33,7 @@ import { RowActionsMenu } from '../components/RowActionsMenu'
 import { useI18n } from '../i18n/useI18n'
 import { useTask } from '../lib/useTask'
 import { DateTime } from '../time/DateTime'
+import { formatHour } from '../time/format'
 import { detectedTimeZone } from '../time/zone'
 
 type Kind = NotificationChannel['type']
@@ -250,7 +251,7 @@ export function ChannelEditor({
   summary?: boolean
   onDone: (saved: NotificationChannel) => void
 }) {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   const channels = useNotificationChannels() // api-error-covered: channels — only a hint about mail depends on it
   const save = useSaveNotificationChannel()
   const test = useTestNotificationChannel()
@@ -266,6 +267,7 @@ export function ChannelEditor({
   const [summary, setSummary] = useState<Summary>(
     channel?.summary ?? (forSummary ? 'weekly' : 'none'),
   )
+  const [hour, setHour] = useState(channel?.summary_hour ?? 8)
   const zone =
     channel && channel.summary !== 'none' ? channel.summary_time_zone : detectedTimeZone()
   const kept = channel?.type === kind
@@ -282,6 +284,7 @@ export function ChannelEditor({
       type: kind,
       incidents,
       summary: isPager(kind) ? 'none' : summary,
+      summary_hour: hour,
       summary_time_zone: zone,
       ...(url.trim() ? { url: url.trim() } : {}),
       ...(secret.trim() ? { secret: secret.trim() } : {}),
@@ -374,13 +377,25 @@ export function ChannelEditor({
       {isPager(kind) ? null : (
         <Select
           label={t(forSummary ? 'notify.summary.often' : 'notify.summary')}
-          hint={t('notify.summary.hint', { zone })}
+          hint={t('notify.summary.hint')}
           value={summary}
           options={(['none', 'daily', 'weekly', 'monthly'] as const).map((value) => ({
             value,
             label: t(`notify.summary.${value}`),
           }))}
           onChange={(event) => setSummary(event.target.value as Summary)}
+        />
+      )}
+      {isPager(kind) || summary === 'none' ? null : (
+        <Select
+          label={t('notify.summary.at')}
+          hint={t('notify.summary.at.hint', { zone })}
+          value={String(hour)}
+          options={Array.from({ length: 24 }, (_, value) => ({
+            value: String(value),
+            label: formatHour(value, locale),
+          }))}
+          onChange={(event) => setHour(Number(event.target.value))}
         />
       )}
       {save.isError ? <ErrorState description={save.error.message} /> : null}

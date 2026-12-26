@@ -29,12 +29,16 @@ import {
 // route chunks so the app-shell entry stays inside its bundle budget.
 import { TimeSeries } from '../components/TimeSeries'
 import {
+  costText,
   gib,
+  pricedBytes,
   usd,
   usdPerGiB,
   useCostSummary,
+  wholeCost,
   type BudgetStatus,
   type ChattyPair,
+  type CostAgg,
 } from '../api/cost'
 import { useCarbon, type CarbonAgg } from '../api/carbon'
 import { useI18n } from '../i18n/useI18n'
@@ -73,18 +77,23 @@ export function CostPage() {
       : (s?.trend ?? []).filter(
           (point) => Date.parse(point.hour) >= Date.now() - windowHours * 60 * 60 * 1000,
         )
-  const displayedBytes =
+  const nothing: CostAgg = { bytes: 0, usd: 0, unpriced_bytes: 0 }
+  const whole = s ? wholeCost(s) : nothing
+  const displayed =
     windowHours == null
-      ? (s?.total_bytes ?? 0)
-      : trendInWindow.reduce((total, point) => total + point.bytes, 0)
-  const displayedUSD =
-    windowHours == null
-      ? (s?.total_usd ?? 0)
-      : trendInWindow.reduce((total, point) => total + point.usd, 0)
+      ? whole
+      : trendInWindow.reduce(
+          (sum, point) => ({
+            bytes: sum.bytes + point.bytes,
+            usd: sum.usd + point.usd,
+            unpriced_bytes: (sum.unpriced_bytes ?? 0) + (point.unpriced_bytes ?? 0),
+          }),
+          nothing,
+        )
+  const inDollars = Boolean(s?.priced) && (whole.bytes === 0 || pricedBytes(whole) > 0)
+  const dollars = (sum: CostAgg) => (s?.priced ? costText(sum, locale) : 'no price')
 
-  const owners: Array<{ name: string; agg: { bytes: number; usd: number } }> = Object.entries(
-    s?.by_team ?? {},
-  )
+  const owners: Array<{ name: string; agg: CostAgg }> = Object.entries(s?.by_team ?? {})
     .map(([name, agg]) => ({ name, agg }))
     .sort((a, b) => b.agg.usd - a.agg.usd || b.agg.bytes - a.agg.bytes)
 
@@ -99,14 +108,13 @@ export function CostPage() {
     {
       key: 'usd',
       header: 'Cost',
-      render: (r) => (s?.priced ? fmtUSD(r.agg.usd) : '—'),
+      render: (r) => dollars(r.agg),
     },
     {
       key: 'rate',
       header: 'Cost per GiB',
       render: (r) => {
-        if (!s?.priced) return '—'
-        const gibs = r.agg.bytes / 1024 ** 3
+        const gibs = s?.priced ? pricedBytes(r.agg) / 1024 ** 3 : 0
         if (gibs <= 0) return '—'
         return `${usdPerGiB(r.agg.usd / gibs, locale)}`
       },
@@ -191,28 +199,37 @@ export function CostPage() {
                   Combine more fields in Explorer
                 </Button>
               </div>
-              {!s.priced && (
+              {!s.priced ? (
                 <div className={styles.notice} role="note" aria-label="volume-only mode">
                   No prices are loaded, so this shows traffic without dollars.
                 </div>
-              )}
-              {!s.zones_mapped && (
+              ) : !s.zones_mapped ? (
                 <div className={styles.notice} role="note" aria-label="zones unmapped">
-                  No address range belongs to a zone yet, so traffic between zones cannot be told
-                  from traffic inside one. Name your zones in Cost maps below.
+                  This is about traffic that a cloud charges for. No address range belongs to a zone
+                  of a cloud yet, so none of your traffic has a price. Name your zones in Cost maps
+                  below. What your own lines cost stands under What your links cost.
                 </div>
-              )}
+              ) : null}
               <dl className={styles.totals}>
                 <div>
                   <dt>Traffic</dt>
-                  <dd>{fmtGiB(displayedBytes)} GiB</dd>
+                  <dd>{fmtGiB(displayed.bytes)} GiB</dd>
                 </div>
                 <div>
                   <dt>Cost</dt>
-                  <dd>{s.priced ? fmtUSD(displayedUSD) : 'no prices'}</dd>
+                  <dd>{dollars(displayed)}</dd>
                 </div>
               </dl>
-              {s.priced ? (
+              {inDollars &&
+              pricedBytes(displayed) > 0 &&
+              pricedBytes(displayed) < displayed.bytes ? (
+                <p className={styles.kind}>
+                  That is for {fmtGiB(pricedBytes(displayed))} GiB. The other{' '}
+                  {fmtGiB(displayed.unpriced_bytes ?? 0)} GiB have no price, because one end is in
+                  no zone that you named.
+                </p>
+              ) : null}
+              {inDollars ? (
                 <p className={styles.kind}>
                   Prices: {s.pricing_source}, as of {s.pricing_as_of}.
                 </p>
@@ -258,29 +275,31 @@ export function CostPage() {
       {data?.cost_running ? <CostMapsCard /> : null}
       {data?.cost_running && s && s.trend.length >= 2 && (
         <Card>
-          <CardHeader title="Cost by the hour" description="The same traffic, hour by hour." />
+          <CardHeader
+            title={inDollars ? 'Cost by the hour' : 'Traffic by the hour'}
+            description="The same traffic, hour by hour."
+          />
           <CardBody>
             <ChartShell
-              title="Cost per hour"
+              title={inDollars ? 'Cost per hour' : 'Traffic per hour'}
               height={220}
               legend={
                 <span>
-                  {fmtGiB(s.total_bytes)} GiB total ·{' '}
-                  {s.priced ? fmtUSD(s.total_usd) : 'volume-only'}
+                  {fmtGiB(s.total_bytes)} GiB total · {dollars(whole)}
                 </span>
               }
             >
               <TimeSeries
-                label="Hourly egress cost trend"
+                label={inDollars ? 'Hourly egress cost trend' : 'Hourly traffic trend'}
                 timestamps={s.trend.map((point) => point.hour)}
                 series={[
                   {
-                    label: s.priced ? 'USD per hour' : 'GiB per hour',
-                    values: s.trend.map((point) => (s.priced ? point.usd : point.bytes / 2 ** 30)),
+                    label: inDollars ? 'USD per hour' : 'GiB per hour',
+                    values: s.trend.map((point) => (inDollars ? point.usd : point.bytes / 2 ** 30)),
                   },
                 ]}
                 formatValue={(value) =>
-                  s.priced ? fmtUSD(value) : `${formatDecimal(value, locale)} GiB`
+                  inDollars ? fmtUSD(value) : `${formatDecimal(value, locale)} GiB`
                 }
               />
             </ChartShell>

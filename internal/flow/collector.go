@@ -319,9 +319,9 @@ func (c *Collector) readLoop(ctx context.Context, name string, conn net.PacketCo
 		c.stats.Packets.Add(1)
 		exporter := exporterHost(addr)
 		if !c.sourceAllowed(name, addr) {
-			c.stats.SourceDrops.Add(1)
-			// Never decoded. Only its address and a count are reported.
+			// Never decoded. Only its address and a count are reported, and whoever sees the count finds the address.
 			c.observeRefusedSender(exporter, name, c.now())
+			c.stats.SourceDrops.Add(1)
 			continue
 		}
 		receivedAt := c.now()

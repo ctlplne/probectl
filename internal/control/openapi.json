@@ -14613,6 +14613,10 @@
                         "total_usd": {
                           "type": "number"
                         },
+                        "unpriced_bytes": {
+                          "type": "integer",
+                          "description": "How much of total_bytes has no price, because nobody knows between which zones it went. total_usd is about the rest. The aggregates by class, service and team, and each hour of the trend, have the same field."
+                        },
                         "by_class": {
                           "type": "object"
                         },
@@ -15450,6 +15454,10 @@
                           },
                           "display_name": {
                             "type": "string"
+                          },
+                          "description": {
+                            "type": "string",
+                            "description": "What the document says it is for (spec.description), such as what a miss costs. A signal about the objective repeats it."
                           },
                           "service": {
                             "type": "string"
@@ -34580,6 +34588,7 @@
           "has_secret",
           "incidents",
           "summary",
+          "summary_hour",
           "summary_time_zone",
           "used_by",
           "created_at",
@@ -34636,11 +34645,17 @@
               "weekly",
               "monthly"
             ],
-            "description": "How often it gets a summary of the network: incidents, tests, traffic and missing agents. It goes out at 8 in the morning, a weekly one on Monday, a monthly one on the first."
+            "description": "How often it gets a summary of the network: incidents, tests, traffic and missing agents. A weekly one goes out on Monday, a monthly one on the first."
+          },
+          "summary_hour": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 23,
+            "description": "The hour at which it goes out."
           },
           "summary_time_zone": {
             "type": "string",
-            "description": "The time zone of that morning."
+            "description": "The time zone of that hour."
           },
           "summary_next_at": {
             "type": "string",
@@ -34762,10 +34777,17 @@
             ],
             "description": "How often it should get a summary of the network. It is read with the rights that whoever saves the channel has when it is sent. A pager takes none."
           },
+          "summary_hour": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 23,
+            "default": 8,
+            "description": "The hour at which it goes out."
+          },
           "summary_time_zone": {
             "type": "string",
             "maxLength": 64,
-            "description": "The time zone of the morning it goes out, such as Europe/Berlin. UTC when left out."
+            "description": "The time zone of that hour, such as Europe/Berlin. UTC when left out."
           }
         }
       },
@@ -40593,6 +40615,10 @@
           "cost": {
             "type": "number",
             "description": "In the link's currency."
+          },
+          "unused_cost": {
+            "type": "number",
+            "description": "The part of the cost that was paid for a commit that nobody used."
           },
           "cost_per_mbps": {
             "type": "number",

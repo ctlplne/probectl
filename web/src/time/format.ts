@@ -69,6 +69,16 @@ export function formatDateTime(
   return { text, dateTime: date.toISOString(), timeZone, valid: true }
 }
 
+/** A full hour of the day, written as the times on a page are. */
+export function formatHour(hour: number, locale: string): string {
+  return new Intl.DateTimeFormat(locale, {
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+    timeZone: UTC_TIME_ZONE,
+  }).format(new Date(Date.UTC(2026, 0, 1, hour)))
+}
+
 export function shortTimeZoneLabel(timeZone: string): string {
   if (timeZone === UTC_TIME_ZONE) return UTC_TIME_ZONE
   const parts = timeZone.split('/')

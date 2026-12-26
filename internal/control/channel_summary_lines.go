@@ -10,6 +10,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ import (
 	"github.com/ctlplne/probectl/internal/alert"
 	"github.com/ctlplne/probectl/internal/device"
 	"github.com/ctlplne/probectl/internal/promapi"
+	"github.com/ctlplne/probectl/internal/slo"
 	"github.com/ctlplne/probectl/internal/store"
 	"github.com/ctlplne/probectl/internal/tenancy"
 )
@@ -171,12 +173,42 @@ func (s *Server) summarizeRouters(ctx context.Context, tenant string, n *summary
 	return "", section, nil
 }
 
+// summarizeGoals tells how the tenant's service level objectives stand, the worst first.
+func (s *Server) summarizeGoals(tenant string) (string, *alert.MessageSection) {
+	if s.sloEngine == nil {
+		return "", nil
+	}
+	goals := slices.DeleteFunc(s.sloEngine.Statuses(tenant), func(g slo.Status) bool { return g.ColdStart })
+	if len(goals) == 0 {
+		return "", nil
+	}
+	slices.SortStableFunc(goals, func(a, b slo.Status) int {
+		return cmp.Compare(a.ErrorBudgetRemaining, b.ErrorBudgetRemaining)
+	})
+	section, missed := &alert.MessageSection{Title: "Your goals"}, 0
+	for _, goal := range goals {
+		if goal.Missed() {
+			missed++
+		}
+		if len(section.Lines) < summaryLines {
+			section.Lines = append(section.Lines, alert.MessageLine{Text: cmp.Or(goal.DisplayName, goal.Name), Value: goal.Words(), Bad: goal.Missed()})
+		}
+	}
+	if more := len(goals) - summaryLines; more > 0 {
+		section.Note = fmt.Sprintf("And %d more.", more)
+	}
+	if missed == 0 {
+		return "", section
+	}
+	return countOf(missed, "goal") + " missed.", section
+}
+
 func (s *Server) summarizeCosts(ctx context.Context, tenant, cadence string, n *summaryNetwork, to time.Time) (string, *alert.MessageSection, error) {
 	links := slices.DeleteFunc(slices.Clone(n.links), func(v costLinkView) bool { return v.PricePerMbps == 0 && v.MonthlyFee == 0 })
 	if measured, err := s.priceLinks(ctx, tenant, links, to); err != nil || !measured || len(links) == 0 {
 		return "", nil, err
 	}
-	section, sums := &alert.MessageSection{Title: "What your lines cost this month so far"}, map[string]float64{}
+	section, sums, unused := &alert.MessageSection{Title: "What your lines cost this month so far"}, map[string]float64{}, map[string]float64{}
 	if cadence == "monthly" {
 		section.Title = "What your lines cost last month"
 	}
@@ -189,6 +221,10 @@ func (s *Server) summarizeCosts(ctx context.Context, tenant, cadence string, n *
 		if month != nil {
 			sums[link.Currency] += month.Cost
 			value = fmt.Sprintf("%s, for %s Mbps %s", money(month.Cost, link.Currency), strings.TrimSuffix(fmt.Sprintf("%.1f", month.UsedMbps), ".0"), month.Direction)
+			if month.UnusedCost > 0 {
+				unused[link.Currency] += month.UnusedCost
+				value += "; " + money(month.UnusedCost, link.Currency) + " of it for bandwidth that nobody used"
+			}
 		}
 		if len(section.Lines) < summaryLines {
 			section.Lines = append(section.Lines, alert.MessageLine{Text: link.Name, Value: value})
@@ -197,12 +233,15 @@ func (s *Server) summarizeCosts(ctx context.Context, tenant, cadence string, n *
 	if more := len(links) - summaryLines; more > 0 {
 		section.Note = fmt.Sprintf("And %d more.", more)
 	}
-	if len(sums) != 1 || len(links) < 2 {
-		return "", section, nil
+	for _, currency := range slices.Sorted(maps.Keys(sums)) {
+		if len(sums) == 1 && len(links) > 1 {
+			section.Note += " In all " + money(sums[currency], currency) + "."
+		}
+		if unused[currency] > 0 {
+			section.Note += " Smaller commits would save up to " + money(unused[currency], currency) + " a month."
+		}
 	}
-	for currency, sum := range sums {
-		section.Note = strings.TrimSpace(section.Note + " In all " + money(sum, currency) + ".")
-	}
+	section.Note = strings.TrimSpace(section.Note)
 	return "", section, nil
 }
 

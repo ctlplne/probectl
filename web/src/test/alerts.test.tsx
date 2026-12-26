@@ -30,6 +30,7 @@ function channelNamed(name: string, type: NotificationChannel['type']): Notifica
     has_secret: false,
     incidents: 'none',
     summary: 'none',
+    summary_hour: 8,
     summary_time_zone: 'UTC',
     used_by: [],
     created_at: '2026-06-04T11:00:00Z',
@@ -1252,7 +1253,7 @@ describe('alerting surface (S-FE1)', () => {
     renderApp('/alerts', { me: { permissions: ['alert.read', 'alert.write'] } })
     const table = await screen.findByRole('table', { name: 'Notification channels' })
     expect(within(table).getByRole('row', { name: /NOC/ })).toHaveTextContent(
-      'a summary every morning',
+      'a summary every day',
     )
     await userEvent.click(within(table).getByRole('button', { name: 'Actions for NOC' }))
     await userEvent.click(within(table).getByRole('menuitem', { name: 'Send the summary now' }))
@@ -1274,6 +1275,8 @@ describe('alerting surface (S-FE1)', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Send me a summary' })
     await userEvent.type(within(dialog).getByLabelText('Mail addresses'), 'noc@example.com')
     expect(within(dialog).getByLabelText('How often')).toHaveValue('weekly')
+    expect(within(dialog).getByLabelText('At')).toHaveDisplayValue('08:00')
+    await userEvent.selectOptions(within(dialog).getByLabelText('At'), '17:00')
     expect(within(dialog).queryByLabelText('Also tell it about incidents')).toBeNull()
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save and send one now' }))
     expect(await within(dialog).findByText('The summary arrived.')).toBeInTheDocument()
@@ -1285,6 +1288,7 @@ describe('alerting surface (S-FE1)', () => {
       recipients: ['noc@example.com'],
       incidents: 'none',
       summary: 'weekly',
+      summary_hour: 17,
     })
   })
 

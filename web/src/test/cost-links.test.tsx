@@ -32,6 +32,7 @@ const transit: CostLink = {
     used_mbps: 250,
     billed_mbps: 1000,
     cost: 500,
+    unused_cost: 300,
     cost_per_mbps: 2,
     measured_share: 0.5,
   },
@@ -104,6 +105,7 @@ test('prices a link that is chosen by name, and shows what each used Mbps really
   await userEvent.type(dialog.getByLabelText('Commit in Mbps (optional)'), '1000')
   await userEvent.click(dialog.getByRole('button', { name: 'Save' }))
   const row = await view.findByRole('row', { name: /Transit A/ })
+  expect(row).toHaveTextContent('€300 of it for bandwidth that nobody used')
   expect(sent).toEqual([
     {
       method: 'POST',
@@ -124,9 +126,8 @@ test('prices a link that is chosen by name, and shows what each used Mbps really
   expect(row).toHaveTextContent('edge-1 · xe-0/0/1')
   expect(row).toHaveTextContent('€0.40 for each Mbps')
   expect(row).toHaveTextContent('at least 1,000 Mbps, plus €100 a month')
-  expect(row).toHaveTextContent(
-    '€500250 Mbps inworked out from the 50% of the month that was measured',
-  )
+  expect(row).toHaveTextContent('€500250 Mbps in')
+  expect(row).toHaveTextContent('worked out from the 50% of the month that was measured')
   expect(within(row).getByText('€2.00')).toBeInTheDocument() // half paid for nothing
   expect(row).toHaveTextContent('Not measured') // last month
 })

@@ -63,6 +63,7 @@ function CreateSLO({ onClose }: { onClose: () => void }) {
     displayName: '',
     service: '',
     team: '',
+    description: '',
     testId: '',
     canaryType: '',
     window: '30d',
@@ -184,6 +185,13 @@ function CreateSLO({ onClose }: { onClose: () => void }) {
               value={form.window}
               options={WINDOWS}
               onChange={(event) => set({ window: event.target.value })}
+            />
+            <Field
+              label="What a miss costs (optional)"
+              hint="In your own words, for example: below 99.9% we owe the customer 5% of the month. It stands beside the SLO and in its alerts."
+              maxLength={300}
+              value={form.description}
+              onChange={(event) => set({ description: event.target.value })}
             />
           </>
         )}

@@ -39,9 +39,10 @@ type notificationChannelView struct {
 	Recipients []string `json:"recipients"`
 	HasSecret  bool     `json:"has_secret"`
 	Incidents  string   `json:"incidents"`
-	// Summary is how often the channel gets a summary of the network, at 8 in the morning of
-	// SummaryTimeZone.
+	// Summary is how often the channel gets a summary of the network, at SummaryHour o'clock
+	// in SummaryTimeZone.
 	Summary         string     `json:"summary"`
+	SummaryHour     int        `json:"summary_hour"`
 	SummaryTimeZone string     `json:"summary_time_zone"`
 	SummaryNextAt   *time.Time `json:"summary_next_at,omitempty"`
 	SummarySentAt   *time.Time `json:"summary_sent_at,omitempty"`
@@ -55,7 +56,7 @@ type notificationChannelView struct {
 
 func viewNotificationChannel(c store.NotificationChannel) notificationChannelView {
 	view := notificationChannelView{ID: c.ID, Name: c.Name, Type: c.Spec.Type, Recipients: append([]string{}, c.Spec.Recipients...),
-		Summary: c.Summary, SummaryTimeZone: c.SummaryZone, SummaryNextAt: c.SummaryNextAt, SummarySentAt: c.SummarySentAt,
+		Summary: c.Summary, SummaryHour: c.SummaryHour, SummaryTimeZone: c.SummaryZone, SummaryNextAt: c.SummaryNextAt, SummarySentAt: c.SummarySentAt,
 		HasSecret: c.Spec.Secret != "", Incidents: c.Incidents, UsedBy: append([]string{}, c.UsedBy...), LastSentAt: c.LastSentAt,
 		FailedAt: c.FailedAt, Problem: c.Problem, CreatedAt: c.CreatedAt, UpdatedAt: c.UpdatedAt}
 	switch target, err := url.Parse(c.Spec.URL); {
@@ -76,7 +77,9 @@ type notificationChannelRequest struct {
 	Recipients []string `json:"recipients"`
 	Incidents  string   `json:"incidents"`
 	// Summary is none, daily, weekly or monthly.
-	Summary         string `json:"summary"`
+	Summary string `json:"summary"`
+	// SummaryHour is 8 when it is left out.
+	SummaryHour     *int   `json:"summary_hour"`
 	SummaryTimeZone string `json:"summary_time_zone"`
 }
 
@@ -84,6 +87,12 @@ type notificationChannelRequest struct {
 // channel is the one whose rights the summary is read with.
 func (req notificationChannelRequest) summary(c *store.NotificationChannel, known store.NotificationChannel, by string, now time.Time) error {
 	c.Summary, c.SummaryZone = cmp.Or(req.Summary, "none"), cmp.Or(strings.TrimSpace(req.SummaryTimeZone), "UTC")
+	if c.SummaryHour = summaryHour; req.SummaryHour != nil {
+		c.SummaryHour = *req.SummaryHour
+	}
+	if c.SummaryHour < 0 || c.SummaryHour > 23 {
+		return apierror.Validation("summary_hour must be from 0 (midnight) to 23")
+	}
 	switch c.Summary {
 	case "none":
 		return nil
@@ -102,11 +111,11 @@ func (req notificationChannelRequest) summary(c *store.NotificationChannel, know
 		return apierror.Validation("a summary is read with the rights of the person who asks for it; sign in as a user of this tenant")
 	}
 	c.SummaryBy = by
-	if known.Summary == c.Summary && known.SummaryZone == c.SummaryZone && known.SummaryNextAt != nil {
+	if known.Summary == c.Summary && known.SummaryHour == c.SummaryHour && known.SummaryZone == c.SummaryZone && known.SummaryNextAt != nil {
 		c.SummaryNextAt = known.SummaryNextAt
 		return nil
 	}
-	next := nextSummary(c.Summary, zone, now)
+	next := nextSummary(c.Summary, c.SummaryHour, zone, now)
 	c.SummaryNextAt = &next
 	return nil
 }
@@ -306,7 +315,7 @@ func (s *Server) handleTestNotificationChannel(w http.ResponseWriter, r *http.Re
 	notifier, now := alert.NewNotifier(s.alertChannelDeps, s.log), time.Now().UTC()
 	var failed error
 	if req.Message == "summary" {
-		from, to := summarySlot(channel.Summary, time.UTC, now)
+		from, to := summarySlot(channel.Summary, channel.SummaryHour, time.UTC, now)
 		failed = s.sendSummary(r.Context(), notifier, tenant, channel, now.Add(from.Sub(to)), now)
 	} else {
 		failed = notifier.Send(r.Context(), tenant, channel.Spec, alert.Alert{RuleID: "test-" + channel.ID,

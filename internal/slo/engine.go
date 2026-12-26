@@ -27,6 +27,7 @@ import (
 	"math"
 	"sort"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -97,6 +98,7 @@ type Status struct {
 	// a tenant definition can be edited or deleted by the tenant.
 	Source               string  `json:"source"`
 	DisplayName          string  `json:"display_name,omitempty"`
+	Description          string  `json:"description,omitempty"`
 	Service              string  `json:"service"`
 	Team                 string  `json:"team,omitempty"`
 	Objective            float64 `json:"objective"`
@@ -482,6 +484,9 @@ func burnSignal(tenant string, s SLO, w burnWindow, longBurn, shortBurn float64,
 	if s.Target != "" {
 		summary = s.Target + ": " + summary
 	}
+	if s.Description != "" { // why it matters, in the words of whoever set the goal
+		summary += " " + clip(s.Description, 300)
+	}
 	attributes := s.attributes(w)
 	attributes["slo.burn_long"], attributes["slo.burn_short"] = fmt.Sprintf("%.2f", longBurn), fmt.Sprintf("%.2f", shortBurn)
 	return incident.Signal{
@@ -497,6 +502,30 @@ func overSignal(tenant string, s SLO, w burnWindow, at time.Time) incident.Signa
 		Title:   fmt.Sprintf("%s is within its goal again", cmp.Or(s.DisplayName, s.Name)),
 		Summary: fmt.Sprintf("In the last %s it failed less often than the goal of %s allows.", spoken(w.short), percent(s.Objective)),
 	}
+}
+
+// Missed says whether less worked than the goal asks for. With too few results nobody knows.
+func (s Status) Missed() bool { return !s.ColdStart && s.Attainment < s.Objective }
+
+// Words says how a goal stands, and why it matters when it is missed.
+func (s Status) Words() string {
+	over := "so far"
+	if window, err := ParseWindow(s.Window); err == nil && !s.WindowFilling {
+		over = "in the last " + spoken(window)
+	}
+	words := fmt.Sprintf("%s %s, the goal is %s", percent(s.Attainment), over, percent(s.Objective))
+	if s.Missed() && s.Description != "" {
+		words += ". " + clip(s.Description, 300)
+	}
+	return words
+}
+
+// clip keeps a text short enough for a message.
+func clip(text string, most int) string {
+	if r := []rune(text); len(r) > most {
+		return strings.TrimSpace(string(r[:most])) + "…"
+	}
+	return text
 }
 
 // percent writes a share with the digits that count: 0.1%, 99.95%, 12%.
@@ -569,6 +598,7 @@ func (e *Engine) Statuses(tenant string) []Status {
 			Name:                 s.Name,
 			Source:               source,
 			DisplayName:          s.DisplayName,
+			Description:          s.Description,
 			Service:              s.Service,
 			Team:                 s.Team,
 			Objective:            s.Objective,

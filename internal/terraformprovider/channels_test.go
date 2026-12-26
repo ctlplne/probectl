@@ -96,13 +96,13 @@ func TestDestroyTakesAwayWhatWasMade(t *testing.T) {
 }
 
 func TestAChannelIsMadeReadChangedAndRemoved(t *testing.T) {
-	const list = `{"items":[{"id":"other","name":"x","type":"slack"},{"id":"c-1","name":"NOC","type":"email","to":"n***","recipients":["noc@corp.example"],"incidents":"warning","summary":"weekly","summary_time_zone":"Asia/Kolkata"}]}`
+	const list = `{"items":[{"id":"other","name":"x","type":"slack"},{"id":"c-1","name":"NOC","type":"email","to":"n***","recipients":["noc@corp.example"],"incidents":"warning","summary":"weekly","summary_hour":17,"summary_time_zone":"Asia/Kolkata"}]}`
 	server, meta := newAPI(t, map[string]string{"POST /v1/notification-channels": `{"id":"c-1"}`, "GET /v1/notification-channels": list, "PUT /v1/notification-channels/c-1": `{"id":"c-1"}`, "DELETE /v1/notification-channels/c-1": ""})
 	resource := New().ResourcesMap["probectl_notification_channel"]
-	config := map[string]any{"name": "NOC", "type": "email", "recipients": []any{"noc@corp.example"}, "incidents": "warning", "summary": "weekly"}
+	config := map[string]any{"name": "NOC", "type": "email", "recipients": []any{"noc@corp.example"}, "incidents": "warning", "summary": "weekly", "summary_hour": 17}
 	d := schema.TestResourceDataRaw(t, resource.Schema, config)
 	assertNoDiagnostics(t, resource.CreateContext(t.Context(), d, meta))
-	server.expect(t, `POST /v1/notification-channels {"incidents":"warning","name":"NOC","recipients":["noc@corp.example"],"summary":"weekly","type":"email"}`, "GET /v1/notification-channels")
+	server.expect(t, `POST /v1/notification-channels {"incidents":"warning","name":"NOC","recipients":["noc@corp.example"],"summary":"weekly","summary_hour":17,"type":"email"}`, "GET /v1/notification-channels")
 	if again, err := resource.Diff(t.Context(), d.State(), terraform.NewResourceConfigRaw(config), nil); err != nil || again != nil && len(again.Attributes) > 0 {
 		t.Errorf("a second plan is not empty: %v, %v", again, err)
 	}

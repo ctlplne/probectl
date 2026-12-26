@@ -20,6 +20,8 @@ import { formatCurrencyUSD, formatGibibytes } from '../i18n/number'
 export interface CostAgg {
   bytes: number
   usd: number
+  /** How many of the bytes have no price. The dollars are about the rest. */
+  unpriced_bytes?: number
 }
 
 export interface ChattyPair {
@@ -40,10 +42,8 @@ export interface BudgetStatus {
   exceeded: boolean
 }
 
-export interface TrendPoint {
+export interface TrendPoint extends CostAgg {
   hour: string
-  bytes: number
-  usd: number
 }
 
 export interface CostSummary {
@@ -53,6 +53,7 @@ export interface CostSummary {
   pricing_as_of?: string
   total_bytes: number
   total_usd: number
+  unpriced_bytes?: number
   by_class: Record<string, CostAgg>
   by_service: Record<string, CostAgg>
   by_team: Record<string, CostAgg>
@@ -66,6 +67,20 @@ export interface CostSummary {
 export interface CostResponse {
   cost_running: boolean
   summary?: CostSummary
+}
+
+/** The bytes that have a price. Traffic whose price nobody knows is not free. */
+export function pricedBytes(sum: CostAgg): number {
+  return sum.bytes - (sum.unpriced_bytes ?? 0)
+}
+
+/** All that a summary is about, as one sum. Without prices, none of it has one. */
+export function wholeCost(summary: CostSummary): CostAgg {
+  return {
+    bytes: summary.total_bytes,
+    usd: summary.total_usd,
+    unpriced_bytes: summary.priced ? summary.unpriced_bytes : summary.total_bytes,
+  }
 }
 
 export function useCostSummary() {
@@ -165,9 +180,14 @@ export function gib(bytes: number, locale?: string): string {
   return formatGibibytes(bytes, locale)
 }
 
-/** usd renders dollars. */
+/** usd renders dollars. Less than a cent is not nothing, and does not look like it. */
 export function usd(v: number, locale?: string): string {
-  return formatCurrencyUSD(v, locale)
+  return v > 0 && v < 0.005 ? `< ${formatCurrencyUSD(0.01, locale)}` : formatCurrencyUSD(v, locale)
+}
+
+/** What a sum came to. Zero dollars are only for what costs nothing. */
+export function costText(sum: CostAgg, locale?: string): string {
+  return sum.bytes === 0 || pricedBytes(sum) > 0 ? usd(sum.usd, locale) : 'no price'
 }
 
 /**

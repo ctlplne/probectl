@@ -482,7 +482,7 @@ Each item in `items` has these fields (`Status` and `BurnRate` in
 
 | Field | Meaning |
 | --- | --- |
-| `name`, `display_name`, `service`, `team` | From the definition. |
+| `name`, `display_name`, `description`, `service`, `team` | From the definition. The page shows the description beneath the name, and a burn signal and the [summary of a missed goal](alerting.md) repeat it, so it is the place for what a miss costs: "Below 99.9% we owe the customer 5% of the month." |
 | `source` | `deployment` for a definition from `PROBECTL_SLO_DIR`, `tenant` for one the tenant authored. Only a `tenant` definition can be edited or deleted by the tenant. |
 | `objective`, `window` | The target ratio and the window string from the file, such as `30d`. |
 | `attainment` | Good over total across the SLO window. It is `1` with no events. |

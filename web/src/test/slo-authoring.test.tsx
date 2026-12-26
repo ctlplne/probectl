@@ -94,6 +94,10 @@ describe('tenant SLO authoring (FX-48)', () => {
     await userEvent.clear(within(dialog).getByLabelText('Objective (%)'))
     await userEvent.type(within(dialog).getByLabelText('Objective (%)'), '99.95')
     await userEvent.selectOptions(within(dialog).getByLabelText('Window'), '7d')
+    await userEvent.type(
+      within(dialog).getByLabelText('What a miss costs (optional)'),
+      'We owe the shop 5% of the month.',
+    )
     const createButton = screen.getByRole('button', { name: 'Create SLO' })
     expect(within(dialog).getByLabelText('Objective (%)')).toHaveValue('99.95')
     expect(createButton).toBeEnabled()
@@ -103,6 +107,7 @@ describe('tenant SLO authoring (FX-48)', () => {
     const document = JSON.parse((post?.body as { document: string }).document)
     expect(document.metadata.name).toBe('pay-availability')
     expect(document.spec.service).toBe('payments')
+    expect(document.spec.description).toBe('We owe the shop 5% of the month.')
     expect(document.spec.objectives[0].target).toBe(0.9995)
     expect(document.spec.timeWindow[0]).toEqual({ duration: '7d', isRolling: true })
     expect(document.spec.indicator.spec.ratioMetric.good.metricSource.spec).toEqual({

@@ -14,6 +14,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
+	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/validation"
 )
 
 const (
@@ -63,14 +64,17 @@ func resourceNotificationChannel() *schema.Resource {
 			"recipients": words("The addresses of an email channel.", listOfStrings()),
 			"incidents":  words("Which incidents it hears about by itself: none, warning (and critical) or critical.", &schema.Schema{Type: schema.TypeString, Optional: true, Default: "none"}),
 			"summary":    words("How often it gets a summary of the network: none, daily, weekly or monthly.", &schema.Schema{Type: schema.TypeString, Optional: true, Default: "none"}),
-			"summary_time_zone": words("The time zone whose morning the summary comes in, such as Europe/Berlin.",
+			"summary_hour": words("The hour at which the summary goes out, from 0 to 23.",
+				&schema.Schema{Type: schema.TypeInt, Optional: true, Default: 8, ValidateFunc: validation.IntBetween(0, 23)}),
+			"summary_time_zone": words("The time zone of that hour, such as Europe/Berlin.",
 				&schema.Schema{Type: schema.TypeString, Optional: true, Computed: true}),
 		},
 	}
 }
 
 func channelBody(d *schema.ResourceData) map[string]any {
-	body := map[string]any{"name": d.Get("name"), "type": d.Get("type"), "incidents": d.Get("incidents"), "summary": d.Get("summary")}
+	body := map[string]any{"name": d.Get("name"), "type": d.Get("type"), "incidents": d.Get("incidents"),
+		"summary": d.Get("summary"), "summary_hour": d.Get("summary_hour")}
 	for _, field := range []string{"url", "secret", "summary_time_zone"} {
 		if value := d.Get(field).(string); value != "" {
 			body[field] = value
@@ -112,6 +116,7 @@ func readChannel(ctx context.Context, d *schema.ResourceData, meta any) diag.Dia
 	for _, field := range []string{"name", "type", "incidents", "summary", "summary_time_zone"} {
 		setString(d, field, channel[field])
 	}
+	setInt(d, "summary_hour", channel["summary_hour"])
 	return diag.FromErr(d.Set("recipients", channel["recipients"]))
 }
 

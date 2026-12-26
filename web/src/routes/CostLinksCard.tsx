@@ -62,6 +62,11 @@ export function CostLinksCard() {
             rate: mbps(value.used_mbps),
           })}
         </span>
+        {value.unused_cost ? (
+          <span className="block text-caption text-muted-foreground">
+            {t('links.unused', { cost: money(value.unused_cost, link) })}
+          </span>
+        ) : null}
         {value.measured_share < 0.95 ? (
           <span className="block text-caption text-muted-foreground">
             {t('links.measured', {

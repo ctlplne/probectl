@@ -32,12 +32,31 @@ func TestSummariesGoOutAtEightInTheMorning(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		from, to := summarySlot(c.cadence, berlin, now)
-		next := nextSummary(c.cadence, berlin, now)
+		from, to := summarySlot(c.cadence, summaryHour, berlin, now)
+		next := nextSummary(c.cadence, summaryHour, berlin, now)
 		if from.Format(layout) != c.from || to.Format(layout) != c.to || next.Format(layout) != c.next {
 			t.Errorf("%s at %s: from %s to %s, next %s; want %s to %s, next %s", c.cadence, c.now,
 				from.Format(layout), to.Format(layout), next.Format(layout), c.from, c.to, c.next)
 		}
+	}
+}
+
+// Somebody who wants it before the evening meeting asks for 17:00, and what it tells ends there.
+func TestASummaryComesAtTheHourThatWasAskedFor(t *testing.T) {
+	berlin, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	monday := time.Date(2026, 12, 28, 16, 59, 0, 0, berlin)
+	if next := nextSummary("weekly", 17, berlin, monday); !next.Equal(monday.Add(time.Minute)) {
+		t.Errorf("at 16:59 on a Monday the next one is at %s", next)
+	}
+	from, to := summarySlot("weekly", 17, berlin, monday.Add(time.Minute))
+	if !to.Equal(monday.Add(time.Minute)) || !from.Equal(to.AddDate(0, 0, -7)) {
+		t.Errorf("at 17:00 it tells %s to %s", from, to)
+	}
+	if next := nextSummary("daily", 0, berlin, monday); next.Hour() != 0 || next.Day() != 29 {
+		t.Errorf("a summary at midnight comes at %s", next)
 	}
 }
 

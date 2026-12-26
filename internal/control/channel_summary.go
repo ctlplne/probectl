@@ -26,12 +26,12 @@ import (
 )
 
 // A summary tells a notification channel what a day, a week or a month was like: what went
-// wrong, which tests failed, how full the lines are and what they cost, whether the routers
-// answered, where the traffic went and which agents are missing. It goes out at 8 in the morning. It is read with the rights that the person who asked for it has
-// at that moment, so it never says more than that person may know.
+// wrong, which tests failed, which goals were missed, how full the lines are and what they cost, whether the routers
+// answered, where the traffic went and which agents are missing. It is read with the rights that
+// the person who asked for it has at that moment, so it never says more than that person may know.
 
 const (
-	summaryHour    = 8
+	summaryHour    = 8 // in the morning, unless the channel says another
 	summaryLines   = 8 // in one section
 	summaryRetry   = 30 * time.Minute
 	summaryTimeout = 2 * time.Minute
@@ -47,9 +47,9 @@ const permMetricsReadKey = "metrics.read"
 
 // summarySlot is the last time at or before now at which a summary was to go out, and the
 // time before that: the two bound what it tells.
-func summarySlot(cadence string, zone *time.Location, now time.Time) (from, to time.Time) {
+func summarySlot(cadence string, hour int, zone *time.Location, now time.Time) (from, to time.Time) {
 	local := now.In(zone)
-	at := time.Date(local.Year(), local.Month(), local.Day(), summaryHour, 0, 0, 0, zone)
+	at := time.Date(local.Year(), local.Month(), local.Day(), hour, 0, 0, 0, zone)
 	switch cadence {
 	case "weekly":
 		at = at.AddDate(0, 0, -(int(at.Weekday())+6)%7) // back to Monday
@@ -72,8 +72,8 @@ func summarySlot(cadence string, zone *time.Location, now time.Time) (from, to t
 }
 
 // nextSummary is the first time after now at which a summary goes out.
-func nextSummary(cadence string, zone *time.Location, now time.Time) time.Time {
-	_, last := summarySlot(cadence, zone, now)
+func nextSummary(cadence string, hour int, zone *time.Location, now time.Time) time.Time {
+	_, last := summarySlot(cadence, hour, zone, now)
 	switch cadence {
 	case "weekly":
 		return last.AddDate(0, 0, 7)
@@ -107,6 +107,10 @@ func (s *Server) networkSummary(ctx context.Context, tenant, cadence string, zon
 			return s.summarizeIncidents(ctx, tenant, zone, from, to)
 		}},
 		{[]string{permTestRead, permMetricsReadKey}, func() (string, *alert.MessageSection, error) { return s.summarizeTests(ctx, tenant, from, to) }},
+		{[]string{permMetricsReadKey}, func() (string, *alert.MessageSection, error) {
+			sentence, section := s.summarizeGoals(tenant)
+			return sentence, section, nil
+		}},
 		{[]string{permMetricsReadKey}, func() (string, *alert.MessageSection, error) {
 			sentence, section := network.summarizeLines(zone)
 			return sentence, section, nil
@@ -510,9 +514,9 @@ func (c *ChannelSummaries) serve(ctx context.Context, tenant string) error {
 		if err != nil {
 			zone = time.UTC
 		}
-		from, to := summarySlot(channel.Summary, zone, now)
+		from, to := summarySlot(channel.Summary, channel.SummaryHour, zone, now)
 		err = c.server.sendSummary(ctx, c.notifier, tenant, channel, from, to)
-		sent, next, problem := err == nil, nextSummary(channel.Summary, zone, now), ""
+		sent, next, problem := err == nil, nextSummary(channel.Summary, channel.SummaryHour, zone, now), ""
 		if !sent {
 			problem = summaryProblem(err)
 			c.log.Warn("a summary did not arrive", "tenant_id", tenant, "channel", channel.Name, "type", channel.Spec.Type, "problem", problem)

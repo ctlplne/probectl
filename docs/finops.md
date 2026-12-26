@@ -22,7 +22,7 @@ The engine does three things with each flow record:
 Three ground rules shape the feature.
 
 - **Volume times list price, not billing.** The engine calls no billing API and fetches no bill. Its only price input is a table of per-class rates (the built-in table, or the one you supply). It therefore prices what probectl observed, not what the provider billed. When you hand it a bill, it shows the two side by side ([Check against a cloud bill](#check-against-a-cloud-bill)).
-- **Degrade, do not guess.** With no price table the engine runs in **volume-only mode**: bytes are still attributed, dollars stay zero, and `priced: false` is returned. With no zone rules every flow lands in class `unknown`, which has no rate ([`engine.go`](../internal/cost/engine.go), `Summary`, and [`TestDegradationWithoutPricing`](../internal/cost/cost_test.go)).
+- **Degrade, do not guess.** With no price table the engine runs in **volume-only mode**: bytes are still attributed, dollars stay zero, and `priced: false` is returned. With no zone rules every flow lands in class `unknown`, which has no price. Traffic without a price is counted as `unpriced_bytes` and shown as **no price**, never as $0.00 ([`engine.go`](../internal/cost/engine.go), `Summary`, and [`TestDegradationWithoutPricing`](../internal/cost/cost_test.go)).
 - **Pricing freshness is visible.** Every price table carries a source, an as-of date and a license note. The summary returns the source and the as-of date, and the **Cost** page shows them ([`pricing.go`](../internal/cost/pricing.go) lines 32 to 35, [`CostPage.tsx`](../web/src/routes/CostPage.tsx)).
 
 The cost of running probectl itself is a different subject: see [Operating cost](operating-cost.md). Carbon estimates share this engine's zone and owner rules but live on [Carbon](carbon.md).
@@ -115,12 +115,14 @@ The table then shows, for each link:
 
 | Column | What it is |
 | --- | --- |
-| This month so far, Last month | The bill: the billed Mbps times the price, plus the fee. Under it, the busy rate that it comes from, in the busier direction. |
+| This month so far, Last month | The bill: the billed Mbps times the price, plus the fee. Under it, the busy rate that it comes from, in the busier direction, and what was paid for a commit that nobody used. |
 | Per Mbps you used | The same bill divided by what the link really carried. It is far above the price of a link whose commit is mostly unused, and left out for a link that carried next to nothing. |
 
 An example: a link at $0.50 for each Mbps with a commit of 1,000 Mbps and a $100
 port fee costs $600 a month. At a busy rate of 300 Mbps, each Mbps that was
-used cost $2.
+used cost $2, and $350 of the bill was for bandwidth that nobody used. A
+smaller commit would save up to that much. A [summary by mail](alerting.md)
+says so too.
 
 How the numbers come about ([`cost_links.go`](../internal/control/cost_links.go),
 [`busy_rate.go`](../internal/promapi/busy_rate.go)):
@@ -254,7 +256,7 @@ This page shows no sample response, because the repository holds no recorded res
 ## Outputs
 
 - `GET /v1/cost/summary` needs the permission `metrics.read` ([`v1.go`](../internal/control/v1.go) line 164). The audit log records the read as a sensitive read ([`audit_policy.go`](../internal/control/audit_policy.go) line 497). The tenant comes from the caller's credential ([`costapi.go`](../internal/control/costapi.go), `handleCostSummary`). The body is `cost_running` plus a `summary` object with:
-  - the totals (`total_bytes`, `total_usd`) and the breakdowns `by_class`, `by_service` and `by_team`;
+  - the totals (`total_bytes`, `total_usd`) and the breakdowns `by_class`, `by_service` and `by_team`, each with `unpriced_bytes`, the part that `total_usd` is not about;
   - `chatty_pairs`, the 50 zone-pair conversations with the most bytes;
   - `trend`, hourly buckets for the last 168 hours;
   - `budgets`, one entry per configured budget with its month-to-date spend and `exceeded` flag;
@@ -264,7 +266,7 @@ This page shows no sample response, because the repository holds no recorded res
 - **Budget [alerts](glossary.md#alert).** Crossing a budget raises a `cost.budget_exceeded` signal on plane `cost`, severity warning, into the [incident](glossary.md#incident) pipeline for a person to review. probectl never throttles traffic ([`engine.go`](../internal/cost/engine.go) lines 29 to 31; [`costapi.go`](../internal/control/costapi.go) lines 12 to 13). A budget covers the current UTC calendar month and starts at zero when the month changes. A flow whose timestamp falls outside the current month still counts toward volume and the trend, but not toward the budget ([`TestBudgetUsesCurrentUTCMonthDespiteLateObservations`](../internal/cost/cost_test.go)). Each budget raises at most one signal per tenant per month. The next section explains how that holds across replicas.
 - **Bill check.** `POST /v1/cost/bill-check` also needs `metrics.read`. It takes the text of a cost export and returns the billed and the measured traffic of its month ([Check against a cloud bill](#check-against-a-cloud-bill)).
 - **CLI.** `probectl cost summary` calls the same route ([`internal/cli/surfaces.go`](../internal/cli/surfaces.go) line 348). Running `probectl cost` with no subcommand lists it.
-- **Cost page** (`/cost`). It shows totals with the price list they come from, what each team's traffic costs (with the cost per GiB), a window selector over the retained trend, chatty conversations, budget status, and notices for volume-only mode and unmapped zones ([`CostPage.tsx`](../web/src/routes/CostPage.tsx); route in [`AppRoutes.tsx`](../web/src/routes/AppRoutes.tsx) line 177). It also holds a carbon card, which [Carbon](carbon.md) describes ([`CostPage.tsx`](../web/src/routes/CostPage.tsx) imports `useCarbon`). **Dashboards** (`/dashboards`) and **Explorer** (`/explore`) give the wider cross-plane views ([`AppRoutes.tsx`](../web/src/routes/AppRoutes.tsx) lines 174 and 175).
+- **Cost page** (`/cost`). It shows totals with the price list they come from, what each team's traffic costs (with the cost per GiB), a window selector over the retained trend, chatty conversations, budget status, how much of the traffic has no price, and notices for volume-only mode and unmapped zones ([`CostPage.tsx`](../web/src/routes/CostPage.tsx); route in [`AppRoutes.tsx`](../web/src/routes/AppRoutes.tsx) line 177). It also holds a carbon card, which [Carbon](carbon.md) describes ([`CostPage.tsx`](../web/src/routes/CostPage.tsx) imports `useCarbon`). **Dashboards** (`/dashboards`) and **Explorer** (`/explore`) give the wider cross-plane views ([`AppRoutes.tsx`](../web/src/routes/AppRoutes.tsx) lines 174 and 175).
 
 ## Mechanics
 
@@ -301,7 +303,7 @@ The gate has two limits.
 | The price file is malformed, empty of rates, has a negative rate or is over 1 MiB | The control plane refuses to start. | [`pricing.go`](../internal/cost/pricing.go), `LoadPriceTable` and `readPriceTableFile` |
 | The profile is `multi-tenant` or `regulated` and `PROBECTL_COST_ZONES`, `PROBECTL_COST_SERVICES` or `PROBECTL_COST_BUDGETS` is set | The control plane refuses to start. The three maps are deployment-wide, so two tenants that share a prefix would be cross-attributed. Leave them unset and let each tenant set [its own maps](#a-tenants-own-maps); a tenant with none runs with no zone rules, so every flow is class `unknown` and no dollars are attached. | [`costapi.go`](../internal/control/costapi.go), `untenantedCostMaps`; [`TestBuildCostRefusesUntenantedMapsInMultiTenant`](../internal/control/costapi_test.go) |
 | No price table (`PROBECTL_COST_PRICED=false`) | Bytes are attributed, dollars stay zero, `priced` is false. | [`TestDegradationWithoutPricing`](../internal/cost/cost_test.go) |
-| No zone rules | `zones_mapped` is false and every flow is `unknown`. Chatty-pair detection finds nothing, because it counts only the two paid zone classes. | [`engine.go`](../internal/cost/engine.go), `Observe` |
+| No zone rules | `zones_mapped` is false, every flow is `unknown`, and the page says **no price**. Chatty-pair detection finds nothing, because it counts only the two paid zone classes. | [`engine.go`](../internal/cost/engine.go), `Observe` |
 | The control plane restarts | Each tenant's month to date, trend included, is rebuilt from the flow store within seconds of startup, then again one minute and ten minutes later. Totals from earlier months are not. `data_since` is the hour of the oldest restored flow. The once-only gate keeps a breach already exported this month from filing again. | [`cost_restore.go`](../internal/control/cost_restore.go); [`TestShippedCostEngineFromCollectedFlows`](../internal/flow/cost_realstack_integration_test.go); [`0099_cost_budget_alerted.sql`](../migrations/0099_cost_budget_alerted.sql) lines 2 to 7 |
 | The flow store cannot be read during a restore | Nothing is replaced. Live flows keep counting, and the restore is tried again at the next refresh, 30 seconds later. | [`TestCostRefresherRestoresEachTenantOnceThenOnceMore`](../internal/control/cost_restore_test.go) |
 | `PROBECTL_COST_ENABLED` is false | The route answers `cost_running: false` and the **Cost** page says the control plane started without the cost engine. | [`TestCostSummaryHonestyWhenUnwired`](../internal/control/costapi_test.go); [`CostPage.tsx`](../web/src/routes/CostPage.tsx) |

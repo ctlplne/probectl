@@ -124,6 +124,9 @@ func TestDegradationWithoutPricing(t *testing.T) {
 	bare := NewEngine(NewMapper(nil, nil), nil, nil, time.Now)
 	bare.Observe("t1", FlowSample{Src: "10.0.1.5", Dst: "10.0.2.7", Bytes: 1 << 20, At: costT})
 	bs := bare.Summary("t1")
+	if bs.UnpricedBytes != bs.TotalBytes || bs.ByTeam["(unattributed)"].UnpricedBytes != 1<<20 || bs.Trend[0].UnpricedBytes != 1<<20 {
+		t.Errorf("traffic between unknown zones looks as if it cost nothing: %+v", bs)
+	}
 	if bs.ZonesMapped || bs.ByClass[ClassUnknown].Bytes != 1<<20 {
 		t.Fatalf("bare summary = %+v", bs)
 	}

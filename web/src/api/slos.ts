@@ -46,6 +46,7 @@ export interface SLOStatus {
   display_name?: string
   service: string
   team?: string
+  description?: string
   objective: number
   window: string
   attainment: number
@@ -134,6 +135,8 @@ interface SLOFormBase {
   displayName: string
   service: string
   team: string
+  /** Why it matters, such as what a miss costs. */
+  description: string
   objectivePercent: number
   window: string
 }
@@ -163,6 +166,7 @@ function sloDocument(input: SLOFormBase, indicator: string, ratioMetric: object)
       ...(labels ? { labels } : {}),
     },
     spec: {
+      ...(input.description.trim() ? { description: input.description.trim() } : {}),
       service: input.service.trim(),
       indicator: { metadata: { name: `${input.name.trim()}-${indicator}` }, spec: { ratioMetric } },
       timeWindow: [{ duration: input.window, isRolling: true }],

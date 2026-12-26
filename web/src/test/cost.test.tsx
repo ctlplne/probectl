@@ -132,6 +132,50 @@ describe('cost / FinOps summary (S44)', () => {
     ).toHaveTextContent('$3.40')
   })
 
+  test('traffic that has no price is not shown as free', async () => {
+    const answer = summaryFixture()
+    const s = answer.summary!
+    Object.assign(s, {
+      zones_mapped: false,
+      total_usd: 0,
+      unpriced_bytes: s.total_bytes,
+      chatty_pairs: [],
+    })
+    s.by_team = { '(unattributed)': { bytes: 17 * 2 ** 30, usd: 0, unpriced_bytes: 17 * 2 ** 30 } }
+    s.trend = ['11', '12'].map((hour) => ({
+      hour: `2026-06-04T${hour}:00:00Z`,
+      bytes: 2 ** 30,
+      usd: 0,
+      unpriced_bytes: 2 ** 30,
+    }))
+    vi.stubGlobal('fetch', stubWith(answer))
+    renderApp('/cost')
+    expect(await screen.findByRole('note', { name: 'zones unmapped' })).toHaveTextContent(
+      'none of your traffic has a price',
+    )
+    const table = screen.getByRole('table', { name: 'Spend by team (showback)' })
+    expect(within(table).getAllByRole('row')[1]).toHaveTextContent('no price')
+    expect(screen.getByRole('heading', { name: 'Traffic by the hour' })).toBeInTheDocument()
+    expect(document.body).not.toHaveTextContent('$0.00')
+    // Nobody is told whose prices these are when none was used.
+    expect(screen.queryByText(/^Prices:/)).toBeNull()
+  })
+
+  test('says how much of the traffic the dollars are about', async () => {
+    const answer = summaryFixture()
+    const s = answer.summary!
+    s.unpriced_bytes = 5 * 2 ** 30
+    s.by_team['(unattributed)'].unpriced_bytes = 5 * 2 ** 30
+    vi.stubGlobal('fetch', stubWith(answer))
+    renderApp('/cost')
+    expect(await screen.findByText(/That is for 12.0 GiB/)).toHaveTextContent(
+      'The other 5.0 GiB have no price',
+    )
+    const table = screen.getByRole('table', { name: 'Spend by team (showback)' })
+    expect(within(table).getByRole('row', { name: /payments/ })).toHaveTextContent('$0.38')
+    expect(within(table).getByRole('row', { name: /unattributed/ })).toHaveTextContent('no price')
+  })
+
   test('says why a bill was not compared, and what the measured side lacks', async () => {
     const base = stubWith(summaryFixture())
     let answer = jsonResponse(
@@ -248,10 +292,10 @@ describe('cost / FinOps summary (S44)', () => {
     renderApp('/cost')
 
     expect(await screen.findByRole('note', { name: /volume-only mode/i })).toBeInTheDocument()
-    expect(screen.getByText('no prices')).toBeInTheDocument()
-    // Dollar columns show — instead of $0.00 fabrications.
+    // Dollar columns say so instead of $0.00 fabrications.
     const showback = screen.getByRole('table', { name: /spend by team/i })
-    expect(within(showback).getAllByText('—').length).toBeGreaterThan(0)
+    expect(within(showback).getAllByText('no price')).toHaveLength(2)
+    expect(within(showback).getAllByText('—')).toHaveLength(2)
   })
 
   test('honesty: unwired engine renders as not wired', async () => {

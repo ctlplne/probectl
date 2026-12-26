@@ -31,7 +31,7 @@ import {
 import { flattenAgents, useAgents, type Agent } from '../api/agents'
 import { useActiveAlerts, type ActiveAlert } from '../api/alerts'
 import { useCompliance, type ComplianceCoverage, type RuleResult } from '../api/compliance'
-import { gib, usd, useCostSummary, type BudgetStatus } from '../api/cost'
+import { costText, gib, usd, useCostSummary, wholeCost, type BudgetStatus } from '../api/cost'
 import {
   useFlowAnomalies,
   useFlowCapacity,
@@ -485,7 +485,7 @@ export function DashboardsPage() {
             />
             <DashboardMetric
               label="Cost"
-              value={costSummary ? usd(costSummary.total_usd, locale) : 'unpriced'}
+              value={costSummary ? costText(wholeCost(costSummary), locale) : 'no price'}
               detail={
                 costSummary
                   ? `${flowBytes(costSummary.total_bytes, locale)} attributed`
@@ -540,8 +540,8 @@ export function DashboardsPage() {
                   title="Network cost"
                   legend={
                     costSummary
-                      ? `${flowBytes(costSummary.total_bytes, locale)} total egress, ${usd(
-                          costSummary.total_usd,
+                      ? `${flowBytes(costSummary.total_bytes, locale)} total egress, ${costText(
+                          wholeCost(costSummary),
                           locale,
                         )}`
                       : 'No cost summary'

@@ -1755,6 +1755,7 @@ export interface CostLinkMonth {
   from: string
   measured_share: number
   to: string
+  unused_cost?: number
   used_mbps: number
 }
 
@@ -4794,6 +4795,7 @@ export interface NotificationChannel {
   problem?: string
   recipients: string[]
   summary: "none" | "daily" | "weekly" | "monthly"
+  summary_hour: number
   summary_next_at?: string
   summary_sent_at?: string
   summary_time_zone: string
@@ -4809,6 +4811,7 @@ export interface NotificationChannelInput {
   recipients?: string[]
   secret?: string
   summary?: "none" | "daily" | "weekly" | "monthly"
+  summary_hour?: number
   summary_time_zone?: string
   type: "webhook" | "email" | "slack" | "teams" | "pagerduty" | "opsgenie"
   url?: string

@@ -283,6 +283,7 @@ describe('rules about traffic in the console', () => {
                 incidents: 'none',
                 has_secret: false,
                 summary: 'none',
+                summary_hour: 8,
                 summary_time_zone: 'UTC',
                 created_at: at,
                 updated_at: at,

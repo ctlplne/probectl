@@ -77,6 +77,7 @@ export function SLOsPage() {
             {s.service}
             {s.team ? ` · ${s.team}` : ''} · {s.window}
           </div>
+          {s.description ? <div className={styles.meta}>{s.description}</div> : null}
           <CounterIndicator status={s} />
         </div>
       ),

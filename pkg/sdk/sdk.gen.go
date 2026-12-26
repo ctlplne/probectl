@@ -1877,6 +1877,7 @@ type CostLinkMonth struct {
 	From          string  `json:"from"`
 	MeasuredShare float64 `json:"measured_share"`
 	To            string  `json:"to"`
+	UnusedCost    float64 `json:"unused_cost,omitempty"`
 	UsedMbps      float64 `json:"used_mbps"`
 }
 
@@ -4981,6 +4982,7 @@ type NotificationChannel struct {
 	Problem         string   `json:"problem,omitempty"`
 	Recipients      []string `json:"recipients"`
 	Summary         string   `json:"summary"`
+	SummaryHour     int      `json:"summary_hour"`
 	SummaryNextAt   string   `json:"summary_next_at,omitempty"`
 	SummarySentAt   string   `json:"summary_sent_at,omitempty"`
 	SummaryTimeZone string   `json:"summary_time_zone"`
@@ -4996,6 +4998,7 @@ type NotificationChannelInput struct {
 	Recipients      []string `json:"recipients,omitzero"`
 	Secret          string   `json:"secret,omitempty"`
 	Summary         string   `json:"summary,omitempty"`
+	SummaryHour     int      `json:"summary_hour,omitempty"`
 	SummaryTimeZone string   `json:"summary_time_zone,omitempty"`
 	Type            string   `json:"type"`
 	Url             string   `json:"url,omitempty"`

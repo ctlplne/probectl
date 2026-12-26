@@ -35,7 +35,9 @@ type NotificationChannel struct {
 	Incidents string
 	// Summary is how often it gets a summary: "daily", "weekly", "monthly" or "none".
 	// SummaryBy asked for it, and it is read with the rights that this person has.
+	// It goes out at SummaryHour o'clock in SummaryZone.
 	Summary       string
+	SummaryHour   int
 	SummaryZone   string
 	SummaryBy     string
 	SummaryNextAt *time.Time
@@ -55,14 +57,14 @@ type NotificationChannels struct{}
 
 var notificationChannelAAD = []byte("notification-channel-secret")
 
-const notificationChannelColumns = `c.id::text, c.name, c.spec, c.incidents, c.summary, c.summary_zone, c.summary_by, c.summary_next_at, c.summary_sent_at, c.last_sent_at, c.failed_at, c.problem, c.created_at, c.updated_at,
+const notificationChannelColumns = `c.id::text, c.name, c.spec, c.incidents, c.summary, c.summary_hour, c.summary_zone, c.summary_by, c.summary_next_at, c.summary_sent_at, c.last_sent_at, c.failed_at, c.problem, c.created_at, c.updated_at,
 	ARRAY(SELECT r.name FROM alert_rules r WHERE r.tenant_id = c.tenant_id
 	       AND r.channels @> jsonb_build_array(jsonb_build_object('type', 'saved', 'channel_id', c.id::text)) ORDER BY r.name LIMIT 50)`
 
 func scanNotificationChannel(ctx context.Context, tenant tenancy.ID, row pgx.Row) (NotificationChannel, error) {
 	var c NotificationChannel
 	var spec []byte
-	if err := row.Scan(&c.ID, &c.Name, &spec, &c.Incidents, &c.Summary, &c.SummaryZone, &c.SummaryBy, &c.SummaryNextAt, &c.SummarySentAt, &c.LastSentAt, &c.FailedAt, &c.Problem, &c.CreatedAt, &c.UpdatedAt, &c.UsedBy); err != nil {
+	if err := row.Scan(&c.ID, &c.Name, &spec, &c.Incidents, &c.Summary, &c.SummaryHour, &c.SummaryZone, &c.SummaryBy, &c.SummaryNextAt, &c.SummarySentAt, &c.LastSentAt, &c.FailedAt, &c.Problem, &c.CreatedAt, &c.UpdatedAt, &c.UsedBy); err != nil {
 		return c, err
 	}
 	if err := json.Unmarshal(spec, &c.Spec); err != nil {
@@ -150,13 +152,13 @@ func (n NotificationChannels) Save(ctx context.Context, s tenancy.Scope, c Notif
 	if c.SummaryZone == "" {
 		c.SummaryZone = "UTC"
 	}
-	err = s.Q.QueryRow(ctx, `INSERT INTO notification_channels AS c (tenant_id, id, name, spec, incidents, summary, summary_zone, summary_by, summary_next_at)
-		 VALUES ($1, COALESCE(NULLIF($2, '')::uuid, gen_random_uuid()), $3, $4::jsonb, $5, $6, $7, $8, $9)
+	err = s.Q.QueryRow(ctx, `INSERT INTO notification_channels AS c (tenant_id, id, name, spec, incidents, summary, summary_zone, summary_by, summary_next_at, summary_hour)
+		 VALUES ($1, COALESCE(NULLIF($2, '')::uuid, gen_random_uuid()), $3, $4::jsonb, $5, $6, $7, $8, $9, $10)
 		 ON CONFLICT (tenant_id, id) DO UPDATE SET name = EXCLUDED.name, spec = EXCLUDED.spec, incidents = EXCLUDED.incidents,
 		  summary = EXCLUDED.summary, summary_zone = EXCLUDED.summary_zone, summary_by = EXCLUDED.summary_by,
-		  summary_next_at = EXCLUDED.summary_next_at, failed_at = NULL, problem = '', updated_at = now()
+		  summary_next_at = EXCLUDED.summary_next_at, summary_hour = EXCLUDED.summary_hour, failed_at = NULL, problem = '', updated_at = now()
 		 RETURNING c.id::text`, s.Tenant.String(), c.ID, c.Name, string(raw), c.Incidents,
-		c.Summary, c.SummaryZone, c.SummaryBy, c.SummaryNextAt).Scan(&id)
+		c.Summary, c.SummaryZone, c.SummaryBy, c.SummaryNextAt, c.SummaryHour).Scan(&id)
 	if err != nil {
 		return NotificationChannel{}, mapWriteErr("notification channel", err)
 	}

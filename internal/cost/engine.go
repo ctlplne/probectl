@@ -77,6 +77,14 @@ const trendHours = 7 * 24
 type Agg struct {
 	Bytes uint64  `json:"bytes"`
 	USD   float64 `json:"usd"`
+	// UnpricedBytes of them have no price, so USD is about the rest.
+	UnpricedBytes uint64 `json:"unpriced_bytes"`
+}
+
+func (a *Agg) add(b Agg) {
+	a.Bytes += b.Bytes
+	a.USD += b.USD
+	a.UnpricedBytes += b.UnpricedBytes
 }
 
 // PairFlow is one zone→zone service conversation (chatty-service detection).
@@ -92,9 +100,10 @@ type PairFlow struct {
 
 // TrendPoint is one hourly cost/volume bucket.
 type TrendPoint struct {
-	Hour  time.Time `json:"hour"`
-	Bytes uint64    `json:"bytes"`
-	USD   float64   `json:"usd"`
+	Hour          time.Time `json:"hour"`
+	Bytes         uint64    `json:"bytes"`
+	USD           float64   `json:"usd"`
+	UnpricedBytes uint64    `json:"unpriced_bytes"`
 }
 
 // BudgetStatus is one budget with its month-to-date burn.
@@ -108,12 +117,14 @@ type BudgetStatus struct {
 
 // Summary is the tenant's cost picture (the /v1/cost/summary payload).
 type Summary struct {
-	Priced        bool                 `json:"priced"` // false = volume-only degraded mode
-	ZonesMapped   bool                 `json:"zones_mapped"`
-	PricingSource string               `json:"pricing_source,omitempty"`
-	PricingAsOf   string               `json:"pricing_as_of,omitempty"`
-	TotalBytes    uint64               `json:"total_bytes"`
-	TotalUSD      float64              `json:"total_usd"`
+	Priced        bool    `json:"priced"` // false = volume-only degraded mode
+	ZonesMapped   bool    `json:"zones_mapped"`
+	PricingSource string  `json:"pricing_source,omitempty"`
+	PricingAsOf   string  `json:"pricing_as_of,omitempty"`
+	TotalBytes    uint64  `json:"total_bytes"`
+	TotalUSD      float64 `json:"total_usd"`
+	// UnpricedBytes of the total have no price: nobody knows between which zones they went.
+	UnpricedBytes uint64               `json:"unpriced_bytes"`
 	ByClass       map[TrafficClass]Agg `json:"by_class"`
 	ByService     map[string]Agg       `json:"by_service"`
 	ByTeam        map[string]Agg       `json:"by_team"` // the showback view
@@ -258,7 +269,11 @@ func (e *Engine) Observe(tenant string, f FlowSample) []incident.Signal {
 // restore; mapper, prices and the chatty threshold never change in place.
 func (e *Engine) fold(tc *tenantCost, mapper *Mapper, f FlowSample) (usd float64, service, team string) {
 	class := mapper.Classify(f.Src, f.Dst)
-	usd, _ = e.prices.Price(class, f.Bytes)
+	usd, known := e.prices.Price(class, f.Bytes)
+	sum := Agg{Bytes: f.Bytes, USD: usd}
+	if !known {
+		sum.UnpricedBytes = f.Bytes
+	}
 	service, team = mapper.Owner(f.Src)
 	if service == "" {
 		service = "(unattributed)"
@@ -267,9 +282,9 @@ func (e *Engine) fold(tc *tenantCost, mapper *Mapper, f FlowSample) (usd float64
 		team = "(unattributed)"
 	}
 
-	bump(tc.byService, service, f.Bytes, usd)
-	bump(tc.byTeam, team, f.Bytes, usd)
-	bumpClass(tc.byClass, class, f.Bytes, usd)
+	bump(tc.byService, service, sum)
+	bump(tc.byTeam, team, sum)
+	bumpClass(tc.byClass, class, sum)
 
 	// Chatty zone-pair tracking: only PAID locality classes matter.
 	if class == ClassInterAZ || class == ClassInterRegion {
@@ -292,7 +307,7 @@ func (e *Engine) fold(tc *tenantCost, mapper *Mapper, f FlowSample) (usd float64
 		p.USD += usd
 		p.Chatty = e.isChatty(p)
 	}
-	addTrend(tc.trend, f.At.UTC().Truncate(time.Hour), f.Bytes, usd)
+	addTrend(tc.trend, f.At.UTC().Truncate(time.Hour), sum)
 	return usd, service, team
 }
 
@@ -303,7 +318,7 @@ func (e *Engine) isChatty(p *PairFlow) bool {
 }
 
 // addTrend adds to one hourly bucket, keeping at most trendHours of them.
-func addTrend(trend map[time.Time]*TrendPoint, hour time.Time, bytes uint64, usd float64) {
+func addTrend(trend map[time.Time]*TrendPoint, hour time.Time, sum Agg) {
 	tp, ok := trend[hour]
 	if !ok {
 		tp = &TrendPoint{Hour: hour}
@@ -319,8 +334,9 @@ func addTrend(trend map[time.Time]*TrendPoint, hour time.Time, bytes uint64, usd
 			delete(trend, oldest)
 		}
 	}
-	tp.Bytes += bytes
-	tp.USD += usd
+	tp.Bytes += sum.Bytes
+	tp.USD += sum.USD
+	tp.UnpricedBytes += sum.UnpricedBytes
 }
 
 func budgetHits(b Budget, service, team string) bool {
@@ -359,7 +375,7 @@ func sameBudgetMonth(event, now time.Time) bool {
 	return year == now.Year() && month == now.Month()
 }
 
-func bump(m map[string]*Agg, key string, bytes uint64, usd float64) {
+func bump(m map[string]*Agg, key string, sum Agg) {
 	a, ok := m[key]
 	if !ok {
 		if len(m) >= maxKeys {
@@ -370,19 +386,17 @@ func bump(m map[string]*Agg, key string, bytes uint64, usd float64) {
 			m[key] = a
 		}
 	}
-	a.Bytes += bytes
-	a.USD += usd
+	a.add(sum)
 }
 
 // bumpClass is bump for the class-keyed map.
-func bumpClass(m map[TrafficClass]*Agg, key TrafficClass, bytes uint64, usd float64) {
+func bumpClass(m map[TrafficClass]*Agg, key TrafficClass, sum Agg) {
 	a, ok := m[key]
 	if !ok {
 		a = &Agg{}
 		m[key] = a
 	}
-	a.Bytes += bytes
-	a.USD += usd
+	a.add(sum)
 }
 
 // Summary returns the tenant's current cost picture (honesty flags
@@ -415,6 +429,7 @@ func (e *Engine) Summary(tenant string) Summary {
 			addAgg(s.ByClass, k, *a)
 			s.TotalBytes += a.Bytes
 			s.TotalUSD += a.USD
+			s.UnpricedBytes += a.UnpricedBytes
 		}
 		for k, a := range part.byService {
 			addAgg(s.ByService, k, *a)
@@ -431,8 +446,7 @@ func (e *Engine) Summary(tenant string) Summary {
 
 func addAgg[K comparable](m map[K]Agg, key K, a Agg) {
 	sum := m[key]
-	sum.Bytes += a.Bytes
-	sum.USD += a.USD
+	sum.add(a)
 	m[key] = sum
 }
 
@@ -514,6 +528,7 @@ func mergedTrend(parts []*tenantCost) []TrendPoint {
 			sum.Hour = h
 			sum.Bytes += tp.Bytes
 			sum.USD += tp.USD
+			sum.UnpricedBytes += tp.UnpricedBytes
 			merged[h] = sum
 		}
 	}
