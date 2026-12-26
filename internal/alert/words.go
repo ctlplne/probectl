@@ -171,6 +171,12 @@ func headline(a Alert) string {
 		return incidentHeadline(a)
 	}
 	if line := Sentence(a); line != "" {
+		if a.Places != nil {
+			if strings.Contains(line, ",") {
+				line += ","
+			}
+			line += " " + a.Places.at(a.State)
+		}
 		if a.About.Detail != "" && a.State == StateFiring {
 			line += ": " + a.About.Detail
 		}
@@ -247,7 +253,12 @@ func facts(a Alert) []MessageLine {
 		return out
 	}
 	add("Address", a.About.Target)
-	add("Measured by", a.About.Agent)
+	switch {
+	case a.Places == nil:
+		add("Measured by", a.About.Agent)
+	case a.State == StateFiring:
+		add("Seen at", a.Places.names())
+	}
 	if Sentence(a) != "" { // otherwise the headline starts with the rule's name
 		add("Rule", a.RuleName)
 	}

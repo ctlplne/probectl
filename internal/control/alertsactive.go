@@ -378,16 +378,22 @@ func (s *Server) handleAckAlert(w http.ResponseWriter, r *http.Request) error {
 	by, startedAt, auditRef := auditActor(r), time.Now().UTC(), ""
 	reason := boundedAlertReason(req.Reason, "Investigation accepted")
 	var a alert.ActiveAlert
+	var others []alert.ActiveAlert
 	if s.pool == nil {
 		a, err = src.Acknowledge(req.Fingerprint, by)
 	} else {
 		p := auth.PrincipalFrom(r.Context())
 		alsoIncident := p != nil && p.UserID != "" && s.permitted(r.Context(), p, permIncidentWrite)
+		var firing []alert.ActiveAlert
+		if alsoIncident {
+			firing = src.Active()
+		}
 		err = s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) (err error) {
 			if a, auditRef, err = s.acknowledge(ctx, sc, src, req.Fingerprint, by, by, reason, startedAt); err != nil || !alsoIncident {
 				return err
 			}
-			return s.takeIncidentOf(ctx, sc, r, &a, p.UserID)
+			others, err = s.takeIncidentOf(ctx, sc, r, src, firing, &a, p.UserID)
+			return err
 		})
 	}
 	if errors.Is(err, alert.ErrNotActive) {
@@ -399,6 +405,9 @@ func (s *Server) handleAckAlert(w http.ResponseWriter, r *http.Request) error {
 	}
 	if s.pool != nil {
 		s.tellEvaluator(src, req.Fingerprint, by)
+		for _, other := range others {
+			s.tellEvaluator(src, other.Fingerprint, by)
+		}
 	}
 	writeJSON(w, http.StatusOK, alertActionResponse{
 		ActiveAlert: a, PersistenceRunning: s.pool != nil, OperationActor: by,

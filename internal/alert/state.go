@@ -22,6 +22,8 @@ type seriesState struct {
 	measuredAt         time.Time // when the last breaching value was measured
 	firing             bool
 	lastNotified       time.Time
+	reminder           bool // the notification that is due is not the first of this episode
+	passedOn           bool // the incidents and the webhooks heard of this episode
 	dependency         *DependencyDecision
 	dependencyRestored bool
 	base               *baseline // baseline rules only

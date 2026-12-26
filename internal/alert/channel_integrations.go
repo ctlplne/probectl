@@ -52,7 +52,9 @@ func alertLines(ctx context.Context, a Alert, mark string) []string {
 	if a.Severity != "" {
 		where += " (" + string(a.Severity) + ")"
 	}
-	if a.About.Agent != "" {
+	if a.Places != nil && a.State == StateFiring {
+		where += ", seen at " + a.Places.names()
+	} else if a.Places == nil && a.About.Agent != "" {
 		where += ", measured by " + a.About.Agent
 	}
 	if news := a.Incident; news != nil && !news.Over.IsZero() {
@@ -86,8 +88,12 @@ func alertTarget(a Alert) string {
 }
 
 // alertDedupKey is stable for one rule and one series, so a resolve closes
-// exactly the page or alert its firing opened. An incident has one for each severity that a pager heard of.
+// exactly the page or alert its firing opened. An incident has one for each severity that a pager heard of, and a test one
+// for all the agents that measure it.
 func alertDedupKey(a Alert) string {
+	if a.Test != "" {
+		a.Labels = map[string]string{"test_id": a.Test}
+	}
 	keys := make([]string, 0, len(a.Labels))
 	for k := range a.Labels {
 		keys = append(keys, k)

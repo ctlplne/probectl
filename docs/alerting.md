@@ -159,6 +159,15 @@ The metric name and match keys are checked as bare identifiers, so a rule cannot
 
 State moves `ok`, then `pending`, then `firing`. The `for_n` debounce keeps one noisy sample from paging anyone: it counts measurements, not looks at the same one. While firing, a rule with channels records a notification time after at least one channel succeeds, then repeats only every `renotify_seconds`; a rule with no channels still records its incident-sink action. It sends one `resolved` notification on recovery. Evaluation runs per series (per label set), so one rule covers many targets independently.
 
+**One test, several places.** A website that is down is one thing to know, however many of your agents ask for it. So people and pagers get one message about the test, and not one from each agent:
+
+- If it fails everywhere, the message comes at once: "shop fails at all 3 places".
+- If some places still get an answer, the others have a minute to join in. Then the message comes with the places by name: "shop fails at Hamburg, one of 3 places". A hiccup at one place that is over by then sends nothing.
+- If it gets wider later, you hear of it again, five minutes after the last message at the earliest. There is one reminder for all the places, and none while somebody [is on it](#semantics-the-operator-contract).
+- "shop works again" comes when it works at every place. PagerDuty and Opsgenie get one page for the test, which this closes.
+
+An incident and a webhook still hear of each place, at once: the incident shows where it began, and a program that reads the webhook has the labels of each series. A test with one agent sends its message without delay ([`places.go`](../internal/alert/places.go)).
+
 ### Channels
 
 A **notification channel** is a name for one place where people read messages: a Slack or Microsoft Teams channel, PagerDuty, Opsgenie, a group of email addresses, or a webhook of your own. Set it up once under **Alerts → Notification channels**, press **Save and send a test**, and from then on choose it by name in any rule. When the address or its key changes, you change it in one place.
@@ -341,7 +350,7 @@ Silence and acknowledge are the two things an operator does to a firing alert, a
 - **Silence** stops both channel notifications and the incident sink for one series until the deadline. While a series is silenced, the engine's `transition()` returns "no alert" ([`engine.go`](../internal/alert/engine.go) lines 944-949). The `deliver` function is what calls the notifier and the sink (lines 357-366), and it never runs, so neither the webhook and email channels nor the incident correlator hear about the series. The series keeps evaluating and stays visibly firing, badged as silenced.
 - **After a silence ends,** notification resumes when the series has never notified in this episode, or when `renotify_seconds` is above 0 and has elapsed since the last notification (lines 878-889). With `renotify_seconds` at 0 and a notification already sent, the series stays quiet until it resolves, because `lastNotified` is already set.
 - **Recovery** is still sent after a silence. When a series resolves, the engine clears its silence and acknowledgement, and the `resolved` alert reaches the channels and the incident sink (`engine.go` lines 891-918; `TestSilenceSuppressesNotificationsNotState`).
-- **Acknowledge** says who is on it. The alert is not repeated (`renotify_seconds`) while somebody is, its end is told as always, and the acknowledgement clears on resolve. It holds for the whole [incident](incident-evidence.md#who-is-on-it) of that alert: if nobody has taken it yet, you have it now. The other way round, whoever takes an incident is on all its firing alerts, and giving it back sets the reminders going again.
+- **Acknowledge** says who is on it. The alert is not repeated (`renotify_seconds`) while somebody is, its end is told as always, and the acknowledgement clears on resolve. It holds for the whole [incident](incident-evidence.md#who-is-on-it) of that alert and its other alerts: if nobody has taken it yet, you have it now. The other way round, whoever takes an incident is on all its firing alerts, and giving it back sets the reminders going again.
 - **A maintenance window** is a calendar hush rule. While a window is active it suppresses matching firing notifications the same way, and the alert still shows in the active list with `silenced_until` set to the end of the occurrence. When the window ends, a series that is still breaching and never notified can notify at once, because its firing notification was suppressed ([`engine.go`](../internal/alert/engine.go) lines 933-942).
 - **A new episode starts clean.** A new firing episode never inherits the last episode's silence or acknowledgement.
 

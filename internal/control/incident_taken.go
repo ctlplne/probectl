@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/ctlplne/probectl/internal/alert"
@@ -176,19 +177,24 @@ func (s *Server) tellEvaluator(src AlertStateSource, fingerprint, by string) {
 	}
 }
 
-// takeIncidentOf puts whoever acknowledged an alert on its incident, unless somebody is on that already.
-func (s *Server) takeIncidentOf(ctx context.Context, sc tenancy.Scope, r *http.Request, a *alert.ActiveAlert, userID string) error {
+// takeIncidentOf puts whoever acknowledged an alert on its incident and on the other alerts of that, unless somebody is on it
+// already. The same failure seen from three places is three alerts, and nobody wants to say three times that they know.
+func (s *Server) takeIncidentOf(ctx context.Context, sc tenancy.Scope, r *http.Request, src AlertStateSource, firing []alert.ActiveAlert, a *alert.ActiveAlert, userID string) ([]alert.ActiveAlert, error) {
 	key := firingAlertOf(*a)
 	held, err := (store.Incidents{}).OpenHolding(ctx, sc, []store.FiringAlert{key})
 	if err != nil || held[key] == "" {
-		return err
+		return nil, err
 	}
 	a.IncidentID = held[key]
 	taken, _, err := (store.Incidents{}).Take(ctx, sc, a.IncidentID, userID, "")
 	if err != nil || taken == nil {
-		return err
+		return nil, err
 	}
-	return s.recordAudit(ctx, sc, r, "incident.take", a.IncidentID, nil)
+	if err := s.recordAudit(ctx, sc, r, "incident.take", a.IncidentID, nil); err != nil {
+		return nil, err
+	}
+	others := slices.DeleteFunc(slices.Clone(firing), func(other alert.ActiveAlert) bool { return other.Fingerprint == a.Fingerprint })
+	return s.acknowledgeAlertsOf(ctx, sc, src, others, a.IncidentID, auditActor(r), true)
 }
 
 // firingAlertOf is an alert the way its incident knows it.

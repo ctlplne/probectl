@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net"
 	"net/url"
+	"slices"
 
 	"github.com/ctlplne/probectl/internal/branding"
 	"github.com/ctlplne/probectl/internal/crypto"
@@ -53,12 +54,23 @@ func NewNotifier(deps ChannelDeps, log *slog.Logger) *Notifier {
 // Deliver sends a to each of rule's channels. It returns the number of
 // successful deliveries.
 func (n *Notifier) Deliver(ctx context.Context, rule Rule, a Alert) int {
+	return n.deliverTo(ctx, rule, a, func(ChannelSpec) bool { return true })
+}
+
+// deliverTo is Deliver for some of the rule's channels.
+func (n *Notifier) deliverTo(ctx context.Context, rule Rule, a Alert, which func(ChannelSpec) bool) int {
+	if !slices.ContainsFunc(rule.Channels, which) {
+		return 0
+	}
 	if n.deps.Brand != nil && len(rule.Channels) != 0 && rule.TenantID != "" && rule.TenantID == a.TenantID {
 		ctx = branding.WithOutput(ctx, n.deps.Brand(ctx, a.TenantID))
 	}
 	a = n.introduce(ctx, rule.Channels, a)
 	delivered := 0
 	for i, spec := range rule.Channels {
+		if !which(spec) {
+			continue
+		}
 		if err := n.send(ctx, rule.TenantID, spec, a); err != nil {
 			n.log.Warn("alert delivery failed; skipping",
 				"rule", rule.Name, "channel_index", i, "type", spec.Type, "error", err)

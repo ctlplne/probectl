@@ -95,6 +95,8 @@ type Engine struct {
 	states map[string]*seriesState
 	// noDataRules suppresses duplicate rule-level no-data receipts.
 	noDataRules map[string]string
+	// testsTold is when people heard last that a test fails, for each rule and test that does.
+	testsTold map[string]time.Time
 
 	maintenance map[string]MaintenanceWindow
 
@@ -333,11 +335,16 @@ func (en *Engine) Evaluate(ctx context.Context, rule Rule) ([]Alert, error) {
 		en.pruneDepartedQueryGroups(departed)
 		return append(acted, en.resolveRestoredTraps(ctx, rule)...), nil
 	}
+	var ofTests []placeAlert
 	for _, s := range read.Samples {
 		alert, notify, receipt, pending := en.evalSample(rule, s, read.TagSelection)
 		en.recordEvaluation(ctx, receipt)
 		if notify {
 			alert.sourceIncidentPublished = read.SourceIncidents && alert.State == StateFiring
+			if testOf(rule, alert) != "" { // one agent of perhaps many
+				ofTests = append(ofTests, placeAlert{alert, pending})
+				continue
+			}
 			delivered := en.deliver(ctx, rule, alert)
 			if pending != nil && len(rule.Channels) != 0 && delivered == 0 && !en.markUndelivered(pending) {
 				pending = nil // a newer episode owns the state; never persist the stale attempt
@@ -351,6 +358,7 @@ func (en *Engine) Evaluate(ctx context.Context, rule Rule) ([]Alert, error) {
 			acted = append(acted, alert)
 		}
 	}
+	acted = append(acted, en.tellPlaces(ctx, rule, ofTests)...)
 	en.pruneDepartedQueryGroups(departed)
 	acted = append(acted, en.resolveRestoredTraps(ctx, rule)...)
 	return append(acted, en.resolveGone(ctx, rule, read.Samples)...), nil
@@ -529,6 +537,10 @@ func (en *Engine) resolveGone(ctx context.Context, rule Rule, measured []Sample)
 			continue
 		}
 		en.mu.Lock()
+		told := !en.restoredNotify[series.key].LastNotified.IsZero()
+		if st := en.states[series.key]; st != nil {
+			told = !st.lastNotified.IsZero()
+		}
 		delete(en.states, series.key)
 		delete(en.restoredNotify, series.key)
 		delete(en.restored, series.key) // a silence or an acknowledgment ends with its episode
@@ -546,7 +558,11 @@ func (en *Engine) resolveGone(ctx context.Context, rule Rule, measured []Sample)
 			Reason:           why,
 			Labels:           receiptLabels(series.labels),
 		})
-		en.deliver(ctx, rule, over)
+		if over.wasTold = told; testOf(rule, over) != "" {
+			en.tellPlaces(ctx, rule, []placeAlert{{alert: over}})
+		} else {
+			en.deliver(ctx, rule, over)
+		}
 		if en.onResolve != nil {
 			en.onResolve(series.key)
 		}
@@ -738,6 +754,8 @@ func checksOnly(rule Rule, samples []Sample) []Sample {
 type pendingNotify struct {
 	key   string
 	state NotifyState
+	// reminder: people heard of this episode before.
+	reminder bool
 }
 
 // evalSample evaluates one sample under the engine lock: the same state is read
@@ -783,12 +801,13 @@ func (en *Engine) evalSampleLocked(key string, rule Rule, s Sample, selection *T
 	st.lastSeen = en.clock()
 
 	acted, notify, state := en.transition(key, rule, st, s, decision)
+	reminder := st.reminder
 	// RTO-20: a firing notification (not a resolve) hands the caller the durable
 	// notification state to persist after delivery. The snapshot is taken under
 	// the lock; the write happens outside it in Evaluate.
 	var pending *pendingNotify
 	if notify && acted.State == StateFiring {
-		pending = &pendingNotify{key: key, state: NotifyState{FiringSince: st.since, LastNotified: st.lastNotified}}
+		pending = &pendingNotify{key: key, state: NotifyState{FiringSince: st.since, LastNotified: st.lastNotified}, reminder: reminder}
 	}
 	selectionKey := tagSelectionKey(rule, selection)
 	record := state != st.lastEvaluationState || state == EvaluationWarming || selectionKey != st.lastTagSelectionKey ||
@@ -978,7 +997,7 @@ func (en *Engine) transition(key string, rule Rule, st *seriesState, s Sample, d
 		renotify := rule.RenotifySeconds > 0 && st.ackedBy == "" &&
 			now.Sub(st.lastNotified) >= time.Duration(rule.RenotifySeconds)*time.Second
 		if st.lastNotified.IsZero() || renotify {
-			st.lastNotified = now
+			st.reminder, st.lastNotified = renotify && !st.lastNotified.IsZero(), now
 			state := EvaluationSteady
 			if firstFiring {
 				state = EvaluationFiring
@@ -1000,13 +1019,16 @@ func (en *Engine) transition(key string, rule Rule, st *seriesState, s Sample, d
 		// above keys off a zero last-notified), and so a stale persisted timestamp
 		// can never suppress a genuinely new episode. The resolve hook deletes the
 		// durable row for the same reason.
-		st.lastNotified = time.Time{}
+		told := !st.lastNotified.IsZero()
+		st.lastNotified, st.passedOn = time.Time{}, false
 		if en.onResolve != nil && !rule.HasSeasonalSource && (en.dependencyRouter == nil || !rule.HasDependencyPolicy) && !en.dependencyRules[rule.ID] {
 			// Delete the persisted op + notification state so a future episode
 			// starts clean.
 			go en.onResolve(key)
 		}
-		return en.alert(rule, s, StateResolved, recoveredReason(rule, s.Value, decision.reason)), true, EvaluationResolved
+		over := en.alert(rule, s, StateResolved, recoveredReason(rule, s.Value, decision.reason))
+		over.wasTold = told
+		return over, true, EvaluationResolved
 	}
 	return Alert{}, false, EvaluationNormal
 }

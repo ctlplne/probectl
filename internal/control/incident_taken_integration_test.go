@@ -156,6 +156,9 @@ func TestSomebodyTakesAnIncident(t *testing.T) {
 	if rec.Code != http.StatusOK || room.Taken == nil || room.Taken.By != "sam@example.com" {
 		t.Fatalf("acknowledged = %d %s, and the incident is with %+v, want Sam", rec.Code, rec.Body, room.Taken)
 	}
+	if want := []string{"sam@example.com", "sam@example.com", ""}; !slices.Equal(on(), want) {
+		t.Fatalf("on the alerts = %q, want %q: the same failure at another place as well", on(), want)
+	}
 	if rec := bearerReq(t, h, http.MethodPost, "/v1/alerts/active/ack", tenant, asSam, map[string]any{"fingerprint": "it recovered"}); rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "this alert is over") {
 		t.Fatalf("an alert that is over = %d %s", rec.Code, rec.Body)
 	}

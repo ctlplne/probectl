@@ -35,6 +35,11 @@ type Alert struct {
 	At         time.Time
 	// About names the subject for a reader; a webhook payload does not carry it.
 	About About `json:"-"`
+	// Test and Places are set in a message to people about a test, which speaks for every agent that measures it.
+	Test   string  `json:"-"`
+	Places *Places `json:"-"`
+	// wasTold says of an alert that is over that people had heard of it.
+	wasTold bool
 	// Incident is set in a message about an incident, which is not the word of one rule.
 	Incident *IncidentNews `json:"-"`
 	// Internal incident routing only. A wire payload cannot nominate a parent

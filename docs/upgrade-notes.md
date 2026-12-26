@@ -19,6 +19,8 @@ v0.6.6 was never published ([Verifying release artifacts](ops/verify-artifacts.m
 
 | First published in | Entry | Applies when | Required by |
 | --- | --- | --- | --- |
+| v0.7.16 | [One message for one test](#0716-one-message-for-one-test) | An [alert](glossary.md#alert) rule about tests has a mail, chat or pager channel, and more than one agent runs such a test | [`places.go`](../internal/alert/places.go) |
+| v0.7.16 | [Acknowledging ends the reminders](#0716-acknowledging-ends-the-reminders) | A rule of yours has `renotify_seconds`, and somebody or a script acknowledges alerts | [`engine.go`](../internal/alert/engine.go), [`0331`](../migrations/0331_incident_taken.sql) |
 | v0.7.16 | [Alert rules keep a threshold with a fraction](#0716-alert-rules-keep-a-threshold-with-a-fraction) | Somebody edited an [alert](glossary.md#alert) rule since v0.7.0 whose threshold is no whole number, such as 0.05 | [`alertrules.go`](../internal/store/alertrules.go), [`0330`](../migrations/0330_lost_packets_threshold.sql) |
 | v0.7.16 | [An edit of a test or a rule keeps what it leaves out](#0716-an-edit-of-a-test-or-a-rule-keeps-what-it-leaves-out) | A script of yours changes tests or alert rules through the [API](glossary.md#api) or the CLI, and relies on a missing field being reset | [`edit.go`](../internal/control/edit.go) |
 | v0.7.16 | [Terraform changes and destroys what it made](#0716-terraform-changes-and-destroys-what-it-made) | You use `probectl_api_resource` of the [Terraform](glossary.md#terraform) provider, or the Go client for tests and [alert](glossary.md#alert) rules | [`provider.go`](../internal/terraformprovider/provider.go) |
@@ -56,6 +58,26 @@ v0.6.6 was never published ([Verifying release artifacts](ops/verify-artifacts.m
 | v0.5.0 | [Path-discovery history](#path-discovery-history) | You cross the path-store v1 to v2 boundary | [`clickhouse.go`](../internal/store/pathstore/clickhouse.go) |
 
 Four terms recur below. A **siloed** or **hybrid** tenant keeps its data in its own database rather than in the shared pooled one ([Isolation](isolation.md#how-you-choose-a-model)). A **residency plane** is a ClickHouse server that holds data in one region ([Isolation](isolation.md#residency)). The **control login** is the ClickHouse account the [control plane](glossary.md#control-plane) uses to write and to manage schema. The **reader login** is a second, SELECT-only account. A **row policy** is a ClickHouse rule that filters every query by the tenant named in the session setting, so the reader sees only that tenant's rows.
+
+### 0.7.16: one message for one test
+
+**Release:** v0.7.16. Evidence: [`places.go`](../internal/alert/places.go) (`tellTest`).
+
+**Who this affects:** an alert rule about tests has a mail, chat or pager channel, and more than one agent runs such a test.
+
+**What changed:** each agent sent its own message: a website that was down gave three mails with three agents, and three more when it worked again. People and pagers now get one message for the test, with the places by name. If the test still works at some places, it comes a minute later than before, because the others may join in. The all-clear comes when the test works everywhere ([One test, several places](alerting.md#storm-avoidance)). Incidents and webhooks still hear of each agent at once.
+
+**After the upgrade:** nothing, in most cases. A page at PagerDuty or Opsgenie that is open during the upgrade was opened for one agent and has another key, so close it by hand. A script that reads the mails finds "at 2 of 3 places" in the subject, and "Seen at" in place of "Measured by".
+
+### 0.7.16: acknowledging ends the reminders
+
+**Release:** v0.7.16. Evidence: [`engine.go`](../internal/alert/engine.go) (`transition`) and [`incident_taken.go`](../internal/control/incident_taken.go).
+
+**Who this affects:** a rule of yours has `renotify_seconds`, and somebody or a script acknowledges alerts.
+
+**What changed:** an acknowledged alert was still repeated, so whoever worked on it was reminded of it. It is not repeated any more while somebody is on it, and its end is told as always. Acknowledging an alert also takes its incident and the other alerts of that, and taking an incident acknowledges its alerts ([Who is on it](incident-evidence.md#who-is-on-it)).
+
+**After the upgrade:** if a script acknowledges alerts only to mark them as seen, and you rely on the reminders, let it stop doing that.
 
 ### 0.7.16: alert rules keep a threshold with a fraction
 
