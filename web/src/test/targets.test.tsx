@@ -66,6 +66,42 @@ describe('Targets & Tests (live /v1/tests CRUD)', () => {
     ).toBeInTheDocument()
   })
 
+  // It said "Traffic: nothing seen yet" next to gigabytes of traffic: it had looked at the map only.
+  test('says what it counts of each kind of measurement', async () => {
+    const fallback = globalThis.fetch
+    const producer = (plane: string, status: string, evidence_count: number) => ({
+      plane,
+      status,
+      evidence_count,
+      registered_count: 1,
+      runtime_running: true,
+    })
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL, init?: RequestInit) =>
+        pathOf(input) === '/v1/coverage/debt'
+          ? jsonResponse({
+              items: [],
+              producers: [
+                producer('synthetic', 'observed', 7),
+                producer('path', 'observed', 3),
+                producer('flow', 'idle', 0),
+              ],
+              as_of: '2026-07-27T12:00:00Z',
+              stale_after_seconds: 900,
+              partial_reasons: [],
+            })
+          : fallback(input, init),
+      ),
+    )
+    renderApp('/targets')
+    expect(
+      await screen.findByText(
+        /Tests: seen \(7\), Paths: 3 on the map, Traffic: set up, nothing on the map yet/,
+      ),
+    ).toBeInTheDocument()
+  })
+
   test('renders and filters honest owned-vantage states without mutating', async () => {
     const user = userEvent.setup()
     const tests = [

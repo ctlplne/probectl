@@ -563,15 +563,20 @@ const BASIS_WORDS: Record<string, string> = {
   future_evidence_timestamp: 'a result from the future: check the clock of its agent',
 }
 
-const PRODUCER_WORDS: Record<CoverageDebtProducer['status'], string> = {
-  observed: 'seen',
-  idle: 'set up, nothing seen yet',
-  unregistered: 'not set up',
-  unwired: 'not collected here',
+/** Only tests are counted by what they measured. The other kinds are counted by what they put on the map: traffic that
+ *  routers report is on none, however much of it there is. */
+function producerWords({ plane, status, evidence_count }: CoverageDebtProducer): string {
+  switch (status) {
+    case 'observed':
+      return plane === 'synthetic' ? `seen (${evidence_count})` : `${evidence_count} on the map`
+    case 'idle':
+      return plane === 'synthetic' ? 'set up, no result yet' : 'set up, nothing on the map yet'
+    case 'unregistered':
+      return 'not set up'
+    case 'unwired':
+      return 'not collected here'
+  }
 }
-
-const producerWords = ({ status, evidence_count }: CoverageDebtProducer) =>
-  `${PRODUCER_WORDS[status]}${evidence_count > 0 ? ` (${evidence_count})` : ''}`
 
 function formatEvidenceAge(seconds: number): string {
   if (seconds < 60) return `${seconds}s old`
