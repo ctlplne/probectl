@@ -87,12 +87,12 @@ run_checks() {
       || err "deploy/compose/.env.example must document the explicit tag-only acknowledgment"
   fi
 
-  # DPR-025: the demo Dex shares control's network namespace; the overlay and
-  # the install guide must say the two are recreated together.
-  grep -Fq 'must be recreated WITH control' "$root/deploy/compose/dex-demo.yml" \
-    || { echo "compose-image-contract: deploy/compose/dex-demo.yml header must state that Dex is recreated WITH control (DPR-025)" >&2; fail=1; }
-  grep -Fq 'strands Dex' "$root/docs/install.md" \
-    || { echo "compose-image-contract: docs/install.md must warn that 'up -d control' alone strands the demo Dex (DPR-025)" >&2; fail=1; }
+  # DPR-1360: the demo Dex has a network of its own, so either of the two can be recreated alone,
+  # and both come back when the computer starts. In control's network every login was stranded (DPR-025).
+  if grep -Eq 'network_mode:.*service:control' "$root/deploy/compose/dex-demo.yml" ||
+    ! grep -Eq 'PROBECTL_OIDC_CONNECT_ADDR: *"?dex:' "$root/deploy/compose/dex-demo.yml"; then
+    err "deploy/compose/dex-demo.yml must give Dex a network of its own, and lead control there with PROBECTL_OIDC_CONNECT_ADDR (DPR-1360)"
+  fi
   grep -Fq 'Public core images should pull anonymously' "$root/docs/install.md" \
     || err "docs/install.md must state that public core images pull anonymously"
   grep -Fq '401 Unauthorized' "$root/docs/install.md" \
@@ -317,13 +317,14 @@ services:
       PROBECTL_AGENT_TLS_CA_FILE: /var/lib/probectl/agent-ca.crt
 YAML
   cat > "$tmp/deploy/compose/dex-demo.yml" <<'YAML'
-# Dex must be recreated WITH control (DPR-025)
 services:
+  control:
+    environment:
+      PROBECTL_OIDC_CONNECT_ADDR: dex:5556
   dex:
-    network_mode: "service:control"
+    networks: [probectl]
 YAML
   cat > "$tmp/docs/install.md" <<'MD'
-`docker compose ... up -d control` alone strands Dex (DPR-025).
 The shipped compose stack has no mutable image default.
 Public core images should pull anonymously. A 401 Unauthorized means package visibility needs repair.
 An intentionally private mirror or partner-only package needs its own registry credentials.
@@ -374,6 +375,10 @@ MAKE
   sed '/private mirrors need their own credentials/d' "$tmp/deploy/compose/README.good" > "$tmp/deploy/compose/README.md"
   expect_fixture_failure "missing-private-mirror-guidance"
   mv "$tmp/deploy/compose/README.good" "$tmp/deploy/compose/README.md"
+  cp "$tmp/deploy/compose/dex-demo.yml" "$tmp/deploy/compose/dex-demo.good"
+  sed 's/networks: \[probectl\]/network_mode: "service:control"/' "$tmp/deploy/compose/dex-demo.good" > "$tmp/deploy/compose/dex-demo.yml"
+  expect_fixture_failure "sign-in-in-the-network-of-control"
+  mv "$tmp/deploy/compose/dex-demo.good" "$tmp/deploy/compose/dex-demo.yml"
 
   cat > "$tmp/deploy/compose/probectl.yml" <<'YAML'
 services:

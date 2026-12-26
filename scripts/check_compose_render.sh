@@ -28,6 +28,8 @@ export PROBECTL_LICENSE_PATH="/ci-render-only/license.json"
 export DEX_CLIENT_SECRET="ci-render-only"
 export DEX_DEMO_PASSWORD_HASH="ci-render-only"
 export PROBECTL_TRIAL_CHANGE_SECRET="ci-render-only"
+export PROBECTL_TRIAL_METRICS_PASSWORD="ci-render-only"
+export PROBECTL_TRIAL_METRICS_HASH="ci-render-only"
 # completeness-audit.yml is normally driven by
 # scripts/run_completeness_audit.sh, which generates every one of
 # these; render-only placeholders let the gate parse it too (DPR-009).
