@@ -72,7 +72,7 @@ func NewOnceLive(store Store, log *slog.Logger) *OnceLive {
 
 // Counts says whether this record of a flow counts, or another router in the same row has told it.
 func (l *OnceLive) Counts(ctx context.Context, tenant, src, dst, exporter, agent string, bytes uint64, at time.Time) bool {
-	if l == nil || exporter == "" {
+	if l == nil || exporter == "" || src == "" || dst == "" {
 		return true
 	}
 	l.mu.Lock()

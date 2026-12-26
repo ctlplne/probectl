@@ -20,6 +20,8 @@ type onceCase struct {
 	sent  uint64
 	about uint64 // sampled routers know it about: this many percent of sent
 	seen  uint64 // how many routers report the largest pair
+	// These parts of sent come without addresses and without ports. Who asks for either does not get them.
+	nameless, portless uint64
 }
 
 // reports are the records of routers that all see one connection: one a minute each, over the minutes from to until
@@ -90,6 +92,26 @@ func onceCases() []onceCase {
 			}
 			return rows
 		}},
+		// Routers that add up what they report leave out what would tell whether they mean the same traffic.
+		{name: "two routers that name no addresses", sent: 2 * 60 * 1_000_000, nameless: 2 * 60 * 1_000_000, portless: 2 * 60 * 1_000_000, rows: func(tenant string, end time.Time) []Row {
+			return reports(tenant, end, 60, 0, Row{SrcASN: 64501, DstASN: 64500, SrcASName: "office", DstASName: "center"}, 1_000_000, "edge-1", "edge-2")
+		}},
+		{name: "two routers that name no ports", sent: 2 * 60 * 1_000_000, portless: 2 * 60 * 1_000_000, seen: 2, rows: func(tenant string, end time.Time) []Row {
+			return reports(tenant, end, 60, 0, between("10.20.0.5", "198.51.100.7", 0, 0), 1_000_000, "edge-1", "edge-2")
+		}},
+		// A tunnel has no ports, and is one connection all the same.
+		{name: "a tunnel past two routers", sent: 60 * 1_000_000, portless: 60 * 1_000_000, seen: 2, rows: func(tenant string, end time.Time) []Row {
+			rows := reports(tenant, end, 60, 0, between("192.0.2.1", "198.51.100.1", 0, 0), 1_000_000, "r-b", "r-dc")
+			for i := range rows {
+				rows[i].Transport = "50"
+			}
+			return rows
+		}},
+		// In a row by what else they report, and some of it without addresses.
+		{name: "two in a row that leave some addresses out", sent: 60*100_000_000 + 2*60*5_000, nameless: 2 * 60 * 5_000, portless: 2 * 60 * 5_000, seen: 2, rows: func(tenant string, end time.Time) []Row {
+			rows := reports(tenant, end, 60, 0, backup, 100_000_000, "r-b", "r-dc")
+			return append(rows, reports(tenant, end, 60, 0, Row{SrcASN: 64501, DstASN: 64500, SrcASName: "office", DstASName: "center"}, 5_000, "r-b", "r-dc")...)
+		}},
 		// Each router picks one packet in a thousand for itself. Large transfers are among the picks of both, and
 		// thousands of small ones only here or there.
 		{name: "two in a row that sample", sent: 0, about: 6, seen: 2, rows: func(tenant string, end time.Time) []Row {
@@ -157,13 +179,19 @@ func checkOnce(t *testing.T, open func(t *testing.T, tenant string, rows []Row) 
 			}
 			store := open(t, tenant, append(rows, reports(tenant+"-neighbor", end, 60, 0, between("10.22.0.30", "10.20.0.30", 40000, 873), 7, "r-b", "r-dc")...))
 			for _, by := range []string{BySrc, ByDst, ByPair, ByPort, BySrcASN, ByDstASN, ByASName, ByProtocol} {
-				q := onceQuestion(tenant, by, end)
+				q, sent := onceQuestion(tenant, by, end), c.sent
+				switch by {
+				case BySrc, ByDst, ByPair:
+					sent -= c.nameless
+				case ByPort:
+					sent -= c.portless
+				}
 				top, err := store.TopTalkers(t.Context(), q)
 				if err != nil {
 					t.Fatal(err)
 				}
-				if got := sumOf(top); !near(got, c.sent, c.about) {
-					t.Errorf("by %s: %d bytes, and %d were sent", by, got, c.sent)
+				if got := sumOf(top); !near(got, sent, c.about) {
+					t.Errorf("by %s: %d bytes, and %d were sent", by, got, sent)
 				}
 				series, err := store.TopSeries(t.Context(), q, top)
 				if err != nil {
@@ -176,14 +204,17 @@ func checkOnce(t *testing.T, open func(t *testing.T, tenant string, rows []Row) 
 				if want := sumOf(top[:min(len(top), seriesKeyLimit(top))]); drawn != want {
 					t.Errorf("by %s: the chart draws %d bytes, and the table beside it has %d", by, drawn, want)
 				}
-				if by == ByPair && top[0].ExporterCount != c.seen {
-					t.Errorf("%d routers report the largest pair, want %d", top[0].ExporterCount, c.seen)
+				if by == ByPair && c.seen != 0 && (len(top) == 0 || top[0].ExporterCount != c.seen) {
+					t.Errorf("the largest pairs are %+v, and %d routers report the first one", top[:min(len(top), 2)], c.seen)
 				}
 			}
 			// What each router reported, for those who ask for that.
-			reported := map[string]uint64{}
+			reported, nameless := map[string]uint64{}, map[string]uint64{}
 			for _, r := range rows {
 				reported[r.Exporter] += r.BytesScaled
+				if r.SrcAddr == "" {
+					nameless[r.Exporter] += r.BytesScaled
+				}
 			}
 			routers, err := store.TopTalkers(t.Context(), onceQuestion(tenant, ByExporter, end))
 			if err != nil {
@@ -195,8 +226,8 @@ func checkOnce(t *testing.T, open func(t *testing.T, tenant string, rows []Row) 
 				}
 				q := onceQuestion(tenant, ByPair, end)
 				q.Filters = []Filter{{Field: FilterExporter, Value: r.Key}}
-				if own, err := store.TopTalkers(t.Context(), q); err != nil || sumOf(own) != reported[r.Key] {
-					t.Errorf("what router %s saw: %d bytes (%v), and it reported %d", r.Key, sumOf(own), err, reported[r.Key])
+				if own, err := store.TopTalkers(t.Context(), q); err != nil || sumOf(own) != reported[r.Key]-nameless[r.Key] {
+					t.Errorf("what router %s saw: %d bytes (%v), and it reported %d", r.Key, sumOf(own), err, reported[r.Key]-nameless[r.Key])
 				}
 			}
 			if len(routers) != len(reported) {

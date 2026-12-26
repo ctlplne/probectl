@@ -87,8 +87,12 @@ rank by router (`by=exporter`), or choose one (`filter=exporter:192.0.2.10`). An
 question about something that a router says of itself, such as its interfaces or its next
 hop, also gets what each router reported.
 
-Three things to know:
+Four things to know:
 
+- **Records without addresses or ports.** Some routers add up what they report and
+  leave those out. Two such records may look alike and be about different traffic, so
+  records without addresses always count, and records without ports do not show that
+  two routers stand in a row.
 - **Sampling.** Each router picks its own packets, so a total stays an estimate. Two
   routers that each picked one packet in 1,000 came to within 6 % of what was sent in
   [our test](../internal/store/flowstore/once_test.go).

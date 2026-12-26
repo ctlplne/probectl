@@ -60,12 +60,26 @@ type (
 	}
 )
 
+// namesConnection says whether a record tells one connection from another. Some routers add up what they report, and
+// leave out the addresses or the ports. Two such records may look alike and be about different traffic.
+func namesConnection(r *Row) bool {
+	if !namesPair(r) || r.Transport == "" || r.Transport == "0" {
+		return false
+	}
+	return r.SrcPort != 0 || r.DstPort != 0 || !slices.Contains(onceTransportsWithPorts, r.Transport)
+}
+
+func namesPair(r *Row) bool { return r.SrcAddr != "" && r.DstAddr != "" }
+
+// TCP, UDP, SCTP, DCCP and UDP-Lite have ports.
+var onceTransportsWithPorts = []string{"tcp", "udp", "132", "33", "136"}
+
 // routersInARow finds the reporters that name the same connections.
 func routersInARow(rows []Row) inARow {
 	pairs, connections := map[addressPair]map[reporter]uint64{}, map[connection]map[reporter]uint64{}
 	for i := range rows {
 		r := &rows[i]
-		if r.Exporter == "" {
+		if r.Exporter == "" || !namesConnection(r) {
 			continue
 		}
 		pair, who := addressPair{r.SrcAddr, r.DstAddr}, reporterOf(r)
@@ -124,6 +138,9 @@ func seenElsewhere(rows []Row, row inARow, step time.Duration) []bool {
 	pairs := map[addressPair]map[reporter]*report{}
 	for i := range rows {
 		r := &rows[i]
+		if !namesPair(r) {
+			continue
+		}
 		pair := addressPair{r.SrcAddr, r.DstAddr}
 		if pairs[pair] == nil {
 			pairs[pair] = map[reporter]*report{}
@@ -184,6 +201,7 @@ func (q *TopQuery) asksRouters() bool {
 // plain sum does. So everything here is a number: a pair, a connection and a reporter are hashes, the steps of a
 // window are the bits of one word, and a reporter meets the others of its pair in one ordered pass.
 const (
+	onceNamesPairSQL  = "src_addr!='' AND dst_addr!=''"
 	oncePairSQL       = "cityHash64(src_addr,dst_addr)"
 	onceConnectionSQL = "cityHash64(src_addr,dst_addr,src_port,dst_port,transport)"
 	onceReporterSQL   = "cityHash64(exporter,agent_id)"
@@ -196,6 +214,9 @@ const (
 	// What does not fit into this many bytes goes to the disk.
 	onceSettings = " SETTINGS max_bytes_before_external_group_by=400000000,max_bytes_before_external_sort=400000000"
 )
+
+var onceNamesConnectionSQL = onceNamesPairSQL + " AND transport NOT IN ('','0') AND (src_port!=0 OR dst_port!=0 OR transport NOT IN ('" +
+	strings.Join(onceTransportsWithPorts, "','") + "'))"
 
 // each writes text for each of the others of a reporter, with # for its number.
 func (r *routersSeen) each(text string) string {
@@ -215,7 +236,7 @@ func (r *routersSeen) inARowSQL(table, where string, nth uint64) string {
 		return "SELECT least(w,o.1) AS a,greatest(w,o.1) AS b," + shared + " AS s," + common + " AS c FROM (" +
 			"SELECT w,x," + r.each("lagInFrame(w,#,toUInt64(0)) OVER g AS w#,lagInFrame(x,#,toUInt64(0)) OVER g AS x#") +
 			" FROM (SELECT any(" + group + ") AS k,any(" + onceReporterSQL + ") AS w,sum(bytes_scaled) AS x FROM " + table + " WHERE " + where +
-			" AND exporter!='' GROUP BY cityHash64(" + group + "," + onceReporterSQL + ")) WINDOW g AS (PARTITION BY k ORDER BY w)" +
+			" AND exporter!='' AND " + onceNamesConnectionSQL + " GROUP BY cityHash64(" + group + "," + onceReporterSQL + ")) WINDOW g AS (PARTITION BY k ORDER BY w)" +
 			") ARRAY JOIN [" + r.each("(w#,least(x,x#))") + "] AS o WHERE o.1!=0"
 	}
 	return "SELECT a,b,sum(s) AS shared,sum(c) AS common FROM (" + both(onceConnectionSQL, "o.2", "toUInt64(0)") + " UNION ALL " + both(oncePairSQL, "toUInt64(0)", "o.2") +
@@ -249,7 +270,7 @@ func (r *routersSeen) onceSQL(row inARow, table, where string, step time.Duratio
 		"SELECT k,w,n,m," + r.each("lagInFrame(n,#,toUInt16(0)) OVER g AS n#,lagInFrame(m,#,toUInt64(0)) OVER g AS m#") +
 		" FROM (SELECT k,w,x,m,transform(w,[" + strings.Join(hashes, ",") + "],[" + strings.Join(numbers, ",") + "],0)::UInt16 AS n FROM (" +
 		"SELECT any(" + oncePairSQL + ") AS k,any(" + onceReporterSQL + ") AS w,sum(bytes_scaled) AS x,groupBitOr(bitShiftLeft(toUInt64(1)," + at + ")) AS m FROM " +
-		table + " WHERE " + where + " GROUP BY cityHash64(" + oncePairSQL + "," + onceReporterSQL + ")" + onceOwnLimits + ")) WINDOW g AS (PARTITION BY k ORDER BY x DESC,n DESC)" +
+		table + " WHERE " + where + " AND " + onceNamesPairSQL + " GROUP BY cityHash64(" + oncePairSQL + "," + onceReporterSQL + ")" + onceOwnLimits + ")) WINDOW g AS (PARTITION BY k ORDER BY x DESC,n DESC)" +
 		")) ARRAY JOIN bitPositionsToArray(again) AS at WHERE again!=0))"
 }
 
