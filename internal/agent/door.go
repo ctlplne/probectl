@@ -100,7 +100,9 @@ func rotateThroughEitherDoor(ctx context.Context, hc *http.Client, endpoint stri
 	transport := front.Clone()
 	transport.TLSClientConfig = own
 	defer transport.CloseIdleConnections()
-	id, newKey, ownErr := requestRotation(ctx, &http.Client{Timeout: hc.Timeout, CheckRedirect: hc.CheckRedirect, Transport: transport}, endpoint, cert, key)
+	other := *hc // it refuses to be sent elsewhere, as the first one does
+	other.Transport = transport
+	id, newKey, ownErr := requestRotation(ctx, &other, endpoint, cert, key)
 	if ownErr != nil {
 		return nil, nil, err // what everybody sees is what the operator has to look at
 	}

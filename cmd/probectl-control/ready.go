@@ -41,7 +41,9 @@ func runReady(getenv func(string) string) error {
 	if ip := net.ParseIP(host); host == "" || (ip != nil && ip.IsUnspecified()) {
 		host = "127.0.0.1"
 	}
-	transport, scheme := &http.Transport{DisableKeepAlives: true}, "http"
+	client, scheme := crypto.HardenedHTTPClient(5*time.Second), "http"
+	transport := client.Transport.(*http.Transport)
+	transport.Proxy, transport.DisableKeepAlives = nil, true // it asks itself
 	if certFile := strings.TrimSpace(getenv("PROBECTL_TLS_CERT_FILE")); certFile != "" {
 		if transport.TLSClientConfig, err = ownCertificateTLS(certFile); err != nil {
 			return fmt.Errorf("ready: %w", err)
@@ -52,7 +54,7 @@ func runReady(getenv func(string) string) error {
 	if err != nil {
 		return err
 	}
-	resp, err := (&http.Client{Transport: transport}).Do(req)
+	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("ready: the control plane does not answer: %w", err)
 	}
