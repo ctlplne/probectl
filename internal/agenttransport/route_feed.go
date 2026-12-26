@@ -20,7 +20,9 @@ import (
 
 	"github.com/ctlplne/probectl/internal/bgp"
 	"github.com/ctlplne/probectl/internal/crypto"
+	"github.com/ctlplne/probectl/internal/fairness"
 	agentv1 "github.com/ctlplne/probectl/internal/gen/probectl/agent/v1"
+	"github.com/ctlplne/probectl/internal/tenancy"
 )
 
 // RouteFeeds takes what the routers of the tenants say about their routes.
@@ -122,6 +124,9 @@ func (svc *service) StreamRoutes(stream grpc.ClientStreamingServer[agentv1.Strea
 		return status.Error(codes.InvalidArgument, "the first message of a route stream is malformed")
 	}
 	feed, err := svc.routes.OpenRoutes(ctx, id.TenantID, id.AgentID, first.GetSource(), first.GetResume())
+	if tenancy.IsProspectCollectionEnded(err) {
+		return errRoutesOver
+	}
 	if err != nil {
 		svc.log.Warn("a router's feed could not begin", "tenant", id.TenantID, "agent", id.AgentID, "error", err.Error())
 		return status.Error(codes.Unavailable, "the feed could not begin")
@@ -173,6 +178,13 @@ func (svc *service) takeRoutes(ctx context.Context, id crypto.SPIFFEID, stream g
 	}()
 	var rest []byte
 	take := func(piece []byte) error {
+		// A router tells its whole table as fast as it is read, and every tenant shares the database. So it is read as fast as
+		// its tenant may send, and the router waits.
+		if svc.fairness != nil && len(piece) > 0 {
+			if err := svc.fairness.AwaitN(ctx, id.TenantID, fairness.MeterRouteBytes, int64(len(piece))); err != nil {
+				return status.FromContextError(err).Err()
+			}
+		}
 		if current, err := svc.authenticate(ctx); err != nil || current != id {
 			return status.Error(codes.Unauthenticated, "agent identity revoked, expired or changed during a route stream")
 		}
@@ -222,7 +234,12 @@ func (svc *service) takeRoutes(ctx context.Context, id crypto.SPIFFEID, stream g
 	}
 }
 
+var errRoutesOver = status.Error(codes.FailedPrecondition, "the time in which data may be collected for this tenant is over")
+
 func (svc *service) routesRefused(id crypto.SPIFFEID, err error) error {
+	if tenancy.IsProspectCollectionEnded(err) {
+		return errRoutesOver
+	}
 	svc.log.Warn("a router's feed broke off", "tenant", id.TenantID, "agent", id.AgentID, "error", err.Error())
 	if errors.Is(err, bgp.ErrRouterFeed) {
 		return status.Error(codes.InvalidArgument, "what the router sends is no BMP")

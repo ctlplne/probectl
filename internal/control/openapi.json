@@ -8384,7 +8384,7 @@
         },
         "x-probectl-pagination": {
           "mode": "bounded", "max_items": 1024,
-          "reason": "One agent takes at most four routers, and one server at most 64 of a tenant at a time."
+          "reason": "Eight routers are kept of an agent. The list has those that are connected, and then the ones that were heard last."
         }
       }
     },
@@ -41784,7 +41784,7 @@
       "BGPRouter": {
         "type": "object",
         "description": "One of the tenant's own routers, as it tells its routes to the agent beside it.",
-        "required": ["id", "agent_id", "name", "heard_at", "neighbors", "agent_online"],
+        "required": ["id", "agent_id", "name", "heard_at", "neighbors"],
         "properties": {
           "id": {"type": "string", "format": "uuid"},
           "agent_id": {"type": "string", "format": "uuid"},
@@ -41795,10 +41795,10 @@
           "lost_at": {"type": "string", "format": "date-time"},
           "heard_at": {"type": "string", "format": "date-time"},
           "unreadable": {"type": "integer", "format": "int64", "minimum": 0, "description": "Messages about routes that nobody could read."},
-          "left_out": {"type": "integer", "format": "int64", "minimum": 0, "description": "Routes beyond the million that is kept of one router. Those to watched prefixes are always kept."},
+          "left_out": {"type": "integer", "format": "int64", "minimum": 0, "description": "Routes beyond the million that is kept of one router. Those to watched prefixes are kept beyond it, up to 20,000."},
           "neighbors": {"type": "array", "items": {"$ref": "#/components/schemas/BGPRouterNeighbor"}},
-          "agent": {"type": "string", "description": "The name of the agent beside it."},
-          "agent_online": {"type": "boolean"}
+          "agent": {"type": "string", "description": "The name of the agent beside it, for a caller with agent.read."},
+          "agent_online": {"type": "boolean", "description": "Whether that agent is online, for a caller with agent.read."}
         }
       },
       "BGPRouterList": {

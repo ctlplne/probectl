@@ -924,7 +924,7 @@ type BGPRouter struct {
 	Address     string              `json:"address,omitempty"`
 	Agent       string              `json:"agent,omitempty"`
 	AgentId     string              `json:"agent_id"`
-	AgentOnline bool                `json:"agent_online"`
+	AgentOnline *bool               `json:"agent_online,omitempty"`
 	ConnectedAt string              `json:"connected_at,omitempty"`
 	Description string              `json:"description,omitempty"`
 	HeardAt     string              `json:"heard_at"`

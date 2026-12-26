@@ -41,7 +41,7 @@ type BGPRouter struct {
 	LeftOut     int64               `json:"left_out,omitempty"`   // routes beyond the number that is kept
 	Neighbors   []BGPRouterNeighbor `json:"neighbors"`
 	Agent       string              `json:"agent,omitempty"` // the name of the agent beside it
-	AgentOnline bool                `json:"agent_online"`
+	AgentOnline *bool               `json:"agent_online,omitempty"`
 	feed        int64
 }
 
@@ -57,6 +57,14 @@ type BGPRouterNeighbor struct {
 	DownReason string     `json:"down_reason,omitempty"`
 	Prefixes   int64      `json:"prefixes"`
 }
+
+// Limits of what is kept for one agent, whatever the routers beside it say. A router is known by its name, and one in a
+// container has another name each time that it is made anew. Its routes are counted by weight: one for each route, and
+// one more for each 16 networks on its way, because the way is kept with every route.
+const (
+	bgpRoutersOfAgent    = 8
+	bgpNeighborsOfRouter = 4096
+)
 
 // The views of a route, by how far it got into the router.
 const (
@@ -106,6 +114,13 @@ func (BGPRouters) Connect(ctx context.Context, s tenancy.Scope, agentID, name, a
 		ON CONFLICT (tenant_id, agent_id, name, address) DO UPDATE SET description = EXCLUDED.description, feed = bgp_routers.feed + 1,
 		  connected_at = EXCLUDED.connected_at, heard_at = EXCLUDED.heard_at, unreadable = 0, left_out = 0
 		RETURNING id::text, feed`, s.Tenant.String(), agentID, name, address, description, now).Scan(&r.ID, &r.feed)
+	if err != nil {
+		return r, 0, err
+	}
+	// The routers of this agent that were gone the longest are forgotten, with their routes.
+	_, err = s.Q.Exec(ctx, `DELETE FROM bgp_routers WHERE tenant_id = $1 AND agent_id = $2 AND connected_at IS NULL AND id NOT IN (
+		SELECT id FROM bgp_routers WHERE tenant_id = $1 AND agent_id = $2 ORDER BY connected_at IS NOT NULL DESC, heard_at DESC LIMIT $3)`,
+		s.Tenant.String(), agentID, bgpRoutersOfAgent)
 	return r, r.feed, err
 }
 
@@ -154,6 +169,13 @@ func (BGPRouters) NeighborUp(ctx context.Context, s tenancy.Scope, routerID stri
 		  up_since = CASE WHEN n.up_since IS NOT NULL AND n.asn = EXCLUDED.asn THEN LEAST(n.up_since, EXCLUDED.up_since) ELSE EXCLUDED.up_since END,
 		  down_since = NULL, down_reason = ''
 		RETURNING id`, s.Tenant.String(), routerID, neighborAddress(n), int64(n.ASN), n.Table, feed, at).Scan(&id)
+	if err != nil || id <= bgpNeighborsOfRouter {
+		return id, err
+	}
+	// Those that are down the longest are forgotten. They have no routes any more.
+	_, err = s.Q.Exec(ctx, `DELETE FROM bgp_router_neighbors WHERE tenant_id = $1 AND router_id = $2 AND up_since IS NULL AND id NOT IN (
+		SELECT id FROM bgp_router_neighbors WHERE tenant_id = $1 AND router_id = $2 ORDER BY up_since IS NOT NULL DESC, down_since DESC NULLS LAST, id DESC LIMIT $3)`,
+		s.Tenant.String(), routerID, bgpNeighborsOfRouter)
 	return id, err
 }
 
@@ -166,20 +188,25 @@ func neighborAddress(n bgp.RouterNeighbor) string {
 
 // NeighborDown notes that the session with a neighbor ended. The router drops what the neighbor announced. A router
 // does not always say that it also dropped its own choice of such a route, so what leads to the neighbor goes, too. It
-// returns how many routes went.
+// returns what went, by weight.
 func (BGPRouters) NeighborDown(ctx context.Context, s tenancy.Scope, routerID string, neighborID int32, reason string, at time.Time) (int64, error) {
 	if _, err := s.Q.Exec(ctx, `UPDATE bgp_router_neighbors SET up_since = NULL, down_since = $4, down_reason = $5
 		WHERE tenant_id = $1 AND router_id = $2 AND id = $3`, s.Tenant.String(), routerID, neighborID, at, reason); err != nil {
 		return 0, err
 	}
-	tag, err := s.Q.Exec(ctx, `DELETE FROM bgp_router_routes r USING bgp_router_neighbors n
+	return dropped(ctx, s, `DELETE FROM bgp_router_routes r USING bgp_router_neighbors n
 		WHERE n.tenant_id = $1 AND n.router_id = $2 AND n.id = $3 AND r.tenant_id = $1 AND r.router_id = $2
-		  AND (r.neighbor_id = n.id OR r.view = 'chosen' AND n.address <> '' AND r.next_hop = n.address)`, s.Tenant.String(), routerID, neighborID)
-	return tag.RowsAffected(), err
+		  AND (r.neighbor_id = n.id OR r.view = 'chosen' AND n.address <> '' AND r.next_hop = n.address) RETURNING r.as_path`, s.Tenant.String(), routerID, neighborID)
 }
 
-// Apply writes what changed. A route that is there with the same path is only confirmed. It returns how many routes there
-// are more or fewer.
+// dropped runs a statement that returns the paths of the routes it deletes, and says what they weighed.
+func dropped(ctx context.Context, s tenancy.Scope, statement string, args ...any) (weight int64, err error) {
+	err = s.Q.QueryRow(ctx, `WITH gone AS (`+statement+`) SELECT COALESCE(sum(1 + cardinality(as_path) / 16), 0) FROM gone`, args...).Scan(&weight)
+	return weight, err
+}
+
+// Apply writes what changed. A route that is there with the same path is only confirmed. It returns how much more or less
+// the routes weigh.
 func (BGPRouters) Apply(ctx context.Context, s tenancy.Scope, routerID string, feed int64, changes []BGPRouteChange) (more int64, err error) {
 	// Of several changes of one route the last one counts, and one statement must not touch a row twice.
 	last := make(map[bgpRouteKey]int, len(changes))
@@ -197,13 +224,13 @@ func (BGPRouters) Apply(ctx context.Context, s tenancy.Scope, routerID string, f
 		}
 	}
 	if len(gone.views) > 0 {
-		tag, err := s.Q.Exec(ctx, `DELETE FROM bgp_router_routes r USING unnest($3::integer[], $4::text[], $5::cidr[], $6::bigint[]) AS g(neighbor, view, prefix, path_id)
-			WHERE r.tenant_id = $1 AND r.router_id = $2 AND r.neighbor_id = g.neighbor AND r.view = g.view AND r.prefix = g.prefix AND r.path_id = g.path_id`,
+		less, err := dropped(ctx, s, `DELETE FROM bgp_router_routes r USING unnest($3::integer[], $4::text[], $5::cidr[], $6::bigint[]) AS g(neighbor, view, prefix, path_id)
+			WHERE r.tenant_id = $1 AND r.router_id = $2 AND r.neighbor_id = g.neighbor AND r.view = g.view AND r.prefix = g.prefix AND r.path_id = g.path_id RETURNING r.as_path`,
 			s.Tenant.String(), routerID, gone.neighbors, gone.views, gone.prefixes, gone.pathIDs)
 		if err != nil {
 			return 0, err
 		}
-		more -= tag.RowsAffected()
+		more -= less
 	}
 	if len(there.views) == 0 {
 		return more, nil
@@ -218,8 +245,8 @@ func (BGPRouters) Apply(ctx context.Context, s tenancy.Scope, routerID string, f
 		  ON CONFLICT (tenant_id, router_id, neighbor_id, view, prefix, path_id) DO UPDATE SET origin = EXCLUDED.origin,
 		    since = CASE WHEN r.as_path = EXCLUDED.as_path AND r.next_hop = EXCLUDED.next_hop THEN LEAST(r.since, EXCLUDED.since) ELSE EXCLUDED.since END,
 		    as_path = EXCLUDED.as_path, next_hop = EXCLUDED.next_hop, feed = EXCLUDED.feed)
-		SELECT count(*) FROM said WHERE NOT EXISTS (SELECT FROM bgp_router_routes r WHERE r.tenant_id = $1 AND r.router_id = $2
-		  AND r.neighbor_id = said.neighbor AND r.view = said.view AND r.prefix = said.prefix AND r.path_id = said.path_id)`,
+		SELECT COALESCE(sum(1 + cardinality(said.as_path::bigint[]) / 16 - COALESCE(1 + cardinality(r.as_path) / 16, 0)), 0) FROM said LEFT JOIN bgp_router_routes r ON r.tenant_id = $1
+		  AND r.router_id = $2 AND r.neighbor_id = said.neighbor AND r.view = said.view AND r.prefix = said.prefix AND r.path_id = said.path_id`,
 		s.Tenant.String(), routerID, there.neighbors, there.views, there.prefixes, there.pathIDs, there.origins, there.paths, there.nextHops, there.sinces, feed).Scan(&added)
 	return more + added, err
 }
@@ -258,11 +285,10 @@ func (c *routeColumns) add(r BGPRouteChange) {
 }
 
 // TableTold removes the routes of a neighbor's view that the router did not repeat in this feed, now that it has told
-// all of them. ip is 4 or 6. It returns how many went.
+// all of them. ip is 4 or 6. It returns what went, by weight.
 func (BGPRouters) TableTold(ctx context.Context, s tenancy.Scope, routerID string, neighborID int32, view string, ip int, feed int64) (int64, error) {
-	tag, err := s.Q.Exec(ctx, `DELETE FROM bgp_router_routes WHERE tenant_id = $1 AND router_id = $2 AND neighbor_id = $3 AND view = $4 AND family(prefix) = $5 AND feed < $6`,
+	return dropped(ctx, s, `DELETE FROM bgp_router_routes WHERE tenant_id = $1 AND router_id = $2 AND neighbor_id = $3 AND view = $4 AND family(prefix) = $5 AND feed < $6 RETURNING as_path`,
 		s.Tenant.String(), routerID, neighborID, view, ip, feed)
-	return tag.RowsAffected(), err
 }
 
 // Settle ends what an earlier feed left behind: neighbors that did not come up again, and routes that nobody repeated.
@@ -272,15 +298,15 @@ func (BGPRouters) Settle(ctx context.Context, s tenancy.Scope, routerID string, 
 		WHERE tenant_id = $1 AND router_id = $2 AND feed < $3 AND up_since IS NOT NULL`, s.Tenant.String(), routerID, feed, at, bgp.DownNotMonitored); err != nil {
 		return 0, err
 	}
-	tag, err := s.Q.Exec(ctx, `DELETE FROM bgp_router_routes WHERE tenant_id = $1 AND router_id = $2 AND feed < $3`, s.Tenant.String(), routerID, feed)
-	return tag.RowsAffected(), err
+	return dropped(ctx, s, `DELETE FROM bgp_router_routes WHERE tenant_id = $1 AND router_id = $2 AND feed < $3 RETURNING as_path`, s.Tenant.String(), routerID, feed)
 }
 
-// List returns the tenant's routers with their neighbors, by name.
+// List returns the tenant's routers with their neighbors, by name, without how many prefixes each neighbor gave.
 func (BGPRouters) List(ctx context.Context, s tenancy.Scope) ([]BGPRouter, error) {
 	rows, err := s.Q.Query(ctx, `SELECT r.id::text, r.agent_id::text, r.name, r.address, r.description, r.connected_at, r.lost_at, r.heard_at, r.unreadable, r.left_out, r.feed,
 		    COALESCE(NULLIF(a.name, ''), a.hostname, ''), COALESCE(a.last_seen_at > now() - interval '5 minutes', false)
-		  FROM bgp_routers r LEFT JOIN agents a ON a.tenant_id = r.tenant_id AND a.id = r.agent_id WHERE r.tenant_id = $1 ORDER BY r.name, r.id`, s.Tenant.String())
+		  FROM (SELECT * FROM bgp_routers WHERE tenant_id = $1 ORDER BY connected_at IS NULL, heard_at DESC LIMIT 1024) r
+		  LEFT JOIN agents a ON a.tenant_id = r.tenant_id AND a.id = r.agent_id ORDER BY r.name, r.id`, s.Tenant.String())
 	if err != nil {
 		return nil, err
 	}
@@ -296,8 +322,7 @@ func (BGPRouters) List(ctx context.Context, s tenancy.Scope) ([]BGPRouter, error
 	for i, r := range routers {
 		at[r.ID] = i
 	}
-	rows, err = s.Q.Query(ctx, `SELECT n.router_id::text, n.id, n.address, n.asn, n.routing_table, n.up_since, n.down_since, n.down_reason,
-		    (SELECT count(DISTINCT r.prefix) FROM bgp_router_routes r WHERE r.tenant_id = n.tenant_id AND r.router_id = n.router_id AND r.neighbor_id = n.id)
+	rows, err = s.Q.Query(ctx, `SELECT n.router_id::text, n.id, n.address, n.asn, n.routing_table, n.up_since, n.down_since, n.down_reason
 		  FROM bgp_router_neighbors n WHERE n.tenant_id = $1 ORDER BY n.address <> '', n.id`, s.Tenant.String())
 	if err != nil {
 		return nil, err
@@ -305,7 +330,7 @@ func (BGPRouters) List(ctx context.Context, s tenancy.Scope) ([]BGPRouter, error
 	var router string
 	var n BGPRouterNeighbor
 	var asn int64
-	_, err = pgx.ForEachRow(rows, []any{&router, &n.ID, &n.Address, &asn, &n.Table, &n.UpSince, &n.DownSince, &n.DownReason, &n.Prefixes}, func() error {
+	_, err = pgx.ForEachRow(rows, []any{&router, &n.ID, &n.Address, &asn, &n.Table, &n.UpSince, &n.DownSince, &n.DownReason}, func() error {
 		if i, ok := at[router]; ok {
 			n.ASN = uint32(asn) //nolint:gosec // the table allows 0 to 4294967295
 			routers[i].Neighbors = append(routers[i].Neighbors, n)
@@ -313,6 +338,27 @@ func (BGPRouters) List(ctx context.Context, s tenancy.Scope) ([]BGPRouter, error
 		return nil
 	})
 	return routers, err
+}
+
+// Prefixes counts the prefixes that each neighbor gave its router, by the ID of the router and the number of the neighbor.
+// It reads every route of the tenant, which takes a second for the table of the whole internet.
+func (BGPRouters) Prefixes(ctx context.Context, s tenancy.Scope) (map[string]map[int32]int64, error) {
+	rows, err := s.Q.Query(ctx, `SELECT router_id::text, neighbor_id, count(DISTINCT prefix) FROM bgp_router_routes WHERE tenant_id = $1 GROUP BY 1, 2`, s.Tenant.String())
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]map[int32]int64{}
+	var router string
+	var neighbor int32
+	var n int64
+	_, err = pgx.ForEachRow(rows, []any{&router, &neighbor, &n}, func() error {
+		if out[router] == nil {
+			out[router] = map[int32]int64{}
+		}
+		out[router][neighbor] = n
+		return nil
+	})
+	return out, err
 }
 
 // RemoveUnheard forgets the routers whose agent was deleted, connected or not: its feed ends with it. It returns which.
@@ -459,9 +505,9 @@ func (BGPRouters) OnMap(ctx context.Context, s tenancy.Scope, limit int) ([]BGPO
 	})
 }
 
-// Count is how many routes are kept of a router.
-func (BGPRouters) Count(ctx context.Context, s tenancy.Scope, routerID string) (n int64, err error) {
-	err = s.Q.QueryRow(ctx, `SELECT count(*) FROM bgp_router_routes WHERE tenant_id = $1 AND router_id = $2`, s.Tenant.String(), routerID).Scan(&n)
+// Weight is what the routes that are kept of a router weigh.
+func (BGPRouters) Weight(ctx context.Context, s tenancy.Scope, routerID string) (n int64, err error) {
+	err = s.Q.QueryRow(ctx, `SELECT COALESCE(sum(1 + cardinality(as_path) / 16), 0) FROM bgp_router_routes WHERE tenant_id = $1 AND router_id = $2`, s.Tenant.String(), routerID).Scan(&n)
 	return n, err
 }
 

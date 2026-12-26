@@ -14,9 +14,13 @@ import (
 	"net/netip"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
+	"golang.org/x/sync/singleflight"
+
 	"github.com/ctlplne/probectl/internal/apierror"
+	"github.com/ctlplne/probectl/internal/auth"
 	"github.com/ctlplne/probectl/internal/incident"
 	"github.com/ctlplne/probectl/internal/opendata"
 	"github.com/ctlplne/probectl/internal/store"
@@ -41,8 +45,77 @@ func (s *Server) handleListBGPRouters(w http.ResponseWriter, r *http.Request) er
 		}); err != nil {
 			return err
 		}
+		if err := s.countRouterPrefixes(r, routers); err != nil {
+			return err
+		}
+		if !s.permitted(r.Context(), auth.PrincipalFrom(r.Context()), permAgentRead) {
+			for i := range routers { // the ID is in the routes as well, and says nothing by itself
+				routers[i].Agent, routers[i].AgentOnline = "", nil
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": routers, "bgp_running": anyConnected(routers)})
+	return nil
+}
+
+// routerPrefixes keeps how many prefixes the neighbors of a tenant's routers gave. An open page asks every 30 seconds, and
+// counting the table of the whole internet takes a second: it is counted anew once 20 times as long has gone by.
+type routerPrefixes struct {
+	mu      sync.Mutex
+	tenants map[string]countedPrefixes
+	fill    singleflight.Group
+}
+
+type countedPrefixes struct {
+	until  time.Time
+	counts map[string]map[int32]int64
+}
+
+func (s *Server) countRouterPrefixes(r *http.Request, routers []store.BGPRouter) error {
+	if len(routers) == 0 {
+		return nil
+	}
+	tenant, err := s.principalTenant(r)
+	if err != nil {
+		return err
+	}
+	c := &s.routerPrefixes
+	c.mu.Lock()
+	known := c.tenants[tenant]
+	c.mu.Unlock()
+	if time.Now().After(known.until) {
+		found, err, _ := c.fill.Do(tenant, func() (any, error) {
+			// Others may wait for this answer when the one who asked first has left.
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), bgpRoutesPatience)
+			defer cancel()
+			began := time.Now()
+			var fresh countedPrefixes
+			err := s.inTenantID(ctx, tenant, func(ctx context.Context, sc tenancy.Scope) (err error) {
+				fresh.counts, err = (store.BGPRouters{}).Prefixes(ctx, sc)
+				return err
+			})
+			if err != nil {
+				return nil, err
+			}
+			fresh.until = time.Now().Add(20 * time.Since(began))
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			if c.tenants == nil || len(c.tenants) > 1000 { // it is a cache, and other tenants fill it again
+				c.tenants = map[string]countedPrefixes{}
+			}
+			c.tenants[tenant] = fresh
+			return fresh, nil
+		})
+		if err != nil {
+			return err
+		}
+		known = found.(countedPrefixes)
+	}
+	for i := range routers {
+		for j := range routers[i].Neighbors {
+			routers[i].Neighbors[j].Prefixes = known.counts[routers[i].ID][routers[i].Neighbors[j].ID]
+		}
+	}
 	return nil
 }
 

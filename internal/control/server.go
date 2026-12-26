@@ -112,6 +112,8 @@ type Server struct {
 	authLimiter *auth.Limiter
 	// repeatedReads counts what a page asks for again and again, for the audit trail.
 	repeatedReads repeatedReads
+	// routerPrefixes keeps how many prefixes each neighbor of an own router gave.
+	routerPrefixes routerPrefixes
 	// enrollSvc issues agent SVIDs (Sprint 11); nil = enrollment unconfigured.
 	enrollSvc enrollmentService
 	// auditWORMStatus reports the tamper-evident audit export's own view of

@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -319,6 +320,89 @@ func TestAFeedSurvivesWhatItCannotRead(t *testing.T) {
 				t.Fatalf("got %q, want %q", joined, c.want)
 			}
 		})
+	}
+}
+
+// A router can claim whatever it likes. What no real one has is not kept, and the feed goes on.
+func TestAFeedKeepsNoMoreThanARealRouterHas(t *testing.T) {
+	recording, err := os.ReadFile("testdata/feed/frr-10.7.1.bmp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream, feed := bytes.NewReader(recording), NewRouterFeed()
+	read := func(message []byte) []string {
+		t.Helper()
+		said, err := feed.Read(t.Context(), message)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var lines []string
+		for _, s := range said {
+			lines = append(lines, feedLine(s))
+		}
+		return lines
+	}
+	var up []byte // that a neighbor with an IPv4 address is there
+	for up == nil {
+		message, err := ReadBMPMessage(stream)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if said, err := feed.Read(t.Context(), message); err != nil {
+			t.Fatal(err)
+		} else if len(said) == 1 && said[0].Kind == NeighborUp && said[0].Neighbor.Address.Is4() {
+			up = message
+		}
+	}
+	header := up[bmpCommonHeaderLen : bmpCommonHeaderLen+bmpPeerHeaderLen]
+	origin, hop, route := []byte{0x40, 1, 1, 0}, []byte{0x40, 3, 4, 10, 232, 7, 10}, []byte{24, 192, 0, 2}
+	way := func(networks int) []byte {
+		var segments []byte
+		for left := networks; left > 0; left -= 255 {
+			n := min(left, 255)
+			segments = append(segments, 2, byte(n))
+			for range n {
+				segments = append(segments, 0, 0, 0xfb, 0xf6)
+			}
+		}
+		path := binary.BigEndian.AppendUint16([]byte{0x50, 2}, uint16(len(segments)))
+		return bmpMessage(bmpRouteMonitoring, header, bmpUpdate(slices.Concat(origin, append(path, segments...), hop), route))
+	}
+	if got := read(way(maxRoutePathAhead)); len(got) != 1 || !strings.HasPrefix(got[0], "10.232.7.10 AS64501 adj_rib_in_pre_policy: 192.0.2.0/24 [64502 ") {
+		t.Errorf("a long way that is possible: %.200v", got)
+	}
+	if got := strings.Join(read(way(maxRoutePathAhead+1)), " | "); got != "unreadable 10.232.7.10 AS64501 | 10.232.7.10 AS64501 adj_rib_in_pre_policy: 192.0.2.0/24 gone" {
+		t.Errorf("a way that nobody has: %.200q", got)
+	}
+
+	// Ever more neighbors, each under an address of its own.
+	claim := bytes.Clone(up)
+	for i := range maxFeedNeighbors + 50 {
+		binary.BigEndian.PutUint16(claim[bmpCommonHeaderLen+22:], uint16(i))
+		if got := read(claim); len(got) != 1 {
+			t.Fatalf("neighbor %d: %v", i, got)
+		}
+	}
+	if len(feed.neighbors) != maxFeedNeighbors {
+		t.Errorf("%d neighbors are kept, want %d", len(feed.neighbors), maxFeedNeighbors)
+	}
+	if got := read(claim); !strings.HasPrefix(got[0], "unreadable") {
+		t.Errorf("one more neighbor: %v", got)
+	}
+	want := 0
+	for _, n := range feed.neighbors {
+		want += len(n.SentOpen) + len(n.ReceivedOpen)
+	}
+	if feed.opens != want || want > maxFeedOpenBytes {
+		t.Errorf("the feed counts %d bytes of its neighbors, and has %d", feed.opens, want)
+	}
+	// When one goes, another one can come.
+	for key := range feed.neighbors {
+		feed.forget(key)
+		break
+	}
+	if got := read(claim); strings.HasPrefix(got[0], "unreadable") {
+		t.Errorf("a neighbor in the place of one that went: %v", got)
 	}
 }
 

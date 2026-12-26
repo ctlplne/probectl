@@ -21,7 +21,7 @@ Three mechanisms do this:
 
 | Mechanism | What it bounds | What the tenant sees when over the limit |
 |---|---|---|
-| [Ingest token buckets](#ingest-token-buckets) | Telemetry units per second, per meter | The over-rate message is dropped (shed) and counted. |
+| [Ingest token buckets](#ingest-token-buckets) | Telemetry units per second, per meter | The over-rate message is dropped (shed) and counted. Routes of a router wait instead. |
 | [Query guards](#query-guards) | Queries in flight at once and queries per minute | HTTP `429` with `rate_limited` and a `Retry-After: 1` header. |
 | [Accounting](#accounting) | Nothing: it records admitted, shed and rejected work | Nothing is hidden: the tenant reads its own counters. |
 
@@ -69,6 +69,7 @@ rate ([`fairness.go:171`](../internal/fairness/fairness.go)):
 |---|---|---|
 | `results_ingested` | Result messages the pipeline admits | `results_per_sec` |
 | `ingest_bytes` | Result payload bytes, charged before decode. Also charged for [OpenTelemetry](glossary.md#opentelemetry) Protocol ([OTLP](glossary.md#otlp)) bus messages ([`otlp.go:147`](../internal/pipeline/otlp.go)) and the Prometheus-compatible write body ([`prometheus.go:500`](../internal/control/prometheus.go)) | `ingest_bytes_per_sec` |
+| `route_bytes` | What the tenant's own routers say about their [routes](bgp-own-routers.md), in a separate bucket. Nothing of it is dropped: the control plane reads the router more slowly, and the router waits | `ingest_bytes_per_sec` |
 | `entity_evidence` | Identity-evidence records, in a separate bucket | `results_per_sec` |
 | `entity_evidence_bytes` | Identity-evidence bytes, in a separate bucket | `ingest_bytes_per_sec` |
 | `flow_events` | Flow records written to the flow store | `flow_events_per_sec` |

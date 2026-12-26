@@ -29,7 +29,8 @@ const (
 	// A router says nothing more about a neighbor that is gone, and some never say that a table is complete. After this
 	// time of a feed, whatever an earlier one left behind and this one did not repeat is over.
 	routerSettles = 10 * time.Minute
-	// routerRoutesKept bounds the routes of one router. All routes to watched networks are kept beyond it.
+	// routerRoutesKept bounds the routes of one router, by weight: a route with an ordinary path counts as one. Routes to
+	// watched networks are kept beyond it, as many as one comparison looks at.
 	routerRoutesKept = 1_000_000
 )
 
@@ -62,7 +63,7 @@ type routerFeed struct {
 	router          store.BGPRouter
 	number          int64 // of this connection
 	neighbors       map[bgp.RouterNeighbor]int32
-	routes          int64 // that are kept
+	routes          int64 // that are kept, by weight
 	waiting         []bgp.RouterStatement
 	weight          int
 	unreadable      int64
@@ -70,7 +71,7 @@ type routerFeed struct {
 }
 
 // OpenRoutes begins the feed of one router.
-func (f *RouterFeeds) OpenRoutes(_ context.Context, tenant, agent, source, resume string) (agenttransport.RouteFeed, error) {
+func (f *RouterFeeds) OpenRoutes(ctx context.Context, tenant, agent, source, resume string) (agenttransport.RouteFeed, error) {
 	if tenant == "" || agent == "" {
 		return nil, tenancy.ErrNoTenant
 	}
@@ -85,6 +86,10 @@ func (f *RouterFeeds) OpenRoutes(_ context.Context, tenant, agent, source, resum
 		if n, err := strconv.ParseInt(number, 10, 64); err == nil {
 			feed.router.ID, feed.number = id, n
 		}
+	}
+	// Whether anything of this tenant may be collected is asked before the router has told a million routes.
+	if err := feed.collecting(ctx, func(context.Context, tenancy.Scope) error { return nil }); err != nil {
+		return nil, err
 	}
 	return feed, nil
 }
@@ -141,6 +146,17 @@ func (f *routerFeed) End(ctx context.Context, goesOn bool) (string, error) {
 	}), err)
 }
 
+// collecting writes what a router told, as long as the tenant lets it be collected: the time of a prospect ends.
+func (f *routerFeed) collecting(ctx context.Context, do func(context.Context, tenancy.Scope) error) error {
+	return tenancy.InTenant(tenancy.WithTenant(ctx, f.tenant), f.pool, func(ctx context.Context, sc tenancy.Scope) error {
+		if err := tenancy.RequireTenantCollection(ctx, sc); err != nil {
+			return err
+		}
+		return do(ctx, sc)
+	})
+}
+
+// inTenant writes what is known without the router, such as that it is gone.
 func (f *routerFeed) inTenant(ctx context.Context, do func(context.Context, tenancy.Scope) error) error {
 	ctx = tenancy.WithTenant(ctx, f.tenant)
 	return tenancy.InTenant(ctx, f.pool, func(ctx context.Context, sc tenancy.Scope) error {
@@ -157,7 +173,7 @@ func (f *routerFeed) write(ctx context.Context) error {
 	said, unreadable := f.waiting, f.unreadable
 	f.waiting, f.weight, f.unreadable = nil, 0, 0
 	var told []toldIncident
-	err := f.inTenant(ctx, func(ctx context.Context, sc tenancy.Scope) error {
+	err := f.collecting(ctx, func(ctx context.Context, sc tenancy.Scope) error {
 		told = nil
 		now := f.now().UTC()
 		if err := f.connect(ctx, sc, now); err != nil {
@@ -225,7 +241,7 @@ func (f *routerFeed) connect(ctx context.Context, sc tenancy.Scope, now time.Tim
 		f.router, f.number = router, number
 	}
 	var err error
-	f.routes, err = routers.Count(ctx, sc, f.router.ID)
+	f.routes, err = routers.Weight(ctx, sc, f.router.ID)
 	return err
 }
 
@@ -300,7 +316,7 @@ func (b *routerWriting) routes(ctx context.Context, s bgp.RouterStatement, at ti
 	}
 	for _, route := range s.Announced {
 		watched := b.watching.about(route.Prefix)
-		if f.routes >= f.kept && !watched {
+		if f.routes >= f.kept && (!watched || f.routes >= f.kept+watchedRoutesMost) {
 			b.leftOut++
 			continue
 		}

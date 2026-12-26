@@ -498,3 +498,32 @@ func TestUnlimitedByDefault(t *testing.T) {
 		t.Fatalf("nothing may be shed when unbounded: %+v", snap)
 	}
 }
+
+// A router tells its whole table as fast as it is read. Refusing it would make it begin again, so it waits.
+func TestAConnectionOverItsBudgetWaits(t *testing.T) {
+	g := NewGate(Policy{IngestBytesPerSec: 100_000, BurstSeconds: 1}, nil)
+	began := time.Now()
+	for _, tenant := range []string{"busy", "busy", "other"} { // the first may go into debt, the second waits half a second for it
+		if err := g.AwaitN(t.Context(), tenant, MeterRouteBytes, 150_000); err != nil {
+			t.Fatal(err)
+		}
+		if tenant == "other" && time.Since(began) > 5*time.Second {
+			t.Errorf("a tenant waited for the debt of another one")
+		}
+	}
+	if waited := time.Since(began); waited < 400*time.Millisecond {
+		t.Errorf("300,000 bytes went through in %s, at 100,000 a second", waited)
+	}
+	snapshot := g.SnapshotTenant(t.Context(), "busy")
+	if c := snapshot.Ingest[MeterRouteBytes]; c.AdmittedCalls != 2 || c.AdmittedUnits != 300_000 || c.ShedCalls != 0 {
+		t.Errorf("the account says %+v", c)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
+	defer cancel()
+	if err := g.AwaitN(ctx, "busy", MeterRouteBytes, 1); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("a stream that ended while it waited: %v", err)
+	}
+	if err := NewGate(Policy{}, nil).AwaitN(t.Context(), "free", MeterRouteBytes, 1<<40); err != nil {
+		t.Errorf("without a limit: %v", err)
+	}
+}

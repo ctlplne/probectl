@@ -91,10 +91,12 @@ func (w *RouterWatch) lookAfter(ctx context.Context, tenant tenancy.ID, again bo
 		for _, r := range routers {
 			signals = append(signals, silence(sc.Tenant, r, now, blind, tell)...)
 		}
-		if told, err = w.raise(ctx, sc, signals); err != nil {
+		// The routers first and the incidents after them, as a feed does. The other way round, the two could wait for each other.
+		if err := (store.BGPRouters{}).Told(ctx, sc, tell); err != nil {
 			return err
 		}
-		return (store.BGPRouters{}).Told(ctx, sc, tell)
+		told, err = w.raise(ctx, sc, signals)
+		return err
 	})
 	if err != nil {
 		return err

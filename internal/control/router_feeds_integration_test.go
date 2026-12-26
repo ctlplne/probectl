@@ -9,6 +9,7 @@
 package control
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -164,9 +165,13 @@ func TestWhatTheOwnRouterHearsRaisesAnAlarm(t *testing.T) {
 			routers[0].ConnectedAt == nil || routers[0].Unreadable != 0 || len(routers[0].Neighbors) != 3 {
 			t.Fatalf("the routers are %+v (%v)", routers, err)
 		}
+		given, err := (store.BGPRouters{}).Prefixes(ctx, sc)
+		if err != nil {
+			return err
+		}
 		var neighbors []string
 		for _, n := range routers[0].Neighbors {
-			neighbors = append(neighbors, strings.TrimSpace(n.Address+" "+asPathText([]uint32{n.ASN})+" "+strings.Repeat("|", int(n.Prefixes))))
+			neighbors = append(neighbors, strings.TrimSpace(n.Address+" "+asPathText([]uint32{n.ASN})+" "+strings.Repeat("|", int(given[routers[0].ID][n.ID]))))
 		}
 		if want := []string{"AS64510 ||||||", "10.232.7.10 AS64501 ||", "fd00:232:7::10 AS64501 ||"}; !slices.Equal(neighbors, want) {
 			t.Errorf("its neighbors are %q, want %q", neighbors, want)
@@ -497,8 +502,14 @@ func TestTheOwnRoutersAnswerOverTheAPI(t *testing.T) {
 		return out
 	}
 	mine := routers(owner)
-	if len(mine.Items) != 1 || !mine.Running || len(mine.Items[0].Neighbors) != 3 || mine.Items[0].AgentOnline {
-		t.Fatalf("the routers are %+v", mine)
+	if len(mine.Items) != 1 || !mine.Running || len(mine.Items[0].Neighbors) != 3 || mine.Items[0].AgentOnline != nil {
+		t.Fatalf("the routers are %+v, for somebody who may not read agents", mine)
+	}
+	f.in(owner, func(ctx context.Context, sc tenancy.Scope) error {
+		return (store.Roles{}).AddPermission(ctx, sc, f.roles[owner], permAgentRead)
+	})
+	if online := routers(owner).Items[0].AgentOnline; online == nil || *online {
+		t.Error("somebody who may read agents does not see that the agent is offline")
 	}
 	if theirs := routers(other); len(theirs.Items) != 0 || theirs.Running {
 		t.Errorf("the other tenant sees %+v", theirs)
@@ -635,4 +646,174 @@ func queryIncidentSignals(ctx context.Context, sc tenancy.Scope, kind string) (s
 		summaries = append(summaries, s)
 	}
 	return summaries, rows.Err()
+}
+
+// What an agent says about routers has an end. A router in a container has another name each time that it is made anew,
+// and somebody with the identity of an agent can claim any.
+func TestAnAgentCannotFillTheDatabaseWithRouters(t *testing.T) {
+	_, db := setupAPIServerWithLatest(t, nil)
+	tenant := freshTenant(t, db, "many-routers")
+	agent, routers, now := gouuid.NewString(), store.BGPRouters{}, time.Now().UTC().Truncate(time.Second)
+	in := func(do func(context.Context, tenancy.Scope) error) {
+		t.Helper()
+		if err := tenancy.InTenant(tenancy.WithTenant(t.Context(), tenancy.ID(tenant)), db.Pool(), do); err != nil {
+			t.Fatal(err)
+		}
+	}
+	first := ""
+	in(func(ctx context.Context, sc tenancy.Scope) error {
+		for i := range 20 {
+			r, feed, err := routers.Connect(ctx, sc, agent, fmt.Sprintf("container-%02d", i), "127.0.0.1", "", now.Add(time.Duration(i)*time.Minute))
+			if err != nil {
+				return err
+			}
+			if i == 0 { // this one stays connected, whatever comes after it
+				first = r.ID
+				continue
+			}
+			if err := routers.Disconnect(ctx, sc, r.ID, feed, now.Add(time.Duration(i)*time.Minute)); err != nil {
+				return err
+			}
+		}
+		_, _, err := routers.Connect(ctx, sc, gouuid.NewString(), "of another agent", "127.0.0.1", "", now)
+		return err
+	})
+	in(func(ctx context.Context, sc tenancy.Scope) error {
+		kept, err := routers.List(ctx, sc)
+		var names []string
+		for _, r := range kept {
+			names = append(names, r.Name)
+		}
+		if got := strings.Join(names, " "); err != nil || got != "container-00 container-13 container-14 container-15 container-16 container-17 container-18 container-19 of another agent" {
+			t.Errorf("kept are %s, %v; want the one that is connected and the seven of the newest", got, err)
+		}
+		return err
+	})
+
+	// The weight that the feed keeps in mind is that of what is there, whatever changes.
+	in(func(ctx context.Context, sc tenancy.Scope) error {
+		var neighbors []int32
+		for i := range 3 {
+			id, err := routers.NeighborUp(ctx, sc, first, 1, bgp.RouterNeighbor{Address: netip.AddrFrom4([4]byte{10, 0, 0, byte(i + 1)}), ASN: 64500}, now)
+			if err != nil {
+				return err
+			}
+			neighbors = append(neighbors, id)
+		}
+		weight := int64(0)
+		same := func(when string, more int64, err error) {
+			t.Helper()
+			there, countErr := routers.Weight(ctx, sc, first)
+			if weight += more; err != nil || countErr != nil || weight != there {
+				t.Fatalf("%s: the feed counts %d, and there is %d (%v, %v)", when, weight, there, err, countErr)
+			}
+		}
+		change := func(i int, networks int, gone bool) store.BGPRouteChange {
+			return store.BGPRouteChange{NeighborID: neighbors[i%3], View: store.RouteHeard, Prefix: netip.PrefixFrom(netip.AddrFrom4([4]byte{198, 18, byte(i), 0}), 24),
+				Path: slices.Repeat([]uint32{64501}, networks), Origin: 64501, Since: now, Gone: gone}
+		}
+		var changes []store.BGPRouteChange
+		for i := range 30 {
+			changes = append(changes, change(i, i*8, false))
+		}
+		more, err := routers.Apply(ctx, sc, first, 1, changes)
+		same("30 routes with longer and longer ways", more, err)
+		if weight <= 30 {
+			t.Errorf("30 routes with up to 232 networks on the way weigh %d", weight)
+		}
+		more, err = routers.Apply(ctx, sc, first, 2, []store.BGPRouteChange{change(3, 200, false), change(29, 1, false), change(5, 0, true), change(40, 40, false)})
+		same("a longer way, a shorter one, one gone and one new", more, err)
+		more, err = routers.TableTold(ctx, sc, first, neighbors[0], store.RouteHeard, 4, 2)
+		same("a neighbor has told its table again", -more, err)
+		more, err = routers.NeighborDown(ctx, sc, first, neighbors[1], "", now)
+		same("a neighbor is gone", -more, err)
+		more, err = routers.Settle(ctx, sc, first, 2, now)
+		same("nobody repeated the rest", -more, err)
+		counts, err := routers.Prefixes(ctx, sc)
+		if err != nil || len(counts) != 1 || counts[first][neighbors[2]] == 0 {
+			t.Errorf("the prefixes of the neighbors: %v, %v", counts, err)
+		}
+
+		// Neighbors that come and go, each under an address of its own.
+		if _, err := sc.Q.Exec(ctx, `INSERT INTO bgp_router_neighbors (tenant_id, router_id, id, address, asn, feed, down_since)
+			SELECT $1, $2, n, 'old ' || n, 64500, 1, now() - make_interval(secs => 10000 - n) FROM generate_series(10, 4200) n`, tenant, first); err != nil {
+			return err
+		}
+		began := time.Now()
+		for i := range 20 {
+			if _, err := routers.NeighborUp(ctx, sc, first, 2, bgp.RouterNeighbor{Address: netip.AddrFrom4([4]byte{172, 16, 0, byte(i)}), ASN: 64500}, now); err != nil {
+				return err
+			}
+		}
+		t.Logf("20 neighbors beyond the limit took %s", time.Since(began))
+		var left, up int
+		var oldest, newest bool
+		if err := sc.Q.QueryRow(ctx, `SELECT count(*), count(up_since), bool_or(address = 'old 10'), bool_or(address = 'old 4200') FROM bgp_router_neighbors WHERE tenant_id = $1 AND router_id = $2`,
+			tenant, first).Scan(&left, &up, &oldest, &newest); err != nil || left != 4096 || up != 20 || oldest || !newest {
+			t.Errorf("%d neighbors are kept, %d of them up, the oldest %v, the newest %v, %v; want 4096, with the 20 that are up and without the oldest", left, up, oldest, newest, err)
+		}
+		return nil
+	})
+}
+
+// The time that was agreed with a prospect ends. Its routers go on talking to their agents, and nothing of it is kept any
+// more, as of all other telemetry. What was collected stays, and may still be told that the router is gone.
+func TestTheRoutesOfAProspectEndWithTheAgreedTime(t *testing.T) {
+	recording, err := os.ReadFile("../bgp/testdata/feed/frr-10.7.1.bmp")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newRoleExplanationAPIFixture(t)
+	log := slog.New(slog.DiscardHandler)
+	play := func(tenant string) *recordedRouter {
+		r := &recordedRouter{t: t, said: recording, clock: time.Unix(1798262616, 0).UTC(), tenant: tenant, agent: gouuid.NewString()}
+		watch := NewRouterWatch(f.pool, func() opendata.RPKISnapshot { return opendata.RPKISnapshot{} }, 10*time.Minute, nil, log)
+		watch.now = func() time.Time { return r.clock }
+		r.feeds = NewRouterFeeds(f.pool, watch, log)
+		r.feeds.now = watch.now
+		r.open("")
+		r.until(tableTold)
+		return r
+	}
+	prospect, customer := play(f.tenants[0]), play(f.tenants[1])
+	if _, err := f.pool.Exec(t.Context(), `UPDATE tenants SET prospect_collection_ends_at = now() - interval '1 minute' WHERE id = $1`, prospect.tenant); err != nil {
+		t.Fatal(err)
+	}
+	kept := func(r *recordedRouter) (routes, connected int) {
+		t.Helper()
+		f.in(r.tenant, func(ctx context.Context, sc tenancy.Scope) error {
+			return sc.Q.QueryRow(ctx, `SELECT (SELECT count(*) FROM bgp_router_routes), (SELECT count(connected_at) FROM bgp_routers)`).Scan(&routes, &connected)
+		})
+		return routes, connected
+	}
+	had, _ := kept(prospect)
+	messages, _, err := bgp.SplitBMP(recording[tableTold:strangerCame])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cmp.Or(prospect.feed.Take(t.Context(), messages), prospect.feed.Settle(t.Context())); !tenancy.IsProspectCollectionEnded(err) {
+		t.Errorf("what the router says after the end is answered with %v", err)
+	}
+	if _, err := prospect.feed.End(t.Context(), false); err != nil {
+		t.Errorf("that the router is gone: %v", err)
+	}
+	if routes, connected := kept(prospect); routes != had || routes == 0 || connected != 0 {
+		t.Errorf("%d of %d routes are kept, and %d routers count as connected", routes, had, connected)
+	}
+	if _, err := prospect.feeds.OpenRoutes(t.Context(), prospect.tenant, prospect.agent, "127.0.0.1", ""); !tenancy.IsProspectCollectionEnded(err) {
+		t.Errorf("a new connection after the end is answered with %v", err)
+	}
+	for _, name := range []string{"bgp_routers", "bgp_router_neighbors", "bgp_router_routes"} {
+		err := tenancy.InTenant(tenancy.WithTenant(t.Context(), tenancy.ID(prospect.tenant)), f.pool, func(ctx context.Context, sc tenancy.Scope) error {
+			_, err := sc.Q.Exec(ctx, "INSERT INTO "+name+" SELECT * FROM "+name+" LIMIT 1")
+			return err
+		})
+		if !tenancy.IsProspectCollectionEnded(err) {
+			t.Errorf("the database takes a row of %s after the end: %v", name, err)
+		}
+	}
+	customer.until(strangerCame)
+	if _, connected := kept(customer); connected != 1 {
+		t.Error("the end of one tenant's time stopped the router of another")
+	}
 }

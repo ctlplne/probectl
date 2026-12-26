@@ -118,8 +118,11 @@ probectl bgp routes --query network=198.51.100.0/24
 
 - **Only this computer.** The agent takes BMP on a loopback address. It refuses to start with any other ([`routes.go`](../internal/agent/routes.go)). Whoever can log in to the router's computer could speak there in the router's name, as they could change the router itself.
 - **The [tenant](glossary.md#tenant) comes from the agent's certificate**, never from what the router says ([`route_feed.go`](../internal/agenttransport/route_feed.go)). The identity is checked again with every piece, so a revoked agent loses its feed at once.
-- **What a router says is untrusted.** One message has at most 1 MiB. One agent takes four routers, and one server 64 of a tenant. A message that cannot be read is counted and shown.
-- **A million routes of each router are kept**, in the tenant's part of the database. Routes to the prefixes you watch are always kept. Older ways are in [AS-path history](bgp-as-path-history.md).
+- **What a router says is untrusted.** One message has at most 1 MiB. One agent takes four routers at a time, and one server 64 of a tenant. A router can have 4,096 neighbors, and a path 255 networks. What is beyond that, or cannot be read, is counted and shown.
+- **It is read as fast as the tenant may send**, which is 2 MiB a second unless you [change it](configuration.md). A router with a big table waits for its turn, and nothing of it is lost ([Fairness](fairness.md)).
+- **A million routes of each router are kept**, in the tenant's part of the database. A route by way of 16 networks or more counts as two or more, because the whole path is kept with it. Routes to the prefixes you watch are kept beyond the million, up to 20,000 more. Older ways are in [AS-path history](bgp-as-path-history.md).
+- **Eight routers of each agent are remembered.** A router is known by the name that it gives itself, and FRRouting in a container has another one each time that the container is made anew. Those that are gone the longest are forgotten, with their routes. Give the container a fixed `hostname`, and it stays the same router.
+- **In a trial with an agreed end**, nothing that a router says after that time is kept ([Prospect assessments](provider-console.md#prospect-assessments)).
 - **The [Topology](topology.md) map shows the networks that your routers know**, and who announces each. A stranger's announcement is there within half a minute, and leaves it when it is over. A router with the table of the whole internet would fill the map, so with more than 1,000 networks only the ones you watch are on it.
 - **Nothing is lost when a connection ends.** The router tells its whole table to the next one, and the routes from before stay until they are confirmed or gone. When you update the server, routers come back by themselves within half a minute.
 
@@ -131,7 +134,7 @@ A router that is a device of its own cannot run an agent. For one that speaks BM
 | --- | --- | --- |
 | No router after a minute | The router does not connect | `sudo vtysh -c 'show bmp'` names the target and its state. `journalctl -u probectl-agent -n 20` says what the agent hears |
 | `the router on this computer cannot be heard` in the agent's log | Something else uses the port | `sudo probectl-agent routes on --listen 127.0.0.1:1791`, and the same port in the router |
-| `the control plane does not take the routes` | The server is older than v0.7.16, or too many routers are connected | Update the server first, then the agents |
+| `the control plane does not take the routes` | The server is older than v0.7.16, too many routers are connected, or the agreed time of a trial is over | Update the server first, then the agents |
 | Down since, at a neighbor | The session ended, for the reason in the incident | Look at that session on the router. probectl only tells |
 | Not connected | The router stopped, or no longer speaks to the agent | Start it again. A router that is no more can be removed in the menu of its row |
 | No neighbor of the router announces it | The router does not say which networks it announces itself, as FRRouting 8.4 with none configured | Nothing. An announcement by somebody else still raises the alarm |
@@ -144,7 +147,7 @@ A router that is a device of its own cannot run an agent. For one that speaks BM
 | `DELETE /v1/bgp/routers/{id}` | `bgp router-remove ID` | `agent.write` |
 | `GET /v1/bgp/routes` | `bgp routes` | `events.read` |
 
-They are in the `preview` stage of the [API](glossary.md#api) (application programming interface). `network` takes an address or a prefix, and `rpki=invalid` asks for the routes that break a signed origin. An answer has at most 1,000 routes and says so when there are more.
+They are in the `preview` stage of the [API](glossary.md#api) (application programming interface). The name of a router's agent, and whether it is online, are in the answer for somebody who may read agents (`agent.read`). `network` takes an address or a prefix, and `rpki=invalid` asks for the routes that break a signed origin. An answer has at most 1,000 routes and says so when there are more.
 
 The signals have these kinds, and each that lasts also gets an end, `bgp.over`:
 

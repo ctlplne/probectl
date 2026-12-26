@@ -826,7 +826,7 @@ export interface BGPRouter {
   address?: string
   agent?: string
   agent_id: string
-  agent_online: boolean
+  agent_online?: boolean
   connected_at?: string
   description?: string
   heard_at: string

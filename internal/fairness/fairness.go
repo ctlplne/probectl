@@ -72,7 +72,10 @@ const (
 	// Evidence metadata has its own byte bucket at the existing ingest-byte
 	// rate. It never spends raw payload credits or adds a usage-billing meter.
 	MeterEntityEvidenceBytes = "entity_evidence_bytes"
-	MeterFlowEvents          = "flow_events" // flow records admitted to the flow store
+	// MeterRouteBytes is what a tenant's own routers say about their routes. A
+	// feed over the budget is read more slowly (AwaitN) and nothing of it is shed.
+	MeterRouteBytes = "route_bytes"
+	MeterFlowEvents = "flow_events" // flow records admitted to the flow store
 	// MeterNDRFlowEvents independently bounds the secondary detection consumer
 	// at FlowEventsPerSec, without spending storage ingest credits a second time.
 	// This processing meter is not a billable usage meter.
@@ -174,7 +177,7 @@ func (p Policy) rateFor(meter string) float64 {
 		return p.ResultsPerSec
 	case MeterFlowEvents, MeterNDRFlowEvents:
 		return p.FlowEventsPerSec
-	case MeterBytes, MeterEntityEvidenceBytes:
+	case MeterBytes, MeterEntityEvidenceBytes, MeterRouteBytes:
 		return p.IngestBytesPerSec
 	case MeterDeviceMetrics:
 		return p.DeviceMetricsPerSec
@@ -527,6 +530,55 @@ func (g *Gate) takeWithDeficit(st *tenantState, meter string, rate, capacity flo
 // lock-cheap — it sits on the hot ingest path.
 func (g *Gate) AdmitN(ctx context.Context, tenantID, meter string, n int64) bool {
 	return g.admitN(ctx, tenantID, meter, n, true)
+}
+
+// awaitStep bounds how long AwaitN sleeps before it looks again, because the policy may have changed meanwhile.
+const awaitStep = time.Second
+
+// AwaitN charges n units as AdmitN does, for a sender that can be read more
+// slowly, such as a connection: it returns as soon as the tenant's budget
+// allows them, or with the error of ctx. Nothing is shed.
+func (g *Gate) AwaitN(ctx context.Context, tenantID, meter string, n int64) error {
+	for {
+		wait := g.tryN(ctx, tenantID, meter, n)
+		if wait <= 0 {
+			return nil
+		}
+		timer := time.NewTimer(min(wait, awaitStep))
+		select {
+		case <-timer.C:
+		case <-ctx.Done():
+			timer.Stop()
+			return ctx.Err()
+		}
+	}
+}
+
+// tryN charges n units and returns 0, or says when the bucket holds something again.
+func (g *Gate) tryN(ctx context.Context, tenantID, meter string, n int64) time.Duration {
+	if tenantID == "" {
+		return 0
+	}
+	sh := g.shardFor(tenantID)
+	sh.mu.Lock()
+	defer sh.mu.Unlock()
+	now := g.now()
+	g.sweepShardLocked(sh, now)
+	st := g.state(sh, tenantID)
+	st.lastSeen = now
+	pol := g.policyFor(ctx, st, tenantID)
+	rate := pol.rateFor(meter)
+	if !g.takeWithDeficit(st, meter, rate, rate*pol.BurstSeconds, n, true) {
+		return max(time.Duration(-st.buckets[meter].tokens/rate*float64(time.Second)), 10*time.Millisecond)
+	}
+	c, ok := st.ingest[meter]
+	if !ok {
+		c = &Counters{}
+		st.ingest[meter] = c
+	}
+	c.AdmittedCalls++
+	c.AdmittedUnits += n
+	return 0
 }
 
 // AdmitInstantTestAgents admits the entire fan-out or leaves the available

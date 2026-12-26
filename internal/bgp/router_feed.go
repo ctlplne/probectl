@@ -25,8 +25,18 @@ import (
 // the connection that it speaks on, and everything in it is what an outsider claims.
 type RouterFeed struct {
 	neighbors map[feedNeighborKey]PeerUp
+	opens     int              // bytes that are kept of them
 	ownRoutes map[[8]byte]bool // the tables in which the router told of its own networks under no neighbor's name
 }
+
+// A router can claim any number of neighbors, and the feed has to remember each, with what the two agreed on, for as long
+// as the connection lasts. What is more than any real router has counts as unreadable, and so do its routes.
+const (
+	maxFeedNeighbors  = 4096
+	maxFeedOpenBytes  = 4 << 20 // an ordinary OPEN has 100 to 300
+	maxOwnTableTries  = 16      // neighbors whose way of writing a route is tried for one without a name
+	maxRoutePathAhead = 255     // networks on the way. The longest paths of the internet have some 50
+)
 
 // feedNeighborKey is a neighbor in the router's own words. It may come back with another BGP
 // identifier, and is the same one then.
@@ -249,13 +259,25 @@ func (f *RouterFeed) neighborUp(ctx context.Context, message []byte) ([]RouterSt
 	}
 	if err != nil {
 		if header, err := messageHeader(message); err == nil {
-			delete(f.neighbors, keyOf(header)) // its routes cannot be read without this message
+			f.forget(keyOf(header)) // its routes cannot be read without this message
 		}
 		return []RouterStatement{{Kind: RoutesUnreadable}}, nil
 	}
 	up.Information = nil
+	f.forget(keyOf(up.Header))
+	if size := len(up.SentOpen) + len(up.ReceivedOpen); len(f.neighbors) >= maxFeedNeighbors || f.opens+size > maxFeedOpenBytes {
+		return []RouterStatement{{Kind: RoutesUnreadable}}, nil
+	}
 	f.neighbors[keyOf(up.Header)] = up
+	f.opens += len(up.SentOpen) + len(up.ReceivedOpen)
 	return []RouterStatement{{Kind: NeighborUp, Neighbor: neighborOf(up.Header), At: up.Header.Timestamp}}, nil
+}
+
+func (f *RouterFeed) forget(neighbor feedNeighborKey) {
+	if up, known := f.neighbors[neighbor]; known {
+		f.opens -= len(up.SentOpen) + len(up.ReceivedOpen)
+		delete(f.neighbors, neighbor)
+	}
 }
 
 var frrOwnTable = RoutingSourceProfile{Format: RoutingSourceFRRLocRIBV1, Families: []RouteFamily{{AFI: 1, SAFI: 1}, {AFI: 2, SAFI: 1}}}
@@ -273,7 +295,7 @@ func (f *RouterFeed) neighborDown(ctx context.Context, message []byte) ([]Router
 		return []RouterStatement{{Kind: RoutesUnreadable}}, nil
 	}
 	// Whatever else the message says, the session is over.
-	delete(f.neighbors, keyOf(header))
+	f.forget(keyOf(header))
 	said := RouterStatement{Kind: NeighborDown, Neighbor: neighborOf(header), At: header.Timestamp}
 	if down, err := parseBMPPeerDown(ctx, message, feedPeerBudget); err == nil {
 		said.Reason = downReason(down)
@@ -331,9 +353,16 @@ func (f *RouterFeed) routes(ctx context.Context, message []byte) ([]RouterStatem
 // ownNetworks reads what FRRouting 8 says of the networks that the router announces itself: it reports them with the
 // routes of its neighbors, under a neighbor without an address that never came up.
 func (f *RouterFeed) ownNetworks(ctx context.Context, message []byte, header BMPRouteViewHeader, unreadable []RouterStatement) ([]RouterStatement, error) {
+	if !f.ownRoutes[header.Distinguisher] && len(f.ownRoutes) >= maxFeedNeighbors {
+		return unreadable, nil
+	}
+	tried := 0
 	for key, up := range f.neighbors {
 		if key.distinguisher != header.Distinguisher || up.Header.View == BMPLocRIB {
 			continue
+		}
+		if tried++; tried > maxOwnTableTries {
+			break
 		}
 		own := ownNumber(up)
 		up.Header = header // such a route has no path, so whose way of writing it down is used makes no difference
@@ -398,10 +427,23 @@ func routesSaid(changes RoutingChanges, header BMPRouteViewHeader, neighbor Rout
 			if len(group.NextHops) > 0 {
 				said.NextHop = group.NextHops[0]
 			}
+			if pathAhead(said.Path) > maxRoutePathAhead {
+				// Nobody can use such a route, and the path is kept with each of its networks. It replaces the one before.
+				said.Withdrawn, said.Announced, said.Path = append(slices.Clone(said.Withdrawn), said.Announced...), nil, nil
+				out = append(out, RouterStatement{Kind: RoutesUnreadable, Neighbor: neighbor, View: header.View})
+			}
 		}
 		out = append(out, said)
 	}
 	return out
+}
+
+func pathAhead(path []ASPathSegment) int {
+	n := 0
+	for _, segment := range path {
+		n += len(segment.Values)
+	}
+	return n
 }
 
 // decodeFeedRoutes reads a message about routes by what the two sides agreed on. The router's
