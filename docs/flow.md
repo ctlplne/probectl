@@ -81,7 +81,8 @@ routers in a row name the same connections, routers that share the load name dif
 ones ([`once.go`](../internal/store/flowstore/once.go)).
 
 This holds for the rankings and charts of **Planes → Flow**, for [Explorer](explorer.md),
-for the summary that goes out by mail and for the answers of the AI. A site is asked for
+for costs and emissions, for the summary that goes out by mail and for the answers of the
+AI. A site is asked for
 what passed it, so only its own routers compete. What each router reported is there, too:
 rank by router (`by=exporter`), or choose one (`filter=exporter:192.0.2.10`). An Explorer
 question about something that a router says of itself, such as its interfaces or its next
