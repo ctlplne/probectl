@@ -1063,6 +1063,8 @@ export const es: Catalog = {
   'targets.inside.allow': 'Permitirlo',
   'targets.inside.allowed': '{name} puede entrar en su red',
   'targets.inside.soon': 'Sus agentes lo aplican en menos de un minuto.',
+  'targets.silent': 'Sin resultados nuevos',
+  'targets.silent.since': 'El último llegó {age}. ¿Está en línea su agente?',
   'targets.inside.agents':
     'Estos agentes se configuraron para no entrar en redes privadas. Instálelos de nuevo y permítalo allí, o ponga test_sync.allow_private_targets: true en su archivo.',
   'incidents.room.tools':

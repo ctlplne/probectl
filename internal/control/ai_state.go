@@ -258,7 +258,7 @@ func testStates(tests []store.Test, latest []measurement, refusals []store.Agent
 			state.Refused = cmp.Or(refusedWords[check.Reason], strings.ReplaceAll(check.Reason, "_", " "))
 		}
 		between := participants(t)
-		tooOld := now.Add(-max(3*time.Duration(t.IntervalSeconds)*time.Second, 5*time.Minute))
+		tooOld := now.Add(-silentAfter(time.Duration(t.IntervalSeconds) * time.Second))
 		var newest time.Time
 		for _, rv := range results[t.ID] {
 			if from != "" && rv.AgentID != from && between == nil {

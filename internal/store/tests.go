@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/ctlplne/probectl/internal/apierror"
@@ -155,6 +156,22 @@ func (Tests) Names(ctx context.Context, s tenancy.Scope, ids []string) (map[stri
 // AllNames returns what every test of the tenant is called.
 func (Tests) AllNames(ctx context.Context, s tenancy.Scope) (map[string]string, error) {
 	return namesByID(ctx, s, `SELECT id::text, name FROM tests`)
+}
+
+// Switches returns every test of the tenant by its id, and whether it is switched on.
+func (Tests) Switches(ctx context.Context, s tenancy.Scope) (map[string]bool, error) {
+	rows, err := s.Q.Query(ctx, `SELECT id::text, enabled FROM tests`)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	var id string
+	var on bool
+	_, err = pgx.ForEachRow(rows, []any{&id, &on}, func() error {
+		out[id] = on
+		return nil
+	})
+	return out, err
 }
 
 // ListPage returns one cursor page of tests ordered by id, starting AFTER the

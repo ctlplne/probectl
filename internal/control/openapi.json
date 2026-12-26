@@ -32131,9 +32131,9 @@
       },
       "TestHealth": {
         "type": "object",
-        "description": "The test's latest result on each agent and its recent runs, from the control plane's in-memory result view (empty after a restart until results arrive).",
+        "description": "The test's latest result on each agent and its recent runs, from the control plane's in-memory result view (empty after a restart until results arrive). An agent counts while its newest result is no older than three rounds of the test, and than five minutes at least.",
         "properties": {
-          "state": {"type": "string", "enum": ["passing", "degraded", "failing", "no_data"], "description": "degraded: it answers every agent, and for at least one of them it loses packets, sounds poor or takes much longer than usual."},
+          "state": {"type": "string", "enum": ["passing", "degraded", "failing", "no_data"], "description": "degraded: it answers every agent, and for at least one of them it loses packets, sounds poor or takes much longer than usual. no_data: no agent measures it now; last_run_at says when one did."},
           "last_run_at": {"type": "string", "format": "date-time"},
           "agents_reporting": {"type": "integer", "minimum": 0},
           "agents_failing": {"type": "integer", "minimum": 0},

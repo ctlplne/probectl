@@ -169,6 +169,12 @@ func resultLoss(rv ResultView) *float64 {
 	return nil
 }
 
+// silentAfter is how old the newest result of a test may be and still say how it is now: three rounds should have
+// followed it.
+func silentAfter(interval time.Duration) time.Duration {
+	return max(3*interval, 5*time.Minute)
+}
+
 // testHealths builds one testHealth per requested test id.
 func testHealths(measured []measurement, recent []ResultView, ids map[string]bool, now time.Time) map[string]*testHealth {
 	out := make(map[string]*testHealth, len(ids))
@@ -186,6 +192,13 @@ func testHealths(measured []measurement, recent []ResultView, ids map[string]boo
 			continue
 		}
 		id := rv.Attributes[otel.AttrTestID]
+		if h.LastRunAt == nil || rv.ObservedAt.After(*h.LastRunAt) {
+			at := rv.ObservedAt
+			h.LastRunAt = &at
+		}
+		if now.Sub(rv.ObservedAt) > silentAfter(interval(rv)) {
+			continue // its agent is off, was removed or runs other tests now
+		}
 		h.AgentsReporting++
 		if !rv.Success {
 			h.AgentsFailing++
@@ -204,10 +217,6 @@ func testHealths(measured []measurement, recent []ResultView, ids map[string]boo
 		}
 		if loss := resultLoss(rv); loss != nil && (h.LossRatio == nil || *loss > *h.LossRatio) {
 			h.LossRatio = loss
-		}
-		if h.LastRunAt == nil || rv.ObservedAt.After(*h.LastRunAt) {
-			at := rv.ObservedAt
-			h.LastRunAt = &at
 		}
 	}
 	for id, h := range out {

@@ -6348,7 +6348,7 @@ type Test struct {
 	UpdatedAt       string            `json:"updated_at"`
 }
 
-// The test's latest result on each agent and its recent runs, from the control plane's in-memory result view (empty after a restart until results arrive).
+// The test's latest result on each agent and its recent runs, from the control plane's in-memory result view (empty after a restart until results arrive). An agent counts while its newest result is no older than three rounds of the test, and than five minutes at least.
 type TestHealth struct {
 	AgentsDegraded  int              `json:"agents_degraded,omitempty"`
 	AgentsFailing   int              `json:"agents_failing"`

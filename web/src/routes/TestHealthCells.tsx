@@ -130,7 +130,11 @@ export function TestStatus({
         </span>
       )
     default:
-      return <StatusDot tone="neutral" label="No results yet" />
+      return health?.last_run_at ? (
+        <Silent since={health.last_run_at} />
+      ) : (
+        <StatusDot tone="neutral" label="No results yet" />
+      )
   }
 }
 
@@ -143,6 +147,19 @@ export function TestLastRun({ test }: { test: Test }) {
     <time dateTime={at} title={time.format(at).text} className={styles.value}>
       {relativeAge(at, Date.now(), locale)}
     </time>
+  )
+}
+
+/** Nobody knows how a test is that ran before and sends nothing now. */
+function Silent({ since }: { since: string }) {
+  const { locale, t } = useI18n()
+  return (
+    <span className={styles.status}>
+      <StatusDot tone="warning" label={t('targets.silent')} />
+      <small className={styles.reason}>
+        {t('targets.silent.since', { age: relativeAge(since, Date.now(), locale) })}
+      </small>
+    </span>
   )
 }
 

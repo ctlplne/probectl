@@ -134,3 +134,47 @@ func TestATestThatAnswersBadlyIsNotPassing(t *testing.T) {
 		t.Errorf("shop: %+v, want passing", h)
 	}
 }
+
+// A test was given another address and worked there. The old address counted on: "Failing on 6 of 9" with three agents.
+func TestATestIsJudgedByTheAddressItHasNow(t *testing.T) {
+	now := time.Date(2026, 12, 26, 16, 0, 0, 0, time.UTC)
+	round := func(agent, target string, ok bool, ms float64, ago time.Duration) ResultView {
+		rv := ResultView{AgentID: agent, Type: "http", Target: target, Success: ok, DurationMs: ms, ObservedAt: now.Add(-ago),
+			Attributes: map[string]string{otel.AttrTestID: "shop", otel.AttrTestInterval: "30"}}
+		if !ok {
+			rv.Error = "connection refused"
+		}
+		return rv
+	}
+	const before, after = "https://old.example", "https://shop.example"
+	results := NewLatestResults(0)
+	for i := 40; i > 0; i-- { // an old usual time of 900 ms
+		results.Record("t", round("a1", before, true, 900, time.Hour+time.Duration(i)*30*time.Second))
+	}
+	for _, agent := range []string{"a1", "a2"} {
+		results.Record("t", round(agent, before, false, 0, 4*time.Minute))
+		results.Record("t", round(agent, after, true, 20, 30*time.Second))
+		results.Record("t", round(agent, before, false, 0, 2*time.Minute)) // it was on its way for long
+	}
+	results.Record("t", round("gone", before, false, 0, 20*time.Minute)) // an agent that does not run it any more
+	recent, _ := results.RecentSnapshot("t")
+	health := func(at time.Time) *testHealth {
+		return testHealths(results.measurements("t"), recent, map[string]bool{"shop": true}, at)["shop"]
+	}
+	h := health(now)
+	if h.State != healthPassing || h.AgentsReporting != 2 || h.AgentsFailing != 0 || h.LastError != "" || h.LatencyMs == nil || *h.LatencyMs != 20 {
+		t.Errorf("health = %+v, want it to pass for two agents", h)
+	}
+	if h.UsualHighMs != nil {
+		t.Errorf("it usually takes up to %v ms, says the old address", *h.UsualHighMs)
+	}
+	for _, m := range results.measurements("t") {
+		if m.AgentID != "gone" && (m.Target != after || len(m.rounds) != 1) {
+			t.Errorf("%s asks %s, over %d rounds, want one of the new address", m.AgentID, m.Target, len(m.rounds))
+		}
+	}
+	// Nothing came for six minutes. It is not known any more whether it works, only when it did.
+	if h := health(now.Add(6 * time.Minute)); h.State != healthNoData || h.AgentsReporting != 0 || h.LastRunAt == nil || !h.LastRunAt.Equal(now.Add(-30*time.Second)) {
+		t.Errorf("health six minutes later = %+v, want none, and the last run", h)
+	}
+}

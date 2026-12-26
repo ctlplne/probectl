@@ -19,16 +19,16 @@ import (
 	"github.com/ctlplne/probectl/internal/bus"
 	resultv1 "github.com/ctlplne/probectl/internal/gen/probectl/result/v1"
 	"github.com/ctlplne/probectl/internal/otel"
+	"github.com/ctlplne/probectl/internal/store"
+	"github.com/ctlplne/probectl/internal/tenancy"
 )
 
 // Synthetic latest-result read model (S-FE5 surface for S7/S8/S12/S13). The
 // canary pipeline flattens results into TSDB series; the per-type result
 // DETAIL (DNS rcode/answers, the HTTP waterfall phases, browser transaction
 // steps, latency families) lives in each result's metrics+attributes and was
-// rendered nowhere. This store retains the LATEST full result per (tenant,
-// optional exact test id, type, target, agent) so duplicate definitions do not
-// collapse after current agents begin stamping identity and the test screens can
-// show every type's result shape first-class.
+// rendered nowhere. This store retains the LATEST full result per series, so
+// that the test screens can show every type's result shape first-class.
 // Tenant-partitioned (cross-tenant impossible by construction, guardrail 1),
 // bounded per tenant (evict-stalest), newest-wins.
 
@@ -55,14 +55,13 @@ const DefaultMaxResultsPerTenant = 5000
 // dashboard-scale trailing window without a store round trip.
 const DefaultMaxHistoryPerTenant = 2000
 
-// LatestResults retains the newest result per (tenant, optional exact test id,
-// type, target, agent) plus a bounded per-tenant ring of recent observations
-// for trend rendering.
+// LatestResults retains each tenant's newest result per series (seriesOf) plus a
+// bounded per-tenant ring of recent observations for trend rendering.
 type LatestResults struct {
 	mu      sync.Mutex
 	max     int
 	maxHist int
-	tenants map[string]map[string]ResultView // tenant -> test|type|target|agent -> latest
+	tenants map[string]map[string]ResultView // tenant -> series -> latest
 	recent  map[string][]ResultView          // tenant -> bounded recent ring
 	evicted map[string]bool                  // tenant -> at least one latest series was evicted
 	lately  map[string]map[string]*lately    // tenant -> series -> what it is usually like, and since when
@@ -123,6 +122,9 @@ func (s *LatestResults) Record(tenant string, rv ResultView) {
 		if rv.ObservedAt.Before(prev.ObservedAt) {
 			return
 		}
+		if prev.Target != rv.Target || prev.Type != rv.Type { // the test has another address now, and another usual time
+			delete(s.lately[tenant], key)
+		}
 		part[key] = rv
 		s.learn(tenant, key, rv)
 		return
@@ -154,9 +156,14 @@ func (s *LatestResults) learn(tenant, key string, rv ResultView) {
 	of.learn(rv)
 }
 
-// seriesOf names the series that a result belongs to inside its tenant.
+// seriesOf names the series that a result belongs to inside its tenant. An agent asks one address for a test, so a test
+// that gets another address goes on as the same series: the result of the old address says nothing about it any more. A
+// check that an agent makes by itself has no test, and is told by its kind and address.
 func seriesOf(rv ResultView) string {
-	return strings.Join([]string{rv.Attributes[otel.AttrTestID], rv.Type, rv.Target, rv.AgentID}, "\x00")
+	if test := rv.Attributes[otel.AttrTestID]; test != "" {
+		return strings.Join([]string{test, rv.AgentID}, "\x00")
+	}
+	return strings.Join([]string{"", rv.Type, rv.Target, rv.AgentID}, "\x00")
 }
 
 // measurement is one series: what it measured lately, and how long its way usually takes.
@@ -185,6 +192,7 @@ func (s *LatestResults) measurements(tenant string) []measurement {
 			m.usual, m.whole, m.since, m.changed = of.way, of.whole, of.since, of.changed
 			m.usual.kept, m.whole.kept = slices.Clone(of.way.kept), slices.Clone(of.whole.kept)
 		}
+		m.rounds = slices.DeleteFunc(m.rounds, func(rv ResultView) bool { return rv.Target != newest.Target || rv.Type != newest.Type })
 		slices.SortStableFunc(m.rounds, func(a, b ResultView) int { return b.ObservedAt.Compare(a.ObservedAt) })
 		if len(m.rounds) == 0 { // the ring has lost it
 			m.rounds = []ResultView{newest}
@@ -375,8 +383,8 @@ func (s *Server) handleResultsHistory(w http.ResponseWriter, r *http.Request) er
 }
 
 // handleLatestResults serves GET /v1/results/latest — the tenant's newest
-// synthetic result per (type, target, agent), full metrics + attributes, so
-// every test type's result shape renders first-class (S-FE5).
+// synthetic result per test and agent, full metrics + attributes, so every
+// test type's result shape renders first-class (S-FE5).
 // collector_running=false distinguishes an unwired consumer from no results.
 func (s *Server) handleLatestResults(w http.ResponseWriter, r *http.Request) error {
 	tid, err := s.principalTenant(r)
@@ -388,8 +396,18 @@ func (s *Server) handleLatestResults(w http.ResponseWriter, r *http.Request) err
 		return nil
 	}
 	items := s.latestResults.List(tid)
-	if items == nil {
-		items = []ResultView{}
+	if len(items) > 0 && s.pool != nil {
+		if err := s.inTenant(r, func(ctx context.Context, sc tenancy.Scope) error {
+			tests, err := (store.Tests{}).Switches(ctx, sc)
+			items = slices.DeleteFunc(items, func(rv ResultView) bool {
+				id := rv.Attributes[otel.AttrTestID]
+				_, exists := tests[id]
+				return id != "" && !exists // it was deleted
+			})
+			return err
+		}); err != nil {
+			return err
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items, "collector_running": true})
 	return nil

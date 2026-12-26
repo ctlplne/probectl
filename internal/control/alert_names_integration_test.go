@@ -12,6 +12,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -23,6 +24,7 @@ import (
 	"github.com/ctlplne/probectl/internal/endpoint"
 	"github.com/ctlplne/probectl/internal/otel"
 	"github.com/ctlplne/probectl/internal/store"
+	"github.com/ctlplne/probectl/internal/store/tsdb"
 	"github.com/ctlplne/probectl/internal/tenancy"
 	"github.com/ctlplne/probectl/internal/topology"
 )
@@ -219,6 +221,71 @@ func TestAnAlertEndsWithItsTest(t *testing.T) {
 			if got := gone(t.Context(), alert.ProbeSuccessMetric, labels, tc.silent); got != tc.want {
 				t.Errorf("tenant %d, %v silent for %s: %q, want %q", i, labels, tc.silent, got, tc.want)
 			}
+		}
+	}
+}
+
+// writtenSeries keeps what a writer of metrics is given.
+type writtenSeries struct{ series []tsdb.Series }
+
+func (w *writtenSeries) Write(_ context.Context, series []tsdb.Series) error {
+	w.series = append(w.series, series...)
+	return nil
+}
+func (*writtenSeries) Close() error { return nil }
+
+// What a deleted test measured last says nothing about now: no quality is written about it, and the newest results do not
+// list it. One of the neighbor is no test at all (DPR-1426, DPR-1427).
+func TestADeletedTestLeavesTheNewestResults(t *testing.T) {
+	f := newRoleExplanationAPIFixture(t)
+	results := NewLatestResults(0)
+	f.server.latestResults = results
+	now := time.Now()
+	kept, foreign := map[string]string{}, map[string]string{}
+	for i, tenant := range f.tenants {
+		f.in(tenant, func(ctx context.Context, sc tenancy.Scope) error {
+			for _, name := range []string{"kept", "deleted"} {
+				test, err := (store.Tests{}).Create(ctx, sc, store.TestInput{Name: name, Type: "icmp", Target: "192.0.2.7", IntervalSeconds: 60, TimeoutSeconds: 3, Enabled: true})
+				if err != nil {
+					return err
+				}
+				for _, owner := range []string{tenant, f.tenants[1-i]} { // the neighbor's id in this tenant's results
+					for minute := 10; minute > 0; minute-- {
+						results.Record(owner, ResultView{AgentID: "a", Type: "icmp", Target: "192.0.2.7", Success: true, ObservedAt: now.Add(-time.Duration(minute) * time.Minute),
+							Metrics: map[string]float64{"loss.ratio": 0.2, "rtt.avg.ms": 20, "packets.sent": 5}, Attributes: map[string]string{otel.AttrTestID: test.ID, otel.AttrTestInterval: "60"}})
+					}
+				}
+				if name == "kept" {
+					kept[tenant], foreign[f.tenants[1-i]] = test.ID, test.ID
+				} else if err := (store.Tests{}).Delete(ctx, sc, test.ID); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
+	}
+	written := &writtenSeries{}
+	writeConnectionQuality(t.Context(), f.pool, results, written, slog.New(slog.DiscardHandler))
+	about := map[string]map[string]bool{}
+	for _, series := range written.series {
+		tenant := series.Labels["tenant_id"]
+		if about[tenant] == nil {
+			about[tenant] = map[string]bool{}
+		}
+		about[tenant][series.Labels["test_id"]] = true
+	}
+	for _, tenant := range f.tenants {
+		if got := about[tenant]; len(got) != 1 || !got[kept[tenant]] {
+			t.Errorf("quality is written about the tests %v, want only %s", got, kept[tenant])
+		}
+		request := httptest.NewRequest(http.MethodGet, "/v1/results/latest", nil)
+		answer := httptest.NewRecorder()
+		principal := &auth.Principal{TenantID: tenant, UserID: "u", Permissions: map[string]bool{"test.read": true}}
+		if err := f.server.handleLatestResults(answer, request.WithContext(tenancy.WithTenant(auth.WithPrincipal(request.Context(), principal), tenancy.ID(tenant)))); err != nil {
+			t.Fatal(err)
+		}
+		if body := answer.Body.String(); strings.Count(body, `"agent_id"`) != 1 || !strings.Contains(body, kept[tenant]) || strings.Contains(body, foreign[tenant]) {
+			t.Errorf("the newest results: %s, want only the one of %s", body, kept[tenant])
 		}
 	}
 }

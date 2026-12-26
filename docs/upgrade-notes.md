@@ -21,6 +21,7 @@ v0.6.6 was never published ([Verifying release artifacts](ops/verify-artifacts.m
 | --- | --- | --- | --- |
 | v0.7.16 | [A routing alarm says when it is over](#0716-a-routing-alarm-says-when-it-is-over) | You watch prefixes, or a script of yours reads routing signals or AS-path history | [`router_watch.go`](../internal/control/router_watch.go), [`0328`](../migrations/0328_router_routes.sql) |
 | v0.7.16 | [The all-clear comes after two minutes](#0716-the-all-clear-comes-after-two-minutes) | A notification channel of yours hears about [incidents](glossary.md#incident), and a script or a pager waits for its last message | [`incident_messages.go`](../internal/store/incident_messages.go), [`0329`](../migrations/0329_incident_all_clear.sql) |
+| v0.7.16 | [A test is judged by what it measures now](#0716-a-test-is-judged-by-what-it-measures-now) | A script or a release gate reads `health.state` of a test, or `GET /v1/results/latest` | [`test_health.go`](../internal/control/test_health.go), [`resultview.go`](../internal/control/resultview.go) |
 | v0.7.16 | [A busy computer no longer restarts the database](#0716-a-busy-computer-no-longer-restarts-the-database) | You run probectl with Docker Compose or `server.sh`, or [Postgres](glossary.md#postgres) in a container of your own | [`probectl.yml`](../deploy/compose/probectl.yml) |
 | v0.7.16 | [Only a new connection counts as a call](#0716-only-a-new-connection-counts-as-a-call) | You rely on the detection of periodic beaconing | [`ndr.go`](../internal/threat/ndr.go) |
 | v0.7.15 | [An agent that has joined starts again](#0715-an-agent-that-has-joined-starts-again) | You installed agents with the console's one command, `probectl-agent join`, since v0.7.11 | [`config.go`](../internal/agent/config.go) |
@@ -74,6 +75,16 @@ Four terms recur below. A **siloed** or **hybrid** tenant keeps its data in its 
 **What changed:** that message came when the incident was closed, which is ten minutes after the trouble ended. Now it comes when all has been well for two minutes. The incident stays open meanwhile, as before. If the trouble comes back, the channel hears "Again:", and the next "Over:" waits until the incident is closed.
 
 **Before the upgrade:** if a script takes "Over:" for the end of the incident, let it read the `status` of the incident.
+
+### 0.7.16: a test is judged by what it measures now
+
+**Release:** v0.7.16. Evidence: [`resultview.go`](../internal/control/resultview.go) (`seriesOf`), [`test_health.go`](../internal/control/test_health.go) (`silentAfter`) and [`alert_describe.go`](../internal/control/alert_describe.go) (`alertSubjectGone`).
+
+**Who this affects:** a script, a dashboard or a release gate of yours reads the `health` of a test, or `GET /v1/results/latest`.
+
+**What changed:** the last result of an address that a test had before still counted. A test that was corrected stayed "Failing on 3 of 6" until the server restarted, and an agent that was off or removed counted for good. Now the newest result of each agent counts, for as long as three rounds of the test, and for five minutes at least. After that the state is `no_data`, the console says "No new results", and `last_run_at` says when the last one came. The newest results leave out tests that were deleted. An alert ends about a minute after its test was deleted, and late results of such a test raise none.
+
+**Before the upgrade:** if a release gate waits for `passing`, let it treat `no_data` as unknown and not as good.
 
 ### 0.7.16: a busy computer no longer restarts the database
 

@@ -1007,6 +1007,8 @@ export const ar: Partial<Catalog> = {
   'targets.inside.allow': 'السماح',
   'targets.inside.allowed': 'يمكن لـ {name} الدخول إلى شبكتك',
   'targets.inside.soon': 'يطبّق وكلاؤه ذلك خلال دقيقة.',
+  'targets.silent': 'لا نتائج جديدة',
+  'targets.silent.since': 'وصلت آخر نتيجة {age}. هل الوكيل متصل؟',
   'targets.inside.agents':
     'أُعدّ هؤلاء الوكلاء للبقاء خارج الشبكات الخاصة. ثبّتهم من جديد واسمح بذلك هناك، أو اضبط test_sync.allow_private_targets: true في ملفهم.',
   'incidents.room.tools':

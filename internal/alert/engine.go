@@ -254,8 +254,9 @@ func WithEvaluationSink(fn EvaluationSink) EngineOption {
 	return func(e *Engine) { e.evaluationSink = fn }
 }
 
-// GoneCheck says why a series that fired will never be measured again, in words that follow the
-// name of its subject, or nothing while it still may be. silent is how long it has sent nothing.
+// GoneCheck says why a series will never be measured again, in words that follow the name of its
+// subject, or nothing while it still may be. silent is how long it has sent nothing: 0 for one whose
+// last value can still be read.
 type GoneCheck func(ctx context.Context, metric string, labels map[string]string, silent time.Duration) string
 
 // WithGoneCheck ends the alerts of tests and agents that no longer exist. Without it an alert ends
@@ -303,6 +304,9 @@ func (en *Engine) Evaluate(ctx context.Context, rule Rule) ([]Alert, error) {
 	}
 	if read.Skip {
 		return nil, nil
+	}
+	if en.asksForGone(rule) {
+		read.Samples = en.withoutGone(ctx, rule, read.Samples)
 	}
 	en.askWhenMeasured(ctx, rule, read.Samples)
 	if rule.HasSeasonalSource {
@@ -468,11 +472,28 @@ func (en *Engine) resolveRestoredTraps(ctx context.Context, rule Rule) []Alert {
 // raises one: a series that is measured is read again at the next pass.
 const askGoneEvery = time.Minute
 
+// asksForGone says whether the end of a rule's alerts can come from what was deleted.
+func (en *Engine) asksForGone(rule Rule) bool {
+	return en.gone != nil && rule.Type != Trap && !selectedSourceMetric(rule.Metric) && !rule.HasSeasonalSource && !en.needsDependencyRouting(rule)
+}
+
+// withoutGone leaves out what a test measured last that was deleted since then. Its values can be read for some minutes
+// more, and results that were on their way arrive even later: they raised alarms about something that nobody measures.
+func (en *Engine) withoutGone(ctx context.Context, rule Rule, samples []Sample) []Sample {
+	out := make([]Sample, 0, len(samples))
+	for _, s := range samples {
+		if rule.Type == Threshold && !breaches(rule.Comparison, s.Value, rule.Threshold) || en.gone(ctx, rule.Metric, s.Labels, 0) == "" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
 // resolveGone ends the episodes whose series is over for good, because its test was deleted or
 // its agent removed. Such a series sends nothing more, so the state machine would hold it firing
 // for ever. One that is only late keeps firing: nobody knows yet that it is well.
 func (en *Engine) resolveGone(ctx context.Context, rule Rule, measured []Sample) []Alert {
-	if en.gone == nil || rule.Type == Trap || selectedSourceMetric(rule.Metric) || rule.HasSeasonalSource || en.needsDependencyRouting(rule) {
+	if !en.asksForGone(rule) {
 		return nil
 	}
 	type silentSeries struct {

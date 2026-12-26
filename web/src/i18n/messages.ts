@@ -1050,6 +1050,8 @@ const en = {
   'targets.inside.allow': 'Allow it',
   'targets.inside.allowed': '{name} may go inside your network',
   'targets.inside.soon': 'Its agents take that over within a minute.',
+  'targets.silent': 'No new results',
+  'targets.silent.since': 'The last one came {age}. Is its agent online?',
   'targets.inside.agents':
     'These agents were set up to stay out of private networks. Install them again and allow it there, or set test_sync.allow_private_targets: true in their file.',
   'incidents.room.tools':

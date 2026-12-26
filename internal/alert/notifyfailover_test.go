@@ -8,6 +8,7 @@ package alert
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 )
@@ -256,6 +257,10 @@ func TestAnAlertOfSomethingThatIsGoneEnds(t *testing.T) {
 	asked, gone := 0, false
 	check := func(_ context.Context, metric string, series map[string]string, silent time.Duration) string {
 		asked++
+		if silent == 0 { // that one is still measured
+			asked--
+			return ""
+		}
 		if metric != rule.Metric || series["target"] != "db" || silent < askGoneEvery {
 			t.Errorf("asked about %s of %v after %s", metric, series, silent)
 		}
@@ -329,5 +334,47 @@ func TestAnAlertOfSomethingThatIsGoneEnds(t *testing.T) {
 	f.now = f.now.Add(2 * time.Minute)
 	if acted := evaluate(en); len(acted) != 1 || acted[0].Labels["target"] != "web" {
 		t.Fatalf("the last one: %+v", acted)
+	}
+}
+
+// Twenty tests were deleted, and minutes later alarms came about them: their last values can still be read, and results
+// that were on their way arrive after a restart (DPR-1426).
+func TestADeletedTestRaisesNoAlarm(t *testing.T) {
+	now := time.Now()
+	source := &fakeSource{samples: []Sample{sample(0, map[string]string{"test_id": "deleted"}), sample(0, map[string]string{"test_id": "kept"})}}
+	gone := true
+	en := NewEngine(source, NewNotifier(ChannelDeps{}, nil), nil, WithGoneCheck(func(_ context.Context, _ string, labels map[string]string, _ time.Duration) string {
+		if gone && labels["test_id"] == "deleted" {
+			return "is no longer measured: the test was deleted"
+		}
+		return ""
+	}))
+	en.clock = func() time.Time { return now }
+	rule := Rule{ID: "r", TenantID: "t", Name: "Test failing", Metric: ProbeSuccessMetric, Type: Threshold, Comparison: LT, Threshold: 1, ForN: 1, Enabled: true}
+	evaluate := func() []string {
+		t.Helper()
+		acted, err := en.Evaluate(t.Context(), rule)
+		if err != nil {
+			t.Fatal(err)
+		}
+		said := make([]string, len(acted))
+		for i, a := range acted {
+			said[i] = a.Labels["test_id"] + " " + string(a.State)
+		}
+		return said
+	}
+	if got := evaluate(); !slices.Equal(got, []string{"kept firing"}) {
+		t.Fatalf("%q, want an alarm about the test that exists", got)
+	}
+	gone = false
+	if got := evaluate(); !slices.Equal(got, []string{"deleted firing"}) {
+		t.Fatalf("%q, want one about the other", got)
+	}
+	gone = true // somebody deletes it while its alarm is on
+	now = now.Add(30 * time.Second)
+	evaluate()
+	now = now.Add(time.Minute)
+	if got := evaluate(); !slices.Equal(got, []string{"deleted resolved"}) || len(source.samples) != 2 {
+		t.Fatalf("%q, want the end of the alarm, although its last value can still be read", got)
 	}
 }

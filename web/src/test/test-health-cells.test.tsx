@@ -9,6 +9,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 import { RowActionsMenu } from '../components/RowActionsMenu'
+import { I18nProvider } from '../i18n/I18nProvider'
 import { TestLatency, TestLoss, TestStatus } from '../routes/TestHealthCells'
 import type { Test } from '../api/tests'
 
@@ -28,7 +29,11 @@ const base: Test = {
 }
 
 function wrap(node: React.ReactNode) {
-  return <MemoryRouter>{node}</MemoryRouter>
+  return (
+    <I18nProvider>
+      <MemoryRouter>{node}</MemoryRouter>
+    </I18nProvider>
+  )
 }
 
 function cell(node: React.ReactNode) {
@@ -150,6 +155,28 @@ describe('test health cells', () => {
     expect(screen.getByText('Poor on 1 of 2')).toBeInTheDocument()
     expect(screen.getByText('calls sound poor, 2.9 of 5')).toBeInTheDocument()
     expect(screen.queryByText('Passing')).not.toBeInTheDocument()
+    // It stayed "Passing" for as long as nobody restarted the server (DPR-1426).
+    rerender(
+      wrap(
+        <TestStatus
+          test={{
+            ...base,
+            health: {
+              state: 'no_data',
+              agents_reporting: 0,
+              agents_failing: 0,
+              recent: [],
+              last_run_at: new Date(Date.now() - 12 * 60_000).toISOString(),
+            },
+          }}
+        />,
+      ),
+    )
+    expect(screen.getByText('No new results')).toBeInTheDocument()
+    expect(
+      screen.getByText(/^The last one came 12 min(ute)?s?\.? ago\. Is its agent online\?$/),
+    ).toBeInTheDocument()
+
     rerender(wrap(<TestStatus test={{ ...base, enabled: false }} />))
     expect(screen.getByText('Disabled')).toBeInTheDocument()
   })

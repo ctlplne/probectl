@@ -18,6 +18,7 @@ import (
 
 	"github.com/ctlplne/probectl/internal/alert"
 	resultv1 "github.com/ctlplne/probectl/internal/gen/probectl/result/v1"
+	"github.com/ctlplne/probectl/internal/otel"
 	"github.com/ctlplne/probectl/internal/pipeline"
 	"github.com/ctlplne/probectl/internal/store"
 	"github.com/ctlplne/probectl/internal/store/tsdb"
@@ -214,7 +215,22 @@ func writeConnectionQuality(ctx context.Context, pool *pgxpool.Pool, latest *Lat
 		if t.Status != "active" || tenancy.CheckQuarantine(t.ID) != nil {
 			continue
 		}
-		series := qualitySeries(t.ID, latest.measurements(t.ID), now)
+		measured := latest.measurements(t.ID)
+		if len(measured) == 0 {
+			continue
+		}
+		var tests map[string]bool
+		if err := tenancy.InTenant(tenancy.WithTenant(ctx, tenancy.ID(t.ID)), pool, func(ctx context.Context, sc tenancy.Scope) (err error) {
+			tests, err = (store.Tests{}).Switches(ctx, sc)
+			return err
+		}); err != nil {
+			log.Warn("connection quality: the tests could not be read", "tenant_id", t.ID, "error", err.Error())
+			continue
+		}
+		series := qualitySeries(t.ID, slices.DeleteFunc(measured, func(m measurement) bool {
+			id := m.Attributes[otel.AttrTestID]
+			return id != "" && !tests[id] // what a deleted test measured last says nothing about now
+		}), now)
 		if len(series) == 0 {
 			continue
 		}

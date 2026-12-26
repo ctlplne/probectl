@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -286,40 +287,56 @@ func describeProbeAlert(a alert.Alert, name, errText string) (string, string) {
 // any more whether it is well. It is as long as an incident waits for something new.
 const goneAfterSilence = 24 * time.Hour
 
-// alertSubjectGone looks inside the tenant whether the test and the agent of a silent series still
+// inUseKept is how long the tests and agents of a tenant are known without looking again. It is shorter than the time
+// between two looks at the rules.
+const inUseKept = 10 * time.Second
+
+// alertSubjectGone looks inside the tenant whether the test and the agent of a series still
 // exist. A test that only runs seldom, or an agent that is offline, still does.
 func alertSubjectGone(pool *pgxpool.Pool, tenant tenancy.ID, log *slog.Logger) alert.GoneCheck {
-	return func(ctx context.Context, _ string, labels map[string]string, silent time.Duration) string {
-		why := ""
-		err := tenancy.InTenant(tenancy.WithTenant(ctx, tenant), pool, func(ctx context.Context, sc tenancy.Scope) error {
-			if id := labels["test_id"]; id != "" {
-				switch test, err := (store.Tests{}).Get(ctx, sc, id); {
-				case isNotFoundAPIError(err):
-					why = "is no longer measured: the test was deleted"
-					return nil
-				case err != nil:
-					return err
-				case !test.Enabled:
-					why = "is no longer measured: the test is switched off"
-					return nil
-				}
+	var mu sync.Mutex
+	var tests map[string]bool // whether each is switched on
+	var agents map[string]string
+	var read time.Time
+	look := func(ctx context.Context) error {
+		read = time.Now()
+		return tenancy.InTenant(tenancy.WithTenant(ctx, tenant), pool, func(ctx context.Context, sc tenancy.Scope) (err error) {
+			if tests, err = (store.Tests{}).Switches(ctx, sc); err == nil {
+				agents, err = (store.Agents{}).AllNames(ctx, sc)
 			}
-			if id := labels["agent_id"]; id != "" {
-				if _, err := (store.Agents{}).Get(ctx, sc, id); isNotFoundAPIError(err) {
-					why = "is no longer measured: its agent was removed"
-				} else if err != nil {
-					return err
-				}
-			}
-			return nil
+			return err
 		})
-		if err != nil {
-			log.Warn("could not check whether a silent alert's test still exists", "tenant_id", tenant.String(), "error", err)
-			return ""
+	}
+	why := func(labels map[string]string) string {
+		if id := labels["test_id"]; id != "" {
+			if on, exists := tests[id]; !exists {
+				return "is no longer measured: the test was deleted"
+			} else if !on {
+				return "is no longer measured: the test is switched off"
+			}
 		}
-		if why == "" && silent >= goneAfterSilence {
-			why = "is no longer measured: nothing came for a day"
+		if id := labels["agent_id"]; id != "" {
+			if _, exists := agents[id]; !exists {
+				return "is no longer measured: its agent was removed"
+			}
 		}
-		return why
+		return ""
+	}
+	return func(ctx context.Context, _ string, labels map[string]string, silent time.Duration) string {
+		mu.Lock()
+		defer mu.Unlock()
+		known := why(labels)
+		if age := time.Since(read); age > inUseKept || known != "" && age > time.Second { // it may have come since
+			if err := look(ctx); err != nil {
+				read = time.Time{}
+				log.Warn("could not check whether the test of an alert still exists", "tenant_id", tenant.String(), "error", err)
+				return ""
+			}
+			known = why(labels)
+		}
+		if known == "" && silent >= goneAfterSilence {
+			return "is no longer measured: nothing came for a day"
+		}
+		return known
 	}
 }
