@@ -44,6 +44,20 @@
   gap: var(--space-3);
 }
 
+.toolbarToggle {
+  display: none;
+}
+
+@media (max-width: 40rem) {
+  .toolbarToggle {
+    display: block;
+  }
+
+  .toolbar:not([data-open]) {
+    display: none;
+  }
+}
+
 .toolbarGroup {
   display: flex;
   flex-wrap: wrap;

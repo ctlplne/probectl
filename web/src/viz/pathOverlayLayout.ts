@@ -267,7 +267,13 @@ export function layoutOverlay(graph: OverlayGraph, geo: OverlayGeometry): Overla
 
 /** Column width that fits `layers` columns in `available` pixels, within the
  * readable bounds; the caller scales it to zoom. */
-export function fitColumnWidth(layers: number, available: number, left: number, right: number) {
+export function fitColumnWidth(
+  layers: number,
+  available: number,
+  left: number,
+  right: number,
+  least = 44,
+) {
   if (layers <= 1) return 140
-  return Math.max(44, Math.min(140, (available - left - right) / (layers - 1)))
+  return Math.max(least, Math.min(140, (available - left - right) / (layers - 1)))
 }

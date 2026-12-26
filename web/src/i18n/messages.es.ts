@@ -858,6 +858,7 @@ export const es: Catalog = {
   'screen.show.end':
     'Para apagar la pantalla, revoque «{name}» en Administración, tokens de API. También termina con su cuenta.',
   'screen.show.done': 'Listo',
+  'list.filters': 'Filtrar',
   'now.well': 'Todo va bien',
   'now.poor': 'Algo no está como debería',
   'now.trouble': 'Algo falla',

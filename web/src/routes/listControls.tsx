@@ -4,7 +4,7 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
-import { useState, type ReactNode } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import styles from './listControls.module.css'
 import { Button, Field, Select, useToast } from '../components'
 import {
@@ -16,11 +16,28 @@ import {
 import { useI18n } from '../i18n/useI18n'
 import { useAuth } from '../auth/useAuth'
 
+/** The filters of a list. On a phone they would fill the first screen, and the list is what one came for: there a
+ * button opens them. */
 export function FilterBar({ children }: { children: ReactNode }) {
+  const { t } = useI18n()
+  const [open, setOpen] = useState(false)
+  const id = useId()
   return (
-    <form className={styles.filterBar} onSubmit={(e) => e.preventDefault()}>
-      {children}
-    </form>
+    <>
+      <div className={styles.filterToggle}>
+        <Button aria-expanded={open} aria-controls={id} onClick={() => setOpen((now) => !now)}>
+          {t('list.filters')}
+        </Button>
+      </div>
+      <form
+        id={id}
+        className={styles.filterBar}
+        data-open={open || undefined}
+        onSubmit={(e) => e.preventDefault()}
+      >
+        {children}
+      </form>
+    </>
   )
 }
 

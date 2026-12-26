@@ -379,6 +379,7 @@ function TestGridPanel({
 
 function StatPanel({ metric }: { metric: CustomStatMetric }) {
   const { t, locale } = useI18n()
+  // api-error-covered: incidents, alerts, agents, tests — the number that is missing, or how old it is, is shown
   const incidents = useIncidents(metric === 'open_incidents')
   const alerts = useActiveAlerts(metric === 'firing_alerts')
   const agents = useAllAgents(metric === 'agents_online', LIVE)
@@ -517,6 +518,7 @@ function FlowChartPanel({
 
 function FlowTopPanel({ by, window }: { by: CustomTrafficBy; window: CustomDashboardWindow }) {
   const { t, locale } = useI18n()
+  // api-error-covered: flows — nothingRead and Old say so
   const flows = useFlowTop(by, window, 10, [], '3m', true, LIVE)
   if (flows.isLoading) return <LoadingState />
   if (nothingRead([flows]))

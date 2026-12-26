@@ -1203,6 +1203,13 @@ export const API_CALL_CONTRACTS = [
   {
     file: 'api/incidents.ts',
     method: 'GET',
+    path: "`/incidents?test_id=${encodeURIComponent(testID ?? '')}`",
+    response: '{ items: Incident[] }',
+    generated: 'ListIncidentsResponse',
+  },
+  {
+    file: 'api/incidents.ts',
+    method: 'GET',
     path: '/incidents',
     response: '{ items: Incident[] }',
     generated: 'ListIncidentsResponse',
@@ -1304,6 +1311,13 @@ export const API_CALL_CONTRACTS = [
     path: '`/custom-dashboards/${encodeURIComponent(id)}`',
     response: 'CustomDashboard',
     generated: 'UpdateCustomDashboardResponse',
+  },
+  {
+    file: 'api/customDashboards.ts',
+    method: 'POST',
+    path: '`/custom-dashboards/${encodeURIComponent(boardID)}/screens`',
+    response: '{ code: string; code_expires_at: string }',
+    generated: 'CreateScreenResponse',
   },
   {
     file: 'api/customDashboards.ts',
@@ -1863,7 +1877,7 @@ export const API_CALL_CONTRACTS = [
   {
     file: 'api/paths.ts',
     method: 'GET',
-    path: "`/tests/${encodeURIComponent(testId ?? '')}/path/history?${params.toString()}`",
+    path: '`/tests/${encodeURIComponent(testId)}/path/history?${params.toString()}`',
     response: '{ items: PathSnapshot[] }',
     generated: 'ListTestPathHistoryResponse',
   },

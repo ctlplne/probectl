@@ -36,3 +36,17 @@
     grid-template-columns: 1fr;
   }
 }
+
+.filterToggle {
+  display: none;
+}
+
+@media (max-width: 40rem) {
+  .filterToggle {
+    display: block;
+  }
+
+  .filterBar:not([data-open]) {
+    display: none;
+  }
+}

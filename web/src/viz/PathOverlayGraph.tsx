@@ -165,6 +165,8 @@ export interface PathOverlayGraphProps {
   thresholds: OverlayThresholds
   metric: DelayMetric
   showLabels: boolean
+  /** The names of the two ends stand above them. */
+  narrow?: boolean
   colW: number
   selection: OverlaySelection | null
   onSelect: (selection: OverlaySelection | null) => void
@@ -200,6 +202,7 @@ export function PathOverlayGraph({
   thresholds,
   metric,
   showLabels,
+  narrow = false,
   colW,
   selection,
   onSelect,
@@ -501,17 +504,22 @@ export function PathOverlayGraph({
                     {/* Hit areas: every node is a 24px+ target (WCAG 2.5.8). */}
                     <rect
                       className={styles.hit}
-                      x={-(Math.min(104, node.label.length * 7) + 22)}
+                      x={narrow ? -14 : -(Math.min(104, node.label.length * 7) + 22)}
                       y={-14}
-                      width={Math.min(104, node.label.length * 7) + 36}
+                      width={narrow ? 28 : Math.min(104, node.label.length * 7) + 36}
                       height={28}
                       rx={6}
                     />
                     <rect className={styles.source} x={-7} y={-7} width={14} height={14} rx={3} />
-                    <text className={styles.label} x={-14} y={4} textAnchor="end">
+                    <text
+                      className={styles.label}
+                      x={narrow ? -10 : -14}
+                      y={narrow ? -16 : 4}
+                      textAnchor={narrow ? 'start' : 'end'}
+                    >
                       {clip(node.label, 104)}
                     </text>
-                    {node.sharedBy ? (
+                    {node.sharedBy && !narrow ? (
                       <text className={styles.labelMuted} x={-14} y={17} textAnchor="end">
                         {clip(node.sharedBy, 104)}
                       </text>
@@ -524,7 +532,10 @@ export function PathOverlayGraph({
                       x={-14}
                       y={-14}
                       width={
-                        30 + Math.min(128, Math.max(node.label.length, (node.ip ?? '').length) * 7)
+                        narrow
+                          ? 28
+                          : 30 +
+                            Math.min(128, Math.max(node.label.length, (node.ip ?? '').length) * 7)
                       }
                       height={34}
                       rx={6}
@@ -536,11 +547,21 @@ export function PathOverlayGraph({
                       className={node.networkKey ? slotClass(node) : styles.destinationInner}
                       r={4.5}
                     />
-                    <text className={styles.label} x={16} y={0}>
+                    <text
+                      className={styles.label}
+                      x={narrow ? 12 : 16}
+                      y={narrow ? -18 : 0}
+                      textAnchor={narrow ? 'end' : undefined}
+                    >
                       {clip(node.label, 128)}
                     </text>
                     {node.ip && node.ip !== node.label ? (
-                      <text className={styles.labelMuted} x={16} y={13}>
+                      <text
+                        className={styles.labelMuted}
+                        x={narrow ? 12 : 16}
+                        y={narrow ? 26 : 13}
+                        textAnchor={narrow ? 'end' : undefined}
+                      >
                         {node.ip}
                       </text>
                     ) : null}

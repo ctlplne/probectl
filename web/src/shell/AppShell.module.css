@@ -80,6 +80,10 @@
   .shell > nav[aria-label='Primary'] {
     display: none;
   }
+  /* A quarter of a phone's width was margin. */
+  .content {
+    padding: var(--space-3) var(--space-3) var(--space-6);
+  }
   .mobileIdentity {
     display: block;
     min-width: 0;

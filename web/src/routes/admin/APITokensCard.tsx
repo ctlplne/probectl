@@ -227,7 +227,8 @@ function CreateTokenDialog({ onClose }: { onClose: () => void }) {
   const { tenant, permissions } = useAuth()
   const create = useCreateAPIToken()
   const formID = useId()
-  const { version } = useAgentGateway()
+  // api-error-covered: gateway — the snippets then name no version
+  const gateway = useAgentGateway()
   const [inside, setInside] = useState(false)
   const [chosen, setChosen] = useState<string[]>([])
   const [name, setName] = useState('')
@@ -254,12 +255,14 @@ function CreateTokenDialog({ onClose }: { onClose: () => void }) {
   }
 
   if (made) {
-    const snippets = tokenSnippets(use, server, tenant.id, made.token, version).map((each) => (
-      <div key={each.key} className="flex flex-col gap-2">
-        <p>{t(`tokens.snippet.${each.key}`)}</p>
-        <CommandBlock label={t(`tokens.snippet.${each.key}`)} code={each.code} />
-      </div>
-    ))
+    const snippets = tokenSnippets(use, server, tenant.id, made.token, gateway.version).map(
+      (each) => (
+        <div key={each.key} className="flex flex-col gap-2">
+          <p>{t(`tokens.snippet.${each.key}`)}</p>
+          <CommandBlock label={t(`tokens.snippet.${each.key}`)} code={each.code} />
+        </div>
+      ),
+    )
     return (
       <Modal
         open

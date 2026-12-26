@@ -806,6 +806,7 @@ export const ar: Partial<Catalog> = {
   'screen.show.end':
     'لإيقاف الشاشة ألغِ «{name}» ضمن الإدارة والإعدادات، رموز API. وتنتهي أيضًا مع حسابك.',
   'screen.show.done': 'تم',
+  'list.filters': 'تصفية',
   'now.well': 'كل شيء على ما يرام',
   'now.poor': 'هناك ما ليس كما ينبغي',
   'now.trouble': 'هناك خلل',

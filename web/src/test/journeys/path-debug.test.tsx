@@ -42,7 +42,7 @@ describe('J4 lossy ECMP path debugging', () => {
 
     await userEvent.click(pathLink)
     expect(await screen.findByText('edge → 9.9.9.9')).toBeInTheDocument()
-    expect(screen.getByText('Incident context:')).toBeInTheDocument()
+    expect(screen.getByText('From the incident:')).toBeInTheDocument()
     expect(screen.getByRole('link', { name: pathIncident.title })).toHaveAttribute(
       'href',
       '/incidents?incident=inc-path',

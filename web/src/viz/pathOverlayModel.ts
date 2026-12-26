@@ -27,6 +27,11 @@ export const GEOMETRY = { rowH: 68, top: 44, bottom: 30 }
 /** Below this column width the graph leaves hop addresses off its nodes. */
 export const LABEL_MIN_COLUMN = 96
 
+/** Below this width, that of a phone, the names of the two ends stand above them and not beside them: they took
+ * more than half of the drawing, and its far end was cut off. */
+const NARROW = 480
+const NARROW_MARGINS = { left: 22, right: 22 }
+
 /** Room for the vantage names on the left and the target's label on the
  * right, sized to the labels themselves (approximate caption widths). */
 export function marginsFor(graph: OverlayGraph) {
@@ -96,7 +101,7 @@ export function overlayLayout(
   expanded: ReadonlySet<string>,
   width: number,
   keepIP?: string,
-): { graph: OverlayGraph; size: OverlaySize; colW: number } {
+): { graph: OverlayGraph; size: OverlaySize; colW: number; narrow: boolean } {
   const graph = buildOverlay(toSources(shown), {
     metric: options.metric,
     groupNetworks: options.group,
@@ -106,12 +111,19 @@ export function overlayLayout(
     collapseFar: options.collapseFar,
     groupVantages: options.vantages === 'each' ? undefined : options.vantages,
   })
-  const margins = marginsFor(graph)
+  const narrow = width < NARROW
+  const margins = narrow ? NARROW_MARGINS : marginsFor(graph)
   const probe = layoutOverlay(graph, { colW: 80, ...GEOMETRY, ...margins })
-  const fit = fitColumnWidth(probe.layers, width, margins.left, margins.right)
+  const fit = fitColumnWidth(
+    probe.layers,
+    width,
+    margins.left,
+    margins.right,
+    narrow ? 24 : undefined,
+  )
   const colW = fit * ZOOM_STEPS[options.zoom]
   const size = layoutOverlay(graph, { colW, ...GEOMETRY, ...margins })
-  return { graph, size, colW }
+  return { graph, size, colW, narrow }
 }
 
 /** The view's number formats: milliseconds, percent, kilometres. */

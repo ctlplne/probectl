@@ -1,0 +1,66 @@
+/* SPDX-License-Identifier: BUSL-1.1 */
+
+/* On a phone a wide table went sideways: whoever looked at the incidents saw how bad each was and not when it
+   had begun. There a row is a card, with the name of each column beside its value. */
+@media (max-width: 40rem) {
+  .cards {
+    max-block-size: none;
+    overflow: visible;
+    border: 0;
+  }
+
+  .cards table,
+  .cards tbody {
+    display: block;
+  }
+
+  /* The names of the columns stay for whoever listens. */
+  .cards thead {
+    position: absolute;
+    inline-size: 1px;
+    block-size: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .cards tr {
+    display: block;
+    block-size: auto;
+    margin-block-end: var(--space-3);
+    padding: var(--space-2) var(--space-3);
+    border: var(--border-width-thin) solid hsl(var(--border));
+    border-radius: var(--radius-panel);
+    background: hsl(var(--card));
+  }
+
+  .cards td {
+    display: flex;
+    align-items: baseline;
+    gap: var(--space-3);
+    min-inline-size: 0;
+    padding: var(--space-1) 0;
+    border: 0;
+    text-align: start;
+    overflow-wrap: anywhere;
+  }
+
+  .cards td::before {
+    flex: 0 0 calc(var(--space-8) * 1.5);
+    color: hsl(var(--muted-foreground));
+    font-size: var(--font-size-caption);
+    content: attr(data-label);
+    content: attr(data-label) / '';
+  }
+
+  .cards td:not([data-label])::before {
+    content: none;
+  }
+
+  .cards td > * {
+    min-inline-size: 0;
+  }
+
+  .cards td :is(time, button) {
+    white-space: normal;
+  }
+}

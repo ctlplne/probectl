@@ -939,7 +939,7 @@ export function AlertsPage() {
       key: 'series',
       header: 'What',
       render: (a) => (
-        <span title={labelText(a.labels)}>
+        <span>
           {alertSentence(a)}
           {a.measured_by ? (
             <span className="block text-caption text-muted-foreground">

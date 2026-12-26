@@ -845,6 +845,7 @@ const en = {
   'screen.show.end':
     'To switch the screen off, revoke "{name}" under Admin & Settings, API tokens. It also ends with your account.',
   'screen.show.done': 'Done',
+  'list.filters': 'Filter',
   'now.well': 'All is well',
   'now.poor': 'Something is not as it should be',
   'now.trouble': 'Something is wrong',

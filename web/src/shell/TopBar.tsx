@@ -76,7 +76,9 @@ export function TopBar({
           <Icon name="menu" size={18} />
         </button>
         <TenantIndicator />
-        <AuthorityBadge />
+        <span className={styles.posture}>
+          <AuthorityBadge />
+        </span>
       </div>
 
       <button
@@ -121,6 +123,9 @@ export function TopBar({
                 <strong>{user.name}</strong>
                 <span>{user.email}</span>
                 <span className={styles.accountTenant}>Tenant · {tenant.name}</span>
+                <span className={styles.accountPosture}>
+                  <AuthorityBadge />
+                </span>
               </div>
               <button
                 ref={signOutRef}

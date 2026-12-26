@@ -163,6 +163,9 @@ export function PathOverlayView({
   const [tipLayer, setTipLayer] = useState<HTMLDivElement | null>(null)
   const { group, metric, lossPct, delayMs, highlight: query, zoom } = options
   const [selection, setSelection] = useState<OverlaySelection | null>(null)
+  // On a phone the controls would fill the screen before the drawing comes.
+  const [controlsOpen, setControlsOpen] = useState(false)
+  const controlsID = useId()
   // The snapshot dialog, and the snapshot drawn once, off screen, to be saved.
   const [snapshotOpen, setSnapshotOpen] = useState(false)
   const [hideNames, setHideNames] = useState(true)
@@ -211,7 +214,7 @@ export function PathOverlayView({
     () => (show === 'all' ? items : items.filter((i) => i.vantage === show)),
     [items, show],
   )
-  const { graph, size, colW } = useMemo(
+  const { graph, size, colW, narrow } = useMemo(
     () =>
       overlayLayout(
         shown,
@@ -341,11 +344,32 @@ export function PathOverlayView({
       label: i.direction ? directionLabel(i) : (vantageLabels.get(i.vantage) ?? i.vantage),
     })),
   ]
-  const fitLabel = zoom === 0 ? 'Fitted to width' : `Zoom ${Math.round(ZOOM_STEPS[zoom] * 100)}%`
+  const fitLabel =
+    zoom > 0
+      ? `Zoom ${Math.round(ZOOM_STEPS[zoom] * 100)}%`
+      : size.width > canvasWidth + 1
+        ? 'Longer than this screen: swipe the drawing sideways'
+        : 'Fitted to width'
 
   return (
     <div className={styles.overlay} data-path-overlay>
-      <div className={styles.toolbar} role="group" aria-label="Path view controls">
+      <div className={styles.toolbarToggle}>
+        <Button
+          size="sm"
+          aria-expanded={controlsOpen}
+          aria-controls={controlsID}
+          onClick={() => setControlsOpen((now) => !now)}
+        >
+          View options
+        </Button>
+      </div>
+      <div
+        id={controlsID}
+        className={styles.toolbar}
+        data-open={controlsOpen || undefined}
+        role="group"
+        aria-label="Path view controls"
+      >
         <Select
           label={twoWay ? 'Direction' : 'Show'}
           value={show}
@@ -536,6 +560,7 @@ export function PathOverlayView({
                     thresholds={thresholds}
                     metric={metric}
                     showLabels={colW >= LABEL_MIN_COLUMN}
+                    narrow={narrow}
                     colW={colW}
                     selection={selection}
                     onSelect={select}
