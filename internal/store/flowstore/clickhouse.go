@@ -696,11 +696,11 @@ func (q *TopQuery) dimension(params chParams) (key, detail, extra string) {
 func topDimension(by string) (key, detail, extra string) {
 	switch by {
 	case BySrc:
-		key, detail = "src_addr", "''"
+		key, detail, extra = "src_addr", "''", " AND src_addr != ''"
 	case ByDst:
-		key, detail = "dst_addr", "''"
+		key, detail, extra = "dst_addr", "''", " AND dst_addr != ''"
 	case ByPair:
-		key, detail = "src_addr", "dst_addr"
+		key, detail, extra = "src_addr", "dst_addr", " AND src_addr != ''"
 	case BySrcASN:
 		key, detail, extra = "toString(src_asn)", "src_as_name", " AND src_asn != 0"
 	case ByDstASN:
