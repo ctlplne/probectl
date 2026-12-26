@@ -12,6 +12,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -85,9 +86,16 @@ func TestTheValidatorFileIsReadAgainWhenItChanges(t *testing.T) {
 		}
 		t.Fatalf("%s AS%d is %s, want %s", when, origin, got, want)
 	}
+	health := ValidatorFileHealth(en)
 	expect("with a list that is too old", 64500, "unknown")
+	if h := health(); h.Status != "failed" || !h.OwnFile || !strings.Contains(h.Detail, "The list was made at ") {
+		t.Errorf("the console says of an old list %+v", h)
+	}
 	write(export(64500, 0))
 	expect("with a new list", 64500, "valid")
+	if h := health(); h.Status != "ok" || !h.OwnFile || h.Items != 1 || h.Detail != "" {
+		t.Errorf("the console says of a good list %+v", h)
+	}
 	write(export(64501, time.Minute))
 	expect("with the next one", 64500, "invalid")
 	write(`{"roas":[`)
@@ -98,5 +106,28 @@ func TestTheValidatorFileIsReadAgainWhenItChanges(t *testing.T) {
 	stop()
 	if err := <-followed; err != nil {
 		t.Fatal(err)
+	}
+}
+
+// A source of names that a setting chose said "starting" for ever, whichever it was.
+func TestTheConsoleKnowsHowTheNamesOfNetworksGetOn(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "asn.csv")
+	if err := os.WriteFile(file, []byte("192.0.2.0/24,64500,Example\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		cfg    config.Config
+		status string
+		own    bool
+	}{
+		"a file":                 {config.Config{FlowEnrichASNFile: file}, "ok", true},
+		"a file that is no more": {config.Config{FlowEnrichASNFile: file + ".gone"}, "failed", true},
+		"the lookup":             {config.Config{FlowEnrichASN: true}, "ok", false},
+	} {
+		c.cfg.FlowEnrichCacheMax = 16
+		en, _ := BuildEnrichment(&c.cfg, statusQuietLog())
+		if h := PublicNetworksHealth(&c.cfg, en)(); h.Status != c.status || h.OwnFile != c.own || (h.Detail == "") != (c.status == "ok") {
+			t.Errorf("%s: %+v", name, h)
+		}
 	}
 }

@@ -436,7 +436,7 @@ export const es: Catalog = {
   'planes.page.subtitle': 'Rutas, tráfico, dispositivos y equipos: lo que midió cada uno.',
   'planes.tabs.aria': 'Planos de telemetría',
   'planes.stat.bgp.title': 'Enrutamiento BGP',
-  'planes.stat.bgp.detail': '{prefixes} prefijos, {ases} nodos AS',
+  'planes.stat.bgp.detail': 'prefijos, anunciados por {ases} redes',
   'planes.stat.bgp.anomalies':
     'anomalías de enrutamiento, las más recientes primero en la pestaña BGP',
   'planes.stat.flow.title': 'Analítica de flujo',
@@ -464,6 +464,7 @@ export const es: Catalog = {
   'publicData.loading': 'Cargando fuentes de datos públicos…',
   'publicData.error': 'No se pudieron cargar las fuentes de datos públicos.',
   'publicData.leaves': 'Qué sale de su red:',
+  'publicData.ownFile': 'De un archivo en su servidor. No se descarga nada ni sale nada de su red.',
   'publicData.terms': 'Publicado por:',
   'publicData.turnOn': 'Encender',
   'publicData.turnOff': 'Apagar',
@@ -647,7 +648,9 @@ export const es: Catalog = {
   'routers.invalid.loading': 'Comparando las rutas con los orígenes firmados…',
   'routers.invalid.error': 'No se pudieron comparar las rutas con los orígenes firmados.',
   'routers.invalid.old':
-    'Falta la lista de orígenes firmados o es demasiado antigua, así que no se puede comparar nada.',
+    'Todavía no hay una lista de orígenes firmados, así que no se puede comparar nada.',
+  'routers.invalid.stale':
+    'La lista de orígenes firmados se creó {when}. Es demasiado antigua, así que no se compara nada hasta que haya una nueva.',
   'routers.invalid.none':
     'Ninguno de los {all} anuncios que oyen sus routers incumple un origen firmado.',
   'routers.invalid.some':

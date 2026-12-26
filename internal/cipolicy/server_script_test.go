@@ -289,6 +289,48 @@ esac
 	}
 }
 
+// TestAServerTakesAListOfSignedOrigins: a company's own validator writes a new export every few minutes, and a timer
+// hands it over. Only the first one may restart the server.
+func TestAServerTakesAListOfSignedOrigins(t *testing.T) {
+	docker := strings.Replace(serverDocker, `*" up -d"*)`, `*"probectl_controldata:/v"*) echo "$*" >> "$0.calls"; cat > "$0.list" ;;
+*" up -d"*)`, 1)
+	run, folder := serverCopy(t, docker, nil)
+	writeServerFile(t, folder, ".env", "PROBECTL_SERVER_NAME='probectl.example.com'\nPROBECTL_SERVER_ADMIN='you@example.com'\nPROBECTL_SERVER_ISSUER='https://login.example.com'\n")
+	own := writeServerFile(t, folder, "control.env", "PROBECTL_LOG_LEVEL='debug'\nPROBECTL_RPKI_LIST_ENABLED='true'\n")
+	export := filepath.Join(folder, "export.json")
+	hand := func(list, name string) (string, error) {
+		t.Helper()
+		if err := os.WriteFile(export, []byte(list), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return run("signed-origins", name)
+	}
+	is := func(name, want string) {
+		t.Helper()
+		if raw, err := os.ReadFile(name); err != nil || string(raw) != want {
+			t.Errorf("%s holds %q (%v), want %q", filepath.Base(name), raw, err, want)
+		}
+	}
+	if out, err := hand("first", export); err == nil || !strings.Contains(out, "starting: ") { // the stand-in ends a start
+		t.Fatalf("the first list did not start the server anew: %v\n%s", err, out)
+	}
+	is(filepath.Join(folder, "bin", "docker.list"), "first")
+	is(own, "PROBECTL_LOG_LEVEL='debug'\nPROBECTL_FLOW_ENRICH_RPKI_FILE='/var/lib/probectl/signed-origins.json'\nPROBECTL_RPKI_LIST_ENABLED='false'\n")
+	if out, err := hand("second", export); err != nil || out != "" {
+		t.Errorf("a timer that hands over the next list gets %v, and a mail with %q", err, out)
+	}
+	is(filepath.Join(folder, "bin", "docker.list"), "second")
+	if out, err := run("signed-origins", "off"); err == nil || !strings.Contains(out, "starting: ") {
+		t.Errorf("without its list the server did not start anew: %v\n%s", err, out)
+	}
+	is(own, "PROBECTL_LOG_LEVEL='debug'\nPROBECTL_RPKI_LIST_ENABLED='false'\nPROBECTL_FLOW_ENRICH_RPKI_FILE=''\n")
+	for want, args := range map[string][]string{"which file?": {"signed-origins"}, "cannot read none.json": {"signed-origins", "none.json"}} {
+		if out, err := run(args...); err == nil || !strings.Contains(out, want) {
+			t.Errorf("%q answers %v without %q:\n%s", args, err, want, out)
+		}
+	}
+}
+
 // writeServerFile puts a file beside the script's own ones.
 func writeServerFile(t *testing.T, folder, name, content string) string {
 	t.Helper()

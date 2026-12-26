@@ -92,8 +92,10 @@ func TestTestListNamesTheAgentThatATestAimsAt(t *testing.T) {
 func TestAnEmptyListSaysWhenNobodyLooked(t *testing.T) {
 	for want, answer := range map[string]map[string]any{
 		"No items.\n": {"bgp_running": true, "compared": float64(14), "signed_origins": map[string]any{"current": true}},
-		"No items: nothing looks for them now (bgp_running is false).\n":                                {"bgp_running": false},
-		"No items: the routes were not compared, because there is no current list of signed origins.\n": {"bgp_running": true, "compared": float64(0), "signed_origins": map[string]any{"current": false}},
+		"No items: nothing looks for them now (bgp_running is false).\n": {"bgp_running": false},
+		"No items: the routes were not compared, because the list of signed origins was made at 2026-12-25T00:00:00Z and is too old.\n": {"bgp_running": true, "compared": float64(0),
+			"signed_origins": map[string]any{"current": false, "as_of": "2026-12-25T00:00:00Z"}},
+		"No items: the routes were not compared, because there is no list of signed origins.\n": {"bgp_running": true, "compared": float64(0), "signed_origins": map[string]any{"current": false}},
 	} {
 		answer["items"] = []any{}
 		for _, columns := range [][]string{nil, {"prefix"}} {

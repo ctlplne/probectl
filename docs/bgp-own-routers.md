@@ -83,7 +83,18 @@ probectl does none of this for you. It never changes a route.
 
 ## Find routes that break their signed origin
 
-**Your routers** also lists every route that breaks a signed origin, with the router that has it and whether the router uses it. It needs the list of signed origins: turn on **Signed route origins** there, or give the server a file from your own validator (`PROBECTL_FLOW_ENRICH_RPKI_FILE`, in [Configuration](configuration.md)). The server reads that file again when it changes. On the command line:
+**Your routers** also lists every route that breaks a signed origin, with the router that has it and whether the router uses it. It needs the list of signed origins. There are two ways to it:
+
+- **The public list.** Turn on **Signed route origins** there. The server downloads it every two hours.
+- **Your own validator**, such as Routinator, rpki-client or a cache with an export in JSON. Nothing goes to the internet. Fetch the export in a timer on the server, and hand it over. A list counts for two hours after it was made, so do it every ten minutes:
+
+```sh
+*/10 * * * * curl -fsS -o /tmp/origins.json http://validator.example.com:8080/rpki.json && /home/you/probectl-server/server.sh signed-origins /tmp/origins.json
+```
+
+The first list restarts the server, and every other one counts within a minute. `./server.sh signed-origins off` goes back. Without `server.sh`, `PROBECTL_FLOW_ENRICH_RPKI_FILE` names the file ([Configuration](configuration.md)).
+
+On the command line:
 
 ```sh
 probectl bgp routes --query rpki=invalid

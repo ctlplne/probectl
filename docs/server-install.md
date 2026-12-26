@@ -138,6 +138,7 @@ sign-in service: run `./server.sh setup` again and choose it.
 | Renew a certificate of yours | The same, with the new files. The server takes it up while it runs |
 | Use the command line | `./server.sh cli test list`. It is signed in as you |
 | Read what it says | `./server.sh logs`, or `./server.sh logs control` for one part |
+| Compare your routers' routes with the list of your own [RPKI](glossary.md#rpki) validator | `./server.sh signed-origins export.json`, from a timer for every new export: see [Your own BGP routers](bgp-own-routers.md#find-routes-that-break-their-signed-origin) |
 | Install a license | `./server.sh license license.json` |
 | Change any other setting | Write it into `deploy/compose/control.env`, one `NAME='value'` on each line, and run `./server.sh`. [Configuration](configuration.md) lists them all |
 | Stop it, and start it again | `./server.sh stop`, `./server.sh` |

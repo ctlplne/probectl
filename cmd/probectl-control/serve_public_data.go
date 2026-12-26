@@ -63,6 +63,11 @@ func (rt *serveRuntime) followNetworkSources(en *opendata.Enricher) error {
 		run, health := control.PublicNetworks(en, rt.publicData.Switch(publicdata.Networks))
 		rt.publicData.Watch(publicdata.Networks, health)
 		rt.loop(run)
+	} else {
+		rt.publicData.Watch(publicdata.Networks, control.PublicNetworksHealth(rt.cfg, en))
+	}
+	if rt.cfg.FlowEnrichRPKIFile != "" {
+		rt.publicData.Watch(publicdata.RouteOrigins, control.ValidatorFileHealth(en))
 	}
 	if rt.cfg.RPKIListEnabled || rt.cfg.PublicDataConsole && !rt.publicData.Fixed(publicdata.RouteOrigins) {
 		run, health, err := control.PublicRouteOrigins(rt.cfg, en, rt.publicData.Switch(publicdata.RouteOrigins), rt.log)

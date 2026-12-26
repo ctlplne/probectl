@@ -9,6 +9,7 @@
 #   ./scripts/server.sh user add EMAIL   an account on this server (also: user password EMAIL, user remove EMAIL, user list)
 #   ./scripts/server.sh mail             the mail server that carries alerts and reports; sends a message to try it
 #   ./scripts/server.sh device-login NAME   what the server signs in to your routers and switches with (SNMP or gNMI)
+#   ./scripts/server.sh signed-origins FILE  the export of your own RPKI validator, to compare routes with; run it for every new one
 #   ./scripts/server.sh cli ...          the command line, such as: cli test list
 #   ./scripts/server.sh license FILE     use a license file
 #   ./scripts/server.sh backup [FOLDER] [--keep N]   save everything into one file while it runs; keep the last N
@@ -75,6 +76,8 @@ stack() {
   docker compose --env-file "$env_file" "${files[@]}" ${parts[@]+"${parts[@]}"} "$@"
 }
 running() { [ -n "$("${project[@]}" ps -q --status running control 2>/dev/null)" ]; }
+# the_file NAME: puts into file where it is, seen from the folder in which the command was typed.
+the_file() { file="$here/$1"; [ -r "$file" ] || file="$1"; [ -r "$file" ] || die "cannot read $1"; }
 control() { stack exec -T -e PROBECTL_LOG_LEVEL=error control /usr/local/bin/app "$@"; }
 address() { local port; port="$(saved PROBECTL_HTTPS_PORT)"; printf 'https://%s%s' "$(saved PROBECTL_SERVER_NAME)" "$([ "$port" = 443 ] || printf ':%s' "$port")"; }
 # in_volume VOLUME COMMAND: runs it as root beside that volume, with what is piped in. It has no network.
@@ -647,10 +650,34 @@ mail)
 device-login)
   [ -n "$(saved PROBECTL_SERVER_NAME)" ] || die "it is not set up here. Start with: $me"
   device_login "${1:-}" ;;
+signed-origins)
+  [ -n "$(saved PROBECTL_SERVER_NAME)" ] || die "it is not set up here. Start with: $me"
+  list=/var/lib/probectl/signed-origins.json
+  case "${1:-}" in
+  "") die "which file? $me signed-origins export.json takes the export of your own RPKI validator, and $me signed-origins off takes it away" ;;
+  off)
+    put PROBECTL_FLOW_ENRICH_RPKI_FILE '' "$others"
+    in_volume controldata 'rm -f /v/signed-origins.json' < /dev/null
+    start ;;
+  *)
+    the_file "$1"
+    # Whole or not at all: the server reads it again as soon as it has changed.
+    in_volume controldata 'cat > /v/signed-origins.new; chmod 644 /v/signed-origins.new; mv /v/signed-origins.new /v/signed-origins.json' < "$file"
+    if [ "$(saved PROBECTL_FLOW_ENRICH_RPKI_FILE "$others")" != "$list" ]; then
+      put PROBECTL_FLOW_ENRICH_RPKI_FILE "$list" "$others"
+      [ "$(saved PROBECTL_RPKI_LIST_ENABLED "$others")" != true ] || put PROBECTL_RPKI_LIST_ENABLED false "$others" # two lists could contradict each other
+      start
+      answer="$(bash scripts/server.sh cli bgp routes --query rpki=invalid --json 2>/dev/null | tr -d ' \n')" || true
+      case "$answer" in
+      *'"current":true'*) echo "Your routes are compared with this list now: Planes, BGP. It counts for two hours after it was made, so run this for every new export, best from a timer." ;;
+      *'"as_of":"'*) answer="${answer#*'"as_of":"'}"; die "this list was made at ${answer%%\"*}, and one counts for two hours only. The server has it and compares nothing yet: run this again with a new export" ;;
+      *) die "the server cannot use this list. It wants the export of a validator in JSON, with the time when it was made. The reason is in: $me logs control" ;;
+      esac
+    fi ;;
+  esac ;;
 license)
   [ -n "${1:-}" ] || die "which file? $me license license.json"
-  [ -r "$here/$1" ] && file="$here/$1" || file="$1"
-  [ -r "$file" ] || die "cannot read $1"
+  the_file "$1"
   install -m 644 "$file" deploy/compose/license.json
   put PROBECTL_LICENSE_PATH "$PWD/deploy/compose/license.json"
   start ;;

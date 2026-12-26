@@ -131,6 +131,7 @@ type Health struct {
 	LastSuccess time.Time // when it last brought something
 	Detail      string    // why it failed, or what it waits for
 	Items       int64     // how much it holds: networks named, outages, signed origins, addresses
+	OwnFile     bool      // it is read from a file of the operator, and nothing is fetched
 }
 
 // Choice is what someone chose in the console.

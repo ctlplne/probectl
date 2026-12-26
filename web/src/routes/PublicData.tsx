@@ -136,20 +136,26 @@ function SourceRow({ item, changeable }: { item: PublicDataSource; changeable: b
           </Badge>
         </p>
         <p>{t(`publicData.${item.source}.what`)}</p>
-        <p className="text-caption text-muted-foreground">
-          <strong>{t('publicData.leaves')}</strong> {t(`publicData.${item.source}.leaves`)}
-        </p>
-        <p className="text-caption text-muted-foreground">
-          {t('publicData.terms')}{' '}
-          {PUBLISHERS[item.source].map((publisher, index) => (
-            <span key={publisher.name}>
-              {index > 0 ? ', ' : ''}
-              <a href={publisher.url} target="_blank" rel="noreferrer">
-                {publisher.name}
-              </a>
-            </span>
-          ))}
-        </p>
+        {item.own_file ? (
+          <p className="text-caption text-muted-foreground">{t('publicData.ownFile')}</p>
+        ) : (
+          <>
+            <p className="text-caption text-muted-foreground">
+              <strong>{t('publicData.leaves')}</strong> {t(`publicData.${item.source}.leaves`)}
+            </p>
+            <p className="text-caption text-muted-foreground">
+              {t('publicData.terms')}{' '}
+              {PUBLISHERS[item.source].map((publisher, index) => (
+                <span key={publisher.name}>
+                  {index > 0 ? ', ' : ''}
+                  <a href={publisher.url} target="_blank" rel="noreferrer">
+                    {publisher.name}
+                  </a>
+                </span>
+              ))}
+            </p>
+          </>
+        )}
         {status === 'ok' ? (
           <p className="text-caption" role="status">
             {t(`publicData.${item.source}.items`, {

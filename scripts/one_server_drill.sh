@@ -122,6 +122,20 @@ cli flow-sender save "$router" --body '{"name":"drill-router"}' >/dev/null || fa
 flowing() { netflow; cli flow top --query by=src | grep -F 10.9.8.7 >/dev/null; }
 wait_for 180 "its traffic is in the console" flowing
 
+part "The company's own list of signed route origins, and the next one while the server runs"
+# hand_over N: an export of a validator with N origins.
+hand_over() {
+  python3 -c 'import json, sys, time; json.dump({"metadata": {"generated": int(time.time()) - 5}, "roas": [{"prefix": f"192.0.{n}.0/24", "maxLength": 24, "asn": 64500} for n in range(int(sys.argv[1]))]}, sys.stdout)' "$1" > "$work/export.json"
+  ./server.sh signed-origins "$work/export.json"
+}
+compares_with() { cli bgp routes --query network=192.0.2.1 --json | python3 -c 'import json, sys; o = json.load(sys.stdin)["signed_origins"]; sys.exit(not (o["current"] and o["records"] == int(sys.argv[1])))' "$1"; }
+hand_over 1 >/dev/null
+wait_for 60 "routes are compared with the list" compares_with 1
+began="$(docker inspect -f '{{.State.StartedAt}}' probectl-control-1)"
+[ -z "$(hand_over 3)" ] || fail "a timer that hands over the next list would send a mail each time"
+wait_for 90 "the next list counts" compares_with 3
+[ "$(docker inspect -f '{{.State.StartedAt}}' probectl-control-1)" = "$began" ] || fail "the next list restarted the server"
+
 part "The computer restarts"
 if [ "${CI:-}" = true ]; then
   sudo systemctl restart docker # as after a boot, Docker starts everything at once

@@ -5379,6 +5379,7 @@ type PublicDataSource struct {
 	Items       int    `json:"items"`
 	LastSuccess string `json:"last_success,omitempty"`
 	On          bool   `json:"on"`
+	OwnFile     *bool  `json:"own_file,omitempty"`
 	Source      string `json:"source"`
 	Status      string `json:"status,omitempty"`
 }

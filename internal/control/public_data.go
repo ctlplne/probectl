@@ -70,6 +70,7 @@ type publicDataSource struct {
 	Detail      string            `json:"detail,omitempty"`
 	Items       int64             `json:"items"`
 	LastSuccess *time.Time        `json:"last_success,omitempty"`
+	OwnFile     bool              `json:"own_file"` // the server reads a file of its operator, and fetches nothing
 }
 
 type publicDataList struct {
@@ -88,7 +89,7 @@ func publicDataView(state publicdata.State) publicDataSource {
 		return &t
 	}
 	out := publicDataSource{Source: state.Source, On: state.On, DecidedBy: "console", ChangedBy: state.Choice.By, ChangedAt: at(state.Choice.Changed),
-		Status: state.Health.Status, Detail: state.Health.Detail, Items: state.Health.Items, LastSuccess: at(state.Health.LastSuccess)}
+		Status: state.Health.Status, Detail: state.Health.Detail, Items: state.Health.Items, LastSuccess: at(state.Health.LastSuccess), OwnFile: state.Health.OwnFile}
 	if state.Fixed {
 		out.DecidedBy, out.ChangedBy, out.ChangedAt = "server", "", nil
 	}
@@ -205,22 +206,48 @@ func PublicNetworks(en *opendata.Enricher, sw *publicdata.Switch) (func(context.
 			}
 		}, func() { en.SetEnabled(name, false) })
 	}
-	return run, publicNetworksHealth(en)
+	return run, networksHealth(en, name, false)
 }
 
-func publicNetworksHealth(en *opendata.Enricher) func() publicdata.Health {
+// PublicNetworksHealth says how the source of the networks' names that a setting chose is getting on: the one that is
+// asked over the internet, or a file of the operator.
+func PublicNetworksHealth(cfg *config.Config, en *opendata.Enricher) func() publicdata.Health {
+	if cfg.FlowEnrichASNFile != "" {
+		return networksHealth(en, opendata.NewASNFile().Descriptor().Name, true)
+	}
+	return networksHealth(en, opendata.NewCymru(nil).Descriptor().Name, false)
+}
+
+func networksHealth(en *opendata.Enricher, name string, own bool) func() publicdata.Health {
 	return func() publicdata.Health {
 		for _, status := range en.Status() {
-			if status.Descriptor.Name != "team-cymru" {
+			if status.Descriptor.Name != name {
 				continue
 			}
-			out := publicdata.Health{Status: "ok", LastSuccess: status.Health.LastSuccess, Items: int64(en.CachedEntries())}
-			if status.Health.Status == "degraded" {
+			out := publicdata.Health{Status: "ok", LastSuccess: status.Health.LastSuccess, Items: int64(en.CachedEntries()), OwnFile: own}
+			if status.Health.Status == "degraded" || status.Health.Status == "unavailable" {
 				out.Status, out.Detail = "failed", status.Health.LastError
 			}
 			return out
 		}
-		return publicdata.Health{Status: "starting"}
+		return publicdata.Health{Status: "starting", OwnFile: own}
+	}
+}
+
+// ValidatorFileHealth says the same of the export of the operator's own RPKI validator.
+func ValidatorFileHealth(en *opendata.Enricher) func() publicdata.Health {
+	return func() publicdata.Health {
+		list := en.RPKI(time.Now())
+		out := publicdata.Health{Status: "ok", LastSuccess: list.ObservedAt, Items: list.Records, OwnFile: true}
+		switch {
+		case list.Current:
+		case !list.ObservedAt.IsZero():
+			out.Status = "failed"
+			out.Detail = "The list was made at " + list.ObservedAt.UTC().Format("2 January 2006, 15:04 MST") + ". That is too old, so nothing is compared until a newer one is there."
+		default:
+			out.Status, out.Detail = "failed", "The server cannot use this file. Its log says why."
+		}
+		return out
 	}
 }
 

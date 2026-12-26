@@ -239,10 +239,16 @@ function InvalidRoutes() {
       className="flex flex-col gap-3 border-t border-border pt-4"
     >
       <h3 className="font-semibold">{t('routers.invalid.title')}</h3>
-      <PublicDataPrompt source="route-origins" />
+      {signed.on && signed.as_of ? null : <PublicDataPrompt source="route-origins" />}
       {!signed.current ? (
         signed.on ? (
-          <p role="status">{t('routers.invalid.old')}</p>
+          <p role="status">
+            {signed.as_of ? (
+              <Moment text="routers.invalid.stale" when={signed.as_of} />
+            ) : (
+              t('routers.invalid.old')
+            )}
+          </p>
         ) : null
       ) : (
         <>
@@ -400,7 +406,7 @@ function Moment({
   text,
   when,
 }: {
-  text: 'routers.since' | 'routers.neighbor.down' | 'routers.routes.stale'
+  text: 'routers.since' | 'routers.neighbor.down' | 'routers.routes.stale' | 'routers.invalid.stale'
   when: string
 }) {
   const { t } = useI18n()

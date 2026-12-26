@@ -14,6 +14,7 @@ import (
 
 	"github.com/ctlplne/probectl/internal/config"
 	"github.com/ctlplne/probectl/internal/opendata"
+	"github.com/ctlplne/probectl/internal/publicdata"
 )
 
 func registerRPKIEnrichment(en *opendata.Enricher, cfg *config.Config, log *slog.Logger) {
@@ -30,7 +31,16 @@ func registerRPKIEnrichment(en *opendata.Enricher, cfg *config.Config, log *slog
 	log.Info("complete local RPKI validator source enabled", "source", source.Descriptor().Name)
 }
 
+// The signed origins of the whole internet take about 1 GB while they are read. A server that may not use that much
+// would be killed for it, again at each start.
+const rpkiFileSmall = 8 << 20
+
 func readRPKIFile(ctx context.Context, cfg *config.Config) (*opendata.RPKIVRPs, error) {
+	if file, err := os.Stat(cfg.FlowEnrichRPKIFile); err == nil && file.Size() > rpkiFileSmall {
+		if err := publicdata.RoomForFullTables(); err != nil {
+			return nil, err
+		}
+	}
 	return opendata.LoadRPKIVRPs(ctx, cfg.FlowEnrichRPKIFile, cfg.FlowEnrichRPKIMaxAge, int64(cfg.FlowEnrichRPKIMemoryBytes), int64(cfg.FlowEnrichRPKIWorkUnits), time.Now())
 }
 

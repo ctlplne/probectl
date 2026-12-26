@@ -651,7 +651,10 @@ func nobodyLooked(answer map[string]any) string {
 		}
 	}
 	if origins, ok := answer["signed_origins"].(map[string]any); ok && answer["compared"] != nil && origins["current"] == false {
-		return "the routes were not compared, because there is no current list of signed origins."
+		if made := cellString(origins["as_of"]); made != "" {
+			return "the routes were not compared, because the list of signed origins was made at " + made + " and is too old."
+		}
+		return "the routes were not compared, because there is no list of signed origins."
 	}
 	return ""
 }

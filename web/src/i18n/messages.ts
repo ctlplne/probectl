@@ -429,7 +429,7 @@ const en = {
   'planes.page.subtitle': 'Routes, traffic, devices and hosts: what each of them measured.',
   'planes.tabs.aria': 'Telemetry planes',
   'planes.stat.bgp.title': 'BGP routing',
-  'planes.stat.bgp.detail': '{prefixes} prefixes, {ases} AS nodes',
+  'planes.stat.bgp.detail': 'prefixes, announced by {ases} networks',
   'planes.stat.bgp.anomalies': 'routing anomalies, newest first in the BGP tab',
   'planes.stat.flow.title': 'Flow analytics',
   'planes.stat.flow.detail': '{bytes} in top talkers',
@@ -456,6 +456,8 @@ const en = {
   'publicData.loading': 'Loading public data sources…',
   'publicData.error': 'The public data sources could not be loaded.',
   'publicData.leaves': 'What leaves your network:',
+  'publicData.ownFile':
+    'From a file on your server. Nothing is fetched, and nothing leaves your network.',
   'publicData.terms': 'Published by:',
   'publicData.turnOn': 'Turn on',
   'publicData.turnOff': 'Turn off',
@@ -637,8 +639,9 @@ const en = {
   'routers.invalid.title': 'Routes against their signed origin (RPKI invalid)',
   'routers.invalid.loading': 'Comparing the routes with the signed origins…',
   'routers.invalid.error': 'The routes could not be compared with the signed origins.',
-  'routers.invalid.old':
-    'The list of signed origins is missing or too old, so nothing can be compared.',
+  'routers.invalid.old': 'There is no list of signed origins yet, so nothing can be compared.',
+  'routers.invalid.stale':
+    'The list of signed origins was made {when}. That is too old, so nothing is compared until a newer one is there.',
   'routers.invalid.none':
     'None of the {all} announcements that your routers hear breaks a signed origin.',
   'routers.invalid.some':

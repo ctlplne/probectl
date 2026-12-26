@@ -3775,7 +3775,7 @@ export interface IncidentCarrierInput {
 }
 
 export interface IncidentCause {
-  kind: "place" | "between" | "names" | "network" | "host"
+  kind: "place" | "between" | "names" | "network" | "host" | "routes"
   of?: string[]
   summary: string
 }
@@ -5182,6 +5182,7 @@ export interface PublicDataSource {
   items: number
   last_success?: string
   on: boolean
+  own_file?: boolean
   source: "networks" | "outages" | "routes" | "route-origins" | "threats"
   status?: "starting" | "ok" | "failed"
 }

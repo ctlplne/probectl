@@ -124,14 +124,14 @@ function nodesOf(nodes: TopoNode[], kind: string): TopoNode[] {
 /** The one thing about routing that matters most now: trouble that goes on, then what routing is known from. */
 function routingNews(known: {
   events: BgpEvent[]
-  routes: number // on the map of networks
+  prefixes: number // on the map of networks
   routers: number // of the tenant, that tell their routes
   followed: number // prefixes in the public tables
 }): { count: number; says: MessageKey; trouble: boolean } {
   const goingOn = known.events.filter((event) => event.lasting && !event.over_at).length
   if (goingOn > 0) return { count: goingOn, says: 'planes.stat.bgp.goingOn', trouble: true }
-  if (known.routes > 0)
-    return { count: known.routes, says: 'planes.stat.bgp.detail', trouble: false }
+  if (known.prefixes > 0)
+    return { count: known.prefixes, says: 'planes.stat.bgp.detail', trouble: false }
   if (known.routers > 0)
     return { count: known.routers, says: 'planes.stat.bgp.routers', trouble: false }
   if (known.events.length > 0)
@@ -193,7 +193,7 @@ export function PlanesPage() {
   const impairedEndpoints = endpointItems.filter((e) => e.slow).length
   const routing = routingNews({
     events: bgpEvents.data?.items ?? [],
-    routes: routingEdges.length,
+    prefixes: prefixNodes.length,
     routers: (routers.data?.items ?? []).filter((router) => router.connected_at).length,
     followed: (watched.data?.items ?? []).filter((item) => item.latest).length,
   })
@@ -253,10 +253,7 @@ export function PlanesPage() {
           <PlaneStat
             title={t('planes.stat.bgp.title')}
             value={routing.count}
-            detail={t(routing.says, {
-              prefixes: compact(prefixNodes.length, locale),
-              ases: compact(asNodes.length, locale),
-            })}
+            detail={t(routing.says, { ases: compact(asNodes.length, locale) })}
             tone={routing.trouble ? 'warning' : toneForCount(routing.count)}
             loading={
               topology.isLoading || bgpEvents.isLoading || watched.isLoading || routers.isLoading

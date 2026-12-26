@@ -13,6 +13,7 @@ import type {
   BGPRouter,
   BGPVisibilityMonitorInput,
   BGPWatchedPrefix,
+  PublicDataSource,
 } from '../api/sdk.gen'
 import type { BgpEvent } from '../api/planes'
 import { FRR_CHOICES, FRR_CONNECT } from '../routes/bgpRouterCommands'
@@ -101,9 +102,11 @@ describe('the own routers', () => {
   let invalid: Partial<BGPRouteList>
   let saved: BGPVisibilityMonitorInput[]
   let removed: string[]
+  let origins: Partial<PublicDataSource>
 
   beforeEach(() => {
     ;[routers, watches, events, invalid, saved, removed] = [[router], [watch], [], {}, [], []]
+    origins = {}
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -173,6 +176,7 @@ describe('the own routers', () => {
               items: 1,
               status: 'ok',
               last_success: since,
+              ...(source === 'route-origins' ? origins : {}),
             })),
           })
         return jsonResponse({ items: [], nodes: [], edges: [] })
@@ -286,11 +290,35 @@ describe('the own routers', () => {
       items: [],
       invalid: 0,
       compared: 0,
-      signed_origins: { on: true, current: false, records: 0 },
+      signed_origins: { on: true, current: false, records: 6, as_of: '2026-12-25T00:00:00Z' },
     }
     open()
-    expect(await screen.findByText(/missing or too old/)).toBeInTheDocument()
+    const list = await screen.findByRole('region', { name: /Routes against their signed origin/ })
+    expect(within(list).getByRole('status')).toHaveTextContent(
+      /was made Dec 25, 2026.* too old, so nothing is compared/,
+    )
     expect(screen.queryByText(/breaks a signed origin/)).toBeNull()
+  })
+
+  test('are compared with a list of your own, and the page does not speak of a download', async () => {
+    invalid = {
+      items: [],
+      invalid: 0,
+      compared: 0,
+      signed_origins: { on: true, current: false, records: 0 },
+    }
+    origins = {
+      decided_by: 'server',
+      own_file: true,
+      status: 'failed',
+      detail: 'The server cannot use this file. Its log says why.',
+    }
+    open('/planes/bgp', ['events.read', 'governance.read'])
+    const list = await screen.findByRole('region', { name: /Routes against their signed origin/ })
+    expect(await within(list).findByRole('alert')).toHaveTextContent('Its log says why.')
+    expect(list).toHaveTextContent('From a file on your server.')
+    expect(list).not.toHaveTextContent('Cloudflare')
+    expect(list).not.toHaveTextContent('downloads')
   })
 
   test('that are gone can be removed', async () => {

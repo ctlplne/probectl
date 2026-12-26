@@ -40389,7 +40389,8 @@
           "status": {"type": "string", "enum": ["starting", "ok", "failed"], "description": "How fetching goes. Present while the source is on."},
           "detail": {"type": "string", "description": "What it is doing, or why it failed."},
           "items": {"type": "integer", "format": "int64", "minimum": 0, "description": "How much it holds: addresses looked up, outages, prefixes followed, signed origins or known addresses."},
-          "last_success": {"type": "string", "format": "date-time"}
+          "last_success": {"type": "string", "format": "date-time"},
+          "own_file": {"type": "boolean", "description": "The server reads a file of its operator. Nothing is fetched."}
         }
       },
       "PublicDataList": {
