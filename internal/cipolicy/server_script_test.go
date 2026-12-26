@@ -345,6 +345,10 @@ func TestOneAccountIsOneAccount(t *testing.T) {
 	if out, err := run("user", "remove", "j.doe@example.com"); err == nil || !strings.Contains(out, "there is no account") {
 		t.Errorf("an account that is not there: %v\n%s", err, out)
 	}
+	// Its two neighbors match the pattern "j.doe". A new password for nobody made a new account.
+	if out, err := run("user", "password", "j.doe@example.com"); err == nil || !strings.Contains(out, "there is no account") {
+		t.Errorf("a password for an account that is not there: %v\n%s", err, out)
+	}
 	if out, err := run("user", "password", "j_doe@example.com"); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}

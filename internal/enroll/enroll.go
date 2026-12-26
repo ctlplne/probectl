@@ -54,7 +54,7 @@ const (
 	// a one-use bootstrap secret effectively permanent.
 	MaxTokenTTL = 24 * time.Hour
 
-	rootCN  = "probectl agent root"
+	rootCN  = crypto.AgentRootName
 	interCN = "probectl agent issuing"
 
 	// caSealScope/caSealAAD bind the sealed intermediate key to its purpose —

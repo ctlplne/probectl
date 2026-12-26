@@ -16,7 +16,7 @@ import (
 
 // Agents that do not trust the web certificate ask for this one, and know its issuer from their own identity (DPR-1351).
 func TestTheAgentsOwnCertificateFollowsTheirAuthority(t *testing.T) {
-	root, err := crypto.GenerateRootCA("agents", time.Hour)
+	root, err := crypto.GenerateRootCA(crypto.AgentRootName, time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}

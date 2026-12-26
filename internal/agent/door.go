@@ -58,11 +58,12 @@ func (d eitherDoor) ClientHandshake(ctx context.Context, authority string, raw n
 		door, authority = d.own, crypto.AgentDoorName // gRPC asks for the name that it is given here
 	}
 	conn, info, err := door.ClientHandshake(ctx, authority, raw)
-	if crypto.ServerNotTrusted(err) {
-		d.useOwn.Store(!own)
-		if !own {
-			slog.Warn("the control plane shows a certificate that this agent does not trust: asking for the one of the agents' own authority", "error", err.Error())
-		}
+	switch {
+	case own && err != nil: // whatever ended it, the usual one gets its turn again
+		d.useOwn.Store(false)
+	case crypto.ServerNotTrusted(err):
+		d.useOwn.Store(true)
+		slog.Warn("the control plane shows a certificate that this agent does not trust: asking for the one of the agents' own authority", "error", err.Error())
 	}
 	return conn, info, err
 }

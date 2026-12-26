@@ -613,7 +613,7 @@ user)
   case "${1:-list}" in
   add | password)
     [ -n "${2:-}" ] || die "which one? $me user $1 anna@example.com"
-    known="$(grep -c "^$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')	" "$people" || true)"
+    known="$(awk -F'\t' -v email="$(printf '%s' "$2" | tr '[:upper:]' '[:lower:]')" '$1 == email { n++ } END { print n + 0 }' "$people")"
     [ "$1" = add ] || [ "$known" = 1 ] || die "there is no account for $2. $me user list shows them"
     [ "$1" = password ] || [ "$known" = 0 ] || die "$2 has an account already. $me user password $2 makes a new password"
     password="$(account "$2")"
@@ -658,6 +658,7 @@ restore)
 keys)
   [ -n "$(saved PROBECTL_ENVELOPE_KEY)" ] || die "it is not set up here. Start with: $me"
   [ -t 1 ] || die "this prints secrets, so it writes to a terminal only"
+  root="$(root_key || true)"
   cat <<TEXT
 Whoever holds these can read this server's data. Put them into your password manager, and never beside a backup.
 
@@ -667,9 +668,10 @@ What is encrypted in the database opens with this key alone:
 
 The root key of the agents' certificates. It is needed once in ten years:
 
-$(root_key || echo "  (it is not here any more)")
+${root:-  (it is not here, or this key does not open it)}
 TEXT
-  if in_volume agentca '[ -e /v/agent-ca-root.sealed ]' < /dev/null 2>/dev/null &&
+  # What could not be shown is not offered for removal.
+  if [ -n "$root" ] && in_volume agentca '[ -e /v/agent-ca-root.sealed ]' < /dev/null 2>/dev/null &&
     [ "$(ask "Do you have both now, somewhere else? Then the root key can go from this server. Type yes to remove it" "")" = yes ]; then
     in_volume agentca 'rm -f /v/agent-ca-root.sealed' < /dev/null; echo "The root key is gone from this server."
   fi

@@ -19,6 +19,8 @@ import (
 	"time"
 
 	"github.com/ctlplne/probectl/internal/alert"
+	"github.com/ctlplne/probectl/internal/auth"
+	"github.com/ctlplne/probectl/internal/endpoint"
 	"github.com/ctlplne/probectl/internal/otel"
 	"github.com/ctlplne/probectl/internal/store"
 	"github.com/ctlplne/probectl/internal/tenancy"
@@ -217,6 +219,36 @@ func TestAnAlertEndsWithItsTest(t *testing.T) {
 			if got := gone(t.Context(), alert.ProbeSuccessMetric, labels, tc.silent); got != tc.want {
 				t.Errorf("tenant %d, %v silent for %s: %q, want %q", i, labels, tc.silent, got, tc.want)
 			}
+		}
+	}
+}
+
+// laptopsSay is the store of the laptops: what the one that cannot open a site met.
+type laptopsSay struct{ endpoint.ViewReader }
+
+func (laptopsSay) SessionError(string, string, string) string {
+	return "dial tcp 192.0.2.7:443: connect: connection refused"
+}
+
+// What a laptop met belongs to the page of the laptops. Somebody who may read alerts and no agents gets the alert
+// without it.
+func TestWhatALaptopMetNeedsTheRightToReadAgents(t *testing.T) {
+	f := newRoleExplanationAPIFixture(t)
+	f.server.endpointViews = laptopsSay{f.server.endpointViews}
+	active := []alert.ActiveAlert{{RuleName: "Test failing", Metric: alert.ProbeSuccessMetric, Reason: "0 < 1",
+		Labels: map[string]string{"canary_type": "endpoint.session", "server_address": "https://login.example", "agent_id": "0b000000-0000-4000-8000-0000000000a1"}}}
+	for permissions, told := range map[string]bool{"alert.read": false, "alert.read agent.read": true} {
+		principal := &auth.Principal{TenantID: f.tenants[0], UserID: "u", Permissions: map[string]bool{}}
+		for _, one := range strings.Fields(permissions) {
+			principal.Permissions[one] = true
+		}
+		request := httptest.NewRequest(http.MethodGet, "/v1/alerts/active", nil)
+		named, err := f.server.namedAlerts(request.WithContext(auth.WithPrincipal(request.Context(), principal)), active)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(named[0].Sentence, "nothing listens at 192.0.2.7:443"); got != told {
+			t.Errorf("with %s: %q", permissions, named[0].Sentence)
 		}
 	}
 }

@@ -239,7 +239,10 @@ case "$command" in
     "${project[@]}" down -v --remove-orphans
     forget_samples
     echo "Removed the trial and everything it stored."
-    own="$(docker ps -a --format '{{.Names}} {{.Image}}' | sed -nE 's#^([^ ]+) .*/probectl-(browser-)?agent(:.*)?$#\1#p' | tr '\n' ' ')"
+    # An agent that reports to another server is none of this trial's business.
+    here="PROBECTL_AGENT_ENROLL_SERVER=https://localhost:$(saved PROBECTL_EVAL_UI_PORT)"
+    own="$(docker ps -a --format '{{.Names}} {{.Image}}' | sed -nE 's#^([^ ]+) .*/probectl-(browser-)?agent(:.*)?$#\1#p' |
+      while IFS= read -r one; do ! docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' "$one" | grep -xF "$here" >/dev/null || printf '%s ' "$one"; done)"
     [ -z "$own" ] || echo "An agent that you added runs on. To remove it: docker rm -f ${own% }"
     kept="$(images)"
     if [ "${2:-}" = --images ]; then
