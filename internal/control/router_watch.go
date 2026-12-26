@@ -471,8 +471,10 @@ func (l routerLook) newWay() (incident.Signal, bool) {
 		summary = fmt.Sprintf("%s is gone, and %s is left.", orText(gone), orText(stayed))
 	case len(gone) == 0:
 		summary = fmt.Sprintf("%s is new, beside %s.", orText(came), orText(stayed))
-	case len(stayed) > 0:
-		summary += fmt.Sprintf(" %s is still there.", orText(stayed))
+	case len(stayed) == 1:
+		summary += fmt.Sprintf(" The other way, %s, is still there.", stayed[0])
+	case len(stayed) > 1:
+		summary += fmt.Sprintf(" The other ways, %s, are still there.", orText(stayed))
 	}
 	return incident.Signal{TenantID: l.tenant.String(), Plane: "bgp", Kind: "bgp.path_change", Severity: incident.SeverityWarning,
 		Title: fmt.Sprintf("The way from %s to %s changed", l.router.Name, l.monitor.Prefix), Summary: summary,

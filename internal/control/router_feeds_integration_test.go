@@ -345,7 +345,7 @@ func TestOlderRoutersRaiseTheSameAlarms(t *testing.T) {
 		after                                      []string // the session with the first provider goes, and comes back
 	}{
 		{"8.4.4", 1204, 1396, 1515, 1591, 1731, 2201, "01d8a29a65b1 hears it from AS64501 (10.0.1.2), by way of AS64501 AS64900 AS64666.",
-			"It was AS64501 AS64900 AS64810, and is AS64501 AS64777 AS64900 AS64810 now. AS64502 AS64900 AS64810 is still there.",
+			"It was AS64501 AS64900 AS64810, and is AS64501 AS64777 AS64900 AS64810 now. The other way, AS64502 AS64900 AS64810, is still there.",
 			[]string{"AS64501 AS64777 AS64900 AS64810 is gone, and AS64502 AS64900 AS64810 is left.",
 				"AS64501 AS64777 AS64900 AS64810 is new, beside AS64502 AS64900 AS64810."}},
 		{"10.3", 1825, 2133, 2367, 2519, 2589, 3069, "881fe7bcbba7 hears it from AS64501 (10.0.1.2), by way of AS64501 AS64900 AS64666, and sends its own traffic there.",
