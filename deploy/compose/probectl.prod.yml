@@ -195,6 +195,7 @@ services:
   # secrets-init; tenant agents never receive the control-plane login.
   nats:
     image: nats:2.11-alpine@sha256:e4bf19f15fd3218814a4e3c9e0064e1334bd8aa20d5984b9f1a0afd084f8cc00 # digest-pinned (U-061)
+    init: true # collects what a health check that ran out of time leaves behind
     depends_on:
       secrets-init:
         condition: service_completed_successfully
@@ -234,6 +235,7 @@ services:
   # only — prod/clickhouse/tls.xml removes every plaintext listener.
   clickhouse:
     image: clickhouse/clickhouse-server:24.8@sha256:1ffa82edee000a42c09313bd9f1293d94c570aee74babc1b3ca9983a35fa597b # digest-pinned (U-061)
+    init: true # collects what a health check that ran out of time leaves behind
     depends_on:
       secrets-init:
         condition: service_completed_successfully

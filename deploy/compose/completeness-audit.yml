@@ -87,6 +87,9 @@ services:
 
   postgres:
     image: postgres:16@sha256:4b7183ac05f8ef417db21fd72d71047a4238340c261d3cc3ddb6d579ab5071ae
+    # Without it Postgres is process 1 and takes orphans for children of its own. A health check that runs out of time
+    # leaves one behind, which ends with code 2. Postgres reads that as a crash, and restarts with all its connections.
+    init: true
     depends_on:
       pki-init: { condition: service_completed_successfully }
     environment:
@@ -179,6 +182,7 @@ services:
 
   kafka:
     image: apache/kafka:3.9.0@sha256:fbc7d7c428e3755cf36518d4976596002477e4c052d1f80b5b9eafd06d0fff2f
+    init: true # collects what a health check that ran out of time leaves behind
     depends_on:
       kafka-secrets: { condition: service_completed_successfully }
     environment:
@@ -260,6 +264,7 @@ services:
 
   clickhouse:
     image: clickhouse/clickhouse-server:24.8@sha256:1ffa82edee000a42c09313bd9f1293d94c570aee74babc1b3ca9983a35fa597b
+    init: true # collects what a health check that ran out of time leaves behind
     depends_on:
       pki-init: { condition: service_completed_successfully }
     environment:

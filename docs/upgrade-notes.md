@@ -20,6 +20,7 @@ v0.6.6 was never published ([Verifying release artifacts](ops/verify-artifacts.m
 | First published in | Entry | Applies when | Required by |
 | --- | --- | --- | --- |
 | v0.7.16 | [A routing alarm says when it is over](#0716-a-routing-alarm-says-when-it-is-over) | You watch prefixes, or a script of yours reads routing signals or AS-path history | [`router_watch.go`](../internal/control/router_watch.go), [`0328`](../migrations/0328_router_routes.sql) |
+| v0.7.16 | [A busy computer no longer restarts the database](#0716-a-busy-computer-no-longer-restarts-the-database) | You run probectl with Docker Compose or `server.sh`, or [Postgres](glossary.md#postgres) in a container of your own | [`probectl.yml`](../deploy/compose/probectl.yml) |
 | v0.7.16 | [Only a new connection counts as a call](#0716-only-a-new-connection-counts-as-a-call) | You rely on the detection of periodic beaconing | [`ndr.go`](../internal/threat/ndr.go) |
 | v0.7.15 | [An agent that has joined starts again](#0715-an-agent-that-has-joined-starts-again) | You installed agents with the console's one command, `probectl-agent join`, since v0.7.11 | [`config.go`](../internal/agent/config.go) |
 | v0.7.15 | [One cause is one incident, and three more rules watch every tenant](#0715-one-cause-is-one-incident-and-three-more-rules-watch-every-tenant) | You have notification channels, tickets or scripts that follow [incidents](glossary.md#incident), or rules of your own for lost packets and slow answers | [`common_cause.go`](../internal/incident/common_cause.go), [`0325`](../migrations/0325_connection_alert_rules.sql) |
@@ -62,6 +63,16 @@ Four terms recur below. A **siloed** or **hybrid** tenant keeps its data in its 
 **Before the upgrade:** if a script counts routing signals, let it leave out `bgp.over`. If it waits for a 404 of the path history, let it read `withheld`.
 
 **After the upgrade:** update the server before the agents. An agent with `--routes` needs a server from v0.7.16 on. If a timer of yours restarts the server so that it reads a new validator export, remove it.
+
+### 0.7.16: a busy computer no longer restarts the database
+
+**Release:** v0.7.16. Evidence: [`probectl.yml`](../deploy/compose/probectl.yml) (`init: true`) and [`compose_init_test.go`](../internal/cipolicy/compose_init_test.go).
+
+**Who this affects:** you run probectl with Docker Compose or `server.sh`, or Postgres in a container of your own.
+
+**What changed:** on a computer without processor time to spare, Postgres restarted with all its connections, and its log said `server process (PID ...) exited with exit code 2`. Docker ends a health check that runs out of time, but what the check had started went on, as a child of process 1. That was Postgres itself, and it took the strange exit code for a crash of its own. A small init process stands before Postgres, ClickHouse and [NATS](glossary.md#nats) now.
+
+**What to do:** nothing with `server.sh` and with the Compose files: the update brings it. If you start Postgres in a container yourself, add `--init`, or `init: true` in Compose.
 
 ### 0.7.16: only a new connection counts as a call
 

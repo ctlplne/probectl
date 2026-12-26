@@ -36,6 +36,9 @@ services:
 
   zabbix-db:
     image: postgres:17.6-alpine@sha256:ef257d85f76e48da1c64832459b59fcaba1a4dac97bf5d7450c77753542eee94
+    # Without it Postgres is process 1 and takes orphans for children of its own. A health check that runs out of time
+    # leaves one behind, which ends with code 2. Postgres reads that as a crash, and restarts with all its connections.
+    init: true
     platform: linux/amd64
     environment:
       POSTGRES_USER: zabbix
