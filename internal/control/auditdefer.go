@@ -231,22 +231,26 @@ func (s *Server) FlushDeferredAudit(ctx context.Context) int {
 	}
 }
 
-// RunDeferredAudit drains the queue on a ticker while writes are usable.
+// RunDeferredAudit drains the queue on a ticker while writes are usable, and records how often a page repeated its reads.
 func (s *Server) RunDeferredAudit(ctx context.Context) {
 	t := time.NewTicker(deferredAuditFlushEvery)
 	defer t.Stop()
 	for {
 		select {
 		case <-ctx.Done():
+			last, done := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			s.closeReadRuns(last, true)
+			done()
 			return
 		case <-t.C:
-			if s.deferredAudit.pending() == 0 {
-				continue
-			}
 			if s.cluster != nil {
 				if ok, _ := s.cluster.WriterUsable(); !ok {
 					continue
 				}
+			}
+			s.closeReadRuns(ctx, false)
+			if s.deferredAudit.pending() == 0 {
+				continue
 			}
 			if n := s.FlushDeferredAudit(ctx); n > 0 {
 				s.log.Info("deferred audit events appended after the failover", "count", n, "pending", s.deferredAudit.pending())

@@ -259,7 +259,7 @@ refuses a route that has no audit path
 | Export | `GET /v1/lifecycle/export`, `GET /v1/compliance/evidence` | `access.export.<route>` |
 | Operational action | remediation and rollout routes | `access.operate.<route>` |
 
-A [screen on a wall](dashboard-reporting.md#custom-dashboards) asks for the same few things twice a minute, all year long. Its reads are recorded once an hour for each route, with `screen: true` and with `reads_since_last_record`, which says how many there were. Everything else is recorded each time.
+A page that is open asks for the same things again and again, twice a minute for as long as it is open. The first of these reads is recorded before it is answered, as every sensitive read is. When the same person, or the same token, asks for the same route from the same place with the same browser again within ten minutes, the read is counted instead. The count is in the next record as `reads_since_last_record`, or in a record of its own as soon as the ten minutes are over, with `last_read_at`. So the trail misses no read, and does not say one thing a thousand times. For a [screen on a wall](dashboard-reporting.md#custom-dashboards) it is an hour, and its records have `screen: true`. If the control plane dies without a chance to finish, the counts of the last minutes are lost, and the records that began them stay. Changes, exports and everything that acts are recorded every time ([`audit_reads.go`](../internal/control/audit_reads.go)).
 
 Many handlers write their own named event instead, such as `test.create` or
 `rbac.bind`, in the same transaction as the change. Three routes are exempt:

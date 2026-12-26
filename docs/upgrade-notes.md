@@ -19,6 +19,9 @@ v0.6.6 was never published ([Verifying release artifacts](ops/verify-artifacts.m
 
 | First published in | Entry | Applies when | Required by |
 | --- | --- | --- | --- |
+| v0.7.16 | [The audit trail counts what a page repeats](#0716-the-audit-trail-counts-what-a-page-repeats) | You count `access.read.*` records, in probectl or in a [SIEM](glossary.md#siem) | [`audit_reads.go`](../internal/control/audit_reads.go) |
+| v0.7.16 | [A token gives a channel no more than it may read](#0716-a-token-gives-a-channel-no-more-than-it-may-read) | A script saves notification channels with an [API](glossary.md#api) token that has chosen rights | [`notification_channels.go`](../internal/control/notification_channels.go) |
+| v0.7.16 | [Siloed customers get the checks and links of all others](#0716-siloed-customers-get-the-checks-and-links-of-all-others) | You have siloed [tenants](glossary.md#tenant) (Enterprise or [MSP](glossary.md#msp)) | [`constraint_plan.go`](../ee/silo/constraint_plan.go) |
 | v0.7.16 | [One message for one test](#0716-one-message-for-one-test) | An [alert](glossary.md#alert) rule about tests has a mail, chat or pager channel, and more than one agent runs such a test | [`places.go`](../internal/alert/places.go) |
 | v0.7.16 | [Acknowledging ends the reminders](#0716-acknowledging-ends-the-reminders) | A rule of yours has `renotify_seconds`, and somebody or a script acknowledges alerts | [`engine.go`](../internal/alert/engine.go), [`0331`](../migrations/0331_incident_taken.sql) |
 | v0.7.16 | [Alert rules keep a threshold with a fraction](#0716-alert-rules-keep-a-threshold-with-a-fraction) | Somebody edited an [alert](glossary.md#alert) rule since v0.7.0 whose threshold is no whole number, such as 0.05 | [`alertrules.go`](../internal/store/alertrules.go), [`0330`](../migrations/0330_lost_packets_threshold.sql) |
@@ -58,6 +61,36 @@ v0.6.6 was never published ([Verifying release artifacts](ops/verify-artifacts.m
 | v0.5.0 | [Path-discovery history](#path-discovery-history) | You cross the path-store v1 to v2 boundary | [`clickhouse.go`](../internal/store/pathstore/clickhouse.go) |
 
 Four terms recur below. A **siloed** or **hybrid** tenant keeps its data in its own database rather than in the shared pooled one ([Isolation](isolation.md#how-you-choose-a-model)). A **residency plane** is a ClickHouse server that holds data in one region ([Isolation](isolation.md#residency)). The **control login** is the ClickHouse account the [control plane](glossary.md#control-plane) uses to write and to manage schema. The **reader login** is a second, SELECT-only account. A **row policy** is a ClickHouse rule that filters every query by the tenant named in the session setting, so the reader sees only that tenant's rows.
+
+### 0.7.16: the audit trail counts what a page repeats
+
+**Release:** v0.7.16.
+
+**Who this affects:** You count or alert on `access.read.*` records.
+
+**What changed:** An open page refreshes itself twice a minute, and each refresh wrote a record for every route. A board alone wrote some 20,000 a day. When the same person or token now reads the same route from the same place again within ten minutes, the read is counted, and the count is written as `reads_since_last_record` with the next record or as soon as the ten minutes are over. Changes, exports and actions are recorded every time, as before.
+
+**After the upgrade:** Where you count records of reads, add `reads_since_last_record`. There is nothing to set.
+
+### 0.7.16: a token gives a channel no more than it may read
+
+**Release:** v0.7.16.
+
+**Who this affects:** A script, or Terraform, saves notification channels with a token that has chosen rights.
+
+**What changed:** A channel with a summary can be saved only with a token that may read all that its owner may of a summary: `incident.read`, `test.read`, `metrics.read`, `flow.read`, `agent.read` and `flow.agreements.read`. One that hears of incidents needs `incident.read`. Otherwise the answer is `403` and names what is missing.
+
+**After the upgrade:** If such a script is refused, make a token with these rights beside `alert.read` and `alert.write`, or save these channels in the console.
+
+### 0.7.16: siloed customers get the checks and links of all others
+
+**Release:** v0.7.16.
+
+**Who this affects:** You have siloed tenants, which keep their settings in a schema of their own.
+
+**What changed:** The first start after the upgrade gives each such schema the checks that later releases changed, and the links between its tables that it never had. From then on, what belongs to a deleted incident, user or router goes with it, as it always did for other tenants.
+
+**After the upgrade:** Nothing to do. The start takes a few seconds longer for each siloed tenant. Rows that were left behind before the upgrade stay; nothing is deleted.
 
 ### 0.7.16: one message for one test
 

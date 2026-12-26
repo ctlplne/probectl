@@ -110,8 +110,8 @@ type Server struct {
 	providers auth.ProviderFactory
 	// authLimiter throttles the auth endpoints per IP + per account (U-024).
 	authLimiter *auth.Limiter
-	// screenReads folds the repeated reads of the screens in the audit trail.
-	screenReads screenReads
+	// repeatedReads counts what a page asks for again and again, for the audit trail.
+	repeatedReads repeatedReads
 	// enrollSvc issues agent SVIDs (Sprint 11); nil = enrollment unconfigured.
 	enrollSvc enrollmentService
 	// auditWORMStatus reports the tamper-evident audit export's own view of

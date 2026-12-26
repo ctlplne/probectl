@@ -120,15 +120,6 @@ func auditRequiredFacet(method, pattern string) (auditFacet, bool) {
 func (s *Server) auditRoute(rt apiRoute, p auditRoutePolicy, next apiHandler) apiHandler {
 	p = p.withDefaults(rt.Pattern)
 	return func(w http.ResponseWriter, r *http.Request) error {
-		screen, key, now, since := false, "", time.Now(), 0
-		if who := auth.PrincipalFrom(r.Context()); who != nil && who.Screen != "" {
-			var due bool
-			key = who.CredentialID + " " + rt.Pattern
-			if since, due = s.screenReads.due(key, now); !due {
-				return next(w, r)
-			}
-			screen = true
-		}
 		if s.pool != nil || s.routeAudit != nil {
 			data := map[string]any{
 				"facet":  string(p.Facet),
@@ -143,22 +134,34 @@ func (s *Server) auditRoute(rt apiRoute, p auditRoutePolicy, next apiHandler) ap
 			// pass/fail of the credential decision is recorded by the explicit
 			// auth.login / auth.login_failed events.
 			data = s.withRequestContext(r, data, "authorized")
-			if screen {
-				data["screen"], data["reads_since_last_record"] = true, since
+			if who := auth.PrincipalFrom(r.Context()); who != nil && who.Screen != "" {
+				data["screen"] = true
+			}
+			key, run, repeats := s.readRunOf(r, p, data, time.Now())
+			since, counted := 0, false
+			if repeats {
+				if since, counted = s.repeatedReads.count(key, run.began); counted {
+					return next(w, r)
+				}
+				if since > 0 {
+					data["reads_since_last_record"] = since
+				}
 			}
 			if err := s.appendRouteAudit(r, p.Action, p.Target, data); err != nil {
 				if !writesRefused(err) {
+					s.repeatedReads.notRecorded(key, since)
 					return err
 				}
 				// DPR-101: the database is read-only (failover). A sensitive
 				// read can proceed after its audit event has been queued for
 				// replay. Other actions require a writable audit store.
 				if p.Facet != auditFacetSensitiveRead || !s.deferRouteAudit(r, p.Action, p.Target, data) {
+					s.repeatedReads.notRecorded(key, since)
 					return auditWritesRefused(w)
 				}
 			}
-			if screen {
-				s.screenReads.recorded(key, now)
+			if repeats {
+				s.repeatedReads.recorded(key, run)
 			}
 		}
 		return next(w, r)
