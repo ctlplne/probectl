@@ -410,7 +410,7 @@ func (l routerLook) end(f store.BGPOriginFinding) incident.Signal {
 		Target: l.monitor.Prefix.String(), Prefix: f.Prefix.String(), OccurredAt: l.now,
 		Attributes: map[string]string{incident.FindingAttribute: findingKey(f), "collector": l.router.Name, "probectl.bgp.router": l.router.Name, routerIDAttr: l.router.ID}}
 	if f.Kind == store.BGPNoRoute {
-		out.Title, out.Summary = fmt.Sprintf("%s has a route to %s again", l.router.Name, f.Prefix), l.way(l.after)
+		out.Title, out.Summary = fmt.Sprintf("%s has a route to %s again", l.router.Name, f.Prefix), orText(l.ways(l.after))
 		return out
 	}
 	out.Title = fmt.Sprintf("AS%d no longer announces %s", f.ASN, f.Prefix)
@@ -418,9 +418,9 @@ func (l routerLook) end(f store.BGPOriginFinding) incident.Signal {
 	return out
 }
 
-// way describes how a router reaches the watched network itself: its own choice if it tells that, or what each
+// ways describes how a router reaches the watched network itself: its own choice if it tells that, or what each
 // neighbor offers.
-func (l routerLook) way(routes []store.BGPRouterRoute) string {
+func (l routerLook) ways(routes []store.BGPRouterRoute) []string {
 	var offers, chosen []string
 	for _, r := range routes {
 		if r.Prefix != l.monitor.Prefix || r.View == store.RouteAccepted && slices.ContainsFunc(routes, func(o store.BGPRouterRoute) bool {
@@ -440,20 +440,45 @@ func (l routerLook) way(routes []store.BGPRouterRoute) string {
 		ways = offers
 	}
 	slices.Sort(ways)
-	return strings.Join(slices.Compact(ways), ", or ")
+	return slices.Compact(ways)
 }
+
+func orText(ways []string) string { return strings.Join(ways, ", or ") }
 
 // newWay tells that a router reaches the watched network another way than before.
 func (l routerLook) newWay() (incident.Signal, bool) {
-	was, is := l.way(l.before), l.way(l.after)
-	if was == "" || is == "" || was == is {
+	was, is := l.ways(l.before), l.ways(l.after)
+	if len(was) == 0 || len(is) == 0 || slices.Equal(was, is) {
 		return incident.Signal{}, false
 	}
+	// Who reads it looks for what is different.
+	var gone, came, stayed []string
+	for _, w := range was {
+		if slices.Contains(is, w) {
+			stayed = append(stayed, w)
+		} else {
+			gone = append(gone, w)
+		}
+	}
+	for _, w := range is {
+		if !slices.Contains(was, w) {
+			came = append(came, w)
+		}
+	}
+	summary := fmt.Sprintf("It was %s, and is %s now.", orText(gone), orText(came))
+	switch {
+	case len(came) == 0:
+		summary = fmt.Sprintf("%s is gone, and %s is left.", orText(gone), orText(stayed))
+	case len(gone) == 0:
+		summary = fmt.Sprintf("%s is new, beside %s.", orText(came), orText(stayed))
+	case len(stayed) > 0:
+		summary += fmt.Sprintf(" %s is still there.", orText(stayed))
+	}
 	return incident.Signal{TenantID: l.tenant.String(), Plane: "bgp", Kind: "bgp.path_change", Severity: incident.SeverityWarning,
-		Title: fmt.Sprintf("The way from %s to %s changed", l.router.Name, l.monitor.Prefix), Summary: fmt.Sprintf("It was %s, and is %s now.", was, is),
+		Title: fmt.Sprintf("The way from %s to %s changed", l.router.Name, l.monitor.Prefix), Summary: summary,
 		Target: l.monitor.Prefix.String(), Prefix: l.monitor.Prefix.String(), OccurredAt: l.now,
 		Attributes: map[string]string{"network.destination.prefix": l.monitor.Prefix.String(), "collector": l.router.Name, "probectl.bgp.router": l.router.Name,
-			routerIDAttr: l.router.ID, "probectl.bgp.visibility.monitor_id": l.monitor.ID, "old_way": was, "new_way": is}}, true
+			routerIDAttr: l.router.ID, "probectl.bgp.visibility.monitor_id": l.monitor.ID, "old_way": orText(was), "new_way": orText(is)}}, true
 }
 
 // changes are what happened to the routes to a watched network, for its history. A neighbor that a router reports before

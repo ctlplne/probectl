@@ -179,6 +179,10 @@ func (s *IndexedStore) replacePhysicalAdjacenciesTenant(tenant string, in Physic
 	s.graph(tenant).observe(func(g *Graph) { g.ReplacePhysicalAdjacencies(in, at) })
 }
 
+func (s *IndexedStore) replaceRoutesTenant(tenant string, routes []RoutingInput, at time.Time) {
+	s.graph(tenant).observe(func(g *Graph) { g.ReplaceRoutes(routes, at) })
+}
+
 func (s *IndexedStore) identityConflictsTenant(tenant string) IdentityConflictSnapshot {
 	g, ok := s.graphIfExists(tenant)
 	if !ok {

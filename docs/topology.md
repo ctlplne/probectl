@@ -11,17 +11,18 @@
 
 A network has a shape. Agents reach targets through a chain of router hops, services call other services, autonomous systems originate prefixes, and devices carry interfaces. An **autonomous system** is one independently operated network, such as an Internet service provider. A **prefix** is the block of [IP](glossary.md#ip) (Internet Protocol) addresses that network announces to the world.
 
-`internal/topology` holds that shape as a graph: nodes are the things, and edges say which things touch each other. The graph is **tenant-scoped** and **versioned**: you can read it as it is now or as it was at a past moment. Five sources feed it.
+`internal/topology` holds that shape as a graph: nodes are the things, and edges say which things touch each other. The graph is **tenant-scoped** and **versioned**: you can read it as it is now or as it was at a past moment. Six sources feed it.
 
 | Source | What it adds | Stream or entry point |
 | --- | --- | --- |
 | Path discovery (traceroute, which lists each router a packet crosses) | vantage, hop, hop and host adjacency | when a trace of the [control plane](glossary.md#control-plane) or of an agent has been stored ([`paths.go`](../internal/control/paths.go), `mapPath`) |
 | [eBPF](glossary.md#ebpf) service map | service-to-service call edges | `probectl.ebpf.flows` |
 | [BGP](glossary.md#bgp) routing events | autonomous system to prefix origin edges | `probectl.bgp.events` |
+| [Your own BGP routers](bgp-own-routers.md) | the same edges, for the networks that your routers know now | each replica reads them from the database every 30 seconds ([`router_map.go`](../internal/control/router_map.go)). Of more than 1,000 networks it takes the ones you watch, with their parts |
 | Device telemetry | device nodes, and device-to-hop links when interface addresses are known | `probectl.device.metrics` |
 | [LLDP](glossary.md#lldp-and-cdp)/CDP neighbor snapshots (Link Layer Discovery Protocol, Cisco Discovery Protocol) | direct device and port `physical` edges | `probectl.device.neighbors` |
 
-The control plane and every agent that traces paths is a node of its own, under the name that people know it by. The control plane is `agent:control`. An agent's trace goes on the map of the tenant that its certificate names, dated by the control plane's clock when it arrived. The other sources reach every control-plane replica over the bus. A trace is on the map of the replica that stored it, and is back there with the agent's next round after a restart.
+The control plane and every agent that traces paths is a node of its own, under the name that people know it by. The control plane is `agent:control`. An agent's trace goes on the map of the tenant that its certificate names, dated by the control plane's clock when it arrived. The sources with a stream reach every control-plane replica over the bus. A trace is on the map of the replica that stored it, and is back there with the agent's next round after a restart.
 
 Two consumers sit on top of the graph. The AI query and root-cause analysis ([RCA](glossary.md#rca)) layer traverses it to explain why an incident happened. The **Topology** page in the web UI draws it.
 
@@ -94,6 +95,7 @@ Tenant isolation is probectl's outermost boundary ([Tenant isolation](security/t
 | `Neighbors(nodeID, t)` | the nodes touching one node at `t` |
 | `Traverse(from, to, t)` | the shortest directed path between two nodes, which RCA walks |
 | `Observe{Path,ServiceEdge,Routing,Device,PhysicalAdjacency}(…, at)` | folds one plane's telemetry into the bound tenant's graph |
+| `ReplaceRoutes(routes, at)` | puts what the tenant's own routers know now in the place of what they knew before. A route that is gone leaves `Latest()` and stays in `SnapshotAt` |
 | `IdentityConflicts()` | the bound tenant's bounded cross-source disagreement records |
 
 `MemoryStore` is the simple in-memory implementation. The `From{Path,ServiceEdge,BGPEvent}` adapters ([`adapters.go`](../internal/topology/adapters.go)) map real signal types into the builder inputs. The indexed engine below implements the same tenant-bound interface, so callers do not change.

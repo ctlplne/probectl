@@ -37,6 +37,7 @@ type TenantStore interface {
 	ObserveDevice(in DeviceInput, at time.Time)
 	ObservePhysicalAdjacency(in PhysicalAdjacencyInput, at time.Time)
 	ReplacePhysicalAdjacencies(in PhysicalAdjacencySnapshot, at time.Time)
+	ReplaceRoutes(routes []RoutingInput, at time.Time)
 	IdentityConflicts() IdentityConflictSnapshot
 	InterfaceOwners() map[string]string
 
@@ -53,6 +54,7 @@ type tenantBackend interface {
 	observeDeviceTenant(tenant string, in DeviceInput, at time.Time)
 	observePhysicalAdjacencyTenant(tenant string, in PhysicalAdjacencyInput, at time.Time)
 	replacePhysicalAdjacenciesTenant(tenant string, in PhysicalAdjacencySnapshot, at time.Time)
+	replaceRoutesTenant(tenant string, routes []RoutingInput, at time.Time)
 	identityConflictsTenant(tenant string) IdentityConflictSnapshot
 	interfaceOwnersTenant(tenant string) map[string]string
 	snapshotAtTenant(tenant string, at time.Time) Snapshot
@@ -116,6 +118,11 @@ func (t tenantStore) ObservePhysicalAdjacency(in PhysicalAdjacencyInput, at time
 // ReplacePhysicalAdjacencies implements TenantStore.
 func (t tenantStore) ReplacePhysicalAdjacencies(in PhysicalAdjacencySnapshot, at time.Time) {
 	t.store.replacePhysicalAdjacenciesTenant(t.tenant, in, at)
+}
+
+// ReplaceRoutes implements TenantStore.
+func (t tenantStore) ReplaceRoutes(routes []RoutingInput, at time.Time) {
+	t.store.replaceRoutesTenant(t.tenant, routes, at)
 }
 
 // IdentityConflicts implements TenantStore.
@@ -313,6 +320,10 @@ func (s *MemoryStore) observePhysicalAdjacencyTenant(tenant string, in PhysicalA
 
 func (s *MemoryStore) replacePhysicalAdjacenciesTenant(tenant string, in PhysicalAdjacencySnapshot, at time.Time) {
 	s.graph(tenant).ReplacePhysicalAdjacencies(in, at)
+}
+
+func (s *MemoryStore) replaceRoutesTenant(tenant string, routes []RoutingInput, at time.Time) {
+	s.graph(tenant).ReplaceRoutes(routes, at)
 }
 
 func (s *MemoryStore) identityConflictsTenant(tenant string) IdentityConflictSnapshot {

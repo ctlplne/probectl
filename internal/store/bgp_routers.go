@@ -178,9 +178,9 @@ func (BGPRouters) NeighborDown(ctx context.Context, s tenancy.Scope, routerID st
 	return tag.RowsAffected(), err
 }
 
-// Apply writes what changed. A route that is there with the same path is only confirmed. It returns the routes that are
-// new or have another path, by their place in changes, and how many routes there are more or fewer.
-func (BGPRouters) Apply(ctx context.Context, s tenancy.Scope, routerID string, feed int64, changes []BGPRouteChange) (fresh []int, more int64, err error) {
+// Apply writes what changed. A route that is there with the same path is only confirmed. It returns how many routes there
+// are more or fewer.
+func (BGPRouters) Apply(ctx context.Context, s tenancy.Scope, routerID string, feed int64, changes []BGPRouteChange) (more int64, err error) {
 	// Of several changes of one route the last one counts, and one statement must not touch a row twice.
 	last := make(map[bgpRouteKey]int, len(changes))
 	for i, c := range changes {
@@ -191,51 +191,37 @@ func (BGPRouters) Apply(ctx context.Context, s tenancy.Scope, routerID string, f
 		switch {
 		case last[c.key()] != i:
 		case c.Gone:
-			gone.add(i, c)
+			gone.add(c)
 		default:
-			there.add(i, c)
+			there.add(c)
 		}
 	}
-	if len(gone.at) > 0 {
+	if len(gone.views) > 0 {
 		tag, err := s.Q.Exec(ctx, `DELETE FROM bgp_router_routes r USING unnest($3::integer[], $4::text[], $5::cidr[], $6::bigint[]) AS g(neighbor, view, prefix, path_id)
 			WHERE r.tenant_id = $1 AND r.router_id = $2 AND r.neighbor_id = g.neighbor AND r.view = g.view AND r.prefix = g.prefix AND r.path_id = g.path_id`,
 			s.Tenant.String(), routerID, gone.neighbors, gone.views, gone.prefixes, gone.pathIDs)
 		if err != nil {
-			return nil, 0, err
+			return 0, err
 		}
 		more -= tag.RowsAffected()
 	}
-	if len(there.at) == 0 {
-		return nil, more, nil
+	if len(there.views) == 0 {
+		return more, nil
 	}
-	rows, err := s.Q.Query(ctx, `WITH said AS (
-		  SELECT * FROM unnest($3::integer[], $4::text[], $5::cidr[], $6::bigint[], $7::bigint[], $8::text[], $9::text[], $10::timestamptz[], $11::integer[])
-		    AS said(neighbor, view, prefix, path_id, origin, as_path, next_hop, since, at)),
-		before AS (
-		  SELECT said.at, r.as_path = said.as_path::bigint[] AND r.next_hop = said.next_hop AS same
-		    FROM said JOIN bgp_router_routes r ON r.tenant_id = $1 AND r.router_id = $2 AND r.neighbor_id = said.neighbor AND r.view = said.view
-		      AND r.prefix = said.prefix AND r.path_id = said.path_id),
+	var added int64
+	err = s.Q.QueryRow(ctx, `WITH said AS (
+		  SELECT * FROM unnest($3::integer[], $4::text[], $5::cidr[], $6::bigint[], $7::bigint[], $8::text[], $9::text[], $10::timestamptz[])
+		    AS said(neighbor, view, prefix, path_id, origin, as_path, next_hop, since)),
 		written AS (
 		  INSERT INTO bgp_router_routes AS r (tenant_id, router_id, neighbor_id, view, prefix, path_id, origin, as_path, next_hop, since, feed)
-		  SELECT $1, $2, neighbor, view, prefix, path_id, origin, as_path::bigint[], next_hop, since, $12 FROM said
+		  SELECT $1, $2, neighbor, view, prefix, path_id, origin, as_path::bigint[], next_hop, since, $11 FROM said
 		  ON CONFLICT (tenant_id, router_id, neighbor_id, view, prefix, path_id) DO UPDATE SET origin = EXCLUDED.origin,
 		    since = CASE WHEN r.as_path = EXCLUDED.as_path AND r.next_hop = EXCLUDED.next_hop THEN LEAST(r.since, EXCLUDED.since) ELSE EXCLUDED.since END,
 		    as_path = EXCLUDED.as_path, next_hop = EXCLUDED.next_hop, feed = EXCLUDED.feed)
-		SELECT said.at, before.same IS NULL FROM said LEFT JOIN before USING (at) WHERE before.same IS NOT TRUE ORDER BY said.at`,
-		s.Tenant.String(), routerID, there.neighbors, there.views, there.prefixes, there.pathIDs, there.origins, there.paths, there.nextHops, there.sinces, there.at, feed)
-	if err != nil {
-		return nil, 0, err
-	}
-	var at int
-	var isNew bool
-	_, err = pgx.ForEachRow(rows, []any{&at, &isNew}, func() error {
-		fresh = append(fresh, at)
-		if isNew {
-			more++
-		}
-		return nil
-	})
-	return fresh, more, err
+		SELECT count(*) FROM said WHERE NOT EXISTS (SELECT FROM bgp_router_routes r WHERE r.tenant_id = $1 AND r.router_id = $2
+		  AND r.neighbor_id = said.neighbor AND r.view = said.view AND r.prefix = said.prefix AND r.path_id = said.path_id)`,
+		s.Tenant.String(), routerID, there.neighbors, there.views, there.prefixes, there.pathIDs, there.origins, there.paths, there.nextHops, there.sinces, feed).Scan(&added)
+	return more + added, err
 }
 
 type bgpRouteKey struct {
@@ -250,7 +236,6 @@ func (c BGPRouteChange) key() bgpRouteKey {
 }
 
 type routeColumns struct {
-	at        []int32
 	neighbors []int32
 	views     []string
 	prefixes  []string
@@ -261,8 +246,8 @@ type routeColumns struct {
 	sinces    []time.Time
 }
 
-func (c *routeColumns) add(at int, r BGPRouteChange) {
-	c.at, c.neighbors, c.views = append(c.at, int32(at)), append(c.neighbors, r.NeighborID), append(c.views, r.View)
+func (c *routeColumns) add(r BGPRouteChange) {
+	c.neighbors, c.views = append(c.neighbors, r.NeighborID), append(c.views, r.View)
 	c.prefixes, c.pathIDs = append(c.prefixes, r.Prefix.String()), append(c.pathIDs, int64(r.PathID))
 	c.origins, c.nextHops, c.sinces = append(c.origins, int64(r.Origin)), append(c.nextHops, r.NextHop), append(c.sinces, r.Since)
 	path := make([]string, len(r.Path))
@@ -436,6 +421,32 @@ func (BGPRouters) Origins(ctx context.Context, s tenancy.Scope, take func(BGPOri
 		return take(BGPOriginated{parsed, uint32(origin)}) //nolint:gosec // it went in as uint32
 	})
 	return err
+}
+
+// OnMap returns the networks that the routers know, and who announces them, for a map that shows at most limit. If there
+// are more, it returns the watched networks with their parts.
+func (BGPRouters) OnMap(ctx context.Context, s tenancy.Scope, limit int) ([]BGPOriginated, error) {
+	// A router tells one network once for each neighbor and view. Whoever has more rows than that has more networks.
+	rows, err := s.Q.Query(ctx, `WITH known AS MATERIALIZED (SELECT prefix, origin FROM bgp_router_routes WHERE tenant_id = $1 AND origin <> 0 LIMIT $2 * 10 + 1),
+		  few AS (SELECT count(*) <= $2 * 10 AND count(DISTINCT (prefix, origin)) <= $2 AS yes FROM known)
+		SELECT prefix::text, origin FROM (
+		  SELECT prefix, origin FROM known WHERE (SELECT yes FROM few)
+		  UNION
+		  SELECT r.prefix, r.origin FROM bgp_visibility_monitors m JOIN bgp_router_routes r ON r.tenant_id = m.tenant_id AND r.prefix <<= m.prefix
+		   WHERE NOT (SELECT yes FROM few) AND m.tenant_id = $1 AND r.origin <> 0) shown
+		ORDER BY masklen(prefix), prefix, origin LIMIT $2`, s.Tenant.String(), limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (BGPOriginated, error) {
+		var prefix string
+		var origin int64
+		if err := row.Scan(&prefix, &origin); err != nil {
+			return BGPOriginated{}, err
+		}
+		parsed, err := netip.ParsePrefix(prefix)
+		return BGPOriginated{parsed, uint32(origin)}, err //nolint:gosec // it went in as uint32
+	})
 }
 
 // Count is how many routes are kept of a router.

@@ -6,26 +6,31 @@
 
 import type { BGPASPathEvent } from '../api/sdk.gen'
 import { useI18n } from '../i18n/useI18n'
-import { useTime } from '../time/useTime'
+import { DateTime } from '../time/DateTime'
 import { momentOf } from './routeLookup'
 
 const SLOT_MS = 900_000
 
-/** One bar for each quarter of an hour, as tall as there were changes in it. */
-export function RouteChangeStrip({ events, hours }: { events: BGPASPathEvent[]; hours: number }) {
-  const { t, locale } = useI18n()
-  const { timeZone } = useTime()
-  const end = Math.max(...events.map(momentOf))
+/** One bar for each quarter of an hour until a moment, as tall as there were changes in it. */
+export function RouteChangeStrip({
+  events,
+  hours,
+  until,
+}: {
+  events: BGPASPathEvent[]
+  hours: number
+  until: number
+}) {
+  const { t } = useI18n()
   const slots = Array.from({ length: hours * 4 }, () => ({ withdrawn: 0, other: 0 }))
   for (const event of events) {
-    const back = Math.floor((end - momentOf(event)) / SLOT_MS)
+    const back = Math.max(0, Math.floor((until - momentOf(event)) / SLOT_MS)) // two clocks may differ
     const slot = slots[slots.length - 1 - back]
     if (!slot) continue
     if (event.kind === 'withdrawal') slot.withdrawn++
     else slot.other++
   }
-  const most = Math.max(...slots.map((slot) => slot.withdrawn + slot.other))
-  const clock = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', timeZone })
+  const most = Math.max(1, ...slots.map((slot) => slot.withdrawn + slot.other))
   return (
     <figure className="flex flex-col gap-1" dir="ltr">
       <div
@@ -43,15 +48,15 @@ export function RouteChangeStrip({ events, hours }: { events: BGPASPathEvent[]; 
           </span>
         ))}
       </div>
-      <figcaption className="flex justify-between text-caption text-muted-foreground">
-        <span>{clock.format(end - hours * 3_600_000)}</span>
+      <figcaption className="flex flex-wrap justify-between gap-x-4 text-caption text-muted-foreground">
+        <DateTime value={until - hours * 3_600_000} />
         <span className="flex gap-4">
           <Key tone="bg-status-info">
             {t('route.change.announcement')} · {t('route.change.path_change')}
           </Key>
           <Key tone="bg-status-warning">{t('route.change.withdrawal')}</Key>
         </span>
-        <span>{clock.format(end)}</span>
+        <DateTime value={until} />
       </figcaption>
     </figure>
   )

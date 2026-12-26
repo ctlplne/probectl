@@ -174,6 +174,10 @@ func (s *writeFencedTenantStore) ReplacePhysicalAdjacencies(in PhysicalAdjacency
 	s.mutate(func() { s.next.ReplacePhysicalAdjacencies(in, at) })
 }
 
+func (s *writeFencedTenantStore) ReplaceRoutes(routes []RoutingInput, at time.Time) {
+	s.mutate(func() { s.next.ReplaceRoutes(routes, at) })
+}
+
 func (s *writeFencedTenantStore) IdentityConflicts() IdentityConflictSnapshot {
 	return s.next.IdentityConflicts()
 }

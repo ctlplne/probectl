@@ -196,6 +196,11 @@ describe('the own routers', () => {
     )
     expect(row).not.toHaveTextContent('AS64510')
     expect(screen.queryByRole('button', { name: /Actions for r-dc/ })).toBeNull()
+    expect(
+      screen.getByRole('button', {
+        name: 'Open BGP routing: 1, of your own routers heard',
+      }),
+    ).toHaveTextContent('observed')
   })
 
   test('are connected in three steps, and show up by themselves', async () => {
@@ -260,6 +265,20 @@ describe('the own routers', () => {
     expect(row).toHaveTextContent(
       /198\.51\.100\.0\/25.*AS64666.*Invalid.*r-dc.*AS64501 → AS64900 → AS64666.*Yes/,
     )
+  })
+
+  test('that do not say which route they use leave no empty column', async () => {
+    invalid = { items: [{ ...stolen, used: undefined }] }
+    open()
+    const list = await screen.findByRole('region', { name: /Routes against their signed origin/ })
+    const headers = within(list).getAllByRole('columnheader')
+    expect(headers.map((header) => header.textContent)).toEqual([
+      'Prefix',
+      'Announced by',
+      'Router',
+      'Path',
+      'Since',
+    ])
   })
 
   test('do not call a missing list of signed origins good news', async () => {
@@ -343,6 +362,20 @@ describe('the own routers', () => {
     expect(within(listed).getAllByRole('row')[1]).toHaveTextContent(
       /AS64510.*r-dc has a route.*Someone else announces it/,
     )
+    expect(
+      screen.getByRole('button', {
+        name: 'Open BGP routing: 1, still going on, newest first in the BGP tab',
+      }),
+    ).toBeInTheDocument()
+    const strip = within(answer)
+      .getByRole('img', { name: /^Changes per quarter/ })
+      .closest('figure')
+    const [from, until] = [...(strip?.querySelectorAll('time') ?? [])].map((time) =>
+      Date.parse(time.dateTime),
+    )
+    expect(until - from).toBe(24 * 3_600_000)
+    expect(Date.now() - until).toBeLessThan(60_000)
+
     const found = screen.getByRole('table', { name: 'BGP routing anomalies' })
     const [, going, over] = within(found).getAllByRole('row')
     expect(going).toHaveTextContent(/Possible hijack.*Still so/)

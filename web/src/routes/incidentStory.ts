@@ -82,7 +82,7 @@ export function storyOf(
     }))
     .find((each) => each.earlier && each.title && each.seconds <= LIKELY)
   return {
-    ...(what && !incident.title.includes(what) ? { what } : {}),
+    ...(what && !incident.title.includes(what) ? { what: asSentence(what) } : {}),
     state: open || state !== 'going' ? state : 'stopped',
     seconds: seconds(incident.started_at, open && state === 'going' ? now : incident.last_seen_at),
     also: [
@@ -90,6 +90,12 @@ export function storyOf(
     ].filter((title) => title !== incident.title),
     ...(before ? { change: { title: before.title, seconds: before.seconds } } : {}),
   }
+}
+
+/** A name such as r-dc keeps its small letters, also in the first place. */
+function asSentence(text: string): string {
+  const upper = /^\p{Ll}+[\s,]/u.test(text) ? text.charAt(0).toUpperCase() + text.slice(1) : text
+  return /[.!?…]$/.test(upper) ? upper : `${upper}.`
 }
 
 /** Somebody else's announcement that an incident is about, with who passed it on, the nearest first. */

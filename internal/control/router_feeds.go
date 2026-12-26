@@ -10,10 +10,8 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/netip"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -41,17 +39,16 @@ var errRouterElsewhere = errors.New("the router speaks through another connectio
 // RouterFeeds takes what the tenants' own routers say about their routes, keeps what they have now, and compares it
 // with the watched networks as it arrives.
 type RouterFeeds struct {
-	pool    *pgxpool.Pool
-	watch   *RouterWatch
-	publish bgp.Publisher // for the map of networks; nil leaves it out
-	log     *slog.Logger
-	now     func() time.Time
-	kept    int64
+	pool  *pgxpool.Pool
+	watch *RouterWatch
+	log   *slog.Logger
+	now   func() time.Time
+	kept  int64
 }
 
 // NewRouterFeeds builds the receiver of the routers' feeds.
-func NewRouterFeeds(pool *pgxpool.Pool, watch *RouterWatch, publish bgp.Publisher, log *slog.Logger) *RouterFeeds {
-	return &RouterFeeds{pool: pool, watch: watch, publish: publish, log: log, now: time.Now, kept: routerRoutesKept}
+func NewRouterFeeds(pool *pgxpool.Pool, watch *RouterWatch, log *slog.Logger) *RouterFeeds {
+	return &RouterFeeds{pool: pool, watch: watch, log: log, now: time.Now, kept: routerRoutesKept}
 }
 
 // routerFeed is the connection of one router.
@@ -159,10 +156,9 @@ func (f *routerFeed) inTenant(ctx context.Context, do func(context.Context, tena
 func (f *routerFeed) write(ctx context.Context) error {
 	said, unreadable := f.waiting, f.unreadable
 	f.waiting, f.weight, f.unreadable = nil, 0, 0
-	var fresh []bgp.Event
 	var told []toldIncident
 	err := f.inTenant(ctx, func(ctx context.Context, sc tenancy.Scope) error {
-		fresh, told = nil, nil
+		told = nil
 		now := f.now().UTC()
 		if err := f.connect(ctx, sc, now); err != nil {
 			return err
@@ -192,7 +188,6 @@ func (f *routerFeed) write(ctx context.Context) error {
 		if here, err := (store.BGPRouters{}).Heard(ctx, sc, f.router.ID, f.number, unreadable, b.leftOut, now); err != nil || !here {
 			return cmp.Or(err, errRouterElsewhere)
 		}
-		fresh = b.fresh
 		if b.touched {
 			told, err = watching.finish(ctx, sc, f.router, now)
 		}
@@ -202,7 +197,6 @@ func (f *routerFeed) write(ctx context.Context) error {
 		return err
 	}
 	f.watch.observe(ctx, f.tenant, told)
-	f.show(ctx, fresh)
 	return nil
 }
 
@@ -235,19 +229,6 @@ func (f *routerFeed) connect(ctx context.Context, sc tenancy.Scope, now time.Tim
 	return err
 }
 
-// show puts new routes on the map of networks. They are there for people to look at, so a full bus loses them.
-func (f *routerFeed) show(ctx context.Context, events []bgp.Event) {
-	if f.publish == nil {
-		return
-	}
-	for _, event := range events {
-		if err := bgp.PublishEvent(ctx, f.publish, event); err != nil {
-			f.log.Warn("a new route is missing on the map of networks", "tenant_id", f.tenant.String(), "router", f.router.Name, "error", err.Error())
-			return
-		}
-	}
-}
-
 // routerWriting is one transaction of a feed.
 type routerWriting struct {
 	feed     *routerFeed
@@ -257,7 +238,6 @@ type routerWriting struct {
 	changes  []store.BGPRouteChange
 	touched  bool // a watched network may have changed
 	leftOut  int64
-	fresh    []bgp.Event
 }
 
 func (b *routerWriting) take(ctx context.Context, s bgp.RouterStatement) error {
@@ -341,29 +321,9 @@ func (b *routerWriting) apply(ctx context.Context) error {
 	}
 	f, changes := b.feed, b.changes
 	b.changes = nil
-	fresh, more, err := (store.BGPRouters{}).Apply(ctx, b.sc, f.router.ID, f.number, changes)
-	if err != nil {
-		return err
-	}
+	more, err := (store.BGPRouters{}).Apply(ctx, b.sc, f.router.ID, f.number, changes)
 	f.routes += more
-	if f.publish == nil {
-		return nil
-	}
-	who := make(map[int32]bgp.RouterNeighbor, len(f.neighbors))
-	for n, id := range f.neighbors {
-		who[id] = n
-	}
-	for _, i := range fresh {
-		c := changes[i]
-		n := who[c.NeighborID]
-		if n.Itself() || len(c.Path) == 0 {
-			continue // the neighbor's own word is there, too
-		}
-		b.fresh = append(b.fresh, bgp.Event{TenantID: f.tenant.String(), EventType: "route_observation", Severity: "info", Prefix: c.Prefix.String(),
-			NewOriginASN: c.Origin, NewASPath: c.Path, RPKIStatus: "unknown", Collector: f.router.Name, PeerASN: n.ASN, PeerAddress: n.Address.String(),
-			Message: fmt.Sprintf("%s has a route to %s from AS%d", f.router.Name, c.Prefix, c.Origin), DetectedAtUnixNano: b.now.UnixNano()})
-	}
-	return nil
+	return err
 }
 
 // clock takes the time that a router names if it can be true.
@@ -412,13 +372,4 @@ func asPathText(path []uint32) string {
 		parts[i] = "AS" + strconv.FormatUint(uint64(asn), 10)
 	}
 	return strings.Join(parts, " ")
-}
-
-func sortedNetworks(asns map[uint32]bool) []uint32 {
-	out := make([]uint32, 0, len(asns))
-	for asn := range asns {
-		out = append(out, asn)
-	}
-	slices.Sort(out)
-	return out
 }

@@ -83,7 +83,7 @@ probectl does none of this for you. It never changes a route.
 
 ## Find routes that break their signed origin
 
-**Your routers** also lists every route that breaks a signed origin, with the router that has it and whether the router uses it. It needs the list of signed origins: turn on **Signed route origins** there, or give the server a file from your own validator (`PROBECTL_FLOW_ENRICH_RPKI_FILE`, in [Configuration](configuration.md)). On the command line:
+**Your routers** also lists every route that breaks a signed origin, with the router that has it and whether the router uses it. It needs the list of signed origins: turn on **Signed route origins** there, or give the server a file from your own validator (`PROBECTL_FLOW_ENRICH_RPKI_FILE`, in [Configuration](configuration.md)). The server reads that file again when it changes. On the command line:
 
 ```sh
 probectl bgp routes --query rpki=invalid
@@ -96,6 +96,7 @@ probectl bgp routes --query network=198.51.100.0/24
 - **The [tenant](glossary.md#tenant) comes from the agent's certificate**, never from what the router says ([`route_feed.go`](../internal/agenttransport/route_feed.go)). The identity is checked again with every piece, so a revoked agent loses its feed at once.
 - **What a router says is untrusted.** One message has at most 1 MiB. One agent takes four routers, and one server 64 of a tenant. A message that cannot be read is counted and shown.
 - **A million routes of each router are kept**, in the tenant's part of the database. Routes to the prefixes you watch are always kept. Older ways are in [AS-path history](bgp-as-path-history.md).
+- **The [Topology](topology.md) map shows the networks that your routers know**, and who announces each. A stranger's announcement is there within half a minute, and leaves it when it is over. A router with the table of the whole internet would fill the map, so with more than 1,000 networks only the ones you watch are on it.
 - **Nothing is lost when a connection ends.** The router tells its whole table to the next one, and the routes from before stay until they are confirmed or gone. When you update the server, routers come back by themselves within half a minute.
 
 A router that is a device of its own cannot run an agent. For one that speaks BMP over [TLS](glossary.md#tls) (Transport Layer Security), or behind a proxy for it, there is the BMP listener: see [Deploying BGP monitoring](bgp-deploy.md#part-2-your-own-routers-through-the-bmp-listener). BIRD speaks BMP only if it was built with it, and the package of Debian 13 was not.

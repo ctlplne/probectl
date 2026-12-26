@@ -530,6 +530,8 @@ export const es: Catalog = {
   'route.state.parts': 'Anunciado por partes',
   'route.seenBy.hint': 'Cuenta las redes que comparten su tabla completa.',
   'route.paths.more': 'y {count} más',
+  'planes.stat.bgp.goingOn': 'en curso, lo más reciente primero en la pestaña BGP',
+  'planes.stat.bgp.routers': 'de sus propios routers en escucha',
   'planes.stat.bgp.followed': 'prefijos seguidos en tablas públicas de rutas',
   'route.unmeasured':
     'La tabla pública tuvo un hueco, así que ahora no se sabe nada. La próxima tabla completa llega en menos de dos horas.',

@@ -203,10 +203,12 @@
   gap: var(--space-2);
 }
 
+/* Many columns shrink until they fit. A few keep their size, or a map of two would be all letters. */
 @media (min-width: 64rem) {
   .graphWrap > svg {
-    width: 100%;
+    max-width: 100%;
     height: auto;
+    margin-inline: auto;
   }
 }
 

@@ -57,11 +57,11 @@ Four terms recur below. A **siloed** or **hybrid** tenant keeps its data in its 
 
 **Who this affects:** you watch prefixes, or a script of yours reads routing signals, or the history of AS paths.
 
-**What changed:** when nobody else announces your network any more, the [incident](glossary.md#incident) says so, and it closes by itself like every other one. The signal for that has the kind `bgp.over`. `GET /v1/bgp/events` does not list it as an event of its own: each event has `lasting` and `over_at` instead. The history of AS paths leaves out a record that it cannot confirm any more, and counts it in `withheld`. It used to refuse the whole answer with 404. Your own [BGP](glossary.md#bgp) routers can now tell their routes to an agent beside them, and then you hear of a hijack within seconds: see [Your own BGP routers](bgp-own-routers.md). Changed routes of one place are one incident, "Several routes from probe-a changed", and no longer one for each destination.
+**What changed:** when nobody else announces your network any more, the [incident](glossary.md#incident) says so, and it closes by itself like every other one. The signal for that has the kind `bgp.over`. `GET /v1/bgp/events` does not list it as an event of its own: each event has `lasting` and `over_at` instead. The history of AS paths leaves out a record that it cannot confirm any more, and counts it in `withheld`. It used to refuse the whole answer with 404. Your own [BGP](glossary.md#bgp) routers can now tell their routes to an agent beside them, and then you hear of a hijack within seconds: see [Your own BGP routers](bgp-own-routers.md). Changed routes of one place are one incident, "Several routes from probe-a changed", and no longer one for each destination. The export of your own [RPKI](glossary.md#rpki) validator (`PROBECTL_FLOW_ENRICH_RPKI_FILE`) is read again when it changes. Until now the server read it at its start only, and two hours later nothing was compared any more.
 
 **Before the upgrade:** if a script counts routing signals, let it leave out `bgp.over`. If it waits for a 404 of the path history, let it read `withheld`.
 
-**After the upgrade:** update the server before the agents. An agent with `--routes` needs a server from v0.7.16 on.
+**After the upgrade:** update the server before the agents. An agent with `--routes` needs a server from v0.7.16 on. If a timer of yours restarts the server so that it reads a new validator export, remove it.
 
 ### 0.7.16: only a new connection counts as a call
 

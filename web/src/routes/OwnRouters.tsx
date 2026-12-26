@@ -369,14 +369,18 @@ function RouteTable({ caption, routes }: { caption: string; routes: BGPRoute[] }
           header: t('routers.routes.column.since'),
           render: (route) => <DateTime value={route.since} />,
         },
-        {
-          key: 'used',
-          header: t('routers.routes.column.used'),
-          render: (route) =>
-            route.used === undefined
-              ? '—'
-              : t(route.used ? 'routers.routes.yes' : 'routers.routes.no'),
-        },
+        ...(routes.some((route) => route.used !== undefined) // some routers do not say which one they use
+          ? [
+              {
+                key: 'used',
+                header: t('routers.routes.column.used'),
+                render: (route: BGPRoute) =>
+                  route.used === undefined
+                    ? '—'
+                    : t(route.used ? 'routers.routes.yes' : 'routers.routes.no'),
+              },
+            ]
+          : []),
       ]}
     />
   )

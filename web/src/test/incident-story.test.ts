@@ -160,6 +160,13 @@ describe('the story of an incident', () => {
     expect(readableTarget(office)).toBe('')
   })
 
+  test('writes a sentence, and leaves the name of a router alone', () => {
+    const says = (summary: string) =>
+      storyOf(incident([{ ...alert('firing', 0), summary }]), [], now).what
+    expect(says('connection refused')).toBe('Connection refused.')
+    expect(says('r-dc hears it from AS64501.')).toBe('r-dc hears it from AS64501.')
+  })
+
   // Two offices watch one page. That one of them reaches it again does not end it for the other.
   test('goes on while one of two agents still sees it fail', () => {
     const seen = (state: string, minute: number, agent: string) => ({

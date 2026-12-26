@@ -303,7 +303,7 @@ function RouteAnswer({
                   />
                 </div>
               ) : null}
-              <Changes events={moved} called={called} />
+              <Changes events={moved} until={changes.dataUpdatedAt} called={called} />
             </>
           )}
           {item.latest ? (
@@ -501,9 +501,11 @@ const SHOWN = 20
 
 function Changes({
   events,
+  until,
   called,
 }: {
   events: BGPASPathEvent[]
+  until: number
   called: (asn: number) => string
 }) {
   const { t } = useI18n()
@@ -518,7 +520,7 @@ function Changes({
   return (
     <div className="flex flex-col gap-3">
       <h4 className="font-semibold">{t('route.changes.title')}</h4>
-      <RouteChangeStrip events={events} hours={HOURS} />
+      <RouteChangeStrip events={events} hours={HOURS} until={until} />
       <Table
         caption={t('route.changes.title')}
         rows={events.slice(0, SHOWN)}

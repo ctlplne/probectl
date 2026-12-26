@@ -26,6 +26,7 @@ import {
   type Column,
 } from '../components'
 import { useEndpoints, type EndpointView } from '../api/endpoints'
+import { useRouters } from '../api/routers'
 import { useWatchedPrefixes } from '../api/watchedPrefixes'
 import { useAuth } from '../auth/useAuth'
 import {
@@ -120,6 +121,26 @@ function nodesOf(nodes: TopoNode[], kind: string): TopoNode[] {
   return nodes.filter((n) => n.kind === kind)
 }
 
+/** The one thing about routing that matters most now: trouble that goes on, then what routing is known from. */
+function routingNews(known: {
+  events: BgpEvent[]
+  routes: number // on the map of networks
+  routers: number // of the tenant, that tell their routes
+  followed: number // prefixes in the public tables
+}): { count: number; says: MessageKey; trouble: boolean } {
+  const goingOn = known.events.filter((event) => event.lasting && !event.over_at).length
+  if (goingOn > 0) return { count: goingOn, says: 'planes.stat.bgp.goingOn', trouble: true }
+  if (known.routes > 0)
+    return { count: known.routes, says: 'planes.stat.bgp.detail', trouble: false }
+  if (known.routers > 0)
+    return { count: known.routers, says: 'planes.stat.bgp.routers', trouble: false }
+  if (known.events.length > 0)
+    return { count: known.events.length, says: 'planes.stat.bgp.anomalies', trouble: true }
+  if (known.followed > 0)
+    return { count: known.followed, says: 'planes.stat.bgp.followed', trouble: false }
+  return { count: 0, says: 'planes.stat.bgp.detail', trouble: false }
+}
+
 function toneForCount(n: number) {
   return n > 0 ? 'success' : 'warning'
 }
@@ -137,6 +158,7 @@ export function PlanesPage() {
   const active: PlaneID = isPlaneID(plane) ? plane : 'bgp'
   const topology = useTopology()
   const watched = useWatchedPrefixes(tenant.id) // api-error-covered: watched — the BGP tab says that the prefixes did not load
+  const routers = useRouters(tenant.id) // api-error-covered: routers — the BGP tab says that the routers did not load
   const bgpEvents = useBgpEvents(50)
   const endpoints = useEndpoints()
   const topTalkers = useFlowTop('src', '1h', 10)
@@ -169,12 +191,12 @@ export function PlanesPage() {
     b.ts.localeCompare(a.ts),
   )[0]
   const impairedEndpoints = endpointItems.filter((e) => e.slow).length
-  // A source can report a hijack before any route of it is on the map.
-  const routingAnomalies = bgpEvents.data?.items.length ?? 0
-  const onlyAnomalies = routingEdges.length === 0 && routingAnomalies > 0
-  // Without routers of your own, the public tables are what routing is known from.
-  const followed = (watched.data?.items ?? []).filter((item) => item.latest).length
-  const onlyPublic = routingEdges.length === 0 && !onlyAnomalies && followed > 0
+  const routing = routingNews({
+    events: bgpEvents.data?.items ?? [],
+    routes: routingEdges.length,
+    routers: (routers.data?.items ?? []).filter((router) => router.connected_at).length,
+    followed: (watched.data?.items ?? []).filter((item) => item.latest).length,
+  })
   const requestConfigComparison = useCallback(
     (currentID: string, previousID: string) => {
       const next = new URLSearchParams(params)
@@ -230,19 +252,15 @@ export function PlanesPage() {
         <div className={styles.overview} data-plane-overview>
           <PlaneStat
             title={t('planes.stat.bgp.title')}
-            value={routingEdges.length || routingAnomalies || followed}
-            detail={
-              onlyAnomalies
-                ? t('planes.stat.bgp.anomalies')
-                : onlyPublic
-                  ? t('planes.stat.bgp.followed')
-                  : t('planes.stat.bgp.detail', {
-                      prefixes: compact(prefixNodes.length, locale),
-                      ases: compact(asNodes.length, locale),
-                    })
+            value={routing.count}
+            detail={t(routing.says, {
+              prefixes: compact(prefixNodes.length, locale),
+              ases: compact(asNodes.length, locale),
+            })}
+            tone={routing.trouble ? 'warning' : toneForCount(routing.count)}
+            loading={
+              topology.isLoading || bgpEvents.isLoading || watched.isLoading || routers.isLoading
             }
-            tone={onlyAnomalies ? 'warning' : toneForCount(routingEdges.length || followed)}
-            loading={topology.isLoading || bgpEvents.isLoading || watched.isLoading}
             onOpen={() => setActive('bgp')}
             locale={locale}
           />

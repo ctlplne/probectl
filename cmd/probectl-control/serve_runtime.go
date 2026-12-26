@@ -246,6 +246,7 @@ func (rt *serveRuntime) configureFlowEnrichment() error {
 	rt.flowEnricher = async
 	rt.ipEnricher = en
 	rt.g.Go(func() error { return async.Run(rt.gctx) })
+	rt.g.Go(func() error { return control.FollowRPKIFile(rt.gctx, time.Minute, en, rt.cfg, rt.log) })
 	if ok {
 		rt.log.Info("open-data enrichment enabled", "mode", "async")
 	}
@@ -529,6 +530,7 @@ func (rt *serveRuntime) l7IngestStrip() *control.L7IngestStrip {
 }
 
 func (rt *serveRuntime) startTopologyConsumer() {
+	rt.g.Go(func() error { return control.NewRouterMap(rt.db.Pool(), rt.topoStore, rt.log).Run(rt.gctx) })
 	rt.g.Go(func() error {
 		return superviseBusLaneRestart(rt.gctx, "topology-consumer", rt.log, func(ctx context.Context, snap busLaneSnapshot) error {
 			return control.NewTopologyConsumer(rt.resultBus, rt.topoStore, rt.log).

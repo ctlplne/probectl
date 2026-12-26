@@ -523,6 +523,8 @@ const en = {
   'route.state.parts': 'Announced in parts',
   'route.seenBy.hint': 'Counts the networks that share their full table.',
   'route.paths.more': 'and {count} more',
+  'planes.stat.bgp.goingOn': 'still going on, newest first in the BGP tab',
+  'planes.stat.bgp.routers': 'of your own routers heard',
   'planes.stat.bgp.followed': 'prefixes followed in public route tables',
   'route.unmeasured':
     'The public table had a gap, so nothing is known right now. The next full table comes within two hours.',

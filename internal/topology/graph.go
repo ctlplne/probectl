@@ -35,7 +35,10 @@ type Graph struct {
 	// edge records themselves remain for historical SnapshotAt queries.
 	physicalSources map[physicalSource]physicalSourceState
 	physicalOwners  map[string]map[physicalSource]struct{}
-	physicalRetired map[string]time.Time
+	// routes are the edges of the last ReplaceRoutes.
+	routes map[string]struct{}
+	// retired says when the source of an edge left it out.
+	retired map[string]time.Time
 	// physicalRemoteOnly marks nodes whose only evidence is being the remote
 	// end of an authoritative LLDP/CDP snapshot. Latest() shows such a node
 	// only while a current edge still names it, so a neighbor the device
@@ -115,7 +118,7 @@ func NewGraphWithBounds(tenant string, b Bounds) *Graph {
 		identityClaims:     map[string]*identityClaimSet{},
 		physicalSources:    map[physicalSource]physicalSourceState{},
 		physicalOwners:     map[string]map[physicalSource]struct{}{},
-		physicalRetired:    map[string]time.Time{},
+		retired:            map[string]time.Time{},
 		physicalRemoteOnly: map[string]struct{}{},
 		ways:               map[step]*way{},
 		now:                time.Now,
@@ -235,9 +238,7 @@ func (g *Graph) upsertEdgeLocked(e Edge, at time.Time) {
 		}
 		g.edges[e.ID] = &e
 		g.recent = append(g.recent, Edge{ID: e.ID, From: e.From, To: e.To, Kind: e.Kind})
-		if e.Kind == EdgePhysical {
-			delete(g.physicalRetired, e.ID)
-		}
+		delete(g.retired, e.ID)
 		return
 	}
 	if at.Before(cur.FirstSeen) {
@@ -252,10 +253,8 @@ func (g *Graph) upsertEdgeLocked(e Edge, at time.Time) {
 	for k, v := range e.Attributes {
 		cur.Attributes[k] = v
 	}
-	if e.Kind == EdgePhysical {
-		if retiredAt, retired := g.physicalRetired[e.ID]; retired && !at.Before(retiredAt) {
-			delete(g.physicalRetired, e.ID)
-		}
+	if retiredAt, retired := g.retired[e.ID]; retired && !at.Before(retiredAt) {
+		delete(g.retired, e.ID)
 	}
 }
 
@@ -281,7 +280,7 @@ func (g *Graph) SnapshotAt(at time.Time) Snapshot {
 }
 
 // Latest returns the current graph, timestamped with the most recent
-// observation. Historical physical edges retired by authoritative source
+// observation. Historical edges retired by authoritative source
 // snapshots remain in SnapshotAt but are excluded here.
 func (g *Graph) Latest() Snapshot {
 	g.mu.RLock()
@@ -294,10 +293,8 @@ func (g *Graph) Latest() Snapshot {
 	fresh := func(lastSeen time.Time) bool { return cutoff.IsZero() || !lastSeen.Before(cutoff) }
 	named := map[string]bool{}
 	for id, e := range g.edges {
-		if e.Kind == EdgePhysical {
-			if _, retired := g.physicalRetired[id]; retired {
-				continue
-			}
+		if _, retired := g.retired[id]; retired {
+			continue
 		}
 		if !fresh(e.LastSeen) {
 			continue
@@ -311,6 +308,9 @@ func (g *Graph) Latest() Snapshot {
 		}
 		if _, remoteOnly := g.physicalRemoteOnly[id]; remoteOnly && !named[id] {
 			continue // DPR-300: no current adjacency evidences this neighbor any more
+		}
+		if (n.Kind == NodeAS || n.Kind == NodePrefix) && !named[id] {
+			continue // nobody has a route to it any more
 		}
 		s.Nodes = append(s.Nodes, *n)
 		if n.LastSeen.After(s.At) {
@@ -486,7 +486,8 @@ func (g *Graph) PruneBefore(cutoff time.Time) (nodesDeleted, edgesDeleted int) {
 
 func (g *Graph) deleteEdgeLocked(id string) {
 	delete(g.edges, id)
-	delete(g.physicalRetired, id)
+	delete(g.retired, id)
+	delete(g.routes, id)
 	delete(g.physicalOwners, id)
 	for source, state := range g.physicalSources {
 		delete(state.edgeIDs, id)

@@ -93,7 +93,7 @@ func TestWhatTheOwnRouterHearsRaisesAnAlarm(t *testing.T) {
 	router := &recordedRouter{t: t, said: recording, clock: time.Unix(1798262616, 0).UTC(), tenant: owner, agent: gouuid.NewString()}
 	watch := NewRouterWatch(f.pool, func() opendata.RPKISnapshot { return opendata.RPKISnapshot{} }, 10*time.Minute, nil, log)
 	watch.now = func() time.Time { return router.clock }
-	router.feeds = NewRouterFeeds(f.pool, watch, nil, log)
+	router.feeds = NewRouterFeeds(f.pool, watch, log)
 	router.feeds.now = watch.now
 
 	save := func(tenant, prefix string, origins ...uint32) (saved store.BGPVisibilityMonitor) {
@@ -345,9 +345,9 @@ func TestOlderRoutersRaiseTheSameAlarms(t *testing.T) {
 		after                                      []string // the session with the first provider goes, and comes back
 	}{
 		{"8.4.4", 1204, 1396, 1515, 1591, 1731, 2201, "01d8a29a65b1 hears it from AS64501 (10.0.1.2), by way of AS64501 AS64900 AS64666.",
-			"It was AS64501 AS64900 AS64810, or AS64502 AS64900 AS64810, and is AS64501 AS64777 AS64900 AS64810, or AS64502 AS64900 AS64810 now.",
-			[]string{"It was AS64501 AS64777 AS64900 AS64810, or AS64502 AS64900 AS64810, and is AS64502 AS64900 AS64810 now.",
-				"It was AS64502 AS64900 AS64810, and is AS64501 AS64777 AS64900 AS64810, or AS64502 AS64900 AS64810 now."}},
+			"It was AS64501 AS64900 AS64810, and is AS64501 AS64777 AS64900 AS64810 now. AS64502 AS64900 AS64810 is still there.",
+			[]string{"AS64501 AS64777 AS64900 AS64810 is gone, and AS64502 AS64900 AS64810 is left.",
+				"AS64501 AS64777 AS64900 AS64810 is new, beside AS64502 AS64900 AS64810."}},
 		{"10.3", 1825, 2133, 2367, 2519, 2589, 3069, "881fe7bcbba7 hears it from AS64501 (10.0.1.2), by way of AS64501 AS64900 AS64666, and sends its own traffic there.",
 			"It was AS64501 AS64900 AS64810, and is AS64502 AS64900 AS64810 now.", nil}, // it used the second one already
 	} {
@@ -359,7 +359,7 @@ func TestOlderRoutersRaiseTheSameAlarms(t *testing.T) {
 		router := &recordedRouter{t: t, said: recording, clock: time.Unix(1798287600, 0).UTC(), tenant: tenant, agent: gouuid.NewString()}
 		watch := NewRouterWatch(f.pool, func() opendata.RPKISnapshot { return opendata.RPKISnapshot{} }, 10*time.Minute, nil, log)
 		watch.now = func() time.Time { return router.clock }
-		router.feeds = NewRouterFeeds(f.pool, watch, nil, log)
+		router.feeds = NewRouterFeeds(f.pool, watch, log)
 		router.feeds.now = watch.now
 		f.in(tenant, func(ctx context.Context, sc tenancy.Scope) error {
 			for prefix, origin := range map[string]uint32{"198.51.100.0/24": 64510, "198.18.10.0/24": 64810} {
@@ -480,7 +480,7 @@ func TestTheOwnRoutersAnswerOverTheAPI(t *testing.T) {
 	}
 
 	agent := gouuid.NewString()
-	router := &recordedRouter{t: t, said: recording, tenant: owner, agent: agent, feeds: NewRouterFeeds(f.pool, f.server.RouterWatch(), nil, slog.New(slog.DiscardHandler)),
+	router := &recordedRouter{t: t, said: recording, tenant: owner, agent: agent, feeds: NewRouterFeeds(f.pool, f.server.RouterWatch(), slog.New(slog.DiscardHandler)),
 		clock: time.Unix(1798262623, 0).UTC()}
 	router.feeds.now = func() time.Time { return router.clock }
 	f.server.RouterWatch().now = router.feeds.now

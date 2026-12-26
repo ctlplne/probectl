@@ -52,7 +52,7 @@ func (g *Graph) ReplacePhysicalAdjacencies(snapshot PhysicalAdjacencySnapshot, a
 			g.physicalOwners[edgeID] = map[physicalSource]struct{}{}
 		}
 		g.physicalOwners[edgeID][source] = struct{}{}
-		delete(g.physicalRetired, edgeID)
+		delete(g.retired, edgeID)
 	}
 	for edgeID := range previous.edgeIDs {
 		if _, stillPresent := desired[edgeID]; stillPresent {
@@ -61,7 +61,7 @@ func (g *Graph) ReplacePhysicalAdjacencies(snapshot PhysicalAdjacencySnapshot, a
 		delete(g.physicalOwners[edgeID], source)
 		if len(g.physicalOwners[edgeID]) == 0 {
 			delete(g.physicalOwners, edgeID)
-			g.physicalRetired[edgeID] = at
+			g.retired[edgeID] = at
 		}
 	}
 

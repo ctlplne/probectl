@@ -257,12 +257,37 @@ func physicalAdjacencyElements(in PhysicalAdjacencyInput) (Node, Node, Edge, boo
 
 // ObserveRouting folds a BGP routing observation (origin AS → prefix) into the graph.
 func (g *Graph) ObserveRouting(in RoutingInput, at time.Time) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.observeRoutingLocked(in, at)
+}
+
+// ReplaceRoutes puts the routes that the tenant's own routers have now in the place of the ones they had before. A
+// route that is gone leaves Latest, and SnapshotAt keeps it for its time.
+func (g *Graph) ReplaceRoutes(routes []RoutingInput, at time.Time) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	before := g.routes
+	g.routes = make(map[string]struct{}, len(routes))
+	for _, in := range routes {
+		if id := g.observeRoutingLocked(in, at); id != "" {
+			g.routes[id] = struct{}{}
+			delete(before, id)
+		}
+	}
+	for id := range before {
+		g.retired[id] = at
+	}
+}
+
+// observeRoutingLocked returns the edge of the route, or nothing for a route without an origin.
+func (g *Graph) observeRoutingLocked(in RoutingInput, at time.Time) string {
 	if in.Prefix == "" || in.OriginASN == 0 {
-		return
+		return ""
 	}
 	as, pfx := asID(in.OriginASN), prefixID(in.Prefix)
-	g.UpsertNode(Node{ID: as, Kind: NodeAS, Label: "AS" + strconv.FormatUint(uint64(in.OriginASN), 10)}, at)
-	g.UpsertNode(Node{ID: pfx, Kind: NodePrefix, Label: in.Prefix}, at)
+	g.upsertNodeLocked(Node{ID: as, Kind: NodeAS, Label: "AS" + strconv.FormatUint(uint64(in.OriginASN), 10)}, at)
+	g.upsertNodeLocked(Node{ID: pfx, Kind: NodePrefix, Label: in.Prefix}, at)
 	attrs := map[string]string{}
 	if in.EventType != "" {
 		attrs["probectl.bgp.event_type"] = in.EventType
@@ -270,7 +295,9 @@ func (g *Graph) ObserveRouting(in RoutingInput, at time.Time) {
 	if in.PeerASN != 0 {
 		attrs["probectl.bgp.peer_asn"] = strconv.FormatUint(uint64(in.PeerASN), 10)
 	}
-	g.UpsertEdge(Edge{From: as, To: pfx, Kind: EdgeRouting, Attributes: attrs}, at)
+	edge := Edge{ID: EdgeID(as, EdgeRouting, pfx), From: as, To: pfx, Kind: EdgeRouting, Attributes: attrs}
+	g.upsertEdgeLocked(edge, at)
+	return edge.ID
 }
 
 func firstNonEmpty(s []string) string {

@@ -491,6 +491,8 @@ export const ar: Partial<Catalog> = {
   'route.state.parts': 'معلَنة على أجزاء',
   'route.seenBy.hint': 'تُحسب الشبكات التي تشارك جدولها الكامل.',
   'route.paths.more': 'و{count} أخرى',
+  'planes.stat.bgp.goingOn': 'ما زال مستمراً، الأحدث أولاً في تبويب BGP',
+  'planes.stat.bgp.routers': 'من أجهزة التوجيه لديك مسموعة',
   'planes.stat.bgp.followed': 'بادئات متابَعة في جداول الطرق العامة',
   'route.unmeasured':
     'كانت في الجدول العام فجوة، فلا يُعرف شيء الآن. يصل الجدول الكامل التالي خلال ساعتين.',
