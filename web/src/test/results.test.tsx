@@ -701,7 +701,7 @@ describe('synthetic result views (S-FE5)', () => {
                   usual_high_ms: 120.4,
                 }
           return jsonResponse({ items: [{ ...http, health }] })
-        }) as unknown as typeof fetch,
+        }),
       )
       renderApp('/targets')
       const table = await screen.findByRole('table', { name: 'Synthetic tests' })

@@ -43,7 +43,8 @@ func TestEnsureDefaultRulesSeedsOnlyTheScopedTenantAndKeepsOperatorRules(t *test
 			Type: alert.Threshold, Comparison: alert.EQ, Threshold: 0, Severity: alert.SeverityInfo})
 		return err
 	})
-	for round, want := range []int{3, 0} {
+	added := len(alert.DefaultRules()) - 1 // all but the one whose name the operator uses
+	for round, want := range []int{added, 0} {
 		inTenant(t.Context(), t, pool, own, func(ctx context.Context, sc tenancy.Scope) error {
 			created, err := (AlertRules{}).EnsureDefaultRules(ctx, sc)
 			if err == nil && created != want {
@@ -61,8 +62,8 @@ func TestEnsureDefaultRulesSeedsOnlyTheScopedTenantAndKeepsOperatorRules(t *test
 		for _, r := range rules {
 			byName[r.Name] = r
 		}
-		if len(rules) != 4 {
-			t.Fatalf("tenant has %d rules, want the operator's plus three defaults", len(rules))
+		if len(rules) != 1+added {
+			t.Fatalf("tenant has %d rules, want the operator's plus %d defaults", len(rules), added)
 		}
 		if r := byName["Test failing"]; r.Enabled || r.Comparison != alert.EQ || r.Severity != alert.SeverityInfo {
 			t.Fatalf("seeding overwrote the operator's rule: %+v", r)

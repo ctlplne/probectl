@@ -77,7 +77,7 @@ func TestAQuestionAboutTheStateOfThingsStaysInItsTenant(t *testing.T) {
 	}
 	fails := " (it answered with status 404, expected was 200-399)."
 	if got, want := ask(owner, "What is wrong right now?"),
-		`The only test fails: "Checkout"`+fails+` 1 incident is open: "Checkout cannot be reached". The only agent is online.`; got != want {
+		`1 incident is open: "Checkout cannot be reached". The only test fails: "Checkout"`+fails+` The only agent is online.`; got != want {
 		t.Errorf("the owner is told %s\nwant %s", got, want)
 	}
 	// The neighbor may not read incidents or agents, so the answer does not speak of them.
