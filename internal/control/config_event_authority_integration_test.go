@@ -52,13 +52,18 @@ func TestConfigChangeEvidenceRechecksOriginalsCurrentContextAndCredential(t *tes
 	}
 	socket := httptest.NewTLSServer(f.server.Handler())
 	t.Cleanup(socket.Close)
-	read := func(tenant string, ask bool) (int, string) {
+	const (
+		timeline = ""
+		listed   = "What changed?"                         // answered by the list of the changes, without a model
+		analyzed = "What caused the trouble with routing?" // answered by the model, which is where the controls below strike
+	)
+	read := func(tenant, question string) (int, string) {
 		t.Helper()
 		method, route := http.MethodGet, "/v1/changes"
 		body := []byte{}
-		if ask {
+		if question != timeline {
 			method, route = http.MethodPost, "/v1/ai/ask"
-			body = []byte(`{"question":"What changed?","subject":{"type":"change"}}`)
+			body = []byte(`{"question":"` + question + `","subject":{"type":"change"}}`)
 		}
 		request, err := http.NewRequestWithContext(t.Context(), method, socket.URL+route, bytes.NewReader(body))
 		if err != nil {
@@ -101,13 +106,15 @@ func TestConfigChangeEvidenceRechecksOriginalsCurrentContextAndCredential(t *tes
 		})
 	}
 	for _, tenant := range f.tenants {
-		code, body := read(tenant, false)
+		code, body := read(tenant, timeline)
 		var response struct{ Items []json.RawMessage }
 		if err := json.Unmarshal([]byte(body), &response); err != nil || code != http.StatusOK || len(response.Items) != 1 || !strings.Contains(body, originals[tenant]) || strings.Contains(body, "hostname private") {
 			t.Fatal("owned config timeline lost original identity or included content", code, body, err)
 		}
-		if code, body := read(tenant, true); code != http.StatusOK {
-			t.Fatal("owned config evidence could not reach stateless RCA", code, body)
+		for _, question := range []string{listed, analyzed} {
+			if code, body := read(tenant, question); code != http.StatusOK || !strings.Contains(body, originals[tenant]) {
+				t.Fatal("owned config evidence could not reach stateless RCA", question, code, body)
+			}
 		}
 	}
 	seedInterfaceRoleMCPConsent(f)
@@ -131,7 +138,7 @@ func TestConfigChangeEvidenceRechecksOriginalsCurrentContextAndCredential(t *tes
 			return err
 		})
 	}
-	if code, body := read(a, true); code == http.StatusOK || strings.Contains(body, originals[a]) {
+	if code, body := read(a, analyzed); code == http.StatusOK || strings.Contains(body, originals[a]) {
 		t.Fatal("late context grant withdrawal published config evidence", code, body)
 	}
 	if !mutated {
@@ -147,11 +154,11 @@ func TestConfigChangeEvidenceRechecksOriginalsCurrentContextAndCredential(t *tes
 			return err
 		})
 	}
-	if code, body := read(a, true); code == http.StatusOK || strings.Contains(body, originals[a]) {
+	if code, body := read(a, analyzed); code == http.StatusOK || strings.Contains(body, originals[a]) {
 		t.Fatal("late erased original was published as current config evidence", code, body)
 	}
 	model.after = nil
-	if code, body := read(b, true); code != http.StatusOK {
+	if code, body := read(b, analyzed); code != http.StatusOK {
 		t.Fatal("source refusal damaged sibling evidence", code, body)
 	}
 	model.after = func() {
@@ -160,7 +167,7 @@ func TestConfigChangeEvidenceRechecksOriginalsCurrentContextAndCredential(t *tes
 			return err
 		})
 	}
-	if code, body := read(b, true); code == http.StatusOK || strings.Contains(body, originals[b]) {
+	if code, body := read(b, analyzed); code == http.StatusOK || strings.Contains(body, originals[b]) {
 		t.Fatal("late original credential revocation published config evidence", code, body)
 	}
 	model.after = nil

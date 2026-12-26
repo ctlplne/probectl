@@ -65,7 +65,7 @@ func TestChannelsNamedOnceServeRulesAndHearAboutIncidents(t *testing.T) {
 	owner, other := f.tenants[0], f.tenants[1]
 	for _, tenant := range f.tenants {
 		f.in(tenant, func(ctx context.Context, sc tenancy.Scope) error {
-			for _, permission := range []string{permAlertRead, permAlertWrite} {
+			for _, permission := range []string{permAlertRead, permAlertWrite, permIncidentRead} {
 				if err := (store.Roles{}).AddPermission(ctx, sc, f.roles[tenant], permission); err != nil {
 					return err
 				}

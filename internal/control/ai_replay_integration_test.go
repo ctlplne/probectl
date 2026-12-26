@@ -21,6 +21,7 @@ import (
 
 	"github.com/ctlplne/probectl/internal/apierror"
 	"github.com/ctlplne/probectl/internal/auth"
+	"github.com/ctlplne/probectl/internal/config"
 	"github.com/ctlplne/probectl/internal/tenancy"
 	"github.com/ctlplne/probectl/internal/usage"
 )
@@ -123,7 +124,7 @@ func TestRepeatedAIQuestionReturnsTheFirstAnswerAndCountsOnce(t *testing.T) {
 func TestAIQuestionKeyIsHeldAndFollowsTheAskersRights(t *testing.T) {
 	_, db := setupAPI(t)
 	tenant := freshTenant(t, db, "ai-key")
-	s := &Server{pool: db.Pool(), log: quietLog(), routeAudit: func(*http.Request, string, string, map[string]any) error { return nil }}
+	s := &Server{pool: db.Pool(), log: quietLog(), cfg: &config.Config{}, routeAudit: func(*http.Request, string, string, map[string]any) error { return nil }}
 	r := httptest.NewRequest(http.MethodPost, "/v1/ai/ask", nil)
 	r.Header.Set("Idempotency-Key", "k")
 	q := askRequest{Question: "why?"}

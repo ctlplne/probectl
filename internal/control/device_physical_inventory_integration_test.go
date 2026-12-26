@@ -71,14 +71,15 @@ func TestPhysicalInventoryReadKeepsObservationAndCurrentTenantAuthority(t *testi
 		callSeasonalAPI(t, socket, f.tokens[tenant], http.MethodGet, route+"?"+selection.Encode(), nil, http.StatusConflict)
 		selection.Del("observation_id")
 		selection.Del("after_index")
+		f.server.closeReadRuns(t.Context(), true) // a read that was repeated is told by its count
 		f.in(tenant, func(ctx context.Context, sc tenancy.Scope) error {
 			var own, other int
-			err := sc.Q.QueryRow(ctx, `SELECT count(*) FILTER (WHERE tenant_id=$1 AND data->>'facet'='sensitive_read'
+			err := sc.Q.QueryRow(ctx, `SELECT sum(CASE WHEN data ? 'last_read_at' THEN 0 ELSE 1 END + COALESCE((data->>'reads_since_last_record')::int,0)) FILTER (WHERE tenant_id=$1 AND data->>'facet'='sensitive_read'
  AND actor=(SELECT email FROM users WHERE tenant_id=$1 AND id=$2)), count(*) FILTER (WHERE tenant_id<>$1)
  FROM audit_events
  WHERE action='access.read.device.physical_inventory' AND target=$3`, tenant, f.users[tenant], route).Scan(&own, &other)
 			if err == nil && (own != 4 || other != 0) {
-				t.Fatalf("inventory access audit rows: got %d for the actor and %d for other tenants", own, other)
+				t.Fatalf("inventory reads in the audit trail: got %d for the actor and %d for other tenants", own, other)
 			}
 			return err
 		})

@@ -95,13 +95,21 @@ func proveTestTagContextFromResults(t *testing.T, core *Server, pool *pgxpool.Po
 		var response struct {
 			Items []ResultView `json:"items"`
 		}
-		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &response) != nil || len(response.Items) != 3 {
+		// A result that claims the test of another tenant is not listed, as no such test is here.
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &response) != nil || len(response.Items) != 2 {
 			t.Fatal("test metadata proof did not read actual tenant result-cache IDs")
 		}
 		input := tags.TestContextInput{TestIDs: []string{}}
 		for _, row := range response.Items {
-			if id := row.Attributes[otel.AttrTestID]; id != "" {
+			if id := row.Attributes[otel.AttrTestID]; id == ids[tenant] {
 				input.TestIDs = append(input.TestIDs, id)
+			} else if id != "" {
+				t.Fatal("the list shows a result under the test of another tenant")
+			}
+		}
+		for _, other := range tenants { // somebody can ask for the claimed one all the same
+			if other != tenant {
+				input.TestIDs = append(input.TestIDs, ids[other])
 			}
 		}
 		return input

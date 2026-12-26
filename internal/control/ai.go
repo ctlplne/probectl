@@ -389,9 +389,6 @@ type askRequest struct {
 	} `json:"range,omitempty"`
 }
 
-// handleAIAsk answers a natural-language question with a cited, RBAC-scoped root
-// cause. The tenant boundary + per-domain RBAC are enforced inside the analyzer
-// (the S23 engine), never by the model.
 // aiAnswerBudget is how long an answer may take. The model gets the time that the operator gave it, and after that there
 // is still time for the rules of probectl to answer: with a fixed budget, a model with more patience than that ended in
 // an error page (DPR-1433).
@@ -399,6 +396,9 @@ func (s *Server) aiAnswerBudget() time.Duration {
 	return max(time.Minute, s.cfg.AIModelTimeout) + aiAnswerMargin
 }
 
+// handleAIAsk answers a natural-language question with a cited, RBAC-scoped root
+// cause. The tenant boundary + per-domain RBAC are enforced inside the analyzer
+// (the S23 engine), never by the model.
 func (s *Server) handleAIAsk(w http.ResponseWriter, r *http.Request) error {
 	// WEB-04: lift the global WriteTimeout for this long-running response.
 	extendWriteDeadline(w, s.aiAnswerBudget())
