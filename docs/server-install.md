@@ -175,7 +175,9 @@ this server it can put an answer into words, and still nothing leaves the comput
 services:
   model:
     image: ollama/ollama
-    network_mode: service:control # it is reached at 127.0.0.1 there, and from nowhere else
+    network_mode: service:control
+    environment: { OLLAMA_HOST: "127.0.0.1:11434" } # there and nowhere else: by itself it listens to all parts of the server
+    cap_drop: ["ALL"]
     volumes: ["model:/root/.ollama"]
     restart: unless-stopped
 volumes:
@@ -205,7 +207,7 @@ the server (`crontab -e`) starts it then:
 @reboot sleep 90 && /opt/probectl-server/server.sh
 ```
 
-Under each answer stands who wrote it. The model shares the network of the control plane, so take an image that you trust. Without a graphics
+Under each answer stands who wrote it. The model shares the network of the control plane, so take an image that you trust, best by its version and digest. Without a graphics
 card a model writes a few words a second and needs 8 GB of memory of its own, so an answer takes minutes. If it takes longer than the
 time you gave it, or is not there, the rules answer, and the answer says so.
 

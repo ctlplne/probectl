@@ -284,6 +284,8 @@ Every route below is tenant-scoped through the caller's credential. The permissi
 | `POST /v1/alerts/test-channel` | `alert.write` | Test a channel that is written into a rule, with the same guard as saving the rule. A saved channel has its own test, see [Channels](#channels). |
 | `GET`, `POST /v1/alerts`; `GET`, `PUT`, `DELETE /v1/alerts/{id}` | read or write | Rule CRUD. |
 
+Whoever writes a rule learns from it when a measurement passes a value. So `alert.write` is for people and tokens that may see the measurements, too.
+
 Rule extensions use `GET`, `PUT` and `DELETE /v1/alerts/rules/{id}/<source>` for `seasonal-source`, `tag-filter`, `query-source`, `path-health-source` and `dependency-policy`, and `GET` for `query-group`, `field-receipt` and `ddos-receipt`. Reads need `alert.read`, and writes and clears need `alert.write`.
 
 Each firing series carries an opaque `fingerprint`: the identity of the pair (rule, label set), and the handle for actions. The two action routes behave the same way:
