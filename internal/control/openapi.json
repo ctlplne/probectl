@@ -135,7 +135,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -217,7 +219,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -279,7 +282,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -298,7 +303,10 @@
         ],
         "responses": {
           "200": {"description": "The networks, most traffic first", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PeeringCandidateList"}}}},
-          "400": {"$ref": "#/components/responses/ErrorResponse"}
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {"mode": "bounded", "max_items": 50, "reason": "A ranking of the largest networks, not a listing of all."}
       }
@@ -352,7 +360,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -420,7 +430,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -533,7 +544,8 @@
                 }
               }
             }
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-additional-permissions": [
           "metrics.read",
@@ -641,7 +653,8 @@
                 }
               }
             }
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "put": {
@@ -763,7 +776,9 @@
                 }
               }
             }
-          }
+          },
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "requestBody": {
           "required": true,
@@ -886,7 +901,8 @@
                 }
               }
             }
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "put": {
@@ -1017,7 +1033,9 @@
                 }
               }
             }
-          }
+          },
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "requestBody": {
           "required": true,
@@ -1151,7 +1169,9 @@
                 }
               }
             }
-          }
+          },
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "requestBody": {
           "required": true,
@@ -1232,7 +1252,9 @@
           },
           "429": {
             "description": "Tenant query concurrency or per-minute budget exceeded; Retry-After is supplied."
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -1300,7 +1322,9 @@
           },
           "429": {
             "description": "Tenant query concurrency or per-minute budget exceeded; Retry-After is supplied."
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -1544,7 +1568,10 @@
                 }
               }
             }
-          }
+          },
+          "404": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -1566,7 +1593,8 @@
                 }
               }
             }
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -1599,7 +1627,8 @@
                 }
               }
             }
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -1621,7 +1650,8 @@
                 }
               }
             }
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -1638,7 +1668,9 @@
             "content": {
               "application/json": {}
             }
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -1667,7 +1699,8 @@
                 }
               }
             }
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -1730,7 +1763,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "cursor",
@@ -1805,7 +1842,10 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -1838,7 +1878,11 @@
           },
           "404": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "put": {
@@ -1897,7 +1941,10 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "delete": {
@@ -1913,7 +1960,11 @@
           },
           "404": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -1985,7 +2036,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -2036,7 +2089,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -2098,7 +2152,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -2143,7 +2198,11 @@
           },
           "404": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "post": {
@@ -2175,7 +2234,10 @@
           },
           "404": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -2270,7 +2332,9 @@
           "400": {"description": "Invalid health options."},
           "413": {"description": "The complete health query or response exceeds finite resource admission."},
           "429": {"description": "Tenant query fairness admission refused the operation."},
-          "503": {"description": "Complete current evidence is unavailable or changed before publication."}
+          "503": {"description": "Complete current evidence is unavailable or changed before publication."},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -2312,7 +2376,10 @@
           },
           "404": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -2343,7 +2410,10 @@
           },
           "403": {"$ref": "#/components/responses/ErrorResponse"},
           "404": {"$ref": "#/components/responses/ErrorResponse"},
-          "422": {"$ref": "#/components/responses/ErrorResponse"}
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -2437,7 +2507,11 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -2509,7 +2583,10 @@
           },
           "403": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "cursor",
@@ -2550,7 +2627,9 @@
           },
           "403": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -2583,7 +2662,11 @@
           },
           "404": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "patch": {
@@ -2619,7 +2702,11 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "delete": {
@@ -2678,7 +2765,11 @@
           },
           "404": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -2705,7 +2796,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -2758,7 +2853,11 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -2802,7 +2901,11 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -2875,7 +2978,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -2948,7 +3052,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -3020,7 +3125,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "description": "Fresh manual query under the actual reader current source permissions. This is not a historical firing receipt. Baseline, schedule, incident and delivery state are unchanged. Absent groups return no source values. The complete saved plan must pass the same Explorer source/coverage/cost admission, then current rule and reader authority are checked again before publication.",
         "x-additional-permissions": [
@@ -3091,7 +3197,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "description": "Tenant identity comes from authentication; FORCE-RLS scopes the rule, current active owner and routing context. Configuration retains only the configuring read capability ceiling, never tokens, MFA or role snapshots. Every mutation is audited. This preview operation manages configuration metadata only; it does not assert a current notification hold. A configured directed graph additionally requires current test.read and metrics.read for each canonical node; missing or withdrawn references return conflict. Complete configuration memory refusal returns 413; no partial graph is stored.",
         "x-additional-permissions": [
@@ -3160,7 +3267,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "description": "Tenant identity comes from authentication; FORCE-RLS scopes the rule, current active owner and routing context. Configuration retains only the configuring read capability ceiling, never tokens, MFA or role snapshots. Every mutation is audited. This preview operation manages configuration metadata only; it does not assert a current notification hold. A configured directed graph additionally requires current test.read and metrics.read for each canonical node; missing or withdrawn references return conflict. Complete configuration memory refusal returns 413; no partial graph is stored.",
         "x-additional-permissions": [
@@ -3238,7 +3346,8 @@
                 }
               }
             }
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "description": "Tenant identity comes from authentication; FORCE-RLS scopes the rule, current active owner and routing context. Configuration retains only the configuring read capability ceiling, never tokens, MFA or role snapshots. Every mutation is audited. This preview operation manages configuration metadata only; it does not assert a current notification hold. Requires current alert.write only and preserves enabled state, metric, predicate and source configuration."
       }
@@ -3306,7 +3415,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-additional-permissions": [
           "metrics.read"
@@ -3374,7 +3484,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-additional-permissions": [
           "metrics.read"
@@ -3452,7 +3563,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -3518,7 +3630,8 @@
           },
           "413": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "description": "Authenticated tenant first, then current alert and source authorization. FORCE-RLS selects rule, current test/interface parents and configuring-user read ceiling. Complete original polled evidence, exact source incarnation and local baseline provenance are required. Warmup, resets, revoked access and unavailable sources withhold evaluation; they never become healthy zero rates. Existing alert notification state deduplicates an episode across restart. Clearing requires current alert.write and disables evaluation.",
         "x-additional-permissions": [
@@ -3588,7 +3701,8 @@
           },
           "413": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "description": "Authenticated tenant first, then current alert and source authorization. FORCE-RLS selects rule, current test/interface parents and configuring-user read ceiling. Complete original polled evidence, exact source incarnation and local baseline provenance are required. Warmup, resets, revoked access and unavailable sources withhold evaluation; they never become healthy zero rates. Existing alert notification state deduplicates an episode across restart. Clearing requires current alert.write and disables evaluation.",
         "x-additional-permissions": [
@@ -3671,7 +3785,8 @@
           },
           "413": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "description": "Authenticated tenant first, then current alert and source authorization. FORCE-RLS selects rule, current test/interface parents and configuring-user read ceiling. Complete original polled evidence, exact source incarnation and local baseline provenance are required. Warmup, resets, revoked access and unavailable sources withhold evaluation; they never become healthy zero rates. Existing alert notification state deduplicates an episode across restart. Clearing requires current alert.write and disables evaluation."
       }
@@ -3735,7 +3850,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "description": "Authentication binds tenant identity; FORCE-RLS scopes every rule and source read. Current active user, credential ceiling, saved-view visibility and source permissions are checked. Exact saved revision, complete coverage and shared Explorer resource admission are required. Changed or refused sources withhold evaluation and cannot resolve firing groups.",
         "x-additional-permissions": [
@@ -3801,7 +3917,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "description": "Authentication binds tenant identity; FORCE-RLS scopes every rule and source read. Current active user, credential ceiling, saved-view visibility and source permissions are checked. Exact saved revision, complete coverage and shared Explorer resource admission are required. Changed or refused sources withhold evaluation and cannot resolve firing groups.",
         "x-additional-permissions": [
@@ -3880,7 +3997,8 @@
                 }
               }
             }
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "description": "Requires current alert.write. Clears the source and baseline and disables the rule atomically without returning previous criteria."
       }
@@ -3944,7 +4062,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-additional-permissions": [
           "tags.read",
@@ -4011,7 +4130,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-additional-permissions": [
           "tags.read",
@@ -4081,7 +4201,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "description": "Tenant identity comes from authentication and the rule is read through FORCE-RLS. The authenticated current active user, current role and policy are rechecked. Full filter values use the existing query admission, memory, response and execution budgets and are loaded per rule; ordinary rule lists contain only has_tag_filter. This is an explicit current-user configuration mutation under alert.write; it does not return metadata values. Subsequent evaluation uses the legacy rule without a metadata selection."
       }
@@ -4115,7 +4236,11 @@
           },
           "404": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "put": {
@@ -4151,7 +4276,11 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "delete": {
@@ -4167,7 +4296,11 @@
           },
           "404": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -4226,7 +4359,11 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -4258,7 +4395,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -4296,7 +4437,11 @@
           },
           "404": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "patch": {
@@ -4335,7 +4480,11 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -4385,7 +4534,11 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -4441,7 +4594,11 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -4482,7 +4639,11 @@
           },
           "404": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -4539,7 +4700,11 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -4599,7 +4764,10 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -4638,7 +4806,10 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "post": {
@@ -4686,7 +4857,10 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -4726,7 +4900,10 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -4767,7 +4944,11 @@
           },
           "404": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "delete": {
@@ -4790,7 +4971,10 @@
           "204": {"description": "The incident share was revoked."},
           "403": {"$ref": "#/components/responses/ErrorResponse"},
           "404": {"$ref": "#/components/responses/ErrorResponse"},
-          "503": {"$ref": "#/components/responses/ErrorResponse"}
+          "503": {"$ref": "#/components/responses/ErrorResponse"},
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -4858,7 +5042,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -4923,7 +5109,11 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -4962,7 +5152,9 @@
           },
           "403": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "post": {
@@ -5013,7 +5205,8 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -5078,7 +5271,8 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "delete": {
@@ -5118,7 +5312,9 @@
           },
           "409": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -5186,7 +5382,10 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -5214,7 +5413,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -5261,7 +5464,11 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -5292,7 +5499,11 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -5320,7 +5531,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -5366,7 +5581,11 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -5419,7 +5638,11 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -5472,7 +5695,11 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -5593,7 +5820,9 @@
           },
           "403": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "cursor",
@@ -5683,7 +5912,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -5716,7 +5946,9 @@
           },
           "403": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -5740,7 +5972,8 @@
           },
           "401": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -5776,7 +6009,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -5815,7 +6050,8 @@
           },
           "401": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -5844,7 +6080,8 @@
           },
           "204": {
             "description": "Logged out. The provider names no page for signing out."
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -5880,7 +6117,10 @@
           },
           "429": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -5917,7 +6157,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -5976,7 +6217,9 @@
           },
           "404": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -6017,7 +6260,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "404": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -6156,7 +6401,8 @@
                 }
               }
             }
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -6287,7 +6533,8 @@
                 }
               }
             }
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "description": "Tenant identity and source RBAC/ABAC checked before storage access. Private ownership/tenant sharing enforced by explicit store predicates plus FORCE-RLS. Joined metadata and tenant-resolved saved references are reauthorized; failures do not expose database diagnostics.",
         "x-probectl-pagination": {
@@ -6347,7 +6594,8 @@
                 }
               }
             }
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "description": "Tenant identity and source RBAC/ABAC checked before storage access. Private ownership/tenant sharing enforced by explicit store predicates plus FORCE-RLS. Joined metadata and tenant-resolved saved references are reauthorized; failures do not expose database diagnostics.",
         "requestBody": {
@@ -6421,7 +6669,8 @@
                 }
               }
             }
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "description": "Tenant identity and source RBAC/ABAC checked before storage access. Private ownership/tenant sharing enforced by explicit store predicates plus FORCE-RLS. Joined metadata and tenant-resolved saved references are reauthorized; failures do not expose database diagnostics."
       },
@@ -6483,7 +6732,8 @@
                 }
               }
             }
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "description": "Tenant identity and source RBAC/ABAC checked before storage access. Private ownership/tenant sharing enforced by explicit store predicates plus FORCE-RLS. Joined metadata and tenant-resolved saved references are reauthorized; failures do not expose database diagnostics.",
         "requestBody": {
@@ -6559,7 +6809,8 @@
           },
           "204": {
             "description": "Completed"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "description": "Tenant identity and source RBAC/ABAC checked before storage access. Private ownership/tenant sharing enforced by explicit store predicates plus FORCE-RLS. Joined metadata and tenant-resolved saved references are reauthorized; failures do not expose database diagnostics."
       }
@@ -6616,7 +6867,8 @@
           },
           "204": {
             "description": "Completed"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "description": "Tenant identity and source RBAC/ABAC checked before storage access. Private ownership/tenant sharing enforced by explicit store predicates plus FORCE-RLS. Joined metadata and tenant-resolved saved references are reauthorized; failures do not expose database diagnostics.",
         "requestBody": {
@@ -6706,7 +6958,8 @@
                 }
               }
             }
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "description": "Tenant identity and source RBAC/ABAC checked before storage access. Private ownership/tenant sharing enforced by explicit store predicates plus FORCE-RLS. Joined metadata and tenant-resolved saved references are reauthorized; failures do not expose database diagnostics."
       }
@@ -6787,7 +7040,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -6867,7 +7121,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -6947,7 +7202,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -7021,7 +7277,8 @@
                 }
               }
             }
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "cursor",
@@ -7081,7 +7338,8 @@
                 }
               }
             }
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "requestBody": {
           "required": true,
@@ -7155,7 +7413,8 @@
                 }
               }
             }
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "put": {
@@ -7217,7 +7476,8 @@
                 }
               }
             }
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "requestBody": {
           "required": true,
@@ -7292,7 +7552,8 @@
           },
           "204": {
             "description": "Deleted the observed version."
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -7373,7 +7634,8 @@
                 }
               }
             }
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-mcp-tools": [
           "flow_explorer_csv"
@@ -7404,7 +7666,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -7456,7 +7722,10 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -7572,7 +7841,10 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -7637,7 +7909,10 @@
                 }
               }
             }
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -7671,7 +7946,10 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "put": {
@@ -7719,7 +7997,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -7787,7 +8067,10 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -7825,7 +8108,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -7920,7 +8207,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -7987,7 +8275,10 @@
           },
           "413": {
             "description": "Page exceeds configured query resource admission; no partial page is published."
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "cursor",
@@ -8053,7 +8344,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -8075,7 +8370,11 @@
         "responses": {
           "200": {"description": "The tenant's routers, by name", "content": {"application/json": {
             "schema": {"$ref": "#/components/schemas/BGPRouterList"}}}},
-          "503": {"$ref": "#/components/responses/ErrorResponse"}
+          "503": {"$ref": "#/components/responses/ErrorResponse"},
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded", "max_items": 1024,
@@ -8099,7 +8398,11 @@
           "204": {"description": "Router removed"},
           "404": {"$ref": "#/components/responses/ErrorResponse"},
           "409": {"$ref": "#/components/responses/ErrorResponse"},
-          "503": {"$ref": "#/components/responses/ErrorResponse"}
+          "503": {"$ref": "#/components/responses/ErrorResponse"},
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -8121,7 +8424,11 @@
             "schema": {"$ref": "#/components/schemas/BGPRouteList"}}}},
           "422": {"$ref": "#/components/responses/ErrorResponse"},
           "429": {"$ref": "#/components/responses/ErrorResponse"},
-          "503": {"$ref": "#/components/responses/ErrorResponse"}
+          "503": {"$ref": "#/components/responses/ErrorResponse"},
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded", "max_items": 1000,
@@ -8140,7 +8447,11 @@
         "responses": {
           "200": {"description": "Monitored prefixes", "content": {"application/json": {
             "schema": {"$ref": "#/components/schemas/BGPVisibilityMonitorList"}}}},
-          "503": {"$ref": "#/components/responses/ErrorResponse"}
+          "503": {"$ref": "#/components/responses/ErrorResponse"},
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded", "max_items": 128,
@@ -8159,7 +8470,12 @@
         "responses": {
           "200": {"description": "The tenant's saved visibility monitor", "content": {"application/json": {
             "schema": {"$ref": "#/components/schemas/BGPVisibilityMonitor"}}}},
-          "503": {"$ref": "#/components/responses/ErrorResponse"}
+          "503": {"$ref": "#/components/responses/ErrorResponse"},
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -8185,7 +8501,10 @@
           "400": {"$ref": "#/components/responses/ErrorResponse"},
           "404": {"$ref": "#/components/responses/ErrorResponse"},
           "422": {"$ref": "#/components/responses/ErrorResponse"},
-          "503": {"$ref": "#/components/responses/ErrorResponse"}
+          "503": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "cursor", "cursor_param": "cursor", "limit_param": "limit",
@@ -8205,7 +8524,11 @@
         "responses": {
           "204": {"description": "Monitor removed"},
           "404": {"$ref": "#/components/responses/ErrorResponse"},
-          "503": {"$ref": "#/components/responses/ErrorResponse"}
+          "503": {"$ref": "#/components/responses/ErrorResponse"},
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -8223,7 +8546,10 @@
         ],
         "responses": {
           "200": {"description": "One bounded page in the caller tenant and routing context.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/EntityPage"}}}},
-          "403": {"description": "Tenant, RBAC or ABAC denial."}
+          "403": {"description": "Tenant, RBAC or ABAC denial."},
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {"mode": "cursor", "cursor_param": "cursor", "limit_param": "limit", "next_cursor": "next_cursor", "max_limit": 100}
       },
@@ -8237,7 +8563,11 @@
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CreateCanonicalEntityInput"}}}},
         "responses": {
           "201": {"description": "Canonical entity created in the caller tenant.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/EntityRecord"}}}},
-          "403": {"description": "Tenant or agent.write permission denied."}
+          "403": {"description": "Tenant or agent.write permission denied."},
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -8256,7 +8586,10 @@
         ],
         "responses": {
           "200": {"description": "Resolved, conflicting or unresolved identity with bounded provenance.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/EntityResolution"}}}},
-          "403": {"description": "Tenant, RBAC or ABAC denial, including a source-plane permission denial."}
+          "403": {"description": "Tenant, RBAC or ABAC denial, including a source-plane permission denial."},
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {"mode": "bounded", "max_items": 3, "reason": "At most three representative candidates; more_candidates marks truncation."}
       }
@@ -8344,7 +8677,9 @@
           },
           "404": {
             "description": "Resolver or current scoped source unavailable."
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -8365,7 +8700,10 @@
         "responses": {
           "200": {"description": "One bounded page of original evidence and current-assignment state.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/EntityEvidencePage"}}}},
           "403": {"description": "Tenant, RBAC, ABAC or source-plane permission denial."},
-          "404": {"description": "No entity in the caller tenant and routing context."}
+          "404": {"description": "No entity in the caller tenant and routing context."},
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {"mode": "cursor", "cursor_param": "cursor", "limit_param": "limit", "next_cursor": "next_cursor", "max_limit": 100}
       }
@@ -8387,7 +8725,10 @@
         "responses": {
           "200": {"description": "One bounded page of typed, evidence-backed links.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/EntityLinkPage"}}}},
           "403": {"description": "Tenant, RBAC, ABAC or source-plane permission denial."},
-          "404": {"description": "No entity in the caller tenant and routing context."}
+          "404": {"description": "No entity in the caller tenant and routing context."},
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {"mode": "cursor", "cursor_param": "cursor", "limit_param": "limit", "next_cursor": "next_cursor", "max_limit": 100}
       }
@@ -8405,7 +8746,11 @@
         ],
         "responses": {
           "200": {"description": "The caller tenant's canonical entity in the requested context.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/EntityRecord"}}}},
-          "404": {"description": "No entity in the caller tenant and routing context."}
+          "404": {"description": "No entity in the caller tenant and routing context."},
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -8440,7 +8785,10 @@
           "400": {"description": "Invalid source instance or routing context."},
           "403": {"description": "Import write permission denied in this context."},
           "404": {"description": "Enabled source or routing context not found in this tenant."},
-          "503": {"description": "Configured source or read credential unavailable."}
+          "503": {"description": "Configured source or read credential unavailable."},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -8468,7 +8816,10 @@
           }}}},
           "400": {"description": "Invalid source format or instance."},
           "403": {"description": "Import write permission denied in this context."},
-          "404": {"description": "Routing context not found in this tenant."}
+          "404": {"description": "Routing context not found in this tenant."},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -8504,7 +8855,10 @@
           "403": {"description": "Import write permission denied in this routing context."},
           "404": {"description": "Current import plan or routing context not found in this tenant."},
           "409": {"description": "A stage is in progress or the source response changed; the plan remains inert."},
-          "503": {"description": "Deployment source policy, credential resolver or configured HTTPS source is unavailable."}
+          "503": {"description": "Deployment source policy, credential resolver or configured HTTPS source is unavailable."},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -8531,7 +8885,10 @@
           }}}},
           "400": {"description": "Invalid source page, ordering, content type or context."},
           "403": {"description": "Import write permission denied in this context."},
-          "404": {"description": "Plan or context not found in this tenant."}
+          "404": {"description": "Plan or context not found in this tenant."},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -8562,7 +8919,10 @@
           }}}},
           "400": {"description": "Invalid page receipts, expected totals or context."},
           "403": {"description": "Import write permission denied in this context."},
-          "404": {"description": "Plan or context not found in this tenant."}
+          "404": {"description": "Plan or context not found in this tenant."},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -8590,7 +8950,10 @@
           "400": {"description": "Source refused by deployment policy or invalid request."},
           "403": {"description": "Import write permission denied in this context."},
           "404": {"description": "Routing context not found in this tenant."},
-          "503": {"description": "Live NMS import disabled by deployment policy."}
+          "503": {"description": "Live NMS import disabled by deployment policy."},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -8614,7 +8977,10 @@
           "204": {"description": "Source disabled, including an already disabled source."},
           "400": {"description": "Invalid routing context or source instance."},
           "403": {"description": "Import write permission denied in this context."},
-          "404": {"description": "Source or routing context not found in this tenant."}
+          "404": {"description": "Source or routing context not found in this tenant."},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -8636,7 +9002,9 @@
           "200": {"description": "At most 100 credential-free applied cadence proposals.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NMSImportPollProposalsPage"}}}},
           "400": {"description": "Invalid routing context, cursor or limit."},
           "403": {"description": "Import read permission denied in this routing context."},
-          "404": {"description": "No Zabbix import source in this tenant and routing context."}
+          "404": {"description": "No Zabbix import source in this tenant and routing context."},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {"mode": "cursor", "cursor_param": "cursor", "limit_param": "limit", "next_cursor": "next_cursor", "max_limit": 100}
       }
@@ -8654,7 +9022,10 @@
           "200": {"description": "One credential-free reviewed proposal with its exact current agent target.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NMSImportPollTargetPreview"}}}},
           "400": {"description": "Invalid source item or agent target selection."},
           "403": {"description": "Import or entity read permission denied in this context."},
-          "404": {"description": "No matching current reviewed proposal and agent binding in this tenant and context."}
+          "404": {"description": "No matching current reviewed proposal and agent binding in this tenant and context."},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -8671,7 +9042,10 @@
           "200": {"description": "One inert, finite alert proposal with its exact current agent target.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NMSImportAlertTargetPreview"}}}},
           "400": {"description": "Invalid source rule or agent target selection."},
           "403": {"description": "Import or entity read permission denied in this context."},
-          "404": {"description": "No matching current finite rule and agent binding in this tenant and context."}
+          "404": {"description": "No matching current finite rule and agent binding in this tenant and context."},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -8691,7 +9065,10 @@
           "403": {"description": "Import, entity read or alert write permission denied in this context."},
           "404": {"description": "No current applied rule and canonical target in this tenant and context."},
           "409": {"description": "Reviewed source, plan or target changed."},
-          "503": {"description": "Configured source could not be verified."}
+          "503": {"description": "Configured source could not be verified."},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -8713,7 +9090,9 @@
           "200": {"description": "At most 100 redacted source rows from a sealed tenant plan.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NMSImportSealedRowsPage"}}}},
           "400": {"description": "Invalid routing context, cursor or limit."},
           "403": {"description": "Import read permission denied in this routing context."},
-          "404": {"description": "No sealed current import plan in this tenant and routing context."}
+          "404": {"description": "No sealed current import plan in this tenant and routing context."},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {"mode": "cursor", "cursor_param": "cursor", "limit_param": "limit", "next_cursor": "next_cursor", "max_limit": 100}
       }
@@ -8825,7 +9204,10 @@
           },
           "503": {
             "description": "Deployment source policy, credential resolver or configured HTTPS source is unavailable."
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -8868,7 +9250,10 @@
           "400": {"description": "Invalid routing context, hashes or request."},
           "403": {"description": "Import write permission denied in this routing context."},
           "404": {"description": "No matching reviewed plan in the authenticated tenant and routing context."},
-          "409": {"description": "The reviewed plan, target or required live-source proof is stale."}
+          "409": {"description": "The reviewed plan, target or required live-source proof is stale."},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -8892,7 +9277,9 @@
           "400": {"description": "Invalid review hash, routing context, cursor or limit."},
           "403": {"description": "Import read permission denied in this routing context."},
           "404": {"description": "No current reviewed plan with this hash in this tenant and routing context."},
-          "409": {"description": "A reviewed destination target or source row changed after finalization."}
+          "409": {"description": "A reviewed destination target or source row changed after finalization."},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {"mode": "cursor", "cursor_param": "cursor", "limit_param": "limit", "next_cursor": "next_cursor", "max_limit": 100}
       }
@@ -8929,7 +9316,10 @@
           "204": {"description": "Choices recorded; an identical retry is inert."},
           "400": {"description": "Invalid row, action, target or batch size."},
           "403": {"description": "Import write permission denied in this routing context."},
-          "404": {"description": "No current sealed plan in this tenant and routing context, or snapshot hash changed."}
+          "404": {"description": "No current sealed plan in this tenant and routing context, or snapshot hash changed."},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -8961,7 +9351,10 @@
           "400": {"description": "Invalid review request."},
           "403": {"description": "Import write permission denied in this routing context."},
           "404": {"description": "No current sealed plan in this tenant and routing context, or snapshot hash changed."},
-          "409": {"description": "One or more source rows still lack an explicit review choice."}
+          "409": {"description": "One or more source rows still lack an explicit review choice."},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -8976,7 +9369,10 @@
         "responses": {
           "200": {"description": "Complete tenant tag vocabulary.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TagDefinitionList"}}}},
           "403": {"description": "Tenant or tags.read permission denied."},
-          "429": {"description": "The complete tag vocabulary exceeds the configured query memory admission; no partial list is returned."}
+          "429": {"description": "The complete tag vocabulary exceeds the configured query memory admission; no partial list is returned."},
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {"mode": "bounded", "resource_admitted": true, "reason": "The complete tenant vocabulary is admitted against the configured query memory budget; there is no independent key-count quota or partial page."}
       },
@@ -8992,7 +9388,10 @@
           "201": {"description": "Tag key created.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TagDefinition"}}}},
           "400": {"description": "Malformed or reserved key."},
           "403": {"description": "Tenant or tags.write permission denied."},
-          "409": {"description": "Tag key already exists in this tenant."}
+          "409": {"description": "Tag key already exists in this tenant."},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -9013,7 +9412,10 @@
           "400": {"description": "Malformed or reserved key or ID."},
           "403": {"description": "Tenant or tags.write permission denied."},
           "404": {"description": "Tag ID does not exist in this tenant."},
-          "409": {"description": "Tag key already exists in this tenant."}
+          "409": {"description": "Tag key already exists in this tenant."},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "delete": {
@@ -9030,7 +9432,9 @@
           "204": {"description": "Tag key deleted."},
           "400": {"description": "Malformed tag ID."},
           "403": {"description": "Tenant or tags.write permission denied."},
-          "404": {"description": "Tag ID does not exist in this tenant."}
+          "404": {"description": "Tag ID does not exist in this tenant."},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -9097,7 +9501,9 @@
           },
           "503": {
             "description": "Current storage, policy or query cost configuration unavailable."
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -9206,7 +9612,9 @@
           },
           "429": {
             "description": "Tenant query concurrency or per-minute budget exceeded; Retry-After is supplied."
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -9227,7 +9635,9 @@
           "200": {"description": "Context-scoped tag rule page.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TagRulePage"}}}},
           "400": {"description": "Invalid limit or cursor."},
           "403": {"description": "Tenant, context ABAC or tags.read permission denied."},
-          "404": {"description": "Routing context does not exist in this tenant."}
+          "404": {"description": "Routing context does not exist in this tenant."},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {"mode": "cursor", "cursor_param": "cursor", "limit_param": "limit", "next_cursor": "next_cursor", "max_limit": 100}
       },
@@ -9246,7 +9656,10 @@
           "201": {"description": "Tag rule created.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TagRule"}}}},
           "400": {"description": "Invalid rule."},
           "403": {"description": "Tenant, context ABAC or tags.write permission denied."},
-          "404": {"description": "Context or tag key does not exist in this tenant."}
+          "404": {"description": "Context or tag key does not exist in this tenant."},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -9267,7 +9680,10 @@
           "200": {"description": "Tag rule replaced.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TagRule"}}}},
           "400": {"description": "Invalid rule or ID."},
           "403": {"description": "Tenant, context ABAC or tags.write permission denied."},
-          "404": {"description": "Rule, context or tag key does not exist in this tenant."}
+          "404": {"description": "Rule, context or tag key does not exist in this tenant."},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "delete": {
@@ -9285,7 +9701,9 @@
           "204": {"description": "Tag rule deleted."},
           "400": {"description": "Invalid rule ID."},
           "403": {"description": "Tenant, context ABAC or tags.write permission denied."},
-          "404": {"description": "Rule or context does not exist in this tenant."}
+          "404": {"description": "Rule or context does not exist in this tenant."},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -9306,7 +9724,9 @@
           "200": {"description": "Context-scoped tag assignment page.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/TagAssignmentPage"}}}},
           "400": {"description": "Invalid limit or cursor."},
           "403": {"description": "Tenant, context ABAC or tags.read permission denied."},
-          "404": {"description": "Routing context does not exist in this tenant."}
+          "404": {"description": "Routing context does not exist in this tenant."},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {"mode": "cursor", "cursor_param": "cursor", "limit_param": "limit", "next_cursor": "next_cursor", "max_limit": 100}
       },
@@ -9326,7 +9746,10 @@
           "400": {"description": "Malformed assignment."},
           "403": {"description": "Tenant, context ABAC or tags.write permission denied."},
           "404": {"description": "Context, key or subject does not exist in this tenant."},
-          "409": {"description": "Manual assignment already exists for this tag and subject."}
+          "409": {"description": "Manual assignment already exists for this tag and subject."},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -9348,7 +9771,10 @@
           "400": {"description": "Malformed assignment or ID."},
           "403": {"description": "Tenant, context ABAC or tags.write permission denied."},
           "404": {"description": "Manual assignment, context, key or subject does not exist in this tenant."},
-          "409": {"description": "Another manual assignment already uses this tag and subject."}
+          "409": {"description": "Another manual assignment already uses this tag and subject."},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "delete": {
@@ -9366,7 +9792,9 @@
           "204": {"description": "Manual assignment deleted."},
           "400": {"description": "Malformed assignment ID."},
           "403": {"description": "Tenant, context ABAC or tags.write permission denied."},
-          "404": {"description": "Manual assignment or context does not exist in this tenant."}
+          "404": {"description": "Manual assignment or context does not exist in this tenant."},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -9383,7 +9811,10 @@
         ],
         "responses": {
           "200": {"description": "Bounded tenant routing-context page.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/EntityContextPage"}}}},
-          "403": {"description": "Tenant or entities.read permission denied."}
+          "403": {"description": "Tenant or entities.read permission denied."},
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {"mode": "cursor", "cursor_param": "cursor", "limit_param": "limit", "next_cursor": "next_cursor", "max_limit": 100}
       },
@@ -9397,7 +9828,11 @@
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/CreateEntityContextInput"}}}},
         "responses": {
           "201": {"description": "Tenant routing context created.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/EntityContext"}}}},
-          "403": {"description": "Tenant or agent.write permission denied."}
+          "403": {"description": "Tenant or agent.write permission denied."},
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -9462,7 +9897,8 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -9481,7 +9917,12 @@
         "responses": {
           "200": {"description": "Test routing context assigned.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/EntityPathContextBinding"}}}},
           "403": {"description": "Tenant or agent.write permission denied."},
-          "409": {"description": "Another test in this tenant already binds the normalized path destination."}
+          "409": {"description": "Another test in this tenant already binds the normalized path destination."},
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "404": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -9502,7 +9943,10 @@
           "400": {"description": "Invalid collector, cluster or namespace input."},
           "403": {"description": "Current user, tenant, agent.write permission or contextual policy denied."},
           "404": {"description": "Current routing context or collector assignment is unavailable."},
-          "409": {"description": "This cluster namespace already has an active inventory source in the selected context."}
+          "409": {"description": "This cluster namespace already has an active inventory source in the selected context."},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -9522,7 +9966,9 @@
           "200": {"description": "Source assignment closed.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/KubernetesInventorySource"}}}},
           "400": {"description": "Invalid source or routing context ID."},
           "403": {"description": "Current user, tenant, agent.write permission or contextual policy denied."},
-          "404": {"description": "The source does not exist in this tenant and context."}
+          "404": {"description": "The source does not exist in this tenant and context."},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -9587,7 +10033,10 @@
           },
           "429": {
             "description": "Complete configuration exceeds read admission."
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "put": {
@@ -9648,7 +10097,10 @@
           },
           "429": {
             "description": "Complete operation admission unavailable; no partial replacement."
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -9663,7 +10115,11 @@
         "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/EntitySourceAssignment"}}}},
         "responses": {
           "200": {"description": "Tenant-scoped source assignment stored.", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/EntitySourceAssignment"}}}},
-          "403": {"description": "Tenant or agent.write permission denied."}
+          "403": {"description": "Tenant or agent.write permission denied."},
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -9703,7 +10159,10 @@
               }
             }
           },
-          "403": {"$ref": "#/components/responses/ErrorResponse"}
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -9798,7 +10257,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -9858,7 +10321,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -9949,7 +10413,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -10114,7 +10582,9 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -10183,7 +10653,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -10261,7 +10735,10 @@
           },
           "400": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -10337,7 +10814,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -10459,7 +10940,10 @@
                 }
               }
             }
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -10513,7 +10997,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -10564,7 +11052,12 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -10670,7 +11163,9 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -10762,7 +11257,9 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "description": "Archives redacted operator-submitted content. Optional binding explicitly selects an owned context/device and configured source. Binding requires a current tenant user with metrics.write and entities.read in that context; current credential authority is rechecked. Postgres stamps assignment epochs and bound_at; observations must fall within those assignments and no later than bound_at. Version/hash chains are independent per canonical source assignment and survive display-name changes. Name-only records remain a separate stream. The binding is an operator assertion, not device-collection attestation."
       }
@@ -10878,7 +11375,9 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "put": {
@@ -10973,7 +11472,9 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -11086,7 +11587,8 @@
                 }
               }
             }
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -11154,7 +11656,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -11193,7 +11699,11 @@
           },
           "404": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -11225,7 +11735,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -11268,7 +11782,11 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -11294,7 +11812,11 @@
           },
           "404": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -11322,7 +11844,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "put": {
@@ -11364,7 +11890,11 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -11398,7 +11928,9 @@
           },
           "403": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "put": {
@@ -11443,7 +11975,9 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "delete": {
@@ -11471,7 +12005,9 @@
           },
           "404": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -11498,7 +12034,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -11541,7 +12081,11 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -11567,7 +12111,11 @@
           },
           "404": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -11617,7 +12165,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "cursor",
@@ -11660,7 +12212,11 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -11710,7 +12266,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "cursor",
@@ -11763,7 +12323,11 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -11827,7 +12391,11 @@
           },
           "409": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -11866,7 +12434,9 @@
           },
           "403": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -11929,7 +12499,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "404": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "delete": {
@@ -11973,7 +12545,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -12041,7 +12615,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -12121,7 +12696,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -12223,7 +12802,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -12298,7 +12881,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -12392,7 +12979,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -12442,7 +13033,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "description": "Prometheus-compatible. The expression must be a plain series selector (metric{label=\"value\",...}); PromQL functions/operators are rejected. The tenant_id matcher is always overwritten with the caller's tenant. The metric probectl_flow_bits_per_second is the traffic, worked out from the flow records when it is asked for; its label by says what to split it by (such as port or site), and it needs flow.read too."
       },
@@ -12468,7 +13063,12 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "description": "Prometheus-compatible. The expression must be a plain series selector (metric{label=\"value\",...}); PromQL functions/operators are rejected. The tenant_id matcher is always overwritten with the caller's tenant. The metric probectl_flow_bits_per_second is the traffic, worked out from the flow records when it is asked for; its label by says what to split it by (such as port or site), and it needs flow.read too.",
         "requestBody": {
@@ -12542,7 +13142,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "description": "Prometheus-compatible. The expression must be a plain series selector (metric{label=\"value\",...}); PromQL functions/operators are rejected. The tenant_id matcher is always overwritten with the caller's tenant. The metric probectl_flow_bits_per_second is the traffic, worked out from the flow records when it is asked for; its label by says what to split it by (such as port or site), and it needs flow.read too."
       },
@@ -12568,7 +13172,12 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "description": "Prometheus-compatible. The expression must be a plain series selector (metric{label=\"value\",...}); PromQL functions/operators are rejected. The tenant_id matcher is always overwritten with the caller's tenant. The metric probectl_flow_bits_per_second is the traffic, worked out from the flow records when it is asked for; its label by says what to split it by (such as port or site), and it needs flow.read too.",
         "requestBody": {
@@ -12633,7 +13242,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "description": "Prometheus-compatible. The expression must be a plain series selector (metric{label=\"value\",...}); PromQL functions/operators are rejected. The tenant_id matcher is always overwritten with the caller's tenant."
       },
@@ -12659,7 +13272,12 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "description": "Prometheus-compatible. The expression must be a plain series selector (metric{label=\"value\",...}); PromQL functions/operators are rejected. The tenant_id matcher is always overwritten with the caller's tenant.",
         "requestBody": {
@@ -12724,7 +13342,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "description": "Prometheus-compatible. The expression must be a plain series selector (metric{label=\"value\",...}); PromQL functions/operators are rejected. The tenant_id matcher is always overwritten with the caller's tenant."
       },
@@ -12750,7 +13372,12 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "description": "Prometheus-compatible. The expression must be a plain series selector (metric{label=\"value\",...}); PromQL functions/operators are rejected. The tenant_id matcher is always overwritten with the caller's tenant.",
         "requestBody": {
@@ -12824,7 +13451,12 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "404": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "description": "Prometheus-compatible. The expression must be a plain series selector (metric{label=\"value\",...}); PromQL functions/operators are rejected. The tenant_id matcher is always overwritten with the caller's tenant."
       }
@@ -12852,7 +13484,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -12879,7 +13515,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -12923,7 +13563,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "description": "Prometheus-compatible. The expression must be a plain series selector (metric{label=\"value\",...}); PromQL functions/operators are rejected. The tenant_id matcher is always overwritten with the caller's tenant."
       }
@@ -12959,7 +13603,11 @@
           },
           "400": {
             "description": "Malformed or over-limit payload."
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -12995,7 +13643,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "description": "Read-only CI lookup against the configured CMDB provider (ServiceNow or NetBox). A key is answerable only when the caller's tenant owns an agent, device or incident target by that name; other keys return 404 without revealing whether a CI exists elsewhere. ServiceNow binds the integration credential to one deployment-selected tenant. NetBox requires a deployment-owned mapping to a distinct source tenant ID, filters requests by that ID, verifies returned ownership and scopes cached enrichment by both tenant identities. Missing or inconsistent source ownership fails closed. 503 when the provider or a required tenant binding is unavailable."
       }
@@ -13064,7 +13716,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -13176,7 +13832,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -13329,7 +13989,10 @@
           },
           "403": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -13522,7 +14185,11 @@
               }
             }
           },
-          "403": {"$ref": "#/components/responses/ErrorResponse"}
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -13743,7 +14410,10 @@
               }
             }
           },
-          "403": {"$ref": "#/components/responses/ErrorResponse"}
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -13805,7 +14475,10 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -13871,7 +14544,10 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -13965,7 +14641,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -14032,7 +14712,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -14072,7 +14754,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -14125,7 +14809,9 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -14187,7 +14873,9 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "delete": {
@@ -14224,7 +14912,9 @@
           },
           "404": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -14258,7 +14948,9 @@
           },
           "403": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "put": {
@@ -14306,7 +14998,9 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -14335,7 +15029,10 @@
           "404": {"$ref": "#/components/responses/ErrorResponse"},
           "422": {"$ref": "#/components/responses/ErrorResponse"},
           "429": {"$ref": "#/components/responses/ErrorResponse"},
-          "503": {"$ref": "#/components/responses/ErrorResponse"}
+          "503": {"$ref": "#/components/responses/ErrorResponse"},
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "cursor", "cursor_param": "cursor", "limit_param": "limit", "next_cursor": "next_cursor",
@@ -14366,7 +15063,10 @@
           "404": {"$ref": "#/components/responses/ErrorResponse"},
           "422": {"$ref": "#/components/responses/ErrorResponse"},
           "429": {"$ref": "#/components/responses/ErrorResponse"},
-          "503": {"$ref": "#/components/responses/ErrorResponse"}
+          "503": {"$ref": "#/components/responses/ErrorResponse"},
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -14539,7 +15239,10 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "cursor",
@@ -14685,7 +15388,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -14818,7 +15525,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -14851,7 +15562,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -14885,7 +15600,9 @@
           },
           "403": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -14938,7 +15655,9 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -14985,7 +15704,9 @@
           },
           "404": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "put": {
@@ -15046,7 +15767,9 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "delete": {
@@ -15084,7 +15807,9 @@
           },
           "404": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -15341,7 +16066,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -15473,7 +16202,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -15593,7 +16326,10 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -15635,7 +16371,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -15674,7 +16414,9 @@
           },
           "403": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -15736,7 +16478,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -15783,7 +16526,9 @@
           },
           "404": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "put": {
@@ -15853,7 +16598,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "delete": {
@@ -15897,7 +16643,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -15928,7 +16676,11 @@
           },
           "409": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -15959,7 +16711,11 @@
           },
           "409": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -15995,7 +16751,12 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "404": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "description": "Correlates the incident's target and signal targets (tenant-scoped) to CIs in the configured CMDB."
       }
@@ -16032,7 +16793,12 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "404": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -16148,7 +16914,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -16323,7 +17093,10 @@
           },
           "404": {
             "description": "No current or durable workflow exists for the fingerprint, or the incident is outside the caller tenant."
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -16384,7 +17157,12 @@
           },
           "503": {
             "description": "The alert evaluator is unavailable, or the tenant operator-state/audit transaction failed; no action was applied."
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -16440,7 +17218,12 @@
           },
           "503": {
             "description": "The alert evaluator is unavailable, or the tenant operator-state/audit transaction failed; no action was applied."
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -16531,7 +17314,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -16618,7 +17405,12 @@
           },
           "503": {
             "description": "The alert evaluator is not running for this tenant."
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -16719,7 +17511,12 @@
           },
           "503": {
             "description": "The alert evaluator is not running for this tenant."
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -16755,7 +17552,11 @@
           },
           "503": {
             "description": "The alert evaluator is not running for this tenant."
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -16854,7 +17655,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -16887,7 +17692,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -16929,7 +17738,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "post": {
@@ -16980,7 +17791,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -17023,7 +17835,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -17051,7 +17865,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -17146,7 +17964,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -17291,7 +18113,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -17304,7 +18130,11 @@
         "tags": ["operability"],
         "parameters": [{"$ref": "#/components/parameters/TenantHeader"}],
         "responses": {
-          "200": {"description": "Every source with its state", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PublicDataList"}}}}
+          "200": {"description": "Every source with its state", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/PublicDataList"}}}},
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {"mode": "bounded", "max_items": 16, "reason": "There is a fixed set of sources."}
       }
@@ -17328,7 +18158,10 @@
           "404": {"$ref": "#/components/responses/ErrorResponse"},
           "409": {"$ref": "#/components/responses/ErrorResponse"},
           "422": {"$ref": "#/components/responses/ErrorResponse"},
-          "503": {"$ref": "#/components/responses/ErrorResponse"}
+          "503": {"$ref": "#/components/responses/ErrorResponse"},
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -17345,7 +18178,10 @@
         ],
         "responses": {
           "200": {"description": "The names that are known", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/NetworkNameList"}}}},
-          "400": {"$ref": "#/components/responses/ErrorResponse"}
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {"mode": "bounded", "max_items": 64, "reason": "A caller asks for at most 64 networks at a time."}
       }
@@ -17553,7 +18389,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -17660,7 +18500,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -17711,7 +18555,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -17752,7 +18600,12 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -17788,7 +18641,12 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "404": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "delete": {
@@ -17818,7 +18676,11 @@
           },
           "404": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -17893,7 +18755,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -17985,7 +18851,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -18004,7 +18874,10 @@
           },
           "500": {
             "description": "Export failed before body output. Standard API error; no attachment is returned."
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "description": "Streams a tenant-scoped portability archive. Before body output, engine failures return the standard API error response without attachment headers. After output begins, a failure aborts the HTTP/1 connection or resets the HTTP/2 stream; clients must treat a transport read error as an incomplete export and discard the download, even if a gzip member can be decoded."
       }
@@ -18043,7 +18916,12 @@
           },
           "500": {
             "description": "Export failed before body output. Standard API error; no attachment is returned."
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "description": "Streams a tenant-scoped portability archive. Before body output, engine failures return the standard API error response without attachment headers. After output begins, a failure aborts the HTTP/1 connection or resets the HTTP/2 stream; clients must treat a transport read error as an incomplete export and discard the download, even if a gzip member can be decoded. An unreadable tenant governance policy refuses export before archive output; an absent optional policy remains permitted."
       }
@@ -18083,7 +18961,12 @@
         "responses": {
           "200": {
             "description": "Subject erasure report"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -18101,7 +18984,10 @@
                 }
               }
             }
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "put": {
@@ -18131,7 +19017,11 @@
           "422": {
             "$ref": "#/components/responses/ErrorResponse",
             "description": "Validation failed, including audit_retention_days above the positive deployment maximum."
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -18177,7 +19067,11 @@
                 }
               }
             }
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -18216,7 +19110,10 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "post": {
@@ -18264,7 +19161,10 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -18303,7 +19203,10 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "post": {
@@ -18350,7 +19253,10 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -18399,7 +19305,10 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -18448,7 +19357,10 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -18469,7 +19381,10 @@
           },
           "404": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -18506,7 +19421,10 @@
           },
           "500": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "get": {
@@ -18525,7 +19443,9 @@
           },
           "403": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -18556,7 +19476,9 @@
           },
           "500": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -18586,7 +19508,9 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -18597,7 +19521,10 @@
         "responses": {
           "200": {
             "description": "OK"
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "description": "The authenticated tenant's current policy and per-meter admission counters. Storage flow_events and secondary detection ndr_flow_events each use the configured flow_events_per_sec and burst_seconds independently; a secondary consumer delivery does not debit storage twice. ndr_flow_events is processing accounting, not billable usage. Query budgets, tenant isolation and each consumer's rate enforcement remain independent."
       }
@@ -18609,7 +19536,10 @@
         "responses": {
           "200": {
             "description": "OK"
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "put": {
@@ -18662,7 +19592,10 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -18690,7 +19623,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "put": {
@@ -18747,7 +19684,10 @@
           },
           "403": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -18765,7 +19705,10 @@
                 }
               }
             }
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -18776,7 +19719,10 @@
         "responses": {
           "200": {
             "description": "OK"
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -18810,7 +19756,11 @@
           },
           "404": {
             "description": "Routing review is unavailable."
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -18880,7 +19830,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -18907,7 +19858,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -18962,7 +19917,9 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -19001,7 +19958,11 @@
           },
           "404": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -19066,7 +20027,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -19127,7 +20089,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "description": "Recomputes the exact typed preview and original observation window under the current tenant grants. Records a proposal only.",
         "x-probectl-lifecycle": {
@@ -19188,7 +20151,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-lifecycle": {
           "stage": "preview"
@@ -19271,7 +20235,8 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -19328,7 +20293,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "requestBody": {
           "required": true,
@@ -19404,7 +20370,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -19470,7 +20437,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "requestBody": {
           "required": true,
@@ -19541,7 +20509,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -19608,7 +20577,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "requestBody": {
           "required": true,
@@ -19686,7 +20656,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -19751,7 +20722,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -19812,7 +20784,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "description": "Requires a current interactive tenant session. The exact preview fingerprint and bound observation are retained.",
         "x-probectl-lifecycle": {
@@ -19878,7 +20851,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-lifecycle": {
           "stage": "preview"
@@ -19947,7 +20921,10 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "description": "Requires current interactive approval by an independent reviewer. The local preview records a stable acknowledgement.",
         "security": [
@@ -20013,7 +20990,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-lifecycle": {
           "stage": "preview"
@@ -20073,7 +21051,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-lifecycle": {
           "stage": "preview"
@@ -20147,7 +21126,10 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "description": "Requires a current interactive session and a reviewer distinct from the proposer. Approval records the decision and does not announce a route.",
         "security": [
@@ -20217,7 +21199,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -20274,7 +21257,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -20336,7 +21320,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -20398,7 +21386,11 @@
                 }
               }
             }
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -20466,7 +21458,12 @@
           },
           "503": {
             "description": "Enrollment not configured (run: probectl-control agent-ca init)"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -20524,7 +21521,10 @@
           },
           "503": {
             "description": "Enrollment not configured"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -20572,7 +21572,10 @@
           },
           "503": {
             "description": "Enrollment not configured"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -20600,7 +21603,12 @@
           },
           "503": {
             "description": "Enrollment not configured"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "404": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -20688,7 +21696,10 @@
           },
           "401": {
             "description": "Authentication required."
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -20791,7 +21802,10 @@
           },
           "401": {
             "description": "Authentication required."
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -20831,7 +21845,9 @@
           },
           "403": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "put": {
@@ -20876,7 +21892,9 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "delete": {
@@ -20904,7 +21922,9 @@
           },
           "404": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -20944,7 +21964,9 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -20989,7 +22011,9 @@
           },
           "401": {
             "description": "Authentication required."
-          }
+          },
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -21043,7 +22067,11 @@
           },
           "401": {
             "description": "Authentication required."
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -21074,7 +22102,10 @@
           },
           "404": {
             "description": "Token not found or already revoked."
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -21143,7 +22174,11 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -21201,7 +22236,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "post": {
@@ -21322,7 +22358,11 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -21365,7 +22405,11 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -21401,7 +22445,9 @@
           },
           "404": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -21504,7 +22550,10 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -21549,7 +22598,9 @@
           },
           "404": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -21594,7 +22645,9 @@
           },
           "404": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -21640,7 +22693,9 @@
           },
           "404": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -21701,7 +22756,10 @@
           },
           "404": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -21762,7 +22820,10 @@
           },
           "404": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -21800,7 +22861,10 @@
           },
           "401": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -21864,7 +22928,8 @@
           },
           "503": {
             "description": "Required source metadata or admission service is unavailable."
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -21906,7 +22971,9 @@
           },
           "409": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "get": {
@@ -21943,7 +23010,11 @@
           },
           "404": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -21993,7 +23064,11 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -22065,7 +23140,9 @@
           },
           "503": {
             "description": "Required source metadata or admission service is unavailable."
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -22099,7 +23176,9 @@
           },
           "403": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -22149,7 +23228,9 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -22202,7 +23283,10 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -22249,7 +23333,9 @@
           },
           "404": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "put": {
@@ -22307,7 +23393,9 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "delete": {
@@ -22345,7 +23433,9 @@
           },
           "404": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -22379,7 +23469,9 @@
           },
           "403": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -22418,7 +23510,9 @@
           },
           "403": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -22468,7 +23562,9 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -22515,7 +23611,9 @@
           },
           "404": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "delete": {
@@ -22553,7 +23651,9 @@
           },
           "404": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -22600,7 +23700,9 @@
           },
           "404": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -22634,7 +23736,9 @@
           },
           "403": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -22695,7 +23799,8 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -22758,7 +23863,8 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -22818,7 +23924,9 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -22881,7 +23989,10 @@
           },
           "404": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -22941,7 +24052,9 @@
           },
           "422": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -22971,7 +24084,10 @@
           },
           "401": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "bounded",
@@ -23033,7 +24149,9 @@
           },
           "503": {
             "description": "Required source execution or admission service is unavailable."
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -23072,7 +24190,9 @@
           },
           "404": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "patch": {
@@ -23163,7 +24283,8 @@
           },
           "503": {
             "description": "Required source execution or admission service is unavailable."
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -23250,7 +24371,9 @@
           },
           "503": {
             "description": "Required report source or admission service is unavailable."
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -23321,7 +24444,9 @@
           },
           "400": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "cursor",
@@ -23371,7 +24496,9 @@
           },
           "409": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "get": {
@@ -23459,7 +24586,11 @@
           },
           "503": {
             "$ref": "#/components/responses/ErrorResponse"
-          }
+          },
+          "400": {"$ref": "#/components/responses/ErrorResponse"},
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -23506,7 +24637,10 @@
           },
           "503": {
             "description": "Enrollment not configured (run: probectl-control agent-ca init)"
-          }
+          },
+          "403": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -23648,7 +24782,10 @@
                 }
               }
             }
-          }
+          },
+          "404": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -23704,7 +24841,10 @@
           },
           "404": {
             "description": "No owned prefix in that context."
-          }
+          },
+          "401": {"$ref": "#/components/responses/ErrorResponse"},
+          "422": {"$ref": "#/components/responses/ErrorResponse"},
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-lifecycle": {
           "stage": "preview"
@@ -23780,7 +24920,8 @@
                 }
               }
             }
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "cursor",
@@ -23840,7 +24981,8 @@
                 }
               }
             }
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "requestBody": {
           "required": true,
@@ -23932,7 +25074,8 @@
                 }
               }
             }
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       },
       "put": {
@@ -23994,7 +25137,8 @@
                 }
               }
             }
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "requestBody": {
           "required": true,
@@ -24069,7 +25213,8 @@
           },
           "204": {
             "description": "Delete an observed capacity agreement revision."
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -24151,7 +25296,8 @@
                 }
               }
             }
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         },
         "x-probectl-pagination": {
           "mode": "cursor",
@@ -24222,7 +25368,8 @@
                 }
               }
             }
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -24296,7 +25443,8 @@
                 }
               }
             }
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -24370,7 +25518,8 @@
                 }
               }
             }
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     },
@@ -24430,7 +25579,8 @@
                 }
               }
             }
-          }
+          },
+          "default": {"$ref": "#/components/responses/ErrorResponse"}
         }
       }
     }
@@ -24513,7 +25663,7 @@
     },
     "responses": {
       "ErrorResponse": {
-        "description": "An error envelope.",
+        "description": "A refusal. The body is the same for all of them: error.code for a program, error.message for a person, and error.request_id to find it in the log. 400: the request cannot be read. 401: nobody is signed in, or the token is wrong, revoked or too old. 403: signed in, and not allowed; the message names the permission. 404: it does not exist, or not for this tenant. 409: it changed meanwhile, or the name is taken. 422: it can be read, and a value is not acceptable; the message names it. 429: too many requests; Retry-After says when to ask again. 503: a part of the server that this needs is away.",
         "content": {
           "application/json": {
             "schema": {

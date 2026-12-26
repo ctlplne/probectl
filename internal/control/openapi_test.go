@@ -19,6 +19,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgconn"
+
 	"github.com/ctlplne/probectl/internal/apierror"
 	"github.com/ctlplne/probectl/internal/config"
 	"github.com/ctlplne/probectl/internal/logging"
@@ -864,5 +866,74 @@ func TestOpenAPIResponseSchemaFidelity(t *testing.T) {
 	}
 	if checked == 0 {
 		t.Fatal("no editions fields were type-checked — the fidelity guard is vacuous")
+	}
+}
+
+// Whoever writes a client has to know what a refusal looks like before the first one comes.
+func TestEveryOperationDescribesItsRefusals(t *testing.T) {
+	var spec struct {
+		Security []any
+		Paths    map[string]map[string]json.RawMessage
+	}
+	if err := json.Unmarshal(openapiJSON, &spec); err != nil {
+		t.Fatal(err)
+	}
+	for path, methods := range spec.Paths {
+		for method, raw := range methods {
+			if method == "parameters" {
+				continue
+			}
+			var op struct {
+				Security   *[]any
+				Permission string `json:"x-required-permission"`
+				Body       any    `json:"requestBody"`
+				Responses  map[string]any
+			}
+			if err := json.Unmarshal(raw, &op); err != nil {
+				t.Fatalf("%s %s: %v", method, path, err)
+			}
+			want := []string{"default"}
+			if op.Security == nil && len(spec.Security) > 0 || op.Security != nil && len(*op.Security) > 0 {
+				want = append(want, "401")
+			}
+			if op.Permission != "" {
+				want = append(want, "403")
+			}
+			if strings.Contains(path, "{") {
+				want = append(want, "404")
+			}
+			if op.Body != nil {
+				want = append(want, "400", "422")
+			}
+			for _, status := range want {
+				if op.Responses[status] == nil {
+					t.Errorf("%s %s does not say what %s looks like: add {\"$ref\": \"#/components/responses/ErrorResponse\"}", strings.ToUpper(method), path, status)
+				}
+			}
+		}
+	}
+}
+
+func TestAMalformedRequestSaysWhichPart(t *testing.T) {
+	uuid := &pgconn.PgError{Code: "22P02", Message: `invalid input syntax for type uuid: "nonsense"`}
+	for _, c := range []struct {
+		pattern, path string
+		err           *pgconn.PgError
+		want          string
+	}{
+		{"GET /v1/tests/{id}", "/v1/tests/nonsense", uuid, "id in the address is malformed; an ID looks like 123e4567-e89b-42d3-a456-426614174000"},
+		{"GET /v1/results", "/v1/results?test_id=nonsense", uuid, "the parameter test_id is malformed; an ID looks like 123e4567-e89b-42d3-a456-426614174000"},
+		{"POST /v1/alerts", "/v1/alerts", uuid, "an ID in the request is malformed; an ID looks like 123e4567-e89b-42d3-a456-426614174000"},
+		{"GET /v1/results", "/v1/results?from=yesterday", &pgconn.PgError{Code: "22P02", Message: `invalid input syntax for type bigint: "yesterday"`}, "the parameter from is malformed"},
+		{"GET /v1/results", "/v1/results", &pgconn.PgError{Code: "22P02", Message: `invalid input syntax for type json, from another row`}, "malformed id or request parameter"},
+	} {
+		mux, rec := http.NewServeMux(), httptest.NewRecorder()
+		mux.Handle(c.pattern, apiHandler(func(http.ResponseWriter, *http.Request) error { return c.err }))
+		method, _, _ := strings.Cut(c.pattern, " ")
+		mux.ServeHTTP(rec, httptest.NewRequest(method, c.path, nil))
+		var got struct{ Error struct{ Message string } }
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != http.StatusBadRequest || got.Error.Message != c.want {
+			t.Errorf("%s = %d %q, want 400 %q", c.path, rec.Code, got.Error.Message, c.want)
+		}
 	}
 }

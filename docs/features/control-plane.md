@@ -97,6 +97,30 @@ The first call needs no credential. The second reads `PROBECTL_API_TOKEN` and
 shows. On a fresh install `/v1/results/latest` returns an empty `items`
 list until a sensor reports ([`resultview.go:381`](../../internal/control/resultview.go)).
 
+## When the API refuses
+
+Every refusal has the same body, whatever the route: `code` is for a program and does not
+change, `message` is for a person, and `request_id` finds the request in the log.
+
+```json
+{"error": {"code": "conflict", "message": "Dana Reyes has this incident since 14:03 UTC on 27 December; to take it over, name them in taken_from", "request_id": "01JG3K7Q8V"}}
+```
+
+| Status | `code` | What it means | What a client does |
+| --- | --- | --- | --- |
+| `400` | `bad_request` | The request cannot be read. The message names the part, such as `id in the address is malformed`. | Correct it. |
+| `401` | `unauthorized` | Nobody is signed in, or the token is wrong, revoked or too old. | Get a new token. |
+| `403` | `forbidden`, or a more exact one such as `tenant_suspended` | You are signed in and may not do this. The message names the permission that is missing. | Ask for the right. |
+| `404` | `not_found` | It does not exist, or it belongs to another tenant: the answer does not tell which. | Stop asking for it. |
+| `409` | `conflict` | Something changed meanwhile, or the name is taken. | Read it again, then decide. |
+| `422` | `validation` | The request can be read, and a value in it is not acceptable. The message names the value and the limit. | Correct it. |
+| `429` | `rate_limited`, `quota_exceeded` | Too many requests, or more than the tenant may have. | Wait as long as `Retry-After` says. |
+| `503` | `unavailable`, `writer_unavailable` | A part of the server that this needs is away, or not set up. | Try again later. |
+
+[`openapi.json`](../../internal/control/openapi.json) lists them for each operation, and
+`GET /openapi.json` serves it. All codes are in
+[`apierror.go`](../../internal/apierror/apierror.go).
+
 ## Where it is delivered
 
 [`capabilities.yaml`](../../capabilities.yaml) lists for F10: `cmd/probectl-control`,

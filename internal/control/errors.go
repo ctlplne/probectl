@@ -11,6 +11,9 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"regexp"
+	"slices"
+	"strings"
 
 	"github.com/jackc/pgx/v5/pgconn"
 
@@ -75,6 +78,34 @@ func (h apiHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // caller hung up. Nobody receives it, and it has no name in net/http.
 const statusClientClosedRequest = 499
 
+var patternName = regexp.MustCompile(`\{(\w+)\}`)
+
+// malformed says which part of a request Postgres could not read, as far as the request itself tells. Nothing else of the
+// error leaves the server.
+func malformed(r *http.Request, pgErr *pgconn.PgError) string {
+	looks := ""
+	if strings.Contains(pgErr.Message, "type uuid") {
+		looks = "; an ID looks like 123e4567-e89b-42d3-a456-426614174000"
+	}
+	if _, value, found := strings.Cut(pgErr.Message, `: "`); found {
+		value = strings.TrimSuffix(value, `"`)
+		for _, name := range patternName.FindAllStringSubmatch(r.Pattern, -1) {
+			if r.PathValue(name[1]) == value {
+				return name[1] + " in the address is malformed" + looks
+			}
+		}
+		for name, values := range r.URL.Query() {
+			if slices.Contains(values, value) && len(name) <= 64 {
+				return "the parameter " + name + " is malformed" + looks
+			}
+		}
+	}
+	if looks != "" {
+		return "an ID in the request is malformed" + looks
+	}
+	return "malformed id or request parameter"
+}
+
 // writeError maps err to an HTTP status and JSON envelope. A non-domain error is
 // treated as 500 and its detail is logged but never returned to the client.
 func writeError(w http.ResponseWriter, r *http.Request, err error) {
@@ -105,7 +136,7 @@ func writeError(w http.ResponseWriter, r *http.Request, err error) {
 			// object-state failures must retain their ordinary error handling.
 			domain = apierror.Forbidden("tenant is offboarded").WithCode("tenant_offboarded")
 		case errors.As(err, &pgErr) && pgErr.Code == "22P02":
-			domain = apierror.BadRequest("malformed id or request parameter")
+			domain = apierror.BadRequest(malformed(r, pgErr))
 		default:
 			domain = apierror.Internal("internal error")
 		}
