@@ -28,6 +28,7 @@ import (
 	"github.com/ctlplne/probectl/internal/cost"
 	flowv1 "github.com/ctlplne/probectl/internal/gen/probectl/flow/v1"
 	"github.com/ctlplne/probectl/internal/pipeline"
+	"github.com/ctlplne/probectl/internal/store/flowstore"
 )
 
 // BuildCarbon builds the engine from config. Returns (nil, false, nil) when
@@ -104,6 +105,13 @@ type CarbonConsumer struct {
 	strictLane bool
 	rejections *rejectionLogger
 	rejected   atomic.Uint64
+	once       *flowstore.OnceLive
+}
+
+// WithOnce counts traffic once that several routers in a row report.
+func (cc *CarbonConsumer) WithOnce(once *flowstore.OnceLive) *CarbonConsumer {
+	cc.once = once
+	return cc
 }
 
 // NewCarbonConsumer builds the consumer over a non-nil engine.
@@ -185,6 +193,9 @@ func (cc *CarbonConsumer) handleLane(ctx context.Context, msg bus.Message, laneT
 		at := time.Unix(0, f.GetEndUnixNano())
 		if f.GetEndUnixNano() == 0 {
 			at = time.Unix(0, f.GetObservedAtUnixNano())
+		}
+		if !cc.once.Counts(ctx, tenant, f.GetSourceAddress(), f.GetDestinationAddress(), f.GetExporterAddress(), f.GetAgentId(), scaledFlowBytes(f), at) {
+			continue
 		}
 		cc.engine.Observe(tenant, cost.FlowSample{
 			Src:   f.GetSourceAddress(),

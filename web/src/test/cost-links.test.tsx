@@ -18,6 +18,7 @@ const transit: CostLink = {
   device_name: 'edge-1',
   if_name: 'xe-0/0/1',
   if_index: '1',
+  speed_mbps: 0,
   price_per_mbps: 0.4,
   commit_mbps: 1000,
   monthly_fee: 100,
@@ -34,6 +35,14 @@ const transit: CostLink = {
     cost_per_mbps: 2,
     measured_share: 0.5,
   },
+}
+
+// The stub keeps the terms of the first test, unless a line comes with a speed of its own.
+function speed(init?: RequestInit): Partial<CostLink> {
+  const sent = JSON.parse(String(init?.body)) as CostLink
+  return sent.speed_mbps
+    ? { ...sent, this_month: undefined, last_month: undefined, commit_mbps: 0, monthly_fee: 0 }
+    : {}
 }
 
 function backend(items: CostLink[], interfaces = true) {
@@ -68,8 +77,8 @@ function backend(items: CostLink[], interfaces = true) {
       items = []
       return new Response(null, { status: 204 })
     }
-    items = [transit]
-    return jsonResponse(transit, method === 'POST' ? 201 : 200)
+    items = [{ ...transit, ...speed(init) }]
+    return jsonResponse(items[0], method === 'POST' ? 201 : 200)
   })
   return sent
 }
@@ -104,6 +113,7 @@ test('prices a link that is chosen by name, and shows what each used Mbps really
         device: '10.0.0.1',
         if_name: 'xe-0/0/1',
         if_index: '1',
+        speed_mbps: 0,
         price_per_mbps: 0.4,
         commit_mbps: 1000,
         monthly_fee: 0,
@@ -119,6 +129,24 @@ test('prices a link that is chosen by name, and shows what each used Mbps really
   )
   expect(within(row).getByText('€2.00')).toBeInTheDocument() // half paid for nothing
   expect(row).toHaveTextContent('Not measured') // last month
+})
+
+test('gives a line the speed that its port does not know, without a price', async () => {
+  const sent = backend([])
+  const view = await card()
+  await userEvent.click(await view.findByRole('button', { name: 'Add a link' }))
+  const dialog = within(await screen.findByRole('dialog', { name: 'Add a link' }))
+  await userEvent.type(await dialog.findByLabelText(/^Name/), 'Office B')
+  await userEvent.selectOptions(dialog.getByLabelText('Which interface'), 'edge-1 · xe-0/0/2')
+  expect(dialog.getByLabelText('Price for each Mbps a month')).toBeRequired()
+  await userEvent.type(dialog.getByLabelText('Speed of the line in Mbps (optional)'), '20')
+  expect(dialog.getByLabelText('Price for each Mbps a month')).not.toBeRequired()
+  await userEvent.click(dialog.getByRole('button', { name: 'Save' }))
+  const row = await view.findByRole('row', { name: /Office B/ })
+  expect(sent[0]?.body).toMatchObject({ name: 'Office B', if_name: 'xe-0/0/2', speed_mbps: 20 })
+  expect(sent[0]?.body).toMatchObject({ price_per_mbps: 0, commit_mbps: 0, monthly_fee: 0 })
+  expect(row).toHaveTextContent('a line of 20 Mbps')
+  expect(row).not.toHaveTextContent('for each Mbps')
 })
 
 test('changes and removes a price, and shows none to somebody who may not see prices', async () => {

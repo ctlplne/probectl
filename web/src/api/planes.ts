@@ -34,6 +34,9 @@ export interface FlowFilter {
 export interface FlowTopRow {
   key: string
   detail?: string
+  /** What the tenant calls the addresses in key and detail. */
+  name?: string
+  detail_name?: string
   bytes: number
   packets: number
   flows: number

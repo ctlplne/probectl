@@ -1064,6 +1064,7 @@ const en = {
     'Who uses the network most. The first flow came {from}, so rates are averages since then, corrected for sampling.',
   'peers.partial':
     'Your flows cover only {lasted} of this time, so the rates are averages over that.',
+  'planes.flow.top.once': 'Traffic that passes several of your routers counts once.',
   'planes.flow.top.loading': 'Loading flow analytics...',
   'planes.flow.top.error': 'Could not load flow top talkers.',
   'planes.flow.top.caption': 'Flow top talkers',
@@ -1841,7 +1842,7 @@ const en = {
   'notify.summary.often': 'How often',
   'notify.summary.name': 'Summary',
   'notify.summary.hint':
-    'Incidents, failing tests, traffic and missing agents, at 8 in the morning ({zone}). It holds what you may read.',
+    'Incidents, failing tests, how full your lines are and what they cost, routers, traffic and missing agents, at 8 in the morning ({zone}). It holds what you may read.',
   'notify.summary.none': 'No summary',
   'notify.summary.daily': 'Every morning',
   'notify.summary.weekly': 'Every Monday morning',
@@ -2295,7 +2296,7 @@ const en = {
   'links.add': 'Add a link',
   'links.error': 'The prices could not be loaded.',
   'links.link': 'Link',
-  'links.terms': 'You pay',
+  'links.terms': 'What you have',
   'links.price.each': '{price} for each Mbps',
   'links.commit.of': 'at least {rate}',
   'links.fee.of': 'plus {fee} a month',
@@ -2324,7 +2325,11 @@ const en = {
   'links.interface': 'Which interface',
   'links.interface.choose': 'Choose one',
   'links.price': 'Price for each Mbps a month',
-  'links.price.hint': 'What the contract says for the 95th percentile.',
+  'links.price.hint':
+    'What the contract says for the 95th percentile. Leave it empty if you only want to give the speed.',
+  'links.speed': 'Speed of the line in Mbps (optional)',
+  'links.speed.hint': 'Often less than the port could do. How full the line is goes by it.',
+  'links.speed.of': 'a line of {rate}',
   'links.currency': 'Currency',
   'links.commit': 'Commit in Mbps (optional)',
   'links.commit.hint': 'Paid for whether you use it or not.',

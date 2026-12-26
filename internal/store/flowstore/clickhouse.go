@@ -318,6 +318,7 @@ type ClickHouse struct {
 	// readerUser (DPR-323) is the login EnsureReaderRowPolicy bound; the
 	// per-tenant database scope (SiloReaderScope) binds the same one.
 	readerUser string
+	rows       rowsSeen
 }
 
 // WithReader attaches the reader lane (DPR-285): client must authenticate as
@@ -770,8 +771,9 @@ func topFilterSQL(q *TopQuery, params chParams) string {
 
 // topSQL builds the top-talkers query (tested: the WHERE must lead with
 // tenant_id, and every VALUE travels as a bound parameter — only structure
-// from validated enums/ints is rendered into the SQL text).
-func topSQL(q TopQuery, table string) (string, chParams) {
+// from validated enums/ints is rendered into the SQL text). once says which routers
+// report the same traffic, so that it is counted once (onceSQL).
+func topSQL(q TopQuery, table string, once counting) (string, chParams) {
 	params := chParams{
 		"tenant": q.TenantID,
 		"since":  chTimeParam(q.Now.Add(-q.Window)),
@@ -783,12 +785,23 @@ func topSQL(q TopQuery, table string) (string, chParams) {
 	// rows (same sort key incl. row_id) BEFORE the sum(), so a redelivered NetFlow
 	// batch is not double-counted — matching the eBPF store. Without FINAL the
 	// pre-merge duplicates would each be summed.
-	sql := fmt.Sprintf(
-		`SELECT %s AS k, %s AS d, sum(bytes_scaled) AS b, sum(packets_scaled) AS p, count() AS f, uniqExactIf(trimBoth(exporter), notEmpty(trimBoth(exporter))) AS e `+
-			`FROM %s FINAL WHERE tenant_id={tenant:String} AND ts >= {since:DateTime64(3)} AND ts <= {until:DateTime64(3)}%s `+
-			`GROUP BY k, d ORDER BY b DESC, k ASC, d ASC LIMIT %d`,
-		key, detail, table, filters+extra, q.Limit)
+	where := topWindowSQL + filters + extra
+	source, sums, some, settings := topSource(q, table, where, "", once)
+	sql := fmt.Sprintf(`SELECT %s AS k, %s AS d, %s FROM %s GROUP BY k, d%s ORDER BY b DESC, k ASC, d ASC LIMIT %d%s`, key, detail, sums, source, some, q.Limit, settings)
 	return sql, params
+}
+
+const topWindowSQL = "tenant_id={tenant:String} AND ts >= {since:DateTime64(3)} AND ts <= {until:DateTime64(3)}"
+
+// topSource names the rows of where that also fit selected, and how they add up. How many routers reported a group
+// is counted over all of them, and what they reported over the rows that count.
+func topSource(q TopQuery, table, where, selected string, once counting) (source, sums, some, settings string) {
+	const routers = "uniqExactIf(trimBoth(exporter), notEmpty(trimBoth(exporter))) AS e"
+	if len(once.row) == 0 {
+		return table + " FINAL WHERE " + where + selected, "sum(bytes_scaled) AS b, sum(packets_scaled) AS p, count() AS f, " + routers, "", ""
+	}
+	return "(SELECT *, " + once.seen.onceSQL(once.row, table, where, onceStep(q.Window)) + " AS once FROM " + table + " FINAL WHERE " + where + selected + ")",
+		"sumIf(bytes_scaled, once) AS b, sumIf(packets_scaled, once) AS p, countIf(once) AS f, " + routers, " HAVING f > 0", onceSettings
 }
 
 // TopTalkers runs the aggregation in ClickHouse, on the tenant's routed store.
@@ -807,7 +820,11 @@ func (c *ClickHouse) TopTalkers(ctx context.Context, q TopQuery) ([]TopRow, erro
 	if err != nil {
 		return nil, err
 	}
-	sql, params := topSQL(q, table)
+	once, err := c.countingFor(ctx, t, &q, table)
+	if err != nil {
+		return nil, err
+	}
+	sql, params := topSQL(q, table, once)
 	rows, err := c.queryScoped(ctx, t, q.TenantID, sql, params)
 	if err != nil {
 		return nil, err
@@ -826,7 +843,7 @@ func (c *ClickHouse) TopTalkers(ctx context.Context, q TopQuery) ([]TopRow, erro
 	return out, nil
 }
 
-func topSeriesSQL(q TopQuery, table string, top []TopRow) (string, chParams) {
+func topSeriesSQL(q TopQuery, table string, top []TopRow, once counting) (string, chParams) {
 	params := chParams{
 		"tenant": q.TenantID,
 		"since":  chTimeParam(q.Now.Add(-q.Window)),
@@ -848,12 +865,10 @@ func topSeriesSQL(q TopQuery, table string, top []TopRow) (string, chParams) {
 	}
 	selected.WriteString(")")
 	secs := int64(q.Bucket / time.Second)
-	sql := fmt.Sprintf(
-		`SELECT toStartOfInterval(ts, INTERVAL %d second) AS t, %s AS k, %s AS d, `+
-			`sum(bytes_scaled) AS b, sum(packets_scaled) AS p, count() AS f, uniqExactIf(trimBoth(exporter), notEmpty(trimBoth(exporter))) AS e `+
-			`FROM %s FINAL WHERE tenant_id={tenant:String} AND ts >= {since:DateTime64(3)} AND ts <= {until:DateTime64(3)}%s%s%s `+
-			`GROUP BY t, k, d ORDER BY t ASC, k ASC, d ASC`,
-		secs, key, detail, table, filters, extra, selected.String())
+	// The rows that count are those of the table beside the chart, so what selected leaves out still has a say in it.
+	source, sums, some, settings := topSource(q, table, topWindowSQL+filters+extra, selected.String(), once)
+	sql := fmt.Sprintf(`SELECT toStartOfInterval(ts, INTERVAL %d second) AS t, %s AS k, %s AS d, %s FROM %s GROUP BY t, k, d%s ORDER BY t ASC, k ASC, d ASC%s`,
+		secs, key, detail, sums, source, some, settings)
 	return sql, params
 }
 
@@ -878,7 +893,11 @@ func (c *ClickHouse) TopSeries(ctx context.Context, q TopQuery, top []TopRow) ([
 	if err != nil {
 		return nil, err
 	}
-	sql, params := topSeriesSQL(q, table, top)
+	once, err := c.countingFor(ctx, t, &q, table)
+	if err != nil {
+		return nil, err
+	}
+	sql, params := topSeriesSQL(q, table, top, once)
 	rows, err := c.queryScoped(ctx, t, q.TenantID, sql, params)
 	if err != nil {
 		return nil, err

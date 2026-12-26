@@ -1616,6 +1616,7 @@ export interface CostLink {
   monthly_fee: number
   name: string
   price_per_mbps: number
+  speed_mbps: number
   this_month?: CostLinkMonth
   updated_at: string
 }
@@ -1644,7 +1645,8 @@ export interface CostLinkRequest {
   if_name?: string
   monthly_fee?: number
   name: string
-  price_per_mbps: number
+  price_per_mbps?: number
+  speed_mbps?: number
 }
 
 export interface CoverageDebtAction {
@@ -3491,9 +3493,11 @@ export interface FlowTopList {
 export interface FlowTopRow {
   bytes?: number
   detail?: string
+  detail_name?: string
   exporter_count?: number
   flows?: number
   key?: string
+  name?: string
   packets?: number
 }
 

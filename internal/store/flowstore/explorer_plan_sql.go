@@ -40,11 +40,16 @@ func planInputSQL(table, eventTime string, marked bool, prefixSides ...string) s
 		family, number := prefixTagAddressSQL(prefixTagColumn(side))
 		fields = append(fields, family+" AS "+prefixTagFamilyColumn(side), number+" AS "+prefixTagPointColumn(side))
 	}
-	mark := ""
+	return "(SELECT *, " + strings.Join(fields, ",") + " FROM " + table + " FINAL WHERE " + planWindowSQL(eventTime, marked) + planOnceMark + ") AS flow_input"
+}
+
+// planWindowSQL names the tenant's rows in the window of a question.
+func planWindowSQL(eventTime string, marked bool) string {
+	window := "tenant_id={tenant:String} AND " + eventTime + ">={from:DateTime64(9,'UTC')} AND " + eventTime + "<{to:DateTime64(9,'UTC')}"
 	if marked {
-		mark = " AND " + planMarkedSQL
+		window += " AND " + planMarkedSQL
 	}
-	return "(SELECT *, " + strings.Join(fields, ",") + " FROM " + table + " FINAL WHERE tenant_id={tenant:String} AND " + eventTime + ">={from:DateTime64(9,'UTC')} AND " + eventTime + "<{to:DateTime64(9,'UTC')}" + mark + ") AS flow_input"
+	return window
 }
 
 // planEventTimeSQL is the event clock of a flow source. Legacy hourly rows

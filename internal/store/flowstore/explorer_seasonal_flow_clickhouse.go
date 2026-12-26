@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/ctlplne/probectl/internal/flow"
@@ -68,7 +69,13 @@ func (c *ClickHouse) exploreSeasonalWindows(ctx context.Context, query PlanQuery
 		if err != nil {
 			return nil, err
 		}
-		raw, err := c.explorerQueryRows(ctx, target, lane, query.TenantID, read.sql, read.params, append(external, read.clocks...)...)
+		statement := strings.ReplaceAll(read.sql, planOnceMark, "")
+		if !query.DDoSProjection {
+			if statement, err = c.planOnce(ctx, target, query.TenantID, source.table, span, query.Tags, false, read.sql); err != nil {
+				return nil, err
+			}
+		}
+		raw, err := c.explorerQueryRows(ctx, target, lane, query.TenantID, statement, read.params, append(external, read.clocks...)...)
 		if err != nil {
 			return nil, err
 		}

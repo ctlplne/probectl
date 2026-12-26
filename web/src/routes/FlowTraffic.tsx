@@ -83,7 +83,8 @@ const rowText = (row: FlowTopRow) => (row.detail ? `${row.key} → ${row.detail}
 function rowWords(by: FlowGroupBy, row: FlowTopRow): { title: string; under?: string } {
   if ((by === 'exporter' || by === 'port') && row.detail)
     return { title: row.detail, under: row.key }
-  return { title: row.key, under: row.detail }
+  const named = (name?: string, address?: string) => (name ? `${name} (${address})` : address)
+  return { title: named(row.name, row.key) ?? '', under: named(row.detail_name, row.detail) }
 }
 
 function filtersForRow(by: FlowGroupBy, row: FlowTopRow): FlowFilter[] {
@@ -179,6 +180,11 @@ function TopTraffic() {
   // api-error-covered: senders — a router then goes by its address
   const senders = useFlowSenders()
   const measured = top.data?.measured_seconds ?? FLOW_RANGES[range].seconds
+  // Whoever asks for the routers, or for one of them, gets what they reported.
+  const once =
+    by !== 'exporter' &&
+    !filters.some((filter) => filter.field === 'exporter') &&
+    rows.some((row) => (row.exporter_count ?? 0) > 1)
   const averageRate = (row: FlowTopRow) => (row.bytes * 8) / measured
   const most = Math.max(...rows.map((row) => row.bytes), 1)
   const narrowed = (row: FlowTopRow) => [
@@ -294,13 +300,14 @@ function TopTraffic() {
     <Card>
       <CardHeader
         title={t('planes.flow.top.title')}
-        description={
+        description={[
           measured < FLOW_RANGES[range].seconds
             ? t('planes.flow.top.partial', {
                 from: format(new Date(top.dataUpdatedAt - measured * 1000)).text,
               })
-            : t('planes.flow.top.description')
-        }
+            : t('planes.flow.top.description'),
+          ...(once ? [t('planes.flow.top.once')] : []),
+        ].join(' ')}
         actions={
           <span className="flex flex-wrap items-end gap-3">
             <Select

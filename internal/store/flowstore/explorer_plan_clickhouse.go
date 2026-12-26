@@ -238,6 +238,9 @@ func (c *ClickHouse) planSteadyAnswer(ctx context.Context, read planSteadyRead, 
 			return PlanResult{}, err
 		}
 		params["tenant"] = tenant
+		if sql, err = c.planOnce(ctx, read.target, tenant, table, read.plan, read.query.Tags, true, sql); err != nil {
+			return PlanResult{}, err
+		}
 		rows, err := c.explorerQueryRows(ctx, read.target, read.lane, tenant, sql, params, read.external...)
 		if err != nil {
 			return PlanResult{}, err

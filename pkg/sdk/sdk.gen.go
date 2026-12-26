@@ -1730,6 +1730,7 @@ type CostLink struct {
 	MonthlyFee   float64       `json:"monthly_fee"`
 	Name         string        `json:"name"`
 	PricePerMbps float64       `json:"price_per_mbps"`
+	SpeedMbps    float64       `json:"speed_mbps"`
 	ThisMonth    CostLinkMonth `json:"this_month,omitzero"`
 	UpdatedAt    string        `json:"updated_at"`
 }
@@ -1758,7 +1759,8 @@ type CostLinkRequest struct {
 	IfName       string  `json:"if_name,omitempty"`
 	MonthlyFee   float64 `json:"monthly_fee,omitempty"`
 	Name         string  `json:"name"`
-	PricePerMbps float64 `json:"price_per_mbps"`
+	PricePerMbps float64 `json:"price_per_mbps,omitempty"`
+	SpeedMbps    float64 `json:"speed_mbps,omitempty"`
 }
 
 type CoverageDebtAction struct {
@@ -3647,13 +3649,15 @@ type FlowTopList struct {
 	Window          string            `json:"window,omitempty"`
 }
 
-// One top-talkers row. key is the address/ASN per the grouping; detail carries the pair destination or AS organization name. exporter_count counts distinct non-empty tenant-scoped exporter identities; zero means identity unavailable. It does not claim packet or conversation deduplication.
+// One top-talkers row. key is the address/ASN per the grouping; detail carries the pair destination or AS organization name. exporter_count counts distinct non-empty tenant-scoped exporter identities; zero means identity unavailable. Bytes, packets and flows count traffic once that several routers in a row reported.
 type FlowTopRow struct {
 	Bytes         int    `json:"bytes,omitempty"`
 	Detail        string `json:"detail,omitempty"`
+	DetailName    string `json:"detail_name,omitempty"`
 	ExporterCount int    `json:"exporter_count,omitempty"`
 	Flows         int    `json:"flows,omitempty"`
 	Key           string `json:"key,omitempty"`
+	Name          string `json:"name,omitempty"`
 	Packets       int    `json:"packets,omitempty"`
 }
 

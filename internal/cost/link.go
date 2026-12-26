@@ -24,7 +24,8 @@ type LinkBill struct {
 	UsedMbps   float64 `json:"used_mbps"`
 	BilledMbps float64 `json:"billed_mbps"`
 	Cost       float64 `json:"cost"`
-	// PerMbps is what each Mbps that was used really cost. 0 when nothing was used.
+	// PerMbps is what each Mbps that was used really cost. 0 when next to nothing was used:
+	// a spare line would come to a fortune for each.
 	PerMbps float64 `json:"cost_per_mbps"`
 }
 
@@ -32,7 +33,7 @@ type LinkBill struct {
 func (t LinkTerms) Bill(usedMbps float64) LinkBill {
 	bill := LinkBill{UsedMbps: usedMbps, BilledMbps: max(usedMbps, t.CommitMbps)}
 	bill.Cost = bill.BilledMbps*t.PricePerMbps + t.MonthlyFee
-	if usedMbps > 0 {
+	if usedMbps >= 0.05 {
 		bill.PerMbps = bill.Cost / usedMbps
 	}
 	return bill

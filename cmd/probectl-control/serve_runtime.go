@@ -835,10 +835,15 @@ func (rt *serveRuntime) startIngestConsumers() {
 				Run(ctx)
 		})
 	})
+	var lines pipeline.LineSpeeds
+	if rt.db != nil && rt.db.Pool() != nil {
+		lines = control.NewLineSpeeds(rt.db.Pool(), rt.log)
+	}
 	rt.g.Go(func() error {
 		return superviseBusLaneRestart(rt.gctx, "device-pipeline", rt.log, func(ctx context.Context, snap busLaneSnapshot) error {
 			rt.awaitMetricsStore(ctx, "device")
 			return pipeline.NewDeviceConsumer(rt.resultBus, rt.ingestWriter, rt.log).
+				WithLineSpeeds(lines).
 				WithFairness(rt.fairGate).
 				WithCardinalityCaps(rt.cfg.IngestMaxSeriesPerAgent, rt.cfg.IngestMaxSeriesPerTenant).
 				WithMetrics(rt.srv.Metrics()).
@@ -921,6 +926,7 @@ func (rt *serveRuntime) startSLOAndComplianceConsumers() {
 }
 
 func (rt *serveRuntime) startCostCarbonConsumers() {
+	once := flowstore.NewOnceLive(rt.flowStore, rt.log)
 	if rt.costEngine != nil {
 		withDB := rt.db != nil && rt.db.Pool() != nil
 		// FX-48 (F41): fix the restore handover before the first flow counts.
@@ -928,6 +934,7 @@ func (rt *serveRuntime) startCostCarbonConsumers() {
 		rt.g.Go(func() error {
 			return superviseBusLaneRestart(rt.gctx, "cost-consumer", rt.log, func(ctx context.Context, snap busLaneSnapshot) error {
 				cc := control.NewCostConsumer(rt.resultBus, rt.costEngine, rt.correlator, rt.log).
+					WithOnce(once).
 					WithTenantBinding(rt.tenantBinding).
 					WithStrictTenantLanes(rt.cfg.IngestStrictTenantLanes).
 					WithNamespaceTenants(snap.tenants)
@@ -950,6 +957,7 @@ func (rt *serveRuntime) startCostCarbonConsumers() {
 		rt.g.Go(func() error {
 			return superviseBusLaneRestart(rt.gctx, "carbon-consumer", rt.log, func(ctx context.Context, snap busLaneSnapshot) error {
 				return control.NewCarbonConsumer(rt.resultBus, rt.carbonEngine, rt.log).
+					WithOnce(once).
 					WithTenantBinding(rt.tenantBinding).
 					WithStrictTenantLanes(rt.cfg.IngestStrictTenantLanes).
 					WithNamespaceTenants(snap.tenants).

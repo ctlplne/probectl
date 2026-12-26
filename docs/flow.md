@@ -69,6 +69,35 @@ a router needs `agent.write` and is audited as `flow.sender_save` and
 what [Trust and tenant binding](#trust-and-tenant-binding) says about forged
 addresses holds for this list too.
 
+## Traffic that passes several routers
+
+A copy from an office to the data center passes a router at each end, and both report
+it. probectl counts it once. For each two addresses it takes the router that reported
+most of their traffic in the window, and another one for the time in which that one had
+nothing to say, such as after the way has changed.
+
+Two routers that share the load are added up. The reports tell the two cases apart:
+routers in a row name the same connections, routers that share the load name different
+ones ([`once.go`](../internal/store/flowstore/once.go)).
+
+This holds for the rankings and charts of **Planes → Flow**, for [Explorer](explorer.md),
+for the summary that goes out by mail and for the answers of the AI. A site is asked for
+what passed it, so only its own routers compete. What each router reported is there, too:
+rank by router (`by=exporter`), or choose one (`filter=exporter:192.0.2.10`). An Explorer
+question about something that a router says of itself, such as its interfaces or its next
+hop, also gets what each router reported.
+
+Three things to know:
+
+- **Sampling.** Each router picks its own packets, so a total stays an estimate. Two
+  routers that each picked one packet in 1,000 came to within 6 % of what was sent in
+  [our test](../internal/store/flowstore/once_test.go).
+- **Address translation** between two routers. The traffic has other addresses on each
+  side, so it counts on both.
+- **Both directions on one router.** A router that reports a packet when it comes in and
+  again when it goes out reports it twice itself. Let it report on one side only, as a
+  rule where traffic comes in, on all of its interfaces.
+
 ## How it works
 
 ```mermaid
@@ -535,8 +564,8 @@ usually has that port, such as `HTTPS`
 `group_port` filters match the grouping key, so a native row action can select
 exactly the aggregate it shows ([`store.go`](../internal/store/flowstore/store.go)).
 Every ranked row and every time bucket also carries `exporter_count`, the
-number of distinct exporters that saw it. Several exporters on one path can
-see the same traffic, so the totals are not de-duplicated across exporters.
+number of distinct exporters that saw it. The totals count traffic once that several
+of them reported ([Traffic that passes several routers](#traffic-that-passes-several-routers)).
 **Planes → Flow** ranks the same answer over the last 15 minutes to 7 days, with
 average rates and a chart in bits per second. What it shows is in its address, and a
 saved view of it opens with the time it is opened at. An average is taken over the time

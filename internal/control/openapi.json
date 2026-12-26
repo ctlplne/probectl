@@ -12081,7 +12081,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Top traffic contributors in the window, largest first, ASN/geo-enriched, with tenant-scoped observation multiplicity. exporter_count is the number of distinct non-empty stored exporter identities that contributed to an aggregate; zero means exporter identity was unavailable. It does not claim packet or conversation deduplication.",
+            "description": "Top traffic contributors in the window, largest first, ASN/geo-enriched, with tenant-scoped observation multiplicity. exporter_count is the number of distinct non-empty stored exporter identities that contributed to an aggregate; zero means exporter identity was unavailable. Traffic that several routers in a row reported counts once, at the one that reported most of it, and routers that share the load are added up; by=exporter and an exporter filter give what each router reported.",
             "content": {
               "application/json": {
                 "schema": {
@@ -39008,6 +39008,7 @@
           "device",
           "if_name",
           "if_index",
+          "speed_mbps",
           "price_per_mbps",
           "commit_mbps",
           "monthly_fee",
@@ -39041,6 +39042,12 @@
           },
           "device_name": {
             "type": "string"
+          },
+          "speed_mbps": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000000,
+            "description": "What the line lets through, where that is less than its port could do. How full the interface is, its forecast and its alerts go by it. 0 leaves it at the speed that the device reports."
           },
           "price_per_mbps": {
             "type": "number",
@@ -39084,8 +39091,7 @@
         "additionalProperties": false,
         "required": [
           "name",
-          "device",
-          "price_per_mbps"
+          "device"
         ],
         "properties": {
           "name": {
@@ -39106,6 +39112,12 @@
             "type": "string",
             "maxLength": 20,
             "description": "For an interface without a name."
+          },
+          "speed_mbps": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000000000,
+            "description": "What the line lets through, where that is less than its port could do. How full the interface is, its forecast and its alerts go by it. 0 leaves it at the speed that the device reports."
           },
           "price_per_mbps": {
             "type": "number",
@@ -43857,13 +43869,21 @@
       },
       "FlowTopRow": {
         "type": "object",
-        "description": "One top-talkers row. key is the address/ASN per the grouping; detail carries the pair destination or AS organization name. exporter_count counts distinct non-empty tenant-scoped exporter identities; zero means identity unavailable. It does not claim packet or conversation deduplication.",
+        "description": "One top-talkers row. key is the address/ASN per the grouping; detail carries the pair destination or AS organization name. exporter_count counts distinct non-empty tenant-scoped exporter identities; zero means identity unavailable. Bytes, packets and flows count traffic once that several routers in a row reported.",
         "properties": {
           "key": {
             "type": "string"
           },
           "detail": {
             "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "description": "What the tenant calls the address in key: one of its agents, routers or devices. Only for by=src, dst and pair, and only what the caller may read."
+          },
+          "detail_name": {
+            "type": "string",
+            "description": "The same for the address in detail, with by=pair."
           },
           "bytes": {
             "type": "integer"
@@ -43877,7 +43897,7 @@
           "exporter_count": {
             "type": "integer",
             "minimum": 0,
-            "description": "Distinct non-empty exporter identities contributing to this tenant-scoped aggregate. Zero means exporter identity unavailable. Multiple exporters may observe overlapping traffic, so this is observation multiplicity, not a deduplicated packet or conversation count."
+            "description": "Distinct non-empty exporter identities contributing to this tenant-scoped aggregate. Zero means exporter identity unavailable. It says how many reported the traffic, which counts once in bytes, packets and flows."
           }
         }
       },
@@ -44279,7 +44299,7 @@
           "exporter_count": {
             "type": "integer",
             "minimum": 0,
-            "description": "Distinct non-empty exporter identities contributing to this tenant-scoped time bucket. Zero means exporter identity unavailable. This is observation multiplicity, not packet or conversation deduplication."
+            "description": "Distinct non-empty exporter identities contributing to this tenant-scoped time bucket. Zero means exporter identity unavailable. It says how many reported the traffic, which counts once in bytes, packets and flows."
           }
         },
         "required": [

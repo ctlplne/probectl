@@ -1077,6 +1077,7 @@ export const es: Catalog = {
     'Quién usa más la red. El primer flujo llegó {from}, así que las tasas son promedios desde entonces, corregidos por muestreo.',
   'peers.partial':
     'Sus flujos cubren solo {lasted} de este tiempo, así que las tasas son promedios de ese periodo.',
+  'planes.flow.top.once': 'El tráfico que pasa por varios de sus routers cuenta una sola vez.',
   'planes.flow.top.loading': 'Cargando analitica de flujo...',
   'planes.flow.top.error': 'No se pudieron cargar los principales conversadores.',
   'planes.flow.top.caption': 'Principales conversadores de flujo',
@@ -1867,7 +1868,7 @@ export const es: Catalog = {
   'notify.summary.often': 'Con qué frecuencia',
   'notify.summary.name': 'Resumen',
   'notify.summary.hint':
-    'Incidentes, pruebas que fallan, tráfico y agentes ausentes, a las 8 de la mañana ({zone}). Contiene lo que usted puede leer.',
+    'Incidentes, pruebas que fallan, la ocupación y el coste de sus líneas, routers, tráfico y agentes ausentes, a las 8 de la mañana ({zone}). Contiene lo que usted puede leer.',
   'notify.summary.none': 'Sin resumen',
   'notify.summary.daily': 'Cada mañana',
   'notify.summary.weekly': 'Cada lunes por la mañana',
@@ -2355,7 +2356,12 @@ export const es: Catalog = {
   'links.interface': 'Qué interfaz',
   'links.interface.choose': 'Elija una',
   'links.price': 'Precio por cada Mbps al mes',
-  'links.price.hint': 'Lo que dice el contrato para el percentil 95.',
+  'links.price.hint':
+    'Lo que dice el contrato para el percentil 95. Déjelo vacío si solo quiere indicar la velocidad.',
+  'links.speed': 'Velocidad de la línea en Mbps (opcional)',
+  'links.speed.hint':
+    'A menudo es menor que la del puerto. La ocupación de la línea se calcula con ella.',
+  'links.speed.of': 'una línea de {rate}',
   'links.currency': 'Moneda',
   'links.commit': 'Compromiso en Mbps (opcional)',
   'links.commit.hint': 'Se paga se use o no.',

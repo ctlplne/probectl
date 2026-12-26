@@ -30,6 +30,7 @@ import (
 	"github.com/ctlplne/probectl/internal/incident"
 	"github.com/ctlplne/probectl/internal/pipeline"
 	"github.com/ctlplne/probectl/internal/store"
+	"github.com/ctlplne/probectl/internal/store/flowstore"
 	"github.com/ctlplne/probectl/internal/tenancy"
 )
 
@@ -155,6 +156,13 @@ type CostConsumer struct {
 	// tenant's cost/ESG accounting.
 	strictLane bool
 	gate       CostBudgetGate // DPR-080: once-only export of a budget breach across replicas
+	once       *flowstore.OnceLive
+}
+
+// WithOnce counts traffic once that several routers in a row report.
+func (cc *CostConsumer) WithOnce(once *flowstore.OnceLive) *CostConsumer {
+	cc.once = once
+	return cc
 }
 
 // CostBudgetGate decides, cluster-wide, whether THIS replica exports a
@@ -256,6 +264,9 @@ func (cc *CostConsumer) handleLane(ctx context.Context, msg bus.Message, laneTen
 		at := time.Unix(0, f.GetEndUnixNano())
 		if f.GetEndUnixNano() == 0 {
 			at = time.Unix(0, f.GetObservedAtUnixNano())
+		}
+		if !cc.once.Counts(ctx, tenant, f.GetSourceAddress(), f.GetDestinationAddress(), f.GetExporterAddress(), f.GetAgentId(), scaledFlowBytes(f), at) {
+			continue
 		}
 		sigs := cc.engine.Observe(tenant, cost.FlowSample{
 			Src:   f.GetSourceAddress(),

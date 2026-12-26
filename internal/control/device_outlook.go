@@ -83,24 +83,27 @@ func (s *Server) handleInterfaceOutlook(w http.ResponseWriter, r *http.Request) 
 }
 
 // dailyInterfaceUse reads the busy hours of each day from whichever store keeps the
-// tenant's metrics.
+// tenant's metrics: how full each interface was, by the speed of its line where somebody said one.
 func (s *Server) dailyInterfaceUse(ctx context.Context, tenant string, now time.Time) ([]promapi.ResultSeries, bool, error) {
-	sel, err := promapi.ParseSelector(deviceMetricPrefix + "if_utilization")
-	if err != nil {
-		return nil, false, err
+	daily := func(metric string) ([]promapi.ResultSeries, error) {
+		sel := promapi.ForceTenant(promapi.Selector{Metric: metric}, tenant)
+		if snap, ok := s.tsdbWriter.(promSnapshotter); ok {
+			return promapi.DailyQuantile(snap.Snapshot(), sel, device.OutlookQuantile, now, device.OutlookHistoryDays, 0)
+		}
+		found, err := s.promUpstream.DailyQuantile(ctx, sel, device.OutlookQuantile, now, device.OutlookHistoryDays)
+		if err != nil {
+			s.log.Warn("interface outlook: the metrics store did not answer", "tenant_id", tenant, "days", strconv.Itoa(device.OutlookHistoryDays), "error", err.Error())
+			return nil, apierror.Unavailable("the metrics store did not answer; try again in a moment")
+		}
+		return found, nil
 	}
-	sel = promapi.ForceTenant(sel, tenant)
-	if snap, ok := s.tsdbWriter.(promSnapshotter); ok {
-		found, err := promapi.DailyQuantile(snap.Snapshot(), sel, device.OutlookQuantile, now, device.OutlookHistoryDays, 0)
-		return found, true, err
-	}
-	if s.tsdbWriter == nil || s.promUpstream == nil {
+	if _, local := s.tsdbWriter.(promSnapshotter); !local && (s.tsdbWriter == nil || s.promUpstream == nil) {
 		return nil, false, nil
 	}
-	found, err := s.promUpstream.DailyQuantile(ctx, sel, device.OutlookQuantile, now, device.OutlookHistoryDays)
+	found, err := daily(deviceMetricPrefix + "if_utilization")
 	if err != nil {
-		s.log.Warn("interface outlook: the metrics store did not answer", "tenant_id", tenant, "days", strconv.Itoa(device.OutlookHistoryDays), "error", err.Error())
-		return nil, true, apierror.Unavailable("the metrics store did not answer; try again in a moment")
+		return nil, true, err
 	}
-	return found, true, nil
+	found, err = s.byLineSpeed(ctx, tenant, found, daily)
+	return found, true, err
 }

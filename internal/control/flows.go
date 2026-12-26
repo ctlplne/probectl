@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/ctlplne/probectl/internal/apierror"
+	"github.com/ctlplne/probectl/internal/auth"
 	"github.com/ctlplne/probectl/internal/flow"
 	"github.com/ctlplne/probectl/internal/store/flowstore"
 )
@@ -164,6 +165,7 @@ func (s *Server) handleFlowTop(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return err
 	}
+	s.nameAddresses(r.Context(), tid, q.By, rows)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"items":            rows,
 		"ingest_running":   s.flowIngestRunning(),
@@ -177,6 +179,26 @@ func (s *Server) handleFlowTop(w http.ResponseWriter, r *http.Request) error {
 		"filters":          filters,
 	})
 	return nil
+}
+
+// nameAddresses adds to addresses what the tenant itself calls them: its agents, its routers and
+// its devices, as far as the reader may see the pages that these names come from.
+func (s *Server) nameAddresses(ctx context.Context, tenant, by string, rows []flowstore.TopRow) {
+	p := auth.PrincipalFrom(ctx)
+	if len(rows) == 0 || p == nil || (by != flowstore.BySrc && by != flowstore.ByDst && by != flowstore.ByPair) {
+		return
+	}
+	names, err := s.ownNames(ctx, tenant, func(permission string) bool { return s.permitted(ctx, p, permission) })
+	if err != nil {
+		s.log.Warn("the names of the tenant's own computers could not be read", "tenant_id", tenant, "error", err.Error())
+		return
+	}
+	for i := range rows {
+		rows[i].Name = names[plainAddress(rows[i].Key)]
+		if by == flowstore.ByPair {
+			rows[i].DetailName = names[plainAddress(rows[i].Detail)]
+		}
+	}
 }
 
 // measuredTraffic is how much of a window that ends now the tenant's flows cover. A tenant whose

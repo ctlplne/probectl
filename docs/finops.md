@@ -103,12 +103,20 @@ your links cost** works that out from the rates that probectl polls anyway.
 
 Press **Add a link**, choose the interface by name, and give the price for each
 Mbps a month. A commit, a fixed fee and another currency than USD are optional.
+
+**The speed of the line** is optional, too, and often the reason to add a link at all: a
+provider hands over 20 Mbps on a port of 10 Gbps, and the router only knows the port. With
+the speed, how full the interface is, the day when it is full and every alert on it go by
+the line ([`line_speeds.go`](../internal/control/line_speeds.go),
+[`device_lines.go`](../internal/pipeline/device_lines.go)). The days that were measured
+before you gave it are worked out anew. What an alert rule compares changes within a minute.
+
 The table then shows, for each link:
 
 | Column | What it is |
 | --- | --- |
 | This month so far, Last month | The bill: the billed Mbps times the price, plus the fee. Under it, the busy rate that it comes from, in the busier direction. |
-| Per Mbps you used | The same bill divided by what the link really carried. It is far above the price of a link whose commit is mostly unused. |
+| Per Mbps you used | The same bill divided by what the link really carried. It is far above the price of a link whose commit is mostly unused, and left out for a link that carried next to nothing. |
 
 An example: a link at $0.50 for each Mbps with a commit of 1,000 Mbps and a $100
 port fee costs $600 a month. At a busy rate of 300 Mbps, each Mbps that was

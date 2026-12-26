@@ -67,6 +67,9 @@ func (m *Memory) exploreSeasonalWindows(ctx context.Context, query PlanQuery, en
 	if err != nil {
 		return nil, err
 	}
+	if !query.DDoSProjection {
+		entries = m.planOnce(span, vocabulary, entries)
+	}
 	sourceCoverage := planSource{kind: "raw", coverage: &PlanSourceCoverage{Fields: allPlanFields(), ResolutionSeconds: flow.MinPlanBucketSeconds, CompleteInputs: true}}
 	results, err := makeSeasonalWindowResults(ctx, span, clocks, sourceCoverage, query, vocabulary)
 	if err != nil {

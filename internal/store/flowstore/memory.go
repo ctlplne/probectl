@@ -131,27 +131,28 @@ func (m *Memory) TopTalkers(_ context.Context, q TopQuery) ([]TopRow, error) {
 		exporters   map[string]struct{}
 	}
 	groups := make(map[string]*agg)
-	for _, r := range m.inWindow(q.TenantID, q.Now.Add(-q.Window), q.Now) {
-		if !matchesFilters(r, &q) {
-			continue
-		}
-		key, detail, ok := groupRow(r, &q)
-		if !ok {
-			continue
-		}
+	rows, again := m.counted(&q)
+	for i, r := range rows {
+		key, detail, _ := groupRow(r, &q)
 		gk := groupKey(key, detail)
 		g, ok := groups[gk]
 		if !ok {
 			g = &agg{detail: detail, exporters: make(map[string]struct{})}
 			groups[gk] = g
 		}
+		addExporterIdentity(g.exporters, r.Exporter)
+		if again[i] {
+			continue
+		}
 		g.bytes += r.BytesScaled
 		g.pkts += r.PacketsScaled
 		g.flows++
-		addExporterIdentity(g.exporters, r.Exporter)
 	}
 	out := make([]TopRow, 0, len(groups))
 	for gk, g := range groups {
+		if g.flows == 0 {
+			continue
+		}
 		key := gk
 		if i := indexByte(gk, 0); i >= 0 {
 			key = gk[:i]
@@ -203,14 +204,9 @@ func (m *Memory) TopSeries(_ context.Context, q TopQuery, top []TopRow) ([]Serie
 	}
 	groups := make(map[seriesKey]*agg)
 	bucketSecs := int64(q.Bucket / time.Second)
-	for _, r := range m.inWindow(q.TenantID, q.Now.Add(-q.Window), q.Now) {
-		if !matchesFilters(r, &q) {
-			continue
-		}
-		key, detail, ok := groupRow(r, &q)
-		if !ok {
-			continue
-		}
+	rows, again := m.counted(&q)
+	for i, r := range rows {
+		key, detail, _ := groupRow(r, &q)
 		if _, ok := selected[groupKey(key, detail)]; !ok {
 			continue
 		}
@@ -224,13 +220,19 @@ func (m *Memory) TopSeries(_ context.Context, q TopQuery, top []TopRow) ([]Serie
 			g = &agg{exporters: make(map[string]struct{})}
 			groups[k] = g
 		}
+		addExporterIdentity(g.exporters, r.Exporter)
+		if again[i] {
+			continue
+		}
 		g.bytes += r.BytesScaled
 		g.packets += r.PacketsScaled
 		g.flows++
-		addExporterIdentity(g.exporters, r.Exporter)
 	}
 	out := make([]SeriesPoint, 0, len(groups))
 	for k, g := range groups {
+		if g.flows == 0 {
+			continue
+		}
 		out = append(out, SeriesPoint{
 			TS:            time.Unix(k.bucket, 0).UTC(),
 			Key:           k.key,

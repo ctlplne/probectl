@@ -1019,6 +1019,7 @@ export const ar: Partial<Catalog> = {
   'planes.flow.top.partial':
     'من يستخدم الشبكة أكثر من غيره. وصل أول تدفق {from}، لذا فإن المعدلات متوسطات منذ ذلك الحين، مصححة بحسب أخذ العينات.',
   'peers.partial': 'لا تغطي تدفقاتك سوى {lasted} من هذه المدة، لذا فإن المعدلات متوسطات خلالها.',
+  'planes.flow.top.once': 'تُحسب حركة المرور التي تعبر عدة موجّهات لديك مرة واحدة.',
   'planes.flow.top.loading': 'جار تحميل تحليلات التدفق...',
   'planes.flow.top.error': 'تعذر تحميل أعلى متحدثي التدفق.',
   'planes.flow.top.caption': 'أعلى متحدثي التدفق',
@@ -1776,7 +1777,7 @@ export const ar: Partial<Catalog> = {
   'notify.summary.often': 'كم مرة',
   'notify.summary.name': 'ملخص',
   'notify.summary.hint':
-    'الحوادث والاختبارات الفاشلة وحركة المرور والوكلاء الغائبون، في الثامنة صباحًا ({zone}). يحتوي على ما يحق لك قراءته.',
+    'الحوادث والاختبارات الفاشلة ومدى امتلاء خطوطك وتكلفتها والموجّهات وحركة المرور والوكلاء الغائبون، في الثامنة صباحًا ({zone}). يحتوي على ما يحق لك قراءته.',
   'notify.summary.none': 'بدون ملخص',
   'notify.summary.daily': 'كل صباح',
   'notify.summary.weekly': 'كل صباح اثنين',
@@ -2246,7 +2247,10 @@ export const ar: Partial<Catalog> = {
   'links.interface': 'أي واجهة',
   'links.interface.choose': 'اختر واجهة',
   'links.price': 'السعر لكل Mbps شهريًا',
-  'links.price.hint': 'ما ينص عليه العقد للمئين 95.',
+  'links.price.hint': 'ما ينص عليه العقد للمئين 95. اتركه فارغًا إذا أردت إدخال السرعة فقط.',
+  'links.speed': 'سرعة الخط بوحدة Mbps (اختياري)',
+  'links.speed.hint': 'غالبًا ما تكون أقل من سرعة المنفذ. وبها يُحسب مدى امتلاء الخط.',
+  'links.speed.of': 'خط بسرعة {rate}',
   'links.currency': 'العملة',
   'links.commit': 'الالتزام بوحدة Mbps (اختياري)',
   'links.commit.hint': 'يُدفع سواء استُخدم أم لا.',

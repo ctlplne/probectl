@@ -30,7 +30,7 @@ func TestAggregationsReadFinal(t *testing.T) {
 	if err := topQ.normalize(); err != nil {
 		t.Fatalf("normalize top: %v", err)
 	}
-	topSQLText, _ := topSQL(topQ, table)
+	topSQLText, _ := topSQL(topQ, table, counting{})
 	if !strings.Contains(topSQLText, "FROM "+table+" FINAL") {
 		t.Errorf("TopTalkers SQL does not read %s with FINAL — redelivered flows double-count:\n%s", table, topSQLText)
 	}

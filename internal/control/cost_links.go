@@ -59,6 +59,8 @@ type costLinkRequest struct {
 	Device  string `json:"device"`
 	IfName  string `json:"if_name"`
 	IfIndex string `json:"if_index"`
+	// SpeedMbps is what the line lets through; 0 leaves it at the speed of the port.
+	SpeedMbps float64 `json:"speed_mbps"`
 	cost.LinkTerms
 	Currency string `json:"currency"`
 }
@@ -67,7 +69,7 @@ var currencyCode = regexp.MustCompile(`^[A-Z]{3}$`)
 
 func (req costLinkRequest) link(id string) (store.CostLink, error) {
 	l := store.CostLink{ID: id, Name: strings.TrimSpace(req.Name), Device: strings.TrimSpace(req.Device), IfName: strings.TrimSpace(req.IfName),
-		IfIndex: strings.TrimSpace(req.IfIndex), LinkTerms: req.LinkTerms, Currency: strings.ToUpper(cmp.Or(strings.TrimSpace(req.Currency), "USD"))}
+		IfIndex: strings.TrimSpace(req.IfIndex), SpeedMbps: req.SpeedMbps, LinkTerms: req.LinkTerms, Currency: strings.ToUpper(cmp.Or(strings.TrimSpace(req.Currency), "USD"))}
 	switch {
 	case l.Name == "" || utf8.RuneCountInString(l.Name) > 120:
 		return l, apierror.Validation("give the link a name of at most 120 characters, such as the provider's")
@@ -76,7 +78,7 @@ func (req costLinkRequest) link(id string) (store.CostLink, error) {
 	case !currencyCode.MatchString(l.Currency):
 		return l, apierror.Validation("currency is a three-letter code, such as USD or EUR")
 	}
-	for what, amount := range map[string]float64{"price_per_mbps": l.PricePerMbps, "commit_mbps": l.CommitMbps, "monthly_fee": l.MonthlyFee} {
+	for what, amount := range map[string]float64{"speed_mbps": l.SpeedMbps, "price_per_mbps": l.PricePerMbps, "commit_mbps": l.CommitMbps, "monthly_fee": l.MonthlyFee} {
 		if math.IsNaN(amount) || amount < 0 || amount > 1e9 {
 			return l, apierror.Validation(what + " must be a number from 0 to a billion")
 		}

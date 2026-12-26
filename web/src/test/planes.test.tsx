@@ -211,6 +211,9 @@ describe('plane workspaces', () => {
     expect(within(topTalkers).getByText('2 routers')).toBeInTheDocument()
     expect(within(topTalkers).getByText('1 router')).toBeInTheDocument()
     expect(
+      screen.getByText(/traffic that passes several of your routers counts once/i),
+    ).toBeVisible()
+    expect(
       within(topTalkers).getByRole('button', {
         name: 'Show them: the 2 routers that saw 10.0.0.10 → checkout',
       }),

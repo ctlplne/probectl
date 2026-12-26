@@ -99,7 +99,7 @@ func TestFlowPlanStatementBindsEveryInputReadToTheMarks(t *testing.T) {
 	if params[planMarksParam] != `{"a":6}` {
 		t.Fatal("marks are not a bound value", params[planMarksParam])
 	}
-	input := "<{to:DateTime64(9,'UTC')} AND " + planMarkedSQL + ") AS flow_input"
+	input := "<{to:DateTime64(9,'UTC')} AND " + planMarkedSQL + planOnceMark + ") AS flow_input"
 	if strings.Count(marked, " FINAL WHERE tenant_id={tenant:String}") != 1 || strings.Count(marked, input) != 1 {
 		t.Fatal("the tenant-bound input is not read under the marks")
 	}

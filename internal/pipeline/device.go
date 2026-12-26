@@ -88,6 +88,7 @@ type DeviceConsumer struct {
 	terminallyRejected       atomic.Uint64
 	terminallyRejectedMetric *metrics.Counter
 	ledger                   *integrityLedger
+	lines                    LineSpeeds
 }
 
 // dropped reports device batches lost entirely (DLQ publish ALSO failed).
@@ -250,13 +251,14 @@ func (c *DeviceConsumer) handleLane(ctx context.Context, msg bus.Message, laneTo
 		c.log.Debug("device batch shed by fairness bounds", "tenant_id", tenant, "metrics", len(batch.Metrics))
 		return nil
 	}
+	agentID := batch.Metrics[0].GetAgentId()
+	batch.Metrics = c.byLineSpeed(ctx, tenant, batch.Metrics)
 	series := make([]tsdb.Series, 0, len(batch.Metrics))
 	for _, m := range batch.Metrics {
 		series = append(series, DeviceMetricToSeries(m))
 	}
 	// SCALE-005: series-cardinality cap per (tenant, agent) — a runaway
 	// device fleet cannot mint unbounded identities.
-	agentID := batch.Metrics[0].GetAgentId()
 	series, cardStats := c.card.FilterDetailed(tenant, agentID, series)
 	if cardStats.LabelTruncated > 0 {
 		c.ledger.addLabelTruncated(uint64(cardStats.LabelTruncated))

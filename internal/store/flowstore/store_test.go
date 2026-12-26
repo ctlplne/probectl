@@ -569,7 +569,7 @@ func TestClickHouseSQLTenantGuard(t *testing.T) {
 	if err := tq.normalize(); err != nil {
 		t.Fatal(err)
 	}
-	sql, params := topSQL(tq, sharedFlowsTable)
+	sql, params := topSQL(tq, sharedFlowsTable, counting{})
 	if !strings.Contains(sql, "WHERE tenant_id={tenant:String}") {
 		t.Fatalf("tenant must be a leading bound parameter: %s", sql)
 	}
@@ -618,7 +618,7 @@ func TestClickHouseSQLTenantGuard(t *testing.T) {
 	// ASN grouping excludes the zero ASN and carries the org name.
 	aq := TopQuery{TenantID: "t-a", By: BySrcASN, Window: time.Hour, Now: now}
 	_ = aq.normalize()
-	asql, _ := topSQL(aq, sharedFlowsTable)
+	asql, _ := topSQL(aq, sharedFlowsTable, counting{})
 	if !strings.Contains(asql, "src_asn != 0") || !strings.Contains(asql, "src_as_name AS d") {
 		t.Fatalf("asn sql = %s", asql)
 	}
@@ -634,7 +634,7 @@ func TestClickHouseSQLTenantGuard(t *testing.T) {
 	if err := fq.normalize(); err != nil {
 		t.Fatal(err)
 	}
-	fsql, fparams := topSQL(fq, sharedFlowsTable)
+	fsql, fparams := topSQL(fq, sharedFlowsTable, counting{})
 	if strings.Contains(fsql, "OR 1=1") || strings.Contains(fsql, "tcp'") {
 		t.Fatalf("INJECTION: filter value leaked into SQL: %s", fsql)
 	}
@@ -660,7 +660,7 @@ func TestClickHouseSQLTenantGuard(t *testing.T) {
 	if err := gq.normalize(); err != nil {
 		t.Fatal(err)
 	}
-	gsql, gparams := topSQL(gq, sharedFlowsTable)
+	gsql, gparams := topSQL(gq, sharedFlowsTable, counting{})
 	for _, want := range []string{
 		"WHERE tenant_id={tenant:String}",
 		"if(dst_as_name != '', dst_as_name, src_as_name)={filter_0:String}",
@@ -678,7 +678,7 @@ func TestClickHouseSQLTenantGuard(t *testing.T) {
 
 	seriesSQL, seriesParams := topSeriesSQL(fq, sharedFlowsTable, []TopRow{
 		{Key: "tcp' OR 1=1 --"},
-	})
+	}, counting{})
 	if strings.Contains(seriesSQL, "tcp'") ||
 		!strings.Contains(seriesSQL, "WHERE tenant_id={tenant:String}") ||
 		!strings.Contains(seriesSQL, "INTERVAL 180 second") ||
@@ -771,7 +771,7 @@ func TestClickHouseRefusesUnscopedQueries(t *testing.T) {
 		t.Fatalf("ExportTenant unscoped: %v", err)
 	}
 	// Builders pin the predicate at the head of the WHERE, value bound.
-	sql, params := topSQL(TopQuery{TenantID: "tX", By: BySrc, Window: time.Hour, Now: time.Now(), Limit: 5}, sharedFlowsTable)
+	sql, params := topSQL(TopQuery{TenantID: "tX", By: BySrc, Window: time.Hour, Now: time.Now(), Limit: 5}, sharedFlowsTable, counting{})
 	if !strings.Contains(sql, "WHERE tenant_id={tenant:String}") || params["tenant"] != "tX" {
 		t.Fatalf("top SQL lost the leading bound tenant predicate: %s %v", sql, params)
 	}
@@ -855,7 +855,7 @@ func TestSitesAndServices(t *testing.T) {
 	if err := q.normalize(); err != nil {
 		t.Fatal(err)
 	}
-	sql, params := topSQL(q, sharedFlowsTable)
+	sql, params := topSQL(q, sharedFlowsTable, counting{})
 	if strings.Contains(sql, "HQ") || params["site_names"] != `["HQ'; --"]` || params["site_routers"] != `["192.0.2.1"]` {
 		t.Fatalf("a site name must travel as a bound value: %s, %v", sql, params)
 	}

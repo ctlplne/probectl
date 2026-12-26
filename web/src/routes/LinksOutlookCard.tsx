@@ -82,6 +82,10 @@ export function LinksOutlookCard() {
           />
         ) : (
           <div className="flex flex-col gap-4">
+            <p className="text-data text-muted-foreground">
+              A device knows the speed of its port, and the line behind it is often slower. Say what
+              a line lets through under <Link to="/cost">What your links cost</Link>.
+            </p>
             {forgets ? (
               <p role="status" className="text-data text-status-warning">
                 {`This install keeps its metrics in memory for ${formatDecimal(outlook.data.kept_hours ?? 0, locale, { maximumFractionDigits: 0 })} hours, and a date takes ${outlook.data.need_days} days. Keep them in Prometheus or VictoriaMetrics to see one.`}

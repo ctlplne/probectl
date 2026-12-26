@@ -29,7 +29,8 @@ type PairHour struct {
 var ErrGroupLimit = errors.New("flowstore: more groups than the read allows")
 
 // PairHourReader reads one tenant's flows dated in [from, to) as scaled bytes
-// per source, destination and UTC hour, oldest hour first. A flow with no
+// per source, destination and UTC hour, oldest hour first. What several routers
+// in a row reported counts once. A flow with no
 // scaled bytes counts its raw bytes, as the live cost path does. The read is
 // scoped to the tenant in storage.
 type PairHourReader interface {
@@ -69,13 +70,19 @@ func checkGroupedRead(tenantID string, from, to time.Time, limit int) error {
 	return nil
 }
 
+const pairHourWindowSQL = "tenant_id={tenant:String} AND ts >= {since:DateTime64(3)} AND ts < {until:DateTime64(3)}"
+
 // pairHourSQL groups the tenant's flows by source, destination and hour.
-// FINAL collapses redelivered duplicates before the sum (CORRECT-003).
-func pairHourSQL(table string, limit int) string {
+// FINAL collapses redelivered duplicates before the sum (CORRECT-003). once,
+// if it is not empty, leaves out what another router in a row has reported.
+func pairHourSQL(table string, limit int, once string) string {
+	if once != "" {
+		once = " AND " + once
+	}
 	return fmt.Sprintf(`SELECT src_addr AS s, dst_addr AS d, toUnixTimestamp(toStartOfHour(ts, 'UTC')) AS h, `+
 		`sum(if(bytes_scaled = 0, bytes, bytes_scaled)) AS b `+
-		`FROM %s FINAL WHERE tenant_id={tenant:String} AND ts >= {since:DateTime64(3)} AND ts < {until:DateTime64(3)} `+
-		`GROUP BY s, d, h HAVING b > 0 ORDER BY h ASC, s ASC, d ASC LIMIT %d`, table, limit+1)
+		`FROM %s FINAL WHERE %s%s `+
+		`GROUP BY s, d, h HAVING b > 0 ORDER BY h ASC, s ASC, d ASC LIMIT %d`, table, pairHourWindowSQL, once, limit+1)
 }
 
 // PairHours runs the grouping in ClickHouse, on the tenant's routed store.
@@ -91,7 +98,15 @@ func (c *ClickHouse) PairHours(ctx context.Context, tenantID string, from, to ti
 	if err != nil {
 		return nil, err
 	}
-	rows, err := c.queryScoped(ctx, t, tenantID, pairHourSQL(table, limit), chParams{
+	seen, err := c.routersIn(ctx, t, tenantID, table, from, to)
+	if err != nil {
+		return nil, err
+	}
+	once := ""
+	if len(seen.row) != 0 {
+		once = seen.onceSQL(seen.row, table, pairHourWindowSQL, onceStep(to.Sub(from)))
+	}
+	rows, err := c.queryScoped(ctx, t, tenantID, pairHourSQL(table, limit, once), chParams{
 		"tenant": tenantID, "since": chTimeParam(from), "until": chTimeParam(to),
 	})
 	if err != nil {
@@ -121,8 +136,10 @@ func (m *Memory) PairHours(_ context.Context, tenantID string, from, to time.Tim
 		hour     int64
 	}
 	groups := map[key]uint64{}
-	for _, r := range m.inWindow(tenantID, from, to) {
-		if !r.TS.Before(to) {
+	window := m.inWindow(tenantID, from, to)
+	again := seenElsewhere(window, routersInARow(window), onceStep(to.Sub(from)))
+	for i, r := range window {
+		if again[i] || !r.TS.Before(to) {
 			continue
 		}
 		bytes := r.BytesScaled

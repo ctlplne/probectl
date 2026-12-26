@@ -482,6 +482,7 @@ func (m *Memory) ExplorePlan(ctx context.Context, query PlanQuery) (PlanResult, 
 	if err != nil {
 		return PlanResult{}, err
 	}
+	entries = m.planOnce(plan, vocabulary, entries)
 	distinct := planDistinctFields(plan)
 	cost := &planCost{budget: budget}
 	groups := map[string]*planAggregate{}

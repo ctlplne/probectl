@@ -164,8 +164,12 @@ type TopQuery struct {
 // the aggregate. It describes observation multiplicity, not packet or
 // conversation deduplication.
 type TopRow struct {
-	Key           string `json:"key"`
-	Detail        string `json:"detail,omitempty"`
+	Key    string `json:"key"`
+	Detail string `json:"detail,omitempty"`
+	// Name and DetailName are what the tenant calls these addresses, where it has a name for
+	// them. The store knows none; whoever answers a person adds them.
+	Name          string `json:"name,omitempty"`
+	DetailName    string `json:"detail_name,omitempty"`
 	Bytes         uint64 `json:"bytes"`
 	Packets       uint64 `json:"packets"`
 	Flows         uint64 `json:"flows"`

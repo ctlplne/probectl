@@ -119,11 +119,16 @@ export function CostLinksCard() {
                 header: t('links.terms'),
                 render: (link) => (
                   <>
-                    <span className="block">
-                      {t('links.price.each', { price: money(link.price_per_mbps, link) })}
-                    </span>
+                    {link.price_per_mbps > 0 ? (
+                      <span className="block">
+                        {t('links.price.each', { price: money(link.price_per_mbps, link) })}
+                      </span>
+                    ) : null}
                     <span className="block text-caption text-muted-foreground">
                       {[
+                        link.speed_mbps > 0
+                          ? t('links.speed.of', { rate: mbps(link.speed_mbps) })
+                          : '',
                         link.commit_mbps > 0
                           ? t('links.commit.of', { rate: mbps(link.commit_mbps) })
                           : '',
@@ -220,7 +225,8 @@ function LinkDialog({ link, onClose }: { link?: CostLink; onClose: () => void })
   const [where, setWhere] = useState(
     link ? JSON.stringify([link.device, link.if_name, link.if_index]) : '',
   )
-  const [price, setPrice] = useState(link ? String(link.price_per_mbps) : '')
+  const [speed, setSpeed] = useState(link?.speed_mbps ? String(link.speed_mbps) : '')
+  const [price, setPrice] = useState(link?.price_per_mbps ? String(link.price_per_mbps) : '')
   const [commit, setCommit] = useState(link?.commit_mbps ? String(link.commit_mbps) : '')
   const [fee, setFee] = useState(link?.monthly_fee ? String(link.monthly_fee) : '')
   const [currency, setCurrency] = useState(link?.currency ?? 'USD')
@@ -248,7 +254,8 @@ function LinkDialog({ link, onClose }: { link?: CostLink; onClose: () => void })
           device,
           if_name: ifName,
           if_index: ifIndex,
-          price_per_mbps: Number(price),
+          speed_mbps: Number(speed || 0),
+          price_per_mbps: Number(price || 0),
           commit_mbps: Number(commit || 0),
           monthly_fee: Number(fee || 0),
           currency: currency.trim(),
@@ -288,6 +295,15 @@ function LinkDialog({ link, onClose }: { link?: CostLink; onClose: () => void })
             options={[{ value: '', label: t('links.interface.choose') }, ...options]}
             onChange={(event) => setWhere(event.target.value)}
           />
+          <Field
+            label={t('links.speed')}
+            hint={t('links.speed.hint')}
+            type="number"
+            min="0"
+            step="any"
+            value={speed}
+            onChange={(event) => setSpeed(event.target.value)}
+          />
           <div className="grid gap-4 sm:grid-cols-2">
             <Field
               label={t('links.price')}
@@ -295,7 +311,7 @@ function LinkDialog({ link, onClose }: { link?: CostLink; onClose: () => void })
               type="number"
               min="0"
               step="any"
-              required
+              required={!speed}
               value={price}
               onChange={(event) => setPrice(event.target.value)}
             />
