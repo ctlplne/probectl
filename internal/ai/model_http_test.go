@@ -51,6 +51,15 @@ func TestHTTPModelOllamaAirGapped(t *testing.T) {
 		if r.URL.Path != "/api/chat" {
 			t.Errorf("unexpected path %s", r.URL.Path)
 		}
+		// Without an end a small model writes blanks until its time is over, five minutes later.
+		var asked struct {
+			Options struct {
+				Tokens int `json:"num_predict"`
+			}
+		}
+		if err := json.NewDecoder(r.Body).Decode(&asked); err != nil || asked.Options.Tokens < 1 || asked.Options.Tokens > 4096 {
+			t.Errorf("the model may write %d tokens (%v)", asked.Options.Tokens, err)
+		}
 		answer := `{"root_cause":"link flap","confidence":"high","insufficient_evidence":false,"findings":[{"statement":"flapping interface","citations":["E1"]}]}`
 		_ = json.NewEncoder(w).Encode(map[string]any{"message": map[string]string{"content": answer}})
 	}))

@@ -322,7 +322,8 @@ func (m *HTTPModel) ollamaChat(ctx context.Context, system, user string, budget 
 			{"role": "user", "content": user},
 		},
 	}
-	options := map[string]int{"num_ctx": contextFor(len(system)+len(user), ollamaAnswerTokens)}
+	// A small model that has to write JSON may go on with blanks for as long as it is let: an answer has an end.
+	options := map[string]int{"num_ctx": contextFor(len(system)+len(user), ollamaAnswerTokens), "num_predict": 2 * ollamaAnswerTokens}
 	if budget != nil {
 		options = map[string]int{"num_predict": budget.OutputTokens, "num_ctx": contextFor(len(system)+len(user), budget.OutputTokens)}
 		body["truncate"], body["shift"] = false, false
