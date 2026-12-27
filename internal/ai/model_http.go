@@ -313,6 +313,11 @@ func contextFor(promptBytes, answerTokens int) int {
 	return min(max(minContext, (need+minContext-1)/minContext*minContext), maxContext)
 }
 
+// modelThreads is how many cores a model gets that shares a computer with the databases. Its threads wait for one another,
+// so as soon as something else needs a core all of them stand still: with a thread on each of ten cores, a small model
+// did not answer in five minutes, and with four it took ten seconds. More than a few make it hardly faster.
+func modelThreads(cores int) int { return max(1, min(cores/2, 4), cores/4) }
+
 func (m *HTTPModel) ollamaChat(ctx context.Context, system, user string, budget *CompletionBudget) (string, error) {
 	body := map[string]any{
 		"model":  m.model,
@@ -330,9 +335,7 @@ func (m *HTTPModel) ollamaChat(ctx context.Context, system, user string, budget 
 		body["truncate"], body["shift"] = false, false
 	}
 	if !m.remote {
-		// It shares this computer with the databases. With a thread on each core its threads wait for one another as soon as
-		// something else needs a core, and an answer took minutes that takes seconds.
-		options["num_thread"] = max(1, runtime.GOMAXPROCS(0)/2)
+		options["num_thread"] = modelThreads(runtime.GOMAXPROCS(0))
 	}
 	body["options"] = options
 	var out struct {

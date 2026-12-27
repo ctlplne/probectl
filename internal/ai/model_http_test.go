@@ -62,8 +62,8 @@ func TestHTTPModelOllamaAirGapped(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&asked); err != nil || asked.Options.Tokens < 1 || asked.Options.Tokens > 4096 {
 			t.Errorf("the model may write %d tokens (%v)", asked.Options.Tokens, err)
 		}
-		if most := max(1, runtime.GOMAXPROCS(0)/2); asked.Options.Threads < 1 || asked.Options.Threads > most {
-			t.Errorf("the model beside the databases takes %d cores, want %d at most", asked.Options.Threads, most)
+		if want := modelThreads(runtime.GOMAXPROCS(0)); asked.Options.Threads != want {
+			t.Errorf("the model beside the databases takes %d cores, want %d", asked.Options.Threads, want)
 		}
 		answer := `{"root_cause":"link flap","confidence":"high","insufficient_evidence":false,"findings":[{"statement":"flapping interface","citations":["E1"]}]}`
 		_ = json.NewEncoder(w).Encode(map[string]any{"message": map[string]string{"content": answer}})
@@ -247,6 +247,14 @@ func TestExtractJSON(t *testing.T) {
 	for in, want := range cases {
 		if got := extractJSON(in); got != want {
 			t.Errorf("extractJSON(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestAModelLeavesCoresToTheDatabases(t *testing.T) {
+	for cores, want := range map[int]int{1: 1, 2: 1, 4: 2, 8: 4, 10: 4, 16: 4, 32: 8, 64: 16} {
+		if got := modelThreads(cores); got != want {
+			t.Errorf("of %d cores a model gets %d, want %d", cores, got, want)
 		}
 	}
 }

@@ -208,7 +208,7 @@ the server (`crontab -e`) starts it then:
 ```
 
 Under each answer stands who wrote it. The model shares the network of the control plane, so take an image that you trust, best by its version and digest. Without a graphics
-card a model writes a few words a second and needs 8 GB of memory of its own, so an answer takes minutes. probectl lets it use half of the cores and leaves the others to the databases. If it takes longer than the
+card a model writes a few words a second and needs 8 GB of memory of its own, so an answer takes minutes. probectl lets it use at most half of the cores, because the databases need the others. If it takes longer than the
 time you gave it, or is not there, the rules answer, and the answer says so.
 
 ## Backup and restore
