@@ -81,7 +81,7 @@ func TestShippedCostEngineFromCollectedFlows(t *testing.T) {
 					shot = "FX-48-F41-cost-before-restart"
 				}
 				renderShippedCostShot(t, stack, lane, theme, shot,
-					"What your traffic costs", "No prices are loaded", "No address range belongs to a zone yet", "By team")
+					"What your traffic costs", "No prices are loaded, so this shows traffic without dollars", "By team")
 			}
 		}
 

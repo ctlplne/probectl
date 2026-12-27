@@ -22,15 +22,13 @@ func TestAPageWhoseNameGetsNoAnswerSaysSo(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = silent.Close() }()
-	usual := net.DefaultResolver
-	t.Cleanup(func() { net.DefaultResolver = usual })
-	net.DefaultResolver = &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
-		return (&net.Dialer{}).DialContext(ctx, "udp", silent.LocalAddr().String())
-	}}
 	page, err := NewHTTP(Config{Type: httpType, Target: "https://shop.corp.test/checkout", Timeout: 20 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
+	page.(*httpCanary).names = &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "udp", silent.LocalAddr().String())
+	}}
 	for range 200 {
 		res, err := page.Run(t.Context())
 		if err != nil {

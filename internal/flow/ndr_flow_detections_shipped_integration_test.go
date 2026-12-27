@@ -98,7 +98,8 @@ func TestShippedNDRFlowDetectionsStayInTheirTenant(t *testing.T) {
 			if i == 1 {
 				at = first.Add(jitter[n] * time.Second) // irregular callbacks
 			}
-			records = append(records, ndrRecord{src: beaconSrc, dst: c2, srcPort: 42001, dstPort: 443, at: at, bytes: 900})
+			// Each call is a connection of its own. One that stays open is no beacon, however often a router tells of it.
+			records = append(records, ndrRecord{src: beaconSrc, dst: c2, srcPort: uint16(42001 + n), dstPort: 443, at: at, bytes: 900})
 		}
 		fan := 10
 		if i == 1 {

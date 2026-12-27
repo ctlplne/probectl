@@ -121,8 +121,14 @@ func proveFRRPathHistory(t *testing.T, st *shipped.Stack, lab *routingLab, pool 
 	first := registrations[0]
 	revoked := putFRRSelectedRIBBinding(t, st, first, listeners[0], lab.ip["rtr-a"], manifests[0].Manifest.Epoch, false)
 	one := "/v1/bgp/visibility/" + monitors[0].ID + "/paths?source=router_bmp&vantage=" + url.QueryEscape(retained[0][0].Vantage)
-	if code, _ := st.Do(t, first.cookie, http.MethodGet, one, nil); code != http.StatusNotFound {
-		t.Fatalf("revoked physical source history stayed readable: HTTP %d", code)
+	// What cannot be confirmed any more is left out and counted, and nothing of it is in the answer.
+	code, raw := st.Do(t, first.cookie, http.MethodGet, one, nil)
+	var withdrawn struct {
+		Items    []frrASPathHistoryEvent
+		Withheld int
+	}
+	if code != http.StatusOK || json.Unmarshal(raw, &withdrawn) != nil || len(withdrawn.Items) != 0 || withdrawn.Withheld < len(retained[0]) {
+		t.Fatalf("revoked physical source history stayed readable: HTTP %d, %d records and %d withheld of %d", code, len(withdrawn.Items), withdrawn.Withheld, len(retained[0]))
 	}
 	two := "/v1/bgp/visibility/" + monitors[1].ID + "/paths?source=router_bmp&vantage=" + url.QueryEscape(retained[1][0].Vantage)
 	if code, _ := st.Do(t, registrations[1].cookie, http.MethodGet, two, nil); code != http.StatusOK {

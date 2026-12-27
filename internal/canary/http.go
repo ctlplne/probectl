@@ -61,6 +61,7 @@ type httpCanary struct {
 	contains string // text that the page must have
 	agent    string // the User-Agent header
 	timeout  time.Duration
+	names    *net.Resolver // nil: that of the computer
 }
 
 // redactURLUserinfo returns u as a string with any userinfo (user:password@)
@@ -379,8 +380,9 @@ func (c *httpCanary) transport(roots *x509.CertPool, capture *tlsCapture) *http.
 		// SSRF guard (U-002): every direct connection — initial, redirect hop,
 		// or a rebinding re-resolution — passes the guard at dial time.
 		DialContext: (&net.Dialer{
-			Timeout: c.timeout,
-			Control: c.guard.DialControl(nil),
+			Timeout:  c.timeout,
+			Control:  c.guard.DialControl(nil),
+			Resolver: c.names,
 		}).DialContext,
 	}
 	if c.scheme == "https" {
@@ -422,8 +424,9 @@ func (c *httpCanary) posturePeek(ctx context.Context, roots *x509.CertPool) (*tl
 	defer cancel()
 
 	dialer := &net.Dialer{
-		Timeout: c.timeout,
-		Control: c.guard.DialControl(nil),
+		Timeout:  c.timeout,
+		Control:  c.guard.DialControl(nil),
+		Resolver: c.names,
 	}
 	rawConn, err := dialer.DialContext(ctx, "tcp", net.JoinHostPort(c.host, c.port))
 	if err != nil {
