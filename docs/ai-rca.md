@@ -530,8 +530,8 @@ and honesty. The `rca-eval` job in
 ### Copy-paste recipes
 
 `PROBECTL_AI_MODEL_ENDPOINT` is always the **base URL**. The adapter appends its
-own wire path ([`model_http.go`](../internal/ai/model_http.go) lines 340, 383
-and 438). A loopback endpoint (`127.0.0.1`, `localhost` or `::1`) counts as
+own wire path ([`model_http.go`](../internal/ai/model_http.go) lines 341, 384
+and 439). A loopback endpoint (`127.0.0.1`, `localhost` or `::1`) counts as
 **local**: it needs no egress acknowledgment and no tenant consent. Anything else
 is **remote** and needs the two-gate chain in [AI egress](ai-egress.md#turning-it-on).
 
@@ -560,7 +560,7 @@ is refused ([What you see when it fails](#what-you-see-when-it-fails)).
 
 **Anthropic (remote).** Same shape. The adapter sends the `x-api-key` and
 `anthropic-version` headers for you ([`model_http.go`](../internal/ai/model_http.go)
-lines 426-429). It adds `x-api-key` only when `PROBECTL_AI_MODEL_TOKEN` is set;
+lines 427-430). It adds `x-api-key` only when `PROBECTL_AI_MODEL_TOKEN` is set;
 nothing at startup checks that the token is present
 ([`config.go`](../internal/config/config.go) lines 2096-2119).
 
@@ -697,7 +697,7 @@ persistence off there is no ledger of issued IDs, so that check does not run.
 
 - **Audit.** The two routes write the audit events `ai.ask` and `ai.feedback` to
   the tenant's tamper-evident audit log ([`audit_policy.go`](../internal/control/audit_policy.go)
-  lines 598-599; [Audit](audit.md)). The `ai.ask` record is written before the
+  lines 605-606; [Audit](audit.md)). The `ai.ask` record is written before the
   answer leaves: if it cannot be saved, the request gets `503` and no answer. The
   row stores the question after redaction and the flag
   `question_redacted` ([`ai.go`](../internal/control/ai.go) `aiAskAuditData`). The `ai.feedback` write happens in the
@@ -746,7 +746,7 @@ persistence off there is no ledger of issued IDs, so that check does not run.
 | `422` validation error | Empty or over-long question, a forbidden `subject` key, or a bad `range` | [`ai.go`](../internal/control/ai.go) lines 406-423; [`errors.go`](../internal/control/errors.go) line 50 |
 | `400` | The body is not valid JSON, has an unknown field, or has trailing JSON after the object (the decode is strict) | [`v1.go`](../internal/control/v1.go) lines 990-995; [`body.go`](../internal/httpbody/body.go) lines 111-137 |
 | `413` | The request body is over the size cap | [`v1.go`](../internal/control/v1.go) lines 992-994; [`body.go`](../internal/httpbody/body.go) lines 111-137 |
-| `401` | No authenticated principal or no tenant | [`ai.go`](../internal/control/ai.go) lines 392-403 |
+| `401` | No authenticated principal or no tenant | [`ai.go`](../internal/control/ai.go) lines 399-403 |
 | `403`, "remote AI model egress is disabled for this tenant" | A remote model is configured and the tenant has not consented | [`ai.go`](../internal/control/ai.go) lines 454-457 |
 | `429` with `Retry-After: 1` | The process-wide concurrency cap, or the tenant fairness gate | [`ai.go`](../internal/control/ai.go) lines 458-463 |
 | An investigation step with status `skipped` and "this source could not be read, so the answer leaves it out" | One store failed. The answer uses the others, and the control plane log names the store's error and the tenant | [`rca.go`](../internal/ai/rca.go), `Analyze` |

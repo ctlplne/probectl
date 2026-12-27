@@ -421,7 +421,7 @@ Audit: a `GET` is recorded as a sensitive read, and a `PUT` appends
 `governance.policy_set` to the tenant chain, with the old and new
 `ai_remote_egress`, `redact_export`, effective `redact_from` and `strategies`,
 and whether a policy existed before (`prior_policy_existed`)
-([`audit_policy.go:552-558`](../internal/control/audit_policy.go),
+([`audit_policy.go:559-565`](../internal/control/audit_policy.go),
 [`governanceapi.go`](../internal/control/governanceapi.go) `handleGovernancePolicyPut`).
 
 **Read-only license.** The `PUT` goes through `GatePolicyWrites`. Past the

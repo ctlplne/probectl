@@ -100,7 +100,7 @@ The console shows **Subscriber usage** only when you hold `ai.query`,
 ([`NativeFlowPage.tsx`](../web/src/routes/NativeFlowPage.tsx) lines 807 to 829).
 It offers the latency box with `metrics.read` and `test.read`, and the incident
 box with `incident.read`, `alert.read` and `events.read`. The route is audited as
-a sensitive read ([`audit_policy.go`](../internal/control/audit_policy.go) line 499).
+a sensitive read ([`audit_policy.go`](../internal/control/audit_policy.go) line 506).
 
 ## Run the report
 

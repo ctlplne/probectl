@@ -460,7 +460,7 @@ the generated clients and the native MCP tool `flow_peering_estimate`
 [`surfaces.go:110`](../internal/cli/surfaces.go),
 [`mcp/peering.go:50-54`](../internal/ai/mcp/peering.go)). Each call is an
 audited sensitive read
-([`audit_policy.go:218`](../internal/control/audit_policy.go),
+([`audit_policy.go:225`](../internal/control/audit_policy.go),
 `:410`).
 
 ### Who may call it
@@ -663,7 +663,7 @@ a probe comparison also needs current test and agent read access
 `entities.read`, `metrics.read` and `events.read` and an interactive user
 ([`mcp/routing_transfer.go:15-37`](../internal/ai/mcp/routing_transfer.go)).
 The calls are audited sensitive reads
-([`audit_policy.go:220`](../internal/control/audit_policy.go)). When the
+([`audit_policy.go:227`](../internal/control/audit_policy.go)). When the
 deployment requires multi-factor authentication, a credential without it gets
 403 ([`capacity_agreements.go:90-92`](../internal/control/capacity_agreements.go)).
 A response that exceeds the resource budget gets 413

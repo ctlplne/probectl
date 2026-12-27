@@ -78,7 +78,7 @@ audit stream (`auth.login`, `auth.logout`, `auth.login_failed`:
 [`auth.go:1068-1097`](../../internal/control/auth.go),
 [`audit.go:113`](../../internal/control/audit.go)). So do token, policy,
 directory and identity-settings changes
-([`audit_policy.go:548-614`](../../internal/control/audit_policy.go)).
+([`audit_policy.go:555-621`](../../internal/control/audit_policy.go)).
 No edition gates any of these parts: [`internal/license`](../../internal/license/)
 has no feature entry for SSO, SCIM, RBAC or ABAC, so [Editions](../editions.md)
 does not list them.
@@ -179,7 +179,7 @@ mint an API token (returned once): name, expires_in_hours (<=8760), optional sco
   session ([`remediationapi.go:147`](../../internal/control/remediationapi.go)).
 - Create, revoke and the first use of a token are audited
   ([`auth.go:561`](../../internal/control/auth.go),
-  [`audit_policy.go:549-550`](../../internal/control/audit_policy.go)).
+  [`audit_policy.go:556-557`](../../internal/control/audit_policy.go)).
 - Create and revoke commit the token, its authentication locator and the audit
   event in one tenant transaction. If the audit append fails, the API returns
   an error; creation does not disclose a usable token, and revocation leaves
@@ -218,7 +218,7 @@ holding **projects**. This page is the home of that structure.
   exist in the caller's tenant ([`directoryapi.go:347`](../../internal/control/directoryapi.go)).
 - Creations are audited as `directory.hierarchy_org_create`,
   `directory.hierarchy_team_create` and `directory.hierarchy_project_create`
-  ([`audit_policy.go:397-399`](../../internal/control/audit_policy.go)).
+  ([`audit_policy.go:404-406`](../../internal/control/audit_policy.go)).
 
 ## One user, start to finish
 

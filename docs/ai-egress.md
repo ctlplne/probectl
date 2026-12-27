@@ -32,7 +32,7 @@ what happens when the provider is slow or down.
 
 One [HTTPS](glossary.md#tls) POST to the endpoint you configured. For [RCA](glossary.md#rca)
 (root-cause analysis) the body holds
-([`model_http.go`](../internal/ai/model_http.go) lines 259 to 281 and 355 to 365):
+([`model_http.go`](../internal/ai/model_http.go) lines 259 to 281 and 356 to 366):
 
 - the user's **question text**;
 - for each **evidence item**, one of the signals the query engine already
@@ -190,10 +190,10 @@ permissions and error mapping. These facts decide what leaves the network:
   calling service enforces permissions, tenant scope, retention and cost
   before it executes a plan ([Explorer](explorer.md#stateless-flow-questions)).
 - Native Ollama requests disable input truncation and context shifting
-  ([`model_http.go`](../internal/ai/model_http.go) line 328).
+  ([`model_http.go`](../internal/ai/model_http.go) line 329).
 - Only complete assistant text becomes a plan. A reply cut off by length
-  (lines 344, 393 and 445), a refusal, a tool call or an unknown completion
-  state is refused, and thinking blocks never enter the plan text (line 459).
+  (lines 345, 394 and 446), a refusal, a tool call or an unknown completion
+  state is refused, and thinking blocks never enter the plan text (line 460).
 - The server sets `needs_confirmation`. A model cannot supply or clear it
   ([`flow_question.go`](../internal/ai/flow_question.go) lines 80 to 82 and 105;
   [`flow_question_model.go`](../internal/ai/flow_question_model.go) line 149).
@@ -220,7 +220,7 @@ when the adapter is built, and the error does not echo the URL
 belongs in `PROBECTL_AI_MODEL_TOKEN`. Plain `http` is accepted only for a
 loopback host. The adapter does not follow HTTP redirects: a redirect arrives as
 a non-2xx status and counts as a provider failure
-([`model_http.go`](../internal/ai/model_http.go) lines 109 to 113 and 524 to 535).
+([`model_http.go`](../internal/ai/model_http.go) lines 109 to 113 and 525 to 536).
 So configure the provider's final URL. The endpoint written to logs and to the
 audit record has its user information, query string and fragment removed
 ([`egress.go`](../internal/ai/egress.go) lines 88 to 105).
@@ -546,7 +546,7 @@ lines 64 to 66).
   prompts or credentials. The adapter reads at most 1 MiB of it and discards it.
   The error keeps only the provider category (`openai`, `anthropic` or
   `ollama`) and the numeric HTTP status
-  ([`model_http.go`](../internal/ai/model_http.go) lines 491 and 524 to 535).
+  ([`model_http.go`](../internal/ai/model_http.go) lines 492 and 525 to 536).
   API callers get the generic unavailable response.
 - **A builtin fallback.** On an open circuit, a timeout or a provider error, the
   builtin answers instead, marked `degraded: true`, with the root cause prefixed

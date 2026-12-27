@@ -650,7 +650,7 @@ The tenant audit stream records these events: `dashboard.save`,
 ([`provider_report_queue.go`](../internal/control/provider_report_queue.go)
 line 175)
 (the request-driven ones are in [`audit_policy.go`](../internal/control/audit_policy.go)
-lines 329-341; `dashboard.report_delivery` is written by the scheduler at
+lines 336-348; `dashboard.report_delivery` is written by the scheduler at
 [`dashboardreportsupervisor.go`](../internal/control/dashboardreportsupervisor.go)
 line 288 and
 [`dashboard_report_source_scheduler.go`](../internal/control/dashboard_report_source_scheduler.go)

@@ -268,7 +268,7 @@ A **probe pack** is a repeatable bundle of tests that every vantage in one class
 runs. It is an operating habit, not a new feature: you apply it with the
 sensor's `canaries:` config or with `probectl test create`. Parameter meanings
 are in [Active testing](features/active-testing.md#test-types); each name below
-is checked against the code in [`http.go`](../internal/canary/http.go) lines 130-146, [`dns.go`](../internal/canary/dns.go) lines 91-115,
+is checked against the code in [`http.go`](../internal/canary/http.go) lines 131-147, [`dns.go`](../internal/canary/dns.go) lines 91-115,
 [`voice.go`](../internal/canary/voice.go) lines 90-97 and [`script.go`](../internal/browser/script.go).
 
 **`edge-http`** proves user-facing availability and phase timing from each site.

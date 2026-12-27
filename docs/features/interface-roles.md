@@ -225,7 +225,7 @@ A mutation and its tenant audit entry commit in one transaction
 ([`interface_role_api.go:165-174`, `:239-241`](../../internal/control/interface_role_api.go)).
 The audit actions are `interface.role.policy.updated`,
 `interface.role.override.updated` and `interface.role.override.reset`
-([`audit_policy.go:249-252`](../../internal/control/audit_policy.go)). The
+([`audit_policy.go:256-259`](../../internal/control/audit_policy.go)). The
 policy entry records the context, revision and the three counts, not the
 patterns or ASNs. The override entry records the interface, revision and role.
 

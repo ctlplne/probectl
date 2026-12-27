@@ -60,7 +60,7 @@ detector lives:
   with source attribution, "never an inline block"
   ([`analyze.go:22-24`](../../internal/threat/analyze.go)).
 - The synthetic test that captures TLS facts records a signal and never blocks
-  ([`http.go:254-255`](../../internal/canary/http.go)).
+  ([`http.go:255-256`](../../internal/canary/http.go)).
 - Remediation has no executor at all. The unit test `TestNoExecutor` fails if the
   service gains a method that applies a change
   ([`remediation_test.go:505`](../../ee/remediation/remediation_test.go)).
@@ -105,7 +105,7 @@ ordering another scan ([`observation.go:21-30`](../../internal/threat/observatio
 The one exception sits in the synthetic test, not the analyzer. When an HTTPS
 probe fails with nothing captured and did not time out, the test makes one
 record-only handshake that accepts legacy TLS, so deprecated protocols and weak
-ciphers still show up ([`http.go:243-262`](../../internal/canary/http.go),
+ciphers still show up ([`http.go:244-263`](../../internal/canary/http.go),
 [the legacy-TLS peek](../tls-observability.md#one-extra-handshake-the-legacy-tls-peek)). The inventory
 therefore covers exactly the targets your HTTPS tests reach. The finding kinds
 and the expiry window setting (`PROBECTL_TLS_EXPIRY_WARNING`) are in

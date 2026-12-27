@@ -508,7 +508,7 @@ The tenant boundary holds in storage, not only in the handler.
 - **Audit.** A `PUT` appends `bgp.routing_bindings.replaced`, with the source
   reference as the target and the collector, base context, epoch and binding
   count as details. A `GET` is classed as a sensitive read
-  ([`audit_policy.go:309-310`](../internal/control/audit_policy.go),
+  ([`audit_policy.go:316-317`](../internal/control/audit_policy.go),
   [`bgp_routing_api.go:121-122`](../internal/control/bgp_routing_api.go)).
 
 ## Qualification status
