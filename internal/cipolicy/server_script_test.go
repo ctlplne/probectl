@@ -12,8 +12,10 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ctlplne/probectl/internal/config"
 )
@@ -91,6 +93,59 @@ case "$*" in
 *) ;;
 esac
 `
+
+// An administrator started the server while a colleague was starting it: each took the other's containers away, and both
+// ended with an error (DPR-1475). The second one waits now, also a nightly backup during an update.
+func TestASecondRunWaitsForTheFirst(t *testing.T) {
+	run, folder := serverCopy(t, strings.Replace(serverDocker, `echo "starting: $*"; exit 9`, `echo "$PPID begins" >> "$(dirname "$0")/../order"; while [ ! -e "$(dirname "$0")/../go" ]; do /bin/sleep 0.05; done; echo "$PPID ends" >> "$(dirname "$0")/../order"; exit 9`, 1), nil)
+	if err := os.WriteFile(filepath.Join(folder, "bin", "sleep"), []byte("#!/bin/sh\nexec /bin/sleep 0.05\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	order := func() []string {
+		raw, _ := os.ReadFile(filepath.Join(folder, "order"))
+		return strings.Fields(strings.ReplaceAll(string(raw), "\n", " "))
+	}
+	answers := make(chan string, 2)
+	start := func() {
+		out, _ := run("setup", "--name", "probectl.example.com", "--admin", "you@example.com")
+		answers <- out
+	}
+	go start()
+	for deadline := time.Now().Add(30 * time.Second); len(order()) < 2; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the first run does not get as far as the stack")
+		}
+	}
+	go start()
+	time.Sleep(time.Second)
+	if got := order(); len(got) != 2 {
+		t.Fatalf("the second run did not wait: %q", got)
+	}
+	if err := os.WriteFile(filepath.Join(folder, "go"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	first, second := <-answers, <-answers
+	if strings.Contains(first, "is at work here") || !strings.Contains(second, "is at work here. This one waits until it is done.") {
+		t.Errorf("the first said\n%s\nand the second\n%s", first, second)
+	}
+	if got := order(); len(got) != 8 || got[0] != got[2] || got[4] != got[6] || got[1] != "begins" || got[3] != "ends" {
+		t.Errorf("they ran as %q, want one after the other", got)
+	}
+	if _, err := os.Lstat(filepath.Join(folder, "deploy", "compose", ".env.running")); !os.IsNotExist(err) {
+		t.Errorf("the lock is still there: %v", err)
+	}
+	// One that ended without a word, as at a power cut, holds nobody up.
+	gone := exec.Command("true")
+	if err := gone.Run(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(strconv.Itoa(gone.Process.Pid), filepath.Join(folder, "deploy", "compose", ".env.running")); err != nil {
+		t.Fatal(err)
+	}
+	if out, _ := run("setup", "--name", "probectl.example.com", "--admin", "you@example.com"); strings.Contains(out, "is at work here") || len(order()) != 12 {
+		t.Errorf("a run that is gone holds the next one up:\n%s", out)
+	}
+}
 
 // TestAServersFirstStartMakesItsSecretsOnce: a second start with other keys could not read the data of the first.
 func TestAServersFirstStartMakesItsSecretsOnce(t *testing.T) {

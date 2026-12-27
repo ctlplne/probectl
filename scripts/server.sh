@@ -52,6 +52,33 @@ unforeseen() {
   echo "  $me       tries again and goes on where it stopped. Your data is kept" >&2
   echo "  Still stuck? Look for it, or tell us: https://github.com/ctlplne/probectl/issues" >&2
 }
+# at_end COMMAND: what is done however this ends, the last one first.
+ending=()
+at_end() { ending=("$1" ${ending[@]+"${ending[@]}"}); }
+finish() {
+  code=$?
+  trap - EXIT
+  for command in ${ending[@]+"${ending[@]}"}; do eval "$command" || true; done
+  exit "$code"
+}
+trap finish EXIT
+# Two of these at once would take the containers away from each other: a second one waits until the first is done.
+alone() {
+  local lock=deploy/compose/.env.running other waited=0
+  until ln -sn "$$" "$lock" 2>/dev/null; do
+    [ -w deploy/compose ] || die "cannot write to $PWD/deploy/compose. Run it as the one who set it up"
+    other="$(readlink "$lock" || true)"
+    if [ -n "$other" ] && ! ps -p "$other" >/dev/null 2>&1; then # it ended without a word, as at a power cut
+      [ "$(readlink "$lock" || true)" != "$other" ] || rm -f "$lock"
+      continue
+    fi
+    [ "$waited" -gt 0 ] || echo "Another $me is at work here. This one waits until it is done." >&2
+    [ "$waited" -lt 1800 ] || die "another $me (process $other) is still at work after half an hour. Nothing was done"
+    sleep 2
+    waited=$((waited + 2))
+  done
+  at_end "rm -f '$PWD/$lock'"
+}
 hex() { od -An -v -N"$1" -tx1 /dev/urandom | tr -d ' \n'; } # hex BYTES: that many random ones
 saved() { sed -n "s/^$1=//p" "${2:-$env_file}" 2>/dev/null | tail -1 | sed "s/^'\(.*\)'$/\1/" || true; }
 # put KEY VALUE [FILE]: writes a setting, over the one that is there. In single quotes Compose takes a value as it is.
@@ -566,7 +593,7 @@ backup() {
   key="$(saved PROBECTL_ENVELOPE_KEY)"; name="$(saved PROBECTL_SERVER_NAME)"; stamp="$(date -u +%Y%m%dT%H%M%SZ)"
   work="$(mktemp -d "$folder/.unfinished.XXXXXX")"
   # shellcheck disable=SC2064 # now, while the names are known
-  trap "rm -rf '$work'; ${project[*]} exec -T clickhouse rm -f '/backups/$stamp.zip' >/dev/null 2>&1 || true" EXIT
+  at_end "rm -rf '$work'; ${project[*]} exec -T clickhouse rm -f '/backups/$stamp.zip' >/dev/null 2>&1 || true"
   say "Saving users, tests, settings and incidents"
   "${project[@]}" exec -T postgres pg_basebackup -U probectl -D - -Ft -X fetch -c fast | sealed "$key" seal > "$work/settings"
   say "Saving paths, flows and events"
@@ -600,7 +627,7 @@ restore() {
   [ -z "$(saved PROBECTL_SERVER_NAME)" ] && [ -z "$(docker volume ls -q --filter name='^probectl_pgdata$')" ] || die "this computer has a probectl server with data of its own. If that may go, remove it first: $me down"
   work="$(mktemp -d "$PWD/.restore.XXXXXX")"
   # shellcheck disable=SC2064 # now, while the name is known
-  trap "rm -rf '$work'" EXIT
+  at_end "rm -rf '$work'"
   tar -C "$work" -xf "$file" about manifest "${parts[@]}" 2>/dev/null || die "$file is not a backup of $me, or a part of it is missing"
   while IFS= read -r v; do from+=("$v"); done < "$work/about"
   if [ -n "$release" ]; then
@@ -647,13 +674,16 @@ command -v docker >/dev/null || die "Docker is not installed. See https://docs.d
 docker info >/dev/null 2>&1 || die "Docker does not answer. Is it running, and may you use it? On Linux: sudo usermod -aG docker \$USER, then sign in again"
 docker compose version >/dev/null 2>&1 || die "Docker Compose v2 is needed (the 'docker compose' command)."
 [ -z "${PROBECTL_IMAGE:-}" ] || release=
+case "$command" in status | cli | logs | keys) ;; *) alone ;; esac # these change nothing
 
 case "$command" in
 up)
-  trap 'unforeseen $?' EXIT
+  # shellcheck disable=SC2016 # its code is known at the end
+  at_end 'unforeseen "$code"'
   start "$@" ;;
 setup)
-  trap 'unforeseen $?' EXIT
+  # shellcheck disable=SC2016 # its code is known at the end
+  at_end 'unforeseen "$code"'
   [ -n "$(saved PROBECTL_SERVER_NAME)" ] || not_from_here
   setup "$@"
   start ;;

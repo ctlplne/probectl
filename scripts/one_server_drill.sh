@@ -166,8 +166,12 @@ fi
 wait_for 180 "the control plane is ready again" docker exec probectl-control-1 /usr/local/bin/app ready
 wait_for 120 "the agent is online again" agent_online
 wait_for 60 "nobody was signed out" still_signed_in probectl-ca.crt
-./server.sh >/dev/null # Docker starts everything at once, and what shares a network can only join one that is there
-wait_for 60 "the owner's program is back after one ./server.sh" beside
+# Docker starts everything at once, and what shares a network can only join one that is there. Two people run it at the
+# same moment: the second one waits for the first, and neither takes containers away from the other.
+./server.sh >/dev/null & first=$!
+second="$(./server.sh 2>&1)" || fail "a second ./server.sh beside the first ended with: $second"
+wait "$first" || fail "the first ./server.sh failed beside a second one"
+wait_for 60 "the owner's program is back after ./server.sh, which two people ran at once" beside
 
 part "The server renews its own certificate"
 before="$(served 443)"
