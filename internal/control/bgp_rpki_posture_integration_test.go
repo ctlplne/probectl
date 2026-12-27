@@ -255,7 +255,7 @@ func TestBGPRPKIPostureBrowserShowsOwnedCurrentAndRetainedResults(t *testing.T) 
 					Cookies: []testsupport.RenderCookie{{Name: auth.SessionCookie, Value: cookie}}, TrustCertFiles: []string{ca},
 					CAFile: ca, Theme: theme, Accessibility: true, TimeoutMs: 60000,
 					Steps: []testsupport.RenderStep{
-						{Click: "Open " + rpkiTestNetwork}, {Click: "Signed origins, as your own routers see them", Summary: true},
+						{Click: "Open " + rpkiTestNetwork}, {Click: "Signed origins, for routers of the inventory", Summary: true},
 						{Select: "select:has(option[value='" + f.contextID + "'])", Value: f.contextID},
 						{Fill: "input[name='origin']", Value: own},
 						{Click: "Check RPKI posture", Expect: current,

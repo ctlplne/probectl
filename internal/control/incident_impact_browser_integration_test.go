@@ -30,7 +30,7 @@ import (
 )
 
 // incidentToolsFold holds the tools of an incident that few people need.
-const incidentToolsFold = "More tools: whose fault it is, what it did to your traffic, a pack for your carrier, a written report"
+const incidentToolsFold = "More tools: a report for your provider, whose fault it is, what it did to your traffic, a signed pack for your carrier"
 
 // This uses modeled captures and the real tenant session, production UI,
 // authority snapshot and signed downloaded evidence. Physical flow and
