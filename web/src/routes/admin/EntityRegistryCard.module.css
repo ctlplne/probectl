@@ -15,9 +15,11 @@
   gap: var(--space-3);
 }
 
+/* The first field takes what room is left, and has a line of its own where little is: it was 44 pixels wide on a
+ * phone, under the one beside it. */
 .row > :first-child {
-  flex: 1 1 0;
-  min-width: 0;
+  flex: 1 1 calc(var(--space-8) * 3.5);
+  min-width: min(100%, calc(var(--space-8) * 3.5));
 }
 
 .form {

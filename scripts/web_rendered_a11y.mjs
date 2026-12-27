@@ -2245,8 +2245,67 @@ async function topologyHierarchyCheck(page, viewportName) {
 // local viewport. This rendered check protects the mobile contract that DOM
 // tests cannot measure: real overflow, visible guidance, and focus-driven
 // scrolling that leaves both the first and destination hops fully visible.
+// A path of the fixture's length fits a phone: nothing of it is cut off, and no
+// hop lies on another. Zoomed in, or when it is longer, it keeps its width and
+// is swiped, and the keyboard brings each hop into view.
 async function pathGraphMobileCheck(page, viewportName) {
   if (viewportName !== "mobile") return [];
+  const problems = await page.evaluate(() => {
+    const problems = [];
+    const viewport = document.querySelector("[data-path-graph-scroll]");
+    const graph = viewport?.querySelector("[data-path-graph]");
+    const hint = document.querySelector("[data-path-graph-scroll-hint]");
+    if (!viewport || !graph || !hint) return ["missing path graph, its viewport or its guidance"];
+    if (!hint.textContent?.includes("Fitted to width")) {
+      problems.push("the guidance does not say that the path is fitted to the phone");
+    }
+    if (viewport.scrollWidth > viewport.clientWidth + 1) {
+      problems.push(`the path does not fit the phone: ${viewport.scrollWidth} in ${viewport.clientWidth}`);
+    }
+    if (Math.abs(graph.getBoundingClientRect().width - Number(graph.getAttribute("width"))) > 1) {
+      problems.push("the path is squeezed instead of laid out for the phone");
+    }
+    const frame = viewport.getBoundingClientRect();
+    const hops = Array.from(graph.querySelectorAll('[role="button"]'));
+    if (hops.length < 2) problems.push("the fitted path has no hops");
+    for (const part of [...hops, ...graph.querySelectorAll("text")]) {
+      const box = part.getBoundingClientRect();
+      if (box.width > 0 && (box.left < frame.left - 1 || box.right > frame.right + 1)) {
+        problems.push(`"${(part.getAttribute("aria-label") ?? part.textContent ?? "").slice(0, 60)}" is cut off on the phone`);
+      }
+    }
+    const centers = hops.map((hop) => {
+      const box = hop.getBoundingClientRect();
+      return [box.left + box.width / 2, box.top + box.height / 2];
+    });
+    for (let i = 0; i < centers.length; i += 1) {
+      for (let j = i + 1; j < centers.length; j += 1) {
+        if (Math.hypot(centers[i][0] - centers[j][0], centers[i][1] - centers[j][1]) < 24) {
+          problems.push(`hops ${i + 1} and ${j + 1} are too close for a thumb`);
+        }
+      }
+    }
+    return problems;
+  });
+  const scrolls = () =>
+    page
+      .locator("[data-path-graph-scroll]")
+      .evaluate((viewport) => viewport.scrollWidth > viewport.clientWidth + 1);
+  const larger = page.getByRole("button", { name: "Zoom in", exact: true });
+  for (let step = 0; step < 4 && !(await scrolls()) && (await larger.isEnabled()); step += 1) {
+    await larger.click();
+    await settleTwoFrames(page);
+  }
+  // After a click the browser shows no focus ring until a key is pressed.
+  await page.keyboard.press("Tab");
+  problems.push(...(await pathGraphSwipeCheck(page)));
+  await page.getByRole("button", { name: "Fit to width", exact: true }).click();
+  await settleTwoFrames(page);
+  if (await scrolls()) problems.push("Fit to width does not fit the path again");
+  return problems;
+}
+
+async function pathGraphSwipeCheck(page) {
   return page.evaluate(async () => {
     const problems = [];
     const viewport = document.querySelector("[data-path-graph-scroll]");
@@ -2331,6 +2390,35 @@ async function pathGraphMobileCheck(page, viewportName) {
     }
     return problems;
   });
+}
+
+/** On a phone the filters of a list and the options of a drawing wait behind a button. They are opened first, so that
+ * every check sees what is in them, and a button that does not open what it names is a finding. */
+async function openWhatIsFolded(page) {
+  const folded = await page
+    .locator('main button[aria-expanded="false"][aria-controls]')
+    .evaluateAll((buttons) =>
+      buttons
+        .filter((button) => button.checkVisibility())
+        .map((button) => button.getAttribute("aria-controls"))
+        .filter((id) => {
+          const target = document.getElementById(id);
+          return target && getComputedStyle(target).display === "none";
+        }),
+    );
+  const problems = [];
+  for (const id of folded) {
+    const button = page.locator(`main button[aria-controls="${id}"]`);
+    const name = await button.textContent();
+    await button.click();
+    if (
+      !(await page.locator(`[id="${id}"]`).isVisible()) ||
+      (await button.getAttribute("aria-expanded")) !== "true"
+    ) {
+      problems.push(`"${name}" does not open what it names`);
+    }
+  }
+  return { folded: folded.length, problems };
 }
 
 // Explorer's working query must lead its teaching chrome. On mobile, canonical
@@ -4156,6 +4244,13 @@ async function main() {
             await page.addStyleTag({
               content: `*, *::before, *::after { transition-duration: 0s !important; animation-duration: 0s !important; }`,
             });
+            const opened = await openWhatIsFolded(page);
+            record.folded = opened.folded;
+            if (opened.problems.length > 0) {
+              failures.push(
+                `${viewport.name} ${theme} ${route}: folded controls\n  ${opened.problems.join("\n  ")}`,
+              );
+            }
             const axe = await runAxe(page, axeSource);
             const axeFailures = blockingAxeResults(axe);
             record.axe = axeFailures.map((violation) => ({

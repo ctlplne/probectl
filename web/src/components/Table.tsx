@@ -4,7 +4,7 @@
 // in the LICENSE file at the root of this repository; on its Change Date
 // each version converts to the Mozilla Public License 2.0.
 
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { cn } from '../lib/cn'
 import styles from './Table.module.css'
 
@@ -38,23 +38,28 @@ export interface TableProps<Row> {
 export const MAX_RENDERED_ROWS = 200
 
 /** Whether an element has more in it than it shows. Only then does it need to be reached by keyboard, to be
- * scrolled: a page of twenty short tables is not twenty stops. */
-function useScrolls<T extends HTMLElement>() {
+ * scrolled: a page of twenty short tables is not twenty stops. In a closed fold an observer says nothing, so it
+ * is also measured when its content changes, and is a stop as soon as the fold opens. */
+function useScrolls<T extends HTMLElement>(content: unknown) {
   const ref = useRef<T>(null)
   const [scrolls, setScrolls] = useState(false)
+  const measure = useCallback(() => {
+    const element = ref.current
+    if (!element) return
+    setScrolls(
+      element.scrollHeight > element.clientHeight + 1 ||
+        element.scrollWidth > element.clientWidth + 1,
+    )
+  }, [])
   useEffect(() => {
     const element = ref.current
     if (!element || typeof ResizeObserver === 'undefined') return
-    const measure = () =>
-      setScrolls(
-        element.scrollHeight > element.clientHeight + 1 ||
-          element.scrollWidth > element.clientWidth + 1,
-      )
     const observer = new ResizeObserver(measure)
     observer.observe(element)
     if (element.firstElementChild) observer.observe(element.firstElementChild)
     return () => observer.disconnect()
-  }, [])
+  }, [measure])
+  useEffect(measure, [measure, content])
   return { ref, scrolls }
 }
 
@@ -73,7 +78,7 @@ export function Table<Row>({
 }: TableProps<Row>) {
   const rendered = rows.length > maxRows ? rows.slice(0, maxRows) : rows
   const truncated = rows.length - rendered.length
-  const { ref, scrolls } = useScrolls<HTMLDivElement>()
+  const { ref, scrolls } = useScrolls<HTMLDivElement>(rows)
   return (
     <div
       ref={ref}

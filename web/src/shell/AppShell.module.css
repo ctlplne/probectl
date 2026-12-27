@@ -51,9 +51,14 @@
   outline: none;
 }
 
-/* A message covers the lower edge, so what gets the focus meanwhile stops above it. */
+/* A message covers the lower edge, so what gets the focus meanwhile stops above it. The end of the page needs
+ * room for that. */
 :global(body:has([data-messages])) .main {
   scroll-padding-block-end: calc(var(--density-touch-target) * 3);
+}
+
+:global(body:has([data-messages])) .content {
+  padding-block-end: calc(var(--space-8) + var(--space-8) + var(--space-8));
 }
 
 .main:focus-visible {
