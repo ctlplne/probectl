@@ -82,6 +82,9 @@ func TestTheAssistantAnswersWhatItWasAsked(t *testing.T) {
 		if test != "" {
 			sig.Attributes = map[string]string{"rule_id": "slow", "test_id": test, "agent_id": agent, "measurement": test + "|" + agent}
 		}
+		if plane == "bgp" {
+			sig.Prefix = target
+		}
 		if kind == "alert.resolved" {
 			sig.Ends = true
 		}
@@ -179,6 +182,19 @@ func TestTheAssistantAnswersWhatItWasAsked(t *testing.T) {
 		if sure := ans.Confidence == ai.ConfidenceHigh; sure != tc.sure || ans.InsufficientEvidence == tc.sure {
 			t.Errorf("%q: confidence %s, insufficient %t: %s", tc.question, ans.Confidence, ans.InsufficientEvidence, ans.RootCause)
 		}
+	}
+	// Why an address fails may lie in the network around it: here the way to its network has just changed, and the test of
+	// that address knows of no trouble. How it is, the test knows best.
+	f.in(owner, func(ctx context.Context, sc tenancy.Scope) error {
+		_, err := (store.Tests{}).Create(ctx, sc, store.TestInput{Name: "Gateway of the CRM", Type: "icmp", Target: "203.0.113.20", IntervalSeconds: 30, TimeoutSeconds: 3, Enabled: true})
+		return err
+	})
+	if ans := ask(owner, "Why is the service at 203.0.113.20 failing?"); len(ans.InvestigationPlan) == 0 || strings.Contains(ans.RootCause, "I know of no trouble") ||
+		!strings.Contains(ans.RootCause, "203.0.113.0/24") {
+		t.Errorf("why an address fails is answered by its test alone: %s", ans.RootCause)
+	}
+	if ans := ask(owner, "Is 203.0.113.20 reachable?"); len(ans.InvestigationPlan) != 0 || !strings.Contains(ans.RootCause, "Gateway of the CRM") {
+		t.Errorf("how an address is: %s", ans.RootCause)
 	}
 	if ans := ask(other, "Why was the checkout slow today?"); !strings.Contains(ans.RootCause, "I don't know \"checkout\"") {
 		t.Errorf("the neighbor has no such test: %s", ans.RootCause)

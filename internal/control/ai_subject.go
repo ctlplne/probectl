@@ -9,6 +9,7 @@ package control
 import (
 	"context"
 	"net/http"
+	"net/netip"
 	"regexp"
 	"slices"
 	"strings"
@@ -195,7 +196,9 @@ func (s *Server) answerSubject(ctx context.Context, r *http.Request, p *auth.Pri
 	case !known && !ai.AboutNetwork(q.Text) && !ai.WantsState(q.Text):
 		return ai.CannotKnow(ai.NewAnswerID(), p.TenantID, q.Text, examples(tests)), true
 	case things.named():
-		if !mayIncidents {
+		// Why an address fails may lie in the network around it, such as somebody else's announcement of it. The analysis
+		// knows the ways there and the routes, and the test of that address does not.
+		if !mayIncidents || ai.AsksWhy(q.Text) && onlyAddresses(things.words) {
 			return ai.Answer{}, false
 		}
 	case phrase != "" && mayTests && mayAgents && !ai.NamesSomething(q.Text) && !s.deviceNamed(p.TenantID, phrase):
@@ -236,6 +239,11 @@ func (s *Server) answerSubject(ctx context.Context, r *http.Request, p *auth.Pri
 		}
 	}
 	return ans, true
+}
+
+// onlyAddresses says whether a question names a thing by nothing but its address.
+func onlyAddresses(words []string) bool {
+	return len(words) > 0 && !slices.ContainsFunc(words, func(w string) bool { _, err := netip.ParseAddr(w); return err != nil })
 }
 
 // deviceNamed says whether a phrase names a device. The analysis knows those.
