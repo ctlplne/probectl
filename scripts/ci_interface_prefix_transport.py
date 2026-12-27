@@ -1138,9 +1138,9 @@ ROUTING_WRITE_CONTROLS = {
         "empty public snapshot leaked tenants, lost exact time or escaped tenant admission",
     ),
     "public-source-managed": (
-        "ee/silo/constraint_plan.go",
-        "for _, table := range slices.Sorted(slices.Values(cat.SchemaTables)) {",
-        "for _, table := range slices.Sorted(slices.Values(cat.SchemaTables[:0])) {",
+        "ee/silo/bgp_routing_plan.go",
+        'plan = append(plan, publicSourceChecksPlan(q+"."+quoteIdent("entity_source_contexts")))',
+        '// public source schema catch-up omitted',
         "TestBGPRoutingBindingStorageKeepsManagedHybridAndOldSchemaBoundaries", "siloed",
         "managed public source assignment was refused after schema catch-up",
     ),
@@ -2012,9 +2012,14 @@ FLOW_CAPTURE_ROW_SCOPE_CHILDREN = {
 }
 
 
-# What two places guard against has to be taken out of both: a silo gets this key
-# from the plan of its table, and otherwise from the one that copies every key.
+# What two places guard against has to be taken out of both: a silo gets these from
+# the plan of the table, and otherwise from the one that copies every check and key.
 ROUTING_WRITE_ALSO = {
+    "public-source-managed": (
+        "ee/silo/constraint_plan.go",
+        "for _, table := range slices.Sorted(slices.Values(cat.SchemaTables)) {",
+        "for _, table := range slices.Sorted(slices.Values(cat.SchemaTables[:0])) {",
+    ),
     "routing-managed-collector": (
         "ee/silo/constraint_plan.go",
         "linked(cat.SchemaKeys[table], key) {",
