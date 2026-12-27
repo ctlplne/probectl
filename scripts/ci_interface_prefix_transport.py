@@ -2012,6 +2012,17 @@ FLOW_CAPTURE_ROW_SCOPE_CHILDREN = {
 }
 
 
+# What two places guard against has to be taken out of both: a silo gets this key
+# from the plan of its table, and otherwise from the one that copies every key.
+ROUTING_WRITE_ALSO = {
+    "routing-managed-collector": (
+        "ee/silo/constraint_plan.go",
+        "linked(cat.SchemaKeys[table], key) {",
+        'linked(cat.SchemaKeys[table], key) || name == "fx5_route_view_collector_context_fk" {',
+    ),
+}
+
+
 def bgp_routing_write_controls(peering_unit=False):
     out = Path("artifacts/interface-prefix-transport").resolve()
     names = PEERING_UNIT_CONTROLS if peering_unit else (
@@ -2027,8 +2038,17 @@ def bgp_routing_write_controls(peering_unit=False):
             raise RuntimeError(f"{name} expected {expected} source matches in {file}, found {matches}")
         mutant = overlay_source_path(out, name + ".go")
         mutant.write_text(original.replace(seam, replacement))
+        planted = {str(source): str(mutant)}
+        if name in ROUTING_WRITE_ALSO:
+            also, seam, replacement = ROUTING_WRITE_ALSO[name]
+            original = Path(also).read_text()
+            if original.count(seam) != 1:
+                raise RuntimeError(f"{name} expected one source match in {also}")
+            second = overlay_source_path(out, name + "-also.go")
+            second.write_text(original.replace(seam, replacement))
+            planted[str(Path(also).resolve())] = str(second)
         overlay = out / (name + ".json")
-        overlay.write_text(json.dumps({"Replace": {str(source): str(mutant)}}))
+        overlay.write_text(json.dumps({"Replace": planted}))
         package = routing_control_package(root)
         result = execute(package, (root,), name, integration=not peering_unit,
                          overlay=overlay, child=child)
