@@ -250,11 +250,11 @@ Before a remote adapter runs, the analyzer checks the tenant's egress consent
 and writes the egress audit row, and only then dispatches the call
 ([`rca.go`](../internal/ai/rca.go) lines 268-295). The adapter masks sensitive
 values in the prompt as it sends it
-([`model_http.go`](../internal/ai/model_http.go) lines 62-67 and 181-186).
+([`model_http.go`](../internal/ai/model_http.go) lines 63-68 and 182-187).
 [AI egress](ai-egress.md#the-order-of-events) owns consent, masking and the audit
 row. A loopback model (one on the same machine) skips consent and the audit row
 ([`egress.go`](../internal/ai/egress.go) lines 122-126) and masking
-([`model_http.go`](../internal/ai/model_http.go) lines 62-67 and 181-186). The
+([`model_http.go`](../internal/ai/model_http.go) lines 63-68 and 182-187). The
 builtin makes no model call at all.
 
 The model is not immune to hostile evidence. Text an attacker planted in a log
@@ -447,7 +447,7 @@ The wire path and authentication header of each adapter are in
 A non-loopback endpoint that is not `https` is refused when the control plane
 starts ([`config.go`](../internal/config/config.go) lines 2100-2107). The
 adapter does not follow redirects
-([`model_http.go`](../internal/ai/model_http.go) lines 101-112). Both rules, and
+([`model_http.go`](../internal/ai/model_http.go) lines 102-113). Both rules, and
 the loopback exception, are in [AI egress](ai-egress.md#the-endpoint-you-configure).
 If the adapter cannot be built at startup, the control plane logs a warning and
 uses the builtin instead ([`ai.go`](../internal/control/ai.go) lines 267-270). A
@@ -530,8 +530,8 @@ and honesty. The `rca-eval` job in
 ### Copy-paste recipes
 
 `PROBECTL_AI_MODEL_ENDPOINT` is always the **base URL**. The adapter appends its
-own wire path ([`model_http.go`](../internal/ai/model_http.go) lines 341, 384
-and 439). A loopback endpoint (`127.0.0.1`, `localhost` or `::1`) counts as
+own wire path ([`model_http.go`](../internal/ai/model_http.go) lines 350, 393
+and 448). A loopback endpoint (`127.0.0.1`, `localhost` or `::1`) counts as
 **local**: it needs no egress acknowledgment and no tenant consent. Anything else
 is **remote** and needs the two-gate chain in [AI egress](ai-egress.md#turning-it-on).
 
@@ -560,7 +560,7 @@ is refused ([What you see when it fails](#what-you-see-when-it-fails)).
 
 **Anthropic (remote).** Same shape. The adapter sends the `x-api-key` and
 `anthropic-version` headers for you ([`model_http.go`](../internal/ai/model_http.go)
-lines 427-430). It adds `x-api-key` only when `PROBECTL_AI_MODEL_TOKEN` is set;
+lines 436-439). It adds `x-api-key` only when `PROBECTL_AI_MODEL_TOKEN` is set;
 nothing at startup checks that the token is present
 ([`config.go`](../internal/config/config.go) lines 2096-2119).
 
@@ -574,7 +574,7 @@ PROBECTL_AI_EGRESS_ACK=yes-send-tenant-data-to-the-remote-model \
 ```
 
 **Azure OpenAI.** The code names Azure OpenAI as an OpenAI-compatible target
-([`model_http.go`](../internal/ai/model_http.go) lines 32-33), so use the `openai`
+([`model_http.go`](../internal/ai/model_http.go) lines 33-34), so use the `openai`
 recipe with your deployment's base URL. No test or fixture in the repository
 exercises Azure *(unverified: the adapter appends only `/v1/chat/completions`, and
 Azure's own path layout is outside this repository)*.

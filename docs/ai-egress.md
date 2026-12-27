@@ -32,7 +32,7 @@ what happens when the provider is slow or down.
 
 One [HTTPS](glossary.md#tls) POST to the endpoint you configured. For [RCA](glossary.md#rca)
 (root-cause analysis) the body holds
-([`model_http.go`](../internal/ai/model_http.go) lines 259 to 281 and 356 to 366):
+([`model_http.go`](../internal/ai/model_http.go) lines 260 to 282 and 365 to 375):
 
 - the user's **question text**;
 - for each **evidence item**, one of the signals the query engine already
@@ -190,10 +190,10 @@ permissions and error mapping. These facts decide what leaves the network:
   calling service enforces permissions, tenant scope, retention and cost
   before it executes a plan ([Explorer](explorer.md#stateless-flow-questions)).
 - Native Ollama requests disable input truncation and context shifting
-  ([`model_http.go`](../internal/ai/model_http.go) line 329).
+  ([`model_http.go`](../internal/ai/model_http.go) line 335).
 - Only complete assistant text becomes a plan. A reply cut off by length
-  (lines 345, 394 and 446), a refusal, a tool call or an unknown completion
-  state is refused, and thinking blocks never enter the plan text (line 460).
+  (lines 354, 403 and 455), a refusal, a tool call or an unknown completion
+  state is refused, and thinking blocks never enter the plan text (line 469).
 - The server sets `needs_confirmation`. A model cannot supply or clear it
   ([`flow_question.go`](../internal/ai/flow_question.go) lines 80 to 82 and 105;
   [`flow_question_model.go`](../internal/ai/flow_question_model.go) line 149).
@@ -216,11 +216,11 @@ The endpoint must be an `http(s)` URL with a host and no embedded credentials:
 `https://user:password@model.example` is refused at configuration time and again
 when the adapter is built, and the error does not echo the URL
 ([`config.go`](../internal/config/config.go) lines 2100 to 2106,
-[`model_http.go`](../internal/ai/model_http.go) lines 84 to 92). The token
+[`model_http.go`](../internal/ai/model_http.go) lines 85 to 93). The token
 belongs in `PROBECTL_AI_MODEL_TOKEN`. Plain `http` is accepted only for a
 loopback host. The adapter does not follow HTTP redirects: a redirect arrives as
 a non-2xx status and counts as a provider failure
-([`model_http.go`](../internal/ai/model_http.go) lines 109 to 113 and 525 to 536).
+([`model_http.go`](../internal/ai/model_http.go) lines 110 to 114 and 534 to 545).
 So configure the provider's final URL. The endpoint written to logs and to the
 audit record has its user information, query string and fragment removed
 ([`egress.go`](../internal/ai/egress.go) lines 88 to 105).
@@ -319,7 +319,7 @@ audit row do not occur in the same order everywhere.
    ([`rca.go`](../internal/ai/rca.go) lines 284 to 290).
 3. `Synthesize` runs. Inside the model adapter, a remote endpoint masks the
    input; a loopback endpoint does not
-   ([`model_http.go`](../internal/ai/model_http.go) lines 180 to 188).
+   ([`model_http.go`](../internal/ai/model_http.go) lines 181 to 189).
 
 **Test authoring.** `GatedCompleter` runs `AuthorizeAttempt`, then `Emit`, then
 `RedactForTenant`, then the model call, and the adapter masks the prompt again
@@ -546,18 +546,18 @@ lines 64 to 66).
   prompts or credentials. The adapter reads at most 1 MiB of it and discards it.
   The error keeps only the provider category (`openai`, `anthropic` or
   `ollama`) and the numeric HTTP status
-  ([`model_http.go`](../internal/ai/model_http.go) lines 492 and 525 to 536).
+  ([`model_http.go`](../internal/ai/model_http.go) lines 501 and 534 to 545).
   API callers get the generic unavailable response.
 - **A builtin fallback.** On an open circuit, a timeout or a provider error, the
   builtin answers instead, marked `degraded: true`, with the root cause prefixed
   `PARTIAL RESULT: the model gave no answer (…)` and the builtin's own cited
-  evidence (lines 139 to 162).
+  evidence (lines 140 to 163).
 
 The fallback has limits, and you should plan for them:
 
 - If the fallback also fails, the wrapper returns the original provider error,
   and the API answers `503` "the AI assistant is temporarily unavailable"
-  (lines 140 to 143; [`ai.go`](../internal/control/ai.go) lines 464 to 465).
+  (lines 141 to 144; [`ai.go`](../internal/control/ai.go) lines 464 to 465).
   The wrapper makes a failed provider much less likely to take RCA down; it does
   not make that impossible.
 - A caller that cancels, or whose own deadline passes, gets that error back with

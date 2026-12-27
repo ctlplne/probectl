@@ -38,7 +38,7 @@ lines 203 to 374):
    ([`egress.go`](../internal/ai/egress.go) lines 122 to 165).
 5. **Synthesize.** The model writes prose over the evidence it was handed. It
    has no tools and cannot act
-   ([`model_http.go`](../internal/ai/model_http.go) lines 41 to 46).
+   ([`model_http.go`](../internal/ai/model_http.go) lines 42 to 47).
 6. **Ground.** Probectl drops any finding whose citation does not resolve.
    It replaces a root cause that cites nothing real, or cites evidence that
    does not mention the claim, with a fallback and sets confidence to `low`
@@ -63,12 +63,12 @@ An **adapter** is the code that talks to one kind of model. You choose it with
 | `anthropic` | The Anthropic Messages API. | `/v1/messages` | `x-api-key` when `PROBECTL_AI_MODEL_TOKEN` is set |
 
 The wire paths and headers are in
-[`model_http.go`](../internal/ai/model_http.go) lines 341, 368 to 371, 384, 427 to 431
-and 439, and the adapter kinds in lines 30 to 36. There is no `vllm`
+[`model_http.go`](../internal/ai/model_http.go) lines 350, 377 to 380, 393, 436 to 440
+and 448, and the adapter kinds in lines 31 to 37. There is no `vllm`
 provider: you point the `openai` adapter at your vLLM server.
 The adapter builds each request URL by joining the endpoint and the wire path,
 so the endpoint is the base URL, for example `http://127.0.0.1:11434`
-(`model_http.go` lines 341, 384 and 439).
+(`model_http.go` lines 350, 393 and 448).
 
 The built-in engine ranks the evidence, names the top-ranked signal as the
 probable cause and cites the rest. With no evidence it returns insufficient
@@ -212,7 +212,7 @@ and Azure OpenAI.
 
 What happens inside: the adapter posts the system prompt and the question with
 the gathered evidence to the model's chat endpoint
-([`model_http.go`](../internal/ai/model_http.go) lines 315 to 341). The model
+([`model_http.go`](../internal/ai/model_http.go) lines 321 to 350). The model
 returns a structured answer. The pipeline's
 [citation check](ai-rca.md#step-4-citation-integrity) then checks every
 citation, so the model proposes prose and probectl enforces the grounding.
@@ -257,7 +257,7 @@ the data categories, never the content
 `ai.remote_egress_denied` (lines 208 to 212). The call then carries the
 prompt with sensitive values masked: the adapter redacts on its remote path, and
 never on a loopback endpoint ([`model_http.go`](../internal/ai/model_http.go)
-lines 66 to 67 and 97 to 99). The other surfaces draw one shared gate that
+lines 67 to 68 and 98 to 100). The other surfaces draw one shared gate that
 audits, then redacts, then calls
 ([`egressgate.go`](../internal/ai/egressgate.go) lines 211 to 219). The masking
 keys and their defaults are in [Configuration](configuration.md#ai-assistant).

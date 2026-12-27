@@ -73,7 +73,7 @@ A model adapter is the backend that writes the answer prose.
 The values are `builtin`, `ollama`, `openai` and `anthropic`
 ([`config.go:1494`](../../internal/config/config.go)). The `openai` adapter
 accepts any OpenAI-compatible chat endpoint, such as Azure OpenAI or vLLM
-([`model_http.go:32`](../../internal/ai/model_http.go)).
+([`model_http.go:33`](../../internal/ai/model_http.go)).
 
 The `builtin` adapter, which the configuration selects unless you change it, is deterministic code that runs in the control
 plane. It makes no network call, so it works with no internet path and keeps the
