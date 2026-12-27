@@ -16,6 +16,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"runtime"
 	"strings"
 	"time"
 
@@ -327,6 +328,11 @@ func (m *HTTPModel) ollamaChat(ctx context.Context, system, user string, budget 
 	if budget != nil {
 		options = map[string]int{"num_predict": budget.OutputTokens, "num_ctx": contextFor(len(system)+len(user), budget.OutputTokens)}
 		body["truncate"], body["shift"] = false, false
+	}
+	if !m.remote {
+		// It shares this computer with the databases. With a thread on each core its threads wait for one another as soon as
+		// something else needs a core, and an answer took minutes that takes seconds.
+		options["num_thread"] = max(1, runtime.GOMAXPROCS(0)/2)
 	}
 	body["options"] = options
 	var out struct {

@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -54,11 +55,15 @@ func TestHTTPModelOllamaAirGapped(t *testing.T) {
 		// Without an end a small model writes blanks until its time is over, five minutes later.
 		var asked struct {
 			Options struct {
-				Tokens int `json:"num_predict"`
+				Tokens  int `json:"num_predict"`
+				Threads int `json:"num_thread"`
 			}
 		}
 		if err := json.NewDecoder(r.Body).Decode(&asked); err != nil || asked.Options.Tokens < 1 || asked.Options.Tokens > 4096 {
 			t.Errorf("the model may write %d tokens (%v)", asked.Options.Tokens, err)
+		}
+		if most := max(1, runtime.GOMAXPROCS(0)/2); asked.Options.Threads < 1 || asked.Options.Threads > most {
+			t.Errorf("the model beside the databases takes %d cores, want %d at most", asked.Options.Threads, most)
 		}
 		answer := `{"root_cause":"link flap","confidence":"high","insufficient_evidence":false,"findings":[{"statement":"flapping interface","citations":["E1"]}]}`
 		_ = json.NewEncoder(w).Encode(map[string]any{"message": map[string]string{"content": answer}})
